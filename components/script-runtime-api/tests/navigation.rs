@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! HTML's "navigate", over a browsing context that already has a document.
-//!
-//! What a navigation keeps is the point: the browsing context, its container
-//! element and its `WindowProxy` are the same objects on the other side, and
-//! everything else - the realm, the `Window`, the `Document`, the arena - is
-//! replaced. Three navigations in a row prove it runs to completion each time
-//! rather than leaking a realm or a host registration per pass.
-
 use script_engine_api::{RealmId, ScriptEngine};
 use script_runtime_api::{NoScriptLoader, Runtime, ScriptResourceLoader};
 
@@ -33,8 +19,6 @@ impl ScriptResourceLoader for Documents {
             "https://parent.test/two.html" => Some(body("two")),
             "https://parent.test/three.html" => Some(body("three")),
             "https://parent.test/four.html" => Some(body("four")),
-            // A different origin: the parent's view of the frame has to flip to
-            // the cross-origin branch of the very same WindowProxy.
             "https://other.test/elsewhere.html" => {
                 Some("<body><p id=secret>elsewhere</p></body>".to_owned())
             },
@@ -146,8 +130,6 @@ fn window_bindings_are_ready_and_fresh_after_navigation<E: ScriptEngine>() {
     );
 }
 
-/// Three navigations of one child, driven by `iframe.src`. The identity the
-/// parent took before the first one survives all three.
 fn a_child_navigates_three_times_and_keeps_its_window_proxy<E: ScriptEngine>() {
     let mut runtime = runtime::<E>();
     let baseline_nodes = runtime.host().borrow().dom.live_node_count();
@@ -166,8 +148,6 @@ fn a_child_navigates_three_times_and_keeps_its_window_proxy<E: ScriptEngine>() {
             .expect("navigate");
         runtime.run_event_loop(100).expect("navigation tasks");
 
-        // 1. One identity across every navigation, and it reads the new
-        //    document.
         check(&mut runtime, "held === frame.contentWindow");
         check(&mut runtime, "held === frames[0]");
         check(&mut runtime, &format!("held.__page === '{page}'"));
@@ -175,7 +155,6 @@ fn a_child_navigates_three_times_and_keeps_its_window_proxy<E: ScriptEngine>() {
             &mut runtime,
             &format!("held.document.getElementById('mark').textContent === '{page}'"),
         );
-        // 2. The realm behind it is a new one, and the outgoing realm is gone.
         let after = child_realms(&runtime);
         assert_eq!(after.len(), 1, "pass {pass}: still one child realm");
         assert_ne!(after[0], outgoing, "pass {pass}: the realm was replaced");
@@ -191,16 +170,12 @@ fn a_child_navigates_three_times_and_keeps_its_window_proxy<E: ScriptEngine>() {
         discarded.push(outgoing);
     }
 
-    // 3. Unload order, once per navigation, pagehide before unload; and one
-    //    `load` on the container element per navigation.
     assert_eq!(
         read(&mut runtime, "log.join(',')"),
         "one:pagehide,one:unload,load,two:pagehide,two:unload,load,three:pagehide,three:unload,load",
         "unload sequence and load count"
     );
 
-    // 4. The arena returns to its baseline once the navigations are over: the
-    //    parent holds the proxy, not any of the three documents.
     runtime.run_event_loop(100).expect("settle");
     let live = runtime.host().borrow().dom.live_node_count();
     assert_eq!(
@@ -209,8 +184,6 @@ fn a_child_navigates_three_times_and_keeps_its_window_proxy<E: ScriptEngine>() {
     );
 }
 
-/// A fragment-only navigation keeps the document, moves the URL and fires one
-/// `hashchange`.
 fn a_fragment_navigation_keeps_the_document<E: ScriptEngine>() {
     let mut runtime = runtime::<E>();
     runtime
@@ -243,8 +216,6 @@ fn a_fragment_navigation_keeps_the_document<E: ScriptEngine>() {
     );
 }
 
-/// `location.assign`, `replace` and `reload`, and the session history they
-/// join. `history.length` and `back()` read the browsing context's own list.
 fn location_and_history_move_together<E: ScriptEngine>() {
     let mut runtime = runtime::<E>();
     runtime
@@ -257,7 +228,6 @@ fn location_and_history_move_together<E: ScriptEngine>() {
     runtime.run_event_loop(100).expect("tasks");
     check(&mut runtime, "held.__page === 'two'");
     check(&mut runtime, "held.history.length === 2");
-    // A replace does not grow the list.
     runtime
         .eval("held.location.replace('https://parent.test/three.html');")
         .expect("replace");
@@ -270,8 +240,6 @@ fn location_and_history_move_together<E: ScriptEngine>() {
     );
 }
 
-/// `pushState` / `replaceState` / `popstate`, over the browsing context's
-/// session history rather than a per-document list.
 fn push_state_and_traversal_fire_popstate<E: ScriptEngine>() {
     let mut runtime = runtime::<E>();
     runtime
@@ -359,8 +327,6 @@ fn history_state_and_popstate_use_receiving_realm<E: ScriptEngine>() {
     "#);
 }
 
-/// A navigation that changes the frame's origin flips the parent's view to the
-/// cross-origin branch of the very same `WindowProxy`.
 fn an_origin_change_flips_the_parents_view<E: ScriptEngine>() {
     let mut runtime = runtime::<E>();
     runtime

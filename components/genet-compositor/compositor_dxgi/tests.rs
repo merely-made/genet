@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use super::*;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::POINT;
@@ -99,8 +95,6 @@ fn master_texture(host: &HostWgpuContext, width: u32) -> Texture {
     })
 }
 
-// Read DXGI's actual current buffer before Present can discard it. The probe
-// creates its own wrapper and returns the resource to PRESENT before handoff.
 fn check_gpu_copy(
     host: &HostWgpuContext,
     chain: &IDXGISwapChain3,
@@ -199,7 +193,6 @@ fn changing_master_child_resize_and_shared_fence_reach_the_display() {
 }
 
 fn exercise_flips(visible: bool) {
-    // Use one coordinate system for HWND placement, hit testing and GDI pixels.
     unsafe {
         let _ = SetProcessDPIAware();
     }
@@ -271,7 +264,6 @@ fn exercise_flips(visible: bool) {
     );
 
     let master = master_texture(&host, 80);
-    // First resize the master chain to match the source before probing its buffers.
     write_color(&host.queue, &master, [0, 0, 0]);
     backend.present_master(&master).expect("size master chain");
     for color in [[255, 0, 0], [0, 0, 255], [0, 255, 0], [255, 0, 0]] {
@@ -354,7 +346,6 @@ fn exercise_flips(visible: bool) {
     }
 
     if visible && let Some(path) = std::env::var_os("GENET_DXGI_TEST_CAPTURE") {
-        // Capture only our own visible client region.
         let png = image::RgbImage::from_fn(64, 64, |x, y| {
             image::Rgb(read_pixel(window.0, x as i32, y as i32).expect("test region visible"))
         });

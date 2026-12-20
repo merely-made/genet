@@ -1,14 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Monotonic attribution only. These spans add no polling, waiting or wakes.
-
 use std::time::{Duration, Instant};
 
-/// Non-overlapping wall intervals between scheduling and UI channel receipt.
-/// Worker qualification includes device polling, error scopes and quality
-/// checks; it is not GPU duration. Ready-to-collect includes notification,
-/// event-loop dispatch and other scheduling until successful channel receipt.
 #[derive(Clone, Copy, Debug)]
 pub struct NativeFrameTiming {
     sealed_at: Instant,

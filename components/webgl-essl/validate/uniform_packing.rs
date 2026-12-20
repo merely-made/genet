@@ -1,8 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, you can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Default uniform storage is separate from the named block limits.
 use crate::ast::{ExternalDecl, StorageQualifier, StructDecl, TranslationUnit, TypeKind};
 
 use super::{Severity, ShaderStage, WebGlDiagnostic, WebGlDiagnosticKind};
@@ -74,8 +69,6 @@ impl UniformVariables<'_> {
     fn add(&mut self, kind: TypeKind, count: u32) {
         if let TypeKind::Struct(index) = kind {
             if let Some(decl) = self.structs.get(index as usize) {
-                // The default-block lowering rejects arrays of structs and
-                // aggregate array fields. Ordinary fields consume leaf storage.
                 for field in &decl.fields {
                     self.add(field.ty.kind, count);
                 }
@@ -104,9 +97,6 @@ impl UniformVariables<'_> {
     }
 }
 
-/// Appendix A §7: pack arrays as vertical rectangles, widest first.
-/// Full widths and the first three columns fill from the top. The bottom
-/// half of the right pair is also available to two-component rectangles.
 fn fits_legacy(rectangles: &mut [(u32, u32)], capacity: u32) -> bool {
     rectangles.sort_unstable_by(|left, right| right.cmp(left));
     let mut top = 0u32;

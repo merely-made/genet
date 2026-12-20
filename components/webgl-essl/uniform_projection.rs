@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Reduce default uniforms to GL's addressable leaves after source validation.
-//! A sampler cannot inhabit a WGSL value struct. Numeric arrays stay arrays,
-//! while constant-indexed opaque elements each get their own binding.
-//! The original, stage-independent interface is still checked at link time.
 use crate::{
     ShaderConstants, Span,
     ast::*,
@@ -147,7 +140,6 @@ pub(crate) fn prepare(
                         leaf.ty.kind = kind;
                         leaf.array_length = length;
                         leaf.array_length_expr = None;
-                        // Activity uses declaration identity, not spelling.
                         id += 1;
                         leaf.name_span = Span::new(id, id);
                         declarations.push(ExternalDecl::Global(leaf));
@@ -180,8 +172,6 @@ pub(crate) fn prepare(
             "aggregate uniform access cannot be projected to a leaf",
         ));
     }
-    // Referencing element N makes elements 0..=N part of the active array.
-    // The physical slots for one array are contiguous in declaration order.
     let mut active_prefix = None;
     for decl in tu.decls.iter().rev() {
         if let ExternalDecl::Global(g) = decl

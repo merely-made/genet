@@ -1,21 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! First typecheck pass: symbol resolution, literal types, identifier
-//! types.
-//!
-//! Implements [`Visitor`] over the parse AST, carrying a scope stack
-//! and a `HashMap<Span, TypeKind>` of resolved types. Emits
-//! [`TypeDiagnostic`]s for unresolved identifiers; binary-op result
-//! types, l-value rules, constructor signatures, and the built-in
-//! function registry are Step 4b work (per the design sketch
-//! `genet/design_docs/archive_docs/2026-12-07/2026-05-28_webgl_essl_typecheck_visitor_design.md`).
-//!
-//! ANGLE-shaped `getError()` diagnostics arrive at Step 5 (the WebGL
-//! validator layer above this pass); the diagnostics this module emits
-//! are the parser-side equivalents.
-
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -50,9 +32,6 @@ pub(crate) fn is_constant_builtin(name: &str, args: &[TypeKind], version: u32) -
         && matches!(builtins.lookup(name, args), LookupOutcome::Match(_))
 }
 
-/// Public entry: run the first typecheck pass over a parsed
-/// translation unit. The result holds resolved types keyed by node
-/// span plus any diagnostics produced along the way.
 pub fn check(tu: &TranslationUnit) -> CheckResult {
     check_with_stage(tu, None)
 }
@@ -133,11 +112,6 @@ fn run_check(
 #[derive(Debug, Default)]
 pub struct CheckResult {
     pub(crate) aggregate_refs: HashMap<Span, Span>,
-    /// Resolved type for each annotated node, keyed by the node's
-    /// span. Spans are unique enough for the AST shapes this pass
-    /// touches; if a collision is ever possible (e.g., the parser
-    /// emits a synthetic node sharing a real node's span) the key
-    /// will need to grow into a node id.
     pub types: HashMap<Span, TypeKind>,
     pub diagnostics: Vec<TypeDiagnostic>,
     pub(crate) call_outputs: HashSet<Span>,
@@ -159,8 +133,6 @@ pub enum TypeDiagnosticKind {
         name: String,
         reason: &'static str,
     },
-    /// Identifier appears in expression position without a matching
-    /// declaration in the scope stack at that point.
     UnknownIdentifier {
         name: String,
     },
@@ -171,19 +143,15 @@ pub enum TypeDiagnosticKind {
         name: String,
         reason: &'static str,
     },
-    /// Binary operator does not accept the operand pair under ESSL
-    /// rules (e.g., `bool + bool` or `mat3 * mat4`).
     BinaryOpMismatch {
         op: BinOp,
         lhs: TypeKind,
         rhs: TypeKind,
     },
-    /// Unary operator does not accept this operand type (e.g., `!float`).
     UnaryOpMismatch {
         op: UnaryOp,
         operand: TypeKind,
     },
-    /// Assignment LHS / RHS type mismatch.
     AssignTypeMismatch {
         lhs: TypeKind,
         rhs: TypeKind,
@@ -203,39 +171,28 @@ pub enum TypeDiagnosticKind {
     InvalidOperatorOperand {
         operator: &'static str,
     },
-    /// Ternary condition is not `bool`.
     TernaryCondNotBool {
         cond: TypeKind,
     },
-    /// Ternary then / else_ branches resolve to different types.
     TernaryBranchMismatch {
         then: TypeKind,
         else_: TypeKind,
     },
-    /// `.field` on a base that is not a vec, or a field that is not a
-    /// valid swizzle for the base's component count.
     InvalidSwizzle {
         base: TypeKind,
         field: String,
     },
-    /// A subscript must have an integer type.
     IndexTypeMismatch {
         index: TypeKind,
     },
-    /// `name(args)` where `name` is not a constructor, not a built-in,
-    /// and not in scope as a user-defined function.
     UnknownFunction {
         name: String,
     },
-    /// `name(args)` where overloads of `name` exist but none match the
-    /// actual argument types.
     CallSignatureMismatch {
         name: String,
         candidates: Vec<Signature>,
         actual: Vec<TypeKind>,
     },
-    /// `.field` access on a struct base where the struct has no
-    /// member named `field`.
     UnknownStructField {
         struct_name: Option<String>,
         field: String,
@@ -364,8 +321,6 @@ impl fmt::Display for DiagnosticDisplay<'_> {
     }
 }
 
-// ---------- symbol table ----------------------------------------------
-
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum SymbolKind {
     Var,
@@ -383,8 +338,6 @@ pub struct ScopeEntry {
     pub kind: SymbolKind,
     array: Option<ArrayExtent>,
     writable: bool,
-    /// Function signature when `kind` is `Function` or `Builtin`; None
-    /// for vars / params / globals / scalar built-ins.
     pub signature: Option<Signature>,
 }
 
@@ -419,8 +372,6 @@ impl Scope {
     }
 }
 
-// ---------- the typechecker visitor -----------------------------------
-
 struct TypeChecker {
     invariants: std::collections::BTreeMap<String, Span>,
     fragment_depth_name: Option<&'static str>,
@@ -432,31 +383,19 @@ struct TypeChecker {
     diagnostics: Vec<TypeDiagnostic>,
     registry: Registry,
     uses: ShaderUses,
-    /// User-defined function signatures, accumulated by the
-    /// forward-reference pre-pass. Keyed by name with a `Vec` per
-    /// entry so two `float helper(...)` declarations with
-    /// distinct parameter types overload rather than overwriting
-    /// each other.
     user_functions: functions::Overloads,
     functions: FunctionFacts,
     lengths: HashMap<Span, u32>,
     call_outputs: HashSet<Span>,
     for_loop_counters: HashSet<Span>,
-    /// User-defined struct registry. Index matches
-    /// [`TypeKind::Struct`]'s index; each entry stores the field
-    /// list in source order. Built at translation-unit Pre time
-    /// from `ExternalDecl::Struct` entries.
     structs: Vec<StructEntry>,
     array_structs: HashSet<u32>,
     uniform_blocks: Vec<StructEntry>,
-    /// Struct tag name → its registry index. Populated alongside
-    /// `structs`. Anonymous structs are not registered here.
     struct_name_to_idx: HashMap<String, u32>,
 }
 
 #[derive(Clone)]
 struct StructEntry {
-    /// Optional tag name; matches `StructDecl::name`.
     name: Option<String>,
     fields: Vec<AggregateField>,
     depth: usize,
@@ -608,7 +547,6 @@ impl TypeChecker {
         result
     }
 
-    /// Seed the global scope with built-in variables before authored code.
     fn seed_global_builtins(&mut self) {
         let zero = Span::new(0, 0);
         let seed = |this: &mut Self, name: &str, ty: TypeKind, writable: bool| {
@@ -650,11 +588,7 @@ impl TypeChecker {
         }
     }
 
-    /// Pre-pass: build the typechecker's struct registry from
-    /// `ExternalDecl::Struct` entries. The index assigned here
-    /// matches the parser's `TypeKind::Struct(i)`.
     fn collect_structs(&mut self, tu: &TranslationUnit) {
-        // WebGL, Maximum Nesting of Structures in GLSL Shaders.
         const MAX_STRUCT_DEPTH: usize = 4;
         for decl in &tu.decls {
             if let ExternalDecl::Struct(s) = decl {
@@ -680,8 +614,6 @@ impl TypeChecker {
                 }
                 let fields = s.fields.iter().map(AggregateField::from).collect();
                 let idx = self.structs.len() as u32;
-                // Fields refer to earlier declarations. Cache transitive array
-                // membership once rather than walking the type tree at each use.
                 if s.fields.iter().any(|field| {
                     field.array_length.is_some() || self.struct_has_array(field.ty.kind)
                 }) {
@@ -802,10 +734,6 @@ impl<'tree> Visitor<'tree> for TypeChecker {
         match visit {
             Visit::Pre => {
                 self.push_scope();
-                // Pre-pass: build the struct registry by walking
-                // `ExternalDecl::Struct` in source order — the
-                // index matches the parser's `TypeKind::Struct(i)`
-                // assignment.
                 self.collect_structs(tu);
                 self.seed_global_builtins();
                 if let Some(count) = tu.draw_buffers {
@@ -953,8 +881,6 @@ impl<'tree> Visitor<'tree> for TypeChecker {
     }
 
     fn visit_local_decl(&mut self, d: &'tree LocalDecl, visit: Visit) -> Walk {
-        // The initializer sees the enclosing value of `name`, not
-        // the new one. Following declarators see the new definition.
         if visit == Visit::Post {
             let mut entry = ScopeEntry::var(d.ty.kind, d.name_span, SymbolKind::Var);
             entry.writable = !d.is_const;
@@ -1030,8 +956,6 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                             || self.arrays.contains_key(&rhs.span()))
                             && matches!(op, BinOp::Eq | BinOp::Ne)
                         {
-                            // Whole array value comparison is separate from comparing
-                            // the fields inside a single structure value.
                             self.diagnostics.push(TypeDiagnostic {
                                 kind: TypeDiagnosticKind::BinaryOpMismatch {
                                     op: *op,
@@ -1093,11 +1017,6 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                             }),
                         }
                     }
-                    // Result of an assignment is the LHS's type.
-                    // For compound assigns, the effective rhs is
-                    // `binary_result(lhs, <op>, rhs)` — so
-                    // `vec3 *= float` is legal because
-                    // `binary_result(Vec3, Mul, Float) == Vec3`.
                     let lt = self.types.get(&lhs.span()).copied();
                     let rt = self.types.get(&rhs.span()).copied();
                     if let Some(lt) = lt {
@@ -1135,9 +1054,6 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                     base, field, span, ..
                 } => {
                     if let Some(bt) = self.types.get(&base.span()).copied() {
-                        // Dispatch on base kind: struct → field
-                        // lookup; vector → swizzle. Anything else
-                        // becomes InvalidSwizzle.
                         if let Some(entry) = match bt {
                             TypeKind::Struct(idx) => self.structs.get(idx as usize),
                             TypeKind::UniformBlock(idx) => self.uniform_blocks.get(idx as usize),
@@ -1198,15 +1114,11 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                         None => return Walk::Continue,
                     };
 
-                    // 1. Constructor.
                     if let Some(result) = constructor_result(callee, &arg_types, self.version) {
                         self.types.insert(*span, result);
                         return Walk::Continue;
                     }
 
-                    // 1b. Struct constructor. `Foo(args)` builds
-                    // a struct of type `Foo` when the arg types
-                    // match the declared field types in order.
                     if let Some(&struct_idx) = self.struct_name_to_idx.get(callee) {
                         let entry = &self.structs[struct_idx as usize];
                         let field_kinds: Vec<TypeKind> =
@@ -1215,10 +1127,6 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                             self.types.insert(*span, TypeKind::Struct(struct_idx));
                             return Walk::Continue;
                         }
-                        // Argument-list mismatch — reuse the
-                        // CallSignatureMismatch diagnostic with a
-                        // synthetic single candidate matching the
-                        // struct's field types.
                         let synthetic = Signature {
                             params: field_kinds,
                             result: TypeKind::Struct(struct_idx),
@@ -1234,7 +1142,6 @@ impl<'tree> Visitor<'tree> for TypeChecker {
                         return Walk::Continue;
                     }
 
-                    // 2. Built-in registry.
                     match self.registry.lookup(callee, &arg_types) {
                         LookupOutcome::Match(sig)
                             if self.lookup(callee).is_none()

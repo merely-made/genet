@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! An embedder's vector picture inline in text, sized by the `cap` unit: the
-//! host route for faces beside a mention (iconography plan, T3).
-
 use std::sync::{Arc, Mutex};
 
 use genet_livery::{Device, LiveryDocument, StyleSet, VectorImage};
@@ -17,10 +8,8 @@ use paint_list_api::{
 };
 
 const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
-/// Ahem's cap height and ascent are both 0.8 em.
 const AHEM_CAP: f32 = 0.8;
 
-/// A square that records every rect it was asked to fill.
 #[derive(Debug, Default)]
 struct Square {
     painted: Mutex<Vec<LayoutRect>>,
@@ -51,9 +40,6 @@ impl VectorImage for Square {
     }
 }
 
-/// The face sizing rule as a host writes it for a device scale (pictograph's
-/// `inline_face_style`, copied; livery takes no pictograph dependency): the
-/// cap height, at least 8 device pixels, rounded to a device pixel.
 fn face_style(scale: f32) -> String {
     let pixel = 1.0 / scale;
     let floor = 8.0 / scale;
@@ -154,7 +140,6 @@ fn a_vector_image_sits_on_the_baseline_at_cap_height() {
 
 #[test]
 fn cap_resolves_from_the_font_not_a_fixed_ratio() {
-    // Ahem's cap height is 0.8em; the stateless fallback is 0.7em.
     let placed = place(20.0, 1.0);
     assert!((placed.face[3] - 16.0).abs() < 0.01, "{:?}", placed.face);
 }

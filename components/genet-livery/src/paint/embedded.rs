@@ -1,20 +1,10 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl LiveryPaintList {
-    /// Opaque browser backdrop for this root, below any translucent author paint.
     pub fn root_canvas_color(&self) -> Option<ColorF> {
         self.root_canvas.map(|(_, color)| color)
     }
 
-    /// Supply the backplate in viewport space, outside the child's scroll
-    /// transform but inside the slot clip. The retained child list stays
-    /// reusable: this comparison is made anew for each embedding.
     pub fn absorb_child_frame(&mut self, slot: &FrameSlot, child: &Self) -> Vec<PaintCmd> {
         let mut commands = self.absorb_frame_commands(child);
         if let Some((scheme, mut color)) = child.root_canvas
@@ -37,17 +27,6 @@ impl LiveryPaintList {
     }
 }
 
-/// Mark an `<iframe>`'s child browsing context in the current paint phase.
-///
-/// Recorded from the same two call sites as [`record_host_leaf_slot`], for the
-/// same reason: a positioned frame arrives through `emit_node` and a
-/// normal-flow one through `emit_normal_node`, and a marker left in only one
-/// of them silently drops half the frames on a page.
-///
-/// The recorded rectangle is the element's **content box**, which is both the
-/// child's viewport and the clip the composite applies. A frame with no
-/// computed style, no fragment, or an empty content box records nothing, so a
-/// `display: none` frame costs the composite nothing.
 pub(super) fn record_frame_slot<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,

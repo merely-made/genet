@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::webgl::framebuffers::{ColorAttachment, physical_y};
 use std::borrow::Cow;
@@ -198,9 +195,6 @@ impl WebGlContext {
                 return Err(WebGlError::InvalidOperation);
             }
             let start = offset + u64::from(x) * u64::from(pixel_bytes) + u64::from(y) * stride;
-            // GL aligns the destination offset to a component; the native
-            // copy also needs a whole texel's alignment. Use staging when
-            // an integer read is GL-aligned but not native-copy-aligned.
             let copy_alignment = u64::from(pixel_bytes).max(wgpu::COPY_BUFFER_ALIGNMENT);
             if !color.implicit_alpha
                 && color.texture.usage().contains(wgpu::TextureUsages::COPY_SRC)
@@ -334,8 +328,6 @@ fn copy_color_rows(
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("WebGL pixel pack"),
         });
-    // Single-row copies allow GL's stride without wgpu's 256-byte pitch
-    // restriction, and reverse a top-first canvas without touching padding.
     for row in 0..region.size[1] {
         let physical_row = if image_rows {
             row
@@ -385,8 +377,6 @@ impl BufferObject {
         if rows == 1 || stride == row_bytes as u64 {
             return self.write_bytes(canvas, start, bytes);
         }
-        // Strided fallbacks preserve gaps and neighboring bytes even if the
-        // buffer's latest contents were produced by a prior GPU operation.
         let span = stride * (rows as u64 - 1) + row_bytes as u64;
         let mut destination = self
             .cpu_bytes(canvas, start..start + span)?

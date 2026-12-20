@@ -1,5 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
 (function () {
   var Core = globalThis.__streamsFetch.core, DOM = globalThis.__formsDOM;
   delete globalThis.__formsDOM;
@@ -58,7 +56,6 @@
     if (view) return Core.copyBytes(part);
     return encodeString(usv(part));
   }
-  // Pure UTF-8 operations remain usable after the File's creator host retires.
   function encodeString(text) {
     var values = list();
     for (var i = 0; i < text.length; i++) {
@@ -155,8 +152,6 @@
   fileListPrototype.item = function (index) { var q = fileListValues(this); if (arguments.length < 1) throw new TE('Index required'); index = N(index) >>> 0; return index < q.length ? q[index] : null; };
   fileListPrototype[Core.Symbol.iterator] = function () { var self = this, i = 0; return { next: function () { var q = fileListValues(self); return i < q.length ? { value: q[i++], done: false } : { value: undefined, done: true }; }, [Core.Symbol.iterator]: function () { return this; } }; };
   function selectedState(ref) { var state = Core.get(selectionSlots, ref); if (!state) { state = Core.record(); state.files = list(); state.list = makeFileList(function () { var live = refreshSelection(ref); return live === null ? list() : live.files; }); Core.set(selectionSlots, ref, state); } return state; }
-  // Native JSON records must contribute only known own data. Missing fields
-  // never consult author-modified prototypes, including the absent text/file tag.
   function nativeOwnData(object, key) {
     var descriptor = Core.descriptor(object, key);
     if (descriptor === undefined || Core.descriptor(descriptor, 'value') === undefined) throw new TE('Invalid native form record');
@@ -280,8 +275,6 @@
     if (!new.target || arguments.length < 1) throw new TE('Event type required'); type = usv(type); init = eventDictionary(init);
     var bubbles = !!init.bubbles, cancelable = !!init.cancelable, composed = !!init.composed, submitter = init.submitter;
     if (submitter == null) submitter = null; else DOM.elementRef(submitter);
-    // The engine allocated this with new.target's prototype, including derived
-    // classes. Dictionary getters run once; the initializer reads no author input.
     return initializeEvent(this, type, bubbles, cancelable, composed, false, 'submitter', submitter);
   }
   SubmitEvent.prototype = Core.create(DOM.eventPrototype); Core.define(SubmitEvent.prototype, 'constructor', { value: SubmitEvent, configurable: true, writable: true }); var submitEventPrototype = SubmitEvent.prototype;
@@ -292,8 +285,6 @@
     return initializeEvent(this, type, bubbles, cancelable, composed, false, 'formData', data);
   }
   FormDataEvent.prototype = Core.create(DOM.eventPrototype); Core.define(FormDataEvent.prototype, 'constructor', { value: FormDataEvent, configurable: true, writable: true }); var dataEventPrototype = FormDataEvent.prototype;
-  // UA dispatch uses fixed captured creator prototypes, independent of public
-  // constructors and of the realm executing a borrowed form method.
   function creatorFormEvent(kind, value) {
     if (kind === 'submit') return initializeEvent(Core.create(submitEventPrototype), 'submit', true, true, false, true, 'submitter', value);
     if (kind === 'formdata') return initializeEvent(Core.create(dataEventPrototype), 'formdata', true, false, false, true, 'formData', value);
@@ -312,15 +303,12 @@
         if (!meta(form, submitter).eligible) return;
       } finally { state.firing = false; }
     }
-    // A nested bypass never owns the outer submit listener's firing flag.
-    // Selection precedes construction and survives mutations in formdata.
     m = meta(form, submitter); var encoding = m.encoding, fd = construction(form, submitter, encoding, x, y);
     if (!meta(form, submitter).eligible) return;
     nativePlan(DOM.ref(form, 'form'), submitter === null ? null : DOM.elementRef(submitter), fd, encoding);
   }
   DOM.formPrototype.submit = function () { DOM.ref(this, 'form'); submit(this, null, true, 0, 0); };
   DOM.formPrototype.requestSubmit = function (submitter) { DOM.ref(this, 'form'); submitter = submitter == null ? null : submitter; validateSubmitter(this, submitter); submit(this, submitter, false, 0, 0); };
-  // Only the realm-specific effects of the native dispatch decision live here.
   var reset = DOM.formPrototype.reset, toggles = Core.sharedMap('forms.toggles');
   var postEvent = globalThis.__hostTask, taskEvents = globalThis.__agentTimers.eventTask;
   var getControl = globalThis.__formControlGet, setControl = globalThis.__formControlSet;

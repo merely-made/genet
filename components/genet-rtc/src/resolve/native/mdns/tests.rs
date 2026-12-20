@@ -185,7 +185,6 @@ fn malformed_ambiguous_alias_and_off_link_answers_are_not_accepted() {
     assert!(lookup.poll(now).is_pending());
     let (q, from) = receive(&socket);
     let reply = response(&q, &[Ipv4Addr::LOCALHOST]);
-    // Parser checks are exercised on the exact request, separately from placement.
     let query = Query::new(
         HOST,
         MdnsConfig::new(Ipv4Addr::LOCALHOST, 8),
@@ -343,14 +342,12 @@ fn multicast_destination_allows_overlay_subnets_but_unicast_stays_on_link() {
     });
     reply.metadata.id = 0;
     reply.queries.clear();
-    // A questionless unicast to shared 5353 must not be mistaken for multicast.
     sender
         .send_to(&reply.to_vec().unwrap(), "127.0.0.1:5353")
         .unwrap();
     for _ in 0..8 {
         assert!(lookup.poll(Instant::now()).is_pending());
     }
-    // Same off-subnet source is valid at the actual link-local destination.
     sender
         .send_to(&reply.to_vec().unwrap(), "224.0.0.251:5353")
         .unwrap();

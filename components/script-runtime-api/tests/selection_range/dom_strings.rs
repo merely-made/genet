@@ -1,10 +1,5 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 use super::{ScriptEngine, read, runtime};
 
-/// The JS to DOM to JS boundary must preserve even a single half of a pair.
 pub(super) fn character_data_units_and_ranges<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(

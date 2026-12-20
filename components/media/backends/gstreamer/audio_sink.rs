@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -93,7 +89,6 @@ impl AudioSink for GStreamerAudioSink {
         self.set_audio_info(sample_rate, 2)?;
         self.appsrc.set_format(gstreamer::Format::Time);
 
-        // Allow only a single chunk.
         self.appsrc.set_max_bytes(1);
 
         let appsrc = self.appsrc.clone();
@@ -143,8 +138,6 @@ impl AudioSink for GStreamerAudioSink {
         self.sample_rate.set(sample_rate);
         self.set_audio_info(sample_rate, channels)?;
         self.appsrc.set_format(gstreamer::Format::Time);
-
-        // Do not set max bytes or callback, we will push as needed
 
         let appsrc = self.appsrc.as_ref().clone().upcast();
         let convert = gstreamer::ElementFactory::make("audioconvert")
@@ -203,9 +196,6 @@ impl AudioSink for GStreamerAudioSink {
         {
             let buffer = buffer.get_mut().unwrap();
             let mut sample_offset = self.sample_offset.get();
-            // Calculate the current timestamp (PTS) and the next one,
-            // and calculate the duration from the difference instead of
-            // simply the number of samples to prevent rounding errors
             let pts = gstreamer::ClockTime::from_nseconds(
                 sample_offset
                     .mul_div_floor(gstreamer::ClockTime::SECOND.nseconds(), sample_rate)
@@ -219,7 +209,6 @@ impl AudioSink for GStreamerAudioSink {
             buffer.set_pts(Some(pts));
             buffer.set_duration(next_pts - pts);
 
-            // sometimes nothing reaches the output
             if chunk.is_empty() {
                 chunk.blocks.push(Default::default());
                 chunk.blocks[0].repeat(channels as u8);
@@ -228,9 +217,6 @@ impl AudioSink for GStreamerAudioSink {
             let mut data = chunk.blocks[0].interleave();
             let data = data.as_mut_byte_slice();
 
-            // XXXManishearth if we have a safe way to convert
-            // from Box<[f32]> to Box<[u8]> (similarly for Vec)
-            // we can use Buffer::from_slice instead
             buffer.copy_from_slice(0, data).expect("copying failed");
 
             sample_offset += n_samples;

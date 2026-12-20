@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-// Part four of the canvas2d.js script (concatenated in lib.rs): the
-// context members and the two context interfaces.
-
-  // ----- The context -------------------------------------------------------
   function emitShadow(rec) {
     var s = rec.state;
     emit(rec, [OP.SET_SHADOW, s.shadowOffsetX, s.shadowOffsetY, s.shadowBlur].concat(s.shadowColor.rgba));
@@ -12,10 +5,6 @@
   function emitString(rec, code, prefix, s) {
     emit(rec, [code].concat(prefix, str(rec, s)));
   }
-  // Before a draw that paints with fill or stroke: send a gradient or
-  // pattern whose contents changed since the host last saw it.
-  // Clear the origin-clean flag here and on the host, which carries it on
-  // committed frames.
   function taint(rec) {
     if (rec.tainted) return;
     rec.tainted = true;
@@ -51,7 +40,6 @@
   }
   function styleValue(style) { return style.gradient || style.pattern || style.css; }
 
-  // CSS <length> for letterSpacing and wordSpacing: [serialized, px] or null.
   var LENGTH = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(px|em|rem|ex|ch|in|cm|mm|pt|pc|q|vw|vh|vmin|vmax)?$/i;
   var PX = { px: 1, 'in': 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, pt: 4 / 3, pc: 16 };
   function fontSizePx(font) {
@@ -85,7 +73,6 @@
   });
   fn('isContextLost', function isContextLost() { return record(this).lost; });
 
-  // State.
   fn('save', function save() {
     var rec = record(this);
     rec.stack.push(copyState(rec.state));
@@ -108,7 +95,6 @@
     emit(rec, [OP.RESET]);
   });
 
-  // Transforms.
   fn('scale', function scale(x, y) {
     var rec = record(this); needs(arguments, 2, 'scale');
     var v = [num(x), num(y)];
@@ -145,7 +131,6 @@
     sendTransform(rec);
   });
 
-  // Compositing, smoothing and filters.
   attr('globalAlpha', function() { return record(this).state.globalAlpha; }, function(v) {
     var rec = record(this), n = num(v);
     if (!isFinite(n) || n < 0 || n > 1) return;
@@ -186,7 +171,6 @@
     sendFilter(rec, payload);
   });
 
-  // Fill and stroke styles.
   attr('fillStyle', function() { return styleValue(record(this).state.fill); },
     function(v) { setStyle(record(this), false, v); });
   attr('strokeStyle', function() { return styleValue(record(this).state.stroke); },
@@ -222,7 +206,6 @@
     return object;
   });
 
-  // Shadows.
   ['shadowOffsetX', 'shadowOffsetY', 'shadowBlur'].forEach(function(name) {
     attr(name, function() { return record(this).state[name]; }, function(v) {
       var rec = record(this), n = num(v);
@@ -238,7 +221,6 @@
     emitShadow(rec);
   });
 
-  // Line styles.
   attr('lineWidth', function() { return record(this).state.lineWidth; }, function(v) {
     var rec = record(this), n = num(v);
     if (!isFinite(n) || n <= 0) return;
@@ -282,7 +264,6 @@
   });
   fn('getLineDash', function getLineDash() { return record(this).state.dash.slice(); });
 
-  // Text styles.
   attr('font', function() { return record(this).state.font; }, function(v) {
     var rec = record(this), font = native.Font(String(v));
     if (font === null) return;
@@ -314,14 +295,12 @@
     emitString(rec, OP.SET_LANG, [], s);
   });
 
-  // Paths.
   function pathOps(path) {
     var p = path !== null && typeof path === 'object' ? get(paths, path) : undefined;
     if (!p) throw new TypeError("parameter 1 is not of type 'Path2D'.");
     return p.ops;
   }
   function pathArgument(ops) { return ops ? [ops.length].concat(ops) : [-1]; }
-  // (path?, ...rest): the Path2D's ops or null, and the remaining arguments.
   function splitPath(args) {
     var first = args[0];
     if (first !== null && typeof first === 'object' && has(paths, first))
@@ -367,7 +346,6 @@
     needs(split[1], 1, 'drawFocusIfNeeded');
   });
 
-  // Rectangles.
   function rectOp(code, name, style) {
     fn(name, function(x, y, w, h) {
       var rec = record(this); needs(arguments, 4, name);
@@ -381,7 +359,6 @@
   rectOp(OP.STROKE_RECT, 'strokeRect', true);
   rectOp(OP.CLEAR_RECT, 'clearRect');
 
-  // Text.
   function textOp(code, name, stroke) {
     fn(name, function(text, x, y) {
       var rec = record(this); needs(arguments, 3, name);
@@ -403,7 +380,6 @@
     return object;
   });
 
-  // Images.
   fn('drawImage', function drawImage(image) {
     var rec = record(this), n = arguments.length;
     if (n !== 3 && n !== 5 && n !== 9)
@@ -430,7 +406,6 @@
     if (source.temp) rec.temp.push(source.id);
   });
 
-  // Pixel manipulation.
   fn('createImageData', function createImageData(a, b) {
     record(this); needs(arguments, 1, 'createImageData');
     if (arguments.length === 1 || has(imageData, a)) {
@@ -470,9 +445,6 @@
     flush(rec, Q.PUT_IMAGE_DATA, d.data, d.width, d.height, at[0], at[1], dirty);
   });
 
-  // ----- Interfaces over the shared members ---------------------------------
-  // OffscreenCanvasRenderingContext2D has no CanvasSettings or
-  // CanvasUserInterface members.
   var WINDOW_ONLY = { drawFocusIfNeeded: true };
   function install(ctor, windowContext) {
     O.keys(proto).forEach(function(name) {
@@ -487,7 +459,6 @@
   exposeInterface('OffscreenCanvasRenderingContext2D', OffscreenCanvasRenderingContext2D);
 
   function contextAttributes(options) {
-    // Browsers (and WPT) accept a primitive here as an empty dictionary.
     var o = options !== null && (typeof options === 'object' || typeof options === 'function') ? options : {};
     var alpha = o.alpha === undefined ? true : !!o.alpha;
     var colorSpace = o.colorSpace === undefined ? 'srgb' : enumValue(o.colorSpace, COLOR_SPACES, 'PredefinedColorSpace');
@@ -496,11 +467,7 @@
       desynchronized: o.desynchronized === undefined ? false : !!o.desynchronized,
       willReadFrequently: o.willReadFrequently === undefined ? false : !!o.willReadFrequently };
   }
-  // A context over a new host bitmap; null when the host refuses one.
-  // `placeholder`: the element an OffscreenCanvas from
-  // transferControlToOffscreen commits its frames to, or 0.
   function makeContext(ctor, canvas, ref, size, attributes, placeholder) {
-    // Flags: 1 opaque, 2 willReadFrequently (keeps the bitmap on the CPU).
     var flags = (attributes.alpha ? 0 : 1) | (attributes.willReadFrequently ? 2 : 0);
     var id = native.Create(ref, size[0], size[1], flags, placeholder || 0);
     if (id === null) return null;
@@ -515,20 +482,17 @@
     flush(rec, Q.RESIZE, width, height);
   }
 
-  // HTMLCanvasElement's 2D context, through the bridge dom/bootstrap.js made.
   if (isWindow) {
     var CanvasRenderingContext2D = function CanvasRenderingContext2D() { illegal(); };
     install(CanvasRenderingContext2D, true);
     exposeInterface('CanvasRenderingContext2D', CanvasRenderingContext2D);
     var elementContexts = new WeakMap();
-    // Element contexts by registry id, for device loss (R4).
     var byId = new Map(), Ref = globalThis.WeakRef;
     function lossEvent(context, type, cancelable) {
       var rec = get(records, context);
       return rec.canvas.dispatchEvent(new globalThis.Event(type, { cancelable: cancelable }));
     }
     Object.defineProperty(globalThis, '__canvas2dLoss', { configurable: true, value: function(lost, restored) {
-      // Comma-separated registry ids, from the host.
       function each(text, f) {
         if (!text) return;
         text.split(',').forEach(function(item) {
@@ -540,7 +504,6 @@
       each(lost, function(id, context, rec) {
         rec.lost = true;
         rec.state = defaultState(); rec.stack = []; rec.layerDepth = 0; rec.len = 0; rec.strs = []; rec.strLen = 0;
-        // Cancelling the event keeps the context lost.
         if (lossEvent(context, 'contextlost', true)) native.Restore(id);
       });
       each(restored, function(id, context, rec) {

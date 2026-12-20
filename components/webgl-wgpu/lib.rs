@@ -1,15 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! WebGL-over-wgpu adapter shell.
-//!
-//! This crate owns the first Servo-side texture contract for WebGL
-//! canvases rendered on the same `wgpu::Device` as the compositor.
-//! It also hosts the first W3 WebGL-shaped state slice and shader
-//! translation seam, while keeping broad WebGL conformance work out
-//! of this initial adapter.
-
 #![deny(unsafe_code)]
 
 mod shader;
@@ -32,27 +20,18 @@ const CANVAS_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
     .union(wgpu::TextureUsages::COPY_SRC)
     .union(wgpu::TextureUsages::COPY_DST);
 
-/// How the canvas alpha channel should be interpreted by the consumer.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum CanvasAlphaMode {
-    /// The canvas should be treated as opaque at composition time.
     Opaque,
-    /// Color channels are straight alpha.
     Straight,
-    /// Color channels are premultiplied by alpha.
     Premultiplied,
 }
 
-/// Construction options for a WebGL canvas texture.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct WebGlCanvasDescriptor {
     pub size: (u32, u32),
     pub format: wgpu::TextureFormat,
     pub alpha_mode: CanvasAlphaMode,
-    /// Whether to allocate a depth-stencil attachment alongside
-    /// the color texture. Mirrors `WebGlContextAttributes.depth`
-    /// — if `false`, `WebGlContext::set_depth_test_enabled(true)`
-    /// records `InvalidOperation`.
     pub depth: bool,
 }
 
@@ -82,7 +61,6 @@ impl WebGlCanvasDescriptor {
     }
 }
 
-/// Same-device canvas output consumable by netrender or Pelt.
 pub struct WebGlCanvasTexture {
     pub texture: wgpu::Texture,
     store: webgl::allocation::Texture,
@@ -94,7 +72,6 @@ pub struct WebGlCanvasTexture {
 }
 
 impl WebGlCanvasTexture {
-    /// Retain this image until the renderer retires its external view.
     pub fn staged_view(&self) -> StagedCanvasView {
         self.store.stage()
     }
@@ -105,7 +82,6 @@ impl WebGlCanvasTexture {
     }
 }
 
-/// Minimal owner for the WebGL default framebuffer texture.
 pub struct WebGlCanvas {
     device: WebGlDevice,
     queue: webgl::queue::DrawQueue,
@@ -114,7 +90,6 @@ pub struct WebGlCanvas {
     generation: u64,
     output: Option<WebGlCanvasTexture>,
     presented: Option<WebGlCanvasTexture>,
-    /// Optional depth/stencil attachment that mirrors `output` in size.
     depth: Option<CanvasDepthAttachment>,
 }
 
@@ -175,8 +150,6 @@ impl WebGlCanvas {
         })
     }
 
-    /// The drawing buffer of a live canvas. Use `live_texture` if the
-    /// context may be lost or a preceding resize failed.
     pub fn texture(&self) -> &WebGlCanvasTexture {
         self.live_texture().expect("live WebGL drawing buffer")
     }
@@ -193,9 +166,6 @@ impl WebGlCanvas {
         self.output = None;
     }
 
-    /// `true` when this canvas was built with `depth = true` and
-    /// therefore owns a depth-stencil attachment the context can
-    /// render against.
     pub fn has_depth(&self) -> bool {
         self.depth
             .as_ref()
@@ -224,8 +194,6 @@ impl WebGlCanvas {
             size: (width, height),
             ..self.descriptor
         };
-        // Do not charge two generations at once. Retain only the previous
-        // descriptor for a restore if either replacement allocation fails.
         self.release_attachments();
         let output = create_canvas_texture(&self.device, descriptor, self.generation + 1)?;
         if descriptor.depth || self.stencil {
@@ -411,8 +379,6 @@ mod tests {
             power_preference: wgpu::PowerPreference::LowPower,
             force_fallback_adapter: false,
             compatible_surface: None,
-            // Test device: report the adapter's real limits, not wgpu 30's
-            // privacy buckets.
             apply_limit_buckets: false,
         }))
         .expect("wgpu adapter");

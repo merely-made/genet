@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::webgl::framebuffers::FramebufferAttachment;
 
@@ -27,8 +24,6 @@ impl TextureSampling {
                 wgpu::CompareFunction::Never
             }
         });
-        // Legacy images have no additional mip levels. Leave native LOD
-        // unclamped so the hardware still distinguishes min from mag.
         let lod = if filterable_float || self.uses_mipmaps() {
             self.clamped_lod()
         } else {
@@ -264,8 +259,6 @@ fn resolve_depth_images(
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("WebGL project authoritative depth for sampling"),
     });
-    // Take a same-queue snapshot for this draw. Redefinition, uploads,
-    // clears and framebuffer draws all touch these native source images.
     for (mip, layers) in images.levels.into_iter().enumerate() {
         for (layer, source) in layers.into_iter().enumerate() {
             let source = depth_slice(source, wgpu::TextureAspect::DepthOnly);

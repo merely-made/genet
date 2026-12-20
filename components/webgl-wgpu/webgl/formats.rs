@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use webgl_api::PixelArrayKind;
 
@@ -382,7 +379,6 @@ impl FormatRow {
             return false;
         }
         if profile == Profile::WebGl2 && self.webgl2_only && self.is_expanded_packed() {
-            // Sized WebGL 2 copies require equal component precision.
             return false;
         }
         let present = |external| match external {

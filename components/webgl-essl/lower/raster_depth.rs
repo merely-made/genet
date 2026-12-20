@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use naga::{
     Arena, BinaryOperator, Binding, Block, BuiltIn, Expression, Handle, Literal, Module,
     ShaderStage, Span, Statement, TypeInner,
@@ -9,9 +5,6 @@ use naga::{
 
 use super::LoweringError;
 
-/// Convert ESSL `-w <= z <= w` to WebGPU `0 <= z <= w` on the
-/// raster entry point only. The caller-visible ESSL value and the
-/// transform feedback function must still see the original position.
 pub(super) fn map_clip_depth(module: &mut Module) -> Result<(), LoweringError> {
     for entry in module
         .entry_points
@@ -57,8 +50,6 @@ pub(super) fn map_clip_depth(module: &mut Module) -> Result<(), LoweringError> {
                 },
             )
         });
-        // Halve each term before adding so representable, near-limit
-        // positive clip coordinates don't overflow on the addition.
         let [half_z, half_w] = [z, w].map(|left| {
             push(
                 expressions,

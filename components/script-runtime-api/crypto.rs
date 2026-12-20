@@ -1,47 +1,23 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! `crypto.getRandomValues` / `crypto.randomUUID` over a host random source.
-//!
-//! Same shape as the other surfaces: one native sink reaching [`HostState`], plus
-//! a JS bootstrap. `crypto.subtle` is installed over this object by
-//! [`crate::subtle`], which draws key bytes from the same source.
-//!
-//! The default source is the operating system's CSPRNG through the `getrandom`
-//! crate on native targets. On wasm there is no default: the host installs the
-//! browser's own source with [`crate::Runtime::set_random_source`], and until it
-//! does `getRandomValues` throws `NotSupportedError` rather than return bytes
-//! that are not random. Nothing in this file generates randomness itself.
-
 use std::cell::RefCell;
 
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
 use crate::HostState;
 
-/// The host's cryptographically secure random source, backing
-/// `crypto.getRandomValues` and `crypto.randomUUID`. Install one with
-/// [`crate::Runtime::set_random_source`]; without it the built-in default runs.
 pub trait RandomSource {
-    /// Fill `buf` with unpredictable bytes.
     fn fill(&self, buf: &mut [u8]);
 }
 
-/// Fill `buf` from the platform default, or report that there is none.
 #[cfg(not(target_arch = "wasm32"))]
 fn default_fill(buf: &mut [u8]) -> bool {
     getrandom::fill(buf).is_ok()
 }
 
-/// No platform default on wasm: the host must install a source.
 #[cfg(target_arch = "wasm32")]
 fn default_fill(_buf: &mut [u8]) -> bool {
     false
 }
 
-/// Fill `buf` from the host's installed source, else the platform default.
-/// `false` when this host has neither.
 pub(crate) fn fill_random<E: ScriptEngine>(cx: &mut E::CallCx<'_>, buf: &mut [u8]) -> bool {
     let source = cx.host_data().and_then(|d| {
         d.downcast_ref::<RefCell<HostState>>()
@@ -56,9 +32,6 @@ pub(crate) fn fill_random<E: ScriptEngine>(cx: &mut E::CallCx<'_>, buf: &mut [u8
     }
 }
 
-/// `__crypto_random(n)` → `n` random bytes as a lossless binary string (each JS
-/// char code is one byte), the same convention the fetch sink uses, or `null`
-/// when no random source exists on this host.
 struct CryptoRandom;
 impl<E: ScriptEngine> NativeFn<E> for CryptoRandom {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -86,16 +59,12 @@ pub(crate) fn install_crypto_surface<E: ScriptEngine>(
     crate::subtle::install_subtle_surface(engine)
 }
 
-/// `Crypto` with `getRandomValues` (integer typed arrays only, 65536-byte cap)
-/// and `randomUUID` (a version 4 UUID). `subtle` is added by the subtle surface.
 const CRYPTO_BOOTSTRAP: &str = r#"
 (function() {
   var INTEGER_VIEWS = {
     Int8Array: 1, Uint8Array: 1, Uint8ClampedArray: 1, Int16Array: 1,
     Uint16Array: 1, Int32Array: 1, Uint32Array: 1, BigInt64Array: 1, BigUint64Array: 1
   };
-  // The intrinsic element type, which a subclass keeps and author code can't
-  // rename; `undefined` for a DataView or a non-view.
   var typedTag = Object.getOwnPropertyDescriptor(
     Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag).get;
   function randomBytes(n) {
@@ -127,8 +96,8 @@ const CRYPTO_BOOTSTRAP: &str = r#"
   for (var i = 0; i < 256; i++) { HEX[i] = (i + 0x100).toString(16).slice(1); }
   Crypto.prototype.randomUUID = function() {
     var b = randomBytes(16);
-    b[6] = (b[6] & 0x0f) | 0x40; // version 4
-    b[8] = (b[8] & 0x3f) | 0x80; // variant 1
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
     return HEX[b[0]] + HEX[b[1]] + HEX[b[2]] + HEX[b[3]] + '-' +
            HEX[b[4]] + HEX[b[5]] + '-' + HEX[b[6]] + HEX[b[7]] + '-' +
            HEX[b[8]] + HEX[b[9]] + '-' +

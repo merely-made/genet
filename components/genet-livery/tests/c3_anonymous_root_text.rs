@@ -1,22 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! C3 regression: text in a box that no element styled reaches emission with
-//! the initial `color`, which is the contextual system color `CanvasText`.
-//!
-//! A host-built DOM may hang text, or several elements, straight off the
-//! document. The anonymous box around that text has no parent style to
-//! inherit, so layout used `ComputedValues::default()`. Text shaping resolves
-//! the run color with `paint::resolve_color`, which expects a numeric color
-//! ("C3 resolves every paint color before emission") and panicked on
-//! `System(CanvasText)`. Graphshell web logged that message and then died with
-//! `RuntimeError: unreachable` the moment its Graph controls toggled in. The
-//! initial style an unstyled box takes now resolves its colors under the
-//! document's own palette and scheme, as the cascade does for a root element.
-
 use genet_livery::{Device, LiveryDocument, StyleSet};
 use genet_scripted_dom::ScriptedDom;
 use layout_dom_api::{LayoutDom, LayoutDomMut, LocalName, Namespace, QualName};
@@ -78,8 +59,6 @@ fn bare_text() -> ScriptedDom {
     dom
 }
 
-/// A document whose only content is a text node lays out without panicking,
-/// whether or not the host paints a lone anonymous inline.
 #[test]
 fn text_directly_under_the_document_does_not_reach_emission_unresolved() {
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
@@ -87,9 +66,6 @@ fn text_directly_under_the_document_does_not_reach_emission_unresolved() {
     }
 }
 
-/// Text beside unwrapped root elements sits in an anonymous box with no parent
-/// style. Its foreground is the host palette's `CanvasText` for the scheme in
-/// force, light or dark.
 #[test]
 fn text_beside_unwrapped_root_elements_takes_the_host_palette_foreground() {
     let light = ColorF::new(channel(0x10), channel(0x20), channel(0x30), 1.0);

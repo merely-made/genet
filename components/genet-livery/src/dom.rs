@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::{
     collections::{HashMap, HashSet},
     fmt,
@@ -14,7 +8,6 @@ use livery::selector::{
     AttrOperation, CaseSensitivity, Element, NamespaceConstraint, StatePseudoClass,
 };
 
-/// Host-supplied dynamic pseudo-class state for one document.
 pub struct InteractionStates<Id> {
     states: HashMap<Id, HashSet<StatePseudoClass>>,
     generation: u64,
@@ -71,7 +64,6 @@ where
     }
 }
 
-/// Stable identity and state storage used while matching one DOM.
 pub struct SelectorTree<'a, D: LayoutDom> {
     dom: &'a D,
     identities: HashMap<D::NodeId, Box<u64>>,
@@ -83,10 +75,6 @@ impl<'a, D: LayoutDom> SelectorTree<'a, D> {
         Self::for_roots(dom, states, &[dom.document()], true)
     }
 
-    /// Build selector identity storage only for restyle roots, their
-    /// descendants, ancestors, and sibling neighborhoods. Normal selector
-    /// matching cannot escape that closure without `:has`, which this lane does
-    /// not parse.
     pub(crate) fn for_roots(
         dom: &'a D,
         states: &'a InteractionStates<D::NodeId>,
@@ -100,9 +88,6 @@ impl<'a, D: LayoutDom> SelectorTree<'a, D> {
                 continue;
             }
             pending.extend(dom.dom_children(id));
-            // A shadow tree is not among its host's children, so a descent that
-            // only followed `dom_children` would mint no identity for anything
-            // inside it and every selector would silently skip that subtree.
             if let Some(shadow) = dom.shadow_root(id) {
                 pending.push(shadow);
             }
@@ -153,14 +138,10 @@ impl<'a, D: LayoutDom> SelectorTree<'a, D> {
     }
 }
 
-/// One step up the shadow-including tree: the parent, or — at the top of a
-/// shadow tree — the host, so the identity closure a restyle root needs covers
-/// the outer document too.
 fn ascend<D: LayoutDom>(dom: &D, id: D::NodeId) -> Option<D::NodeId> {
     dom.parent(id).or_else(|| dom.shadow_host(id))
 }
 
-/// A selector-facing element reference over a neutral Genet DOM.
 pub struct ElementRef<'tree, 'dom, D: LayoutDom> {
     tree: &'tree SelectorTree<'dom, D>,
     id: D::NodeId,
@@ -246,9 +227,6 @@ impl<D: LayoutDom> Element for ElementRef<'_, '_, D> {
         self.tree.element(host)
     }
 
-    /// The slot this element is assigned to (`::slotted()`'s jump), walked to
-    /// decide whether a `::slotted` rule from a shadow tree reaches a
-    /// light-DOM element.
     fn assigned_slot(&self) -> Option<Self> {
         let slot = self.dom().assigned_slot(self.id)?;
         self.tree.element(slot)
@@ -429,10 +407,6 @@ impl<D: LayoutDom> Element for ElementRef<'_, '_, D> {
         })
     }
 
-    /// `exportparts` on this host, read outer to inner: the name a part has
-    /// inside this host's shadow tree, given the `outer_name` it is exposed
-    /// under. Parsed per read; the attribute is short and only consulted while
-    /// a `::part()` selector is climbing shadow boundaries.
     fn imported_part(&self, outer_name: &str) -> Option<String> {
         self.attribute("", "exportparts")?
             .split(',')
@@ -446,8 +420,6 @@ impl<D: LayoutDom> Element for ElementRef<'_, '_, D> {
             })
     }
 
-    /// Whether this element carries part `name` in its `part` attribute — the
-    /// whitespace-separated token list `::part()` matches against.
     fn is_part(&self, name: &str) -> bool {
         self.attribute("", "part")
             .is_some_and(|parts| parts.split_ascii_whitespace().any(|part| part == name))
@@ -490,8 +462,6 @@ fn associated_with_form<D: LayoutDom>(
 ) -> bool {
     let owner = dom.form_control_form_owner(control);
     if owner.is_some() || native_validity {
-        // A supported native view also authoritatively reports no owner.
-        // Reconstructing from attributes would bypass first-ID lookup rules.
         return owner == Some(form);
     }
     let namespace = layout_dom_api::Namespace::from("");

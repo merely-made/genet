@@ -1,31 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The genet present core, independent of what it presents onto.
-//!
-//! Booting wgpu + a netrender [`Renderer`], configuring a surface, rasterizing
-//! a [`Scene`] into an offscreen texture, and acquiring a backbuffer are the
-//! same mechanics whether the target is a desktop window or a browser canvas.
-//! They live here so one implementation serves both; each host keeps its own
-//! scene composition and input routing.
-//!
-//! [`RenderCore::create_surface`] takes anything wgpu accepts as a surface
-//! target, so a winit `Arc<Window>` and an `HtmlCanvasElement` both work
-//! without this crate depending on either. `genet-winit-host` adds the winit
-//! event loop, wheel translation, and the AccessKit bridge on top.
-//!
-//! Per-frame shape a host follows:
-//!
-//! ```text
-//! let (_tex, view) = core.rasterize(&scene, w, h, clear);   // one per layer
-//! let Some(frame)  = surface.acquire(&core) else { return }; // skip if outdated
-//! let target = frame.texture.create_view(&Default::default());
-//! core.renderer().compose_external_texture(&view, &target, surface.format(), w, h, placement);
-//! core.queue().present(frame);
-//! ```
-
-// Without classic Vello every RenderCore method begins unreachable on purpose.
 #![cfg_attr(not(feature = "classic-vello"), allow(unreachable_code, unused_variables))]
 
 use netrender::{ColorLoad, NetrenderOptions, Renderer, Scene};
@@ -34,8 +6,6 @@ pub mod webgl;
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-canvas2d"))]
 pub mod canvas2d;
 
-/// External texture keys for canvases (WebGL and GPU 2D), unique for the
-/// process so a key never names a previous device's texture.
 #[cfg(all(
     not(target_arch = "wasm32"),
     any(feature = "native-webgl", feature = "native-canvas2d")
@@ -86,13 +56,10 @@ pub use recovery::{
     ReplacementExpiry, ReplacementFactory, ReplacementFuture, SharedRenderCore,
 };
 
-/// A rendering refusal on the actual host device. Provider errors do not
-/// imply device loss; only the installed monitor can authorize recovery.
 #[derive(Clone, Debug)]
 pub enum RasterizeFailure {
     DeviceLost(DeviceLossNotice),
     ProviderError(Arc<netrender::VelloError>),
-    /// The frame source refused to produce a scene before GPU submission.
     SourceError(String),
 }
 impl std::fmt::Display for RasterizeFailure {
@@ -118,7 +85,6 @@ struct ScopedRasterResult {
 pub enum SurfaceAcquire {
     Frame(wgpu::SurfaceTexture),
     SurfaceLost,
-    /// The outdated surface was reconfigured on the same device; retry acquisition later.
     Reconfigured,
     Unavailable { reason: String },
     DeviceLost(DeviceLossNotice),
@@ -138,7 +104,6 @@ struct CoreBootRecipe {
 fn webgl_optional_features() -> wgpu::Features {
     #[cfg(all(not(target_arch = "wasm32"), feature = "native-webgl"))]
     {
-        // WebGL 2 requires this float depth/stencil format, optional in wgpu.
         webgl_wgpu::extension_device_features() | wgpu::Features::DEPTH32FLOAT_STENCIL8
     }
     #[cfg(not(all(not(target_arch = "wasm32"), feature = "native-webgl")))]
@@ -185,27 +150,15 @@ impl netrender::Compositor for CaptureMasterCompositor {
     }
 }
 
-/// One tightly packed RGBA8 frame read back from the shared render device.
-///
-/// The host decides whether to encode, digest, or compare the bytes. Keeping the
-/// staging-buffer mechanics here lets native windows, browser canvases, and
-/// product receipt runners use the same device-level operation.
 pub struct RgbaFrame {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
 }
 
-/// An owned RGBA copy whose mapping is completed on later host turns.
-///
-/// Polling never waits for the GPU, so a shared render device can keep servicing
-/// native window events and presentations while this capture is outstanding.
-/// The copy is queued when this value is created; later draws cannot replace
-/// the pixels it returns. A host owns its scheduling and deadline.
 pub use readback::{PendingRgbaReadback, ReadbackFailure};
 
 impl RgbaFrame {
-    /// A stable, order-sensitive FNV-1a digest of the frame bytes.
     pub fn digest(&self) -> u64 {
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
         for byte in &self.rgba {
@@ -215,10 +168,6 @@ impl RgbaFrame {
         hash
     }
 
-    /// Whether every pixel is fully transparent.
-    ///
-    /// Opaque black is valid content, so it must not be treated as a failed
-    /// receipt merely because every RGB channel is zero.
     pub fn is_blank(&self) -> bool {
         self.rgba.chunks_exact(4).all(|pixel| pixel[3] == 0)
     }
@@ -296,8 +245,6 @@ mod pending_readback_tests {
 
     #[test]
     fn pending_capture_keeps_original_rows_while_shared_device_draws_again() {
-        // This is an actual adapter test. A boot failure must fail the gate,
-        // rather than turn absent GPU evidence into a successful test result.
         let core = RenderCore::boot(NetrenderOptions {
             tile_cache_size: Some(4),
             ..Default::default()
@@ -308,7 +255,7 @@ mod pending_readback_tests {
             "pending readback adapter: {} ({:?}, {:?})",
             adapter.name, adapter.backend, adapter.device_type
         );
-        let (width, height) = (67, 3); // Both row padding and multiple rows.
+        let (width, height) = (67, 3);
         let texture = core.device().create_texture(&wgpu::TextureDescriptor {
             label: Some("pending RGBA readback regression"),
             size: wgpu::Extent3d {
@@ -327,7 +274,6 @@ mod pending_readback_tests {
         let mut first = core.start_rgba8_readback(&texture, width, height).unwrap();
         write(&core, &texture, width, height, [32, 48, 32, 255]);
         let mut second = core.start_rgba8_readback(&texture, width, height).unwrap();
-        // Reversing collection order must not alias the first capture's pixels.
         let second_frame = collect(&mut second);
         let first_frame = collect(&mut first);
         assert_eq!(
@@ -344,7 +290,6 @@ mod pending_readback_tests {
             first.poll(),
             Some(Err(ReadbackFailure::AlreadyCollected))
         ));
-        // A cancelled receiver must not make a later map callback panic.
         let cancelled = core.start_rgba8_readback(&texture, width, height).unwrap();
         drop(cancelled);
         let frame = core.read_rgba8_texture(&texture, width, height).unwrap();
@@ -474,14 +419,8 @@ mod boot_feature_tests {
     }
 }
 
-/// The shared present core: one wgpu device + netrender [`Renderer`], booted once
-/// and shared across **every** surface. Per-target [`WindowSurface`]s are created
-/// from it via [`create_surface`](Self::create_surface), so N surfaces present
-/// through one device — a node texture rasterized once can be sampled into any
-/// surface's swapchain without re-rendering. (Multi-window: one device, N surfaces.)
 pub struct RenderCore {
     renderer: Renderer,
-    /// Present only in builds without classic Vello, where no core can exist.
     #[cfg(not(feature = "classic-vello"))]
     unavailable: Unavailable,
     loss: Arc<DeviceLossMonitor>,
@@ -493,12 +432,6 @@ pub struct RenderCore {
     browser_frame_gate: Arc<browser_frame::FrameGate>,
 }
 
-/// A browser artifact that presents only through Netrender's WebGL2 backend
-/// leaves classic Vello out of its build (2026-10-15, the Graphshell viewer's
-/// WebGL2 bundle). Its boot refuses, so no `RenderCore` exists and every method
-/// below begins unreachable; the linker then drops the classic raster, wgpu
-/// boot and composition code those methods reach. Off wasm the feature is
-/// required, since a native host has no other renderer.
 #[cfg(all(not(feature = "classic-vello"), not(target_arch = "wasm32")))]
 compile_error!("genet-render-host without `classic-vello` is only for wasm viewer artifacts that never boot classic Vello");
 
@@ -515,19 +448,10 @@ impl RenderCore {
         match self.unavailable {}
     }
 
-    /// Boot wgpu + a netrender [`Renderer`] (native blocking). The device is shared;
-    /// create per-target surfaces with [`create_surface`](Self::create_surface). On
-    /// wasm the WebGPU device request is async, so use [`boot_async`](Self::boot_async).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn boot(options: NetrenderOptions) -> Result<Self, String> {
         #[cfg(not(feature = "classic-vello"))]
         return Err(CLASSIC_UNAVAILABLE.into());
-        // `options.backends` lets a host force a backend (e.g. D3D12 for same-API
-        // system-WebView import); `None` honors `WGPU_BACKEND`, else all available.
-        // Limit bucketing and optional features are host calls that ride on
-        // TenantNeeds, so boot through the shared path even with no tenant:
-        // the plain `boot`/`boot_with` pair takes TenantNeeds::default() and
-        // would drop whatever the host decided.
         let needs = netrender::TenantNeeds {
             apply_limit_buckets: options.apply_limit_buckets,
             optional_features: options.optional_features | webgl_optional_features(),
@@ -536,9 +460,6 @@ impl RenderCore {
         let handles = netrender::boot_shared(
             options
                 .backends
-                // None means honour WGPU_BACKEND, then everything available.
-                // Backends::all() alone would silently drop the env override
-                // that the plain boot path applies.
                 .or_else(wgpu::Backends::from_env)
                 .unwrap_or_else(wgpu::Backends::all),
             None,
@@ -548,8 +469,6 @@ impl RenderCore {
         Self::from_handles(handles, options)
     }
 
-    /// Async boot: awaits netrender's `boot_async`. The only boot path on wasm
-    /// (WebGPU device acquisition is asynchronous); works on every target.
     pub async fn boot_async(options: NetrenderOptions) -> Result<Self, String> {
         #[cfg(not(feature = "classic-vello"))]
         return Err(CLASSIC_UNAVAILABLE.into());
@@ -561,9 +480,6 @@ impl RenderCore {
         let handles = netrender::boot_async_shared(
             options
                 .backends
-                // None means honour WGPU_BACKEND, then everything available.
-                // Backends::all() alone would silently drop the env override
-                // that the plain boot path applies.
                 .or_else(wgpu::Backends::from_env)
                 .unwrap_or_else(wgpu::Backends::all),
             None,
@@ -574,11 +490,6 @@ impl RenderCore {
         Self::from_handles(handles, options)
     }
 
-    /// Adopt one host-owned device, including any native import extensions
-    /// provisioned before renderer construction. Every attached surface and
-    /// producer must share these handles. A host with native producers must
-    /// supply equivalent requirements on recovery, or refuse automatic device
-    /// replacement while those producers remain registered.
     pub fn from_wgpu_handles(
         handles: netrender::WgpuHandles,
         options: NetrenderOptions,
@@ -665,14 +576,6 @@ impl RenderCore {
         }
     }
 
-    /// Create + configure a swapchain surface for `target` at `(width, height)`,
-    /// sharing this core's device. Prefers a non-sRGB format, else the first
-    /// advertised. The surface is created from the core's retained wgpu instance,
-    /// so every surface draws through the one device.
-    ///
-    /// `target` is anything wgpu turns into a surface target: a winit
-    /// `Arc<Window>`, or `wgpu::SurfaceTarget::Canvas(HtmlCanvasElement)` in a
-    /// browser. That is the whole of what used to tie this to a windowing library.
     pub fn create_surface(
         &self,
         target: impl Into<wgpu::SurfaceTarget<'static>>,
@@ -687,9 +590,6 @@ impl RenderCore {
         self.create_surface_with_transparency(target, width, height, false)
     }
 
-    /// Explicit diagnostic request for actual WebGPU surface readback.
-    /// COPY_SRC is configured later inside the frame owner's scopes; advertised
-    /// RENDER_ATTACHMENT-only caps are recorded, never relabeled as COPY_SRC.
     #[cfg(all(target_arch = "wasm32", feature = "browser-surface-readback-diagnostics"))]
     pub fn create_surface_for_readback_diagnostics(
         &self, target:impl Into<wgpu::SurfaceTarget<'static>>,width:u32,height:u32,
@@ -707,13 +607,6 @@ impl RenderCore {
         Ok(surface)
     }
 
-    /// Create and configure a presentation surface, requiring composited alpha
-    /// when `transparent` is true.
-    ///
-    /// Ordinary browser canvases and native windows stay on the historical
-    /// opaque path. An app-drawn native frame with transparent shadow margins
-    /// opts in explicitly, so a backend that cannot composite alpha fails at
-    /// surface creation instead of presenting black margins as a false shadow.
     pub fn create_surface_with_transparency(
         &self,
         target: impl Into<wgpu::SurfaceTarget<'static>>,
@@ -735,13 +628,6 @@ impl RenderCore {
         if caps.formats.is_empty() || caps.alpha_modes.is_empty() {
             return Err("adapter offers no compatible surface format or alpha mode".into());
         }
-        // Prefer the NON-srgb surface format. The vello rasterizer writes
-        // display-referred (sRGB-encoded) bytes into the Rgba8Unorm layer
-        // textures and the compose pass samples them raw, so an sRGB
-        // backbuffer re-encodes and washes everything out (verified against
-        // the genet_web_smoke browser receipt, whose canvas surface is
-        // non-srgb and renders the same scene correctly; woodshed-genet on
-        // the old srgb pick showed the double-encode wash, 2026-07-05).
         let format = caps
             .formats
             .iter()
@@ -771,8 +657,6 @@ impl RenderCore {
             width: width.max(1),
             height: height.max(1),
             present_mode: wgpu::PresentMode::Fifo,
-            // wgpu 30 made surface color space explicit. `Auto` keeps the
-            // pre-30 behavior of letting the platform pick.
             color_space: wgpu::SurfaceColorSpace::Auto,
             desired_maximum_frame_latency: 2,
             alpha_mode,
@@ -794,8 +678,6 @@ impl RenderCore {
         })
     }
 
-    /// The netrender renderer — call `compose_external_texture` (and friends) on
-    /// it to composite rasterized layers onto a surface's backbuffer.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn renderer(&self) -> &Renderer {
         #[cfg(not(feature = "classic-vello"))]
@@ -803,9 +685,6 @@ impl RenderCore {
         &self.renderer
     }
 
-    /// Retire one keyed surface's retained tile state after its content source
-    /// is replaced in place. The next [`rasterize_for`](Self::rasterize_for)
-    /// call rebuilds the surface from the complete current scene.
     pub fn invalidate_surface(&self, surface: u64) -> bool {
         #[cfg(not(feature = "classic-vello"))]
         self.unavailable();
@@ -814,25 +693,18 @@ impl RenderCore {
         self.renderer.invalidate_surface_tiles(surface)
     }
 
-    /// The shared wgpu device backing the renderer.
     pub fn device(&self) -> &wgpu::Device {
         #[cfg(not(feature = "classic-vello"))]
         self.unavailable();
         &self.renderer.wgpu_device.core.device
     }
 
-    /// The shared wgpu queue (e.g. for external-texture import).
     pub fn queue(&self) -> &wgpu::Queue {
         #[cfg(not(feature = "classic-vello"))]
         self.unavailable();
         &self.renderer.wgpu_device.core.queue
     }
 
-    /// Read a `COPY_SRC` RGBA8 texture into tightly packed host memory.
-    ///
-    /// Swapchain textures are intentionally not assumed to be copyable. A host
-    /// that needs a receipt composes its final frame into an owned RGBA8 target,
-    /// calls this method, then presents that same target.
     pub fn read_rgba8_texture(
         &self,
         texture: &wgpu::Texture,
@@ -842,16 +714,11 @@ impl RenderCore {
         #[cfg(not(feature = "classic-vello"))]
         self.unavailable();
         let mut pending = self.start_rgba8_readback(texture, width, height)?;
-        // Compatibility for offscreen/CLI callers. Event-loop hosts should use
-        // start_rgba8_readback and poll it on later turns instead of waiting.
         pending
             .wait_for_completion()
             .map_err(|error| error.to_string())
     }
 
-    /// Queue an RGBA8 copy and mapping without waiting for GPU completion.
-    /// Native event-loop hosts must use this path: blocking after presentation
-    /// can prevent the platform from servicing other windows on the same device.
     pub fn start_rgba8_readback(
         &self,
         texture: &wgpu::Texture,
@@ -911,7 +778,6 @@ impl RenderCore {
         buffer
             .slice(..)
             .map_async(wgpu::MapMode::Read, move |result| {
-                // Cancellation drops the receiver; a late callback is harmless.
                 let _ = send.send(result);
             });
         Ok(PendingRgbaReadback::new(
@@ -926,10 +792,6 @@ impl RenderCore {
         ))
     }
 
-    /// Rasterize `scene` into a fresh `(w, h)` `Rgba8Unorm` texture, cleared to
-    /// `clear`. Returns the texture with its view; keep the texture alive until
-    /// the composite pass has sampled the view. Device-only, so any surface's frame
-    /// can composite the result.
     pub fn rasterize(
         &self,
         scene: &Scene,
@@ -942,13 +804,6 @@ impl RenderCore {
         self.rasterize_scaled(scene, w, h, clear, 1.0)
     }
 
-    /// Like [`rasterize`](Self::rasterize) but with a per-SURFACE tile cache:
-    /// `surface` names one retained surface (a shell partition, a canvas, one
-    /// content card) with any stable host-chosen id. A host that rasterizes
-    /// several surfaces through one core MUST key them — through the unkeyed
-    /// entry each render diffs its scene against whichever surface rendered
-    /// last, so every tile is dirty on every call (P4, shell paint plan
-    /// 2026-07-03: 234/234 tiles rebuilt per settled frame).
     pub fn rasterize_for(
         &self,
         surface: u64,
@@ -962,8 +817,6 @@ impl RenderCore {
         self.rasterize_scaled_for(surface, scene, w, h, clear, 1.0)
     }
 
-    /// [`rasterize_scaled`](Self::rasterize_scaled) with a per-surface tile
-    /// cache — see [`rasterize_for`](Self::rasterize_for).
     pub fn rasterize_scaled_for(
         &self,
         surface: u64,
@@ -984,9 +837,6 @@ impl RenderCore {
         (tex, view)
     }
 
-    /// Checked host drawing keeps provider refusals distinct from an actual
-    /// device loss. Creation/submission participates in loss admission, and
-    /// the monitor is checked again before any output is returned.
     pub fn try_rasterize_scaled_for(
         &self,
         surface: u64,
@@ -1011,8 +861,6 @@ impl RenderCore {
         self.rasterize_scaled_for_admitted(surface, scene, w, h, clear, scale, || {})
     }
 
-    // Hooks are private per-call seams. Production passes no-ops; no mutable
-    // global injection state exists.
     #[allow(clippy::too_many_arguments)]
     fn rasterize_scaled_for_admitted(
         &self,
@@ -1042,10 +890,6 @@ impl RenderCore {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            // WebGPU scope results and current-frame quality completion are
-            // asynchronous. This existing synchronous API does not qualify
-            // either; an async host seam remains open. Do not block JS or
-            // drop a promise and claim native completion guarantees here.
             let _renderer_access = self.try_renderer()?;
             let _operation = self
                 .loss
@@ -1068,9 +912,6 @@ impl RenderCore {
         }
     }
 
-    /// Native target creation and checked raster submission are covered by
-    /// device error scopes. This does not scope host composition, presentation,
-    /// producer upload/staging, or browser asynchronous validation.
     #[cfg(not(target_arch = "wasm32"))]
     #[allow(clippy::too_many_arguments)]
     fn rasterize_scaled_for_scoped(
@@ -1099,7 +940,6 @@ impl RenderCore {
             },
         };
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        // wgpu 30 scopes are thread-local and must pop in reverse order.
         let out_of_memory = self
             .device()
             .push_error_scope(wgpu::ErrorFilter::OutOfMemory);
@@ -1113,8 +953,6 @@ impl RenderCore {
             if let Some(loss) = self.device_failure() {
                 return Err(RasterizeFailure::DeviceLost(loss));
             }
-            // Regression destroys a device after the final check, then lets
-            // the actual renderer touch its buffers inside these real scopes.
             before_renderer();
             self.renderer
                 .render_vello_scaled_for_checked(surface, scene, &view, clear, scale)
@@ -1128,8 +966,6 @@ impl RenderCore {
             use std::future::Future as _;
             let mut future = Box::pin(scope.pop());
             let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-            // Native wgpu-core currently returns ready(scope.error). A future
-            // backend that returns Pending is a typed refusal, never success.
             match future.as_mut().poll(&mut context) {
                 std::task::Poll::Ready(Some(error)) => {
                     if scoped_error.is_none() {
@@ -1173,9 +1009,6 @@ impl RenderCore {
         }
     }
 
-    // An API-error-free submission is not yet a qualified Classic frame.
-    // Observe its shader counters while scopes/admission still protect the
-    // request. Native queue waits are finite; WebGPU must use an async seam.
     #[cfg(not(target_arch = "wasm32"))]
     fn native_raster_unavailable(description: impl Into<String>) -> RasterizeFailure {
         let description = description.into();
@@ -1236,17 +1069,10 @@ impl RenderCore {
                     "native Classic quality completion failed: {error}"
                 )));
             }
-            // A queue completion may precede delivery of a mapping callback.
-            // Yield before observing again; the shared deadline bounds retries.
             std::thread::yield_now();
         }
     }
 
-    /// Like [`rasterize`](Self::rasterize) but for a scene laid out in **logical**
-    /// (DIP) coordinates: the texture is the physical `(w, h)` and `scale` is the
-    /// device-pixel-ratio, so the logical scene is rasterized crisply at physical
-    /// resolution (the scene's viewport must be `(w/scale, h/scale)`). The
-    /// device-pixel-ratio path for HiDPI content tiles. (Auto-DPI D2.)
     pub fn rasterize_scaled(
         &self,
         scene: &Scene,
@@ -1266,13 +1092,6 @@ impl RenderCore {
         (tex, view)
     }
 
-    /// Submit unkeyed scene rasterization into a reusable target from this
-    /// core's [`scene_target`](Self::scene_target) factory. The host owns the
-    /// target's lifetime and orders any sampling/readback on the same queue.
-    /// This submits work with the same completion semantics as rasterize_scaled.
-    ///
-    /// # Errors
-    /// Returns a reported device loss or a Classic Vello submission error.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn rasterize_scaled_into(
         &self,
@@ -1294,13 +1113,6 @@ impl RenderCore {
         Ok(())
     }
 
-    /// Rasterize a logical-coordinate scene with caller-owned same-device
-    /// textures inserted at their emitted scene-operation boundaries.
-    ///
-    /// The current NetRender contract does not reconstruct ancestor transforms,
-    /// clips, or opacity groups around an external producer. It is exact for
-    /// plain canvases among opaque scene operations; richer stacking requires a
-    /// renderer contract extension.
     pub fn rasterize_scaled_with_external_textures(
         &self,
         scene: &Scene,
@@ -1348,8 +1160,6 @@ impl RenderCore {
         (texture, view)
     }
 
-    /// Allocate a same-device RGBA8 target for scene rasterization, sampling,
-    /// or readback. Width and height must be positive.
     pub fn scene_target(&self, w: u32, h: u32) -> (wgpu::Texture, wgpu::TextureView) {
         #[cfg(not(feature = "classic-vello"))]
         self.unavailable();
@@ -1379,10 +1189,6 @@ impl RenderCore {
         (tex, view)
     }
 
-    /// P3 raster attribution (shell paint plan 2026-07-03): surface the
-    /// rasterizer's per-phase spans + dirty-tile count per render call, so a
-    /// frame's raster cost decomposes without a debugger. Debug level; an idle
-    /// app renders no frames, so there is no idle log cost.
     fn log_raster_spans(&self, w: u32, h: u32) {
         #[cfg(not(feature = "classic-vello"))]
         self.unavailable();
@@ -1406,10 +1212,6 @@ impl RenderCore {
     }
 }
 
-/// One target's swapchain surface + its configuration, created from a shared
-/// [`RenderCore`]. Per-target; the device behind it is the core's, so the methods
-/// that touch the device ([`resize`](Self::resize) / [`acquire`](Self::acquire))
-/// take the `&RenderCore` back. (One device, N surfaces.)
 pub struct WindowSurface {
     surface: wgpu::Surface<'static>,
     surface_config: wgpu::SurfaceConfiguration,
@@ -1420,8 +1222,6 @@ pub struct WindowSurface {
 }
 
 impl WindowSurface {
-    /// Run inside phase1 owner's synchronous closure BEFORE snapshotting the
-    /// host surface configuration stamp. Never configure this request unscoped.
     #[cfg(all(target_arch = "wasm32", feature = "browser-surface-readback-diagnostics"))]
     pub fn prepare_readback_diagnostics(
         &self, core:&RenderCore, commands:&BrowserFrameCommands<'_>,
@@ -1437,13 +1237,10 @@ impl WindowSurface {
         Ok(SurfaceCapturePreparation::new(configuration,did_configure))
     }
 
-    /// The surface's texture format (pass to `compose_external_texture`).
     pub fn format(&self) -> wgpu::TextureFormat {
         self.surface_config.format
     }
 
-    /// Reconfigure the surface for a new size (clamped to ≥ 1), via the shared
-    /// core's device.
     pub fn resize(&mut self, core: &RenderCore, width: u32, height: u32) {
         if core.device_failure().is_some() {
             return;
@@ -1458,10 +1255,6 @@ impl WindowSurface {
         self.surface.configure(core.device(), &self.surface_config);
     }
 
-    /// Acquire this target's backbuffer for the frame. Returns `None` (and
-    /// reconfigures via the shared core's device) when the surface is outdated /
-    /// lost or otherwise unavailable, so the caller simply skips the frame. Stays
-    /// non-blocking so a slow window never stalls another on the shared loop.
     pub fn acquire(&self, core: &RenderCore) -> Option<wgpu::SurfaceTexture> {
         match self.acquire_status(core) {
             SurfaceAcquire::Frame(frame) => Some(frame),
@@ -1583,9 +1376,6 @@ mod admitted_raster_tests {
             }),
         );
         let generation = core.generation();
-        // All GPU/readback work after boot shares one finite deadline. Large
-        // coordinates remain a four-command CPU path and a 32x24 target;
-        // the actual estimate must refuse before allocating curve scratch.
         let deadline = Instant::now() + Duration::from_secs(5);
         fn pixels(core: &RenderCore, texture: &wgpu::Texture, deadline: Instant) -> RgbaFrame {
             let mut pending = core.start_rgba8_readback(texture, 32, 24).unwrap();
@@ -1668,8 +1458,6 @@ mod admitted_raster_tests {
             .unwrap();
         assert_eq!(pixels(&core, &after_texture, deadline).rgba, baseline.rgba);
 
-        // Also verify the shared-cache checked API's actual take/put store.
-        // A propagated error must restore tile scenes before releasing locks.
         let (shared_texture, shared_view) = core.scene_target(32, 24);
         let shared_error = core
             .renderer()
@@ -1801,9 +1589,6 @@ mod admitted_raster_tests {
             unreachable!()
         };
         shape.stroke.as_mut().unwrap().cap = netrender::scene::SceneStrokeCap::Round;
-        // Its conservative estimate is admitted, but the current shader cap
-        // requires more than 65,536 arc segments at 1/256 device-pixel error.
-        // A preflight CurveEstimateLimit is not this regression's success.
         match core.try_rasterize_scaled_for(
             0x726f_756e_6463,
             &scene,

@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -53,7 +50,6 @@ pub(crate) struct ShapeInput {
     pub(super) quantize: bool,
 }
 
-// The same normalized values feed owned keys and borrowed validation.
 enum PropertyRef<'a> {
     Value(Property),
     Family(&'a CssFontFamily),
@@ -372,8 +368,6 @@ pub(super) enum GeometryEvent {
 }
 
 impl PreparedInlineGroup {
-    // Keep in sync with every intrinsic-dependent input in properties. Empty
-    // events make materialized geometry identical for the three requests.
     pub(crate) fn can_share_eager_key(&self, root: &ComputedValues) -> bool {
         if !self.events.is_empty() {
             return false;
@@ -470,9 +464,6 @@ impl PreparedInlineGroup {
         result
     }
 
-    /// Simple sideways text can use Parley's horizontal glyph metrics in
-    /// logical coordinates. Atomic boxes and mixed upright runs need their
-    /// own vertical measurements.
     pub(crate) fn supports_vertical_text(&self) -> bool {
         self.vertical_text
     }
@@ -487,8 +478,6 @@ impl PreparedInlineGroup {
         })
     }
 
-    /// Only admit a speculative key when every inserted atom exists and all
-    /// geometry contributing to it is independent of the eventual query width.
     pub(crate) fn ready<Id, F: FragmentLookup<Id>>(&self, fragments: &F) -> bool {
         fn independent(value: livery::values::LengthPercentage) -> bool {
             use livery::values::LengthPercentage as L;

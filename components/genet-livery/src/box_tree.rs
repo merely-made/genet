@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Livery computed-value and DOM adapter for Buckram's CSS box generator.
-//!
-//! Livery resolves computed values into box-generation input. Buckram owns
-//! suppression, flattening, anonymous fixup, inline splitting, roles,
-//! provenance, and tree relationships.
-
 use std::{hash::Hash, ops::Deref};
 
 use buckram::{
@@ -28,7 +16,6 @@ use livery::{
 
 use crate::{StylePlane, transform_context::TransformContextFacts};
 
-/// Livery-generated, Buckram-normalized CSS boxes.
 #[derive(Clone, Debug)]
 pub(crate) struct GeneratedBoxTree<Id> {
     tree: CssBoxTree<Id>,
@@ -46,7 +33,6 @@ impl<Id> GeneratedBoxTree<Id>
 where
     Id: Copy + Eq + Hash,
 {
-    /// Resolve the host DOM into Buckram box-generation input.
     pub(crate) fn from_dom<D>(dom: &D, styles: &StylePlane<Id>) -> Self
     where
         D: LayoutDom<NodeId = Id>,
@@ -79,8 +65,6 @@ where
         Self { tree }
     }
 
-    /// The box-generation input `from_dom` gives `node` as a child of the
-    /// generating element `parent`.
     pub(crate) fn child_input<D>(
         dom: &D,
         styles: &StylePlane<Id>,
@@ -108,8 +92,6 @@ where
         output.is_empty().then_some(input)
     }
 
-    /// Take the previous tree's identities before formatting, so fragments
-    /// formatted from this tree need no later box remap.
     pub(crate) fn reconcile_identifiers(
         &mut self,
         previous: &CssBoxTree<Id>,
@@ -118,7 +100,6 @@ where
     }
 }
 
-/// Grow the stack on demand for deeply nested documents.
 fn collect<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -173,13 +154,7 @@ fn collect_on_this_stack<D>(
         NodeKind::Element => {
             let computed = styles.get(node).unwrap_or(default_style);
             let mut children = Vec::new();
-            // Livery renders the iframe's browsing context and the canvas
-            // bitmap as replaced content. Fallback stays in the DOM and
-            // must not split the inline box or contribute its dimensions.
             if !has_embedded_replacement(dom, node) {
-                // `display: contents` does not become the formatting
-                // parent of its children; flex/grid blockification
-                // still comes from the nearest generated parent box.
                 let child_formatting_parent = (computed.display != ComputedDisplay::Contents)
                     .then_some(computed)
                     .or(formatting_parent);
@@ -279,7 +254,6 @@ fn generated_text_input<D>(
     };
     if styles.generated_image(owner, pseudo).is_some() && image_pseudo_supported(dom, styles, owner)
     {
-        // css-content-3 1.2: a lone image makes the pseudo a replaced element.
         children.push(
             BoxTreeInput::new(
                 BoxOrigin::Pseudo { owner, pseudo },
@@ -295,16 +269,12 @@ fn generated_text_input<D>(
         );
         return;
     }
-    // The pseudo retains its own provenance. It is not inserted into the DOM,
-    // and its text is resolved by the same style-plane consumer as AccName.
     let origin = BoxOrigin::Pseudo { owner, pseudo };
     let text = BoxTreeInput::text(origin, flow_axes(style), false, false);
     if matches!(
         style.position,
         ComputedPosition::Absolute | ComputedPosition::Fixed
     ) {
-        // An out-of-flow pseudo needs a principal box for its own border and
-        // insets. Keep the generated text inside it with its pseudo provenance.
         children.push(BoxTreeInput::new(
             origin,
             display_role(style.display, false),
@@ -318,10 +288,6 @@ fn generated_text_input<D>(
     }
 }
 
-/// A generated image rides the atomic-inline lane, which supports an owner
-/// that lays its inline content out as an ordinary block or inline: not one
-/// inside an inline-block or inline-table, and not a table part or flex/grid
-/// container. Other owners generate no image (the pseudo stays empty text).
 fn image_pseudo_supported<D>(dom: &D, styles: &StylePlane<D::NodeId>, owner: D::NodeId) -> bool
 where
     D: LayoutDom,
@@ -348,10 +314,6 @@ where
     }) && std::iter::successors(Some(owner), |id| dom.parent(*id)).all(plain)
 }
 
-/// CSS 2.1 17.2.1 and css-display-3: a replaced element cannot become an
-/// internal table box. `display: table-cell` on an `<img>` is treated as
-/// `inline`, and the anonymous cell is generated around the element and its
-/// surrounding whitespace exactly as if it had been inline all along.
 fn display_role(display: ComputedDisplay, replaced: bool) -> DisplayRole {
     let normal = |outside, inside| DisplayRole {
         generation: BoxGeneration::Normal,
@@ -400,7 +362,6 @@ fn display_role(display: ComputedDisplay, replaced: bool) -> DisplayRole {
             normal(Some(DisplayOutside::Inline), Some(DisplayInside::Table))
         },
         _ if replaced && is_internal_table_display(display) => {
-            // The same role a replaced `display: inline` element takes.
             normal(Some(DisplayOutside::Inline), Some(DisplayInside::FlowRoot))
         },
         ComputedDisplay::TableRowGroup => internal(InternalTableRole::RowGroup),
@@ -414,9 +375,6 @@ fn display_role(display: ComputedDisplay, replaced: bool) -> DisplayRole {
     }
 }
 
-/// The internal table display values. A replaced element cannot take any
-/// of them (CSS 2.1 17.2.1); box generation demotes it to inline and the
-/// atomic-inline admission in layout must agree, so both read this.
 pub(crate) fn is_internal_table_display(display: ComputedDisplay) -> bool {
     matches!(
         display,
@@ -441,9 +399,6 @@ fn positioning_scheme(position: ComputedPosition) -> PositioningScheme {
     }
 }
 
-/// The currently implemented CSS triggers that establish descendant
-/// containing blocks. Unsupported triggers are absent from the computed
-/// model, so they cannot silently look like an ordinary positioned ancestor.
 fn containing_block_establishment(
     computed: &ComputedValues,
     replaced: bool,
@@ -576,17 +531,6 @@ mod tests {
         assert_eq!(generated[inside_box].parent(), Some(body_box));
     }
 
-    /// Regression for the K4c5a discovery: block-in-inline splitting was
-    /// applied to atomic inlines, hoisting a block-level table out of an
-    /// enclosing inline-block and leaving the span empty. CSS 2.1 section
-    /// 9.2.1.1 splits only non-atomic inlines; an inline-block establishes
-    /// its own formatting context and keeps block children.
-    ///
-    /// The markup is span-based on purpose. A literal `<div>` (or `<table>`)
-    /// start tag inside an open `<p>` makes the HTML parser close the
-    /// paragraph, restructuring the DOM before box generation ever runs. That
-    /// parser behavior is spec-correct and was half of what the original
-    /// repro observed; the box-generation split bug was the other half.
     #[test]
     fn an_inline_block_keeps_a_block_level_table_child() {
         let dom = StaticDocument::parse(
@@ -611,8 +555,6 @@ mod tests {
         );
         let atom_box = generated.principal_box(atom).expect("atom principal box");
         let table_box = generated.principal_box(table).expect("table principal box");
-        // The table generates a wrapper, so walk ancestors rather than
-        // asserting a direct parent edge.
         let mut ancestor = generated[table_box].parent();
         let mut inside_atom = false;
         while let Some(candidate) = ancestor {
@@ -700,9 +642,6 @@ mod tests {
             (ComputedDisplay::TableColumn, InternalTableRole::Column),
         ] {
             assert_eq!(display_role(display, false).internal_table, Some(role));
-            // A replaced element never becomes an internal table box
-            // (CSS 2.1 17.2.1); it is treated as inline and an anonymous
-            // box is generated around it.
             let demoted = display_role(display, true);
             assert_eq!(demoted.internal_table, None);
             assert_eq!(demoted.outside, Some(DisplayOutside::Inline));

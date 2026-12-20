@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::formats::FormatRow;
 use super::*;
 use webgl_api::{Command, RenderbufferCommand, Reply};
@@ -189,8 +186,6 @@ impl WebGlContext {
             } => {
                 let target = self.framebuffer_target(target)?;
                 let (kind, layer) = texture_images::image_target(texture_target)?;
-                // With no image being attached, WebGL 2 does not use the
-                // mip-level selector. WebGL 1 validates it even on detach.
                 if texture != ObjectId::NULL || self.profile == Profile::WebGl1 {
                     self.validate_attachment_level(kind, level)?;
                 }
@@ -491,7 +486,6 @@ impl WebGlContext {
     }
 
     fn detach_bound_images(&mut self, matches: impl Fn(FramebufferAttachment) -> bool) {
-        // Other framebuffers still hold their images until detached or destroyed.
         for id in [self.bound_framebuffer, self.read_framebuffer]
             .into_iter()
             .flatten()

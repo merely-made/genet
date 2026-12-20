@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -19,13 +13,6 @@ use script_runtime_api::{
 
 use crate::harness::ScriptSrcLoader;
 
-/// One persistent worker thread owns the ONLY Tokio runtime that touches
-/// netfetcher, so netfetcher's process-wide hyper client pool binds to a runtime
-/// that is always being driven. Both blocking resource GETs (`Job::Get`) and
-/// deferred `fetch()` calls (`Job::Fetch`) route through it. A current-thread
-/// runtime + `spawn_blocking` job intake keeps the runtime thread free to drive
-/// in-flight fetches; only plain owned data crosses the channel, so the engine
-/// stays `!Send`.
 fn worker_jobs() -> std::sync::mpsc::Sender<Job> {
     static WORKER: OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<Job>>> = OnceLock::new();
     WORKER
@@ -47,19 +34,12 @@ fn worker_loop(rx: std::sync::mpsc::Receiver<Job>) {
     rt.block_on(async move {
         let mut handles: std::collections::HashMap<u64, tokio::task::AbortHandle> =
             std::collections::HashMap::new();
-        // Per-fetch pull credit: a chunk is streamed only when the JS body
-        // ReadableStream demands one (Job::Pull). Keyed by JS id (the routing key
-        // the reply events already use).
         let mut pulls: std::collections::HashMap<u64, tokio::sync::mpsc::UnboundedSender<()>> =
             std::collections::HashMap::new();
-        // Live WebSocket connections, keyed by the JS socket id: the channel a
-        // send / close command travels down to the task that owns the socket.
         let mut sockets: std::collections::HashMap<u64, tokio::sync::mpsc::UnboundedSender<WsCmd>> =
             std::collections::HashMap::new();
         let mut rx = Some(rx);
         loop {
-            // Await the next job on the blocking pool, so the runtime thread stays
-            // free to drive in-flight fetch tasks meanwhile.
             let owned = rx.take().unwrap();
             let (owned, job) = tokio::task::spawn_blocking(move || {
                 let j = owned.recv();
@@ -87,8 +67,6 @@ fn worker_loop(rx: std::sync::mpsc::Receiver<Job>) {
                     handles.insert(key, h);
                 },
                 Ok(Job::Pull(id)) => {
-                    // Grant one chunk of credit; a dead receiver (task finished)
-                    // means the entry is stale, so drop it.
                     if let Some(tx) = pulls.get(&id) {
                         if tx.send(()).is_err() {
                             pulls.remove(&id);
@@ -101,8 +79,6 @@ fn worker_loop(rx: std::sync::mpsc::Receiver<Job>) {
                     tokio::spawn(run_websocket(id, req, reply, rx));
                 },
                 Ok(Job::WsCommand(id, cmd)) => {
-                    // A dead receiver means the socket task has finished, so the
-                    // entry is stale; the runtime already has its close event.
                     if let Some(tx) = sockets.get(&id) {
                         if tx.send(cmd).is_err() {
                             sockets.remove(&id);
@@ -111,10 +87,10 @@ fn worker_loop(rx: std::sync::mpsc::Receiver<Job>) {
                 },
                 Ok(Job::Cancel(key)) => {
                     if let Some(h) = handles.remove(&key) {
-                        h.abort(); // drop the in-flight future
+                        h.abort();
                     }
                 },
-                Err(_) => break, // all senders dropped: shut down
+                Err(_) => break,
             }
             sweep_fetch_jobs(&mut handles, &mut pulls);
         }
@@ -129,10 +105,6 @@ fn sweep_fetch_jobs(
     pulls.retain(|_, sender| !sender.is_closed());
 }
 
-/// One process-wide HTTP cache, shared across every deferred fetch so the
-/// request cache modes (default / force-cache / only-if-cached / ...) have a
-/// persistent store to act against. WPT cache tests key on a per-subtest uuid,
-/// so a global cache does not cross subtests.
 fn shared_cache() -> std::sync::Arc<netfetcher::InMemoryHttpCache> {
     static CACHE: std::sync::OnceLock<std::sync::Arc<netfetcher::InMemoryHttpCache>> =
         std::sync::OnceLock::new();
@@ -141,9 +113,6 @@ fn shared_cache() -> std::sync::Arc<netfetcher::InMemoryHttpCache> {
         .clone()
 }
 
-/// One process-wide cookie jar, shared across every deferred fetch so a
-/// `Set-Cookie` from one request is attached to the next (credentials tests set
-/// a cookie, then verify the following request carries it).
 fn shared_cookies() -> std::sync::Arc<netfetcher::InMemoryCookieJar> {
     static JAR: std::sync::OnceLock<std::sync::Arc<netfetcher::InMemoryCookieJar>> =
         std::sync::OnceLock::new();
@@ -151,8 +120,6 @@ fn shared_cookies() -> std::sync::Arc<netfetcher::InMemoryCookieJar> {
         .clone()
 }
 
-/// A `CookieStore` view over the shared jar (`FetchContext.cookies` is a `Box`,
-/// so each context wraps a cheap clone of the shared `Arc`).
 struct SharedJar(std::sync::Arc<netfetcher::InMemoryCookieJar>);
 impl netfetcher::CookieStore for SharedJar {
     fn cookies_for(&self, url: &url::Url, ctx: netfetcher::SameSiteContext) -> Vec<String> {
@@ -163,23 +130,15 @@ impl netfetcher::CookieStore for SharedJar {
     }
 }
 
-/// The runner's transport, set by [`trust_wpt_ca`] before the first fetch.
-/// Unset (disk mode), contexts keep netfetcher's default transport.
 static TRANSPORT: OnceLock<Arc<dyn netfetcher::Transport>> = OnceLock::new();
 
-/// Trust `wpt serve`'s https and h2 origins: the runner fetches through its own
-/// pool whose roots are the webpki roots the default transport uses plus the
-/// WPT test CA read from `ca_pem` (`<tests root>/tools/certs/cacert.pem`).
-/// Certificates are verified as usual; nothing outside the runner sees this CA.
 pub fn trust_wpt_ca(ca_pem: &Path) -> Result<(), String> {
-    // Retrying canceled requests matches the default transport's pool.
     let engine = netfetcher::wire::hyper::HttpTransport::webpki_with_extra_roots(ca_pem, true)?;
     TRANSPORT
         .set(Arc::new(netfetcher::WireTransport::new(Arc::new(engine))))
         .map_err(|_| "the runner's transport was already set".to_owned())
 }
 
-/// The runner's transport and the served census's optional outbound policy.
 fn base_context() -> netfetcher::FetchContext {
     let mut cx = netfetcher::FetchContext::permissive();
     if let Some(transport) = TRANSPORT.get() {
@@ -190,8 +149,6 @@ fn base_context() -> netfetcher::FetchContext {
     cx
 }
 
-/// A fetch context with the shared HTTP cache + cookie jar wired in (the
-/// `fetch()` path).
 fn fetch_context() -> netfetcher::FetchContext {
     let mut cx = base_context();
     cx.cache = shared_cache();
@@ -199,15 +156,8 @@ fn fetch_context() -> netfetcher::FetchContext {
     cx
 }
 
-/// The document (page) origin every fetch is initiated from — the WPT server
-/// origin. Drives cross-origin detection (CORS / response tainting): a request
-/// whose target origin differs is cross-origin. Set once when server mode is
-/// established; `None` in disk mode (every fetch treated as same-origin).
 static PAGE_ORIGIN: std::sync::RwLock<Option<url::Origin>> = std::sync::RwLock::new(None);
 
-/// Record the page origin (the last call wins). A test runs on the origin that
-/// serves it, which is the https origin for a `.https.` file, so each test sets
-/// it before its document loads.
 pub fn set_page_origin(origin_str: &str) {
     if let Ok(u) = url::Url::parse(origin_str) {
         *PAGE_ORIGIN.write().expect("page origin") = Some(u.origin());
@@ -218,10 +168,6 @@ fn page_origin() -> Option<url::Origin> {
     PAGE_ORIGIN.read().expect("page origin").clone()
 }
 
-/// A globally-unique abort key (the JS `id` is per-test, so it cannot key the
-/// shared worker's abort map).
-/// Ceiling on one blocking (synchronous XHR) fetch. It holds the engine thread,
-/// so it must not outlive the per-test drive deadline by much.
 const SYNC_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 fn next_key() -> u64 {
@@ -229,9 +175,6 @@ fn next_key() -> u64 {
     KEY.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Blocking HTTP GET on the worker runtime, body as a (UTF-8-lossy) string.
-/// `None` on parse / network error or non-2xx. Used for `<script src>` and
-/// readiness probes; the caller blocks on the reply.
 pub fn http_get(url: &str) -> Option<String> {
     request_get(url)?.recv().ok().flatten()
 }
@@ -246,7 +189,6 @@ fn request_get(url: &str) -> Option<std::sync::mpsc::Receiver<Option<String>>> {
 pub struct LoadedHtmlDocument {
     pub document: genet_scripted_dom::html_encoding::DecodedHtmlDocument,
     pub final_url: String,
-    /// The final response's headers, as received.
     pub headers: Vec<(String, String)>,
 }
 pub fn http_get_document(
@@ -309,8 +251,6 @@ async fn do_get(url: &str) -> Option<String> {
         .map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
-/// The canonical HTTP reason phrase for a status code (netfetcher discards the
-/// wire reason). WPT checks `response.statusText`, so synthesize it.
 fn reason_phrase(status: u16) -> &'static str {
     match status {
         200 => "OK",
@@ -374,13 +314,6 @@ fn map_response_type(t: netfetcher::ResponseType) -> String {
     .to_owned()
 }
 
-/// Run a deferred fetch and report it to the test's channel: a network error is
-/// `Fail`; otherwise `StartStream` once the headers are in (so `await fetch()`
-/// resolves before the body finishes, which is what lets a mid-flight abort run),
-/// then a `Chunk` per body chunk as it decodes, then `Close` (or `Error` if a
-/// chunk fails to decode, which errors the already-resolved response's body).
-/// Dropping this task (Job::Cancel) drops the in-flight body future, cancelling
-/// the request.
 async fn run_fetch_streaming(
     id: u64,
     req: FetchRequest,
@@ -401,8 +334,6 @@ async fn run_fetch_streaming(
         "DELETE" => netfetcher::Method::Delete,
         "PATCH" => netfetcher::Method::Patch,
         "OPTIONS" => netfetcher::Method::Options,
-        // A custom method token (e.g. "patcH", "REPORT") — kept verbatim so it
-        // is treated as non-simple (preflighted) and sent as-is.
         other => netfetcher::Method::Other(other.to_string()),
     };
     request.headers = req.headers;
@@ -426,14 +357,11 @@ async fn run_fetch_streaming(
         "navigate" => netfetcher::RequestMode::Navigate,
         _ => netfetcher::RequestMode::Cors,
     };
-    // Referrer + policy drive the `Referer` header (empty referrer = none).
     request.referrer = (!req.referrer.is_empty())
         .then(|| url::Url::parse(&req.referrer).ok())
         .flatten();
     request.destination = destination;
     request.origin = if destination == netfetcher::Destination::Iframe {
-        // The eager iframe seam supplies the top document's current URL. It can
-        // differ from the runner's original origin after a redirect.
         Some(
             request
                 .referrer
@@ -489,20 +417,14 @@ async fn run_fetch_streaming(
     if reply.send(FetchEvent::StartStream(id, meta)).is_err() {
         return;
     }
-    // Pull-driven body: stream one chunk per credit from the JS ReadableStream.
-    // A body the script never reads sends no credit, so it is never fetched (no
-    // streaming a 300 MB response nobody consumes); the task idles here until the
-    // test ends and Job::Cancel aborts it.
     while pull_rx.recv().await.is_some() {
         match resp.body.next_chunk().await {
             Some(Ok(bytes)) => {
                 if reply.send(FetchEvent::Chunk(id, bytes.to_vec())).is_err() {
-                    return; // the test's channel is gone (run ended)
+                    return;
                 }
             },
             Some(Err(_)) => {
-                // Body decode error (e.g. a bad Content-Encoding): error the
-                // body stream so reads reject, rather than closing it cleanly.
                 let _ = reply.send(FetchEvent::Error(id));
                 return;
             },
@@ -514,18 +436,6 @@ async fn run_fetch_streaming(
     }
 }
 
-/// Run one WebSocket connection on the worker runtime, reporting every stage to
-/// the test's channel: `WsOpen` once the handshake succeeds (carrying the
-/// selected subprotocol and negotiated extensions), `WsText` / `WsBinary` per
-/// incoming frame, `WsFlushed` once a frame this socket was asked to send has
-/// left the queue, and `WsClose` / `WsError` at the end.
-///
-/// The browser policy this path needs — scheme rules, blocked ports, HSTS,
-/// mixed-content blocking, redirect rejection, cookies and `Origin` — is
-/// netfetcher's, not this file's: `connect` enforces it against the same shared
-/// jar and `FetchContext` the fetch path uses, and every refusal arrives here as
-/// a typed `WsError` that becomes the one failure detail the spec lets script
-/// see (`error`, then `close` 1006).
 async fn run_websocket(
     id: u64,
     req: WebSocketRequest,
@@ -537,8 +447,6 @@ async fn run_websocket(
         return;
     };
     let mut request = netfetcher::WsRequest::new(url).with_protocols(req.protocols);
-    // The initiating document's origin travels as `Origin`, and its scheme is
-    // what mixed-content blocking keys on.
     if let Some(origin) = page_origin().or_else(|| {
         url::Url::parse(&req.origin)
             .ok()
@@ -553,8 +461,6 @@ async fn run_websocket(
     let mut socket = match netfetcher::connect_websocket(request, &cx).await {
         Ok(s) => s,
         Err(e) => {
-            // The specification lets script see only "an error occurred", so the
-            // typed reason stops here.
             let _ = e;
             let _ = reply.send(FetchEvent::WsError(id));
             return;
@@ -591,9 +497,6 @@ async fn run_websocket(
                     if reply.send(FetchEvent::WsFlushed(id, n)).is_err() { return; }
                 },
                 Some(WsCmd::Close(code, reason)) => {
-                    // Start the closing handshake and keep reading: the peer's
-                    // close frame carries the code and reason the `close` event
-                    // reports, so the socket is not torn down here.
                     if socket.close(code.map(|c| (c, reason))).await.is_err() {
                         let _ = reply.send(FetchEvent::WsClose(
                             id,
@@ -604,7 +507,6 @@ async fn run_websocket(
                         return;
                     }
                 },
-                // The handler dropped (the test ended): stop owning the socket.
                 None => return,
             },
             incoming = socket.recv() => match incoming {
@@ -612,8 +514,6 @@ async fn run_websocket(
                     let event = match m {
                         netfetcher::WsMessage::Text(t) => FetchEvent::WsText(id, t),
                         netfetcher::WsMessage::Binary(b) => FetchEvent::WsBinary(id, b),
-                        // Ping / Pong are transport bookkeeping; tungstenite
-                        // answers a ping itself and neither is script-visible.
                         _ => continue,
                     };
                     if reply.send(event).is_err() { return; }
@@ -622,8 +522,6 @@ async fn run_websocket(
                     let _ = reply.send(FetchEvent::WsClose(id, c.code, c.reason, c.clean));
                     return;
                 },
-                // End of stream with no closing handshake, or a transport error:
-                // both are an abnormal closure, which script sees as error+close.
                 Ok(None) | Err(_) => {
                     let _ = reply.send(FetchEvent::WsError(id));
                     return;
@@ -633,9 +531,6 @@ async fn run_websocket(
     }
 }
 
-/// A job for the persistent worker. `Get` is a blocking resource GET (reply: the
-/// body or `None`); `Fetch` is a deferred `fetch()` (reply: a `FetchEvent` to the
-/// test's channel); `Cancel` aborts an in-flight fetch by its global key.
 pub enum Job {
     Get(String, std::sync::mpsc::Sender<Option<String>>),
     GetDocument(
@@ -650,55 +545,35 @@ pub enum Job {
         netfetcher::Destination,
         std::sync::mpsc::Sender<FetchEvent>,
     ),
-    /// Demand the next body chunk for a streaming fetch, by its JS id.
     Pull(u64),
     Cancel(u64),
-    /// Open a WebSocket for JS socket `id` (reply: a `FetchEvent::Ws*`).
     WsConnect(u64, WebSocketRequest, std::sync::mpsc::Sender<FetchEvent>),
-    /// Send or close on an open WebSocket, by its JS socket id.
     WsCommand(u64, WsCmd),
 }
 
-/// What script asked an open socket to do. Routed to the task that owns it, so
-/// the socket is never touched from two places.
 pub enum WsCmd {
     Text(String),
     Binary(Vec<u8>),
     Close(Option<u16>, String),
 }
 
-/// A deferred fetch event, routed to the originating test's channel by the JS
-/// `id` (not the global abort key). A response streams as `StartStream` (status +
-/// headers) -> `Chunk`* (body, as it arrives) -> `Close`, or `Error` if the body
-/// fails partway (e.g. a `Content-Encoding` decode error: the response already
-/// resolved, so its body stream errors and body reads reject). A network error
-/// before the headers is `Fail` (the `fetch()` Promise rejects as a `TypeError`).
 pub enum FetchEvent {
     StartStream(u64, FetchOutcome),
     Chunk(u64, Vec<u8>),
     Close(u64),
     Error(u64),
     Fail(u64, String),
-    /// WebSocket, routed by the JS socket id. The two id spaces are separate but
-    /// never confused: the runtime routes by variant, not by id.
     WsOpen(u64, String, String),
     WsText(u64, String),
     WsBinary(u64, Vec<u8>),
-    /// `n` bytes left the send queue (`bufferedAmount` drops by that much).
     WsFlushed(u64, u64),
     WsError(u64),
     WsClose(u64, u16, String, bool),
 }
 
-/// The deferred host `fetch()` seam: `start` hands the request to the shared
-/// worker (tagged with a global key for cancellation + the JS id for routing) and
-/// leaves the JS Promise pending; `cancel` relays an abort. The reply settles
-/// later via the drive loop. This is the actor-mailbox shape: the handler owns a
-/// send into the worker's inbox plus the test's reply channel. Per-test (a fresh
-/// reply channel + key map), so a late reply from a prior test cannot cross over.
 pub struct NetFetchHandler {
     reply: std::sync::mpsc::Sender<FetchEvent>,
-    keys: std::cell::RefCell<std::collections::HashMap<u64, u64>>, // js id -> global key
+    keys: std::cell::RefCell<std::collections::HashMap<u64, u64>>,
 }
 
 impl NetFetchHandler {
@@ -721,7 +596,7 @@ impl FetchHandler for NetFetchHandler {
             netfetcher::Destination::None,
             self.reply.clone(),
         ));
-        None // deferred: the drive loop settles it when the reply arrives
+        None
     }
     fn cancel(&self, id: u64) {
         if let Some(key) = self.keys.borrow_mut().remove(&id) {
@@ -738,15 +613,10 @@ impl FetchHandler for NetFetchHandler {
         ))
     }
     fn request_chunk(&self, id: u64) {
-        // The body's ReadableStream was read with an empty buffer: ask the worker
-        // to stream one more chunk for this fetch (routed by JS id).
         let _ = worker_jobs().send(Job::Pull(id));
     }
 }
 
-/// Drive the worker job to Close on a private channel for consumers that need
-/// a complete response. Keep its routing id outside the JS id space so its pull
-/// credits cannot land on a deferred fetch.
 fn fetch_blocking_with_destination(
     request: FetchRequest,
     destination: netfetcher::Destination,
@@ -782,8 +652,6 @@ fn fetch_blocking_with_destination(
             Ok(FetchEvent::Close(_)) => {
                 return out.unwrap_or_else(FetchOutcome::network_error);
             },
-            // Anything else on this private channel (an error, a failure, or
-            // a stray WebSocket event) ends the blocking read.
             Ok(_) | Err(_) => {
                 let _ = worker_jobs().send(Job::Cancel(key));
                 return FetchOutcome::network_error();
@@ -793,10 +661,6 @@ fn fetch_blocking_with_destination(
 }
 
 impl Drop for NetFetchHandler {
-    // When the per-test handler drops (the Runtime is torn down, e.g. after the
-    // drive loop's deadline), cancel every fetch it ever started so the worker
-    // drops any still-in-flight future instead of leaking a hung task and a
-    // checked-out hyper connection. Cancelling an already-finished key is a no-op.
     fn drop(&mut self) {
         for key in self.keys.borrow().values() {
             let _ = worker_jobs().send(Job::Cancel(*key));
@@ -804,10 +668,6 @@ impl Drop for NetFetchHandler {
     }
 }
 
-/// The host `WebSocket` seam: every call hands a job to the shared worker and
-/// returns, and the reply reaches the runtime through the same per-test channel
-/// the deferred fetches use. Per-test, so a late frame from a prior test lands on
-/// a dropped channel and is discarded.
 pub struct NetWebSocketHandler {
     reply: std::sync::mpsc::Sender<FetchEvent>,
     live: std::cell::RefCell<Vec<u64>>,
@@ -839,8 +699,6 @@ impl WebSocketHandler for NetWebSocketHandler {
 }
 
 impl Drop for NetWebSocketHandler {
-    // The test is over: close every socket it opened, so the worker drops the
-    // connection instead of holding it (and its port) for the rest of the run.
     fn drop(&mut self) {
         for id in self.live.borrow().iter() {
             let _ = worker_jobs().send(Job::WsCommand(
@@ -851,8 +709,6 @@ impl Drop for NetWebSocketHandler {
     }
 }
 
-/// Bridges a test's fetch-event channel to the harness drive loop. Owns the
-/// receiver (per test, created alongside the handler's `Sender`).
 pub struct ChannelCompletion {
     rx: std::sync::mpsc::Receiver<FetchEvent>,
 }
@@ -905,12 +761,8 @@ fn to_completion(ev: FetchEvent) -> crate::harness::FetchCompletion {
     }
 }
 
-/// Loads `<script src>` by HTTP GET, resolving each `src` against the test's
-/// document URL (so `.sub.js` helpers like `get-host-info.sub.js` come back
-/// substituted). One per test (cheap: it owns only the doc URL string).
 pub struct ServerLoader {
     pub doc_url: String,
-    /// The document's own response headers.
     pub headers: Vec<(String, String)>,
 }
 
@@ -930,9 +782,6 @@ impl ScriptSrcLoader for ServerLoader {
     }
 }
 
-/// The parser gets a loader directly; dynamically inserted classic scripts
-/// and nested document.write scripts instead ask the owning realm's loader.
-/// Workers and navigations keep using their request-aware network paths.
 struct ServerClassicScripts;
 
 impl ScriptResourceLoader for ServerClassicScripts {
@@ -946,7 +795,6 @@ impl ScriptResourceLoader for ServerClassicScripts {
         _charset: Option<&str>,
         integrity: Option<&str>,
     ) -> Option<String> {
-        // The shared string GET does not retain bytes for SRI verification.
         if integrity.is_some_and(|metadata| !metadata.trim().is_empty()) {
             return None;
         }
@@ -954,23 +802,15 @@ impl ScriptResourceLoader for ServerClassicScripts {
     }
 }
 
-/// A connected (or spawned) `wpt serve`. `origin` is the plain-http origin the
-/// runner drives. A spawned server is torn down on drop.
 pub struct ServerCtx {
     pub origin: String,
-    /// Origin serving `.https.` tests; `h2_origin` serves `.h2.` tests when set.
-    /// Murm's request body is buffered, so a full-duplex h2 upload cannot be
-    /// driven yet: `.h2.` files stay on the plain origin unless asked
-    /// (`request-upload.h2.any.html` falls from 8 passes to 1 on port 9000).
     https_origin: String,
     h2_origin: Option<String>,
     _spawned: Option<ServerHandle>,
 }
 
-/// `wpt serve`'s default https port.
 const WPT_HTTPS_PORT: u16 = 8443;
 
-/// The same host as `origin` on `port`, over https.
 fn https_origin_on(origin: &str, port: u16) -> String {
     let host = url::Url::parse(origin)
         .ok()
@@ -979,8 +819,6 @@ fn https_origin_on(origin: &str, port: u16) -> String {
     format!("https://{host}:{port}")
 }
 
-/// Which `wpt serve` scheme a test is served on: WPT picks it from the dotted
-/// flags in the file name (`x.https.any.html`, `y.h2.html`), not the directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ServeFlag {
     Plain,
@@ -1003,8 +841,6 @@ fn serve_flag(test_rel: &str) -> ServeFlag {
 }
 
 impl ServerCtx {
-    /// Connect to an already-running server at `origin` (the `--server-base`
-    /// path). Probes once so a typo / down server fails loudly up front.
     pub fn connect(origin: String) -> Result<Self, String> {
         let origin = origin.trim_end_matches('/').to_owned();
         if http_get(&format!("{origin}/common/blank.html")).is_none() {
@@ -1020,8 +856,6 @@ impl ServerCtx {
         })
     }
 
-    /// Override the derived https and h2 origins (`--server-https-base`,
-    /// `--server-h2-base`).
     pub fn with_secure_origins(mut self, https: Option<String>, h2: Option<String>) -> Self {
         if let Some(https) = https {
             self.https_origin = https.trim_end_matches('/').to_owned();
@@ -1032,8 +866,6 @@ impl ServerCtx {
         self
     }
 
-    /// Spawn `python wpt serve` under `tests_root`, discover its plain-http
-    /// origin, and wait until it answers. Torn down when the returned ctx drops.
     pub fn spawn(tests_root: &Path) -> Result<Self, String> {
         let handle = ServerHandle::spawn(tests_root)?;
         let origin = handle.origin.clone();
@@ -1045,7 +877,6 @@ impl ServerCtx {
         })
     }
 
-    /// The origin that serves a test, given its path relative to the tests root.
     pub fn origin_for(&self, test_rel: &str) -> &str {
         match serve_flag(test_rel) {
             ServeFlag::Plain => &self.origin,
@@ -1054,7 +885,6 @@ impl ServerCtx {
         }
     }
 
-    /// The document URL for a test, given its path relative to the tests root.
     pub fn doc_url(&self, test_rel: &str) -> String {
         format!(
             "{}/{}",
@@ -1071,8 +901,6 @@ impl ServerCtx {
     }
 }
 
-/// Own the entire server tree from the moment the launcher is created, including
-/// during startup. WPT starts a separate child for each protocol listener.
 struct ServerProcess {
     child: Option<Box<dyn ChildWrapper>>,
     #[cfg(windows)]
@@ -1087,8 +915,6 @@ impl Drop for ServerProcess {
         if let Err(error) = child.start_kill() {
             eprintln!("wpt serve: terminating the server tree: {error}");
         }
-        // Keep ownership with the reaper if an OS wait outlasts the caller's
-        // deadline. Normal teardown waits for completion before ports are reused.
         let deadline = Instant::now() + Duration::from_secs(5);
         #[cfg(unix)]
         let pgid = nix::unistd::Pid::from_raw(child.id() as i32);
@@ -1100,8 +926,6 @@ impl Drop for ServerProcess {
             drop(child);
             #[cfg(windows)]
             let result = result.and_then(|()| wait_for_server_sockets(ports, deadline));
-            // waitpid only reaps direct children. A grandchild can briefly keep
-            // listening after its launcher has exited and SIGKILL was delivered.
             #[cfg(unix)]
             let result = result.and_then(|()| wait_for_server_group(pgid, deadline));
             let _ = tx.send(result);
@@ -1130,9 +954,6 @@ fn wait_for_server_group(pgid: nix::unistd::Pid, deadline: Instant) -> std::io::
     }
 }
 
-// A Windows job can report zero active processes before Winsock has fully
-// closed the workers' listeners. Wait for their inherited stdout to close,
-// then check the loopback ports WPT actually reported binding.
 #[cfg(windows)]
 fn wait_for_server_sockets(
     ports: Option<std::sync::mpsc::Receiver<std::collections::BTreeSet<u16>>>,
@@ -1241,8 +1062,6 @@ impl ServerHandle {
         let port = rx
             .recv_timeout(timeout)
             .map_err(|e| format!("waiting for wpt serve HTTP announcement: {e}"))?;
-        // Both HTTP workers log independently. Ask the first live listener for
-        // the actual ports.http[0] through WPT's own response substitutions.
         let mut config_url =
             url::Url::parse(&format!("http://web-platform.test:{port}/common/echo.py"))
                 .expect("WPT listener URL");
@@ -1283,8 +1102,6 @@ fn get_before(url: &str, deadline: Instant) -> Option<String> {
     None
 }
 
-/// A successfully bound WPT worker. Its process name identifies the protocol;
-/// ordinary HTTP workers supporting TLS after CONNECT can log the HTTPS form.
 fn bound_wpt_listener(line: &str) -> Option<(&str, u16)> {
     let (name, message) = line.split_once("] INFO - Starting ")?;
     if !message.contains(" server on ") {
@@ -1367,8 +1184,6 @@ mod tests {
             let mut command = ServerHandle::command(root);
             command.arg("--config").arg(&config);
             if reverse_logs {
-                // Use the real WPT workers, but release the alternate port's
-                // announcement first even when the primary wins their race.
                 let mut relay = Command::new(command.get_program());
                 relay
                     .current_dir(root)
@@ -1422,9 +1237,6 @@ sys.exit(child.wait())
             }
         }
 
-        // The launcher exits before announcing HTTP, leaving its child holding
-        // an open port and the stdout pipe. Check that the child really bound a
-        // port, the startup deadline elapsed, and the same port is now reusable.
         let witness = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let child_script = "import socket,sys,time; s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(); w=socket.create_connection(('127.0.0.1',int(sys.argv[1]))); w.sendall(str(s.getsockname()[1]).encode()); w.close(); time.sleep(60)";
         let python = ServerHandle::command(root).get_program().to_owned();
@@ -1455,7 +1267,6 @@ sys.exit(child.wait())
     fn parses_the_primary_http_port_only() {
         let parse_http_port = |line: &str| bound_wpt_listener(line)
             .and_then(|(worker, port)| (worker == "http").then_some(port));
-        // The canonical server line.
         assert_eq!(
             parse_http_port(
                 "[2026-06-02 21:48:27,647 http on port 8000] INFO - Starting http server on http://web-platform.test:8000"
@@ -1470,7 +1281,6 @@ sys.exit(child.wait())
             parse_http_port("[ts https on port 8443] INFO - Starting https server on https://web-platform.test:8443"),
             None
         );
-        // The variant servers must not match (their tag is not ` http on port `).
         assert_eq!(
             parse_http_port("[ts http-local on port 62276] INFO - ..."),
             None
@@ -1481,7 +1291,6 @@ sys.exit(child.wait())
         );
         assert_eq!(parse_http_port("[ts h2 on port 9000] INFO - ..."), None);
         assert_eq!(parse_http_port("[ts ws on port 62280] INFO - ..."), None);
-        // The process name also appears in failure messages from a conflicting server.
         assert_eq!(
             parse_http_port("[ts http on port 8000] CRITICAL - Socket error on port 8000"),
             None
@@ -1501,7 +1310,6 @@ sys.exit(child.wait())
             ctx.doc_url("fetch/api/basic/x.any.js"),
             "http://web-platform.test:8000/fetch/api/basic/x.any.js"
         );
-        // A leading slash on the rel path is not doubled.
         assert_eq!(
             ctx.doc_url("/fetch/api/basic/x.any.js"),
             "http://web-platform.test:8000/fetch/api/basic/x.any.js"
@@ -1532,7 +1340,6 @@ sys.exit(child.wait())
             serve_flag("fetch/api/basic/status.h2.any.html?x"),
             ServeFlag::H2
         );
-        // A directory named like a flag, or a query that carries one, is not a flag.
         assert_eq!(serve_flag("https/a/x.html"), ServeFlag::Plain);
         assert_eq!(serve_flag("a/x.html?y=.https."), ServeFlag::Plain);
         assert_eq!(serve_flag("a/https.html"), ServeFlag::Plain);
@@ -1546,7 +1353,6 @@ sys.exit(child.wait())
             ctx.doc_url("upgrade-insecure-requests/x.https.sub.html"),
             "https://web-platform.test:8443/upgrade-insecure-requests/x.https.sub.html"
         );
-        // `.h2.` tests stay on the plain origin unless an h2 origin is given.
         assert_eq!(
             ctx.doc_url("fetch/api/basic/status.h2.any.html"),
             "http://web-platform.test:8000/fetch/api/basic/status.h2.any.html"
@@ -1563,7 +1369,6 @@ sys.exit(child.wait())
 #[cfg(test)]
 mod phase_c_document_encoding_fixtures {
     use super::*;
-    // Test-local adapter exercises the actual rich initial netfetch worker loader.
     fn initial_document_adapter(url: &str) -> (String, Option<&'static str>, String) {
         let loaded = http_get_document(url, Default::default()).expect("actual initial HTTP GET");
         (

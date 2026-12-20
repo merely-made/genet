@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[test]
@@ -51,7 +48,7 @@ fn texture_pixels<E: ScriptEngine>() {
         gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
         var bytes = new Uint8Array([42, 255,0,0,255, 0,255,0,255]);
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,2,1,0,gl.RGBA,gl.UNSIGNED_BYTE,bytes,1);
-        sample(0.25, '0,0,0,255'); // Default minification needs the missing 1x1 level.
+        sample(0.25, '0,0,0,255');
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         sample(0.25, '255,0,0,255');
         sample(0.75, '0,255,0,255');
@@ -298,7 +295,6 @@ fn vertical_texture<E: ScriptEngine>() {
             gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
             var lowerColor = flip ? green : red;
             var upperColor = flip ? red : green;
-            // Constant sampling isolates unpacking from clip-Y interpolation.
             checkRows('bottom texture row, flip=' + flip, 0.25, lowerColor, lowerColor);
             checkRows('top texture row, flip=' + flip, 0.75, upperColor, upperColor);
             checkRows('interpolated texture, flip=' + flip, -1, lowerColor, upperColor);

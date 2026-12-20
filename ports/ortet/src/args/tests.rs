@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn args(raw: &[&str]) -> Vec<String> {
@@ -53,8 +47,6 @@ fn a_receipt_run_carries_its_frames_size_and_artifact() {
     assert_eq!(config.a11y_dump, None, "the dump is opt-in");
 }
 
-/// The accessibility dump is an independent receipt seam: it neither
-/// requires nor implies `--artifact`, and it is absent unless asked for.
 #[test]
 fn the_accessibility_dump_is_its_own_opt_in_receipt_seam() {
     let config = run(&[
@@ -108,7 +100,6 @@ fn actions_parse_in_order_and_reject_nonsense() {
     assert!(parse_action("scroll:a,2").is_err(), "operands are numbers");
 }
 
-/// Extra https trust is opt-in and names one PEM file.
 #[test]
 fn extra_https_trust_is_opt_in() {
     assert_eq!(run(&["--url", "a.html"]).trust_ca, None);
@@ -118,8 +109,6 @@ fn extra_https_trust_is_opt_in() {
     assert!(USAGE.contains("--trust-ca"));
 }
 
-/// The mutation instrument is opt-in on both halves: a run mutates only
-/// when asked, and writes a timing receipt only when given a path.
 #[test]
 fn the_mutation_instrument_is_opt_in_on_both_halves() {
     let plain = run(&["--url", "a.html"]);
@@ -150,8 +139,6 @@ fn the_mutation_instrument_is_opt_in_on_both_halves() {
     assert!(parse(args(&["--url", "a.html", "--warmup-frames", "many"])).is_err());
 }
 
-/// The engine phase instrument is opt-in too, and takes no operand: a run
-/// that does not ask for it pays nothing and reports nothing.
 #[test]
 fn the_phase_instrument_is_opt_in_and_operandless() {
     assert!(!run(&["--url", "a.html"]).phase_timing);
@@ -204,8 +191,6 @@ fn the_argument_surface_stays_closed() {
     assert!(parse(args(&["--url", "a.html", "--timeout-ms", "0"])).is_err());
 }
 
-/// A Windows drive letter is one character, so it must not read as a URL
-/// scheme; that is the whole reason the scheme test has a length floor.
 #[test]
 fn a_drive_letter_is_not_a_url_scheme() {
     assert_eq!(url_scheme("https://example.invalid/"), Some("https"));
@@ -231,7 +216,6 @@ fn filesystem_addresses_become_absolute_file_urls() {
         file_url_from_path(Path::new("C:\\pages\\a.html")),
         "file:///C:/pages/a.html"
     );
-    // A URL argument is left exactly as typed.
     assert_eq!(
         address_from_argument("file:///x/a.html").expect("passes through"),
         "file:///x/a.html"

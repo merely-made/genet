@@ -1,17 +1,5 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! `do { ... } while (cond);` lowering plus the ESSL §8.5
-//! matrix built-ins: `transpose`, `inverse`, `matrixCompMult`,
-//! `outerProduct`.
-
 use webgl_essl::compile;
 use webgl_essl::validate::ShaderStage;
-
-// =====================================================================
-// do-while
-// =====================================================================
 
 #[test]
 fn do_while_with_int_counter_lowers() {
@@ -73,10 +61,6 @@ void main() {
     assert!(r.wgsl.contains("loop") || r.wgsl.contains("for"));
 }
 
-// =====================================================================
-// matrix built-ins
-// =====================================================================
-
 #[test]
 fn transpose_mat3_lowers() {
     let src = r#"#version 300 es
@@ -119,9 +103,6 @@ void main() {
 }
 "#;
     let r = compile(src, ShaderStage::Fragment).expect("compile");
-    // naga maps GLSL.std.450 MatrixInverse to an
-    // implementation-defined inverse — could be the WGSL
-    // intrinsic if present, or an inline expansion.
     assert!(r.wgsl.contains("vec4"));
 }
 

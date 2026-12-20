@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 use super::*;
 
 impl Managed {
@@ -109,8 +108,6 @@ impl Managed {
         Ok(())
     }
     fn start_transaction(&mut self, now: Instant, deadline: Instant) -> Result<(), Error> {
-        // Share the remaining gathering budget among untried addresses. A
-        // blackholed first address cannot consume every alternative's time.
         let share = deadline.saturating_duration_since(now)
             / (self.addresses.len() as u32 + 1 + self.remaining_targets.min(32) as u32);
         self.attempt_deadline = now.checked_add(share).map(|d| d.min(deadline));

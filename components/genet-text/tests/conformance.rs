@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 use genet_text::{BoundaryKind, segments};
 
 fn check(data: &str, kind: BoundaryKind) {

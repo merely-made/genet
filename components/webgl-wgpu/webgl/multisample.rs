@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 pub(super) const SAMPLE_ALPHA_TO_COVERAGE: u32 = 0x809e;
 pub(super) const SAMPLE_COVERAGE: u32 = 0x80a0;
 pub(super) const SAMPLES: u32 = 0x80a9;
@@ -62,8 +59,6 @@ pub(super) fn supported_samples(format: wgpu::TextureFormat, features: wgpu::Fea
     {
         return Vec::new();
     }
-    // Expose counts the enabled device profile guarantees, rather than
-    // advertising adapter-specific extras that may not be enabled.
     format_features
         .flags
         .supported_sample_counts()

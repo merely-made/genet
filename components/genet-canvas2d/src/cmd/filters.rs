@@ -1,10 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::{Filter, Reader};
 use crate::filter::{Kernel, Noise, Transfer};
 
-/// SET_FILTER payload shared by the CSS parser and CanvasFilter bindings.
 pub fn encode_filter(filter: Filter) -> Vec<f64> {
     match filter {
         Filter::Svg(svg) => svg.wire.to_vec(),

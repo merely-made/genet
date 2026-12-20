@@ -1,24 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The receipt path: compose one frame into an owned texture, read it back,
-//! write it as a PNG, and report its digest.
-//!
-//! Swapchain textures are presentation-only, so the capture cannot read the
-//! backbuffer. Ortet composes the frame into a same-device target it owns,
-//! reads *that*, and then presents the very same target — the captured pixels
-//! and the pixels on screen are one image, not two renders of one scene.
-
 use std::path::{Path, PathBuf};
 
 use genet_winit_host::SurfaceHost;
 use netrender::ExternalTexturePlacement;
 
-/// A captured frame: the composed texture (kept alive so its view can still be
-/// presented), where it was written, and its digest.
 pub struct Capture {
     pub view: wgpu::TextureView,
     pub path: PathBuf,
@@ -33,8 +17,6 @@ pub fn capture(
     path: &Path,
 ) -> Result<Capture, String> {
     let (view, frame) = composed_frame(host, source, width, height)?;
-    // A blank frame is a failed receipt, not a receipt of a blank page: the
-    // whole point of the artifact is that something was drawn.
     if frame.is_blank() {
         return Err(format!(
             "receipt captured a blank {width}x{height} frame; nothing was painted"
@@ -49,8 +31,6 @@ pub fn capture(
     })
 }
 
-/// The returned view retains the same owned texture that was read back. The
-/// caller submits that view to the window for a capture of the presented frame.
 pub(super) fn composed_frame(
     host: &SurfaceHost,
     source: &wgpu::TextureView,

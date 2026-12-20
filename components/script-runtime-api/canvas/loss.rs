@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Device loss for GPU-backed canvases (R4). A lost context drops its
-//! drawing and reads transparent black; script hears `contextlost`, and
-//! unless it cancels the event the context gets a fresh bitmap once the
-//! device is back, then `contextrestored`, each in a later task.
-
 use super::{CanvasRegistry, admissible};
 use genet_canvas2d::{CanvasBackendPolicy, make_surface};
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
@@ -15,27 +7,22 @@ pub(crate) enum Loss {
     #[default]
     Live,
     Lost,
-    /// Script let the context restore; waiting for a bitmap.
     Restoring,
 }
 
 impl CanvasRegistry {
-    /// Contexts newly lost, and contexts newly restored.
     pub(crate) fn poll_loss(&mut self) -> (Vec<u32>, Vec<u32>) {
         let (policy, gpu) = (self.policy, self.gpu.clone());
         let (mut lost, mut restored) = (Vec::new(), Vec::new());
         for (id, entry) in &mut self.entries {
             match entry.loss {
                 Loss::Live if entry.context.lost() => {
-                    // "Reset the rendering context to its default state."
                     entry.context.reset();
                     entry.loss = Loss::Lost;
                     lost.push(*id);
                 },
                 Loss::Restoring => {
                     let (width, height) = entry.lost_size.unwrap_or_else(|| entry.context.size());
-                    // Wait for the GPU while the policy wants it; a CPU
-                    // bitmap is a valid backing store otherwise.
                     let factory = gpu.as_deref().filter(|_| entry.gpu);
                     let surface = if !admissible(width, height) {
                         None
@@ -45,8 +32,6 @@ impl CanvasRegistry {
                         make_surface(policy, None, width, height)
                     };
                     if let Some(surface) = surface {
-                        // The context was reset when it was lost; state set
-                        // since then stands (HTML resets once, at loss).
                         entry.context.restore_surface(surface);
                         entry.lost_size = None;
                         entry.bitmap = None;
@@ -69,7 +54,6 @@ impl CanvasRegistry {
     }
 }
 
-/// `__canvas2dRestore(id)`: the `contextlost` event was not cancelled.
 pub(crate) struct Restore;
 
 impl<E: ScriptEngine> NativeFn<E> for Restore {
@@ -87,8 +71,6 @@ impl<E: ScriptEngine> NativeFn<E> for Restore {
 }
 
 impl<E: ScriptEngine> crate::Runtime<E> {
-    /// Deliver canvas context loss and restoration as tasks: a task per
-    /// lost or restored context, in each realm that has some.
     pub fn pump_canvas_loss(&mut self) -> usize {
         let mut realms = vec![(self.top_realm(), self.host.clone())];
         realms.extend(self.child_hosts());
@@ -105,8 +87,6 @@ impl<E: ScriptEngine> crate::Runtime<E> {
             }
             work += lost.len() + restored.len();
             let list = |ids: &[u32]| ids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
-            // The hook captured at realm setup: a page cannot swallow or
-            // spoof loss events by replacing the global.
             let _ = self.call_task(realm, "__canvas2dLoss", &[&list(&lost), &list(&restored)]);
         }
         if work > 0 {

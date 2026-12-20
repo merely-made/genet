@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::mem::size_of;
 
 use super::pipeline::f32_slice_to_bytes;
@@ -404,14 +401,11 @@ impl WebGlContext {
         self.write_block_member(location, UniformKind::Float32x4, &f32_slice_to_bytes(value));
     }
 
-    /// Column-major mat3. Caller passes 9 floats in column-major order;
-    /// the reflected WGSL column stride determines where each column lands.
     pub fn uniform_matrix3fv(&mut self, location: WebGlUniformLocation, value: &[f32; 9]) {
         let bytes = f32_slice_to_bytes(value);
         self.write_matrix_member(location, UniformKind::Matrix3, &bytes, 3, 3);
     }
 
-    /// Column-major mat4. Caller passes 16 floats in column-major order.
     pub fn uniform_matrix4fv(&mut self, location: WebGlUniformLocation, value: &[f32; 16]) {
         let bytes = f32_slice_to_bytes(value);
         self.write_matrix_member(location, UniformKind::Matrix4, &bytes, 4, 4);

@@ -1,20 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! CSS Color 4/5 function grammar.
-//!
-//! Harvest lift (cutover plan F0). Shaped after the stylo fork's
-//! `style/color/parsing.rs` and `color_function.rs` at
-//! `b157d925267fdd37b03f43e3387ab2f0909e57b0`, reduced to Livery's retained
-//! model. `cssparser` supplies tokenization and the hex/named tables only; the
-//! function grammar is the consumer's job, which is why this exists.
-//!
-//! Covers `rgb()`/`rgba()`, `hsl()`/`hsla()`, `hwb()`, `lab()`, `lch()`,
-//! `oklab()`, `oklch()`, `color()`, and `color-mix()`, in both legacy
-//! comma-separated and modern space-separated forms, with `none` components
-//! and slash alpha.
-
 use cssparser::color::{parse_hash_color, parse_named_color};
 use cssparser::{BasicParseErrorKind, ParseError as CssParseError, Parser, Token};
 
@@ -29,24 +12,15 @@ fn fail() -> Failure {
     cssparser::ParseError::custom(())
 }
 
-/// How a channel's number maps onto its space's range.
 #[derive(Clone, Copy, PartialEq)]
 enum Channel {
-    /// 0-255 from a number, 0-100% from a percentage. Legacy rgb().
     Rgb8,
-    /// Percentage and number both map to 0-1. Modern rgb() and color().
     Unit,
-    /// A hue angle in degrees; accepts `<angle>` units.
     Hue,
-    /// A percentage reference, e.g. hsl()'s saturation (100% = 100.0).
     Percent100,
-    /// Lightness for lab()/lch(): percentage reference 100.
     LabLightness,
-    /// Lightness for oklab()/oklch(): percentage reference 1.0.
     OklabLightness,
-    /// lab()/lch() a, b, chroma: percentage reference 125.
     LabAxis,
-    /// oklab()/oklch() a, b, chroma: percentage reference 0.4.
     OklabAxis,
 }
 
@@ -64,24 +38,18 @@ impl Channel {
     }
 }
 
-/// How a channel was written, which the legacy forms constrain.
 #[derive(Clone, Copy, PartialEq)]
 enum Written {
     Number,
     Percentage,
-    /// `none`, a keyword, or a math function: never valid in a legacy form,
-    /// so its exact spelling does not need distinguishing.
     Other,
 }
 
-/// One parsed channel. `None` is CSS `none`, carried as a missing component.
 fn parse_channel<'i>(
     input: &mut Parser<'i>,
     channel: Channel,
     bindings: Option<&Bindings>,
 ) -> Result<(Option<f32>, Written), Failure> {
-    // `none` is a plain ident and must be checked before the number grammar,
-    // as must a bound channel keyword in a relative color.
     let start = input.state();
     if let Ok(ident) = input.expect_ident_cloned() {
         if ident.eq_ignore_ascii_case("none") {
@@ -119,7 +87,6 @@ fn parse_channel<'i>(
     Ok((Some(value), written))
 }
 
-/// A hue: `<number>` or `<angle>`.
 fn parse_hue<'i>(
     input: &mut Parser<'i>,
     bindings: Option<&Bindings>,
@@ -146,15 +113,6 @@ fn parse_hue<'i>(
     Ok(degrees)
 }
 
-/// A `calc()`-family function in channel position.
-///
-/// Delegates to Livery's retained math program, which is dimensional: a hue
-/// channel resolves as an `<angle>` (radians, converted back to degrees here),
-/// every other channel as a `<number>`.
-///
-/// Percentage-typed expressions resolve against the channel's own basis:
-/// alpha and modern RGB use 1, legacy RGB uses 255, and each perceptual
-/// channel supplies the range CSS Color assigns to 100%.
 fn parse_math_number<'i>(
     input: &mut Parser<'i>,
     name: &str,
@@ -165,15 +123,12 @@ fn parse_math_number<'i>(
         return Err(fail());
     }
     let start_position = input.position();
-    // Consume the whole function so the outer parser advances past it.
     input.next()?;
     input.parse_nested_block(|inner| {
         while inner.next().is_ok() {}
         Ok::<(), Failure>(())
     })?;
     let source = input.slice_from(start_position);
-    // Livery's math program has no channel keywords, so a relative color
-    // substitutes their values into the expression before parsing it.
     let substituted;
     let source = match bindings {
         Some(bindings) => {
@@ -183,10 +138,6 @@ fn parse_math_number<'i>(
         None => source,
     };
     if channel == Channel::Hue {
-        // A hue expression may be angle-typed (`calc(30deg + 90deg)`) or
-        // plain-number-typed (`calc(60 + 60)`, and every relative-color
-        // expression, since the `h` keyword resolves to a number). Try the
-        // angle reading first, then read a bare number as degrees.
         return crate::values::calc::parse_angle(source)
             .map(f32::to_degrees)
             .or_else(|_| crate::values::calc::parse_number(source))
@@ -206,7 +157,6 @@ pub(super) fn is_math_function(name: &str) -> bool {
         .any(|candidate| name.eq_ignore_ascii_case(candidate))
 }
 
-/// The alpha channel: `<number>` or `<percentage>`, or `none`.
 pub(super) fn parse_alpha<'i>(
     input: &mut Parser<'i>,
     bindings: Option<&Bindings>,
@@ -238,11 +188,6 @@ pub(super) fn parse_alpha<'i>(
     Ok(Some(value.clamp(0.0, 1.0)))
 }
 
-/// The three channels plus optional alpha of a modern color function.
-///
-/// Modern syntax is space separated with an optional `/ <alpha>`; legacy
-/// syntax is comma separated and forbids `none`. A function is legacy only if
-/// a comma follows the first channel.
 struct Parsed {
     components: Components,
     alpha: Option<f32>,
@@ -255,8 +200,6 @@ fn parse_components<'i>(
     bindings: Option<&Bindings>,
 ) -> Result<Parsed, Failure> {
     let (first, first_written) = parse_channel(input, channels[0], bindings)?;
-    // A relative color is always modern syntax: `rgb(from red r, g, b)` is
-    // invalid, so a comma is a failure there rather than a legacy form.
     let legacy = bindings.is_none() && input.try_parse(|i| i.expect_comma()).is_ok();
 
     let (second, second_written) = parse_channel(input, channels[1], bindings)?;
@@ -265,12 +208,6 @@ fn parse_components<'i>(
     }
     let (third, third_written) = parse_channel(input, channels[2], bindings)?;
 
-    // The legacy comma forms are type-uniform, which the modern forms are
-    // not: `rgb(10%, 20, 30%)` and `rgba(-2, 300, 400%, -0.5)` are both
-    // invalid for mixing percentages with numbers, even though every channel
-    // would clamp into range on its own. `rgb()` requires all three the same;
-    // `hsl()` and `hwb()` require a number or angle hue with both remaining
-    // channels percentages.
     if legacy {
         let uniform = match channels[0] {
             Channel::Hue => {
@@ -298,13 +235,11 @@ fn parse_components<'i>(
     } else if input.try_parse(|i| i.expect_delim('/')).is_ok() {
         parse_alpha(input, bindings)?
     } else if let Some(bindings) = bindings {
-        // An omitted alpha inherits the origin's, not 1.
         Some(relative::lookup(bindings, "alpha").unwrap_or(1.0))
     } else {
         Some(1.0)
     };
 
-    // Legacy syntax has no missing components: `rgb(none, 0, 0)` is invalid.
     if legacy && (first.is_none() || second.is_none() || third.is_none() || alpha.is_none()) {
         return Err(fail());
     }
@@ -320,7 +255,6 @@ fn parse_components<'i>(
     })
 }
 
-/// Parse the body of one color function, given its lowercased name.
 fn parse_color_function<'i>(input: &mut Parser<'i>, name: &str) -> Result<Color, Failure> {
     if name.eq_ignore_ascii_case("color-mix") {
         return super::mix::parse_color_mix(input);
@@ -379,11 +313,6 @@ fn parse_color_function<'i>(input: &mut Parser<'i>, name: &str) -> Result<Color,
     Ok(finish(space, parsed, relative))
 }
 
-/// The optional `from <color>` prefix of a relative color.
-///
-/// Returns `Ok(None)` for an ordinary absolute color. A `currentcolor`
-/// origin is an error rather than a silent black: Livery has no cascade here
-/// to resolve it against, and `color-mix()` rejects the same case.
 fn parse_origin<'i>(
     input: &mut Parser<'i>,
     space: ColorSpace,
@@ -399,10 +328,6 @@ fn parse_origin<'i>(
         .ok_or_else(|| fail())
 }
 
-/// `color([from <color>] <predefined-space> c1 c2 c3 [/ alpha])`.
-///
-/// The space follows the origin here, unlike every other function, so the
-/// origin cannot be bound until it has been read.
 fn parse_predefined<'i>(input: &mut Parser<'i>) -> Result<Color, Failure> {
     let relative_origin = if input.try_parse(|i| i.expect_ident_matching("from")).is_ok() {
         Some(parse_from(input)?)
@@ -430,7 +355,6 @@ fn parse_predefined<'i>(input: &mut Parser<'i>) -> Result<Color, Failure> {
     })
 }
 
-/// Apply per-space clamping and record the legacy serialization form.
 fn finish(mut space: ColorSpace, parsed: Parsed, relative: bool) -> Color {
     let Parsed {
         mut components,
@@ -439,8 +363,6 @@ fn finish(mut space: ColorSpace, parsed: Parsed, relative: bool) -> Color {
     } = parsed;
 
     match space {
-        // Legacy rgb() clamps to the 0-255 device range and rounds; modern
-        // rgb() keeps the float but still clamps, per CSS Color 4.
         ColorSpace::Srgb => {
             components = components.map(|v| {
                 if v.is_nan() {
@@ -486,9 +408,6 @@ fn finish(mut space: ColorSpace, parsed: Parsed, relative: bool) -> Color {
         _ => {},
     }
 
-    // Resolved relative rgb()/hsl()/hwb() values use modern color(srgb ...)
-    // serialization. Missing hsl()/hwb() components are the exception: keep
-    // that space so modern hsl()/hwb() can preserve their `none` identity.
     if relative
         && matches!(space, ColorSpace::Hsl | ColorSpace::Hwb)
         && !components.0.is_nan()
@@ -533,7 +452,6 @@ fn clamp_non_negative_unbounded(value: f32) -> f32 {
     }
 }
 
-/// Parse a whole color value from a string.
 pub fn parse(source: &str) -> Result<Color, ParseError> {
     let mut input = Parser::new(source);
     let color = parse_from(&mut input).map_err(|_| ParseError::expected("a color"))?;
@@ -543,8 +461,6 @@ pub fn parse(source: &str) -> Result<Color, ParseError> {
     Ok(color)
 }
 
-/// Parse one color from a parser already positioned at it. Shared with
-/// `color-mix()`, which parses colors as arguments.
 pub fn parse_from<'i>(input: &mut Parser<'i>) -> Result<Color, Failure> {
     match input.next()?.clone() {
         Token::Hash(value) | Token::IDHash(value) => {

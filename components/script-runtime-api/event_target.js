@@ -1,12 +1,4 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 (function() {
-  // Shared across the agent's realms, then hidden with __agentTimers. Public
-  // redispatch must clear trust even when a UA event came from another realm.
   var uaEventTrust = globalThis.__agentTimers.domEventTrust;
   var trustGet = WeakMap.prototype.get, trustSet = WeakMap.prototype.set;
   var trustApply = Reflect.apply;
@@ -32,11 +24,6 @@
       trustApply(trustSet, uaEventTrust, [event, false]);
     }
   }
-  // Shared EventTarget over the Rust listener registry (genet-events). The
-  // registry owns listener order, phases, once/passive and the dispatch walk; a
-  // callback itself stays here, on its target (a WeakMap entry keyed by the
-  // wrapper), so a detached node and its listeners are collected together. The
-  // realm's `evHook`, handed to every native dispatch, is how Rust runs one.
   function eventOpts(arg) {
     if (arg && typeof arg === 'object') {
       return { capture: !!arg.capture, once: !!arg.once, passive: !!arg.passive };
@@ -46,8 +33,6 @@
   var evAdd = globalThis.__evAdd, evRemove = globalThis.__evRemove, evDispatch = globalThis.__evDispatch;
   var evComposed = globalThis.__evComposedPath, evNonPassive = globalThis.__evHasNonPassive;
   var evHasListeners = globalThis.__evHasListeners, evNewId = globalThis.__evNewId, evDrop = globalThis.__evDropObject;
-  // A task the bootstrap queues itself runs its body through this, so the
-  // events it fires are dispatched from a task (see `BOOTSTRAP_HANDOFFS`).
   var eventTask = globalThis.__agentTimers.eventTask = globalThis.__evTask;
   var evSlice = String.prototype.slice;
   delete globalThis.__evAdd; delete globalThis.__evRemove; delete globalThis.__evDispatch;
@@ -57,29 +42,21 @@
   var evApply = Reflect.apply, evString = String, evCreate = Object.create, evSplit = String.prototype.split;
   var evTypeError = TypeError;
   var evGet = WeakMap.prototype.get, evSet = WeakMap.prototype.set;
-  // Agent-wide, so every realm names one window or EventTarget object by one key.
   var targetKeys = globalThis.__agentTimers.eventTargetKeys;
   if (!targetKeys) targetKeys = globalThis.__agentTimers.eventTargetKeys = new WeakMap();
   var windows = globalThis.__agentTimers.eventWindows;
   if (!windows) {
-    // Windows are held weakly: a strong entry would keep a discarded browsing
-    // context's realm alive for the agent's life. The first realm's WeakRef
-    // makes every entry, so an entry does not hold its own window's realm.
     windows = globalThis.__agentTimers.eventWindows = evCreate(null);
     windows.make = function(target) { return new WeakRef(target); };
     windows.deref = WeakRef.prototype.deref;
     windows.live = evCreate(null);
   }
-  // Agent-wide too: a node keeps its listeners when it is adopted into another
-  // realm or its creation realm is discarded, and any realm's hook can run them.
   var callbackState = globalThis.__agentTimers.eventCallbacks;
   if (!callbackState) {
     callbackState = globalThis.__agentTimers.eventCallbacks =
-      { stores: new WeakMap(), next: 1 };   // target -> {token: listener record}
+      { stores: new WeakMap(), next: 1 };
   }
   var callbackStores = callbackState.stores, EventWeakMap = WeakMap;
-  // Capture the callback's own slot before adoption or realm retirement.
-  // Never read callback properties (especially handleEvent) at registration.
   var eventSlot = { __proto__: null, value: undefined };
   var listenerRealm = globalThis.__evListenerRealm;
   delete globalThis.__evListenerRealm;
@@ -92,8 +69,6 @@
   }
   var dropRegistry = typeof FinalizationRegistry === 'function'
     ? new FinalizationRegistry(function(id) { evDrop(id); }) : null;
-  // A window is named per realm, not per object: the WindowProxy outlives a
-  // navigation, but its listeners belong to the page, so they must not.
   var ownWindowKey = null;
   function windowKey() {
     if (ownWindowKey === null) {
@@ -124,8 +99,6 @@
     }
     return undefined;
   }
-  // `ref` is a node wrapper's reflector (the registry keys nodes by it); other
-  // targets are keyed through `keyOf`.
   function addListener(target, ref, type, callback, options) {
     type = evString(type);
     if (callback === null || callback === undefined) return;
@@ -154,11 +127,7 @@
       delete store[id];
     }
   }
-  // The DOM bootstrap supplies what only it can: wrapping a node key and the
-  // form activation behaviours.
   var nodeOps = null;
-  // Platform objects on the current dispatch's path past its target (an
-  // IndexedDB request's transaction and database), by key.
   var pathObjects = null;
   function resolveKey(key, objectTarget) {
     var kind = key.charAt(0), rest = key.slice(1);
@@ -170,12 +139,6 @@
     if (pathObjects && pathObjects[key]) return pathObjects[key];
     return objectTarget;
   }
-  // Rust-initiated callbacks. `invoke` runs one listener and reports the event's
-  // flags back as a bitmask (1 stop, 2 stop-immediate, 4 canceled, 8 threw).
-  // A `k` flag means Rust checkpoints after the listener: what it threw waits
-  // here and the passive flag stays set until `finish`, which reports, clears
-  // and returns the flags again. Passed to every native dispatch: Rust calls
-  // back through the realm's own code.
   var pending = new EventWeakMap(), evDelete = WeakMap.prototype.delete;
   function eventBits(c) {
     return (c.__stop ? 1 : 0) + (c.__stopImmediate ? 2 : 0) + (c.__canceled ? 4 : 0);
@@ -204,7 +167,6 @@
           evApply(handler, callback, [c]);
         }
       } catch (ex) {
-        // IndexedDB aborts a transaction whose request listener threw.
         c.__listenerThrew = true;
         if (keep) { exception = ex; threw = 8; }
         else reportException(ex, '', 'Uncaught (in listener): ');
@@ -232,8 +194,6 @@
     }
     return '';
   }
-  // `parents`: for a non-node target, the objects its event propagates to,
-  // nearest first ("get the parent" of an IDBRequest is its transaction).
   function dispatchTo(target, ref, event, windowKey, activation, parents, source, related) {
     event.__dispatch = true;
     var flags = (event.bubbles ? 'b' : '') + (event.composed ? 'c' : '') + (event.__stop ? 's' : '') +
@@ -254,8 +214,6 @@
       out = evDispatch(ref !== undefined ? ref : keyOf(target), event, target, windowKey || '', evString(event.type), flags, evHook, parentKeys, related);
     } finally {
       pathObjects = savedPath;
-      // DOM clears the transient state after dispatch; `clearTargets` also
-      // nulls the target of an event that ended inside a shadow tree.
       event.__dispatch = false; event.currentTarget = null; event.eventPhase = 0;
       event.__stop = false; event.__stopImmediate = false; event.__eid = 0;
       event.target = out.charAt(1) === '1' ? null : target;
@@ -331,19 +289,13 @@
     init = init || {};
     this.bubbles = !!init.bubbles;
     this.cancelable = !!init.cancelable;
-    // `composed` decides whether this event escapes a shadow boundary. Read at
-    // dispatch time to build the propagation path; false by default, which is
-    // why a `click` script constructs without it stops at the shadow root.
     this.composed = !!init.composed;
     this.defaultPrevented = false;
     this.__canceled = false;
     this.__eid = 0;
-    this.eventPhase = 0; // NONE until dispatch sets the phase
+    this.eventPhase = 0;
     this.target = null;
     this.currentTarget = null;
-    // Initialized flag (DOM §dom-event-initevent). A constructed Event is
-    // initialized; an event from document.createEvent() is NOT until initEvent()
-    // runs — dispatchEvent throws InvalidStateError before then.
     this.__initialized = true;
   }
   defineEventProperty(Event.prototype, 'timeStamp', { configurable: true, enumerable: true,
@@ -354,16 +306,11 @@
     }
   });
   Event.prototype.preventDefault = function() {
-    // A passive listener (addEventListener {passive:true}) cannot cancel the
-    // default action — preventDefault is a no-op while one is firing (DOM;
-    // __inPassive is set around the listener call in dom.rs's `fire`).
     if (this.cancelable && !this.__inPassive) {
       this.__canceled = true;
       this.defaultPrevented = true;
     }
   };
-  // Legacy alias: `event.returnValue = false` is preventDefault(); reading it
-  // reflects whether the default is still allowed (DOM, Window event handlers).
   Object.defineProperty(Event.prototype, 'returnValue', {
     configurable: true,
     get: function() { return !this.__canceled; },
@@ -405,7 +352,6 @@
   MouseEvent.prototype.constructor = MouseEvent;
   globalThis.MouseEvent = MouseEvent;
 
-  // PointerEvent extends MouseEvent (Pointer Events): pointer identity + geometry.
   function PointerEvent(type, init) {
     if (!new.target) throw new TypeError("PointerEvent requires new");
     trustApply(initializeMouseEvent, this, [type, init]);
@@ -426,7 +372,6 @@
   PointerEvent.prototype.constructor = PointerEvent;
   globalThis.PointerEvent = PointerEvent;
 
-  // WheelEvent extends MouseEvent (CSSOM View / UI Events): scroll deltas.
   var WHEEL_MODE = { PIXEL: 0, LINE: 1, PAGE: 2 };
   function WheelEvent(type, init) {
     if (!new.target) throw new TypeError("WheelEvent requires new");
@@ -453,7 +398,6 @@
   FocusEvent.prototype.constructor = FocusEvent;
   globalThis.FocusEvent = FocusEvent;
 
-  // KeyboardEvent extends UIEvent (UI Events): key identity + modifiers.
   function KeyboardEvent(type, init) {
     UIEvent.call(this, type, init);
     init = init || {};
@@ -483,9 +427,6 @@
   };
   globalThis.KeyboardEvent = KeyboardEvent;
 
-  // Touch + TouchList + TouchEvent (Touch Events). A Touch is a plain data
-  // object (not an Event); TouchList is array-like; TouchEvent extends UIEvent
-  // and carries the three touch lists plus the modifier flags.
   function Touch(init) {
     init = init || {};
     this.identifier = Number(init.identifier || 0);
@@ -524,12 +465,6 @@
   TouchEvent.prototype.constructor = TouchEvent;
   globalThis.TouchEvent = TouchEvent;
 
-  // The Window's listeners are registered against `globalThis` **itself**, not a
-  // private EventTarget instance, so the window the registry puts at the top of
-  // a connected node's path is the object `window.addEventListener` registers.
-  //
-  // The options argument is forwarded, so `{capture, once, passive}` reaches the
-  // window too (dropping it silently made every window listener non-passive).
   globalThis.addEventListener = function(type, cb, opts) {
     EventTarget.prototype.addEventListener.call(globalThis, type, cb, opts);
   };
@@ -539,12 +474,6 @@
   globalThis.dispatchEvent = function(event) {
     return EventTarget.prototype.dispatchEvent.call(globalThis, event);
   };
-  // "Report the exception" (HTML): fire an ErrorEvent-shaped `error` event at
-  // the global, then fall back to the console. This is what a listener's
-  // exception does instead of propagating out of dispatchEvent — and it is how
-  // testharness.js notices: it does `addEventListener("error", …)` and reads
-  // `message` / `error` / `filename` / `lineno` / `colno` to fail the running
-  // test. Guard against recursion: a throwing error-listener must not re-enter.
   var reporting = false;
   var reportString = String, reportError = Error;
   var reportConsole = globalThis.console && globalThis.console.error;
@@ -569,13 +498,10 @@
         ev.lineno = 0;
         ev.colno = 0;
         var notCanceled = dispatchTo(globalThis, undefined, ev, '', false);
-        // A dedicated worker's unhandled error is also reported to its owner:
-        // the sink is installed only by the worker scope.
         if (notCanceled && workerErrorSink) {
           workerErrorSink(msg, ev.filename, ev.lineno, ev.colno);
         }
       } catch (ignored) {
-        // An error handler that itself threw: fall through to the console.
       }
       reporting = false;
     }
@@ -586,15 +512,11 @@
   globalThis.__reportListenerException = function(ex) {
     reportException(ex, '', 'Uncaught (in listener): ');
   };
-  // The timer/frame callback has returned. Its microtasks precede reporting;
-  // the ensuing error event is itself a UA dispatch, not a script redispatch.
   globalThis.__reportTaskException = function(ex) {
     eventTask(function() { reportException(ex, '', 'Uncaught (in listener): '); }, 'checkpoint');
   };
   globalThis.__reportScriptException = function(message, filename) {
     reportException(new reportError(reportString(message)), reportString(filename || ''), 'Uncaught: ');
   };
-  // The agent queue can report callback exceptions without consulting a public
-  // global that an authored page may replace.
   globalThis.__agentTimers.reportException = globalThis.__reportListenerException;
 })();

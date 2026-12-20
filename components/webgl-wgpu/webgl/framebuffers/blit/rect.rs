@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 #[derive(Clone, Copy)]
 pub(super) struct BlitRect {
     pub scissor: [u32; 4],
@@ -70,8 +67,6 @@ fn clip_axis(
         return None;
     }
 
-    // Clip transformed pixel centers exactly, even with reversed or extreme endpoints.
-    // Using the original affine map is essential when clipping either framebuffer.
     let denominator = 2 * i128::from(d1 - d0);
     let distance = i128::from(s1 - s0);
     let source_at =

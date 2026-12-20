@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Native file authority and successful-control entry snapshots. Script event
-//! dispatch and reentrancy guards belong to callers, outside arena borrows.
-
 use layout_dom_api::{LayoutDom, LocalName};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,8 +15,6 @@ impl FormFileId {
     }
 }
 
-/// Versioned binding interchange, validated against checked native allocation.
-/// This token is data, never proof of a VM File brand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FormFileBindingIdentity {
     id: FormFileId,
@@ -99,8 +91,6 @@ impl FormFile {
                 next.checked_add(1)
             })
             .map_err(|_| FormEntryError::IdentityExhausted)?;
-        // Blob/File type metadata is printable ASCII, lowercased. Keeping this
-        // invariant also prevents native callers from introducing MIME headers.
         let mime_type = if mime_type.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
             mime_type.to_ascii_lowercase()
         } else {
@@ -148,7 +138,6 @@ impl ScriptedDom {
             ))
         .then(|| self.is_disabled(node))
     }
-    /// Live input eligibility for Enter's implicit default action.
     pub fn form_control_implicit_submit_eligible(&self, field: NodeId) -> bool {
         self.is_live(field) && self.html_name(field) == Some("input") && matches!(
                     self.input_type_for_state(field).as_str(),
@@ -198,7 +187,6 @@ impl ScriptedDom {
         Ok(FormImplicitSubmission::SubmitForm)
     }
 
-    /// None identifies a non-file input (including retired or foreign nodes).
     pub fn selected_files(&self, input: NodeId) -> Option<Vec<FormFile>> {
         (self.is_live(input)
             && self.html_name(input) == Some("input")
@@ -206,8 +194,6 @@ impl ScriptedDom {
             .then(|| self.node(input).selected_files.clone())
     }
 
-    /// Replace atomically after the bridge has validated private File brands.
-    /// Records retain their native ids; no VM values enter the arena.
     pub fn set_selected_files(&mut self, input: NodeId, files: Vec<FormFile>) -> bool {
         if !self.is_live(input)
             || self.html_name(input) != Some("input")
@@ -222,8 +208,6 @@ impl ScriptedDom {
         true
     }
 
-    /// Snapshot successful native controls without firing authored callbacks.
-    /// The caller holds the form's construction flag through formdata dispatch.
     pub fn form_submission_entries(
         &self,
         form: NodeId,
@@ -244,10 +228,6 @@ impl ScriptedDom {
         self.form_submission_entries_for_captured_submitter(form, submitter, encoding_name, image_position)
     }
 
-    /// Construct entries after the caller validated and captured its submitter.
-    /// Submit listeners can subsequently change that element's type or owner;
-    /// collection uses the current controls and the captured identity without
-    /// repeating the requestSubmit/FormData argument checks.
     pub fn form_submission_entries_for_captured_submitter(
         &self,
         form: NodeId,
@@ -384,9 +364,6 @@ impl ScriptedDom {
         self.attribute(field, &markup5ever::ns!(), &LocalName::from(name))
     }
 
-    /// Shared HTML submit-button classification for entry construction,
-    /// validation and script activation/requestSubmit. Auto button state is
-    /// context-sensitive; explicit type=submit takes precedence.
     pub fn is_form_submit_button(&self, field: NodeId) -> bool {
         if !self.is_live(field) {
             return false;
@@ -404,8 +381,6 @@ impl ScriptedDom {
                 if kind.eq_ignore_ascii_case("button") || kind.eq_ignore_ascii_case("reset") {
                     return false;
                 }
-                // Missing and invalid type values are Auto. Attribute presence,
-                // even an empty value, prevents Auto from being a submit button.
                 self.form_submission_attribute(field, "command").is_none()
                     && self
                         .form_submission_attribute(field, "commandfor")
@@ -788,8 +763,6 @@ mod tests {
         assert_eq!(dom.selected_files(i), Some(vec![]));
     }
 
-    // Independent regression fixtures for current HTML button Auto semantics.
-    // They exercise the actual entry API, not a proposed classifier scaffold.
     fn auto_button_fixture(
         kind: Option<&str>,
         command_attribute: Option<&str>,
@@ -934,7 +907,6 @@ mod phase_c_task4_fixtures {
         SubmitForm,
         SubmitButton(NodeId),
     }
-    // RED-only missing-capability adapter. No second implicit algorithm.
     fn implicit_adapter(dom: &ScriptedDom, form: NodeId) -> Result<Implicit, FormEntryError> {
         dom.implicit_form_submission(form).map(|decision| match decision {
             FormImplicitSubmission::Blocked => Implicit::Blocked,
@@ -942,15 +914,12 @@ mod phase_c_task4_fixtures {
             FormImplicitSubmission::SubmitButton(id) => Implicit::SubmitButton(id),
         })
     }
-    // RED-only missing projection: absence is None, never evidence of disabled.
     fn disabled_adapter(dom: &ScriptedDom, node: NodeId) -> Option<bool> {
         dom.form_control_is_disabled(node)
     }
-    // RED identity wire exposes current as_u64 projection, not an assumed codec.
     fn identity_encode_adapter(file: &FormFile) -> String {
         file.binding_identity().encode()
     }
-    // Missing codec is distinct from authoritative InvalidToken rejection.
     fn identity_decode_adapter(token: &str) -> Result<FormFileId, &'static str> {
         FormFileBindingIdentity::decode(token).map(|identity| identity.id).map_err(|_| "InvalidToken")
     }

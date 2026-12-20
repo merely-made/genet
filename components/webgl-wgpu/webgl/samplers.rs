@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::formats::FloatPrecision;
 use super::*;
 use webgl_api::Reply;
@@ -172,8 +169,6 @@ impl TextureSampling {
             0x8370 => wgpu::AddressMode::MirrorRepeat,
             _ => wgpu::AddressMode::ClampToEdge,
         };
-        // wgpu requires all-linear filtering when the clamp exceeds one.
-        // Non-mipmapped LINEAR views already span just the base level.
         let anisotropy_clamp = if linear
             && self.magnification == LINEAR
             && matches!(self.minification, LINEAR | 0x2703)
@@ -291,7 +286,6 @@ impl WebGlContext {
                     .sampler_objects
                     .get_mut(&sampler)
                     .ok_or(WebGlError::InvalidOperation)?;
-                // Base and maximum mip levels belong to the texture alone.
                 if matches!(pname, 0x813c | 0x813d) {
                     return Err(WebGlError::InvalidEnum);
                 }
@@ -349,8 +343,6 @@ impl WebGlContext {
             let texture_state = id
                 .and_then(|id| self.texture_sampling.get(&id).copied())
                 .unwrap_or_default();
-            // The same effective state drives completeness, native samplers
-            // and the integer address calculations in the shader.
             let sampling = match self.bound_samplers[unit] {
                 Some(key) => TextureSampling {
                     base_level: texture_state.base_level,
@@ -416,8 +408,6 @@ impl WebGlContext {
     }
 }
 
-/// Complete but otherwise absent resources return opaque black of the
-/// sampler's numeric class, rather than binding an incompatible RGBA view.
 fn incomplete_texture(
     device: &crate::WebGlDevice,
     queue: &wgpu::Queue,
@@ -479,8 +469,6 @@ fn incomplete_texture(
     }))
 }
 
-// Program validation and drawing must agree on conflicting active sampler
-// types. Checking assignments alone needs neither GPU views nor a current program.
 pub(super) fn checked_units<'a>(
     reflection: &'a ProgramReflection,
     sampler_texture_units: &'a [Option<u32>],

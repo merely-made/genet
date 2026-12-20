@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 function installStencil(P) {
   P.clearStencil = function(value) { send(contextState(this), 'clearStencil', i32(value)); };
   P.stencilMask = function(mask) { send(contextState(this), 'stencilMask', u32(mask)); };

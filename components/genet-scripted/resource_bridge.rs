@@ -1,14 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The hosted scripted resource bridge.
-//!
-//! A Livery scripted document has one host resource route. This adapter keeps
-//! that route intact for parser/CSS resources, the JS `fetch()` surface and
-//! dedicated workers. Page fetches and hosted worker resources are started
-//! off-thread. Their completion wakes the document's host for its next pump.
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -63,8 +52,6 @@ impl ScriptWake {
         Self::default()
     }
 
-    /// Install the host's wake sink. If a completion arrived before the
-    /// window existed, report it immediately after the sink is attached.
     pub fn set_callback(&self, callback: impl Fn(ScriptWakeEvent) + Send + Sync + 'static) {
         let callback: Arc<dyn Fn(ScriptWakeEvent) + Send + Sync> = Arc::new(callback);
         let should_wake = {
@@ -183,8 +170,6 @@ impl ScriptWake {
         }
     }
 
-    /// Consume the coalesced notification. This is useful to hosts that use a
-    /// channel instead of a direct window callback.
     pub fn take_pending(&self) -> bool {
         let mut state = self.state.lock().expect("script wake mutex poisoned");
         state.pending.take().is_some()
@@ -223,8 +208,6 @@ struct OpenStream {
     reservation: FetchReservation,
 }
 
-/// Held until a page completion is consumed or discarded. Worker requests
-/// release after delivery to the worker's mailbox.
 struct FetchReservation(Arc<AtomicUsize>);
 
 impl Drop for FetchReservation {
@@ -283,11 +266,6 @@ impl BridgeState {
     }
 }
 
-/// A cloneable resource route installed into both the runtime and Livery.
-///
-/// The route owns no transport policy. It only calls the `ResourceFetcher`
-/// supplied by the host, preserving that fetcher's final URL and content type
-/// when turning a response into a JS `Response`.
 #[derive(Clone)]
 pub struct ScriptResourceBridge {
     state: Arc<BridgeState>,
@@ -340,16 +318,10 @@ impl ScriptResourceBridge {
             || completions.streams.values().any(|stream| stream.awaiting)
     }
 
-    /// Drop queued results and reject any future delivery. The worker runtime
-    /// is shut down by `Runtime`'s drop; this closes the resource half first so
-    /// a late transport completion cannot enter a replacement session.
     pub fn close(&self) {
         if self.state.closed.swap(true, Ordering::AcqRel) {
             return;
         }
-        // Retire the generation before waiting for the completion lock. A
-        // transport thread that currently owns the lock will then report a
-        // stale wake instead of waking the session being closed.
         self.state.wake.unregister_generation(self.state.generation);
         let mut completions = self.state.lock_completions();
         completions.closed = true;
@@ -395,7 +367,6 @@ impl ScriptResourceBridge {
                     } else {
                         None
                     };
-                    // Runtime delivery can run microtasks that pull again or cancel.
                     drop(state);
                     drop(finished);
                     let result = match event {
@@ -462,7 +433,6 @@ impl ScriptResourceBridge {
         }
     }
 
-    // Returns the reservation to the buffered path if the host declines.
     fn try_start_stream(
         &self,
         id: u64,
@@ -605,8 +575,6 @@ impl ResourceFetcher for ScriptResourceBridge {
         if self.state.closed.load(Ordering::Acquire) {
             return DocumentFetchResult::Failed;
         }
-        // This route acquires synchronously. The host owns transport admission,
-        // while the bridge budget bounds work started on background threads.
         self.state.fetcher.fetch_document(request, kind)
     }
 
@@ -675,10 +643,6 @@ impl ScriptResourceLoader for ScriptResourceBridge {
     }
 
     fn load_document(&self, url: &str) -> Option<FetchOutcome> {
-        // This is the existing URL-only document loader's policy boundary.
-        // Rich/nondefault navigation requests never enter load_document.
-        // Metadata retrieval uses a host plain GET (cors/same-origin), retaining
-        // legacy loader compatibility rather than claiming navigate/include.
         let request = FetchRequest {
             url: url.into(),
             method: "GET".into(),
@@ -863,8 +827,6 @@ mod tests {
         assert!(FetchHandler::start(&bridge, 3, FetchRequest::plain_get("https://fixture.test/three"))
             .unwrap().network_error, "unconsumed completion still holds admission");
         let mut runtime = Runtime::<script_engine_boa::BoaEngine>::new().unwrap();
-        // These direct starts use fixture IDs without registering JS promises;
-        // the JS settlement hook deliberately ignores unknown IDs.
         assert_eq!(bridge.pump(&mut runtime).unwrap(), 1);
         assert_eq!(bridge.state.admitted.load(Ordering::Acquire), 0);
         assert!(FetchHandler::start(&bridge, 4, FetchRequest::plain_get("https://fixture.test/four")).is_none());
@@ -987,7 +949,6 @@ mod tests {
         runtime
             .set_base_url("https://origin.test/start.html")
             .unwrap();
-        // Product document installation uses this same bridge on both seams.
         runtime.set_fetch_handler(Box::new(bridge.clone()));
         runtime.set_script_resource_loader(Box::new(bridge));
         runtime.parse_document_interleaved("<p>start</p>", &script_runtime_api::NoScriptLoader);

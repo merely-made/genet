@@ -1,23 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Program reflection layer over a parsed [`TranslationUnit`].
-//!
-//! `webgl-essl`'s lowering and a consumer like `webgl-wgpu`'s
-//! pipeline builder both walk the same global decls in source
-//! order to assign `@location(N)` / descriptor bindings. This
-//! module exposes those decisions as a stable, query-friendly
-//! [`ProgramReflection`] without re-running the full lowering.
-//! Consumers use it to derive vertex-buffer layouts, bind-group
-//! layouts, and uniform offsets from the same ESSL source the
-//! lowering will compile.
-//!
-//! The layout rules here MUST match what `lower.rs` emits;
-//! receipts in `tests/reflect_alignment.rs` cross-check the
-//! @location(N) decorations the lowering produces against
-//! [`reflect`]'s assignments.
-
 use std::collections::HashSet;
 use std::ops::Range;
 
@@ -33,7 +13,6 @@ mod sampler_queries;
 pub use sampler_queries::{MipSizeTable, SamplerBinding};
 pub(crate) mod std140;
 
-/// One immutable layout decision shared by both stages of a linked program.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LinkedProgramPlan {
     pub(crate) point_coord: Option<u32>,
@@ -120,9 +99,7 @@ pub struct ActiveAttribute {
 pub struct ActiveUniform {
     pub name: String,
     pub kind: TypeKind,
-    /// Size reported by an active-uniform query, in shader elements.
     pub size: u32,
-    /// Declared array length (including one-element arrays), when applicable.
     pub array_length: Option<u32>,
     pub storage: UniformStorage,
 }
@@ -130,9 +107,7 @@ pub struct ActiveUniform {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UniformStorage {
     Block {
-        /// Index of the top-level block member, also for a nested leaf.
         member_index: u32,
-        /// Absolute byte offset from the beginning of the uniform block.
         byte_offset: u32,
         array_stride: Option<u32>,
         matrix_stride: Option<u32>,
@@ -140,32 +115,24 @@ pub enum UniformStorage {
     Sampler {
         sampler_index: u32,
     },
-    Builtin, // Linked state with no application-writable uniform location.
+    Builtin,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LinkedProgramReflection {
-    /// Physical shader resources, preserving the linked storage layout.
     pub attributes: Vec<InputBinding>,
     pub uniforms: Vec<LinkedUniformLayout>,
     pub uniform_block_size: u32,
     pub varyings: Vec<LinkedVarying>,
     pub samplers: Vec<SamplerBinding>,
-    /// Reachable vertex and fragment uses in linked sampler order.
     pub sampler_stages: Vec<[bool; 2]>,
     pub mip_sizes: Option<MipSizeTable>,
     pub fragment_float_precision: Option<PrecisionQualifier>,
-    /// Statically reachable declarations, including linked built-in state.
     pub active_attributes: Vec<ActiveAttribute>,
     pub active_uniforms: Vec<ActiveUniform>,
-    /// Written user-defined fragment outputs and their emitted locations.
     pub fragment_outputs: Vec<OutputBinding>,
-    /// ESSL 1.00 writes the implicit color output at location zero.
     pub legacy_color_output: bool,
-    /// Active named buffer bindings in WebGL's uniform block index order.
     pub uniform_blocks: Vec<UniformBlockBinding>,
-    /// Named-block leaves following the default uniforms in active-uniform
-    /// index order. Their offsets refer to their indexed buffer binding.
     pub block_uniforms: Vec<ActiveBlockUniform>,
 }
 
@@ -192,8 +159,6 @@ pub struct ActiveBlockUniform {
 }
 
 impl LinkedProgramPlan {
-    /// Build shared ordering from vertex then fragment declarations and match
-    /// varyings by name, independent of declaration order in either stage.
     pub(crate) fn build(
         vertex: &PreparedShader,
         fragment: &PreparedShader,
@@ -322,31 +287,11 @@ pub(crate) fn reachable_names<'a>(
         .collect()
 }
 
-/// Everything a consumer needs to wire up vertex buffers,
-/// bind groups, and pipeline layouts without re-parsing the
-/// ESSL source itself.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProgramReflection {
-    /// Stage inputs in source order. For Vertex, these are
-    /// the `attribute` / `in` decls; for Fragment, the
-    /// `varying` / `in` decls. Each one's `location` matches
-    /// the SPIR-V `@location(N)` the lowering emits.
     pub inputs: Vec<InputBinding>,
-    /// Stage outputs in source order. For Vertex, these are
-    /// the `varying` / `out` decls; for Fragment under ESSL
-    /// 3.00, the user-declared `out` decls. ESSL 1.00
-    /// fragments use the implicit `gl_FragColor` output —
-    /// rendered as a one-entry list with name `"gl_FragColor"`
-    /// at `location: 0`.
     pub outputs: Vec<OutputBinding>,
-    /// Non-sampler uniforms in source order. Each carries the
-    /// member index it occupies inside the per-shader uniform
-    /// `Block` struct (`@binding(0)` of `@group(0)`).
     pub uniforms: Vec<UniformBinding>,
-    /// Sampler uniforms in source order. The image and its
-    /// sampling companion take consecutive bindings starting at
-    /// `1` (the uniform Block reserves `0` when present —
-    /// otherwise still skipped for shape consistency).
     pub samplers: Vec<SamplerBinding>,
 }
 
@@ -354,8 +299,6 @@ pub struct ProgramReflection {
 pub struct InputBinding {
     pub name: String,
     pub kind: TypeKind,
-    /// First Location consumed. Matrix kinds consume
-    /// `column_count(kind)` consecutive Locations.
     pub location: u32,
     pub explicit_location: bool,
     pub array_length: Option<u32>,
@@ -373,17 +316,10 @@ pub struct OutputBinding {
 pub struct UniformBinding {
     pub name: String,
     pub kind: TypeKind,
-    /// Zero-based index of this uniform inside the per-shader
-    /// `Block`-decorated struct.
     pub member_index: u32,
 }
 
 
-/// Build a [`ProgramReflection`] for `tu` at `stage`. Always
-/// succeeds — this is a pure layout walk that consults only
-/// declared storage qualifiers and types, not main-body
-/// semantics. Run validation / typecheck separately if you
-/// need ESSL diagnostics.
 pub fn reflect(tu: &TranslationUnit, stage: ShaderStage) -> ProgramReflection {
     let mut r = ProgramReflection::default();
     let mut inputs = Locations::new(tu, stage, StorageQualifier::In);
@@ -460,16 +396,11 @@ pub fn reflect(tu: &TranslationUnit, stage: ShaderStage) -> ProgramReflection {
                     uniform_member += 1;
                 },
                 _ => {
-                    // Skip types the uniform block can't hold
-                    // (Bool, Void, Struct — first cut).
                 },
             }
         }
     }
 
-    // ESSL 1.00 fragments use the implicit `gl_FragColor`
-    // output at `@location(0)`. Surface it so consumers see a
-    // consistent output list regardless of ESSL version.
     if stage == ShaderStage::Fragment && !has_user_fragment_outs {
         r.outputs.push(OutputBinding {
             name: "gl_FragColor".into(),
@@ -483,10 +414,6 @@ pub fn reflect(tu: &TranslationUnit, stage: ShaderStage) -> ProgramReflection {
     r
 }
 
-/// Number of `@location` slots a kind consumes when used as a
-/// stage input or output. Matrix kinds are column-split so
-/// they consume one slot per column. Sampler / void / struct
-/// kinds aren't location-shaped and return 0.
 fn varying_interpolation(tu: &TranslationUnit, name: &str) -> Option<StorageQualifier> {
     tu.decls
         .iter()
@@ -523,8 +450,6 @@ pub(crate) fn global_location_span(global: &GlobalDecl) -> u32 {
     location_span_for(global.ty.kind).saturating_mul(global.array_length.unwrap_or(1))
 }
 
-/// Reserve authored ranges before assigning the remaining declarations in
-/// source order. A large numeric location does not allocate a large bitmap.
 struct Locations {
     occupied: Vec<Range<u32>>,
 }
@@ -574,9 +499,6 @@ impl Locations {
     }
 }
 
-/// Whether a kind has a slot inside the uniform `Block` struct
-/// in `lower.rs`. Returns 1 for the kinds the lowering admits
-/// today, 0 otherwise.
 pub(crate) fn uniform_block_slot_for(kind: TypeKind) -> u32 {
     match kind {
         TypeKind::Float

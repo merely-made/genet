@@ -1,8 +1,3 @@
-<!-- Copyright 2026 Mark Alan Boykin
-     This Source Code Form is subject to the terms of the Mozilla Public
-     License, v. 2.0. If a copy of the MPL was not distributed with this
-     file, You can obtain one at https://mozilla.org/MPL/2.0/.
-     SPDX-License-Identifier: MPL-2.0 -->
 <!doctype html>
 <meta charset="utf-8">
 <title>Ortet browser key defaults receipt</title>
@@ -21,18 +16,12 @@
   const receipt = document.querySelector("#receipt");
   const observed = [];
 
-  // All coordinates are CSS pixels from the canvas top-left. The HTML loaded
-  // by Ortet positions these targets explicitly; the browser page never
-  // replaces a session callback or reaches into a private Rust/Wasm API.
   const targets = Object.freeze({
     input: Object.freeze({ x: 90, y: 52 }),
     textarea: Object.freeze({ x: 90, y: 138 }),
     noneditable: Object.freeze({ x: 90, y: 270 }),
   });
 
-  // Bubble observes the result after Ortet's target keydown listener ran.
-  // Playwright can compare this log with the returned canvas image and the
-  // outer browser scroll position after each real keyboard action.
   document.addEventListener("keydown", event => {
     if (event.target !== canvas) return;
     observed.push({
@@ -59,8 +48,6 @@
     const context = copy.getContext("2d", { willReadFrequently: true });
     context.drawImage(image, 0, 0);
     const { data, width, height } = context.getImageData(0, 0, copy.width, copy.height);
-    // The right strip is away from the controls and caret. It contains a red
-    // top marker and a blue lower marker, so a product scroll changes it.
     let stripHash = 0x811c9dc5;
     let coloredStripPixels = 0;
     for (let y = 0; y < height; y++) {

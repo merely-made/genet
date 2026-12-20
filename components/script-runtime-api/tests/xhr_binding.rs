@@ -1,12 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! `XMLHttpRequest` over the fetch host seam. Proves the state machine (the
-//! readyState sequence and its events), the `open` / `setRequestHeader` rules,
-//! the response accessors, abort and timeout, and the synchronous send — all on
-//! one host seam. XML parsing, document identity and charset controls run on both engines.
-
 #[path = "xhr_binding/progress.rs"]
 mod progress;
 #[path = "xhr_binding/response.rs"]
@@ -17,8 +8,6 @@ use script_engine_api::ScriptEngine;
 use script_engine_boa::BoaEngine;
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, Runtime};
 
-/// Answers every request in place: 200, a couple of headers, and a body naming
-/// the method and URL. Records what it saw, so the request rules are checkable.
 #[derive(Default)]
 struct Echo {
     seen: std::rc::Rc<std::cell::RefCell<Vec<FetchRequest>>>,
@@ -47,8 +36,6 @@ impl FetchHandler for Echo {
     }
 }
 
-/// A deferred host that never answers: every fetch stays in flight, so abort and
-/// timeout are observable.
 struct NeverAnswers;
 impl FetchHandler for NeverAnswers {
     fn start(&self, _id: u64, _req: FetchRequest) -> Option<FetchOutcome> {
@@ -90,7 +77,6 @@ fn the_interfaces_and_constants_exist() {
         ),
         "0,1,2,3,4"
     );
-    // The constants sit on the prototype too, and a fresh object is UNSENT.
     assert_eq!(
         read(
             &mut rt,
@@ -98,7 +84,6 @@ fn the_interfaces_and_constants_exist() {
         ),
         "4|0|0|||"
     );
-    // The request and its upload share the XMLHttpRequestEventTarget surface.
     assert_eq!(
         read(
             &mut rt,
@@ -106,7 +91,6 @@ fn the_interfaces_and_constants_exist() {
         ),
         "true,true,true"
     );
-    // ProgressEvent is an Event with the three progress fields.
     assert_eq!(
         read(
             &mut rt,
@@ -119,7 +103,6 @@ fn the_interfaces_and_constants_exist() {
 #[test]
 fn open_enforces_the_method_and_state_rules() {
     let mut rt = Runtime::<BoaEngine>::new().unwrap();
-    // CONNECT / TRACE / TRACK are a SecurityError, case-insensitively.
     assert_eq!(
         read(
             &mut rt,
@@ -127,7 +110,6 @@ fn open_enforces_the_method_and_state_rules() {
         ),
         "SecurityError,SecurityError,SecurityError"
     );
-    // A non-token method is a SyntaxError.
     assert_eq!(
         read(
             &mut rt,
@@ -135,7 +117,6 @@ fn open_enforces_the_method_and_state_rules() {
         ),
         "SyntaxError"
     );
-    // The six normalizable methods upper-case; others keep their case.
     assert_eq!(
         read(
             &mut rt,
@@ -143,8 +124,6 @@ fn open_enforces_the_method_and_state_rules() {
         ),
         "GET,patch"
     );
-    // open() fires readystatechange once when entering OPENED, and not again
-    // while already OPENED.
     assert_eq!(
         read(
             &mut rt,
@@ -152,7 +131,6 @@ fn open_enforces_the_method_and_state_rules() {
         ),
         "1,1"
     );
-    // send() before open() is an InvalidStateError.
     assert_eq!(
         read(
             &mut rt,
@@ -165,7 +143,6 @@ fn open_enforces_the_method_and_state_rules() {
 #[test]
 fn set_request_header_applies_the_forbidden_list_and_combines() {
     let (mut rt, seen) = echo_runtime();
-    // Before open(): InvalidStateError.
     assert_eq!(
         read(
             &mut rt,
@@ -173,7 +150,6 @@ fn set_request_header_applies_the_forbidden_list_and_combines() {
         ),
         "InvalidStateError"
     );
-    // An invalid name or value is a SyntaxError.
     assert_eq!(
         read(
             &mut rt,
@@ -181,7 +157,6 @@ fn set_request_header_applies_the_forbidden_list_and_combines() {
         ),
         "SyntaxError,SyntaxError"
     );
-    // A forbidden header is dropped silently; an allowed one combines with ", ".
     rt.eval(
         r#"var x = new XMLHttpRequest();
            x.open('POST', 'http://x/h');
@@ -243,7 +218,6 @@ fn an_async_send_walks_the_state_machine_and_fires_the_events() {
     assert_eq!(read(&mut rt, "x.responseXML === null"), "true");
     assert_eq!(read(&mut rt, "x.getResponseHeader('X-Echo')"), "1");
     assert_eq!(read(&mut rt, "String(x.getResponseHeader('nope'))"), "null");
-    // Sorted, one per line, with the forbidden response header excluded.
     assert_eq!(
         read(&mut rt, "JSON.stringify(x.getAllResponseHeaders())"),
         r#""content-length: 19\r\ncontent-type: text/plain\r\nx-echo: 1\r\n""#
@@ -253,7 +227,6 @@ fn an_async_send_walks_the_state_machine_and_fires_the_events() {
 #[test]
 fn the_response_types_decode_the_same_bytes() {
     let (mut rt, _seen) = echo_runtime();
-    // responseText demands responseType "" or "text".
     rt.eval(
         r#"var R = {};
            function go(t, done) {
@@ -296,7 +269,6 @@ fn the_response_types_decode_the_same_bytes() {
         "",
         "an invalid enum value is ignored"
     );
-    // responseType cannot change once the response is DONE.
     assert_eq!(
         read(
             &mut rt,
@@ -320,10 +292,8 @@ fn override_mime_type_drives_the_decode() {
     )
     .unwrap();
     rt.run_microtasks();
-    // The same byte 0xE9 is U+FFFD as (default) UTF-8 and é as windows-1252.
     assert_eq!(read(&mut rt, "A.responseText.charCodeAt(0)"), "65533");
     assert_eq!(read(&mut rt, "B.responseText.charCodeAt(0)"), "233");
-    // overrideMimeType is an InvalidStateError once DONE, and a SyntaxError on junk.
     assert_eq!(
         read(
             &mut rt,
@@ -411,7 +381,6 @@ fn abort_runs_the_error_steps_and_resets_to_unsent() {
         read(&mut rt, "log.join(',')"),
         "rs1,loadstart,rs4,abort,loadend"
     );
-    // The error steps leave a network error behind, then abort() resets to UNSENT.
     assert_eq!(
         read(
             &mut rt,
@@ -419,7 +388,6 @@ fn abort_runs_the_error_steps_and_resets_to_unsent() {
         ),
         "0|0|"
     );
-    // Aborting an UNSENT request fires nothing.
     assert_eq!(read(&mut rt, "log.length = 0; x.abort(); log.length"), "0");
 }
 
@@ -452,7 +420,6 @@ fn a_timeout_fires_the_timeout_event() {
 
 #[test]
 fn a_network_error_fires_the_error_event() {
-    // No handler installed: every fetch is an inline network error.
     let mut rt = Runtime::<BoaEngine>::new().unwrap();
     rt.load_dom(&StaticDocument::parse("<!doctype html>"));
     rt.eval(
@@ -479,7 +446,6 @@ fn a_network_error_fires_the_error_event() {
 #[test]
 fn a_synchronous_send_returns_with_the_response_in_hand() {
     let (mut rt, seen) = echo_runtime();
-    // No microtask pumping: send() answers in place.
     rt.eval(
         r#"var log = [];
            var x = new XMLHttpRequest();
@@ -494,7 +460,6 @@ fn a_synchronous_send_returns_with_the_response_in_hand() {
     assert_eq!(read(&mut rt, "log.join(',')"), "rs1,rs4,load,loadend");
     assert_eq!(read(&mut rt, "x.status"), "200");
     assert_eq!(seen.borrow().len(), 1, "one request, on the one host seam");
-    // A synchronous request rejects timeout and responseType.
     assert_eq!(
         read(
             &mut rt,
@@ -509,7 +474,6 @@ fn a_synchronous_send_returns_with_the_response_in_hand() {
         ),
         "InvalidAccessError"
     );
-    // ... and open(sync) is rejected when one is already set.
     assert_eq!(
         read(
             &mut rt,
@@ -521,8 +485,6 @@ fn a_synchronous_send_returns_with_the_response_in_hand() {
 
 #[test]
 fn a_synchronous_network_error_throws() {
-    // No handler: the blocking sink answers with a network error, which a
-    // synchronous send throws rather than reporting through an event.
     let mut rt = Runtime::<BoaEngine>::new().unwrap();
     assert_eq!(
         read(
@@ -547,7 +509,6 @@ fn with_credentials_maps_to_the_request_credentials_mode() {
     assert_eq!(s[0].credentials, "same-origin");
     assert_eq!(s[1].credentials, "include");
     drop(s);
-    // withCredentials is an InvalidStateError once the request is in flight.
     assert_eq!(
         read(
             &mut rt,
@@ -575,7 +536,6 @@ fn the_upload_fires_its_own_progress_events() {
         read(&mut rt, "log.join(',')"),
         "u:loadstart:0/5,u:progress:5/5,u:load:5/5,u:loadend:5/5"
     );
-    // A request with no upload listener fires none of them.
     rt.eval(
         r#"var q = 0;
            var y = new XMLHttpRequest();

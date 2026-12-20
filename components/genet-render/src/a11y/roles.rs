@@ -1,13 +1,6 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Neutral roles from ARIA `role` tokens and native HTML elements.
-
 use document_session_api::DocumentA11yRole;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 
-/// ARIA role tokens the neutral role enum models, in both directions.
 pub(super) const ARIA_ROLES: &[(&str, DocumentA11yRole)] = &[
     ("document", DocumentA11yRole::Document),
     ("article", DocumentA11yRole::Article),
@@ -62,7 +55,6 @@ pub(super) const ARIA_ROLES: &[(&str, DocumentA11yRole)] = &[
     ("progressbar", DocumentA11yRole::ProgressIndicator),
 ];
 
-/// The ARIA token for a neutral role, when the enum models one.
 pub(super) fn aria_token(role: DocumentA11yRole) -> Option<&'static str> {
     let kind = std::mem::discriminant(&role);
     ARIA_ROLES
@@ -71,13 +63,10 @@ pub(super) fn aria_token(role: DocumentA11yRole) -> Option<&'static str> {
         .map(|(token, _)| *token)
 }
 
-/// Whether the neutral role enum models ARIA role `token`.
 pub(super) fn modelled(token: &str) -> bool {
     ARIA_ROLES.iter().any(|(known, _)| *known == token)
 }
 
-/// Every non-abstract role defined in WAI-ARIA 1.2 (Recommendation, section
-/// 5.4). Section 5.3's categories omit `code`; 5.4 defines it.
 pub const ARIA_1_2_ROLES: &[&str] = &[
     "alert",
     "alertdialog",
@@ -163,13 +152,8 @@ pub const ARIA_1_2_ROLES: &[&str] = &[
     "treeitem",
 ];
 
-/// Concrete roles from the WAI-ARIA Graphics Module 1.0, separate from
-/// the core list above. They participate in the same ordered token search.
 const GRAPHICS_ROLES: &[&str] = &["graphics-document", "graphics-object", "graphics-symbol"];
 
-/// The first recognised token in a space-separated role list, lowercased.
-/// Core, graphics and modelled aliases such as `image` compete in source
-/// order. The winner need not have a neutral role in Genet.
 pub fn first_role_token(value: &str) -> Option<String> {
     value
         .split_ascii_whitespace()
@@ -181,14 +165,10 @@ pub fn first_role_token(value: &str) -> Option<String> {
         })
 }
 
-/// The winning role token of `node`'s `role` attribute (see
-/// [`first_role_token`]).
 pub(super) fn explicit_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<String> {
     first_role_token(dom.attribute(node, &Namespace::default(), &LocalName::from("role"))?)
 }
 
-/// An explicit role the enum does not model (e.g. `presentation`) still wins
-/// over later tokens; like a lone unmodelled role it leaves the native role.
 pub(super) fn document_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> DocumentA11yRole {
     if let Some(role) = explicit_role(dom, node)
         && let Some((_, known)) = ARIA_ROLES.iter().find(|(token, _)| *token == role)
@@ -280,8 +260,6 @@ mod tests {
         assert_eq!(role_of("<h2 id=t role=''>h</h2>"), Heading { level: 2 });
     }
 
-    /// The first real ARIA role wins even when Genet does not model it, and
-    /// then the element keeps its native role, as a lone such role does.
     #[test]
     fn an_unmodelled_real_role_wins_over_later_tokens() {
         assert_eq!(role_of("<div id=t role=presentation></div>"), Unknown);
@@ -313,7 +291,6 @@ mod tests {
                 super::first_role_token(&format!("grid {token}")).as_deref(),
                 Some("grid")
             );
-            // Recognised but not modelled: retain the native role, never the later token.
             assert_eq!(
                 role_of(&format!("<h2 id=t role='{value}'>h</h2>")),
                 Heading { level: 2 }

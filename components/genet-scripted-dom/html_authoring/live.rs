@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::{cell::RefCell, rc::Rc};
 
 use html5ever::tree_builder::{ElementOrigin, ElementSourceEvent};
@@ -11,8 +5,6 @@ use html5ever::tree_builder::{ElementOrigin, ElementSourceEvent};
 use super::*;
 use crate::parser::{DocumentParser, DomAccess};
 
-/// An opt-in source projection for the actual interleaved runtime parser.
-/// It never restores file custody at an offset reached after divergence.
 #[derive(Clone)]
 pub struct LiveHtmlSourceCapture(Rc<RefCell<Live>>);
 

@@ -1,15 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::{DeclaredValue, MatchedDeclaration, Priority, resolve_pending};
 use crate::{PropertyId, custom::CustomProperties};
 
-/// A position in the current authored source of a sheet or inline attribute.
-/// The occurrence is the original-byte start of the declaration name within
-/// that source, shared by every longhand a shorthand supplies.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DeclarationOccurrence {
     Sheet { sheet_id: u64, occurrence: usize },
@@ -28,7 +19,6 @@ pub enum CascadeLoss {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CandidateExplanation {
     pub matched: MatchedDeclaration,
-    /// Only the winner has no loss reason.
     pub lost_by: Option<CascadeLoss>,
 }
 
@@ -41,13 +31,8 @@ pub enum ValueSource {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CascadeExplanation {
-    /// Strongest candidate first, with the same last-equal-wins rule used by
-    /// the working cascade. Empty for an inherited or initial-only property.
     pub candidates: Vec<CandidateExplanation>,
-    /// Where the value ultimately comes from, which can differ from the
-    /// winning authored occurrence (for `inherit`, `unset`, or `var()`).
     pub source: ValueSource,
-    /// Winning specified value after `var()` substitution, if requested.
     pub substituted: Option<DeclaredValue>,
 }
 

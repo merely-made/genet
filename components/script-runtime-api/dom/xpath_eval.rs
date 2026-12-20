@@ -1,11 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! `Document.evaluate()` native half: adapt the live `ScriptedDom` to the
-//! generic XPath 1.0 engine, then serialize the result for the JS `XPathResult`
-//! wrapper in `bootstrap.js`.
-
 use crate::OwnerResolvedCx as _;
 use std::cmp::Ordering;
 use std::cell::RefCell;
@@ -478,7 +470,6 @@ impl xpath::Element for XPathElement {
                 .attrs
                 .iter()
                 .copied()
-                // A DOM namespace declaration is an Attr, but XPath's attribute axis excludes it.
                 .filter(|&attr| self.node.tree.attrs[attr].name.ns != markup5ever::ns!(xmlns))
                 .map(|attr| XPathAttr {
                     node: self.node.tree.attr(attr),
@@ -520,12 +511,8 @@ impl xpath::Attribute for XPathAttr {
     }
 }
 
-/// `__xpathEvaluate(expression, contextState, resolver, append)` returns a scalar record. Node-set
-/// members are delivered through `append` as genuine node or Attr identities.
 pub(crate) struct EvaluateXPath;
 
-/// An arena-owned mutation cursor. The absolute sequence remains monotonic
-/// when layout drains the pending journal, unlike a JS-side mutation hook.
 pub(crate) struct XPathMutationCursor;
 pub(crate) struct XPathIteratorInvalidated;
 
@@ -559,12 +546,9 @@ impl<E: ScriptEngine> NativeFn<E> for XPathIteratorInvalidated {
             let Some(sequence) = sequence.parse::<u64>().ok() else { return true };
             let end = base + pending.len() as u64;
             if arena != dom.arena_id() || sequence < base || sequence > end {
-                // A drained journal cannot prove which document changed.
                 return true;
             }
             let touches_document = |node: NodeId| {
-                // Detached or retired nodes have no native document owner to
-                // classify. Conservatively invalidate rather than miss one.
                 dom.tree_root(node).is_none_or(|root| root == document_id ||
                     dom.kind(root) != NodeKind::Document)
             };
@@ -598,8 +582,6 @@ impl<E: ScriptEngine> NativeFn<E> for EvaluateXPath {
         let html_v = read_context(cx, "html")?;
         let mut html_document = cx.value_to_string(&html_v)? == "true";
 
-        // Ask the generic parser which prefixes its name tests use, invoke the
-        // supplied JS resolver without a DOM borrow, then parse with those URIs.
         let prefixes = Rc::new(RefCell::new(Vec::new()));
         if let Err(err) = xpath::parse(&expression, Some(CollectNamespaces(prefixes.clone())), html_document) {
             return cx.make_string(&format!("error\n{err:?}"));
@@ -617,8 +599,6 @@ impl<E: ScriptEngine> NativeFn<E> for EvaluateXPath {
                 bindings.insert(prefix.clone(), uri);
             }
         }
-        // A resolver can remove an Attr, adopt the context, or move it to a
-        // different document. Read trusted JS wrapper metadata after it runs.
         let context_v = read_context(cx, "ref")?;
         let kind_v = read_context(cx, "kind")?;
         let kind = cx.value_to_string(&kind_v)?;
@@ -650,8 +630,6 @@ impl<E: ScriptEngine> NativeFn<E> for EvaluateXPath {
             };
             let context_id = context_raw.id();
             let (tree, context_idx) = context_raw.with_dom(|dom| {
-                // Detached subtrees and secondary documents have their own
-                // XPath roots; the primary document is not universal.
                 let mut root = context_id;
                 while let Some(parent) = dom.parent(root) {
                     root = parent;

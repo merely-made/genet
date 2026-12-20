@@ -1,22 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The retained frame: layout damage tracking and the paint pipeline.
-//!
-//! Damage decides how much of the retained tree a frame may reuse;
-//! `frame` runs the pipeline that honours that decision, including the
-//! sticky-positioning pass that needs the laid-out scrollport.
-
 use super::*;
 use crate::invalidation::{FormTrees, MutationDependency, for_each_mutation_dependency};
 
-/// Reduce candidate damage roots to those with no ancestor among the
-/// candidates, keeping first-occurrence order. Testing each candidate against
-/// every kept root makes a batch of N sibling formatting contexts quadratic;
-/// one parent walk per candidate against a set is linear in N times depth.
 pub(in crate::document) fn normalize_damage_roots<D>(dom: &D, roots: &mut Vec<D::NodeId>)
 where
     D: LayoutDom,
@@ -46,8 +30,6 @@ where
         self.style_session.invalidate();
     }
 
-    /// Layout damage for the pending frame, or the most recently completed frame.
-    /// Multiple DOM batches before one frame contribute to the same set of roots.
     pub fn last_layout_damage(&self) -> Option<&LayoutDamage<D::NodeId>> {
         self.last_layout_damage.as_ref()
     }
@@ -69,8 +51,6 @@ where
             matches!(mutation, DomMutation::AttributeChanged { name, .. }
                 if name.ns == Namespace::from("") && name.local == LocalName::from("style"))
         });
-        // The retained fragments still describe the last completed layout. An
-        // edit in a later batch cannot retire pending damage in another root.
         let mut roots = Vec::new();
         if self.layout_dirty
             && let Some(previous) = &mut self.last_layout_damage
@@ -114,9 +94,6 @@ where
         formatting_damage_root(&self.dom, &layout.fragments, node)
     }
 
-    /// Discard visible derived output while retaining the immediately prior
-    /// layout as K5g's identity source. The next frame recomputes geometry and
-    /// reconciles only compatible generated boxes and fragments against it.
     pub(in crate::document) fn retain_layout_identity(&mut self) {
         self.mark_layout_dirty();
         if let Some(layout) = self.layout.take() {
@@ -175,15 +152,9 @@ where
             ),
         )?;
         styles.resolve_ch_lengths(&mut self.text, self.device.viewport_sizes);
-        // Animation ownership must be established before any retained
-        // paint-only shortcut considers the style delta. Otherwise a
-        // transitioning background-color looks like a static repaint and the
-        // shortcut drops the transition before its first sample.
         self.schedule_transitions(&styles);
         self.schedule_keyframe_animation(&styles);
         drop(style_span);
-        // Opened here so the retained fast paths' geometry work is attributed
-        // to layout as well; `take` closes it without moving the binding.
         let mut layout_span = crate::phase::span(crate::phase::Phase::Layout);
         if !viewport_changed
             && self.layout_dirty
@@ -195,9 +166,6 @@ where
                 .as_ref()
                 .is_some_and(|layout| styles.differs_only_in_positioned_motion(&layout.styles))
         {
-            // These nodes already establish transformed containing blocks.
-            // Paint and input consume their new transforms/stacking order
-            // from styles; their boxes and shaped text remain valid.
             self.layout
                 .as_mut()
                 .expect("checked retained layout")
@@ -399,9 +367,6 @@ where
             fragments = previous.fragments;
         }
         let (content_width, content_height) = self.document_content_extent(&styles, &fragments);
-        // Moved, not cloned: nothing reads these locals afterwards, and a
-        // whole-document style plane and fragment tree are the two largest
-        // allocations a first frame makes.
         self.layout = Some(LayoutState {
             viewport: (width, height),
             styles,
@@ -428,9 +393,6 @@ where
             .layout
             .as_ref()
             .ok_or_else(|| LayoutError::retained_state("no retained layout to paint"))?;
-        // The retained geometry stays stable between clock ticks, while
-        // paint reads a fresh style sample at the current transition or
-        // keyframe time.
         let styles = self.sampled_paint_styles(layout);
         let fragments = self.sticky_layout_with_styles(layout, &styles);
         let mut list = emit_paint_list_with_text_system_scrolled_with_images_and_document_base(
@@ -454,8 +416,6 @@ where
         Ok(())
     }
 
-    /// CSS Color Adjust 1: the canvas takes `Canvas` under the root element's
-    /// used color scheme. Without a styled root, use the normal policy.
     fn canvas_base_color(&self, styles: &StylePlane<D::NodeId>) -> livery::values::Color {
         let root = self
             .dom

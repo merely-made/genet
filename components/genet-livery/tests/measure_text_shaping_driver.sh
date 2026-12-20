@@ -1,5 +1,4 @@
 #!/bin/sh
-# Validate a compiled driver's declared identity from any working directory.
 set -eu
 binary=$1
 expected_features=$2

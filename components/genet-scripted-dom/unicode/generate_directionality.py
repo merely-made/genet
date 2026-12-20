@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-# Copyright 2026 Mark Alan Boykin
-# SPDX-License-Identifier: MPL-2.0
-"""Original Unicode17 normative-data transformer for native HTML directionality.
-
-This maintained generator continues the original Phase C evidence derivation.
-It contains no copied third-party classifier implementation. The source file
-and license are retained byte-for-byte beside it; see README.md for provenance.
-"""
 
 import argparse
 import bisect
@@ -71,8 +63,6 @@ def intervals(missing, explicit):
 
 
 def verify(source_text, exceptions):
-    # Independent pointwise expansion of the original declarations. Compare
-    # exception-table binary lookup, including default-L gaps, for every scalar.
     codes = {"L": 0, "Rtl": 1, "Neutral": 2}
     expected = bytearray(0x110000)
     for records in declarations(source_text):
@@ -97,14 +87,8 @@ def verify(source_text, exceptions):
 
 def rust_table(exceptions):
     lines = [
-        "// Generated from Unicode 17.0.0 DerivedBidiClass.txt. Do not edit.",
-        "// Source SHA256: " + SOURCE_HASH,
-        "// Generator: unicode/generate_directionality.py; source and full license in unicode/.",
-        "// Unicode License V3 applies to the derived classification data.",
-        "",
         "use crate::FormDirection;",
         "",
-        "// Sorted default-L exceptions: true means R/AL, false means Neutral.",
         "const EXCEPTIONS: &[(u32, u32, bool)] = &[",
     ]
     for start, end, category in exceptions:

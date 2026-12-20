@@ -1,16 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::NativeThreadCpuStamp;
 pub use netrender::DiagnosticWorkSpan as NativeWorkSpan;
 use std::sync::atomic::Ordering;
 
-/// Worker-thread measurements for this exact batch. Nested fields are named
-/// separately: quality_total contains poll/map/lock; scope_wait contains wait.
-/// `total` ends after the GPU metadata snapshot, before diagnostic report
-/// finalization, completion construction, channel delivery and wake. The
-/// broader NativeFrameTiming worker interval retains its original endpoint.
 #[derive(Clone, Copy, Debug)]
 pub struct NativeWorkerAttribution {
     pub batch_id: u64,
@@ -187,7 +179,6 @@ impl RenderCore {
     pub fn native_worker_diagnostic_features() -> wgpu::Features {
         wgpu::Features::TIMESTAMP_QUERY
     }
-    /// Configure only an idle Core; a shared device cannot gain new features.
     pub fn enable_native_worker_diagnostics(&self) -> Result<(), RasterizeFailure> {
         let _gate = self.native_frames.checked()?;
         let gpu = self

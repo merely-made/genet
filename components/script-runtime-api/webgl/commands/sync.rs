@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::{Command, ScriptEngine, number, object};
 
 pub(super) fn decode<E: ScriptEngine>(
@@ -33,7 +30,6 @@ pub(super) fn decode<E: ScriptEngine>(
 fn timeout_bits(number: f64) -> u64 {
     let remainder = number.trunc() % 2.0_f64.powi(64);
     if remainder < 0.0 {
-        // Adding 2^64 in floating point can round away the remainder.
         0_u64.wrapping_sub((-remainder) as u64)
     } else {
         remainder as u64

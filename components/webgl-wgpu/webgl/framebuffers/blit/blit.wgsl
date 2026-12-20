@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 struct Blit {
     origin: vec2<f32>,
     source_center: vec2<f32>,

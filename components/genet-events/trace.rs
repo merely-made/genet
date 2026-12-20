@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -12,7 +6,6 @@ use crate::{
     Registry, TargetKey, dispatch, dispatch_walk,
 };
 
-/// The position of a dispatch or call in one trace's ordered entries.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TraceId(pub usize);
 
@@ -26,7 +19,6 @@ pub struct TraceCall {
     pub current_target: TargetKey,
     pub target: Option<TargetKey>,
     pub passive: bool,
-    /// `None` only while the invocation is in progress or after it unwound.
     pub result: Option<InvokeResult>,
 }
 
@@ -45,7 +37,6 @@ pub enum TraceEntry {
     Complete {
         dispatch: TraceId,
         canceled: bool,
-        /// A selected default may have been suppressed by cancellation.
         activation_target: Option<TargetKey>,
     },
 }
@@ -56,9 +47,6 @@ struct Log {
     active_calls: Vec<TraceId>,
 }
 
-/// Opt-in event tracing. Share the recorder with nested dispatch entry points
-/// to keep their order and parent call in the same log. Invocations run without
-/// a borrow of the recorder or registry held by the trace.
 #[derive(Clone, Default)]
 pub struct DispatchTrace(Rc<RefCell<Log>>);
 
@@ -85,8 +73,6 @@ impl DispatchTrace {
         outcome
     }
 
-    /// Trace listeners but leave command application and activation to the
-    /// caller; it records their completion after the event turn is settled.
     pub fn walk(
         &self,
         registry: &RefCell<Registry>,
@@ -115,8 +101,6 @@ impl DispatchTrace {
         self.0.borrow().active_calls.last().copied()
     }
 
-    /// Attribute a raised action to the earlier call whose batch is now
-    /// being applied, rather than recording it as a second root dispatch.
     pub fn with_parent_call<R>(&self, parent: TraceId, apply: impl FnOnce() -> R) -> R {
         self.0.borrow_mut().active_calls.push(parent);
         let _active = ActiveCall { trace: self, id: parent };

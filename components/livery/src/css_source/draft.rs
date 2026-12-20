@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::ops::Range;
 
 use cssparser::{Parser, Token};
@@ -17,9 +11,6 @@ pub struct DraftDiagnostic {
     pub message: String,
 }
 
-/// Ordinary stylesheet parsing recovers from malformed input. Before a live
-/// draft can replace the last good sheet, check its structural boundaries and
-/// refuse declarations newly made malformed or invalid by the edit.
 pub fn stylesheet_draft_diagnostics(previous: &str, proposed: &str) -> Vec<DraftDiagnostic> {
     if previous == proposed {
         return Vec::new();
@@ -84,8 +75,6 @@ fn structural_diagnostics(css: &str) -> Vec<DraftDiagnostic> {
     let mut offset = 0;
     let mut stack = Vec::new();
     while offset < css.len() {
-        // As in css_comments, read one raw token at a time: Parser otherwise
-        // repairs unfinished nested blocks at EOF before we can inspect them.
         let mut parser = Parser::new(&css[offset..]);
         let Ok(token) = parser.next_including_whitespace_and_comments().cloned() else {
             break;

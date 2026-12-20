@@ -1,9 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Source declarations for aggregate shader types and interface blocks.
-
 use crate::span::Span;
 
 use super::{Expr, PrecisionQualifier, TypeSpec};
@@ -46,7 +40,6 @@ pub struct UniformBlockDecl {
 #[derive(Debug, Clone, PartialEq)]
 pub struct UniformBlockMember {
     pub field: StructField,
-    /// Inherits the block's matrix order unless the field overrides it.
     pub matrix_order: Option<MatrixOrder>,
 }
 

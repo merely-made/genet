@@ -1,25 +1,6 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! User-defined struct types: declaration at file scope, locals
-//! of struct type, and `.field` read/write access.
-//!
-//! Not in this first cut (each pinned separately or queued):
-//!   - struct constructors (`Foo(...)`) — call the constructor
-//!     form with positional args. Workaround: declare uninit and
-//!     assign fields one by one.
-//!   - struct globals / uniforms of struct type. Workaround:
-//!     individual uniform fields.
-//!   - nested struct member access (`s.inner.x`).
-//!   - struct equality (`s == t`).
-//!   - struct const initializers.
-
 use webgl_essl::CompileError;
 use webgl_essl::compile;
 use webgl_essl::validate::ShaderStage;
-
-// ---------- declaration + field-by-field initialization -------------
 
 #[test]
 fn struct_decl_and_field_assign_then_read_lowers() {
@@ -37,8 +18,6 @@ void main() {
 }
 "#;
     let r = compile(src, ShaderStage::Fragment).expect("compile");
-    // Naga's WGSL emitter typically lowers OpTypeStruct as a
-    // named struct.
     assert!(r.wgsl.contains("vec4") || r.wgsl.contains("struct"));
 }
 
@@ -59,8 +38,6 @@ void main() {
     let r = compile(src, ShaderStage::Fragment).expect("compile");
     assert!(r.wgsl.contains("vec4"));
 }
-
-// ---------- typecheck errors ----------------------------------------
 
 #[test]
 fn unknown_struct_field_is_a_typecheck_error() {
@@ -98,8 +75,6 @@ void main() {
 
 #[test]
 fn undeclared_struct_type_at_local_decl_fails_at_parse() {
-    // `Bar bar;` where `Bar` was never declared — parser doesn't
-    // know it as a type, so parsing fails with "expected type".
     let src = r#"
 precision mediump float;
 void main() {
@@ -110,8 +85,6 @@ void main() {
     let err = compile(src, ShaderStage::Fragment).unwrap_err();
     assert!(matches!(err, CompileError::Parse(_)), "got: {err:?}");
 }
-
-// ---------- struct field used in arithmetic --------------------------
 
 #[test]
 fn struct_field_used_in_binary_op_lowers() {
@@ -134,12 +107,6 @@ void main() {
     assert!(r.wgsl.contains("vec4"));
 }
 
-// ---------- queued-as-error receipts --------------------------------
-
-/// HAPPY (resolved). `Foo(args)` constructs a struct value by
-/// `OpCompositeConstruct` over the lowered arg ids. The
-/// typecheck verifies the args match the declared field types
-/// in order; the lowering emits the composite construct.
 #[test]
 fn struct_constructor_call_lowers() {
     let src = r#"
@@ -154,8 +121,6 @@ void main() {
     assert!(r.wgsl.contains("vec4"));
 }
 
-/// HAPPY. Struct constructor as an init for a local, then
-/// read via member access (the canonical use shape).
 #[test]
 fn struct_constructor_with_uniform_args_lowers() {
     let src = r#"
@@ -172,9 +137,6 @@ void main() {
     assert!(r.wgsl.contains("vec4"));
 }
 
-/// SPEC-CONFORMANCE. Wrong arg count or types on the struct
-/// constructor surface as `CallSignatureMismatch` (reusing the
-/// existing diagnostic shape with a synthetic single candidate).
 #[test]
 fn struct_constructor_with_wrong_args_is_a_typecheck_error() {
     let src = r#"
@@ -193,11 +155,6 @@ void main() {
     );
 }
 
-/// HAPPY (resolved). Nested struct member access `s.inner.x`
-/// now lowers: `build_struct_access_chain` walks the
-/// member-of-member chain inward to find the root Ident, then
-/// emits a single `OpAccessChain` with the collected member
-/// indices. Same path covers both read and write.
 #[test]
 fn nested_struct_member_access_lowers() {
     let src = r#"
@@ -214,9 +171,6 @@ void main() {
     assert!(r.wgsl.contains("vec4"));
 }
 
-/// HAPPY. Three-level nesting exercises the loop in
-/// `build_struct_access_chain` past the inner-base sanity
-/// check. `s.mid.inner.v` produces three indices.
 #[test]
 fn three_level_nested_struct_member_access_lowers() {
     let src = r#"

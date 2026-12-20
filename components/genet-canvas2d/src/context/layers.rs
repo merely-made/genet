@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Layers isolate the *source* only. The final clip, canvas shadow and
-//! composite run against the backing surface, including on a GPU canvas.
-
 use super::Context2d;
 use crate::{
     filter::{Filter, extent::before_shadow},
@@ -49,8 +43,6 @@ impl Context2d {
         state.composite = CompositeOp::SourceOver;
         state.shadow = Default::default();
         state.filter = Filter::None;
-        // The original clipping path applies to the result, not the
-        // unfiltered input. A clip made within the layer is independent.
         state.clips = Default::default();
     }
 
@@ -68,8 +60,6 @@ impl Context2d {
             return;
         }
         let mut outer = self.states.current.clone();
-        // No filter or shadow: stay on the destination's native layer
-        // stack, including for destructive composites and nested groups.
         if matches!(layer.filter, Filter::None)
             && matches!(outer.filter, Filter::None)
             && !outer.shadow.is_drawn()
@@ -153,8 +143,6 @@ fn filtered_image(
     extent: Rect,
 ) -> Option<(Geometry, Paint)> {
     let graph = filter.surface_graph(size, extent)?;
-    // The complete isolated batch, including inner clips and image paints,
-    // moves together. Composite in the original space only after filtering.
     let shift = Affine::translate((-extent.x0, -extent.y0));
     for item in &mut items {
         match item {

@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Harvest H5: `sibling-index()` and `sibling-count()` resolved from the
-//! element's position in the retained tree, and reinvalidated when the child
-//! list changes underneath them.
-
 use genet_livery::{Device, IncrementalStyle, InteractionStates, StyleSet, resolve_styles};
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{DomMutation, LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind};
@@ -117,8 +107,6 @@ fn removing_a_sibling_recounts_the_group_incrementally() {
     let third = by_id(&dom, "third");
     assert_eq!(z_index(session.styles(), third), "303");
 
-    // No selector here is structural: the widening comes from the
-    // tree-counting function in the declared value.
     dom.remove(by_id(&dom, "doomed"));
     let mut mutations = Vec::<DomMutation<NodeId>>::new();
     dom.drain_mutations(&mut mutations);
@@ -130,7 +118,6 @@ fn removing_a_sibling_recounts_the_group_incrementally() {
         "a child-list change widens to the parent, not the document"
     );
 
-    // The incremental plane agrees with a fresh full cascade.
     let full = resolve_styles(&dom, &styles, &device, &states);
     for id in ["first", "third"] {
         let node = by_id(&dom, id);

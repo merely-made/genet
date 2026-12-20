@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! `ortet` — open one document in one window. See the crate docs in `lib.rs`.
-
 #[cfg(not(target_arch = "wasm32"))]
 use ortet::args::{self, Invocation};
 #[cfg(not(target_arch = "wasm32"))]
@@ -34,15 +26,10 @@ fn run() -> Result<(), String> {
         Invocation::Run(config) => *config,
     };
 
-    // Before anything is fetched or parsed: the parse span has to be armed
-    // ahead of DOM construction to record at all.
     if config.phase_timing {
         genet_documents::phase::enable();
     }
 
-    // Both lanes, always: a local page may name a remote stylesheet or image,
-    // and the scheme split — not the address ortet was started with — is what
-    // decides where each request goes.
     let fetcher = match &config.trust_ca {
         Some(ca_pem) => OrtetFetcher::with_network_trusting(ca_pem)?,
         None => OrtetFetcher::with_network()?,
@@ -64,9 +51,6 @@ fn run() -> Result<(), String> {
             .as_deref()
             .unwrap_or("unknown")
     );
-    // The address the run ended on, which differs from the one it started on
-    // exactly when a link was followed. That is the whole of what a navigation
-    // receipt has to show.
     println!("ortet: settled at {}", outcome.address);
     if let (Some(artifact), Some(digest)) = (&outcome.artifact, outcome.digest) {
         println!(
@@ -77,14 +61,8 @@ fn run() -> Result<(), String> {
     if let Some(heading) = outcome.matched_heading.as_deref() {
         println!("ortet: semantic heading {heading:?}");
     }
-    // The engine-owned inspection seam a G5 receipt correlates with the
-    // captured frame: cumulative reflectors-unpinned/nodes-collected across
-    // this session's frame-cadence GC ticks. Zero for non-scripted lanes.
     let (unpinned, collected) = outcome.collection_stats;
     println!("ortet: receipt collection unpinned={unpinned} collected={collected}");
-    // The top document's arena census at the first and last presented frames.
-    // A sequence that ends where it began — including across a top-level
-    // navigation — must not have grown here.
     let census = |count: Option<usize>| {
         count.map_or_else(|| "unavailable".to_owned(), |count| count.to_string())
     };
@@ -93,9 +71,6 @@ fn run() -> Result<(), String> {
         census(outcome.live_nodes.0),
         census(outcome.live_nodes.1)
     );
-    // The T3 mutation instrument. Work and presentation wait are reported
-    // separately on purpose: a vsync-bound frame and a layout-bound frame have
-    // the same total and nothing else in common.
     for stream in &outcome.mutation_streams {
         println!("ortet: mutation stream {stream}");
     }
@@ -127,9 +102,6 @@ fn run() -> Result<(), String> {
             timing.mutate.median_us,
             timing.restyled
         );
-        // The engine phase spans, summed over the measured frames. They are a
-        // breakdown *inside* session.frame, except parse, which happens before
-        // the frame loop; the residual is named rather than absorbed.
         if timing.parse_us + timing.style_us + timing.layout_us + timing.paint_us > 0 {
             println!(
                 "ortet: engine phases over the measured frames — parse {} us, style {} us, layout {} us, paint {} us (style, layout and paint are inside session.frame; parse runs before the first frame)",

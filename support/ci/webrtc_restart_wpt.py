@@ -1,5 +1,3 @@
-"""Frozen, unchanged WPT cases for the bounded ICE-restart receiving gate."""
-
 import argparse
 import collections
 import datetime
@@ -10,6 +8,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+
+CLI_DESCRIPTION = """Frozen, unchanged WPT cases for the bounded ICE-restart receiving gate."""
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,7 +52,7 @@ def case_map(rows):
 
 
 def main():
-    parser = argparse.ArgumentParser(__doc__)
+    parser = argparse.ArgumentParser(CLI_DESCRIPTION)
     parser.add_argument("--phase", choices=["before", "after"], required=True)
     parser.add_argument("--runner", type=Path, required=True)
     parser.add_argument("--compact", action="store_true", help="retain deltas against an archived complete after map")
@@ -91,8 +91,6 @@ def main():
             reports = [json.loads(line.split("__thresult ", 1)[1]) for line in process.stdout.splitlines() if "__thresult " in line]
             assert len(reports) == 1, (engine, name, process.returncode, "missing harness result")
             report = reports[0]
-            # Retain exact assertion identities and statuses, never SDP/credentials
-            # that a failed assertion's diagnostic text might contain.
             outcome = {key: report.get(key) for key in ["status", "subtests_passed", "subtests_total", "reason"]}
             outcome.update(engine=engine, test=test, exit=process.returncode,
                            subtests=[{key: row[key] for key in ["name", "status"]} for row in report.get("subtests", [])])
@@ -111,8 +109,6 @@ def main():
                 compare = {"engine": new["engine"], "test": new["test"], "missing": sorted(a.keys() - b.keys()), "added": sorted(b.keys() - a.keys()), "changed": [[key, a[key], b[key]] for key in a.keys() & b.keys() if a[key] != b[key]]}
                 result["comparisons"].append(compare)
                 recovered = {(name, 1) for name in old.get("pendingSourceCases", [])}
-                # An ERROR result reports only completed rows. A newly completed
-                # row must be an identified pending case from the unchanged source.
                 if old["test"].endswith("RTCDataChannel-iceRestart.html") and old["status"] == "error":
                     recovered.add(("Data channel remains usable at each step of an ICE restart", 1))
                 compare["recoveredPending"] = [key for key in compare["added"] if tuple(key) in recovered]

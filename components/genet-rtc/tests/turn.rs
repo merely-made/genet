@@ -1,5 +1,3 @@
-//! Controlled-server qualification. Start tests/coturn.sh in WSL, then set
-//! MURM_RTC_TEST_SERVER to its reachable numeric IP:port on the Windows host.
 #![cfg(feature = "host")]
 
 use std::net::{SocketAddr, UdpSocket};

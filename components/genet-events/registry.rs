@@ -1,9 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Listener storage and the bookkeeping of dispatches in flight.
-
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -12,8 +6,6 @@ use genet_scripted_dom::NodeId;
 
 use crate::path::PathItem;
 
-/// An event target. Nodes are keyed by their agent-wide id; windows and other
-/// script `EventTarget`s by an id the binding allocates.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum TargetKey {
     Node(NodeId),
@@ -21,8 +13,6 @@ pub enum TargetKey {
     Object(u64),
 }
 
-/// Who runs a listener. `Owner::SCRIPT` is the JS binding; native owners
-/// (a toolkit runner) take other values.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Owner(pub u32);
 
@@ -31,12 +21,9 @@ impl Owner {
     pub const AUTHORED: Owner = Owner(2);
 }
 
-/// What `addEventListener` records.
 #[derive(Clone, Debug)]
 pub struct ListenerSpec {
     pub owner: Owner,
-    /// Owner-defined handle. Two listeners on one target with the same owner,
-    /// token, type and capture are the same listener (DOM duplicate rule).
     pub token: u64,
     pub event_type: String,
     pub capture: bool,
@@ -44,8 +31,6 @@ pub struct ListenerSpec {
     pub passive: bool,
 }
 
-/// A registered listener. Shared with in-flight dispatches, which consult
-/// [`Listener::is_removed`] before running it.
 #[derive(Debug)]
 pub struct Listener {
     pub id: u64,
@@ -83,7 +68,6 @@ impl Registry {
         Self::default()
     }
 
-    /// Add a listener unless an identical one exists. `None` for a duplicate.
     pub fn add(&mut self, target: TargetKey, spec: ListenerSpec) -> Option<Rc<Listener>> {
         let list = self.lists.entry(target).or_default();
         let duplicate = list.iter().any(|l| {
@@ -116,7 +100,6 @@ impl Registry {
         Some(listener)
     }
 
-    /// Remove the matching listener, flagging it so in-flight dispatches skip it.
     pub fn remove(
         &mut self,
         target: TargetKey,
@@ -138,7 +121,6 @@ impl Registry {
         true
     }
 
-    /// Remove one listener by identity (the `once` path).
     pub fn remove_listener(&mut self, target: TargetKey, listener: &Rc<Listener>) {
         if listener.removed.replace(true) {
             return;
@@ -161,7 +143,6 @@ impl Registry {
         }
     }
 
-    /// Whether `target` still has a listener from `owner` carrying `token`.
     pub fn token_in_use(&self, target: TargetKey, owner: Owner, token: u64) -> bool {
         self.lists
             .get(&target)
@@ -172,13 +153,10 @@ impl Registry {
         self.lists.contains_key(&target)
     }
 
-    /// Whether any listener of `event_type` exists anywhere: the fast path that
-    /// lets a hot event skip path construction when nobody is listening.
     pub fn has_type(&self, event_type: &str) -> bool {
         self.type_counts.contains_key(event_type)
     }
 
-    /// Listeners of `event_type` on `target`, in registration order.
     pub fn snapshot(&self, target: TargetKey, event_type: &str) -> Vec<Rc<Listener>> {
         self.lists
             .get(&target)
@@ -191,7 +169,6 @@ impl Registry {
             .unwrap_or_default()
     }
 
-    /// Whether any of `targets` carries a non-passive listener of `event_type`.
     pub fn has_non_passive(&self, targets: &[TargetKey], event_type: &str) -> bool {
         targets.iter().any(|t| {
             self.lists.get(t).is_some_and(|list| {
@@ -201,12 +178,10 @@ impl Registry {
         })
     }
 
-    /// Whether `target` has any listener, of any type.
     pub fn any_listener_on(&self, target: TargetKey) -> bool {
         self.has_listeners(target)
     }
 
-    /// Drop every listener on `target`; returns the tokens that were held.
     pub fn drop_target(&mut self, target: TargetKey) -> Vec<(Owner, u64)> {
         let Some(list) = self.lists.remove(&target) else {
             return Vec::new();
@@ -220,7 +195,6 @@ impl Registry {
         tokens
     }
 
-    /// Drop the listeners of every node target `live` rejects.
     pub fn retain_nodes(&mut self, live: impl Fn(NodeId) -> bool) -> usize {
         let dead: Vec<TargetKey> = self
             .lists
@@ -235,10 +209,6 @@ impl Registry {
         n
     }
 
-    /// A registry holding only the listeners of non-node targets, with their
-    /// ids and counters intact. A cloned script heap keeps its windows and
-    /// plain `EventTarget`s (and their callbacks) while the DOM arena, and so
-    /// every node target, starts over.
     pub fn without_nodes(&self) -> Registry {
         let mut copy = Registry {
             next_listener: self.next_listener,
@@ -293,7 +263,6 @@ impl Registry {
         self.active.remove(&dispatch);
     }
 
-    /// `Event.composedPath()` for a dispatch in flight: empty once it has ended.
     pub fn composed_path(&self, dispatch: u64) -> Vec<TargetKey> {
         match self.active.get(&dispatch) {
             Some(ActiveDispatch {

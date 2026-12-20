@@ -1,5 +1,3 @@
-// Independent post-failure probes. These never provide a name answer and must
-// not count as evidence that the browser itself consumed an advertisement.
 import {createSocket} from 'node:dgram';
 import {randomBytes} from 'node:crypto';
 import {observeNames} from './webrtc_mdns_observer.mjs';

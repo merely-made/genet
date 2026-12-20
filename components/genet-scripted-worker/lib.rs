@@ -1,9 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Backend-exclusive Web Worker entry for the scripted-document runtime.
-
 use genet_scripted::ScriptedDocument;
 use wasm_bindgen::prelude::*;
 
@@ -28,7 +22,6 @@ const ENGINE_NAME: &str = "boa";
 #[cfg(feature = "engine-nova")]
 const ENGINE_NAME: &str = "nova";
 
-/// One content worker's engine, runtime, DOM, reflector table, and GC cadence.
 #[wasm_bindgen]
 pub struct WorkerSession {
     document: ScriptedDocument<SelectedEngine>,
@@ -39,9 +32,6 @@ impl WorkerSession {
     #[wasm_bindgen(constructor)]
     pub fn new(html: &str) -> Result<WorkerSession, JsValue> {
         let mut document = ScriptedDocument::parse(html).map_err(js_error)?;
-        // Baseline capability profile: no shared memory and no JS Atomics. Boa may
-        // provide these builtins by default, so mask them as well as compiling Nova
-        // without the corresponding features.
         document
             .evaluate("globalThis.SharedArrayBuffer = undefined; globalThis.Atomics = undefined;")
             .map_err(js_error)?;
@@ -63,13 +53,11 @@ impl WorkerSession {
         false
     }
 
-    /// Evaluate a classic script and return the neutral post-mutation DOM snapshot.
     pub fn evaluate(&mut self, source: &str) -> Result<String, JsValue> {
         self.document.evaluate(source).map_err(js_error)?;
         Ok(self.document.dom_snapshot())
     }
 
-    /// Evaluate a module and return the neutral post-mutation DOM snapshot.
     #[wasm_bindgen(js_name = evaluateModule)]
     pub fn evaluate_module(&mut self, source: &str, base_url: &str) -> Result<String, JsValue> {
         self.document
@@ -78,8 +66,6 @@ impl WorkerSession {
         Ok(self.document.dom_snapshot())
     }
 
-    /// Dispatch an event. Node ids cross the JS boundary as decimal strings so the
-    /// protocol preserves the full u64 identity through JavaScript's Number type.
     #[wasm_bindgen(js_name = dispatchEvent)]
     pub fn dispatch_event(&mut self, node_id: &str, event_type: &str) -> Result<bool, JsValue> {
         let node_id = node_id
@@ -94,8 +80,6 @@ impl WorkerSession {
         self.document.dom_snapshot()
     }
 
-    /// Force an engine/reflector/DOM collection tick. The two counts are returned as
-    /// JSON to keep the generated wasm-bindgen ABI identical on wasm32 and wasm64.
     #[wasm_bindgen(js_name = collectGarbage)]
     pub fn collect_garbage(&mut self) -> String {
         let (reflectors, nodes) = self.document.collect_garbage();

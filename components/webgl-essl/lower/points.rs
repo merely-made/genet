@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Raster-only adapter. The capture lowering continues to run the original
-//! vertex shader once per GL vertex, in unmodified ESSL clip coordinates.
-
 use super::{
     Builder, Ctx, Decoration, HashMap, InputBinding, LoweringError, Operand, OutputBinding,
     StorageClass, TypeKind, Word, int_constant,
@@ -11,8 +5,6 @@ use super::{
 
 pub const CORNERS: u32 = 6;
 
-/// This varying follows all user outputs, including unconsumed matrix
-/// columns. It is neither a GL varying nor a transform feedback slot.
 pub(crate) fn coord_location(
     fragment: &crate::ast::TranslationUnit,
     vertex: &crate::reflect::ProgramReflection,
@@ -29,8 +21,6 @@ pub(crate) fn coord_location(
     })
 }
 
-/// Pipeline state, not GL uniforms. Zero defaults keep non-point draws
-/// unchanged, even when the same program writes gl_PointSize.
 pub fn constants([width, height]: [u32; 2], direct: bool, limit: u32) -> [(&'static str, f64); 4] {
     [
         ("4", 1.0 / f64::from(width.max(1))),
@@ -102,8 +92,6 @@ impl Raster {
         }
     }
 
-    /// Ordinary arrays use a hardware instance per point. Indexed and
-    /// instanced GL calls retain the GL instance and expand the vertex stream.
     pub(super) fn logical_id(
         self,
         ctx: &mut Ctx,
@@ -151,8 +139,6 @@ fn expand(ctx: &mut Ctx, raster: Raster) -> Result<(), rspirv::dr::Error> {
     let one = b.constant_bit32(f, 1.0f32.to_bits());
     let active = b.f_ord_greater_than(ctx.type_bool, None, raster.width, zero)?;
     let id = b.load(i, None, ctx.inputs["gl_VertexID"].vars[0], None, [])?;
-    // Two CCW triangles: TL, BL, TR and BR, TR, BL. Point coordinates
-    // have an upper-left origin, regardless of the backing image row order.
     let at = b.s_mod(i, None, id, six)?;
     let k = b.s_mod(i, None, at, three)?;
     let second = b.s_greater_than_equal(ctx.type_bool, None, at, three)?;
@@ -177,8 +163,6 @@ fn expand(ctx: &mut Ctx, raster: Raster) -> Result<(), rspirv::dr::Error> {
     let size = b.select(f, None, positive, size, one)?;
     let too_big = b.f_ord_greater_than(ctx.type_bool, None, size, raster.limit)?;
     let size = b.select(f, None, too_big, raster.limit, size)?;
-    // Expand before clipping, preserving z and w. The final image-row
-    // transform and clip-depth remapping run after this adapter.
     let mut shift = |value, coord, scale, invert| {
         let twice = b.f_add(f, None, coord, coord)?;
         let axis = if invert {

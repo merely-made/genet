@@ -1,4 +1,3 @@
-// Bounded, credential-free signaling evidence and explicit diagnostic controls.
 const endCandidate=s=>'candidate' in s&&(!s.candidate||s.candidate.candidate==='');
 export function summarizeSignal(signal) {
   if(signal.description){

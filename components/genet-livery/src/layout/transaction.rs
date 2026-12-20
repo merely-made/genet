@@ -1,20 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The layout transaction: the public entries, the pass that builds the
-//! block and inline algorithm trees, lays out the atomic subtrees, and
-//! folds the inline groups back into one retained result.
-
 use super::*;
 
-/// Lay out a Livery style plane through Buckram's scratch algorithm tree.
-///
-/// This stateless entry point uses deterministic text estimates. Retained
-/// Livery sessions call [`layout_with_text_system`] so Parley's shaped line
-/// height participates in parent block flow.
 pub fn layout<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -39,12 +24,6 @@ where
     )
 }
 
-/// Produce estimated layout bases for synthetic callers without
-/// letting the queried element's own margin expression participate in the
-/// measurement. This matters for percentage-bearing margin math: its basis is
-/// the containing block, which must be known before the expression can be
-/// evaluated. Live CSSOM callers use [`used_value_context_with_text_system`]
-/// so shaped text and loaded image dimensions match the presented layout.
 pub fn estimated_used_value_context<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -68,10 +47,6 @@ where
     Ok(used_context_from_layout(dom, &measuring, &fragments, node))
 }
 
-/// Measure a CSSOM used-value basis with the live text and image owners.
-/// The queried margin is excluded while its containing block is measured;
-/// table width and height use the principal grid fragment, not the wrapper
-/// that can include captions.
 pub fn used_value_context_with_text_system<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -116,9 +91,6 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    // K4e4: used `width` and `height` are properties of the principal box.
-    // For a table element that is the grid, whose border box excludes the
-    // captions the wrapper contains.
     let Some(fragment) = fragments.principal_fragment(node) else {
         return None;
     };
@@ -133,11 +105,6 @@ where
     })
 }
 
-/// Lay out a retained live document through the caller-owned text system and
-/// image ledger. `LiveryDocument` uses this internally; scripted hosts use the
-/// same entry when their runtime owns the DOM. Deferred `ch` lengths resolve
-/// against that text system's font ledger before container boxes are measured;
-/// the caller's cascade plane remains available for later resource changes.
 pub fn layout_with_text_system<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -180,9 +147,6 @@ where
         &atomic,
         image_sources,
     )?;
-    // Buckram K7: an atomic root whose size depends on the containing block
-    // the main layout gave it is formatted again against that block, and the
-    // main layout runs once more with it.
     let bases = basis_sensitive_roots(&styles, &fragments, &atomic, viewport_size);
     if !bases.is_empty() {
         let contributions = bases
@@ -264,9 +228,6 @@ where
                 .transpose()
         })
         .collect::<Result<Vec<_>, _>>()?;
-    // This synthetic box is the initial containing block, not an ordinary
-    // auto-height document box. Its definite viewport dimensions are the
-    // percentage basis for the root element and its definite-height chain.
     let initial_containing_block = BlockStyle {
         size: BlockDimensions::new(
             BlockSizeValue::Length(FlowLength::px(viewport_width)),
@@ -443,7 +404,6 @@ where
     ))
 }
 
-/// A fresh build state for one atomic root.
 fn atomic_build_state<'a, D>(
     dom: &'a D,
     styles: &'a StylePlane<D::NodeId>,
@@ -495,7 +455,6 @@ where
         .iter()
         .filter_map(|(box_id, css_box)| {
             if generated_image::is_generated_image(css_box) {
-                // The box tree admits only owners outside any atomic inline.
                 return (css_box.display.outside == Some(DisplayOutside::Inline))
                     .then_some(box_id);
             }
@@ -511,9 +470,6 @@ where
             if has_atomic_inline_ancestor(dom, styles, boxes, node) {
                 return None;
             }
-            // K4e4: an inline-table's principal box is the grid, but its atom
-            // is the wrapper above it - the box that carries the element's
-            // margins and contains its captions.
             if css_box.display.internal_table == Some(InternalTableRole::Grid)
                 && let Some(wrapper) = css_box.parent().filter(|parent| {
                     boxes[*parent].display.internal_table == Some(InternalTableRole::Wrapper)
@@ -527,9 +483,6 @@ where
     let mut plane = AtomicLayoutPlane::default();
 
     for box_id in roots {
-        // The basis pass formats a sensitive root against its real
-        // containing block; every other root, and every root in the first
-        // pass, is formatted for its contribution against the viewport.
         let basis = match pass {
             AtomicPass::Contribution => None,
             AtomicPass::Basis { bases, .. } => bases.get(&box_id).copied(),
@@ -553,9 +506,6 @@ where
         );
         let mut built = state.build_box(box_id, None, 16.0, (Some(basis_width), basis_height))?;
         state.prepare_text_measures()?;
-        // An auto-width root that Buckram does not shrink to fit would fill
-        // its containing block, so it is built again at its shrink-to-fit
-        // width.
         if let (Some(root), BoxOrigin::Element(node)) = (built, boxes[box_id].origin)
             && let Some(width) = fallback_shrink_to_fit_width(&mut state, root, node, basis_width)
         {
@@ -572,47 +522,21 @@ where
             built = state.build_box(box_id, None, 16.0, (Some(basis_width), basis_height))?;
             state.prepare_text_measures()?;
         }
-        // Harvest before any continue below: the shadow already ran inside
-        // build_box, and both skip paths would otherwise drop its ledger.
         plane
             .table_shadow
             .merge_deferred(std::mem::take(&mut state.table_shadow));
         let Some(atomic_root) = built else {
-            // No layout will run for a root that built nothing, but noted
-            // tables still record their deferrals.
             state.apply_buckram_table_layout();
             plane
                 .table_shadow
                 .merge_deferred(std::mem::take(&mut state.table_shadow));
             continue;
         };
-        // An inline replaced root contributes its natural box to the line.
-        // Formatting it against the viewport first turns an auto canvas into
-        // a viewport-wide atomic fragment, and that stale rectangle is then
-        // also reused by flex-basis: content's max-content query.
         let replaced_atomic_root = generated_image::is_generated_image(&boxes[box_id])
             || matches!(
                 boxes[box_id].origin,
                 BoxOrigin::Element(node) if is_replaced_element(dom, node)
             );
-        // An admitted atomic inline root needs a containing block so its
-        // shrink-to-fit query runs as a child formatting context. Keep the
-        // established direct-root path for the deferred cases, whose inline
-        // placement may depend on unsupported vertical alignment behavior.
-        //
-        // A replaced root is excluded. CSS 2.1 10.3.2 gives an inline replaced
-        // element with `width: auto` its intrinsic width outright; there is no
-        // shrink-to-fit step to run, so it needs no containing block to run one
-        // in. Wrapping it was actively harmful: the wrapper is viewport-sized,
-        // the very next statement formats it under MaxContent, and Buckram's
-        // block algorithm then bails with an indefinite inline size and hands
-        // the subtree to Taffy's generic block path, which stretches the leaf
-        // to the wrapper's width and derives its height from the natural ratio.
-        // A `display: inline-block` image therefore painted at viewport width
-        // times its ratio while `display: inline` on the same bytes was correct.
-        // The basis pass wraps every sensitive root the same way, in a block
-        // the size of its real containing block, which is what its
-        // percentages resolve against.
         let root = if (state.tree.uses_intrinsic_shrink_to_fit(atomic_root) || basis.is_some())
             && !replaced_atomic_root
         {
@@ -648,9 +572,6 @@ where
         }) {
             plane.intrinsic_inline.insert(box_id, intrinsic);
         }
-        // A sensitive root keeps its contribution-pass width for intrinsic
-        // queries, so a container sized from it is not re-resolved (CSS
-        // Sizing 3 section 5.2.1); lines take the width formatted here.
         if let AtomicPass::Basis { contributions, .. } = pass
             && let Some(width) = contributions.get(&box_id)
             && let Some(contribution) = IntrinsicSizes::new(*width, *width)
@@ -672,9 +593,6 @@ where
                 basis_block_size,
             )
         };
-        // A text run narrower than its max-content wraps: the measure formats
-        // it again there for its height, through the text system the build
-        // lent the tree.
         let mut text_system = state.text.take();
         let mut text_error = None;
         state.tree.compute_layout_with_measure(
@@ -717,9 +635,6 @@ where
             .iter()
             .find_map(|candidate| (candidate.box_id == box_id).then_some(candidate.fragment))
         else {
-            // Widths are stable across the origin shift below, so verification
-            // can read them either side of it. It consumes the pending list,
-            // which does not matter for a root that supplied no fragment.
             state.verify_table_layout(|needle| {
                 fragments
                     .iter()
@@ -731,10 +646,6 @@ where
                 .merge_deferred(std::mem::take(&mut state.table_shadow));
             continue;
         };
-        // An inline-block or button aligns on its last line box, unless it
-        // has none or is a scroll container (CSS 2.1 10.8.1); a single-line
-        // text control on its own centred line. The value is border-box
-        // relative, as the inline table's below.
         if let BoxOrigin::Element(node) = boxes[box_id].origin
             && !replaced_atomic_root
             && boxes[box_id].display.internal_table.is_none()
@@ -771,10 +682,6 @@ where
                 plane.inline_baselines.insert(box_id, baseline);
             }
         }
-        // The wrapper can have captions before the grid, so derive the
-        // baseline from the actual grid origin rather than assuming that the
-        // grid begins at the atomic root. Buckram's K4d5 baseline remains
-        // grid-relative; text layout receives the wrapper-relative value.
         for pending in &state.pending_tables {
             let Some(wrapper) = pending.grid.wrapper else {
                 continue;
@@ -792,8 +699,6 @@ where
                 plane.inline_baselines.insert(wrapper, baseline);
             }
         }
-        // Verify after the baseline handoff: verification consumes the pending
-        // list, while the handoff needs the same grid node and K4d5 output.
         state.verify_table_layout(|needle| {
             fragments
                 .iter()
@@ -839,10 +744,6 @@ pub(in crate::layout) fn collect_atomic_fragments(
                 width: computed.width,
                 height: computed.height,
             },
-            // Unlike the final fragment above, a static rectangle is local to
-            // the formatting-context parent that emitted it. Preserve that
-            // backend record separately so the atomic-inline handoff does not
-            // relabel a completed absolute child location as its K5b input.
             static_fragment: Fragment {
                 x: static_computed.x,
                 y: static_computed.y,
@@ -883,10 +784,6 @@ pub(in crate::layout) fn merge_atomic_subtrees<Id>(
             .unwrap_or_default();
         let offset = (final_root.x - local_root.x, final_root.y - local_root.y);
 
-        // First materialize the atom's wrapper, captions, and table grids.
-        // A table-internal child waits for `commit_table_structure` below so
-        // its normal content can later attach to the emitted structural cell
-        // rather than to an accidental root fallback.
         let grids = subtree.tables.keys().copied().collect::<HashSet<_>>();
         for atomic_fragment in &subtree.fragments {
             let box_id = atomic_fragment.box_id;
@@ -912,9 +809,6 @@ pub(in crate::layout) fn merge_atomic_subtrees<Id>(
             );
         }
 
-        // Atomic inline roots bypass the ordinary fragment collector, so
-        // commit the same Buckram-owned structural subtree here once the
-        // atomic boxes have their final page-relative origin.
         for (grid, emitted) in &subtree.tables {
             let Some(grid_id) = fragments.fragment_ids_for_box(*grid).first().copied() else {
                 continue;
@@ -933,9 +827,6 @@ pub(in crate::layout) fn merge_atomic_subtrees<Id>(
             commit_table_structure(emitted, origin, grid_id, boxes, &mut output);
         }
 
-        // The second pass fills in ordinary descendants. Grid and cell boxes
-        // already exist, so their text and replaced content inherit the
-        // structural parent just committed above.
         for atomic_fragment in &subtree.fragments {
             append_atomic_fragment(
                 boxes,
@@ -989,10 +880,6 @@ pub(in crate::layout) fn append_atomic_fragment<Id>(
     if let Some(existing) = existing {
         output.fragments.reconcile_parent(existing, parent);
         if let Some(position) = static_position {
-            // The outer inline tree keeps a duplicate positioned node for
-            // intrinsic sizing, but its source rectangle is only provisional.
-            // The atomic block formatter owns the descendant's real K5b
-            // coordinate space and reconciles that record at the handoff.
             output.fragments.reconcile_static_position(position);
         }
         return;
@@ -1268,8 +1155,6 @@ where
                 height: fragment.height,
             })
     });
-    // Tables on the inline route record into the state's own ledger; tables
-    // inside atomic subtrees accumulated into the plane's. Both survive.
     let mut table_shadow = std::mem::take(&mut state.table_shadow);
     table_shadow.merge_deferred(atomic.table_shadow.clone());
     drop(state);

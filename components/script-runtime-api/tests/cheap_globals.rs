@@ -1,30 +1,17 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The "cheap globals" lane: `performance` (hr-time, user timing, the
-//! performance timeline), `queueMicrotask`, `structuredClone`, `MessageChannel`
-//! / `MessagePort` / `BroadcastChannel`, `crypto`, and the named constructors
-//! (`Image` / `Option` / `Audio`). Each body runs against both backends.
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{Runtime, SharedClock, TimeResolution};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-/// Evaluate `expr` and read its value back as a string.
 fn read<E: ScriptEngine>(rt: &mut Runtime<E>, expr: &str) -> String {
     let v = rt.eval(expr).expect("eval");
     rt.value_to_string(&v).expect("stringify")
 }
 
-// ── performance ──────────────────────────────────────────────────────────────
-
 fn performance_clock_works<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     assert_eq!(read(&mut rt, "typeof performance"), "object");
     assert_eq!(read(&mut rt, "typeof performance.now()"), "number");
-    // A host monotonic source can return the same value on two reads.
     assert_eq!(read(&mut rt, "String(performance.now() >= 0)"), "true");
     assert_eq!(
         read(
@@ -33,12 +20,10 @@ fn performance_clock_works<E: ScriptEngine>() {
         ),
         "true"
     );
-    // timeOrigin is wall-clock-ish, so Date.now() is not before it.
     assert_eq!(
         read(&mut rt, "String(Date.now() + 30 >= performance.timeOrigin)"),
         "true"
     );
-    // Performance is an EventTarget.
     rt.eval(
         "var got = false; \
          performance.addEventListener('x', function(){ got = true; }); \
@@ -46,7 +31,6 @@ fn performance_clock_works<E: ScriptEngine>() {
     )
     .expect("dispatch");
     assert_eq!(read(&mut rt, "String(got)"), "true");
-    // toJSON carries timeOrigin plus the legacy timing / navigation shapes.
     assert_eq!(
         read(
             &mut rt,
@@ -58,7 +42,6 @@ fn performance_clock_works<E: ScriptEngine>() {
     );
 }
 
-/// A controlled shared clock: milliseconds read from an atomic the test moves.
 fn controlled_clock(epoch_ms_at_zero: f64, start_ms: f64) -> (SharedClock, Arc<AtomicU64>) {
     let ms = Arc::new(AtomicU64::new(start_ms.to_bits()));
     let reader = ms.clone();
@@ -76,9 +59,7 @@ fn shared_clock_skip_moves_performance<E: ScriptEngine>() {
     let (clock, _) = controlled_clock(1_700_000_000_000.0, 1_000.0);
     let mut rt = Runtime::<E>::with_clock(clock.clone()).expect("runtime");
     assert_eq!(read(&mut rt, "String(performance.now())"), "0");
-    // The origin is the clock's reading as an epoch timestamp, on the grid.
     assert_eq!(read(&mut rt, "String(performance.timeOrigin)"), "1700000001000");
-    // A harness skip is elapsed time for everything that reads the clock.
     clock.skip(50.0);
     assert_eq!(read(&mut rt, "String(performance.now())"), "50");
     assert_eq!(rt.clock_elapsed_ms(), 50.0);
@@ -89,8 +70,6 @@ fn shared_clock_skip_moves_performance<E: ScriptEngine>() {
     );
 }
 
-/// `Date` reads the shared clock: Boa through its `Clock`, Vano through its
-/// `HostHooks::system_time_millis`.
 fn date_follows_shared_clock<E: ScriptEngine>() {
     let (clock, ms) = controlled_clock(1_700_000_000_000.0, 1_000.0);
     let mut rt = Runtime::<E>::with_clock(clock.clone()).expect("runtime");
@@ -117,16 +96,13 @@ fn host_performance_clock_follows_configured_reader<E: ScriptEngine>() {
         read(&mut rt, "String(performance.getEntriesByName('controlled')[0].startTime)"),
         "12.5"
     );
-    // Coarsened to 100 µs: a reading inside the step reports the step.
     set_ms(&elapsed, 1_012.5999);
     assert_eq!(read(&mut rt, "String(performance.now())"), "12.5");
-    // A regressing reader never makes time go back.
     set_ms(&elapsed, 1_005.0);
     assert_eq!(read(&mut rt, "String(performance.now())"), "12.5");
     set_ms(&elapsed, 1_020.0);
     assert_eq!(read(&mut rt, "String(performance.now())"), "20");
 
-    // Draining timers cooperatively does not manufacture elapsed time.
     rt.eval("setTimeout(function() {}, 50)").expect("schedule");
     rt.run_event_loop(10).expect("drain");
     assert_eq!(read(&mut rt, "String(performance.now())"), "20");
@@ -161,7 +137,6 @@ fn user_timing_works<E: ScriptEngine>() {
         read(&mut rt, "Object.prototype.toString.call(m)"),
         "[object PerformanceMark]"
     );
-    // measure with both endpoints, and with only an end mark.
     rt.eval("var e1 = performance.measure('A', undefined, 'b'); var e2 = performance.measure('B', 'b', 'b');")
         .expect("measures");
     assert_eq!(read(&mut rt, "String(e1.startTime)"), "0");
@@ -172,7 +147,6 @@ fn user_timing_works<E: ScriptEngine>() {
         read(&mut rt, "Object.prototype.toString.call(e2)"),
         "[object PerformanceMeasure]"
     );
-    // A missing start mark is a SyntaxError; a reserved name cannot be marked.
     assert_eq!(
         read(
             &mut rt,
@@ -187,7 +161,6 @@ fn user_timing_works<E: ScriptEngine>() {
         ),
         "SyntaxError"
     );
-    // clearMarks / clearMeasures, by name and wholesale.
     rt.eval("performance.clearMarks('a');").expect("clear one");
     assert_eq!(
         read(
@@ -240,12 +213,10 @@ fn performance_observer_works<E: ScriptEngine>() {
          performance.mark('m1'); performance.measure('me1');",
     )
     .expect("observe");
-    // Delivery is a task, not synchronous with mark().
     assert_eq!(read(&mut rt, "String(seen.length)"), "0");
     rt.run_event_loop(10).expect("drain");
     assert_eq!(read(&mut rt, "seen.join(',')"), "measure:me1,mark:m1");
 
-    // takeRecords drains without invoking the callback; disconnect stops delivery.
     rt.eval("performance.mark('m2'); var taken = po.takeRecords();")
         .expect("take");
     assert_eq!(read(&mut rt, "String(taken.length)"), "1");
@@ -256,7 +227,6 @@ fn performance_observer_works<E: ScriptEngine>() {
     rt.run_event_loop(10).expect("drain 3");
     assert_eq!(read(&mut rt, "seen.join(',')"), "measure:me1,mark:m1");
 
-    // The buffered flag replays entries already on the timeline.
     rt.eval(
         "var buffered = []; \
          new PerformanceObserver(function(l){ l.getEntries().forEach(function(e){ buffered.push(e.name); }); }) \
@@ -271,12 +241,9 @@ fn performance_observer_works<E: ScriptEngine>() {
     );
 }
 
-// ── queueMicrotask ───────────────────────────────────────────────────────────
-
 fn queue_microtask_works<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     assert_eq!(read(&mut rt, "typeof queueMicrotask"), "function");
-    // Non-callables throw synchronously.
     assert_eq!(
         read(
             &mut rt,
@@ -284,7 +251,6 @@ fn queue_microtask_works<E: ScriptEngine>() {
         ),
         "TypeError"
     );
-    // It runs asynchronously, interleaved with promise reactions in order.
     rt.eval(
         "var order = []; var ran = false; \
          Promise.resolve().then(function(){ order.push('a'); }); \
@@ -296,7 +262,6 @@ fn queue_microtask_works<E: ScriptEngine>() {
     rt.run_microtasks();
     assert_eq!(read(&mut rt, "order.join(',')"), "a,b,c");
 
-    // An exception is reported at the global, not swallowed.
     rt.eval(
         "var reported = null; \
          addEventListener('error', function(e){ reported = e.message; }); \
@@ -307,11 +272,8 @@ fn queue_microtask_works<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(reported)"), "boom");
 }
 
-// ── structuredClone ──────────────────────────────────────────────────────────
-
 fn structured_clone_works<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
-    // Primitives pass through by value.
     assert_eq!(
         read(
             &mut rt,
@@ -320,7 +282,6 @@ fn structured_clone_works<E: ScriptEngine>() {
         ),
         "1,s,null,undefined,true"
     );
-    // Date, RegExp.
     assert_eq!(
         read(
             &mut rt,
@@ -337,7 +298,6 @@ fn structured_clone_works<E: ScriptEngine>() {
         ),
         "true"
     );
-    // Map, Set, Array (holes preserved), plain objects.
     assert_eq!(
         read(
             &mut rt,
@@ -355,7 +315,6 @@ fn structured_clone_works<E: ScriptEngine>() {
         ),
         "true"
     );
-    // ArrayBuffer + a view over it, sharing the cloned buffer.
     assert_eq!(
         read(
             &mut rt,
@@ -364,7 +323,6 @@ fn structured_clone_works<E: ScriptEngine>() {
         ),
         "true"
     );
-    // Error types keep their name and message.
     assert_eq!(
         read(
             &mut rt,
@@ -373,7 +331,6 @@ fn structured_clone_works<E: ScriptEngine>() {
         ),
         "TypeError:bad:true"
     );
-    // Blob / File round-trip their bytes and metadata.
     assert_eq!(
         read(
             &mut rt,
@@ -383,7 +340,6 @@ fn structured_clone_works<E: ScriptEngine>() {
         ),
         "true"
     );
-    // Cycles and shared references are preserved, not duplicated or hung on.
     assert_eq!(
         read(
             &mut rt,
@@ -393,7 +349,6 @@ fn structured_clone_works<E: ScriptEngine>() {
         ),
         "true"
     );
-    // Functions, symbols and platform objects are DataCloneError.
     for expr in [
         "structuredClone(function(){})",
         "structuredClone(Symbol('s'))",
@@ -405,7 +360,6 @@ fn structured_clone_works<E: ScriptEngine>() {
         );
         assert_eq!(read(&mut rt, &js), "DataCloneError", "for {expr}");
     }
-    // An Error's cause travels; a custom property and the prototype chain do not.
     assert_eq!(
         read(
             &mut rt,
@@ -413,7 +367,6 @@ fn structured_clone_works<E: ScriptEngine>() {
         ),
         "true"
     );
-    // An ordinary object with a custom prototype clones as a plain object.
     assert_eq!(
         read(
             &mut rt,
@@ -421,7 +374,6 @@ fn structured_clone_works<E: ScriptEngine>() {
         ),
         "true"
     );
-    // A transferred ArrayBuffer moves rather than copying.
     assert_eq!(
         read(
             &mut rt,
@@ -432,8 +384,6 @@ fn structured_clone_works<E: ScriptEngine>() {
     );
 }
 
-// ── messaging ────────────────────────────────────────────────────────────────
-
 fn message_channel_works<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
@@ -442,11 +392,9 @@ fn message_channel_works<E: ScriptEngine>() {
          mc.port1.postMessage({ v: 7 });",
     )
     .expect("post");
-    // Delivery is a task, not synchronous.
     assert_eq!(read(&mut rt, "String(log.length)"), "0");
     rt.run_event_loop(10).expect("drain");
     assert_eq!(read(&mut rt, "log.join(',')"), "p2:7");
-    // The payload is cloned, not shared.
     assert_eq!(
         read(
             &mut rt,
@@ -456,7 +404,6 @@ fn message_channel_works<E: ScriptEngine>() {
         ),
         "true"
     );
-    // A port not started buffers, then flushes on start().
     rt.eval(
         "var held = []; var c2 = new MessageChannel(); \
          c2.port2.addEventListener('message', function(e){ held.push(e.data); }); \
@@ -468,7 +415,6 @@ fn message_channel_works<E: ScriptEngine>() {
     rt.eval("c2.port2.start();").expect("start");
     rt.run_event_loop(10).expect("drain 3");
     assert_eq!(read(&mut rt, "held.join(',')"), "one");
-    // A port in the transfer list arrives on event.ports and stays entangled.
     rt.eval(
         "var relayed = []; var a = new MessageChannel(), b = new MessageChannel(); \
          a.port2.onmessage = function(e){ \
@@ -482,7 +428,6 @@ fn message_channel_works<E: ScriptEngine>() {
     rt.eval("b.port1.postMessage('hi');").expect("through");
     rt.run_event_loop(20).expect("drain 5");
     assert_eq!(read(&mut rt, "relayed.join(',')"), "ports:1,via:hi");
-    // A port passed by value (not transferred) is not cloneable.
     assert_eq!(
         read(
             &mut rt,
@@ -491,7 +436,6 @@ fn message_channel_works<E: ScriptEngine>() {
         ),
         "DataCloneError"
     );
-    // close() stops delivery.
     rt.eval(
         "var after = []; var c3 = new MessageChannel(); \
          c3.port2.onmessage = function(e){ after.push(e.data); }; \
@@ -516,7 +460,6 @@ fn broadcast_channel_works<E: ScriptEngine>() {
     )
     .expect("broadcast");
     rt.run_event_loop(10).expect("drain");
-    // The sender does not receive its own message; a different name does not either.
     assert_eq!(read(&mut rt, "got.join(',')"), "b:hello");
     assert_eq!(read(&mut rt, "a.name"), "room");
     rt.eval("b.close(); a.postMessage('again');")
@@ -548,26 +491,20 @@ fn window_post_message_works<E: ScriptEngine>() {
         ),
         "true,5,true,0"
     );
-    // An `undefined` payload stays undefined: the IDL default (absent -> null)
-    // applies to a script-constructed MessageEvent, not to an internal delivery.
     rt.eval("var u = 'unset'; addEventListener('message', function(e){ u = typeof e.data; }); postMessage(undefined, '*');")
         .expect("post undefined");
     rt.run_event_loop(10).expect("drain 2");
     assert_eq!(read(&mut rt, "u"), "undefined");
-    // A constructed MessageEvent still defaults its data to null.
     assert_eq!(
         read(&mut rt, "String(new MessageEvent('message').data)"),
         "null"
     );
 }
 
-// ── crypto ───────────────────────────────────────────────────────────────────
-
 fn crypto_works<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     assert_eq!(read(&mut rt, "typeof crypto"), "object");
     assert_eq!(read(&mut rt, "typeof crypto.getRandomValues"), "function");
-    // Fills in place and returns the same view.
     assert_eq!(
         read(
             &mut rt,
@@ -577,7 +514,6 @@ fn crypto_works<E: ScriptEngine>() {
         ),
         "true"
     );
-    // Two draws differ.
     assert_eq!(
         read(
             &mut rt,
@@ -587,7 +523,6 @@ fn crypto_works<E: ScriptEngine>() {
         ),
         "true"
     );
-    // Float views and oversized views are rejected the way Web Crypto says.
     assert_eq!(
         read(
             &mut rt,
@@ -602,7 +537,6 @@ fn crypto_works<E: ScriptEngine>() {
         ),
         "QuotaExceededError"
     );
-    // randomUUID is a well-formed, unique version 4 UUID.
     assert_eq!(
         read(
             &mut rt,
@@ -618,8 +552,6 @@ fn crypto_works<E: ScriptEngine>() {
         "true"
     );
 }
-
-// ── named constructors ───────────────────────────────────────────────────────
 
 fn named_constructors_work<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");

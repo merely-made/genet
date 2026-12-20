@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The canvas `font` attribute: the CSS `font` shorthand with relative
-//! sizes resolved against a base, serialized without line-height.
-
 use crate::keywords::FontStretch;
 use cssparser::{Parser, Token};
 
@@ -14,8 +8,6 @@ pub enum FontStyle {
     Oblique,
 }
 
-/// What relative font sizes resolve against: the canvas element's computed
-/// font, or 10px for a canvas without one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FontBase {
     pub size: f64,
@@ -39,9 +31,7 @@ pub struct CanvasFont {
     pub small_caps: bool,
     pub weight: u16,
     pub stretch: FontStretch,
-    /// Pixels.
     pub size: f64,
-    /// The family list as CSS, for `genet-fonts`.
     pub families: String,
 }
 
@@ -68,7 +58,6 @@ const SYSTEM_FONTS: [&str; 6] = [
 ];
 
 impl CanvasFont {
-    /// Parse a `font` value; `None` leaves the attribute unchanged.
     pub fn parse(source: &str, base: FontBase) -> Option<Self> {
         let mut parser = Parser::new(source);
         let font = parse_font(&mut parser, base)?;
@@ -76,7 +65,6 @@ impl CanvasFont {
         Some(font)
     }
 
-    /// The serialized form, without line-height.
     pub fn serialize(&self) -> String {
         let mut parts: Vec<String> = Vec::new();
         match self.style {
@@ -101,7 +89,6 @@ impl CanvasFont {
     }
 }
 
-/// A CSS number: at most six significant digits, no trailing zeros.
 pub fn css_number(value: f64) -> String {
     if value == value.trunc() && value.abs() < 1e15 {
         return format!("{value:.0}");
@@ -230,7 +217,6 @@ fn parse_size(input: &mut Parser<'_>, base: FontBase) -> Option<f64> {
     (size >= 0.0 && size.is_finite()).then_some(size)
 }
 
-/// Signed CSS lengths in the context's font space.
 pub(crate) fn length_px(value: f32, unit: &str, base: FontBase) -> Option<f64> {
     Some(
         f64::from(value)

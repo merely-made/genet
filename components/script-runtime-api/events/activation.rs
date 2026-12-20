@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use genet_scripted_dom::activation::{Activation, Effect};
 
@@ -16,9 +13,6 @@ impl<'cx, E: ScriptEngine + 'cx> ScriptInvoker<'_, 'cx, E> {
         self.activation.is_some()
     }
 
-    /// The walk retains the selected node, not an owner borrow. A listener may
-    /// adopt, detach, disable or re-associate it. Return the event-producing
-    /// part to the realm only after dispatchTo has cleared the click's path.
     pub(super) fn finish_click(
         &mut self,
         origin: TargetKey,
@@ -48,8 +42,6 @@ impl<'cx, E: ScriptEngine + 'cx> ScriptInvoker<'_, 'cx, E> {
             Effect::Toggle(node, true) => ('o', node),
             Effect::Toggle(node, false) => ('c', node),
             Effect::Navigate(url, name) => {
-                // The embedder follows only the link selected by this walk.
-                // Rewalking ancestors could activate both a label and a link.
                 if host_link {
                     return Ok(format!("@{url}"));
                 }

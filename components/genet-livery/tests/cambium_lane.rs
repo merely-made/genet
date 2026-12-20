@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use genet_livery::{InteractionStates, LiveryDocument, StyleSet, layout, resolve_styles};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::LayoutDom;
@@ -591,10 +585,6 @@ fn grid_tracks_and_placements_reach_taffy() {
     assert!((second_fragment.y - (first_fragment.y + 35.0)).abs() <= 0.5);
 }
 
-/// HTML's rendering section gives `[hidden]` `display: none`. A Cambium
-/// disclosure, accordion panel or tree group closes by setting `hidden`, so
-/// a closed panel must generate no box and take no space; the open panel
-/// beside it is the positive control.
 #[test]
 fn hidden_attribute_generates_no_box() {
     let document = StaticDocument::parse(

@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use rspirv::dr::{InsertPoint, Instruction, Operand};
 use rspirv::spirv::{Op, StorageClass, Word};
 
@@ -27,14 +24,9 @@ pub(super) fn call(
             continue;
         }
 
-        // Save the lvalue once, including dynamic indices, in the same order
-        // as ordinary value arguments. Even overlapping actual arguments get
-        // independent temporary storage inside the call.
         let place = Place::resolve(ctx, arg, None)?;
         let value = match formal.direction {
             ParamDirection::InOut => place.load(ctx, arg)?,
-            // Reinitialize the scratch on each call, including in loops.
-            // An out argument never reads through the caller's location.
             _ => ctx.b.constant_null(value_ty),
         };
         let scratch = scratch_variable(ctx, formal.pointer_type)?;
@@ -53,9 +45,6 @@ pub(super) fn call(
         .b
         .function_call(result_ty, None, overload.func_id, values)
         .map_err(build_error)?;
-    // The language allows any copy-back order for overlapping outputs.
-    // Declaration order is deterministic. Each store preserves the current
-    // value of every lane outside its own saved write mask.
     for (place, ty, scratch) in writebacks {
         let value = ctx
             .b
@@ -67,8 +56,6 @@ pub(super) fn call(
 }
 
 pub(super) fn scratch_variable(ctx: &mut Ctx, pointer: Word) -> Result<Word, LoweringError> {
-    // The current use may be in a branch or loop, but all SPIR-V function
-    // variables are declared together in the entry block.
     let var = ctx.b.id();
     let current = ctx.b.selected_block();
     ctx.b.select_block(Some(0)).map_err(build_error)?;

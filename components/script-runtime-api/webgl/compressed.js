@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
   var blockElementSizes = { __proto__: null, Int16Array: 2, Uint16Array: 2, Float16Array: 2,
     Int32Array: 4, Uint32Array: 4, Float32Array: 4, Float64Array: 8, BigInt64Array: 8, BigUint64Array: 8 };
   var bufferLength = O.getOwnPropertyDescriptor(AB.prototype, 'byteLength').get;
@@ -14,21 +11,15 @@
   var bufferDataLength = O.getOwnPropertyDescriptor(DataView.prototype, 'byteLength').get;
   var truncateOffset = Math.trunc;
   function sourceOffset(value) {
-    // WebIDL unsigned long long. A negative remainder wraps above the
-    // largest addressable view, so it can never name a valid subrange.
     return truncateOffset(number(value)) % 18446744073709551616 || 0;
   }
   function isBufferView(source) {
-    // Some engines represent shared views separately from ordinary views.
-    // Use the intrinsic brands, never a page-supplied buffer or tag.
     if (isView(source) || apply(typedArrayName, source, []) !== undefined) return true;
     if (!sharedBufferLength || source === null || typeof source !== 'object') return false;
     try { apply(bufferDataView, source, []); return true; } catch (_) { return false; }
   }
   function uploadBytes(buffer, start, size) {
     var view = new U8(buffer, start, size);
-    // The native decoder expects an ordinary Uint8Array. Snapshot shared
-    // memory only after selecting the window; leave readback views writable.
     if (sharedBufferLength) {
       try { apply(bufferLength, buffer, []); } catch (_) { return new U8(view); }
     }
@@ -41,8 +32,6 @@
     var base = apply(typed ? bufferTypedOffset : bufferDataOffset, source, []);
     var size = apply(typed ? typedByteLength : bufferDataLength, source, []);
     if (start < 0 || start > size || count > size - start) return null;
-    // A view, not a copy. The native decoder snapshots only this window,
-    // even when the underlying Wasm memory spans several GiB.
     return upload ? uploadBytes(buffer, base + start, count || size - start)
                   : new U8(buffer, base + start, count || size - start);
   }
@@ -52,7 +41,6 @@
     var first = ctx.profile === 2 ? sourceOffset(offset) : 0;
     var count = ctx.profile === 2 ? u32(length) : 0;
     var view = bufferViewBytes(source, first * stride, count * stride, true);
-    // Preserve invalid ranges for backend validation and error ordering.
     return view ? [view, stride, 0, 0] : [new U8(0), stride, first, count];
   }
   function blockSource(ctx, source, offset, length) {

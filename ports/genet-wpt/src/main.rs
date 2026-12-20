@@ -1,20 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! genet-native web-platform-tests runner.
-//!
-//! Runs a **selectable subset** of `tests/wpt` against genet, so a single
-//! subsystem can be checked without the whole 1.2 GB suite.
-//!
-//! Phase 1 (this binary) is a **crash-smoke**: each runnable test is loaded
-//! through the owned Livery + Buckram route, wrapped in `catch_unwind`. A test "passes" if
-//! loading does not panic. That finds layout panics across real pages, the
-//! highest-leverage early signal, and needs no GPU and no JS. Reftest pixel
-//! comparison and testharness.js are later phases.
-//!
-//! Cf. `design_docs/archive_docs/2026-12-07/2026-05-26_wpt_runner_plan.md`.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::panic::{self, AssertUnwindSafe};
@@ -55,17 +38,12 @@ mod testdriver;
 mod webgl_census;
 mod worker_helper;
 
-// The upstream WPT checkout lives under `tests/wpt/tests/`
-// (`tests/wpt/mozilla/` holds servo-specific tests).
 const DEFAULT_TESTS_ROOT: &str = "tests/wpt/tests";
 const VIEWPORT_W: f32 = 800.0;
 const VIEWPORT_H: f32 = 600.0;
-// Reftest render size (the WPT default viewport).
 const REFTEST_W: u32 = 800;
 const REFTEST_H: u32 = 600;
 
-// Diagnostic GPU tolerance on the physical raster. Authored comparisons
-// determine the WPT verdict, including tests that request exact equality.
 const FUZZ_FLOOR_DIFF: u16 = 1;
 
 fn fuzz_floor_pixels(viewport: render::RenderViewport) -> u64 {
@@ -73,7 +51,6 @@ fn fuzz_floor_pixels(viewport: render::RenderViewport) -> u64 {
     (width as u64 * height as u64) / 100
 }
 
-/// WPT test classification (convention-based; see the plan doc).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Reference,
@@ -113,9 +90,6 @@ impl Kind {
         }
     }
 
-    /// Phase 1 runs the crash-smoke on everything except references and
-    /// manual tests. (Reftest/testharness still only get the load-smoke
-    /// here; their real verification is phases 2/3.)
     fn runs_in_phase1(self) -> bool {
         !matches!(self, Kind::Reference | Kind::Manual)
     }
@@ -128,9 +102,6 @@ fn is_html(path: &Path) -> bool {
     )
 }
 
-/// True for XHTML/XML documents (parse with xml5ever, not html5ever), keyed on the
-/// file extension — the reliable signal. Content sniffing misroutes HTML files
-/// that merely mention "xhtml" in a doctype or comment.
 fn is_xml_path(path: &Path) -> bool {
     matches!(
         path.extension()
@@ -141,13 +112,11 @@ fn is_xml_path(path: &Path) -> bool {
     )
 }
 
-/// Classify a test by filename + path conventions and a cheap content scan.
 fn classify(path: &Path, contents: &str, has_references: bool) -> Kind {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(name);
     let path_str = path.to_string_lossy().replace('\\', "/");
 
-    // A reference can also be a runnable test with its own authored links.
     if has_references {
         return Kind::Reftest;
     }
@@ -180,11 +149,7 @@ enum Outcome {
 
 #[derive(Clone)]
 struct TestCase {
-    /// Backing file inside `tests_root`. Generated WPT variants such as
-    /// `/foo.any.html` point back to `foo.any.js`.
     path: PathBuf,
-    /// Runnable WPT URL, tests-root-relative and without the leading slash. This
-    /// is the stable identity used for listings, expectations, and server mode.
     url: String,
     kind: Kind,
     refs: Vec<manifest::Reference>,
@@ -234,8 +199,6 @@ impl TestCase {
         })
     }
 
-    /// The one test a `testharness-one` worker was handed: its backing file and
-    /// its runnable URL, which the parent already resolved from the manifest.
     fn single(path: PathBuf, url: String) -> TestCase {
         let long_timeout = source_has_long_timeout_file(&path);
         TestCase {
@@ -257,8 +220,6 @@ impl TestCase {
     }
 }
 
-/// Source fallback for walked and single-test cases that do not carry a
-/// manifest-derived timeout bit.
 fn source_has_long_timeout_file(path: &Path) -> bool {
     fs::read_to_string(path)
         .ok()
@@ -293,8 +254,6 @@ fn source_has_long_timeout(source: &str) -> bool {
             }
             continue;
         }
-        // META directives are comment headers. Ignore unrelated comments and
-        // stop once source code begins, so a string/body occurrence is inert.
         if t.is_empty() || t.starts_with("//") || t.starts_with("<!--") {
             continue;
         }
@@ -329,7 +288,6 @@ fn manifest_fuzzy_range(fuzzy: Option<((u32, u32), (u32, u32))>) -> Option<Fuzzy
     })
 }
 
-/// Crash-smoke one test: parse + cascade + layout, catching panics.
 fn smoke_test(test: &TestCase) -> (Kind, Outcome) {
     let kind = test.kind;
     if !kind.runs_in_phase1() {
@@ -372,14 +330,11 @@ fn smoke_test(test: &TestCase) -> (Kind, Outcome) {
     )
 }
 
-/// True for a WPT `.any.js` / `.window.js` / `.worker.js` test (a JS file the
-/// harness wraps into a generated HTML page rather than a standalone document).
 fn is_any_js(path: &Path) -> bool {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     name.ends_with(".any.js") || name.ends_with(".window.js") || name.ends_with(".worker.js")
 }
 
-/// Collect HTML + `.any.js`-style test files under `root` (a dir or a single file).
 fn collect(root: &Path, out: &mut Vec<PathBuf>) {
     if root.is_file() {
         if is_html(root) || is_any_js(root) {
@@ -394,12 +349,6 @@ fn collect(root: &Path, out: &mut Vec<PathBuf>) {
     entries.sort();
     for path in entries {
         if path.is_dir() {
-            // WPT excludes `tools/` and `support/` directories from test
-            // collection: they hold test-generation templates and helper
-            // resources (images, fragments referenced by path), not tests. A
-            // `tools/*-template.html` carries a `rel=match` to a ref that does
-            // not exist, so collecting it produces a spurious `ref-missing`
-            // error. Hidden dirs (`.git`, …) are skipped too.
             if matches!(
                 path.file_name().and_then(|n| n.to_str()),
                 Some("tools" | "support")
@@ -417,12 +366,6 @@ fn collect(root: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Synthesize the testharness HTML wrapper for a `.any.js` / `.window.js` test:
-/// load testharness.js + the test's `// META: script=...` helpers + the test
-/// file itself, exactly as WPT's build step generates the `.any.html` variant.
-/// `run_test` then resolves those `<script src>` the usual way. Returns `None`
-/// for worker-only tests (`.worker.js`, or `.any.js` whose `global=` excludes
-/// window), which this window-shaped runner can't host.
 fn synthesize_any_js(path: &Path, variant_url: Option<&str>, long_timeout: bool) -> Option<String> {
     let name = path.file_name()?.to_str()?;
     if name.ends_with(".worker.js") {
@@ -430,21 +373,14 @@ fn synthesize_any_js(path: &Path, variant_url: Option<&str>, long_timeout: bool)
     }
     let src = fs::read_to_string(path).ok()?;
     let (scripts, globals) = harness::meta_directives(&src);
-    // window-shaped run: only `.any.js` whose globals include window (or the
-    // dedicated-window aliases) is hostable here.
     let window_ok = globals.as_deref().is_none_or(|g| {
         g.split(',').any(|tok| {
             matches!(tok.trim(), "window" | "default") || tok.trim().starts_with("window")
         })
     });
-    // `.window.js` is inherently window-scoped; the global directive only gates
-    // `.any.js`.
     if name.ends_with(".any.js") && !window_ok {
         return None;
     }
-    // `self.GLOBAL` is injected by WPT's `.any.html` wrapper (tools/serve/serve.py)
-    // before testharness.js; tests branch on it (`GLOBAL.isWorker()`), so synthesize
-    // the window-shaped stub here too or those files throw at load.
     let mut html = String::from(
         "<!doctype html><meta charset=utf-8>\n\
          <script>self.GLOBAL={isWindow:function(){return true;},isWorker:function(){return false;},isShadowRealm:function(){return false;}};</script>\n\
@@ -500,19 +436,12 @@ impl ExpectationPolicy {
 }
 
 fn main() {
-    // Deep JS recursion (e.g. re-entrant DOM event dispatch that never terminates) reaches
-    // Nova's 3500-execution-context limit, but each level's native footprint (host dispatch +
-    // bytecode-interpreter frames) is large enough to overflow the OS thread stack first on
-    // the default (~1MB on Windows) — crashing the whole process instead of throwing a
-    // catchable "Maximum call stack size exceeded". Run the entire runner on a large stack so
-    // that limit is reached first. Engine-agnostic (Boa benefits too); also hardens the
-    // test262 workers, whose crash would otherwise count as a skip.
     let handle = std::thread::Builder::new()
         .stack_size(512 * 1024 * 1024)
         .spawn(real_main)
         .expect("failed to spawn runner thread");
     if handle.join().is_err() {
-        std::process::exit(101); // the panic message was already printed by the default hook
+        std::process::exit(101);
     }
 }
 
@@ -529,16 +458,11 @@ fn real_main() {
     harness::set_harness_gc(args.harness_gc);
     harness::set_canvas_gpu(args.canvas_gpu);
 
-    // bench needs only the tests root (for resources/testharness.js), not a subset
-    // walk; handle it before the corpus collection below.
     if args.command == "bench" {
         harness::bench(&args.tests_root);
         return;
     }
 
-    // `manifest` enumerates from MANIFEST.json (the authoritative WPT test list),
-    // not the directory walk — handled before the corpus collection so it can be
-    // diffed against `collect` (harness-exactness H1: spot-check the counts match).
     if args.command == "manifest" {
         manifest_list(&args);
         return;
@@ -549,17 +473,14 @@ fn real_main() {
         return;
     }
 
-    // `test262` runs its own vendored corpus (third_party/test262), not the WPT walk.
     if args.command == "test262" {
         test262_cmd(&args);
         return;
     }
-    // The per-test worker the parent `test262` run spawns for hang isolation.
     if args.command == "test262-one" {
         test262_one(&args);
         return;
     }
-    // The same, for `testharness`: one test, one process, one encoded result.
     if args.command == "testharness-one" {
         testharness_one(&args);
         return;
@@ -790,11 +711,6 @@ fn discover_tests(args: &Args) -> (Vec<TestCase>, bool) {
     (tests, matched_manifest_entries)
 }
 
-/// Enumerate tests under a subset from MANIFEST.json (harness-exactness H1), for
-/// diffing the authoritative manifest enumeration against the directory walk. The
-/// manifest sits at `<tests-root>/../meta/MANIFEST.json`. Shared/service-worker and
-/// shadow-realm variants are counted but excluded from the runnable total; dedicated
-/// workers are hostable and count as runnable.
 fn manifest_list(args: &Args) {
     let manifest_path = manifest_path(args);
     let manifest = match manifest::Manifest::load(&manifest_path) {
@@ -873,8 +789,6 @@ fn list(tests: &[TestCase], _args: &Args) {
 }
 
 fn run(tests: &[TestCase], args: &Args) {
-    // Quiet the default panic hook so crash-smoke failures do not spam
-    // backtraces; the runner reports them itself.
     let prev = panic::take_hook();
     panic::set_hook(Box::new(|_| {}));
 
@@ -920,18 +834,11 @@ fn run(tests: &[TestCase], args: &Args) {
     }
 }
 
-/// Resolve the server-mode context from the args: spawn a `wpt serve`, connect to
-/// one, or `None` (disk mode). `--spawn-server` wins over `--server-base`. A
-/// requested-but-unreachable server is fatal (the run would silently fall back to
-/// network errors otherwise).
 #[cfg(feature = "netfetch")]
 fn setup_server(args: &Args) -> Option<net::ServerCtx> {
     if !args.spawn_server && args.server_base.is_none() {
         return None;
     }
-    // The WPT server's https / h2 origins present certificates from WPT's own
-    // test CA; the runner's transport trusts it beside the webpki roots. Must
-    // run before the first request (the readiness probe below fetches).
     let ca = Path::new(&args.tests_root).join("tools/certs/cacert.pem");
     if let Err(e) = net::trust_wpt_ca(&ca) {
         eprintln!("server mode setup failed: {e}");
@@ -958,18 +865,12 @@ fn setup_server(args: &Args) -> Option<net::ServerCtx> {
     }
 }
 
-/// Disk-mode testharness HTML for a test path: the file's contents (testharness
-/// only; XHTML and non-testharness skipped) or a synthesized `.any.js` wrapper.
-/// Mirrors the disk branch of [`testharness`], shared by [`compare`].
 enum TestHtml {
     Html(String),
     Skip(&'static str),
     ReadError,
 }
 
-/// Which global a `.any.js`-style variant runs in. Dedicated workers became
-/// hostable with the worker lane; shared and service workers and shadow realms
-/// keep their skip reasons.
 enum VariantGlobal {
     Window,
     DedicatedWorker,
@@ -995,8 +896,6 @@ fn variant_global(test: &TestCase) -> VariantGlobal {
     if file.ends_with(".worker.js") || name.contains(".worker.") || name.contains(".worker?") {
         return VariantGlobal::DedicatedWorker;
     }
-    // Walk discovery has no variant expansion, so the `global=` directive is the
-    // only thing that says which global a `.any.js` belongs in.
     if file.ends_with(".any.js") {
         let src = fs::read_to_string(&test.path).unwrap_or_default();
         let (_, globals) = harness::meta_directives(&src);
@@ -1021,9 +920,6 @@ fn variant_global(test: &TestCase) -> VariantGlobal {
     VariantGlobal::Window
 }
 
-/// WPT's generated `<name>.worker.html` / `<stem>.any.worker.html`: a window that
-/// starts the worker and pipes its testharness results back through the same
-/// results bridge. The worker script itself comes off the resource route.
 fn synthesize_worker_wrapper(test: &TestCase) -> Option<String> {
     let name = test.path.file_name()?.to_str()?;
     let script = if name.ends_with(".worker.js") {
@@ -1082,7 +978,6 @@ fn load_test_document_disk_encoded(
     let Ok(bytes) = fs::read(&test.path) else {
         return (TestHtml::ReadError, encoding);
     };
-    // XML retains its separate existing decoding route; this is HTML sniffing.
     if is_xml_path(&test.path) {
         return (
             TestHtml::Html(String::from_utf8_lossy(&bytes).into_owned()),
@@ -1105,14 +1000,11 @@ fn build_test_html_disk_encoded(
     }
     let ext = test.path.extension().and_then(|e| e.to_str()).unwrap_or("");
     if ext.eq_ignore_ascii_case("xhtml") || ext.eq_ignore_ascii_case("xht") {
-        return (TestHtml::Skip("xhtml"), Default::default()); // XML parse mode genet's HTML parser doesn't handle
+        return (TestHtml::Skip("xhtml"), Default::default());
     }
     load_test_document_disk_encoded(test)
 }
 
-/// Render each reftest in the subset + its reference to side-by-side
-/// PNGs under `.cargo-check-logs/dump/`, for eyeball diagnosis of a
-/// `local`-bucket failure. Writes `<stem>.test.png` / `<stem>.ref.png`.
 fn dump(tests: &[TestCase], args: &Args) {
     let renderer = match render::Renderer::boot() {
         Ok(r) => r,

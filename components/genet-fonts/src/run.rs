@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Single-run shaping for canvas text: one line, no wrapping, positioned
-//! glyphs with the fonts that draw them, and the metrics `measureText`
-//! reports. The caller has already replaced the whitespace the canvas text
-//! preparation algorithm names.
-
 use crate::{FaceFeature, FontSet};
 use kurbo::Rect;
 use parley::fontique::{Attributes, Language, QueryFamily, QueryStatus, Synthesis};
@@ -20,26 +12,17 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-/// What a run is shaped with, already resolved from the canvas `font`
-/// shorthand and text attributes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunStyle<'a> {
-    /// A CSS `font-family` list.
     pub families: &'a str,
-    /// Used font size in pixels.
     pub size: f32,
     pub weight: f32,
     pub italic: bool,
-    /// `font-stretch` as a ratio, 1.0 for normal.
     pub width: f32,
-    /// Settings applied over the face's `@font-face` defaults, after the
-    /// letter-spacing ligature rule: kerning, caps and the like.
     pub features: &'a [FaceFeature],
     pub letter_spacing: f32,
     pub word_spacing: f32,
-    /// Paragraph direction (canvas `direction`, already resolved).
     pub rtl: bool,
-    /// BCP 47 language for glyph selection (canvas `lang`).
     pub locale: Option<&'a str>,
 }
 
@@ -60,29 +43,22 @@ impl Default for RunStyle<'_> {
     }
 }
 
-/// A font one or more glyphs of the run draw with.
 #[derive(Debug, Clone)]
 pub struct RunFont {
     pub data: FontData,
     pub size: f32,
-    /// Variation coordinates in F2Dot14, shared with the outline cache key.
     pub coords: Arc<[i16]>,
-    /// Fake bold or oblique the matcher asked for; the caller applies it.
     pub synthesis: Synthesis,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RunGlyph {
-    /// Index into [`ShapedRun::fonts`].
     pub font: usize,
     pub id: u32,
-    /// Origin from the run start, y down, alphabetic baseline at 0.
     pub x: f32,
     pub y: f32,
 }
 
-/// Metrics of the first available font, in pixels from the alphabetic
-/// baseline, positive upward.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RunMetrics {
     pub font_ascent: f32,
@@ -103,9 +79,6 @@ pub struct ShapedRun {
 
 type MetricsKey = (u64, String, [u32; 3], bool);
 
-/// Owns the layout scratch and the first-font metrics cache; pair it with
-/// one [`FontSet`]. The cache keys on the set's generation, so register
-/// fonts through `FontSet`'s methods, not through `context_mut`.
 #[derive(Default)]
 pub struct RunShaper {
     layout: LayoutContext<()>,
@@ -137,7 +110,6 @@ impl RunShaper {
         }
         let mut layout = self.build(fonts, text, style);
         layout.break_all_lines(None);
-        // A mandatory break the caller left in splits lines; lay them end to end.
         let mut line_x = 0.0;
         for line in layout.lines() {
             let mut line_advance = 0.0;
@@ -182,8 +154,6 @@ impl RunShaper {
         run
     }
 
-    /// Metrics of the first available font: the first family in the list,
-    /// matched on weight, style and width, that the collection holds.
     pub fn metrics(&mut self, fonts: &mut FontSet, style: &RunStyle<'_>) -> RunMetrics {
         let key = (
             fonts.generation(),
@@ -237,10 +207,6 @@ fn families<'a>(style: &RunStyle<'a>) -> impl Iterator<Item = FontFamilyName<'a>
     FontFamilyName::parse_css_list(style.families).filter_map(Result::ok)
 }
 
-/// Parley appends its emoji generic to emoji-capable clusters, including
-/// ordinary digits, before trying script fallback. Give an otherwise empty
-/// stack the platform's normal text face first. Other scripts and emoji still
-/// use Parley's per-cluster fallback when that face lacks their glyphs.
 #[cfg(target_os = "linux")]
 fn default_text_face(fonts: &mut FontSet, style: &RunStyle<'_>) -> Option<String> {
     use parley::fontique::{FallbackKey, Script};
@@ -296,14 +262,11 @@ fn first_font_metrics(fonts: &mut FontSet, style: &RunStyle<'_>) -> RunMetrics {
         font_descent: descent,
         em_ascent,
         em_descent: style.size - em_ascent,
-        // Without BASE table support, the conventional fallbacks.
         hanging: ascent * 0.8,
         ideographic: -descent,
     }
 }
 
-/// Face defaults of the first listed family, the letter-spacing rule (CSS
-/// turns optional ligatures off under non-zero spacing), then the run's own.
 fn merged_features(fonts: &FontSet, style: &RunStyle<'_>) -> Vec<FontFeature> {
     let mut merged = BTreeMap::<[u8; 4], u16>::new();
     if let Some(FontFamilyName::Named(family)) = families(style).next()
@@ -323,8 +286,6 @@ fn merged_features(fonts: &FontSet, style: &RunStyle<'_>) -> Vec<FontFeature> {
         .collect()
 }
 
-/// Union of glyph ink, y down, baseline at 0; `None` when nothing inks.
-/// Outline fonts only: bitmap glyphs and synthesis are not included.
 pub fn ink_bounds(run: &ShapedRun) -> Option<Rect> {
     let mut ink: Option<Rect> = None;
     for (index, font) in run.fonts.iter().enumerate() {

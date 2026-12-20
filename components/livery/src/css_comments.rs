@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Remove CSS comments without changing the surrounding token stream.
-
 use std::ops::Range;
 
 use cssparser::{Parser, Token, TokenSerializationType};
@@ -47,9 +39,6 @@ fn comment_edits(css: &str, edits: &mut Vec<CommentEdit>) {
     let mut pending = Vec::new();
     let mut offset = 0;
     while offset < css.len() {
-        // One parser per token lets cssparser's tokenizer identify strings,
-        // URLs, comments, and escapes without its Parser skipping nested
-        // blocks on the next call. Closers are ordinary root-level tokens.
         let Some((consumed, kind, is_comment)) = next_token(&css[offset..]) else {
             break;
         };
@@ -113,8 +102,6 @@ pub(crate) fn strip_comments(css: &str) -> CommentMap {
 }
 
 impl CommentMap {
-    /// Inverse image of a span in the cleaned text. Keep comments within the
-    /// span, but not a deleted comment exactly on one of its boundaries.
     pub(crate) fn project(&self, cleaned: Range<usize>) -> Range<usize> {
         let start = self.project_boundary(cleaned.start, true);
         if cleaned.is_empty() {

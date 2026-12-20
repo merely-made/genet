@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Canvas 2D device loss (R4): `contextlost`, the cancel that keeps a
-//! context lost, and `contextrestored`, over a stand-in GPU surface.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -13,7 +7,6 @@ use script_runtime_api::{
     CanvasBackendPolicy, CanvasSurface, NoScriptLoader, Runtime, SurfaceFactory,
 };
 
-/// A CPU surface that claims a texture and shares one device-lost flag.
 struct Stand {
     inner: CpuSurface,
     lost: Arc<AtomicBool>,
@@ -53,8 +46,6 @@ impl SurfaceFactory for Device {
         if self.0.load(Ordering::Relaxed) {
             return None;
         }
-        // The stand-in device recovers in place: one flag for all its
-        // canvases, which the registry reads only while a context is live.
         Some(Box::new(Stand {
             inner: CpuSurface::new(width, height).ok()?,
             lost: Arc::clone(&self.0),
@@ -93,9 +84,7 @@ fn loss<E: ScriptEngine>() {
         &mut rt,
         "log.sort().join() === 'a:lost:true,b:lost:true' && a.isContextLost() && b.isContextLost()",
     );
-    // State was reset with the bitmap.
     check(&mut rt, "a.fillStyle === '#000000'");
-    // Restoration waits for the device.
     assert_eq!(rt.pump_canvas_loss(), 0);
     lost.store(false, Ordering::Relaxed);
     assert_eq!(rt.pump_canvas_loss(), 1);

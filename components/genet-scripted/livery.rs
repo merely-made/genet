@@ -1,14 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Livery's scripted CSSOM adapter.
-//!
-//! The JS runtime owns the live mutable DOM. Livery owns retained author rule
-//! objects beside it, and resolves a style plane on demand for
-//! `getComputedStyle`. This is intentionally a style/session bridge rather than
-//! a second DOM copy: script mutations are visible to the next read immediately.
-
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
@@ -43,8 +32,6 @@ use script_runtime_api::{
     StyleSheetImportRule, StyleSheetMutationError, StyleSheetRule, StyleSheetRuleKind,
 };
 
-/// Author markup may name a texture key, but only a key minted by this
-/// runtime's live WebGL contexts is eligible for paint emission.
 fn trusted_canvas_textures(host: &HostState) -> HashMap<NodeId, u64> {
     let allowed: HashSet<u64> = host.webgl_texture_keys().collect();
     if allowed.is_empty() {
@@ -90,16 +77,10 @@ struct LiveryState {
     image_sources: HashMap<String, Vec<u8>>,
     font_sources: HashMap<String, Vec<u8>>,
     scroll: (f32, f32),
-    /// Per-element scroll offsets, the scripted tier's `scrollTop`/`scrollLeft`.
     element_scroll: HashMap<NodeId, (f32, f32)>,
     selection_anchor: Option<(NodeId, usize)>,
     selection_range: Option<TextRange<NodeId>>,
     live_sheets: Option<LiveStylesheetSource>,
-    /// Set whenever `device` moves, cleared by
-    /// [`LiveryCssom::take_device_changed`]. A live `MediaQueryList` has to be
-    /// re-evaluated and its `change` event fired, and only the owner of the
-    /// `Runtime` can do that — a handler called from inside a native cannot
-    /// re-enter the engine.
     device_changed: bool,
 }
 
@@ -130,11 +111,6 @@ const SELECTION_COLOR: ColorF = ColorF {
     a: 0.40,
 };
 
-/// The default action produced by a click through the live scripted layout.
-///
-/// Script listeners run before this result is chosen. A listener that calls
-/// `preventDefault()` therefore leaves the click handled without asking the
-/// embedding host to replace the addressed document.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ScriptedClick {
     Miss,
@@ -142,17 +118,12 @@ pub enum ScriptedClick {
     Navigate(String),
 }
 
-/// Geometry retained beside a live runtime-owned DOM. It is deliberately not a
-/// second DOM or a `LiveryDocument`: the runtime remains the mutable owner.
 struct LiveFrame {
     viewport: (u32, u32),
     styles: StylePlane<NodeId>,
     fragments: LiveryLayout<NodeId>,
     content_extent: (f32, f32),
-    /// The end of the DOM mutation suffix this layout was made against.
     cursor: u64,
-    /// What each node sits above its layout position because an ancestor
-    /// scrolls. Rebuilt whenever an element offset moves.
     shifts: HashMap<NodeId, (f32, f32)>,
 }
 
@@ -173,10 +144,6 @@ struct LiveStylesheetSource {
     resource_sink: Option<Rc<RefCell<dyn LiveResourceSink>>>,
 }
 
-/// Host callback for resource bytes that change while a scripted document is
-/// live. The callback receives the complete next ledger plus an explicit delta,
-/// so it can remove stale images and rebuild font registration without CSSOM
-/// fetching behind the host boundary.
 pub trait LiveResourceSink {
     fn replace_resources(&mut self, resources: &ResolvedDocumentResources, delta: &ResourceDelta);
 }
@@ -191,14 +158,11 @@ impl LiveryState {
         self.styles.author_index_by_cssom_key(key)
     }
 
-    /// Anything that changes the retained cascade or device must retire the
-    /// last paint list. DOM batches are tracked separately by `render_cursor`.
     fn invalidate_frame(&mut self) {
         self.cached_frame = None;
         self.frame = None;
     }
 
-    /// Move the device and record that media queries must be re-evaluated.
     fn device_moved(&mut self) {
         self.device_changed = true;
         self.invalidate_frame();
@@ -241,10 +205,6 @@ fn replace_resource_ledger(state: &mut LiveryState, resources: &ResolvedDocument
     state.invalidate_frame();
 }
 
-/// Bring the retained style session and layout up to the DOM's pending
-/// mutation suffix without painting or draining the journal, so a script read
-/// of geometry sees the DOM as script left it and the frame path reuses the
-/// same layout when nothing moved in between.
 fn refresh_layout(
     host: &HostState,
     state: &mut LiveryState,
@@ -267,9 +227,6 @@ fn refresh_layout(
         state.device_moved();
     }
     if state.mutation_cursor < base || state.mutation_cursor > end {
-        // Another selected layout consumer drained a batch first. Its
-        // exact records are no longer available, so restyle conservatively
-        // instead of retaining a paint list from the old DOM generation.
         state.session.invalidate();
         state.mutation_cursor = base;
         state.invalidate_frame();
@@ -341,7 +298,6 @@ fn refresh_layout(
         .1
         .clamp(0.0, (content_extent.1 - viewport.1 as f32).max(0.0));
     clamp_element_scroll(&host.dom, &styles, &fragments, &mut state.element_scroll);
-    // Layout moved, so a paint list made against the old offsets is stale.
     state.cached_frame = None;
     state.frame = Some(LiveFrame {
         viewport,
@@ -367,8 +323,6 @@ fn synchronize_live_styles(host: &HostState, state: &mut LiveryState) {
             .expect("checked live stylesheet source");
         let arena_id = host.dom.arena_id();
         let arena_changed = live.arena_id != arena_id;
-        // A navigation can replace the DOM while this CSSOM handle survives.
-        // The constructor's URL is only a fallback for hosts without a URL.
         let document_url = host
             .document_base_url()
             .unwrap_or_else(|| live.document_url.clone());
@@ -380,8 +334,6 @@ fn synchronize_live_styles(host: &HostState, state: &mut LiveryState) {
             return;
         }
         if arena_changed || live.mutation_cursor < base || live.mutation_cursor > end {
-            // The journal cannot prove owner lifetimes across an arena change
-            // or a consumed suffix, so start a new acquisition lifetime.
             live.acquisition = RetainedResourceResolution::scripted();
         } else {
             let offset = (live.mutation_cursor - base) as usize;
@@ -425,16 +377,11 @@ fn synchronize_live_styles(host: &HostState, state: &mut LiveryState) {
         let resources = resources.expect("changed live resource ledger");
         state.apply_resolved_author_sheets(&resources);
         if arena_changed {
-            // Sequence numbers are local to a DOM, so an equal cursor cannot
-            // carry retained styles or geometry across document identities.
             state.mutation_cursor = base;
         }
     }
 }
 
-/// A fetcher that serves nothing. A live installation over it resolves exactly
-/// the inline content `ResolvedDocumentResources::discover` finds, while
-/// keeping the live source that makes the resolution repeat as the DOM grows.
 struct NoResourceFetch;
 
 impl ResourceFetcher for NoResourceFetch {
@@ -450,19 +397,12 @@ impl ResourceFetcher for NoResourceFetch {
     }
 }
 
-/// A retained Livery stylesheet session installed on one scripted runtime.
-///
-/// Keep this handle when the host needs to update the media device. The runtime
-/// itself retains the handler state for JS reads and mutations.
 #[derive(Clone)]
 pub struct LiveryCssom {
     state: Rc<RefCell<LiveryState>>,
 }
 
 impl LiveryCssom {
-    /// Install Livery as the runtime's `document.styleSheets` and
-    /// `getComputedStyle` provider. `author_sheets` are ordered exactly as they
-    /// appear in the document.
     pub fn install<E: ScriptEngine>(
         runtime: &mut Runtime<E>,
         author_sheets: &[&str],
@@ -494,17 +434,6 @@ impl LiveryCssom {
         Self::install_state(runtime, state)
     }
 
-    /// Install over a document the parser has not built yet — the two-phase
-    /// form HTML's parsing model needs.
-    ///
-    /// [`install`](Self::install) freezes the author sheets it is handed, which
-    /// over an arena the parser has not filled is none at all. This one keeps a
-    /// live source with a fetcher that serves nothing, so the sheets are
-    /// re-resolved from the arena at every read: a `<style>` or a `<link>`
-    /// enters the cascade at the point the parser inserts it, and a script that
-    /// reads computed style mid-parse sees the sheets parsed so far — exactly
-    /// what a browser shows it. Inline-only, so it resolves what
-    /// `ResolvedDocumentResources::discover` would, but never goes stale.
     pub fn install_over_parse<E: ScriptEngine>(
         runtime: &mut Runtime<E>,
         document_url: impl Into<String>,
@@ -520,10 +449,6 @@ impl LiveryCssom {
         )
     }
 
-    /// Install a live resource-backed stylesheet set. The shared resolver runs
-    /// again after DOM mutations and reconciles retained direct-sheet CSSOM
-    /// objects by their owner node, while imported sheets remain cascade-only
-    /// children of their parent source.
     pub fn install_live<E, Fetch>(
         runtime: &mut Runtime<E>,
         fetcher: Fetch,
@@ -538,8 +463,6 @@ impl LiveryCssom {
         Self::install_live_with_optional_sink(runtime, fetcher, document_url, limits, device, None)
     }
 
-    /// Install a live resource-backed stylesheet set and deliver initial and
-    /// later image/font ledger changes to one host-owned consumer.
     pub fn install_live_with_resource_sink<E, Fetch, Sink>(
         runtime: &mut Runtime<E>,
         fetcher: Fetch,
@@ -588,7 +511,6 @@ impl LiveryCssom {
         cssom
     }
 
-    /// Bind a child realm's CSSOM directly to its live host arena.
     pub fn install_live_for_host<Fetch: ResourceFetcher + 'static>(
         host: &SharedHost,
         fetcher: Fetch,
@@ -712,42 +634,27 @@ impl LiveryCssom {
         Self { state }
     }
 
-    /// Update the device used by media queries and computed-value resolution.
     pub fn set_viewport_size(&self, width: f32, height: f32) {
         let mut state = self.state.borrow_mut();
         state.device.set_viewport_size(width, height);
         state.device_moved();
     }
 
-    /// Whether the device has moved since this was last asked, clearing the
-    /// flag. The owner of the `Runtime` calls
-    /// [`Runtime::notify_media_features_changed`] when it answers `true`, which
-    /// is what makes `matchMedia(q).onchange` fire on this route.
     pub fn take_device_changed(&self) -> bool {
         let mut state = self.state.borrow_mut();
         std::mem::take(&mut state.device_changed)
     }
 
-    /// Supply distinct small, large, and dynamic viewport sizes.
     pub fn set_viewport_sizes(&self, sizes: ViewportSizes) {
         let mut state = self.state.borrow_mut();
         state.device.set_viewport_sizes(sizes);
         state.device_moved();
     }
 
-    /// Work performed by the latest scripted computed-style read.
     pub fn last_restyle_stats(&self) -> RestyleStats {
         self.state.borrow().session.last_stats()
     }
 
-    /// Build one retained Livery paint frame from the runtime's live DOM.
-    ///
-    /// The scripted runtime remains the DOM owner. This method observes its
-    /// exact pending `DomMutation` suffix, brings the retained Livery style
-    /// session to that suffix, then lays out and paints before draining it.
-    /// Therefore a CSSOM read and the following paint frame cannot use
-    /// different collapsed-border winner generations. The current frame path
-    /// deliberately performs a complete layout when any batch is present.
     pub fn frame<E: ScriptEngine>(
         &self,
         runtime: &mut Runtime<E>,
@@ -757,7 +664,6 @@ impl LiveryCssom {
         self.frame_host(runtime.host(), width, height)
     }
 
-    /// Paint the same arena served by the realm's DOM and CSSOM callbacks.
     pub fn frame_host(
         &self,
         shared: &SharedHost,
@@ -772,8 +678,6 @@ impl LiveryCssom {
         refresh_layout(&host, &mut state, viewport)?;
 
         host.flush_canvases();
-        // Canvases that only redrew patch the cached frame (retained canvas
-        // items); one that changed what it shows needs the list again.
         let LiveryState { cached_frame, image_sources, render_generation, .. } = &mut *state;
         if let Some((_, frame)) = cached_frame {
             let generation = render_generation.saturating_add(1);
@@ -825,15 +729,11 @@ impl LiveryCssom {
         push_selection_overlay(&mut displayed, &state);
         drop(state);
 
-        // This is the rendered document's journal compaction boundary. The
-        // document capture observer reads its suffix before entering this frame.
         let mut drained = Vec::new();
         host.dom.drain_mutations(&mut drained);
         Ok(displayed)
     }
 
-    /// Paint inert host-owned validation text over the current viewport and
-    /// return the viewport-space bounds of its background rectangle.
     pub fn push_validation_notice(
         &self,
         list: &mut LiveryPaintList,
@@ -844,19 +744,10 @@ impl LiveryCssom {
         Some([bounds.min.x, bounds.min.y, bounds.width(), bounds.height()])
     }
 
-    /// The runtime-visible viewport offset retained by this Livery session.
     pub fn scroll(&self) -> (f32, f32) {
         self.state.borrow().scroll
     }
 
-    /// Read the last rendered live frame's retained layout together with the
-    /// scroll offset and viewport it was rendered against. `None` before the
-    /// first frame, because there is no geometry to answer with.
-    ///
-    /// This is the read seam a session-level accessibility projection needs:
-    /// the projection helper wants the retained fragments, and the on-screen
-    /// rule that decides whether a node may advertise `Click` wants the
-    /// viewport those fragments are measured against.
     pub fn with_retained_frame<R>(
         &self,
         read: impl FnOnce(&LiveryLayout<NodeId>, (f32, f32), (u32, u32)) -> R,
@@ -866,7 +757,6 @@ impl LiveryCssom {
         Some(read(&frame.fragments, state.scroll, frame.viewport))
     }
 
-    /// Read retained styles and geometry together. None before rendering.
     pub fn with_retained_styled_frame<R>(
         &self,
         read: impl FnOnce(&StylePlane<NodeId>, &LiveryLayout<NodeId>, (f32, f32), (u32, u32)) -> R,
@@ -881,8 +771,6 @@ impl LiveryCssom {
         ))
     }
 
-    /// The most recently rendered viewport. It is `(0, 0)` before the first
-    /// frame so keyboard scrolling remains a no-op until geometry exists.
     pub fn viewport(&self) -> (u32, u32) {
         self.state
             .borrow()
@@ -891,9 +779,6 @@ impl LiveryCssom {
             .map_or((0, 0), |frame| frame.viewport)
     }
 
-    /// Apply a wheel delta to the document viewport. Nested overflow routing
-    /// remains in `LiveryDocument`; this scripted bridge has one live viewport
-    /// and never creates a second retained DOM.
     pub fn scroll_by(&self, dx: f32, dy: f32) -> bool {
         let mut state = self.state.borrow_mut();
         let Some(frame) = state.frame.as_ref() else {
@@ -914,9 +799,6 @@ impl LiveryCssom {
         moved
     }
 
-    /// Reconcile a script-requested viewport position against the current
-    /// Livery frame. Before the first frame, the request is retained and is
-    /// clamped once geometry exists.
     pub fn scroll_to(&self, x: f32, y: f32) {
         let mut state = self.state.borrow_mut();
         let Some(frame) = state.frame.as_ref() else {
@@ -935,8 +817,6 @@ impl LiveryCssom {
         );
     }
 
-    /// Scroll a live element's retained fragment into view. Returns false if
-    /// no Livery frame has established the target's geometry yet.
     pub fn scroll_to_id(&self, id: NodeId) -> bool {
         let y = {
             let state = self.state.borrow();
@@ -952,10 +832,6 @@ impl LiveryCssom {
         true
     }
 
-    /// Resolve the first pending URL Text Directive against the current retained
-    /// live DOM, retain its selection indication, and reveal its first rect.
-    /// Returns true when the match was already in view as well as when scrolling
-    /// changed, so navigation can distinguish success from element fallback.
     pub fn activate_text_directives(&self, directives: &[TextDirective]) -> bool {
         let target = {
             let state = self.state.borrow();
@@ -991,7 +867,6 @@ impl LiveryCssom {
         true
     }
 
-    /// The node's retained outer fragment in viewport coordinates.
     pub fn fragment_rect(&self, id: NodeId) -> Option<[f32; 4]> {
         let state = self.state.borrow();
         let frame = state.frame.as_ref()?;
@@ -1005,8 +880,6 @@ impl LiveryCssom {
         ])
     }
 
-    /// Caret from the current shaped frame, including nested-scroll shifts.
-    /// Pending DOM changes make the old geometry unavailable until layout.
     pub fn text_control_caret(&self, dom: &ScriptedDom, node: NodeId, byte: usize) -> Option<[f32; 4]> {
         let state = self.state.borrow();
         let (base, pending) = dom.pending_mutations();
@@ -1026,9 +899,6 @@ impl LiveryCssom {
             (fragment.height - 2.0).clamp(1.0, 16.0)])
     }
 
-    /// Hit-test the most recently rendered live frame without dispatching an
-    /// event. Test drivers use this to resolve typed pointer and wheel targets;
-    /// product clicks continue through [`Self::click_at`].
     pub fn hit_test<E: ScriptEngine>(
         &self,
         runtime: &Runtime<E>,
@@ -1049,11 +919,6 @@ impl LiveryCssom {
         .and_then(|node| pointer_event_target(&host.dom, node))
     }
 
-    /// Resolve the stable activation owner for a press/release gesture.
-    ///
-    /// A hit inside an anchor can move between an inline child and the anchor's
-    /// own padding while remaining the same activation. Non-link targets retain
-    /// their ordinary pointer-event element identity.
     pub fn activation_target_at<E: ScriptEngine>(
         &self,
         runtime: &Runtime<E>,
@@ -1065,7 +930,6 @@ impl LiveryCssom {
         Some(link_target(&host.dom, target).unwrap_or(target))
     }
 
-    /// Begin a primary-pointer selection against the live shaped frame.
     pub fn begin_text_selection(&self, x: f32, y: f32) -> bool {
         let mut state = self.state.borrow_mut();
         state.selection_range = None;
@@ -1077,7 +941,6 @@ impl LiveryCssom {
         state.selection_anchor.is_some()
     }
 
-    /// Extend the current primary-pointer selection.
     pub fn extend_text_selection(&self, x: f32, y: f32) -> bool {
         let mut state = self.state.borrow_mut();
         let Some(anchor) = state.selection_anchor else {
@@ -1103,8 +966,6 @@ impl LiveryCssom {
         true
     }
 
-    /// Finish a pointer selection. A collapsed gesture remains an ordinary
-    /// click and therefore clears the pending range.
     pub fn finish_text_selection(&self, x: f32, y: f32) -> bool {
         self.extend_text_selection(x, y);
         let mut state = self.state.borrow_mut();
@@ -1117,7 +978,6 @@ impl LiveryCssom {
         }
     }
 
-    /// Drop an unfinished or retained selection when the host cancels input.
     pub fn cancel_text_selection(&self) -> bool {
         let mut state = self.state.borrow_mut();
         let had_selection =
@@ -1126,13 +986,10 @@ impl LiveryCssom {
         had_selection
     }
 
-    /// Recompute live selection text and viewport geometry from the retained
-    /// source range.
     pub fn text_selection(&self) -> Option<TextSelection<NodeId>> {
         live_text_selection(&self.state.borrow())
     }
 
-    /// Resolve the first shaped occurrence of `text` to pointer endpoints.
     pub fn text_target(&self, text: &str) -> Option<([f32; 2], [f32; 2])> {
         let state = self.state.borrow();
         let frame = state.frame.as_ref()?;
@@ -1155,16 +1012,10 @@ impl LiveryCssom {
         ))
     }
 
-    /// Compatibility boolean for callers that do not own navigation. Hosts
-    /// should consume [`Self::click_at_result`] so external links cross a typed
-    /// document-replacement seam.
     pub fn click_at<E: ScriptEngine>(&self, runtime: &mut Runtime<E>, x: f32, y: f32) -> bool {
         !matches!(self.click_at_result(runtime, x, y), ScriptedClick::Miss)
     }
 
-    /// Dispatch a click at the Livery hit-tested live node. The runtime owns
-    /// event propagation; Livery supplies the geometry and returns the default
-    /// action only after a listener has had a chance to prevent it.
     pub fn click_at_result<E: ScriptEngine>(
         &self,
         runtime: &mut Runtime<E>,
@@ -1214,21 +1065,11 @@ impl LiveryCssom {
     }
 }
 
-/// The selection seam over the live Livery frame.
-///
-/// Script owns the selection: the bootstrap's `Selection` holds the one live
-/// `Range`. `state.selection_range` is that range *projected* into rendered
-/// byte space, and it is written only from here — the same field a pointer
-/// gesture writes, so the painted selection and the scripted one are never two
-/// authorities. `range_rects` reads the same range-rect primitive the overlay
-/// paints from, so geometry and paint cannot disagree either.
 struct LiverySelection {
     host: Weak<RefCell<HostState>>,
     state: Rc<RefCell<LiveryState>>,
 }
 
-/// UTF-16 code units (what script counts) to a byte offset (what shaped text is
-/// indexed by).
 fn utf16_to_byte(text: &str, offset: usize) -> usize {
     let mut units = 0usize;
     for (index, ch) in text.char_indices() {
@@ -1259,9 +1100,6 @@ fn last_text(dom: &ScriptedDom, node: NodeId) -> Option<NodeId> {
         .find_map(|child| last_text(dom, child))
 }
 
-/// A DOM boundary point as a shaped-text position. A container boundary has no
-/// shaped text of its own, so it resolves to the nearest text node on the side
-/// the boundary faces.
 fn resolve_text_point(
     dom: &ScriptedDom,
     node: NodeId,
@@ -1435,9 +1273,6 @@ fn link_target<D: LayoutDom>(dom: &D, mut node: D::NodeId) -> Option<D::NodeId> 
     }
 }
 
-/// A layout hit can land on a text fragment, but DOM pointer listeners are
-/// attached to elements. Walk that text node to the nearest element before
-/// dispatching through the scripted runtime.
 fn pointer_event_target<D: LayoutDom>(dom: &D, mut node: D::NodeId) -> Option<D::NodeId> {
     loop {
         if dom.kind(node) == NodeKind::Element {
@@ -1505,15 +1340,6 @@ impl InlineStyleHandler for LiveryInlineStyle {
     }
 }
 
-/// The host side of `script_runtime_api`'s media-query seam on the live route:
-/// evaluates a `matchMedia` string against Livery's own retained `Device`,
-/// which is the device the frame was laid out with. This is the seam the
-/// retired `MediaQueryBridge` filled over `genet_layout::IncrementalLayout`;
-/// without it `matchMedia(q).matches` was `false` for every query.
-///
-/// `livery::media` has no serializer for a parsed query, so the normalized form
-/// is the trimmed input — enough for `MediaQueryList.media` to be non-empty and
-/// stable, and honest about being no more than that.
 struct LiveryMediaQueries {
     state: Rc<RefCell<LiveryState>>,
 }
@@ -2011,15 +1837,6 @@ fn mutation_error(error: RuleMutationError) -> StyleSheetMutationError {
     }
 }
 
-// ---- element scrolling and geometry --------------------------------------
-//
-// Fragments stay in unscrolled layout coordinates, as in the static
-// `LiveryDocument`: an element's offset lives in `LiveryState::element_scroll`
-// and reaches paint and hit testing through their scroll maps, and a query
-// subtracts the offsets above the node (`LiveFrame::shifts`).
-
-/// The shift every descendant of a scrolled element sits at: the sum of the
-/// offsets of all its scrolled ancestors.
 fn scroll_shifts(
     dom: &ScriptedDom,
     offsets: &HashMap<NodeId, (f32, f32)>,
@@ -2040,8 +1857,6 @@ fn scroll_shifts(
     shifts
 }
 
-/// Drop offsets of nodes that are gone or no longer scroll containers, and
-/// clamp the rest to their scroll range in the new layout.
 fn clamp_element_scroll(
     dom: &ScriptedDom,
     styles: &StylePlane<NodeId>,
@@ -2068,7 +1883,6 @@ fn clamp_element_scroll(
     });
 }
 
-/// The `<html>` root and, under it, `<body>`.
 fn root_and_body(dom: &ScriptedDom) -> (Option<NodeId>, Option<NodeId>) {
     let root = dom
         .dom_children(dom.document())
@@ -2084,16 +1898,11 @@ fn root_and_body(dom: &ScriptedDom) -> (Option<NodeId>, Option<NodeId>) {
     (root, body)
 }
 
-/// Whether the element's scrolling is the viewport's: the root element, or
-/// `body` when the document is in quirks mode.
 fn scrolls_viewport(dom: &ScriptedDom, node: NodeId) -> bool {
     let (root, body) = root_and_body(dom);
     root == Some(node) || (dom.quirks_mode() == QuirksMode::Quirks && body == Some(node))
 }
 
-/// The host seam for CSSOM View: element boxes, `client*`/`offset*`/`scroll*`
-/// metrics and scrolling, answered from the retained Livery frame after
-/// bringing it up to the DOM script has made.
 struct LiveryGeometry {
     host: Weak<RefCell<HostState>>,
     state: Rc<RefCell<LiveryState>>,
@@ -2159,7 +1968,6 @@ fn element_metrics(host: &HostState, state: &LiveryState, node: NodeId) -> Optio
     metrics.offset_width = fragment.width;
     metrics.offset_height = fragment.height;
     if let Some(boxes) = inline_boxes(dom, &frame.styles, &frame.fragments, node) {
-        // An inline element is its line boxes' union.
         let union = boxes.iter().fold(boxes[0], |all, b| {
             let right = (all[0] + all[2]).max(b[0] + b[2]);
             let bottom = (all[1] + all[3]).max(b[1] + b[3]);
@@ -2197,8 +2005,6 @@ fn element_metrics(host: &HostState, state: &LiveryState, node: NodeId) -> Optio
     Some(metrics)
 }
 
-/// HTML's `offsetParent` ancestor walk: the nearest positioned ancestor, the
-/// body, or (for a statically positioned element) a table part.
 fn offset_parent(
     dom: &ScriptedDom,
     styles: &StylePlane<NodeId>,
@@ -2256,8 +2062,6 @@ impl GeometryHandler for LiveryGeometry {
                 let Some(mut element) = pointer_event_target(dom, hit) else {
                     continue;
                 };
-                // A document query sees the host of a shadow tree. Slotted
-                // light-DOM elements keep their own tree scope.
                 while let Some(host) = dom
                     .containing_shadow_root(element)
                     .and_then(|root| dom.shadow_host(root))
@@ -2343,8 +2147,6 @@ impl GeometryHandler for LiveryGeometry {
                     .map(|b| [b[0] - sx - hx, b[1] - sy - hy, b[2], b[3]])
                     .collect();
             }
-            // Pseudo boxes share a DOM owner for hit testing, but their border
-            // boxes are not part of that element's getClientRects() result.
             let boxes = frame.fragments.boxes();
             let parts: Vec<_> = frame
                 .fragments
@@ -2370,7 +2172,6 @@ impl GeometryHandler for LiveryGeometry {
             {
                 return vec![[bounds[0] - sx, bounds[1] - sy, bounds[2], bounds[3]]];
             }
-            // Not painted (visibility: hidden) but still a box.
             parts
                 .iter()
                 .map(|part| [part.x - sx - hx, part.y - sy - hy, part.width, part.height])
@@ -2419,7 +2220,6 @@ impl GeometryHandler for LiveryGeometry {
                 return;
             }
             state.element_scroll.insert(node, next);
-            // The painted frame and the query shifts both depend on the offset.
             state.cached_frame = None;
             let shifts = scroll_shifts(dom, &state.element_scroll);
             if let Some(frame) = state.frame.as_mut() {
@@ -2436,7 +2236,6 @@ impl GeometryHandler for LiveryGeometry {
     fn set_viewport_scroll(&self, x: f32, y: f32) -> (f32, f32) {
         self.with_layout(|_, state| set_viewport_scroll(state, x, y))
             .unwrap_or_else(|| {
-                // No layout yet: keep the request, clamped when geometry exists.
                 let mut state = self.state.borrow_mut();
                 state.scroll = (x.max(0.0), y.max(0.0));
                 state.scroll

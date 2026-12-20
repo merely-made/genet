@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! A removed or navigated-away document keeps working while script reaches
-//! it, and its store is freed once script lets go.
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{NoScriptLoader, Runtime, ScriptResourceLoader};
 
@@ -39,8 +34,6 @@ fn removed<E: ScriptEngine>() {
         &mut rt,
         "(()=>{var e=d.createElement('i'); d.body.appendChild(e); e.textContent='late'; return d.body.lastChild===e && e.ownerDocument===d && d.body.textContent.endsWith('late');})()",
     );
-    // The retained document is a detached tree: its wrappers keep each other
-    // alive, but none is host-rooted.
     settle(&mut rt);
     assert!(rt.rooted_reflector_count() <= baseline, "retained nodes stay unrooted");
     rt.eval("n=null;").unwrap();
@@ -102,9 +95,6 @@ fn navigated_nova() {
     navigated::<script_engine_nova::NovaEngine>();
 }
 
-/// Custody goes to a surviving realm that is same-origin with the retired
-/// document, never to the cross-origin realm that removed it: custody builds
-/// wrappers for the document's nodes with its own intrinsics.
 fn cross_origin_remover<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
     rt.set_base_url("https://a.test/parent/page").unwrap();
@@ -123,13 +113,9 @@ fn cross_origin_remover<E: ScriptEngine>() {
     settle(&mut rt);
     assert_eq!(rt.retained_document_count(), 1);
     held(&mut rt, "d.getElementById('p').textContent==='a'");
-    // A node first reflected after retirement gets the custody realm's
-    // intrinsics: the same-origin sibling's, never the remover's.
     held(&mut rt, "(()=>{var x=d.createElement('i'); return Object.getPrototypeOf(x)===HTMLElement.prototype && x.ownerDocument===d;})()");
 }
 
-/// A node first reflected after retirement keeps one identity when it is
-/// adopted into a live document, and observers on retained nodes still fire.
 fn after_retirement<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
     rt.set_base_url("https://a.test/parent/page").unwrap();
@@ -169,8 +155,6 @@ fn after_retirement_nova() {
 
 const REALM_LEAK: &str = "a discarded realm must be collectable, or its document's reflectors never die";
 
-/// Freeing: once nothing reaches a removed document, the GC tick drops its
-/// store. Needs engine realm collection (see `discarded_realm_collectable`).
 fn freed<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
     rt.set_base_url("https://a.test/parent/page").unwrap();
@@ -194,8 +178,6 @@ fn freed_nova() {
     freed::<script_engine_nova::NovaEngine>();
 }
 
-/// The engine-level precondition for freeing: a discarded realm's intrinsics
-/// become collectable. A plain object is the positive control.
 fn discarded_realm_collectable<E: ScriptEngine>() {
     let mut e = E::new().unwrap();
     let realm = e.create_realm().unwrap();

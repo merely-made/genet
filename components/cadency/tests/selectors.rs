@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::rc::Rc;
 
 use cadency::{
@@ -33,14 +27,11 @@ type List = SelectorList<State>;
 struct Node {
     name: &'static str,
     attributes: Vec<(&'static str, &'static str)>,
-    /// `None` for a root, and for a child of a shadow root.
     parent: Option<usize>,
     children: Vec<usize>,
     text: bool,
     hover: bool,
-    /// Set on the children of a shadow root.
     shadow_host: Option<usize>,
-    /// Set on every node inside a shadow tree.
     containing_host: Option<usize>,
     slot: Option<usize>,
 }
@@ -70,7 +61,6 @@ impl Dom {
         id
     }
 
-    /// A top-level child of `host`'s shadow root.
     fn add_shadow(
         &mut self,
         host: usize,
@@ -204,16 +194,6 @@ impl Element for El {
     }
 }
 
-/// ```text
-/// html
-///   body
-///     ul#list
-///       li.a  li.b[lang=EN]  li.a(hover)  li.b  li.a
-///     p(text)  p(empty)
-///     x-card#card            shadow: section.frame > slot, button[part=action]
-///       span.lit (slotted)             x-inner[exportparts="knob: handle"]
-///                                        shadow: i[part=knob]
-/// ```
 struct Fixture {
     dom: Rc<Dom>,
     li: [usize; 5],
@@ -284,7 +264,6 @@ impl Fixture {
             .matches(&self.el(id), Some(&self.el(host)))
     }
 
-    /// Which of the five `li` match.
     fn li(&self, selector: &str) -> Vec<usize> {
         (0..5)
             .filter(|i| self.matches(selector, self.li[*i]))
@@ -383,7 +362,6 @@ fn the_enabled_grammar_parses() {
         "x-card::part(action handle)",
         "body x-card::part(action):hover",
         "::part(action):not(:hover)",
-        // Forgiving: the bad argument is dropped, leaving an empty `:is()`.
         ":is(::part(a))",
     ] {
         assert!(
@@ -471,12 +449,8 @@ fn everything_else_is_a_parse_error() {
     );
 }
 
-/// cssparser 0.38 errors carry no location, so cadency reports where the
-/// parser stood when it failed (just past the offending token) and slices
-/// that token from the source. Line is 0-based, column 1-based.
 #[test]
 fn parse_errors_locate_where_the_parser_stopped() {
-    // `.5` is one number token, rejected by the end-of-selector check.
     let error = List::parse("a.5").unwrap_err();
     assert_eq!(error.kind, ParseErrorKind::UnexpectedToken(".5".into()));
     assert_eq!((error.line, error.column), (0, 4));
@@ -532,7 +506,6 @@ fn combinators_walk_the_tree() {
     assert_eq!(f.li(".b + li"), [3, 5]);
     assert_eq!(f.li(".b ~ li"), [3, 4, 5]);
     assert_eq!(f.li(".a + .b + .a"), [3, 5]);
-    // Backtracking: the nearest `.a` sibling is not the one after `.b`.
     assert_eq!(f.li(".b + .a ~ .a"), [5]);
     assert_eq!(f.li("p li, #list > .b"), [2, 4]);
 }
@@ -568,7 +541,6 @@ fn structural_forms_count_siblings() {
 fn attributes_states_and_logic() {
     let f = Fixture::new();
     assert_eq!(f.li("[lang]"), [2]);
-    // `lang` is on HTML's case-insensitive list; `data-k` is not.
     assert_eq!(f.li("[lang=en]"), [2]);
     assert_eq!(f.li("[lang=en s]"), [] as [usize; 0]);
     assert_eq!(f.li("[data-k='X-Y Z']"), [] as [usize; 0]);
@@ -602,8 +574,6 @@ fn a_shadow_tree_sees_its_host_only_through_host() {
     assert!(f.matches_in(":host > section", f.section, f.card));
     assert!(f.matches_in(":host(.wide) slot", f.slot, f.card));
     assert!(f.matches_in(":is(:host, .nope) > .frame", f.section, f.card));
-    // The host is featureless from inside: no type, id or class reaches it,
-    // and nothing above it is visible.
     assert!(!f.matches_in("x-card > section", f.section, f.card));
     assert!(!f.matches_in("#card section", f.section, f.card));
     assert!(!f.matches_in("body section", f.section, f.card));
@@ -632,10 +602,8 @@ fn slotted_and_part_cross_the_boundary() {
     assert!(f.matches("::part(action):not(:hover)", f.button));
     assert!(!f.matches("::part(action)", f.lit));
 
-    // `knob` sits two trees down and is exposed to the document as `handle`.
     assert!(f.matches("x-card::part(handle)", f.knob));
     assert!(!f.matches("x-card::part(knob)", f.knob));
-    // From inside x-card's tree it is one boundary away, under its own name.
     assert!(f.matches_in("x-inner::part(knob)", f.knob, f.card));
 }
 

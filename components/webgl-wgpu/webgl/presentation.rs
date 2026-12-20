@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::{WebGlCanvasTexture, create_canvas_texture};
 use webgl_api::Reply;
@@ -22,8 +19,6 @@ impl WebGlContext {
         self.initialize_drawing_buffer();
         self.readback = None;
         self.finished = false;
-        // Drawing-buffer storage changes, but viewport and scissor are GL
-        // state and keep their caller-established values.
         Ok(())
     }
 
@@ -34,9 +29,6 @@ impl WebGlContext {
         self.initialize_default_depth();
     }
 
-    /// Hand a visible canvas image to the same-device compositor. A retained
-    /// color copy lets it paint the composed contents even after the default
-    /// framebuffer has been initialized for future GL commands.
     pub fn present_drawing_buffer(&mut self) -> Option<(&WebGlCanvasTexture, bool)> {
         if self.lost {
             return None;
@@ -89,8 +81,6 @@ impl WebGlContext {
             .map(|presented| (presented, true))
     }
 
-    /// A transferred canvas publishes a retained CPU frame to its placeholder
-    /// instead of registering the GPU view. Snapshot before discarding.
     pub(super) fn present_canvas_pixels(&mut self) -> Reply {
         if self
             .canvas
@@ -203,8 +193,6 @@ mod tests {
             assert_eq!(gl.texture().size, (8, 8));
             assert_eq!(device.live_bytes(), 512);
 
-            // Enough room for color but not depth/stencil. Even the partial
-            // replacement must be gone, and all lost replies must be safe.
             device.set_limit(256);
             assert_eq!(gl.resize(8, 8), Err(WebGlCanvasError::OutOfMemory));
             assert_eq!(device.live_bytes(), 0);

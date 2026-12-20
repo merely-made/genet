@@ -258,8 +258,6 @@ fn prepared_batch_rejects_all_jobs_atomically() {
         scale: 1.0f32.to_bits(),
         quantize: true,
     };
-    // One eligible group (one job), one fallback group (three jobs),
-    // then the invalid later group at physical index four.
     for stale_index in [0, 1, 4] {
         for stale_font in [false, true] {
             let mut system = super::TextSystem::new();

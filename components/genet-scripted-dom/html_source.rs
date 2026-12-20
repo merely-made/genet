@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Original byte coordinates for authoring a decoded HTML source. HTML
-//! preprocessing and character reference expansion happen after this layer.
-
 use std::fmt;
 use std::ops::Range;
 
@@ -18,7 +9,6 @@ use crate::html_encoding::{DecodedHtmlDocument, HtmlDecodeOptions, decode_html_d
 pub struct MappedHtmlDocument {
     document: DecodedHtmlDocument,
     bom_len: usize,
-    // None is the identity transform over valid UTF-8 after the BOM.
     units: Option<Vec<DecodedUnit>>,
 }
 
@@ -56,8 +46,6 @@ impl fmt::Display for HtmlEditError {
 
 impl std::error::Error for HtmlEditError {}
 
-/// Use the same encoding selection and decoded text as the ordinary parser.
-/// The original bytes are not retained here; they belong to the file owner.
 pub fn decode_html_document_with_map(
     bytes: &[u8],
     content_type: Option<&str>,
@@ -83,8 +71,6 @@ impl MappedHtmlDocument {
         &self.document
     }
 
-    /// Project decoded UTF-8 boundaries to an exact original-byte range.
-    /// A decoder replacement is still inspectable as bytes, but not writable.
     pub fn original_range(&self, decoded: Range<usize>) -> Option<OriginalRange> {
         let source = &self.document.source;
         if decoded.start > decoded.end
@@ -127,8 +113,6 @@ impl MappedHtmlDocument {
         })
     }
 
-    /// Decode an original-byte boundary. The bytes inside a BOM or an
-    /// indivisible decoded unit do not have their own text position.
     pub fn decoded_offset(&self, original: usize) -> Option<usize> {
         let Some(units) = &self.units else {
             let offset = original.checked_sub(self.bom_len)?;
@@ -151,7 +135,6 @@ impl MappedHtmlDocument {
         }
     }
 
-    /// Resolve and encode one replacement without inserting or removing a BOM.
     pub fn encode_edit(
         &self,
         decoded: Range<usize>,
@@ -193,8 +176,6 @@ fn decode_units(bytes: &[u8], bom_len: usize, encoding: &'static Encoding) -> Ve
     let mut cursor = bom_len;
     let mut flush_pending = false;
     loop {
-        // One new byte at a time keeps byte consumption attributable to the
-        // next decoded unit, including decoders with buffered lead bytes.
         let last = !flush_pending && cursor == bytes.len();
         let end = if last || flush_pending {
             cursor
@@ -208,9 +189,6 @@ fn decode_units(bytes: &[u8], bom_len: usize, encoding: &'static Encoding) -> Ve
         cursor += read;
         let malformed = match result {
             DecoderResult::Malformed(len, unread) => {
-                // A malformed UTF-16 high surrogate can leave the *entire*
-                // following BMP unit buffered. Drain that before taking a new
-                // byte or its range would absorb the next character's lead.
                 flush_pending = unread != 0;
                 let end = cursor - usize::from(unread);
                 Some(end - usize::from(len)..end)

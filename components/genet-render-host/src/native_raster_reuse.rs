@@ -1,18 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Native admission for a caller's already qualified retained raster.
-
 use crate::{RasterizeFailure, RenderCore};
 
 impl RenderCore {
-    /// Admit reuse of an already qualified native raster on this Core/device.
-    ///
-    /// The caller must supply an exact, complete content/resource witness for
-    /// the retained output. This method validates only native-frame and loss
-    /// admission: it does not validate a picture or submit, qualify, poll or
-    /// rasterize new GPU work. `reuse` should only clone the witnessed output.
-    /// A current native batch refuses reuse without calling `reuse`.
     pub fn try_reuse_native_raster<T>(
         &self,
         reuse: impl FnOnce() -> T,

@@ -1,7 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-// Serve input_defaults.html beside freshly built ortet.js/ortet_bg.wasm.
-// PLAYWRIGHT_MODULE=/path/to/playwright CHROMIUM_PATH=/path/to/chrome \
-//   node input_defaults.cjs http://127.0.0.1:18744/input_defaults.html receipt.json
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const fs = require('node:fs');
 const assert = require('node:assert/strict');

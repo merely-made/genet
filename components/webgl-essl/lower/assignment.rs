@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Evaluate writable locations once and use the same stores for both
-//! statement and expression forms of assignment.
-
 use rspirv::spirv::Word;
 
 use crate::ast::{AssignOp, BinOp, Expr, TypeKind, UnaryOp};
@@ -23,9 +16,6 @@ pub(super) fn assign(
     rhs: &Expr,
     main: Option<&MainCtx>,
 ) -> Result<Word, LoweringError> {
-    // Resolve all LHS address expressions (including side-effecting indices)
-    // once before evaluating the RHS. The saved location, rather than a copy
-    // of the old whole vector, is reused when applying the final write mask.
     let place = Place::resolve(ctx, lhs, main)?;
     let rhs_value = lower_expr(ctx, rhs)?;
     let operation = match op {
@@ -168,8 +158,6 @@ impl<'a> Place<'a> {
                                 })?;
                             int_constant(ctx, *lane as i32)
                         } else {
-                            // The lookup holds component numbers, not values of
-                            // the vector. Selecting a destination need not load it.
                             let map_type =
                                 [ctx.type_ivec2, ctx.type_ivec3, ctx.type_ivec4][lanes.len() - 2];
                             let entries: Vec<_> = lanes

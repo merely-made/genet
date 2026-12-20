@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Project HTML tokenizer provenance back through the original file encoding.
-
 use std::ops::Range;
 
 use html5ever::tokenizer::states::AttrValueKind;
@@ -37,8 +29,6 @@ enum Kind {
     RawText,
 }
 
-/// One lexical observation made before the tree builder consumed its token.
-/// Selectable live objects also need the parser-operation-to-node map.
 #[derive(Clone, Debug)]
 pub struct HtmlTokenRecord {
     kind: Kind,
@@ -114,9 +104,6 @@ impl HtmlTokenRecord {
 const DIVERGENCE: &str = "live parser diverged from the script-free parse";
 const UNMAPPED: &str = "token has no exact primary byte range";
 
-/// Compare against the script-free token stream once. Inserted-only text is
-/// not part of either file, but a mixed token consumes primary input in a new
-/// way and ends the join permanently, even if the later tokens line up again.
 pub struct HtmlSourceJoin<'a> {
     script_free: std::slice::Iter<'a, HtmlTokenRecord>,
     first_difference: Option<usize>,
@@ -168,8 +155,6 @@ impl<'a> HtmlSourceJoin<'a> {
 }
 
 impl HtmlTokenRecord {
-    /// Append physical file pieces in lexical order. Separators, delimiters,
-    /// and a BOM remain untouched gaps in the same file coordinates.
     pub fn project_script_free(
         &self,
         file: SourceFileKey,
@@ -230,8 +215,6 @@ impl HtmlTokenRecord {
                     ),
             };
             let piece = Piece { file, role, origin };
-            // A named reference can supply two scalar tokens from one set of
-            // bytes. Keep a single lexical occurrence for both.
             if role != PieceRole::HtmlCharRef
                 || !matches!(piece.origin, PieceOrigin::Source { .. })
                 || pieces.last() != Some(&piece)

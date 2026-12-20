@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::HashMap;
 
 use document_session_api::session_engine::HostTarget;
@@ -19,8 +13,6 @@ use genet_scripted_dom::{NodeId, ScriptedDom};
 use super::super::authored_declarations::DeclarationSlots;
 use super::*;
 
-/// Return work to the session only after the walk. Genet does not define or
-/// interpret the host's command representation.
 pub type DeferredDocumentWork = Box<dyn FnOnce(&mut LiveryDocumentSession)>;
 pub type AuthoredDocumentCallback =
     Box<dyn FnMut(&str, HostTarget, &[u8]) -> (InvokeResult, Option<DeferredDocumentWork>)>;
@@ -306,8 +298,6 @@ impl LiveryDocumentSession {
         Ok(key)
     }
 
-    /// Resolve declarations changed by a source revision. Owners may refuse
-    /// a name; stale callbacks are retired instead of retaining old authority.
     pub fn set_authored_callback_resolver(
         &mut self,
         resolver: impl FnMut(NodeId, &BindingAttribute) -> Option<AuthoredDocumentCallback> + 'static,

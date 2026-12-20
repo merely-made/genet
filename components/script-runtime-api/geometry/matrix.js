@@ -1,25 +1,14 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-// Part two of the geometry script (concatenated in lib.rs): DOMMatrix,
-// the CSS transform-list parser, and structured serialization.
-
-  // ----- DOMMatrixReadOnly / DOMMatrix ----------------------------------------
-  // `m` is column-major: m[c * 4 + r] is m(c+1)(r+1), so a point transforms
-  // as x' = m11 x + m21 y + m31 z + m41 w.
   var matrices = new WeakMap();
   var IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   var NAMES = ['m11', 'm12', 'm13', 'm14', 'm21', 'm22', 'm23', 'm24',
     'm31', 'm32', 'm33', 'm34', 'm41', 'm42', 'm43', 'm44'];
   var ALIASES = { a: 0, b: 1, c: 4, d: 5, e: 12, f: 13 };
-  // Members whose non-default value makes a matrix 3D, with that default.
   var THREE_D = { m13: 0, m14: 0, m23: 0, m24: 0, m31: 0, m32: 0, m33: 1, m34: 0, m43: 0, m44: 1 };
   function slot(self) {
     var s = get(matrices, self);
     if (!s) throw new TypeError('Illegal invocation');
     return s;
   }
-  // A 2D matrix's 3D members are exactly their defaults (never -0).
   function flatten(s) {
     if (!s.is2D) return s;
     for (var k in THREE_D) s.m[NAMES.indexOf(k)] = THREE_D[k];
@@ -45,7 +34,6 @@
   function translation(x, y, z) { return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1]; }
   function scaling(x, y, z) { return [x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1]; }
   function rad(deg) { return deg * PI / 180; }
-  // Rotation by `angle` degrees about the axis (x, y, z), as CSS rotate3d.
   function rotation(x, y, z, angle) {
     var len = sqrt(x * x + y * y + z * z);
     if (!len) return IDENTITY.slice();
@@ -89,8 +77,6 @@
     return from2D(a, b, c, d, -(a * m[12] + c * m[13]), -(b * m[12] + d * m[13]));
   }
 
-  // Validate and fix up a DOMMatrix2DInit or DOMMatrixInit, as the spec
-  // reads it: inherited members first, each in lexicographic order.
   function sameValueZero(a, b) { return a === b || (a !== a && b !== b); }
   function init2D(d) {
     var short = {}, long = {};
@@ -124,7 +110,6 @@
     return { m: m, is2D: is2D };
   }
 
-  // CSS <transform-list> to a matrix (Window only).
   var LENGTH_PX = { px: 1, 'in': 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, pt: 4 / 3, pc: 16 };
   var ANGLE_DEG = { deg: 1, grad: 0.9, rad: 180 / PI, turn: 360 };
   function parseTransformList(text) {
@@ -193,7 +178,6 @@
     return { m: m, is2D: is2D };
   }
 
-  // A calc() body of numbers and absolute lengths, as one CSS value.
   function evaluate(expr) {
     var tokens = expr.match(/[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[a-zA-Z%]*|[-+*\/]/g) || [];
     var unit = '', i = 0;
@@ -290,8 +274,6 @@
     method(Ctor, 'fromFloat64Array', fromArrayOf(Ctor, F64, 'fromFloat64Array'));
   });
 
-  // The mutating operations, on a slot. Each *Self method and its
-  // read-only counterpart share one.
   function opt(v, fallback) { return v === undefined ? fallback : num(v); }
   var ops = {
     multiply: function(s, other) {
@@ -421,7 +403,6 @@
     });
   }
 
-  // Helpers for canvas: a DOMMatrix2DInit as six numbers, and a matrix.
   (globalThis.__agentTimers || {}).geometry = {
     matrix2D: function(init) {
       var m = matrixFromInit(init, true).m;
@@ -430,7 +411,6 @@
     makeMatrix: function(six) { return makeMatrix(DOMMatrix, from2D(six[0], six[1], six[2], six[3], six[4], six[5]), true); }
   };
 
-  // Structured serialization.
   var register = globalThis.__sc_registerSerializable;
   if (typeof register === 'function') {
     var exact = function(map, Ctor) {

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 #![cfg(target_os = "macos")]
 use document_session_api::{DocumentA11yAction, DocumentA11yRole};
 use std::{
@@ -177,8 +176,6 @@ fn real_genet_receiver_lifecycle_ime_and_pixels() {
         std::thread::sleep(Duration::from_millis(2));
     };
     let sample = &alpha_pixels.rgba[(50 * 320 + 50) * 4..(50 * 320 + 50) * 4 + 4];
-    // The pinned Livery session paints an opaque top-level Canvas behind
-    // transparent author backgrounds. Rasterizer alpha is checked separately.
     eprintln!("Genet top-level canvas sample: {sample:?}");
     assert!(
         sample[0] == 255

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! HTML directionality from native current values, ordinary ancestry, shadow
-//! hosts and slot assignment. Unicode first-strong data lives in its own table.
-
 use crate::forms_directionality_data::strong_direction;
 use crate::{NodeId, ScriptedDom};
 use layout_dom_api::{LayoutDom, LocalName, NodeKind};
@@ -34,8 +28,6 @@ enum DirState {
     Auto,
 }
 
-// A contained slot can defer to its shadow host's directionality. Keeping that
-// as a dependency allows iterative resolution instead of recursive ancestry.
 enum AutoSource {
     Known(Option<FormDirection>),
     Host(NodeId),
@@ -71,8 +63,6 @@ impl ScriptedDom {
                 },
             }
         }
-        // Native DOM construction prevents ancestry cycles. The guard also
-        // bounds unusual host/slot dependency graphs without Rust recursion.
         FormDirection::Ltr
     }
 
@@ -107,8 +97,6 @@ impl ScriptedDom {
     }
 
     fn direction_state(&self, id: NodeId) -> DirState {
-        // dir's enumerated states only apply in the HTML namespace. Whitespace
-        // is significant: " ltr " is Undefined rather than Ltr.
         if self.html_name(id).is_none() {
             return DirState::Undefined;
         }

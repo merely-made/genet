@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! HTML's custom element reactions: a callback owed by a `[CEReactions]` member
-//! has run by the time that member returns, in the order the arena recorded the
-//! mutations, with callbacks taken from the definition. Reactions recorded with
-//! no member on the stack (the parser) are delivered through the backup element
-//! queue. Each body runs on both backends.
-
 use genet_static_dom::StaticDocument;
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{NoScriptLoader, Runtime};
@@ -195,8 +183,6 @@ fn a_throwing_callback_is_reported_and_the_queue_continues<E: ScriptEngine>() {
     );
 }
 
-/// A parser insertion goes through no DOM member, so its connected reaction
-/// reaches the element through the backup element queue.
 fn a_parser_inserted_custom_element_is_connected<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.parse_document_interleaved(
@@ -212,8 +198,6 @@ fn a_parser_inserted_custom_element_is_connected<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "log.join('|')"), "connected:div|second-script");
 }
 
-/// A failed upgrade leaves the element failed: the next definition's tree walk
-/// must not rerun its constructor.
 fn a_failed_upgrade_is_not_retried<E: ScriptEngine>() {
     let mut rt = loaded::<E>();
     rt.eval(
@@ -234,8 +218,6 @@ fn a_failed_upgrade_is_not_retried_on_nova() {
     a_failed_upgrade_is_not_retried::<script_engine_nova::NovaEngine>();
 }
 
-/// document.write runs the written source through the parser inside the call;
-/// a custom element it inserts is connected before its children are parsed.
 fn a_written_custom_element_is_connected_before_its_children<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.parse_document_interleaved(

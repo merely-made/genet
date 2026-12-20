@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-"""T1's two headless readback receipts.
+import json
+import os
+import sys
+
+USAGE_TEXT = """T1's two headless readback receipts.
 
   depth  — a `preserve-3d` context with two overlapping faces paints them in
            transformed depth order, in both orderings, the second obtained by
@@ -21,17 +20,11 @@
 line per assertion. It exits non-zero if any assertion fails.
 """
 
-import json
-import os
-import sys
-
 SIZE = (400, 300)
 
 DEPTH_NEAR = "rgb(220, 60, 60)"
 DEPTH_FAR = "rgb(60, 90, 220)"
 
-# The two faces are concentric, so the context's half turn keeps them on the
-# same pixels and only their depth order changes. This is the sample point.
 OVERLAP = (120, 120)
 
 DEPTH_TEMPLATE = """<!DOCTYPE html>
@@ -40,9 +33,6 @@ html, body {{ margin: 0; padding: 0; background: #ffffff; }}
 #context {{ position: absolute; left: 20px; top: 20px; width: 200px; height: 200px;
   transform-origin: 100px 100px; transform-style: preserve-3d; transform: {context}; }}
 .face {{ position: absolute; transform-origin: 100px 100px; }}
-/* DOM order is near-then-far in both documents, so a correct order here is the
-   depth sort and not the tree order. The far face is the larger of the two, so
-   the losing face is still visible as a border rather than vanishing. */
 #near {{ left: 40px; top: 40px; width: 120px; height: 120px; background: {near};
   transform-origin: 60px 60px; transform: translate3d(0, 0, 60px); }}
 #far {{ left: 0; top: 0; width: 200px; height: 200px; background: {far};
@@ -61,9 +51,6 @@ html, body {{ margin: 0; padding: 0; background: #ffffff; }}
                       100, 100, 0, 1); }}
 .part {{ position: absolute; left: 0; top: 0; width: 0; height: 0;
   transform-origin: 0 0; transform-style: preserve-3d; }}
-/* The trunk's matrix is a fixed translate3d and never changes. Only the arm's
-   individual `rotate` differs between frames, and the two never overlap on
-   screen, so the trunk's pixels are a direct check that it did not move. */
 #trunk {{ transform: translate3d(0, 0, 0); }}
 #arm {{ transform: translate3d(320px, 0, 0); rotate: y {angle}deg; }}
 .face {{ position: absolute; left: 0; top: 0; width: 128px; height: 128px;
@@ -117,7 +104,6 @@ def write(path, text):
 
 
 def sample(image, point):
-    """One CSS pixel, sampled from a readback at the display scale."""
     import numpy
 
     scale = max(1, image.shape[1] // SIZE[0])
@@ -191,13 +177,13 @@ def check(out_dir, renders):
 
 def main(argv):
     if len(argv) < 3:
-        raise SystemExit(__doc__)
+        raise SystemExit(USAGE_TEXT)
     if argv[1] == "emit":
         emit(argv[2])
     elif argv[1] == "check":
         sys.exit(1 if check(argv[2], argv[3]) else 0)
     else:
-        raise SystemExit(__doc__)
+        raise SystemExit(USAGE_TEXT)
 
 
 if __name__ == "__main__":

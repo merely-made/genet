@@ -1,25 +1,13 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The legacy `clip` property (CSS Masking 1, section 6.1).
-
 use std::{fmt, str::FromStr};
 
 use super::super::{Interpolate, Length, ParseError, RelativeLengthEnvironment, ResolveViewport};
 
-/// One edge of `clip: rect()`. `auto` names the box's own border edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ClipEdge {
     Auto,
     Length(Length),
 }
 
-/// The bounded legacy `clip` value. In `rect()`, top and bottom are offsets
-/// from the top border edge, and left and right are offsets from the left
-/// border edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Clip {
     Auto,
@@ -36,10 +24,6 @@ impl Clip {
         matches!(self, Self::Auto)
     }
 
-    /// The clip rectangle as `(left, top, right, bottom)` offsets from the
-    /// top-left corner of a border box of the given size. The cascade has
-    /// already resolved relative units. `auto` has no rectangle; an inverted
-    /// rectangle collapses to an empty one.
     pub fn rect_px(&self, width: f32, height: f32) -> Option<(f32, f32, f32, f32)> {
         let Self::Rect {
             top,
@@ -92,8 +76,6 @@ impl FromStr for Clip {
         if !input[..open].eq_ignore_ascii_case("rect") || !input.ends_with(')') {
             return Err(ParseError::expected(EXPECTED));
         }
-        // CSS 2.1 separates the edges with commas; user agents also accept
-        // the older space-separated form. Parentheses keep math functions whole.
         let mut edges = Vec::with_capacity(4);
         let mut start = None;
         let mut depth = 0_u32;
@@ -136,7 +118,6 @@ impl fmt::Display for ClipEdge {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Auto => formatter.write_str("auto"),
-            // Computed `rect()` edges keep their unit at zero.
             Self::Length(length) => formatter.write_str(&length.to_css_with_unit()),
         }
     }

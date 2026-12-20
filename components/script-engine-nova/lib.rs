@@ -1,15 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Nova backend for [`script_engine_api`] — the primary backend on 64-bit targets.
-//!
-//! Nova is pointer-width-bound (its data-oriented `Value` is `usize`-sized), so
-//! this crate is gated to 64-bit targets and compiles to an empty shell on 32-bit
-//! targets. That includes Nova on wasm64 and Boa on wasm32. The
-//! native-data reflector rides on the patched `EmbedderObject` (genet-embedder
-//! branch of the fork). Engine-native types stay confined here.
-
 #[cfg(target_pointer_width = "64")]
 mod native {
     #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
@@ -36,53 +24,20 @@ mod native {
         engine::{Bindable, GcScope, Global, NoGcScope},
     };
 
-    /// The host module resolver for one `eval_module` call: maps an import
-    /// `(specifier, referrer_url)` to the imported module's `(resolved_url, source)`,
-    /// or `None` when it cannot be resolved/fetched.
     type ModuleResolver<'a> = dyn FnMut(&str, &str) -> Option<(String, String)> + 'a;
 
-    /// Host hooks that capture promise/generic/timeout jobs into a shared queue the
-    /// engine drains in `pump_microtasks`. Nova hands jobs to the host via these
-    /// hooks (which take only `&self`), so the queue lives here and is shared with
-    /// the engine by `Rc`. Jobs are `'static` (they own rooted handles), so queuing
-    /// them across GC is safe.
     struct GenetHostHooks {
         jobs: Rc<RefCell<VecDeque<Job>>>,
-        /// The host's shared clock for `Date`, once `set_date_source` names one.
         date_source: RefCell<Option<Rc<dyn Fn() -> f64>>>,
-        /// Raw pointer to the active module resolver, set for one `eval_module` call
-        /// (`None` otherwise). The pointee outlives the call (an `eval_module` arg),
-        /// so the deref in `load_imported_module` is sound; single-threaded.
         module_resolver: Cell<Option<*mut ModuleResolver<'static>>>,
-        /// Resolver retained for imports triggered by later promise jobs.
         owned_module_resolver: RefCell<Option<Box<ModuleResolver<'static>>>>,
-        /// Held until the VM finishes its normal module failure path, then
-        /// resumed outside `run_in_realm` with its original payload.
         resolver_panic: RefCell<Option<Box<dyn Any + Send>>>,
-        /// Parsed modules by resolved URL — the per-call cache (cleared each call), so
-        /// a diamond / cycle resolves each module once. `Global` keeps each rooted
-        /// across the load (the heap-global root set, like the reflector cache).
         module_cache: RefCell<HashMap<String, Global<SourceTextModule<'static>>>>,
-        /// The realm every module in the current load graph belongs to.
-        ///
-        /// A dependency is parsed from `load_imported_module`, which runs during
-        /// the *load* phase - before any of the graph is evaluated, and so while
-        /// the running execution context is still the one `run_in_realm`
-        /// entered, not the entry module's. `agent.current_realm()` there is the
-        /// root realm, which is nobody's document once the top document has a
-        /// realm of its own. So the entry's realm is pinned here for the call.
-        /// `None` means "whatever is current", which is what the realm-less
-        /// `eval_module` wants. Held as the registry entry, not a `Realm`: a
-        /// collection during the load can compact the heap's realm indices.
         module_realm: RefCell<Option<(Rc<RealmRegistry>, RealmId)>>,
-        /// The engine's WebAssembly state, once `install_webassembly` runs.
         #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
         wasm: wasm::WasmSlot,
     }
 
-    /// Owns one temporary resolver installation. Nova's host hooks are
-    /// registered for the agent lifetime, so a borrowed host callback cannot
-    /// be stored without erasure; this guard closes that interval on unwind.
     struct ResolverScope<'a> {
         hooks: &'a GenetHostHooks,
     }
@@ -91,13 +46,10 @@ mod native {
         fn drop(&mut self) {
             self.hooks.module_resolver.set(None);
             self.hooks.module_realm.borrow_mut().take();
-            // Module Globals are taken using Agent inside run_in_realm before
-            // this scope ends; dropping a Global alone leaks its root slot.
             self.hooks.resolver_panic.borrow_mut().take();
         }
     }
 
-    // `HostHooks: Debug`, but `Job` is not `Debug`, so report the queue length only.
     impl std::fmt::Debug for GenetHostHooks {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.debug_struct("GenetHostHooks")
@@ -113,15 +65,10 @@ mod native {
             }
         }
 
-        /// Install `resolver` for the duration of `f`. The host hook contract
-        /// has no scoped resolver registration, so lifetime erasure remains
-        /// localized here and the scope guard closes it on every exit.
         fn with_resolver<R>(&self, resolver: &mut ModuleResolver<'_>, f: impl FnOnce() -> R) -> R {
             self.with_resolver_in_realm(None, resolver, f)
         }
 
-        /// As [`with_resolver`](Self::with_resolver), also pinning the realm
-        /// every module parsed during `f` belongs to. See `module_realm`.
         fn with_resolver_in_realm<R>(
             &self,
             realm: Option<(Rc<RealmRegistry>, RealmId)>,
@@ -134,8 +81,6 @@ mod native {
             );
             assert!(self.resolver_panic.borrow().is_none());
             let raw: *mut ModuleResolver<'_> = resolver;
-            // SAFETY: erases only the callback's captured-data lifetime. The
-            // scope guard clears it before `resolver` can be dropped on all exits.
             let erased: *mut ModuleResolver<'static> = unsafe { std::mem::transmute(raw) };
             self.module_resolver.set(Some(erased));
             *self.module_realm.borrow_mut() = realm;
@@ -164,8 +109,6 @@ mod native {
             self.jobs.borrow_mut().push_back(job);
         }
         fn get_host_data(&self) -> &dyn Any {
-            // Genet reaches DOM state through the realm `[[HostDefined]]` slot.
-            // This hook carries only the agent-wide WebAssembly store.
             #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
             return &self.wasm;
             #[cfg(not(all(feature = "wasm", not(target_family = "wasm"))))]
@@ -199,8 +142,6 @@ mod native {
             payload: &mut GraphLoadingStateRecord<'gc>,
             gc: NoGcScope<'gc, '_>,
         ) {
-            // The import specifier, and the importing module's URL (its
-            // `[[HostDefined]]`, set to the URL string when we parsed it).
             let specifier = module_request
                 .specifier(agent)
                 .to_string_lossy(agent)
@@ -211,15 +152,12 @@ mod native {
                 .map(|s| (*s).clone())
                 .unwrap_or_default();
 
-            // Resolve + fetch through the host resolver active for this call.
             let resolved = if self.resolver_panic.borrow().is_some() {
                 None
             } else {
                 {
                     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         if let Some(ptr) = self.module_resolver.get() {
-                            // SAFETY: `with_resolver` clears this pointer before
-                            // its borrowed callback can be dropped.
                             let resolve = unsafe { &mut *ptr };
                             resolve(&specifier, &referrer_url)
                         } else {
@@ -238,16 +176,11 @@ mod native {
 
             let result = match resolved {
                 Some((url, source)) => {
-                    // Cache hit: return the same rooted module (so a diamond loads it
-                    // once). `Global` is not `Clone`, so test membership first to drop
-                    // the borrow before the `else` branch's `borrow_mut` insert.
                     if self.module_cache.borrow().contains_key(&url) {
                         let cache = self.module_cache.borrow();
                         let global = cache.get(&url).expect("just checked present");
                         Ok(AbstractModule::from(global.get(agent, gc)))
                     } else {
-                        // The graph's pinned realm, or the running one when
-                        // nothing pinned it.
                         let pinned = self.module_realm.borrow().as_ref().and_then(|(registry, id)| {
                             registry.realms.borrow().get(id).map(|global| global.get(agent, gc).unbind())
                         });
@@ -300,20 +233,10 @@ mod native {
         })
     }
 
-    /// Vano 7235209 stores this reference in `Agent`, which is owned only by
-    /// `NovaEngine`. `NovaEngine` drops `agent` before `hook_owner`; snapshot
-    /// clones receive a separate hook owner. The box keeps the pointee fixed.
     fn agent_hooks(owner: &GenetHostHooks) -> &'static GenetHostHooks {
-        // SAFETY: The only callers immediately install this reference in their
-        // own agent and retain the box in the same engine. Field drop order
-        // destroys that agent before its box. No agent or hook reference escapes
-        // the engine; `snapshot_clone` substitutes the clone's own hooks.
         unsafe { std::mem::transmute(owner) }
     }
 
-    /// Vano 7235209 uses `BuiltinFunctionArgs::name` only to construct a VM
-    /// string before `create_builtin_function` returns. It does not retain the
-    /// borrowed slice. Keep the lifetime erasure inside that call.
     fn create_named_host_function<'gc>(
         agent: &mut Agent,
         behaviour: Behaviour,
@@ -322,8 +245,6 @@ mod native {
         realm: Option<Realm<'gc>>,
         gc: NoGcScope<'gc, '_>,
     ) -> BuiltinFunction<'gc> {
-        // SAFETY: The pinned Vano implementation copies `args.name` into its
-        // own `String` before returning and stores only that VM string.
         let name: &'static str = unsafe { std::mem::transmute(name) };
         create_builtin_function(
             agent,
@@ -346,19 +267,8 @@ mod native {
         WINDOW_PROXY_TRAPS,
     };
 
-    /// A queue of `Global`s awaiting release. Nova's `Global` has no `Drop` (freeing
-    /// needs the `Agent`), so [`NovaValue`]'s `Drop` parks its `Global` here; the
-    /// engine drains the queue with the agent at the end of each native call and at
-    /// each GC tick.
     type ReleaseQueue = Rc<RefCell<Vec<Global<Value<'static>>>>>;
 
-    /// Nova's host-held value: a rooted [`Global`] plus a handle to the engine's
-    /// [`ReleaseQueue`]. Because `Global` has no `Drop`, the generic host/DOM code —
-    /// which obtains values via `cx.arg`, `make_string`, … and drops them like any
-    /// other `Self::Value` — would otherwise leak a permanent `heap.globals` root per
-    /// drop (so every reflector passed as a native-fn argument is pinned forever,
-    /// defeating GC reaping on Nova). This wrapper's `Drop` parks the `Global` on the
-    /// release queue instead; the engine frees it on the next drain.
     pub struct NovaValue {
         global: Option<Global<Value<'static>>>,
         release: ReleaseQueue,
@@ -371,13 +281,9 @@ mod native {
                 release: release.clone(),
             }
         }
-        /// Read the rooted value without releasing it.
         fn get(&self, agent: &Agent, gc: NoGcScope) -> Value<'static> {
             self.global.as_ref().expect("live NovaValue").get(agent, gc)
         }
-        /// Take the inner `Global` out (the `Drop` then no-ops) so the caller can
-        /// `take` it against the agent — e.g. the trampoline handing the result to
-        /// the VM, or `settle`/`set_global` reading it.
         fn into_global(mut self) -> Global<Value<'static>> {
             self.global.take().expect("live NovaValue")
         }
@@ -391,9 +297,6 @@ mod native {
         }
     }
 
-    /// Free every `Global` parked on the release queue (`take` each against the
-    /// agent). Called at native-call end and at GC ticks, both of which hold the
-    /// `Agent`.
     fn drain_release(agent: &Agent, release: &ReleaseQueue) {
         let drained: Vec<Global<Value<'static>>> = release.borrow_mut().drain(..).collect();
         for g in drained {
@@ -401,16 +304,10 @@ mod native {
         }
     }
 
-    /// Nova's realm `[[HostDefined]]` slot: the neutral [`HostData`] (the DOM, set by
-    /// the host) plus the canonical-reflector cache and the pending-host-promise table.
-    /// The cached `Global`s (reflectors, and the promise values awaiting settlement)
-    /// are permanent roots in `agent.heap.globals`, so they survive collection without
-    /// the slot itself being traced. All engine-side, off the neutral wall.
     #[derive(Default)]
     struct RealmRegistry {
         realms: RefCell<HashMap<RealmId, Global<Realm<'static>>>>,
         next_realm: Cell<RealmId>,
-        /// The engine's job queue, for a native call that drains it.
         jobs: Rc<RefCell<VecDeque<Job>>>,
     }
 
@@ -422,26 +319,11 @@ mod native {
 
     struct NovaHostSlot {
         registry: Rc<RealmRegistry>,
-        /// Which realm this slot belongs to. Nova's `[[HostDefined]]` is already
-        /// per-realm, so the slot is where a native sink learns its own realm —
-        /// the host arena owns its reflector IDs and native state.
         id: RealmId,
         neutral: RefCell<Option<HostData>>,
         reflectors: RefCell<HashMap<u64, Global<Value<'static>>>>,
-        /// Strong roots on reflectors the opaque-root policy holds: a `Global` of
-        /// the reflector *itself* (not of a `WeakRef` to it), so it is a heap root
-        /// for as long as the entry lives. The reflector, its wrapper-`WeakMap`
-        /// entry and every expando on that wrapper survive collection with it.
         roots: RefCell<HashMap<u64, Global<Value<'static>>>>,
-        /// `PromiseToken → rooted promise value`. We store only the promise (not the
-        /// resolve/reject functions): Nova's `PromiseCapability` is reconstructable
-        /// from the promise via `from_promise`, so settling rebuilds the capability and
-        /// drives it. `must_be_unresolved` is always `true` (every promise here is
-        /// minted by `PromiseCapability::new`).
         promises: Rc<AgentPromises>,
-        /// Engine-wide release queue (shared with [`NovaEngine`]). The trampoline
-        /// reaches it here — it has only the `Agent`, not the engine — to hand each
-        /// [`NovaCallCx`] a handle and to drain the call's dropped temporaries.
         release: ReleaseQueue,
     }
 
@@ -464,10 +346,6 @@ mod native {
         }
     }
 
-    /// Mint a pending promise, root it, and register it in the realm's host slot.
-    /// Shared by the engine-level and in-callback `new_host_promise` (both hold an
-    /// `&mut Agent` already inside the realm). Returns the rooted promise value to hand
-    /// to JS and the [`PromiseToken`] to settle it later.
     fn mint_and_store(
         agent: &mut Agent,
         gc: NoGcScope,
@@ -489,19 +367,12 @@ mod native {
         Ok((returned, token))
     }
 
-    /// The call context handed to a native callback. Nova's `RegularFn` gives
-    /// `(&mut Agent, this, ArgumentsList, GcScope<'gc, 'b>)`; `GcScope` is invariant
-    /// in its first lifetime but covariant in the second, so the trampoline collapses
-    /// the two onto one (`GcScope<'a, 'a>`) and this context carries a single
-    /// lifetime, satisfying the engine-neutral one-lifetime [`CallCx`] GAT.
     pub struct NovaCallCx<'a> {
         exceptions: HashMap<String, Global<JsError<'static>>>,
         this: NovaValue,
         agent: &'a mut Agent,
         gc: GcScope<'a, 'a>,
         args: Vec<Global<Value<'static>>>,
-        /// Handle to the engine's release queue, so the [`NovaValue`]s this context
-        /// mints (args, intermediates) park their `Global` on drop instead of leaking.
         release: ReleaseQueue,
     }
 
@@ -528,8 +399,6 @@ mod native {
                 .ok_or(RealmError::Refused("realm host slot missing"))
         }
 
-        // Error is a String in this adapter. Callback-local tokens retain the
-        // original exception until the native trampoline returns it to the VM.
         fn preserve_exception(&mut self, error: JsError<'static>) -> String {
             static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -548,7 +417,6 @@ mod native {
         }
     }
 
-    /// The byte range a typed array views, checked against its buffer.
     fn typed_view_range(
         agent: &Agent,
         typed: TypedArray<'_>,
@@ -801,10 +669,6 @@ mod native {
         }
 
         fn make_reflector(&mut self, data: ReflectorData) -> Result<Self::Value, Self::Error> {
-            // We are mid-call, already inside the realm (the trampoline holds the
-            // `Agent`), so build the `EmbedderObject` directly rather than via
-            // `run_in_realm` (which can't nest). Mirrors the engine-level
-            // `ScriptEngineLive::make_reflector`.
             let owner = self.current_realm();
             let eo = EmbedderObject::create_with_owner(self.agent, data, u64::from(owner));
             Ok(NovaValue::new(
@@ -814,11 +678,6 @@ mod native {
         }
 
         fn reflector_for(&mut self, data: ReflectorData) -> Result<Self::Value, Self::Error> {
-            // The canonical cache holds a `WeakRef` to each reflector (rooted via
-            // `Global`, target weak), so a cached reflector pins `===` identity
-            // only while script still references it, and reports its death once
-            // collected (G1). Extract the cached `WeakRef` value first (it ends
-            // the host-slot borrow before we deref through `&mut Agent`).
             let cached: Option<Value> = {
                 let agent: &Agent = self.agent;
                 agent
@@ -833,7 +692,6 @@ mod native {
                         })
                     })
             };
-            // Cache hit *and still alive*: hand back the same embedder object.
             if let Some(Value::WeakRef(weak_ref)) = cached {
                 if let Some(eo) = EmbedderObject::from_weak_ref(self.agent, weak_ref) {
                     return Ok(NovaValue::new(
@@ -842,7 +700,6 @@ mod native {
                     ));
                 }
             }
-            // Miss/dead: mint the reflector, cache a `WeakRef` to it, return it.
             let owner = self.current_realm();
             let eo = EmbedderObject::create_with_owner(self.agent, data, u64::from(owner));
             let weak_ref = eo.into_weak_ref(self.agent);
@@ -851,7 +708,6 @@ mod native {
                 let agent: &Agent = self.agent;
                 if let Some(hd) = agent.current_realm(self.gc.nogc()).host_defined(agent) {
                     if let Some(slot) = hd.downcast_ref::<NovaHostSlot>() {
-                        // Drop any superseded (dead) entry's root before inserting.
                         if let Some(old) = slot.reflectors.borrow_mut().insert(data, cached) {
                             old.take(self.agent);
                         }
@@ -925,8 +781,6 @@ mod native {
             {
                 return Err(RealmError::Refused("reflector cache destination collision"));
             }
-            // Globals move intact: neither release their roots nor create new
-            // WeakRefs. The embedder object's owner remains its creation realm.
             for raw in data {
                 if let Some(value) = from_cache.remove(raw) {
                     to_cache.insert(*raw, value);
@@ -972,9 +826,6 @@ mod native {
         }
 
         fn root_reflector(&mut self, data: ReflectorData) -> bool {
-            // Root the canonical reflector *itself* in `agent.heap.globals`, beside
-            // (not instead of) the weak cache entry: the cache keeps reporting the
-            // identity, the root keeps the object alive.
             let Ok(v) = self.reflector_for(data) else {
                 return false;
             };
@@ -995,8 +846,6 @@ mod native {
                 old.take(self.agent);
             }
             if !taken {
-                // No slot to hold it: do not leak the root we just minted.
-                // (Unreachable in practice — the slot is installed at construction.)
             }
             taken
         }
@@ -1055,8 +904,6 @@ mod native {
         }
 
         fn new_host_promise(&mut self) -> Result<(Self::Value, PromiseToken), Self::Error> {
-            // Mid-call: the trampoline holds the `Agent` and we are already in the
-            // realm, so mint directly (mirrors `make_reflector`'s in-call path).
             let (g, token) = mint_and_store(self.agent, self.gc.nogc())?;
             Ok((NovaValue::new(g, &self.release), token))
         }
@@ -1093,16 +940,6 @@ mod native {
             .call(agent, Value::Undefined, &mut [entry.unbind()], gc)
     }
 
-    /// Bare `fn`-pointer trampoline, monomorphized per `F` (Nova builtins capture
-    /// nothing; state arrives via host-defined data + the reflector args). Roots the
-    /// arguments, runs `F` against a [`NovaCallCx`], then maps the result back.
-    /// One `WindowProxy` handler trap, as a native accessor.
-    ///
-    /// Monomorphized per trap index so each trap gets its own fn pointer, which
-    /// is what lets a captureless native function know which trap it is. `this`
-    /// is the handler object the proxy machinery just did a `[[Get]]` on; from
-    /// there the target global object, and from that the runtime's installed
-    /// handler.
     fn window_proxy_trap<'gc, const INDEX: usize>(
         agent: &mut Agent,
         this: Value,
@@ -1137,11 +974,6 @@ mod native {
             let _ = object.internal_define_own_property(agent, key, desc, gc.reborrow());
         }
         let target = read(agent, this, WINDOW_PROXY_TARGET_SLOT, gc.reborrow());
-        // Who is asking. A Proxy's internal methods do not switch realms, but
-        // *calling a native function does*: this getter is a builtin of the
-        // realm the proxy was built in, so the accessing script's realm is the
-        // native caller's, not the current one. That is what the handler's
-        // cross-origin branch decides against.
         let accessing = agent
             .native_caller_realm(gc.nogc())
             .and_then(|realm| realm.host_defined(agent))
@@ -1165,8 +997,6 @@ mod native {
         Ok(trap.bind(gc.into_nogc()))
     }
 
-    /// Build a `WindowProxy` over a fresh shadow object, in `realm`. See
-    /// [`ScriptEngine::new_window_proxy_in_realm`] for what the shape is for.
     fn build_window_proxy(
         agent: &mut Agent,
         realm: Realm,
@@ -1180,9 +1010,6 @@ mod native {
             ));
         };
         let shadow = shadow.unbind();
-        // The runtime's window-proxy bootstrap is the only code that can run
-        // before this proxy has a handler, and the proxy is transparent to the
-        // shadow until then, so this is the one way it can reach it.
         let key = PropertyKey::from_str(agent, WINDOW_PROXY_TARGET_SLOT, gc.nogc()).unbind();
         let desc = PropertyDescriptor {
             value: Some(shadow.into()),
@@ -1237,8 +1064,6 @@ mod native {
         }
     }
 
-    /// The eleven `window_proxy_trap` instantiations, in [`WINDOW_PROXY_TRAPS`]
-    /// order.
     const WINDOW_PROXY_TRAP_FNS: [RegularFn; 11] = [
         window_proxy_trap::<0>,
         window_proxy_trap::<1>,
@@ -1262,9 +1087,6 @@ mod native {
         let rooted: Vec<Global<Value<'static>>> = (0..args.len())
             .map(|i| Global::new(agent, args.get(i).unbind()))
             .collect();
-        // The engine-wide release queue lives in the realm host slot (the trampoline
-        // has only the `Agent`, not the engine). The callee's `cx.arg`/`make_*` values
-        // park their `Global` here on drop; we drain it once the call returns.
         let release: ReleaseQueue = {
             let a: &Agent = agent;
             a.current_realm(gc.nogc())
@@ -1286,22 +1108,13 @@ mod native {
                 release: release.clone(),
             };
             let r = F::call(&mut cx);
-            // Reclaim the rooted argument handles (ends the `&mut agent` reborrow).
             let args = std::mem::take(&mut cx.args);
             let exceptions = std::mem::take(&mut cx.exceptions);
             (r, args, exceptions)
         };
-        // Release the rooted argument handles: a `Global` has no `Drop`, so
-        // dropping them would leak a permanent heap-globals root (and pin any
-        // reflector passed as an argument, defeating G1 collection).
         for arg in args_to_release {
             arg.take(agent);
         }
-        // Drain the `NovaValue` temporaries the callee dropped (its `cx.arg` copies,
-        // intermediate `make_*` values). This is the fix for the reflector leak: the
-        // copy that rooted each reflector argument is freed here, so the reflector is
-        // no longer pinned. The result value is still held in `result` (not dropped),
-        // so it is not in the queue.
         drain_release(agent, &release);
         let thrown = result
             .as_ref()
@@ -1315,11 +1128,6 @@ mod native {
         }
         match result {
             Ok(value) => {
-                // `into_nogc` carries the full `'gc` lifetime, so the bound value can
-                // be returned (unlike a `nogc()` borrow, which is local). `into_global`
-                // pulls the `Global` out of the wrapper (its `Drop` then no-ops);
-                // `take` (not `get`) frees the return value's root, and the VM stack
-                // keeps it alive from here.
                 let nogc = gc.into_nogc();
                 Ok(value.into_global().take(agent).bind(nogc))
             },
@@ -1327,32 +1135,17 @@ mod native {
         }
     }
 
-    /// A Nova-backed scripting engine (native targets only).
     pub struct NovaEngine {
         agent: GcAgent,
         realm: RealmRoot,
-        /// Live realms of this engine, [`MAIN_REALM`] included. One `GcAgent` is
-        /// one **agent**: every realm here shares the heap, the job queue and the
-        /// host hooks, so a `Global` obtained in one is an ordinary reference in
-        /// another. Nova caps an agent at 256 simultaneous realms.
         registry: Rc<RealmRegistry>,
         jobs: Rc<RefCell<VecDeque<Job>>>,
-        /// Hooks installed on `agent`; `eval_module` sets their resolver per call.
         hooks: &'static GenetHostHooks,
-        /// Release queue for dropped [`NovaValue`]s (shared with the realm host slot).
-        /// Drained at each native call (in the trampoline) and at each GC tick.
         release: ReleaseQueue,
-        /// Must remain after `agent` in field order: Vano stores a hook reference
-        /// in the agent and requires it through the agent's entire lifetime.
         hook_owner: Box<GenetHostHooks>,
     }
 
     impl NovaEngine {
-        /// Clone an idle Nova engine from its current VM heap snapshot.
-        ///
-        /// The clone gets a fresh host hook queue, release queue, and realm host slot.
-        /// Host-owned DOM state is intentionally not copied; callers install it with
-        /// `set_host_data` before running script in the clone.
         pub fn snapshot_clone(&mut self) -> Result<Self, String> {
             if !self.jobs.borrow().is_empty() {
                 return Err("cannot snapshot clone NovaEngine with pending jobs".to_string());
@@ -1365,14 +1158,6 @@ mod native {
                 drain_release(agent, &original_release);
             });
 
-            // Every realm this agent holds, as the bare `Realm` index rather
-            // than the donor's `Global` root. `GcAgent::snapshot_clone` copies
-            // `realm_roots` wholesale, so a realm keeps its index in the clone;
-            // what does *not* carry over is the rooting (the donor's `Global`
-            // is a root in the donor's heap) or the `[[HostDefined]]` slot,
-            // which vano clears on every realm by contract. Both are rebuilt
-            // below, which is the whole of what once made a second realm refuse
-            // the clone.
             let donor = self.registry.clone();
             let mut carried: Vec<(RealmId, Realm<'static>)> = Vec::new();
             self.agent.run_in_realm(&self.realm, |agent, gc| {
@@ -1401,9 +1186,6 @@ mod native {
             let mut agent = self.agent.snapshot_clone(hooks);
             let registry = Rc::new(RealmRegistry {
                 realms: RefCell::new(HashMap::new()),
-                // The clone inherits the donor's whole heap, so the counter must
-                // not rewind: a clone that minted id 1 again would collide with
-                // the realm it just inherited under that id.
                 next_realm: Cell::new(self.registry.next_realm.get()),
                 jobs: jobs.clone(),
             });
@@ -1428,19 +1210,11 @@ mod native {
                 previous.is_none(),
                 "GcAgent::snapshot_clone clears realm host-defined state"
             );
-            // Re-root and re-slot every realm that is not the root one. The root
-            // realm is reached through `self.realm`, a `RealmRoot` index the
-            // clone copies; the rest are reached only through the registry.
             agent.run_in_realm(&self.realm, |a, _gc| {
                 for &(id, realm) in &carried {
                     if id == MAIN_REALM {
                         continue;
                     }
-                    // `replace`, not `initialize`: vano clears `[[HostDefined]]`
-                    // only on the realms in its own root table, and a realm
-                    // created from a call is rooted by the registry's `Global`
-                    // instead - so it arrives still carrying the *donor's* slot,
-                    // which the clone must not share.
                     realm.replace_host_defined(
                         a,
                         Some(Rc::new(NovaHostSlot::new(
@@ -1531,8 +1305,6 @@ mod native {
                 ..ExecutionCapabilities::default()
             }
         }
-        // Nova's `Global` has no `Drop`, so the held value type is a `NovaValue`
-        // wrapper that parks its `Global` on the release queue when dropped.
         type Value = NovaValue;
         type Error = String;
         type CallCx<'a> = NovaCallCx<'a>;
@@ -1543,11 +1315,7 @@ mod native {
             let hooks = agent_hooks(&hook_owner);
             let mut agent = GcAgent::new(AgentOptions::default(), hooks);
             let realm = agent.create_default_realm();
-            // One release queue, shared between the engine (drained at GC ticks) and
-            // the realm host slot (where the trampoline reaches it per native call).
             let release: ReleaseQueue = Rc::new(RefCell::new(Vec::new()));
-            // The realm owns the host slot (neutral DOM + reflector cache) for its
-            // whole life; `set_host_data` later fills the neutral half.
             let registry = Rc::new(RealmRegistry {
                 realms: RefCell::new(HashMap::new()),
                 next_realm: Cell::new(MAIN_REALM + 1),
@@ -1583,7 +1351,7 @@ mod native {
 
         fn eval(&mut self, source: &str) -> Result<Self::Value, Self::Error> {
             let src = source.to_string();
-            let release = self.release.clone(); // captured before the `&mut self.agent` borrow
+            let release = self.release.clone();
             let mut out: Result<NovaValue, String> = Err("eval did not run".to_string());
             self.agent.run_in_realm(&self.realm, |agent, mut gc| {
                 let realm = agent.current_realm(gc.nogc());
@@ -1595,9 +1363,6 @@ mod native {
                         return;
                     },
                 };
-                // The thrown value borrows the match's `gc`; unbind it out of the
-                // match, then stringify with a fresh reborrow (better than an opaque
-                // "evaluation threw").
                 let thrown = match script_evaluation(agent, script.unbind(), gc.reborrow()) {
                     Ok(value) => {
                         out = Ok(NovaValue::new(Global::new(agent, value.unbind()), &release));
@@ -1704,16 +1469,12 @@ mod native {
             base_url: &str,
             resolve: &mut dyn FnMut(&str, &str) -> Option<(String, String)>,
         ) -> Result<Option<Self::Value>, Self::Error> {
-            let hooks = self.hooks; // `&'static`, Copy — does not borrow `self`.
-            let release = self.release.clone(); // captured before the `&mut self.agent` borrow
+            let hooks = self.hooks;
+            let release = self.release.clone();
             let src = source.to_string();
             let base = base_url.to_string();
             let mut out: Result<Option<NovaValue>, String> =
                 Err("eval_module did not run".to_string());
-            // The resolver is installed for this call so `load_imported_module` can
-            // fetch imports; the entry's `[[HostDefined]]` is `base_url`, the base its
-            // imports resolve against. `run_module` drives load → link → evaluate
-            // (synchronously, since the resolver fetches synchronously).
             hooks.with_resolver(resolve, || {
                 self.agent.run_in_realm(&self.realm, |agent, mut gc| {
                     let evaluation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1858,8 +1619,6 @@ mod native {
             &mut self,
             resolve: Option<Box<dyn FnMut(&str, &str) -> Option<(String, String)>>>,
         ) -> bool {
-            // A replacement marks the next independent module graph. Release
-            // the old roots before any new URL can reuse a stale module/realm.
             let hooks = self.hooks;
             self.agent.run_in_realm(&self.realm, |agent, _| {
                 hooks.release_module_cache(agent);
@@ -1868,9 +1627,6 @@ mod native {
             true
         }
 
-        /// A module in a named realm. `parse_module` takes the realm the module
-        /// instance belongs to explicitly, so this is the same drive as
-        /// `eval_module` with the registry's realm in place of the current one.
         fn eval_module_in_realm(
             &mut self,
             realm: RealmId,
@@ -1891,8 +1647,6 @@ mod native {
             let mut out: Result<Option<NovaValue>, RealmError> = Err(RealmError::Engine(
                 "eval_module_in_realm did not run".to_string(),
             ));
-            // Pin the realm before the load starts: a dependency is parsed from
-            // the host hook, which runs while the root realm is still current.
             let pinned = Some((registry.clone(), realm));
             hooks.with_resolver_in_realm(pinned, resolve, || {
                 self.agent.run_in_realm(&self.realm, |agent, mut gc| {
@@ -1954,8 +1708,6 @@ mod native {
         }
 
         fn describe_error(&mut self, error: &Self::Error) -> String {
-            // Nova's `Error` is already the thrown value's message (e.g. "evaluation
-            // threw: TypeError: …" or "parse error").
             error.clone()
         }
 
@@ -1998,7 +1750,6 @@ mod native {
         }
 
         fn set_host_data(&mut self, data: HostData) {
-            // Fill the neutral half of the realm's host slot (initialized in `new`).
             self.agent.run_in_realm(&self.realm, |agent, gc| {
                 if let Some(hd) = agent.current_realm(gc.nogc()).host_defined(agent) {
                     if let Some(slot) = hd.downcast_ref::<NovaHostSlot>() {
@@ -2038,10 +1789,6 @@ mod native {
         }
 
         fn pump(&mut self, budget: Budget) -> PumpOutcome {
-            // A job may enqueue more (chained `.then`), so loop. Each job consumes
-            // itself in `run`. `Steps(n)` bounds by job count (coarse: one job is one
-            // step); when the budget is spent we return `Pending` iff the queue still
-            // has work, so a caller can detect a runaway script and stop pumping.
             let mut remaining = match budget {
                 Budget::Unbounded => None,
                 Budget::Steps(n) => Some(n),
@@ -2064,12 +1811,6 @@ mod native {
                     *r -= 1;
                 }
             };
-            // Microtask checkpoint complete: ClearKeptObjects (spec 9.10), so
-            // reflectors only observed through the weak canonical cache since the
-            // last pump become collectable again. This is also what makes
-            // `drain_dead_reflectors` able to ever observe a death. Also drain any
-            // host-held `NovaValue`s dropped between calls (the per-call trampoline
-            // drain only covers within-call temporaries).
             let release = self.release.clone();
             self.agent.run_in_realm(&self.realm, |agent, _gc| {
                 clear_weak_ref_kept_objects(agent);
@@ -2095,8 +1836,6 @@ mod native {
             outcome: Result<&Self::Value, &Self::Value>,
         ) -> Result<(), Self::Error> {
             self.agent.run_in_realm(&self.realm, |agent, gc| {
-                // Consume the token: pull the rooted promise out of the slot. An
-                // unknown/already-settled token leaves nothing to do.
                 let stored = {
                     let Some(hd) = agent.current_realm(gc.nogc()).host_defined(agent) else {
                         return;
@@ -2112,8 +1851,6 @@ mod native {
                     return;
                 };
                 let capability = PromiseCapability::from_promise(promise, true);
-                // Resolving enqueues the reaction jobs (Nova hands them to our
-                // `HostHooks`); the caller drains them via `pump_microtasks`.
                 match outcome {
                     Ok(value) => {
                         let value = value.get(agent, gc.nogc()).unbind();
@@ -2129,15 +1866,10 @@ mod native {
         }
 
         fn force_gc(&mut self) {
-            // Free any host-held `NovaValue`s dropped since the last drain *before*
-            // collecting, so their reflector roots are gone and the targets become
-            // collectable this tick.
             let release = self.release.clone();
             self.agent.run_in_realm(&self.realm, |agent, _gc| {
                 drain_release(agent, &release);
             });
-            // Vano clears dead weak targets in this pass, so the reflector cache
-            // can report their deaths immediately after collection.
             self.agent.gc();
         }
 
@@ -2164,9 +1896,6 @@ mod native {
                         .expect("checked realm")
                         .get(agent, gc.nogc())
                         .unbind();
-                    // Snapshot weak cache entries first, then test their targets
-                    // outside the host-slot borrow. Dead IDs stay in the cache so
-                    // `drain_dead_reflectors` can still retire their native pins.
                     let entries: Vec<(u64, Value)> = {
                         let Some(hd) = target.bind(gc.nogc()).host_defined(agent) else {
                             return;
@@ -2221,10 +1950,6 @@ mod native {
                         .get(agent, gc.nogc())
                         .unbind();
                     for &d in data {
-                        // Resolve through the canonical cache so a root and a
-                        // `reflector_for` hit are the same object; a dead or missing
-                        // entry is re-minted, which is the right outcome (the node is
-                        // reachable again).
                         let cached: Option<Value> = {
                             let a: &Agent = agent;
                             target.bind(gc.nogc()).host_defined(a).and_then(|hd| {
@@ -2375,10 +2100,6 @@ mod native {
             }
             let registry = self.registry.clone();
             let out = (|| {
-                // Real death-reporting: deref each cached `WeakRef`; a target that
-                // has been collected (deref → `None`) is a dead reflector. Backed by
-                // the vendored `EmbedderObject::into_weak_ref`/`from_weak_ref` patch.
-                // The host unpins each returned id, freeing the detached node (G3).
                 let mut dead = Vec::new();
                 self.agent.run_in_realm(&self.realm, |agent, gc| {
                     let target = registry
@@ -2388,8 +2109,6 @@ mod native {
                         .expect("checked realm")
                         .get(agent, gc.nogc())
                         .unbind();
-                    // Snapshot the cached (id, WeakRef value) pairs, ending the
-                    // host-slot borrow before derefing through `&mut Agent`.
                     let entries: Vec<(u64, Value)> = {
                         let Some(hd) = target.bind(gc.nogc()).host_defined(agent) else {
                             return;
@@ -2422,7 +2141,6 @@ mod native {
                         let mut map = slot.reflectors.borrow_mut();
                         for d in &dead {
                             if let Some(g) = map.remove(d) {
-                                // Release the `WeakRef`'s root now that it is dead.
                                 g.take(agent);
                             }
                         }
@@ -2432,23 +2150,6 @@ mod native {
             })();
             Ok(out)
         }
-
-        // ---- Realms --------------------------------------------------------
-        //
-        // Nova gives an embedder the whole shape: `GcAgent::create_default_realm`
-        // adds a realm to the *same* agent (heap, job queue, host hooks shared),
-        // `run_in_realm` runs a closure inside a chosen one, and
-        // `[[HostDefined]]` is already per-realm — which is why per-realm host
-        // state costs nothing here.
-        //
-        // One refusal is real and recorded rather than approximated:
-        // `GcAgent::run_in_realm` asserts the execution-context stack is empty,
-        // so it **cannot nest**. A native callback running in realm A therefore
-        // cannot ask the host to enter realm B mid-call. It does not need to:
-        // values are agent-wide, so reading and calling another realm's objects
-        // from inside a call goes through the ordinary object protocol, which
-        // pushes the callee's realm itself. Only a *host-driven* realm switch is
-        // refused, and only while a call is on the stack.
 
         fn create_realm_from_call(
             cx: &mut Self::CallCx<'_>,
@@ -2638,8 +2339,6 @@ mod native {
                 .borrow_mut()
                 .remove(&realm)
                 .ok_or(RealmError::NoSuchRealm(realm))?;
-            // Already inside the agent, so the outer `run_in_realm` entry the
-            // engine-level discard needs is neither available nor required.
             root.take(cx.agent);
             Ok(())
         }
@@ -2683,14 +2382,12 @@ mod native {
                     .ok_or(RealmError::Refused("realm carries no host slot"))?;
                 slot.registry.jobs.clone()
             };
-            // As `pump`: a job may queue more, and a throwing job costs only itself.
             loop {
                 let Some(job) = jobs.borrow_mut().pop_front() else {
                     break;
                 };
                 let _ = job.run(cx.agent, cx.gc.reborrow());
             }
-            // ClearKeptObjects (ECMA-262 9.10) ends the checkpoint, as in `pump`.
             clear_weak_ref_kept_objects(cx.agent);
             Ok(None)
         }
@@ -2849,9 +2546,6 @@ mod native {
                         return;
                     },
                 };
-                // Same two-step as `eval`: the thrown value borrows the match's
-                // `gc`, so unbind it out of the match and stringify with a fresh
-                // reborrow rather than reporting an opaque "evaluation threw".
                 let thrown = match script_evaluation(agent, script.unbind(), gc.reborrow()) {
                     Ok(value) => {
                         let g = Global::new(agent, value.unbind());
@@ -3172,21 +2866,8 @@ mod native {
             assert_eq!(engine.value_to_string(&value).unwrap(), "42");
         }
 
-        // Regression guard for the Nova reflector leak (fixed by the `NovaValue`
-        // deferred-release wrapper). Before the fix, `NovaCallCx::arg` returned a bare
-        // `Global::new(...)`, and Nova's `Global` has no `Drop` — every heap-rooted
-        // `Global` occupies an `agent.heap.globals` slot that must be *explicitly*
-        // `take`n or it leaks a permanent root. The per-call `Global`s the generic DOM
-        // code obtained via `cx.arg(i)` (and dropped) were never freed, so any
-        // reflector passed as a native-fn argument — `parent.appendChild(child)`,
-        // `removeChild`, etc. — was pinned forever, defeating GC reaping on Nova.
-        // Now `cx.arg` mints a `NovaValue` whose `Drop` parks the `Global` on the
-        // release queue, which the trampoline drains at call end. See
-        // `design_docs/archive_docs/2026-12-07/2026-06-19_nova_reflector_global_leak.md`.
         #[test]
         fn arg_reflector_dies_after_gc() {
-            // A reflector passed as an argument to a native fn must still die once
-            // script drops it.
             let mut engine = NovaEngine::new().unwrap();
             struct Canonical;
             impl NativeFn<NovaEngine> for Canonical {
@@ -3197,7 +2878,7 @@ mod native {
             struct Consume;
             impl NativeFn<NovaEngine> for Consume {
                 fn call(cx: &mut NovaCallCx<'_>) -> Result<NovaValue, String> {
-                    let _ = cx.arg(0); // touch the arg, then let it drop
+                    let _ = cx.arg(0);
                     Ok(cx.undefined())
                 }
             }
@@ -3220,12 +2901,10 @@ mod native {
         fn reflector_round_trip_survives_gc() {
             let mut engine = NovaEngine::new().unwrap();
             let v = engine.make_reflector(0xDEAD_BEEF).unwrap();
-            // Survives collection while reachable only via the rooted Global.
             engine.agent.gc();
             engine.agent.gc();
             assert_eq!(engine.reflector_data(&v), Some(0xDEAD_BEEF));
 
-            // A non-reflector value yields None, and the value surface works.
             let n = engine.eval("1 + 2").unwrap();
             assert_eq!(engine.reflector_data(&n), None);
             assert_eq!(engine.value_to_string(&n).unwrap(), "3");
@@ -3237,7 +2916,6 @@ mod native {
             let reflector = engine.make_reflector(0x1234).unwrap();
             engine.set_global("node", &reflector).unwrap();
 
-            // JS reads the global; the value it yields carries the host data.
             let from_js = engine.eval("node").unwrap();
             assert_eq!(engine.reflector_data(&from_js), Some(0x1234));
         }
@@ -3247,16 +2925,12 @@ mod native {
             use std::cell::RefCell;
             use std::rc::Rc;
 
-            // The host sink a `setText`-style callback writes to (stands in for the DOM).
             type Sink = RefCell<Vec<(ReflectorData, String)>>;
             let sink: Rc<Sink> = Rc::new(RefCell::new(Vec::new()));
 
             let mut engine = NovaEngine::new().unwrap();
             engine.set_host_data(sink.clone());
 
-            // setText(node, text): recover the node id off the reflector arg, read the
-            // text, and record both into host data — reached via Nova [[HostDefined]],
-            // not a thread_local.
             struct SetText;
             impl NativeFn<NovaEngine> for SetText {
                 fn call(cx: &mut NovaCallCx<'_>) -> Result<NovaValue, String> {
@@ -3455,28 +3129,21 @@ mod native {
         fn host_promise_bridges_js_await() {
             let mut engine = NovaEngine::new().unwrap();
 
-            // Resolve path: a parked `await` resumes when the host settles the promise.
             let (promise, token) = engine.new_host_promise().unwrap();
             engine.set_global("p", &promise).unwrap();
             engine
                 .eval("globalThis.out = 'pending'; (async () => { globalThis.out = await p; })();")
                 .unwrap();
-            // Drain the script's own microtasks so the async fn reaches its parked
-            // `await` (Nova attaches the fulfill reaction via a job, not synchronously).
             engine.pump_microtasks();
-            // The await is parked until the host settles; the post-await line has not run.
             let parked = engine.eval("out").unwrap();
             assert_eq!(engine.value_to_string(&parked).unwrap(), "pending");
 
-            // Parenthesized so the literal is an expression, not a directive prologue
-            // (a bare string statement has no completion value, per spec).
             let resolution = engine.eval("('resolved!')").unwrap();
             engine.settle_host_promise(token, Ok(&resolution)).unwrap();
             engine.pump_microtasks();
             let resumed = engine.eval("out").unwrap();
             assert_eq!(engine.value_to_string(&resumed).unwrap(), "resolved!");
 
-            // Reject path: the awaiting `catch` sees the host's error value.
             let (promise2, token2) = engine.new_host_promise().unwrap();
             engine.set_global("q", &promise2).unwrap();
             engine
@@ -3491,7 +3158,6 @@ mod native {
             let caught = engine.eval("err").unwrap();
             assert_eq!(engine.value_to_string(&caught).unwrap(), "boom");
 
-            // Survives collection while pending, and double-settle is a silent no-op.
             engine.settle_host_promise(token, Ok(&resolution)).unwrap();
         }
 
@@ -3508,9 +3174,6 @@ mod native {
             ));
             let marker = engine.eval("typeof boundRan").unwrap();
             assert_eq!(engine.value_to_string(&marker).unwrap(), "undefined");
-            // A chain of `.then` continuations, each bumping a global counter. The chain
-            // is lazy (each `.then` enqueues the next reaction only as the prior resolves),
-            // so it is a run of distinct jobs Nova can step through one at a time.
             engine
                 .eval(
                     "globalThis.n = 0; \
@@ -3521,13 +3184,10 @@ mod native {
                 )
                 .unwrap();
 
-            // One job at a time: the queue stays non-empty until the chain is exhausted,
-            // so the first bounded pump reports `Pending`, not `Quiescent`.
             assert_eq!(engine.pump(Budget::Steps(1)), PumpOutcome::Pending);
             let after_one = engine.eval("n").unwrap();
             assert_eq!(engine.value_to_string(&after_one).unwrap(), "1");
 
-            // Drain the rest one step at a time; the loop ends when pump goes Quiescent.
             while engine.pump(Budget::Steps(1)) == PumpOutcome::Pending {}
             let done = engine.eval("n").unwrap();
             assert_eq!(engine.value_to_string(&done).unwrap(), "3");
@@ -3537,7 +3197,6 @@ mod native {
         fn reflector_for_reports_death_after_gc() {
             let mut engine = NovaEngine::new().unwrap();
 
-            // A callback handing JS the *canonical* reflector for node 0x42.
             struct Canonical;
             impl NativeFn<NovaEngine> for Canonical {
                 fn call(cx: &mut NovaCallCx<'_>) -> Result<NovaValue, String> {
@@ -3546,7 +3205,6 @@ mod native {
             }
             engine.set_function::<Canonical>("canonical", 0).unwrap();
 
-            // Keep the reflector reachable only through an ephemeron with a live key.
             engine
                 .eval(
                     "globalThis.key = {}; \
@@ -3561,8 +3219,6 @@ mod native {
             assert_eq!(engine.value_to_string(&same).unwrap(), "true");
             assert!(engine.drain_dead_reflectors().is_empty());
 
-            // The dead key makes the ephemeron unreachable. A host value still
-            // keeps the reflector alive until its release is drained.
             let held = engine.eval("globalThis.key = null; ref.deref()").unwrap();
             engine.force_gc();
             assert!(engine.drain_dead_reflectors().is_empty());
@@ -3578,7 +3234,6 @@ mod native {
             );
             assert_eq!(engine.drain_dead_reflectors(), vec![0x42]);
 
-            // The dead entry was swept, so a second drain is empty.
             assert!(engine.drain_dead_reflectors().is_empty());
         }
     }

@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use script_engine_api::{CallCx, NativeFn, RealmId, ScriptEngine};
 
 fn relocation_contract<E: ScriptEngine>() {

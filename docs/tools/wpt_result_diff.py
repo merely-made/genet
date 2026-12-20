@@ -1,17 +1,11 @@
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
-"""Diff two exact genet-wpt result maps without hiding reason-only movement."""
-
 from __future__ import annotations
 
 import argparse
 import json
 from pathlib import Path
 from typing import Any
+
+CLI_DESCRIPTION = """Diff two exact genet-wpt result maps without hiding reason-only movement."""
 
 
 def load(path: Path) -> dict[str, Any]:
@@ -35,7 +29,7 @@ def record(value: Any) -> tuple[str, str | None]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--write-json", type=Path)

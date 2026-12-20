@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Authoring geometry against the same completed paint frame as pointer input.
-
 use std::{collections::HashMap, hash::Hash};
 
 use document_session_api::authoring_reads::{AuthoringQuad, BoxQuads};
@@ -15,8 +7,6 @@ use paint_list_api::PlaneTransform;
 
 use crate::{LiveryLayout, StylePlane, layout, paint, placement};
 
-/// A read-only view takes a live DOM (including `ScriptedDom`), its retained
-/// layout and style sample, and the offsets applied by the paint caller.
 pub struct AuthoringGeometry<'a, D: LayoutDom> {
     pub dom: &'a D,
     pub styles: &'a StylePlane<D::NodeId>,

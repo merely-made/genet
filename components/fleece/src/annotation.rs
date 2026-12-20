@@ -1,19 +1,9 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Typed selector values for Fleece's preserved `text/plain` resource.
-
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{TextAnchor, TextPositionSelector, TextQuoteSelector};
 
-/// The RFC 5147 conformance IRI for character-range fragments.
 pub const RFC5147_CONFORMS_TO: &str = "https://www.rfc-editor.org/rfc/rfc5147";
 
-/// A character-range fragment for the canonical `text/plain; charset=utf-8`
-/// resource. Positions are zero-based Unicode code-point offsets and the end is
-/// exclusive, matching [`TextPositionSelector`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FragmentSelector {
     pub start: u64,
@@ -21,18 +11,14 @@ pub struct FragmentSelector {
 }
 
 impl FragmentSelector {
-    /// Construct an RFC 5147 `char=start,end` selector.
     pub const fn new(start: u64, end: u64) -> Self {
         Self { start, end }
     }
 
-    /// The RFC 5147 fragment value, without a leading `#`.
     pub fn value(self) -> String {
         format!("char={},{}", self.start, self.end)
     }
 
-    /// Parse an RFC 5147 character-range fragment value, with or without its
-    /// leading `#`.
     pub fn parse(value: &str) -> Option<Self> {
         let value = value.strip_prefix('#').unwrap_or(value);
         let (start, end) = value.strip_prefix("char=")?.split_once(',')?;
@@ -42,12 +28,6 @@ impl FragmentSelector {
     }
 }
 
-/// The selector triple for one segment of a Fleece canonical-text resource.
-///
-/// These are sibling Web Annotation selector values. A projection consumer
-/// emits `FragmentSelector`, `TextQuoteSelector`, and `TextPositionSelector`
-/// for the same [`Self::resource_iri`], rather than treating any one as a
-/// refinement of another.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CanonicalTextSelectorProjection {
     pub resource_iri: String,
@@ -57,7 +37,6 @@ pub struct CanonicalTextSelectorProjection {
 }
 
 impl CanonicalTextSelectorProjection {
-    /// Construct the typed selector projection for one anchor.
     pub fn from_anchor(resource_iri: impl Into<String>, anchor: &TextAnchor) -> Self {
         Self {
             resource_iri: resource_iri.into(),
@@ -67,8 +46,6 @@ impl CanonicalTextSelectorProjection {
         }
     }
 
-    /// Check that the fragment, quote, and position siblings name the same
-    /// segment of one canonical-text value.
     pub fn resolves_against(&self, text: &str) -> bool {
         if self.fragment.start != self.position.start
             || self.fragment.end != self.position.end
@@ -93,11 +70,6 @@ impl CanonicalTextSelectorProjection {
     }
 }
 
-/// Mint quote and position evidence for a canonical-text range.
-///
-/// The range must be non-empty, within `text`, and begin and end on grapheme
-/// cluster boundaries. `quote_context` is a maximum in Unicode code points on
-/// each side; the actual context is shortened instead of splitting a grapheme.
 pub fn anchor_for_range(
     text: &str,
     position: TextPositionSelector,
@@ -117,11 +89,6 @@ pub fn anchor_for_range(
     })
 }
 
-/// Resolve every canonical-text range consistent with `anchor`.
-///
-/// The result deliberately retains all matching ranges. A repeated quotation
-/// with insufficient quote context is ambiguous evidence, not permission to
-/// choose the first occurrence. An invalid quote selector resolves to no range.
 pub fn resolve_anchor(text: &str, anchor: &TextAnchor) -> Vec<TextPositionSelector> {
     if anchor.quote.exact.is_empty() {
         return Vec::new();
@@ -149,8 +116,6 @@ pub fn resolve_anchor(text: &str, anchor: &TextAnchor) -> Vec<TextPositionSelect
         .collect()
 }
 
-/// Whether a position selector names a whole-grapheme, half-open range in
-/// `text`. This is also the validation shared by preserved-wire decoding.
 pub fn valid_range(text: &str, position: TextPositionSelector) -> bool {
     if position.start > position.end || position.end > text.chars().count() as u64 {
         return false;

@@ -1,5 +1,3 @@
-# Read-only by default. -Install is an explicit, one-time administrator action.
-# Never elevates itself, changes firewall profiles, removes rules, or disables prompts.
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [ValidateSet('Native', 'Headed', 'All')][string]$Kind = 'All',
@@ -61,8 +59,6 @@ foreach ($role in $roles) {
                 $interface = $rule | Get-NetFirewallInterfaceFilter
                 $service = $rule | Get-NetFirewallServiceFilter
                 $security = $rule | Get-NetFirewallSecurityFilter
-                # Accept only the simple local-network application rule shape.
-                # Other scopes are reported missing rather than guessed sufficient.
                 if ([string]$rule.Action -eq 'Allow' -and
                     'Any' -in @($address.LocalAddress) -and
                     ('Any' -in @($address.RemoteAddress) -or 'LocalSubnet' -in @($address.RemoteAddress)) -and
@@ -82,7 +78,6 @@ foreach ($role in $roles) {
                 Group = 'Genet RTC fixtures'; Description = 'Caller-run local RTC fixtures; exact executable, selected profile and local peers.'
                 Program = $role.Program; Direction = 'Inbound'; Action = 'Allow'; Enabled = 'True'
                 Profile = $selectedProfile; Protocol = 'UDP'; LocalPort = $role.Port
-                # Windows rejects explicit IPv6 loopback in firewall address filters.
                 RemoteAddress = @('LocalSubnet', '127.0.0.0/8'); EdgeTraversalPolicy = 'Block'
                 ErrorAction = 'Stop'
             }
@@ -90,7 +85,6 @@ foreach ($role in $roles) {
                 throw 'Install requires an elevated PowerShell, once while you are present. This script never opens UAC itself.'
             }
             if ($PSCmdlet.ShouldProcess("$($role.Program), $selectedProfile, UDP/$($role.Port), local peers", 'Add application firewall rule')) {
-                # An existing owned rule with different settings needs review, not replacement.
                 New-NetFirewallRule @params | Out-Null
             }
         }
@@ -103,8 +97,6 @@ foreach ($role in $roles) {
 }
 $missing = @($results | Where-Object { -not $_.applicationRuleCoverage })
 if ($Install -and -not $WhatIfPreference) {
-    # Re-read effective policy after an explicit installation; a local rule
-    # creation is not proof that managed policy merged or accepted it.
     & $PSCommandPath -Kind $Kind -Browser $Browser -FirewallProfile $FirewallProfile -NativeHost $NativeHost -NodeProgram $NodeProgram
     exit $LASTEXITCODE
 }

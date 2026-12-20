@@ -1,21 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-// The `WebAssembly` namespace over the natives in natives.rs and
-// entities_natives.rs (Genet's WebAssembly object plan, W1, W2 and W4). The
-// conversions of the JS API live here: values reach the natives converted for
-// their wasm type, a `funcref` as its function handle, an `externref` as a
-// slot number, and error strings become the namespace's error classes. A
-// memory's buffer is its linear memory, not a copy.
-//
-// Freeing (D6). Every wrapper, and every buffer over a memory, retains its
-// handle with the host and registers with one FinalizationRegistry, whose
-// cleanup releases it. Script values wasm holds (import functions, externrefs)
-// are not rooted by the host. They live in a keeper, one for each linked group
-// of instances and what they share, which the group's wrappers reference. The
-// tracing collector then frees a group, cycles through its imports included,
-// and a group that two wrappers come to share is merged into one keeper.
 (() => {
   'use strict';
   const g = globalThis;
@@ -33,9 +15,7 @@
   const { create, defineProperty, freeze, setPrototypeOf } = Object;
   const parse = JSON.parse;
   const KIND = { function: 0, table: 1, memory: 2, global: 3 };
-  // What a handle names, as `genet_wasm::handles` numbers them.
   const FUNC = 0, TABLE = 1, MEMORY = 2, GLOBAL = 3, MODULE = 4, INSTANCE = 5, BUFFER = 6, EXTERN = 7;
-  // An import plan entry of this kind names a script function's keeper slot.
   const PLAN_SCRIPT = 4;
   const TRAPPED = freeze(create(null));
   const MAX_PAGES = 65536;
@@ -54,7 +34,6 @@
   const RuntimeError = errorClass('RuntimeError');
 
   const isObject = (v) => (typeof v === 'object' && v !== null) || typeof v === 'function';
-  // [EnforceRange] unsigned long.
   const enforceRange = (value, what) => {
     const n = Number(value);
     if (!Number.isFinite(n)) throw new TypeError(`${what} must be a finite number`);
@@ -63,12 +42,8 @@
     return t;
   };
 
-  // Buffers script holds over memories, by memory handle: the current one,
-  // weakly, and the record that retains the memory while it is attached.
   const bufferCache = new Map();
-  // One wrapper per handle while it lives, by kind (FUNC to GLOBAL).
   const identity = [new Map(), new Map(), new Map(), new Map()];
-  // The keeper of every wrapper and of every buffer over a memory.
   const groups = new WeakMap();
 
   const applyStale = (list) => {
@@ -93,7 +68,6 @@
     const stale = N.Release(kind, handle, current);
     if (stale) applyStale(stale);
   };
-  // Detach every buffer whose memory has moved, and `force`'s in any case.
   const sync = (force = -1) => {
     if (bufferCache.size === 0) return;
     const list = N.Stale(force);
@@ -124,9 +98,6 @@
     return object;
   };
 
-  // A keeper holds what wasm in its group refers to by number: externref
-  // values by slot, and the wrappers of imported script functions. `into` is
-  // set once it is merged into another.
   let nextFn = 0;
   const root = (keeper) => {
     while (keeper.into !== null) keeper = keeper.into;
@@ -138,7 +109,6 @@
     this.fns = new Map();
     this.ledger = { kind: EXTERN, ids: [], done: false };
     this.into = null;
-    // What the natives call to reach an import: the wrapper in `slot`.
     this.call = (slot, ...args) => root(this).fns.get(slot)(...args);
     watch(this, this.ledger);
   }
@@ -156,10 +126,9 @@
     b.into = a;
     return a;
   };
-  // The slot an externref value holds in the group, the same for the same value.
   const hold = (keeper, value) => {
     const k = root(keeper);
-    const negativeZero = value === 0 && 1 / value < 0; // a Map would take it for 0
+    const negativeZero = value === 0 && 1 / value < 0;
     let slot = negativeZero ? undefined : k.slots.get(value);
     if (slot === undefined) {
       slot = N.Extern();

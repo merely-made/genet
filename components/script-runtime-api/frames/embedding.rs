@@ -1,16 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl HostState {
-    /// The live child document's effective resource base for this iframe.
-    /// The child host owns its URL, inherited about-document base, and first
-    /// connected `<base>` element; callers must not reconstruct those facts
-    /// from the container's `src` attribute.
     pub fn child_document_base_url(&self, container: NodeId) -> Option<String> {
         let agent = self.agent.upgrade()?;
         let child = {
@@ -30,9 +20,6 @@ impl HostState {
 }
 
 impl HostState {
-    /// Engine-side lookup for child providers before the first child script.
-    /// Resolve the immediate owner from this arena's registered frame, not
-    /// from a top-level node number (which can recur in another arena).
     pub fn embedding_element(&self, realm: RealmId) -> Option<(RealmId, SharedHost, NodeId)> {
         let agent = self.agent.upgrade()?;
         let agent = agent.borrow();

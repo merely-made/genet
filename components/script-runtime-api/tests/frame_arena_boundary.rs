@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{NoScriptLoader, Runtime};
 
@@ -29,35 +23,24 @@ fn associated_subtrees_travel_with_their_owner<E: ScriptEngine>() {
         var template = kept.querySelector('template');
         var contents = template.content, hidden = contents.firstChild;
         var sourceOwner = contents.ownerDocument;
-        // The inert owner is a document of its own, shared by every template in
-        // the source arena and distinct from the page's document.
         if (!sourceOwner || sourceOwner === originalDocument || sourceOwner.nodeType !== 9)
             throw new Error('template contents must report the inert owner document');
 
-        // A template-bearing subtree, and one carrying `object` and `embed`, is
-        // no longer refused: nothing in it holds host state with no ownership
-        // transaction.
         if (child.document.body.appendChild(kept) !== kept)
             throw new Error('associated-tree adoption must succeed');
         if (kept.ownerDocument !== child.document || kept.parentNode !== child.document.body)
             throw new Error('adopted host did not follow the destination document');
         if (kept.outerHTML !== originalMarkup)
             throw new Error('adoption changed the transferred markup');
-        // Reflector identity holds through the move, for the element, its
-        // contents fragment and a node inside that fragment.
         if (kept.querySelector('template') !== template || template.content !== contents ||
             contents.firstChild !== hidden || hidden.textContent !== 'hidden')
             throw new Error('adoption minted new reflectors for associated nodes');
-        // HTML adopts the contents into the *destination's* inert template
-        // document, not into the destination document and not into the source's.
         var destinationOwner = child.document.createElement('template').content.ownerDocument;
         if (contents.ownerDocument !== destinationOwner)
             throw new Error('template contents were not re-homed to the destination inert document');
         if (contents.ownerDocument === sourceOwner || contents.ownerDocument === child.document)
             throw new Error('template contents landed in the wrong document');
 
-        // The residual refusal is a canvas that minted a drawing context: its
-        // registry index and texture producer answer to the source host only.
         var painted = document.getElementById('painted');
         if (!painted.getContext('webgl')) throw new Error('fixture needs a live context');
         var error;
@@ -66,7 +49,6 @@ fn associated_subtrees_travel_with_their_owner<E: ScriptEngine>() {
             throw new Error('a canvas with a live context must refuse explicitly');
         if (painted.ownerDocument !== document || painted.parentNode !== document.body)
             throw new Error('a refused adoption moved the canvas anyway');
-        // A canvas that never asked for a context carries nothing.
         var blank = document.createElement('canvas');
         document.body.appendChild(blank);
         if (child.document.body.appendChild(blank) !== blank || blank.ownerDocument !== child.document)
@@ -114,8 +96,6 @@ fn full_width_host_identity<E: ScriptEngine>() {
     use genet_scripted_dom::ScriptedDom;
     use layout_dom_api::LayoutDom;
 
-    // Force actual allocated identities beyond the JS integer precision limit.
-    // Each arena is dropped immediately; this does not retain thousands of DOMs.
     for _ in 0..8193 {
         drop(ScriptedDom::new());
     }

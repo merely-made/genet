@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::{LayoutDom, Runtime, ScriptEngine};
 use genet_events::focus::FocusScope;
 
@@ -13,9 +10,6 @@ impl<E: ScriptEngine> Runtime<E> {
         })
     }
 
-    /// Flush in rendering order, before taking the animation callback snapshot.
-    /// Drop every host borrow before dispatch: focus handlers can remove a
-    /// frame, move focus again, or synchronously insert another candidate.
     pub(super) fn flush_autofocus(&mut self) -> Result<(), E::Error> {
         if !self.autofocus_pending() {
             return Ok(());

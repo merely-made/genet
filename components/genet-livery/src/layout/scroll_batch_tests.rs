@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Equivalence receipts for the scroll-batch route: after each batch the
-//! retained layout must equal a fresh layout of the same final DOM. The DOM is
-//! a borrowed `ScriptedDom` and the cascade is run by hand on each side of the
-//! batch, as a host that owns its DOM does.
-
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{LayoutDomMut, QualName, ShadowRootInit, ShadowRootMode, SlotAssignmentMode};
 
@@ -26,8 +15,6 @@ fn row_node(dom: &ScriptedDom, index: usize) -> NodeId {
     by_id(dom, &format!("r{index}"))
 }
 
-/// One scroll frame: the strip moves a row up, the top row leaves and the
-/// next row enters at the bottom, and the window's rows are re-labelled.
 fn scroll_by_one(dom: &mut ScriptedDom, first: usize) {
     scroll_strip(dom, first + 1);
     let leaving = row_node(dom, first);
@@ -139,7 +126,6 @@ fn scroll_batch_rows_in_with_the_strip_moved_match_over_several_frames() {
     for frame in 0..4 {
         session.admitted(|dom| scroll_by_one(dom, FIRST + frame));
     }
-    // Scrolling back inserts before the first kept row.
     session.admitted(|dom| {
         scroll_strip(dom, FIRST + 3);
         let leaving = row_node(dom, FIRST + 4 + WINDOW - 1);
@@ -241,8 +227,6 @@ fn scroll_batch_refuses_two_moved_elements() {
     });
 }
 
-/// Condition 4: a box the local formatter does not reproduce, inside an
-/// entering row, sends the whole batch to complete layout.
 #[test]
 fn scroll_batch_refuses_fixed_float_table_and_shadow_content() {
     for style in ["position: fixed", "float: left", "display: table-cell"] {
@@ -309,8 +293,6 @@ fn scroll_batch_refuses_a_changed_viewport() {
     assert!(!admitted);
 }
 
-/// The route rests on the restyled set: a pass that restyled the whole
-/// document reports none, and the batch falls back.
 #[test]
 fn scroll_batch_refuses_without_a_restyled_set() {
     let mut session = Session::new(&table_html(FIRST));
@@ -320,7 +302,6 @@ fn scroll_batch_refuses_without_a_restyled_set() {
 
 #[test]
 fn retained_text_edit_preserves_find_in_an_unrelated_shadow_tree() {
-    // The first assigned node in light DOM comes last in the rendered tree.
     let html = table_html(FIRST).replace("</body>", r#"
         <div id="host"><template shadowrootmode="open"><div>shadow-needle</div><slot name="first"></slot><slot name="last"></slot></template><span slot="last">shared last</span><span id="first" slot="first">shared first</span><span>unassigned</span></div>
         <div id="edited" style="display:flex;width:300px;height:20px">original<span>tail</span></div>

@@ -1,12 +1,4 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 (function() {
-  // Captured during trusted bootstrap, before authored scripts can run. The
-  // realm hooks and raw record lookup never become an authored-script API.
   var eventCore = globalThis.__eventCore;
   var domAgentDispatch = globalThis.__domAgentDispatch;
   var domRegisterHooks = globalThis.__domRegisterHooks;
@@ -48,11 +40,7 @@
   if (!formEventCreators) formEventCreators = globalThis.__agentTimers.domFormEventCreators = new WeakMap();
   var creatorFormKind = globalThis.__formControlGet;
 
-  // Captured before authored code runs: parser lifecycle events cannot depend
-  // on the page-deletable public Event global at dispatch time.
   var userAgentEventConstructor = globalThis.Event;
-  // The WebGL bootstrap installs its context binder after DOM setup. Keep the
-  // per-realm handoff private once the host removes __agentTimers.
   var webglEventPrototype = Object.create(userAgentEventConstructor.prototype);
   var webglStatusMessages = new WeakMap();
   function webglContextEvent(type, bubbles, cancelable, composed, trusted, message) {
@@ -98,10 +86,6 @@
   delete globalThis.__domAgentDispatch;
   delete globalThis.__domRegisterHooks;
 
-  // Annex B compatibility used by the upstream WebGL helpers. Nova and some
-  // Boa builds omit some legacy members from the base realm;
-  // install the small ES-compatible surface at the browser-host boundary so
-  // third-party web content sees the same descriptors on both engines.
   if (!Object.getOwnPropertyDescriptor(Object.prototype, '__proto__')) {
     var builtInObject = Object, getPrototype = Object.getPrototypeOf, setPrototype = Object.setPrototypeOf;
     var prototypeTypeError = TypeError;
@@ -136,24 +120,7 @@
     };
   }
 
-  // Wrapper cache keyed by the canonical reflector (engine-side `reflector_for`
-  // returns the same reflector object per node), so the same node yields the same
-  // wrapper: document.getElementById('x') === document.getElementById('x').
-  //
-  // A WeakMap, not a Map: a strong Map would root every reflector (key) and wrapper
-  // (value) for the realm's life, pinning the underlying node forever and defeating
-  // the whole weak-reflector GC (G1-G3) — script could never drop a node. Weak-keyed
-  // by the reflector, the wrapper dies when script's last reference does (the
-  // reflector and wrapper form an ephemeron cycle the engine collects), the native
-  // weak reflector cache then reports the death, and the node is reaped at the next
-  // GC tick. (Found by the gc-arena soak: a strong Map peaked at ~12k live nodes
-  // under churn; weak-keyed, it stays bounded.)
-  // Shared by the agent so removing a realm's host registration cannot sever
-  // the ephemeron linking a still-reachable reflector to its canonical wrapper.
-  // Keys are native objects, never raw IDs; prototypes are chosen only at mint.
   var wrappers = globalThis.__agentTimers.domWrappers;
-  // GC policy is host bookkeeping. Keep the exact operations it needs before
-  // authored code can replace public prototypes or install indexed setters.
   var gcWeakMapGet = WeakMap.prototype.get;
   var gcWeakMapSet = WeakMap.prototype.set;
   var gcWeakMapDelete = WeakMap.prototype.delete;
@@ -175,34 +142,11 @@
   var formValidityCreators = globalThis.__agentTimers.domValidityCreators;
   var formInvalidEventCreators = globalThis.__agentTimers.domInvalidEventCreators;
   var gcReflectNode = globalThis.__reflectNode;
-  // Agent-private identity branding survives public property/prototype changes.
   var domNodes = globalThis.__agentTimers.domNodes;
   var addDOMNode = WeakSet.prototype.add, applyDOMBrand = Reflect.apply;
-  // String#split checks an object separator's @@split before coercing it. These
-  // private, null-prototype separators skip that author-controlled lookup; their
-  // own coercions return only the fixed ASCII delimiter.
   var gcCommaSeparator = { __proto__: null, toString: function() { return ','; } };
   var gcSemicolonSeparator = { __proto__: null, toString: function() { return ';'; } };
 
-  // Opaque-root groups for **detached** subtrees (the reflector-identity policy).
-  //
-  // A platform object has one canonical JS wrapper with a creation realm, so a
-  // reachable node's wrapper identity has to survive a collection. A connected
-  // node is handled by the host: it takes a strong engine root on the reflector,
-  // because "connected" is decided by the arena and needs no liveness question.
-  // A detached subtree cannot be decided that way — it must live exactly as long
-  // as script holds *any one* of its wrappers, and no host-side query can answer
-  // that without asking the collector.
-  //
-  // So it is asked with a cycle the collector already understands. Each detached
-  // tree gets one array holding every member wrapper strongly, and each member is
-  // a WeakMap key mapping to that array. A `WeakMap` entry is an ephemeron: the
-  // value is reachable exactly while the key is. So any reachable member keeps the
-  // array alive, the array keeps every sibling alive, and when the last member
-  // goes the whole group is unreachable and is collected together — which is the
-  // opaque-root rule, resolved by the GC rather than approximated by the host.
-  // The host rebuilds the groups at each GC tick (the private `gcPolicy` hook), sending only what
-  // changed since the last one.
   var nodeBaseReaders = globalThis.__agentTimers.domBaseReaders;
   if (!nodeBaseReaders) nodeBaseReaders = globalThis.__agentTimers.domBaseReaders = new WeakMap();
   function nativeNodeBaseURI(ref, selector, fallback) { return __nodeBaseURI(ref, selector, fallback ?? ''); }
@@ -210,14 +154,8 @@
     applyDOMBrand(gcWeakMapSet, formRefs, [node, node.__ref]);
     applyDOMBrand(gcWeakMapSet, nodeDispatchers, [node, dispatchNodeEvent]);
     nodeBaseReaders.set(node, nativeNodeBaseURI);
-    // This private factory retains the wrapper's creation realm. A borrowed
-    // getter must return the same validity object with that realm's prototype.
     applyDOMBrand(gcWeakMapSet, formValidityCreators, [node, validityObjectLocal]);
-    // Invalid events must likewise be created in the target's relevant realm,
-    // even when a borrowed validation method runs in another realm.
     applyDOMBrand(gcWeakMapSet, formInvalidEventCreators, [node, fireInvalidLocal]);
-    // Actual canonical form wrappers keep their first creator factory across
-    // adoption, collections and creator-host retirement. The weak key bounds it.
     if (creatorFormKind(node.__ref, 'kind') === 'form' && !applyDOMBrand(gcWeakMapGet, formEventCreators, [node])) {
       applyDOMBrand(gcWeakMapSet, formEventCreators, [node, createFormEventLocal]);
     }
@@ -227,14 +165,8 @@
     return formBindings.event(kind, value);
   }
   var wrapperGroups = globalThis.__agentTimers.domWrapperGroups;
-  // A template retains its contents, but contents do not retain the template.
-  // Keep this directed ephemeron separate from the bidirectional tree groups.
   var templateContentHolds = globalThis.__agentTimers.domTemplateContents;
 
-  // Name validation (DOM "validate" / XML Name + QName productions), used by
-  // createElement(NS) / setAttribute(NS) to throw the spec exceptions. The ranges
-  // are the XML NameStartChar / NameChar sets; a colon is allowed in a plain Name
-  // (createElement does not split on it).
   var NAME_START = ":A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD";
   var NAME_CHAR = NAME_START + "\\-.0-9\\u00B7\\u0300-\\u036F\\u203F-\\u2040";
   var NAME_RE = new RegExp("^[" + NAME_START + "][" + NAME_CHAR + "]*$");
@@ -243,7 +175,6 @@
       throw new DOMException("The string '" + name + "' is not a valid name.", "InvalidCharacterError");
     }
   }
-  // DOM's valid element local name admits arbitrary non-ASCII code units.
   function validateElementName(name) {
     if (!/^(?:[A-Za-z][^\0\t\n\f\r \/>]*|[:_\u0080-\uFFFF][A-Za-z0-9.:_\-\u0080-\uFFFF]*)$/.test(name)) {
       throw new DOMException("The string '" + name + "' is not a valid element name.", "InvalidCharacterError");
@@ -254,8 +185,6 @@
       throw new DOMException("The string '" + name + "' is not a valid attribute name.", "InvalidCharacterError");
     }
   }
-  // QName: a Name with at most one colon, neither side empty (DOM validate-and-extract,
-  // throwing InvalidCharacterError for a malformed qualified name).
   function validateQName(qname) {
     validateName(qname);
     var parts = qname.split(':');
@@ -263,8 +192,6 @@
       throw new DOMException("The qualified name '" + qname + "' is not valid.", "InvalidCharacterError");
     }
   }
-  // validate-and-extract namespace constraints (DOM): a prefix requires a namespace;
-  // the `xml`/`xmlns` prefixes are bound to their canonical namespaces.
   function validateNS(ns, qname, attribute) {
     var colon = qname.indexOf(':');
     var prefix = colon === -1 ? null : qname.slice(0, colon);
@@ -287,27 +214,15 @@
     }
   }
 
-  // wrapNode is hoisted (function declaration), so the prototype methods defined
-  // below may reference it before this point — they only run when called. The
-  // prototype is chosen by nodeType, giving the Element / Text split (`instanceof
-  // Element`, `node.nodeType`). Within Element (nodeType 1), elements with a tag
-  // name in the per-tag table get a more specific prototype (HTMLCanvasElement
-  // for CANVAS, etc.) — the rest fall back to HTMLElement. The tag lookup is one
-  // native call per element wrap.
   var XHTML_NS = "http://www.w3.org/1999/xhtml";
   var SVG_NS = "http://www.w3.org/2000/svg";
 
-  // ASCII-only case folding. The DOM's "ASCII lowercase/uppercase" leave every
-  // non-ASCII code point alone, which is exactly what separates a valid custom
-  // element name (a-with-ring + "-bar") from what `toLowerCase` would make of it.
   function asciiLower(s) {
     return String(s).replace(/[A-Z]/g, function(c) { return String.fromCharCode(c.charCodeAt(0) + 32); });
   }
   function asciiUpper(s) {
     return String(s).replace(/[a-z]/g, function(c) { return String.fromCharCode(c.charCodeAt(0) - 32); });
   }
-  // Document kind and MIME type are independent, for example on inert template
-  // documents. Keep those and any response metadata with the canonical wrapper.
   function setDocumentMetadata(doc, isHtml, contentType, response) {
     privateSet(documentMetadata, doc, { isHtml: isHtml, contentType: contentType, response: response });
     if (response) responseDocumentState.hasParsed = true;
@@ -321,7 +236,6 @@
     if (!metadata) throw new formTypeError('Illegal invocation');
     return metadata;
   }
-  // A borrowed accessor must invoke the native callbacks from the document's realm.
   var documentPlatforms = globalThis.__agentTimers.domDocumentPlatforms;
   if (!documentPlatforms) documentPlatforms = globalThis.__agentTimers.domDocumentPlatforms = new WeakMap();
   var documentHostname;
@@ -388,10 +302,6 @@
     var metadata = privateGet(documentMetadata, doc);
     return !doc || !!(metadata && metadata.isHtml);
   }
-  // `tagName` / `nodeName` for an element: the qualified name, ASCII-uppercased
-  // only for an HTML-namespaced element whose *current* node document is an HTML
-  // document. Adoption therefore changes the answer, which is why this is folded
-  // per read rather than stored.
   function elementQualifiedName(el) {
     var q = __qualifiedName(el.__ref);
     if (q === null || q === undefined) return q;
@@ -417,24 +327,12 @@
     var customDef = null;
     if (nt === 1) {
       if (__namespaceURI(ref) === XHTML_NS) {
-        // The element interface is chosen from the **local name**, case-sensitively
-        // and once, at wrap time: `createElementNS(html, 'DIV')` is not a `div`.
         var local = __localName(ref);
         customDef = customElementDefinitionForRef(ref, local);
-        // An HTML-namespaced name the table does not list is HTMLUnknownElement,
-        // unless it is a valid custom element name, which is HTMLElement.
         proto = (customDef && customDef.ctor.prototype) ||
                 (local && elementSubclassProto[local]) ||
                 unknownElementProto(local);
       } else if (__namespaceURI(ref) === SVG_NS && __localName(ref) === 'script') {
-        // SVG's script element reflects `type`, and re-preparation depends on
-        // it: `svg/scripted/script-invalid-script-type.html` assigns
-        // `svgScript.type` and expects the *attribute* to change. A foreign
-        // element otherwise gets the bare `Element` interface here, so the
-        // assignment would land on an expando and the attribute would keep the
-        // invalid type. This is one reflected member on an internal prototype,
-        // not a declared `SVGScriptElement` global — the SVG interfaces are not
-        // in the generated table and adding one there is its own lane.
         proto = svgScriptProto;
       } else if (__namespaceURI(ref) === SVG_NS) {
         proto = svgElementProto;
@@ -477,10 +375,6 @@
     return node;
   }
 
-  // Per-tag prototype table populated below as HTML* subclasses come online.
-  // Each entry's key is the table's own (lowercase) local name, matched
-  // case-sensitively. A null prototype, so a local name like `constructor`
-  // cannot reach `Object.prototype`.
   var elementSubclassProto = Object.create(null);
   var htmlUnknownElementPrototype;
   function unknownElementProto(local) {
@@ -488,8 +382,6 @@
     var base = HTMLEl ? HTMLEl.prototype : Element.prototype;
     var Unknown = globalThis.HTMLUnknownElement;
     if (!Unknown || !local) return base;
-    // Custom element names are case-sensitive, so `foo-BAR` is not one and
-    // neither is a name that does not start with an ASCII lowercase letter.
     return isValidCustomElementName(local) ? base : Unknown.prototype;
   }
   var htmlInterfaceConstructors = {};
@@ -514,9 +406,6 @@
 
   var htmlElementConstructionStack = [];
 
-  // Node: the base every node shares (tree + events + textContent). Methods live
-  // on the prototype (shared, instanceof-able), not per-object. `this.__ref` is
-  // the node's reflector.
   function Node() {}
   Node.ELEMENT_NODE = Node.prototype.ELEMENT_NODE = 1;
   Node.TEXT_NODE = Node.prototype.TEXT_NODE = 3;
@@ -527,19 +416,12 @@
   Node.DOCUMENT_FRAGMENT_NODE = Node.prototype.DOCUMENT_FRAGMENT_NODE = 11;
   Node.ATTRIBUTE_NODE = Node.prototype.ATTRIBUTE_NODE = 2;
   Node.DOCUMENT_NODE = Node.prototype.DOCUMENT_NODE = 9;
-  // Pre-insertion validity (DOM): the inserted node must not be an inclusive
-  // ancestor of the parent (would form a cycle) → HierarchyRequestError.
   var nodeRealmState = __nodeRealmState;
   function ensureLocalNode(node) {
     if (node && nodeRealmState(node.__ref) === 'foreign') {
       throw new DOMException("Cross-arena node adoption is unsupported.", "WrongDocumentError");
     }
   }
-  // One step of DOM's **host-including inclusive ancestor** walk: an ordinary
-  // parent, else the fragment's host. A shadow root's host is its element; a
-  // `<template>`'s contents fragment's host is the template. Without the second
-  // the cycle `tmpl.content.appendChild(tmplsAncestor)` is admitted and the tree
-  // it makes has no top.
   function hostIncludingParent(node) {
     if (!node) return null;
     if (node.parentNode) return node.parentNode;
@@ -547,9 +429,6 @@
     return wrapNode(__shadowHost(node.__ref)) || wrapNode(__templateHost(node.__ref)) || null;
   }
   function ensureInsertionNodes(parent, nodes, ref, replaced, replaceAll) {
-    // WebIDL argument conversion precedes the DOM hierarchy algorithm, even
-    // when the receiver cannot have children. Check every supplied node before
-    // any hierarchy/adoption work; retain the later check after authored getters.
     for (var argumentIndex = 0; argumentIndex < nodes.length; argumentIndex++) {
       var argumentNode = nodes[argumentIndex];
       if (!argumentNode || argumentNode.__ref === undefined) {
@@ -561,8 +440,6 @@
     if (parentType !== 1 && parentType !== 9 && parentType !== 11) {
       throw new DOMException("This node cannot contain children.", "HierarchyRequestError");
     }
-    // DOM pre-insertion step 2 precedes reference membership and node-kind
-    // checks. Keep the later ancestor recheck after authored getters, too.
     for (var ancestorIndex = 0; ancestorIndex < nodes.length; ancestorIndex++) {
       var candidate = nodes[ancestorIndex];
       if (!candidate || candidate.__ref === undefined) throw new TypeError("The insertion argument is not a Node.");
@@ -585,8 +462,6 @@
       if (type !== 1 && type !== 3 && type !== 4 && type !== 7 && type !== 8 && type !== 10 && type !== 11) {
         throw new DOMException("This node cannot be inserted.", "HierarchyRequestError");
       }
-      // Include shadow hosts in the ancestor check. A shadow root itself is
-      // not an insertable DocumentFragment despite sharing its nodeType.
       if (type === 11 && __shadowHost(node.__ref) !== null) {
         throw new DOMException("A shadow root cannot be inserted.", "HierarchyRequestError");
       }
@@ -606,8 +481,6 @@
       }
     }
     if (parentType === 9) {
-      // Validate the resulting sequence before removing either source or
-      // destination nodes. This covers fragments and replacement together.
       var current = replaceAll ? [] : rawChildNodes(parent);
       var result = [], placed = false;
       for (var k = 0; k < current.length; k++) {
@@ -629,8 +502,6 @@
         if (childType === 10) doctypeSeen = true;
       }
     }
-    // All shape checks precede the adoption checks, and all checks precede
-    // conversion/removal so a later unsupported argument cannot detach one.
     if (domAgentDispatch) {
       for (var n = 0; n < nodes.length; n++) domAgentDispatch('prepareAdoption', parent.__ref, nodes[n].__ref);
     }
@@ -638,15 +509,11 @@
   function ensureInsertable(parent, node, ref, replaced, replaceAll) {
     ensureInsertionNodes(parent, [node], ref, replaced, replaceAll);
   }
-  // The node tree root of `node`: parents only, so a shadow-tree node stops at
-  // its shadow root. `getRootNode()` without `composed`.
   function nodeTreeRoot(node) {
     var n = node;
     while (n && n.parentNode) n = n.parentNode;
     return n;
   }
-  // The shadow-including root: a shadow root continues through its host. This is
-  // the composed root, and it is also the tree whose document owns the node.
   function composedTreeRoot(node) {
     var n = nodeTreeRoot(node);
     for (;;) {
@@ -666,13 +533,8 @@
       var owner = attrOwner(node);
       if (owner) return ownerDocumentOf(owner);
     }
-    // Recorded ownership is agent-shared, including for borrowed methods and
-    // wrappers whose creation context has since been discarded.
     var root = rootDocument(node);
     if (root) return root;
-    // Detached: the node's own recorded owner, else its tree root's — which is
-    // how everything inside a `<template>`'s contents reports the shared inert
-    // template document rather than the page's.
     var own = ownerDocuments.get(node);
     if (own) return own;
     var top = composedTreeRoot(node);
@@ -691,16 +553,10 @@
     }
     return [node];
   }
-  // The shadow root of `node` whatever its mode. `Element.shadowRoot` hides a
-  // closed root from script; adoption is not script reading the tree, and DOM's
-  // adopt steps move a node's **shadow-including** inclusive descendants, so a
-  // closed root travels with its host exactly like an open one.
   function shadowRootOfAny(node) {
     if (!node || node.nodeType !== 1) return null;
     return wrapNode(__shadowRoot(node.__ref)) || null;
   }
-  // The contents fragment of a `<template>`, without going through `.content`
-  // (which would record an ownerDocument we are about to invalidate).
   function templateContentsOf(node) {
     if (!node || node.nodeType !== 1 || node.localName !== 'template') return null;
     var contents = wrapNode(__templateContent(node.__ref)) || null;
@@ -718,14 +574,6 @@
     if (shadow) snapshotTree(shadow, out);
     return out;
   }
-  // Template contents do **not** join the ordinary snapshot: HTML's "adopt the
-  // template's contents" re-homes the fragment into the *destination's* own
-  // inert template-contents owner document, not into the adopting document. Run
-  // after the nodes have moved, so asking the fragment for its owner resolves in
-  // the arena that now holds it. Nested templates recursively, and templates
-  // inside a shadow tree that travelled with its host.
-  // The shared weak ownership map lets a surviving realm update metadata even
-  // when a wrapper's original realm no longer participates in the dispatch.
   function rehomeTemplateOwners(root) {
     if (domAgentDispatch) return domAgentDispatch('templateOwners', root);
     return rehomeTemplateOwnersLocal(root);
@@ -779,20 +627,12 @@
     return {
       crossArena: domAgentDispatch ? domAgentDispatch('prepareAdoption', parent.__ref, node.__ref) : false,
       roots: movedRoots(node),
-      // The snapshot exists only to re-record `ownerDocument` on the far side of
-      // a *cross-document* move, and it is shadow-including, so taking it costs
-      // one reflector walk per node of every shadow tree in the subtree. A move
-      // inside one document has no use for it: `document.body.appendChild` of a
-      // detached 999-deep nest of shadow hosts must not pay for it.
       snapshot: oldDoc !== newDoc ? snapshotMovedNodes(node) : null,
       oldDoc: oldDoc,
       newDoc: newDoc,
       oldParent: node.parentNode
     };
   }
-  // HTML's adopt, before insertion: remove the node from its old parent, then
-  // record adopted, so each custom element sees disconnected, adopted and
-  // connected in that order.
   function adoptMovedRoots(move, node) {
     if (!move || move.oldDoc === move.newDoc) return;
     if (move.oldParent && node.nodeType !== 11 && node.parentNode === move.oldParent) {
@@ -807,11 +647,6 @@
       for (var i = 0; i < move.roots.length; i++) rehomeTemplateOwners(move.roots[i]);
     }
   }
-  // DOM "insert a node into a parent before a child": a DocumentFragment
-  // contributes its **children**, not itself. The children leave the fragment
-  // first (one childList record naming all of them) and land under the parent as
-  // one group (one record there), which is the record shape the spec's insertion
-  // steps produce. `ref === undefined` means append.
   function adoptIntoInsertionArena(parent, node) {
     if (domAgentDispatch && domAgentDispatch('prepareAdoption', parent.__ref, node.__ref)) {
       if (node.parentNode) moRemoveChild(node.parentNode.__ref, node.__ref);
@@ -827,7 +662,7 @@
       return;
     }
     var kids = rawChildNodes(node);
-    if (!kids.length) return; // spec: count 0, return before any record
+    if (!kids.length) return;
     moBeginGroup(parent);
     try {
       for (var i = 0; i < kids.length; i++) moRemoveChild(node.__ref, kids[i].__ref);
@@ -880,7 +715,6 @@
   Object.defineProperty(Node.prototype, 'nodeName', {
     configurable: true,
     get: function() {
-      // An element's node name is its `tagName`, folded by the same rule.
       return this.nodeType === 1 ? elementQualifiedName(this) : __nodeName(this.__ref);
     }
   });
@@ -894,27 +728,19 @@
     return false;
   };
 
-  // Node identity / connectivity. ownerDocument resolves from the current root
-  // document when connected, otherwise from the last adopting/creating document.
   Object.defineProperty(Node.prototype, 'ownerDocument', {
     configurable: true, get: function() { return ownerDocumentOf(this); }
   });
   Object.defineProperty(Node.prototype, 'isConnected', {
     configurable: true,
     get: function() {
-      // Connected iff the root reached via parentNode is the live document.
       var n = this;
       while (n.parentNode) n = n.parentNode;
       return n.nodeType === 9;
     }
   });
-  // `baseURI` is the node document's base URL: its fallback URL, overridden by
-  // the first `<base href>` in the tree (HTML "document base URL"). It is the
-  // same value for every node in a document, attributes included.
   function nodeDocumentForBase(node, reader) {
     if (privateHas(documentMetadata, node)) return node;
-    // The native reader already follows primary-tree nodes across realms and
-    // can read a retained host after the realm's DOM registration is retired.
     return reader(node.__ref, 'nonPrimaryTree') === 'true' ? ownerDocumentOf(node) : null;
   }
   function readNodeBase(node, selector) {
@@ -934,7 +760,6 @@
   Node.prototype.getRootNode = function(options) {
     return (options && options.composed) ? composedTreeRoot(this) : nodeTreeRoot(this);
   };
-  // DOCUMENT_POSITION_* bit constants (on both constructor and prototype).
   var DP = {
     DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2,
     DOCUMENT_POSITION_FOLLOWING: 4, DOCUMENT_POSITION_CONTAINS: 8,
@@ -962,13 +787,9 @@
         }
       }
     }
-    // Ancestor chains, root -> node.
     function chain(n) { var c = []; while (n) { c.unshift(n); n = n.parentNode; } return c; }
     var a = chain(left), b = chain(right);
     if (!left || !right || a[0] !== b[0]) {
-      // Different trees: disconnected (+ stable implementation-specific order).
-      // Full-width node IDs are decimal strings. Compare their lengths first
-      // to retain all identity bits instead of narrowing through Number.
       var leftId = __nodeRawId(this.__ref), rightId = __nodeRawId(other.__ref);
       var before = leftId.length < rightId.length ||
                    (leftId.length === rightId.length && leftId < rightId);
@@ -979,7 +800,6 @@
     if (left === right && rightAttr) return DP.DOCUMENT_POSITION_CONTAINED_BY | DP.DOCUMENT_POSITION_FOLLOWING;
     if (left.contains(right)) return DP.DOCUMENT_POSITION_FOLLOWING | (leftAttr ? 0 : DP.DOCUMENT_POSITION_CONTAINED_BY);
     if (right.contains(left)) return DP.DOCUMENT_POSITION_PRECEDING | (rightAttr ? 0 : DP.DOCUMENT_POSITION_CONTAINS);
-    // Find the divergence point; compare child order there.
     var i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
     var parent = a[i - 1];
     var kids = parent.childNodes;
@@ -991,7 +811,7 @@
     if (!other) return false;
     if (this.nodeType !== other.nodeType) return false;
     switch (this.nodeType) {
-      case 1: // Element: localName/namespace/prefix + attributes + children
+      case 1:
         if (this.localName !== other.localName || this.namespaceURI !== other.namespaceURI ||
             this.prefix !== other.prefix) return false;
         var aAttrs = attributeRecords(this), bAttrs = attributeRecords(other);
@@ -1006,7 +826,7 @@
         var aRef = attrReference(this), bRef = attrReference(other);
         return formNamespace(aRef) === formNamespace(bRef) &&
                __localName(aRef) === __localName(bRef) && __nodeValue(aRef) === __nodeValue(bRef);
-      case 3: case 8: // Text / Comment: same data
+      case 3: case 8:
         if (this.data !== other.data) return false;
         break;
     }
@@ -1015,10 +835,7 @@
     for (var c = 0; c < ac.length; c++) { if (!ac[c].isEqualNode(bc[c])) return false; }
     return true;
   };
-  // Normalize each run of exclusive Text. Transfer boundaries while the
-  // original sibling indices are still intact, before any merged node is removed.
   Node.prototype.normalize = function() {
-    // Walked live, not over a snapshot: the merge removes siblings as it goes.
     var node = this.firstChild;
     while (node) {
       var after = node.nextSibling;
@@ -1041,14 +858,10 @@
       node = after;
     }
   };
-  // Shallow copy of `node` by type into `copyDocument`, then (deep) recurse over
-  // children. Pure JS over the existing create* / setAttribute primitives. The
-  // destination document is a parameter because `importNode` clones into another
-  // document, which is what makes an imported element's `tagName` re-fold.
   function cloneNodeInto(node, copyDocument, deep) {
     var copy;
     switch (node.nodeType) {
-      case 1: // Element: clone with namespace + every attribute, case preserved.
+      case 1:
         copy = copyDocument.createElementNS(node.namespaceURI,
           node.prefix ? node.prefix + ':' + node.localName : node.localName);
         var recs = node.__ref !== undefined ? attributeRecords(node) : [];
@@ -1058,9 +871,6 @@
           if (record.ns === null) moSetAttribute(copy.__ref, record.local, value, true);
           else moSetAttributeNS(copy.__ref, record.ns, record.qname, value);
         }
-        // HTML's cloning steps for a script element: the copy inherits the
-        // already-started flag, so cloning a script that has run does not run
-        // it again when the clone is inserted.
         if (node.localName === 'script' && node.__ref !== undefined &&
             copy.__ref !== undefined && typeof __copyScriptStarted === 'function') {
           __copyScriptStarted(node.__ref, copy.__ref);
@@ -1081,8 +891,6 @@
         break;
       case 11: copy = copyDocument.createDocumentFragment(); break;
       case 9:
-        // A Document clone begins empty, even when deep. createHTMLDocument()
-        // would prepopulate html/head/body and make copied children duplicates.
         copy = wrapNode(__createDocument());
         privateSet(documentMetadata, copy, privateGet(documentMetadata, node));
         __copyDocumentEncoding(node.__ref, copy.__ref);
@@ -1090,19 +898,10 @@
         break;
       default: copy = copyDocument.createTextNode('');
     }
-    // The create* paths above already record the owner; the two raw-native cases
-    // (CDATA section, doctype) do not, and would otherwise fall back to the
-    // primary document.
     if (copy && copy.nodeType !== 9) ownerDocuments.set(copy, copyDocument);
-    // A **clonable** shadow root travels with its host, and it is always cloned
-    // *deeply* even for a shallow `cloneNode(false)` — the shadow tree is the
-    // element's own construction, not its children (DOM "clone a node").
     if (node.nodeType === 1 && globalThis.__cloneShadowRootInto) {
       globalThis.__cloneShadowRootInto(node, copy, copyDocument);
     }
-    // A `<template>`'s contents are not its children, so the child loop below
-    // never reaches them; HTML's template cloning steps copy the contents
-    // fragment deeply, whatever `deep` says.
     if (node.nodeType === 1 && node.localName === 'template' && node.content && copy.content) {
       var tk = node.content.childNodes;
       for (var t = 0; t < tk.length; t++) {
@@ -1113,17 +912,12 @@
       var kids = node.childNodes;
       for (var k = 0; k < kids.length; k++) { copy.appendChild(cloneNodeInto(kids[k], copyDocument, true)); }
     }
-    // Copy HTML live value/dirty flags after child insertion, which itself can
-    // initialize a clean textarea. The native hook reads trusted arena state.
     if (node.nodeType === 1 && node.namespaceURI === XHTML_NS &&
         (node.localName === 'input' || node.localName === 'textarea')) {
       __copyFormControlState(node.__ref, copy.__ref);
     }
     return copy;
   }
-  // Set by the shadow section below, once `attachShadow` exists. Hoisting the
-  // hook rather than the logic keeps the clone walker unaware of shadow trees
-  // on a build where that section has not run yet.
   globalThis.__cloneNodeInto = cloneNodeInto;
   Node.prototype.cloneNode = function(deep) {
     return cloneNodeInto(this, this.nodeType === 9 ? document : ownerDocumentOf(this), !!deep);
@@ -1147,22 +941,12 @@
     prepareScriptsAfterInsertion(this, move.roots);
     return node;
   };
-  // The tree top a node hangs from: its document when connected, else the root
-  // of its detached tree. moveBefore's same-root gate compares these.
   function treeTopOf(node) {
     var t = node;
     while (t.parentNode) t = t.parentNode;
     return t;
   }
-  // DOM `Node.moveBefore(node, child)`: an atomic, state-preserving move — the
-  // subtree never disconnects, so retained per-node state survives where
-  // insertBefore's remove+insert resets it. Stricter than insertBefore by
-  // design: a move never adopts, so both nodes must share one root (both under
-  // this document, or both inside the same detached tree), and only
-  // element/text/comment nodes move. (moveBefore plan S3.)
   Node.prototype.moveBefore = function(node, ref) {
-    // Unlike insertion, moveBefore never adopts. Preserve its specified
-    // hierarchy error when the source belongs to another realm's arena.
     if (node && nodeRealmState(node.__ref) === 'foreign') {
       throw new DOMException("moveBefore does not adopt across documents.", "HierarchyRequestError");
     }
@@ -1183,8 +967,6 @@
     if (thisTop !== treeTopOf(node)) {
       throw new DOMException("moveBefore does not adopt: both nodes must share a root.", "HierarchyRequestError");
     }
-    // The arena currently records the disconnected + connected fallback pair
-    // for a connected move. Dispatch of connectedMoveCallback belongs to move reactions.
     moMoveBefore(this.__ref, node.__ref, ref ? ref.__ref : undefined);
     return node;
   };
@@ -1196,16 +978,11 @@
       throw new DOMException("The node to be replaced is not a child of this node.", "NotFoundError");
     }
     ensureInsertable(this, newChild, oldChild, oldChild);
-    // DOM `replace`: the reference is resolved first, the replaced child is
-    // removed and the new one inserted under one mutation record, and the new
-    // node's own removal from wherever it was is a record of its own before it.
     var reference = oldChild.nextSibling;
     if (reference === newChild) reference = newChild.nextSibling;
     var move = prepareNodeMove(this, newChild);
     if (newChild.parentNode) newChild.parentNode.removeChild(newChild);
     recordAdoptedRoots(move);
-    // Transfer before grouping: the store refuses cross-arena moves while an
-    // observer transaction is active. Keep the original document snapshot.
     adoptIntoInsertionArena(this, newChild);
     moBeginGroup(this);
     try {
@@ -1219,18 +996,12 @@
     return oldChild;
   };
 
-  // Node-level EventTarget over the Rust listener registry (genet-events): the
-  // shared binding lives in EVENT_TARGET_BOOTSTRAP. A node dispatches through the
-  // registry's shadow-including path (slots, closed trees, and the window of a
-  // connected node's own document); no walk happens here.
   Node.prototype.addEventListener = function(type, cb, opts) {
     eventCore.add(this, this.__ref, type, cb, opts);
   };
   Node.prototype.removeEventListener = function(type, cb, opts) {
     eventCore.remove(this, this.__ref, type, cb, opts);
   };
-  // The window that terminates the path of a node connected to its document:
-  // each realm's document names its own window.
   var documentWindows = globalThis.__agentTimers.eventDocumentWindows;
   if (!documentWindows) documentWindows = globalThis.__agentTimers.eventDocumentWindows = new WeakMap();
   function windowKeyOf(node) {
@@ -1245,7 +1016,6 @@
     var activation = event.type === 'click' && applyDOMBrand(gcWeakMapGet, mouseEvents, [event]);
     return eventCore.dispatch(this, this.__ref, event, windowKeyOf(this), !!activation, null, source, related);
   }
-  // [Replaceable] Window.event. Worker realms share EventTarget but not Window.
   gcDefineProperty(globalThis, 'event', {
     __proto__: null, configurable: true, enumerable: true, get: eventCore.currentEvent,
     set: function(value) {
@@ -1264,7 +1034,6 @@
     if (event.__initialized === false || event.__dispatch) {
       throw new DOMException("The event is not initialized or is being dispatched.", "InvalidStateError");
     }
-    // A script redispatch is untrusted, including a retained UA invalid event.
     if (applyDOMBrand(gcWeakMapGet, eventTrust, [event]) !== undefined) {
       applyDOMBrand(gcWeakMapSet, eventTrust, [event, false]);
     } else {
@@ -1272,18 +1041,11 @@
     }
     return applyDOMBrand(dispatchNodeEvent, this, [event, 'script']);
   };
-  // stopPropagation halts further nodes (the current node's other listeners still
-  // run). stopImmediatePropagation also halts the rest of the current node's
-  // listeners — and implies stopPropagation (sets both flags), per the DOM spec.
-  // Extends the shell's Event, installed before this bootstrap.
   if (globalThis.Event && globalThis.Event.prototype) {
     globalThis.Event.prototype.stopPropagation = function() { this.__stop = true; };
     globalThis.Event.prototype.stopImmediatePropagation = function() {
       this.__stop = true; this.__stopImmediate = true;
     };
-    // Legacy initEvent (DOM §dom-event-initevent): (re)initialize a createEvent'd
-    // event's type/bubbles/cancelable and set the initialized flag. No-op while
-    // mid-dispatch, per spec.
     globalThis.Event.prototype.initEvent = function(type, bubbles, cancelable) {
       if (this.__dispatch) { return; }
       if (applyDOMBrand(gcWeakMapGet, eventTrust, [this]) !== undefined) {
@@ -1296,35 +1058,23 @@
       this.defaultPrevented = false;
       this.__canceled = false;
     };
-    // Legacy cancelBubble: an alias for stopPropagation (set), reflecting the
-    // stop flag (get). (DOM keeps it for compat.)
     Object.defineProperty(globalThis.Event.prototype, 'cancelBubble', {
       configurable: true,
       get: function() { return !!this.__stop; },
       set: function(v) { if (v) { this.__stop = true; } },
     });
-    // composedPath(): the dispatch's path as the registry computed it, trimmed
-    // to what the node currently firing may see. [] outside a dispatch.
     globalThis.Event.prototype.composedPath = function() { return eventCore.composedPath(this); };
-    // eventPhase constants (DOM). Instances carry a live `eventPhase` number set
-    // during dispatch; these are the named values, on the constructor + proto.
     var E = globalThis.Event;
     E.NONE = 0; E.CAPTURING_PHASE = 1; E.AT_TARGET = 2; E.BUBBLING_PHASE = 3;
     E.prototype.NONE = 0; E.prototype.CAPTURING_PHASE = 1;
     E.prototype.AT_TARGET = 2; E.prototype.BUBBLING_PHASE = 3;
   }
 
-  // CharacterData : Node — the shared text-bearing base for Text and Comment.
-  // `data` / `nodeValue` read/write the node's character data; the substring
-  // mutators use UTF-16 offsets and throw IndexSizeError out of range (DOM
-  // "CharacterData" interface). length is the UTF-16 code-unit count.
   function CharacterData() {}
   CharacterData.prototype = Object.create(Node.prototype);
   Object.defineProperty(CharacterData.prototype, 'data', {
     configurable: true,
     get: function() { var v = __getTextContent(this.__ref); return v === null ? '' : v; },
-    // Every write is DOM "replace data", so the live-range steps see a real
-    // (offset, count, data) rather than a whole new string.
     set: function(v) { cdReplaceData(this, 0, this.data.length, v === null ? '' : String(v)); }
   });
   Object.defineProperty(CharacterData.prototype, 'length', {
@@ -1333,7 +1083,6 @@
   CharacterData.prototype.substringData = function(offset, count) {
     var d = this.data; offset = offset >>> 0;
     if (offset > d.length) throw new DOMException("offset out of range", "IndexSizeError");
-    // slice (core ES), not substr (Annex B — not implemented on all backends).
     return d.slice(offset, offset + (count >>> 0));
   };
   CharacterData.prototype.appendData = function(s) {
@@ -1350,16 +1099,11 @@
   };
   globalThis.CharacterData = CharacterData;
 
-  // Text : CharacterData. `new Text(data)` mints a detached text node;
-  // splitText / wholeText round out the interface.
   function Text(data) {
     if (!(this instanceof Text)) return new Text(data);
     return wrapNode(__createTextNode(data === undefined ? '' : String(data)));
   }
   Text.prototype = Object.create(CharacterData.prototype);
-  // DOM "split a Text node": the new node is placed and the live ranges moved
-  // onto it *before* the original's data is truncated, which is the spec's
-  // order and the only order under which a boundary past the split survives.
   Text.prototype.splitText = function(offset) {
     var d = this.data; offset = offset >>> 0;
     if (offset > d.length) throw new DOMException("offset out of range", "IndexSizeError");
@@ -1373,7 +1117,6 @@
   Object.defineProperty(Text.prototype, 'wholeText', {
     configurable: true,
     get: function() {
-      // Concatenate this node's contiguous Text siblings (both directions).
       var start = this;
       while (start.previousSibling && start.previousSibling.nodeType === 3) start = start.previousSibling;
       var out = ''; var n = start;
@@ -1383,7 +1126,6 @@
   });
   globalThis.Text = Text;
 
-  // Comment : CharacterData. `new Comment(data)` mints a detached comment node.
   function Comment(data) {
     if (!(this instanceof Comment)) return new Comment(data);
     return wrapNode(__createComment(data === undefined ? '' : String(data)));
@@ -1391,7 +1133,6 @@
   Comment.prototype = Object.create(CharacterData.prototype);
   globalThis.Comment = Comment;
 
-  // CDATASection : Text (nodeType 4). XML-only; `createCDATASection` mints it.
   function CDATASection() { throw new TypeError('Illegal constructor'); }
   CDATASection.prototype = Object.create(Text.prototype);
   Object.defineProperty(CDATASection.prototype, 'constructor', {
@@ -1399,9 +1140,6 @@
   });
   globalThis.CDATASection = CDATASection;
 
-  // DocumentType : Node (nodeType 10). A real arena node now, so
-  // `document.doctype`, `createDocumentType` and cloning all name the same thing.
-  // Its three strings live host-side; `nodeValue` / `textContent` are null.
   function DocumentType() { throw new TypeError('Illegal constructor'); }
   DocumentType.prototype = Object.create(Node.prototype);
   Object.defineProperty(DocumentType.prototype, 'constructor', {
@@ -1421,9 +1159,6 @@
   });
   globalThis.DocumentType = DocumentType;
 
-  // ProcessingInstruction : CharacterData (nodeType 7). Its `target` is the
-  // node name; `data` is the shared character-data slot. Not constructible —
-  // `document.createProcessingInstruction` mints it.
   function ProcessingInstruction() { throw new TypeError('Illegal constructor'); }
   ProcessingInstruction.prototype = Object.create(CharacterData.prototype);
   Object.defineProperty(ProcessingInstruction.prototype, 'constructor', {
@@ -1434,9 +1169,6 @@
   });
   globalThis.ProcessingInstruction = ProcessingInstruction;
 
-  // DocumentFragment : Node. `new DocumentFragment()` mints a detached fragment;
-  // querySelector(All)/getElementById scope to it (assigned after Element defines
-  // the shared query functions, below).
   function DocumentFragment() {
     if (!(this instanceof DocumentFragment)) return new DocumentFragment();
     return wrapNode(__createFragment());
@@ -1444,10 +1176,8 @@
   DocumentFragment.prototype = Object.create(Node.prototype);
   globalThis.DocumentFragment = DocumentFragment;
 
-  // Element : Node — attributes, reflection, selectors.
   function Element() {}
   Element.prototype = Object.create(Node.prototype);
-  // Filled by canvas/canvas2d.js, which owns the 2D context.
   var canvas2dBridge = globalThis.__agentTimers.canvas2dBridge = { getContext: null, has: null, resized: null,
     imageAttributeChanged: null };
   function resizeCanvas(element, name) {
@@ -1470,7 +1200,6 @@
     name = attributeName(this, name);
     var oldValue = __getAttribute(this.__ref, name);
     var newValue = String(value);
-    // Style, canvas and resource hooks react to null-namespace attributes.
     if (moSetAttribute(this.__ref, name, newValue) !== null) return;
     afterSetContentAttribute(this, name, oldValue, newValue);
   };
@@ -1486,8 +1215,6 @@
     resizeCanvas(element, name);
     if (canvas2dBridge.imageAttributeChanged) canvas2dBridge.imageAttributeChanged(element, name);
     frameSourceChanged(element, name, oldValue, newValue);
-    // The third re-preparation trigger: a connected script element gains a
-    // `src` it did not have.
     if (name === 'src' && oldValue === null && element.localName === 'script') {
       prepareScriptsAfterInsertion(element, null);
     }
@@ -1527,14 +1254,7 @@
       parent.replaceChild(fragment, this);
     }
   });
-  // scrollIntoView: record this element as the host's pending scroll-into-view
-  // target (the host resolves it to a viewport scroll after the run). Options
-  // (alignToTop / { block, inline, behavior }) are ignored for now: block-start.
   Element.prototype.scrollIntoView = function() { __scrollIntoView(this.__ref); };
-  // Namespaced attributes are stored with a real (namespace, prefix, local)
-  // name, so `setAttributeNS(XLINK, 'xlink:href')` and `getAttribute('xlink:href')`
-  // name the same attribute from opposite directions and a MutationRecord's
-  // `attributeNamespace` is the namespace rather than null.
   function nsArg(ns) { return (ns === null || ns === undefined || ns === '') ? '' : String(ns); }
   Element.prototype.setAttributeNS = function(ns, qname, value) {
     ns = nsArg(ns) || null;
@@ -1613,7 +1333,6 @@
   Object.defineProperty(Element.prototype, 'namespaceURI', {
     configurable: true, get: function() { return __namespaceURI(this.__ref); }
   });
-  // See `wrapNode`: the one reflected member an SVG `<script>` needs.
   svgElementProto = Object.create(Element.prototype);
   svgScriptProto = Object.create(svgElementProto);
   Object.defineProperty(svgScriptProto, 'type', {
@@ -1631,14 +1350,6 @@
     configurable: true, get: function() { return makeDataset(this); }
   });
 
-  // element.style: a CSSStyleDeclaration over the inline `style` content
-  // attribute. Livery parses complete declaration lists before JS receives
-  // ordered name/value/priority records.
-  // Surface: getPropertyValue / setProperty / removeProperty / item / length /
-  // cssText, plus camelCase (`style.fontSize`) and numeric-index access via a
-  // Proxy. A fresh declaration is returned each access; all of them read/write
-  // the same live attribute, so it stays correct (identity `el.style === el.style`
-  // is not preserved — a later refinement).
   function cssKebab(s) { return s.slice(0, 2) === '--' ? s : s.replace(/[A-Z]/g, function(m) { return '-' + m.toLowerCase(); }); }
   function cssName(s) { return s.slice(0, 2) === '--' ? s : s.toLowerCase(); }
   function cssParse(text) {
@@ -1650,9 +1361,6 @@
     }
     return rows;
   }
-  // Record grammar: LF separates rows, TAB separates fields, and each field
-  // escapes backslash/LF/CR/TAB as \\, \n, \r, \t. Empty record means no rows.
-  // Decode the full record before changing a declaration map.
   function cssDecodeField(field) {
     var out = '';
     for (var i = 0; i < field.length; i++) {
@@ -1776,8 +1484,6 @@
         break;
       }
       if (!emitted && !consumed[index]) {
-        // A pending-substitution longhand is unobservable on its own. This
-        // matters after a later longhand mutation breaks an authored shorthand.
         parts.push(map[index][0] + ': ' + (map[index][2] ? '' : map[index][1]) + (map[index][3] ? ' !important' : '') + ';');
       }
     }
@@ -1897,10 +1603,6 @@
   function cssRemoveProperty(map, name) {
     return cssRemoveNames(map, [name].concat(cssShorthandComponents(name)));
   }
-  // The content attribute cannot retain the internal pending-substitution
-  // marker. Keep that unobservable state beside the element while its serialized
-  // attribute is unchanged, and invalidate it if the attribute is edited by a
-  // different DOM path.
   var inlineStyleStates = new WeakMap();
   function cssCloneMap(map) {
     var cloned = [];
@@ -1958,7 +1660,6 @@
         if (typeof prop === 'string' && !reserved[prop] && !/^[0-9]+$/.test(prop)) {
           target.setProperty(cssKebab(prop), value);
         } else {
-          // reserved (e.g. `cssText`) / numeric: run the target's own setter.
           target[prop] = value;
         }
         return true;
@@ -1972,16 +1673,9 @@
   Object.defineProperty(Element.prototype, 'style', {
     configurable: true,
     get: function() { return makeStyleDecl(this); },
-    // CSSOM's [PutForwards=cssText]: assigning a string to `element.style`
-    // replaces the declaration block rather than the declaration object.
     set: function(value) { makeStyleDecl(this).cssText = String(value); },
   });
 
-  // window.getComputedStyle(el): a read-only CSSStyleDeclaration whose property
-  // reads go through the host computed-style seam (`__computedStyleValue`, which
-  // calls the host's ComputedStyleHandler over its layout). No handler / unstyled
-  // / unsupported property -> "". Enumeration (length / item / iteration over all
-  // computed longhands) is not supported in this first cut.
   function makeComputedStyle(el, context) {
     var ref = el ? el.__ref : 0;
     function val(name) {
@@ -1992,9 +1686,9 @@
     }
     var api = {
       getPropertyValue: function(name) { return val(String(name).toLowerCase()); },
-      setProperty: function() {},          // read-only
-      removeProperty: function() { return ''; }, // read-only
-      item: function() { return ''; },     // enumeration unsupported (first cut)
+      setProperty: function() {},
+      removeProperty: function() { return ''; },
+      item: function() { return ''; },
     };
     Object.defineProperty(api, 'length', { configurable: true, get: function() { return 0; } });
     Object.defineProperty(api, 'cssText', { configurable: true, get: function() { return ''; }, set: function() {} });
@@ -2005,7 +1699,7 @@
         if (/^[0-9]+$/.test(prop)) { return ''; }
         return val(cssKebab(prop));
       },
-      set: function() { return true; }, // read-only: ignore writes
+      set: function() { return true; },
       has: function(target, prop) {
         if (typeof prop === 'string' && reserved[prop]) { return true; }
         return typeof prop === 'string' && !/^[0-9]+$/.test(prop) && val(cssKebab(prop)) !== '';
@@ -2015,9 +1709,6 @@
   globalThis.getComputedStyle = function(el) { return makeComputedStyle(el); };
   if (globalThis.window) { globalThis.window.getComputedStyle = globalThis.getComputedStyle; }
 
-  // The selected style engine classifies two-argument CSS.supports queries.
-  // One-string declarations use the same CSS-owner parser as inline style;
-  // condition grammar is a later surface.
   var cssApi = globalThis.CSS || {};
   cssApi.supports = function(property, value) {
     if (arguments.length < 2) {
@@ -2031,10 +1722,6 @@
   globalThis.CSS = cssApi;
   if (globalThis.window) { globalThis.window.CSS = cssApi; }
 
-  // Retained author stylesheets. The selected CSS engine owns the actual rule
-  // objects; these live wrappers ask it for counts and route CSSOM mutation into
-  // its parser. Keys come from the host rather than list indices, so a wrapper
-  // remains attached to the same `<style>` / `<link>` while the live list changes.
   function cssomMutationResult(record) {
     var text = String(record);
     var cut = text.indexOf('\n');
@@ -2065,10 +1752,6 @@
     if (kind === 'container') return CSSRule.CONTAINER_RULE;
     return 0;
   }
-  // Author-rule declarations are intentionally read-only: nested-rule mutation
-  // needs a parser/resource transaction, while CSSStyleSheet root mutation is
-  // already routed through the retained engine. The surface still supplies the
-  // standard reads needed for CSSStyleRule and CSSKeyframeRule inspection.
   function makeRuleStyleDecl(text) {
     function read() { return cssCanonicalMap(cssParse(text)); }
     var api = {
@@ -2222,7 +1905,6 @@
   }
   function StyleSheetList() {}
   function styleSheetListLength(list) {
-    // The host supplies author sheets for the browsing context's document.
     return list === documentStyleSheets ? Number(__styleSheetCount()) : 0;
   }
   Object.defineProperty(StyleSheetList.prototype, 'length', {
@@ -2255,7 +1937,6 @@
   globalThis.MediaList = MediaList;
   globalThis.StyleSheetList = StyleSheetList;
 
-  // querySelector / querySelectorAll, shared by Element, Document and fragment.
   function querySelector(sel) {
     var html = isHtmlDocument(this.nodeType === 9 ? this : ownerDocumentOf(this));
     return wrapNode(selectorResult(__querySelector(this.__ref, String(sel), String(html))));
@@ -2271,7 +1952,6 @@
   Element.prototype.querySelector = querySelector;
   Element.prototype.querySelectorAll = querySelectorAll;
 
-  // Element and Document descendant queries return live HTMLCollections.
   function getElementsByTagName(tag) {
     var scope = this, ref = this.__ref; tag = String(tag);
     var html = String(isHtmlDocument(scope.nodeType === 9 ? scope : ownerDocumentOf(scope)));
@@ -2327,8 +2007,6 @@
   Element.prototype.getElementsByTagNameNS = makeGetElementsByTagNameNS(1);
   Element.prototype.getElementsByClassName = getElementsByClassName;
 
-  // Element-only tree views: children (a live HTMLCollection of element children),
-  // the element siblings, count.
   Object.defineProperty(Element.prototype, 'children', {
     configurable: true,
     get: function() {
@@ -2356,11 +2034,6 @@
     get: function() { var n = this.previousSibling; while (n) { if (n.nodeType === 1) return n; n = n.previousSibling; } return null; }
   });
 
-  // ChildNode / ParentNode mixins (DOM §4.2.6-7). Every entry point runs the
-  // spec's "convert nodes into a node": a lone node stays itself, a string
-  // becomes a text node, and two or more become one DocumentFragment — which is
-  // why these can be one insert each rather than a loop, now that inserting a
-  // fragment moves its children.
   function toNode(arg, doc) {
     return (typeof arg === 'string') ? (doc || document).createTextNode(arg) : arg;
   }
@@ -2371,8 +2044,6 @@
     for (var i = 0; i < args.length; i++) fragment.appendChild(toNode(args[i], doc));
     return fragment;
   }
-  // The spec's "viable previous/next sibling": the nearest sibling that is not
-  // itself one of the nodes being inserted, so `after(this)` and friends behave.
   function viableSibling(node, args, dir) {
     var s = dir < 0 ? node.previousSibling : node.nextSibling;
     while (s) {
@@ -2419,8 +2090,6 @@
     },
     replaceChildren: function() {
       var doc = this.nodeType === 9 ? this : ownerDocumentOf(this);
-      // Create string nodes without moving existing nodes, then validate the
-      // complete final document shape before conversion into a fragment.
       var inputs = [];
       for (var a = 0; a < arguments.length; a++) inputs.push(toNode(arguments[a], doc));
       ensureInsertionNodes(this, inputs, undefined, undefined, true);
@@ -2452,8 +2121,6 @@
       }
     }
   }
-  // -- Attr and NamedNodeMap -------------------------------------------------
-  // Native Attr nodes use an owner link outside the DOM tree.
   function attributeRecords(el) {
     var out = [];
     __attributeRecords(privateGet(formRefs, el), function(ns, prefix, local) {
@@ -2531,7 +2198,6 @@
   Object.defineProperty(Attr.prototype, 'textContent', nullableAttrValue);
   globalThis.Attr = Attr;
 
-  // NamedNodeMap is a live view of the element's ordered attribute list.
   var namedNodeMaps = globalThis.__agentTimers.domNamedNodeMaps;
   if (!namedNodeMaps) namedNodeMaps = globalThis.__agentTimers.domNamedNodeMaps = new WeakMap();
   var namedNodeMapElements = globalThis.__agentTimers.domNamedNodeMapElements;
@@ -2656,21 +2322,12 @@
   installMixin(DocumentType.prototype, childNodeMixin);
   installMixin(Element.prototype, parentNodeMixin);
   installMixin(DocumentFragment.prototype, parentNodeMixin);
-  // `ParentNode`'s element views belong to every parent node, not only to
-  // elements: a `DocumentFragment` — and therefore a `ShadowRoot`, which is one
-  // — answers `children` / `firstElementChild` the same way. They were defined
-  // on `Element.prototype` alone, so a shadow root reported `undefined` for all
-  // four. (`Document`'s own copy is left alone: that is a separate gap, and
-  // this lane measures what it changes.)
   for (var pnI = 0; pnI < 4; pnI++) {
     var pnName = ['children', 'firstElementChild', 'lastElementChild', 'childElementCount'][pnI];
     var pnDesc = Object.getOwnPropertyDescriptor(Element.prototype, pnName);
     if (pnDesc) Object.defineProperty(DocumentFragment.prototype, pnName, pnDesc);
   }
 
-  // Keyed by the **local name**, case-sensitively: a valid custom element name
-  // contains no ASCII uppercase, so folding the key would let `foo-BAR` match a
-  // `foo-bar` definition.
   function customElementKey(local, isValue) {
     return String(local) + '\n' + String(isValue);
   }
@@ -2683,8 +2340,6 @@
     name = String(name);
     if (reservedCustomElementNames[name]) return false;
     if (name.indexOf('-') === -1) return false;
-    // PotentialCustomElementName is `[a-z] PCENChar* '-' PCENChar*`: the first
-    // code point must be ASCII lowercase, and no ASCII uppercase may appear.
     var first = name.charCodeAt(0);
     if (!(first >= 97 && first <= 122)) return false;
     if (/[A-Z]/.test(name)) return false;
@@ -2744,15 +2399,6 @@
     return autonomousCustomElementDefinitions[el.localName] || null;
   }
 
-  // ---- HTML custom element reactions (§4.13.6) ----
-  //
-  // The arena records, at each mutation, which custom elements were connected,
-  // disconnected, adopted or had an attribute changed. Every member the IDL
-  // marks [CEReactions] runs inside `ceReactionsScope`: it pushes an element
-  // queue, and on the way out drains the arena's candidates into reactions and
-  // invokes that queue before returning to its caller. Candidates recorded
-  // with no scope open (the parser, a native host edit) go to the backup
-  // element queue, processed in a microtask.
   var ceApply = Reflect.apply;
   var ceShared = globalThis.__agentTimers.ceReactions ||
       (globalThis.__agentTimers.ceReactions = { active: false });
@@ -2791,8 +2437,6 @@
     return list;
   }
 
-  // HTML's "enqueue a custom element callback reaction". Callbacks come from
-  // the definition, captured at define time, not from the element's prototype.
   function ceEnqueueCallback(el, name, args) {
     var def = upgradedCustomElements.get(el);
     if (!def) return;
@@ -2818,8 +2462,6 @@
     }
   }
 
-  // Move the arena's candidates into reactions. Enqueueing only: nothing is
-  // invoked here, so this is safe at any point a scope is open.
   function ceDrainCandidates() {
     if (!ceShared.active) return;
     if (domAgentDispatch) return domAgentDispatch('ceFlush');
@@ -2854,8 +2496,6 @@
     }
   }
 
-  // HTML's [CEReactions]: push an element queue, run the member, then drain
-  // and invoke that queue before returning.
   function ceRunScoped(fn, self, args) {
     ceReactionsStack.push([]);
     try {
@@ -2876,8 +2516,6 @@
     return scoped;
   }
 
-  // The first definition in any realm of the agent turns recording on in
-  // every arena of the agent.
   function ceActivate() {
     if (ceShared.active) return;
     ceShared.active = true;
@@ -2926,8 +2564,6 @@
     return false;
   }
 
-  // Upgrade step 3: an attributeChangedCallback for each attribute the element
-  // already has, in its attribute list order, with its namespace.
   function enqueueInitialAttributeReactions(el, def) {
     if (!def || !def.observedAttributes || !def.observedAttributes.length) return;
     var attrs = el.attributes;
@@ -2968,8 +2604,6 @@
 
   function upgradeCustomElement(el, def) {
     if (!el || upgradedCustomElements.get(el) === def) return el;
-    // HTML upgrades only an undefined or uncustomized element; a failed one
-    // stays failed rather than rerunning its constructor at the next define.
     var state = String(__ceState(el.__ref));
     if (state === 'failed' || state === 'custom') return el;
     setElementPrototype(el, def.ctor.prototype);
@@ -3039,9 +2673,6 @@
     return null;
   }
 
-  // Document : Node, with the construction/lookup methods.
-  // `new Document()` mints an XML document (DOM: the constructor's document is
-  // "XML", which is what makes `createCDATASection` legal on it).
   function Document() {
     if (!(this instanceof Document)) {
       throw new TypeError("Constructor Document requires 'new'");
@@ -3106,7 +2737,6 @@
   });
   var documentCollectionFactories = Object.create(null);
   function registerDocumentCollections(doc) {
-    // Even a borrowed getter creates each collection in its document's realm.
     var collections;
     privateSet(documentCollectionGetters, doc, function(name) {
       if (!collections) collections = domObjectCreate(null);
@@ -3144,8 +2774,6 @@
       return (name === 'a' || name === 'area') && __getAttributeNS(nodeRef, '', 'href') !== null;
     });
   });
-  // Only the browsing-context document uses the session's script-visible cookies.
-  // A detached document reads an empty string and ignores writes.
   Object.defineProperty(Document.prototype, 'cookie', {
     get: function() {
       var platform = documentPlatformFor(this);
@@ -3160,8 +2788,6 @@
   });
   Document.prototype.createElement = function(tag, options) {
     tag = String(tag); validateElementName(tag);
-    // Only an HTML document folds the name, and only over ASCII: an XML document
-    // keeps the case it was given.
     var metadata = privateGet(documentMetadata, this);
     var isHtml = !!(metadata && metadata.isHtml);
     if (isHtml) tag = asciiLower(tag);
@@ -3205,8 +2831,6 @@
     ownerDocuments.set(node, this);
     return node;
   };
-  // XML only: the DOM throws NotSupportedError for an HTML document, and
-  // InvalidCharacterError when the data would close the section.
   Document.prototype.createCDATASection = function(data) {
     if (isHtmlDocument(this)) {
       throw new DOMException("createCDATASection is not available on an HTML document.", "NotSupportedError");
@@ -3237,16 +2861,12 @@
     ownerDocuments.set(node, this);
     return node;
   };
-  // Range and Selection entry points. `createRange` mints a live range already
-  // collapsed at (document, 0); `getSelection` hands back the one Selection.
   Document.prototype.createRange = function() {
     var range = new Range();
     setBothBP(range, this, 0, this, 0);
     return range;
   };
   Document.prototype.getSelection = function() { return getSelection(); };
-  // `importNode` is a clone whose node document is *this* one, so an element that
-  // came from an XML document uppercases its `tagName` the moment it lands here.
   Document.prototype.importNode = function(node, deep) {
     if (!node || node.nodeType === undefined) {
       throw new TypeError('importNode requires a node');
@@ -3265,8 +2885,6 @@
     }
     var move = prepareNodeMove(this, node);
     move.newDoc = this;
-    // `prepareNodeMove` only snapshots for a move it already sees as crossing
-    // documents; overriding the destination here can make it one.
     if (!move.snapshot && move.oldDoc !== move.newDoc) move.snapshot = snapshotMovedNodes(node);
     var attrElement = node.nodeType === 2 && attrOwner(node);
     if (attrElement) removeAttrNode(attrElement, node);
@@ -3282,12 +2900,6 @@
     }
     return node;
   };
-  // Legacy event construction (DOM §dom-document-createevent). Every accepted
-  // interface alias ("Event"/"Events"/"HTMLEvents"/"UIEvent"/"MouseEvent"/…)
-  // yields a base Event with the **initialized flag unset** — dispatchEvent
-  // throws InvalidStateError until initEvent() runs. An unrecognized interface
-  // is a NotSupportedError. (We don't model per-interface event subclasses yet;
-  // the base Event satisfies the harness's createEvent+initEvent pattern.)
   Document.prototype.createEvent = function(iface) {
     var name = String(iface).toLowerCase();
     var known = {
@@ -3302,7 +2914,7 @@
       throw new DOMException("createEvent: unsupported interface '" + iface + "'.", "NotSupportedError");
     }
     var e = new Event('');
-    e.__initialized = false; // must call initEvent() before dispatch
+    e.__initialized = false;
     return e;
   };
   var nativeElementFromPoint = globalThis.__geomElementFromPoint;
@@ -3494,9 +3106,7 @@
     }
     return new XPathResult(actual, parsed, xpathContextInfo(context).doc);
   };
-  // Document takes the ParentNode mixin here, once its prototype exists.
   installMixin(Document.prototype, parentNodeMixin);
-  // DocumentFragment is a query scope too (ParentNode mixin).
   DocumentFragment.prototype.querySelector = querySelector;
   DocumentFragment.prototype.querySelectorAll = querySelectorAll;
   DocumentFragment.prototype.getElementById = function(id) { return wrapNode(__getElementById(this.__ref, String(id))); };
@@ -3518,8 +3128,6 @@
   Object.defineProperty(Document.prototype, 'head', {
     configurable: true, get: function() { return wrapNode(__documentHead(this.__ref)); }
   });
-  // DOMImplementation: hasFeature (always true, per spec), plus createDocument /
-  // createHTMLDocument / createDocumentType building fresh detached documents.
   Object.defineProperty(Document.prototype, 'implementation', {
     configurable: true,
     get: function() {
@@ -3608,7 +3216,6 @@
   Object.defineProperty(Document.prototype, 'compatMode', {
     configurable: true, get: function() { return __documentCompatMode(this.__ref); }
   });
-  // The live parser drives the active document. Detached documents start complete.
   Object.defineProperty(Document.prototype, 'readyState', {
     configurable: true, get: function() {
       var platform = documentPlatformFor(this);
@@ -3619,8 +3226,6 @@
   globalThis.Node = Node;
   globalThis.Element = Element;
   globalThis.Document = Document;
-  // `htmlConstructor` is the IDL's [HTMLConstructor]. Without it (e.g.
-  // HTMLUnknownElement) the interface object is never constructible.
   function makeHtmlInterfaceConstructor(name, htmlConstructor) {
     var Ctor = function() {
       if (htmlElementConstructionStack.length) {
@@ -3653,8 +3258,6 @@
       setTimeout(function() { control.dispatchEvent(new Event('select', { bubbles: true })); }, 0);
     }
   }
-  // All native validation entry points and branding operations are captured
-  // before authors run. Public RegExp and validity objects are never authority.
   var nativeValidityGet = globalThis.__formControlValidityGet;
   var nativeQueueValidationReport = globalThis.__queueValidationReport;
   var nativeControlGet = globalThis.__formControlGet;
@@ -3723,7 +3326,6 @@
     return applyDOMBrand(creator, undefined, [control]);
   }
   function fireInvalidLocal(control) {
-    // UA construction bypasses page constructors and inherited property setters.
     var event = domObjectCreate(userAgentEventPrototype);
     var fields = { __proto__: null, type: 'invalid', bubbles: false,
       cancelable: true, composed: false, defaultPrevented: false, __canceled: false,
@@ -3899,7 +3501,6 @@
       function validateForm(form, report) {
         checkForm(form);
         var controls = nativeControlList(form, 'form'), invalid = [], unhandled = [];
-        // Snapshot all invalid candidates before listeners can mutate the form.
         for (var i = 0; i < controls.length; i++) {
           if (invalidControl(controls[i])) {
             var ref = applyDOMBrand(gcWeakMapGet, formRefs, [controls[i]]);
@@ -4044,8 +3645,6 @@
         return canvas2dBridge.getContext(this, options);
       }
       if (canvas2dBridge.has && canvas2dBridge.has(this)) return null;
-      // `experimental-webgl` is the legacy alias retained by most browsers for
-      // the WebGL 1.0 context; the conformance tests use both spellings.
       if (t !== 'webgl' && t !== 'experimental-webgl' && t !== 'webgl2') return null;
       var profile = t === 'webgl2' ? 2 : 1;
       if (this.__webglContext)
@@ -4058,14 +3657,7 @@
       var context = create(w, h, profile, options);
       if (context === null) return null;
       this.__webglContext = context;
-      // WebGL helpers use the standard back-reference for drawing-buffer
-      // dimensions and context classification. Keep it on the context rather
-      // than making the runtime API know about DOM wrapper identity.
       if (webglCanvasBridge.bind) webglCanvasBridge.bind(context, this);
-      // Tell the host this canvas now owns a drawing context. The context's
-      // registry index is meaningful only in this host, so the adoption
-      // boundary must be able to refuse this element specifically rather than
-      // refusing every canvas by name.
       __noteCanvasContext(this.__ref);
       if (this.__webglContext._externalTextureKey) {
         setContentAttribute(this, 'data-genet-external-texture-key', this.__webglContext._externalTextureKey);
@@ -4077,8 +3669,6 @@
 
   function exposedOnWindow(def) {
     var e = def.exposed || [];
-    // An interface with no [Exposed] in the source IDL is treated as exposed;
-    // the generator only emits Window-side definitions.
     if (!e.length) return true;
     return e.indexOf('Window') !== -1;
   }
@@ -4091,8 +3681,6 @@
     } catch (_) {}
   }
 
-  // [LegacyFactoryFunction]: `new Image(w, h)` and kin build the element the
-  // interface's tag names select, then apply the documented argument mapping.
   function installNamedConstructor(alias, Ctor, tag) {
     var F = function(a, b, c, d) {
       var el = document.createElement(tag);
@@ -4151,10 +3739,6 @@
     try { delete globalThis.__genetHtmlInterfaceTable; } catch (_) {}
   }
 
-  // DOM / CSSOM interfaces the generator read from dom.idl and cssom.idl. Only
-  // the shape is installed, and only where the bootstrap has not already
-  // defined the name: an interface object with the right prototype chain and
-  // class string, no members. Never replaces a working implementation.
   function installShapeInterfaces() {
     var table = globalThis.__genetShapeInterfaceTable || [];
     for (var i = 0; i < table.length; i++) {
@@ -4184,20 +3768,10 @@
     }
     try { delete globalThis.__genetShapeInterfaceTable; } catch (_) {}
   }
-  // (Text / Comment / CharacterData exposed above, with their prototype chain.)
 
 
-  // ── MutationObserver ───────────────────────────────────────────────────────
-  //
-  // The second consumer of the arena's mutation point. The registry, the option
-  // validation, the interested-observer walk and the "notify mutation
-  // observers" microtask live here; the arena records only what JS cannot
-  // re-derive after the fact — the siblings either side of a removal, an
-  // attribute's or a character-data node's old value, and the target's ancestor
-  // chain at mutation time — and `__moTake` drains that record. Livery's
-  // `DomMutation` stream is never touched by any of this.
   var moLocalRegistrations = new WeakSet();
-  var moRegisteredIds = Object.create(null);   // raw node id -> registration count
+  var moRegisteredIds = Object.create(null);
   var moRegistrationCount = 0;
   var moActive = false;
   var moNotifySet = [];
@@ -4224,8 +3798,6 @@
     if (reg.observer.__nodes.indexOf(node) < 0) reg.observer.__nodes.push(node);
   }
 
-  // Drop this node's registrations matching `pred`, keeping the id census and
-  // the active switch in step.
   function moRemoveRegs(node, pred) {
     var regs = node.__moRegs;
     if (!regs || !regs.length) return;
@@ -4261,9 +3833,6 @@
     return out;
   }
 
-  // A raw arena id to its canonical wrapper, in whichever same-origin arena
-  // actually holds the node. The bare `__reflectNode` resolves only in the
-  // calling realm's own store.
   function nodeByRawId(id) {
     return id ? wrapNode(domAgentDispatch ? domAgentDispatch('recordNode', id) : __reflectNode(id)) : null;
   }
@@ -4304,8 +3873,6 @@
     return r;
   }
 
-  // DOM "queue a mutation record", walking the target's inclusive ancestors as
-  // they stood when the mutation happened.
   function moQueueRecord(type, targetId, chainCsv, fields, oldValue) {
     var chain = chainCsv ? chainCsv.split(',') : [];
     var interested = [];
@@ -4344,8 +3911,6 @@
     }
   }
 
-  // A removed subtree keeps its ancestors' subtree observers until the next
-  // delivery ("transient registered observer").
   function moAddTransient(removed, chainCsv) {
     if (!removed.length) return;
     var chain = chainCsv ? chainCsv.split(',') : [];
@@ -4378,10 +3943,6 @@
     }
   }
 
-  // Drain the arena's record and attribute it to the observers registered now.
-  // Called at the head of each microtask checkpoint and at every entry point
-  // that can change the registry (`observe`, `takeRecords`, `disconnect`), so
-  // "now" is always the registry as it stood when the mutation happened.
   function moFlush() {
     if (domAgentDispatch) return domAgentDispatch('moFlush');
     if (moActive) moRecords(__moTake());
@@ -4420,8 +3981,6 @@
     Promise.resolve().then(moNotify);
   }
 
-  // HTML "notify mutation observers": one compound microtask, observers in the
-  // order their first record was queued.
   function moNotify() {
     moNotifyQueued = false;
     moFlush();
@@ -4439,13 +3998,9 @@
         if (typeof globalThis.reportError === 'function') globalThis.reportError(e);
       }
     }
-    // A callback that mutated the DOM queues its own delivery, still inside
-    // this checkpoint's microtask drain.
     moFlush();
   }
 
-  // Drop this observer's transient registrations — all of them, or only those
-  // sourced from one registration when `source` is given.
   function moDropTransients(observer, source) {
     var nodes = observer.__nodes.slice();
     for (var i = 0; i < nodes.length; i++) {
@@ -4495,8 +4050,6 @@
       characterDataOldValue: !!src.characterDataOldValue,
       attributeFilter: src.attributeFilter
     };
-    // Spec defaulting: an attribute/character-data qualifier implies its flag
-    // unless the caller stated the flag itself.
     if (('attributeOldValue' in src || 'attributeFilter' in src) && !('attributes' in src)) {
       o.attributes = true;
     }
@@ -4522,7 +4075,6 @@
     if (!o.childList && !o.attributes && !o.characterData) {
       throw new TypeError('MutationObserver.observe: childList, attributes or characterData is required');
     }
-    // Mutations from before this registration are not ours.
     moFlush();
     var regs = target.__moRegs || [];
     var existing = null;
@@ -4560,17 +4112,7 @@
   setClassString(MutationRecord.prototype, 'MutationRecord');
   globalThis.MutationObserver = MutationObserver;
 
-  // Every DOM mutation the bootstrap performs goes through one of these, so
-  // this is where the arena's record is attributed: at mutation time, which is
-  // when the spec queues a mutation record and schedules the notify microtask.
-  // Neither backend allows interposing on the natives themselves (Nova's
-  // globals are non-writable), so the funnel is these twelve call sites.
   var moGroupDepth = 0;
-  // Every DOM mutation funnels through here, so it is also where `slotchange`
-  // is delivered: the arena has already decided which slots moved, and this
-  // drains that list. Guarded on there being any shadow root at all, so a
-  // document with none pays one native call that returns the empty string
-  // — and only outside a coalescing group, so `replaceChild` fires once.
   function moAfterMutation(target) {
     if (hostFocusedRef) currentFocus();
     var name = nativeBodyLoadLocalName(target);
@@ -4596,10 +4138,6 @@
     else if (!moGroupDepth) __moGroup('0');
     if (!moGroupDepth) moAfterMutation(parent.__ref);
   }
-  // The same call sites carry the DOM's live-range steps: `rangeWillRemove`
-  // before the tree moves (it needs the child index and the pre-mutation
-  // boundaries), `rangeDidInsert` after (the index the node lands at is the
-  // reference child's old index).
   function moAppendChild(p, c) {
     rangeWillRemove(wrapNode(c)); discardFrameSubtree(wrapNode(c), true); __appendChild(p, c);
     rangeDidInsert(wrapNode(c)); moAfterMutation(p); syncFrameSubtree(wrapNode(c));
@@ -4608,14 +4146,10 @@
     rangeWillRemove(wrapNode(n)); discardFrameSubtree(wrapNode(n), true); __insertBefore(p, n, r);
     rangeDidInsert(wrapNode(n)); moAfterMutation(p); syncFrameSubtree(wrapNode(n));
   }
-  // `moveBefore` is the one mutation that does not destroy a nested browsing
-  // context, which is the whole point of the method -- so no discard here.
   function moMoveBefore(p, n, r) {
     rangeWillRemove(wrapNode(n)); __moveBefore(p, n, r);
     rangeDidInsert(wrapNode(n)); moAfterMutation(p);
   }
-  // Parsed response nodes have no owner record from Document.createElement.
-  // Keep their response document when a parsed subtree leaves the document.
   function rememberResponseOwner(parent, child) {
     var doc = nodeDocumentForBase(parent, privateGet(nodeBaseReaders, parent));
     if (responseDocumentURL(doc) === undefined) return;
@@ -4674,20 +4208,12 @@
     syncFrameSubtree(wrapNode(n)); refreshFramesAfterRemoval();
   }
 
-  // HTML's iframe removing steps: a nested browsing context is destroyed when
-  // its element leaves a connected tree, and a *fresh* one is created when the
-  // element is inserted again -- including when the two happen back to back, as
-  // in `appendChild` of a frame that is already in a document. `includeSelf` is
-  // false for the replace-all mutations, where the node keeps its own context
-  // and only its descendants' contexts go.
   var framesWereDiscarded = false;
   function discardFrameSubtree(node, includeSelf) {
     framesWereDiscarded = false;
     if (!node || typeof __discardFrame !== 'function' || !node.isConnected) return;
     var type = node.nodeType;
     if (type !== 1 && type !== 9 && type !== 11) return;
-    // Cheap guard first: a document with no nested contexts at all must not pay
-    // a subtree query, nor a named-property refresh, on every removal.
     if (typeof __liveFrameCount !== 'function' || __liveFrameCount() === 0) return;
     if (includeSelf && node.localName === 'iframe') {
       __discardFrame(node.__ref); framesWereDiscarded = true; return;
@@ -4697,18 +4223,10 @@
     for (var i = 0; i < frames.length; i++) __discardFrame(frames[i].__ref);
     framesWereDiscarded = frames.length > 0;
   }
-  // A destroyed context must stop answering at its old `window[i]` index and
-  // stop being counted by `window.length`; the named-property refresh is what
-  // takes those accessors back out. Only a removal that actually destroyed one
-  // pays for it.
   function refreshFramesAfterRemoval() {
     if (framesWereDiscarded) { framesWereDiscarded = false; __refreshNamedProperties(); }
   }
 
-  // HTML's iframe `src` attribute-change steps: a connected `<iframe>` that
-  // already holds a nested browsing context *navigates* it rather than getting
-  // a fresh one, which is what keeps `contentWindow` the same object across a
-  // `src` assignment. A frame that has no context yet is handled by insertion.
   function frameSourceChanged(el, name, oldValue, newValue) {
     if (name !== 'src' || oldValue === newValue) return;
     if (el.localName !== 'iframe' || !el.isConnected) return;
@@ -4725,32 +4243,8 @@
   }
   globalThis.__frameElementById = function(raw) { return wrapNode(__reflectNode(String(raw))); };
 
-  // The runtime calls this at the head of every microtask checkpoint while any
-  // observer is registered, which is what turns the arena's pending record into
-  // queued records and schedules the notify microtask the checkpoint then runs.
   globalThis.__moPump = function() { moFlush(); };
 
-  // ── Range, StaticRange and Selection ───────────────────────────────────────
-  //
-  // DOM §5 boundary points over the scripted arena, plus the Selection API's
-  // single live range. Every live range registers here, and the bootstrap's own
-  // mutation funnel (the `mo*` wrappers above) runs the spec's removing,
-  // inserting, replace-data and split steps against the registry. The arena's
-  // observer record is deliberately not the driver: those steps need the child
-  // index and the boundary offsets as they stood *before* the mutation, which
-  // only the call site still holds.
-  //
-  // A registration is a WeakRef where the backend has one, so a test that mints
-  // thousands of ranges does not make every later mutation linear in all of
-  // them for the realm's life; `eachLiveRange` compacts as it walks.
-  // Boundaries are indexed by the node they sit in, not held in one flat list:
-  // an editing test mints thousands of ranges, and a per-mutation walk over all
-  // of them is quadratic (the first measurement of this lane hung eight
-  // `editing/run/*` files that had merely failed before). Each boundary owns one
-  // index entry `[ref, which, resolved]` — `which` 0 for the start, 1 for the
-  // end — and the range keeps a handle to its own entries, so retiring one is
-  // O(1). A removal still walks the removed subtree, but that cost is the
-  // tree's, not the range population's.
   var rangeIndex = Object.create(null);
   var liveRangeCount = 0;
   var haveWeakRef = typeof WeakRef === 'function';
@@ -4784,9 +4278,6 @@
     setEndBP(range, ec, eo);
   }
 
-  // The live boundaries in `node`, with dead entries swept out. Resolve into
-  // temporary copies only: storing the Range back in the persistent index
-  // would turn its weak registration into a permanent strong root.
   function boundariesAt(node) {
     if (!liveRangeCount) return null;
     var key = __nodeRawId(node.__ref);
@@ -4798,7 +4289,6 @@
       if (!entry[0]) continue;
       var range = haveWeakRef ? entry[0].deref() : entry[0];
       if (!range) { entry[0] = null; continue; }
-      // Preserve the original entry identity for __se/__ee retirement.
       kept.push(entry);
       live.push([entry[0], entry[1], range]);
     }
@@ -4807,7 +4297,6 @@
     return live;
   }
 
-  // DOM "length of a node".
   function nodeLengthOf(node) {
     var t = node.nodeType;
     if (t === 2 || t === 10) return 0;
@@ -4828,9 +4317,6 @@
 
   function rootOf(node) { return node.getRootNode(); }
 
-  // DOM "position of boundary point A relative to boundary point B":
-  // -1 before, 0 equal, 1 after. Callers compare roots first; a disconnected
-  // pair reports 0 rather than recursing.
   function bpPosition(an, ao, bn, bo) {
     if (an === bn) return ao < bo ? -1 : ao > bo ? 1 : 0;
     var pos = an.compareDocumentPosition(bn);
@@ -4844,9 +4330,6 @@
     return -1;
   }
 
-  // ---- live range updating, run from the bootstrap's mutation funnel --------
-
-  // Move every boundary inside `root`'s subtree onto (parent, index).
   function moveBoundariesUnder(root, parent, index) {
     var stack = [root];
     while (stack.length) {
@@ -4864,7 +4347,6 @@
     }
   }
 
-  // DOM "removing steps", run before `node` leaves its parent.
   function rangeWillRemove(node) {
     if (domAgentDispatch) return domAgentDispatch('rangeRemove', node);
     return rangeWillRemoveLocal(node);
@@ -4884,9 +4366,6 @@
     }
   }
 
-  // DOM "insertion steps", run after `node` has taken its place. The index the
-  // node now occupies is the reference child's index before the insertion,
-  // which is what the spec compares offsets against.
   function rangeDidInsert(node) {
     if (domAgentDispatch) return domAgentDispatch('rangeInsert', node);
     return rangeDidInsertLocal(node);
@@ -4905,9 +4384,6 @@
     }
   }
 
-  // DOM "replace all", which removes every child in tree order. Sequentially
-  // that leaves any boundary inside the parent at offset 0, and any boundary
-  // inside a removed subtree at (parent, 0).
   function rangeWillReplaceAll(parent) {
     if (domAgentDispatch) return domAgentDispatch('rangeReplace', parent);
     return rangeWillReplaceAllLocal(parent);
@@ -4926,9 +4402,6 @@
     }
   }
 
-  // CharacterData "replace data" (DOM §4.10) with its live-range steps. Every
-  // character-data mutator funnels here so the range steps see a real
-  // (offset, count, data) rather than a whole new string.
   function cdReplaceData(node, offset, count, data) {
     var current = node.data;
     var length = current.length;
@@ -4977,8 +4450,6 @@
     transfer(sibling.parentNode, siblingIndex);
   }
 
-  // DOM "split a Text node" range steps, run after the new node is in place and
-  // before the original's data is truncated.
   function rangeDidSplit(node, newNode, offset) {
     if (domAgentDispatch) return domAgentDispatch('rangeSplit', node, newNode, offset);
     return rangeDidSplitLocal(node, newNode, offset);
@@ -5011,8 +4482,6 @@
       }
     }
   }
-
-  // ---- AbstractRange / StaticRange ------------------------------------------
 
   function AbstractRange() { throw new TypeError('Illegal constructor'); }
   AbstractRange.prototype = Object.create(Object.prototype);
@@ -5048,7 +4517,6 @@
     if (init === null || (typeof init !== 'object' && typeof init !== 'function')) {
       throw new TypeError('StaticRange: init is not a StaticRangeInit');
     }
-    // Web IDL reads and converts the required dictionary members in name order.
     var ec = init.endContainer;
     if (!privateSetHas(domNodes, ec)) throw new TypeError('StaticRange: endContainer must be a Node');
     var eo = init.endOffset;
@@ -5077,8 +4545,6 @@
   defineBoundaryAccessors(StaticRange.prototype);
   setClassString(StaticRange.prototype, 'StaticRange');
   globalThis.StaticRange = StaticRange;
-
-  // ---- Range ----------------------------------------------------------------
 
   function Range() {
     if (!(this instanceof Range)) {
@@ -5115,8 +4581,6 @@
     }
   }
 
-  // DOM "set the start" / "set the end": the other boundary collapses onto the
-  // new one when they end up in different trees or out of order.
   function rangeSetStart(range, node, offset) {
     checkBoundary(node, offset);
     if (rootOf(node) !== rootOf(range.__ec) || bpPosition(node, offset, range.__ec, range.__eo) === 1) {
@@ -5256,9 +4720,6 @@
   };
   Range.prototype.detach = function() {};
 
-  // A node is *contained* in a range when both its boundaries lie strictly
-  // inside it; *partially contained* when it is an inclusive ancestor of
-  // exactly one of the range's two nodes.
   function rangeContains(range, node) {
     if (rootOf(node) !== rootOf(range.__sc)) return false;
     return bpPosition(node, 0, range.__sc, range.__so) === 1 &&
@@ -5270,8 +4731,6 @@
     return (a && !b) || (b && !a);
   }
 
-  // Appending a fragment now moves its children (the DOM's insertion steps), so
-  // the Range algorithms that "append a fragment" are one `appendChild`.
   function appendFragmentChildren(target, fragment) {
     target.appendChild(fragment);
   }
@@ -5322,8 +4781,6 @@
     selectionMayHaveChanged(this);
   };
 
-  // DOM "extract" (extractContents) and "clone the contents" share their shape;
-  // `extract` additionally removes what it took.
   function rangeExtractOrClone(range, extract) {
     var fragment = document.createDocumentFragment();
     var sn = range.__sc, so = range.__so, en = range.__ec, eo = range.__eo;
@@ -5459,7 +4916,6 @@
     this.selectNode(newParent);
   };
 
-  // Every Text node the range covers, in tree order.
   function rangeText(range) {
     var sn = range.__sc, so = range.__so, en = range.__ec, eo = range.__eo;
     if (sn === en && sn.nodeType === 3) return sn.substringData(so, eo - so);
@@ -5480,9 +4936,6 @@
   }
   Range.prototype.toString = function() { return rangeText(this); };
 
-  // The fragment parser, borrowed from the element the range starts in: the
-  // context element's `innerHTML` runs the same parser, and the children move
-  // into a fragment afterwards.
   Range.prototype.createContextualFragment = function(html) {
     var context = this.__sc;
     if (context.nodeType !== 1) context = context.parentNode || document.body || document.documentElement;
@@ -5495,12 +4948,6 @@
     return fragment;
   };
 
-  // ---- geometry --------------------------------------------------------------
-  //
-  // `__rangeRects` asks the host's selection seam for viewport rectangles over
-  // the laid-out document. No layout bound (or a range that resolves to no
-  // shaped text) yields an empty list, which is what the spec asks of a range
-  // in a document with no box tree.
   function rangeRectList(range) {
     var out = [];
     if (typeof __rangeRects !== 'function') return out;
@@ -5535,12 +4982,6 @@
     return new DOMRect(left, top, right - left, bottom - top);
   };
 
-  // ---- element geometry (CSSOM View) -----------------------------------------
-  //
-  // The host's geometry seam answers; this is only marshalling and the
-  // attribute shapes the spec asks for. No layout bound means no box: empty
-  // rect lists and zero metrics, which is also what a `display: none` element
-  // reads in a real engine.
   var GEOM = { clientTop: 0, clientLeft: 1, clientWidth: 2, clientHeight: 3,
                scrollLeft: 4, scrollTop: 5, scrollWidth: 6, scrollHeight: 7,
                offsetTop: 8, offsetLeft: 9, offsetWidth: 10, offsetHeight: 11 };
@@ -5649,12 +5090,6 @@
   setClassString(Range.prototype, 'Range');
   globalThis.Range = Range;
 
-  // ---- Selection -------------------------------------------------------------
-  //
-  // One source of truth: the Selection's single live `Range` is it. The visual
-  // selection Livery paints is a *projection* pushed through `__selectionVisual`
-  // whenever that range changes, never a second authority; a host-side pointer
-  // gesture reaches script through the same seam in the other direction.
   var selectionRange = null;
   var selectionDirection = 'none';
   var selectionChangeQueued = false;
@@ -5671,8 +5106,6 @@
                       selectionRange.__ec.__ref, selectionRange.__eo >>> 0);
   }
 
-  // Called by every boundary mutator. A range that is not the selection's own
-  // is not a selection change; the check is one identity comparison.
   function selectionMayHaveChanged(range) {
     if (range !== selectionRange) return;
     selectionProject();
@@ -5876,8 +5309,6 @@
       endContainer: selectionRange.__ec, endOffset: selectionRange.__eo
     })];
   };
-  // `modify` needs shaped-text granularity the script tier does not own; it is
-  // a no-op rather than a throw so a caller's feature test still succeeds.
   Selection.prototype.modify = function() {};
   Selection.prototype.toString = function() {
     return selectionRange ? rangeText(selectionRange) : '';
@@ -5892,9 +5323,6 @@
   globalThis.getSelection = getSelection;
   if (globalThis.window) { globalThis.window.getSelection = getSelection; }
 
-  // The host's pointer gesture, arriving as the same boundary points the script
-  // side would have set. This is the projection running the other way, and it
-  // is the only writer of the selection that is not script.
   globalThis.__selectionFromHost = function(scRef, so, ecRef, eo) {
     if (scRef === undefined || scRef === null) { selectionSet(null, 'none'); return; }
     var range = new Range();
@@ -5945,8 +5373,6 @@
   setClassString(NodeList.prototype, 'NodeList');
   Object.defineProperty(globalThis, 'NodeList', { configurable: true, writable: true, value: NodeList });
 
-  // Snapshot indices are ordinary data properties. Only mutations need the
-  // indexed platform-object rules; reads and property lookup go straight through.
   var staticNodeListMutations = {
     __proto__: null,
     defineProperty: function(target, key, descriptor) {
@@ -6031,7 +5457,6 @@
   installShapeInterfaces();
   installTraversal();
 
-  // Collection proxies re-read their backing query on each access.
   function isArrayIndex(k) {
     if (typeof k !== 'string') return false;
     var index = k >>> 0;
@@ -6163,7 +5588,6 @@
       });
       return items;
     }
-    // The arrow target supplies [[Call]] without [[Construct]].
     var target = nameOrIndex => htmlAllItem(getItems, nameOrIndex);
     delete target.length;
     delete target.name;
@@ -6231,7 +5655,6 @@
     privateSet(lists, owner, list);
     return list;
   }
-  // Raw (real Array) child nodes — internal, for collection backing and filtering.
   function rawChildNodes(node) {
     var n = +__childNodesCount(node.__ref);
     var out = [];
@@ -6239,9 +5662,6 @@
     return out;
   }
 
-  // DOMTokenList: a real iterable, branded object over a whitespace-separated
-  // attribute (class, rel). Prototype carries the methods; a Proxy adds indexed
-  // access + ownKeys (the exotic index machinery, same Proxy route as collections).
   function DOMTokenList() {}
   DOMTokenList.prototype._toks = function() {
     var c = this.__el.getAttribute(this.__attr);
@@ -6258,8 +5678,6 @@
   });
   DOMTokenList.prototype.item = function(i) { var t = this._toks(); i = i >>> 0; return i < t.length ? t[i] : null; };
   DOMTokenList.prototype.contains = function(tok) { return this._toks().indexOf(String(tok)) !== -1; };
-  // Every token is validated before anything is written, so a bad token in a
-  // multi-token call leaves the attribute — and the mutation record — untouched.
   var TOKEN_WHITESPACE = String.fromCharCode(32, 9, 10, 12, 13);
   function tokenHasWhitespace(tok) {
     for (var i = 0; i < tok.length; i++) {
@@ -6328,15 +5746,10 @@
     });
   }
 
-  // dataset: a DOMStringMap named-property exotic. IDL key `fooBar` maps to the
-  // content attribute `data-foo-bar` and back. A Proxy intercepts get/set/has/
-  // delete/ownKeys over the element's data-* attributes.
   function datasetToContent(k) {
-    // camelCase -> data-kebab; an uppercase becomes -lowercase.
     return 'data-' + k.replace(/[A-Z]/g, function(c) { return '-' + c.toLowerCase(); });
   }
   function datasetToIdl(name) {
-    // data-foo-bar -> fooBar; -x becomes X.
     return name.slice(5).replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
   }
   function makeDataset(el) {
@@ -6377,19 +5790,12 @@
     });
   }
 
-  // Reflected IDL attribute accessors on Element.prototype (Lever 1). Driven by a
-  // table of [idlName, attr, kind]; kinds: s=DOMString, tc=textContent, b=boolean, e=enumerated
-  // (approximate: lowercased pass-through, '' default — keyword canonicalization
-  // deferred), l=long, t=tokenlist (a DOMTokenList over the attribute), u=url
-  // (resolved against the document base URL via `__resolve_url`). All over the
-  // existing get/set/has/toggle/removeAttribute.
   function installReflectedAttributes(proto, attrs) {
     function parseHtmlLong(s) {
       if (s === null || s === undefined) return null;
       var m = /^[ \t\n\f\r]*([+-]?[0-9]+)/.exec(String(s));
       if (!m) return null;
       var value = parseInt(m[1], 10);
-      // An HTML integer has a single zero, even if its source has a minus sign.
       return value === 0 ? 0 : value;
     }
     function parseHtmlUnsignedLong(s) {
@@ -6399,8 +5805,6 @@
     }
     function parseHtmlDouble(s) {
       if (s === null || s === undefined) return null;
-      // HTML permits a numeric prefix, including a trailing decimal point and
-      // an incomplete exponent (which is ignored), and only ASCII whitespace.
       var m = /^[ \t\n\f\r]*([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)/.exec(String(s));
       if (!m) return null;
       var n = +m[1];
@@ -6431,9 +5835,6 @@
       return Math.floor(v) >>> 0;
     }
     function def(idl, kind, attr, keywords, miss, invalid, range, readonly) {
-      // Reflected HTML content-attribute names are lowercase (tabIndex ->
-      // tabindex); this also keeps get/set consistent with HTML setAttribute,
-      // which lowercases. Explicit names passed in are already lowercase.
       attr = (attr || idl).toLowerCase();
       var desc = { configurable: true, enumerable: true };
       if (kind === 'fv' || kind === 'fc') {
@@ -6457,11 +5858,6 @@
         desc.get = function() { return this.hasAttribute(attr); };
         desc.set = function(v) { this.toggleAttribute(attr, !!v); };
       } else if (kind === 'e') {
-        // Enumerated: canonicalize the stored token (ASCII case-insensitive) against
-        // the allowed keyword set; unknown/absent returns the missing-value default
-        // (`miss`, default ""). This is the limited-enum-with-"" case, which covers
-        // most reflected enums. An explicit invalid default selects the HTML
-        // enum path with ASCII matching and DOMString conversion.
         var kw = keywords || [];
         var missing = miss || '';
         var htmlEnum = invalid !== null && invalid !== undefined;
@@ -6515,7 +5911,6 @@
           return n !== null && n > 0 ? n : doubleMissing;
         };
         desc.set = function(v) {
-          // Web IDL double conversion rejects BigInt, Symbol, and non-finite values.
           var n = toDouble(v);
           if (n > 0) setContentAttribute(this, attr, String(n));
         };
@@ -6526,7 +5921,6 @@
           return n === null || n > 2147483647 ? nonnegativeMissing : n;
         };
         desc.set = function(v) {
-          // Unary plus performs Web IDL ToNumber, including rejecting BigInt.
           var n = (+v) | 0;
           if (n < 0) throw new DOMException('Value must be nonnegative', 'IndexSizeError');
           setContentAttribute(this, attr, String(n));
@@ -6557,15 +5951,11 @@
         };
         desc.set = function(v) {
           if (kind === 'ul' && !range) { setContentAttribute(this, attr, String(toUnsignedLong(v))); return; }
-          // Web IDL unsigned long conversion precedes HTML's setter fallback.
           var n = v >>> 0;
           if (kind === 'ul-positive' && n === 0) throw new DOMException('Value must be positive', 'IndexSizeError');
           setContentAttribute(this, attr, String(n > 2147483647 || (kind === 'ul-positive-fallback' && n === 0) ? unsignedMissing : n));
         };
       } else if (kind === 't') {
-        // tokenlist: a DOMTokenList over the content attribute (e.g. relList -> rel).
-        // Every one of these is [SameObject, PutForwards=value] in IDL, so
-        // assigning to the IDL attribute writes the content attribute.
         desc.get = function() { return makeDOMTokenList(this, attr); };
         desc.set = function(v) { setContentAttribute(this, attr, String(v)); };
       } else if (kind === 'form-action') {
@@ -6577,11 +5967,7 @@
         };
         desc.set = function(v) { setContentAttribute(this, attr, toUSVString(v)); };
       } else if (kind === 'u') {
-        // url: reflect the content attribute resolved against the document base URL
-        // (absent -> ""); the raw string is stored on set. `__resolve_url` returns the
-        // input unchanged when it is already absolute or no base URL is set.
         desc.get = function() {
-          // Base href resolves against the current node document's fallback.
           if (attr === 'href' && this.localName === 'base' && this.namespaceURI === XHTML_NS) {
             var href = __getAttributeNS(this.__ref, '', attr) ?? '';
             var fallback = readNodeBase(this, 'fallback');
@@ -6592,8 +5978,6 @@
         };
         desc.set = function(v) { setContentAttribute(this, attr, String(v)); };
       }
-      // A readonly IDL attribute keeps only its getter, except the
-      // PutForwards token lists above, whose setter is the forwarded write.
       if (readonly && kind !== 't') delete desc.set;
       if (desc.get || desc.set) Object.defineProperty(proto, idl, desc);
     }
@@ -6603,9 +5987,6 @@
     }
   }
 
-  // NodeFilter + createTreeWalker / createNodeIterator (Lever 3), pure JS over the
-  // wrapNode tree (firstChild/nextSibling/parentNode). Implements the DOM filter
-  // semantics (whatToShow bitmask + ACCEPT/REJECT/SKIP) and the spec traversal.
   function installTraversal() {
     var NodeFilter = {
       FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3,
@@ -6726,7 +6107,6 @@
       return new TreeWalker(root, whatToShow === undefined ? 0xFFFFFFFF : whatToShow, filter);
     };
 
-    // NodeIterator over document order within root's subtree.
     function following(node, root) {
       if (node.firstChild) return node.firstChild;
       var n = node;
@@ -6780,8 +6160,6 @@
     };
   }
 
-  // The document is a Document instance over the root reflector, registered in the
-  // wrapper cache so wrapNode(rootRef) returns this same object.
   var docRef = __documentRoot();
   var document = Object.create(Document.prototype);
   applyDOMBrand(addDOMNode, domNodes, [document]);
@@ -6793,18 +6171,7 @@
   registerBaseReader(document);
   registerDocumentCollections(document);
   installDocumentLocation(document);
-  // On a Window, `document` is `[LegacyUnforgeable]`: a getter with no setter,
-  // non-configurable and non-deletable. A worker global keeps it a plain property,
-  // which is what lets the worker scope delete it — testharness.js selects its
-  // environment on `'document' in global_scope`, a presence test.
   if (globalThis.window === globalThis) {
-    // Deliberately *not* cleared when the browsing context is destroyed:
-    // `html/browsers/the-window-object/document-attribute.window.js` asserts a
-    // removed frame's window keeps answering with the same document, then
-    // asserts it again a hundred milliseconds later. A Window's `document` is
-    // its document; it is the WindowProxy's [[Window]] that a discard replaces.
-    // [LegacyUnforgeable], so defined on the Window rather than through the
-    // browsing context's WindowProxy. See the note in SELF_WINDOW_BOOTSTRAP.
     var unforgeable = typeof __windowProxyGlobal === 'object' && __windowProxyGlobal
       ? __windowProxyGlobal : globalThis;
     Object.defineProperty(unforgeable, 'document', {
@@ -6816,15 +6183,7 @@
     globalThis.document = document;
   }
 
-  // A snapshot-cloned runtime keeps this JS heap but swaps the Rust host, so
-  // the retained `document` still points at the donor document's root -- any
-  // DOM access through it would hand a foreign NodeId to the fresh host. The
-  // host calls this after a swap; reflectors are canonical per host, so on an
-  // unswapped runtime the root compares identical and this is a no-op.
   globalThis.__rebindDocument = function() {
-    // Snapshot cloning replaces Rust host state but clones these lexical
-    // functions into the new heap. Re-register that heap's private dispatcher,
-    // never a donor E::Value or a publicly exposed hook object.
     if (domRegisterHooks && domRealmHooks) {
       domRegisterHooks(domRealmHooks);
       if (domAgentDispatch) domAgentDispatch('moActive', moRegistrationCount > 0);
@@ -6840,33 +6199,10 @@
     registerBaseReader(document);
   };
 
-  // Refresh the parse-time named-element properties after the host clones a
-  // source document into this live tree. The getter keeps later replacement
-  // of an element with the same id observable without pinning its wrapper.
-  // HTML's complete WindowNamedProperties rules are broader; this retained
-  // lane intentionally covers non-colliding element ids.
-  // Each entry is `{ name, get }`: the accessor this function installed. A
-  // refresh may only remove a name that is *still* that accessor. The setter
-  // below lets script replace a named property with a data property (which is
-  // how HTML's prototype-chain shadowing reads from here); deleting it blindly
-  // on the next refresh would take the script's value back out again — and
-  // since `setHTMLUnsafe` and every `innerHTML` write trigger a refresh, an
-  // `id="test"` element in the document would delete testharness's own `test()`
-  // mid-file and the next `test(...)` call would throw "not a callable
-  // function".
   var installedNamedProperties = [];
-  // How many `window[i]` child-context accessors the last refresh installed.
-  // Indexed access is refreshed alongside the named properties because both
-  // are reads of the document tree and both must be taken back before they are
-  // reinstalled -- a frame removed from the document must stop answering at its
-  // old index, and the count is the only thing that says which indices were
-  // ours to remove.
   var installedFrameIndices = 0;
   globalThis.__refreshNamedProperties = function() {
     syncParsedBodyLoad();
-    // Creating an initial blank context can synchronously run an iframe load
-    // callback. Discover contexts first, then rebuild indices from the live
-    // tree: the callback may have removed a frame or recursively refreshed us.
     var frameElements;
     try { frameElements = document.querySelectorAll('iframe'); } catch (_) { frameElements = []; }
     for (var discoverIndex = 0; discoverIndex < frameElements.length; discoverIndex++) {
@@ -6908,12 +6244,6 @@
           configurable: true,
           enumerable: true,
           get: getter,
-          // HTML puts named properties on Window's prototype chain, so a
-          // script assigning the same name shadows them. Here they are own
-          // accessors, and a getter-only accessor would make that assignment
-          // fail silently -- an `id="test"` element would then shadow
-          // testharness's own `test()`. Replacing self with a data property
-          // reproduces the shadowing.
           set: function(value) {
             Object.defineProperty(globalThis, namedId, {
               configurable: true,
@@ -6928,27 +6258,7 @@
     }
   };
 
-  // Host-facing synthetic-event entry (the input -> event bridge). `wrapNode` is
-  // IIFE-local, so a host eval can't reach it directly; this exposes a minimal
-  // global the host calls with a raw NodeId (e.g. from a hit-test) and an event
-  // type. Returns dispatchEvent's value: false iff preventDefault was called, so
-  // the host knows whether to run the default action (follow the link, etc.).
-  // The GC tick's half of the opaque-root policy, called by
-  // `Runtime::collect_garbage` before it forces a collection.
-  //
-  // `clear` is a comma-separated list of raw node ids that are now **connected**:
-  // the host holds a strong engine root on each, so they must leave whatever
-  // detached group they were in — otherwise an immortal connected wrapper would
-  // hold its old group's array and keep a removed subtree alive forever.
-  //
-  // `spec` is `root=id,id,id;root=id,id`: one clause per detached tree whose
-  // membership changed, listing every member that has a wrapper. Both arguments
-  // are empty in the steady state, so a frame that moves nothing costs one call
-  // and two empty-string tests.
   function gcPolicy(clear, spec) {
-    // Only wrappers that already exist in the canonical cache participate.
-    // Calling wrapNode here could run a custom-element constructor while the
-    // collector is rebuilding private ephemeron bookkeeping.
     function existingWrapper(id) {
       var ref = domAgentDispatch
         ? domAgentDispatch('recordNode', id)
@@ -6982,9 +6292,6 @@
       applyDOMBrand(gcWeakMapSet, wrapperGroups, [w, arr]);
     }
 
-    // These are private Rust-generated primitive strings. Split them with the
-    // captured builtin and null-prototype separators, so separator lookup and
-    // delimiter coercion cannot reach author code.
     var parts, i;
     if (typeof clear === 'string' && clear.length) {
       parts = split(clear, gcCommaSeparator);
@@ -7007,15 +6314,12 @@
     }
   }
 
-  // Host input dispatch: build the event; the registry does the walk.
   globalThis.__dispatchHostEvent = function(rawId, type) {
     var node = wrapNode(__reflectNode(userAgentString(rawId)));
     if (!node) { return false; }
     var ev = new userAgentEventConstructor(userAgentString(type), { bubbles: true, cancelable: true });
     return applyDOMBrand(dispatchNodeEvent, node, [ev]);
   };
-  // Parser-owned external script load failure. Keep the node wrapper and event
-  // constructor in this closure so author globals cannot replace the host path.
   globalThis.__dispatchScriptLoadError = function(rawId) {
     var node = wrapNode(__reflectNode(userAgentString(rawId)));
     if (!node) return false;
@@ -7027,11 +6331,6 @@
     return applyDOMBrand(dispatchNodeEvent, node, [new userAgentEventConstructor('load', { bubbles: false })]);
   };
 
-  // TransitionEvent (css-transitions): an Event carrying `propertyName`,
-  // `elapsedTime`, and `pseudoElement`. Bubbles, not cancelable. Minimal:
-  // backed by the shell Event with the extra fields attached and the instance
-  // reparented onto TransitionEvent.prototype, so `instanceof TransitionEvent`
-  // (what the WPT event tests assert first) and `instanceof Event` both hold.
   globalThis.TransitionEvent = function(type, init) {
     init = init || {};
     var ev = new userAgentEventConstructor(userAgentString(type), {
@@ -7049,9 +6348,6 @@
   });
   var userAgentTransitionEventConstructor = globalThis.TransitionEvent;
 
-  // Host bridge: dispatch a transition* event at a node (from the layout tick's
-  // harvested lifecycle events). `type` is one of transitionrun /
-  // transitionstart / transitionend / transitioncancel.
   globalThis.__dispatchTransition = function(rawId, type, propertyName, elapsedTime) {
     var node = wrapNode(__reflectNode(userAgentString(rawId)));
     if (!node) { return false; }
@@ -7062,27 +6358,10 @@
     return applyDOMBrand(dispatchNodeEvent, node, [ev]);
   };
 
-  // ---- UA-generated input events (touch / wheel) ----
-  //
-  // The passive-listener optimization, and the rule WPT's
-  // `dom/events/non-cancelable-when-passive` pins: a UA-generated touch or wheel
-  // event is cancelable **only if some non-passive listener for its type exists
-  // on the propagation path**. If every listener is passive, nothing can call
-  // preventDefault, so the UA marks the event non-cancelable (and is free to
-  // scroll without consulting script). Only the DOM knows the listener set, so
-  // the decision lives here rather than in the host.
-  //
-  // This applies to the UA input path only. A *script*-dispatched event keeps
-  // whatever `cancelable` its constructor was given, passive listeners or not
-  // (`generic-events-stay-cancelable`).
   function hasNonPassiveListener(node, type) {
     return eventCore.hasNonPassive(node.__ref, type, windowKeyOf(node));
   }
 
-  // Host bridge: dispatch a touch event carrying one touch point. Per Touch
-  // Events, `touches`/`targetTouches` list the points currently on the surface
-  // (empty once the finger lifts), while `changedTouches` always carries the
-  // point this event is about.
   globalThis.__dispatchTouch = function(rawId, type, x, y, identifier) {
     var node = wrapNode(__reflectNode(userAgentString(rawId)));
     if (!node) { return false; }
@@ -7106,9 +6385,6 @@
     return applyDOMBrand(dispatchNodeEvent, node, [ev]);
   };
 
-  // Host bridge: dispatch a wheel input as both the standard `wheel` event and
-  // the legacy `mousewheel` (WPT covers both). Each gets its own cancelable
-  // decision, since the rule is per event type.
   globalThis.__dispatchWheel = function(rawId, x, y, deltaX, deltaY, deltaMode) {
     var node = wrapNode(__reflectNode(userAgentString(rawId)));
     if (!node) { return false; }
@@ -7124,7 +6400,6 @@
         deltaMode: userAgentNumber(deltaMode),
       });
       if (type === 'mousewheel') {
-        // Legacy: wheelDelta is the inverse of deltaY, scaled by 120 per notch.
         ev.wheelDelta = -userAgentNumber(deltaY) * 120;
         ev.wheelDeltaX = -userAgentNumber(deltaX) * 120;
         ev.wheelDeltaY = -userAgentNumber(deltaY) * 120;
@@ -7134,10 +6409,6 @@
     return proceed;
   };
 
-  // AnimationEvent (css-animations): the `@keyframes` twin of TransitionEvent.
-  // Carries `animationName` (the @keyframes rule's name) rather than a property
-  // name, plus `elapsedTime` and `pseudoElement`. Bubbles, not cancelable.
-  // Prototype-chained exactly like TransitionEvent, for `instanceof`.
   globalThis.AnimationEvent = function(type, init) {
     init = init || {};
     var ev = new userAgentEventConstructor(userAgentString(type), {
@@ -7155,9 +6426,6 @@
   });
   var userAgentAnimationEventConstructor = globalThis.AnimationEvent;
 
-  // Host bridge: dispatch an animation* event at a node (from the layout tick's
-  // harvested lifecycle events). `type` is one of animationstart /
-  // animationiteration / animationend / animationcancel.
   globalThis.__dispatchAnimation = function(rawId, type, animationName, elapsedTime) {
     var node = wrapNode(__reflectNode(userAgentString(rawId)));
     if (!node) { return false; }
@@ -7168,15 +6436,8 @@
     return applyDOMBrand(dispatchNodeEvent, node, [ev]);
   };
 
-  // window.matchMedia (css-mediaqueries): a MediaQueryList over the host's
-  // media-query evaluation. `.matches` / `.media` are LIVE (re-evaluated against
-  // the current device on each access). `change` fires (addEventListener /
-  // addListener / onchange) when the host calls
-  // `Runtime::notify_media_features_changed` and the query's result flipped.
-  // Note: a MQL with a change listener is retained for re-evaluation (a small
-  // leak vs a real weak-ref registry); MQLs never listened to are not retained.
   (function() {
-    var live = []; // `fire` closures for MQLs with a change listener / onchange
+    var live = [];
     function evalq(q) { return __matchMedia(q); }
     globalThis.matchMedia = function(query) {
       var q = String(query);
@@ -7214,29 +6475,12 @@
       }
       return mql;
     };
-    // Re-evaluate all listened MediaQueryLists; fire `change` on those that
-    // flipped. The host calls this after any device / preference change.
     globalThis.__reevaluateMediaQueries = function() {
       var snap = live.slice();
       for (var i = 0; i < snap.length; i++) { snap[i](); }
     };
   })();
 
-  // ---- Child browsing contexts on the Window --------------------------------
-  //
-  // `window.frames` *is* the window (HTML): the child browsing contexts are the
-  // window's own indexed properties and `window.length` is how many there are.
-  // So `frames` staying `globalThis` was already right; what was missing is
-  // that `length` always read as `undefined` and `window[0]` never existed.
-  //
-  // The count is taken from the document rather than from a registry, and that
-  // is load-bearing rather than lazy: a nested browsing context exists only for
-  // an `<iframe>` **in the document tree**, and a `<template>`'s contents have
-  // no parent by construction (the Shadow DOM lane's shape), so no walk of the
-  // document reaches them and a templated frame is correctly absent.
-  // `frames` is `window`, read live: it has to answer with the browsing
-  // context's WindowProxy, which is installed after this bootstrap runs.
-  // WebIDL [Replaceable], like `self`.
   Object.defineProperty(globalThis, 'frames', {
     enumerable: true, configurable: true,
     get: function () { return globalThis.window || globalThis; },
@@ -7257,26 +6501,18 @@
     configurable: true,
     enumerable: false,
     get: function() { return childFrameElements().length; },
-    // `[Replaceable]`: assignment shadows with a data property rather than
-    // silently failing on a getter-only accessor.
     set: function(value) {
       Object.defineProperty(globalThis, 'length', {
         configurable: true, enumerable: true, writable: true, value: value
       });
     }
   });
-  // A top-level browsing context has no container element. Every document this
-  // runtime hosts is top-level today — one Runtime per browsing context is the
-  // agreed shape, and the second Runtime is a named residual — so `null` is the
-  // correct answer here rather than a placeholder.
   Object.defineProperty(globalThis, 'frameElement', {
     configurable: true,
     enumerable: false,
     get: function() { return null; }
   });
 
-  // Minimal CustomElementRegistry: define/get/getName/whenDefined/upgrade plus
-  // a first customized-built-ins slice over the HTML interface table.
   (function() {
     function CustomElementRegistry() {}
     var pending = Object.create(null);
@@ -7383,15 +6619,6 @@
     globalThis.customElements = new CustomElementRegistry();
   })();
 
-  // ---- Event-handler IDL attributes (HTML §event-handler-idl-attributes) ----
-  //
-  // `el.onclick = fn`, `window.onload = fn`, `document.body.onload = fn`: a
-  // getter/setter pair per handler name managing a single event listener. The
-  // listener is a stable wrapper registered once (on the first non-null
-  // assignment) that calls the *current* handler value, so reassigning the
-  // handler keeps its listener registration order (per spec, an event handler
-  // interleaves with addEventListener listeners by first-set position).
-  // Activation and body load share private, lazily compiled handler slots.
   var activationSlots = globalThis.__agentTimers.domActivationSlots;
   if (!activationSlots) activationSlots = globalThis.__agentTimers.domActivationSlots =
     { __proto__: null, click: new WeakMap(), submit: new WeakMap(), reset: new WeakMap() };
@@ -7477,7 +6704,6 @@
       return slot.value;
     } catch (error) {
       slot.value = null;
-      // A syntax error clears the value without deactivating the listener.
       if (reportListenerException) reportListenerException(error, undefined, name);
       return null;
     }
@@ -7550,8 +6776,6 @@
         },
       });
     }
-    // WindowEventHandlers reflect from <body>/<frameset> onto the Window; on any
-    // other element (or on the Window itself) they are ordinary node handlers.
     function bodyReflectsToWindow(node) {
       var nm = node.nodeName;
       if (nm === 'BODY' || nm === 'FRAMESET') { return globalThis.window || globalThis; }
@@ -7568,13 +6792,6 @@
       'pointerdown', 'pointerup', 'pointermove', 'pointerover', 'pointerout',
       'pointerenter', 'pointerleave', 'pointercancel', 'gotpointercapture', 'lostpointercapture',
       'keydown', 'keyup', 'keypress',
-      // NB: on* touch handlers (ontouchstart, …) are deliberately omitted. Per
-      // Touch Events, those IDL attributes exist only when "expose legacy touch
-      // event APIs" is true (a touch-capable device); genet is not one, and
-      // `'ontouchstart' in document` gates real WPT branches
-      // (Document-createEvent-touchevent). Touch listeners still work via
-      // addEventListener; only the on* reflection is gated. The TouchEvent
-      // *interface* object stays defined (H8b).
       'wheel',
       'input', 'change', 'beforeinput', 'submit', 'reset', 'select', 'toggle',
       'focusin', 'focusout',
@@ -7592,8 +6809,6 @@
       var type = WINDOW_REFLECTING[j];
       defineHandler(Node.prototype, type, type === 'load' ? loadTarget : bodyReflectsToWindow);
     }
-    // The Window: every handler registers on the global EventTarget seam
-    // (globalThis.addEventListener delegates to it).
     var all = ELEMENT_HANDLERS.concat(WINDOW_REFLECTING);
     for (var k = 0; k < all.length; k++) {
       var name = all[k];
@@ -7601,11 +6816,6 @@
     }
   })();
 
-  // -- DOMParser / XMLSerializer ---------------------------------------------
-  //
-  // `parseFromString` builds a whole new Document in the same arena through the
-  // static tier's parsers: html5ever for `text/html`, xml5ever for the four XML
-  // types. The native result distinguishes parse failure from authored markup.
   var XML_TYPES = {
     'text/xml': 1, 'application/xml': 1,
     'application/xhtml+xml': 1, 'image/svg+xml': 1
@@ -7617,7 +6827,6 @@
     if (doc) setDocumentMetadata(doc, isHtml, type, response);
     return doc;
   }
-  // Fetch captures this during bootstrap to consume the same parse result.
   if (globalThis.window === globalThis) globalThis.__domParseDocumentForFetch = function(source, type, url, lastModified) {
     return parseDocument(source, type, {
       url: url || 'about:blank',
@@ -7635,7 +6844,6 @@
     }
     var doc = parseDocument(source, type);
     if (!doc) {
-      // Parse failure (XML only; the HTML parser never fails).
       var bad = wrapNode(__createDocument());
       setDocumentMetadata(bad, false, type);
       var err = bad.createElementNS('http://www.mozilla.org/newlayout/xml/parsererror.xml', 'parsererror');
@@ -7666,7 +6874,6 @@
     return ' ' + name + '="' + xmlEscape(value, true) + '"';
   }
   function assignXmlPrefix(scope, prefix, ns) {
-    // Moving a changed binding to the end keeps nearest declarations last.
     scope.delete(prefix);
     scope.set(prefix, ns);
   }
@@ -7688,8 +6895,6 @@
     var attrs = attributeRecords(node);
     var localPrefixes = new Set();
     var declaredDefault = null;
-    // Namespace declarations apply to the whole start tag, even when the
-    // attribute using a prefix precedes its declaration in the DOM.
     for (var i = 0; i < attrs.length; i++) {
       var attr = attrs[i];
       attr.value = __getAttributeNS(node.__ref, nsArg(attr.ns), attr.local);
@@ -7746,7 +6951,6 @@
           out += xmlAttribute('xmlns:' + attrPrefix, a.ns);
         }
       } else if (a.local === 'xmlns') {
-        // A null-namespace attribute named xmlns is not a namespace binding.
         continue;
       }
       out += xmlAttribute(attrPrefix ? attrPrefix + ':' + a.local : a.local, a.value);
@@ -7797,24 +7001,11 @@
   };
   setClassString(XMLSerializer.prototype, 'XMLSerializer');
 
-  // ---- Shadow DOM ---------------------------------------------------------
-  //
-  // The arena owns the shadow root, its init dictionary and the slot assignment
-  // table (see genet-scripted-dom/shadow.rs). What lives here is the DOM
-  // surface over them plus the one policy the arena deliberately does not
-  // apply: a **closed** root is invisible to `element.shadowRoot`, but is fully
-  // present to layout, serialization and the reflector-liveness policy, which
-  // all need it regardless of mode.
-
-  // ShadowRoot : DocumentFragment.
   function ShadowRoot() {
     throw new TypeError('Illegal constructor');
   }
   ShadowRoot.prototype = Object.create(DocumentFragment.prototype);
   ShadowRoot.prototype.constructor = ShadowRoot;
-  // The shape-interface installer already minted a `ShadowRoot` stub with the
-  // right class string; replacing the constructor here loses it unless it is
-  // re-stamped, and `Object.prototype.toString.call(root)` is observable.
   setClassString(ShadowRoot.prototype, 'ShadowRoot');
   globalThis.ShadowRoot = ShadowRoot;
 
@@ -7846,8 +7037,6 @@
     configurable: true,
     get: function() { return wrapNode(__shadowHost(this.__ref)); }
   });
-  // A shadow root's `innerHTML` is its own children, like any fragment's; the
-  // scripted arena already serializes a fragment as its children.
   Object.defineProperty(ShadowRoot.prototype, 'innerHTML', {
     configurable: true,
     get: function() { return String(__getInnerHtml(this.__ref)); },
@@ -7860,13 +7049,11 @@
     configurable: true, get: function() { return projectedFocus(privateGet(formRefs, this)); }
   });
 
-  // The shadow root whose tree contains `node`, or null.
   function shadowRootContaining(node) {
     var root = nodeTreeRoot(node);
     return (root && root.nodeType === 11 && __shadowHost(root.__ref) !== null) ? root : null;
   }
 
-  // Element.attachShadow / shadowRoot.
   Element.prototype.attachShadow = function(init) {
     init = init || {};
     var mode = String(init.mode === undefined ? '' : init.mode);
@@ -7903,30 +7090,23 @@
     }
   });
 
-  // The slot a node is assigned to. On Node, not Element: a text node is a
-  // slottable too.
   Object.defineProperty(Node.prototype, 'assignedSlot', {
     configurable: true,
     get: function() {
       var slot = wrapNode(__assignedSlot(this.__ref));
       if (!slot) return null;
-      // A slot inside a closed tree is not exposed to the light DOM.
       var root = shadowRootContaining(slot);
       var init = root ? shadowInitOf(root) : null;
       return (init && init.mode === 'closed') ? null : slot;
     }
   });
 
-  // HTMLSlotElement.
   function slotAssignedNodes(slot) {
     var raw = String(__assignedNodes(slot.__ref));
     if (!raw) return [];
     var out = [];
     var parts = raw.split(',');
     for (var i = 0; i < parts.length; i++) {
-      // Route the raw ids through the agent: after an adopted shadow tree the
-      // assignment table names nodes in another arena, which a realm-local
-      // `__reflectNode` cannot see - it would silently report an empty slot.
       var node = nodeByRawId(parts[i]);
       if (node) out.push(node);
     }
@@ -7937,10 +7117,7 @@
     if (!Slot || !Slot.prototype) return;
     Slot.prototype.assignedNodes = function(options) {
       var nodes = slotAssignedNodes(this);
-      // Not flattened: the assignment as recorded, and nothing else.
       if (!options || !options.flatten) return nodes;
-      // Flattened: fallback content stands in for an empty slot, and a nested
-      // slot is replaced by whatever it would itself show.
       if (!nodes.length) nodes = rawChildNodes(this);
       var out = [];
       for (var i = 0; i < nodes.length; i++) {
@@ -7968,9 +7145,6 @@
     };
   }
 
-  // `slotchange` fires at the slot, bubbling, once per slot whose assignment
-  // moved. The arena records which slots those are at the mutation itself;
-  // nothing here walks the tree looking for them.
   function flushSlotChanges() {
     var raw = String(__takeSlotChanges());
     if (!raw) return;
@@ -7982,8 +7156,6 @@
   }
   globalThis.__flushSlotChanges = flushSlotChanges;
 
-  // HTMLTemplateElement.content — the inert fragment, owned by the shared inert
-  // template document, so two templates' contents share one ownerDocument.
   function installTemplateInterface() {
     var Template = globalThis.HTMLTemplateElement;
     if (!Template || !Template.prototype) return;
@@ -7991,9 +7163,6 @@
       configurable: true,
       get: function() {
         var fragment = templateContentsOf(this);
-        // Record the inert owner once: `content.ownerDocument` is the shared
-        // template-contents document, not the page's, and the fragment is
-        // detached so no tree walk could work that out.
         if (fragment && !ownerDocuments.get(fragment)) {
           var inertDocument = wrapNode(__templateOwnerDocument(fragment.__ref));
           setDocumentMetadata(inertDocument, true, 'application/xml');
@@ -8002,10 +7171,6 @@
         return fragment;
       }
     });
-    // HTML: `innerHTML` on a template element is defined over its **template
-    // contents**, not its children — a template has no children in the tree.
-    // Without this the getter serializes an always-empty child list and the
-    // setter puts nodes somewhere no walk reaches.
     Object.defineProperty(Template.prototype, 'innerHTML', {
       configurable: true,
       get: function() {
@@ -8019,9 +7184,6 @@
     });
   }
 
-  // `getHTML` / `setHTMLUnsafe`: the two operations that may cross a shadow
-  // boundary on purpose. `innerHTML` never does, in either direction — that
-  // separation is the reason these two exist at all.
   function getHTMLOf(node, options) {
     var include = options && options.serializableShadowRoots ? '1' : '0';
     return String(__getHTML(node.__ref, include));
@@ -8035,9 +7197,6 @@
   };
   ShadowRoot.prototype.setHTMLUnsafe = Element.prototype.setHTMLUnsafe;
 
-  // The clone walker's shadow hook (declared above it, defined here because it
-  // needs `attachShadow`). Only a **clonable** root is carried, and it is
-  // always deep — `cloneNode(false)` on a host still gets the whole tree.
   globalThis.__cloneShadowRootInto = function(source, copy, copyDocument) {
     var root = wrapNode(__shadowRoot(source.__ref));
     if (!root) return;
@@ -8056,32 +7215,7 @@
     }
   };
 
-  // ---- Dynamic markup insertion, currentScript, and the parser's hooks ----
-  //
-  // `document.write` is not a DOM operation: it inserts source into the
-  // tokenizer's input stream at the insertion point. All four entry points
-  // therefore hand the source to the host, which knows whether a parser is
-  // running (queue it for that parser's insertion point) or not (imply
-  // document.open and feed the document's own source stream).
-  //
-  // `pumpOpenStream` is the seam that lets a `<script>` in written source run.
-  // The host's tokenizer cannot call back into the engine, so it stops at each
-  // `<script>` and hands the source out here, where evaluating it is ordinary.
-  // The loop keeps pumping afterwards, so markup the written script itself
-  // wrote is tokenized in place, at the insertion point, before the rest.
   var indirectEval = eval;
-  // HTML: "when a script element el that is not parser-inserted experiences one
-  // of the events listed in the following list, the user agent must immediately
-  // prepare the script element" — el becomes connected; a node is inserted into
-  // a connected el; a connected el gets a `src` where it had none. `type` is
-  // deliberately *not* one of them, which is why
-  // `svg/scripted/script-invalid-script-type.html` sets a valid type and then
-  // appends a text node: the append is the trigger, and the now-valid type is
-  // what makes the preparation reach execution.
-  //
-  // The host stages the candidates (one arena walk, no wrappers) and hands each
-  // one's source out in turn, for the same reason `document.write` does: a
-  // native cannot re-enter the engine.
   function runStagedScripts() {
     var guard = 0;
     var previous = __currentScript();
@@ -8139,8 +7273,6 @@
     try { console.error(String(e && e.stack ? e.stack : e)); } catch (ignored) {}
   }
   Document.prototype.open = function() {
-    // The three-argument form is window.open, which the scripted tier has no
-    // browsing context for; only the zero-argument document.open is here.
     if (arguments.length >= 2) {
       throw new DOMException('document.open(url, name, features) is not supported',
                              'NotSupportedError');
@@ -8157,9 +7289,6 @@
     __rebindDocument();
     __refreshNamedProperties();
   };
-  // The written source runs through the parser inside the call; at each
-  // element a definition may claim, the parser hands back so the upgrade and
-  // that insertion's reactions run before the write goes on.
   function writeAndUpgrade(text, ref) {
     var created = __docWrite(text, ref);
     if (created === 'o') clearContentBodyLoad(wrapNode(ref));
@@ -8186,19 +7315,11 @@
     __rebindDocument();
     __refreshNamedProperties();
   };
-  // Set for the duration of a classic script the parser is running, and null
-  // everywhere else — including inside a module, per HTML.
   Object.defineProperty(Document.prototype, 'currentScript', {
     configurable: true,
     get: function() { return wrapNode(__currentScript()); }
   });
 
-  // The two questions the parser driver asks the registry between pauses.
-  // `__ceShadowDisabledNames` answers html5ever's
-  // `allow_declarative_shadow_roots`; `__ceUpgradeParsed` runs the upgrade
-  // reaction for elements the parser created since the last pause, so a
-  // definition made by an earlier script has taken effect on the tree the next
-  // script sees.
   globalThis.__ceShadowDisabledNames = function() {
     var names = [];
     for (var name in customElementDefinitions) {
@@ -8208,9 +7329,6 @@
     }
     return names.join(',');
   };
-  // How many custom elements are defined. While this is non-zero the parser
-  // driver hands control back at element creation so the upgrade runs there
-  // rather than at the next script pause.
   globalThis.__ceDefinedCount = function() {
     var n = 0;
     for (var name in customElementDefinitions) n++;
@@ -8238,7 +7356,6 @@
 
   function dispatchUserAgentEvent(target, type, bubbles) {
     var event = new userAgentEventConstructor(type, { bubbles: !!bubbles });
-    // Keep dispatch lookup dynamic to preserve the target's current override.
     return target.dispatchEvent(event);
   }
 
@@ -8274,8 +7391,6 @@
     return !!ref && currentFocus() === ref;
   }
   function fireFocus(ref, type, related, bubbles, source) {
-    // An adopted element can retain a wrapper from its former document.
-    // Never expose the other document's focus target through that wrapper.
     if (related && nativeOwnerDocumentOfRef(ref) !== nativeOwnerDocumentOfRef(related)) related = null;
     var e = privateEvent(type, focusEventPrototype, bubbles, false, true,
       { __proto__:null, relatedTarget:wrapNode(related), detail:0, view:globalThis });
@@ -8289,8 +7404,6 @@
     if (currentFocus() === ref || projectedFocus(docRef) === element) changeFocus(null, 'script');
   }
   function changeFocus(next, source, force, child) {
-    // An adopted wrapper's methods still belong to the creating realm.
-    // The currently owning document must publish focus and dispatch events.
     var platform = privateGet(documentPlatforms, document);
     if (next) {
       var owner = focusPlatform(next);
@@ -8310,8 +7423,6 @@
     }
     if (turn !== focusGeneration) return false;
     if (!next) return true;
-    // A container in the parent focus chain projects its child document.
-    // It is not the element receiving the child's focus/focusin events.
     var frame = platform && platform.embeddingFrame && platform.embeddingFrame();
     if (frame) {
       var container = privateGet(formRefs, frame);
@@ -8400,7 +7511,6 @@
       if (valueWrite) {
         var before = privateEvent('beforeinput',userAgentEventPrototype,true,true,true,{__proto__:null,data:operation === 'insert' ? details.text : null,inputType:details.inputType,isComposing:details.inputType === 'insertCompositionText'});
         if (!applyDOMBrand(dispatchNodeEvent,target,[before])) return 'rejected';
-        // Author listeners can remove, disable, retarget, or change the control.
         if (!hostFocusCurrent(target)) return 'rejected';
       }
       var result = nativeHostFormEdit(ref,operation,details.text);
@@ -8455,7 +7565,6 @@
       }
       throw new Error('Unknown private DOM hook operation: ' + String(op));
   };
-  // Last, once every DOM member exists: wrap the [CEReactions] members.
   installCustomElementReactions();
   if (domRegisterHooks) domRegisterHooks(domRealmHooks);
 })();

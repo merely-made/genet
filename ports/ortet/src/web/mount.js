@@ -1,8 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-
-// Keep a mount alive while attached even if the embedder discards start()'s
-// result. Observe every containing tree because mutations in a shadow tree
-// do not reach an observer on the owner document.
 export function observeCanvas(canvas, removed) {
     const owner = canvas.ownerDocument;
     let roots = [];

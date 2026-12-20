@@ -1,11 +1,5 @@
-// Generated from Unicode 17.0.0 DerivedBidiClass.txt. Do not edit.
-// Source SHA256: 4867b4b7f0731ed1bfcd34cc6251211ff1542541fce0734b6fbda139ee80b3a4
-// Generator: unicode/generate_directionality.py; source and full license in unicode/.
-// Unicode License V3 applies to the derived classification data.
-
 use crate::FormDirection;
 
-// Sorted default-L exceptions: true means R/AL, false means Neutral.
 const EXCEPTIONS: &[(u32, u32, bool)] = &[
     (0x000000, 0x000040, false),
     (0x00005B, 0x000060, false),

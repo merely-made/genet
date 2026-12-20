@@ -1,9 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Component shapes shared by numeric constructor checking and emission.
-
 use crate::ast::TypeKind;
 use crate::token::Keyword;
 
@@ -69,8 +63,6 @@ impl ConstructorShape {
                 _ => {},
             }
         }
-        // A matrix-to-matrix conversion takes one argument, not a stream of
-        // components. A vector constructor can consume a matrix's components.
         let components = |shape| match (self, shape) {
             (Self::Matrix { .. }, Self::Matrix { .. }) => None,
             (_, shape) => Some(shape.components()),
@@ -81,8 +73,6 @@ impl ConstructorShape {
         }) else {
             return false;
         };
-        // The last argument can have unused trailing components, but every
-        // argument must contribute at least one component (ESSL §5.4).
         before_last < needed && components(last).is_some_and(|count| count >= needed - before_last)
     }
 }

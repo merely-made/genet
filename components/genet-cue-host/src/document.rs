@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Static Genet document commands, independent of GPU ownership and transport.
 use document_session_api::{
     DocumentFindQuery, DocumentSession, SessionEngine, SessionSpawnRequest,
 };
@@ -8,7 +6,6 @@ use genet_host_api::{ResourceFetchResponse, ResourceRequest};
 use netrender::Scene;
 use webcue::{Command, Error, Event, Reply, Result, Viewport};
 
-/// A finite host-held resource inventory; no network or file access is performed.
 #[derive(Clone, Default)]
 pub struct HeldResources(pub std::collections::BTreeMap<String, Vec<u8>>);
 impl ResourceFetcher for HeldResources {
@@ -20,8 +17,6 @@ impl ResourceFetcher for HeldResources {
     }
 }
 
-/// The same document owner can execute locally or inside a host-supplied helper.
-/// Construction and commands perform CPU work; they do not initialize a GPU.
 pub struct GenetDocument {
     engine: LiverySessionEngine<HeldResources>,
     pub(crate) session: Box<dyn DocumentSession<Scene>>,
@@ -30,7 +25,6 @@ pub struct GenetDocument {
 }
 
 pub struct DocumentCommandResult {
-    /// Observations must be delivered before the corresponding terminal reply.
     pub observations: Vec<Event>,
     pub reply: Reply,
 }
@@ -40,13 +34,10 @@ fn backend(error: impl std::fmt::Display) -> Error {
 }
 
 impl GenetDocument {
-    /// Route retained input without choosing a renderer or an event queue.
     pub fn input(&mut self, input: webcue::Input) -> Result<webcue::SessionInputResult> {
         webcue::dispatch_document_input(self.session.as_mut(), input)
     }
 
-    /// Prepare CPU layout and a scene. Retained find geometry depends on this;
-    /// producing a scene does not submit GPU work or establish presentation.
     pub fn prepare(&mut self, viewport: Viewport) -> Result<Scene> {
         let viewport = viewport.validate()?;
         self.session

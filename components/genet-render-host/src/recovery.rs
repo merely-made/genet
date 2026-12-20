@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! One recovery owner per shared core, with an explicit host-detachment barrier.
 use crate::RenderCore;
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
@@ -15,7 +8,6 @@ use std::task::{Context, Poll, Waker};
 
 pub type CoreGeneration = u64;
 pub type ReplacementFactory = Arc<dyn Fn() -> Result<Arc<RenderCore>, String> + Send + Sync>;
-/// The factory itself is shareable; the returned browser future need not be Send.
 pub type ReplacementFuture =
     Pin<Box<dyn Future<Output = Result<Arc<RenderCore>, String>> + 'static>>;
 pub type AsyncReplacementFactory = Arc<dyn Fn() -> ReplacementFuture + Send + Sync>;
@@ -108,8 +100,6 @@ impl WakeHub {
     }
 }
 
-/// A live host must release resources before acknowledging. Dropping the
-/// subscription removes a closed host from the barrier and wakes the survivors.
 pub struct RecoverySubscription {
     id: u64,
     hub: Arc<WakeHub>,
@@ -125,8 +115,6 @@ impl Drop for RecoverySubscription {
     }
 }
 
-/// The actual device callback and deterministic injection enter this same
-/// generation-checked, deduplicating monitor. It owns no renderer or host.
 pub struct DeviceLossMonitor {
     pub(crate) generation: CoreGeneration,
     loss: Mutex<Option<DeviceLossNotice>>,
@@ -213,16 +201,11 @@ impl DeviceLossMonitor {
             .next_cancellation
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
             .expect("loss cancellation identity exhausted");
-        // A registration racing the snapshot is itself part of invalidation.
-        // The once wrapper can return while a different thread still executes
-        // its callback; a count remains held until that thread finishes.
         let loss = {
             let loss = self.loss.lock().expect("device loss monitor poisoned");
             if loss.is_some() {
                 self.invalidations.fetch_add(1, Ordering::AcqRel);
             }
-            // Publish the callback under the same loss lock as admission:
-            // either the notifier must see it, or we hold a post-loss count.
             self.cancellations
                 .lock()
                 .expect("loss cancellations poisoned")
@@ -247,8 +230,6 @@ impl DeviceLossMonitor {
             }
         }
     }
-    // Admission covers readback creation before it has registered cancellable
-    // resources. A published loss cannot become ready while creation is live.
     pub(crate) fn begin_operation(self: &Arc<Self>) -> Result<LossOperation, DeviceLossNotice> {
         let loss = self.loss.lock().expect("device loss monitor poisoned");
         if let Some(loss) = &*loss {
@@ -294,7 +275,6 @@ enum Factory {
     Async(AsyncReplacementFactory),
 }
 
-/// Refusal to complete a replacement that no longer owns this transition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplacementCompletionError {
     OwnerDropped,
@@ -328,8 +308,6 @@ impl Drop for ReplacementClaim {
     }
 }
 
-/// An independent deadline handle. It retains no core or future. Expiry is
-/// sticky; late task completion cannot overwrite it or start another attempt.
 #[derive(Clone)]
 pub struct ReplacementExpiry {
     owner: Weak<SharedRenderCore>,
@@ -349,12 +327,6 @@ impl ReplacementExpiry {
     }
 }
 
-/// One claimed asynchronous replacement. The host must poll/await this local
-/// future and impose a finite deadline with `with_deadline()` and `expiry()`.
-/// The predicate rejects late readiness even when a JS timer is delayed;
-/// the independent expiry wake interrupts a stalled promise. Dropping it cancels the
-/// attempt after dropping its in-flight future, and wakes subscribers outside
-/// locks. A factory or completion failure is terminal for this loss transition.
 #[must_use = "await replacement or drop it to refuse the claimed transition"]
 pub struct PendingReplacement {
     future: Option<ReplacementFuture>,
@@ -362,11 +334,6 @@ pub struct PendingReplacement {
     deadline_expired: Option<Box<dyn Fn() -> bool + 'static>>,
 }
 impl PendingReplacement {
-    /// Supply the host's local monotonic clock/deadline predicate. It runs
-    /// outside owner locks before acquisition polling and again before a ready
-    /// result can install a core. The closure need not be Send; retain only
-    /// clock/deadline facts, never old GPU resources. Also arm `expiry()` to
-    /// wake the task if its acquisition promise does not settle.
     pub fn with_deadline(mut self, is_expired: impl Fn() -> bool + 'static) -> Self {
         self.deadline_expired = Some(Box::new(is_expired));
         self
@@ -375,8 +342,6 @@ impl PendingReplacement {
         self.deadline_expired.as_ref().is_some_and(|check| check())
     }
     fn refuse_deadline(&mut self) -> Result<RecoveryStatus, ReplacementCompletionError> {
-        // Disposal precedes the failed-state wake, even when the acquisition
-        // was ready during a long final poll before an overdue timer could run.
         drop(self.future.take());
         let mut claim = self.claim.take().expect("replacement already collected");
         claim.active = false;
@@ -438,8 +403,6 @@ impl Future for PendingReplacement {
             Poll::Pending => return Poll::Pending,
             Poll::Ready(result) => result,
         };
-        // A completed/aborted factory future must release its handles before
-        // completion can publish a core or wake any host.
         drop(this.future.take());
         if this.deadline_is_expired() {
             drop(result);
@@ -461,8 +424,6 @@ impl Drop for PendingReplacement {
     }
 }
 
-/// The replacement recipe belongs to this ownership group, not to whichever
-/// window happens to observe loss last. No callback/factory runs under a lock.
 pub struct SharedRenderCore {
     state: Mutex<State>,
     hub: Arc<WakeHub>,
@@ -472,13 +433,9 @@ pub struct SharedRenderCore {
     native_shutdown: Mutex<(bool, Vec<crate::native_frame::NativeFrameShutdown>)>,
 }
 impl SharedRenderCore {
-    /// First attachment wins. Reattaching an already-owned core returns its
-    /// owner; it cannot establish a second replacement factory for that device.
     pub fn with_factory(core: Arc<RenderCore>, factory: ReplacementFactory) -> Arc<Self> {
         Self::attach(core, Factory::Sync(factory))
     }
-    /// Attach a deferred factory without storing a future or old GPU handles.
-    /// As with native attachment, an existing owner always wins.
     pub fn with_async_factory(
         core: Arc<RenderCore>,
         factory: AsyncReplacementFactory,
@@ -506,13 +463,9 @@ impl SharedRenderCore {
         core.loss.bind_hub(owner.hub.clone());
         owner
     }
-    /// Attach an explicitly detached loss state. This is also the CPU-only
-    /// entrance for testing the real failed-factory/host handling path, without
-    /// pretending a GPU core was created or destroyed.
     pub fn from_detached_loss(loss: DeviceLossNotice, factory: ReplacementFactory) -> Arc<Self> {
         Self::detached(loss, Factory::Sync(factory))
     }
-    /// The same actual owner/barrier entrance for deferred replacement controls.
     pub fn from_detached_loss_async(
         loss: DeviceLossNotice,
         factory: AsyncReplacementFactory,
@@ -532,10 +485,6 @@ impl SharedRenderCore {
             native_shutdown: Mutex::new((false, Vec::new())),
         })
     }
-    /// Close and join completion workers for every generation in this owner.
-    /// Drop active submissions first. Waits for active publication callbacks;
-    /// returns an error for reentrant closure or an active submission. Call
-    /// before host GPU resources are released.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn close_native_frames(&self) -> Result<(), String> {
         let handles = {
@@ -579,9 +528,6 @@ impl SharedRenderCore {
                     pending: self.hub.ids(),
                 };
             } else if let Some(loss) = core.device_failure() {
-                // Resources are being cancelled on the callback thread. The
-                // device is already unavailable, but do not open the detach
-                // barrier/factory until cancellation has completed.
                 return RecoveryStatus::Recovering { loss };
             }
         }
@@ -677,16 +623,11 @@ impl SharedRenderCore {
             },
         }
     }
-    /// Claim the asynchronous factory once, after all hosts have detached.
-    /// Ordinary `recover()` never invokes an asynchronous factory or fails it
-    /// just because the browser task has not been launched yet.
     pub fn begin_async_replacement(self: &Arc<Self>) -> Result<PendingReplacement, RecoveryStatus> {
         let Factory::Async(factory) = &self.factory else {
             return Err(self.status());
         };
         let claim = self.begin_attempt()?;
-        // Factory invocation is outside the owner lock; no Send bound is
-        // imposed on the future returned for the browser event loop.
         let future = factory();
         Ok(PendingReplacement {
             future: Some(future),
@@ -757,7 +698,6 @@ impl SharedRenderCore {
             {
                 claim.active = false;
                 drop(state);
-                // A late successful future drops its new core outside locks.
                 drop(replacement);
                 return Err(ReplacementCompletionError::StaleTransition);
             }
@@ -826,8 +766,6 @@ impl SharedRenderCore {
         drop(retired);
         drop(foreign_owner);
         drop(retired_waker);
-        // Binding can wake synchronously; never do it under the owner lock.
-        // A monitor clone retains no renderer/device during reentrant wakes.
         if let Some(monitor) = monitor {
             monitor.bind_hub(self.hub.clone());
         }
@@ -860,8 +798,6 @@ impl SharedRenderCore {
                 error,
             };
         }
-        // Expiry also wakes a pending local future, which drops its acquisition
-        // future instead of waiting for a browser promise that may never settle.
         if let Some(waker) = waker {
             waker.wake();
         }
@@ -902,7 +838,6 @@ mod tests {
         }
     }
     struct LocalAcquisition {
-        // A genuinely !Send acquisition future is accepted by the public API.
         _local: std::rc::Rc<()>,
         drops: Arc<AtomicUsize>,
     }
@@ -956,7 +891,6 @@ mod tests {
             }
         ));
         assert_eq!(calls.load(Ordering::SeqCst), 0);
-        // A closed host removes itself from the actual barrier.
         drop(second);
         assert!(matches!(
             owner.recover(),
@@ -1034,8 +968,6 @@ mod tests {
         type Output = Result<Arc<RenderCore>, String>;
         fn poll(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
             self.polls.fetch_add(1, Ordering::SeqCst);
-            // Model a final acquisition poll crossing the monotonic deadline
-            // before the browser has delivered its independent timeout task.
             self.expired.store(true, Ordering::Release);
             Poll::Ready(Err("late factory response".into()))
         }
@@ -1108,7 +1040,6 @@ mod tests {
         let expiry = pending.expiry();
         let waker = Waker::from(Arc::new(CountWake(AtomicUsize::new(0))));
         let mut cx = Context::from_waker(&waker);
-        // No independent timer callback is delivered before this ready result.
         assert!(
             matches!(Pin::new(&mut pending).poll(&mut cx), Poll::Ready(Ok(RecoveryStatus::Failed { error, .. })) if error == "asynchronous replacement deadline expired")
         );

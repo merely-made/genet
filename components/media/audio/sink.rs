@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::sync::mpsc::Sender;
 
 use servo_media_streams::MediaSocket;
@@ -11,11 +7,8 @@ use crate::render_thread::{AudioRenderThreadMsg, SinkEosCallback};
 
 #[derive(Debug, PartialEq)]
 pub enum AudioSinkError {
-    /// Backend specific error.
     Backend(String),
-    /// Could not push buffer into the audio sink.
     BufferPushFailed,
-    /// Could not move to a different state.
     StateChangeFailed,
 }
 

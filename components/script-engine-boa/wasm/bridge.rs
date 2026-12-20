@@ -1,14 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Values across the boundary, and the call bridge, on Bole. The same design
-//! as `genet-vano`'s: wasm is called resumably, so script a wasm call reaches
-//! can call back into the same store. The bootstrap keeps buffers over memory
-//! that moved up to date whenever control passes between script and wasm; an
-//! `externref` crosses as its keeper slot, and a function made from script is
-//! reached through the `lookup` function the caller passes.
-
 use std::rc::Rc;
 
 use boa_engine::object::builtins::JsArrayBuffer;
@@ -54,7 +43,6 @@ pub(super) fn handle_arg(value: &JsValue) -> Option<usize> {
     (n >= 0.0 && n.fract() == 0.0 && n < usize::MAX as f64).then_some(n as usize)
 }
 
-/// A string argument, or `None` if it is not a string or has a lone surrogate.
 pub(super) fn string_arg(value: &JsValue) -> Option<String> {
     value.as_string()?.to_std_string().ok()
 }
@@ -67,8 +55,6 @@ pub(super) fn string(s: String) -> JsValue {
     JsValue::from(JsString::from(s))
 }
 
-/// The detach key of a memory's buffers, so script can neither transfer nor
-/// detach them.
 pub(super) fn detach_key() -> JsValue {
     string("WebAssembly.Memory".to_string())
 }
@@ -77,7 +63,6 @@ pub(super) fn array_buffer(value: &JsValue) -> Option<JsArrayBuffer> {
     JsArrayBuffer::from_object(value.as_object()?.clone()).ok()
 }
 
-/// A wasm value as the bootstrap receives it.
 pub(super) fn to_js(host: &WasmHost, value: &Val) -> JsValue {
     match value {
         Val::I32(v) => JsValue::new(*v),
@@ -93,7 +78,6 @@ pub(super) fn to_js(host: &WasmHost, value: &Val) -> JsValue {
     }
 }
 
-/// A script value the bootstrap has already converted for `ty`.
 pub(super) fn to_val(host: &WasmHost, value: &JsValue, ty: ValType) -> Option<Val> {
     Some(match ty {
         ValType::I32 => Val::I32(value.as_number()? as i32),
@@ -108,7 +92,6 @@ pub(super) fn to_val(host: &WasmHost, value: &JsValue, ty: ValType) -> Option<Va
     })
 }
 
-/// Arguments `first..` converted for `types`, or `None` if one does not fit.
 pub(super) fn args_for(
     host: &WasmHost,
     args: &[JsValue],
@@ -136,8 +119,6 @@ fn call_script(
     function.call(&JsValue::undefined(), &args, ctx)
 }
 
-/// What a script function returned, as the values its wasm type wants. A
-/// multi-value result arrives staged by the wrapper (`stage`).
 fn script_results(host: &WasmHost, value: &JsValue, types: &[ValType]) -> JsResult<Vec<Val>> {
     let wrong = || type_error("a script function returned the wrong type");
     match types {
@@ -157,7 +138,6 @@ fn script_results(host: &WasmHost, value: &JsValue, types: &[ValType]) -> JsResu
     }
 }
 
-/// Run `func` to completion, calling script for every import on the way.
 pub(super) fn drive(
     host: &WasmHost,
     lookup: &JsValue,
@@ -181,14 +161,11 @@ pub(super) fn drive(
                     return Ok(Outcome::Trap(pending.host_error().to_string()));
                 };
                 let types = host.func_type(&pending.host_func()).results().to_vec();
-                // Dropping `pending` on an error unwinds the wasm frames.
                 let value = call_script(host, lookup, call, ctx)?;
                 let resumed = script_results(host, &value, &types)?;
                 step = pending.resume(&mut *host.store.borrow_mut(), &resumed, &mut results);
             },
             Err(error) => {
-                // A function made from script reached with no wasm frame to
-                // suspend: its result is the call's.
                 if let Some(call) = error.downcast_ref::<ImportCall>() {
                     let value = call_script(host, lookup, call, ctx)?;
                     return script_results(host, &value, ty.results()).map(Outcome::Done);

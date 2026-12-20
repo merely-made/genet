@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Native retained Genet content behind Webcue; no Pelt/Inker orchestration.
 mod document;
 mod rasterizer;
 pub use rasterizer::SceneRasterizer;
@@ -31,8 +29,6 @@ pub struct GenetSurface {
 fn backend(e: impl std::fmt::Display) -> Error {
     Error::Backend(e.to_string())
 }
-/// The core's device handles. `RenderCore::renderer` is native-only, so a
-/// wasm32 build compiles and refuses construction until it has a renderer path.
 #[cfg(not(target_arch = "wasm32"))]
 fn device_handles(core: &RenderCore) -> Result<netrender::WgpuHandles> {
     Ok(core.renderer().wgpu_device.core.clone())
@@ -42,8 +38,6 @@ fn device_handles(_core: &RenderCore) -> Result<netrender::WgpuHandles> {
     Err(Error::Unsupported("genet-cue has no wasm32 renderer path".into()))
 }
 impl GenetSurface {
-    /// Own private renderer/quality state on the core's existing device. The
-    /// host and other producers may draw and poll their own renderers freely.
     pub fn new(
         scope: Scope,
         viewport: Viewport,
@@ -123,8 +117,6 @@ impl GenetSurface {
         }
     }
     fn invalidate_publication(&mut self) {
-        // An unflushed observation belongs to the old layout. The protocol
-        // retains its own reserved clearing slot for any published editor.
         self.outgoing
             .retain(|event| !matches!(event, Event::TextInput(_)));
         let _ = self.protocol.emit(Event::TextInput(None));
@@ -238,8 +230,6 @@ impl Surface for GenetSurface {
         {
             return Err(Error::Invalid("zoom must be finite and positive".into()));
         }
-        // Keep observation headroom. If all slots were reserved for terminal
-        // events, observations that must precede completion could deadlock.
         if self.protocol.pending() >= 128 {
             return Err(Error::Backpressure);
         }
@@ -275,7 +265,6 @@ impl Surface for GenetSurface {
             self.completion = Some((key, result));
         }
         if self.completion.is_some() {
-            // Keep observations ahead of completion even if a receiver stops draining.
             self.flush()?;
             if !self.outgoing.is_empty() {
                 return Ok(());

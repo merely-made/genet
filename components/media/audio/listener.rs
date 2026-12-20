@@ -1,21 +1,7 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use crate::block::{Block, Chunk};
 use crate::node::{AudioNodeEngine, AudioNodeType, BlockInfo, ChannelInfo};
 use crate::param::{Param, ParamDir, ParamType};
 
-/// AudioListeners are fake nodes; from the user's point of view they're
-/// a non-node entity with zero inputs and outputs, but with AudioParams
-/// that can be manipulated.
-///
-/// Internally, PannerNodes all have an implicit PortIndex::Listener connection
-/// from a hidden output port on AudioListeners that contains all the position data.
-///
-/// This encodes the otherwise implicit dependency between AudioListeners and PannerNodes
-/// so that if there is a cycle involving panner nodes and the audio params on the listener,
-/// the cycle breaking algorithm can deal with it.
 #[derive(AudioNodeCommon)]
 pub(crate) struct AudioListenerNode {
     channel_info: ChannelInfo,
@@ -55,8 +41,6 @@ impl AudioNodeEngine for AudioListenerNode {
     fn process(&mut self, mut inputs: Chunk, info: &BlockInfo) -> Chunk {
         debug_assert!(inputs.is_empty());
 
-        // XXXManishearth in the common case when all of these are constant,
-        // it would be nice to instead send just the constant values down
         let mut block = Block::for_channels_explicit(9);
         self.position_x.flush_to_block(info, block.data_chan_mut(0));
         self.position_y.flush_to_block(info, block.data_chan_mut(1));

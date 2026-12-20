@@ -1,20 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-// A static origin for the G5 realms headed receipt.
-//
-// The fixture needs a parent and a child iframe that are *same-origin*: this
-// engine gives every `file:` URL an opaque origin (browsing-context `lib.rs`,
-// `Origin::of_url`), and an opaque origin is same-origin with nothing, itself
-// included. So the fixture cannot be driven from the filesystem at all — the
-// parent could not reach `frame.contentDocument`. One loopback http origin is
-// the whole of what this server exists to provide; it serves the fixture
-// directory and nothing else, and it records each path it served so the
-// receipt can show that both child documents were actually fetched.
-
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { basename, join } from "node:path";
@@ -42,8 +25,6 @@ function record(path) {
 
 const server = createServer((request, response) => {
   const url = new URL(request.url, `http://127.0.0.1:${port}`);
-  // Basename only: this server never walks out of the fixture directory, and a
-  // path that is not a fixture is a 404 rather than a filesystem read.
   const name = basename(url.pathname);
   const extension = name.slice(name.lastIndexOf("."));
   const file = join(fixtureRoot, name);

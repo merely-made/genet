@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Paint-plane placement shared by host content and pointer queries.
-
 use std::{collections::HashMap, hash::Hash};
 
 use layout_dom_api::{LayoutDom, NodeKind};
@@ -14,17 +6,6 @@ use paint_list_api::{ClipKind, ClipSpec, DeviceIntSize, PathCommand, PlaneTransf
 
 use crate::{LiveryLayout, StylePlane, layout::content_box_rect, paint};
 
-/// A painted element's untransformed boxes and document-to-local mapping.
-///
-/// Coordinates are CSS pixels in the same document space as
-/// [`crate::hit_test_with_scroll`]. Hosts add their document scroll offset to
-/// viewport pointer coordinates before querying. The content origin excludes
-/// borders and padding. Producer resolution follows this untransformed size;
-/// CSS scale remains a compositor transform.
-///
-/// This uses the existing layout content-box query. Its percentage-padding
-/// basis remains the fragment width; pixel padding and borders are exact.
-/// A singular or non-finite transform has a size but cannot map input.
 #[derive(Clone, Debug)]
 pub struct ElementGeometry {
     pub content_rect: (f32, f32, f32, f32),
@@ -36,9 +17,6 @@ pub struct ElementGeometry {
     border_clip_count: usize,
 }
 
-/// Undo translation before division for an axis-aligned affine plane.
-/// Rounding the reciprocal to f32 first can move an exact border hit by
-/// one ULP, e.g. 60 * (1 / 1.25) - 40 instead of (60 - 50) / 1.25.
 pub(crate) fn unproject(plane: &PlaneTransform, point: [f32; 2]) -> Option<[f32; 2]> {
     let m = &plane.m;
     if m[1] != 0.0 || m[4] != 0.0 || m[3] != 0.0 || m[7] != 0.0 || m[15] != 1.0 {
@@ -60,14 +38,10 @@ impl ElementGeometry {
         (self.content_rect.2, self.content_rect.3)
     }
 
-    /// The untransformed border box `(x, y, width, height)` in document space.
     pub fn border_rect(&self) -> (f32, f32, f32, f32) {
         self.border_rect
     }
 
-    /// The axis-aligned bounds `[x, y, width, height]` of the transformed
-    /// border box in document space, the rectangle `getBoundingClientRect`
-    /// reports before the viewport scroll is removed.
     pub fn border_bounds(&self) -> Option<[f32; 4]> {
         let mut min = (f32::INFINITY, f32::INFINITY);
         let mut max = (f32::NEG_INFINITY, f32::NEG_INFINITY);
@@ -96,22 +70,16 @@ impl ElementGeometry {
         (self.border_rect.2, self.border_rect.3)
     }
 
-    /// Inverse paint transform into content-local coordinates, including
-    /// positions outside the element. Intended for an existing pointer capture.
     pub fn map_to_local(&self, x: f32, y: f32) -> Option<(f32, f32)> {
         let [x, y] = unproject(&self.plane, [x, y])?;
         Some((x - self.content_rect.0, y - self.content_rect.1))
     }
 
-    /// Inverse-only border-local coordinates for ordinary DOM controls.
     pub fn map_to_border_local(&self, x: f32, y: f32) -> Option<(f32, f32)> {
         let [x, y] = unproject(&self.plane, [x, y])?;
         Some((x - self.border_rect.0, y - self.border_rect.1))
     }
 
-    /// Map a visible content point. Ancestor clips, this element's clip path,
-    /// overflow clip, and its content boundary all apply. DOM occlusion is
-    /// separate: route ordinary hit testing first so overlay controls win.
     pub fn map_to_content(&self, x: f32, y: f32) -> Option<(f32, f32)> {
         if !self.clips.iter().all(|clip| clip.contains(x, y)) {
             return None;
@@ -130,8 +98,6 @@ impl ElementGeometry {
             .all(|clip| clip.contains(x, y))
             && unproject(&self.plane, [x, y])
                 .is_some_and(|[x, y]| {
-                    // A column gap belongs to the container, not to either
-                    // fragment, even when both pieces have the same DOM owner.
                     self.border_pieces().any(|(left, top, w, h)| {
                         border_axis_contains(w, x - left) && border_axis_contains(h, y - top)
                     })
@@ -139,9 +105,6 @@ impl ElementGeometry {
     }
 }
 
-/// Half-open like painted coverage, except that an axis without extent holds
-/// only its own line: Livery gives an unsized form control a zero-extent box,
-/// and pointers aimed at its centre land exactly there.
 fn border_axis_contains(extent: f32, offset: f32) -> bool {
     if extent == 0.0 {
         offset == 0.0
@@ -150,9 +113,6 @@ fn border_axis_contains(extent: f32, offset: f32) -> bool {
     }
 }
 
-/// Query a currently painted element using the same transform-origin,
-/// inherited transforms, and scroll/clip scopes as paint. Hidden ancestors
-/// and missing fragments return `None`. No layout or producer work is done.
 pub fn element_geometry<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -215,7 +175,6 @@ impl GeometryClip {
                 (x, y),
             ),
             ClipKind::Path(path) => {
-                // Livery's admitted clip-path emits one straight-edge polygon.
                 let points = path
                     .commands
                     .iter()
@@ -262,8 +221,6 @@ impl PlacementState {
         self.clips.iter().all(|clip| clip.contains(x, y))
     }
 
-    /// Test a positioned generated box in the same inherited scroll, clip
-    /// and transform space as the element's other painted descendants.
     pub(crate) fn hits_pseudo(
         &self,
         style: &livery::ComputedValues,
@@ -349,8 +306,6 @@ impl PlacementState {
                 });
             }
         }
-        // Own replaced content remains stationary within its content box;
-        // only DOM descendants receive the element's scroll offset.
         if let Some(&(x, y)) = scroll_offsets.get(&id) {
             next.matrix = next
                 .matrix
@@ -363,8 +318,6 @@ impl PlacementState {
     }
 }
 
-/// TransformSpec applies its matrix, then its placement origin. This reads
-/// paint's exact resolved matrix instead of maintaining a second CSS parser.
 fn spec_matrix(spec: &TransformSpec) -> Matrix3D {
     let matrix = &spec.transform;
     Matrix3D([

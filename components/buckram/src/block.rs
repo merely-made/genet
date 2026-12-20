@@ -1,22 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! CSS block formatting inputs and normal-flow placement.
-//!
-//! This module owns the CSS-facing model. Backend styles are lowered into
-//! these values at an adapter edge; they do not choose or define the block
-//! algorithm.
-
 use crate::{
     FlowAxes, IntrinsicSizes, LogicalOffset, LogicalRect, PhysicalRect, PhysicalSide,
     PhysicalSides, PhysicalSize, WritingMode,
 };
 
-/// A linear used-value expression: an absolute component plus a percentage
-/// of the containing block's inline size.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FlowLength {
     pub px: f32,
@@ -48,7 +34,6 @@ impl FlowLength {
     }
 }
 
-/// A margin or inset value which may remain automatic until layout.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum FlowLengthAuto {
     #[default]
@@ -66,10 +51,6 @@ impl FlowLengthAuto {
         }
     }
 
-    /// Resolve against a block-axis basis that may be indefinite. A
-    /// percentage with no definite basis behaves as `auto`, which is how CSS
-    /// treats a block-axis inset whose containing block has no specified
-    /// block size.
     pub fn resolve_block(self, containing_block_size: Option<f32>) -> Option<f32> {
         match self {
             Self::Auto => None,
@@ -79,7 +60,6 @@ impl FlowLengthAuto {
     }
 }
 
-/// A CSS preferred, minimum, or maximum size before intrinsic querying.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum BlockSizeValue {
     #[default]
@@ -145,10 +125,6 @@ pub enum FloatSide {
     Right,
 }
 
-/// Rectangular float area used only for inline line exclusions.
-///
-/// Float placement, clearance, independent formatting-context avoidance, and
-/// containing-block height always continue to use the float margin box.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum FloatReferenceBox {
     #[default]
@@ -158,17 +134,12 @@ pub enum FloatReferenceBox {
     ContentBox,
 }
 
-/// One physical corner radius retained until the float's used border box is
-/// known. Percentages resolve against the corresponding border-box dimension,
-/// not the containing block.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BlockCornerRadius {
     pub horizontal: FlowLength,
     pub vertical: FlowLength,
 }
 
-/// Physical CSS border radii. The block algorithm converts these to its
-/// logical axes only for horizontal `shape-outside` reference boxes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BlockCornerRadii {
     pub top_left: BlockCornerRadius,
@@ -186,12 +157,6 @@ pub enum ClearSide {
     Both,
 }
 
-/// Selects which line-relative side receives the remaining space when an
-/// otherwise ordinary block-width equation has two non-auto inline margins.
-///
-/// This is a used-value policy rather than a computed CSS value. Consumers
-/// such as HTML presentational hints can request it without rewriting either
-/// computed margin.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OverconstrainedInlineAlignment {
     LineLeft,
@@ -199,18 +164,14 @@ pub enum OverconstrainedInlineAlignment {
     LineRight,
 }
 
-/// Standards-owned outer-box inputs used by block flow.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BlockStyle {
-    /// Axes used by this box to lay out its own contents.
     pub flow: FlowAxes,
-    /// Axes of the containing block in which this box participates.
     pub containing_flow: FlowAxes,
     pub size: BlockDimensions<BlockSizeValue>,
     pub min_size: BlockDimensions<BlockSizeValue>,
     pub max_size: BlockDimensions<BlockSizeValue>,
     pub margin: PhysicalSides<FlowLengthAuto>,
-    /// Physical inset inputs retained until the relevant positioning phase.
     pub inset: PhysicalSides<FlowLengthAuto>,
     pub padding: PhysicalSides<FlowLength>,
     pub border: PhysicalSides<f32>,
@@ -218,22 +179,16 @@ pub struct BlockStyle {
     pub position: BlockPosition,
     pub float: FloatSide,
     pub float_reference_box: FloatReferenceBox,
-    /// Whether `float_reference_box` came from an authored box-valued
-    /// `shape-outside`, rather than the initial `shape-outside: none`.
     pub has_shape_outside_box: bool,
     pub corner_radii: BlockCornerRadii,
     pub clear: ClearSide,
     pub establishes_bfc: bool,
-    /// The used inline size must be obtained from CSS shrink-to-fit sizing.
     pub shrink_to_fit: bool,
     pub replaced: bool,
     pub aspect_ratio: Option<f32>,
     pub size_containment: BlockDimensions<bool>,
     pub has_nonlinear_lengths: bool,
-    /// Optional used-margin adjustment for a definite-width block whose two
-    /// inline margins are non-auto and leave positive remaining space.
     pub overconstrained_inline_alignment: Option<OverconstrainedInlineAlignment>,
-    /// The principal box of the document element. Its margins never collapse.
     pub is_root_element: bool,
 }
 
@@ -277,10 +232,6 @@ impl BlockStyle {
         }
     }
 
-    /// Whether this box is excluded from its parent's normal-flow cursor.
-    /// Its contents still need a local formatting pass, but the parent must
-    /// retain the static-position rectangle rather than make a backend
-    /// `Position` value decide participation.
     pub fn is_out_of_flow(self) -> bool {
         matches!(
             self.position,
@@ -288,7 +239,6 @@ impl BlockStyle {
         )
     }
 
-    /// Name the first feature that requires a later owned algorithm.
     pub fn deferral(self) -> Option<BlockDeferral> {
         if matches!(
             self.position,
@@ -347,15 +297,6 @@ impl BlockStyle {
         )
     }
 
-    /// Resolve relative positioning after normal-flow placement.
-    ///
-    /// The static flow rectangle remains unchanged; a specified start inset
-    /// wins over the opposing end inset, whose sign is reversed. Inline-axis
-    /// percentages resolve against the containing block's inline size.
-    /// Block-axis percentages resolve against its block size, and behave as
-    /// `auto` when that size is indefinite, as CSS 2.1 §9.3.2 and CSS
-    /// Positioned Layout require for a containing block with no specified
-    /// block size.
     pub fn relative_offset(
         self,
         containing_inline_size: f32,
@@ -401,7 +342,6 @@ impl BlockStyle {
         )
     }
 
-    /// Which of this box's block edges may adjoin an in-flow child's margin.
     pub fn child_margin_collapse(
         self,
         containing_inline_size: f32,
@@ -427,8 +367,6 @@ impl BlockStyle {
         }
     }
 
-    /// Whether this box has no block-axis separator, so adjoining margins may
-    /// collapse through it.
     pub fn can_collapse_through(
         self,
         containing_inline_size: f32,
@@ -484,7 +422,6 @@ pub enum BlockDeferral {
     BackendSizingMode,
 }
 
-/// Positive and negative adjoining margins collapse independently.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CollapsedMargin {
     positive: f32,
@@ -532,11 +469,6 @@ impl CollapsedMargin {
     }
 }
 
-/// The two adjoining margin sets produced by a block box.
-///
-/// These are algorithm outputs, not pre-resolved spacing. A parent may need to
-/// combine either set with an ancestor or sibling before its used width is
-/// known.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BlockMarginState {
     pub block_start: CollapsedMargin,
@@ -572,8 +504,6 @@ impl BlockMarginState {
     }
 }
 
-/// Whether this box's start and end margins adjoin its first and last in-flow
-/// children's margins.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct BlockMarginCollapse {
     pub block_start: bool,
@@ -594,15 +524,10 @@ pub struct UsedInlineSize {
     pub margin_end: f32,
 }
 
-/// Solve CSS 2.2 section 10.3.3's block-width equation in logical terms.
 pub fn solve_in_flow_inline_size(style: BlockStyle, containing_inline_size: f32) -> UsedInlineSize {
     solve_in_flow_inline_size_for_available(style, containing_inline_size, containing_inline_size)
 }
 
-/// Solve the block-width equation inside a float-constrained interval.
-///
-/// Percentages still resolve against the actual containing block. Only the
-/// space distributed by `width: auto` and automatic margins is narrowed.
 pub fn solve_in_flow_inline_size_for_available(
     style: BlockStyle,
     containing_inline_size: f32,
@@ -611,13 +536,6 @@ pub fn solve_in_flow_inline_size_for_available(
     solve_in_flow_inline_size_inner(style, containing_inline_size, available_inline_size, None)
 }
 
-/// Solve the block-width equation for a box whose border-box inline size is
-/// an algorithm output rather than a `width` value.
-///
-/// A table wrapper box takes the grid's border-edge inline size (CSS Tables 3
-/// section 2.2.1); only its margins remain to be distributed, exactly as for
-/// a definite-width block, and its own minimum and maximum constraints still
-/// apply.
 pub(crate) fn solve_in_flow_inline_size_for_border_box(
     style: BlockStyle,
     containing_inline_size: f32,
@@ -672,13 +590,8 @@ fn solve_in_flow_inline_size_inner(
             (true, true) if remaining >= 0.0 => (remaining / 2.0, remaining / 2.0),
             (true, true) => (0.0, remaining),
             (true, false) if remaining >= 0.0 => (remaining, end),
-            // CSS 2.2 section 10.3.3 first resolves an auto margin to zero
-            // when the equation is over-constrained, then ignores inline-end
-            // in the containing block's direction.
             (true, false) => (0.0, end + remaining),
             (false, true) => (start, remaining),
-            // In an over-constrained equation, direction determines the ignored
-            // physical side. In logical coordinates that is always inline-end.
             (false, false) => (start, end + remaining),
         };
 
@@ -712,10 +625,6 @@ fn solve_in_flow_inline_size_inner(
     }
 }
 
-/// Resolve the outer inline inputs of a definite-width float.
-///
-/// CSS 2.2 section 10.3.5 resolves automatic float margins to zero and does
-/// not distribute the remaining width as an ordinary in-flow block does.
 pub fn solve_float_inline_size(style: BlockStyle, containing_inline_size: f32) -> UsedInlineSize {
     let margins = style.logical_margin(containing_inline_size);
     let padding_border = style.logical_padding_border(containing_inline_size);
@@ -746,11 +655,6 @@ pub fn solve_float_inline_size(style: BlockStyle, containing_inline_size: f32) -
     }
 }
 
-/// Resolve an auto-width shrink-to-fit box using CSS2's shrink-to-fit equation.
-///
-/// The intrinsic pair describes the box's content box. Padding and border
-/// are added after `min(max(min-content, available), max-content)`, then the
-/// box's definite minimum and maximum constraints are applied.
 pub fn solve_shrink_to_fit_inline_size(
     style: BlockStyle,
     containing_inline_size: f32,
@@ -821,36 +725,27 @@ struct LogicalDimensions<T> {
     block: T,
 }
 
-/// Dynamic containing-block geometry for one BFC run.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BlockContainingBlock {
     pub flow: FlowAxes,
     pub content_box: PhysicalSize,
 }
 
-/// One in-flow child placement relative to the containing content box.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BlockPlacement {
-    /// Parent-flow geometry retained until the caller has finalized the
-    /// containing block's own block size.
     pub logical_rect: LogicalRect,
     pub rect: PhysicalRect,
     pub margin_inline_start: f32,
     pub margin_inline_end: f32,
 }
 
-/// Candidate placement for an in-flow BFC that must avoid active floats.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FloatAvoidingPlacement {
-    /// Border-box block start in the containing BFC's logical coordinates.
     pub block_start: f32,
-    /// Border-box inline start in the containing BFC's logical coordinates.
     pub inline_start: f32,
-    /// Used inline dimensions solved inside the selected float band.
     pub inline_size: UsedInlineSize,
 }
 
-/// Inline interval left by floats for a line or atomic formatting context.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FloatAvailableSpace {
     pub inline_start: f32,
@@ -862,14 +757,9 @@ struct FloatExclusion {
     side: FloatSide,
     at_inline_start: bool,
     margin_box: FloatMarginBox,
-    /// The float area consulted by inline line breaking. For the default
-    /// `shape-outside: none`, this is identical to `margin_box`.
     line_area: FloatLineArea,
 }
 
-/// The block axis of a float margin box retains its signed used size. A
-/// negative used size still locates the float's border box, but cannot exclude
-/// line boxes or participate in clearance.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct SignedBlockExtent {
     start: f32,
@@ -886,8 +776,6 @@ impl SignedBlockExtent {
     }
 }
 
-/// A float's margin box is deliberately not a [`LogicalRect`]: CSS margins
-/// can make its used block size negative.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct FloatMarginBox {
     inline_start: f32,
@@ -915,9 +803,6 @@ struct LogicalCornerRadii {
     block_end_inline_start: LogicalCornerRadius,
 }
 
-/// A float area used only by inline line breaking. Its rectangular bounds are
-/// kept separate from the per-line interval so the rest of float placement
-/// remains governed by the margin box.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum FloatLineArea {
     Rect(FloatMarginBox),
@@ -1019,9 +904,6 @@ impl FloatLineArea {
         }
     }
 
-    /// Return the conservative inline bounds occupied anywhere in this line's
-    /// full block-axis span. A line that crosses a rounded corner therefore
-    /// cannot overlap the curve after its first break attempt.
     fn inline_bounds_for_span(self, block_start: f32, block_size: f32) -> Option<(f32, f32)> {
         if !self.overlaps_block(block_start, block_size) {
             return None;
@@ -1031,10 +913,6 @@ impl FloatLineArea {
             Self::Rounded { rect, clip, radii } => {
                 let span_start = block_start.max(clip.block.start);
                 let span_end = (block_start + block_size).min(clip.block.end());
-                // A zero-height provisional line still needs the contour at
-                // its top edge before Parley reports its eventual line height.
-                // For a non-zero line we also inspect the points where either
-                // edge reaches the straight middle of the rounded rectangle.
                 let sample = [
                     span_start,
                     span_end,
@@ -1127,11 +1005,6 @@ impl FloatExclusion {
     }
 }
 
-/// Float exclusions translated into one ordinary descendant block's content
-/// coordinate space.
-///
-/// This state is crate-private because it is an algorithm continuation, not a
-/// fragment-tree result. Explicit BFC boundaries never receive or export it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct FloatContextState {
     exclusions: Vec<FloatExclusion>,
@@ -1145,9 +1018,6 @@ impl FloatContextState {
     }
 
     fn mirror_inline(&mut self, containing_inline_size: f32) {
-        // Exclusions are stored in the current formatting context's logical
-        // coordinates. A direction change mirrors those coordinates while the
-        // float side itself remains the physical left or right side.
         for exclusion in &mut self.exclusions {
             exclusion.margin_box.mirror_inline(containing_inline_size);
             exclusion.line_area.mirror_inline(containing_inline_size);
@@ -1156,11 +1026,6 @@ impl FloatContextState {
     }
 }
 
-/// Immutable float geometry supplied to one inline formatting context.
-///
-/// Line positions are local to the inline context. Buckram retains the
-/// context's block-axis offset into the owning BFC so callers do not have to
-/// translate float rectangles or infer their coordinate space.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FloatLineConstraints {
     flow: FlowAxes,
@@ -1170,9 +1035,6 @@ pub struct FloatLineConstraints {
 }
 
 impl FloatLineConstraints {
-    /// Return the inline interval available across this line's block-axis
-    /// span. Using the whole span, rather than only its top edge, keeps a tall
-    /// line from intersecting a float boundary partway through the line box.
     pub fn available_space(
         &self,
         line_block_start: f32,
@@ -1186,9 +1048,6 @@ impl FloatLineConstraints {
         )
     }
 
-    /// Convert the flow-relative interval to the horizontal physical
-    /// coordinate consumed by a text shaper. Vertical flow remains outside
-    /// the admitted Buckram block lane.
     pub fn horizontal_physical_space(
         &self,
         line_block_start: f32,
@@ -1208,9 +1067,6 @@ impl FloatLineConstraints {
         }
     }
 
-    /// Find the first lower float band that can contain the requested inline
-    /// advance. CSS moves a line down when the interval beside a float cannot
-    /// contain any of its content.
     pub fn next_wider_block_start(
         &self,
         line_block_start: f32,
@@ -1218,10 +1074,6 @@ impl FloatLineConstraints {
         required_inline_size: f32,
     ) -> Option<f32> {
         let absolute_start = self.block_offset + line_block_start;
-        // An unbreakable line wider than its containing block still moves to
-        // the first band that restores the containing block's full width,
-        // then overflows there. Requiring its impossible full advance would
-        // leave it beside a float that occurs later in the inline sequence.
         let required_inline_size = required_inline_size.min(self.containing_inline_size);
         let active = self
             .exclusions
@@ -1248,10 +1100,6 @@ impl FloatLineConstraints {
                 >= required_inline_size
         };
 
-        // Rectangles change only at exact boundaries. Intersections between
-        // several moving contours need their own global envelope solver. Use
-        // contour bisection only for exactly one rounded area; every other
-        // case retries at exact complete-area boundaries.
         if rounded_count != 1 {
             let mut block_ends = active
                 .into_iter()
@@ -1283,9 +1131,6 @@ impl FloatLineConstraints {
                 lower = upper;
                 continue;
             }
-            // Rounded contours widen continuously through their block-end
-            // corner. Rectangular boundaries are discontinuous; the same
-            // search converges on their exact edge because only `upper` fits.
             for _ in 0..24 {
                 let middle = lower + (upper - lower) * 0.5;
                 if fits(middle) {
@@ -1300,7 +1145,6 @@ impl FloatLineConstraints {
     }
 }
 
-/// Normal-flow cursor for a block formatting context.
 pub struct BlockFormattingContext {
     containing_block: BlockContainingBlock,
     block_cursor: f32,
@@ -1360,7 +1204,6 @@ impl BlockFormattingContext {
         }
     }
 
-    /// Translate all active exclusions into a descendant content box.
     pub(crate) fn float_state_for_descendant(
         &self,
         inline_offset: f32,
@@ -1382,22 +1225,17 @@ impl BlockFormattingContext {
                 .collect(),
         };
         if self.containing_block.flow.inline_start() != descendant_flow.inline_start() {
-            // Translation put the exclusion in the descendant's physical
-            // content box; mirror it into the descendant's logical direction.
             state.mirror_inline(descendant_inline_size);
         }
         state
     }
 
-    /// Return only floats created by this ordinary block, excluding inherited
-    /// ancestor exclusions.
     pub(crate) fn exported_float_state(&self) -> FloatContextState {
         FloatContextState {
             exclusions: self.float_exclusions[self.inherited_float_count..].to_vec(),
         }
     }
 
-    /// Merge a descendant's newly created floats back into this BFC.
     pub(crate) fn import_descendant_float_state(
         &mut self,
         mut state: FloatContextState,
@@ -1407,8 +1245,6 @@ impl BlockFormattingContext {
         descendant_inline_size: f32,
     ) {
         if self.containing_block.flow.inline_start() != descendant_flow.inline_start() {
-            // Undo the descendant's logical direction before translating its
-            // newly created floats back into this context.
             state.mirror_inline(descendant_inline_size);
         }
         for mut exclusion in state.exclusions {
@@ -1423,9 +1259,6 @@ impl BlockFormattingContext {
         }
     }
 
-    /// Place a definite-size float using CSS's high-as-possible, then
-    /// side-most placement rules. The stored exclusion is the float margin
-    /// box; the returned rectangle is its border box.
     pub fn place_float(
         &mut self,
         style: BlockStyle,
@@ -1512,8 +1345,6 @@ impl BlockFormattingContext {
         }
     }
 
-    /// Return the flow-relative interval not intersected by a float margin
-    /// box across the supplied block-axis span.
     pub fn available_inline_space(&self, block_start: f32, block_size: f32) -> FloatAvailableSpace {
         let containing_inline = self
             .containing_block
@@ -1528,13 +1359,6 @@ impl BlockFormattingContext {
         )
     }
 
-    /// Choose the highest float band in which an independent BFC's border
-    /// box fits without intersecting a float margin box.
-    ///
-    /// `width: auto` is resolved against the selected band. A definite or
-    /// minimum width that cannot fit moves to the next overlapping float
-    /// boundary. The caller may repeat this query with the measured block
-    /// size when layout at the candidate width changes the box's height.
     pub fn float_avoiding_placement(
         &self,
         style: BlockStyle,
@@ -1577,13 +1401,6 @@ impl BlockFormattingContext {
                 };
             }
 
-            // A negative inline-end margin may let this BFC's border box
-            // extend into an inline-end float while its contracted margin box
-            // still fits the available band. This covers a physical-left
-            // float in RTL and a physical-right float in LTR.
-            // Use the authored margin rather than the solved one: the width
-            // equation can make an otherwise zero inline-end margin negative
-            // when an inline-start margin already over-constrains the band.
             let authored_negative_inline_end = style
                 .logical_margin(containing_inline)
                 .inline_end
@@ -1594,8 +1411,6 @@ impl BlockFormattingContext {
                     && exclusion.margin_box_overlaps_block(block_start, border_box_block_size)
             });
             let margin_box_fits_inline_end_band = has_inline_end_float_at_this_band
-                // A nonzero available start means an inline-start float also
-                // constrains this band, so there is no opposite edge to use.
                 && available.inline_start <= 0.01
                 && authored_negative_inline_end < 0.0
                 && border_end - available_end <= -authored_negative_inline_end + 0.01;
@@ -1625,8 +1440,6 @@ impl BlockFormattingContext {
         self.float_exclusions.len()
     }
 
-    /// Snapshot active floats for line breaking whose local block-axis origin
-    /// starts at `block_offset` in this BFC.
     pub fn float_line_constraints(&self, block_offset: f32) -> Option<FloatLineConstraints> {
         self.float_exclusions
             .iter()
@@ -1701,9 +1514,6 @@ impl BlockFormattingContext {
         self.place_in_flow_with_used_inline(style, border_box_size, margin_state, used_inline)
     }
 
-    /// Place an in-flow child whose inline equation the caller has already
-    /// solved, for example a table wrapper box whose border box came from its
-    /// grid rather than from `width`.
     pub fn place_in_flow_with_used_inline(
         &mut self,
         style: BlockStyle,
@@ -1721,8 +1531,6 @@ impl BlockFormattingContext {
         )
     }
 
-    /// Commit a previously measured float-avoiding BFC placement to normal
-    /// flow. The candidate is produced by [`Self::float_avoiding_placement`].
     pub fn place_float_avoiding_in_flow(
         &mut self,
         style: BlockStyle,
@@ -1780,11 +1588,6 @@ impl BlockFormattingContext {
         }
         if margin_state.collapses_through {
             if has_clearance {
-                // Clearance separates this empty box's adjoining margins
-                // from the preceding chain. Its own start and end margins
-                // may still collapse through into following siblings, but
-                // that resulting chain may not collapse with the parent's
-                // block-end margin.
                 self.block_cursor = logical.block_start;
                 self.active_margin = margin_state
                     .block_start
@@ -1833,8 +1636,6 @@ impl BlockFormattingContext {
         }
     }
 
-    /// Whether the active trailing margin chain may adjoin the parent's
-    /// block-end margin.
     pub(crate) fn active_margin_may_collapse_with_parent_end(&self) -> bool {
         !self.active_margin_has_clearance
     }
@@ -1848,8 +1649,6 @@ impl BlockFormattingContext {
             }
     }
 
-    /// Column sets and spanners cannot share adjoining margins. Preserve
-    /// ordinary collapsing within each set and between adjacent spanners.
     pub(crate) fn finish_column_section(&mut self) -> f32 {
         self.block_cursor = self.used_block_size();
         self.active_margin = CollapsedMargin::ZERO;
@@ -1861,8 +1660,6 @@ impl BlockFormattingContext {
         self.used_block_size_with_margin_collapse(false)
     }
 
-    /// Auto block size of a box that establishes a BFC includes the bottom
-    /// margin edge of its in-flow floats.
     pub fn used_block_size_containing_floats(&self, collapse_parent_end: bool) -> f32 {
         self.used_block_size_with_margin_collapse(collapse_parent_end)
             .max(self.lowest_float_block_end())
@@ -1920,8 +1717,6 @@ fn float_line_area(
     margin_box: FloatMarginBox,
     border_box: LogicalRect,
 ) -> FloatLineArea {
-    // A float without an authored box-valued shape keeps the CSS 2.1 margin
-    // rectangle, even if it is painted with rounded borders.
     if !style.has_shape_outside_box
         || !matches!(
             style.containing_flow.inline_start(),
@@ -2056,8 +1851,6 @@ fn reference_box_radii(
         return radii;
     }
 
-    // Inner reference boxes contract the corresponding used border radius by
-    // their distance from the outside border edge.
     for radius in [
         &mut radii.block_start_inline_start,
         &mut radii.block_start_inline_end,
@@ -2210,10 +2003,6 @@ fn spans_overlap(first_start: f32, first_size: f32, second_start: f32, second_si
     if first_size < 0.0 || second_size < 0.0 {
         return false;
     }
-    // A zero-height float excludes a line only when the line strictly
-    // straddles its block position. A line beginning at the same position is
-    // not narrowed. A provisional zero-height line still samples a nonzero
-    // float area at its top edge.
     if first_size == 0.0 {
         return second_size > 0.0
             && second_start < first_start
@@ -4011,8 +3800,6 @@ mod tests {
             percentage: -100.0,
         });
 
-        // An indefinite block basis turns the percentage block inset into
-        // `auto`; the inline percentage still resolves against the width.
         assert_eq!(
             style.relative_offset(200.0, None),
             LogicalOffset {
@@ -4028,8 +3815,6 @@ mod tests {
             }
         );
 
-        // With `top` auto, `bottom` supplies the reversed offset under the
-        // same basis rule.
         style.inset.top = FlowLengthAuto::Auto;
         style.inset.bottom = FlowLengthAuto::Value(FlowLength {
             px: 0.0,

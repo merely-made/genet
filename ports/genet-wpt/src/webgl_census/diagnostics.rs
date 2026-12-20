@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Diagnostic replays only. Sample the last completed work even when the
-//! runtime cannot yield. The sampler never owns a handle to the score journal.
-
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::{self, Write};
@@ -20,7 +14,6 @@ use script_runtime_api::{
 use serde::Serialize;
 use serde_json::json;
 
-// Includes any partial line at process death. Cap each page independently.
 const MAX_BYTES: usize = 256 * 1024;
 const PERIOD: Duration = Duration::from_secs(1);
 
@@ -38,7 +31,6 @@ struct Progress {
     last_completed: &'static str,
     scheduled: Option<Schedule>,
     khronos_assertions: u64,
-    /// Bounded example from the active dEQP loop, never a scoring input.
     sampled_assertion: Option<String>,
     dispatches: u64,
     dispatch_us: u64,
@@ -185,8 +177,6 @@ pub(crate) fn turn(turn: u64, timer: bool, network: usize, workers: bool, frame:
     });
 }
 
-// Count inside the callback rather than evaluating JS from another thread or
-// polling the final reporter on each turn. A synchronous loop may never yield.
 struct Assertion;
 
 impl<E: ScriptEngine> NativeFn<E> for Assertion {
@@ -199,7 +189,6 @@ impl<E: ScriptEngine> NativeFn<E> for Assertion {
                 p.khronos_assertions % 1024 == 1
             };
             if sample {
-                // Never hold the sampler lock across a VM call.
                 let value = cx.arg(0);
                 let name = cx.value_to_string(&value)?;
                 page.lock().unwrap().sampled_assertion = Some(name.chars().take(160).collect());
@@ -223,8 +212,6 @@ pub(crate) fn observe<E: ScriptEngine>(rt: &mut Runtime<E>) -> Result<(), String
             const report = reporter.reportResults;
             reporter.reportResults = (pagePath, success, message, skipped) => {
                 report(pagePath, success, message, skipped);
-                // Only pass small primitive strings. Coercing an object twice
-                // could run author code that changes the test's behaviour.
                 if (pagePath === path && !skipped)
                     observe(typeof message === 'string' && message.length <= 512 ? message : '');
             };
@@ -234,9 +221,6 @@ pub(crate) fn observe<E: ScriptEngine>(rt: &mut Runtime<E>) -> Result<(), String
     Ok(())
 }
 
-// Time the production handler itself. In particular, do not invent a GL
-// result, synchronize the device, or log GL payloads. A long call is a
-// dispatch boundary, not proof of GPU wait without external samples.
 pub(super) fn timed(mut factory: WebGlFactory) -> WebGlFactory {
     let Some(page) = CURRENT.with_borrow(Clone::clone) else {
         return factory;

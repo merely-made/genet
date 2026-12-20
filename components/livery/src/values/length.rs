@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::{fmt, str::FromStr};
 
 use crate::media::ViewportSizes;
@@ -16,7 +10,6 @@ const RELATIVE_INDEX_BITS: usize = 5;
 const RELATIVE_LEN_SHIFT: usize = MAX_CALC_RELATIVE_TERMS * RELATIVE_INDEX_BITS;
 const RELATIVE_INDEX_MASK: u64 = (1 << RELATIVE_INDEX_BITS) - 1;
 
-/// Length units needed by the audited Cambium and UA-sheet corpus.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 #[repr(u8)]
 pub enum LengthUnit {
@@ -59,9 +52,7 @@ pub enum LengthUnit {
     Cqb,
     Cqmin,
     Cqmax,
-    /// Advance measure of the `0` glyph in the element's resolved font.
     Ch,
-    /// Cap height of the element's resolved font (CSS Values 4).
     Cap,
 }
 
@@ -100,8 +91,6 @@ const RELATIVE_UNITS: [LengthUnit; RELATIVE_UNIT_COUNT] = [
     LengthUnit::Cap,
 ];
 
-/// Whether a container-relative axis should remain deferred, use the small
-/// viewport fallback, or resolve from an eligible query container.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ContainerAxisSize {
     Deferred,
@@ -109,10 +98,6 @@ pub enum ContainerAxisSize {
     Size(f32),
 }
 
-/// An element's ordinal position among its element siblings, and how many
-/// element siblings the group holds. Both are one-based and stay `Deferred`
-/// outside an element context, which keeps a tree-counting leaf unresolved
-/// rather than folding it to a wrong number.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TreeCounts {
     Deferred,
@@ -120,7 +105,6 @@ pub enum TreeCounts {
 }
 
 impl TreeCounts {
-    /// Both counts are one-based, as CSS tree-counting functions define them.
     pub const fn new(index: u32, count: u32) -> Self {
         Self::Counts { index, count }
     }
@@ -140,7 +124,6 @@ impl TreeCounts {
     }
 }
 
-/// All environment inputs needed to resolve relative lengths.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RelativeLengthEnvironment {
     pub viewport: ViewportSizes,
@@ -150,17 +133,11 @@ pub struct RelativeLengthEnvironment {
     pub container_block: ContainerAxisSize,
     pub vertical_writing: bool,
     pub tree_counts: TreeCounts,
-    /// Used advance of the `0` glyph. This is supplied by the shaping owner,
-    /// after cascade has selected the element's font.
     pub ch_advance: Option<f32>,
-    /// Cap height of the element's resolved font, supplied like
-    /// [`ch_advance`](Self::ch_advance).
     pub cap_height: Option<f32>,
 }
 
 impl RelativeLengthEnvironment {
-    /// Resolve viewport units but retain container units for a later layout
-    /// pass.
     pub const fn viewport(viewport: ViewportSizes) -> Self {
         Self {
             viewport,
@@ -175,7 +152,6 @@ impl RelativeLengthEnvironment {
         }
     }
 
-    /// Resolve missing query-container axes against the small viewport.
     pub const fn container_fallback(viewport: ViewportSizes) -> Self {
         Self {
             viewport,
@@ -190,8 +166,6 @@ impl RelativeLengthEnvironment {
         }
     }
 
-    /// Resolve each container axis independently. A missing eligible axis
-    /// falls back to the corresponding small viewport axis.
     pub fn containers(
         viewport: ViewportSizes,
         inline_size: Option<f32>,
@@ -214,9 +188,6 @@ impl RelativeLengthEnvironment {
         }
     }
 
-    /// Supply independently selected physical and logical query-container
-    /// axes. This is needed when vertical writing makes the nearest eligible
-    /// width and inline-size containers differ.
     pub fn container_axes(
         viewport: ViewportSizes,
         width: Option<f32>,
@@ -245,22 +216,16 @@ impl RelativeLengthEnvironment {
         self
     }
 
-    /// Supply the element's position in its sibling group, which resolves
-    /// `sibling-index()` and `sibling-count()`.
     pub const fn with_tree_counts(mut self, tree_counts: TreeCounts) -> Self {
         self.tree_counts = tree_counts;
         self
     }
 
-    /// Supply the resolved `ch` metric without changing any other relative
-    /// length basis carried by this environment.
     pub const fn with_ch_advance(mut self, advance: f32) -> Self {
         self.ch_advance = Some(advance);
         self
     }
 
-    /// Supply the resolved `cap` metric without changing any other relative
-    /// length basis carried by this environment.
     pub const fn with_cap_height(mut self, height: f32) -> Self {
         self.cap_height = Some(height);
         self
@@ -318,20 +283,13 @@ impl LengthUnit {
         }
     }
 
-    /// Resolve an absolute or font-relative unit against the current CSS
-    /// font size (`em`) and root font size (`rem`). CSS absolute units use the
-    /// 96dpi reference pixel defined by CSS Values.
     pub const fn to_px(self, value: f32, em: f32, rem: f32) -> f32 {
         value
             * match self {
                 Self::Px => 1.0,
                 Self::Em => em,
                 Self::Rem => rem,
-                // A caller with the resolved font metric converts `ch`
-                // through `RelativeLengthEnvironment`. Stateless consumers
-                // use the CSS fallback when that metric is unavailable.
                 Self::Ch => em * 0.5,
-                // As `ch`; 0.7em is a typical Latin cap height.
                 Self::Cap => em * 0.7,
                 Self::In => 96.0,
                 Self::Cm => 96.0 / 2.54,
@@ -453,9 +411,6 @@ impl LengthUnit {
                 )?;
                 Some(inline.max(block))
             },
-            // `Length::resolve_relative` and calc's relative-term resolver
-            // consume every basis as one percent of the stored value. Scale
-            // the per-character advance into that common representation.
             Self::Ch => environment.ch_advance.map(|advance| advance * 100.0),
             Self::Cap => environment.cap_height.map(|height| height * 100.0),
             _ => None,
@@ -493,7 +448,6 @@ fn container_axis(axis: ContainerAxisSize, fallback: f32) -> Option<f32> {
     }
 }
 
-/// A finite CSS length in one of Livery's seed units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Length {
     pub value: f32,
@@ -527,10 +481,6 @@ impl Length {
         }
     }
 
-    /// A form-control intrinsic size expressed as a character count: the
-    /// HTML rendering section's `size`/`cols` attributes resolve through the
-    /// element's own font metrics via this unit, so no separate font-metrics
-    /// plumbing is needed at the presentational-hint call site.
     pub const fn ch(value: f32) -> Self {
         Self {
             value,
@@ -551,9 +501,6 @@ impl Length {
             .map_or(self, |basis| Self::px(self.value * basis / 100.0))
     }
 
-    /// Serialize keeping the authored unit at zero. `<length>` canonicalizes
-    /// a zero to a bare `0`, which is right where the unit cannot matter; the
-    /// individual transform properties serialize their components as authored.
     pub fn to_css_with_unit(self) -> String {
         format!("{}{}", format_number(self.value), self.unit.suffix())
     }
@@ -639,11 +586,6 @@ impl fmt::Display for Length {
     }
 }
 
-/// A reduced linear `calc()` length-percentage expression.
-///
-/// Parsing and dimensional arithmetic live in the harvested calc module. This
-/// compact result is the form Livery needs for serialization, interpolation,
-/// and later used-value resolution.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CalcLengthPercentage {
     pub percentage: f32,
@@ -826,8 +768,6 @@ impl fmt::Display for CalcLengthPercentage {
 pub(crate) const MAX_MATH_LEAVES: usize = 8;
 pub(crate) const MAX_MATH_TOKENS: usize = 24;
 const MATH_LEAF_BITS: usize = 6;
-// Leaf codes 0..=40 are `LengthUnit as u8`, decoded through
-// `RELATIVE_AND_ABSOLUTE_UNITS`. Everything from 55 up is a sentinel operand.
 const MATH_TIME: u8 = 55;
 const MATH_SIBLING_INDEX: u8 = 56;
 const MATH_SIBLING_COUNT: u8 = 57;
@@ -865,17 +805,10 @@ pub(crate) enum MathOperand {
     Number(f32),
     Length(Length),
     Percentage(f32),
-    /// Canonical radians. Angle units participate only inside a retained
-    /// length-producing expression in the current property lane.
     Angle(f32),
-    /// Canonical milliseconds. Time is constant-foldable, so it never defers.
     Time(f32),
     RoundingStrategy(RoundingStrategy),
-    /// `sibling-index()`. The value comes from the element's position in its
-    /// tree, so the leaf carries no payload and stays deferred until cascade
-    /// supplies an element context.
     SiblingIndex,
-    /// `sibling-count()`.
     SiblingCount,
     None,
 }
@@ -1044,8 +977,6 @@ enum EvaluatedMath {
     None,
 }
 
-/// A compact postfix math program retained until its font, viewport,
-/// container, and percentage bases are all available.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MathLengthPercentage {
     leaf_meta: [u32; 2],
@@ -1195,10 +1126,6 @@ impl MathLengthPercentage {
         })
     }
 
-    /// Resolve a percentage-typed math expression against an explicit basis.
-    ///
-    /// This rejects length, angle, time, and tree-dependent leaves instead
-    /// of accidentally treating a `<length-percentage>` as a percentage.
     pub(super) fn resolved_percentage(self, percentage_basis: f32) -> Option<f32> {
         self.evaluate(|operand| match operand {
             MathOperand::Number(value) => Some(EvaluatedMath::Value(value)),
@@ -1252,8 +1179,6 @@ impl MathLengthPercentage {
             },
             MathOperand::RoundingStrategy(strategy) => Some(EvaluatedMath::Strategy(strategy)),
             MathOperand::None => Some(EvaluatedMath::None),
-            // An unresolved tree count reaching a px consumer means cascade
-            // never supplied an element context; fall through to the panic.
             MathOperand::SiblingIndex | MathOperand::SiblingCount => None,
         })
         .unwrap_or_else(|| {
@@ -1274,11 +1199,6 @@ impl MathLengthPercentage {
         for token in self.tokens() {
             match token {
                 MathToken::Operand(index) => {
-                    // Today's parser cannot build a program deeper than the
-                    // stack (3 tokens per nesting level, 24-token cap), but
-                    // that invariant lives in a different file; growing
-                    // MAX_MATH_TOKENS must degrade to None, not index out of
-                    // bounds.
                     if len == stack.len() {
                         return None;
                     }
@@ -1567,12 +1487,10 @@ impl fmt::Display for MathLengthPercentage {
     }
 }
 
-/// A length, percentage, linear `calc()`, or bounded comparison function.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LengthPercentage {
     Zero,
     Length(Length),
-    /// Stored as a unit value: `1.0` is `100%`.
     Percentage(f32),
     Calc(CalcLengthPercentage),
     Math(MathLengthPercentage),
@@ -1581,8 +1499,6 @@ pub enum LengthPercentage {
 impl LengthPercentage {
     pub const ZERO: Self = Self::Zero;
 
-    /// Whether resolving this value needs a percentage basis supplied by the
-    /// consuming property.
     pub fn has_percentage(self) -> bool {
         match self {
             Self::Percentage(_) => true,
@@ -1592,8 +1508,6 @@ impl LengthPercentage {
         }
     }
 
-    /// Resolve absolute and font-relative terms while preserving any
-    /// percentage for the property's later used-value basis.
     pub fn resolve_font_relative(self, em: f32, rem: f32) -> Self {
         match self {
             Self::Zero | Self::Percentage(_) => self,
@@ -1626,8 +1540,6 @@ impl LengthPercentage {
         }
     }
 
-    /// Resolve viewport-relative terms against the host's current device while
-    /// preserving percentages and font-relative terms for their later bases.
     pub fn resolve_viewport(self, viewport_width: f32, viewport_height: f32) -> Self {
         self.resolve_relative(RelativeLengthEnvironment::uniform_viewport(
             viewport_width,
@@ -1635,9 +1547,6 @@ impl LengthPercentage {
         ))
     }
 
-    /// Resolve every relative unit whose environmental basis is available.
-    /// Container units remain authored during cascade and resolve after the
-    /// preliminary layout identifies eligible ancestor content boxes.
     pub fn resolve_relative(self, environment: RelativeLengthEnvironment) -> Self {
         match self {
             Self::Length(length) => Self::Length(length.resolve_relative(environment)),
@@ -1654,8 +1563,6 @@ impl LengthPercentage {
         }
     }
 
-    /// Resolve the value against the percentage basis defined by its
-    /// consuming property.
     pub fn to_px(self, em: f32, rem: f32, percentage_basis: f32) -> f32 {
         match self {
             Self::Zero => 0.0,
@@ -1672,9 +1579,6 @@ impl LengthPercentage {
         }
     }
 
-    /// Interpolate the bounded scalar forms shared by paint and geometry
-    /// properties. Zero adopts the other endpoint's unit; mixed non-zero
-    /// units and calc expressions remain discrete until their value ratchet.
     pub fn interpolate(self, other: Self, progress: f32) -> Self {
         let progress = progress.clamp(0.0, 1.0);
         match (self, other) {
@@ -1765,7 +1669,6 @@ impl FromStr for LengthPercentage {
 }
 
 impl LengthPercentage {
-    /// [`Length::to_css_with_unit`] for the length-percentage forms.
     pub fn to_css_with_unit(self) -> String {
         match self {
             Self::Length(length) => length.to_css_with_unit(),

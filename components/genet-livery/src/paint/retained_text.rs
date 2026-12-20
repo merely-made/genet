@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Paint an edited text source into the same place in CSS paint order.
-//! A snapshot shares its contiguous command backing until somebody edits it.
-
 use std::{ops::Range, sync::Arc};
 
 use super::*;
@@ -66,8 +60,6 @@ impl CommandStorage {
         };
     }
 
-    /// Relocate the shorter side, leaving the larger side at its existing
-    /// addresses. A live snapshot or exhausted slack requires fresh paint.
     fn replace(&mut self, range: Range<usize>, replacement: Vec<PaintCmd>) -> Option<usize> {
         let Self::Shared { data, start } = self else {
             return None;
@@ -111,7 +103,6 @@ impl CommandStorage {
     }
 }
 
-/// Proof issued by successful local formatting, including any promotion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RetainedTextPaintEdit {
     pub(crate) owner: u64,
@@ -128,10 +119,8 @@ impl RetainedTextPaintEdit {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RetainedPaintWork {
     pub reused: bool,
-    /// Nodes visited by full emission, or the owner and source on a local edit.
     pub nodes_emitted: usize,
     pub commands_emitted: usize,
-    /// Existing commands relocated while publishing this stream.
     pub commands_moved: usize,
 }
 
@@ -146,12 +135,9 @@ struct Seed {
     revision: u64,
     viewport_scroll: (f32, f32),
     spans: HashMap<u64, Span>,
-    /// Other recorded indices refer to the original stream.
     changed_owner: Option<u64>,
 }
 
-/// Retained emission for unfocused host documents. The host invalidates this
-/// session on external resource changes or scroll changes outside the editor.
 #[derive(Default)]
 pub struct RetainedTextPaint {
     seed: Option<Seed>,
@@ -244,8 +230,6 @@ impl RetainedTextPaint {
                             )
                             .is_some()
                         {
-                            // A repeated owner or a collision in LayoutDom's
-                            // opaque IDs leaves its command span ambiguous.
                             return list;
                         }
                     },
@@ -294,7 +278,7 @@ impl Seed {
         {
             return None;
         }
-        let mut visited = 1; // the styled owner
+        let mut visited = 1;
         let mut children = dom.flat_children(owner).inspect(|_| visited += 1);
         let source = children.next()?;
         if children.next().is_some() || dom.kind(source) != NodeKind::Text {
@@ -327,8 +311,6 @@ impl Seed {
             new_fonts.insert(glyph_font(&command)?);
             replacement.push(command);
         }
-        // Outside glyphs keep their keys. Equal local membership means the
-        // same complete font resource table remains valid without enumerating it.
         if old_fonts != new_fonts {
             return None;
         }

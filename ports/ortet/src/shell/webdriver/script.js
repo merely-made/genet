@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-// Installed per document. Store DOM references in their owning realm, and
-// serialize results only after the user function or its callback has finished.
 (function (key, documentId) {
   if (Object.prototype.hasOwnProperty.call(globalThis, key)) return;
   const elements = new Map(), ids = new WeakMap();
@@ -34,7 +31,6 @@
     if (Array.isArray(value)) return value.map(argument);
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, argument(v)]));
   }
-  // Each call closes over its own slot: a timed-out callback cannot settle a later command.
   function start(source, args, async) {
     const slot = { done: false };
     result = slot;

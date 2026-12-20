@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use genet_events::TraceEntry;
 use layout_dom_api::{LayoutDom, LocalName, Namespace};
 
@@ -87,9 +81,6 @@ fn rebind_retains_order_aliases_and_pending_old_work<E: ScriptEngine>() {
     assert_ne!(second.token, key.token);
     let next = runtime.eval("next").unwrap();
     runtime.rebind_script_listener(second, next).unwrap();
-    // Both callback globals go away. The live registration must keep its
-    // replacement alive without retaining the original via the alias map.
-    // End the WeakRef construction job before testing either direction.
     runtime
         .eval(
             "globalThis.firstRef = new WeakRef(old); globalThis.liveRef = new WeakRef(next);

@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use document_session_api::session_engine::{HostMutation, HostMutationOp, HostTarget};
 use genet_documents::LiveryDocumentSession;

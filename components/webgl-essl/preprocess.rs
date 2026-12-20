@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! ESSL preprocessing with separate compiler spans and authored locations.
-
 mod expression;
 mod macros;
 mod source;
@@ -339,8 +334,6 @@ impl Preprocessor<'_> {
         if !identifier(&name.text) || colon.text.as_ref() != ":" {
             return Err(invalid(span, "invalid #extension directive"));
         }
-        // WebGL 1 allows late enable/require/warn in ESSL 100, for the
-        // whole shader. ESSL 300 and disable always require early placement.
         if self.seen_code && (language == 300 || behavior.text.as_ref() == "disable") {
             return Err(invalid(span, "#extension must precede shader code"));
         }
@@ -400,8 +393,6 @@ impl Preprocessor<'_> {
     }
 
     fn warn_extension_uses(&mut self) {
-        // Match against the final behavior, including code that precedes
-        // the last directive in an ESSL 100 shader.
         if self.directives[ShaderExtension::DrawBuffers as usize] == ExtensionDirective::Warn {
             for token in &self.expanded {
                 if matches!(token.text.as_ref(), "gl_FragData" | "gl_FragColor") {

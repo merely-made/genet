@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use genet_scripted_dom::NodeId;
 use layout_dom_api::LayoutDom;
 use script_engine_api::ScriptEngine;
@@ -309,8 +303,6 @@ fn mixed_creation_realms_share_detached_component_liveness<E: ScriptEngine>() {
     let owner = rt
         .host_in_realm(rt.frame_realms(rt.top_realm())[0].1)
         .unwrap();
-    // The mixed component must be grouped by its physical parent links, even
-    // though its reflectors belong to different creation-realm inventories.
     let held_id = {
         let value = rt.eval("__nodeRawId(held.__ref)").unwrap();
         NodeId::from_raw(rt.value_to_string(&value).unwrap().parse::<u64>().unwrap())
@@ -350,8 +342,6 @@ fn fresh_classic_script_executes_in_destination_once<E: ScriptEngine>() {
         var identity = {}; script.expando = identity;
         script.textContent = "window.adoptionScriptRuns = (window.adoptionScriptRuns || 0) + 1;" +
             "window.adoptionScriptDocument = document; window.adoptionCurrentScript = document.currentScript;";
-        // Deliberately borrow the source realm method: preparation must follow
-        // the destination document even when the method closure belongs here.
         Node.prototype.appendChild.call(child.document.body, script);
         if (window.adoptionScriptRuns !== undefined || child.adoptionScriptRuns !== 1 ||
             child.adoptionScriptDocument !== child.document || child.adoptionCurrentScript !== script ||
@@ -396,8 +386,6 @@ fn mutated_range_retains_then_releases_detached_text<E: ScriptEngine>() {
         &mut rt,
         "if (heldRange.toString() !== 'bc') throw new Error('held boundary changed after collection'); heldRange = null;",
     );
-    // WeakRef.deref keeps its target alive until a real job boundary. Boa's
-    // empty drain does not finish a job, so enqueue one before testing release.
     run(&mut rt, "Promise.resolve().then(function() {});");
     rt.run_microtasks();
     for _ in 0..8 {
@@ -412,10 +400,6 @@ fn mutated_range_retains_then_releases_detached_text<E: ScriptEngine>() {
     );
 }
 
-/// The owner-resolved accessor's own contract: after adoption every native sink
-/// reached from the *creation* realm answers from the arena that now stores the
-/// node, and the creation arena no longer holds it. Before the accessor this was
-/// a convention each sink had to remember.
 fn native_reads_follow_the_owning_arena<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     run(

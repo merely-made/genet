@@ -1,18 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 5 fifth chunk, R9 / R10 / R11: WebGL validator restrictions
-//! on `switch`. Each test isolates one rule so a regression points at
-//! the right ESSL 3.00 §6.5 / WebGL2 packing constraint.
-//!
-//! - R9: discriminant must resolve to `int` (not float, vec, bool).
-//! - R10: each `case <value>:` label's value must be a literal
-//!   integer constant. First-pass impl accepts only `IntLit`; full
-//!   constant-folding is queued.
-//! - R11: two case labels inside the same switch must not share the
-//!   same integer value.
-
 use webgl_essl::ast::TypeKind;
 use webgl_essl::parse_source;
 use webgl_essl::validate::{ShaderStage, WebGlDiagnosticKind, validate};
@@ -21,8 +6,6 @@ fn validate_src(src: &str, stage: ShaderStage) -> webgl_essl::validate::Validati
     let tu = parse_source(src).unwrap_or_else(|e| panic!("parse: {}", e.display(src)));
     validate(&tu, src, stage)
 }
-
-// ---------- R9: switch discriminant must be int ------------------------
 
 #[test]
 fn switch_on_int_passes_r9() {
@@ -116,8 +99,6 @@ void main() {
     assert_eq!(r9.len(), 1, "vec2 discriminant should fail R9");
 }
 
-// ---------- R10: case value must be an integer constant ----------------
-
 #[test]
 fn case_with_int_literal_passes_r10() {
     let src = r#"#version 300 es
@@ -143,9 +124,6 @@ void main() {
 
 #[test]
 fn case_with_identifier_emits_r10() {
-    // First-pass implementation only accepts literal IntLits; an
-    // identifier (even one bound to a `const int`) is not folded
-    // yet, so it must fail R10.
     let src = r#"#version 300 es
 precision mediump float;
 void main() {
@@ -189,10 +167,6 @@ void main() {
 
 #[test]
 fn case_with_binary_expression_emits_r10() {
-    // `2 + 3` is constant-foldable but the first-pass impl does not
-    // fold; the spec requires a constant integer expression, which a
-    // future pass should accept. For now, the binary expression is
-    // flagged.
     let src = r#"#version 300 es
 precision mediump float;
 void main() {
@@ -215,8 +189,6 @@ void main() {
         "binary-expression case value should fail R10 (first pass)"
     );
 }
-
-// ---------- R11: duplicate case values --------------------------------
 
 #[test]
 fn duplicate_case_values_in_same_switch_emit_r11() {
@@ -270,7 +242,6 @@ void main() {
 
 #[test]
 fn same_case_value_in_distinct_switches_passes_r11() {
-    // R11 is per-switch: two switches can both have `case 1:`.
     let src = r#"#version 300 es
 precision mediump float;
 void main() {
@@ -299,7 +270,6 @@ void main() {
 
 #[test]
 fn duplicate_case_inside_nested_switch_emits_r11() {
-    // Outer and inner switches each have their own duplicate set.
     let src = r#"#version 300 es
 precision mediump float;
 void main() {

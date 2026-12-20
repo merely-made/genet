@@ -1,7 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-//! Independent FormData/File identity scenarios. RED adapters are explicitly
-//! named and are the only functions permitted to change when routing GREEN.
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{HostState, NoScriptLoader, Runtime};
 
@@ -393,8 +389,6 @@ both! {
     phase_c_form_data_persistent_cross_realm => persistent_cross_realm,
 }
 
-// Only Nova implements ScriptEngineSnapshot. This is a separate honest engine
-// capability fixture, not mislabeled as a both-engine snapshot qualification.
 #[cfg(all(target_pointer_width = "64", not(target_arch = "wasm32")))]
 #[test]
 fn phase_c_form_data_snapshot_private_hooks_nova() {

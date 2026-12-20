@@ -1,36 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Pure-Rust ESSL frontend.
-//!
-//! This crate ships the full ESSL → WGSL pipeline as separate modules
-//! plus a production-shaped [`compile`] entry point that runs the
-//! pipeline in order and stops at the first failure:
-//!
-//! 1. [`lex`] / [`parse`] — byte-level lexer and a recursive-descent +
-//!    Pratt parser. ESSL 1.00 covered; the ESSL 3.00 delta is partial
-//!    (shift / bitwise / `~`, `#version` directive, `in` / `out` /
-//!    `centroid` / `flat` / `smooth`, `switch` / `case` / `default`).
-//! 2. [`check`] — symbol resolution, literal types, identifier types,
-//!    binary / unary / ternary / member / call / index types, ESSL
-//!    constructor rules, swizzles, and the §8 built-in function
-//!    registry.
-//! 3. [`validate`] — ANGLE-inspired WebGL restrictions (R1 recursion,
-//!    R2 stage-gated `discard`, R3 `main` signature, R4 Appendix A
-//!    `for` loops, R5 reserved identifiers, R6 expression complexity,
-//!    R7 call-stack depth, R8 fragment float-family precision)
-//!    rendered as `getShaderInfoLog`-shaped lines.
-//! 4. [`lower`] — ESSL → SPIR-V (rspirv) → naga `spv-in` → naga
-//!    validation → WGSL (`wgsl-out`). Today's accepted shape covers
-//!    vertex / fragment shaders with attribute / uniform globals,
-//!    vec_n constructors, and Float/Vec_n binary arithmetic.
-//!
-//! Architecture note:
-//! `genet/design_docs/archive_docs/2026-12-07/2026-05-28_webgl_essl_rust_frontend_spike.md`. Borrow
-//! doctrine: read mature peers (chumsky / mozangle / naga / rspirv)
-//! for technique, take what fits, attribute when copying expression.
-
 #![deny(unsafe_code)]
 
 pub mod ast;
@@ -60,7 +27,6 @@ use ast::TypeKind;
 
 use shader_constants::ShaderConstants;
 
-/// GLSL extensions activated by the owning WebGL context at compile time.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ShaderExtensions {
     pub ext_frag_depth: bool,
@@ -69,8 +35,6 @@ pub struct ShaderExtensions {
     pub oes_standard_derivatives: bool,
 }
 
-/// One successful shader compilation, tied to its exact source and stage.
-/// The parsed tree and resolved types are retained for pair-dependent linking.
 pub struct CompiledShader {
     prepared: PreparedShader,
     wgsl: String,
@@ -93,7 +57,6 @@ struct PreparedShader {
 }
 
 impl CompiledShader {
-    /// Stage translation prior to pair-dependent layout and linkage.
     pub fn wgsl(&self) -> &str { &self.wgsl }
 
     pub fn into_wgsl(self) -> String { self.wgsl }
@@ -114,13 +77,11 @@ impl CompiledShader {
         &self.info_log
     }
 
-    /// The declared ESSL version, or 100 when the directive is omitted.
     pub fn version(&self) -> u32 {
         self.prepared.tu.effective_version()
     }
 }
 
-/// Compile once and retain the syntax and type facts needed by linking.
 pub fn compile_artifact(
     source: &str,
     stage: validate::ShaderStage,
@@ -128,7 +89,6 @@ pub fn compile_artifact(
     compile_artifact_with_location_limits(source, stage, validate::StageLocationLimits::default())
 }
 
-/// Compile with the device's vertex input and fragment output slot limits.
 pub fn compile_artifact_with_location_limits(
     source: &str,
     stage: validate::ShaderStage,
@@ -137,8 +97,6 @@ pub fn compile_artifact_with_location_limits(
     compile_artifact_with_limits(source, stage, limits, None)
 }
 
-/// Compile with the context's effective locations and default-uniform capacities.
-/// Without a device's uniform limits, use the declared language's portable limits.
 pub fn compile_artifact_with_limits(
     source: &str,
     stage: validate::ShaderStage,
@@ -154,7 +112,6 @@ pub fn compile_artifact_with_limits(
     )
 }
 
-/// Compile with the limits and GLSL extensions active in the owning context.
 pub fn compile_artifact_with_extensions(
     source: &str,
     stage: validate::ShaderStage,
@@ -168,7 +125,6 @@ pub fn compile_artifact_with_extensions(
     })
 }
 
-/// Compile using the effective limits selected by the context that owns this shader.
 pub fn compile_artifact_for_context(
     source: &str,
     stage: validate::ShaderStage,
@@ -238,7 +194,6 @@ fn compile_artifact_configured(
     })
 }
 
-/// Compile a shader pair under one interface and uniform layout owner.
 pub fn compile_linked(
     vertex_source: &str,
     fragment_source: &str,
@@ -324,8 +279,6 @@ pub fn compile_linked(
     lower_linked(&vertex, &fragment, &plan)
 }
 
-/// Link already compiled shaders without reparsing, checking or validating.
-/// Emission still runs under the pair's shared location and uniform plan.
 pub fn link_compiled(
     vertex: &CompiledShader,
     fragment: &CompiledShader,
@@ -444,17 +397,12 @@ pub struct LinkedCompileResult {
     pub vertex_wgsl: String,
     pub image_vertex_wgsl: String,
     pub fragment_wgsl: String,
-    /// Only present for shaders that write `gl_FragDepth`. Use when the
-    /// actual render pass does not provide a depth aspect. Shader execution
-    /// still sees the depth value it wrote; this form does not export it.
     pub fragment_without_depth_wgsl: Option<String>,
     pub fragment_window: FragmentWindow,
     pub depth_range: DepthRangeOverrides,
     pub reflection: reflect::LinkedProgramReflection,
 }
 
-/// Viewport depth state needed by each linked stage. These values are
-/// implementation state, independent of user-visible uniform reflection.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct DepthRangeOverrides {
     pub vertex: bool,
@@ -470,19 +418,13 @@ impl DepthRangeOverrides {
     }
 }
 
-/// Pipeline constants visible to the fragment executable, independent of
-/// user uniforms and swapchain/texture formats.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct FragmentWindow {
-    /// Required for GL window coordinates and the sign of GL Y derivatives.
     pub y_scale: bool,
-    /// Required for GL window coordinates, not for derivatives alone.
     pub y_bias: bool,
 }
 
 impl FragmentWindow {
-    // IDs are shared with the compiler's SPIR-V decorations and become
-    // WGSL @id overrides, which wgpu identifies by their decimal strings.
     pub(crate) const Y_SCALE_ID: u16 = 0;
     pub(crate) const Y_BIAS_ID: u16 = 1;
     pub const Y_SCALE_KEY: &str = "0";
@@ -498,10 +440,6 @@ pub enum LinkedCompileError {
     Link(String),
 }
 
-/// Production-shaped entry: run the full ESSL → WGSL pipeline on
-/// `source`. Stops at the first failing stage. Source text is
-/// threaded through to the validator so info-log lines render with
-/// real line numbers.
 pub fn compile(source: &str, stage: validate::ShaderStage) -> Result<CompileResult, CompileError> {
     let compiled = compile_artifact(source, stage)?;
     Ok(CompileResult {
@@ -510,18 +448,12 @@ pub fn compile(source: &str, stage: validate::ShaderStage) -> Result<CompileResu
     })
 }
 
-/// Success result of [`compile`]. `info_log` carries any non-error
-/// warnings; an empty string means a fully clean compile.
 #[derive(Debug, Clone)]
 pub struct CompileResult {
     pub wgsl: String,
     pub info_log: String,
 }
 
-/// Failure result of [`compile`]. Each variant identifies which
-/// pipeline stage produced the failure; the inner payload is the
-/// stage's native diagnostic shape so a caller that wants to render
-/// `getShaderInfoLog` text has everything it needs.
 #[derive(Debug)]
 pub enum CompileError {
     Parse(Error),
@@ -545,12 +477,6 @@ impl std::fmt::Display for CompileError {
     }
 }
 
-/// Lex + parse `source` into a [`TranslationUnit`]. Convenience over
-/// calling [`lex::lex`] and [`parse::parse`] separately.
-///
-/// A leading version directive and conditional branches are processed
-/// before parsing. The tree retains the language version and maps rewritten
-/// compiler spans back to their authored source for diagnostics.
 pub fn parse_source(source: &str) -> Result<TranslationUnit, Error> {
     parse_source_for_stage(source, validate::ShaderStage::Vertex)
 }

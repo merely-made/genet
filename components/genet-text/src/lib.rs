@@ -1,19 +1,9 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Default UAX #29 boundaries over an unchanged UTF-8 string.
-//!
-//! This crate supplies boundary mechanics, not locale dictionaries, search
-//! normalization, DOM traversal, or index policy. Consumers choose their own
-//! tailoring outside this default profile. Upgrade the pinned engine and its
-//! official conformance corpus together.
 use std::ops::Range;
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
-/// Unicode data version of this implementation; persist with boundary caches.
 pub const UNICODE_VERSION: (u64, u64, u64) = unicode_segmentation::UNICODE_VERSION;
-/// Identifies default extended grapheme, word, and sentence rules (no tailoring).
 pub const PROFILE: &str = "uax29-default-unicode-17.0.0";
 
-/// All offsets address the same unchanged string, never a normalized copy.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Offset {
     pub utf8_bytes: usize,
@@ -21,7 +11,6 @@ pub struct Offset {
     pub utf16_units: usize,
 }
 
-/// Half-open range in each explicitly named coordinate system.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Segment<'a> {
     pub text: &'a str,
@@ -38,14 +27,10 @@ impl Segment<'_> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BoundaryKind {
     ExtendedGrapheme,
-    /// Includes punctuation and whitespace. Word filtering is separate.
     Word,
-    /// Includes punctuation and trailing whitespace.
     Sentence,
 }
 
-/// Streaming segments with offsets in bytes, Unicode scalar values, and UTF-16.
-/// Each scalar is counted once; offsets do not require repeated prefix scans.
 pub fn segments(text: &str, kind: BoundaryKind) -> impl Iterator<Item = Segment<'_>> {
     enum Parts<'a> {
         Grapheme(unicode_segmentation::Graphemes<'a>),
@@ -78,16 +63,10 @@ pub fn segments(text: &str, kind: BoundaryKind) -> impl Iterator<Item = Segment<
     })
 }
 
-/// UAX #29 words containing alphabetic or numeric characters. Search-specific
-/// punctuation splitting, normalization and stemming belong to the caller.
 pub fn words(text: &str) -> impl Iterator<Item = &str> {
     text.unicode_words()
 }
 
-/// Adjacent extended-grapheme boundary in the complete string, in UTF-8 bytes.
-/// Invalid byte positions return None. A scalar boundary within a grapheme is
-/// moved to the preceding/following grapheme edge. Endpoints stay at endpoints.
-/// Full context matters for regional indicators and combining sequences.
 pub fn previous_grapheme_boundary(text: &str, byte: usize) -> Option<usize> {
     if !text.is_char_boundary(byte) {
         return None;

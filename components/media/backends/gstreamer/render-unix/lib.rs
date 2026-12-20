@@ -1,15 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! `RenderUnix` is a `Render` implementation for Unix-based
-//! platforms. It implements an OpenGL mechanism shared by Linux and
-//! many of the BSD flavors.
-//!
-//! Internally it uses GStreamer's *glsinkbin* element as *videosink*
-//! wrapping the *appsink* from the Player. And the shared frames are
-//! mapped as texture IDs.
-
 use std::sync::{Arc, Mutex};
 
 use gstreamer_gl::prelude::*;
@@ -25,7 +13,6 @@ struct GStreamerBuffer {
 
 impl Buffer for GStreamerBuffer {
     fn to_vec(&self) -> Option<VideoFrameData> {
-        // packed formats are guaranteed to be in a single plane
         if self.frame.format() == gstreamer_video::VideoFormat::Rgba {
             let tex_id = self.frame.texture_id(0).ok()?;
             Some(if self.is_external_oes {
@@ -47,14 +34,7 @@ pub struct RenderUnix {
 }
 
 impl RenderUnix {
-    /// Tries to create a new intance of the `RenderUnix`
-    ///
-    /// # Arguments
-    ///
-    /// * `context` - is the PlayerContext trait object from application.
     pub fn new(app_gl_context: Box<dyn PlayerGLContext>) -> Option<RenderUnix> {
-        // Check that we actually have the elements that we
-        // need to make this work.
         gstreamer::ElementFactory::find("glsinkbin")?;
 
         let display_native = app_gl_context.get_native_display();

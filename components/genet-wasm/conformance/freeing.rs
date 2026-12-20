@@ -1,14 +1,5 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! P4: what script drops is freed (the pages plan's D6). Wrappers release
-//! their handles when collected, keepers hold what wasm refers to, buffers
-//! keep their memory, and the store is rebuilt once nothing is live.
-
 use super::Harness;
 
-/// `(wrappers, buffers, handles, externs)`.
 fn held<H: Harness>(engine: &mut H) -> (usize, usize, usize, usize) {
     let stats = engine.stats();
     (stats.wrappers, stats.buffers, stats.handles, stats.externs)

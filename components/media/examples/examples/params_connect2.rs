@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 extern crate servo_media;
 extern crate servo_media_auto;
 
@@ -49,7 +45,6 @@ fn run_example(servo_media: Arc<ServoMedia>) {
         AudioNodeMessage::AudioScheduledSourceNode(AudioScheduledSourceNodeMessage::Start(0.)),
     );
     thread::sleep(time::Duration::from_millis(3000));
-    // 0.75s - 1.75s: Linearly ramp frequency to 880Hz
     context.message_node(
         gain,
         AudioNodeMessage::SetParam(

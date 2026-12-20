@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use genet_document_resources::ResolvedStylesheet;
 use layout_dom_api::{LayoutDomMut, NodeKind};
 use livery::css_source::{DraftDiagnostic, stylesheet_draft_diagnostics};
@@ -11,8 +5,6 @@ use livery::css_source::{DraftDiagnostic, stylesheet_draft_diagnostics};
 use super::StyleSet;
 
 impl StyleSet {
-    /// Base for an element's inline `style` attribute and document images.
-    /// Linked and imported rules retain their own final response URLs.
     pub fn set_document_base_url(&mut self, base_url: Option<&str>) {
         if self.document_base_url.as_deref() != base_url {
             self.document_base_url = base_url.map(str::to_owned);
@@ -50,9 +42,6 @@ pub enum DraftRefusal {
     InvalidDraft(Vec<DraftDiagnostic>),
 }
 
-/// Prepare a replacement against one admitted sheet without touching a
-/// live StyleSet or DOM. The stable resource graph and other sheets stay
-/// owned by the calling session.
 pub fn prepare_stylesheet_draft(
     sheets: &[ResolvedStylesheet],
     sheet_id: u64,
@@ -76,9 +65,6 @@ pub fn prepare_stylesheet_draft(
     Ok(Some((index, next)))
 }
 
-/// Apply the inline sheet's DOM representation without removing the owning
-/// node, existing text nodes, or their identity. A normal parser-created
-/// `<style>` starts with one raw text node, but a live DOM can hold several.
 pub fn write_inline_stylesheet<D: LayoutDomMut>(dom: &mut D, node: D::NodeId, text: &str) {
     let text_nodes: Vec<_> = dom
         .dom_children(node)

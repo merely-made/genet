@@ -1,28 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Direction-neutral D3D12 fence wrapper for genet's C4 compositor
-//! adapter.
-//!
-//! Pairs the wgpu D3D12 device with an OS-compositor consumer
-//! (typically DXGI Composition) via a `D3D12_FENCE_FLAG_SHARED` fence:
-//!
-//! 1. Construct: creates a shared fence on the wgpu D3D12 device and
-//!    exports an NT handle.
-//! 2. The OS-side consumer opens its own reference to the fence (e.g.
-//!    `ID3D11Device5::OpenSharedFence` or `ID3D12Device::OpenSharedHandle`)
-//!    via [`Dx12FenceSynchronizer::shared_handle`].
-//! 3. After submitting a copy, the backend calls
-//!    [`Dx12FenceSynchronizer::signal_after_submit`] on the same D3D12 queue.
-//! 4. The consumer reads `current_value` and waits on its own queue.
-//!
-//! Mirrors the inherent-method surface of WNTI's
-//! `Dx12FenceSynchronizer`. Differs in that there is no
-//! `InteropSynchronizer` trait impl — the
-//! `OsCompositorBackend::present` flow drives the fence directly via
-//! these inherent methods, free from import-direction wrapping.
-
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::sync::Mutex;
@@ -37,12 +12,6 @@ use windows::Win32::{
 
 use super::{HostWgpuContext, InteropBackend, InteropError};
 
-/// Synchronizer that uses a shared D3D12 fence to gate consumer reads
-/// on producer rendering completion.
-///
-/// Construct one per [`HostWgpuContext`] (i.e. per wgpu D3D12 device).
-/// Reuse across frames. Pass [`shared_handle`](Self::shared_handle) to
-/// the consumer once at startup. Use [`Self::signal_after_submit`] to publish a copy.
 pub struct Dx12FenceSynchronizer {
     fence: ID3D12Fence,
     queue: ID3D12CommandQueue,
@@ -55,11 +24,6 @@ unsafe impl Send for Dx12FenceSynchronizer {}
 unsafe impl Sync for Dx12FenceSynchronizer {}
 
 impl Dx12FenceSynchronizer {
-    /// Create a new shared fence on the host's wgpu D3D12 device and
-    /// export an NT handle for the consumer.
-    ///
-    /// Returns [`InteropError::BackendMismatch`] if `host.backend` is
-    /// not [`InteropBackend::Dx12`].
     pub fn new(host: &HostWgpuContext) -> Result<Self, InteropError> {
         if host.backend != InteropBackend::Dx12 {
             return Err(InteropError::BackendMismatch {
@@ -107,23 +71,14 @@ impl Dx12FenceSynchronizer {
         })
     }
 
-    /// The shared NT handle for the consumer's `OpenSharedFence` /
-    /// `OpenSharedHandle` call. The synchronizer closes the handle on
-    /// drop; the consumer should `DuplicateHandle` if it needs to
-    /// outlive the synchronizer.
     pub fn shared_handle(&self) -> HANDLE {
         self.shared_handle
     }
 
-    /// Reserve a timeline value. This operation does not enqueue a signal.
-    /// Use [`Self::signal_after_submit`] for completion values published to consumers.
     pub fn advance(&self) -> u64 {
         self.next_value.fetch_add(1, Ordering::SeqCst) + 1
     }
 
-    /// Signal completion of all earlier host-queue work and publish the value
-    /// only after the queue accepts the signal. Serialize signalers so the
-    /// shared timeline always advances in submission order.
     pub fn signal_after_submit(&self) -> Result<u64, InteropError> {
         let mut signaled = self.signaled.lock().expect("DX12 timeline mutex");
         let value = self.advance();
@@ -133,14 +88,10 @@ impl Dx12FenceSynchronizer {
         Ok(value)
     }
 
-    /// Value of the last successful queue signal, initially zero. A CPU
-    /// reservation made with [`Self::advance`] does not publish a signal.
     pub fn current_value(&self) -> u64 {
         *self.signaled.lock().expect("DX12 timeline mutex")
     }
 
-    /// Queue a wait on this shared fence. An external producer must order
-    /// its signal independently if the requested value has not been published yet.
     pub fn queue_wait(&self, value: u64) -> Result<(), InteropError> {
         if value == 0 {
             return Ok(());

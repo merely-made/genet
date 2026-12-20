@@ -1,14 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Databases on disk: one redb file per profile, one table per database.
-//!
-//! A table is named by its storage key and database name, both written in
-//! hex so any storage key and any UTF-16 name (lone surrogates included) make
-//! a valid, unambiguous table name. redb commits each batch durably and has
-//! one writer at a time, which is all [`Backend::commit`] asks of it.
-
 use std::ops::Bound;
 use std::path::Path;
 use std::sync::Arc;
@@ -36,23 +25,16 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// `idb.<hex storage key>.<hex UTF-16BE name>`.
 fn table_name(key: &str, name: &[u16]) -> String {
     let units = name.iter().flat_map(|u| u.to_be_bytes());
     format!("idb.{}.{}", hex(key.bytes()), hex(units))
 }
 
-/// Every database of a profile in one redb file.
 pub struct RedbProvider {
     db: Arc<redb::Database>,
 }
 
 impl RedbProvider {
-    /// Open or create the file at `path`.
-    ///
-    /// # Errors
-    ///
-    /// Fails when redb cannot open or create the file.
     pub fn open(path: &Path) -> Result<Self, Error> {
         Ok(RedbProvider {
             db: Arc::new(redb::Database::create(path).map_err(fail)?),
@@ -136,7 +118,6 @@ impl Backend for RedbBackend {
         upper: Bound<&[u8]>,
         direction: Direction,
     ) -> Result<Option<Entry>, Error> {
-        // redb's range panics on inverted bounds, as BTreeMap's does.
         if let (Bound::Included(l) | Bound::Excluded(l), Bound::Included(u) | Bound::Excluded(u)) =
             (lower, upper)
             && (l > u

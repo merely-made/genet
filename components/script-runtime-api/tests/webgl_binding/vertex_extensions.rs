@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn draws<E: ScriptEngine>() {
@@ -93,7 +90,7 @@ fn draws<E: ScriptEngine>() {
         check(gl.getError() === (gl === old ? gl.INVALID_OPERATION : gl.NO_ERROR),
           'the all-ones index only restarts a WebGL2 fan');
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array([7,0,1,2,3]), gl.STATIC_DRAW);
-        buffer(7, 2, [-1,-1, 1,-1, 1,1, -1,1]); // enabled but not consumed
+        buffer(7, 2, [-1,-1, 1,-1, 1,1, -1,1]);
         divisor(2, 1);
         instanced(gl.TRIANGLE_FAN, 4, gl.UNSIGNED_BYTE, 1, 4);
         check(gl.getError() === (gl === old ? gl.INVALID_OPERATION : gl.NO_ERROR),

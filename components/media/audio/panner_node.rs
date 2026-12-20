@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::f32::consts::PI;
 
 use euclid::default::Vector3D;
@@ -9,7 +5,6 @@ use crate::block::{Block, Chunk, FRAMES_PER_BLOCK, Tick};
 use crate::node::{AudioNodeEngine, AudioNodeMessage, AudioNodeType, BlockInfo, ChannelInfo};
 use crate::param::{Param, ParamDir, ParamType};
 
-// .normalize(), but it takes into account zero vectors
 pub fn normalize_zero(v: Vector3D<f32>) -> Vector3D<f32> {
     let len = v.length();
     if len == 0. { v } else { v / len }
@@ -133,12 +128,6 @@ impl PannerNode {
         changed
     }
 
-    /// Computes azimuth, elevation, and distance of source with respect to a
-    /// given AudioListener's position, forward, and up vectors
-    /// in degrees
-    ///
-    /// <https://webaudio.github.io/web-audio-api/#azimuth-elevation>
-    /// <https://webaudio.github.io/web-audio-api/#Spatialization-distance-effects>
     fn azimuth_elevation_distance(
         &self,
         listener: (Vector3D<f32>, Vector3D<f32>, Vector3D<f32>),
@@ -150,7 +139,6 @@ impl PannerNode {
             self.position_z.value(),
         );
 
-        // degenerate case
         if source_position == listener_position {
             return (0., 0., 0.);
         }
@@ -189,7 +177,6 @@ impl PannerNode {
         (azimuth, elevation, distance as f64)
     }
 
-    /// <https://webaudio.github.io/web-audio-api/#Spatialization-sound-cones>
     fn cone_gain(&self, listener: (Vector3D<f32>, Vector3D<f32>, Vector3D<f32>)) -> f64 {
         let (listener_position, _, _) = listener;
         let source_position = Vector3D::new(
@@ -212,23 +199,17 @@ impl PannerNode {
         let normalized_source_orientation = normalize_zero(source_orientation);
 
         let source_to_listener = normalize_zero(source_position - listener_position);
-        // Angle between the source orientation vector and the source-listener vector
         let angle = 180. * source_to_listener.dot(normalized_source_orientation).acos() / PI;
         let abs_angle = angle.abs() as f64;
 
-        // Divide by 2 here since API is entire angle (not half-angle)
         let abs_inner_angle = self.cone_inner_angle.abs() / 2.;
         let abs_outer_angle = self.cone_outer_angle.abs() / 2.;
 
         if abs_angle < abs_inner_angle {
-            // no attenuation
             1.
         } else if abs_angle >= abs_outer_angle {
-            // max attenuation
             self.cone_outer_gain
         } else {
-            // gain changes linearly from 1 to cone_outer_gain
-            // as we go from inner to outer
             let x = (abs_angle - abs_inner_angle) / (abs_outer_angle - abs_inner_angle);
             (1. - x) + self.cone_outer_gain * x
         }
@@ -284,7 +265,6 @@ impl AudioNodeEngine for PannerNode {
             return inputs;
         };
 
-        // We clamp this early
         let rolloff_factor =
             if self.distance_model == DistanceModel::Linear && self.rolloff_factor > 1. {
                 1.
@@ -317,9 +297,6 @@ impl AudioNodeEngine for PannerNode {
                     let distance_gain = distance_gain_fn(self, dist, rolloff_factor);
                     let cone_gain = self.cone_gain(data);
 
-                    // https://webaudio.github.io/web-audio-api/#Spatialization-equal-power-panning
-
-                    // clamp to [-180, 180], then wrap to [-90, 90]
                     azimuth = azimuth.clamp(-180., 180.);
                     if azimuth < -90. {
                         azimuth = -180. - azimuth;
@@ -338,7 +315,6 @@ impl AudioNodeEngine for PannerNode {
 
                     let mut gain_l = x.cos();
                     let mut gain_r = x.sin();
-                    // 9. * PI / 2 is often slightly negative, clamp
                     if gain_l <= 0. {
                         gain_l = 0.
                     }

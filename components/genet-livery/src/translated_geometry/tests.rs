@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::cell::Cell;
 
 use genet_scripted_dom::{NodeId, ScriptedDom};
@@ -170,8 +167,6 @@ fn translated_geometry_style_facts_match_owner_queries_after_restyle() {
     assert!(!rows[&node(&dom, "unpainted")].placement_visible);
     drop(rows);
 
-    // A paint-only style change must be read even while the retained geometry
-    // has not changed. Its old fragment must not imply visible rendering.
     styles.get_mut(node(&dom, "visible")).unwrap().visibility = Visibility::Hidden;
     let mut after = None;
     walk_translated_geometry(

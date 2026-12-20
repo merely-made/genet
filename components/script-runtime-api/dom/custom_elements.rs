@@ -1,27 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Custom element sinks: the element's state on the arena node, the reaction
-//! recording switch, and the drain of the arena's reaction candidates.
-//!
-//! The registry, the custom element reactions stack and callback invocation live
-//! in the JS bootstrap. The arena records which custom elements were connected,
-//! disconnected or had an attribute changed, at the mutation itself, so every
-//! caller produces the same facts (G5).
-
 use super::mutation_observer::{escape_key, old_field};
 use super::*;
 use genet_scripted_dom::{CustomElementState, ReactionCandidate};
 
-/// Encode drained candidates, one per line, fields tab-separated:
-///
-/// - `C` node — connected
-/// - `D` node — disconnected
-/// - `J` node oldDocument newDocument — adopted
-/// - `A` node localName namespace hasOld old hasNew new — attribute changed
 pub(super) fn encode(candidates: &[ReactionCandidate], dom: &ScriptedDom) -> String {
     let mut out = String::new();
     for candidate in candidates {
@@ -64,7 +44,6 @@ pub(super) fn encode(candidates: &[ReactionCandidate], dom: &ScriptedDom) -> Str
     out
 }
 
-/// `__ceState(element)` → the element's custom element state.
 pub(crate) struct State;
 impl<E: ScriptEngine> NativeFn<E> for State {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -77,7 +56,6 @@ impl<E: ScriptEngine> NativeFn<E> for State {
     }
 }
 
-/// `__ceSetState(element, state)` → `"1"` when the state was set.
 pub(crate) struct SetState;
 impl<E: ScriptEngine> NativeFn<E> for SetState {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -95,9 +73,6 @@ impl<E: ScriptEngine> NativeFn<E> for SetState {
     }
 }
 
-/// `__ceRecording(flag)` — this realm's arena records reaction candidates.
-/// Used where no agent coordinates several realms; the agent path is the
-/// `ceActive` dispatch.
 pub(crate) struct SetRecording;
 impl<E: ScriptEngine> NativeFn<E> for SetRecording {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -108,7 +83,6 @@ impl<E: ScriptEngine> NativeFn<E> for SetRecording {
     }
 }
 
-/// `__ceTake()` — drain this realm's arena candidates. Empty when none.
 pub(crate) struct Take;
 impl<E: ScriptEngine> NativeFn<E> for Take {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -121,10 +95,6 @@ impl<E: ScriptEngine> NativeFn<E> for Take {
     }
 }
 
-/// `__ceAdopted(root, oldDocument, newDocument)` — record `adopted` for the
-/// custom elements in `root`'s shadow-including inclusive descendants. The
-/// adoption step calls it because the owning document is not yet an arena
-/// relation (the plan's F4 ruling).
 pub(crate) struct Adopted;
 impl<E: ScriptEngine> NativeFn<E> for Adopted {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -144,8 +114,6 @@ impl<E: ScriptEngine> NativeFn<E> for Adopted {
     }
 }
 
-/// `__ceReactionMembers()` → `Interface.member` pairs the vendored IDL marks
-/// `[CEReactions]`, comma-separated. The bootstrap wraps each one it defines.
 pub(crate) struct ReactionMembers;
 impl<E: ScriptEngine> NativeFn<E> for ReactionMembers {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {

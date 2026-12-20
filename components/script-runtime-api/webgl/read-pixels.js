@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 var typedBuffer = O.getOwnPropertyDescriptor(O.getPrototypeOf(U8.prototype), 'buffer').get;
 var typedByteOffset = O.getOwnPropertyDescriptor(O.getPrototypeOf(U8.prototype), 'byteOffset').get;
 

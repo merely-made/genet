@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Used column geometry and contiguous breaks for a measured inline flow.
-
 use std::ops::Range;
 
 mod nested_lines;
@@ -38,22 +33,17 @@ pub struct ColumnBreakAvoidance {
     pub inside: bool,
 }
 
-/// A contiguous set of sibling boxes in the multicolumn source flow.
-/// Spanners are ordinary in-flow boxes between sets, not fragmentainers.
 #[derive(Clone, Debug)]
 pub struct ColumnSection {
     pub children: Range<usize>,
     pub block_start: f32,
     pub source_start: f32,
-    /// Exclusive end of this set's piece in the original measured flow.
     pub source_end: f32,
     pub columns: Option<LineColumns>,
 }
 
 #[derive(Clone, Debug)]
 pub struct BlockColumnLayout {
-    /// Tracks and used container extent. With spanners each individual
-    /// column set supplies its own break positions and occupied extent.
     pub plan: LineColumns,
     pub sections: Vec<ColumnSection>,
     pub content_offset: crate::PhysicalOffset,
@@ -151,8 +141,6 @@ impl BlockColumnLayout {
         }
     }
 
-    /// Resume the same measured content in a new set of inner tracks. Only
-    /// the last outer fragment may add overflow tracks in the inline direction.
     pub fn resume_in_outer_column(
         &self,
         source: f32,
@@ -189,8 +177,6 @@ impl BlockColumnLayout {
                     *widows,
                     max_columns,
                 );
-                // An explicit box height may leave more outer pieces once
-                // the text has finished. Balance the final occupied set.
                 if !balance
                     && self.fill == crate::MulticolFill::Balance
                     && plan
@@ -230,13 +216,7 @@ pub(crate) fn format_block_runs(
     let end = runs.last().map_or(source, |last| last.end.max(source));
     let first = runs.partition_point(|run| run.end <= source);
     let total = end - runs.get(first).map_or(source, |run| run.start.max(source));
-    // Even an exhausted container must make progress in overflow columns.
-    // The one-pixel floor applies to the break calculation, not its box.
     let mut height = block_limit.map_or(total, |limit| limit.max(1.0));
-    // A forced edge is a mandatory partition, independent of available
-    // space. Auto fill without a definite limit needs just the longest
-    // partition. If forced partitions overflow the track count there is
-    // no feasible balance with fewer columns.
     let mut section_start = runs.get(first).map_or(source, |run| run.start.max(source));
     let mut partitions = 1;
     let mut longest = 0.0_f32;
@@ -308,8 +288,6 @@ fn block_columns(
     height: f32,
     block_limit: Option<f32>,
 ) -> impl Iterator<Item = (LineColumn, f32)> + '_ {
-    // A single very tall box otherwise creates a column per pixel. Keep its
-    // remaining content in the last column as block overflow.
     let mut splits = 0;
     std::iter::from_fn(move || {
         let first = index;
@@ -407,8 +385,6 @@ pub struct LineColumns {
 }
 
 impl LineColumns {
-    /// Progress is measured in complete lines, so the largest indivisible
-    /// line sets a lower bound even if a specified height is smaller.
     pub fn format(
         tracks: ColumnTracks,
         lines: &[(f32, f32)],
@@ -462,9 +438,6 @@ impl LineColumns {
             if fits(low) {
                 high = low;
             }
-            // Measure with the same break choice as placement. Keep a feasible
-            // upper bound and stop at float convergence rather than retrying
-            // with a viewport-sized number of probes.
             for _ in 0..32 {
                 let mid = low.midpoint(high);
                 if mid == low || mid == high {
@@ -509,16 +482,12 @@ fn breaks(
     let height = f64::from(height);
     std::iter::from_fn(move || {
         let remaining = lines.get(start..)?.first()?;
-        // A rounded absolute ceiling can make an equal-sized run fit only
-        // when its column starts later in the source flow.
         let block_start = f64::from(remaining.0);
         let fits =
             lines[start..].partition_point(|&(_, end)| f64::from(end) - block_start <= height);
         let mut count = fits.max(1);
         let left = lines.len() - start;
         if count < left && count >= orphans && left - count < widows {
-            // Move the boundary back when both sides can still retain their
-            // minimum lines. If impossible, relax to preserve progress.
             count = left
                 .checked_sub(widows)
                 .filter(|&before| before >= orphans)

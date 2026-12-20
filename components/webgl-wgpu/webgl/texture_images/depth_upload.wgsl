@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 struct Upload {
     origin: vec2<u32>,
     stencil_bit: u32,

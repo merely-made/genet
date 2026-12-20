@@ -1,18 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Intrinsic sizes for form controls, per the HTML rendering section's
-//! "Form controls" and "The input element as a text entry widget". Livery's
-//! only prior UA rule for these elements was
-//! `button, input, select, textarea { display: inline-block; }`
-//! (`components/genet-livery/src/lib.rs`), which left an unstyled control at
-//! zero extent -- the root cause behind `tests/form_control_hit.rs`'s
-//! 2026-09-16 pointer-placement regression. These tests check the sizes
-//! themselves; the hit-test angle stays in `form_control_hit.rs`.
-
 use genet_livery::{InteractionStates, LiveryLayout, StyleSet, layout, resolve_styles};
 use genet_scripted_dom::ScriptedDom;
 use layout_dom_api::LayoutDom;
@@ -57,18 +42,6 @@ fn size(body: &str) -> (f32, f32) {
     (width, height)
 }
 
-/// The natural size feeds Taffy directly (`apply_form_control_intrinsic_style`
-/// in `components/genet-livery/src/layout.rs`) rather than the cascade, so
-/// `computed.width`/`height` must stay `auto` regardless of `size`/`cols`/
-/// `rows`, matching `html/rendering/widgets/input-text-size.html`'s "Size
-/// attribute value is not a presentational hint" and
-/// `.../textarea-cols-rows.html`'s equivalent -- both of which regressed
-/// under an earlier, presentational-hint-based version of this lane and are
-/// the reason this test exists. `getComputedStyle` itself is not available
-/// (no DOM/script binding here), so this checks the same
-/// `ComputedValues.width`/`height` CSSOM's resolved-value algorithm reads
-/// for a `display: none` element (no box, no used value, falls back to the
-/// computed value).
 #[test]
 fn size_cols_rows_never_reach_computed_style() {
     fn find(dom: &ScriptedDom, node: Node, id: &str) -> Option<Node> {
@@ -167,7 +140,6 @@ fn button_like_controls_have_a_non_zero_shrink_to_fit_minimum() {
         assert!(width > 0.0 && height > 0.0, "{control}: {width}x{height}");
     }
 
-    // Shrink-to-fit: a labeled button is at least as wide as an empty one.
     let (empty_width, _) = size(r#"<button id="target"></button>"#);
     let (labeled_width, _) = size(r#"<button id="target">a rather long label</button>"#);
     assert!(
@@ -175,17 +147,12 @@ fn button_like_controls_have_a_non_zero_shrink_to_fit_minimum() {
         "empty {empty_width} vs labeled {labeled_width}"
     );
 
-    // White space is no content: such a button keeps the empty one's floor.
     assert_eq!(
         size(r#"<button id="target"> </button>"#),
         size(r#"<button id="target"></button>"#)
     );
 }
 
-/// A button with content takes the automatic minimum in a shrinking flex
-/// column (css-flexbox-1 4.5), with its padding and border inside it under the
-/// UA's `border-box`. The floor used to stand in for that minimum as a
-/// content-box length read as border-box, and the button fell to 22 of its 38.
 #[test]
 fn a_button_in_a_shrinking_flex_column_keeps_its_content_height() {
     let (dom, fragments) = layout_body(
@@ -201,9 +168,6 @@ fn a_button_in_a_shrinking_flex_column_keeps_its_content_height() {
     assert_eq!(heights, [20.0, 38.0, 42.0]);
 }
 
-/// A text input's and a textarea's natural size is content-box, so an author's
-/// `box-sizing: border-box` adds their padding and border rather than carving
-/// them out of it.
 #[test]
 fn border_box_text_controls_keep_their_padding_and_border() {
     for (control, expected) in [
@@ -262,9 +226,6 @@ fn textarea_defaults_to_twenty_columns_and_two_rows() {
 
 #[test]
 fn author_width_and_height_win_over_every_default_and_hint() {
-    // `box-sizing: border-box` isolates the author `width`/`height` from the
-    // UA stylesheet's own `padding` on button-like controls, so every case
-    // here checks the same content-box-independent border-box number.
     for control in [
         r#"<input id="target" style="box-sizing: border-box; width: 321px; height: 55px">"#,
         r#"<input id="target" type="checkbox" style="box-sizing: border-box; width: 321px; height: 55px">"#,
@@ -306,13 +267,6 @@ fn hidden_inputs_stay_boxless() {
 
 #[test]
 fn image_input_keeps_its_natural_size_path_untouched() {
-    // `type=image` is a replaced element sized from its natural image size
-    // (`apply_replaced_intrinsic_style`), not a text-entry widget; sizing it
-    // when it has no natural size is a separate, pre-existing gap outside
-    // this lane (only `img`/`canvas` are recognized natural-size sources).
-    // The point here is narrower: the new text-entry size hint must not fire
-    // for it and clobber `width`/`height` staying `auto`, which is what that
-    // path depends on to reach for a natural size at all.
     fn find(dom: &ScriptedDom, node: Node, id: &str) -> Option<Node> {
         if dom
             .attributes(node)

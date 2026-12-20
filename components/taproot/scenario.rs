@@ -1,56 +1,15 @@
-// Copyright 2026 the taproot authors.
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The shared scenario driver: a generic verb loop over an [`Automatable`] app.
-//!
-//! turnstone proved the shape — a text scenario, pumped one step per rendered
-//! frame, asserting against a typed observation and an event stream. This is
-//! that loop, lifted off the app: it parses a small generic grammar, and each
-//! [`tick`](Scenario::tick) drives the app through the [`Automatable`] trait and
-//! the [`Driveable`] hooks. Pointer clicks and retained-text selection are
-//! lowered here to ordinary pointer delivery. The frame pump stays the app's
-//! (it owns winit); the app calls `tick` after each frame and `finish` at the
-//! end.
-//!
-//! Two things the generic loop cannot do are the app's: taking a screenshot, and
-//! any verb specific to the app's own state (`assert pane roster`). Those go
-//! behind [`Driveable`]. Everything else — `act`, `click` by selector, `settle`,
-//! `wait`, `assert text` / `event` / `snap`, `log`, `capture` — is shared.
-//!
-//! `settle N` pumps exactly N frames; `wait [cap]` holds until the app itself
-//! reports quiet ([`crate::Automatable::busy`]) and only uses the cap as a
-//! hang-stop. Prefer `wait`: a frame count is a guess about someone else's
-//! network, and it is wrong in both directions (flaky when short, slow when
-//! long). An app that does not implement `busy` still gets the old behavior,
-//! and the log says so rather than letting `wait` race what it should await.
-//!
-//! A `click` miss attributes itself into the event stream as
-//! `interaction-missed <selector>`, so a scenario that drives a miss can assert
-//! it rather than have it vanish — the "loud AND attributable" rule, generalized
-//! off turnstone into the loop every app inherits.
-
 use crate::{Automatable, AutomatableExt, Match, Selector, text_present};
 
-/// How an `assert snap` value compares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cmp {
     Eq,
     Ge,
     Le,
-    /// Substring containment (`~`).
     Contains,
 }
 
-/// How many frames a bare `wait` will hold before giving up and proceeding.
-/// Generously above any real fetch (the receipts it replaces guessed 30-50), so
-/// the cap is a hang-stop rather than a timing knob to tune.
 pub const DEFAULT_WAIT_CAP: u32 = 600;
 
-/// One parsed step. Unrecognized verbs become [`Step::App`] for the host.
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
     Act(String),
@@ -58,8 +17,6 @@ enum Step {
     Click(Selector),
     SelectText(String),
     Settle(u32),
-    /// Hold until the app reports quiet ([`Automatable::busy`]), capped at this
-    /// many frames so a receipt can never hang.
     Wait(u32),
     Log(String),
     Capture(String),
@@ -73,61 +30,40 @@ enum Step {
     App(String),
 }
 
-/// The app-side surface a scenario drives: [`Automatable`] plus the two
-/// fulfillments the generic loop cannot do itself — a screenshot, and any
-/// app-specific verb the generic grammar did not recognize.
 pub trait Driveable: Automatable {
-    /// Fulfill a `capture <name>`. Default: a no-op success (headless runs that
-    /// do not screenshot). Return `false` to fail the step.
     fn capture(&mut self, name: &str) -> bool {
         let _ = name;
         true
     }
 
-    /// Handle an app-specific verb line the generic grammar passed through.
-    /// `Ok(())` passes; `Err(msg)` fails the scenario with `msg`. Default: an
-    /// unknown verb is a failure, so a typo is loud rather than silently skipped.
     fn app_step(&mut self, line: &str) -> Result<(), String> {
         Err(format!("unknown verb: {line}"))
     }
 }
 
-/// What one [`tick`](Scenario::tick) reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
-    /// More steps remain (or a settle is counting down).
     Running,
-    /// Every step ran; call [`finish`](Scenario::finish).
     Done,
 }
 
-/// The end result: whether every assertion held, and the human log.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
     pub ok: bool,
     pub log: Vec<String>,
 }
 
-/// A parsed scenario, pumped one step per frame against a [`Driveable`] app.
 pub struct Scenario {
     steps: Vec<Step>,
     idx: usize,
     settle: u32,
-    /// An active `wait`: frames of cap remaining, and frames spent so far.
     wait: Option<(u32, u32)>,
     failed: bool,
     log: Vec<String>,
-    /// The app's semantic events, accumulated across frames (drained each tick);
-    /// `assert event` matches substrings against these describe-strings, plus the
-    /// loop's own `interaction-missed` attributions.
     events: Vec<String>,
 }
 
 impl Scenario {
-    /// Parse a scenario. Blank lines and `#` comments are skipped. Each other
-    /// line is one verb; an unrecognized verb parses to [`Step::App`] and is
-    /// handled by [`Driveable::app_step`] at run time (so an app's own verbs pass
-    /// through this parser untouched).
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut steps = Vec::new();
         for (n, raw) in text.lines().enumerate() {
@@ -148,44 +84,28 @@ impl Scenario {
         })
     }
 
-    /// Advance one step against `app`, after a rendered frame. Drains the app's
-    /// events first (so an assertion sees everything emitted up to now), counts
-    /// down a pending `settle`, then runs the next step. Returns [`Progress::Done`]
-    /// when the steps are exhausted.
     pub fn tick(&mut self, app: &mut impl Driveable) -> Progress {
         self.events.extend(app.drain_events());
         if self.settle > 0 {
             self.settle -= 1;
             return Progress::Running;
         }
-        // An active `wait` holds the loop until the app reports quiet. Each
-        // outcome is logged, because how long real work actually took is the
-        // diagnostic a guessed `settle N` never gave anyone.
         if let Some((left, spent)) = self.wait {
             match app.busy() {
-                // Quiet: proceed, and say how long it took.
                 Some(false) => {
                     self.wait = None;
                     self.log.push(format!("waited {spent} frames"));
                 },
-                // Still working, and cap remaining: hold.
                 Some(true) if left > 0 => {
                     self.wait = Some((left - 1, spent + 1));
                     return Progress::Running;
                 },
-                // Still working at the cap. Proceed (the next step's own
-                // assertion gives a better message than a generic timeout
-                // would), but make the timeout loud AND matchable: it goes in
-                // the log and the event stream, like an interaction miss.
                 Some(true) => {
                     self.wait = None;
                     self.log
                         .push(format!("wait: still busy after {spent} frames"));
                     self.events.push(format!("wait-timeout {spent}"));
                 },
-                // The app does not report quiescence. Burn the cap rather than
-                // return instantly: `wait` degrades to the frame counting it
-                // replaces, and says so once instead of silently racing.
                 None => {
                     if spent == 0 {
                         self.log
@@ -207,7 +127,6 @@ impl Scenario {
         Progress::Running
     }
 
-    /// The finished result: `ok` false if any assertion failed.
     pub fn finish(&self) -> Outcome {
         Outcome {
             ok: !self.failed,
@@ -234,9 +153,6 @@ impl Scenario {
             },
             Step::Click(sel) => {
                 if !app.click(&sel) {
-                    // The miss attributes itself into the event stream, so a
-                    // scenario that drives a miss can assert it (and one that did
-                    // not mean to miss sees why it failed downstream).
                     self.events
                         .push(format!("interaction-missed {}", describe(&sel)));
                 }
@@ -249,7 +165,6 @@ impl Scenario {
                 Err(message) => self.fail(format!("select-text '{text}': {message}")),
             },
             Step::Settle(n) => self.settle = n,
-            // Arm the wait; `tick` runs it down against the app's own report.
             Step::Wait(cap) => self.wait = Some((cap, 0)),
             Step::Log(text) => self.log.push(text),
             Step::Capture(name) => {
@@ -297,8 +212,6 @@ impl Scenario {
     }
 }
 
-/// Whether `got <cmp> want`. Numeric for `Ge`/`Le` (falling back to false when
-/// either side is non-numeric); string-equal for `Eq`; substring for `Contains`.
 fn compare(got: &str, cmp: Cmp, want: &str) -> bool {
     match cmp {
         Cmp::Eq => got == want,
@@ -316,7 +229,6 @@ fn compare(got: &str, cmp: Cmp, want: &str) -> bool {
     }
 }
 
-/// A grep-friendly rendering of a selector, for the `interaction-missed` event.
 fn describe(sel: &Selector) -> String {
     let base = match &sel.matcher {
         Match::Class(c) => format!(".{c}"),
@@ -369,12 +281,9 @@ fn parse_step(line: &str) -> Result<Step, String> {
                         _ => Err("assert snap wants '<field> <op> <value>'".into()),
                     }
                 },
-                // Any other `assert ...` is an app-specific verb (assert pane,
-                // assert focused): pass the whole line through to the host.
                 _ => Ok(Step::App(line.to_string())),
             }
         },
-        // Unknown verb: the host's own vocabulary.
         _ => Ok(Step::App(line.to_string())),
     }
 }
@@ -389,8 +298,6 @@ fn parse_cmp(op: &str) -> Result<Cmp, String> {
     }
 }
 
-/// Parse a scenario selector. A surface scope may precede a class, role or
-/// exact authored key; a free-text or attribute filter may follow it.
 pub fn parse_selector(rest: &str) -> Result<Selector, String> {
     let (head, tail) = split_first(rest.trim());
     let (scope, head, tail) = if let Some(surface) = head.strip_prefix("surface:") {
@@ -428,7 +335,6 @@ pub fn parse_selector(rest: &str) -> Result<Selector, String> {
     Ok(sel)
 }
 
-/// Split a line into its first whitespace-delimited token and the rest.
 fn split_first(line: &str) -> (&str, &str) {
     match line.trim().split_once(char::is_whitespace) {
         Some((a, b)) => (a, b.trim()),
@@ -447,8 +353,6 @@ mod tests {
         QualName::new(None, Namespace::from(""), LocalName::from(local))
     }
 
-    /// A mock app with one clickable `.tab` labelled "Nodes", a focus label, and
-    /// a record of what was acted / captured.
     struct MockApp {
         dom: ScriptedDom,
         acted: Vec<String>,
@@ -456,8 +360,6 @@ mod tests {
         pressed: Vec<(f32, f32)>,
         moved: Vec<(f32, f32)>,
         released: Vec<(f32, f32)>,
-        /// How many more polls report busy. `None` = this app does not report
-        /// quiescence at all (the default trait behavior).
         busy_for: Option<u32>,
     }
 
@@ -486,7 +388,6 @@ mod tests {
             }
         }
 
-        /// This mock reports quiescence, and is busy for `frames` more polls.
         fn busy_for(mut self, frames: u32) -> Self {
             self.busy_for = Some(frames);
             self
@@ -553,7 +454,6 @@ mod tests {
 
     fn run(text: &str, app: &mut MockApp) -> Outcome {
         let mut sc = Scenario::parse(text).expect("parse");
-        // Pump to completion; a generous cap stands in for the frame loop.
         for _ in 0..1000 {
             if sc.tick(app) == Progress::Done {
                 break;
@@ -607,13 +507,9 @@ mod tests {
         assert!(out.ok, "log: {:?}", out.log);
         assert_eq!(app.acted, ["Open something"]);
         assert_eq!(app.captured, ["01_shot"]);
-        // The click resolved and pressed the tab's centre (0..80, 0..24).
         assert_eq!(app.pressed, [(40.0, 12.0)]);
     }
 
-    /// `wait` holds exactly as long as the app says it is working, then
-    /// proceeds — and reports how long that was, which is the diagnostic a
-    /// guessed `settle N` never gave anyone.
     #[test]
     fn wait_holds_until_the_app_reports_quiet() {
         let mut app = MockApp::new().busy_for(3);
@@ -626,10 +522,6 @@ mod tests {
         );
     }
 
-    /// The cap is a hang-stop, and reaching it is loud AND matchable: the run
-    /// proceeds (the next step's own assert says more than a generic timeout
-    /// would) but the timeout lands in the event stream like an interaction
-    /// miss, so a receipt can assert the timeout path itself.
     #[test]
     fn wait_gives_up_at_the_cap_loudly() {
         let mut app = MockApp::new().busy_for(9_999);
@@ -642,12 +534,9 @@ mod tests {
         );
     }
 
-    /// An app that does not implement `busy` must NOT get an instant `wait`
-    /// that races whatever it was meant to await. It burns the cap (the frame
-    /// counting `wait` replaces) and says why, once.
     #[test]
     fn wait_without_a_quiescence_report_burns_the_cap_and_says_so() {
-        let mut app = MockApp::new(); // busy_for: None — reports nothing
+        let mut app = MockApp::new();
         let mut sc = Scenario::parse("wait 4\nlog done").expect("parse");
         let mut ticks = 0;
         while sc.tick(&mut app) != Progress::Done && ticks < 100 {
@@ -660,7 +549,6 @@ mod tests {
             "the fallback is stated, not silent: {:?}",
             out.log
         );
-        // It really waited: the 4-frame cap, not a single frame.
         assert!(
             ticks >= 4,
             "burned the cap rather than returning instantly: {ticks}"
@@ -699,8 +587,6 @@ mod tests {
     #[test]
     fn a_click_miss_attributes_itself_and_is_assertable() {
         let mut app = MockApp::new();
-        // Drive a miss, then assert the loop recorded it — the divergence rule,
-        // generalized: the miss is in the event stream, not just lost.
         let out = run(
             "click .tab Nope\n\
              assert event interaction-missed .tab 'Nope'",
@@ -736,7 +622,6 @@ mod tests {
     fn an_unknown_verb_reaches_app_step_and_fails_by_default() {
         let mut app = MockApp::new();
         let out = run("assert pane roster", &mut app);
-        // MockApp does not override app_step, so the app-specific verb fails loudly.
         assert!(!out.ok);
         assert!(
             out.log.iter().any(|l| l.contains("unknown verb")),

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Classic WebDriver transport and document ownership for native scripted Ortet.
 mod capabilities;
 mod command;
 mod input;
@@ -69,8 +67,6 @@ impl WebDriverHandler for Transport {
 
 impl Drop for Transport {
     fn drop(&mut self) {
-        // The HTTP implementation shuts down on SIGTERM / console break. Wake
-        // the window loop even if the browser has no active session or timers.
         let _ = self.requests.send(Request::Shutdown);
         self.wake.wake_up();
     }
@@ -134,8 +130,6 @@ impl Driver {
         )
         .map_err(|e| format!("WebDriver listener: {e}"))?;
         eprintln!("ortet: WebDriver listening on {}", listener.socket);
-        // Mozilla's listener joins the HTTP and dispatcher threads when dropped.
-        // The standalone driver process owns those threads until shutdown.
         std::thread::Builder::new()
             .name("ortet webdriver listener".into())
             .spawn(move || drop(listener))

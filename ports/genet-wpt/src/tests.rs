@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[test]
@@ -311,11 +305,8 @@ fn expectations_pin_subtest_counts_within_a_failing_file() {
     write_expectations(&path, test_result_metadata("livery", "css"), &expected)
         .expect("write expectations");
 
-    // The same counts pass.
     check_expectations(&path, "livery", &expected).expect("same counts match");
 
-    // A subtest regression inside a still-failing file is unexpected --
-    // this is the case a status-only pin cannot see.
     let regressed = vec![ActualRecord {
         diagnostics: None,
         test: "css/example.html".into(),
@@ -328,8 +319,6 @@ fn expectations_pin_subtest_counts_within_a_failing_file() {
         check_expectations(&path, "livery", &regressed).expect_err("a lost subtest is unexpected");
     assert!(err.contains("expected fail 40/47, got fail 38/47"), "{err}");
 
-    // A progression is also unexpected, so the baseline gets re-pinned
-    // rather than silently drifting below reality.
     let progressed = vec![ActualRecord {
         diagnostics: None,
         test: "css/example.html".into(),
@@ -527,7 +516,6 @@ fn opt_in_policy_uses_the_expectation_map_as_its_include_list() {
 #[test]
 fn expectations_without_counts_pin_status_only() {
     let path = temp_expectations_path("legacy-counts");
-    // A hand-shaped legacy file: bare status, no counts, no renderer.
     fs::write(
         &path,
         r#"{"version":1,"command":"testharness","engine":"boa",
@@ -592,7 +580,6 @@ fn a_document_without_script_still_runs() {
 
 #[test]
 fn a_read_only_script_does_not_need_script() {
-    // The WPT flush idiom, in both the shapes the corpus uses.
     assert!(!needs_script(
         "<div/><script type=\"text/javascript\">document.body.offsetWidth</script>"
     ));
@@ -621,7 +608,6 @@ fn anything_a_script_could_change_still_skips() {
 
 #[test]
 fn an_inert_script_does_not_excuse_the_rest_of_the_document() {
-    // A body that reads nothing still leaves these two ways in.
     assert!(needs_script(
         "<html class=\"reftest-wait\"><script>document.body.offsetTop;</script>"
     ));

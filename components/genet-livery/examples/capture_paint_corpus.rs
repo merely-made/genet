@@ -1,31 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Capture real paint lists for netrender's regression corpus.
-//!
-//! ```text
-//! cargo run -p genet-livery --example capture_paint_corpus -- <out-dir>
-//! ```
-//!
-//! Runs HTML + CSS through the real pipeline (Livery cascade, Taffy
-//! layout, Parley text) and writes each resulting `PaintEnvelope` as a
-//! postcard-encoded `.paintlist`, plus a command histogram on stdout so
-//! you can see which primitives a page actually exercised.
-//!
-//! The output files go in netrender's
-//! `paint_list_render/tests/corpus/`, which replays them through
-//! `translate_paint_list` and asserts the resulting `Scene` op stream
-//! against a recorded golden. See that directory's README; fixtures need
-//! a `.provenance` sidecar and a blessed `.ops` before they assert
-//! anything.
-//!
-//! This exists because netrender's own tests are all scenes it wrote for
-//! itself, which cannot catch a consumer driving the vocabulary in a
-//! shape nobody anticipated. Roadmap A5.
-
 use genet_livery::{Device, InteractionStates, StyleSet, emit_paint_list, layout, resolve_styles};
 use genet_static_dom::StaticDocument;
 use paint_list_api::{DeviceIntSize, PaintCmd, PaintEnvelope};
@@ -77,10 +49,6 @@ fn kind(cmd: &PaintCmd) -> &'static str {
         PaintCmd::PushShadow(_) => "PushShadow",
         PaintCmd::PopAllShadows => "PopAllShadows",
         PaintCmd::HitTest(_) => "HitTest",
-        // In-process placement marker (netrender E4); the corpus must not
-        // carry it (an envelope referencing a renderer registry is not
-        // self-contained), so seeing it in a capture is a bug worth a
-        // loud name in the histogram.
         PaintCmd::PlaceRetainedFragment(_) => "PlaceRetainedFragment(NOT-SELF-CONTAINED)",
     }
 }
@@ -98,9 +66,6 @@ fn histogram(envelope: &PaintEnvelope) -> Vec<(&'static str, usize)> {
     counts
 }
 
-/// A text-and-borders article card. Aimed at the primitives netrender's
-/// hand-written corpus seeds do not reach: shaped text runs and CSS
-/// borders with radii.
 const ARTICLE_HTML: &str = r#"<html><body>
 <div class="card">
   <h1>Paint lists</h1>
@@ -128,8 +93,6 @@ p { font-size: 12px; color: #3a3a44; margin: 0 0 6px 0; }
 }
 "#;
 
-/// Nested overflow + per-side borders: the box-model shapes that produce
-/// clip scopes and non-uniform `DrawBorder` details.
 const NESTED_HTML: &str = r#"<html><body>
 <div class="outer">
   <div class="row"><span>alpha</span></div>
@@ -160,22 +123,6 @@ body { background: #101018; margin: 0; }
 span { font-size: 11px; color: #d8d8e4; }
 "#;
 
-/// Replace font and image payloads with a short deterministic stand-in.
-///
-/// `FontResource` carries raw TTF/OTF bytes inline — its own doc notes
-/// fonts run 100 KB to 20 MB — so a faithful capture of any page with
-/// text is multi-megabyte, which is no good for a corpus meant to
-/// accumulate fixtures in git. The command stream is what the corpus
-/// tests, and it is preserved exactly: keys, glyph ids, positions,
-/// colours and every other field are untouched. Only the opaque payload
-/// each key resolves to is shortened.
-///
-/// This is verified rather than assumed: capturing with `--keep-payloads`
-/// and blessing produces byte-identical `.ops` goldens.
-///
-/// The cost is that an elided fixture cannot be rasterized — the font
-/// bytes are not a real face. That is fine for the CPU-tier corpus and
-/// is called out in its README as a constraint on any future GPU tier.
 fn elide_payloads(envelope: &mut PaintEnvelope) -> (usize, usize) {
     let mut before = 0;
     for font in &mut envelope.fonts {
@@ -184,7 +131,6 @@ fn elide_payloads(envelope: &mut PaintEnvelope) -> (usize, usize) {
     }
     for image in &mut envelope.images {
         before += image.data.len();
-        // Keep width/height honest by shrinking to a 1x1 RGBA pixel.
         image.width = 1;
         image.height = 1;
         image.data = vec![0, 0, 0, 0].into();

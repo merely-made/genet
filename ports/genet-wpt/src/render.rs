@@ -1,19 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! HTML -> image, for reftest pixel comparison (phase 2).
-//!
-//! Replicates the public path the `html_to_pixels_e2e` test drives:
-//! parse -> cascade -> layout -> emit paint list -> netrender -> readback,
-//! through the same `genet-render-host` core the raw host presents with. The
-//! wgpu boot + netrender instance are created once ([`Renderer::boot`]) and
-//! reused across every test in a subset.
-//!
-//! The Livery route keeps the producer bounded: linked stylesheets and local
-//! image bytes are supplied by the host, while remote fetch remains outside
-//! the route.
-
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::Path;
@@ -87,23 +71,12 @@ fn document_resources<D: LayoutDom>(
     resolve_with(dom, Some(&document_url), &mut fetch)
 }
 
-/// One child browsing context in the reftest lane: its retained document and
-/// its own children.
-///
-/// The reftest lane builds a bare `LiveryDocument` rather than going through
-/// `genet-documents`' session engine, so the frame composite has to be
-/// assembled here too. Both routes use the same three engine seams -
-/// `LiveryPaintList::frame_slots`, `absorb_frame_commands` and
-/// `splice_frame_slots` - which is the point of putting them on the paint list
-/// rather than in either host.
 struct ChildRender {
     owner_node: u64,
     document: Option<genet_livery::LiveryDocument<StaticDocument>>,
     children: Vec<ChildRender>,
 }
 
-/// How deep a chain of nested reftest frames to build. Mirrors the session
-/// engine's bound; the ancestor-URL check below is the specified guard.
 const MAX_FRAME_DEPTH: usize = 8;
 
 fn build_child_documents(
@@ -124,8 +97,6 @@ fn build_child_documents(
                     children: Vec::new(),
                 };
             }
-            // A `srcdoc` child's base URL is its container's; a `src` child's
-            // is its own.
             let (base_dir, base_url) =
                 if frame.source_kind == genet_document_resources::FrameSource::SrcDoc {
                     (resolver.base_dir.clone(), parent_url.to_owned())
@@ -187,7 +158,6 @@ fn build_child_documents(
         .collect()
 }
 
-/// Recursively splice children at their used size and embedding scheme.
 fn composite_children(list: &mut genet_livery::LiveryPaintList, children: &mut [ChildRender]) {
     if children.is_empty() || list.frame_slots().is_empty() {
         return;
@@ -224,21 +194,11 @@ fn composite_children(list: &mut genet_livery::LiveryPaintList, children: &mut [
     });
 }
 
-/// The visual result and the exact table dispatch record that produced it.
-///
-/// Reftest comparisons consume only [`Self::image`]. The ledger is an
-/// optional accounting surface for the table lane: it distinguishes a painted
-/// result supplied by Buckram from one that remained on an explicit fallback.
 pub struct LiveryRender {
     pub image: Image,
     pub table_ledger: TableShadowLedger,
 }
 
-/// The two coordinate spaces a reftest render needs.
-///
-/// Layout remains in CSS pixels. The device target and the final paint-stream
-/// transform use `device_scale`, so a scale-two run exercises the same page
-/// geometry at twice the raster resolution rather than laying out a wider page.
 #[derive(Clone, Copy, Debug)]
 pub struct RenderViewport {
     css_width: u32,
@@ -292,16 +252,12 @@ fn scaled_dimension(css: u32, device_scale: f32) -> Result<u32, String> {
     Ok(scaled as u32)
 }
 
-/// A booted renderer reused across a subset's tests.
 pub struct Renderer {
     core: RenderCore,
     next_pipeline_index: Cell<u32>,
 }
 
 impl Renderer {
-    /// Boot wgpu + netrender once. Returns an error string if the GPU is
-    /// unavailable (the runner can then report reftests as unrunnable
-    /// rather than crash).
     pub fn boot() -> Result<Self, String> {
         let core = RenderCore::boot(NetrenderOptions {
             tile_cache_size: Some(64),
@@ -314,10 +270,6 @@ impl Renderer {
         })
     }
 
-    /// Lower one device-space envelope through the live translation path,
-    /// rasterize into a fresh RGBA8 target and read it back. Reftest envelopes
-    /// carry no producer textures, so external
-    /// texture draws are not composited here.
     fn rasterize(&self, envelope: &PaintEnvelope, viewport: RenderViewport) -> Result<Image, String> {
         let (device_width, device_height) = viewport.device_size();
         let translated = translate_live_paint_list(envelope)
@@ -347,13 +299,6 @@ impl Renderer {
         PipelineId(1, index)
     }
 
-    /// Render `html` to an image in `viewport`, resolving the page's inline +
-    /// linked CSS and local images relative to `base_dir` (and `tests_root`
-    /// for `/`-absolute URLs).
-    /// Render through the clean-room Livery lane. This first WPT bridge is
-    /// intentionally bounded: it extracts inline and local linked stylesheets,
-    /// supplies host-resolved local image bytes, and lets Livery handle its own
-    /// declarations and data-URI image subset.
     pub fn render_html(
         &self,
         html: &str,
@@ -423,10 +368,6 @@ impl Renderer {
     }
 }
 
-/// Give every frame's image resources a distinct namespace before handing the
-/// list to the long-lived NetRender instance. Producers intentionally restart
-/// their per-list key counters at one; NetRender retains atlas entries after a
-/// pipeline exits and rejects a reused key whose dimensions differ.
 fn isolate_image_keys(mut envelope: PaintEnvelope, pipeline_id: PipelineId) -> PaintEnvelope {
     if envelope.images.is_empty() {
         return envelope;
@@ -465,8 +406,6 @@ fn isolate_image_keys(mut envelope: PaintEnvelope, pipeline_id: PipelineId) -> P
     envelope
 }
 
-/// Standalone references need the same root Canvas as an embedded document
-/// with a mismatching scheme, including below translucent author backgrounds.
 fn with_reftest_backdrop(mut envelope: PaintEnvelope, width: u32, height: u32, canvas: Option<ColorF>) -> PaintEnvelope {
     envelope.commands.insert(
         0,
@@ -481,9 +420,6 @@ fn with_reftest_backdrop(mut envelope: PaintEnvelope, width: u32, height: u32, c
     envelope
 }
 
-/// Adapt a CSS-space paint envelope to the physical target selected by the
-/// WPT runner. The NetRender provider consumes the envelope's viewport and
-/// coordinates, so the scale is an explicit root transform.
 fn scale_envelope_for_device(
     mut envelope: PaintEnvelope,
     viewport: RenderViewport,
@@ -675,14 +611,6 @@ mod tests {
     }
 }
 
-/// The reftest lane's child-browsing-context composite, proved without a GPU.
-///
-/// `render_html` rasterizes, so it needs a device and cannot run in CI. The
-/// part this lane added is upstream of the raster — build the children, render
-/// them at the frame's used content size, splice — and that half is a pure
-/// function of the paint list. Testing it here is what makes "the reftest maps
-/// did not move" mean *no reftest exercises a frame* rather than *the
-/// composite never ran*.
 #[cfg(test)]
 mod frame_composite_tests {
     mod page_defaults;
@@ -702,14 +630,10 @@ mod frame_composite_tests {
         dir
     }
 
-    /// The lane's own directory under the fixture root, so `base_dir` and
-    /// `tests_root` differ the way they do in a real run.
     fn base_dir(root: &std::path::Path) -> std::path::PathBuf {
         root.join("sub")
     }
 
-    /// Build the parent's paint list and composite its children, the way
-    /// `render_html` does between layout and raster.
     fn composited(dir: &std::path::Path, parent: &str) -> genet_livery::LiveryPaintList {
         std::fs::write(base_dir(dir).join("parent.html"), parent).expect("write parent");
         let resolver = ResourceResolver {
@@ -845,8 +769,6 @@ mod frame_composite_tests {
             include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
         ).with_content_type("font/ttf"));
         let render = |html: &str, script: Option<&str>| {
-            // The scripted entry point parses HTML. Unwrap the XHTML style
-            // element's CDATA so it receives the same stylesheet as the XML run.
             let html = html.replace("<![CDATA[", "").replace("]]>", "");
             let mut doc = genet_scripted::LiveryScriptedDocument::<E>::from_body(
                 &html, resources.clone(), "https://wpt.test/css/css-multicol/fixture.xht",
@@ -978,8 +900,6 @@ mod frame_composite_tests {
         }
     }
 
-    /// A `src` child is fetched through the reftest resolver, laid out at the
-    /// frame's used content size, and spliced under a clip to that box.
     #[test]
     fn a_src_child_is_composited_under_a_clip_to_the_frames_content_box() {
         let dir = fixture_dir("src");
@@ -1005,8 +925,6 @@ mod frame_composite_tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// A `srcdoc` child needs no fetch and resolves its relative stylesheet
-    /// against the *parent's* base URL.
     #[test]
     fn a_srcdoc_child_uses_the_parents_base_url() {
         let dir = fixture_dir("srcdoc");
@@ -1023,8 +941,6 @@ mod frame_composite_tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// A frame whose `src` cannot be read leaves the parent's list intact
-    /// rather than failing the render.
     #[test]
     fn a_missing_child_leaves_the_parents_list_alone() {
         let dir = fixture_dir("missing");
@@ -1037,8 +953,6 @@ mod frame_composite_tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// A frame that names a document already open in an ancestor stops rather
-    /// than recursing.
     #[test]
     fn a_self_referencing_child_stops() {
         let dir = fixture_dir("cycle");
@@ -1051,20 +965,10 @@ mod frame_composite_tests {
             &dir,
             r#"<body style="margin:0"><iframe src="loop.html" style="width:120px;height:80px;border:0;display:block"></iframe></body>"#,
         );
-        // The outer child exists; its own self-reference does not recurse.
         assert!(!list.commands().is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// The reftest capture instant, proved without a GPU: `render_html`'s
-    /// document construction (`StaticDocument::parse` + `LiveryDocument::new`
-    /// + one `.frame()` call, exactly reproduced here) never runs script and
-    /// never pumps a clock, so it captures at the WPT convention for a page
-    /// with no `reftest-wait`: immediately, at time zero. A CSS Animation
-    /// reaches that same instant through `animation-delay`/`animation-play-state`
-    /// rather than through the harness advancing any clock — this is what the
-    /// 2026-09-16 correction to the 2026-09-15 Findings entry means by
-    /// "reftest mode already samples the negative-delay convention correctly".
     #[test]
     fn reftest_capture_samples_the_negative_delay_convention_at_time_zero() {
         let document = StaticDocument::parse(

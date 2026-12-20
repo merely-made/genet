@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use rspirv::dr::{Builder, Operand};
 use rspirv::spirv::{Decoration, Word};
 
@@ -122,8 +119,6 @@ pub(super) fn gl_position(ctx: &mut Ctx, raw: Word) -> Result<Word, LoweringErro
         let y = b.composite_extract(ctx.type_float, None, raw, [1])?;
         let scaled = b.f_mul(ctx.type_float, None, y, scale)?;
         let y = b.f_add(ctx.type_float, None, scaled, bias)?;
-        // X, depth, and reciprocal W already use the native fragment-position
-        // convention. Vertex GL-to-WebGPU clip-depth correction runs separately.
         b.composite_insert(ctx.type_vec4, None, y, raw, [1])
     })()
     .map_err(|error| LoweringError::SpirvBuild(format!("{error:?}")))

@@ -1,18 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Raw engine host contracts for Genet.
-//!
-//! Hosts keep browser chrome, platform integration, protocol UI, and automation
-//! routing distinct from whichever Genet engine profile they embed. What lives
-//! here is what an engine host must supply or may read: the engine profile
-//! and its capabilities, the resource-fetch seam, and href resolution. The
-//! application half, settings projection and surface admission, is
-//! Cambium’s `surface-api`, split out under the platform boundary plan (P1) so
-//! this crate depends on nothing in the workspace and Genet never names an
-//! application type.
-
 use std::fmt;
 use std::str::FromStr;
 
@@ -20,20 +5,10 @@ pub mod navigation;
 
 pub use navigation::resolve_href;
 
-/// Coarse engine selection for diagnostic hosts such as standalone Pelt.
-///
-/// Product hosts route individual content through Inker engine ids. This enum
-/// deliberately names only the two HTML capabilities that still need a CLI
-/// override; windowing mode, protocol, and historical implementation names are
-/// separate concerns.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum EngineProfile {
-    /// Script-free HTML through the owned Livery/Buckram engine. Its Inker
-    /// identity is `genet.livery`.
     #[default]
     Livery,
-    /// Live HTML whose scripts mutate the DOM while Livery/Buckram retain style,
-    /// layout, and paint state.
     Scripted,
 }
 
@@ -52,8 +27,6 @@ impl FromStr for EngineProfile {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
-            // Keep the shipped command spellings as input aliases while making
-            // their canonical identity truthful in logs and host state.
             "livery" | "viewer" | "static" => Ok(Self::Livery),
             "scripted" | "livery-scripted" => Ok(Self::Scripted),
             other => Err(format!(
@@ -126,7 +99,6 @@ mod tests {
     }
 }
 
-/// A host-owned request, independent of the runtime and transport implementation.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ResourceRequest {
     pub url: String,
@@ -140,20 +112,13 @@ pub struct ResourceRequest {
     pub referrer_policy: String,
     pub credentials: String,
     pub integrity: String,
-    /// The requesting document's `upgrade-insecure-requests` policy: an `http` URL
-    /// (the request's or any redirect hop's) is fetched as `https`. A host that does
-    /// not honour it keeps the request as sent.
     #[serde(default)]
     pub upgrade_insecure_requests: bool,
-    /// The requesting document's `block-all-mixed-content` policy: from a secure
-    /// context, every `http` URL (the request's or any hop's) is a network error,
-    /// with none of the usual upgrade of images and media.
     #[serde(default)]
     pub block_all_mixed_content: bool,
 }
 
 impl ResourceRequest {
-    /// The common URL-only request, with every policy choice stated.
     pub fn plain_get(url: impl Into<String>) -> Self {
         Self {
             url: url.into(),
@@ -172,7 +137,6 @@ impl ResourceRequest {
         }
     }
 
-    /// Requests a URL-only host can honor without silently losing semantics.
     pub fn is_plain_get(&self) -> bool {
         self.method == "GET"
             && self.body.is_none()
@@ -188,9 +152,6 @@ impl ResourceRequest {
             && !self.block_all_mixed_content
     }
 
-    /// A GET a local file source can answer by URL alone: no body, headers or
-    /// integrity. Mode, credentials and referrer carry nothing for a local
-    /// file, so a user-agent request (an image's no-cors fetch) qualifies.
     pub fn is_url_only_get(&self) -> bool {
         self.method == "GET"
             && self.body.is_none()
@@ -200,8 +161,6 @@ impl ResourceRequest {
     }
 }
 
-/// One host-owned resource response. Engines receive the final identity and a
-/// bounded metadata surface, never a transport handle or mutable cache entry.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResourceResponse {
     pub final_url: String,
@@ -222,8 +181,6 @@ impl ResourceResponse {
     }
 }
 
-/// The request-aware host response. The byte-only `ResourceResponse` remains
-/// for existing embedders, but metadata is never inferred from it implicitly.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResourceFetchResponse {
     pub final_url: String,
@@ -236,9 +193,6 @@ pub struct ResourceFetchResponse {
     pub redirected: bool,
 }
 impl ResourceFetchResponse {
-    /// Give a local plain GET an explicit synthetic success response. Local
-    /// files and data URLs have no HTTP status or response headers to preserve.
-    /// Never use this for a remote response or a request with other semantics.
     pub fn from_local_plain_get(response: ResourceResponse) -> Self {
         let headers = response
             .content_type
@@ -257,8 +211,6 @@ impl ResourceFetchResponse {
         }
     }
 
-    /// Adapt a rich reply to a legacy byte-only document consumer. Callers
-    /// must choose this lossy boundary explicitly.
     pub fn into_legacy_response(self) -> ResourceResponse {
         ResourceResponse {
             final_url: self.final_url,
@@ -268,10 +220,6 @@ impl ResourceFetchResponse {
     }
 }
 
-/// The host-owned policy shared by one remote document-resource client: the
-/// caps a host puts on redirects, concurrency, body size and time. A host
-/// contract even though its enforcement is transport work, so it lives here
-/// beside the fetch seam rather than with any one transport.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ResourceFetchPolicy {
     pub max_redirects: u32,
@@ -291,14 +239,12 @@ impl Default for ResourceFetchPolicy {
     }
 }
 
-/// Whether acquired bytes become the top document or a nested iframe.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DocumentFetchKind {
     TopLevel,
     Iframe,
 }
 
-/// A declined capability is distinct from a terminal acquisition failure.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DocumentFetchResult {
     Unsupported,
@@ -306,52 +252,29 @@ pub enum DocumentFetchResult {
     Failed,
 }
 
-/// Events from an accepted asynchronous resource fetch, in delivery order.
 pub enum ResourceFetchEvent {
-    /// Finish without a streaming body, or fail before response headers.
     Settle(Option<ResourceFetchResponse>),
-    /// Deliver the response headers. The response's bytes must be empty.
     Start(ResourceFetchResponse),
-    /// Deliver one nonempty body chunk for one pull.
     Chunk(Vec<u8>),
     Close,
-    /// Fail the body after delivering response headers.
     Error,
 }
 
-/// Control for an accepted stream. Dropping the last handle cancels the fetch.
 pub trait ResourceFetchStream: Send + Sync {
-    /// Request one chunk without blocking the script thread.
     fn request_chunk(&self);
 }
 
 pub type ResourceFetchSink = Box<dyn Fn(ResourceFetchEvent) + Send + Sync>;
 
-/// Host-shell resource-fetch contract: turn a URL into bytes for whichever engine
-/// is hosted underneath. Networking is a *platform-integration* concern the shell
-/// owns — kept off the engine, which only consumes host-owned response records.
-/// Impls live in the ports (a local-file fetcher, a netfetcher-backed fetcher, …);
-/// an engine's own byte seams (e.g. genet's `ImageLoader`) delegate to whichever
-/// the shell supplies.
 pub trait ResourceFetcher {
-    /// Fetch `url` to bytes, or `None` on failure / unsupported scheme.
     fn fetch(&self, url: &str) -> Option<Vec<u8>>;
 
-    /// Maximum concurrent scripted requests this host admits before starting
-    /// workers. A host with another policy overrides this along with its fetch.
     fn max_concurrent_fetches(&self) -> usize {
         ResourceFetchPolicy::default().max_concurrent_fetches
     }
 
-    /// Answer a full host request without silently dropping its method, body,
-    /// policy or response metadata. A byte-only implementation must explicitly
-    /// return `None`; local plain GETs can use `from_local_plain_get`.
     fn fetch_request(&self, request: &ResourceRequest) -> Option<ResourceFetchResponse>;
 
-    /// Optionally start a headers-first fetch. Returning `None` declines this
-    /// request and leaves the buffered route in charge, without calling `deliver`.
-    /// An accepted request delivers events in order and emits a terminal event
-    /// unless cancelled. Each body chunk requires a pull from the consumer.
     fn start_streaming_fetch(
         &self,
         _request: &ResourceRequest,
@@ -360,9 +283,6 @@ pub trait ResourceFetcher {
         None
     }
 
-    /// Acquire a document with its full request policy and response metadata.
-    /// Unsupported leaves the legacy loader authoritative. Failed claims the
-    /// acquisition and must never fall back to a URL-only request.
     fn fetch_document(
         &self,
         _request: &ResourceRequest,
@@ -371,9 +291,6 @@ pub trait ResourceFetcher {
         DocumentFetchResult::Unsupported
     }
 
-    /// Fetch `url` with its redirect-final identity and response type. Existing
-    /// byte-only hosts remain valid: their requested URL is the final identity and
-    /// their content type is unknown until they opt into this richer response.
     fn fetch_response(&self, url: &str) -> Option<ResourceResponse> {
         self.fetch(url)
             .map(|bytes| ResourceResponse::new(url, bytes))

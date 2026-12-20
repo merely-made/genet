@@ -44,9 +44,8 @@
     await left.setRemoteDescription(right.localDescription); flush(left);
     await ping();
   }
-  // Closed restart is a no-op, including a second call.
   const closed = new RTCPeerConnection(config); closed.close(); closed.restartIce(); closed.restartIce();
-  a.restartIce(); // No established/pending credentials: no extra negotiation.
+  a.restartIce();
   await a.setLocalDescription(); await b.setRemoteDescription(a.localDescription); flush(b);
   await b.setLocalDescription(); await a.setRemoteDescription(b.localDescription); flush(a);
   await ready; await wait(() => channel.readyState === 'open'); await ping();
@@ -60,7 +59,7 @@
   await wait(() => negotiations === 1);
   const first = await a.createOffer();
   check(ufrag(first) !== ufrag(old) && pwd(first) !== pwd(old), 'credentials not refreshed');
-  await ping(); // Creating/discarding an offer leaves the data path untouched.
+  await ping();
   await a.setLocalDescription(first);
   await ping();
   await a.setLocalDescription({type:'rollback'});
@@ -73,20 +72,18 @@
   try { await b.addIceCandidate(stale); throw new Error('stale generation accepted'); }
   catch (e) { check(e.name === 'OperationError', 'wrong stale-candidate exception'); }
   await ping();
-  // The other offerer uses the explicit offer option, preserving the same channels.
   const otherOld = b.localDescription;
   restartStage = 'explicit offer option';
   const otherOffer = await b.createOffer({iceRestart:true});
   check(ufrag(otherOffer) !== ufrag(otherOld) && pwd(otherOffer) !== pwd(otherOld), 'offer option ignored');
   await exchange(b, a, otherOffer);
-  // A request during a pending offer must survive that offer completing.
   await a.setLocalDescription(await a.createOffer({iceRestart:true}));
   restartStage = 'request during pending offer';
   a.restartIce();
   await b.setRemoteDescription(a.localDescription); flush(b);
   await b.setLocalDescription(); await a.setRemoteDescription(b.localDescription); flush(a);
   await wait(() => negotiations === 3);
-  await exchange(a, b); // Automatic offer generation must also honor restartIce().
+  await exchange(a, b);
   restartStage = 'final ICE selection';
   await wait(() => a.iceConnectionState === 'connected' && b.iceConnectionState === 'connected');
   check(negotiations === 3 && channels.length === 2, 'duplicate event or replacement channel');

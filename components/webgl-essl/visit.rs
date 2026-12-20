@@ -1,24 +1,5 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Tree walker + visitor trait for the parse AST.
-//!
-//! Three-phase visit (Pre / In / Post) modeled on mozangle's
-//! `TIntermTraverser` (cargo registry path
-//! `mozangle-0.5.5/gfx/angle/checkout/src/compiler/translator/tree_util/`).
-//! The walker stays stateless; path tracking, scope stacks, diagnostic
-//! collection all live on the visitor.
-//!
-//! Design rationale: [`genet/design_docs/archive_docs/2026-12-07/2026-05-28_webgl_essl_typecheck_visitor_design.md`](../../design_docs/archive_docs/2026-12-07/2026-05-28_webgl_essl_typecheck_visitor_design.md).
-
 use crate::ast::*;
 
-/// Three-phase visit position. `Pre` fires before descending into
-/// children; `Post` fires after the subtree finishes; `In` fires
-/// between meaningful child boundaries (between then / else of an
-/// `if`, between cond / body of `while`, between siblings of a block
-/// or call-args list).
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum Visit {
     Pre,
@@ -26,20 +7,12 @@ pub enum Visit {
     Post,
 }
 
-/// Walk control returned from a Pre-phase visit. `Skip` prunes the
-/// subtree; from In or Post phases the return is ignored (matches
-/// `TIntermTraverser`'s "false from PreVisit skips children" contract
-/// with the polarity inverted to read naturally).
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum Walk {
     Continue,
     Skip,
 }
 
-/// Override the methods for the node kinds you care about; defaults
-/// return [`Walk::Continue`]. The `'tree` lifetime threads the parse
-/// tree's borrow through every method, so visitors can hold
-/// references to nodes in their own state without cloning.
 pub trait Visitor<'tree> {
     fn visit_translation_unit(&mut self, _node: &'tree TranslationUnit, _visit: Visit) -> Walk {
         Walk::Continue
@@ -65,8 +38,6 @@ pub trait Visitor<'tree> {
     fn visit_block(&mut self, _node: &'tree Block, _visit: Visit) -> Walk {
         Walk::Continue
     }
-    /// Enter or leave a lexical scope. A brace block can share a scope
-    /// already opened for function parameters or a loop header.
     fn visit_scope(&mut self, _visit: Visit) {}
     fn visit_stmt(&mut self, _node: &'tree Stmt, _visit: Visit) -> Walk {
         Walk::Continue
@@ -78,8 +49,6 @@ pub trait Visitor<'tree> {
         Walk::Continue
     }
 }
-
-// ---------- walk functions ---------------------------------------------
 
 pub fn walk_translation_unit<'tree, V: Visitor<'tree>>(v: &mut V, tu: &'tree TranslationUnit) {
     if matches!(v.visit_translation_unit(tu, Visit::Pre), Walk::Skip) {

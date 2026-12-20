@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use wgpu::TextureFormat::*;
 
@@ -110,7 +107,6 @@ impl WebGlContext {
     }
 }
 
-// Floating-point color rendering is admitted by color-buffer extensions, not core.
 pub(super) const ROWS: &[FormatRow] = &[
     FormatRow::new(0x822d, RED, HALF_FLOAT, 2, R16Float, Copy).sampled_only(),
     FormatRow::new(0x822d, RED, FLOAT, 4, R16Float, FloatToHalf { channels: 1 }).sampled_only(),
@@ -231,8 +227,6 @@ impl WebGlContext {
 }
 
 impl FormatRow {
-    // A texture may have been allocated before extension activation. Reserve
-    // native attachment usage up front, but decide GL completeness at use.
     pub(in crate::webgl) fn float_attachment_format(self) -> Option<u32> {
         match self.internal {
             RGBA if self.ty == FLOAT => Some(0x8814),
@@ -276,8 +270,6 @@ impl FormatRow {
             && self.storage.components() <= source.components()
     }
 
-    // Operate on native words rather than the upload type: for example, a
-    // FLOAT upload to RGB16F is stored as four binary16 components.
     pub(in crate::webgl) fn project_float_copy(
         self,
         source: wgpu::TextureFormat,

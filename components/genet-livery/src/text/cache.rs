@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::{prepared::ShapeInput, shaping::UnbrokenText};
 use std::{
     collections::{BTreeMap, HashMap, hash_map::RandomState},
@@ -8,9 +5,6 @@ use std::{
     sync::Arc,
 };
 
-// The fingerprint is scoped to one TextSystem's random seed and participates
-// in equality. Keys from different systems may therefore compare unequal even
-// for identical inputs; matching fingerprints still require exact input equality.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ShapeKey {
     generation: u64,
@@ -87,7 +81,6 @@ impl ShapeCache {
         max_bytes: usize,
         max_layout_bytes: usize,
     ) {
-        // Remove an old value even when the replacement cannot be retained.
         if let Some((old, stamp)) = self.entries.remove(&key) {
             self.order.remove(&stamp);
             self.bytes -= key.input.text.len();

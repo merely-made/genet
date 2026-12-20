@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-// Structured clone and transfer for ImageData, ImageBitmap and
-// OffscreenCanvas. Runs after structured_clone.rs installs its registries.
 (function() {
   'use strict';
   var agent = globalThis.__agentTimers || {};
@@ -28,8 +23,6 @@
     return out;
   }
 
-  // On the worker wire, pixels ride as binary attachments named by index
-  // (`a`); same-agent records carry them inline as base64 (`b`).
   globalThis.__sc_onWireBegin(function() { c2d.imageOp(IMG.BEGIN); });
   delete globalThis.__sc_onWireBegin;
   function stage(op, value, mode) {
@@ -38,7 +31,6 @@
     return +at;
   }
 
-  // ImageData: serializable.
   var register = globalThis.__sc_registerSerializable;
   register({
     tag: 'imagedata', name: 'ImageData',
@@ -60,18 +52,15 @@
     }
   });
 
-  // ImageBitmap: serializable (shares pixels) and transferable (detaches).
   function bitmapSlot(v) {
     var slot = images.bitmaps.get(v);
     if (slot.closed) throw dataClone('A closed ImageBitmap');
-    // HTML: a bitmap that is not origin-clean is neither serializable nor transferable.
     if (slot.clean === false) throw dataClone('A non-origin-clean ImageBitmap');
     return slot;
   }
   function bitmapRecord(slot, wire) {
     if (slot.id < 0) return { w: slot.width, h: slot.height, p: slot.premultiplied, b: null };
     var straight = !slot.premultiplied;
-    // Unmarked records retain the old premultiplied image/byte representation.
     if (wire) return { w: slot.width, h: slot.height, p: !straight, s: straight,
       a: stage(IMG.STAGE_IMAGE, slot.id, straight ? 2 : 0) };
     var bytes = new U8(slot.width * slot.height * 4);
@@ -115,15 +104,12 @@
     deserialize: bitmapFromRecord
   });
 
-  // OffscreenCanvas: transferable while it has no context.
   function canvasSlot(v) {
     var slot = images.canvases.get(v);
     if (slot.detached) throw dataClone('A detached OffscreenCanvas');
     if (slot.mode !== 'none') throw new NativeDOMException('An OffscreenCanvas with a context cannot be transferred.', 'InvalidStateError');
     return slot;
   }
-  // Transfer detaches and keeps the record; the wire serializes the
-  // detached original, so it reads the record back from the slot.
   function detach(slot) {
     var record = { w: slot.width, h: slot.height, p: slot.placeholder };
     slot.moved = record;

@@ -1,9 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
 use accesskit::Role;
 
-/// Shared role spelling for semantic selectors and ARIA lowering.
-/// Unsupported roles have no invented token.
 pub fn accesskit_role_token(role: Role) -> Option<&'static str> {
     Some(match role {
         Role::Window => "window",
@@ -67,8 +63,6 @@ pub fn accesskit_role_token(role: Role) -> Option<&'static str> {
     })
 }
 
-/// ARIA spelling for the supported platform roles. Structural window/text/label
-/// nodes retain their ordinary browser element semantics.
 pub fn accesskit_aria_role(role: Role) -> Option<&'static str> {
     match role {
         Role::Window | Role::TextRun | Role::Label => None,

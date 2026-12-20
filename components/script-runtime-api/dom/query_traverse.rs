@@ -1,13 +1,5 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! DOM query (selectors / collections), tree traversal, mutation, and
-//! node-info command sinks.
-
 use super::*;
 
-/// `__removeAttribute(element, name)`.
 pub(crate) struct RemoveAttribute;
 impl<E: ScriptEngine> NativeFn<E> for RemoveAttribute {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -19,8 +11,6 @@ impl<E: ScriptEngine> NativeFn<E> for RemoveAttribute {
         let name = cx.key_from_value(&name_v)?;
         id.with_dom(|dom| {
             let node = id.id();
-            // `removeAttribute` matches on the **qualified** name, so a namespaced
-            // attribute is reachable by `prefix:local` too.
             if let Some(qual) = dom.attribute_qual_name_key(node, &name) {
                 dom.remove_attribute_keys(node, &qual);
             }
@@ -29,8 +19,6 @@ impl<E: ScriptEngine> NativeFn<E> for RemoveAttribute {
     }
 }
 
-/// `__matches(element, selector, htmlDocument)` → `"true"`/`"false"`, or
-/// `"syntax:..."` for an invalid selector list.
 pub(crate) struct Matches;
 impl<E: ScriptEngine> NativeFn<E> for Matches {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -51,8 +39,6 @@ impl<E: ScriptEngine> NativeFn<E> for Matches {
     }
 }
 
-/// `__querySelector(scope, selector, htmlDocument)` → the first matching
-/// descendant's reflector, `null`, or a `syntax:` error string.
 pub(crate) struct QuerySelector;
 impl<E: ScriptEngine> NativeFn<E> for QuerySelector {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -75,9 +61,6 @@ impl<E: ScriptEngine> NativeFn<E> for QuerySelector {
     }
 }
 
-/// `__querySelectorAll(scope, selector, htmlDocument, append)` computes one
-/// static snapshot. All reflectors are materialized before calling script, so
-/// script-side wrapping and mutation cannot change later snapshot members.
 pub(crate) struct QuerySelectorAll;
 impl<E: ScriptEngine> NativeFn<E> for QuerySelectorAll {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -107,7 +90,6 @@ impl<E: ScriptEngine> NativeFn<E> for QuerySelectorAll {
     }
 }
 
-/// `__firstChild(node)` → first child reflector, or `undefined`.
 pub(crate) struct FirstChild;
 impl<E: ScriptEngine> NativeFn<E> for FirstChild {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -115,7 +97,6 @@ impl<E: ScriptEngine> NativeFn<E> for FirstChild {
     }
 }
 
-/// `__lastChild(node)` → last child reflector, or `undefined`.
 pub(crate) struct LastChild;
 impl<E: ScriptEngine> NativeFn<E> for LastChild {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -123,7 +104,6 @@ impl<E: ScriptEngine> NativeFn<E> for LastChild {
     }
 }
 
-/// `__nextSibling(node)` → next sibling reflector, or `undefined`.
 pub(crate) struct NextSibling;
 impl<E: ScriptEngine> NativeFn<E> for NextSibling {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -131,7 +111,6 @@ impl<E: ScriptEngine> NativeFn<E> for NextSibling {
     }
 }
 
-/// `__prevSibling(node)` → previous sibling reflector, or `undefined`.
 pub(crate) struct PrevSibling;
 impl<E: ScriptEngine> NativeFn<E> for PrevSibling {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -139,8 +118,6 @@ impl<E: ScriptEngine> NativeFn<E> for PrevSibling {
     }
 }
 
-/// Shared helper for the single-node traversal sinks: recover the arg-0 node, run
-/// `pick` against the DOM, reflect the result (or `undefined`).
 fn child_at<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     pick: impl FnOnce(&ScriptedDom, NodeId) -> Option<NodeId>,
@@ -155,8 +132,6 @@ fn child_at<E: ScriptEngine>(
     }
 }
 
-/// `__childNodesCount(node)` → child count (string). With `__childNodesItem`, backs
-/// `childNodes` (and, JS-filtered, `children`).
 pub(crate) struct ChildNodesCount;
 impl<E: ScriptEngine> NativeFn<E> for ChildNodesCount {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -169,7 +144,6 @@ impl<E: ScriptEngine> NativeFn<E> for ChildNodesCount {
     }
 }
 
-/// `__childNodesItem(node, i)` → the i-th child's reflector, or `undefined`.
 pub(crate) struct ChildNodesItem;
 impl<E: ScriptEngine> NativeFn<E> for ChildNodesItem {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -189,10 +163,6 @@ impl<E: ScriptEngine> NativeFn<E> for ChildNodesItem {
     }
 }
 
-/// `__nodeName(node)`: element → its case-preserved qualified name; text →
-/// `#text`; comment → `#comment`; document → `#document`; else the kind's
-/// conventional name. The HTML uppercasing is applied by the bootstrap, which
-/// is the only tier that knows the node's current node document.
 pub(crate) struct NodeName;
 impl<E: ScriptEngine> NativeFn<E> for NodeName {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -212,13 +182,10 @@ impl<E: ScriptEngine> NativeFn<E> for NodeName {
                 NodeKind::Document => "#document".to_string(),
                 NodeKind::CdataSection => "#cdata-section".to_string(),
                 NodeKind::Doctype => dom.character_data(n).map_or_else(|| "html".to_owned(), |v| v.key().into_owned()),
-                // A PI's node name is its target.
                 NodeKind::ProcessingInstruction => dom
                     .qualified_node_name_key(n)
                     .map(|q| q.local.as_str().to_string())
                     .unwrap_or_default(),
-                // A ShadowRoot is a DocumentFragment, and DOM gives it the same
-                // nodeName.
                 NodeKind::DocumentFragment | NodeKind::ShadowRoot => {
                     "#document-fragment".to_string()
                 },
@@ -228,7 +195,6 @@ impl<E: ScriptEngine> NativeFn<E> for NodeName {
     }
 }
 
-/// `__nodeValue(node)`: text/comment → its data; otherwise `null`.
 pub(crate) struct NodeValue;
 impl<E: ScriptEngine> NativeFn<E> for NodeValue {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -254,8 +220,6 @@ impl<E: ScriptEngine> NativeFn<E> for NodeValue {
     }
 }
 
-/// `__removeChild(parent, child)` — detach `child` (the JS side has already checked
-/// it is a child of `parent`).
 pub(crate) struct RemoveChild;
 impl<E: ScriptEngine> NativeFn<E> for RemoveChild {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -263,15 +227,12 @@ impl<E: ScriptEngine> NativeFn<E> for RemoveChild {
         let child = cx.arg(1);
         if let (Some(p), Some(c)) = (cx.owned_node(&parent)?, cx.owned_node(&child)?) {
             super::adoption::require_same_owner(cx, &[&p, &c])?;
-            // Orphan (keep alive + re-insertable), not drop — DOM `removeChild`.
             c.with_dom(|dom| dom.remove_child(c.id()));
         }
         Ok(cx.undefined())
     }
 }
 
-/// `__insertBefore(parent, node, ref)` — insert `node` before `ref` (a reflector),
-/// or append when `ref` is not a reflector (undefined/null).
 pub(crate) struct InsertBefore;
 impl<E: ScriptEngine> NativeFn<E> for InsertBefore {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -293,12 +254,6 @@ impl<E: ScriptEngine> NativeFn<E> for InsertBefore {
     }
 }
 
-/// `__moveBefore(parent, node, ref)` — atomically move the in-tree `node` before
-/// `ref` (append when `ref` is not a reflector), preserving subtree state: one
-/// `DomMutation::Moved`, never a `Removed` + `Inserted` pair. The unchecked
-/// primitive under `Node.prototype.moveBefore`; the spec's pre-move validity
-/// (same root, no cycles, NotFoundError reference) throws on the JS side, per
-/// this file's split. (moveBefore plan S3.)
 pub(crate) struct MoveBefore;
 impl<E: ScriptEngine> NativeFn<E> for MoveBefore {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -320,8 +275,6 @@ impl<E: ScriptEngine> NativeFn<E> for MoveBefore {
     }
 }
 
-/// `__localName(element)` → the element's local name (as stored, lowercase for
-/// HTML), or `null`.
 pub(crate) struct LocalNameOf;
 impl<E: ScriptEngine> NativeFn<E> for LocalNameOf {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -340,7 +293,6 @@ impl<E: ScriptEngine> NativeFn<E> for LocalNameOf {
     }
 }
 
-/// `__namespaceURI(element)` → the element's namespace, or `null` when empty.
 pub(crate) struct NamespaceUri;
 impl<E: ScriptEngine> NativeFn<E> for NamespaceUri {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -359,7 +311,6 @@ impl<E: ScriptEngine> NativeFn<E> for NamespaceUri {
     }
 }
 
-/// `__prefix(element)` → the element's namespace prefix, or `null`.
 pub(crate) struct PrefixOf;
 impl<E: ScriptEngine> NativeFn<E> for PrefixOf {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -378,9 +329,6 @@ impl<E: ScriptEngine> NativeFn<E> for PrefixOf {
     }
 }
 
-/// `__createElementNS(ns, qualifiedName)` → a reflector for the new element. The
-/// qualified name is split on `:` into prefix + local. (Strict name validation /
-/// `InvalidCharacterError` is deferred; a malformed name still creates an element.)
 pub(crate) struct CreateElementNS;
 impl<E: ScriptEngine> NativeFn<E> for CreateElementNS {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -404,8 +352,6 @@ impl<E: ScriptEngine> NativeFn<E> for CreateElementNS {
     }
 }
 
-/// `__attributeNames(element)` → the element's attribute local names, space-joined
-/// (attribute names contain no spaces). Backs `dataset` ownKeys / enumeration.
 pub(crate) struct AttributeNames;
 impl<E: ScriptEngine> NativeFn<E> for AttributeNames {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -423,8 +369,6 @@ impl<E: ScriptEngine> NativeFn<E> for AttributeNames {
     }
 }
 
-/// `__setAttributeNS(element, ns, qualifiedName, value)` — the namespace-aware
-/// attribute write. An empty `ns` is the null namespace.
 pub(crate) struct SetAttributeNS;
 impl<E: ScriptEngine> NativeFn<E> for SetAttributeNS {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -443,7 +387,6 @@ impl<E: ScriptEngine> NativeFn<E> for SetAttributeNS {
     }
 }
 
-/// `__getAttributeNS(element, ns, localName)` → the value, or `null`.
 pub(crate) struct GetAttributeNS;
 impl<E: ScriptEngine> NativeFn<E> for GetAttributeNS {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -470,7 +413,6 @@ impl<E: ScriptEngine> NativeFn<E> for GetAttributeNS {
     }
 }
 
-/// `__removeAttributeNS(element, ns, localName)`.
 pub(crate) struct RemoveAttributeNS;
 impl<E: ScriptEngine> NativeFn<E> for RemoveAttributeNS {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {

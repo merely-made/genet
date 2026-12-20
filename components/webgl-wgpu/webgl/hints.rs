@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::{Profile, WebGlContext, WebGlError, extensions::STANDARD_DERIVATIVES};
 use webgl_api::Reply;
 
@@ -41,8 +38,6 @@ impl WebGlContext {
         if !matches!(mode, DONT_CARE | FASTEST | NICEST) {
             return Err(WebGlError::InvalidEnum);
         }
-        // Quality hints are advisory. The GPU retains its native derivative
-        // and mipmap algorithms; the GL state still round-trips the mode.
         match target {
             GENERATE_MIPMAP => self.hints.mipmap = mode,
             DERIVATIVE if self.derivative_hint_available() => self.hints.derivative = mode,

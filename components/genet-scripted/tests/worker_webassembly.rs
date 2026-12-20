@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 
 struct WorkerScript;
 
-// (module (func (export "add") (param i32 i32) (result i32) local.get 0 local.get 1 i32.add))
 impl ScriptResourceLoader for WorkerScript {
     fn load(&self, url: &str) -> Option<String> {
         (url == "https://probe.test/wasm-worker.js").then(|| {

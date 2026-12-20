@@ -1,13 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 6 path-A receipt: ESSL → SPIR-V (rspirv) → naga IR
-//! (`spv-in`) → WGSL (`wgsl-out`). The lowering today only handles
-//! the constant-color shape; this test file exists to prove the seam
-//! end-to-end (naga validation included) and to anchor the WGSL
-//! output text for visual inspection.
-
 use webgl_essl::lower::lower_to_wgsl;
 use webgl_essl::parse_source;
 use webgl_essl::validate::ShaderStage;
@@ -56,9 +46,6 @@ fn lowering_with_no_main_returns_no_main_error() {
 
 #[test]
 fn lowering_an_unsupported_shape_returns_unsupported() {
-    // Write-side (LHS) swizzle is outside today's accepted
-    // shape — `lower_stmt`'s assignment branch only accepts
-    // `Expr::Ident` as the LHS.
     let src = r#"
 precision mediump float;
 varying vec4 v_color;
@@ -80,8 +67,6 @@ void main() {
 
 #[test]
 fn fragment_target_with_vertex_lhs_is_rejected() {
-    // Lowering catches stage mismatch (the validator would too at a
-    // higher level, but the lowering's own narrow shape check guards it).
     let src = "void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }";
     let tu = parse_source(src).expect("parse");
     let err = lower_to_wgsl(&tu, ShaderStage::Fragment).unwrap_err();
@@ -93,8 +78,6 @@ fn fragment_target_with_vertex_lhs_is_rejected() {
         "got: {err:?}"
     );
 }
-
-// ---------- widening: attribute → vec4 constructor --------------------
 
 #[test]
 fn canonical_vertex_with_vec2_attribute_lowers_to_wgsl() {
@@ -108,8 +91,6 @@ void main() {
     let wgsl =
         lower_to_wgsl(&tu, ShaderStage::Vertex).unwrap_or_else(|e| panic!("lowering failed: {e}"));
     eprintln!("--- WGSL (canonical vertex) ---\n{wgsl}");
-    // naga renders the input variable somewhere; the location-0
-    // decoration must come through.
     assert!(
         wgsl.contains("location(0)"),
         "WGSL should expose @location(0) for the attribute: {wgsl}"
@@ -134,9 +115,6 @@ void main() {
 
 #[test]
 fn vertex_with_two_attributes_assigns_distinct_locations() {
-    // The shader uses only a_position; a_other is declared but not
-    // referenced in main. Both should be registered with their own
-    // @location decorations in the WGSL output.
     let src = r#"
 attribute vec2 a_position;
 attribute vec3 a_other;
@@ -168,8 +146,6 @@ void main() {
 
 #[test]
 fn referencing_unknown_ident_in_vec4_returns_unsupported() {
-    // a_position is not declared, so the lowering's input lookup
-    // misses and reports UnsupportedShape.
     let src = r#"
 void main() {
     gl_Position = vec4(a_position, 0.0, 1.0);
@@ -188,10 +164,6 @@ void main() {
 
 #[test]
 fn low_level_lowering_does_not_broadcast_a_boolean_into_a_float_vector() {
-    // This entry point does not surface type checker diagnostics.
-    // It must still refuse a scalar outside the vector's element
-    // family rather than trying to form a mixed SPIR-V composite.
-    // The compiler pipeline's positive broadcasts live in float_broadcast.
     let src = r#"
 attribute vec2 a_position;
 void main() {
@@ -208,8 +180,6 @@ void main() {
         "got: {err:?}"
     );
 }
-
-// ---------- widening: binary ops on float / vec_n ---------------------
 
 #[test]
 fn vec2_plus_vec2_componentwise_add_lowers() {
@@ -244,8 +214,6 @@ void main() {
 
 #[test]
 fn scalar_times_vec3_swaps_to_vector_times_scalar() {
-    // The lowering canonicalizes `scalar * vec` into the SPIR-V
-    // `OpVectorTimesScalar(vec, scalar)` opcode shape.
     let src = r#"
 attribute vec3 a_color;
 void main() {
@@ -274,8 +242,6 @@ void main() {
     assert!(wgsl.contains("vec4<f32>"));
 }
 
-// ---------- widening: uniforms ---------------------------------------
-
 #[test]
 fn uniform_vec4_fragment_passthrough_lowers() {
     let src = r#"
@@ -288,8 +254,6 @@ void main() {
     let wgsl = lower_to_wgsl(&tu, ShaderStage::Fragment)
         .unwrap_or_else(|e| panic!("lowering failed: {e}"));
     eprintln!("--- WGSL (uniform vec4 passthrough) ---\n{wgsl}");
-    // naga should emit a uniform group binding at descriptor set 0,
-    // binding 0.
     assert!(wgsl.contains("@group(0)") && wgsl.contains("@binding(0)"));
 }
 
@@ -308,8 +272,6 @@ void main() {
     eprintln!("--- WGSL (uniform float + vec2 attribute) ---\n{wgsl}");
     assert!(wgsl.contains("vec2<f32>"));
 }
-
-// ---------- widening: matrix uniforms + mat * vec --------------------
 
 #[test]
 fn canonical_mvp_transform_vertex_lowers() {
@@ -377,8 +339,6 @@ void main() {
     assert!(wgsl.contains("mat4x4<f32>"));
 }
 
-// ---------- widening: varyings ---------------------------------------
-
 #[test]
 fn vertex_writes_varying_then_gl_position() {
     let src = r#"
@@ -394,8 +354,6 @@ void main() {
     let wgsl =
         lower_to_wgsl(&tu, ShaderStage::Vertex).unwrap_or_else(|e| panic!("lowering failed: {e}"));
     eprintln!("--- WGSL (vertex varying out) ---\n{wgsl}");
-    // The varying output decoration shows up as @location(0) on a
-    // separate non-builtin output.
     assert!(wgsl.contains("@vertex"));
     assert!(wgsl.contains("vec3<f32>"));
 }
@@ -413,12 +371,9 @@ void main() {
     let wgsl = lower_to_wgsl(&tu, ShaderStage::Fragment)
         .unwrap_or_else(|e| panic!("lowering failed: {e}"));
     eprintln!("--- WGSL (fragment varying in) ---\n{wgsl}");
-    // The varying input should show up as @location(0).
     assert!(wgsl.contains("location(0)"));
     assert!(wgsl.contains("@fragment"));
 }
-
-// ---------- widening: function calls ---------------------------------
 
 #[test]
 fn user_function_with_single_float_param_lowers() {
@@ -486,8 +441,6 @@ void main() {
     assert!(wgsl.contains("@fragment"));
 }
 
-// ---------- widening: swizzles ----------------------------------------
-
 #[test]
 fn swizzle_single_component_x_lowers() {
     let src = r#"
@@ -517,10 +470,6 @@ void main() {
     let wgsl = lower_to_wgsl(&tu, ShaderStage::Fragment)
         .unwrap_or_else(|e| panic!("lowering failed: {e}"));
     eprintln!("--- WGSL (.rgb swizzle) ---\n{wgsl}");
-    // naga's wgsl-out may render the swizzle as `.xyz` field access
-    // inline rather than as an explicit `vec3<f32>` type construction.
-    // The compile itself succeeding through naga validation is the
-    // primary receipt.
     assert!(wgsl.contains("@fragment"));
     assert!(wgsl.contains(".xyz") || wgsl.contains("vec3<f32>"));
 }
@@ -558,12 +507,8 @@ void main() {
     assert!(wgsl.contains(".xy") || wgsl.contains("vec2<f32>"));
 }
 
-// ---------- integration: realistic vertex pipeline -------------------
-
 #[test]
 fn realistic_vertex_pipeline_lowers() {
-    // Combines attributes + uniforms + matrix * vec + varying out +
-    // gl_Position. The canonical "real" vertex shader shape.
     let src = r#"
 uniform mat4 u_mvp;
 attribute vec3 a_position;
@@ -595,7 +540,5 @@ void main() {
     let wgsl = lower_to_wgsl(&tu, ShaderStage::Fragment)
         .unwrap_or_else(|e| panic!("lowering failed: {e}"));
     eprintln!("--- WGSL (two uniforms in block) ---\n{wgsl}");
-    // u_tint is declared but unused; both should appear as members of
-    // the same uniform block.
     assert!(wgsl.contains("@group(0)") && wgsl.contains("@binding(0)"));
 }

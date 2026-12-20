@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use uuid::Uuid;
 
 use crate::WebRtcError;
@@ -32,8 +28,6 @@ pub enum DataChannelEvent {
     StateChange(DataChannelState),
 }
 
-// https://www.w3.org/TR/webrtc/#dom-rtcdatachannelinit
-// plus `label`
 pub struct DataChannelInit {
     pub label: String,
     pub ordered: bool,

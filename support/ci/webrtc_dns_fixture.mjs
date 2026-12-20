@@ -1,4 +1,3 @@
-// Controlled DNS for ICE-server qualification. Never changes OS DNS or hosts.
 import { createSocket } from 'node:dgram';
 
 const name=value=>Buffer.concat([...value.split('.').filter(Boolean).map(label=>Buffer.concat([Buffer.from([label.length]),Buffer.from(label)])),Buffer.from([0])]);

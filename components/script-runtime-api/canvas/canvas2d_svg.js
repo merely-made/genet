@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-  // SVG filter references. The command buffer carries an acyclic graph of
-  // numeric handles, never nodes, names, URLs or mutable style objects.
   var loadFilterImage = null;
   var svgComputed = isWindow && globalThis.getComputedStyle;
   var svgURL = isWindow && globalThis.URL;
@@ -26,9 +21,6 @@
     return 1;
   }
 
-  // Taint even a graph rejected before this paint would execute. Never
-  // query link color or visited state; use the DOM's explicit color, with
-  // a neutral fallback if the color would depend on browsing history.
   function svgPaint(node, lighting, security) {
     var key = lighting ? 'lighting-color' : 'flood-color';
     var raw = svgAttr(node, key, '') + ' ' + svgAttr(node, 'style', '');
@@ -93,8 +85,6 @@
       var tag = node.localName.toLowerCase();
       if (node.namespaceURI !== svgNamespace || tag.slice(0, 2) !== 'fe') continue;
       var entry = { node: node, tag: tag, paint: null, image: null };
-      // Check all origin-sensitive nodes before validating edges. This
-      // includes unreachable branches and malformed intermediate steps.
       try {
         if (tag === 'feflood' || tag === 'fedropshadow')
           entry.paint = svgPaint(node, false, security);

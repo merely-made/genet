@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Commands that run inside a transaction: schema changes during an upgrade,
-//! and the request operations of object stores, indexes and cursors.
-
 use crate::cursor::{self, CursorDirection, Found, Seek, Source};
 use crate::error::Error;
 use crate::json::Json;
@@ -60,7 +53,6 @@ fn found(
     Ok(object(members))
 }
 
-/// Run `op` against its transaction. `None` when `op` is not one of these.
 pub(crate) fn run(op: &str, a: &Args, schedule: &mut Schedule) -> Option<Result<Json, Error>> {
     let txn: TxnId = match a.id("txn") {
         Ok(t) => t,
@@ -78,8 +70,6 @@ pub(crate) fn run(op: &str, a: &Args, schedule: &mut Schedule) -> Option<Result<
     Some(result)
 }
 
-/// The synchronous `DataError` checks of `put` and `add`, which run before
-/// the transaction may have started. Returns the in-line key, if any.
 fn prepare(a: &Args, schedule: &Schedule, txn: TxnId) -> Result<Json, Error> {
     let (db, t) = schedule.peek(txn)?;
     let put = store::prepare_put(
@@ -114,8 +104,6 @@ fn schema_op(op: &str, a: &Args, schedule: &mut Schedule, txn: TxnId) -> Result<
                 a.flag("unique"),
                 a.flag("multi"),
             )?;
-            // A unique index over records that collide still exists; the
-            // binding aborts the upgrade with ConstraintError.
             let failed = match db.populate_index(t, id) {
                 Ok(()) => false,
                 Err(Error::Constraint) => true,

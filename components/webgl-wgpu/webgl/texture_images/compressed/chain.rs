@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl WebGlContext {
@@ -60,8 +57,6 @@ impl WebGlContext {
             .and_then(|texture| texture.gpu.as_ref())
             .filter(|gpu| gpu.texture.mip_level_count() == mip_count);
         if let Some(previous) = previous {
-            // Level zero of a 2D or array image is already addressed in the
-            // sampled texture, so that write does not need a second copy.
             if changed.level < mip_count && (cube || changed.level != 0) {
                 let mut encoder = compressed_encoder(&self.canvas.device);
                 let face = changed.face.unwrap_or(0);

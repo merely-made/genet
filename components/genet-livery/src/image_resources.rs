@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Resolved image sources and their lazily shared decoded pixels.
-
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
@@ -15,7 +7,6 @@ use std::{
 use genet_document_resources::resolve_url;
 use paint_list_api::{LayoutRect, PaintCmd};
 
-/// One immutable decoded raster. Cloning it shares the pixel allocation.
 #[derive(Clone, Debug)]
 pub struct ImagePixels {
     pub width: u32,
@@ -46,34 +37,21 @@ pub(crate) fn is_data_url(url: &str) -> bool {
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"))
 }
 
-/// A picture the embedder draws as paths rather than pixels: an `<img>` whose
-/// source names one is laid out like any image and painted by
-/// [`paint`](Self::paint) at its used size, so it stays sharp at any scale
-/// and may draw differently by size.
 pub trait VectorImage: std::fmt::Debug + Send + Sync {
-    /// The natural width and height in CSS pixels; their ratio is the image's
-    /// natural aspect ratio.
     fn intrinsic_size(&self) -> (f32, f32);
 
-    /// Paint commands filling `rect`, the used content box in CSS pixels. An
-    /// embedder drawing for a device scale other than 1 knows it and chooses
-    /// detail for `rect`'s height times that scale.
     fn paint(&self, rect: LayoutRect) -> Vec<PaintCmd>;
 }
 
-/// Image lookup used by layout and paint. A plain host map remains usable.
 pub trait ImageSourceLookup {
-    /// A live software canvas bitmap keyed by its DOM node's opaque identity.
     fn canvas_bitmap(&self, _node: u64) -> Option<ImagePixels> {
         None
     }
 
-    /// A GPU-backed canvas's external texture key.
     fn canvas_texture(&self, _node: u64) -> Option<u64> {
         None
     }
 
-    /// A vector image registered under `key`. Checked before raster bytes.
     fn vector(&self, _key: &str) -> Option<Arc<dyn VectorImage>> {
         None
     }
@@ -137,7 +115,6 @@ impl ImageEntry {
     }
 }
 
-/// Document-owned encoded source ledger and per-version decoded cache.
 #[derive(Default)]
 pub(crate) struct ImageResources {
     sources: HashMap<String, ImageEntry>,
@@ -182,8 +159,6 @@ impl ImageResources {
         true
     }
 
-    /// Register `image` under `url`, or remove the entry with `None`. Returns
-    /// whether anything changed; the same `Arc` again changes nothing.
     pub(crate) fn set_vector(&mut self, url: String, image: Option<Arc<dyn VectorImage>>) -> bool {
         match image {
             Some(image) => {
@@ -205,8 +180,6 @@ impl ImageResources {
         !self.data_urls.borrow().is_empty()
     }
 
-    /// Retain only URLs still referenced by the current DOM or computed
-    /// styles. Repaint-only and local-layout frames use the same rule.
     pub(crate) fn retain_data_urls(&self, active: &HashSet<String>) {
         self.data_urls
             .borrow_mut()
@@ -252,8 +225,6 @@ impl ImageSourceLookup for ImageResources {
     }
 }
 
-/// A document-bound view. `<img>` uses this base; computed CSS URLs already
-/// carry their owning stylesheet's base.
 pub struct DocumentImageSources<'a> {
     sources: &'a dyn ImageSourceLookup,
     document_base_url: Option<&'a str>,

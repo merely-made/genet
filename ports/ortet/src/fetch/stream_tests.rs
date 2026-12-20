@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use genet_scripted::LiveryScriptedDocument;
 use std::io::{Read, Write};
@@ -272,7 +269,7 @@ fn bounded_delivery<E: script_engine_api::ScriptEngine>() {
     assert!(!document.has_external_work());
     let counts = counts.lock().unwrap();
     assert_eq!(counts.bytes, BODY_LEN);
-    assert_eq!(counts.pulls, counts.chunks + 1); // Last pull gets EOF.
+    assert_eq!(counts.pulls, counts.chunks + 1);
     assert!(counts.chunks > 3);
     assert!(counts.largest_chunk <= MAX_STREAM_CHUNK);
     eprintln!(

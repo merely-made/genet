@@ -1,13 +1,7 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Shared metadata projection for the static and scripted native editors.
-
 pub use document_session_api::{SessionTextInputRect, SessionTextInputState};
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{LayoutDom, LocalName, Namespace};
 
-/// The caller obtains `caret` from its current shaped layout, in viewport
-/// coordinates. Editing values are read only to bound UTF-16 selection offsets;
-/// they are never copied into the observation.
 pub fn text_input_state(
     dom: &ScriptedDom,
     node: NodeId,
@@ -53,8 +47,6 @@ pub fn text_input_state(
     })
 }
 
-/// The non-collapsed selection of a live text control, for host Copy and Cut.
-/// Password inputs never answer, matching the platform's refusal to copy them.
 pub fn selected_text(dom: &ScriptedDom, node: NodeId) -> Option<String> {
     if !dom.is_live(node) {
         return None;

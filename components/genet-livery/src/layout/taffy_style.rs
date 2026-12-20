@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Projection of computed CSS into Taffy's style vocabulary.
-//!
-//! The flex and grid axis mappings that turn logical CSS into physical
-//! Taffy axes, plus the value converters for dimensions, lengths,
-//! margins, borders and overflow — including the calc() scratch that
-//! lets a percentage-bearing math length resolve against a real basis.
-
 use super::*;
 
 pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f32) -> Style {
@@ -18,9 +5,6 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
         CssDisplay::None => Display::None,
         CssDisplay::Flex => Display::Flex,
         CssDisplay::Grid | CssDisplay::InlineGrid => Display::Grid,
-        // Buckram commits the table grid before backend dispatch. Its table
-        // parts are structural fragments, while cell contents keep their
-        // ordinary local formatting contexts.
         CssDisplay::Table | CssDisplay::InlineTable | CssDisplay::TableRow => Display::Block,
         _ => Display::Block,
     };
@@ -47,15 +31,7 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
             x: overflow(computed.overflow_x),
             y: overflow(computed.overflow_y),
         },
-        // Buckram owns every CSS positioning category. The scratch formatter
-        // starts in flow; Buckram's explicit flex/grid static-position
-        // provider changes a child's private backend role after attachment,
-        // and a Taffy block fallback does the same for its out-of-flow
-        // children only while it runs, so they take no normal-flow space there.
         position: Position::Relative,
-        // Sticky geometry is a retained Buckram scroll constraint. The
-        // scratch formatter receives no inset so it produces only the normal
-        // flow rectangle, rather than selecting a sticky offset itself.
         inset: Rect::auto(),
         size: Size {
             width: dimension(computed.width, font_size),
@@ -130,10 +106,6 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
             ),
         },
         gap: physical_flex_gap(computed, font_size, flex_flow),
-        // `normal` is not `stretch`. It reaches taffy as an unset value so a
-        // grid can resolve it per item: a replaced item with a natural size
-        // takes `start`, everything else still stretches. An explicit
-        // `stretch` keeps stretching either way.
         align_items: container_alignment(computed.align_items)
             .map(|value| {
                 align_items(physical_flex_cross_alignment(
@@ -145,9 +117,6 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
                 ))
             })
             .unwrap_or(AlignItems::NORMAL),
-        // `auto` on the self properties defers to the parent's items value,
-        // which is taffy's `None`. A content-keyword size in that axis
-        // additionally suppresses stretch (see `suppresses_stretch`).
         align_self: self_alignment(computed.align_self, computed.height),
         justify_items: container_alignment(computed.justify_items)
             .map(align_items)
@@ -191,9 +160,6 @@ pub(in crate::layout) fn flex_flow_axes(computed: &ComputedValues) -> FlowAxes {
     FlowAxes::new(writing_mode, direction)
 }
 
-/// Taffy's flex axes are physical. CSS flex axes are logical, so convert the
-/// authored direction through the container's writing mode and direction
-/// before the backend sizes or places any children.
 pub(in crate::layout) fn physical_flex_direction(
     direction: CssFlexDirection,
     flow: FlowAxes,
@@ -221,12 +187,6 @@ pub(in crate::layout) fn physical_flex_main_axis_start(
     }
 }
 
-/// Taffy uses `direction` only for a physical column's horizontal cross axis.
-/// Keep it Ltr unless the CSS flex cross-start is the physical right edge: the
-/// one targeted Rtl case preserves `start`/`end` and lets Taffy's existing
-/// wrap-reverse XOR keep flex-relative alignment and line order in sync.
-/// Physical-row containers with a vertical cross axis, and mixed-writing-mode
-/// baseline alignment, need their own lowering rather than this direction bit.
 pub(in crate::layout) fn physical_flex_cross_axis_direction(
     direction: CssFlexDirection,
     physical_direction: FlexDirection,
@@ -299,10 +259,6 @@ pub(in crate::layout) fn physical_flex_cross_alignment(
     }
 }
 
-/// `start` and `end` are flow-relative, unlike `flex-start` and `flex-end`.
-/// Once the flex main axis is physical, lower those two keywords to the
-/// corresponding low or high physical edge as well. Other display modes keep
-/// their existing alignment lowering.
 pub(in crate::layout) fn physical_flex_justify_content(
     computed: &ComputedValues,
     flow: FlowAxes,
@@ -323,10 +279,6 @@ pub(in crate::layout) fn physical_flex_justify_content(
     justify_content(value)
 }
 
-/// CSS `column-gap` follows the logical inline axis, and `row-gap` follows the
-/// block axis. Taffy names its gap components after physical width and height.
-/// The grid lane owns its separate logical lowering, so only flex containers
-/// transpose these components here.
 pub(in crate::layout) fn physical_flex_gap(
     computed: &ComputedValues,
     font_size: f32,
@@ -347,12 +299,6 @@ pub(in crate::layout) fn physical_flex_gap(
     }
 }
 
-/// The K5b flex/grid provider is selected only after the direct child is
-/// attached to the scratch parent. This is also the narrow point where a
-/// flex item's `align-self` can see the parent's physical flex axes. Livery
-/// supplies generated CSS ownership; Buckram owns the renderer-role
-/// transition and retains the static rectangle it yields for the later K5d
-/// equation.
 pub(in crate::layout) fn enable_flex_grid_static_position_provider<Id, Context, Source>(
     tree: &mut AlgorithmTree<Context, Source>,
     styles: &StylePlane<Id>,
@@ -415,11 +361,6 @@ pub(in crate::layout) fn enable_flex_grid_static_position_provider<Id, Context, 
                 }
             }
             tree.enable_flex_grid_static_position_provider(child);
-            // CSS Grid §9.2: the static position is aligned in the grid's
-            // content box unless the grid container also generates the
-            // child's containing block, in which case the §9.1 grid area
-            // applies. K5a's box graph is the only authority for that
-            // relationship; the backend never selects it.
             if grid_flow.is_some()
                 && tree.source(child).direct_box().is_some_and(|box_id| {
                     boxes[box_id].containing_block == ContainingBlock::Box(container)
@@ -431,10 +372,6 @@ pub(in crate::layout) fn enable_flex_grid_static_position_provider<Id, Context, 
     }
 }
 
-/// Only an element-originated generated box owns the corresponding computed
-/// style. Text, pseudo, and anonymous boxes may name an owner for provenance,
-/// but that owner's `align-self`, dimensions, and writing mode are not the
-/// generated item's own values.
 pub(in crate::layout) fn element_origin_node<Id: Copy>(origin: BoxOrigin<Id>) -> Option<Id> {
     match origin {
         BoxOrigin::Element(node) => Some(node),
@@ -442,10 +379,6 @@ pub(in crate::layout) fn element_origin_node<Id: Copy>(origin: BoxOrigin<Id>) ->
     }
 }
 
-/// Project a direct flex child's logical `align-self` after its parent's
-/// physical flex direction is known. Taffy can represent a physical column's
-/// right cross start with `Direction::Rtl`, but cannot resolve `self-start`
-/// and `self-end` against a differently written subject.
 pub(in crate::layout) fn map_flex_child_self_alignment(
     style: &mut Style,
     parent: &ComputedValues,
@@ -462,7 +395,6 @@ pub(in crate::layout) fn map_flex_child_self_alignment(
         FlexDirection::Column | FlexDirection::ColumnReverse => subject.width,
     };
     let Some(value) = effective_flex_child_alignment(parent, subject, cross_size) else {
-        // Preserve taffy's native inheritance for ordinary auto/stretch.
         style.align_self = None;
         return;
     };
@@ -492,10 +424,6 @@ pub(in crate::layout) fn map_flex_child_self_alignment(
     style.align_self = Some(align_items(lowered));
 }
 
-/// Choose the alignment that a direct flex item contributes after CSS `auto`
-/// inherits the container's `align-items`. Content-keyword cross sizes only
-/// suppress the effective stretch case: an inherited center, end, or
-/// subject-relative self edge still has to align at that edge.
 pub(in crate::layout) fn effective_flex_child_alignment(
     parent: &ComputedValues,
     subject: &ComputedValues,
@@ -505,9 +433,6 @@ pub(in crate::layout) fn effective_flex_child_alignment(
         CssAlignment::Auto => (parent.align_items, true),
         value => (value, false),
     };
-    // `normal` resolves to stretch for flex items. Content-keyword sizes
-    // suppress that stretch regardless of whether it came from `auto` or an
-    // explicit `normal`/`stretch` child value.
     let value = match value {
         CssAlignment::Auto | CssAlignment::Normal => CssAlignment::Stretch,
         value => value,
@@ -515,15 +440,12 @@ pub(in crate::layout) fn effective_flex_child_alignment(
     if value == CssAlignment::Stretch && suppresses_stretch(cross_size) {
         Some(CssAlignment::FlexStart)
     } else if inherited && value == CssAlignment::Stretch {
-        // Preserve taffy's native inheritance for ordinary auto/stretch.
         None
     } else {
         Some(value)
     }
 }
 
-/// Taffy's cross-axis `Start` is top for physical rows and follows the
-/// container direction for physical columns.
 pub(in crate::layout) fn backend_flex_cross_start(
     physical_direction: FlexDirection,
     direction: TaffyDirection,
@@ -537,8 +459,6 @@ pub(in crate::layout) fn backend_flex_cross_start(
     }
 }
 
-/// The source forms used by the block and inline scratch trees. Only a direct
-/// generated box has an unambiguous subject writing mode for CSS `self-*`.
 pub(in crate::layout) trait DirectBoxSource {
     fn direct_box(&self) -> Option<BoxId>;
 }
@@ -558,12 +478,6 @@ impl DirectBoxSource for Vec<BoxId> {
     }
 }
 
-/// Taffy's grid static-position hook has physical horizontal/vertical axes.
-/// A vertical CSS grid therefore has to trade its block-axis self-alignment
-/// onto Taffy's horizontal self-alignment before it supplies the K5b rectangle.
-/// This is deliberately limited to direct out-of-flow grid children. The
-/// `self-*` repair below supplies the distinct subject-writing-mode rule.
-/// Normal vertical grid layout remains its own formatting work.
 pub(in crate::layout) fn map_vertical_grid_static_alignment(style: &mut Style, flow: FlowAxes) {
     let align_self = style.align_self.take();
     let justify_self = style.justify_self.take();
@@ -579,10 +493,6 @@ pub(in crate::layout) fn map_vertical_grid_static_alignment(style: &mut Style, f
     };
 }
 
-/// CSS Align gives `self-start` and `self-end` the subject's start and end
-/// sides, while `start` and `end` use the containing block's writing mode.
-/// Taffy's static-position hook has only physical axes, so repair the two
-/// explicit `self-*` values after the ordinary vertical-grid axis mapping.
 pub(in crate::layout) fn map_grid_static_self_alignment(
     style: &mut Style,
     container_flow: FlowAxes,
@@ -664,11 +574,6 @@ pub(in crate::layout) fn reverse_self_alignment(
             AlignItemsKeyword::End => AlignItemsKeyword::Start,
             AlignItemsKeyword::FlexStart => AlignItemsKeyword::FlexEnd,
             AlignItemsKeyword::FlexEnd => AlignItemsKeyword::FlexStart,
-            // Reversing an axis swaps its self-relative ends too. These reach
-            // here only when the subject's own flow has not already resolved
-            // them to a physical side; taffy resolves the pair against an
-            // Ltr/Rtl `direction` alone, so the flow-aware resolution above
-            // stays responsible for vertical writing modes.
             AlignItemsKeyword::SelfStart => AlignItemsKeyword::SelfEnd,
             AlignItemsKeyword::SelfEnd => AlignItemsKeyword::SelfStart,
             AlignItemsKeyword::Normal
@@ -737,16 +642,6 @@ pub(in crate::layout) fn grid_template(
     }
 }
 
-/// The taffy self-alignment for one axis.
-///
-/// `auto` normally defers to the parent's items value, which taffy spells
-/// `None`. The exception is a size that suppresses stretch: css-align applies
-/// `stretch` only when the item's size in that axis computes to `auto`, and
-/// Livery maps the content keywords onto `Dimension::auto()` because taffy's
-/// safe `Dimension` constructors cannot express them. Without this the item
-/// would inherit the container's `stretch` and fill its grid area instead of
-/// taking its content size. Resolving to `Start` here is the fallback
-/// alignment stretch degrades to.
 pub(in crate::layout) fn self_alignment(value: CssAlignment, size: CssSize) -> Option<AlignItems> {
     match value {
         CssAlignment::Auto if suppresses_stretch(size) => Some(align_items(CssAlignment::Start)),
@@ -755,10 +650,6 @@ pub(in crate::layout) fn self_alignment(value: CssAlignment, size: CssSize) -> O
     }
 }
 
-/// Whether a size is not `auto` but reaches taffy as `auto`.
-///
-/// An explicit length or percentage already defeats stretch on its own, since
-/// the definite size wins. Only the content keywords need saying out loud.
 pub(in crate::layout) fn suppresses_stretch(size: CssSize) -> bool {
     matches!(
         size,
@@ -772,8 +663,6 @@ pub(in crate::layout) fn align_items(value: CssAlignment) -> AlignItems {
             CssAlignment::Normal => AlignItemsKeyword::Normal,
             CssAlignment::Start => AlignItemsKeyword::Start,
             CssAlignment::End => AlignItemsKeyword::End,
-            // Taffy has no subject-writing-mode self edge. The narrow direct
-            // positioned-grid provider repairs it from the generated box.
             CssAlignment::SelfStart => AlignItemsKeyword::Start,
             CssAlignment::SelfEnd => AlignItemsKeyword::End,
             CssAlignment::FlexStart => AlignItemsKeyword::FlexStart,
@@ -786,8 +675,6 @@ pub(in crate::layout) fn align_items(value: CssAlignment) -> AlignItems {
     }
 }
 
-/// Preserve `normal` as the container default. Explicit keywords, including
-/// `stretch`, pass through without losing their authored meaning.
 fn container_alignment(value: CssAlignment) -> Option<CssAlignment> {
     (value != CssAlignment::Normal).then_some(value)
 }
@@ -832,17 +719,10 @@ pub(crate) fn line_height_px(height: &LineHeight, font_size: f32) -> f32 {
 }
 
 thread_local! {
-    /// The calc()/math lengths this thread's current layout pass tagged into
-    /// Taffy `Dimension::calc` slots, addressed by the index encoded in each
-    /// tag. Cleared at the public layout entries; sound because a layout pass
-    /// builds and resolves its algorithm trees on one thread.
     static CALC_SCRATCH: std::cell::RefCell<Vec<(CssLengthPercentage, f32)>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Encode a [`CALC_SCRATCH`] index as the non-null, 8-aligned opaque pointer
-/// `Dimension::calc` requires. Taffy never dereferences it; it comes back
-/// verbatim to [`resolve_taffy_calc`].
 pub(in crate::layout) fn calc_tag(index: usize) -> *const () {
     ((index + 1) << 3) as *const ()
 }
@@ -856,10 +736,6 @@ pub(in crate::layout) fn resolve_taffy_calc(ptr: *const (), basis: f32) -> f32 {
     })
 }
 
-/// Park a percentage-bearing `calc()` in the scratch and hand back the tag the
-/// tree's resolver interprets against the real basis. Every box property that
-/// accepts a percentage goes through here; resolving one against zero silently
-/// drops the percentage, which is how `calc(50% - 10px)` became `-10px`.
 pub(in crate::layout) fn calc_slot(value: CssLengthPercentage, em: f32) -> *const () {
     let index = CALC_SCRATCH.with(|scratch| {
         let mut scratch = scratch.borrow_mut();
@@ -869,7 +745,6 @@ pub(in crate::layout) fn calc_slot(value: CssLengthPercentage, em: f32) -> *cons
     calc_tag(index)
 }
 
-/// Project a minimum/maximum size into Taffy's length-percentage-auto vocabulary.
 pub(in crate::layout) fn size_limit(size: CssSize, em: f32) -> taffy::LengthPercentageAuto {
     use taffy::LengthPercentageAuto as Limit;
     match size {
@@ -891,11 +766,6 @@ pub(in crate::layout) fn dimension(size: CssSize, em: f32) -> Dimension {
     match size {
         CssSize::Value(value) => match value {
             CssLengthPercentage::Percentage(value) => Dimension::percent(value),
-            // calc()/min()/max()/clamp() mixing a percentage with lengths has
-            // no linear Taffy form; tag the value into a calc slot the tree's
-            // resolver interprets against the real basis. Resolving against
-            // zero here is what turned min(100% - 48px, 960px) into a
-            // negative used width.
             CssLengthPercentage::Calc(_) | CssLengthPercentage::Math(_)
                 if value.has_percentage() =>
             {
@@ -907,9 +777,6 @@ pub(in crate::layout) fn dimension(size: CssSize, em: f32) -> Dimension {
     }
 }
 
-/// Taffy preserves CSS `auto` and `content` as separate used-value paths.
-/// Intrinsic keyword bases remain outside this bounded adapter and continue to
-/// use its `auto` compatibility lowering.
 pub(in crate::layout) fn flex_basis(basis: CssFlexBasis, em: f32) -> TaffyFlexBasis {
     match basis {
         CssFlexBasis::Value(value) => match value {
@@ -959,18 +826,11 @@ pub(in crate::layout) fn dimension_with_basis(
     basis: Option<f32>,
 ) -> Dimension {
     match (size, basis) {
-        // A calc() or math function mixing a percentage with lengths cannot
-        // ride Taffy's plain percent dimension; resolve it against the
-        // definite basis here. Plain percentages stay native so Taffy keeps
-        // its own dynamic resolution.
         (CssSize::Value(value), Some(basis))
             if value.has_percentage() && !matches!(value, CssLengthPercentage::Percentage(_)) =>
         {
             Dimension::length(absolute_length_percentage(value, em, 16.0, basis))
         },
-        // A math length with a percentage but no definite basis cannot be
-        // linearized; auto is honest, resolving against zero is not — it
-        // turned min(100% - 48px, 960px) into a negative used width.
         (CssSize::Value(value), None)
             if matches!(value, CssLengthPercentage::Math(_)) && value.has_percentage() =>
         {
@@ -1125,10 +985,6 @@ pub(in crate::layout) fn overflow(value: CssOverflow) -> Overflow {
     }
 }
 
-/// Drop every calc() slot this thread's previous layout pass tagged.
-///
-/// The public layout entries call this before building any style, so a tag
-/// never outlives the pass that made it.
 pub(in crate::layout) fn reset_calc_scratch() {
     CALC_SCRATCH.with(|scratch| scratch.borrow_mut().clear());
 }

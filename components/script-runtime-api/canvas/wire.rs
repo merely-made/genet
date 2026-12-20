@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Image and ImageData records on the worker wire: staged as binary
-//! attachments when sent, taken from the arrived message's held list when
-//! deserialized (plan R6). Same-agent clones keep their inline records.
-
 use crate::SharedHost;
 use crate::attachments::Attachment;
 use script_engine_api::CallCx;
@@ -29,7 +22,6 @@ fn answer<C: CallCx + ?Sized>(cx: &mut C, value: Option<usize>) -> Result<C::Val
     }
 }
 
-/// `op` is one of the constants above; arguments follow it.
 pub(super) fn call<C: CallCx + ?Sized>(
     cx: &mut C,
     host: &SharedHost,
@@ -40,7 +32,6 @@ pub(super) fn call<C: CallCx + ?Sized>(
             host.borrow_mut().attachments.begin();
             Ok(cx.undefined())
         },
-        // (op, imageId, optional straight RGBA mode) -> attachment index
         STAGE_IMAGE => {
             let id = index(cx, 1)?;
             let straight = index(cx, 2)? == Some(2);
@@ -56,7 +47,6 @@ pub(super) fn call<C: CallCx + ?Sized>(
             drop(h);
             answer(cx, staged)
         },
-        // (op, bytes) -> attachment index
         STAGE_BYTES => {
             let bytes = {
                 let value = cx.arg(1);
@@ -68,7 +58,6 @@ pub(super) fn call<C: CallCx + ?Sized>(
                 .stage(Attachment::Bytes(bytes.into()));
             answer(cx, staged)
         },
-        // (op, token, index) -> a new image id in this realm's registry
         TAKE_IMAGE => {
             let (token, at) = (index(cx, 1)?, index(cx, 2)?);
             let mut h = host.borrow_mut();
@@ -83,7 +72,6 @@ pub(super) fn call<C: CallCx + ?Sized>(
             drop(h);
             answer(cx, id)
         },
-        // (op, token, index, target) -> writes the bytes into `target`
         TAKE_BYTES => {
             let (token, at) = (index(cx, 1)?, index(cx, 2)?);
             let bytes = token.zip(at).and_then(|(token, at)| {

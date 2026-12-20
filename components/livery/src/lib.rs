@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Generated CSS property and cascade engine.
-//!
-//! The generated catalog is the executable contract for Livery's first lane:
-//! Cambium structural UI. Value parsing and cascade behavior grow against this
-//! bounded property set.
-
 #![forbid(unsafe_code)]
 
 pub mod cascade;
@@ -23,11 +11,6 @@ pub mod values;
 
 include!(concat!(env!("OUT_DIR"), "/properties.rs"));
 
-/// Canonicalize one implemented longhand's specified value.
-///
-/// `None` means Livery cannot safely classify the value yet. Callers at a
-/// shared CSSOM boundary must preserve it rather than treating a bounded
-/// grammar as proof that full-web CSS is invalid.
 pub fn canonicalize_specified_longhand(name: &str, value: &str) -> Option<String> {
     if custom::contains_var(value) {
         return None;
@@ -38,20 +21,12 @@ pub fn canonicalize_specified_longhand(name: &str, value: &str) -> Option<String
         "inherit" => Some("inherit".to_string()),
         "unset" => Some("unset".to_string()),
         _ => {
-            // Color longhands serialize their *specified* form, which keeps
-            // more of the authored shape than the computed Color does:
-            // keywords stay keywords, and color-mix() and relative colors
-            // serialize as themselves (csswg-drafts #7302).
             if property.metadata().value_type == ValueType::Color {
                 return value
                     .parse::<values::SpecifiedColor>()
                     .ok()
                     .map(|specified| specified.to_string());
             }
-            // Opacity clamps at computed-value time, not at parse:
-            // `opacity: 3` is valid and its specified value serializes as
-            // `3`. The Opacity type stores the clamped computed form, so the
-            // raw number is reconstructed here at the specified boundary.
             if property.metadata().value_type == ValueType::Opacity
                 && value.trim().parse::<values::Opacity>().is_ok()
                 && let Some(raw) = specified_opacity(value.trim())
@@ -65,8 +40,6 @@ pub fn canonicalize_specified_longhand(name: &str, value: &str) -> Option<String
     }
 }
 
-/// The specified serialization of a plain opacity value: the authored
-/// number, unclamped, with percentages resolved to their number form.
 fn specified_opacity(value: &str) -> Option<String> {
     let raw = if let Some(percentage) = value.strip_suffix('%') {
         percentage.trim().parse::<f32>().ok()? / 100.0
@@ -76,13 +49,6 @@ fn specified_opacity(value: &str) -> Option<String> {
     raw.is_finite().then(|| values::format_number_public(raw))
 }
 
-/// Canonicalize one specified CSSOM value covered by Livery's retained value
-/// model.
-///
-/// Longhands use the generated property catalog. The border shorthand has one
-/// additional reconstruction path so harvested `calc()` widths serialize
-/// through the same value grammar while the authored style and color tokens
-/// retain their CSSOM spelling.
 pub fn canonicalize_specified_value(name: &str, value: &str) -> Option<String> {
     canonicalize_specified_longhand(name, value).or_else(|| {
         if name.eq_ignore_ascii_case("border") {
@@ -93,22 +59,12 @@ pub fn canonicalize_specified_value(name: &str, value: &str) -> Option<String> {
     })
 }
 
-/// One longhand component produced from a supported inline-style shorthand.
-///
-/// The declaration host stores these components rather than retaining the
-/// authored shorthand, matching the cascade's shorthand expansion boundary.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InlineShorthandComponent {
     pub name: &'static str,
     pub value: String,
 }
 
-/// How Livery classified an inline-style shorthand assignment.
-///
-/// A deferred value is syntactically owned by a supported shorthand but
-/// contains `var()` and cannot expand before custom-property substitution.
-/// Keeping it distinct from `Invalid` lets CSSOM report support without
-/// inventing component values.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum InlineShorthandExpansion {
     Expanded(Vec<InlineShorthandComponent>),
@@ -116,8 +72,6 @@ pub enum InlineShorthandExpansion {
     Invalid,
 }
 
-/// Return the ordered component longhands for a shorthand supported at the
-/// inline CSSOM seam.
 pub fn specified_shorthand_longhands(name: &str) -> Option<Vec<&'static str>> {
     let shorthand = ShorthandId::from_css_name(&name.to_ascii_lowercase())?;
     matches!(
@@ -134,17 +88,10 @@ pub fn specified_shorthand_longhands(name: &str) -> Option<Vec<&'static str>> {
     })
 }
 
-/// Return whether `name` is one of the shorthands whose bounded parser can
-/// classify at the CSSOM specified-value seam.
 pub fn is_implemented_shorthand(name: &str) -> bool {
     specified_shorthand_longhands(name).is_some()
 }
 
-/// Expand a supported shorthand through Livery's declaration parser.
-///
-/// This preserves the cascade's grammar, defaults, CSS-wide keyword handling,
-/// and canonical component serializations. It deliberately exposes variables
-/// as deferred rather than pretending their eventual longhands are known.
 pub fn classify_specified_shorthand(name: &str, value: &str) -> InlineShorthandExpansion {
     let name = name.to_ascii_lowercase();
     let Some(longhand_names) = specified_shorthand_longhands(&name) else {
@@ -199,10 +146,6 @@ pub fn classify_specified_shorthand(name: &str, value: &str) -> InlineShorthandE
     InlineShorthandExpansion::Expanded(components)
 }
 
-/// Expand a valid non-variable shorthand into its canonical component values.
-///
-/// Use [`classify_specified_shorthand`] when the caller must distinguish a
-/// deferred `var()` assignment from invalid syntax.
 pub fn expand_specified_shorthand(name: &str, value: &str) -> Option<Vec<(String, String)>> {
     let InlineShorthandExpansion::Expanded(components) = classify_specified_shorthand(name, value)
     else {
@@ -216,11 +159,6 @@ pub fn expand_specified_shorthand(name: &str, value: &str) -> Option<Vec<(String
     )
 }
 
-/// Reconstruct the canonical shorthand value from every ordered longhand
-/// component currently stored by an inline style declaration.
-///
-/// Missing, duplicated, variable-bearing, and mixed CSS-wide components have
-/// no valid shorthand serialization and return `None`.
 pub fn reconstruct_specified_shorthand(
     name: &str,
     components: &[(String, String)],
@@ -281,11 +219,6 @@ pub fn reconstruct_specified_shorthand(
     }
 }
 
-/// Canonicalize the implemented flex shorthands using the same declaration
-/// parser that drives the retained cascade. `None` means either that the
-/// shorthand is outside this bounded helper or that the value is invalid.
-/// Values containing `var()` remain unknown to this parser and therefore pass
-/// through at the shared CSSOM boundary.
 pub fn canonicalize_specified_shorthand(name: &str, value: &str) -> Option<String> {
     let components = expand_specified_shorthand(name, value)?;
     reconstruct_specified_shorthand(name, &components)

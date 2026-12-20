@@ -204,7 +204,6 @@ pub(super) fn cancellation<E: ScriptEngine>() {
         }
         assert_eq!(resolver.pending(), 0);
         assert_eq!(rt.pending_webrtc(), 0);
-        // Late answers to the retired source ports cannot recreate a job.
         for address in &dns.fixture.requests {
             dns.fixture.socket.send_to(&[0; 12], address).unwrap();
         }

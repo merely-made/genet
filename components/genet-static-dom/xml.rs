@@ -1,16 +1,9 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use html5ever::{Attribute, LocalName, Prefix, QualName};
 use quick_xml::events::Event;
 use quick_xml::{Reader, XmlVersion};
 
 use super::{StaticDocument, StaticNodeKind};
 
-/// xml5ever consumes declarations when binding QNames. Restore those attributes
-/// from start tags so the DOM also retains the authored namespace context and
-/// attribute order. Stop when recovering markup causes the node streams to differ.
 pub(super) fn restore_namespace_declarations(input: &str, document: &mut StaticDocument) {
     if !input.contains("xmlns") {
         return;
@@ -70,25 +63,18 @@ pub(super) fn restore_namespace_declarations(input: &str, document: &mut StaticD
 }
 
 pub(super) fn is_well_formed(input: &str) -> bool {
-    // Internal DTDs are allowed. The default resolver leaves external resources unfetched.
     let options = roxmltree::ParsingOptions {
         allow_dtd: true,
         ..Default::default()
     };
     let doc = match roxmltree::Document::parse_with_options(input, options) {
         Ok(doc) => doc,
-        // roxmltree 0.21 omits the built-in xml binding when resolving element
-        // names. Validate the original document through EOF, since another
-        // well-formedness error can follow the misreported prefix.
         Err(roxmltree::Error::UnknownNamespace(prefix, _)) if prefix == "xml" => {
             return well_formed_with_xml_prefix(input);
         },
         Err(_) => return false,
     };
 
-    // roxmltree 0.21 normalizes an empty prefix to an absent prefix and accepts
-    // declarations of the reserved xmlns prefix. Its element ranges retain the
-    // original spelling, including elements expanded from internal entities.
     let needs_name_check = input.match_indices(':').any(|(at, _)| {
         input[..at].ends_with(['<', '/', ' ', '\t', '\r', '\n'])
             || (input[..at].ends_with("xmlns") && input[at..].starts_with(":xmlns"))
@@ -101,7 +87,6 @@ pub(super) fn is_well_formed(input: &str) -> bool {
 }
 
 fn well_formed_with_xml_prefix(input: &str) -> bool {
-    // This reader takes decoded text and expects the encoding signature removed.
     let Ok(mut reader) = oxml::stream::Reader::new(input.strip_prefix('\u{feff}').unwrap_or(input))
     else {
         return false;

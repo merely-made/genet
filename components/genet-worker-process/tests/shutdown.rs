@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Every adversarial script runs in a separate test process with an external
-//! watchdog. A regression cannot strand the cargo test process in a VM loop.
-
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -523,9 +516,6 @@ fn parent_disappearance_reclaims_spinning_worker() {
     }
 }
 
-/// How long an isolated fixture may run before it is killed as hung. A debug
-/// build under load needs 12 to 17 s per Boa case, so the default is 60 s;
-/// `GENET_WORKER_WATCHDOG_SECS` overrides it. A real hang still trips it.
 fn watchdog() -> Duration {
     let secs = std::env::var("GENET_WORKER_WATCHDOG_SECS")
         .ok()

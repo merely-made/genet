@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use rspirv::spirv::Word;
 
 use crate::ast::{BinOp, TypeKind};
@@ -28,8 +24,6 @@ pub(super) fn emit(
     let shifting = matches!(op, BinOp::Shl | BinOp::Shr);
     let error = |e| LoweringError::SpirvBuild(format!("{e:?}"));
     if shifting && !right_kind.is_unsigned() {
-        // WGSL requires an unsigned shift count. A negative ESSL
-        // shift count is already an undefined case.
         right = ctx
             .b
             .bitcast(ctx.uint_types[right_width as usize - 1], None, right)

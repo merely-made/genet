@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Map the rendered content of a CSS column container into Buckram.
-
 use super::*;
 
 pub(in crate::layout) fn install<D: LayoutDom>(
@@ -16,8 +11,6 @@ pub(in crate::layout) fn install<D: LayoutDom>(
 ) where
     D::NodeId: Copy + Eq + Hash,
 {
-    // The rendered legend precedes the anonymous multicol content of a
-    // fieldset. Keep the leading full-width section out of balancing.
     let named = |id, name: &str| {
         dom.element_name(id).is_some_and(|n| {
             n.ns.as_str() == "http://www.w3.org/1999/xhtml"

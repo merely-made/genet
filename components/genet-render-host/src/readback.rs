@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A readback owns cancellable GPU handles, never a strong RenderCore.
 use crate::recovery::LossCancellation;
 use crate::{DeviceLossMonitor, DeviceLossNotice, RgbaFrame};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -47,8 +40,6 @@ fn cancel_state(state: &Arc<Mutex<State>>, loss: &DeviceLossNotice) {
     };
     drop(resources);
 }
-// Browser GPU handles are not Send. The WebGPU loss callback runs on their
-// origin JS thread; its Send closure carries only an ID, never a GPU handle.
 #[cfg(target_arch = "wasm32")]
 thread_local! {
     static LOCAL_READBACKS: std::cell::RefCell<std::collections::HashMap<u64, std::sync::Weak<Mutex<State>>>> = Default::default();
@@ -98,8 +89,6 @@ impl PendingRgbaReadback {
         #[cfg(not(target_arch = "wasm32"))]
         let cancellation = monitor.register_cancellation(Arc::new(move |loss| {
             if let Some(state) = weak.upgrade() {
-                // Drop buffer, device and map receiver before waking hosts to
-                // detach/recover; a late map callback has no receiver.
                 cancel_state(&state, loss);
             }
         }));
@@ -141,14 +130,11 @@ impl PendingRgbaReadback {
     pub(crate) fn cancel(&mut self) {
         let resources={ self.state.lock().expect("readback state poisoned").resources.take() };
         self.completed=true;
-        drop(resources); // unmap/device drop can reenter loss outside the lock.
+        drop(resources);
     }
     pub fn generation(&self) -> u64 {
         self.generation
     }
-    /// Pixels or a loss notice are delivered once. Repeated collection is a
-    /// distinct misuse refusal, preserving the previous no-replay contract.
-    /// Loss releases GPU handles even if the consumer has not polled.
     pub fn poll(&mut self) -> Option<Result<RgbaFrame, ReadbackFailure>> {
         if self.completed {
             return Some(Err(ReadbackFailure::AlreadyCollected));
@@ -175,8 +161,6 @@ impl PendingRgbaReadback {
                         .resources
                         .take()
                 };
-                // Dropping the last device can synchronously notify loss and
-                // reenter cancel_state. Never release handles under its lock.
                 drop(resources);
                 return Some(Err(ReadbackFailure::Gpu(format!(
                     "RGBA readback poll failed: {error}"

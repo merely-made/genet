@@ -1,29 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Platform AccessKit bridge for a genet-on-winit host.
-//!
-//! A host builds its accessibility tree however it likes (Genet's
-//! [`genet_render::accesskit_tree`] projects a laid-out DOM; a host may stitch
-//! several such subtrees) and hands the resulting [`TreeUpdate`] to
-//! [`AccessKitBridge::update`]. The bridge owns the per-platform adapter
-//! (`accesskit_windows` / `accesskit_macos` / `accesskit_unix`), pushes the tree
-//! to the OS a11y API, and queues screen-reader [`ActionRequest`]s for the host to
-//! drain and route back through its own activation paths. It is deliberately
-//! host-agnostic: it knows about a winit [`Window`], a `TreeUpdate`, and a wake
-//! callback, nothing about any particular host's panes or verbs.
-//!
-//! # Window lifecycle
-//!
-//! On Windows, [`AccessKitBridge::install`] creates a native subclassing
-//! adapter and must run before the window is shown for the first time. Build an
-//! initial tree while the window is hidden, install it, and then reveal the
-//! window. Calling only [`AccessKitBridge::new`] is not sufficient, and hidden
-//! winit windows may not receive the redraw that a deferred install expects.
-//!
-//! [`genet_render::accesskit_tree`]: https://docs.rs/genet-render
-
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -41,16 +15,12 @@ mod retained_tests;
 
 use retained::{Pending, RetainedTree};
 
-/// Whether the OS-level AccessKit adapter is live for this window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BridgeStatus {
     Unavailable,
     Installed,
 }
 
-/// A screen reader's request to act on a node: the [`Action`], target node id,
-/// and optional action data. The host maps the id back to its own element and
-/// routes the action through its activation path.
 #[derive(Clone, Debug, PartialEq)]
 pub struct A11yActionRequest {
     pub action: Action,
@@ -61,9 +31,6 @@ pub struct A11yActionRequest {
 
 type ActionSink = Arc<dyn Fn(A11yActionRequest) + Send + Sync>;
 
-/// A complete publication, with a safe host-only activation entry point.
-/// `retained` set means the host tree is kept whole and patched by partial
-/// updates; `initial` and `ordered` are then empty.
 #[derive(Default)]
 struct A11yPublication {
     initial: Option<TreeUpdate>,
@@ -84,7 +51,6 @@ impl A11yPublication {
             None => self.initial.clone(),
         }
     }
-    // A reader activating now is served the whole tree, so nothing is pending.
     fn activate(&mut self) -> Option<TreeUpdate> {
         if let Some(retained) = &mut self.retained {
             retained.pending = Pending::none();
@@ -94,16 +60,12 @@ impl A11yPublication {
     fn has_initial(&self) -> bool {
         self.initial.is_some() || self.retained.is_some()
     }
-    // A retained delta is valid on top of any later whole-tree snapshot, so it
-    // needs no safe-root substitution.
     fn safe_root(&self) -> Option<TreeUpdate> {
         self.retained
             .is_none()
             .then(|| self.initial.clone())
             .flatten()
     }
-    // Replay entries are built only when an adapter asks for one, so a flush
-    // with no active reader does no tree work.
     fn replay_len(&self) -> usize {
         match &self.retained {
             Some(_) => 1,
@@ -126,8 +88,6 @@ impl A11yPublication {
         }
     }
 
-    // Patch the retained host tree; the first partial after a full publish
-    // builds it from that publication. `in_sync` says the reader holds it.
     fn apply_partial(&mut self, update: TreeUpdate, in_sync: bool) -> Result<(), String> {
         if let Some(retained) = &mut self.retained {
             let applied = retained.tree.apply(update)?;
@@ -182,8 +142,6 @@ impl A11yPublication {
         Ok(())
     }
 
-    // Single-update callers own only the host tree. They cannot publish guest
-    // references without the complete ordered guest installation protocol.
     fn replace_host(&mut self, mut update: TreeUpdate) -> bool {
         if update.tree_id != accesskit::TreeId::ROOT {
             return false;
@@ -384,7 +342,6 @@ impl BridgeState {
         }
         {
             let mut publication = self.publication.lock().map_err(|e| e.to_string())?;
-            // Activation can begin while replacement waits for publication custody.
             if self.activation_epoch() != expected_epoch {
                 return Err("activation epoch changed".into());
             }
@@ -398,9 +355,6 @@ impl BridgeState {
         }
         Ok(())
     }
-    // The adapter calls the supplier from INSIDE update_if_active. Some
-    // adapters activate synchronously before calling that closure; checking
-    // only before update_if_active would hand them a stale guest-tree delta.
     fn flush(&mut self, mut deliver: impl FnMut(&mut dyn FnMut() -> TreeUpdate) -> bool) -> bool {
         let delivery_epoch = self.activation_epoch();
         let Some((true, safe_root, expected_epoch)) = self
@@ -439,8 +393,6 @@ impl BridgeState {
                 current = self.activation_epoch() == delivery_epoch;
                 match &safe_root {
                     Some(safe_root) if !current => safe_root.clone(),
-                    // Built on request; activation never calls the adapter
-                    // while holding this lock, so taking it here is safe.
                     _ => self
                         .publication
                         .lock()
@@ -460,7 +412,6 @@ impl BridgeState {
             }
         }
         if let Ok(mut publication) = self.publication.lock() {
-            // Under custody: an activation after this check snapshots afterwards.
             if self.activation_epoch() == delivery_epoch {
                 publication.mark_delivered();
             }
@@ -499,7 +450,6 @@ mod imp {
             }
         }
 
-        /// Capture action admission synchronously before the wake callback.
         pub fn with_action_handler(
             wake: impl Fn() + Send + Sync + 'static,
             handler: impl Fn(A11yActionRequest) + Send + Sync + 'static,
@@ -547,12 +497,6 @@ mod imp {
             }
         }
 
-        /// Retain the complete ordered publication. The initial snapshot must
-        /// focus the host root; guest trees are installed by the ordered replay.
-        /// The whole ordered vector must remain valid starting from that safe
-        /// initial root after any adapter reset. Epoch-dependent steady-state
-        /// deltas must use [`Self::update_batch_at`] instead.
-        /// Returns true only after the complete batch was served without reset.
         pub fn update_batch(
             &mut self,
             initial: TreeUpdate,
@@ -562,32 +506,15 @@ mod imp {
             Ok(self.flush_pending())
         }
 
-        /// Patch the retained host tree with a partial AccessKit update: listed
-        /// nodes replace theirs whole, unlisted nodes stay, and nodes dropped
-        /// from a listed parent's children are removed. Root host tree only.
-        /// Ok(true): delivered to an active reader; Ok(false): no reader took
-        /// it, but it is retained and a later reader gets the whole tree.
-        ///
-        /// # Errors
-        ///
-        /// Refuses, leaving the retained tree unchanged, an update that names
-        /// an unknown child or root, enters a guest tree, would leave a listed
-        /// node or the focus outside the tree, or follows an epoch-bound or
-        /// guest-carrying publication. Publish in full with `update_batch`.
         pub fn update_partial(&mut self, update: TreeUpdate) -> Result<bool, String> {
             self.state.update_partial(update)?;
             Ok(self.flush_pending())
         }
 
-        /// Epoch of the current native activation lifecycle. Compose a fresh
-        /// host publication whenever this value changes.
         pub fn activation_epoch(&self) -> u64 {
             self.state.activation_epoch()
         }
 
-        /// Publish updates composed for one activation lifecycle. Unlike
-        /// update_batch, these updates may depend on that epoch's guest trees.
-        /// False asks the host to recompose before publishing action admission.
         pub fn update_batch_at(
             &mut self,
             expected_epoch: u64,
@@ -609,8 +536,6 @@ mod imp {
             Ok(self.flush_pending())
         }
 
-        /// Complete a retained publication after activation. False means the
-        /// host must keep semantic action admission unpublished and retry later.
         pub fn flush_pending(&mut self) -> bool {
             let adapter = &mut self.adapter;
             self.state.flush(|supply| {
@@ -627,7 +552,6 @@ mod imp {
             })
         }
 
-        /// Native Windows geometry queries read ClientToScreen on demand.
         pub fn update_window_bounds(&mut self, _window: &dyn Window) {}
 
         pub fn update_window_focus(&mut self, _focused: bool) {}
@@ -662,7 +586,6 @@ mod imp {
             }
         }
 
-        /// Capture action admission synchronously before the wake callback.
         pub fn with_action_handler(
             wake: impl Fn() + Send + Sync + 'static,
             handler: impl Fn(A11yActionRequest) + Send + Sync + 'static,
@@ -696,8 +619,6 @@ mod imp {
                 _ => return Err("window is not backed by an AppKit NSView".to_string()),
             };
             let adapter = unsafe {
-                // SAFETY: `ns_view` comes from winit's live raw AppKit window handle
-                // during `resumed`, while the window is owned by the application.
                 SubclassingAdapter::new(
                     ns_view,
                     self.state.activation(),
@@ -714,12 +635,6 @@ mod imp {
             }
         }
 
-        /// Retain the complete ordered publication. The initial snapshot must
-        /// focus the host root; guest trees are installed by the ordered replay.
-        /// The whole ordered vector must remain valid starting from that safe
-        /// initial root after any adapter reset. Epoch-dependent steady-state
-        /// deltas must use [`Self::update_batch_at`] instead.
-        /// Returns true only after the complete batch was served without reset.
         pub fn update_batch(
             &mut self,
             initial: TreeUpdate,
@@ -729,32 +644,15 @@ mod imp {
             Ok(self.flush_pending())
         }
 
-        /// Patch the retained host tree with a partial AccessKit update: listed
-        /// nodes replace theirs whole, unlisted nodes stay, and nodes dropped
-        /// from a listed parent's children are removed. Root host tree only.
-        /// Ok(true): delivered to an active reader; Ok(false): no reader took
-        /// it, but it is retained and a later reader gets the whole tree.
-        ///
-        /// # Errors
-        ///
-        /// Refuses, leaving the retained tree unchanged, an update that names
-        /// an unknown child or root, enters a guest tree, would leave a listed
-        /// node or the focus outside the tree, or follows an epoch-bound or
-        /// guest-carrying publication. Publish in full with `update_batch`.
         pub fn update_partial(&mut self, update: TreeUpdate) -> Result<bool, String> {
             self.state.update_partial(update)?;
             Ok(self.flush_pending())
         }
 
-        /// Epoch of the current native activation lifecycle. Compose a fresh
-        /// host publication whenever this value changes.
         pub fn activation_epoch(&self) -> u64 {
             self.state.activation_epoch()
         }
 
-        /// Publish updates composed for one activation lifecycle. Unlike
-        /// update_batch, these updates may depend on that epoch's guest trees.
-        /// False asks the host to recompose before publishing action admission.
         pub fn update_batch_at(
             &mut self,
             expected_epoch: u64,
@@ -776,8 +674,6 @@ mod imp {
             Ok(self.flush_pending())
         }
 
-        /// Complete a retained publication after activation. False means the
-        /// host must keep semantic action admission unpublished and retry later.
         pub fn flush_pending(&mut self) -> bool {
             let adapter = &mut self.adapter;
             self.state.flush(|supply| {
@@ -794,7 +690,6 @@ mod imp {
             })
         }
 
-        /// Native macOS geometry queries read current view and screen transforms.
         pub fn update_window_bounds(&mut self, _window: &dyn Window) {}
 
         pub fn update_window_focus(&mut self, focused: bool) {
@@ -834,7 +729,6 @@ mod imp {
             }
         }
 
-        /// Capture action admission synchronously before the wake callback.
         pub fn with_action_handler(
             wake: impl Fn() + Send + Sync + 'static,
             handler: impl Fn(A11yActionRequest) + Send + Sync + 'static,
@@ -874,12 +768,6 @@ mod imp {
             }
         }
 
-        /// Retain the complete ordered publication. The initial snapshot must
-        /// focus the host root; guest trees are installed by the ordered replay.
-        /// The whole ordered vector must remain valid starting from that safe
-        /// initial root after any adapter reset. Epoch-dependent steady-state
-        /// deltas must use [`Self::update_batch_at`] instead.
-        /// Returns true only after the complete batch was served without reset.
         pub fn update_batch(
             &mut self,
             initial: TreeUpdate,
@@ -889,32 +777,15 @@ mod imp {
             Ok(self.flush_pending())
         }
 
-        /// Patch the retained host tree with a partial AccessKit update: listed
-        /// nodes replace theirs whole, unlisted nodes stay, and nodes dropped
-        /// from a listed parent's children are removed. Root host tree only.
-        /// Ok(true): delivered to an active reader; Ok(false): no reader took
-        /// it, but it is retained and a later reader gets the whole tree.
-        ///
-        /// # Errors
-        ///
-        /// Refuses, leaving the retained tree unchanged, an update that names
-        /// an unknown child or root, enters a guest tree, would leave a listed
-        /// node or the focus outside the tree, or follows an epoch-bound or
-        /// guest-carrying publication. Publish in full with `update_batch`.
         pub fn update_partial(&mut self, update: TreeUpdate) -> Result<bool, String> {
             self.state.update_partial(update)?;
             Ok(self.flush_pending())
         }
 
-        /// Epoch of the current native activation lifecycle. Compose a fresh
-        /// host publication whenever this value changes.
         pub fn activation_epoch(&self) -> u64 {
             self.state.activation_epoch()
         }
 
-        /// Publish updates composed for one activation lifecycle. Unlike
-        /// update_batch, these updates may depend on that epoch's guest trees.
-        /// False asks the host to recompose before publishing action admission.
         pub fn update_batch_at(
             &mut self,
             expected_epoch: u64,
@@ -936,8 +807,6 @@ mod imp {
             Ok(self.flush_pending())
         }
 
-        /// Complete a retained publication after activation. False means the
-        /// host must keep semantic action admission unpublished and retry later.
         pub fn flush_pending(&mut self) -> bool {
             let adapter = &mut self.adapter;
             self.state.flush(|supply| {
@@ -1260,8 +1129,6 @@ mod tests {
         for update in publication.replay() {
             consumer.update_and_process_changes(update, &mut Changes);
         }
-        // Activation can happen after any prefix of a previous delivery. Each
-        // fresh consumer must be initialized safely and accept every boundary.
         for prefix in 0..=publication.replay().len() {
             let mut partial = accesskit_consumer::Tree::new(publication.initial().unwrap(), true);
             for update in publication.replay().into_iter().take(prefix) {
@@ -1272,7 +1139,6 @@ mod tests {
                 fresh.update_and_process_changes(update, &mut Changes);
             }
         }
-        // Replacement deliberately reuses NodeId(0) in a different guest tree.
         let replacement_id = TreeId(accesskit::Uuid::from_u128(88));
         let mut replacement_host = host.clone();
         replacement_host.nodes[1].1.set_tree_id(replacement_id);
@@ -1301,7 +1167,6 @@ mod tests {
                 fresh.update_and_process_changes(update, &mut Changes);
             }
         }
-        // Removing the graft must also retire it from future activation replay.
         let root_only = TreeUpdate {
             nodes: vec![(NodeId(0), Node::new(Role::Window))],
             tree: Some(TreeInfo::new(NodeId(0))),

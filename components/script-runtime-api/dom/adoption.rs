@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Private agent coordination. Node storage and canonical wrapper realms are
-//! independent; only genuine reflectors cross the native entry boundary.
 use super::*;
 use crate::{MAIN_REALM, RealmId, SharedHost};
 use std::{
@@ -18,8 +13,6 @@ pub(crate) struct AgentDomState {
     hooks: BTreeMap<RealmId, Rc<dyn Any>>,
     observing: HashSet<RealmId>,
     observer_groups: BTreeMap<RealmId, usize>,
-    /// Realms with at least one custom element definition. While any has
-    /// one, every arena of the agent records reaction candidates.
     reacting: HashSet<RealmId>,
 }
 
@@ -45,7 +38,6 @@ impl AgentDomState {
         self.relocated_reflectors.get(&raw).copied()
     }
 
-    /// Record that `raw`'s canonical reflector lives in `realm`.
     pub(crate) fn note_custody(&mut self, raw: u64, realm: RealmId) {
         self.relocated_reflectors.insert(raw, realm);
     }
@@ -55,14 +47,6 @@ impl AgentDomState {
     }
 }
 
-/// A reflector resolved to the host that **physically owns** its node, together
-/// with the `NodeId` that host's arena stores it under.
-///
-/// This is the only handle a native sink may dereference. It exists so the
-/// arena a node is read in cannot be chosen separately from the node itself:
-/// after adoption a node's creation realm and its owning store are independent,
-/// so an id decoded here and dereferenced in "the current document" is a
-/// different node, or none.
 pub(crate) struct OwnedNode {
     host: SharedHost,
     realm: RealmId,
@@ -70,12 +54,10 @@ pub(crate) struct OwnedNode {
 }
 
 impl OwnedNode {
-    /// The identity, valid in [`Self::with_dom`]'s arena and nowhere else.
     pub(crate) fn id(&self) -> NodeId {
         self.id
     }
 
-    /// The full opaque identity, for boundaries that carry a raw `u64`.
     pub(crate) fn raw(&self) -> u64 {
         self.id.raw()
     }
@@ -84,14 +66,10 @@ impl OwnedNode {
         &self.host
     }
 
-    /// The realm whose document physically holds this node. This is the node's
-    /// *container* realm, which after adoption is not the realm the reading
-    /// script runs in, nor the realm its reflector was minted in.
     pub(crate) fn owner_realm(&self) -> RealmId {
         self.realm
     }
 
-    /// Run `f` against the arena that actually stores this node.
     pub(crate) fn with_dom<R>(&self, f: impl FnOnce(&mut ScriptedDom) -> R) -> R {
         let mut host = self.host.borrow_mut();
         host.document_base_url();
@@ -100,8 +78,6 @@ impl OwnedNode {
         result
     }
 
-    /// Run `f` against the owning host, for a native that must touch the arena
-    /// *and* something beside it (pins, the already-started flag).
     pub(crate) fn with_host<R>(&self, f: impl FnOnce(&mut HostState) -> R) -> R {
         let mut host = self.host.borrow_mut();
         host.document_base_url();
@@ -111,9 +87,6 @@ impl OwnedNode {
     }
 }
 
-/// Resolve a genuine reflector's data to its owning host. `Err` for a node no
-/// live store holds and for a cross-origin owner; the caller has already
-/// established that `raw` came from a reflector.
 pub(crate) fn resolve_owner<C: CallCx + ?Sized>(
     cx: &mut C,
     raw: u64,
@@ -156,8 +129,6 @@ pub(crate) fn owner_host(start: &SharedHost, id: NodeId) -> Option<(RealmId, Sha
     };
     {
         let state = agent.borrow();
-        // The host's own arena identifies its realm; the queried node's birth
-        // arena does not identify its physical owner after adoption.
         if local {
             if let Some(&realm) = state.dom_adoption.creation_realms.get(&arena) {
                 let registered = state.hosts.get(&realm).is_some_and(|host| Rc::ptr_eq(host, start))
@@ -175,7 +146,6 @@ pub(crate) fn owner_host(start: &SharedHost, id: NodeId) -> Option<(RealmId, Sha
                 }
             }
         }
-        // Normal registered hosts need no metadata writes or registry copies.
         if state.dom_adoption.creation_realms.contains_key(&arena)
             && state
                 .dom_adoption
@@ -185,9 +155,6 @@ pub(crate) fn owner_host(start: &SharedHost, id: NodeId) -> Option<(RealmId, Sha
             return find_store(&state, id);
         }
     }
-    // Public HostState.dom replacement can introduce an arena outside register.
-    // Refresh once on an unknown arena, retaining historical birth mappings for
-    // imported nodes whose creation store has since been replaced.
     let mut state = agent.borrow_mut();
     let arenas: Vec<_> = state
         .hosts
@@ -200,7 +167,6 @@ pub(crate) fn owner_host(start: &SharedHost, id: NodeId) -> Option<(RealmId, Sha
     find_store(&state, id)
 }
 
-/// The live document store holding `id`, then the retired ones.
 fn find_store(state: &crate::AgentState, id: NodeId) -> Option<(RealmId, SharedHost)> {
     state
         .hosts
@@ -210,8 +176,6 @@ fn find_store(state: &crate::AgentState, id: NodeId) -> Option<(RealmId, SharedH
         .map(|(&realm, host)| (realm, host.clone()))
 }
 
-/// Cache custody normally follows birth, but moves when that registration dies.
-/// The native object's brand and its JS wrapper's prototype never change here.
 pub(crate) fn reflector_realm(start: &SharedHost, id: NodeId) -> Option<RealmId> {
     let (owner, _) = owner_host(start, id)?;
     let Some(agent) = start.borrow().agent.upgrade() else {
@@ -235,15 +199,6 @@ pub(crate) fn reflector_realm(start: &SharedHost, id: NodeId) -> Option<RealmId>
     realm.or(Some(owner))
 }
 
-/// Before removing any registration in a teardown group, move the canonical
-/// entries for nodes adopted into surviving stores. Pins enumerate reflected
-/// nodes, including detached shadow/template components; the destination's next
-/// GC pass reclassifies the transferred roots against current tree ownership.
-///
-/// With `retain`, the retiring stores themselves stay reachable: their
-/// reflectors, and those of stores retired earlier under a retiring custody
-/// realm, move to a surviving same-origin custody realm. The returned plan
-/// names each store's custody; `None` drops a store with its realm.
 pub(crate) fn preserve_reflectors<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     agent: &Rc<std::cell::RefCell<crate::AgentState>>,
@@ -304,19 +259,10 @@ pub(crate) fn host_for_call<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<S
     Some(host)
 }
 
-/// Liveness and same-origin check only, for callers that do not go on to read
-/// the arena (the cross-arena reads: adoption itself, and the foreign/local
-/// report the bootstrap refuses adoption with).
 pub(crate) fn validate<C: CallCx + ?Sized>(cx: &mut C, raw: u64) -> Result<(), C::Error> {
     resolve_owner(cx, raw).map(|_| ())
 }
 
-/// `__noteCanvasContext(canvas)` — record that this canvas minted a live
-/// drawing context in its owning host. The registry index the JS context object
-/// carries is meaningful only in that host, and the handler behind it owns a
-/// texture producer with no ownership transaction, so the adoption boundary
-/// reads this set to refuse exactly the canvases that cannot move. A canvas
-/// that never asked for a context is an ordinary element.
 pub(crate) struct NoteCanvasContext;
 impl<E: ScriptEngine> NativeFn<E> for NoteCanvasContext {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -330,9 +276,6 @@ impl<E: ScriptEngine> NativeFn<E> for NoteCanvasContext {
     }
 }
 
-/// A multi-node mutation must stay inside one arena: the operands are already
-/// owner-resolved, so this compares the stores they resolved to rather than
-/// resolving them a second time.
 pub(crate) fn require_same_owner<C: CallCx + ?Sized>(
     cx: &mut C,
     nodes: &[&OwnedNode],
@@ -391,9 +334,6 @@ pub(crate) fn call_hook<E: ScriptEngine>(
     E::call_from_call(cx, function, &this, &args)
 }
 
-/// Dispatch a parser-generated event through the constructor captured by this
-/// realm's trusted DOM bootstrap. The retained hook is rooted outside script
-/// reach and remains available after author code deletes `window.Event`.
 pub(crate) fn dispatch_user_agent_event<E: ScriptEngine>(
     engine: &mut E,
     agent: &Rc<std::cell::RefCell<crate::AgentState>>,
@@ -411,13 +351,10 @@ pub(crate) fn dispatch_user_agent_event<E: ScriptEngine>(
     let event_type = engine.eval_in_realm(realm, &format!("({})", crate::js_str(event_type)))?;
     let bubbles = engine.eval_in_realm(realm, if bubbles { "true" } else { "false" })?;
     let this = engine.eval_in_realm(realm, "void 0")?;
-    // The retained dispatcher belongs to `realm`; call_function enters its
-    // creation realm, so the constructor and target share the intended globals.
     engine.call_function(function, &this, &[op, target, event_type, bubbles])?;
     Ok(())
 }
 
-/// The callback-side counterpart used by frame lifecycle completion.
 pub(crate) fn dispatch_user_agent_event_from_call<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     realm: RealmId,
@@ -428,8 +365,6 @@ pub(crate) fn dispatch_user_agent_event_from_call<E: ScriptEngine>(
     let event_type = cx.make_string(event_type)?;
     let bubbles = E::eval_from_call(cx, if bubbles { "true" } else { "false" })
         .map_err(|error| cx.error(&error.to_string()))?;
-    // `call_hook` selects the target realm's registered dispatcher, and the
-    // engine enters that retained function's creation realm for the call.
     call_hook::<E>(cx, realm, "uaEvent", vec![target, event_type, bubbles])?;
     Ok(())
 }
@@ -445,7 +380,6 @@ pub(crate) fn apply_gc_policy<E: ScriptEngine>(
     let function = hook
         .downcast_ref::<E::Value>()
         .ok_or(crate::RealmError::Unsupported)?;
-    // Force an expression statement, not a string directive prologue.
     let make = |engine: &mut E, text: &str| {
         engine
             .eval(&format!("({})", crate::js_str(text)))
@@ -587,9 +521,6 @@ impl<E: ScriptEngine> NativeFn<E> for AgentDispatch {
                 }
                 Ok(cx.undefined())
             },
-            // Drain every arena's reaction candidates and hand each batch to
-            // the same-origin realms; each enqueues the reactions for the
-            // elements its own registry defined.
             "ceFlush" => {
                 let Some(agent) = current_host(cx).and_then(|h| h.borrow().agent.upgrade()) else {
                     return Ok(cx.undefined());
@@ -698,26 +629,6 @@ fn transfer<E: ScriptEngine>(cx: &mut E::CallCx<'_>, mutate: bool) -> Result<E::
             .preflight_subtree_transfer_to(&destination.dom, node)
     }
     .map_err(|e| cx.error(&format!("NotSupportedError: cross-arena subtree {e:?}")))?;
-    // Active host-owned resource state still needs its own ownership
-    // transaction. The three browsing-context containers are no longer among
-    // them by *name*: HTML destroys a container's nested browsing context when
-    // the element leaves a connected tree and creates a fresh one when it is
-    // inserted again, so a relocated `iframe`, `object` or `embed` arrives here
-    // as an ordinary subtree and becomes a fresh frame in the destination.
-    //
-    // The two passes ask different questions on purpose. The preflight runs
-    // *before* the removal steps, so the context it would see is one the very
-    // next step destroys - reading it as an obstacle would refuse every live
-    // relocation. The mutating pass runs after them, so a context still live at
-    // that point is one the mutation funnel never saw, and moving the element
-    // would strand its realm.
-    //
-    // A `canvas` is the residual, and it is refused by fact rather than by
-    // name: only one that has minted a drawing context is. That context's
-    // registry index means something only in the source host, and the texture
-    // producer behind it has no ownership transaction to move it - so the
-    // element cannot leave the arena its producer answers to. A canvas that
-    // never asked for a context carries nothing and adopts like any element.
     let agent = current_host(cx).and_then(|h| h.borrow().agent.upgrade());
     let unsupported = {
         let source = source.borrow();

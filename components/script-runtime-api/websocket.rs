@@ -1,80 +1,23 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The `WebSocket` host object and its [`WebSocketHandler`] seam.
-//!
-//! WebSocket is a second network protocol, not a second shape of `fetch()`: the
-//! handshake upgrades a connection and what follows is a bidirectional message
-//! stream with its own closing handshake. So it gets its own seam beside
-//! [`crate::FetchHandler`], with the same layering — no network stack enters this
-//! crate, only the trait — and the same delivery discipline: a host starts the
-//! connection, returns immediately, and later drives the runtime's completion
-//! entry points ([`Runtime::ws_open`] and friends) from its drive loop, exactly
-//! as a deferred fetch settles through [`Runtime::settle_fetch`].
-//!
-//! The JS surface (`WebSocket`, `CloseEvent`) is a bootstrap over four native
-//! sinks — `__websocket_connect` / `_send_text` / `_send_binary` / `_close` —
-//! and five host-driven entry points. Everything the specification makes
-//! *script-visible* lives in the bootstrap: the four ready states and their
-//! constants, `send` for strings, `ArrayBuffer`, views and `Blob`, `close`'s code
-//! and reason validation, `bufferedAmount`, `binaryType`, `extensions`,
-//! `protocol`, `url`, the `open` / `message` / `error` / `close` events and the
-//! spec's error-then-close ordering. Everything the specification makes *policy*
-//! — scheme rules past the URL parse, mixed content, HSTS, redirect rejection,
-//! blocked ports — lives below the seam, in the host's transport
-//! (`netfetcher::websocket` for the runner), because that is where the network is.
-//!
-//! Absent: a real `Blob` streaming path (the bootstrap's `Blob` is already
-//! resident bytes, so `send(blob)` is synchronous), `permessage-deflate`
-//! negotiation beyond reporting what the server chose, and `WebSocketStream`.
-
 use std::cell::RefCell;
 
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
 use crate::{HostState, Runtime};
 
-/// A connection the host should open on script's behalf.
 #[derive(Clone, Debug)]
 pub struct WebSocketRequest {
-    /// The serialized `ws:` / `wss:` URL, already validated by the bootstrap.
     pub url: String,
-    /// The subprotocols script requested, in order.
     pub protocols: Vec<String>,
-    /// The initiating document's origin (the `Origin` header), or empty. The
-    /// host derives "is this a secure context" from its scheme, which is what
-    /// mixed-content blocking keys on.
     pub origin: String,
 }
 
-/// The host seam for `WebSocket`, beside [`crate::FetchHandler`].
-///
-/// Every method is fire-and-forget: the host does the work off-thread and
-/// reports back through [`Runtime::ws_open`], [`Runtime::ws_message_text`],
-/// [`Runtime::ws_message_binary`], [`Runtime::ws_flushed`],
-/// [`Runtime::ws_error`] and [`Runtime::ws_close`]. `id` is the routing key the
-/// bootstrap minted; it is unique within one runtime.
-///
-/// With no handler installed every connection fails, which the bootstrap
-/// reports as the spec's error-then-close pair — the same shape as a real
-/// handshake failure, so a test that runs without a network still exercises the
-/// failure path rather than hanging.
 pub trait WebSocketHandler {
-    /// Open a connection. The host answers later with [`Runtime::ws_open`] or
-    /// [`Runtime::ws_error`].
     fn connect(&self, id: u64, request: WebSocketRequest);
-    /// Send a text frame.
     fn send_text(&self, id: u64, text: String);
-    /// Send a binary frame.
     fn send_binary(&self, id: u64, data: Vec<u8>);
-    /// Start the closing handshake. `code` is `None` for a bare close frame.
     fn close(&self, id: u64, code: Option<u16>, reason: String);
 }
 
-/// Clone the installed handler out from under the `HostState` borrow, so the
-/// handler call holds no borrow (it must not be live if the handler re-enters a
-/// native sink). `None` = no handler installed.
 fn host_handler<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
 ) -> Option<std::rc::Rc<dyn WebSocketHandler>> {
@@ -93,16 +36,10 @@ fn arg_u64<E: ScriptEngine>(cx: &mut E::CallCx<'_>, i: usize) -> Result<u64, E::
     Ok(arg_string::<E>(cx, i)?.parse::<u64>().unwrap_or(0))
 }
 
-/// A "binary string" (each char code 0-255 is one byte) back to bytes. The same
-/// lossless convention the fetch sink uses for bodies.
 fn binary_string_to_bytes(s: &str) -> Vec<u8> {
     s.chars().map(|c| c as u8).collect()
 }
 
-/// `__websocket_connect(id, url, protocols)` — start a connection. `protocols` is
-/// newline-delimited (a subprotocol token can never contain a newline). Returns
-/// `""` when a handler took it, `"no-handler"` when none is installed, so the
-/// bootstrap can fail the connection on the next task instead of waiting forever.
 pub(crate) struct WsConnect;
 
 impl<E: ScriptEngine> NativeFn<E> for WsConnect {
@@ -133,7 +70,6 @@ impl<E: ScriptEngine> NativeFn<E> for WsConnect {
     }
 }
 
-/// `__websocket_send_text(id, text)`.
 pub(crate) struct WsSendText;
 
 impl<E: ScriptEngine> NativeFn<E> for WsSendText {
@@ -147,7 +83,6 @@ impl<E: ScriptEngine> NativeFn<E> for WsSendText {
     }
 }
 
-/// `__websocket_send_binary(id, binaryString)`.
 pub(crate) struct WsSendBinary;
 
 impl<E: ScriptEngine> NativeFn<E> for WsSendBinary {
@@ -161,7 +96,6 @@ impl<E: ScriptEngine> NativeFn<E> for WsSendBinary {
     }
 }
 
-/// `__websocket_close(id, code, reason)` — `code` is `""` for a bare close frame.
 pub(crate) struct WsClose;
 
 impl<E: ScriptEngine> NativeFn<E> for WsClose {
@@ -177,7 +111,6 @@ impl<E: ScriptEngine> NativeFn<E> for WsClose {
     }
 }
 
-/// Install the WebSocket sinks and the `WebSocket` / `CloseEvent` bootstrap.
 pub(crate) fn install_websocket_surface<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
@@ -197,47 +130,31 @@ impl<E: ScriptEngine> Runtime<E> {
         self.run_microtasks();
     }
 
-    /// Install the host's WebSocket seam. Until set, every `new WebSocket(...)`
-    /// fails the connection (`error` then `close`), which is the right answer for
-    /// a runtime with no network — and is what disk-mode WPT sees.
     pub fn set_websocket_handler(&mut self, handler: Box<dyn WebSocketHandler>) {
         self.host().borrow_mut().websocket = Some(std::rc::Rc::from(handler));
     }
 
-    /// The handshake succeeded: `protocol` is the selected subprotocol (or `""`)
-    /// and `extensions` the negotiated extension list (or `""`). Fires `open`.
     pub fn ws_open(&mut self, id: u64, protocol: &str, extensions: &str) {
         self.deliver_websocket_task("__websocketOpen", &[&id.to_string(), protocol, extensions]);
     }
 
-    /// A text frame arrived. Fires `message` with a string `data`.
     pub fn ws_message_text(&mut self, id: u64, text: &str) {
         self.deliver_websocket_task("__websocketMessageText", &[&id.to_string(), text]);
     }
 
-    /// A binary frame arrived. Fires `message` with a `Blob` or an `ArrayBuffer`
-    /// depending on the socket's `binaryType`. Bytes cross as a Latin-1 string
-    /// argument to the retained delivery callable.
     pub fn ws_message_binary(&mut self, id: u64, bytes: &[u8]) {
         let binary = bytes.iter().map(|&byte| char::from(byte)).collect::<String>();
         self.deliver_websocket_task("__websocketMessageBinary", &[&id.to_string(), &binary]);
     }
 
-    /// `n` bytes left the send queue, so `bufferedAmount` drops by that much.
     pub fn ws_flushed(&mut self, id: u64, n: u64) {
         self.deliver_websocket_task("__websocketFlushed", &[&id.to_string(), &n.to_string()]);
     }
 
-    /// The connection failed — a handshake failure, a policy refusal, or a drop
-    /// with no closing handshake. The bootstrap fires `error` and then `close`
-    /// (1006, not clean), which is the ordering the specification requires and
-    /// the only failure detail it lets script see.
     pub fn ws_error(&mut self, id: u64) {
         self.deliver_websocket_task("__websocketError", &[&id.to_string()]);
     }
 
-    /// The closing handshake completed. Fires `close` with the peer's code and
-    /// reason; `was_clean` is false when the connection dropped instead.
     pub fn ws_close(&mut self, id: u64, code: u16, reason: &str, was_clean: bool) {
         self.deliver_websocket_task(
             "__websocketClose",
@@ -245,9 +162,6 @@ impl<E: ScriptEngine> Runtime<E> {
         );
     }
 
-    /// How many `WebSocket`s are not yet `CLOSED`. The host drive loop reads this
-    /// the way it reads `pending_fetches`: a live socket can still speak, so the
-    /// agent is not quiescent while one is open.
     pub fn pending_websockets(&mut self) -> usize {
         let pending = self.call_task(self.top_realm(), "__websocketPending", &[])
             .and_then(|value| self.engine.value_to_string(&value)
@@ -258,27 +172,16 @@ impl<E: ScriptEngine> Runtime<E> {
             Ok(count) => count,
             Err(error) => {
                 self.report_script_exception(&format!("WebSocket pending count: {error}"), None);
-                1 // Unknown state is still work, not quiescence.
+                1
             }
         }
     }
 
-    /// Fail every live `WebSocket`, the way [`Runtime::fail_all_pending`] rejects
-    /// outstanding fetches: the host calls it at its deadline so a test awaiting a
-    /// socket that will never answer records a failure rather than hanging.
     pub fn fail_all_websockets(&mut self) {
         self.deliver_websocket_task("__websocketFailAll", &[]);
     }
 }
 
-/// The `WebSocket` / `CloseEvent` JS surface.
-///
-/// URL validation runs on the `__url_parse` / `__resolve_url` sinks the fetch
-/// bootstrap already installs, so there is one WHATWG URL parser in the runtime.
-/// The rules the constructor enforces are the specification's: resolve against
-/// the base URL, map `http`/`https` onto `ws`/`wss`, reject any other scheme,
-/// reject a fragment, and reject a subprotocol list that is not made of distinct
-/// HTTP tokens — each a `SyntaxError` `DOMException`.
 const WEBSOCKET_BOOTSTRAP: &str = r#"
 (function() {
   var FormOps = globalThis.__formsPrivate;
@@ -290,7 +193,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     return new DOMException(message, 'SyntaxError');
   }
 
-  // UTF-8 byte length; `send` and `close`'s reason are measured in bytes.
   function utf8Len(s) {
     var n = 0;
     for (var i = 0; i < s.length; i++) {
@@ -303,8 +205,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     }
     return n;
   }
-  // UTF-8 encode, with lone surrogates replaced by U+FFFD (what a real socket
-  // does with an unpaired surrogate in a text frame).
   function utf8Bytes(s) {
     var out = [];
     for (var i = 0; i < s.length; i++) {
@@ -323,8 +223,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
   }
   function bytesToBinaryString(bytes) { return FormOps.binary(bytes); }
 
-  // An `on<type>` property with [TreatNonCallableAsNull]: assigning a
-  // non-function clears it.
   function defineHandler(proto, type) {
     var slot = '_on' + type;
     Object.defineProperty(proto, 'on' + type, {
@@ -342,8 +240,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     Object.defineProperty(proto, name, { configurable: true, enumerable: true, get: get });
   }
   function defineGlobal(name, ctor, length) {
-    // Non-enumerable, like the XHR family: `for (p in window)` must not yield an
-    // interface object (see the XHR plan's F3).
     Object.defineProperty(ctor, 'length', { value: length, writable: false, configurable: true });
     Object.defineProperty(ctor, 'name', { value: name, writable: false, configurable: true });
     Object.defineProperty(ctor, 'prototype', { writable: false });
@@ -355,7 +251,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     });
   }
 
-  // ---- CloseEvent ----
   function CloseEvent(type, init) {
     if (arguments.length < 1) throw new TypeError('CloseEvent requires a type');
     Event.call(this, type, init);
@@ -368,9 +263,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
   CloseEvent.prototype.constructor = CloseEvent;
   defineGlobal('CloseEvent', CloseEvent, 1);
 
-  // ---- URL and subprotocol validation ----
-  // The token production for a subprotocol: HTTP tokens, so no separators, no
-  // space and nothing outside printable ASCII.
   var TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
   function parseWsUrl(input) {
@@ -382,8 +274,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     if (scheme === 'http:' || scheme === 'ws:') scheme = 'ws';
     else if (scheme === 'https:' || scheme === 'wss:') scheme = 'wss';
     else throw syntaxError('The URL\'s scheme must be either ws or wss');
-    // A null fragment only: `hash` is '' for an empty one too, but `href`
-    // keeps its '#' (WPT Create-invalid-urls: origin + "/#").
     if (u.hash !== '' || u.href.indexOf('#') >= 0) throw syntaxError('The URL contains a fragment identifier');
     if (u.protocol !== scheme + ':') {
       var re = __url_with(u.href, 'protocol', scheme);
@@ -413,7 +303,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     return list;
   }
 
-  // ---- WebSocket ----
   function WebSocket(url, protocols) {
     if (!(this instanceof WebSocket)) throw new TypeError("Constructor WebSocket requires 'new'");
     if (arguments.length < 1) throw new TypeError('WebSocket requires a url');
@@ -436,9 +325,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     catch (e) { pageOrigin = ''; }
     var answer = __websocket_connect(String(this._id), this._url, list.join('\n'), pageOrigin);
     if (answer === 'no-handler') {
-      // No network under this runtime. Fail on the next task, so the failure is
-      // observable in the same order a real handshake failure would be: the
-      // constructor returns first, then error, then close.
       var self = this;
       setTimeout(function() { fail(self); }, 0);
     }
@@ -454,7 +340,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
   Object.defineProperty(WebSocket.prototype, 'binaryType', {
     configurable: true, enumerable: true,
     get: function() { return this._binaryType; },
-    // An IDL enum attribute: a value outside the enum is ignored, not thrown.
     set: function(v) { v = String(v); if (v === 'blob' || v === 'arraybuffer') this._binaryType = v; }
   });
   ['open', 'message', 'error', 'close'].forEach(function(t) { defineHandler(WebSocket.prototype, t); });
@@ -482,7 +367,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     } else {
       text = String(data); len = utf8Len(text);
     }
-    // CLOSING / CLOSED: the bytes are counted and dropped, per the spec.
     if (this._readyState !== OPEN) { this._buffered += len; return; }
     this._buffered += len;
     if (text !== null) __websocket_send_text(String(this._id), text);
@@ -492,7 +376,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
   WebSocket.prototype.close = function(code, reason) {
     var wire = '';
     if (code !== undefined) {
-      // [Clamp] unsigned short: NaN and non-numbers become 0, which is invalid.
       var c = Number(code);
       if (isNaN(c)) c = 0;
       c = Math.round(c);
@@ -512,7 +395,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     __websocket_close(String(this._id), wire, r);
   };
 
-  // ---- host-driven completions ----
   function live(id) {
     var ws = sockets[id];
     return (ws && ws._readyState !== CLOSED) ? ws : null;
@@ -523,9 +405,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     var e = new CloseEvent('close', { wasClean: clean, code: code, reason: reason });
     ws.dispatchEvent(e);
   }
-  // Fail the connection: error, then close(1006, '', wasClean false). The order
-  // is the specification's and is what `remove-own-iframe-during-onerror` and the
-  // constructor tests observe.
   function fail(ws) {
     if (ws._readyState === CLOSED) return;
     ws.dispatchEvent(new Event('error'));

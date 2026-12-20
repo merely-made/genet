@@ -1,19 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! A stored value: the structured-clone record `genet-runtime` serializes
-//! (`structured_clone.rs`, `__scSerializeRecord`), held as its JSON tree.
-//!
-//! The record is `{ r: slot, h: [node, ...] }`. A slot is `["u"]`, `["z"]`,
-//! `["b", bool]`, `["d", number | "+I" | "-I" | "N" | "-0"]`, `["s", string]`,
-//! `["g", digits]` or `["r", heap index]`; a node is an object tagged `t`
-//! (`O` object, `A` array, `D` date, `AB` buffer, `TV` view, `BL` blob or
-//! file, and the rest). Key paths read it through [`Slot`] and write into it
-//! with [`CloneRecord::set_property`].
-//!
-//! At rest a record is one version byte and postcard of the tree.
-
 use serde::{Deserialize, Serialize};
 
 use crate::json::Json;
@@ -32,7 +16,6 @@ pub enum ValueError {
     Version(u8),
 }
 
-/// A slot, read.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Slot<'a> {
     Undefined,
@@ -53,18 +36,10 @@ fn tag_is(value: &Json, tag: &str) -> bool {
 }
 
 impl CloneRecord {
-    /// # Errors
-    ///
-    /// [`ValueError`] for malformed or unknown-version input.
     pub fn from_units(text: &[u16]) -> Result<Self, ValueError> {
         Self::from_json(&Json::parse(text).map_err(|_| ValueError::Malformed)?)
     }
 
-    /// The record from its parsed JSON (`{r, h}`).
-    ///
-    /// # Errors
-    ///
-    /// [`ValueError`] for malformed input.
     pub fn from_json(json: &Json) -> Result<Self, ValueError> {
         let root = json.get("r").cloned().ok_or(ValueError::Malformed)?;
         let Some(Json::Array(heap)) = json.get("h").cloned() else {
@@ -86,18 +61,12 @@ impl CloneRecord {
         self.to_json().to_units()
     }
 
-    /// # Errors
-    ///
-    /// Fails when postcard cannot encode the record.
     pub fn to_bytes(&self) -> Result<Vec<u8>, postcard::Error> {
         let mut out = vec![FORMAT_VERSION];
         out.extend(postcard::to_stdvec(self)?);
         Ok(out)
     }
 
-    /// # Errors
-    ///
-    /// [`ValueError`] for malformed or unknown-version input.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, ValueError> {
         match bytes.split_first() {
             Some((&FORMAT_VERSION, body)) => {
@@ -108,7 +77,6 @@ impl CloneRecord {
         }
     }
 
-    /// Every slot is well formed and every reference lands in the heap.
     fn check(&self) -> Result<(), ValueError> {
         let slot_ok = |slot: &Json| match self.read(slot) {
             Some(Slot::Node(i)) => i < self.heap.len(),
@@ -126,7 +94,6 @@ impl CloneRecord {
         Ok(())
     }
 
-    /// Read a slot. `None` if it is malformed.
     pub fn read<'a>(&self, slot: &'a Json) -> Option<Slot<'a>> {
         let Json::Array(parts) = slot else {
             return None;
@@ -159,14 +126,12 @@ impl CloneRecord {
         self.heap.get(index)
     }
 
-    /// The node's `t` tag, e.g. `"O"`.
     pub fn node_is(&self, index: usize, tag: &str) -> bool {
         self.node(index)
             .and_then(|n| n.get("t"))
             .is_some_and(|t| tag_is(t, tag))
     }
 
-    /// The `[name, slot]` property list of an object, array, map or set node.
     fn props(&self, index: usize) -> Option<&Vec<Json>> {
         let node = self.node(index)?;
         let list = if self.node_is(index, "O") || self.node_is(index, "A") {
@@ -180,7 +145,6 @@ impl CloneRecord {
         }
     }
 
-    /// An own data property of a node, by name.
     pub fn own_property(&self, index: usize, name: &[u16]) -> Option<Slot<'_>> {
         for pair in self.props(index)? {
             if let Json::Array(kv) = pair
@@ -193,8 +157,6 @@ impl CloneRecord {
         None
     }
 
-    /// An array's own elements below `length`, in index order, read in one
-    /// pass over its properties.
     pub fn elements(&self, index: usize, length: usize) -> Vec<(usize, Slot<'_>)> {
         let mut found: Vec<(usize, Slot<'_>)> = self
             .props(index)
@@ -213,13 +175,10 @@ impl CloneRecord {
         found
     }
 
-    /// Whether a node can hold own properties in the record (objects, arrays,
-    /// maps, sets). Other objects clone without their own properties.
     pub fn holds_properties(&self, index: usize) -> bool {
         ["O", "A", "M", "E"].iter().any(|t| self.node_is(index, t))
     }
 
-    /// CreateDataProperty on a node that holds properties.
     pub fn set_property(&mut self, index: usize, name: &[u16], value: Json) -> bool {
         if !self.holds_properties(index) {
             return false;
@@ -249,7 +208,6 @@ impl CloneRecord {
         true
     }
 
-    /// Append an empty plain object to the heap and return its slot.
     pub fn new_object(&mut self) -> Json {
         let index = self.heap.len();
         self.heap.push(Json::Object(vec![
@@ -268,7 +226,6 @@ pub fn number_slot(value: f64) -> Json {
     Json::Array(vec![Json::String(units("d")), Json::Number(value)])
 }
 
-/// A canonical array index name (`0`, `17`; not `01` or `-0`).
 fn array_index(name: &[u16]) -> Option<usize> {
     let digits = name.iter().all(|&u| (u16::from(b'0')..=u16::from(b'9')).contains(&u));
     if name.is_empty() || !digits || (name.len() > 1 && name[0] == u16::from(b'0')) {

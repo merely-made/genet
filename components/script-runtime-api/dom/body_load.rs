@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 
 use super::*;
@@ -58,8 +55,6 @@ fn blocks_handler(serialized: &str, from_header: bool) -> bool {
                         .iter()
                         .any(|prefix| token.starts_with(prefix) && token.ends_with('\''))
                 {
-                    // No unsafe-hashes exception is implemented for these
-                    // handlers. A nonce never authorizes an HTML attribute.
                     return true;
                 }
                 inline |= token == "'unsafe-inline'";
@@ -69,8 +64,6 @@ fn blocks_handler(serialized: &str, from_header: bool) -> bool {
     })
 }
 
-/// Enforced script-attribute policy is monotonic within an active document.
-/// A page must not reactivate a blocked handler by removing an applied meta.
 pub(crate) fn capture_policy(host: &mut HostState) {
     host.markup.body_load_inline_blocked = policy_blocks_body_load(host);
 }
@@ -125,8 +118,6 @@ fn active_owner<E: ScriptEngine>(
     Ok(active.then_some(owner))
 }
 
-/// The owner is the actual document of this Window, not the caller's global,
-/// a detached node-document, or a retired document at the same WindowProxy.
 pub(super) struct BodyLoadState;
 impl<E: ScriptEngine> NativeFn<E> for BodyLoadState {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {

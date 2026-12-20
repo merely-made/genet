@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Stage a scroll batch's entering boxes in the retained tree. Leaving
-//! out-of-flow rows stay attached until admission and formatting succeed.
-//! Kept elements keep their boxes because the style patch admits only paint
-//! and inset changes on them, which box generation does not read.
-
 use buckram::{ChildSpliceRefusal, CssBoxTree, PseudoElement};
 
 use super::scroll_batch::{ScrollBatch, phase};
@@ -16,21 +5,15 @@ use super::scroll_batch_admit::box_subtree;
 use super::scroll_batch_delta::BoxInsertion;
 use super::*;
 
-/// Why a batch's box tree was regenerated rather than spliced.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum BoxSpliceRefusal {
-    /// The parent has no principal box in the kept tree.
     ParentBox,
-    /// A leaving root's boxes are not one subtree directly under the parent.
     LeavingRoot,
-    /// An entering root is not an element child generating one input.
     EnteringRoot,
-    /// A box under the parent is not the parent's own child or pseudo.
     ForeignChild,
     Buckram(ChildSpliceRefusal),
 }
 
-/// A regenerated candidate or the original tree with provisional entries.
 #[must_use = "finish the box stage to commit it or restore the retained tree"]
 pub(super) struct ScrollBoxes<Id> {
     pub(super) boxes: GeneratedBoxTree<Id>,
@@ -71,7 +54,6 @@ impl<Id: Copy + Eq + Hash> ScrollBoxes<Id> {
         self.splice.is_some()
     }
 
-    /// Keep the candidate on acceptance or restore the original on refusal.
     pub(super) fn finish(
         mut self,
         accepted: bool,
@@ -207,7 +189,6 @@ fn stage_box_splice<Id: Copy + Eq + Hash, D: LayoutDom<NodeId = Id>>(
         .enumerate()
         .map(|(index, child)| (child, index))
         .collect();
-    // Entering first allocates ids above the leaving ids, as reconciliation does.
     for root in &batch.inserted {
         let position = order
             .get(root)
@@ -234,8 +215,6 @@ fn stage_box_splice<Id: Copy + Eq + Hash, D: LayoutDom<NodeId = Id>>(
     Ok(leaving)
 }
 
-/// Where a root at DOM `position` among `parent`'s children goes among its
-/// parent box's children: after `::before` and every earlier kept child.
 fn insertion_index<Id: Copy + Eq + Hash>(
     tree: &CssBoxTree<Id>,
     parent_box: BoxId,
@@ -265,8 +244,6 @@ fn insertion_index<Id: Copy + Eq + Hash>(
     Ok(index)
 }
 
-/// Equal boxes under equal ids in equal iteration order, with equal
-/// provenance.
 #[cfg(any(debug_assertions, test))]
 pub(crate) fn same_box_tree<Id: Copy + Eq + Hash>(
     left: &CssBoxTree<Id>,
@@ -289,13 +266,11 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Count one batch's box-tree outcome, for tests.
 pub(in crate::layout) fn note_box_splice(_outcome: Result<(), BoxSpliceRefusal>) {
     #[cfg(test)]
     OUTCOMES.with(|outcomes| outcomes.borrow_mut().push(_outcome));
 }
 
-/// The box-tree outcomes since the last call: `Ok` spliced, `Err` why not.
 #[cfg(test)]
 pub(crate) fn take_box_splices() -> Vec<Result<(), BoxSpliceRefusal>> {
     OUTCOMES.with(|outcomes| std::mem::take(&mut *outcomes.borrow_mut()))

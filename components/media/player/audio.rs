@@ -1,11 +1,5 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::{sync::Arc, time::Duration};
 
-/// One interleaved decoded-audio buffer with the timing and layout facts a
-/// host-owned audio runtime needs to place it accurately.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DecodedAudioChunk {
     samples: Arc<[f32]>,
@@ -59,9 +53,6 @@ impl DecodedAudioChunk {
 pub trait AudioRenderer: Send + 'static {
     fn render(&mut self, sample: Box<dyn AsRef<[f32]>>, channel: u32);
 
-    /// Render one whole decoded buffer. New host integrations should override
-    /// this method. The default preserves the historical per-channel callback
-    /// so existing renderers continue to work while consumers migrate.
     fn render_chunk(&mut self, chunk: DecodedAudioChunk) {
         for channel in chunk.channel_positions.iter().copied() {
             self.render(Box::new(chunk.samples.clone()), channel);

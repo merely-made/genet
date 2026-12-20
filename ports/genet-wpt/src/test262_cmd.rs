@@ -1,16 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The test262 command lane: script, module and async harness modes
-//! over the runner core in [`crate::test262`], plus the command that
-//! walks the corpus.
-
 use super::*;
 
-/// One test262 outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum T262 {
     Pass,
@@ -20,7 +9,6 @@ pub(crate) enum T262 {
     Error,
 }
 
-/// Run every required variant through the shared routing and outcome policy.
 pub(crate) fn run_262<E: ScriptEngine>(
     hns: &test262::Harness,
     test_src: &str,
@@ -28,7 +16,7 @@ pub(crate) fn run_262<E: ScriptEngine>(
     path: &Path,
 ) -> T262 {
     let Ok(preamble) = hns.preamble(meta) else {
-        return T262::Error; // missing harness include is infrastructure failure
+        return T262::Error;
     };
     for route in test262::body_routes(&meta.flags) {
         let observation = std::panic::catch_unwind(AssertUnwindSafe(|| {
@@ -55,8 +43,6 @@ pub(crate) fn run_262<E: ScriptEngine>(
     T262::Pass
 }
 
-/// Set up the harness separately from the body so setup failures cannot satisfy
-/// a negative test. The body uses the engines' phase and native-error evidence.
 fn observe_262<E: ScriptEngine>(
     preamble: &str,
     test_src: &str,
@@ -72,7 +58,6 @@ fn observe_262<E: ScriptEngine>(
         BodyRoute::Script { completion, .. } | BodyRoute::Module { completion } => completion,
     };
     if completion {
-        // The harness may print a diagnostic, but print is not completion authority.
         if rt.eval("globalThis.print=function(_s){};").is_err() {
             return Observation::SetupError;
         }
@@ -88,8 +73,6 @@ fn observe_262<E: ScriptEngine>(
     } else {
         None
     };
-    // ScriptEngine::Value is a rooted handle across engine calls. This callable
-    // lives only in Rust; no author-visible global can change its closure state.
     let completion_poll = if completion {
         match rt.eval(include_str!("test262_completion.js")) {
             Ok(poll) => Some(poll),
@@ -219,9 +202,6 @@ fn resolve_test_module(
                 None
             },
         },
-        // A missing import is an authored module-resolution failure. Let the
-        // engine report its phase and native error; missing harness includes
-        // are checked separately before this point.
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => {
             io_error.set(true);
@@ -230,7 +210,6 @@ fn resolve_test_module(
     }
 }
 
-/// Dispatch [`run_262`] to the concrete engine, mirroring `harness::run_test`.
 pub(crate) fn run_262_on(
     engine: harness::Engine,
     hns: &test262::Harness,
@@ -246,19 +225,14 @@ pub(crate) fn run_262_on(
     }
 }
 
-/// Worker mode: run ONE test262 test (both engines) and print per-engine results,
-/// each line flushed, so the parent ([`test262_cmd`]) can attribute a hang to the
-/// engine that never reported. The parent spawns this as a subprocess per test, so a
-/// hanging test (the engines cannot be step-metered) kills only this process.
 pub(crate) fn test262_one(args: &Args) {
     use std::io::Write;
-    // A panicking test is caught by run_262's catch_unwind (→ Error); silence the hook.
     panic::set_hook(Box::new(|_| {}));
 
     let t262_root = Path::new(&args.tests_root).join("third_party/test262");
     let hns = match test262::Harness::load(&t262_root.join("harness")) {
         Ok(h) => h,
-        Err(_) => std::process::exit(2), // parent sees no output → counts as error
+        Err(_) => std::process::exit(2),
     };
     let path = t262_root.join("test").join(&args.subset);
     let Ok(src) = fs::read_to_string(&path) else {
@@ -275,7 +249,6 @@ pub(crate) fn test262_one(args: &Args) {
     let _ = so.flush();
 }
 
-/// The wire word for one engine's outcome (the `test262-one` worker protocol).
 pub(crate) fn t262_word(t: &T262) -> &'static str {
     match t {
         T262::Pass => "pass",
@@ -286,8 +259,6 @@ pub(crate) fn t262_word(t: &T262) -> &'static str {
     }
 }
 
-/// Parse a worker result line. `None` if the
-/// engine never reported (it hung, or the worker died before reaching it).
 pub(crate) fn parse_engine_result(out: &str, engine: &str) -> Option<T262> {
     for line in out.lines() {
         if let Some(rest) = line.strip_prefix(engine).and_then(|s| s.strip_prefix(' ')) {
@@ -341,14 +312,8 @@ pub(crate) fn collect_262(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// `test262 <subset>`: run each test262 test (under `third_party/test262/test/<subset>`)
-/// on **both** engines and diff. Boa-pass / Nova-fail is a **Nova JS-engine gap** —
-/// the actual Nova worklist, since WPT showed Boa/Nova at parity. Disk only; run in
-/// **release** (debug frames overflow on bounded-deep recursion).
 pub(crate) fn test262_cmd(args: &Args) {
     let t262_root = Path::new(&args.tests_root).join("third_party/test262");
-    // Preflight: fail fast with a clear message if the harness is missing. The actual
-    // runs happen in `test262-one` worker subprocesses, which load it themselves.
     if let Err(e) = test262::Harness::load(&t262_root.join("harness")) {
         eprintln!("test262 harness load failed ({}): {e}", t262_root.display());
         std::process::exit(2);
@@ -369,14 +334,6 @@ pub(crate) fn test262_cmd(args: &Args) {
     }
     let test_root = t262_root.join("test");
 
-    // Boa and Nova cannot be step-metered (eval_bounded is unbounded for both), so a
-    // pathological test (e.g. a Promise.race iterator-close infinite loop) would hang
-    // the whole run. We isolate each test in a worker subprocess (`test262-one`) with a
-    // wall-clock timeout: a hang kills only that process, is recorded as a timeout
-    // (attributed to whichever engine never reported), and the run continues. A shared
-    // work index keeps the worker pool balanced across the sorted corpus; jemalloc is
-    // already linked, so per-test cost is engine-bound, not allocator-bound. Process
-    // startup (~0.1s) is modest against per-test engine work, the price of hang-safety.
     let test_timeout = std::time::Duration::from_secs(args.timeout_secs);
 
     #[derive(Default)]
@@ -415,15 +372,12 @@ pub(crate) fn test262_cmd(args: &Args) {
     );
 
     let tally = std::thread::scope(|scope| {
-        // A shared work index: workers pull the next test as they finish, so the
-        // heterogeneous corpus stays balanced (contiguous chunks imbalance when the
-        // slow both-pass tests cluster, as they do in the sorted corpus).
         let handles: Vec<_> = (0..jobs)
             .map(|_| {
                 scope.spawn(move || {
                     let mut t = Tally::default();
                     let Some(exe) = exe else {
-                        return t; // cannot locate our own binary to spawn workers
+                        return t;
                     };
                     loop {
                         let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -472,7 +426,6 @@ pub(crate) fn test262_cmd(args: &Args) {
                         let nova = parse_engine_result(&out, "nova");
 
                         if timed_out {
-                            // Whichever engine never reported is the one still spinning.
                             let eng = if boa.is_none() { "boa" } else { "nova" };
                             if verbose {
                                 println!("TIMEOUT[{eng}]  {name}");

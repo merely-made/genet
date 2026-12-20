@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn verify_texture_mip_sizes<E: ScriptEngine>() {
@@ -125,8 +122,6 @@ fn verify_texture_mip_sizes<E: ScriptEngine>() {
         error(gl.INVALID_OPERATION,'real base-level feedback still rejected');
         pixel('255,0,0,255','rejected draw left the attached image unchanged');
 
-        // A mutable attachment above the base needs a complete chain even
-        // when the sampler itself uses only the base.
         const partial=gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D,partial);
         nearest(gl.TEXTURE_2D);

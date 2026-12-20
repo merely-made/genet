@@ -1,16 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Dimensional parsing and reduction for CSS math expressions.
-//!
-//! Harvested and reshaped from Stylo's precedence and dimensional-arithmetic
-//! model in `style/values/specified/calc.rs` at
-//! `b157d925267fdd37b03f43e3387ab2f0909e57b0`. Livery keeps only the stable
-//! length-percentage subset needed by its current property lane. The compact
-//! retained program covers arithmetic, comparison, stepped, trigonometric, and
-//! exponential functions while delaying environmental length bases.
-
 use cssparser::{Parser, Token};
 
 use super::length::{MathOperand, MathOperation, MathToken, RoundingStrategy};
@@ -791,9 +778,6 @@ fn parse_number_unary<'i>(
     Ok(MathDimension::Number)
 }
 
-/// The tree-counting functions take no arguments, so anything inside the
-/// parentheses is a parse error. `sibling-index( )` is still valid: cssparser
-/// skips whitespace before reporting exhaustion.
 fn parse_tree_count<'i>(
     input: &mut Parser<'i>,
     builder: &mut MathBuilder,
@@ -884,20 +868,15 @@ pub(super) fn parse_angle(source: &str) -> Result<f32, ParseError> {
         .ok_or_else(|| ParseError::expected("a finite bounded CSS angle expression"))
 }
 
-/// Milliseconds from a bounded `<time>` math expression. Time never defers, so
-/// the result is always a finite constant.
 pub(super) fn parse_time(source: &str) -> Result<f32, ParseError> {
     resolve_constant_math(parse_math_dimension(source, MathDimension::Time)?)
         .ok_or_else(|| ParseError::expected("a finite bounded CSS time expression"))
 }
 
-/// Retain a number-valued expression whose bases are not all constant, which
-/// is how a scalar property carries `sibling-index()` to computed-value time.
 pub(super) fn parse_number_math(source: &str) -> Result<MathLengthPercentage, ParseError> {
     parse_math_dimension(source, MathDimension::Number)
 }
 
-/// The angle-valued twin of [`parse_number_math`].
 pub(super) fn parse_angle_math(source: &str) -> Result<MathLengthPercentage, ParseError> {
     parse_math_dimension(source, MathDimension::Angle)
 }

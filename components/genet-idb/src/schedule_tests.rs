@@ -1,12 +1,6 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use super::*;
 use crate::backend::MemoryBackend;
 
-/// A memory database: nothing exists until the schedule creates it, and the
-/// schedule keeps what it creates.
 struct Memory;
 
 impl Provision for Memory {
@@ -39,7 +33,6 @@ fn open(s: &mut Schedule, agent: AgentId, req: ReqId, version: Option<u64>) -> V
     out
 }
 
-/// Open and finish the upgrade (committing), returning the connection.
 fn opened(s: &mut Schedule, agent: AgentId, req: ReqId, version: u64) -> ConnId {
     let out = open(s, agent, req, Some(version));
     let (conn, txn) = match out.as_slice() {
@@ -134,7 +127,6 @@ fn upgrade_waits_for_versionchange_then_blocked_then_close() {
             new: Some(2)
         }]
     );
-    // A later request waits behind the blocked one.
     let mut queued = Vec::new();
     s.request(Ask::Delete { agent: 2, req: 3 }, &mut Memory, &mut queued);
     assert!(queued.is_empty());
@@ -156,7 +148,6 @@ fn upgrade_waits_for_versionchange_then_blocked_then_close() {
     let mut out = Vec::new();
     s.finish_transaction(txn, true, &mut Memory, &mut out)
         .unwrap();
-    // The upgrade's open succeeds; the queued delete then notifies its connection.
     assert_eq!(
         out,
         vec![
@@ -298,8 +289,6 @@ fn transaction_start_rules() {
             })
             .collect::<Vec<_>>()
     };
-    // Read-only transactions share; read-write waits for everything earlier
-    // that overlaps; a reader waits behind an earlier overlapping writer.
     assert_eq!(started(&out), vec![rw_a, ro_c, ro_d]);
     let mut out = Vec::new();
     s.finish_transaction(rw_a, true, &mut Memory, &mut out)
@@ -332,7 +321,6 @@ fn close_waits_for_transactions() {
     );
     let mut out = Vec::new();
     s.request(Ask::Delete { agent: 2, req: 2 }, &mut Memory, &mut out);
-    // The closing connection gets no versionchange, but delete is blocked on it.
     assert_eq!(
         out,
         vec![Out::Blocked {

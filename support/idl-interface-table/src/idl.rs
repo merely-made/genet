@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A small WebIDL reader covering the subset genet's interface table needs:
-//! interface / partial interface / interface mixin declarations, `includes`
-//! statements, extended-attribute lists, and `attribute` members. Everything
-//! else in a definition body is skipped to its terminating `;`.
-
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,8 +76,6 @@ impl ExtAttrs {
 #[derive(Debug, Clone)]
 pub struct Attribute {
     pub name: String,
-    /// Normalized IDL type spelling: `DOMString`, `USVString`, `boolean`,
-    /// `long`, `unsigned long`, `double`, `DOMTokenList`, `union`, ...
     pub ty: String,
     pub nullable: bool,
     pub readonly: bool,
@@ -104,9 +91,7 @@ pub struct Interface {
     pub attributes: Vec<Attribute>,
     pub has_constructor: bool,
     pub html_constructor: bool,
-    /// Attribute and operation names carrying `[CEReactions]`, in source order.
     pub ce_reactions: Vec<String>,
-    /// Declaration index in the source file, for stable emission order.
     pub order: usize,
 }
 
@@ -148,7 +133,6 @@ impl Parser {
             false
         }
     }
-    /// Skip a balanced `open`..`close` run, returning the tokens inside it.
     fn balanced(&mut self, open: char, close: char) -> Vec<Tok> {
         let mut depth = 0usize;
         let mut out = Vec::new();
@@ -174,7 +158,6 @@ impl Parser {
         }
         out
     }
-    /// Skip forward to the next `;` at the current nesting level.
     fn skip_to_semi(&mut self) {
         let mut depth = 0i32;
         while self.i < self.t.len() {
@@ -196,7 +179,6 @@ fn parse_ext_attrs(toks: &[Tok]) -> ExtAttrs {
     let mut out = Vec::new();
     let mut i = 0;
     while i < toks.len() {
-        // One entry: Name [= Value | = ( ... ) | ( args )].
         let name = match &toks[i] {
             Tok::Ident(n) => n.clone(),
             _ => {
@@ -212,7 +194,6 @@ fn parse_ext_attrs(toks: &[Tok]) -> ExtAttrs {
                 Some(Tok::Ident(v)) => {
                     value = Some(v.clone());
                     i += 1;
-                    // `LegacyFactoryFunction=Image(...)`: drop the argument list.
                     if matches!(toks.get(i), Some(Tok::Punct('('))) {
                         let mut d = 0i32;
                         while i < toks.len() {
@@ -236,7 +217,6 @@ fn parse_ext_attrs(toks: &[Tok]) -> ExtAttrs {
                     i += 1;
                 },
                 Some(Tok::Punct('(')) => {
-                    // `Exposed=(Window,Worker)` / `ReflectRange=(0, 8)`.
                     let mut parts = Vec::new();
                     let mut d = 0i32;
                     while i < toks.len() {
@@ -276,7 +256,6 @@ fn parse_ext_attrs(toks: &[Tok]) -> ExtAttrs {
             }
         }
         out.push((name, value));
-        // Skip to the next top-level comma.
         let mut d = 0i32;
         while i < toks.len() {
             match &toks[i] {
@@ -304,9 +283,7 @@ const TYPE_WORDS: &[&str] = &[
 ];
 
 impl Parser {
-    /// Parse an interface body, appending members to `iface`.
     fn body(&mut self, iface: &mut Interface) {
-        // Consume the opening `{`.
         if !self.eat('{') {
             return;
         }
@@ -327,7 +304,6 @@ impl Parser {
                 self.skip_to_semi();
                 continue;
             }
-            // `static`, `stringifier`, `inherit`, `readonly` may precede `attribute`.
             let mut readonly = false;
             loop {
                 if self.is_ident("readonly") {
@@ -363,13 +339,10 @@ impl Parser {
                 }
             }
         }
-        // Trailing `;` after the closing brace.
         self.eat(';');
     }
 
     fn attribute(&mut self, readonly: bool, ext: ExtAttrs) -> Option<Attribute> {
-        // An extended attribute may annotate the type instead of the member
-        // (`attribute [LegacyNullToEmptyString] DOMString text`).
         let type_ext = if self.is_punct('[') {
             parse_ext_attrs(&self.balanced('[', ']'))
         } else {
@@ -401,7 +374,6 @@ impl Parser {
             words.join(" ")
         };
         let nullable = self.eat('?');
-        // A sequence/record/promise type parameter list.
         if self.is_punct('<') {
             self.balanced('<', '>');
         }
@@ -418,14 +390,10 @@ impl Parser {
     }
 }
 
-/// The identifier an operation declares, or `None` for an unnamed special
-/// operation (`setter undefined (DOMString name, ...)`), which has no property
-/// to wrap.
 fn operation_name(toks: &[Tok]) -> Option<String> {
     let paren = toks.iter().position(|t| *t == Tok::Punct('('))?;
     match toks[..paren].last()? {
         Tok::Ident(name) if !TYPE_WORDS.contains(&name.as_str()) && name != "undefined" => {
-            // A lone type after a special keyword is an unnamed operation.
             let idents = toks[..paren]
                 .iter()
                 .filter(|t| matches!(t, Tok::Ident(n) if !matches!(n.as_str(), "getter" | "setter" | "deleter" | "static" | "stringifier")))
@@ -436,7 +404,6 @@ fn operation_name(toks: &[Tok]) -> Option<String> {
     }
 }
 
-/// Parse one IDL file into `idl`, merging partials onto the base interface.
 pub fn parse_into(src: &str, idl: &mut Idl) {
     let mut p = Parser {
         t: tokenize(src),
@@ -501,7 +468,6 @@ pub fn parse_into(src: &str, idl: &mut Idl) {
             }
             continue;
         }
-        // `X includes Y;`
         if let Some(Tok::Ident(lhs)) = p.peek().cloned() {
             if matches!(p.t.get(p.i + 1), Some(Tok::Ident(k)) if k == "includes") {
                 if let Some(Tok::Ident(rhs)) = p.t.get(p.i + 2).cloned() {
@@ -516,7 +482,6 @@ pub fn parse_into(src: &str, idl: &mut Idl) {
     }
 }
 
-/// Append each mixin's attributes to every interface that includes it.
 pub fn expand_includes(idl: &mut Idl) {
     let includes = idl.includes.clone();
     for (target, mixin) in includes {

@@ -1,4 +1,3 @@
-// Evaluated in the owned Firefox fixture. Keep addresses and credentials local.
 export function watchFirefoxClose() {
   const peer = globalThis.__interop;
   const pc = peer.pc;

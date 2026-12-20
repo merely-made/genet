@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Formatting one absolutely positioned root on its own, the way complete
-//! layout formats it inside its parent: the scratch formatter puts it at its
-//! static position, then Buckram's positioned pass places its positioned
-//! descendants against it.
-
 use super::*;
 
 #[cfg(test)]
@@ -16,10 +5,6 @@ thread_local! {
     pub(super) static FORMAT_ROOT_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Format the subtree at `root_box` in a block the size of its parent's
-/// content box, at that block's origin. Returns its fragments, its text and
-/// its root fragment; the root itself is still at its static position, since
-/// its containing block lies outside. `None` when it builds no single root.
 #[expect(
     clippy::too_many_arguments,
     reason = "one formatting pass borrows the layout inputs"
@@ -147,8 +132,6 @@ where
     )?;
     work.formatted_fragments += fragments.len();
     drop(state);
-    // Positioned descendants are placed against the root, which is here;
-    // the root's own containing block is not, so this pass skips it.
     apply_local_absolute_and_fixed_positioning(
         &mut fragments,
         boxes,

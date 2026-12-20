@@ -1,23 +1,13 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Element `color-scheme` values and used-scheme selection.
-
 use std::{fmt, str::FromStr};
 
 use super::ParseError;
 
-/// One color scheme the bounded host can prefer or support.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ColorScheme {
     Light,
     Dark,
 }
 
-/// Policy for elements that have not opted into a supported scheme list.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum NormalScheme {
     #[default]
@@ -57,11 +47,6 @@ impl FromStr for ColorScheme {
     }
 }
 
-/// The inherited `color-scheme` property.
-///
-/// The list retains author preference order. `only` constrains user-agent
-/// adjustment but does not change the selected supported scheme in this
-/// bounded host lane.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ColorSchemeList {
     Normal,
@@ -74,9 +59,6 @@ pub enum ColorSchemeList {
 impl ColorSchemeList {
     pub const NORMAL: Self = Self::Normal;
 
-    /// Select this element's used scheme without changing the host media
-    /// preference. A supported preferred scheme wins; otherwise the author's
-    /// first supported scheme does.
     pub fn used_scheme(&self, host_preference: ColorScheme, normal: NormalScheme) -> ColorScheme {
         match self {
             Self::Normal => normal.resolve(host_preference),

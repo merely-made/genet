@@ -1,11 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! CSS Color 5's `alpha()` relative color function.
-//!
-//! <https://drafts.csswg.org/css-color-5/#relative-alpha>
-
 use cssparser::{ParseError as CssParseError, Parser};
 
 use super::relative;
@@ -13,7 +5,6 @@ use super::{Color, ColorSpace};
 
 type Failure = CssParseError<()>;
 
-/// Parse `alpha(from <color> [ / <alpha-value> | none ]?)`.
 pub fn parse_alpha<'i>(input: &mut Parser<'i>) -> Result<Color, Failure> {
     input.expect_ident_matching("from")?;
     let origin = super::parse::parse_from(input)?;

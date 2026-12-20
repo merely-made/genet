@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn check_default_uniform_limits<E: ScriptEngine>() {
@@ -8,9 +5,7 @@ fn check_default_uniform_limits<E: ScriptEngine>() {
     runtime.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
     run_in_top(
         &mut runtime,
-        r#"
-        // The runtime unit test uses a 16 KiB downlevel device.
-        const expectedVectorLimit = 128;
+        r#"        const expectedVectorLimit = 128;
         function check(ok, message) { if (!ok) throw new Error(message); }
         for (const profile of [1, 2]) {
             const webgl2 = profile === 2;
@@ -39,9 +34,6 @@ fn check_default_uniform_limits<E: ScriptEngine>() {
                 (webgl2 ? 'out vec4 result; ' : '');
             const vertexPrefix = version + vertexInput + ' vec2 position; ' +
                 varyingOut + ' float red; ';
-            // ESSL 1 packs four scalar arrays side by side in its virtual
-            // grid. ESSL 3 can use one contiguous array of the same number
-            // of components. Both cost the same in the physical UBO.
             function arrays(prefix, limit) {
                 const declarations = [], reads = [];
                 const length = webgl2 ? limit * 4 : limit;

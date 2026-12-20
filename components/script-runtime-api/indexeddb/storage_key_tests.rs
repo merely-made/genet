@@ -17,7 +17,6 @@ fn local_files_share_a_key_split_by_file_or_get_none() {
         Some("file:///C:/pages/a.html")
     );
     assert_eq!(key(&page, &policy(FileStorage::Refused)), None);
-    // Any other opaque origin stays refused.
     assert_eq!(key(&[doc("data:text/html,x", 2)], &policy(FileStorage::Shared)), None);
 }
 
@@ -25,7 +24,6 @@ fn local_files_share_a_key_split_by_file_or_get_none() {
 fn a_blank_frame_of_a_local_file_shares_its_key() {
     let chain = minted(vec![doc("about:blank", 1), doc("file:///C:/a.html", 1)]);
     assert_eq!(key(&chain, &policy(FileStorage::Shared)).as_deref(), Some("file://"));
-    // A blank frame with an opaque origin of its own is still refused.
     let chain = minted(vec![doc("about:blank", 2), doc("file:///C:/a.html", 1)]);
     assert_eq!(key(&chain, &policy(FileStorage::Shared)), None);
 }
@@ -37,7 +35,6 @@ fn a_frame_under_an_opaque_top_gets_a_partition_of_its_own_in_memory() {
     let two = key(&under(4), &policy(FileStorage::Shared)).unwrap();
     assert_ne!(one, two);
     assert_eq!(one, format!("https://a.test^top=opaque:7.3{}", genet_idb::TRANSIENT_MARK));
-    // Unpartitioned, it is keyed by origin alone, as everywhere else.
     let by_origin = Policy { partitioning: StoragePartitioning::ByOrigin, ..policy(FileStorage::Shared) };
     assert_eq!(key(&under(3), &by_origin).as_deref(), Some("https://a.test"));
 }

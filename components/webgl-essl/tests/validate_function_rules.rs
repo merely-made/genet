@@ -1,14 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 5 sixth chunk, R17 / R18 / R19:
-//! - R17: `return <expr>;` whose expression type doesn't match the
-//!   enclosing function's declared return type.
-//! - R18: two user functions with the same name and the same
-//!   parameter types.
-//! - R19: `attribute T x;` declared in a fragment shader.
-
 use webgl_essl::parse_source;
 use webgl_essl::validate::{ShaderStage, WebGlDiagnosticKind, validate};
 
@@ -42,8 +31,6 @@ fn r19_count(r: &webgl_essl::validate::ValidationResult) -> usize {
         })
         .count()
 }
-
-// ---------- R17: return type mismatch -------------------------------
 
 #[test]
 fn return_float_from_int_function_emits_r17() {
@@ -100,8 +87,6 @@ void main() {
     assert!(r17_count(&r) >= 1, "vec3 -> vec4 return should fire R17");
 }
 
-// ---------- R18: function redefinition ------------------------------
-
 #[test]
 fn two_functions_same_name_same_params_emits_r18() {
     let src = r#"
@@ -122,7 +107,6 @@ void main() {
 
 #[test]
 fn two_functions_same_name_different_params_passes_r18() {
-    // Overloading by parameter type is permitted in ESSL.
     let src = r#"
 precision mediump float;
 float helper(float x) { return x + 1.0; }
@@ -153,8 +137,6 @@ void main() {
     let r = validate_src(src, ShaderStage::Fragment);
     assert_eq!(r18_count(&r), 0, "distinct names should pass R18");
 }
-
-// ---------- R19: attribute in fragment shader -----------------------
 
 #[test]
 fn attribute_in_fragment_shader_emits_r19() {

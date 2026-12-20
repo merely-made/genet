@@ -1,7 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 use super::read;
 use genet_static_dom::StaticDocument;
 use script_engine_api::ScriptEngine;
@@ -363,7 +359,6 @@ pub(super) fn detached_response_document_metadata<E: ScriptEngine>() {
     )
     .unwrap();
     rt.run_microtasks();
-    // Move past receipt before the first access, when the response document is created.
     clock.skip(120_000.0);
     assert_eq!(
         read(

@@ -1,14 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Genet's host render driver.
-//!
-//! This crate turns a [`layout_dom_api::LayoutDom`] into a
-//! [`netrender::Scene`] and exposes spatial and accessibility queries against
-//! the same layout. Reactive view construction and toolkit-specific custom
-//! leaf assembly belong to consumers such as Cambium and Pelt.
-
 pub mod a11y;
 pub mod inspect;
 pub mod text_input;
@@ -25,9 +14,6 @@ pub use a11y::{
     document_a11y_projection_with_generated_text, document_a11y_projection_with_scroll,
     document_a11y_projection_with_style,
 };
-/// The retained text system a host hands to the `_with_text_system` entries,
-/// re-exported so a consumer that ships its own font need not depend on
-/// genet-livery directly.
 pub use genet_livery::TextSystem;
 pub use inspect::{ContentReport, OutlineEntry, content_report};
 pub use render::{

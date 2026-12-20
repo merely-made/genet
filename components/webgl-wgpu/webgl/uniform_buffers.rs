@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::num::NonZeroU64;
 
 use super::*;
@@ -20,7 +17,6 @@ const UNIFORM_OFFSET: u32 = 0x8a3b;
 const UNIFORM_ARRAY_STRIDE: u32 = 0x8a3c;
 const UNIFORM_MATRIX_STRIDE: u32 = 0x8a3d;
 const UNIFORM_IS_ROW_MAJOR: u32 = 0x8a3e;
-// Binding points are WebGL state, independent of shader descriptor numbers.
 const BINDING_POINTS: u32 = 24;
 
 #[derive(Default)]
@@ -65,9 +61,6 @@ fn default_block_budget(limits: &wgpu::Limits) -> u64 {
 }
 
 pub(super) fn default_uniform_limits(limits: &wgpu::Limits) -> UniformVectorLimits {
-    // A logical vector may occupy four independent padded scalar-array
-    // elements (16 bytes each). Both stages can fill their budget without
-    // relying on any names being shared in their single linked block.
     let vectors_per_stage = (default_block_budget(limits) / (2 * 4 * 16)) as u32;
     UniformVectorLimits {
         vertex: vectors_per_stage,
@@ -76,8 +69,6 @@ pub(super) fn default_uniform_limits(limits: &wgpu::Limits) -> UniformVectorLimi
 }
 
 fn stage_block_limit(limits: &wgpu::Limits) -> u32 {
-    // Reserve the default setter block. Sampler companions and the mip
-    // table are charged at link time only to programs that use them.
     limits
         .max_uniform_buffers_per_shader_stage
         .saturating_sub(1)
@@ -103,7 +94,6 @@ pub(super) fn validate_uniform_blocks(
     if reflection.uniform_blocks.is_empty() {
         return Ok(());
     }
-    // All group-zero private uniforms also use physical stage slots.
     let reserved = usize::from(reflection.uniform_block_size != 0)
         + usize::from(reflection.mip_sizes.is_some())
         + usize::from(
@@ -171,8 +161,6 @@ impl WebGlContext {
                     if offset < 0 || size <= 0 || offset % alignment != 0 {
                         return Err(WebGlError::InvalidValue);
                     }
-                    // Indexed state retains the requested span even when the buffer has no
-                    // store yet or is reallocated. Draws check the actual block's backing.
                     Ok((offset as u64, size as u64))
                 })
                 .transpose()?;

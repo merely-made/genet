@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use livery::values::NormalScheme;
 
@@ -12,7 +6,6 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    /// Set both schemes together. A cleared pair restores the configured device.
     pub fn set_page_defaults(&mut self, defaults: Option<crate::PageDefaults>) -> bool {
         if self.style_set.page_defaults == defaults {
             return false;
@@ -26,7 +19,6 @@ where
         self.style_set.page_defaults
     }
 
-    /// Eligibility for the configured pair. Disabled documents never probe the tree.
     pub fn page_is_unstyled(&self) -> bool {
         self.page_defaults().is_some() && self.with_current_styles(|plane| plane.page_is_unstyled())
     }
@@ -60,7 +52,6 @@ where
         read(plane)
     }
 
-    /// Refresh an embedded document before matching its media queries.
     pub fn apply_frame_slot(&mut self, slot: &crate::FrameSlot) {
         self.set_page_defaults(None);
         self.set_normal_scheme(slot.normal_scheme);
@@ -84,9 +75,6 @@ where
         true
     }
 
-    /// Set the host preference that media queries and an element's supported
-    /// `color-scheme` list consult. A real change invalidates style, layout,
-    /// and paint together; a repeated setting is intentionally a no-op.
     pub fn set_preferred_color_scheme(&mut self, scheme: ColorScheme) -> bool {
         if self.device.preferred_color_scheme() == scheme {
             return false;
@@ -96,9 +84,6 @@ where
         true
     }
 
-    /// Paint the root's `Canvas` color under a canvas the page leaves
-    /// transparent, as a browser does for a top-level document. Embedded
-    /// surfaces such as host chrome keep the default transparent canvas.
     pub fn set_opaque_canvas(&mut self, opaque: bool) -> bool {
         if self.opaque_canvas == opaque {
             return false;
@@ -108,9 +93,6 @@ where
         true
     }
 
-    /// Replace the host system palette. Palette values are consumed while
-    /// styles compute, so this has the same full retained invalidation as a
-    /// changed media preference.
     pub fn set_system_palette(&mut self, palette: SystemPalette) -> bool {
         if self.device.system_palette == palette {
             return false;

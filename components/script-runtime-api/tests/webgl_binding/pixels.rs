@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[test]
@@ -349,26 +346,12 @@ fn webgl_profile_formats_and_pack_alignment_reach_the_backend() {
     "#,
     );
 }
-// =====================================================================
-// Conformance-shaped receipt: the clear portion of the Khronos WebGL
-// conformance test `conformance/rendering/gl-clear.html`, written the
-// way that test writes it (getContext, clearColor + clear + colorMask,
-// read back and compare). We don't load the upstream HTML — it pulls in
-// `webgl-test-utils.js` + `js-test-pre.js` (thousands of lines). This
-// covers the clear-color + colorMask cases now that the backend honors
-// masked clears; the remaining upstream case (drawing a sampled
-// textured quad) is the next gap — JS-side texImage2D.
-//
-// Source: tests/wpt/webgl/tests/conformance/rendering/gl-clear.html
-// =====================================================================
 
 #[test]
 fn conformance_gl_clear_color_cases() {
     let mut rt = Runtime::<BoaEngine>::new().expect("runtime");
     rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
 
-    // gl-clear.html uses a 1x1 canvas. `checkCanvas` mirrors wtu's:
-    // read the single pixel and stringify it for an exact compare.
     let setup = r#"
         var c = document.createElement('canvas');
         c.setAttribute('width', '1');
@@ -382,31 +365,24 @@ fn conformance_gl_clear_color_cases() {
 
         var results = {};
 
-        // gl-clear: disable depth + blend before the color work (as the
-        // upstream test does). isEnabled must round-trip.
         gl.disable(gl.DEPTH_TEST);
         gl.disable(gl.BLEND);
-        results.depthOff = gl.isEnabled(gl.DEPTH_TEST);   // false
-        results.blendOff = gl.isEnabled(gl.BLEND);        // false
-        results.ditherOn = gl.isEnabled(gl.DITHER);       // true (default)
+        results.depthOff = gl.isEnabled(gl.DEPTH_TEST);
+        results.blendOff = gl.isEnabled(gl.BLEND);
+        results.ditherOn = gl.isEnabled(gl.DITHER);
 
-        // clearColor(1,1,1,1) -> white.
         gl.clearColor(1, 1, 1, 1);
         gl.clear(gl.COLOR_BUFFER_BIT);
         results.white = checkCanvas();
 
-        // clearColor(0,0,0,0) -> transparent black.
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
         results.black = checkCanvas();
 
-        // A mid-channel clear: green only.
         gl.clearColor(0, 1, 0, 1);
         gl.clear(gl.COLOR_BUFFER_BIT);
         results.green = checkCanvas();
 
-        // gl-clear's colorMask case: from transparent black, mask to
-        // alpha-only and clear to white -> [0,0,0,255] (RGB stays 0).
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.colorMask(false, false, false, true);
@@ -414,13 +390,12 @@ fn conformance_gl_clear_color_cases() {
         gl.clear(gl.COLOR_BUFFER_BIT);
         results.alphaOnly = checkCanvas();
 
-        // Restore full mask, clear blue -> every channel written.
         gl.colorMask(true, true, true, true);
         gl.clearColor(0, 0, 1, 1);
         gl.clear(gl.COLOR_BUFFER_BIT);
         results.restored = checkCanvas();
 
-        results.err = gl.getError();   // no errors across the run
+        results.err = gl.getError();
     "#;
     rt.eval(setup).expect("setup");
 
@@ -437,14 +412,6 @@ fn conformance_gl_clear_color_cases() {
 
 #[test]
 fn conformance_textured_quad_samples_uploaded_pixel() {
-    // The remaining gl-clear shape: upload a texture and draw a sampled
-    // quad (gl-clear uses wtu.setupTexturedQuad + texImage2D). A 1x1
-    // texture sampled NEAREST over a covering quad paints the whole
-    // canvas its single texel color. Exercises createTexture /
-    // bindTexture / texImage2D / activeTexture / uniform1i end to end.
-    //
-    // Cf. tests/wpt/webgl/tests/conformance/rendering/gl-clear.html and
-    // the broader conformance/textures/* family this unblocks.
     let mut rt = Runtime::<BoaEngine>::new().expect("runtime");
     rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
 
@@ -471,7 +438,6 @@ fn conformance_textured_quad_samples_uploaded_pixel() {
         gl.useProgram(prog);
         var linkOk = gl.getProgramParameter(prog, gl.LINK_STATUS);
 
-        // 1x1 RGBA texture with a distinctive color.
         var tex = gl.createTexture();
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -480,7 +446,6 @@ fn conformance_textured_quad_samples_uploaded_pixel() {
                       new Uint8Array([128, 64, 200, 255]));
         gl.uniform1i(gl.getUniformLocation(prog, 'u_tex'), 0);
 
-        // Covering triangle: positions + uvs in two buffers.
         var posLoc = gl.getAttribLocation(prog, 'a_pos');
         var uvLoc = gl.getAttribLocation(prog, 'a_uv');
         var posBuf = gl.createBuffer();
@@ -507,8 +472,6 @@ fn conformance_textured_quad_samples_uploaded_pixel() {
 
     assert_eq!(read(&mut rt, "String(bag.linkOk)"), "true");
     assert_eq!(read(&mut rt, "String(bag.isTexture)"), "true");
-    // The 1x1 texel sampled across the quad — exact round-trip through
-    // linear Rgba8Unorm.
     assert_eq!(read(&mut rt, "String(bag.r)"), "128");
     assert_eq!(read(&mut rt, "String(bag.g)"), "64");
     assert_eq!(read(&mut rt, "String(bag.b)"), "200");

@@ -1,9 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Shared Cadency grammar and one-shot live DOM query snapshots.
-
 use genet_static_dom::StaticDocument;
 use script_engine_api::ScriptEngine;
 use script_runtime_api::Runtime;
@@ -89,8 +83,6 @@ fn case_shadow_and_snapshot<E: ScriptEngine>() {
             old.remove(); [snapshot.length, snapshot[0] === old, document.querySelectorAll('p').length].join(',')"#),
         "2,true,1"
     );
-    // The callback changes the DOM after the first handoff. The second member
-    // must still arrive from the one selection made before either callback.
     assert_eq!(
         read(&mut rt, r#"var scope = document.createElement('div'); scope.innerHTML = '<i></i><i></i>';
             document.body.appendChild(scope); var first = scope.firstChild, last = scope.lastChild, seen = [];

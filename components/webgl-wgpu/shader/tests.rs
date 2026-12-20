@@ -1,28 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Translation receipts after the switch-over to `webgl-essl`.
-//!
-//! The old naga `glsl-in` intermediate is gone — `webgl-essl`
-//! emits WGSL directly via SPIR-V → naga `spv-in` → `wgsl-out`.
-//! These tests stay surface-only: they pin the shape WGSL
-//! consumers (the pipeline builder, the bind-group factories,
-//! the WebGL `getAttribLocation` / `getUniformLocation` lookups)
-//! actually depend on. Specifically:
-//!
-//! * `@location(N)` / `@builtin(position)` decorations on the
-//!   stage interface,
-//! * `@group(0) @binding(N)` decorations for the uniform Block
-//!   and any samplers, and
-//! * the complete [`ProgramReflection`] attribute, uniform, and
-//!   sampler lists that programs and draw paths consult.
-//!
-//! Anything finer-grained (which struct field name `webgl-essl`
-//! lays out the uniform Block with, what naming `wgsl-out`
-//! produces for synthesized locals) is the lowering's
-//! implementation detail, covered by `webgl-essl`'s own suite.
-
 use super::*;
 
 mod samplers;
@@ -67,7 +42,6 @@ void main() {
     gl_Position = vec4(a_position, 0.0, 1.0);
 }
 "#;
-    // Fragment reads a varying the vertex shader never writes.
     let fragment = r#"
 precision mediump float;
 varying vec4 other_color;
@@ -84,7 +58,6 @@ void main() {
 
 #[test]
 fn fragment_with_invalid_essl_surfaces_validation_error() {
-    // `discard` in a vertex shader fails webgl-essl validator R2.
     let result =
         validate_canonical_vertex_source("void main() { discard; gl_Position = vec4(0.0); }");
     assert!(matches!(result, Err(ShaderTranslationError::Validate(_))));
@@ -144,9 +117,6 @@ void main() {
     let translated =
         translate_canonical_essl_pair(vertex, fragment).expect("varying color pair translates");
 
-    // Two attribute locations on the vertex shader, one varying
-    // crossing to the fragment shader (also at @location(0)
-    // because the fragment-side counter is independent).
     assert!(translated.vertex_wgsl.contains("@location(0)"));
     assert!(translated.vertex_wgsl.contains("@location(1)"));
     assert!(translated.fragment_wgsl.contains("@location(0)"));
@@ -317,7 +287,6 @@ void main() { gl_FragColor = vec4(u_alpha); }
 
 #[test]
 fn vertex_validation_rejects_recursion() {
-    // `webgl-essl` validator R1 rejects user-function recursion.
     let recursive = r#"
 attribute vec2 a_position;
 vec4 self_call(vec4 p) { return self_call(p); }
@@ -331,7 +300,6 @@ void main() {
 
 #[test]
 fn fragment_validation_rejects_reserved_identifier() {
-    // R5 — `gl_*` is a reserved prefix for user identifiers.
     let bad = r#"
 precision mediump float;
 uniform vec4 gl_userColor;
@@ -343,17 +311,8 @@ void main() {
     assert!(matches!(result, Err(ShaderTranslationError::Validate(_))));
 }
 
-// =====================================================================
-// receipts for shapes the pre-switch canonical parsers rejected but
-// webgl-essl handles correctly. each test below is something
-// `Canonical{Vertex,Fragment}Info::parse` would have refused.
-// =====================================================================
-
 #[test]
 fn broadened_fragment_accepts_scalar_broadcast_gl_fragcolor() {
-    // The old fragment parser required `vec4(c0, c1, c2, c3)`
-    // exactly — `vec4(0.5)` broadcast was rejected. ESSL allows
-    // it; webgl-essl now lets it through.
     let fragment = r#"
 precision mediump float;
 void main() {
@@ -367,9 +326,6 @@ void main() {
 
 #[test]
 fn broadened_fragment_accepts_user_defined_function() {
-    // The old fragment parser only accepted a single `void main`
-    // body matching one of three exact templates. Helper
-    // functions like the one below were unparseable.
     let fragment = r#"
 precision mediump float;
 uniform vec4 u_color;
@@ -387,9 +343,6 @@ void main() {
 
 #[test]
 fn broadened_essl300_vertex_with_in_decls_lowers() {
-    // The old vertex parser only matched ESSL 1.00 shape
-    // (`attribute` keyword, no `#version` directive). ESSL 3.00
-    // uses `in` / `out` and a `#version 300 es` header.
     let vertex = r#"#version 300 es
 in vec2 a_position;
 in vec4 a_color;
@@ -431,9 +384,6 @@ void main() {
 
 #[test]
 fn broadened_fragment_accepts_swizzle_and_constructor_mix() {
-    // The old fragment parser had a tight literal-color grammar
-    // (`vec4(c0, c1, c2, c3)`); `vec4(u.rgb, 1.0)` was outside
-    // the accepted shape.
     let fragment = r#"
 precision mediump float;
 uniform vec4 u_color;
@@ -448,9 +398,6 @@ void main() {
 
 #[test]
 fn broadened_fragment_reflects_multiple_uniforms() {
-    // The old parser allowed at most one uniform of one shape;
-    // a `vec4 + float` pair would have been rejected. Reflection
-    // carries both members with their distinct Block offsets.
     let fragment = r#"
 precision mediump float;
 uniform vec4 u_color;
@@ -492,9 +439,6 @@ void main() {
 
 #[test]
 fn broadened_fragment_accepts_built_in_function_in_body() {
-    // `mix` / `smoothstep` / `clamp` etc. were all outside the
-    // narrow parser's grammar. webgl-essl wires the §8 ESSL
-    // built-in registry into typecheck + lower.
     let fragment = r#"
 precision mediump float;
 uniform vec4 u_a;

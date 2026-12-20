@@ -1,16 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Text and font values: transform, hanging punctuation, indent, tab
-//! size, vertical alignment, the font family and feature vocabulary,
-//! size, weight, and line height.
-
 use super::*;
 
-/// CSS `text-transform` as its orthogonal case, width, and kana flags.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct TextTransform {
     pub case: TextTransformCase,
@@ -93,7 +82,6 @@ impl fmt::Display for TextTransform {
     }
 }
 
-/// Split on top-level whitespace while keeping function arguments intact.
 pub(crate) fn split_top_level(input: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut depth = 0usize;
@@ -124,7 +112,6 @@ pub(crate) fn split_top_level(input: &str) -> Vec<&str> {
     parts
 }
 
-/// CSS `hanging-punctuation`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HangingPunctuation {
     pub first: bool,
@@ -190,7 +177,6 @@ impl fmt::Display for HangingPunctuation {
     }
 }
 
-/// CSS `text-indent`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextIndent {
     pub length: LengthPercentage,
@@ -242,7 +228,6 @@ impl fmt::Display for TextIndent {
     }
 }
 
-/// CSS `tab-size`: either a space advance multiplier or an absolute length.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TabSize {
     Number(f32),
@@ -284,7 +269,6 @@ impl fmt::Display for TabSize {
 }
 
 keyword_value! {
-    /// Flex and grid main/cross-axis alignment keywords.
     pub enum Alignment {
         Normal => "normal",
         Auto => "auto",
@@ -311,9 +295,6 @@ pub enum VerticalAlign {
     TextTop,
     TextBottom,
     Middle,
-    /// HTML's legacy `align=middle|center` behavior for replaced content:
-    /// align the element's center with the parent's baseline. This differs
-    /// from CSS `middle`, which also includes half the parent's x-height.
     MiddleWithBaseline,
     Top,
     Bottom,
@@ -394,10 +375,6 @@ impl FromStr for FontFamily {
         if input.is_empty() {
             return Err(ParseError::expected("a font family list"));
         }
-        // Parley accepts a CSS font-family source string and performs ordered
-        // lookup itself. Retain a list as CSS source so its commas and quoted
-        // multi-word names arrive intact; keep the established compact value
-        // for one family.
         if input.contains(',') {
             if split_top_level_commas(input)
                 .iter()
@@ -434,16 +411,12 @@ impl fmt::Display for FontFamily {
     }
 }
 
-/// One explicit OpenType feature setting retained from CSS.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FontFeatureSetting {
     pub tag: [u8; 4],
     pub value: u16,
 }
 
-/// The low-level `font-feature-settings` property. Higher-level font variant
-/// properties are kept separate until the shaping boundary applies CSS's
-/// precedence order.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum FontFeatureSettings {
     Normal,
@@ -537,7 +510,6 @@ impl fmt::Display for FontFeatureSettings {
     }
 }
 
-/// Independent overrides represented by `font-variant-ligatures`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FontVariantLigatures {
     common: Option<bool>,
@@ -669,7 +641,6 @@ pub enum FontSize {
 }
 
 impl FontSize {
-    /// Resolve CSS's absolute-size keywords against Livery's 16px medium.
     pub const fn absolute_px(self) -> Option<f32> {
         match self {
             Self::XXSmall => Some(9.6),

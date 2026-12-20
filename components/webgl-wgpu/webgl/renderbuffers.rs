@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use webgl_api::{RenderbufferCommand, Reply};
 
@@ -42,8 +39,6 @@ impl RenderbufferFormat {
 
     fn from_enum(internal: u32, context: &WebGlContext) -> Result<Self, WebGlError> {
         use wgpu::TextureFormat::*;
-        // ES allows more precision than the legacy packed-color formats.
-        // RGB storage backed by RGBA8 keeps its implicit alpha at one.
         let features = context.canvas.device.features();
         let (storage, bits) = match (internal, context.profile) {
             (internal, _) if context.float_color_enabled(internal) => {

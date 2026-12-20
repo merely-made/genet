@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 extern crate servo_media;
 extern crate servo_media_auto;
 
@@ -15,8 +11,6 @@ use servo_media::audio::node::{AudioNodeInit, AudioNodeMessage, AudioScheduledSo
 use servo_media::{ClientContextId, ServoMedia};
 
 fn run_example(servo_media: Arc<ServoMedia>) {
-    // Create offline context to process 1024 blocks of a oscillator node produced
-    // sine wave.
     let mut options = <OfflineAudioContextOptions>::default();
     options.channels = 2;
     options.length = 1024 * FRAMES_PER_BLOCK_USIZE;
@@ -50,11 +44,8 @@ fn run_example(servo_media: Arc<ServoMedia>) {
         AudioNodeMessage::AudioScheduledSourceNode(AudioScheduledSourceNodeMessage::Start(0.)),
     );
     let _ = context.resume();
-    // Block until we processed the data.
     receiver.recv().unwrap();
-    // Close offline context.
     let _ = context.close();
-    // Create audio context to play the processed audio.
     let context = servo_media
         .create_audio_context(&ClientContextId::build(1, 2), Default::default())
         .unwrap();

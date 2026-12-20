@@ -1,15 +1,7 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Storage transfer beneath DOM adoption. This module does not run the DOM
-//! adoption algorithm or move a JS reflector between realms.
-
 use std::collections::HashSet;
 
 use crate::{NodeId, NodeKind, ScriptedDom};
 
-/// A refused transfer leaves both stores, their queues and epochs unchanged.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SubtreeTransferError {
     MissingNode,
@@ -22,8 +14,6 @@ pub enum SubtreeTransferError {
     EpochExhausted,
 }
 
-/// How a member was reached. Children must agree with their recorded parent;
-/// a shadow root and a template's contents are parentless side-map edges.
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Origin {
     Child,
@@ -33,19 +23,6 @@ enum Origin {
 }
 
 impl ScriptedDom {
-    /// Validate a prospective transfer without detaching anything or consuming
-    /// mutation records. An attached root is accepted only when its entire parent
-    /// chain is live, acyclic, and agrees with each parent's child list.
-    ///
-    /// This is not a reservation: callers must finish semantic removal and drain
-    /// observer records before the detached transfer revalidates current state.
-    /// Pending layout and observer records do not prevent this read-only check.
-    ///
-    /// The member set is **shadow-including** and template-including: a host
-    /// carries its shadow root and that root's own nested hosts, and a
-    /// `<template>` carries its contents fragment, because DOM's adopt steps
-    /// move a node's shadow-including inclusive descendants and HTML's "adopt
-    /// the template's contents" re-homes the fragment with the element.
     pub fn preflight_subtree_transfer_to(
         &self,
         destination: &Self,
@@ -57,7 +34,6 @@ impl ScriptedDom {
         if self.observed_group.is_some() {
             return Err(Error::PendingSourceWork);
         }
-        // An attached root still needs a removal epoch before the transfer epoch.
         self.structure_epoch
             .checked_add(
                 if root_parent.is_some() || root_node.attribute_owner.is_some() {
@@ -94,9 +70,6 @@ impl ScriptedDom {
             }
             cursor = parent;
         }
-        // The root itself is an ordinary node: a document, a shadow root or the
-        // inert template-contents owner is never the thing being adopted, only
-        // something carried along beneath one.
         if matches!(
             self.nodes[&root.raw()].kind,
             NodeKind::Document | NodeKind::ShadowRoot
@@ -137,8 +110,6 @@ impl ScriptedDom {
                     }
                 },
             }
-            // The inert owner document is shared by every template in the
-            // source; it is re-homed to the destination's own, never moved.
             if self.template_document == Some(id) {
                 return Err(Error::UnsupportedNode);
             }
@@ -166,11 +137,6 @@ impl ScriptedDom {
                 pending.push((contents, None, Origin::TemplateContents));
             }
         }
-        // Every associated-state edge must be wholly inside or wholly outside
-        // the member set. A shadow root whose host stayed behind, a slot
-        // assignment straddling the boundary, or a contents fragment whose
-        // template is not moving would arrive in the destination as a dangling
-        // reference, so those are still refused.
         let inside = |id: &NodeId| seen.contains(&id.raw());
         for (key, data) in &self.shadow_roots {
             if seen.contains(key) != inside(&data.host) {
@@ -212,13 +178,6 @@ impl ScriptedDom {
         Ok(members)
     }
 
-    /// Transfer after semantic removal while preserving the source's pending
-    /// layout queue and its base sequence exactly. Observer records must already
-    /// have been consumed; this method does not deliver or discard them.
-    ///
-    /// Retained layout records can name nodes that are no longer live in the
-    /// source after success. Their consumer must invalidate using the recorded
-    /// identities and former parents, without reading removed nodes in this store.
     pub fn transfer_detached_subtree_preserving_mutations_to(
         &mut self,
         destination: &mut Self,
@@ -230,27 +189,6 @@ impl ScriptedDom {
         result
     }
 
-    /// Move a detached ordinary subtree into `destination`, preserving every
-    /// node's identity and data. Return its identities in preorder so the host
-    /// can relocate its ownership index and retention roots.
-    ///
-    /// This is a lower-level storage operation, **not** `Document.adoptNode`.
-    /// The caller must coordinate wrapper identity, owning-document metadata,
-    /// ranges, observer delivery, script state, layout and host pins before
-    /// exposing the result or running collection. A pin retained only in this
-    /// source arena cannot keep a transferred node alive in the destination.
-    /// No callback runs during transfer, and every recoverable refusal happens
-    /// before either store is changed.
-    ///
-    /// The initial boundary admits detached elements, fragments, doctypes and
-    /// character data without shadow/template/slot metadata. Documents and
-    /// shadow roots are refused. Source mutation queues must have been consumed
-    /// by their owners, and parsing or an observer group must not be active. Insertion
-    /// is a separate operation through the destination's ordinary mutation
-    /// boundary; this function emits no invented DOM mutation record.
-    /// Imported IDs retain their birth namespace, so destination capture goes
-    /// through the identity pair (`try_capture_node_identity`), which names the
-    /// origin arena this call registers on the destination.
     pub fn transfer_detached_subtree_to(
         &mut self,
         destination: &mut Self,
@@ -276,9 +214,6 @@ impl ScriptedDom {
             .ok_or(Error::EpochExhausted)?;
         let members = self.preflight_subtree_transfer_to(destination, root)?;
 
-        // Reserve before removing source data. Normal allocation failure has
-        // Rust's usual process-level behavior; it cannot leave a recoverable
-        // partially transferred result.
         destination.nodes.reserve(members.len());
         for id in &members {
             let node = self
@@ -288,8 +223,6 @@ impl ScriptedDom {
             destination.nodes.insert(id.raw(), node);
         }
         self.move_associated_state_to(destination, &members);
-        // Register every foreign origin the destination now holds, so capture
-        // and replay can translate an imported identity instead of refusing it.
         for id in &members {
             if id.origin_arena_id() != destination.arena_id() {
                 destination.record_imported_arena(id.origin_arena_id());
@@ -302,12 +235,6 @@ impl ScriptedDom {
 }
 
 impl ScriptedDom {
-    /// Relocate the side maps that hang off the transferred members: shadow
-    /// roots and their slot assignment tables, and template contents together
-    /// with their owner edge, which is re-pointed at the **destination's** inert
-    /// template-contents owner document (HTML's "adopt the template's
-    /// contents"). The nodes themselves have already moved, and the preflight
-    /// has already established that no edge straddles the boundary.
     fn move_associated_state_to(&mut self, destination: &mut Self, members: &[NodeId]) {
         let moving: HashSet<u64> = members.iter().map(|id| id.raw()).collect();
         let mut owner = None;
@@ -336,8 +263,6 @@ impl ScriptedDom {
                 destination.template_content_owners.insert(key, document);
             }
         }
-        // A pending `slotchange` belongs to the slot, so it is delivered by
-        // whichever document the slot now lives in.
         let (moved, kept): (Vec<NodeId>, Vec<NodeId>) = self
             .slot_changes
             .drain(..)
@@ -345,8 +270,6 @@ impl ScriptedDom {
         self.slot_changes = kept;
         destination.slot_changes.extend(moved);
         self.move_reaction_candidates_to(destination, &moving);
-        // Assignment is not recomputed: no member changed parent in the move,
-        // so the tables that came across are already the destination's answer.
     }
 }
 

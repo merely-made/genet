@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-//! Genuine VM extraction followed by native immutable file snapshots.
 use crate::{
     OwnerResolvedCx as _,
     dom::{adoption, reflect_pinned},
@@ -16,8 +13,6 @@ fn private_realm<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> script_engine_api::
         return realm;
     };
     let agent = agent.borrow();
-    // Retained interface methods can execute in a retired creation realm.
-    // The same-agent brands survive there; use a live retained extractor.
     if agent.dom_adoption.hook(realm).is_some() {
         realm
     } else {
@@ -53,8 +48,6 @@ fn extract<E: ScriptEngine>(
     cx.value_to_string(&wire)
 }
 
-// This cursor accepts only the private writer's ordered File/list/entry schemas.
-// It is not an author-facing JSON parser. Every record must consume its full wire.
 struct FormWire<'a> {
     rest: &'a str,
 }
@@ -422,8 +415,6 @@ mod phase_c_native_boundary_fixtures {
             cx.make_string("MissingCapability: genuine FormData extractor/encoder")
         }
     }
-    // RED-only missing-installer adapter. GREEN may route these test aliases
-    // to actual production NativeFn types; scenario/helper bodies stay frozen.
     fn install_native_adapters<E: ScriptEngineLive>(rt: &mut Runtime<E>) {
         let realm = rt.top_realm();
         rt.engine_mut()
@@ -443,8 +434,6 @@ mod phase_c_native_boundary_fixtures {
             )
             .unwrap();
     }
-    // Test-only private-slot corruption injection is absent at RED. GREEN must
-    // target private fixture wiring, never publish a production authority API.
     fn corrupt_token_adapter<E:ScriptEngineLive>(rt:&mut Runtime<E>,token:&str)->bool{
         let realm=rt.top_realm();
         rt.engine_mut().set_function_in_realm::<super::CorruptFileToken>(realm,"__phaseCCorruptFileToken",2).unwrap();

@@ -1,13 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! CORS preflight: send an `OPTIONS` and verify it grants the actual request.
-//!
-//! The preflight goes through the context's transport seam like every other
-//! hop, so a host-supplied transport sees it and a build without a transport
-//! cannot issue one.
-
 use url::Url;
 
 use crate::FetchContext;
@@ -18,8 +8,6 @@ use crate::transport::WireRequest;
 
 use super::USER_AGENT;
 
-/// Send a CORS preflight `OPTIONS` and verify it. `Some(max_age)` if the actual
-/// request is permitted, `None` if denied (or the preflight itself failed).
 pub(super) async fn run_preflight(
     cx: &FetchContext,
     target: &Url,
@@ -41,8 +29,6 @@ pub(super) async fn run_preflight(
     if let Some(o) = origin {
         headers.push(("origin".to_owned(), o.ascii_serialization()));
     }
-    // The preflight carries the request's referrer under its policy (same as the
-    // actual request would for this target).
     if let Some(r) = referrer {
         if let Some(value) = referrer::referrer_header(r, target, referrer_policy) {
             headers.push(("referer".to_owned(), value.to_string()));
@@ -64,9 +50,6 @@ pub(super) async fn run_preflight(
             prefer_h3: false,
         })
         .await?;
-    // The preflight response must have an ok (2xx) status; a redirect or error
-    // status is a network error (WHATWG CORS-preflight fetch). The transport does
-    // not follow redirects, so a 3xx is delivered as-is and rejected.
     if !(200..300).contains(&raw.status) {
         return None;
     }

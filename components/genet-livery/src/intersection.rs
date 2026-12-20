@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Intersection Observer geometry: how much of a target shows through the
-//! clips between it and a root. A pure function of the retained fragments, the
-//! style plane and the scroll offsets, so it is testable without script.
-//!
-//! Everything is in client (viewport) coordinates. Transforms are honoured for
-//! the target's own box and ignored on the containers that clip it.
-
 use std::{collections::HashMap, hash::Hash};
 
 use layout_dom_api::{LayoutDom, NodeKind};
@@ -21,7 +8,6 @@ use crate::{
     layout::fragment_edges,
 };
 
-/// One side of `rootMargin`/`scrollMargin`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MarginValue {
     Px(f32),
@@ -37,28 +23,20 @@ impl MarginValue {
     }
 }
 
-/// Top, right, bottom, left.
 pub type Margins = [MarginValue; 4];
 
 pub const ZERO_MARGINS: Margins = [MarginValue::Px(0.0); 4];
 
-/// A rectangle as `[left, top, right, bottom]`.
 type Edges = [f32; 4];
 
-/// What the observer needs for one target.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Intersection {
-    /// The target's border box `[x, y, width, height]`; zeros when it has none.
     pub target_rect: [f32; 4],
-    /// The visible part `[x, y, width, height]`; zeros when nothing shows.
     pub intersection_rect: [f32; 4],
-    /// The root's intersection rectangle, margin included.
     pub root_bounds: Option<[f32; 4]>,
-    /// Whether target and root intersect, edge-adjacent counting.
     pub is_intersecting: bool,
 }
 
-/// The retained frame an intersection is computed against.
 pub struct IntersectionFrame<'a, D: LayoutDom>
 where
     D::NodeId: Copy + Eq + Hash,
@@ -75,7 +53,6 @@ fn to_rect(edges: Edges) -> [f32; 4] {
     [edges[0], edges[1], edges[2] - edges[0], edges[3] - edges[1]]
 }
 
-/// Inclusive: boxes that only touch still intersect, with zero area.
 fn clip(rect: Edges, by: Edges) -> Option<Edges> {
     let next = [
         rect[0].max(by[0]),
@@ -101,7 +78,6 @@ impl<D: LayoutDom> IntersectionFrame<'_, D>
 where
     D::NodeId: Copy + Eq + Hash,
 {
-    /// A node's fragment parts in client coordinates, scrolls above it removed.
     fn client_parts(&self, node: D::NodeId) -> Vec<Edges> {
         let above = ancestor_scroll(self.dom, self.element_scroll, node);
         let (dx, dy) = (
@@ -218,8 +194,6 @@ where
         Some(expand(base, margins))
     }
 
-    /// The `<body>` whose overflow reaches the viewport instead of clipping,
-    /// which is the case while `<html>` leaves its own overflow visible.
     fn propagating_body(&self, html: Option<D::NodeId>) -> Option<D::NodeId> {
         let html = html?;
         let visible = self.styles.get(html).is_some_and(|style| {
@@ -235,9 +209,6 @@ where
         })
     }
 
-    /// Clip `rect` by every container between `target` and the root, following
-    /// the containing-block chain. The outer `None` means the root is not on
-    /// the chain at all; the inner one that the clips left nothing.
     fn clip_through_chain(
         &self,
         target: D::NodeId,
@@ -267,7 +238,6 @@ where
                 ancestor = self.dom.parent(candidate);
             }
             let Some(container) = container else {
-                // Reached the viewport.
                 return match root {
                     None => Some(clip(rect, root_bounds)),
                     Some(_) => None,
@@ -298,8 +268,6 @@ where
         }
     }
 
-    /// Compute the intersection of `target` with `root` (`None` is the
-    /// viewport) under the two margins.
     pub fn intersection(
         &self,
         target: D::NodeId,
@@ -320,7 +288,6 @@ where
             .then(|| self.target_rect(target))
             .flatten();
         let Some(target_edges) = target_edges else {
-            // Not rendered or detached: nothing to place against the root.
             return Intersection {
                 root_bounds: root_edges.map(|_| [0.0; 4]),
                 ..miss([0.0; 4])

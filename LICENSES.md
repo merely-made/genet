@@ -1,7 +1,8 @@
 # Licenses in this repository
 
-**This repository: MPL-2.0.** genet is a derivative of Servo, and every file
-Mark wrote carries Exhibit A and the SPDX tag `MPL-2.0`, per the
+[Source notices by file](SOURCE-NOTICES.md)
+
+**This repository: MPL-2.0.** Genet derives from Servo. See the
 [license posture brief](../mere/design_docs/2026-08-22_license_posture_brief.md)
 of 2026-08-22 (mere `design_docs/2026-08-22_license_posture_brief.md`). The
 full text is in [`LICENSE`](LICENSE).
@@ -21,9 +22,8 @@ The Servo-derived components (`components/allocator`, `components/config`,
 `components/webgl-essl`, `components/webgl-wgpu`, `components/webgpu`,
 `components/webxr`, `components/xpath`, and the Servo-lineage files inside
 `components/genet-scripted-dom` and its neighbours) are MPL-2.0 already and
-carry Servo's bare Exhibit A: no Merely copyright line is added to code Mark
-did not write. The tool leaves any file whose leading lines already carry
-Exhibit A untouched, so these need no ledger row. Their copyright remains with
+are covered by Servo's bare Exhibit A in [Source notices](SOURCE-NOTICES.md).
+Their copyright remains with
 The Servo Project Developers; see `LICENSE_WHATWG_SPECS` for the WHATWG
 specification text Servo ships alongside its DOM.
 
@@ -54,9 +54,8 @@ relicensed, and nothing here receives a Merely copyright line.
 
 ## Derivatives carrying MPL-2.0 with an upstream notice retained
 
-These are **not** skipped. Each file receives Exhibit A and Mark's copyright
-line, and every upstream copyright line above it is kept verbatim. Apply with
-`--retain-notice`.
+These are **not** skipped. Keep upstream copyright notices verbatim alongside
+the applicable MPL notice in [Source notices](SOURCE-NOTICES.md).
 
 | Path | Upstream | Notices kept |
 |---|---|---|

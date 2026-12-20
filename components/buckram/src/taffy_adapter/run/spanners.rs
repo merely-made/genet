@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Format independently balanced sets in the retained block flow.
-
 use super::*;
 use crate::multicol::{ColumnRun, ColumnRunKind};
 
@@ -27,10 +22,6 @@ pub(super) fn merge_runs(mut runs: Vec<ColumnRun>) -> Vec<ColumnRun> {
 }
 
 impl AlgorithmRun<'_> {
-    /// In an outer flow, completed inner sets have their balanced extent.
-    /// Spanners between them are normal full-width blocks and can themselves
-    /// continue into the next outer track. Never expose their pre-balancing
-    /// source coordinates as break opportunities here.
     pub(super) fn collect_section_runs(
         &self,
         id: AlgorithmNodeId,
@@ -77,8 +68,6 @@ impl AlgorithmRun<'_> {
             let mut runs = Vec::new();
             self.collect_column_siblings(children, flow, keep_avoided_breaks, true, &mut runs);
             for run in runs {
-                // Adjacent freely divisible blocks can fill the remainder
-                // of an outer column even when each fits an empty column.
                 if out.len() > first
                     && let Some(previous) = out.last_mut()
                     && previous.kind == ColumnRunKind::Divisible
@@ -130,9 +119,6 @@ impl AlgorithmRun<'_> {
             let group = &mut children[first..last];
             let block_start = block;
             if self.tree.nodes[group[0].child.index()].spans_columns {
-                // Consecutive spanners have already collapsed margins with
-                // one another. Translate the whole group by the block space
-                // saved by its preceding balanced sets.
                 for child in group {
                     child.logical_rect.block_start += block - source;
                 }

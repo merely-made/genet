@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The resolved style patch, box edits and placed row fragments committed by
-//! a scroll. A retired copy can adopt these results without resolving styles,
-//! formatting text, or solving positioned placement again.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::query::Reposition;
@@ -53,8 +43,6 @@ impl RootPlacement {
     }
 }
 
-/// One committed retained scroll, for a caller that keeps two copies of the
-/// same input planes. Only the edited entries and local row results are held.
 pub struct ScrollBatchDelta<Id> {
     previous_revision: u64,
     pub(super) next_revision: u64,
@@ -90,11 +78,6 @@ impl<Id: Copy + Eq + Hash> ScrollBatchDelta<Id> {
         }
     }
 
-    /// Bring an exclusively owned copy of the immediately preceding style
-    /// and layout planes up to date. The caller supplies the identical DOM
-    /// generation used by the recorded scroll and its paired, unmodified
-    /// resolved styles. A different layout revision or failed splice drops
-    /// the private pair. No partially updated result escapes.
     pub fn apply<D: LayoutDom<NodeId = Id>>(
         mut self,
         dom: &D,

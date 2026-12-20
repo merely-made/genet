@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use crate::validate::{StageLocationLimits, UniformVectorLimits};
 use crate::{
     PreparedShader,
@@ -31,7 +27,6 @@ pub(crate) fn names(version: u32) -> impl Iterator<Item = &'static str> {
     .chain((version == 100).then_some(VARYINGS))
 }
 
-/// Texture image units available to each stage and to the linked pair.
 #[derive(Debug, Clone, Copy)]
 pub struct TextureUnitLimits {
     pub vertex: u32,
@@ -39,14 +34,12 @@ pub struct TextureUnitLimits {
     pub combined: u32,
 }
 
-/// Actual limits of the owning WebGL context, independent of its GLSL version.
 #[derive(Debug, Clone, Copy)]
 pub struct ContextShaderLimits {
     pub locations: StageLocationLimits,
     pub uniforms: UniformVectorLimits,
     pub varying_vectors: u32,
     pub textures: TextureUnitLimits,
-    /// Maximum ASCII token length, including unexpanded macro definitions.
     pub max_token_bytes: usize,
 }
 
@@ -68,8 +61,6 @@ impl ShaderConstants {
         mut locations: StageLocationLimits,
         uniforms: UniformVectorLimits,
     ) -> Self {
-        // Device-free callers retain their existing validation policy. Use the
-        // GLSL minima when evaluating constants without an owning context.
         let (vertex, fragment, combined) = if version == 100 {
             (0, 8, 8)
         } else {
@@ -145,8 +136,6 @@ pub(crate) fn validate_texture_use(
     let vertex_used = count(vertex);
     let fragment_used = count(fragment);
     let combined_used = vertex_used + fragment_used;
-    // A linked sampler read by both stages counts in each stage. Distinct
-    // sampler declarations also count even if the application sets one unit.
     let checks = [
         (
             vertex,

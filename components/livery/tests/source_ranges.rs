@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::fs;
 use std::ops::Range;
 use std::path::Path;
@@ -84,8 +78,6 @@ fn comments_and_shorthands_preserve_one_original_occurrence() {
 
 #[test]
 fn inline_ranges_are_relative_to_the_decoded_attribute_and_keep_comments() {
-    // The HTML tokenizer's decoded value of:
-    // style='--link: url("?a&amp;b")/**separator*/x; opacity: .5'
     let decoded = "--link: url(\"?a&b\")/**separator*/x; opacity: .5";
     let block = parse_declaration_block(decoded);
     let first = &block.authored[0];
@@ -105,9 +97,6 @@ fn walk_wpt(directory: &Path, files: &mut usize) {
             walk_wpt(&path, files);
         } else if path.extension().is_some_and(|extension| extension == "css") {
             let bytes = fs::read(&path).unwrap();
-            // WPT uses a few non-UTF-8 fixtures to test sheet decoder behavior.
-            // Livery's contract starts after decode; check the decoded parser
-            // input even on those files rather than skipping fixtures.
             let source = String::from_utf8_lossy(&bytes);
             let outcome = std::panic::catch_unwind(|| {
                 let sheet = Stylesheet::parse(&source, Origin::Author);
@@ -152,7 +141,6 @@ fn draft_validation_refuses_broken_css_without_refusing_unknown_properties() {
             "accepted {broken:?}"
         );
     }
-    // Existing ignored declarations are not newly broken by an unrelated edit.
     assert!(
         diagnostics(
             "p { color: nonsense; opacity: .5 }",

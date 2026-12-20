@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! An inner set can occupy several outer tracks. Each outer piece owns a
-//! prefix of the remaining measured runs and a fresh set of inline tracks.
-
 use super::*;
 
 pub(crate) struct SetInput<'a> {
@@ -40,8 +34,6 @@ impl BlockColumnLayout {
             let format = |height, balancing, continues| {
                 format_block_runs(tracks, set.runs, cursor, height, balancing, continues)
             };
-            // A definite inner size can exhaust its block space before the
-            // outer flow ends. Only then permit inline overflow tracks.
             if let Some(capacity) = available
                 && remaining.is_none_or(|left| left > capacity)
                 && piece < MAX_SPLITS_PER_RUN
@@ -61,9 +53,6 @@ impl BlockColumnLayout {
                 }
             }
 
-            // The final occupied set balances before every spanner, even
-            // under column-fill:auto. Do not spend the entire definite
-            // block limit on that set: later rows still have to fit.
             let mut plan = format(
                 if set.before_span { None } else { remaining },
                 balance,

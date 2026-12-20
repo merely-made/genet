@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Canvas filter regions use the output bitmap as the reference box. Keep
-//! subregions separate from intermediate texture sizes (especially for tile).
 use super::Filter;
 use kurbo::Rect;
 use netrender::vello_backends::surface::{SurfacePixmap, graph::*};
@@ -193,9 +188,6 @@ impl Svg {
                     ]
                 })
                 .unwrap_or(full);
-            // The filter region is a logical rectangle, not its intersection
-            // with the scratch surface. In particular feImage fits its content
-            // before cropping, even when only part of the image is needed.
             let defaults = if inputs.is_empty() || inputs.iter().any(|&id| id < 2) {
                 [f.x0, f.y0, f.width(), f.height()].map(|v| v as f32)
             } else {

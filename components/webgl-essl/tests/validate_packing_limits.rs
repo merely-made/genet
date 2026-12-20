@@ -1,22 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 5 fifth chunk, R13: WebGL 1 §6.4 minimum-guaranteed packing
-//! limits. The validator counts one vec4 slot per scalar / vec_n
-//! declaration and n slots per mat_n; samplers do not count.
-//!
-//! Limits:
-//! - attribute (vertex):         MAX_VERTEX_ATTRIBS         = 8
-//! - varying (both stages):      MAX_VARYING_VECTORS        = 8
-//! - vertex uniform:             MAX_VERTEX_UNIFORM_VECTORS = 128
-//! - fragment uniform:           MAX_FRAGMENT_UNIFORM_VECTORS = 16
-//!
-//! Note: the validator is conservative and does not implement
-//! Appendix A's full packing scheme. A shader that real
-//! implementations could pack into 8 varying slots via scalar /
-//! vec2 mixing may still trip R13.
-
 use webgl_essl::parse_source;
 use webgl_essl::validate::{ShaderStage, WebGlDiagnosticKind, validate};
 
@@ -31,8 +12,6 @@ fn r13_count(r: &webgl_essl::validate::ValidationResult, class: &str) -> usize {
         .filter(|d| matches!(&d.kind, WebGlDiagnosticKind::PackingLimitExceeded { class: c, .. } if *c == class))
         .count()
 }
-
-// ---------- attribute slot limit (vertex stage) ----------------------
 
 #[test]
 fn eight_vec4_attributes_pass_r13() {
@@ -85,7 +64,6 @@ void main() {
 
 #[test]
 fn three_mat4_attributes_emit_r13() {
-    // 3 * 4 slots = 12 > 8.
     let src = r#"
 attribute mat4 a0;
 attribute mat4 a1;
@@ -102,8 +80,6 @@ void main() {
         r.errors
     );
 }
-
-// ---------- varying slot limit (both stages) -------------------------
 
 #[test]
 fn eight_vec4_varyings_pass_r13_in_vertex() {
@@ -156,8 +132,6 @@ void main() {
         r.errors
     );
 }
-
-// ---------- fragment uniform slot limit ------------------------------
 
 #[test]
 fn sixteen_vec4_fragment_uniforms_pass_r13() {
@@ -228,7 +202,6 @@ void main() {
 
 #[test]
 fn five_mat4_fragment_uniforms_emit_r13() {
-    // 5 * 4 = 20 > 16.
     let src = r#"
 precision mediump float;
 uniform mat4 m0;
@@ -249,11 +222,8 @@ void main() {
     );
 }
 
-// ---------- vertex uniform slot limit (much higher) -----------------
-
 #[test]
 fn many_vec4_vertex_uniforms_pass_r13() {
-    // Below 128 — pick 16 to keep the test small.
     let src = r#"
 attribute vec4 a;
 uniform vec4 u0;
@@ -273,13 +243,8 @@ void main() {
     );
 }
 
-// ---------- samplers do not count -----------------------------------
-
 #[test]
 fn many_samplers_do_not_trip_uniform_limit() {
-    // 17 sampler2D would naively count as 17 uniforms, exceeding
-    // MAX_FRAGMENT_UNIFORM_VECTORS=16. With samplers skipped,
-    // they should not contribute.
     let src = r#"
 precision mediump float;
 uniform sampler2D s00;

@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 function installTextureImages(P, P2) {
   var sampling = {
     TEXTURE_WRAP_R: 0x8072, TEXTURE_MIN_LOD: 0x813A, TEXTURE_MAX_LOD: 0x813B,
@@ -12,7 +9,6 @@ function installTextureImages(P, P2) {
     define(P2, name, { value: sampling[name], enumerable: true });
   }
   var domSource;
-  // Canvas image brands are installed later in the same realm bootstrap.
   agent.installWebGlImageSource = function(resolve) { domSource = resolve; };
   function snapshotWebGlCanvas(canvas) {
     var source = get(canvasContexts, canvas);

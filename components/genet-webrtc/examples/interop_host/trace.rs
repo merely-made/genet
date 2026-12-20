@@ -1,4 +1,3 @@
-//! Test-only counters. Protocol log text, addresses and credentials are never emitted.
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 

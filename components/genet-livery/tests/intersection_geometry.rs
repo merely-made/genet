@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Intersection Observer geometry on a retained frame, without script: the
-//! implicit and explicit roots, clipping scrollers, the containing-block chain,
-//! margins and the edge-inclusive rule.
-
 use std::collections::HashMap;
 
 use genet_livery::{
@@ -90,12 +80,10 @@ const CSS: &str = ".above { height: 100px; } \
 #[test]
 fn the_implicit_root_is_the_viewport() {
     let page = Fixture::new(PAGE, CSS);
-    // `.clip` starts at y = 100, exactly below the 100px viewport: edge-adjacent.
     let touching = page.intersect("clip", None, (0.0, 0.0), ZERO_MARGINS);
     assert!(touching.is_intersecting, "touching edges intersect");
     assert_eq!(touching.intersection_rect[3], 0.0, "with zero area");
     assert_eq!(touching.root_bounds, Some([0.0, 0.0, 200.0, 100.0]));
-    // Scrolled 20px, it shows 20 of its 40 rows.
     let shown = page.intersect("clip", None, (0.0, 20.0), ZERO_MARGINS);
     assert!(shown.is_intersecting);
     assert_eq!(shown.target_rect, [0.0, 80.0, 80.0, 40.0]);
@@ -118,10 +106,8 @@ fn root_margin_grows_the_root_and_lifts_the_far_edge_case() {
 #[test]
 fn a_clipping_ancestor_clips_the_target() {
     let page = Fixture::new(PAGE, CSS);
-    // `.inner` is 60x100 inside the 80x40 clip, which starts at y = 100.
     let inner = page.intersect("inner", None, (0.0, 90.0), ZERO_MARGINS);
     assert_eq!(inner.target_rect, [0.0, 10.0, 60.0, 100.0]);
-    // The clip shows rows 10..50 of it, the viewport rows 10..100: clip wins.
     assert_eq!(inner.intersection_rect, [0.0, 10.0, 60.0, 40.0]);
 }
 
@@ -134,12 +120,10 @@ fn an_explicit_scrolling_root_clips_to_its_padding_box_and_follows_its_scroll() 
     let rest = page.intersect("inner", Some("clip"), (0.0, 90.0), ZERO_MARGINS);
     assert_eq!(rest.root_bounds, Some([0.0, 10.0, 80.0, 40.0]));
     assert_eq!(rest.intersection_rect, [0.0, 10.0, 60.0, 40.0]);
-    // Scrolling the root 70px moves the 100px child up until 30px remain.
     let moved = scrolled.intersect("inner", Some("clip"), (0.0, 90.0), ZERO_MARGINS);
     assert_eq!(moved.target_rect, [0.0, -60.0, 60.0, 100.0]);
     assert_eq!(moved.intersection_rect, [0.0, 10.0, 60.0, 30.0]);
     assert!(moved.is_intersecting);
-    // A target outside the root's subtree never intersects it.
     let outside = page.intersect("above", Some("clip"), (0.0, 90.0), ZERO_MARGINS);
     assert!(!outside.is_intersecting);
 }
@@ -151,7 +135,6 @@ fn an_absolute_child_skips_clips_outside_its_containing_block() {
         ".clip { overflow: hidden; width: 50px; height: 50px; } \
          .abs { position: absolute; left: 0; top: 0; width: 100px; height: 100px; }",
     );
-    // The clip is not positioned, so it does not contain the absolute box.
     let out = page.intersect("abs", None, (0.0, 0.0), ZERO_MARGINS);
     assert_eq!(out.intersection_rect, [0.0, 0.0, 100.0, 100.0]);
     let out = page.intersect("abs", Some("clip"), (0.0, 0.0), ZERO_MARGINS);

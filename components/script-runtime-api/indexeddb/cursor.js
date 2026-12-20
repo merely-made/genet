@@ -1,6 +1,3 @@
-// IDBCursor, IDBCursorWithValue (https://w3c.github.io/IndexedDB/#cursor-interface)
-// and IDBRecord. A cursor keeps its position as encoded keys; each step is a
-// stateless seek from there, so writes between steps are seen.
 (function() {
   'use strict';
   var idb = globalThis.__idbPrivate;
@@ -157,7 +154,6 @@
     return idb.sourceRequest(c.source, command, undefined, this);
   });
 
-  // ---- IDBRecord ----
   var records = new WeakMapCtor();
   var recordState = idb.brandCheck(records, 'IDBRecord');
   function IDBRecord() { idb.illegal(); }

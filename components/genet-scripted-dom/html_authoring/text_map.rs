@@ -1,15 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::NodeId;
 use std::collections::{HashMap, HashSet};
 
-/// Lexer observations joined to the text nodes the tree builder actually
-/// appended into, in DOM byte order. A merge can span disjoint source ranges.
 #[derive(Clone, Default)]
 pub struct HtmlTextSources {
     records: HashMap<NodeId, Vec<HtmlTokenRecord>>,
@@ -17,8 +9,6 @@ pub struct HtmlTextSources {
 }
 
 impl HtmlTextSources {
-    /// One source occurrence key for each parser-created text node. This
-    /// joins the two parses without mistaking script text for file text.
     pub fn origins(&self) -> impl Iterator<Item = (NodeId, Range<usize>)> + '_ {
         self.records
             .iter()
@@ -60,8 +50,6 @@ struct Segment {
     editable: bool,
 }
 
-/// A caret at an original file offset and the token piece that owns it. An
-/// offset inside a character reference cannot be edited as a literal byte.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HtmlTextPoint {
     pub byte: usize,
@@ -69,16 +57,12 @@ pub struct HtmlTextPoint {
     pub editable: bool,
 }
 
-/// Map one live text node (or attribute) to the tokenizer pieces that fed it.
-/// Offsets are UTF-8 bytes in the DOM, and physical bytes in the source file.
 pub struct HtmlTextMap {
     dom: String,
     segments: Vec<Segment>,
 }
 
 impl HtmlTextMap {
-    /// The caller supplies the text tokens joined to this live node. A script
-    /// change, a parser adjustment, or an untracked token refuses the join.
     pub fn text<'a>(
         decoded: &MappedHtmlDocument,
         records: impl IntoIterator<Item = &'a HtmlTokenRecord>,
@@ -113,8 +97,6 @@ impl HtmlTextMap {
         (mapping.dom == live_value).then_some(mapping)
     }
 
-    /// Attribute index is lexical: duplicate attributes have an index but
-    /// never a live value to which their bytes can be joined.
     pub fn attribute(
         decoded: &MappedHtmlDocument,
         token: &HtmlTokenRecord,

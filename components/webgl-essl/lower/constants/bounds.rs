@@ -1,9 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Resolve checked array sizes before allocating any global/interface storage.
-
 use std::collections::HashMap;
 
 use crate::ast::{ExternalDecl, StorageQualifier, TranslationUnit, TypeKind};
@@ -68,8 +62,6 @@ pub(crate) fn resolve_global_bounds(
     Ok(())
 }
 
-/// Resolve GLSL constant expressions before assigning byte offsets or
-/// allocating bindings for named blocks. Dimensions are not host values.
 pub(crate) fn fold_interface_dimensions(
     tu: &TranslationUnit,
     types: &HashMap<Span, TypeKind>,

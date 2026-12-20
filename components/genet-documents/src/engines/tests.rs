@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 #[cfg(feature = "livery")]
 mod find;
@@ -40,7 +34,6 @@ use netrender::Scene;
 #[cfg(feature = "livery")]
 use std::sync::{Arc, Mutex};
 
-/// Byte source for spawn-with-body tests; never fetches.
 #[derive(Clone)]
 struct NoFetch;
 impl ResourceFetcher for NoFetch {
@@ -755,9 +748,6 @@ fn livery_session_falls_back_to_the_ordinary_element_fragment() {
     );
 }
 
-/// Page zoom is a document scale the host requests and the engine bounds:
-/// the requested factor comes back untouched for the host to persist, while
-/// `applied` is what this lane could honour.
 #[cfg(feature = "livery")]
 #[test]
 fn livery_page_zoom_reports_requested_and_clamped_applied() {
@@ -798,9 +788,6 @@ fn livery_page_zoom_reports_requested_and_clamped_applied() {
     assert_eq!(state.applied, 1.0);
 }
 
-/// Zoom is a user-agent document scale, not a CSS `zoom`: the CSS viewport
-/// shrinks by the factor, so a `max-width` media query flips at a wider
-/// presentation viewport than its own boundary.
 #[cfg(feature = "livery")]
 #[test]
 fn livery_page_zoom_shrinks_the_css_viewport_media_queries_see() {
@@ -834,9 +821,6 @@ fn livery_page_zoom_shrinks_the_css_viewport_media_queries_see() {
     );
 }
 
-/// The boundary space is stable: link rects leave in presentation space and
-/// pointer coordinates arrive in it, so one visual point keeps resolving to
-/// the same node as the document scales under it.
 #[cfg(feature = "livery")]
 #[test]
 fn livery_page_zoom_keeps_hit_testing_at_the_same_visual_point() {
@@ -863,8 +847,6 @@ fn livery_page_zoom_keeps_hit_testing_at_the_same_visual_point() {
         session.click_at(rect[0] + 10.0, rect[1] + 5.0),
         SessionClick::Navigate("/next".to_owned())
     );
-    // Activation restyles the anchor, so the retained layout the hit table
-    // reads is only current again after the next frame.
     let _scene = session.frame(320, 240);
     assert_eq!(session.click_at(110.0, 5.0), SessionClick::Miss);
 
@@ -896,9 +878,6 @@ fn livery_page_zoom_keeps_hit_testing_at_the_same_visual_point() {
     );
 }
 
-/// A find reveal is a document offset the host applies in presentation
-/// space, so it scales with zoom and survives the round trip back into the
-/// retained CSS-space scroll.
 #[cfg(feature = "livery")]
 #[test]
 fn livery_page_zoom_keeps_find_reveal_in_presentation_space() {
@@ -946,9 +925,6 @@ fn livery_page_zoom_keeps_find_reveal_in_presentation_space() {
     );
 }
 
-/// The livery lane's structural report through the trait — the same
-/// contract the static lane serves, so a viewer override to livery keeps
-/// the Inspector/a11y read instead of degrading to "none for this lane".
 #[cfg(feature = "livery")]
 #[test]
 fn livery_session_reports_structure_through_the_trait() {
@@ -1318,8 +1294,6 @@ fn livery_session_rejects_inaccessible_native_text_value_replacements_and_text_e
     );
 
     for node in [disabled, readonly, aria_disabled, aria_readonly] {
-        // Clicking can invalidate retained layout through focus styling. Render
-        // the next frame before resolving the next control's hit geometry.
         let _scene = session.frame(400, 240);
         let [x, y, width, height] = session.document().fragment_rect(node).unwrap_or_else(|| {
             panic!(
@@ -1602,11 +1576,6 @@ fn livery_accessibility_actions_reject_stale_revisions() {
     let tail = livery_node_with_id(session, "tail");
     let target = DocumentA11yNodeId::new(session.document().dom().opaque_id(tail));
     let scroller = livery_node_with_id(session, "scroller");
-    // A point 5px inside the scroller's own top-left, not the page's: the
-    // `#query` input above it is no longer a zero-extent box once it has the
-    // HTML rendering section's intrinsic size, so it pushes `#scroller` down
-    // by roughly a line height and a literal `(5.0, 5.0)` would land on the
-    // input instead.
     let [scroller_x, scroller_y, ..] = session
         .document()
         .fragment_rect(scroller)
@@ -1913,8 +1882,6 @@ fn livery_session_edits_and_submits_a_retained_get_form() {
     assert!(released.editable);
     assert_eq!(released.cursor, Some(SessionCursor::Text));
 
-    // The pointer target identifies the start caret. Select the end explicitly
-    // because this test exercises appending and submission, not hit-test bias.
     assert_eq!(
         session
             .input(document_session_api::SessionInput::Key {
@@ -2048,8 +2015,6 @@ fn livery_session_uses_linked_sheet_identity_and_sheet_relative_resources() {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let engine = LiverySessionEngine::new(LinkedResourceFetch {
         image: image_bytes,
-        // The retained text system accepts host-provided bytes; rendering
-        // the fake fixture font is outside this source-attribution test.
         font: b"not-a-real-font".to_vec(),
         requests: requests.clone(),
     });
@@ -2242,12 +2207,6 @@ fn prepared_livery_session_uses_redirect_final_identity_and_requested_fragment()
     );
 }
 
-// ---------------------------------------------------------------------------
-// Child browsing contexts on the Livery route (the iframes plan, phases 1-3)
-// ---------------------------------------------------------------------------
-
-/// A fetcher over a small in-memory site, so a frame's `src` travels the same
-/// route as the parent's stylesheets and images.
 #[cfg(feature = "livery")]
 #[derive(Clone)]
 struct SiteFetch;
@@ -2298,8 +2257,6 @@ fn livery(session: &mut Box<dyn DocumentSession<Scene>>) -> &mut LiveryDocumentS
         .expect("a Livery session")
 }
 
-/// A frame's `src` is fetched through the parent's own route, becomes a child
-/// browsing context in the tree, and reports `load`.
 #[cfg(feature = "livery")]
 #[test]
 fn a_frame_src_becomes_a_child_context_through_the_parents_resource_route() {
@@ -2324,13 +2281,10 @@ fn a_frame_src_becomes_a_child_context_through_the_parents_resource_route() {
     let child = tree.frames_of(top)[0];
     assert_eq!(tree.parent_of(child), Some(top));
     assert_eq!(tree.top_of(child), Some(top));
-    // Same-origin, so the scripted route would get full access.
     assert!(tree.is_same_origin(top, child));
     assert_eq!(tree.get(child).unwrap().history().len(), 1);
 }
 
-/// The child's scene is composited into the parent's replaced box: its content
-/// appears in the parent's frame, offset by the frame's position.
 #[cfg(feature = "livery")]
 #[test]
 fn the_childs_scene_is_composited_into_the_parents_replaced_box() {
@@ -2348,7 +2302,6 @@ fn the_childs_scene_is_composited_into_the_parents_replaced_box() {
         .filter_map(|op| scene_rect_color_and_bounds(&scene, op))
         .find(|(color, _)| *color == [0.0, 128.0 / 255.0, 0.0, 1.0]);
     let (_, bounds) = green.expect("the child's green square reaches the parent's scene");
-    // The child's div is at its own (0, 0); the frame starts 30px down.
     assert!(
         (bounds[1] - 30.0).abs() < 1.5,
         "the child is translated to the frame's content origin: {bounds:?}"
@@ -2356,7 +2309,6 @@ fn the_childs_scene_is_composited_into_the_parents_replaced_box() {
     assert!(bounds[0].abs() < 1.5, "and to its x: {bounds:?}");
 }
 
-/// A child larger than its frame is cut off at the frame's edge.
 #[cfg(feature = "livery")]
 #[test]
 fn the_child_is_clipped_to_the_frames_content_box() {
@@ -2382,8 +2334,6 @@ fn the_child_is_clipped_to_the_frames_content_box() {
     );
 }
 
-/// A `srcdoc` frame needs no fetch and resolves its own relative URLs against
-/// the *parent's* base URL, not `about:srcdoc`.
 #[cfg(feature = "livery")]
 #[test]
 fn a_srcdoc_frame_loads_without_a_fetch_and_keeps_the_parents_base_url() {
@@ -2401,7 +2351,6 @@ fn a_srcdoc_frame_loads_without_a_fetch_and_keeps_the_parents_base_url() {
         crate::engines::frames::FrameOutcome::Load
     );
     assert_eq!(reports[0].url, "about:srcdoc");
-    // `child.css` resolved against the parent, so the child's div is blue.
     let scene = session.frame(400, 300);
     assert!(
         scene
@@ -2413,8 +2362,6 @@ fn a_srcdoc_frame_loads_without_a_fetch_and_keeps_the_parents_base_url() {
     );
 }
 
-/// A `src` that cannot be fetched reports `error` and leaves the box empty
-/// rather than failing the parent's frame.
 #[cfg(feature = "livery")]
 #[test]
 fn an_unfetchable_frame_reports_error_and_leaves_an_empty_box() {
@@ -2432,7 +2379,6 @@ fn an_unfetchable_frame_reports_error_and_leaves_an_empty_box() {
     assert!(!scene.ops.is_empty(), "the parent still renders");
 }
 
-/// An empty `src` leaves the initial `about:blank`, which is a `load`.
 #[cfg(feature = "livery")]
 #[test]
 fn an_about_blank_frame_is_a_context_that_loaded() {
@@ -2444,13 +2390,10 @@ fn an_about_blank_frame_is_a_context_that_loaded() {
         crate::engines::frames::FrameOutcome::Load
     );
     assert_eq!(reports[0].url, "about:blank");
-    // The initial about:blank inherits the container's origin.
     let tree = session.browsing_contexts();
     assert!(tree.is_same_origin(tree.top(), reports[0].context));
 }
 
-/// A nested frame is a grandchild context, and its scene reaches the top
-/// document through two composites.
 #[cfg(feature = "livery")]
 #[test]
 fn a_nested_frame_is_a_grandchild_context_composited_through_both_levels() {
@@ -2480,8 +2423,6 @@ fn a_nested_frame_is_a_grandchild_context_composited_through_both_levels() {
     );
 }
 
-/// A frame whose `src` is already open in an ancestor loads `about:blank`
-/// instead of recursing.
 #[cfg(feature = "livery")]
 #[test]
 fn a_self_referencing_frame_stops_rather_than_recursing() {
@@ -2496,8 +2437,6 @@ fn a_self_referencing_frame_stops_rather_than_recursing() {
     let _ = session.frame(400, 300);
 }
 
-/// Sandbox flags are stored on the context, and a sandbox without
-/// `allow-same-origin` takes the child's origin away.
 #[cfg(feature = "livery")]
 #[test]
 fn a_sandboxed_frame_loses_its_origin_and_its_script_permission() {
@@ -2520,8 +2459,6 @@ fn a_sandboxed_frame_loses_its_origin_and_its_script_permission() {
     assert!(crate::frame_policy::forms_allowed(reports[0].sandbox));
 }
 
-/// A `loading="lazy"` frame is a real context that has not loaded, so it
-/// fires neither event.
 #[cfg(feature = "livery")]
 #[test]
 fn a_lazy_frame_is_a_context_that_has_not_loaded() {
@@ -2543,8 +2480,6 @@ fn a_lazy_frame_is_a_context_that_has_not_loaded() {
     );
 }
 
-/// Hit testing descends into a child context and answers with the node *and*
-/// the context that node belongs to.
 #[cfg(feature = "livery")]
 #[test]
 fn hit_testing_descends_into_the_child_context() {
@@ -2565,7 +2500,6 @@ fn hit_testing_descends_into_the_child_context() {
         context, child_context,
         "the point lands in the child browsing context, not the parent"
     );
-    // A point outside the frame stays in the top-level context.
     if let Some((outer, _)) = session.hit_test_frames(300.0, 200.0) {
         assert_eq!(outer, top);
     }
@@ -2586,11 +2520,6 @@ fn scene_rect_color_and_bounds(
     ))
 }
 
-/// Whether some layer in the scene is clipped to a `width` x `height` rect.
-///
-/// The paint-list translator lowers `PushClip` to a netrender **layer** with a
-/// `SceneClip::Rect`, not to a per-primitive `clip_rect`, so the frame's clip
-/// is proved by finding that layer.
 #[cfg(feature = "livery")]
 fn scene_has_layer_clip_of_size(scene: &Scene, width: f32, height: f32) -> bool {
     scene.ops.iter().any(|op| match op {
@@ -2612,14 +2541,6 @@ fn scene_translation(scene: &Scene, transform_id: u32) -> (f32, f32) {
         .map_or((0.0, 0.0), |transform| (transform.m[12], transform.m[13]))
 }
 
-// ── T3 host mutation seam ──────────────────────────────────────────────────
-//
-// The instrument under `design_docs/2026-09-12_css_3d_transforms_and_first_frame_plan.md`
-// T3: a Rust host changes the loaded document with no script engine present,
-// and the next frame shows it.
-
-/// One bounded document in the Bench B shape: a host-content viewport and a
-/// handful of ordinary controls, each control painting one solid rect.
 #[cfg(feature = "livery")]
 fn host_mutation_fixture() -> Box<dyn DocumentSession<Scene>> {
     let engine = LiverySessionEngine::new(NoFetch);
@@ -2651,8 +2572,6 @@ fn rect_count(scene: &Scene) -> usize {
         .count()
 }
 
-/// The host names the controls without having counted them, and gets them in
-/// document order.
 #[cfg(feature = "livery")]
 #[test]
 fn host_mutation_targets_are_listed_by_id_prefix_in_document_order() {
@@ -2665,8 +2584,6 @@ fn host_mutation_targets_are_listed_by_id_prefix_in_document_order() {
     assert!(session.element_ids_with_prefix("absent").is_empty());
 }
 
-/// An attribute change reaches the retained style plane and the next frame,
-/// with no script anywhere in the session.
 #[cfg(feature = "livery")]
 #[test]
 fn a_host_attribute_change_restyles_and_the_next_frame_shows_it() {
@@ -2727,7 +2644,6 @@ fn a_host_attribute_change_restyles_and_the_next_frame_shows_it() {
     );
 }
 
-/// Structure: an appended child paints, and removing it takes the paint away.
 #[cfg(feature = "livery")]
 #[test]
 fn a_host_append_paints_and_its_removal_repaints_without_it() {
@@ -2764,16 +2680,12 @@ fn a_host_append_paints_and_its_removal_repaints_without_it() {
         "removal repaints the document without the removed box"
     );
 
-    // A second removal has nothing to remove: a miss, not an error and not a
-    // silent success.
     let report = session
         .apply_host_mutations(&[HostMutation::new("ctl1", HostMutationOp::RemoveLastChild)])
         .expect("an empty removal is still a well-formed batch");
     assert_eq!((report.applied, report.missed), (0, 1));
 }
 
-/// Removing the target itself drops its box; inserting before a target adds one
-/// as its previous sibling. Both go through the engine's restyle path.
 #[cfg(feature = "livery")]
 #[test]
 fn a_host_remove_and_insert_before_restyle_and_repaint() {
@@ -2821,16 +2733,12 @@ fn a_host_remove_and_insert_before_restyle_and_repaint() {
         "the inserted box stays, the removed control's box goes"
     );
 
-    // The removed element is gone: a second remove misses on the unresolved id.
     let report = session
         .apply_host_mutations(&[HostMutation::new("ctl1", HostMutationOp::Remove)])
         .expect("a stale target is still a well-formed batch");
     assert_eq!((report.applied, report.missed), (0, 1));
 }
 
-/// A removal restyles what depended on the removed element: with an adjacent-
-/// sibling rule, removing the first box restyles the second. (Where nothing
-/// depends on it, the engine recomputes nothing and reports zero.)
 #[cfg(feature = "livery")]
 #[test]
 fn a_host_remove_restyles_the_siblings_that_depended_on_it() {
@@ -2860,8 +2768,6 @@ fn a_host_remove_restyles_the_siblings_that_depended_on_it() {
     );
 }
 
-/// Targets by node identity reach nodes with no `id`: text and comments can be
-/// set, inserted before and removed, and a stale or foreign identity is a miss.
 #[cfg(feature = "livery")]
 #[test]
 fn a_host_targets_text_and_comment_nodes_by_identity() {
@@ -2906,8 +2812,6 @@ fn a_host_targets_text_and_comment_nodes_by_identity() {
         "the new text shapes and paints differently"
     );
 
-    // A comment before the text, then a text node before the comment; both
-    // reached by identity, neither carrying an id.
     let report = session
         .apply_host_mutations(&[HostMutation::node(
             text,
@@ -2944,7 +2848,6 @@ fn a_host_targets_text_and_comment_nodes_by_identity() {
         .collect();
     assert_eq!(data, ["Say: ", "Hello, mod"]);
 
-    // Set-text on an element, a removed node and a foreign identity all miss.
     let report = session
         .apply_host_mutations(&[
             HostMutation::node(para, HostMutationOp::SetText { text: "x".to_owned() }),
@@ -2955,9 +2858,6 @@ fn a_host_targets_text_and_comment_nodes_by_identity() {
     assert_eq!((report.applied, report.missed), (0, 3));
 }
 
-/// MP5b (c) measurement: the DOM mutation count (`mutation_base` plus pending)
-/// a page-moved gate would read. Image loads, hover and focus are engine-side
-/// changes; this records whether each one advances it.
 #[cfg(feature = "livery")]
 #[test]
 fn engine_side_changes_do_not_advance_the_dom_mutation_count() {
@@ -3013,8 +2913,6 @@ fn engine_side_changes_do_not_advance_the_dom_mutation_count() {
         modifiers: SessionModifiers::default(),
     });
     let hover_scene = session.frame(320, 240);
-    // The Livery session wires no :hover state today, so hover also paints
-    // nothing new; the count claim below holds either way.
     let _ = (&hover_scene, &still);
     let hovered = count(session.as_ref());
     session.input(SessionInput::PointerMoved {
@@ -3064,8 +2962,6 @@ fn engine_side_changes_do_not_advance_the_dom_mutation_count() {
     }
 }
 
-/// Appending any node kind by identity or id: an element, a text node and a
-/// comment land last under their parent, and the element restyles and paints.
 #[cfg(feature = "livery")]
 #[test]
 fn a_host_appends_elements_text_and_comments() {
@@ -3138,8 +3034,6 @@ fn a_host_appends_elements_text_and_comments() {
     assert_eq!(texts, ["tail", "note"]);
 }
 
-/// An unresolved id is reported, not fatal: a sweep over a fixture whose ids
-/// run out must say so rather than fail the run.
 #[cfg(feature = "livery")]
 #[test]
 fn an_unresolved_host_mutation_target_is_reported_as_a_miss() {
@@ -3642,7 +3536,6 @@ fn scripted_child_validation_alert_on_vano() {
     check_scripted_child_validation_alert::<script_engine_nova::NovaEngine>();
 }
 
-// TASK5 DRAFT NATIVE FIXTURES BEGIN. Missing seams have absence-only adapters.
 #[cfg(feature = "livery")]
 #[derive(Clone, Debug)]
 struct T5NativeEncoded { request: genet_host_api::ResourceRequest, target: String }
@@ -3994,10 +3887,8 @@ fn phase_c_t5_native_initial_redirect_current_address() {
     assert_eq!(livery(&mut s).address(),"https://forms.test/final/index.html#done");
     assert_eq!(t5_address_absent(&*s),Some("https://forms.test/final/index.html#done".into()));
 }
-// TASK5 DRAFT NATIVE FIXTURES END.
 
 
-// TASK5 DRAFT SCRIPTED FIXTURES BEGIN. All key/pointer effects use actual session input.
 #[cfg(feature="scripted")]
 #[derive(Clone)]
 struct T5ScriptFetch {
@@ -4035,7 +3926,6 @@ fn t5_script_eval<E:script_engine_api::ScriptEngine+'static>(s:&mut Box<dyn Docu
 }
 #[cfg(feature="scripted")]
 fn t5_script_drain(s:&mut dyn DocumentSession<Scene>) {
-    // Bounded real pumps, not synthetic queued navigation or state installation.
     for n in 0..8 {s.pump(n as f64);s.frame(480,480);}
 }
 #[cfg(feature="scripted")]
@@ -4065,7 +3955,6 @@ fn t5_script_key(s:&mut dyn DocumentSession<Scene>,state:SessionButtonState,modi
 }
 #[cfg(feature="scripted")]
 fn t5_script_focus<E:script_engine_api::ScriptEngine+'static>(s:&mut Box<dyn DocumentSession<Scene>>) {
-    // Host focus path, not authored input.focus() substituting for native integration.
     s.input(document_session_api::SessionInput::Focus(true));
     s.input(document_session_api::SessionInput::FocusMove(SessionFocusDirection::Forward));
     t5_script_eval::<E>(s,"if(document.activeElement!==document.getElementById('q'))throw Error('host focus route missing');");
@@ -4155,7 +4044,6 @@ fn t5_scripted_top_form_named_child_post<E:script_engine_api::ScriptEngine+'stat
     let (mut s,fetch)=t5_script_session::<E>(T5_CHILD_FORM);t5_script_click::<E>(&mut s,"b",[6.0,6.0]);t5_script_drain(&mut *s);
     t5_script_post(&fetch,b"q=parent");t5_script_eval::<E>(&mut s,"if(held!==document.getElementById('child').contentWindow||held.document.body.textContent.indexOf('FINAL')<0||document.body.textContent.indexOf('TOP OLD')<0)throw Error('actual child replacement and parent preservation');");
     assert_eq!(t5_address_absent(&*s),Some("https://forms.test/source#initiator".into()));
-    // The click was in the top form. This makes no claim of child-frame physical hit mapping.
 }
 #[cfg(feature="scripted")]
 fn t5_scripted_child_target_removed_before_task<E:script_engine_api::ScriptEngine+'static>() {
@@ -4205,7 +4093,6 @@ fn t5_shared_input_actions(s:&mut dyn DocumentSession<Scene>) {
     assert_eq!(s.input(document_session_api::SessionInput::KeyboardText("界".into())).effect,SessionEffect::Handled);
     assert_eq!(s.input(document_session_api::SessionInput::Ime(document_session_api::SessionIme::Enabled)).effect,SessionEffect::Handled);
     assert_eq!(s.input(document_session_api::SessionInput::Ime(document_session_api::SessionIme::Preedit{text:"仮".into(),selection:None})).effect,SessionEffect::Handled);
-    // Winit can deliver a character key and an IME commit for one gesture.
     t5_key(s,SessionKey::Character("字".into()),SessionButtonState::Pressed,Default::default(),false);
     assert_eq!(s.input(document_session_api::SessionInput::Ime(document_session_api::SessionIme::Commit("字".into()))).effect,SessionEffect::Handled);
 }
@@ -4287,8 +4174,6 @@ fn t5_scripted_initial_redirect_current_address<E:script_engine_api::ScriptEngin
 #[cfg(feature="scripted")]
 fn t5_scripted_top_form_current_address_clip_links<E:script_engine_api::ScriptEngine+'static>() {
     let (mut s,mut fetch)=t5_script_session::<E>("<form action='/send' method='post'><button id='b'>send</button></form><p>OLD</p>");
-    // A response base differs from its visible URL. Engine retains this fetcher clone.
-    // Set through a fresh actual factory rather than mutate an unused clone.
     fetch.final_body="<base href='https://assets.test/root/'><p>FINAL</p><a href='next'>next</a>".into();
     let engine=ScriptedSessionEngine::<E,_>::new("chosen.scripted.fixture",fetch.clone());
     s=engine.spawn(&SessionSpawnRequest::new("https://forms.test/source#initiator").with_body(&fetch.initial).with_viewport(480,480)).unwrap();
@@ -4301,11 +4186,9 @@ fn t5_scripted_top_form_current_address_clip_links<E:script_engine_api::ScriptEn
 #[cfg(feature="scripted")]
 fn t5_scripted_form_fragment_current_address<E:script_engine_api::ScriptEngine+'static>() {
     let (mut s,fetch)=t5_script_session::<E>("<form id='f' action='#done'><button id='b'>send</button></form><p id='done'>SAME DOCUMENT</p>");
-    // GET serialization gives ? before #. Use a real POST target to keep the exact fragment address.
     t5_script_eval::<E>(&mut s,"document.getElementById('f').method='post'");
     t5_script_click::<E>(&mut s,"b",[6.0,6.0]);t5_script_drain(&mut *s);
     let requests=fetch.requests.lock().unwrap();assert_eq!(requests.len(),1);assert_eq!(requests[0].url,"https://forms.test/source#done");assert_eq!(requests[0].method,"POST");drop(requests);
-    // Supplied final URL has no fragment; native response contract inherits #done.
     assert_eq!(t5_address_absent(&*s),Some("https://forms.test/final/index.html#done".into()));
     assert_eq!(s.clip().unwrap().source_url,"https://forms.test/final/index.html#done");
 }
@@ -4318,8 +4201,6 @@ fn t5_scripted_about_visible_address_not_fallback<E:script_engine_api::ScriptEng
     assert_eq!(s.links()[0].url,"https://assets.test/root/next");assert_eq!(t5_address_absent(&*s),Some("about:blank".into()));
     let clip=s.clip().unwrap();assert_eq!(clip.source_url,"about:blank");assert_eq!(clip.links,["https://assets.test/root/next"]);
 }
-// F12: subresources of a document installed by a top-level submission resolve
-// against that document's own URL, not the initiating document's.
 #[cfg(feature="scripted")]
 #[derive(Clone)]
 struct T5SubresourceFetch { inner:T5ScriptFetch, seen:std::sync::Arc<std::sync::Mutex<Vec<String>>> }
@@ -4359,7 +4240,6 @@ fn t5_scripted_redirected_subresource_base<E:script_engine_api::ScriptEngine+'st
     assert!(scene.ops.iter().any(|op|matches!(op,netrender::SceneOp::GlyphRun(run) if run.color==[11.0/255.0,22.0/255.0,33.0/255.0,1.0])),
         "the installed document's own stylesheet styles its text");
 }
-// Both-engine wrappers are generated as literal Rust test functions below.
 
 #[cfg(feature="scripted")]
 #[test]
@@ -4525,9 +4405,6 @@ fn boa_phase_c_t5_scripted_about_visible_address_not_fallback() {t5_scripted_abo
 #[test]
 fn nova_phase_c_t5_scripted_about_visible_address_not_fallback() {t5_scripted_about_visible_address_not_fallback::<script_engine_nova::NovaEngine>();}
 
-// TASK5 DRAFT SCRIPTED FIXTURES END.
-
-// TASK5 F2 INDEPENDENT NATIVE DECLINE FIXTURES BEGIN.
 #[cfg(feature = "livery")]
 #[test]
 fn phase_c_f2_native_child_target_explicit_decline_intent() {
@@ -4551,7 +4428,6 @@ fn phase_c_f2_native_blank_target_explicit_decline_intent() {
     assert_eq!(legacy.method, SessionFormMethod::Post);
     assert_eq!(legacy.fields, [("q".into(), "ok".into()), ("go".into(), "yes".into())]);
 }
-// TASK5 F2 INDEPENDENT NATIVE DECLINE FIXTURES END.
 
 #[cfg(feature = "livery")]
 #[test]
@@ -4598,8 +4474,6 @@ fn phase_c_review_native_invalid_submission_feedback() {
     }
 }
 
-/// Drag across `selected`, read it back for Copy, then click `collapse` once
-/// and expect nothing selected; repeat inside the textarea for its own range.
 fn selected_text_follows_document_and_control_selection(engine: &dyn SessionEngine<Scene>) {
     let request = SessionSpawnRequest::new("https://example.test/copy")
         .with_body(

@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Decode a finite, topologically ordered SVG snapshot. Validate every
-//! reference, even in dead branches, before replacing the drawing state.
 use super::{Filter, ImageSource, Reader};
 use crate::filter::svg::{Node, Op, Region, Svg};
 use netrender::vello_backends::surface::graph::*;

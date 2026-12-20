@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Resolved canvas filters. The JS state retains the original text or
-//! CanvasFilter identity. Only the effective operation travels with draws.
-
 use std::sync::Arc;
 
 pub(crate) mod extent;
@@ -41,7 +35,6 @@ pub enum Filter {
     },
 }
 
-/// CSS syntax stays ordered until document references have resolved.
 pub enum CssStep {
     Effect(Filter),
     Reference(String),
@@ -64,8 +57,6 @@ impl Filter {
         )
     }
 
-    /// Invalid CSS leaves the old value intact. Validate even unsupported
-    /// lists in full, but never render just a prefix of a filter graph.
     pub fn parse(text: &str, font: FontBase) -> Option<Self> {
         let mut effects = vec![];
         for step in Self::css_steps(text, font, None)? {
@@ -77,8 +68,6 @@ impl Filter {
         Some(Self::chain(effects))
     }
 
-    /// The DOM binding resolves references. Offscreen workers without a
-    /// document cannot resolve them; never apply a prefix of a broken list.
     pub fn css_steps(
         text: &str,
         font: FontBase,

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn insert_nested_row(dom: &mut ScriptedDom, index: usize, before: Option<NodeId>) {
@@ -42,7 +36,6 @@ fn nested_positioned_descendants_follow_their_ancestors_in_both_directions() {
             insert_nested_row(dom, entering, before);
         });
         assert_eq!(session.work.splice_refusal, None);
-        // The three cells and the two added descendants each need placement.
         assert!((5..=BOXES_PER_ROW + 2).contains(&session.work.positioned_box_visits));
 
         let outer = by_id(&session.dom, "outer");

@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-// Memory64 validation module: `(module (memory i64 1))`. Capability detection is
-// deliberately binary validation, never browser-name or user-agent detection.
 export const MEMORY64_PROBE = new Uint8Array([
   0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
   0x05, 0x03, 0x01, 0x04, 0x01,
@@ -47,9 +39,6 @@ function initializeCandidate({ WorkerCtor, bootstrapUrl, artifact, initial, time
   });
 }
 
-/// Start the preferred backend. A wasm64 validation success only admits Nova to
-/// the attempt list; any Nova worker/glue/instantiation failure retries the same
-/// initialization input on Boa.
 export async function startScriptedWorker({
   artifacts,
   initial,

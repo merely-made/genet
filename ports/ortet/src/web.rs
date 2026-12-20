@@ -1,18 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The raw `wasm32` Ortet host.
-//!
-//! [`start`] receives a real browser canvas, boots the target-neutral
-//! `RenderCore`, and connects DOM input to the same retained Livery session
-//! path that the native host uses. It intentionally has no winit, AccessKit,
-//! Cambium, or Mere dependency: browser ownership stops at the canvas and DOM
-//! events. Fetches in an older navigation are ignored when a newer generation
-//! wins; aborting their browser requests is a separate follow-up.
-
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -46,9 +31,6 @@ mod mount;
 mod recovery;
 pub use mount::OrtetMount;
 
-/// Browser-host bounds for one navigation. The remote fetch policy is the
-/// same host contract the native transport consumes. Aggregate byte and
-/// resource counts belong to this browser document preparation path.
 #[wasm_bindgen]
 #[derive(Clone)]
 pub struct BrowserResourceLimits {
@@ -75,9 +57,6 @@ impl Default for BrowserResourceLimits {
 
 impl BrowserResourceLimits {
     fn validate(&self) -> Result<(), JsValue> {
-        // Fetch's followed redirects expose only the final response. The
-        // browser's fixed redirect limit is 20; a different host cap cannot
-        // be counted or enforced through this API.
         if self.policy.max_redirects != ResourceFetchPolicy::default().max_redirects {
             return Err(JsValue::from_str("browser fetch cannot enforce a custom redirect limit"));
         }
@@ -103,8 +82,6 @@ impl BrowserResourceLimits {
         }
     }
 
-    /// Configure the same remote-request policy used by the native host.
-    /// The browser owns redirect following and supports only its fixed cap.
     pub fn set_fetch_policy(&mut self, max_redirects: u32, max_concurrent_fetches: u32,
         timeout_ms: u32) -> Result<(), JsValue> {
         let mut policy = self.policy;
@@ -118,15 +95,11 @@ impl BrowserResourceLimits {
     }
 }
 
-/// Mount Ortet on `canvas` and open `address`. Browser fetch and asynchronous
-/// scheduling remain in this host; the document engine receives only immutable
-/// response snapshots through its existing synchronous resource seam.
 #[wasm_bindgen]
 pub async fn start(canvas: HtmlCanvasElement, address: String) -> Result<OrtetMount, JsValue> {
     start_with_limits(canvas, address, BrowserResourceLimits::default()).await
 }
 
-/// Mount Ortet with host-selected acquisition bounds.
 #[wasm_bindgen]
 pub async fn start_with_limits(
     canvas: HtmlCanvasElement,
@@ -295,8 +268,6 @@ impl WebOrtet {
                         web_sys::console::warn_1(&JsValue::from_str("[ortet] encoded submission unavailable"));
                     },
                 }
-                // Focus changes can retire the old hit-test layout. Keep the
-                // source interactive while its navigation is still pending.
                 self.render();
             },
             SessionEffect::Handled | SessionEffect::Cancelled => self.render(),
@@ -359,10 +330,6 @@ fn emit_frame_fixture_event(canvas: &HtmlCanvasElement, name: &str) {
     }
 }
 
-/// A queued redraw does not borrow the host across an await. The checked
-/// frame admission covers retained scene production, rasterization, surface
-/// composition, and the actual GPU completion ledger. Presentation follows
-/// only after acceptance on the original Core and deadline.
 async fn run_render_queue(host: Weak<RefCell<WebOrtet>>) {
     loop {
         let Some(owner) = host.upgrade() else { return; };
@@ -474,8 +441,6 @@ async fn run_render_queue(host: Weak<RefCell<WebOrtet>>) {
                 return;
             },
             BrowserRenderAttempt::Pending { pending, surface_frame, core, size_generation, render_revision, outdated } => {
-                // The fixture queues a real resize event here, after submission
-                // and outside the host borrow, before the completion wait.
                 #[cfg(feature = "browser-frame-fixture")]
                 if surface_frame.is_some() {
                     if let Some(owner) = host.upgrade() {
@@ -609,8 +574,6 @@ async fn load_session_request(address: &str, width: u32, height: u32,
         return Err(JsValue::from_str("browser resource count limit exceeded"));
     }
     let source_response = fetch_browser_request(address, outbound, &limits, &mut total_bytes).await?;
-    // A held source may finish after a newer navigation has already won.
-    // Refuse it before preparing or fetching any of its dependencies.
     check_current()?;
     let navigation_address = redirected_navigation_address(address, &source_response.final_url);
     let mut staged =
@@ -656,8 +619,6 @@ async fn fetch_browser_response(
     fetch_browser_request(url, None, limits, total_bytes).await
 }
 
-/// Translate a native navigation into the browser's supported source-fetch lane.
-/// The neutral record retains native intent and the raw source URL for eligibility.
 fn browser_request(request: &SessionDocumentRequest, signal: Option<&AbortSignal>) -> Result<web_sys::Request, JsValue> {
     let window = web_sys::window().ok_or_else(|| JsValue::from_str("browser window unavailable"))?;
     let outer_origin = window.location().origin()?;
@@ -695,7 +656,6 @@ fn browser_request(request: &SessionDocumentRequest, signal: Option<&AbortSignal
     }
     let headers = web_sys::Headers::new()?;
     for (name, value) in &request.headers {
-        // Fetch silently strips forbidden headers: decline fields this lane cannot forward.
         if !name.eq_ignore_ascii_case("content-type") {
             return Err(JsValue::from_str("unsupported browser form header"));
         }
@@ -719,8 +679,6 @@ impl Drop for BrowserFetchPermit {
     }
 }
 
-/// One elapsed deadline includes admission, response headers and every body
-/// read. Aborting the request also stops a pending browser stream read.
 struct BrowserFetchDeadline {
     window: web_sys::Window,
     controller: AbortController,
@@ -859,16 +817,12 @@ fn is_remote_http(address: &str) -> bool {
     })
 }
 
-/// Keep an explicitly requested fragment while replacing the transport base
-/// with the redirect-final document identity.
 fn redirected_navigation_address(requested: &str, final_url: &str) -> String {
     if final_url.contains('#') { return final_url.to_owned(); }
     requested.split_once('#').map_or_else(|| final_url.to_owned(),
         |(_, fragment)| format!("{final_url}#{fragment}"))
 }
 
-/// Browser-only receipt hook. It calls the same fetch function as document
-/// preparation, while allowing concurrent requests before a renderer starts.
 #[cfg(feature = "browser-fetch-fixture")]
 #[wasm_bindgen]
 pub struct BrowserFetchFixture {
@@ -893,8 +847,6 @@ impl BrowserFetchFixture {
         })
     }
 
-    /// Exercise a queued request's own deadline while another request holds
-    /// the same admission pool. This override is confined to receipt builds.
     pub fn fetch_with_timeout(&self, url: String, timeout_ms: u32) -> js_sys::Promise {
         let mut limits = self.limits.clone();
         limits.policy.timeout = std::time::Duration::from_millis(timeout_ms as u64);
@@ -906,9 +858,6 @@ impl BrowserFetchFixture {
     }
 }
 
-/// Real-WebGPU lifecycle probe used by `tests/web/checked_frame.html`.
-/// Its own shared Core keeps the destructive loss case away from the visible
-/// Ortet canvas while exercising the same lease and completion implementation.
 #[cfg(feature = "browser-frame-fixture")]
 fn submit_probe_frame(
     submission: &mut BrowserFrameSubmission,
@@ -993,7 +942,7 @@ pub async fn probe_browser_frame_contract(
         .ok_or_else(|| JsValue::from_str("drop frame did not acquire"))?;
     if !drop_called.get() { return Err(JsValue::from_str("dropped frame submission did not run")); }
     let pending = dropped.seal().map_err(|error| JsValue::from_str(&format!("drop seal: {error}")))?;
-    drop(dropped_frame); // Submitted but deliberately never presented.
+    drop(dropped_frame);
     drop(pending);
     if !matches!(core.try_begin_browser_frame(), Err(BrowserFrameStartError::Busy)) {
         return Err(JsValue::from_str("dropped pending frame released its Core before completion"));
@@ -1021,8 +970,6 @@ pub async fn probe_browser_frame_contract(
     presented_b += 1;
     drop(accepted);
 
-    // The page reads actual A/B canvas pixels before the destructive loss
-    // case can clear those browser surfaces. Its Promise must settle first.
     let proof = witness.call0(&JsValue::NULL)?;
     JsFuture::from(proof.dyn_into::<js_sys::Promise>()?).await?;
 
@@ -1051,8 +998,6 @@ pub async fn probe_browser_frame_contract(
     if core.device_failure().is_none() {
         return Err(JsValue::from_str("actual device-loss callback did not arrive"));
     }
-    // Both facts now hold. Loss must win even though the original clock has
-    // expired and cancellation has already retired the admission.
     gloo_timers::future::TimeoutFuture::new(5100).await;
     let lost_called = Cell::new(false);
     if !matches!(submit_probe_frame(&mut lost, &core, &surface_b, 0xb, blue, &lost_called), Err(RasterizeFailure::DeviceLost(_)))
@@ -1113,8 +1058,6 @@ fn install_dom_events(host: &Rc<RefCell<WebOrtet>>) -> Result<mount::Listeners, 
             let Some(event) = event.dyn_ref::<PointerEvent>() else {
                 return;
             };
-            // Focusing synchronously invokes our focus listener, which needs
-            // a mutable host borrow of its own.
             let canvas = { host.borrow().canvas.clone() };
             let _ = canvas.focus();
             {

@@ -1,8 +1,3 @@
-//! WebRTC web objects over a per-realm, host-supplied peer factory.
-//!
-//! The host protocol carries JSON descriptions of standard RTC operations and
-//! observations. It carries no VM values, socket types or application admission.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -10,70 +5,39 @@ use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
 use crate::{HostState, Runtime};
 
-/// A browser-visible host failure. Messages must not contain credentials/SDP.
 #[derive(Debug)]
 pub struct WebRtcError {
-    /// Standard JavaScript/DOM exception name.
     pub name: &'static str,
-    /// Public diagnostic without private transport material.
     pub message: String,
 }
 
-/// Standard operations accepted by a host peer, independently of a JS engine.
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WebRtcOperation {
-    /// Create an SDP offer.
     CreateOffer,
-    /// Create an SDP answer.
     CreateAnswer,
-    /// Apply or implicitly create the local SDP.
     SetLocalDescription,
-    /// Apply remote SDP.
     SetRemoteDescription,
-    /// Add a remote candidate or its end-of-gathering marker.
     AddIceCandidate,
-    /// Request an ICE restart.
     RestartIce,
-    /// Read the selected configuration.
     GetConfiguration,
-    /// Update configuration.
     SetConfiguration,
-    /// Create a data channel.
     CreateDataChannel,
-    /// Send a channel message.
     Send,
-    /// Close a channel.
     CloseDataChannel,
-    /// Update the low-water threshold.
     BufferedAmountLowThreshold,
-    /// Obtain connection stats.
     GetStats,
-    /// Read current observable state without performing network I/O.
     Snapshot,
-    /// Close this connection.
     Close,
 }
 
-/// One native peer owned by one document realm.
 pub trait WebRtcPeer {
-    /// Execute an operation. Payload and reply are JSON values; replies contain
-    /// `value`, `state` with a monotonic `revision`, and optional `events`.
-    /// SDP signaling events in `events` run before the operation promise settles;
-    /// other observations arrive through `poll`. The host retains network policy
-    /// and resource limits.
     fn call(&self, operation: WebRtcOperation, payload: &str) -> Result<String, WebRtcError>;
-    /// Poll at most `budget` host turns. Returned JSON observations are delivered
-    /// as realm tasks with a microtask checkpoint after each task.
     fn poll(&self, budget: usize) -> Vec<String>;
-    /// Host-selected delay until the next network poll or protocol deadline.
     fn wake_delay(&self) -> std::time::Duration;
 }
 
-/// Creates independent peer resources; a factory may be shared by child realms.
 pub trait WebRtcFactory {
-    /// Construct a peer from normalized RTCConfiguration JSON. Dropping the
-    /// returned peer must release its native resources without a VM finalizer.
     fn create(&self, configuration: &str) -> Result<Rc<dyn WebRtcPeer>, WebRtcError>;
 }
 
@@ -189,15 +153,12 @@ pub(crate) fn install<E: ScriptEngine>(
     Ok(())
 }
 
-/// Revoke a discarded document even when another realm retains its global.
 pub(crate) fn revoke(host: &crate::SharedHost) {
     let mut host = host.borrow_mut();
     host.webrtc_peers.clear();
     host.webrtc_factory = None;
 }
 
-/// Close retained wrappers before the outgoing host cell and its Encoding
-/// handles are replaced. The private hook runs no authored event listeners.
 pub(crate) fn discard_from_call<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     agent: &Rc<RefCell<crate::AgentState>>,
@@ -214,13 +175,10 @@ pub(crate) fn discard_from_call<E: ScriptEngine>(
 }
 
 impl<E: ScriptEngine> Runtime<E> {
-    /// Install the document's peer factory. Children inherit the factory, while
-    /// connection handles and native peers remain owned by each realm's host.
     pub fn set_webrtc_factory(&mut self, factory: Rc<dyn WebRtcFactory>) {
         self.host().borrow_mut().webrtc_factory = Some(factory);
     }
 
-    /// Poll native peers and deliver bounded observations in their owning realm.
     pub fn pump_webrtc(&mut self, budget: usize) -> usize {
         let peers: Vec<_> = self
             .agent
@@ -265,7 +223,6 @@ impl<E: ScriptEngine> Runtime<E> {
         delivered
     }
 
-    /// Native peers still owned by active document realms.
     pub fn pending_webrtc(&self) -> usize {
         self.agent
             .borrow()
@@ -275,7 +232,6 @@ impl<E: ScriptEngine> Runtime<E> {
             .sum()
     }
 
-    /// Earliest host-selected RTC wakeup across active document realms, in ms.
     pub fn next_webrtc_delay(&self) -> Option<f64> {
         self.agent
             .borrow()

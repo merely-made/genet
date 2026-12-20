@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Absolute WPT conformance accounting.
-//!
-//! This is deliberately separate from any engine-versus-engine differential.
-//! It joins exact per-test result files to the authoritative WPT manifest, so
-//! tests that did not run remain visible instead of disappearing from a pass
-//! count.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -53,8 +40,6 @@ pub struct SubtestSummary {
     pub observed_files_without_counts: usize,
 }
 
-/// Alternative outcomes from Genet's captured images, independent of canonical
-/// status and of reference capability verification. Older receipts omit these.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 pub struct ReftestDiagnostics {
     pub references: usize,
@@ -79,9 +64,6 @@ pub struct LaneSummary {
     pub observed_tests: usize,
     pub missing_hostable_tests: usize,
     pub statuses: StatusCounts,
-    /// Pixel passes whose result metadata says the reference comparison does
-    /// not verify the capability under test. Kept inside `statuses.pass` for
-    /// result-format compatibility and subtracted for capability credit.
     #[serde(default)]
     pub reference_unverified_passes: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -254,7 +236,6 @@ pub fn build_report(
         version: REPORT_VERSION,
         subset: inputs.subset.trim_matches('/').to_string(),
         testharness_cssom: inputs.renderer.to_string(),
-        // Livery owns CSSOM and computed style; Buckram lays out from it.
         testharness_geometry: "buckram".to_string(),
         reftest_renderer: inputs.renderer.to_string(),
         testharness_engine: inputs.testharness_engine.to_string(),
@@ -643,7 +624,6 @@ fn normalize_url(url: &str) -> String {
 pub fn sha256_file(path: &Path) -> Result<String, String> {
     let bytes =
         fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    // sha2 0.11 digests have no `LowerHex`; same lowercase hex, byte by byte.
     Ok(Sha256::digest(bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))

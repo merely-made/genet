@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use document_session_api::session_engine::HostTarget;
@@ -119,7 +113,6 @@ impl<E: ScriptEngine> ScriptedDocumentSession<E> {
         Ok(key)
     }
 
-    /// Resolve updated source declarations with the document owner's grants.
     pub fn set_authored_callback_resolver(
         &mut self,
         resolver: impl FnMut(NodeId, &BindingAttribute) -> Option<AuthoredScriptedCallback> + 'static,

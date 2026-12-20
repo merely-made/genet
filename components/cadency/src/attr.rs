@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Attribute selectors.
-
-/// How two strings compare.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CaseSensitivity {
     CaseSensitive,
@@ -32,12 +23,9 @@ impl CaseSensitivity {
     }
 }
 
-/// The namespace an attribute selector asks for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NamespaceConstraint<'a> {
-    /// `[*|attr]`.
     Any,
-    /// `[attr]` and `[|attr]` ask for the empty namespace.
     Specific(&'a str),
 }
 
@@ -51,7 +39,6 @@ pub enum AttrOperator {
     Suffix,
 }
 
-/// What an attribute selector asks of a value, resolved for one element.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AttrOperation<'a> {
     Exists,
@@ -63,7 +50,6 @@ pub enum AttrOperation<'a> {
 }
 
 impl AttrOperation<'_> {
-    /// Evaluate against one attribute value of the element.
     pub fn eval_str(&self, attribute: &str) -> bool {
         let Self::WithValue {
             operator,
@@ -105,28 +91,21 @@ impl AttrOperation<'_> {
     }
 }
 
-/// Case rule as written, before the element is known.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ParsedCase {
     Sensitive,
     Insensitive,
-    /// One of HTML's legacy enumerated attributes: insensitive on an HTML
-    /// element in an HTML document, sensitive elsewhere.
     InsensitiveInHtml,
 }
 
-/// A parsed attribute selector.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Attribute {
-    /// `true` for `[*|attr]`.
     pub(crate) any_namespace: bool,
     pub(crate) name: Box<str>,
     pub(crate) name_lower: Box<str>,
     pub(crate) operation: Option<(AttrOperator, ParsedCase, Box<str>)>,
 }
 
-/// HTML's list of attributes whose values match ASCII case-insensitively.
-/// <https://html.spec.whatwg.org/multipage/semantics-other.html#case-sensitivity-of-selectors>
 pub(crate) const HTML_CASE_INSENSITIVE_ATTRIBUTES: &[&str] = &[
     "accept",
     "accept-charset",

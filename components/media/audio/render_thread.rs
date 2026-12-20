@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::sync::mpsc::{Receiver, Sender};
 
 use servo_media_streams::{MediaSocket, MediaStreamId};
@@ -140,9 +136,6 @@ pub struct AudioRenderThread {
 }
 
 impl AudioRenderThread {
-    /// Initializes the AudioRenderThread object
-    ///
-    /// You must call .event_loop() on this to run it!
     fn prepare_thread<B: AudioBackend>(
         sender: Sender<AudioRenderThreadMsg>,
         sample_rate: f32,
@@ -173,9 +166,6 @@ impl AudioRenderThread {
         })
     }
 
-    /// Start the audio render thread
-    ///
-    /// In case something fails, it will instead start a thread with a dummy backend
     pub fn start<B: AudioBackend>(
         event_queue: Receiver<AudioRenderThreadMsg>,
         sender: Sender<AudioRenderThreadMsg>,
@@ -307,8 +297,6 @@ impl AudioRenderThread {
                     context.graph.node_mut(id).message(msg, sample_rate)
                 },
                 AudioRenderThreadMsg::SinkNeedData => {
-                    // Do nothing. This will simply unblock the thread so we
-                    // can restart the non-blocking event loop.
                 },
                 AudioRenderThreadMsg::DisconnectAllFrom(id) => {
                     context.graph.disconnect_all_from(id)
@@ -339,17 +327,10 @@ impl AudioRenderThread {
 
         loop {
             if self.sink.has_enough_data() || self.state == ProcessingState::Suspended {
-                // If we are not processing audio or
-                // if we have already pushed enough data into the audio sink
-                // we wait for messages coming from the control thread or
-                // the audio sink. The audio sink will notify whenever it
-                // needs more data.
                 if event_queue.recv().is_ok_and(|msg| handle_msg(self, msg)) {
                     break;
                 }
             } else {
-                // If we have not pushed enough data into the audio sink yet,
-                // we process the control message queue
                 if event_queue
                     .try_recv()
                     .is_ok_and(|msg| handle_msg(self, msg))
@@ -358,15 +339,11 @@ impl AudioRenderThread {
                 }
 
                 if self.state == ProcessingState::Suspended {
-                    // Bail out if we just suspended processing.
                     continue;
                 }
 
-                // push into the audio sink the result of processing a
-                // render quantum.
                 let data = self.process();
                 if self.sink.push_data(data).is_ok() {
-                    // increment current frame by the render quantum size.
                     self.current_frame += FRAMES_PER_BLOCK;
                     self.current_time = self.current_frame / self.sample_rate as f64;
                 } else {

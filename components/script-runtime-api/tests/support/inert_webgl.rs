@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! A context with resource identity for DOM and lifetime tests that need no GPU.
-
 use script_runtime_api::{WebGlFactory, WebGlHandler};
 use webgl_api::{Command, ContextRequest, ObjectId, Reply};
 

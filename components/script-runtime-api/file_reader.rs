@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! File API reading: the runtime owns the read task and the immutable Blob
-//! slots. Encode the snapshot here rather than looping over bytes in script.
-
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use encoding_rs::{Encoding, UTF_8};
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
@@ -22,8 +16,6 @@ impl<E: ScriptEngine> NativeFn<E> for Package {
                 let label = cx.value_to_string(&encoding)?;
                 let charset = cx.arg(3);
                 let charset = cx.value_to_string(&charset)?;
-                // File API "package data": explicit label, then the blob's
-                // MIME charset, then UTF-8. A BOM overrides all three.
                 let fallback = Encoding::for_label(label.as_bytes())
                     .or_else(|| Encoding::for_label(charset.as_bytes()))
                     .unwrap_or(UTF_8);

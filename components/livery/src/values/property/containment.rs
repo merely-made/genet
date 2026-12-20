@@ -1,18 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Containment values: the `contain` keyword set, intrinsic sizing under
-//! containment, and container names.
-
 use super::*;
 
-/// The computed containment types activated by `contain`.
-///
-/// `strict` and `content` are normalized to their computed keyword sets, and
-/// the component-keyword form serializes in grammar order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Contain(u8);
 
@@ -27,7 +14,6 @@ impl Contain {
     pub const CONTENT: Self = Self(Self::LAYOUT | Self::STYLE | Self::PAINT);
     pub const STRICT: Self = Self(Self::SIZE | Self::LAYOUT | Self::STYLE | Self::PAINT);
 
-    /// Whether this value activates at least one containment type.
     pub const fn is_active(self) -> bool {
         self.0 != 0
     }
@@ -128,8 +114,6 @@ impl fmt::Display for Contain {
     }
 }
 
-/// The bounded physical substitute-size pair consumed by positioned size
-/// containment. CSS's remembered-size `auto` form remains outside this lane.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ContainIntrinsicSize {
     None,
@@ -192,8 +176,6 @@ impl fmt::Display for ContainIntrinsicSize {
     }
 }
 
-/// Names by which descendant `@container` rules can select this query
-/// container.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ContainerName {
     None,
@@ -268,7 +250,6 @@ impl fmt::Display for ContainerName {
 }
 
 keyword_value! {
-    /// Inline base direction used by logical layout and bidi.
     pub enum Direction {
         Ltr => "ltr",
         Rtl => "rtl",
@@ -276,7 +257,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// Block-flow direction used to map logical viewport and container axes.
     pub enum WritingMode {
         HorizontalTb => "horizontal-tb",
         VerticalRl => "vertical-rl",
@@ -293,7 +273,6 @@ impl WritingMode {
 }
 
 keyword_value! {
-    /// Whether a box participates in hit testing and event dispatch.
     pub enum PointerEvents {
         Auto => "auto",
         None => "none",
@@ -301,7 +280,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// Visibility state. Hidden boxes retain layout space but are not painted.
     pub enum Visibility {
         Visible => "visible",
         Hidden => "hidden",
@@ -310,7 +288,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// Inline-axis text alignment keywords used by Parley.
     pub enum TextAlign {
         Start => "start",
         End => "end",
@@ -323,7 +300,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// `text-align-last` keywords.
     pub enum TextAlignLast {
         Auto => "auto",
         Start => "start",
@@ -336,7 +312,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// `text-justify` keywords.
     pub enum TextJustify {
         Auto => "auto",
         None => "none",
@@ -347,7 +322,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// `overflow-wrap` keywords.
     pub enum OverflowWrap {
         Normal => "normal",
         BreakWord => "break-word",
@@ -356,7 +330,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// `word-break` keywords.
     pub enum WordBreak {
         Normal => "normal",
         KeepAll => "keep-all",
@@ -366,7 +339,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// `line-break` keywords.
     pub enum LineBreak {
         Auto => "auto",
         Loose => "loose",
@@ -377,7 +349,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// `hyphens` keywords.
     pub enum Hyphens {
         None => "none",
         Manual => "manual",
@@ -386,7 +357,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// The case-mapping component of `text-transform`.
     pub enum TextTransformCase {
         None => "none",
         Capitalize => "capitalize",

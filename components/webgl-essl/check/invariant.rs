@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::HashMap;
 
 use super::{ShaderStage, SymbolKind, TypeChecker, TypeDiagnostic, TypeDiagnosticKind};
@@ -51,7 +48,6 @@ impl TypeChecker {
         }
     }
 
-    /// Only references to the actual interface count, not local shadowing.
     pub(super) fn check_invariant_use(&mut self, name: &str, kind: SymbolKind, reference: Span) {
         if self.invariants.is_empty() || !matches!(kind, SymbolKind::Global | SymbolKind::Builtin) {
             return;
@@ -80,8 +76,6 @@ impl TypeChecker {
 }
 
 impl TranslationUnit {
-    /// ESSL 1.00 §4.6.4 requires agreement for shared varying declarations.
-    /// ESSL 3.00 only qualifies outputs, so there is no matching input flag.
     pub(crate) fn check_invariant_link(&self, fragment: &Self) -> Result<(), String> {
         if self.effective_version() != 100
             || (!self.invariant_all && self.invariants.is_empty() && fragment.invariants.is_empty())

@@ -1,21 +1,7 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Built-in function registry and the [`Signature`] vocabulary the
-//! typecheck visitor uses for callable lookup.
-//!
-//! Sourced from the ESSL 1.00 spec §8 (built-in functions). Vector
-//! relational built-ins (§8.6: `lessThan`, `any`, `not`, ...) are
-//! deliberately skipped this pass because they return `bvec_n`, which
-//! is not yet in [`crate::ast::TypeKind`]. Adding bvec / ivec is a
-//! separate parser + AST change.
-
 use std::collections::HashMap;
 
 use crate::ast::{SamplerClass, SamplerDimension, TypeKind};
 
-/// One overload of a callable: a parameter type list and a result.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Signature {
     pub params: Vec<TypeKind>,
@@ -28,9 +14,6 @@ impl Signature {
     }
 }
 
-/// Multi-signature lookup table. Built-ins are populated once at
-/// construction; user-defined functions live in the scope stack
-/// (so each carries its own [`Signature`] via [`super::ScopeEntry`]).
 #[derive(Debug, Default)]
 pub struct Registry {
     signatures: HashMap<String, Vec<Signature>>,
@@ -76,11 +59,6 @@ impl Registry {
             .push(Signature { params, result });
     }
 
-    /// Try to find an overload of `name` whose parameter types match
-    /// `args` exactly. Returns the matching signature on hit; returns
-    /// `LookupOutcome::ArityOrTypeMismatch` with the candidate set if
-    /// the name is known but no overload accepts these args. Returns
-    /// `LookupOutcome::Unknown` if the name is not registered.
     pub fn lookup(&self, name: &str, args: &[TypeKind]) -> LookupOutcome<'_> {
         match self.signatures.get(name) {
             Some(sigs) => match sigs.iter().find(|s| s.matches(args)) {
@@ -99,13 +77,10 @@ pub enum LookupOutcome<'a> {
     Unknown,
 }
 
-// ---------- ESSL 1.00 §8 ---------------------------------------------
-
 fn populate(r: &mut Registry, version: u32) {
     use TypeKind::*;
     let vec_t: &[TypeKind] = &[Float, Vec2, Vec3, Vec4];
 
-    // §8.1 Angle and Trigonometry. Each is T -> T over vec_t.
     for name in [
         "radians", "degrees", "sin", "cos", "tan", "asin", "acos", "atan",
     ] {
@@ -113,12 +88,10 @@ fn populate(r: &mut Registry, version: u32) {
             r.register(name, vec![t], t);
         }
     }
-    // atan(T, T) -> T overload.
     for &t in vec_t {
         r.register("atan", vec![t, t], t);
     }
 
-    // §8.2 Exponential.
     for name in ["exp", "log", "exp2", "log2", "sqrt", "inversesqrt"] {
         for &t in vec_t {
             r.register(name, vec![t], t);
@@ -128,13 +101,11 @@ fn populate(r: &mut Registry, version: u32) {
         r.register("pow", vec![t, t], t);
     }
 
-    // §8.3 Common.
     for name in ["abs", "sign", "floor", "ceil", "fract"] {
         for &t in vec_t {
             r.register(name, vec![t], t);
         }
     }
-    // mod / min / max: (T, T) and (T, float) for vec T.
     for name in ["mod", "min", "max"] {
         for &t in vec_t {
             r.register(name, vec![t, t], t);
@@ -162,7 +133,6 @@ fn populate(r: &mut Registry, version: u32) {
         }
     }
 
-    // §8.4 Geometric. length / distance / dot collapse to float.
     for &t in vec_t {
         r.register("length", vec![t], Float);
         r.register("distance", vec![t, t], Float);
@@ -174,7 +144,6 @@ fn populate(r: &mut Registry, version: u32) {
     }
     r.register("cross", vec![Vec3, Vec3], Vec3);
 
-    // §8.5 Matrix.
     for columns in 2..=4 {
         for rows in 2..=4 {
             let matrix = TypeKind::matrix_kind(columns, rows).expect("matrix dimensions");
@@ -194,11 +163,6 @@ fn populate(r: &mut Registry, version: u32) {
         }
     }
 
-    // §8.6 Vector relational. Per-component compare/test on
-    // vectors; the result has matching width but element type
-    // Bool (bvec_n). Both float-vector and int-vector
-    // overloads of the comparison ops are registered; equal /
-    // notEqual additionally accept bvec_n inputs.
     let vec_to_bvec = [
         (Vec2, Bvec2),
         (Vec3, Bvec3),
@@ -222,13 +186,11 @@ fn populate(r: &mut Registry, version: u32) {
     for bv in [Bvec2, Bvec3, Bvec4] {
         r.register("equal", vec![bv, bv], bv);
         r.register("notEqual", vec![bv, bv], bv);
-        // any/all reduce; not preserves the width.
         r.register("any", vec![bv], Bool);
         r.register("all", vec![bv], Bool);
         r.register("not", vec![bv], bv);
     }
 
-    // §8.7 Texture lookup.
     if version < 300 {
         for (sample, level, sampler, coordinate) in [
             ("texture2D", "texture2DLod", Sampler2D, Vec2),

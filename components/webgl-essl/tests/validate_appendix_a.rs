@@ -1,11 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 5 second chunk: Appendix A `for` loop restriction (R4) and
-//! reserved identifier prefix check (R5). Two restrictions, two test
-//! sections.
-
 use webgl_essl::parse_source;
 use webgl_essl::validate::{ShaderStage, WebGlDiagnosticKind, validate};
 
@@ -35,8 +27,6 @@ fn reserved_diagnostics(r: &webgl_essl::validate::ValidationResult) -> Vec<(Stri
         })
         .collect()
 }
-
-// ---------- R4: Appendix A for loop ------------------------------------
 
 #[test]
 fn canonical_int_counter_loop_passes() {
@@ -124,9 +114,6 @@ void main() {
 
 #[test]
 fn for_loop_cond_not_comparison_is_rejected() {
-    // ESSL 1.00 Appendix A: condition must be a comparison.
-    // We accept &&, ||, == in the parser but the validator's check
-    // restricts to ordering / equality comparisons.
     let src = r#"
 void main() {
     for (int i = 0; i + 1; i++) {
@@ -189,7 +176,6 @@ void main() {
 
 #[test]
 fn float_counter_loop_passes() {
-    // ESSL allows float loop variables too.
     let src = r#"
 void main() {
     for (float t = 0.0; t < 1.0; t += 0.25) {
@@ -204,8 +190,6 @@ void main() {
         for_loop_issues(&r)
     );
 }
-
-// ---------- R5: reserved identifier prefixes ---------------------------
 
 #[test]
 fn declaring_gl_prefixed_global_emits_reserved_error() {
@@ -300,7 +284,6 @@ void main() {
 
 #[test]
 fn using_builtin_gl_position_or_gl_fragcolor_is_not_a_reserved_error() {
-    // The check applies to DECLARATIONS, not uses of built-ins.
     let src = r#"
 void main() {
     gl_FragColor = vec4(1.0);

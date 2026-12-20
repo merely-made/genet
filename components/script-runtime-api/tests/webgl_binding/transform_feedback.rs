@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn verify_feedback<E: ScriptEngine>() {
@@ -68,7 +65,6 @@ fn verify_feedback<E: ScriptEngine>() {
         var source = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, source);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([3,4, 5,6, 7,8, 9,10]), gl.STATIC_DRAW);
-        // Exceed the device limit without exhausting host or device memory.
         error(gl.OUT_OF_MEMORY, () => gl.bufferData(gl.ARRAY_BUFFER, 2 ** 40, gl.STATIC_DRAW));
         check(gl.getBufferParameter(gl.ARRAY_BUFFER, gl.BUFFER_SIZE) === 32, 'failed allocation replaced source');
         var loc = gl.getAttribLocation(p, 'vec');
@@ -118,7 +114,6 @@ fn verify_feedback<E: ScriptEngine>() {
         gl.drawArraysInstanced(gl.POINTS, 0, 1, 4);
         gl.endTransformFeedback();
         gl.vertexAttribDivisor(loc, 0);
-        // Consume GPU output as the next draw's input without a client transfer.
         var chained = makeOut(32);
         gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, chained);
         gl.bindBuffer(gl.ARRAY_BUFFER, a);
@@ -148,7 +143,7 @@ fn verify_feedback<E: ScriptEngine>() {
         gl.vertexAttribPointer(gl.getAttribLocation(interleaved, 'vec'), 2, gl.FLOAT, false, 0, 0);
         gl.enableVertexAttribArray(gl.getAttribLocation(interleaved, 'vec'));
         gl.beginTransformFeedback(gl.LINES);
-        gl.drawArrays(gl.LINES, 0, 3); // only the two vertices of the complete primitive
+        gl.drawArrays(gl.LINES, 0, 3);
         gl.endTransformFeedback();
         read(merged, Uint32Array, 12,
           '1077936128,1082130432,1048576000,1065353216,0,0,1084227584,1086324736,1048576000,1065353216,1,0');

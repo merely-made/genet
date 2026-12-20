@@ -1,21 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Retained table paint structure: the per-table paint model and plane,
-//! collapsed-track spans, relative table-part offsets, and the commit
-//! that publishes a table's structure after Buckram accepts its grid.
-
 use super::*;
 
-/// Retained paint data for one table whose geometry Buckram accepted.
-///
-/// The fragment vector is the paint-order authority for table-internal boxes;
-/// the live fragment tree supplies the final physical coordinates. The clip
-/// set records the CSS Tables 3 rendering rule for a cell that crosses a
-/// collapsed track boundary.
 #[derive(Clone, Debug)]
 pub(crate) struct TablePaintModel {
     pub(in crate::layout) fragments: TableFragments,
@@ -80,7 +64,6 @@ impl TablePaintModel {
     }
 }
 
-/// The paint-side index of every table that completed Buckram's block phase.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TablePaintPlane {
     pub(in crate::layout) tables: HashMap<BoxId, TablePaintModel>,
@@ -110,9 +93,6 @@ impl TablePaintPlane {
         self.tables.extend(other.tables);
     }
 
-    /// Replace only the table paint models rooted in one reconciled fragment
-    /// subtree. Their BoxIds already agree with the fresh layout; unrelated
-    /// table models keep their existing structural fragments and paint order.
     pub(in crate::layout) fn replace_subtree_from<Id>(
         &mut self,
         fresh: &Self,
@@ -164,11 +144,6 @@ pub(in crate::layout) fn table_cell_spans_collapsed_track(
     )
 }
 
-/// Resolve a table part's CSS relative-position offset. Inline percentages
-/// resolve against the table grid's final inline size. Block percentages
-/// resolve against the part's containing block only when that block size is
-/// specified (CSS 2.1 §9.3.2); a cell inside an auto-height row, or a row in
-/// an auto-height table, treats a percentage `top` or `bottom` as `auto`.
 pub(in crate::layout) fn relative_table_part_offset(
     computed: &ComputedValues,
     font_size: f32,
@@ -195,9 +170,6 @@ pub(in crate::layout) fn relative_table_part_offset(
     (inline.unwrap_or(0.0), block.unwrap_or(0.0))
 }
 
-/// The specified block-axis length of a table part's containing block: the
-/// row for a cell, otherwise the table itself. Percentages and `auto` give no
-/// basis, so the dependent percentage inset stays `auto`.
 pub(in crate::layout) fn specified_table_block_basis<Id>(
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
@@ -227,10 +199,6 @@ where
     }
 }
 
-/// Preserve relative positioning after table row and row-group boxes have
-/// been flattened from the algorithm tree. Buckram owns their structural
-/// fragments; the backend still owns a cell's contents, so the same cumulative
-/// offsets must be applied to both representations before table dispatch.
 pub(in crate::layout) fn apply_relative_table_part_offsets<Id>(
     block: &mut buckram::TableBlockLayout,
     table: BoxId,
@@ -253,9 +221,6 @@ pub(in crate::layout) fn apply_relative_table_part_offsets<Id>(
             continue;
         };
         let gap = match computed.position {
-            // CSS Tables transfers root positioning to the wrapper. K5d
-            // resolves that wrapper through the shared positioned-fragment
-            // path, so the grid itself must not retain a duplicate table gap.
             CssPosition::Absolute | CssPosition::Fixed if part == table => None,
             CssPosition::Absolute => Some(TablePositioningGap::Absolute),
             CssPosition::Fixed => Some(TablePositioningGap::Fixed),
@@ -305,8 +270,6 @@ pub(in crate::layout) fn table_part_relative_offset<Id>(
 where
     Id: Copy + Eq + Hash,
 {
-    // The table grid remains in the ordinary tree, where its own relative
-    // position is handled at the containing-block boundary.
     if box_id == table {
         return (0.0, 0.0);
     }
@@ -353,10 +316,6 @@ where
             let winners = pending.collapsed_borders.as_ref().expect(
                 "a K4g4 collapsed table with emitted fragments retains its resolved winner grid",
             );
-            // Relative table parts move only at paint time. Collapsed-border
-            // tracks still belong to the unshifted table grid; deriving lines
-            // from translated rows can make an otherwise ordered grid appear
-            // decreasing when an early row moves past a later one.
             let mut grid_fragments = block.fragments.clone();
             let inline_basis = grid_fragments
                 .grid()
@@ -392,21 +351,6 @@ where
     TablePaintPlane { tables }
 }
 
-/// Commit every table-internal fragment Buckram emitted.
-///
-/// B5 makes the emitted cell fragment authoritative too: an empty cell may
-/// have no ordinary algorithm fragment, but still owns a background, border,
-/// and an `empty-cells` decision. The ordinary walk reuses this fragment when
-/// it reaches a cell so text, baselines, and descendants retain their normal
-/// path without registering a second cell box.
-///
-/// These are pushed before the walk descends into the cells, so each cell's
-/// structural-parent lookup finds its own row rather than falling back to the
-/// grid. Buckram guarantees parents precede children, so one forward pass
-/// resolves every parent.
-///
-/// Rectangles are logical and the live path is horizontal LTR throughout, so
-/// inline maps to x and block to y.
 pub(in crate::layout) fn commit_table_structure<Id>(
     emitted: &TableFragments,
     grid_origin: Point<f32>,
@@ -451,8 +395,6 @@ pub(in crate::layout) fn commit_table_structure<Id>(
     });
     let mut ids: Vec<Option<FragmentId>> = vec![None; emitted.fragments().len()];
     for (index, fragment) in emitted.fragments().iter().enumerate() {
-        // The walk already pushed the grid's own fragment; record it so
-        // children can hang from it.
         if fragment.role == TableFragmentRole::Grid {
             ids[index] = Some(grid_fragment);
             if piece.is_some() {
@@ -469,8 +411,6 @@ pub(in crate::layout) fn commit_table_structure<Id>(
             );
             continue;
         }
-        // A track created implicitly by placement has no CSS box, so there is
-        // no identity to attribute a fragment to.
         let Some(box_id) = fragment.box_id else {
             continue;
         };

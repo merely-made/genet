@@ -1,11 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::manifest::{RefMatch, Reference};
 
-/// Diagnostic directory walking uses the same XHTML link and metadata
-/// elements as WPT manifest discovery. Each linked document is scored directly.
 pub(crate) fn source_references(doc_url: &str, html: &str) -> Vec<Reference> {
     let doc = StaticDocument::parse_auto(html);
     let no_ns = layout_dom_api::Namespace::default();
@@ -111,8 +106,6 @@ pub(super) struct Edge {
     upstream: Option<ExecutorEdge>,
 }
 
-/// A matched positive alternative resolves the positive group even if another
-/// alternative could not be rendered. Every negative comparison must succeed.
 pub(super) fn verdict(edges: &[Edge], gpu_floor: Option<render::RenderViewport>) -> Verdict {
     let mut positive_pass = false;
     let mut positive_failure = None;
@@ -208,9 +201,6 @@ pub(super) fn compare_test(
                 Err(()) => Err(RefIssue::Skip("ref-unresolved")),
             }
         };
-    // The upstream executor links each positive to the first negative. Keeping
-    // that screenshot allows us to compare its synthetic edge with the same
-    // captured images without holding every alternative in GPU or CPU memory.
     let first_negative = refs.iter().position(|r| r.relation == RefMatch::NotEqual);
     let saved_negative = first_negative.map(|i| render_reference(&refs[i], &mut render));
     let mut edges = Vec::with_capacity(refs.len());
@@ -258,9 +248,6 @@ pub(super) struct ExecutorEdge {
     differs_from_first_negative: Option<bool>,
 }
 
-/// Replays the comparison graph synthesized by wptrunner's
-/// ReftestTest.from_manifest on these screenshots, without product .ini
-/// overrides. This is a diagnostic projection, not a separate browser run.
 pub(super) fn executor_pass(edges: &[Edge]) -> Option<bool> {
     if edges.iter().any(|edge| edge.upstream.is_none()) {
         return None;
@@ -281,8 +268,6 @@ pub(super) fn executor_pass(edges: &[Edge]) -> Option<bool> {
     } else {
         first_negative.is_none_or(|e| !e.authored_equal)
     };
-    // When more negatives follow, upstream compares the first negative
-    // exactly back to the root before the remaining exact root comparisons.
     let mut negatives = negatives.peekable();
     let tail_passes = negatives.peek().is_none()
         || (first_negative.is_some_and(|e| !e.exact_equal)

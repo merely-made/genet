@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Generate worker-only postcard representations for the dependency-free
-//! WebGL API. All variants and fields come from the actual shared crate.
-
 use std::collections::HashSet;
 use std::path::PathBuf;
 

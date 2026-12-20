@@ -1,17 +1,6 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! ESSL AST. Spike coverage: enough surface to round-trip the canonical
-//! triangle shaders plus uniform / varying / binary `*` expressions.
-//! Type-check and validate live above this; the AST itself stays a faithful
-//! parse tree, not a desugared IR.
-
 use crate::span::Span;
 use crate::token::Keyword;
 
-/// The supported legacy draw-buffer element after parsing its subscript.
-/// Its distinct name preserves which built-in the source actually wrote.
 pub(crate) const LEGACY_FRAG_DATA_ZERO: &str = "gl_FragData[0]";
 pub(crate) const FRAG_DEPTH_EXT: &str = "gl_FragDepthEXT";
 pub(crate) const FRAG_COORD: &str = "gl_FragCoord";
@@ -19,7 +8,6 @@ pub(crate) const FRONT_FACING: &str = "gl_FrontFacing";
 pub(crate) const DEPTH_RANGE: &str = "gl_DepthRange";
 pub(crate) const DEPTH_RANGE_TYPE: &str = "gl_DepthRangeParameters";
 pub(crate) const DEPTH_RANGE_FIELDS: [&str; 3] = ["near", "far", "diff"];
-// No authored identifier can have an empty extent at offset zero.
 pub(crate) const DEPTH_RANGE_DECL: Span = Span { start: 0, end: 0 };
 pub(crate) const DERIVATIVES: [&str; 3] = ["dFdx", "dFdy", "fwidth"];
 
@@ -42,11 +30,6 @@ pub use structures::{
 pub struct TranslationUnit {
     pub decls: Vec<ExternalDecl>,
     pub span: Span,
-    /// Numeric version from a `#version <N> <profile>` directive, if
-    /// any. `Some(300)` for `#version 300 es` (ESSL 3.00), `Some(100)`
-    /// for `#version 100` (ESSL 1.00, the WebGL 1 default), `None`
-    /// when no directive is present (caller's stage / spec default
-    /// applies).
     pub version: Option<u32>,
     pub(crate) source_map: crate::preprocess::SourceMap,
     pub(crate) ext_frag_depth_builtin: bool,
@@ -54,7 +37,6 @@ pub struct TranslationUnit {
     pub(crate) broadcast_color: bool,
     pub(crate) ext_shader_texture_lod_builtin: bool,
     pub(crate) oes_standard_derivatives_builtin: bool,
-    /// Declaration spans, not writes or references to the qualified objects.
     pub(crate) invariants: std::collections::BTreeMap<String, Span>,
     pub(crate) invariant_all: bool,
     pub(crate) preprocessor_info: String,
@@ -77,8 +59,6 @@ impl TranslationUnit {
         self.effective_version() == 300 || self.oes_standard_derivatives_builtin
     }
 
-    /// Last parsed default float precision, matching ESSL declaration order.
-    /// Comments and local/inline qualifiers cannot affect this metadata.
     pub fn fragment_float_precision(&self) -> Option<PrecisionQualifier> {
         self.decls
             .iter()
@@ -92,19 +72,12 @@ impl TranslationUnit {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExternalDecl {
-    /// `precision <q> <type>;`
     Precision(PrecisionDecl),
-    /// `<storage> <type> <name>;` at file scope.
     Global(GlobalDecl),
-    /// `<return-type> <name>(<params>) { <body> }`
     Function(FunctionDef),
-    /// `<return-type> <name>(<params>);` at file scope.
     FunctionPrototype(FunctionPrototype),
-    /// `struct <name>? { <fields> };` at file scope.
     Struct(StructDecl),
-    /// `uniform <block> { <members> } <instance>?;`
     UniformBlock(UniformBlockDecl),
-    /// `layout(...) uniform;` updates defaults for subsequent blocks.
     UniformBlockDefaults(Span),
 }
 
@@ -118,16 +91,13 @@ pub struct PrecisionDecl {
 #[derive(Debug, Clone, PartialEq)]
 pub struct GlobalDecl {
     pub storage: StorageQualifier,
-    /// The ESSL 3.00 explicit input or output location, if declared.
     pub location: Option<u32>,
-    /// The interpolation modifier on an `in` or `out` declaration.
     pub interpolation: Option<StorageQualifier>,
     pub precision: Option<PrecisionQualifier>,
     pub ty: TypeSpec,
     pub name: String,
     pub name_span: Span,
     pub array_length: Option<u32>,
-    /// A nonliteral declaration bound, resolved before linking or storage layout.
     pub array_length_expr: Option<Expr>,
     pub init: Option<Expr>,
     pub span: Span,
@@ -157,12 +127,10 @@ pub struct FunctionPrototype {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Param {
     pub ty: TypeSpec,
-    /// The empty string represents an unnamed parameter.
     pub name: String,
     pub precision: Option<PrecisionQualifier>,
     pub array_length: Option<Expr>,
     pub direction: ParamDirection,
-    /// A const input has no writable local copy.
     pub is_const: bool,
     pub span: Span,
 }
@@ -182,29 +150,15 @@ impl ParamDirection {
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum StorageQualifier {
-    /// No qualifier in source — local variable, or a function-scope decl.
     None,
-    /// `attribute` — vertex-shader input. ESSL 1.00.
     Attribute,
-    /// `uniform` — pipeline-constant input.
     Uniform,
-    /// `varying` — vertex-to-fragment interpolated value. ESSL 1.00.
     Varying,
-    /// `const` — compile-time constant.
     Const,
-    /// `in` — stage input. ESSL 3.00. Replaces `attribute` and the
-    /// in-direction of `varying`.
     In,
-    /// `out` — stage output. ESSL 3.00. Replaces the out-direction of
-    /// `varying`.
     Out,
-    /// `centroid` — interpolation modifier (centroid sampling).
-    /// ESSL 3.00.
     Centroid,
-    /// `flat` — interpolation modifier (no interpolation). ESSL 3.00.
     Flat,
-    /// `smooth` — interpolation modifier (default behavior, named for
-    /// clarity). ESSL 3.00.
     Smooth,
 }
 
@@ -275,13 +229,7 @@ pub enum TypeKind {
     Sampler2DShadow,
     SamplerCubeShadow,
     Sampler2DArrayShadow,
-    /// A user-declared struct, identified by its index in the
-    /// translation unit's struct registry (the order in which
-    /// `struct Foo {...};` external decls appear in the source).
-    /// The field list is on the corresponding
-    /// [`StructDecl`] in `tu.decls`.
     Struct(u32),
-    /// A named interface block instance, only usable to access its members.
     UniformBlock(u32),
 }
 
@@ -290,7 +238,6 @@ impl TypeKind {
         matches!(self, Self::Uint | Self::Uvec2 | Self::Uvec3 | Self::Uvec4)
     }
 
-    /// The column and row count of a matrix, in ESSL's column-major order.
     pub fn matrix_dimensions(self) -> Option<(u32, u32)> {
         Some(match self {
             Self::Mat2 => (2, 2),
@@ -377,35 +324,27 @@ pub struct Block {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stmt {
     Expr(Expr),
-    /// `return [expr];`
     Return {
         value: Option<Expr>,
         span: Span,
     },
-    /// `<type> <name>[ = <init>];` at block scope.
     Decl(LocalDecl),
-    /// Multiple names declared by one type, in the enclosing scope.
     DeclList {
         declarations: Vec<LocalDecl>,
         span: Span,
     },
-    /// `{ <stmts> }` as a statement (compound).
     Block(Block),
-    /// `if (<cond>) <then> [else <else_>]`
     If {
         cond: Expr,
         then: Box<Stmt>,
         else_: Option<Box<Stmt>>,
         span: Span,
     },
-    /// `while (<cond>) <body>`
     While {
         cond: Expr,
         body: Box<Stmt>,
         span: Span,
     },
-    /// `for (<init> <cond>; <step>) <body>`. `init` carries its own
-    /// trailing `;`.
     For {
         init: ForInit,
         cond: Option<Expr>,
@@ -413,40 +352,29 @@ pub enum Stmt {
         body: Box<Stmt>,
         span: Span,
     },
-    /// `do <body> while (<cond>);`
     Do {
         body: Box<Stmt>,
         cond: Expr,
         span: Span,
     },
-    /// `break;`
     Break {
         span: Span,
     },
-    /// `continue;`
     Continue {
         span: Span,
     },
-    /// `discard;` — fragment-shader only; parser accepts everywhere.
     Discard {
         span: Span,
     },
-    /// `switch (<discriminant>) { <body> }`. ESSL 3.00. Case / default
-    /// labels appear inside `body.stmts` as their own `Stmt` variants.
     Switch {
         discriminant: Expr,
         body: Block,
         span: Span,
     },
-    /// `case <value>:` label inside a switch body. The value must be
-    /// a constant integer expression per spec; the parser is
-    /// permissive and accepts any expression, leaving the constant
-    /// check to a later pass.
     Case {
         value: Expr,
         span: Span,
     },
-    /// `default:` label inside a switch body.
     Default {
         span: Span,
     },
@@ -474,9 +402,6 @@ impl Stmt {
     }
 }
 
-/// Initializer slot of a `for` loop. The semicolon between `init` and
-/// `cond` is consumed by whichever variant carries it (the [`LocalDecl`]
-/// and the expression form both eat their own trailing `;`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum ForInit {
     Empty,

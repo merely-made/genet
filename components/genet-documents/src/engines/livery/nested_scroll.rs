@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use genet_livery::{LiveryPaintList, NestedScrollSlot};
 use netrender::{Scene, SceneClip, SceneFragment, SceneOp};
 use paint_list_api::{LayoutPoint, PaintCmd, PaintList, RetainedFragmentRef};
@@ -8,7 +5,6 @@ use paint_list_render::translate_paint_cmd_stream;
 
 use super::LiveryDocumentSession;
 
-/// Canonical contents of an overflow:auto scrollport and its surrounding paint.
 pub struct NestedScrollPaint<'a> {
     list: &'a LiveryPaintList,
     slot: NestedScrollSlot,
@@ -19,8 +15,6 @@ impl NestedScrollPaint<'_> {
         self.list.generation_id()
     }
 
-    /// Return the stationary scene with a placement marker, the content
-    /// fragment, and the marker's operation index.
     pub fn lower(self) -> Option<(Scene, SceneFragment, usize)> {
         let list = self.list;
         let commands = list.commands();
@@ -52,9 +46,6 @@ impl NestedScrollPaint<'_> {
         }));
         outer.extend_from_slice(after);
         let scene = translate(&outer)?;
-        // A scroller that paints through multiple stacking phases can have
-        // several clip/scroll scopes. Admit one untransformed rectangular
-        // clip around this placement, with ordinary draws on either side.
         let mut scopes = scene.ops.iter().enumerate().filter(|(_, op)| is_scope(op));
         let Some((_, SceneOp::PushLayer(clip))) = scopes.next() else {
             return None;
@@ -84,7 +75,6 @@ fn is_scope(op: &SceneOp) -> bool {
 }
 
 impl LiveryDocumentSession {
-    /// Try one nested scrollport while the outer document is stationary.
     pub fn retained_nested_frame(
         &mut self,
         width: u32,

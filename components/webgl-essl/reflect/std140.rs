@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! External buffer ABI for declared ESSL uniform blocks. This is std140,
-//! independent of the backend's private storage for `uniform*` setters.
-
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
@@ -18,8 +11,6 @@ use crate::validate::ShaderStage;
 
 use super::{ActiveBlockUniform, UniformBlockBinding};
 
-// These are the limits in the default wgpu profile used by the standalone
-// compiler. WebGL also checks the actual device's binding limits at link.
 const MAX_BLOCK_BYTES: u32 = 64 * 1024;
 const MAX_STAGE_BLOCKS: u32 = 12;
 

@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 extern crate servo_media;
 extern crate servo_media_auto;
 
@@ -53,7 +49,6 @@ fn run_example(servo_media: Arc<ServoMedia>) {
     );
     assert_eq!(context.current_time(), 0.);
     let _ = context.resume();
-    // 0.5s: Set frequency to 110Hz
     context.message_node(
         osc,
         AudioNodeMessage::SetParam(
@@ -61,7 +56,6 @@ fn run_example(servo_media: Arc<ServoMedia>) {
             UserAutomationEvent::SetValueAtTime(110., 0.5),
         ),
     );
-    // 1s: Set frequency to 220Hz
     context.message_node(
         osc,
         AudioNodeMessage::SetParam(
@@ -69,7 +63,6 @@ fn run_example(servo_media: Arc<ServoMedia>) {
             UserAutomationEvent::SetValueAtTime(220., 1.),
         ),
     );
-    // 0.75s: Set gain to 0.25
     context.message_node(
         gain,
         AudioNodeMessage::SetParam(
@@ -78,17 +71,12 @@ fn run_example(servo_media: Arc<ServoMedia>) {
         ),
     );
     thread::sleep(time::Duration::from_millis(1200));
-    // 1.2s: Suspend processing
     let _ = context.suspend();
     thread::sleep(time::Duration::from_millis(500));
-    // 1.7s: Resume processing
     let _ = context.resume();
     let current_time = context.current_time();
     assert!(current_time > 0.);
-    // Leave some time to enjoy the silence after stopping the
-    // oscillator node.
     thread::sleep(time::Duration::from_millis(5000));
-    // And check that we keep incrementing playback time.
     assert!(current_time < context.current_time());
     let _ = context.close();
 }

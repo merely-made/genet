@@ -1,37 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Dynamic markup insertion and the document's readiness, as the small pieces
-//! of state a native can reach.
-//!
-//! Two halves, and they are genuinely different:
-//!
-//! - **During a parse**, `document.write` is not a DOM operation at all: it
-//!   inserts source at the *insertion point* of the tokenizer's input stream,
-//!   immediately after the running script's own position. The native parses
-//!   written markup synchronously up to the next script. The parser driver in
-//!   [`crate::parse`] handles that script before parsing the queued remainder.
-//!
-//! - **After a parse**, `document.write` implies `document.open`, which
-//!   *replaces* the document — and then opens a source stream of its own. That
-//!   stream is a real tokenizer over this same arena, built here and fed at its
-//!   insertion point by each later write, so writes **append** instead of
-//!   re-materializing the document, nodes keep their identity across two
-//!   writes, and a `<script>` in written source runs.
-//!
-//! A native cannot re-enter the engine, so it cannot *run* that script itself.
-//! The split is one function deep: `__docPumpStream` drives the tokenizer to
-//! its next `<script>` and hands the source back to the bootstrap's own
-//! `document.write`, which evaluates it and pumps again. The loop is therefore
-//! in JavaScript, where re-entry is ordinary, and `document.write` stays
-//! synchronous — the markup, and anything a written script did, is visible to
-//! the next statement of the calling script.
-//!
-//! `document.currentScript` and `document.readyState` live here for the same
-//! reason: they are host facts a native reads, set by the parser driver at the
-//! spec's points rather than guessed by the bootstrap.
-
 use crate::OwnerResolvedCx as _;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -42,20 +8,15 @@ use layout_dom_api::{LayoutDom, LocalName, Namespace};
 use super::*;
 use crate::parse::ParkedDom;
 
-/// The document's readiness, per HTML.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ReadyState {
-    /// The parser is running.
     Loading,
-    /// Parsing finished; deferred scripts have run or are about to.
     Interactive,
-    /// Everything that delays the load event is done.
     #[default]
     Complete,
 }
 
 impl ReadyState {
-    /// The IDL string.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Loading => "loading",
@@ -65,82 +26,36 @@ impl ReadyState {
     }
 }
 
-/// Host state for dynamic markup insertion and readiness.
-///
-/// The default is a document that is already `complete` with no parser — which
-/// is what every entry point that does not drive [`crate::parse`] has always
-/// implied, so nothing changes for those callers.
 #[derive(Default)]
 pub struct MarkupState {
     pub(crate) body_load_scripting_disabled: bool,
     pub(crate) body_load_inline_blocked: bool,
     pub(crate) parsed_body_load: Option<String>,
-    /// The document's readiness. Only [`crate::parse`] moves it off the
-    /// default.
     pub ready_state: ReadyState,
-    /// Whether the **document's own** parser is driving this stream, rather
-    /// than a post-parse `document.open`. The difference is only who runs the
-    /// scripts it stops at: [`crate::parse`]'s driver, which owns HTML's
-    /// script-timing model, or the bootstrap's own `document.write` loop.
     pub parser_active: bool,
-    /// `document.currentScript`, set for the duration of a classic script.
     pub current_script: Option<NodeId>,
-    /// The document's source stream: one live tokenizer over this arena, used
-    /// both for the document's own parse and for a post-parse
-    /// `document.open`. `None` = nothing is parsing.
     pub open_stream: Option<OpenStream>,
     pub(crate) next_source_capture: Option<genet_scripted_dom::html_authoring::LiveHtmlSourceCapture>,
-    /// How many `document.write` calls re-entered the token stream, for the
-    /// parse report.
     pub writes_applied: usize,
-    /// HTML's **already started** flag, per `<script>` element.
-    ///
-    /// It lives here rather than on the parser because the flag outlives the
-    /// parse and travels with the node: "prepare the script element" sets it at
-    /// step 10, *before* the scripting-disabled check at step 13, which is
-    /// exactly why a script parsed into a document with no browsing context
-    /// never runs when it is later moved into one. The parser's own EOF marking
-    /// (`DocumentParser::script_already_started`) is a second, stream-scoped
-    /// source of the same answer and both are consulted.
     pub already_started: HashSet<NodeId>,
-    /// `document.write` source per document that is **not** the active one.
-    ///
-    /// Such a document has no browsing context and so no script timing to
-    /// honour; there is no live tokenizer for it either, so each write appends
-    /// to this buffer and re-materializes the document's contents from the
-    /// whole of it. Its `<script>` elements are flagged already started as the
-    /// fragment parser would have.
     pub detached_streams: HashMap<NodeId, String>,
-    /// `<script>` elements staged by `__stageScripts` for the bootstrap's
-    /// re-preparation loop, in tree order.
     pub pending_prepare: VecDeque<NodeId>,
 }
 
-/// The document's source stream: a tokenizer over the live arena.
-///
-/// The arena is *moved* into `cell` around each tokenizer call and moved back:
-/// a tree-sink call and a DOM native both want `&mut ScriptedDom`, and they are
-/// never live at the same instant. There is exactly one of these at a time,
-/// which is what lets a `document.write` from inside a native feed the very
-/// parser the driver is running.
 pub struct OpenStream {
     cell: Rc<RefCell<ScriptedDom>>,
     parser: DocumentParser<ParkedDom>,
 }
 
-/// Empty the document and begin a source stream over it.
 mod source_capture;
 pub(crate) use source_capture::open_stream_begin;
 
-/// Append `source` at the **end** of the stream's input — the document's own
-/// bytes, not a `document.write`.
 pub(crate) fn stream_push_source(host: &mut HostState, source: &str) {
     if let Some(stream) = &host.markup.open_stream {
         stream.parser.push_source(source);
     }
 }
 
-/// The policy table the tree builder reads, so the driver can refresh it.
 pub(crate) fn stream_policy(host: &HostState) -> Option<Rc<ParserPolicy>> {
     host.markup
         .open_stream
@@ -148,8 +63,6 @@ pub(crate) fn stream_policy(host: &HostState) -> Option<Rc<ParserPolicy>> {
         .map(|stream| Rc::clone(stream.parser.policy()))
 }
 
-/// The driver's `resume`: a pause `document.write` already reached, else one
-/// more turn of the tokenizer.
 pub(crate) fn stream_resume(host: &mut HostState) -> ParsePause {
     let Some(stream) = host.markup.open_stream.take() else {
         return ParsePause::Done;
@@ -159,7 +72,6 @@ pub(crate) fn stream_resume(host: &mut HostState) -> ParsePause {
     pause
 }
 
-/// Whether the tokenizer marked this `<script>` "already started".
 pub(crate) fn stream_script_already_started(host: &HostState, node: NodeId) -> bool {
     host.markup
         .open_stream
@@ -167,19 +79,6 @@ pub(crate) fn stream_script_already_started(host: &HostState, node: NodeId) -> b
         .is_some_and(|stream| stream.parser.script_already_started(node))
 }
 
-/// Tokenize written source now, up to the next `<script>` (which the document
-/// parser's driver must run, so it is stalled rather than consumed) or the end
-/// of what has been written.
-///
-/// HTML's `document.write` has the parser process the inserted characters
-/// during the call. Queuing them until the calling script returns is visibly
-/// wrong: `document.write("PASS"); assert(document.body.textContent == "PASS")`
-/// is the shape a whole WPT battery is written in.
-///
-/// Returns true when the parser created an element a definition may claim:
-/// the bootstrap then upgrades it, runs that insertion's custom element
-/// reactions, and continues the write (`__docWriteContinue`), so a
-/// connectedCallback runs before the element's children are parsed.
 fn write_pump(host: &mut HostState) -> bool {
     let Some(stream) = host.markup.open_stream.take() else {
         return false;
@@ -189,16 +88,11 @@ fn write_pump(host: &mut HostState) -> bool {
     created
 }
 
-/// Run `f` with the arena parked in the stream's cell, where the tokenizer
-/// needs it.
 fn with_parked<R>(host: &mut HostState, stream: &OpenStream, f: impl FnOnce() -> R) -> R {
     let old_body_load = super::body_load::parser_value(&host.dom);
     *stream.cell.borrow_mut() = std::mem::replace(&mut host.dom, ScriptedDom::new());
     let out = f();
     host.dom = std::mem::replace(&mut *stream.cell.borrow_mut(), ScriptedDom::new());
-    // Mirror what the tree builder is still holding. Script runs at exactly the
-    // points the arena comes back here, so this is where a cross-document
-    // adoption can learn which subtrees the parser would be robbed of.
     let (open, anchor, form) = stream.parser.parser_guard();
     host.dom.set_parser_guard(open, anchor, form);
     record_parser_body_load(host, old_body_load);
@@ -213,10 +107,6 @@ fn record_parser_body_load(host: &mut HostState, old: Option<(NodeId, String)>) 
     }
 }
 
-/// Drive the stream to its next pause for the bootstrap's post-parse
-/// `document.write` loop. `Some(source)` is a classic script it must now
-/// evaluate (empty for one HTML says must not run, so the pump keeps its
-/// shape); `None` means the stream has consumed everything written so far.
 fn open_stream_pump(host: &mut HostState) -> Option<String> {
     match stream_resume(host) {
         ParsePause::Script(node) => {
@@ -237,7 +127,6 @@ fn open_stream_pump(host: &mut HostState) -> Option<String> {
     }
 }
 
-/// End the stream, flushing the tokenizer's EOF handling.
 pub(crate) fn open_stream_close(host: &mut HostState) {
     let Some(stream) = host.markup.open_stream.take() else {
         return;
@@ -252,9 +141,6 @@ pub(crate) fn open_stream_close(host: &mut HostState) {
     record_parser_body_load(host, old_body_load);
 }
 
-/// Abandon a post-parse open stream after its browsing context has been
-/// detached. Unlike close, abort drops the tokenizer without feeding EOF, so
-/// no later parser scripts or source-driven tree mutations run.
 pub(crate) fn open_stream_abort(host: &mut HostState) {
     let Some(OpenStream { cell, parser }) = host.markup.open_stream.take() else {
         return;
@@ -266,17 +152,10 @@ pub(crate) fn open_stream_abort(host: &mut HostState) {
     host.markup.current_script = None;
 }
 
-/// Steps 5, 6 and 8 of HTML's "prepare the script element": the script's own
-/// text, its `src`, and the script kind its `type`/`language` name. `None` when
-/// the element is not a script, has neither a `src` nor any text, or names a
-/// type that is not a script at all (a data block) — the three ways prepare
-/// returns *before* step 10, and so without setting the already-started flag.
 fn script_prepare_gate(
     dom: &ScriptedDom,
     node: NodeId,
 ) -> Option<(crate::parse::ScriptKind, Option<String>, String)> {
-    // Both the HTML and the SVG `script` element take these steps; the SVG one
-    // is why `svg/scripted/script-invalid-script-type.html` is a receipt here.
     if dom.element_name(node)?.local.as_str() != "script" {
         return None;
     }
@@ -297,11 +176,6 @@ fn script_prepare_gate(
     Some((kind, src, text))
 }
 
-/// Whether `node` is a `<script>` the document's own parser created and has not
-/// prepared yet — HTML's "parser document is non-null". Such an element is
-/// **not** re-prepared by a DOM mutation; the parser will prepare it when it
-/// pops it. `execution-timing/026.html` writes an empty `<script>` and then sets
-/// its `src`, and expects exactly that.
 pub(crate) fn script_is_parser_inserted(host: &HostState, node: NodeId) -> bool {
     host.markup
         .open_stream
@@ -309,34 +183,22 @@ pub(crate) fn script_is_parser_inserted(host: &HostState, node: NodeId) -> bool 
         .is_some_and(|stream| stream.parser.policy().is_parser_created_script(node))
 }
 
-/// Prepare's step 3: the element stops being parser-inserted as the parser
-/// prepares it.
 pub(crate) fn clear_parser_inserted(host: &HostState, node: NodeId) {
     if let Some(stream) = host.markup.open_stream.as_ref() {
         stream.parser.policy().clear_parser_created_script(node);
     }
 }
 
-/// Whether `node` carries HTML's already-started flag, from either source.
 pub(crate) fn script_started(host: &HostState, node: NodeId) -> bool {
     host.markup.already_started.contains(&node) || stream_script_already_started(host, node)
 }
 
-/// Step 10: set the already-started flag, if the element got that far.
 pub(crate) fn mark_script_started(host: &mut HostState, node: NodeId) {
     if script_prepare_gate(&host.dom, node).is_some() {
         host.markup.already_started.insert(node);
     }
 }
 
-/// Flag every `<script>` in `root`'s subtree already started.
-///
-/// This is what a fragment parse does by construction: `innerHTML`,
-/// `DOMParser.parseFromString` and a write into a document with no browsing
-/// context all prepare their scripts in a document that has none, so each one
-/// reaches step 10, sets the flag, and returns at step 13 without running. It
-/// is also the only reason inserting such a subtree into the live document does
-/// not execute it.
 pub(crate) fn mark_subtree_scripts_started(host: &mut HostState, root: NodeId) {
     let scripts = collect_scripts(&host.dom, root);
     for node in scripts {
@@ -344,7 +206,6 @@ pub(crate) fn mark_subtree_scripts_started(host: &mut HostState, root: NodeId) {
     }
 }
 
-/// The `<script>` elements at or under `root`, in tree order.
 fn collect_scripts(dom: &ScriptedDom, root: NodeId) -> Vec<NodeId> {
     fn walk(dom: &ScriptedDom, node: NodeId, out: &mut Vec<NodeId>) {
         if dom
@@ -364,35 +225,20 @@ fn collect_scripts(dom: &ScriptedDom, root: NodeId) -> Vec<NodeId> {
     out
 }
 
-/// Whether `node` is in the active document — the scripted tier's only browsing
-/// context. A `DOMParser` result and a `createHTMLDocument` document are not,
-/// so "scripting is disabled" for their contents (prepare, step 13).
 fn in_active_document(dom: &ScriptedDom, node: NodeId) -> bool {
     dom.tree_root(node) == Some(dom.document())
 }
 
-/// HTML's "prepare the script element" for a classic script at a stream-parser
-/// pause, or one that just became connected, had a node inserted into it while
-/// connected, or had its `src` set while connected. The stream caller clears
-/// the parser-inserted flag before entering this common preparation path.
-///
-/// Returns the classic source to evaluate, or `None` when the element must not
-/// run — and note the ordering that makes step 10 load-bearing: the flag is set
-/// *before* the scripting-disabled check, so a script prepared in a document
-/// with no browsing context can never run later either.
 pub(crate) fn prepare_script(host: &mut HostState, node: NodeId) -> Option<String> {
     if script_started(host, node) {
-        return None; // step 1
+        return None;
     }
-    let (kind, src, text) = script_prepare_gate(&host.dom, node)?; // steps 5, 6, 8
-    host.markup.already_started.insert(node); // step 10
+    let (kind, src, text) = script_prepare_gate(&host.dom, node)?;
+    host.markup.already_started.insert(node);
     if !in_active_document(&host.dom, node) {
-        return None; // steps 12-13
+        return None;
     }
     match kind {
-        // A module needs its whole graph, a base URL and the deferred queue the
-        // parser driver owns; this seam runs one classic script. Named as a
-        // residual in the lane plan rather than half-run here.
         crate::parse::ScriptKind::Module => None,
         crate::parse::ScriptKind::Classic => match src {
             None => Some(text),
@@ -412,12 +258,6 @@ pub(crate) fn prepare_script(host: &mut HostState, node: NodeId) -> Option<Strin
     }
 }
 
-/// `document.write` into a document that is not the active one.
-///
-/// There is no tokenizer for such a document, and no script timing to honour,
-/// so the whole written stream is re-parsed and cloned in each time. Every
-/// `<script>` it produces is flagged already started, exactly as the fragment
-/// parser would.
 fn detached_write(host: &mut HostState, document: NodeId, text: &str) {
     let source = {
         let buffer = host.markup.detached_streams.entry(document).or_default();
@@ -434,10 +274,6 @@ fn detached_write(host: &mut HostState, document: NodeId, text: &str) {
     mark_subtree_scripts_started(host, document);
 }
 
-/// The document a `document.write` / `open` / `close` call names, and whether it
-/// is the active one. A reflector for something that is not a document node at
-/// all cannot happen from the bootstrap, which only reaches these through
-/// `Document.prototype`.
 fn write_target(host: &HostState, node: Option<NodeId>) -> (NodeId, bool) {
     let active = host.dom.document();
     match node {
@@ -456,8 +292,6 @@ fn with_host<E: ScriptEngine, R>(
     Some(f(&mut host))
 }
 
-// Stream parsing and its JS continuation belong to the callback's realm. A
-// foreign document must never fall through write_target to this active document.
 fn stream_target<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     value: &E::Value,
@@ -465,8 +299,6 @@ fn stream_target<E: ScriptEngine>(
     let owned = cx.owned_node(value)?;
     let target = owned.as_ref().map(super::adoption::OwnedNode::id);
     if let Some(node) = target {
-        // The stream's arena must be the callback realm's own, not merely some
-        // same-origin store the owner-resolved accessor would happily reach.
         let local = with_host::<E, _>(cx, |host| host.dom.is_live(node)).unwrap_or(false);
         if !local {
             return Err(cx.error("document stream requires its owning document realm"));
@@ -475,7 +307,6 @@ fn stream_target<E: ScriptEngine>(
     Ok(target)
 }
 
-/// `__readyState()` → `"loading"` / `"interactive"` / `"complete"`.
 pub(crate) struct ReadyStateOf;
 impl<E: ScriptEngine> NativeFn<E> for ReadyStateOf {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -485,8 +316,6 @@ impl<E: ScriptEngine> NativeFn<E> for ReadyStateOf {
     }
 }
 
-/// `__currentScript()` → the reflector of the classic script now running, or
-/// null. Modules never set it, per HTML.
 pub(crate) struct CurrentScript;
 impl<E: ScriptEngine> NativeFn<E> for CurrentScript {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -498,9 +327,6 @@ impl<E: ScriptEngine> NativeFn<E> for CurrentScript {
     }
 }
 
-/// `__docOpen()` — empty the document and begin an open source stream. The
-/// return value is unused; `document.open()` returns the document itself, which
-/// the bootstrap already has.
 pub(crate) struct DocOpen;
 impl<E: ScriptEngine> NativeFn<E> for DocOpen {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -514,9 +340,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocOpen {
             }
             match write_target(host, target) {
                 (_, true) => open_stream_begin(host),
-                // A document with no browsing context has no stream to open; its
-                // buffer is simply emptied, which is what "replace all" comes to
-                // for it.
                 (document, false) => {
                     host.markup.detached_streams.insert(document, String::new());
                     let children: Vec<NodeId> = host.dom.dom_children(document).collect();
@@ -530,17 +353,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocOpen {
     }
 }
 
-/// `__docWrite(text)` — `document.write` / `writeln`.
-///
-/// Insert text in the document's source stream, implying `document.open` if
-/// nothing is parsing. Markup is visible before the call returns unless a
-/// written script still awaits the parser driver.
-///
-/// Who runs a `<script>` it reaches differs, and only that: while the
-/// document's own parser is active the pause is stalled for
-/// [`crate::parse`]'s driver, which owns HTML's script-timing model
-/// (`async`, `defer`, modules, external sources); otherwise the bootstrap's
-/// own loop pumps and evaluates it.
 pub(crate) struct DocWrite;
 impl<E: ScriptEngine> NativeFn<E> for DocWrite {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -549,9 +361,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocWrite {
         let a1 = cx.arg(1);
         let target = stream_target::<E>(cx, &a1)?;
         let progress = with_host::<E, _>(cx, |host| {
-            // A write into a document that is not the active one must not touch
-            // the active one — which is what this did until 2026-09-08, so
-            // `doc.write(...)` on a `createHTMLDocument` result wiped the page.
             if let (document, false) = write_target(host, target) {
                 if let Some(mut encoding) = host.dom.document_encoding(document) {
                     encoding.confidence = crate::EncodingConfidence::Irrelevant;
@@ -562,8 +371,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocWrite {
             }
             let opened = host.markup.open_stream.is_none();
             if opened {
-                // The implied `document.open`: the document is replaced, so
-                // whatever is in it now goes.
                 let document = host.dom.document();
                 if let Some(mut encoding) = host.dom.document_encoding(document) {
                     encoding.confidence = crate::EncodingConfidence::Irrelevant;
@@ -572,8 +379,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocWrite {
                 open_stream_begin(host);
             }
             if let Some(stream) = &host.markup.open_stream {
-                // A definition made by the writing script has not reached the
-                // parser's policy yet; recording means one exists.
                 if host.markup.parser_active && host.dom.is_recording_reactions() {
                     stream.parser.policy().set_upgrade_at_creation(true);
                 }
@@ -592,14 +397,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocWrite {
     }
 }
 
-/// `__docPumpStream()` — tokenize the open stream up to its next `<script>`,
-/// returning that script's source for the bootstrap to evaluate, or `null` when
-/// the stream has consumed everything written so far.
-///
-/// This is the one seam that makes a written `<script>` run: the tokenizer
-/// cannot call the engine, so the loop lives in `document.write` itself.
-/// `__docWriteCreated()` → ids of the elements the written source created
-/// since the last pause, for the bootstrap's upgrade at creation.
 pub(crate) struct DocWriteCreated;
 impl<E: ScriptEngine> NativeFn<E> for DocWriteCreated {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -622,8 +419,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocWriteCreated {
     }
 }
 
-/// `__docWriteContinue()` → tokenize the rest of the written source; `"c"`
-/// again at the next element creation.
 pub(crate) struct DocWriteContinue;
 impl<E: ScriptEngine> NativeFn<E> for DocWriteContinue {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -660,9 +455,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocPumpStream {
     }
 }
 
-/// `__docClose()` — end an open source stream. A no-op while a parser is
-/// driving the document (HTML ignores `close()` from a script the parser is
-/// running).
 pub(crate) struct DocClose;
 impl<E: ScriptEngine> NativeFn<E> for DocClose {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -679,18 +471,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocClose {
     }
 }
 
-/// `__stageScripts(node, selfOnly)` — queue the `<script>` elements HTML says
-/// must be re-prepared after a DOM insertion, and return how many.
-///
-/// `selfOnly` is the "a node was inserted into a connected script element" case:
-/// the script to prepare is the insertion *parent*, not anything under it.
-/// Otherwise the inserted root and its descendants are the candidates. Either
-/// way nothing is queued unless the element is connected, which is prepare's
-/// step 7.
-///
-/// The walk is here rather than in the bootstrap so that an ordinary
-/// `appendChild` of a script-free subtree costs one arena traversal and no JS
-/// wrappers at all.
 pub(crate) struct StageScripts;
 impl<E: ScriptEngine> NativeFn<E> for StageScripts {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -732,13 +512,6 @@ impl<E: ScriptEngine> NativeFn<E> for StageScripts {
     }
 }
 
-/// `__nextPreparedScript()` — run "prepare the script element" for the next
-/// staged `<script>` and hand back the classic source to evaluate (`""` for one
-/// that must not run), or `null` when the queue is empty.
-///
-/// The loop lives in the bootstrap for the same reason `document.write`'s does:
-/// a native cannot re-enter the engine, and preparing a script is exactly a
-/// request to.
 pub(crate) struct NextPreparedScript;
 impl<E: ScriptEngine> NativeFn<E> for NextPreparedScript {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -759,11 +532,6 @@ impl<E: ScriptEngine> NativeFn<E> for NextPreparedScript {
     }
 }
 
-/// `__copyScriptStarted(from, to)` — HTML's cloning steps for a `script`
-/// element: "set copy's already started to el's already started".
-///
-/// Without it a clone of a script that has already run runs again, which is
-/// what `execution-timing/061`–`067` measure.
 pub(crate) struct CopyScriptStarted;
 impl<E: ScriptEngine> NativeFn<E> for CopyScriptStarted {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -784,8 +552,6 @@ impl<E: ScriptEngine> NativeFn<E> for CopyScriptStarted {
     }
 }
 
-/// `__prepareScriptEnd(previous)` restores the enclosing classic script after
-/// a nested write/insertion; an omitted argument clears it.
 pub(crate) struct PrepareScriptEnd;
 impl<E: ScriptEngine> NativeFn<E> for PrepareScriptEnd {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -815,8 +581,6 @@ pub(crate) fn install<E: ScriptEngine>(
     Ok(())
 }
 
-/// `__parseOuterHtmlFragment(context, document, source, mode)` builds a detached
-/// fragment in the context's arena. Its scripts are inert for legacy insertion.
 struct ParseOuterHtmlFragment;
 
 impl<E: ScriptEngine> NativeFn<E> for ParseOuterHtmlFragment {

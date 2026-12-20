@@ -1,4 +1,3 @@
-"""Exercise the unattended runner's artifact selection and execution boundary."""
 import contextlib
 import io
 from pathlib import Path

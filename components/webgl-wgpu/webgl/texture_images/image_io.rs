@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 pub(in crate::webgl) fn image_target(target: u32) -> Result<(TextureKind, u32), WebGlError> {

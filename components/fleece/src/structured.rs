@@ -1,17 +1,9 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use layout_dom_api::{LayoutDom, NodeKind};
 
 use crate::{attr, local_name};
 
-/// One value harvested from page-carried JSON-LD syntax or HTML Microdata.
-///
-/// Fleece keeps the JSON-shaped variants local so JSON-LD syntax harvesting
-/// does not add a parser dependency to the render-free extraction cone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StructuredValue {
     Null,
@@ -20,32 +12,19 @@ pub enum StructuredValue {
     String(String),
     Array(Vec<StructuredValue>),
     Object(Vec<(String, StructuredValue)>),
-    /// A nested HTML Microdata item, including its own declared types and ID.
     Item(Box<StructuredData>),
-    /// A nested Microdata item that would revisit an ancestor item.
     Cycle,
 }
 
-/// One HTML JSON-LD script retained before any JSON-LD semantic processing.
-///
-/// `dom_text` is the exact descendant text supplied by the parsed DOM. It is
-/// not the original response bytes, which remain acquisition-owned. The
-/// document order is the script element's zero-based DOM preorder position,
-/// including non-element nodes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmbeddedJsonLdBlock {
     pub document_order: u64,
-    /// The exact DOM `id` attribute value, including an empty or duplicate value.
     pub element_id: Option<String>,
-    /// The exact DOM `type` attribute value that matched `application/ld+json`.
     pub declared_type: String,
     pub dom_text: String,
     pub parse: JsonLdParseStatus,
 }
 
-/// Syntax outcome for one retained JSON-LD script.
-///
-/// A parsed value is still JSON syntax, not expanded JSON-LD or RDF.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JsonLdParseStatus {
     Parsed(StructuredValue),
@@ -53,7 +32,6 @@ pub enum JsonLdParseStatus {
 }
 
 impl StructuredValue {
-    /// Return an object member by name.
     pub fn get(&self, name: &str) -> Option<&StructuredValue> {
         let Self::Object(entries) = self else {
             return None;
@@ -63,7 +41,6 @@ impl StructuredValue {
             .find_map(|(key, value)| (key == name).then_some(value))
     }
 
-    /// Return this value as a string.
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Self::String(value) => Some(value),
@@ -72,16 +49,11 @@ impl StructuredValue {
     }
 }
 
-/// A JSON-LD object or HTML Microdata item harvested without semantic processing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructuredData {
-    /// Raw declared `@type` or `itemtype` values, in source order.
     pub types: Vec<String>,
-    /// Raw string `@id` or `itemid`, if one was declared.
     pub id: Option<String>,
-    /// The harvested value, retaining fields fleece does not interpret.
     pub value: StructuredValue,
-    /// The page syntax that supplied the value.
     pub source: StructuredDataSource,
 }
 
@@ -91,12 +63,10 @@ pub enum StructuredDataSource {
     Microdata,
 }
 
-/// Retain every HTML `application/ld+json` script in DOM order.
 pub fn extract_json_ld_blocks<D: LayoutDom>(dom: &D) -> Vec<EmbeddedJsonLdBlock> {
     extract_page_carried_data(dom).0
 }
 
-/// Harvest JSON-LD and microdata without interpreting consumer policy.
 pub fn extract_structured_data<D: LayoutDom>(dom: &D) -> Vec<StructuredData> {
     extract_page_carried_data(dom).1
 }

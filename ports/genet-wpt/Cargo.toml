@@ -15,32 +15,21 @@ name = "genet-wpt"
 path = "src/main.rs"
 
 [dependencies]
-# Phase 1 (crash-smoke): parse + owned layout, no GPU.
 genet-static-dom = { path = "../../components/genet-static-dom" }
 genet-document-resources = { path = "../../components/genet-document-resources" }
 genet-livery = { path = "../../components/genet-livery", default-features = false }
 livery = { path = "../../components/livery" }
 genet-scripted = { path = "../../components/genet-scripted", default-features = false, features = ["livery"] }
-# H7a rendering session: the testharness lane's IncrementalLayout runs over the
-# runtime's live (mutable) DOM, whose node ids are genet-scripted-dom's.
 genet-scripted-dom = { path = "../../components/genet-scripted-dom" }
 layout_dom_api = { workspace = true }
-# H7b: `test_driver_internal.action_sequence` hands WebDriver Actions JSON to
-# the drive loop, which parses it with the pinned protocol types and runs it
-# through the shared tick interpreter (embedder_traits::webdriver_actions).
 webdriver = { workspace = true }
-# `test_driver_internal.get_computed_label` reads names from the neutral
-# accessibility projection (accessible names plan, rulings 2 and 4).
 genet-render = { path = "../../components/genet-render", default-features = false, features = ["livery"] }
 keyboard-types = { workspace = true }
 bitflags = { workspace = true }
-# MANIFEST.json reader (harness-exactness H1): the upstream WPT manifest is JSON.
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 
-# Phase 2 (reftests): render to pixels via the paint + netrender path
-# (the same public API the html_to_pixels_e2e test drives) and compare.
 genet-presenter = { path = "../../components/genet-render-host", features = ["native-canvas2d"] }
 paint_list_render = { workspace = true }
 paint_list_api = { workspace = true }
@@ -50,30 +39,16 @@ wgpu = { workspace = true }
 dpi = { workspace = true }
 euclid = { workspace = true }
 image = { workspace = true }
-# Phase 3 (testharness): run testharness.js + the test's scripts on the host
-# surface and read results, with the JS engine selectable via `--engine`
-# (boa | nova). Boa is the pure-Rust conformance oracle; Nova is the native
-# primary. The harness path is generic over `ScriptEngine`. Nova's RegExp now
-# uses regress (ECMAScript engine), so the host runs testharness.js as-is (the
-# old regex shim is retired).
 script-engine-api = { path = "../../components/script-engine-api" }
 genet-runtime = { path = "../../components/script-runtime-api" }
 genet-webrtc = { path = "../../components/genet-webrtc", optional = true }
 genet-bole = { path = "../../components/script-engine-boa", features = ["wasm"] }
 genet-vano = { path = "../../components/script-engine-nova", features = ["wasm"] }
 
-# Optional `fetch()` over netfetcher (the `netfetch` feature): wires the runtime's
-# FetchHandler seam to the netfetcher engine (sibling repo). Off by default so the
-# normal runner stays free of the async network stack. fetch/ WPT tests
-# additionally need the WPT server + Fetch API JS objects (a larger lift).
 netfetcher = { path = "../../components/netfetcher", optional = true }
-# `macros` for the WebSocket task's `select!` over its command channel and its
-# incoming frames; `rt` for the single worker runtime.
 tokio = { version = "1", features = ["rt", "macros"], optional = true }
 bytes = { version = "1", optional = true }
 url = { workspace = true, optional = true }
-# The runner's own HTTPS trust: the webpki roots the default transport uses plus
-# WPT's test CA (`tools/certs/cacert.pem`), loaded at run time.
 rustls = { workspace = true, features = ["ring"], optional = true }
 webpki-roots = { workspace = true, optional = true }
 process-wrap = { version = "11", default-features = false, features = ["std", "process-group", "job-object", "kill-on-drop"], optional = true }
@@ -86,11 +61,9 @@ default = ["image-decode", "webrtc"]
 webrtc = ["dep:genet-webrtc"]
 webgl-tests = ["genet-presenter/native-webgl", "netfetch"]
 netfetch = ["dep:netfetcher", "dep:tokio", "dep:bytes", "dep:url", "dep:rustls", "dep:webpki-roots", "dep:process-wrap", "dep:nix"]
-# Forwards genet-livery's image decoding; see its `image-decode` feature.
 image-decode = ["genet-livery/image-decode", "genet-scripted/image-decode", "genet-render/image-decode"]
 
 [dev-dependencies]
-# Offline mock server for the fetch()->netfetcher integration test.
 mockito = "1"
 
 [lints]

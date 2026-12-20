@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Browsing-context lifecycle: what HTML's iframe removing steps destroy, in
-//! what order, and what the parent can still see afterwards.
-//!
-//! The three cycles matter. One removal proves the teardown runs; three prove it
-//! runs *to completion* each time - a realm, a host registration, an arena or a
-//! rooting entry that was only mostly released would show up here as a growing
-//! host table, a reused realm id, or an arena that never returns to baseline.
-
 use script_engine_api::{RealmId, ScriptEngine};
 use script_runtime_api::{NoScriptLoader, Runtime, ScriptResourceLoader};
 
@@ -46,9 +32,6 @@ fn read<E: ScriptEngine>(runtime: &mut Runtime<E>, expression: &str) -> String {
     runtime.value_to_string(&value).expect("stringify")
 }
 
-/// A child holding one nested grandchild, both recording page lifecycle events
-/// into the parent's log. `srcdoc` keeps them same-origin, which is what lets a
-/// child reach `parent.log` at all.
 const ATTACH: &str = concat!(
     "var frame = document.createElement('iframe'); ",
     "frame.srcdoc = '<html><body><iframe id=inner srcdoc=\"<body>leaf</body>\">",
@@ -62,9 +45,6 @@ const INSTRUMENT: &str = concat!(
     "function watch(win, tag) { ",
     "  win.addEventListener('pagehide', function() { parent.log.push(tag + ':pagehide'); }); ",
     "  win.addEventListener('unload', function() { parent.log.push(tag + ':unload'); }); ",
-    // Far enough out that the teardown task, queued at 0ms when the frame is
-    // removed, is unambiguously ahead of it: if this ever fires, the context's
-    // timers survived its destruction rather than losing a race.
     "  win.setTimeout(function() { parent.log.push(tag + ':timer-ran'); }, 50); ",
     "} ",
     "watch(childWindow, 'child'); watch(innerWindow, 'inner');"
@@ -82,8 +62,6 @@ fn realms<E: ScriptEngine>(runtime: &Runtime<E>) -> Vec<RealmId> {
     all
 }
 
-/// Attach, instrument, remove; three times over. Everything asserted here is
-/// per-cycle: the same facts must hold on the third pass as on the first.
 fn removing_a_frame_destroys_its_context_and_releases_every_registration<E: ScriptEngine>() {
     let mut runtime = runtime::<E>();
     let baseline_nodes = runtime.host().borrow().dom.live_node_count();
@@ -115,40 +93,28 @@ fn removing_a_frame_destroys_its_context_and_releases_every_registration<E: Scri
             )
             .expect("remove");
 
-        // 1. The removing steps run no script. HTML destroys the child navigable
-        //    in a queued task, which is what
-        //    `dom/nodes/insertion-removing-steps/insertion-removing-steps-iframe`
-        //    is checking, so nothing has been dispatched yet.
         assert_eq!(
             read(&mut runtime, "log.join(',')"),
             "",
             "cycle {cycle}: iframe destruction ran script synchronously"
         );
-        // ...but the container already has no content navigable.
         assert_eq!(read(&mut runtime, "String(frame.contentWindow)"), "null");
         assert_eq!(read(&mut runtime, "String(window.length)"), "0");
         assert!(realms(&runtime).is_empty(), "cycle {cycle}: live records");
 
         runtime.run_event_loop(100).expect("drain");
 
-        // 2. Removing an iframe destroys its child navigable without dispatching
-        //    `pagehide` or `unload`.
         assert_eq!(
             read(&mut runtime, "log.join(',')"),
             "",
             "cycle {cycle}: iframe removal must not dispatch unload events"
         );
 
-        // 3. Nothing the destroyed contexts had scheduled runs at all.
         assert!(
             !read(&mut runtime, "log.join(',')").contains("timer-ran"),
             "cycle {cycle}: a destroyed context's timer still ran"
         );
 
-        // 4. What a parent still holding the window sees. `closed` flips; the
-        //    document deliberately does not - a Window's document is its
-        //    document, and WPT's `document-attribute.window.js` asserts it keeps
-        //    answering after the context is discarded.
         assert_eq!(
             read(&mut runtime, "String(childWindow.closed)"),
             "true",
@@ -163,7 +129,6 @@ fn removing_a_frame_destroys_its_context_and_releases_every_registration<E: Scri
             "cycle {cycle}: a discarded context lost its document"
         );
 
-        // 5. Every host registration, rooting entry and realm is gone.
         for realm in &live {
             assert!(
                 runtime.host_in_realm(*realm).is_err(),
@@ -172,8 +137,6 @@ fn removing_a_frame_destroys_its_context_and_releases_every_registration<E: Scri
         }
         seen.extend(live);
 
-        // 6. No arena or reflector is left behind: after a collection tick the
-        //    parent is back at the node count it started the cycle with.
         runtime
             .eval(
                 "frame = undefined; childWindow = undefined;                  innerWindow = undefined; savedDocument = undefined;",
@@ -188,8 +151,6 @@ fn removing_a_frame_destroys_its_context_and_releases_every_registration<E: Scri
     }
 }
 
-/// `moveBefore` is the exception HTML carves out: the nested browsing context
-/// survives the move, so the same realm is still there afterwards.
 fn move_before_preserves_the_nested_context<E: ScriptEngine>() {
     let mut runtime = runtime::<E>();
     runtime
@@ -220,9 +181,6 @@ fn move_before_preserves_the_nested_context<E: ScriptEngine>() {
     );
 }
 
-/// A child parser script is run to completion when it removes its own iframe.
-/// Destruction then wins over the child's remaining load work: the detached
-/// owner receives no `load`, while the completed script does not panic.
 fn self_removal_during_child_parse_finishes_script_without_owner_load<E: ScriptEngine>() {
     let mut runtime = runtime::<E>();
     runtime
@@ -250,10 +208,6 @@ fn self_removal_during_child_parse_finishes_script_without_owner_load<E: ScriptE
     assert!(realms(&runtime).is_empty());
 }
 
-/// A synchronously running child parser script calls into its parent, which
-/// removes the XML-named iframe before that child's load function returns.
-/// The containing document must finish after the removed child releases its
-/// load barrier, and the current script must run to completion.
 fn parser_callback_removal_releases_parent_load_barrier<E: ScriptEngine>() {
     let mut runtime = Runtime::<E>::new().expect("runtime");
     runtime
@@ -285,9 +239,6 @@ fn parser_callback_removal_releases_parent_load_barrier<E: ScriptEngine>() {
     );
 }
 
-/// A child Window `load` handler can remove the owner after the child event has
-/// started. The owner-element load stays suppressed, and the parent's load
-/// event follows destruction rather than racing ahead of it.
 fn removal_during_window_load_defers_parent_load_until_destroyed<E: ScriptEngine>() {
     let mut runtime = Runtime::<E>::new().expect("runtime");
     runtime
@@ -329,9 +280,6 @@ fn removal_during_window_load_defers_parent_load_until_destroyed<E: ScriptEngine
     assert_eq!(read(&mut runtime, "String(heldChildWindow.closed)"), "true");
 }
 
-/// If the child load handler removes its parent frame, completion must resume
-/// at the nearest surviving ancestor rather than skipping to the top and
-/// leaving the surviving outer frame's load barrier pending.
 fn ancestor_removal_during_window_load_releases_surviving_ancestor<E: ScriptEngine>() {
     let mut runtime = Runtime::<E>::new().expect("runtime");
     runtime

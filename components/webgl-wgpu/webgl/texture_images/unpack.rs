@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::borrow::Cow;
 
 use super::formats::UnpackLayout;
@@ -244,8 +241,6 @@ fn unpack_buffer_texture(
             .unpack_strided(&bytes, [width, height], layout)
             .map(Cow::into_owned);
     }
-    // A size-only allocation's contents are zero, even when unpack strides
-    // span a large buffer. Materialize only the texels being written.
     let rows = height.checked_mul(depth).ok_or(WebGlError::OutOfMemory)?;
     if let Some(bytes) = row.zero_pixels(width, rows)? {
         return Ok(bytes);
@@ -369,7 +364,6 @@ fn unpack_dom(
     for slice in 0..depth as usize {
         let first = first_row + slice * stride_rows as usize;
         for row_index in first..first + upload_height {
-            // A DOM flip applies to the full source before choosing slices.
             let input_y = if flip_y {
                 height - row_index - 1
             } else {

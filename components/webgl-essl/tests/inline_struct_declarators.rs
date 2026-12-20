@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use webgl_essl::ast::{ExternalDecl, TypeKind};
 use webgl_essl::{compile_linked, parse_source};
 
@@ -36,7 +33,6 @@ fn inline_struct_declarators_keep_the_type_indices_and_uniform_layout() {
             ("alternatives", TypeKind::Struct(1), Some(2)),
         ]
     );
-    // The array bound is parsed, but struct uniform arrays are not lowered yet.
     let linked = compile_linked(vertex, &fragment.replace(", alternatives[2]", "")).unwrap();
     assert!(
         linked

@@ -1,16 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Optional stable wire values for canonical text, source anchors, and embedded
-//! JSON-LD syntax.
-//!
-//! This is deliberately a narrow preservation boundary: it carries Fleece's
-//! deterministic canonical text, contract, a caller-selected sequence of
-//! present or absent anchors, and lossless page-carried JSON-LD blocks. Storage,
-//! capture identity, JSON-LD semantic processing, and Annotation envelopes remain
-//! caller-owned.
-
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -21,7 +8,6 @@ use crate::{
     TextPositionSelector, TextQuoteSelector, resolve_anchor, valid_range,
 };
 
-/// Stable JSON record for one embedded HTML JSON-LD script.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JsonLdBlockRecordV1 {
     pub schema_id: String,
@@ -34,7 +20,6 @@ pub struct JsonLdBlockRecordV1 {
     pub parse_status: WireJsonLdParseStatus,
 }
 
-/// Portable JSON syntax outcome for a preserved JSON-LD block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WireJsonLdParseStatus {
@@ -42,10 +27,6 @@ pub enum WireJsonLdParseStatus {
     InvalidJson,
 }
 
-/// Stable JSON record for canonical text and a sequence of optional anchors.
-///
-/// `anchors` retains `None` entries so synthetic reader blocks and other missing
-/// anchor states do not become indistinguishable from omitted records.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CanonicalTextRecordV1 {
     pub schema_id: String,
@@ -56,12 +37,10 @@ pub struct CanonicalTextRecordV1 {
     pub canonical_text_iri: String,
     pub media_type: String,
     pub canonical_text: String,
-    /// Ordered source-node language/direction ranges in canonical text.
     pub language_direction_spans: Vec<WireLanguageDirectionSpan>,
     pub anchors: Vec<Option<WireTextAnchor>>,
 }
 
-/// Serializable language/direction evidence for one canonical-text range.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireLanguageDirectionSpan {
     pub start: u64,
@@ -70,7 +49,6 @@ pub struct WireLanguageDirectionSpan {
     pub direction: WireDirectionEvidence,
 }
 
-/// Serializable raw and effective language evidence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireLanguageEvidence {
     pub declared: Option<String>,
@@ -78,7 +56,6 @@ pub struct WireLanguageEvidence {
     pub effective: Option<String>,
 }
 
-/// The portable spelling of an effective HTML direction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WireTextDirection {
@@ -87,7 +64,6 @@ pub enum WireTextDirection {
     Auto,
 }
 
-/// Serializable raw and effective direction evidence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireDirectionEvidence {
     pub declared: Option<String>,
@@ -95,7 +71,6 @@ pub struct WireDirectionEvidence {
     pub effective: WireTextDirection,
 }
 
-/// Serializable quote and position evidence for one preserved segment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireTextAnchor {
     pub start: u64,
@@ -105,7 +80,6 @@ pub struct WireTextAnchor {
     pub suffix: String,
 }
 
-/// A validation or JSON-codec failure while reopening a Fleece wire record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WireError {
     Json(String),
@@ -137,8 +111,6 @@ impl std::fmt::Display for WireError {
 impl std::error::Error for WireError {}
 
 impl JsonLdBlockRecordV1 {
-    /// Preserve one extracted JSON-LD script without duplicating its parsed
-    /// value. Reopening reparses the retained DOM text under the named profile.
     pub fn from_block(block: &EmbeddedJsonLdBlock) -> Self {
         Self {
             schema_id: JSON_LD_BLOCK_RECORD_SCHEMA_V1.to_string(),
@@ -152,13 +124,11 @@ impl JsonLdBlockRecordV1 {
         }
     }
 
-    /// Encode this record as UTF-8 JSON after validation.
     pub fn encode(&self) -> Result<Vec<u8>, WireError> {
         self.validate()?;
         serde_json::to_vec(self).map_err(|error| WireError::Json(error.to_string()))
     }
 
-    /// Decode, reparse, and validate one record before returning it.
     pub fn decode(bytes: &[u8]) -> Result<Self, WireError> {
         let record: Self =
             serde_json::from_slice(bytes).map_err(|error| WireError::Json(error.to_string()))?;
@@ -166,8 +136,6 @@ impl JsonLdBlockRecordV1 {
         Ok(record)
     }
 
-    /// Validate schema identity, parser profile, DOM-text identity, and the
-    /// stored syntax outcome by reparsing the retained text.
     pub fn validate(&self) -> Result<(), WireError> {
         if self.schema_id != JSON_LD_BLOCK_RECORD_SCHEMA_V1 {
             return Err(WireError::JsonLdSchema);
@@ -189,7 +157,6 @@ impl JsonLdBlockRecordV1 {
         Ok(())
     }
 
-    /// Reopen the lossless extraction value after validation.
     pub fn block(&self) -> Result<EmbeddedJsonLdBlock, WireError> {
         self.validate()?;
         let parse = crate::structured::parse_json_ld_dom_text(&self.dom_text)
@@ -222,9 +189,6 @@ fn wire_json_ld_parse_status(value: Option<&crate::StructuredValue>) -> WireJson
 }
 
 impl CanonicalTextRecordV1 {
-    /// Preserve a document's canonical text and every reader anchor in stable
-    /// block traversal order. The optional article remains absent for pages
-    /// without a selected reader root.
     pub fn from_document(document: &ExtractedDocument) -> Self {
         let mut anchors = Vec::new();
         if let Some(article) = &document.article {
@@ -238,10 +202,6 @@ impl CanonicalTextRecordV1 {
         )
     }
 
-    /// Create a record using an extraction contract and the canonical text it
-    /// identifies. The caller must provide source language/direction spans so a
-    /// manually assembled record cannot silently discard them. `anchors` may
-    /// retain arbitrary missing-anchor states.
     pub fn new(
         contract: &ExtractionContract,
         canonical_text: impl Into<String>,
@@ -268,13 +228,11 @@ impl CanonicalTextRecordV1 {
         }
     }
 
-    /// Encode the stable record as UTF-8 JSON.
     pub fn encode(&self) -> Result<Vec<u8>, WireError> {
         self.validate()?;
         serde_json::to_vec(self).map_err(|error| WireError::Json(error.to_string()))
     }
 
-    /// Decode and validate a record before returning it to a caller.
     pub fn decode(bytes: &[u8]) -> Result<Self, WireError> {
         let record: Self =
             serde_json::from_slice(bytes).map_err(|error| WireError::Json(error.to_string()))?;
@@ -282,8 +240,6 @@ impl CanonicalTextRecordV1 {
         Ok(record)
     }
 
-    /// Validate the canonical-text identity, source language/direction spans,
-    /// and every retained source anchor.
     pub fn validate(&self) -> Result<(), WireError> {
         if self.schema_id != EXTRACTION_RECORD_SCHEMA_V1 {
             return Err(WireError::Schema);
@@ -348,8 +304,6 @@ impl CanonicalTextRecordV1 {
         Ok(())
     }
 
-    /// Reconstruct the extraction contract. Use [`Self::decode`] before
-    /// reopening untrusted bytes; it validates this value first.
     pub fn contract(&self) -> ExtractionContract {
         ExtractionContract {
             schema_id: EXTRACTION_RECORD_SCHEMA_V1,

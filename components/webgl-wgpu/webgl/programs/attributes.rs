@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 pub(super) fn assign_attribute_locations(
@@ -24,8 +21,6 @@ pub(super) fn assign_attribute_locations(
             .active_attributes
             .iter()
             .any(|a| a.name == attribute.name);
-        // ESSL 3.00 forbids aliasing even for declared but unused inputs.
-        // Undeclared names never participate in this walk.
         if !active && !essl300 {
             continue;
         }
@@ -52,7 +47,6 @@ pub(super) fn assign_attribute_locations(
             automatic.push(slots);
         }
     }
-    // Place wide inputs before scalars so a free column cannot strand a matrix.
     automatic.sort_by_key(|slots| std::cmp::Reverse(slots.len()));
     assign_free_columns(&mut locations, &mut occupied, &automatic).then_some(locations)
 }
@@ -66,8 +60,6 @@ fn assign_free_columns(
         return true;
     };
     let count = slots.len();
-    // Only the start of each hole matters: within one free run, reordering
-    // the remaining matrices cannot improve on contiguous placement.
     for base in 0..=occupied.len() - count {
         if (base != 0 && !occupied[base - 1]) || occupied[base..base + count].contains(&true) {
             continue;

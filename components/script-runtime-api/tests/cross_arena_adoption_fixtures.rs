@@ -1,14 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Two-engine acceptance fixtures for ordinary same-origin cross-arena DOM
-//! adoption: wrapper/document identity, events, ranges, observers, reactions,
-//! and component reclamation. Native node identity is full-width and stable
-//! across arenas. Only live iframe relocation remains explicitly ignored;
-//! it requires a browsing-context ownership transaction beyond DOM adoption.
-//! See `design_docs/2026-09-08_realms_plan.md` for the current lane boundary.
-
 use genet_scripted_dom::NodeId;
 use layout_dom_api::LayoutDom;
 use script_engine_api::ScriptEngine;
@@ -39,17 +28,6 @@ fn drain<E: ScriptEngine>(runtime: &mut Runtime<E>) {
     runtime.run_event_loop(100).expect("frame tasks");
 }
 
-/// Every case starts here: a document B (the parent realm) and a document A
-/// living in a **same-origin** iframe (`srcdoc`, not a foreign `src` â€” a
-/// cross-origin frame's `contentDocument` is null by design, per
-/// `frame_realms.rs`'s `cross_origin_window_rejects_non_whitelisted_reads`,
-/// and that is a different, already-covered refusal from the one this file
-/// tests). Same-origin is enough: each iframe document still gets its own
-/// `ScriptedDom` arena (one `HostState` per `RealmId`), which is the whole
-/// point â€” the arena boundary does not coincide with the origin boundary.
-/// Wired up and drained so `frame.contentWindow` and `frame.contentDocument`
-/// are live. Setup alone must never be the thing that fails â€” only the
-/// cross-arena action that follows it.
 fn two_documents<E: ScriptEngine>() -> Runtime<E> {
     let mut runtime = runtime::<E>();
     run(
@@ -62,13 +40,6 @@ fn two_documents<E: ScriptEngine>() -> Runtime<E> {
     runtime
 }
 
-// ---------------------------------------------------------------------------
-// WPT-derived focused local reproductions (the plan's regression table).
-// ---------------------------------------------------------------------------
-
-/// WPT `dom/nodes/Node-appendChild.html`, "Adopting an orphan": a node
-/// detached in its creation document, appended into a foreign document, keeps
-/// its JS wrapper identity and gains the foreign document as `ownerDocument`.
 fn adopting_an_orphan_preserves_identity_and_owner_document<E: ScriptEngine>() {
     let mut runtime = two_documents::<E>();
     run(
@@ -101,9 +72,6 @@ fn adopting_an_orphan_preserves_identity_and_owner_document<E: ScriptEngine>() {
     );
 }
 
-/// Same case, but proves descendant and attribute ownership move too â€” G5's
-/// "Adopting steps additionally require descendant and attribute document
-/// ownership" and `docs/2026-06-11_gc_arena_dom_plan.md` G5's Mutation clause.
 fn adoption_updates_descendant_and_attribute_owner_documents<E: ScriptEngine>() {
     let mut runtime = two_documents::<E>();
     run(
@@ -138,10 +106,6 @@ fn adoption_updates_descendant_and_attribute_owner_documents<E: ScriptEngine>() 
     );
 }
 
-/// WPT `dom/nodes/Node-isConnected.html`, "Test with iframes": a node that was
-/// connected in its origin document, once appended under the destination
-/// document's connected tree, reports connected there â€” and disconnected in
-/// its old tree if it was the last reference.
 fn isconnected_reflects_iframe_adoption<E: ScriptEngine>() {
     let mut runtime = two_documents::<E>();
     run(
@@ -170,11 +134,6 @@ fn isconnected_reflects_iframe_adoption<E: ScriptEngine>() {
     );
 }
 
-/// WPT `html/browsers/the-window-object/.../window_length.html`, "Child
-/// browsing context has a child browsing context": moving an `<iframe>`
-/// element (itself hosting a nested browsing context) between two documents
-/// must re-parent its browsing context, not merely its DOM node, so the
-/// destination window's `.length`/`frames` reflect the moved nested context.
 fn moving_an_iframe_element_relocates_its_browsing_context<E: ScriptEngine>() {
     let mut runtime = two_documents::<E>();
     run(
@@ -206,11 +165,6 @@ fn moving_an_iframe_element_relocates_its_browsing_context<E: ScriptEngine>() {
     );
 }
 
-/// WPT `html/dom/partial-updates/tentative/template-for-html-setters.html`,
-/// "Setter createContextualFragment should not patch existing target in
-/// head": a `Range` created against one document must not let
-/// `createContextualFragment` reach into another document's existing nodes
-/// when the range's owner document is adopted or reused across arenas.
 fn contextual_fragment_does_not_patch_existing_target_in_foreign_head<E: ScriptEngine>() {
     let mut runtime = two_documents::<E>();
     run(
@@ -236,14 +190,6 @@ fn contextual_fragment_does_not_patch_existing_target_in_foreign_head<E: ScriptE
     assert_eq!(read(&mut runtime, "marker.textContent"), "original");
 }
 
-// ---------------------------------------------------------------------------
-// Deliverable-mandated coverage beyond the WPT table.
-// ---------------------------------------------------------------------------
-
-/// Event propagation on an adopted node must end at the *current* root
-/// document's `defaultView` â€” the realms plan's "Runtime coordination
-/// inventory" finding that `dispatchEvent`'s creation-realm `globalThis.window`
-/// becomes wrong after adoption.
 fn dispatch_after_adoption_ends_at_destination_defaultview<E: ScriptEngine>() {
     let mut runtime = two_documents::<E>();
     run(
@@ -274,8 +220,6 @@ fn dispatch_after_adoption_ends_at_destination_defaultview<E: ScriptEngine>() {
     );
 }
 
-/// Live `Range` endpoints and `rangeIndex` bucketing (`dom/bootstrap.js`'s
-/// per-realm `rangeIndex`) must follow an adopted node into its new arena.
 fn live_range_endpoints_follow_adopted_node<E: ScriptEngine>() {
     let mut runtime = two_documents::<E>();
     run(
@@ -304,9 +248,6 @@ fn live_range_endpoints_follow_adopted_node<E: ScriptEngine>() {
     );
 }
 
-/// `MutationObserver` registrations in *both* the source and destination
-/// documents must be delivered for one adoption: a childList removal record
-/// in the source, and a childList insertion record in the destination.
 fn mutation_observer_delivers_in_both_arenas<E: ScriptEngine>() {
     let mut runtime = two_documents::<E>();
     run(
@@ -340,9 +281,6 @@ fn mutation_observer_delivers_in_both_arenas<E: ScriptEngine>() {
     );
 }
 
-/// Custom-element reaction ordering across an adoption: disconnect in the
-/// source, `adoptedCallback`, then connect in the destination â€” DOM's
-/// adopting steps order, exercised through `appendChild`'s implicit adopt.
 fn custom_element_reactions_run_in_adoption_order<E: ScriptEngine>() {
     let mut runtime = two_documents::<E>();
     run(
@@ -378,11 +316,6 @@ fn custom_element_reactions_run_in_adoption_order<E: ScriptEngine>() {
     );
 }
 
-/// Release the retained wrapper, force GC, and check reclamation through the
-/// same host-side accounting the G5 receipts use (`Pins::len`/`is_empty`,
-/// `Runtime::collect_garbage`'s `(unpinned, collected)` counts) in *both*
-/// arenas: no dangling pin, no leftover death record in either realm's
-/// `HostState`.
 fn adopted_wrapper_reclaimed_with_no_dangling_pin_in_either_arena<E: ScriptEngine>() {
     let mut runtime = two_documents::<E>();
     run(
@@ -454,29 +387,6 @@ fn adopted_wrapper_reclaimed_with_no_dangling_pin_in_either_arena<E: ScriptEngin
     }
 }
 
-// ---------------------------------------------------------------------------
-// Control: proves the fixture itself distinguishes storage transfer from
-// adoption. Runs unignored today and must currently PASS, because today's
-// single-document-model `adoptNode`/`appendChild` *is* exactly "JS-side
-// bookkeeping updated, arena storage never moved" when the node did not
-// originate in the destination document's own arena but the two happen to
-// share one arena (the non-iframe, same-realm case) â€” see below. If a future
-// change makes this assertion fail, that is a signal the control itself needs
-// updating alongside the router, not that adoption regressed.
-// ---------------------------------------------------------------------------
-
-/// A same-arena, single-document control: build a node whose bookkeeping is
-/// forced stale by hand (simulating "storage moved, ownerDocument accounting
-/// did not run") and confirm the same assertion style used above actually
-/// trips on it. This is the fixture's self-check, not a DOM API exercise.
-///
-/// The stale state is forged with `Object.defineProperty`, which installs an
-/// own data property on `moved` that shadows `Node.prototype`'s
-/// `ownerDocument` accessor â€” simulating a transfer that moved the node's
-/// storage without running the adopting steps' owner-document propagation.
-/// (Note for anyone editing the JS below: keep it free of `//` line comments.
-/// Rust's `\`-continued string literals strip the newline, so a `//` comment
-/// here would swallow every line after it as well.)
 fn storage_transfer_without_owner_document_update_trips_the_fixture<E: ScriptEngine>() {
     let mut runtime = runtime::<E>();
     run(

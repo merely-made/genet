@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Engine-neutral document resource discovery.
-//!
-//! A host chooses byte policy through [`ResourceFetcher`]; this component
-//! discovers resources, preserves stylesheet order and source identity, and
-//! records every unresolved dependency. CSS and layout engines only consume the
-//! resulting immutable records.
-
 #![deny(unsafe_code)]
 
 use std::collections::{HashMap, HashSet};
@@ -21,7 +8,6 @@ use layout_dom_api::{DomMutation, LayoutDom, LocalName, Namespace};
 type ByteFetcher<'a> = dyn FnMut(&str) -> Option<Vec<u8>> + 'a;
 type ResponseFetcher<'a> = dyn FnMut(&str) -> Option<ResourceResponse> + 'a;
 
-/// The HTML node kind which owns an author stylesheet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StylesheetOwner {
     Inline,
@@ -29,87 +15,51 @@ pub enum StylesheetOwner {
     Imported,
 }
 
-/// One leading `@import` rule retained in the resource graph. The resolver
-/// keeps it even when the imported response is unavailable, so a CSSOM
-/// consumer can distinguish a present rule with no child sheet from no rule.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResolvedImportRule {
-    /// The URL spelling from the import rule.
     pub authored_url: String,
-    /// The URL resolved against the importing sheet's final identity.
     pub resolved_url: String,
-    /// The supported import media condition, if one was present.
     pub media: Option<String>,
-    /// The resource-graph identity of the loaded child sheet, if available.
     pub child_sheet_id: Option<u64>,
 }
 
-/// The import rule which introduced an imported stylesheet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StylesheetImportParent {
     pub sheet_id: u64,
     pub import_index: usize,
 }
 
-/// One author stylesheet, in document linking order.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResolvedStylesheet {
-    /// Identity within one resolved resource graph. It connects retained import
-    /// rules to their child sheets; document owners remain the stable identity
-    /// for direct CSSOM sheets across later resolutions.
     pub sheet_id: u64,
     pub owner: StylesheetOwner,
-    /// Opaque identity of the document `<style>` or `<link>` element that
-    /// introduced this sheet. Imported sheets inherit their root owner's id;
-    /// consumers use it to retain a live CSSOM sheet across re-resolution.
     pub owner_node: Option<u64>,
-    /// Identity after redirect handling. `None` for inline sheets without a
-    /// known document identity.
     pub source_url: Option<String>,
-    /// The resolved URL given to the host before redirect handling. `None` for
-    /// inline sheets and host-supplied sheets without a URL.
     pub requested_url: Option<String>,
-    /// Response `Content-Type`, retained so consumers can explain why a linked
-    /// sheet did or did not enter the cascade.
     pub content_type: Option<String>,
-    /// Link `media`, retained for the selected style engine to evaluate.
     pub media: Option<String>,
-    /// Leading imports in this sheet, in CSS rule order.
     pub imports: Vec<ResolvedImportRule>,
-    /// The parent import for an imported sheet. Direct sheets have no parent.
     pub import_parent: Option<StylesheetImportParent>,
     pub text: String,
     pub document_order: u64,
 }
 
-/// Kinds of bytes a document engine may consume.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ResourceKind {
     Image,
     Font,
 }
 
-/// A host-fetched dependency, attributed both to its source spelling and to
-/// its source-relative resolved identity.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResolvedResource {
     pub kind: ResourceKind,
     pub authored_url: String,
-    /// Canonical URL requested from the host after resolving the author's
-    /// spelling against its owning document or stylesheet.
     pub resolved_url: String,
-    /// Identity after the host's redirect policy.  It can differ from
-    /// `resolved_url` for browser-fetched images and fonts.
     pub final_url: String,
-    /// Response media type retained from the host when available.
     pub content_type: Option<String>,
     pub bytes: Vec<u8>,
 }
 
-/// The stable identity of one document dependency across successive resource
-/// resolutions. The authored spelling plus its source-relative URL identifies
-/// one DOM/CSS use, so two linked stylesheets can both use `url(icon.png)`
-/// without collapsing into one live resource.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct ResourceKey {
     pub kind: ResourceKind,
@@ -127,9 +77,6 @@ impl From<&ResolvedResource> for ResourceKey {
     }
 }
 
-/// The resource portion of one live document reconciliation. Consumers receive
-/// the full next ledger as well as this delta, so removal never needs an empty
-/// byte sentinel and changed font bytes can replace prior registration.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ResourceDelta {
     pub added: Vec<ResolvedResource>,
@@ -143,9 +90,6 @@ impl ResourceDelta {
     }
 }
 
-/// A dependency which did not become usable bytes. These diagnostics are part
-/// of the resolved set so engines never have to represent a failed load as an
-/// empty success.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ResourceDiagnostic {
     LinkedStylesheetNoByteAuthority {
@@ -211,8 +155,6 @@ pub enum ResourceDiagnostic {
         resolved_url: String,
         max_bytes: usize,
     },
-    /// The selected cascade has no `@layer` or `@supports` import semantics.
-    /// Retain a precise blocker instead of fetching and applying it incorrectly.
     ImportRuleUnsupportedCondition {
         source_url: Option<String>,
         authored_url: String,
@@ -223,10 +165,6 @@ pub enum ResourceDiagnostic {
     },
 }
 
-/// Host-configurable bounds for one static resource resolution pass. The
-/// resolver is deliberately serial, so concurrent fetches are always one;
-/// asynchronous hosts enforce their own transport concurrency before exposing
-/// [`ResourceFetcher`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ResourceLimits {
     pub max_import_depth: usize,
@@ -242,48 +180,21 @@ impl Default for ResourceLimits {
     }
 }
 
-/// Where a child browsing context's initial document came from.
-///
-/// The three are not interchangeable: `srcdoc` and `about:blank` produce a
-/// document without a fetch at all, and only `Src` can fail.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum FrameSource {
-    /// A `src` attribute, acquired by the resolver or its owning runtime.
     Src,
-    /// A `srcdoc` attribute. Its document URL is `about:srcdoc`.
     SrcDoc,
-    /// No usable `src` or `srcdoc`: the initial `about:blank` stands.
     AboutBlank,
 }
 
-/// One `<iframe>`'s child document, discovered and (for `src`) fetched
-/// through the same resource route as its parent.
-/// Scripted resolution retains owner facts and leaves `src` acquisition to the runtime.
-///
-/// This is *one level*. A child's own frames are discovered when the caller
-/// parses `source` into a document and resolves that document's resources —
-/// the recursion belongs to whoever owns an HTML parser, which this crate
-/// deliberately does not.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResolvedFrame {
-    /// `LayoutDom::opaque_id` of the `<iframe>` element in the parent
-    /// document. The renderer joins scene to context by this value.
     pub owner_node: u64,
     pub source_kind: FrameSource,
-    /// The `src` spelling as authored, when there was one.
     pub authored_url: Option<String>,
-    /// The child document's URL: the resolved `src`, `about:srcdoc`, or
-    /// `about:blank`.
     pub resolved_url: String,
-    /// The child document's HTML source. Empty for `about:blank` and for a
-    /// `src` that could not be fetched or is owned by the runtime.
     pub source: String,
     pub content_type: Option<String>,
-    /// True when a `src` was named and the fetch produced nothing. The
-    /// element fires `error` rather than `load` (HTML actually specifies a
-    /// `load` event for a *network* error too, but genet's fetch seam cannot
-    /// distinguish a 404 from an unreachable host, so this lane reports the
-    /// miss and the session decides — see the plan's loading section).
     pub failed: bool,
     pub name: Option<String>,
     pub sandbox: Option<String>,
@@ -291,42 +202,31 @@ pub struct ResolvedFrame {
     pub loading: Option<String>,
 }
 
-/// The host-owned resource view of one parsed HTML document.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ResolvedDocumentResources {
     pub document_url: Option<String>,
     pub stylesheets: Vec<ResolvedStylesheet>,
     pub resources: Vec<ResolvedResource>,
-    /// Child browsing contexts discovered in this document, in tree order.
     pub frames: Vec<ResolvedFrame>,
     pub diagnostics: Vec<ResourceDiagnostic>,
 }
 
-/// A canonical request the host still has to satisfy before an asynchronous
-/// client can finish a resource ledger.  The URL is already resolved against
-/// the document or stylesheet identity that introduced it.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct PendingResourceRequest {
     pub url: String,
 }
 
-/// A host attempted to provision a URL which is not pending in this stage.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResourceProvisionError {
     pub request: PendingResourceRequest,
 }
 
-/// Immutable response records collected by a host before it crosses the
-/// synchronous [`ResourceFetcher`] boundary.  It deliberately holds bytes and
-/// metadata only, never a transport client or cache handle.
 #[derive(Clone, Debug, Default)]
 pub struct ResourceResponseSnapshot {
     responses: HashMap<String, ResourceResponse>,
 }
 
 impl ResourceResponseSnapshot {
-    /// Associate a frame with the response fetched for its authored/requested URL.
-    /// Redirect destinations need not uniquely identify a response body.
     pub fn frame_response(
         &self,
         frame: &ResolvedFrame,
@@ -361,9 +261,6 @@ impl ResourceFetcher for ResourceResponseSnapshot {
     }
 }
 
-/// Acquisition retained for one live document. Request identity belongs to the
-/// document resource graph, not to a transport-wide URL cache: each pass keeps
-/// only responses (including misses) still reachable from the current DOM.
 #[derive(Default)]
 pub struct RetainedResourceResolution {
     frame_acquisition: FrameAcquisition,
@@ -459,7 +356,6 @@ impl ResourceOwnerFact {
 }
 
 impl RetainedResourceResolution {
-    /// Retain frame owner facts while the script runtime acquires their documents.
     pub fn scripted() -> Self {
         Self {
             frame_acquisition: FrameAcquisition::Runtime,
@@ -467,9 +363,6 @@ impl RetainedResourceResolution {
         }
     }
 
-    /// Inserting a previously known owner starts a new acquisition lifetime,
-    /// even if a subtree replacement hid its removal from the journal. An
-    /// atomic `Moved` mutation deliberately does not have that meaning.
     pub fn observe_mutations<D: LayoutDom>(
         &mut self,
         dom: &D,
@@ -500,9 +393,6 @@ impl RetainedResourceResolution {
         }
     }
 
-    /// Reconcile one live DOM, returning the same immutable ledger that a fresh
-    /// resolution would produce. Unchanged dependency inputs avoid even the
-    /// resource traversal; unrelated class and text edits need no acquisition.
     pub fn reconcile<D: LayoutDom, Fetch: ResourceFetcher + ?Sized>(
         &mut self,
         dom: &D,
@@ -564,7 +454,6 @@ impl RetainedResourceResolution {
             if !self.owners.contains_key(&id)
                 && let Some(url) = next.request_url(self.frame_acquisition)
             {
-                // A replacement owner at the same URL is a new acquisition.
                 self.responses.remove(url);
             }
         }
@@ -702,14 +591,6 @@ fn collect_resource_owner_facts<D: LayoutDom>(
     }
 }
 
-/// A staged, host-driven resource resolution.
-///
-/// The document component continues to own URL discovery and CSS ordering.
-/// An asynchronous host calls [`Self::pending_requests`], fetches those URLs
-/// under its own policy, provides immutable [`ResourceResponse`] snapshots,
-/// and repeats until the resolver has no work left.  A failed request is
-/// explicitly recorded with [`Self::provide_unavailable`] so diagnostics in
-/// the final ledger retain the failed dependency.
 pub struct StagedResourceResolution<D: LayoutDom> {
     dom: D,
     document_url: Option<String>,
@@ -729,9 +610,6 @@ impl<D: LayoutDom> StagedResourceResolution<D> {
         }
     }
 
-    /// Return every currently discoverable request once, in discovery order.
-    /// Additional calls after a stylesheet response is provided expose its
-    /// imports and stylesheet-relative dependencies.
     pub fn pending_requests(&self) -> Vec<PendingResourceRequest> {
         let mut pending = Vec::new();
         let mut seen = HashSet::new();
@@ -756,7 +634,6 @@ impl<D: LayoutDom> StagedResourceResolution<D> {
         pending
     }
 
-    /// Store the full immutable response snapshot for a canonical pending URL.
     pub fn provide_response(
         &mut self,
         request: PendingResourceRequest,
@@ -768,7 +645,6 @@ impl<D: LayoutDom> StagedResourceResolution<D> {
         Ok(())
     }
 
-    /// Record an attempted request which the host could not provide.
     pub fn provide_unavailable(
         &mut self,
         request: PendingResourceRequest,
@@ -778,9 +654,6 @@ impl<D: LayoutDom> StagedResourceResolution<D> {
         Ok(())
     }
 
-    /// Finish only when the host has accounted for all currently reachable
-    /// dependencies.  The returned ledger is the same immutable resource set
-    /// used by synchronous `ResourceFetcher` hosts.
     pub fn finish(&self) -> Result<ResolvedDocumentResources, Vec<PendingResourceRequest>> {
         let pending = self.pending_requests();
         if pending.is_empty() {
@@ -812,7 +685,6 @@ impl<D: LayoutDom> StagedResourceResolution<D> {
             })
     }
 
-    /// Recover the caller's document after finishing its resource ledger.
     pub fn response_snapshot(&self) -> ResourceResponseSnapshot {
         self.responses.clone()
     }
@@ -823,7 +695,6 @@ impl<D: LayoutDom> StagedResourceResolution<D> {
 }
 
 impl ResolvedDocumentResources {
-    /// Resolve all loadable dependencies through the host's byte contract.
     pub fn resolve<D, Fetch>(dom: &D, document_url: Option<&str>, fetcher: &Fetch) -> Self
     where
         D: LayoutDom,
@@ -833,9 +704,6 @@ impl ResolvedDocumentResources {
         resolve_responses_with_limits(dom, document_url, &mut fetch, ResourceLimits::default())
     }
 
-    /// Resolve resources with explicit host-selected bounds for recursive CSS
-    /// imports and individual stylesheet bodies.
-    /// Resolve once, retaining the same raw responses for byte-aware consumers.
     pub fn resolve_with_limits_and_snapshot<D: LayoutDom, Fetch: ResourceFetcher + ?Sized>(
         dom: &D,
         document_url: Option<&str>,
@@ -866,8 +734,6 @@ impl ResolvedDocumentResources {
         resolve_responses_with_limits(dom, document_url, &mut fetch, limits)
     }
 
-    /// Discover only inline content. Linked resources remain visible as
-    /// diagnostics because this parse has no authority to fetch their bytes.
     pub fn discover<D>(dom: &D, document_url: Option<&str>) -> Self
     where
         D: LayoutDom,
@@ -881,7 +747,6 @@ impl ResolvedDocumentResources {
         )
     }
 
-    /// Return the text in retained author-sheet order.
     pub fn stylesheet_text(&self) -> Vec<&str> {
         self.stylesheets
             .iter()
@@ -889,9 +754,6 @@ impl ResolvedDocumentResources {
             .collect()
     }
 
-    /// Compare this next resolution to a prior ledger. Resource ownership is
-    /// keyed by its consumer-visible spelling, source-relative URL, and kind;
-    /// changed bytes become a replacement.
     pub fn resource_delta_from(&self, previous: &Self) -> ResourceDelta {
         let old = previous
             .resources
@@ -922,9 +784,6 @@ impl ResolvedDocumentResources {
     }
 }
 
-/// Resolve resources through a closure. This is useful for compatibility
-/// adapters which already have a host byte callback without inventing another
-/// fetch trait.
 pub fn resolve_with<D>(
     dom: &D,
     document_url: Option<&str>,
@@ -937,8 +796,6 @@ where
     resolve_responses_with_limits(dom, document_url, &mut responses, ResourceLimits::default())
 }
 
-/// Response-aware closure entry point for compatibility adapters that already
-/// own response metadata and do not need to implement the host trait.
 pub fn resolve_responses_with_limits<D>(
     dom: &D,
     document_url: Option<&str>,
@@ -1127,10 +984,6 @@ fn collect_stylesheets<D>(
     for child in dom.dom_children(node) {
         collect_stylesheets(dom, child, document_url, fetch, sheets, diagnostics, limits);
     }
-    // A shadow tree's `<style>` is not among its host's children, so without
-    // this descent a shadow tree could never carry a stylesheet at all. The
-    // sheets it yields are scoped at match time by their owner node; collecting
-    // them here does not make them document-wide.
     if let Some(root) = dom.shadow_root(node) {
         collect_stylesheets(dom, root, document_url, fetch, sheets, diagnostics, limits);
     }
@@ -1361,8 +1214,6 @@ fn is_css_response(content_type: Option<&str>) -> bool {
 fn scan_leading_imports(input: &str) -> ImportScan {
     let mut cursor = 0;
     let mut imports = Vec::new();
-    // `@charset` is the one statement allowed ahead of `@import`. It declares
-    // an encoding and is no rule, so the imports after it are still leading.
     skip_css_trivia(input, &mut cursor);
     if let Some(end) = leading_charset_end(input, cursor) {
         cursor = end + 1;
@@ -1415,7 +1266,6 @@ fn skip_css_trivia(input: &str, cursor: &mut usize) {
     }
 }
 
-/// The semicolon that ends a `@charset "...";` statement starting at `cursor`.
 fn leading_charset_end(input: &str, cursor: usize) -> Option<usize> {
     let keyword = input.get(cursor..)?.get(..8)?;
     if !keyword.eq_ignore_ascii_case("@charset") {
@@ -1613,13 +1463,6 @@ fn collect_document_resources<D>(
     }
 }
 
-/// Discover one `<iframe>`'s child document.
-///
-/// HTML's order is `srcdoc` first, then `src`, then the initial `about:blank`
-/// that the nested context already holds. A `lazy` frame is discovered but not
-/// fetched: the element exists and its context exists, and only the load is
-/// deferred, so recording it with an empty `about:blank` source is the honest
-/// shape rather than omitting the frame entirely.
 fn collect_frame<D>(
     dom: &D,
     node: D::NodeId,
@@ -1656,9 +1499,6 @@ fn collect_frame<D>(
 
     if let Some(srcdoc) = attribute("srcdoc") {
         frame.source_kind = FrameSource::SrcDoc;
-        // `about:srcdoc` is the child document's URL; its *base* URL is the
-        // parent's, which is why the parent's `document_url` travels with the
-        // frame rather than the literal `about:srcdoc`.
         frame.resolved_url = "about:srcdoc".to_owned();
         frame.content_type = Some("text/html".to_owned());
         frame.source = srcdoc;
@@ -1793,10 +1633,6 @@ fn collect_text<D>(dom: &D, node: D::NodeId, output: &mut String)
 where
     D: LayoutDom,
 {
-    // Static HTML keeps text in text children. The live scripted DOM stores a
-    // `textContent` replacement on the target element until its fuller child
-    // replacement model lands. Prefer that direct value so a dynamic `<style>`
-    // and an edited existing `<style>` never retain stale child text.
     if let Some(text) = dom.text(node) {
         output.push_str(text);
         return;
@@ -1867,9 +1703,6 @@ fn explicitly_unsupported_scheme(url: &str) -> bool {
     matches!(scheme, Some("about" | "javascript" | "mailto" | "tel"))
 }
 
-/// Resolve an authored URL against the identity of the resource containing it.
-/// It keeps bare Windows paths local-first while retaining remote root-relative
-/// and scheme-relative URL behavior.
 pub fn resolve_url(base_url: Option<&str>, authored_url: &str) -> String {
     let Some(base) = base_url else {
         return authored_url.to_owned();
@@ -1906,11 +1739,6 @@ pub fn resolve_url(base_url: Option<&str>, authored_url: &str) -> String {
     format!("{}{}", &base[..cut], authored_url)
 }
 
-/// Remove literal `.` and `..` segments from a remote URL path. The host's
-/// byte fetcher receives one canonical source identity, so a stylesheet's
-/// `../font.woff2` does not become a distinct, unfetchable spelling. Local
-/// paths retain their original spelling because the local-first host accepts
-/// normal filesystem path traversal directly.
 fn normalize_remote_path(url: String) -> String {
     let Some((_, authority_end)) = remote_origin(&url) else {
         return url;

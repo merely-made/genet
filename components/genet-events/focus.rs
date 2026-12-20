@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Focus decisions on a live tree. The caller owns the current pointer and
-//! runs listeners between decisions; no DOM borrow crosses a callback.
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 use std::collections::{HashMap, HashSet};
@@ -66,8 +61,6 @@ impl<'a> FocusScope<'a> {
             }
     }
     pub fn tab_index(&self, id: NodeId) -> i32 {
-        // IDL defaults are not the focusability test: an anchor without a
-        // link and a hidden input report zero, an editing host reports -1.
         self.explicit(id).unwrap_or_else(|| match self.tag(id) {
             "a" | "area" | "button" | "frame" | "iframe" | "input" | "object" | "select"
             | "textarea" => 0,
@@ -143,8 +136,6 @@ impl<'a> FocusScope<'a> {
             .is_some_and(|init| init.delegates_focus)
     }
     pub fn resolve(&self, id: NodeId) -> Option<NodeId> {
-        // Even a non-rendered label can nominate a rendered control. An
-        // explicit tabindex only takes precedence if the label can focus.
         if self.dom.is_live(id) && self.tag(id) == "label" && !self.focusable(id) {
             return self.dom.label_control(id).filter(|&c| self.focusable(c));
         }
@@ -189,8 +180,6 @@ impl<'a> FocusScope<'a> {
                 if !self.dom.is_live(id) || self.attr(id, "autofocus").is_none() {
                     return None;
                 }
-                // Dialog and popover descendants belong to their own autofocus
-                // scopes, even when their containers are currently open.
                 let mut ancestor = id;
                 while ancestor != self.root {
                     ancestor = self
@@ -204,8 +193,6 @@ impl<'a> FocusScope<'a> {
                 self.resolve(id)
             })
     }
-    /// Positive tabindex first, preserving tree order within each priority.
-    /// Shadow hosts and slots insert their own ordered scope at their position.
     fn scope(&self, root: NodeId, stack: &mut Vec<(i32, NodeId, bool)>) {
         let mut items = Vec::new();
         let mut pending: Vec<_> = self.dom.flat_children(root).collect();
@@ -265,8 +252,6 @@ impl<'a> FocusScope<'a> {
         if reverse {
             order.reverse()
         }
-        // A named radio group contributes one stop. Without a selection,
-        // enter it from the direction of travel and leave from the current radio.
         let mut groups = HashMap::new();
         for &node in &order {
             if let Some(group) = self.radio(node) {

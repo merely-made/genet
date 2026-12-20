@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::Runtime;
 
@@ -38,7 +35,6 @@ gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH32F_STENCIL8, 2, 2);
 
 const upload = gl.createBuffer();
 gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, upload);
-// Each pair is the IEEE f32 depth bits and a u32 with stencil in the low byte.
 gl.bufferData(gl.PIXEL_UNPACK_BUFFER,
               new Uint32Array([0x3e800000, 90, 0x3f400000, 0, 0x3f400000, 90, 0x3f400000, 0]),
               gl.STATIC_DRAW);

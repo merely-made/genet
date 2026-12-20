@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn verify_depth<E: ScriptEngine>() {
@@ -218,7 +215,6 @@ fn verify_polygon_offset<E: ScriptEngine>() {
             }
             gl.bindFramebuffer(gl.FRAMEBUFFER, null);
           }
-          // Leave nondefault state behind for the real host restoration check.
         }
         var offsetContexts = ['webgl','webgl2'].map(function(profile) {
           const canvas = document.createElement('canvas');

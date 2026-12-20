@@ -1,5 +1,3 @@
-// Reduce process-local Firefox diagnostic logs to fixed counters. Never retain
-// or emit log text, SDP, addresses, hostnames, credentials or payloads.
 const patterns={
   mdnsQueries:/\bQuerying [^ ]+\.local\b/,
   mdnsResponses:/mDNS response:/,

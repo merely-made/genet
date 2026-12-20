@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::convert::TryFrom;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,9 +7,8 @@ use gstreamer::prelude::*;
 use gstreamer::subclass::prelude::*;
 use url::Url;
 
-const MAX_SRC_QUEUE_SIZE: u64 = 50 * 1024 * 1024; // 50 MB.
+const MAX_SRC_QUEUE_SIZE: u64 = 50 * 1024 * 1024;
 
-// Implementation sub-module of the GObject
 mod imp {
     use std::sync::LazyLock;
 
@@ -39,8 +34,6 @@ mod imp {
         requested_offset: u64,
     }
 
-    // The actual data structure that stores our values. This is not accessible
-    // directly from the outside.
     pub struct ServoSrc {
         cat: gstreamer::DebugCategory,
         appsrc: gstreamer_app::AppSrc,
@@ -53,9 +46,6 @@ mod imp {
     impl ServoSrc {
         pub fn set_size(&self, size: i64) {
             if self.seeking.load(Ordering::Relaxed) {
-                // We ignore set_size requests if we are seeking.
-                // The size value is temporarily stored so it
-                // is properly set once we are done seeking.
                 *self.size.lock().unwrap() = Some(size);
                 return;
             }
@@ -108,22 +98,17 @@ mod imp {
                 return Ok(gstreamer::FlowSuccess::Ok);
             }
 
-            let mut pos = self.position.lock().unwrap(); // will block seeking
+            let mut pos = self.position.lock().unwrap();
 
             let length = u64::try_from(data.len()).unwrap();
             let mut data_offset = 0;
 
             let buffer_starting_offset = pos.offset;
 
-            // @TODO: optimization: update the element's blocksize by
-            // X factor given current length
-
             pos.offset += length;
 
             gstreamer::trace!(self.cat, obj = parent, "offset: {}", pos.offset);
 
-            // set the stream size (in bytes) to current offset if
-            // size is lesser than it
             if let Ok(size) = u64::try_from(self.appsrc.size()) {
                 if pos.offset > size {
                     gstreamer::debug!(
@@ -138,10 +123,6 @@ mod imp {
                 }
             }
 
-            // Split the received vec<> into buffers that are of a
-            // size basesrc suggest. It is important not to push
-            // buffers that are too large, otherwise incorrect
-            // buffering messages can be sent from the pipeline
             let block_size = 4096;
             let num_blocks = ((length - data_offset) as f64 / block_size as f64).ceil() as u64;
 
@@ -202,19 +183,6 @@ mod imp {
         fn query(&self, pad: &gstreamer::GhostPad, query: &mut gstreamer::QueryRef) -> bool {
             gstreamer::log!(self.cat, obj = pad, "Handling query {:?}", query);
 
-            // In order to make buffering/downloading work as we want, apart from
-            // setting the appropriate flags on the player playbin,
-            // the source needs to either:
-            //
-            // 1. be an http, mms, etc. scheme
-            // 2. report that it is "bandwidth limited".
-            //
-            // 1. is not straightforward because we are using a servosrc scheme for now.
-            // This may change in the future if we end up handling http/https/data
-            // URIs, which is what WebKit does.
-            //
-            // For 2. we need to make servosrc handle the scheduling properties query
-            // to report that it "is bandwidth limited".
             let ret = match query.view_mut() {
                 gstreamer::QueryViewMut::Scheduling(ref mut q) => {
                     let flags = gstreamer::SchedulingFlags::SEQUENTIAL
@@ -235,7 +203,6 @@ mod imp {
         }
     }
 
-    // Basic declaration of our type for the GObject type system
     #[glib::object_subclass]
     impl ObjectSubclass for ServoSrc {
         const NAME: &'static str = "ServoSrc";
@@ -243,8 +210,6 @@ mod imp {
         type ParentType = gstreamer::Bin;
         type Interfaces = (gstreamer::URIHandler,);
 
-        // Called once at the very beginning of instantiation of each instance and
-        // creates the data structure that contains all our state
         fn with_class(klass: &Self::Class) -> Self {
             let app_src = gstreamer::ElementFactory::make("appsrc")
                 .build()
@@ -277,16 +242,8 @@ mod imp {
         }
     }
 
-    // The ObjectImpl trait provides the setters/getters for GObject properties.
-    // Here we need to provide the values that are internally stored back to the
-    // caller, or store whatever new value the caller is providing.
-    //
-    // This maps between the GObject properties and our internal storage of the
-    // corresponding values of the properties.
     impl ObjectImpl for ServoSrc {
-        // Called right after construction of a new instance
         fn constructed(&self) {
-            // Call the parent class' ::constructed() implementation first
             self.parent_constructed();
 
             self.obj()
@@ -314,7 +271,6 @@ mod imp {
 
     impl GstObjectImpl for ServoSrc {}
 
-    // Implementation of gstreamer::Element virtual methods
     impl ElementImpl for ServoSrc {
         fn metadata() -> Option<&'static gstreamer::subclass::ElementMetadata> {
             static ELEMENT_METADATA: LazyLock<gstreamer::subclass::ElementMetadata> =
@@ -348,7 +304,6 @@ mod imp {
         }
     }
 
-    // Implementation of gstreamer::Bin virtual methods
     impl BinImpl for ServoSrc {}
 
     impl URIHandlerImpl for ServoSrc {
@@ -376,8 +331,6 @@ mod imp {
     }
 }
 
-// Public part of the ServoSrc type. This behaves like a normal
-// GObject binding
 glib::wrapper! {
     pub struct ServoSrc(ObjectSubclass<imp::ServoSrc>)
         @extends gstreamer::Bin, gstreamer::Element, gstreamer::Object, @implements gstreamer::URIHandler;
@@ -415,9 +368,6 @@ impl ServoSrc {
     }
 }
 
-// Registers the type for our element, and then registers in GStreamer
-// under the name "servosrc" for being able to instantiate it via e.g.
-// gstreamer::ElementFactory::make().
 pub fn register_servo_src() -> Result<(), glib::BoolError> {
     gstreamer::Element::register(
         None,

@@ -1,31 +1,11 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The testharness.js lane: run a subset and report per-subtest results.
-//!
-//! Two execution shapes over one per-test body ([`run_one`]). The default runs
-//! each test in a `testharness-one` worker subprocess, as `test262` already
-//! does, so a test that blocks *inside* the engine (the drive loop's deadline
-//! cannot interrupt a native call) is killed and recorded rather than hanging
-//! the run. `--in-process` keeps the older single-process path.
-
 use super::*;
 
-/// One test's outcome: the ledger record plus the lines the run log carries.
 pub(crate) struct OneOutcome {
     pub(crate) record: ActualRecord,
-    /// The engine/harness message behind an `error`, or the `(passed/total)`
-    /// tail of a pass or fail. Printed; the ledger tools classify errors from it.
     pub(crate) detail: Option<String>,
-    /// `[status] name message` per failing subtest, printed under `--verbose`.
     pub(crate) failures: Vec<String>,
 }
 
-/// Per-run state a single test needs: the harness source, the optional server,
-/// and the Nova template (in-process only; a worker builds its own).
 struct RunCtx<'a> {
     testharness_js: &'a str,
     #[cfg(feature = "netfetch")]
@@ -33,7 +13,6 @@ struct RunCtx<'a> {
     nova_template: Option<&'a mut harness::NovaHarnessTemplate>,
 }
 
-/// Phase 3: run testharness.js tests and report per-subtest results.
 pub(crate) fn testharness(tests: &[TestCase], args: &Args) {
     crate::worker_helper::announce_if_missing();
     let tests_root = Path::new(&args.tests_root);
@@ -46,9 +25,6 @@ pub(crate) fn testharness(tests: &[TestCase], args: &Args) {
         },
     };
 
-    // Server mode (netfetch): connect to / spawn a `wpt serve` so `fetch()` hits a
-    // real server, `<script src>` is fetched (`.sub.js` substituted), and the
-    // document base URL resolves relative URLs. Disk mode leaves this `None`.
     #[cfg(feature = "netfetch")]
     let server = setup_server(args);
     #[cfg(not(feature = "netfetch"))]
@@ -57,7 +33,6 @@ pub(crate) fn testharness(tests: &[TestCase], args: &Args) {
         std::process::exit(2);
     }
 
-    // Boa / the bridge can panic on unimplemented paths; report, don't spam.
     let prev = panic::take_hook();
     panic::set_hook(Box::new(|_| {}));
 
@@ -86,7 +61,7 @@ pub(crate) fn testharness(tests: &[TestCase], args: &Args) {
 
     panic::set_hook(prev);
 
-    let mut counts = [0usize; 5]; // pass, fail, error, no-results, skip
+    let mut counts = [0usize; 5];
     let (mut sub_passed, mut sub_total) = (0usize, 0usize);
     for record in &actuals {
         counts[status_index(record.status)] += 1;
@@ -135,7 +110,6 @@ fn nova_template(args: &Args, testharness_js: &str) -> Option<harness::NovaHarne
     }
 }
 
-/// Statuses the ledger writes, as the `&'static str` [`ActualRecord`] holds.
 fn static_status(status: &str) -> &'static str {
     match status {
         "pass" => "pass",
@@ -146,9 +120,6 @@ fn static_status(status: &str) -> &'static str {
     }
 }
 
-/// Run one test end to end. Everything the lane records about a file — skip
-/// classification, document load, evaluation, scoring — happens here, so the
-/// in-process and worker paths cannot drift.
 fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
     let tests_root = Path::new(&args.tests_root);
     let plain = |record: ActualRecord| OneOutcome {
@@ -165,13 +136,8 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
         return plain(ActualRecord::with_reason(test, "skip", "xhtml"));
     }
 
-    // Build the testharness HTML: a real .html document's contents, or a
-    // synthesized wrapper for a `.any.js` / `.window.js` test.
     #[cfg(feature = "netfetch")]
     let (html, encoding, final_url) = if let Some(s) = ctx.server {
-        // A `.https.` test is a secure-context page on the https origin, so the
-        // page origin that fetches, XHR and sockets are initiated from follows
-        // the test, not the run.
         net::set_page_origin(s.origin_for(test.name()));
         match net::http_get_document(&s.doc_url(test.name()), Default::default()) {
             Some(t) => (
@@ -224,11 +190,6 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
     let disk = harness::DiskLoader::new(base_dir, tests_root);
     let testharness_js = ctx.testharness_js;
     let result = panic::catch_unwind(AssertUnwindSafe(|| {
-        // Server mode: a fresh per-test fetch-event channel feeds the drive loop,
-        // so deferred fetches settle out of band, mid-flight abort works, and a
-        // hung fetch hits the per-test deadline. The shared worker routes replies
-        // to this channel; a late reply from a prior test lands on a dropped
-        // channel and is harmlessly discarded.
         #[cfg(feature = "netfetch")]
         if let Some(s) = ctx.server {
             let (ev_tx, ev_rx) = std::sync::mpsc::channel::<net::FetchEvent>();
@@ -237,9 +198,6 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
                 .unwrap_or_else(|| (s.doc_url(test.name()), Vec::new()));
             let loader = s.loader(&doc_url, doc_headers);
             let handler = net::NetFetchHandler::new(ev_tx.clone());
-            // The `WebSocket` seam rides the same per-test channel: `wpt serve`
-            // hosts ws/wss endpoints, so server mode is where a socket can
-            // actually connect.
             let sockets = net::NetWebSocketHandler::new(ev_tx);
             let completion = net::ChannelCompletion::new(ev_rx);
             if let Some(template) = ctx.nova_template.as_mut() {
@@ -301,9 +259,6 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
         )
     }));
 
-    // A `<script src="…py">` include is a WPT server-side handler. Disk mode
-    // skipped it rather than handing Python to the engine; say so, so the
-    // residual is attributed to the missing server and not to a syntax error.
     let handler_skipped = disk.saw_server_handler();
     let reason = |fallback: &'static str| -> &'static str {
         if handler_skipped {
@@ -434,8 +389,6 @@ mod outcome_tests {
     }
 }
 
-/// The run log, unchanged in shape: failures and errors always, the rest under
-/// `--verbose`.
 fn print_outcome(outcome: &OneOutcome, verbose: bool) {
     let record = &outcome.record;
     let name = &record.test;
@@ -475,14 +428,6 @@ fn print_outcome(outcome: &OneOutcome, verbose: bool) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Worker isolation
-// ---------------------------------------------------------------------------
-
-/// The wire form of one outcome, printed by a `testharness-one` worker on a
-/// single line and parsed back by the parent. Everything the ledger writes
-/// travels here, so an isolated run's result map is identical to an in-process
-/// one for every test that does not hang.
 const RESULT_PREFIX: &str = "__thresult ";
 
 fn encode_outcome(outcome: &OneOutcome) -> String {
@@ -556,9 +501,6 @@ fn decode_outcome(test: &TestCase, line: &str) -> Option<OneOutcome> {
     })
 }
 
-/// `testharness-one <url> --test-path <file>`: run exactly one test and print
-/// its encoded outcome. The parent spawns this per test so a blocked engine
-/// call kills only this process.
 pub(crate) fn testharness_one(args: &Args) {
     use std::io::Write;
     panic::set_hook(Box::new(|_| {}));
@@ -579,9 +521,6 @@ pub(crate) fn testharness_one(args: &Args) {
         testharness_js: &testharness_js,
         #[cfg(feature = "netfetch")]
         server: &server,
-        // A worker runs exactly one test. A fresh runtime keeps the harness's
-        // realm/window-proxy state together; the snapshot route currently
-        // refuses ordinary test() calls after replacing the Rust host state.
         nova_template: None,
     };
     let outcome = run_one(&test, args, &mut ctx);
@@ -590,11 +529,6 @@ pub(crate) fn testharness_one(args: &Args) {
     let _ = out.flush();
 }
 
-/// Isolated run: one worker subprocess per test, `--jobs` in flight, each
-/// bounded by `--timeout`. A worker that outlives its timeout is killed and its
-/// test recorded as `error` / `hang-killed`; one that dies without reporting is
-/// `error` / `worker-crashed`. Cheap skips (non-testharness files, XHTML) are
-/// classified here rather than paying a process for them.
 fn run_isolated(tests: &[TestCase], args: &Args, server_base: Option<&str>) -> Vec<ActualRecord> {
     let Some(exe) = std::env::current_exe().ok() else {
         eprintln!("cannot locate the genet-wpt executable for worker isolation");
@@ -646,8 +580,6 @@ fn run_isolated(tests: &[TestCase], args: &Args, server_base: Option<&str>) -> V
     actuals
 }
 
-/// Run one test in a worker subprocess, or classify it without one when the
-/// answer needs no engine.
 fn run_worker(
     test: &TestCase,
     args: &Args,
@@ -708,9 +640,6 @@ fn run_worker(
         };
     };
 
-    // Drain stdout on its own thread. The encoded outcome carries every subtest
-    // name, which for the largest files is far past the pipe buffer: reading it
-    // only after the child exits deadlocks the pair.
     let mut stdout = child.stdout.take();
     let reader = std::thread::spawn(move || {
         use std::io::Read;
@@ -746,8 +675,6 @@ fn run_worker(
         return outcome;
     }
     if killed {
-        // The engine blocked in a native call the drive loop's deadline cannot
-        // interrupt (`Atomics.waitAsync` is the known case).
         return OneOutcome {
             record: ActualRecord::with_reason(test, "error", "hang-killed"),
             detail: Some(format!("(killed after {}s)", timeout.as_secs())),
@@ -841,8 +768,6 @@ addEventListener('load',function(){for(var i=0;i<complete.length;i++)complete[i]
             server: &server_ctx,
             nova_template: nova.as_mut(),
         };
-        // All sources run even on RED, so one metadata failure cannot mask the
-        // template's subsequent-source reset and actual byte-load behavior.
         let outcomes = ["sj.html", "kr.html", "utf8.html"]
             .map(|page| run_one(&test_case(page), &args, &mut ctx));
         let actual = outcomes

@@ -1,39 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The browsing-context tree: parent, children, top, the document each
-//! context currently holds, and one session history per context.
-//!
-//! Before this module `genet-documents` held one retained session per
-//! document with no parent link, so a nested document had nowhere to be.
-//! HTML's navigable tree is the missing shape: every `<iframe>` element in a
-//! document has a *child browsing context*, that context has its own active
-//! document and its own session history, and `parent` / `top` / `frames` are
-//! reads of the tree rather than facts about a window object.
-//!
-//! Three deliberate boundaries:
-//!
-//! - **The tree is data, not a session.** It stores each context's identity,
-//!   origin, sandbox and history; it does not own the engine session that
-//!   renders the document. A host joins the two by [`BrowsingContextId`], so
-//!   the Livery route (no script) and the scripted route can share the tree.
-//! - **Product history stays in the host.** [`SessionHistory`] is HTML's
-//!   per-context session history — what `history.pushState`, `back()` and
-//!   `forward()` traverse. Tab and workspace history is Mere's.
-//! - **Origin is a value, not a policy.** [`Origin`] computes and compares;
-//!   what a caller is *allowed* to do with two origins lives in
-//!   the host frame policy.
-
 use std::collections::HashMap;
 
-/// A context's identity within one [`BrowsingContextTree`].
-///
-/// Dense and reused only after [`BrowsingContextTree::discard`], which is why
-/// the tree also carries a generation: a stale id from a discarded context
-/// does not silently address its replacement.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct BrowsingContextId {
     index: u32,
@@ -41,19 +7,11 @@ pub struct BrowsingContextId {
 }
 
 impl BrowsingContextId {
-    /// The tree-local slot, for a host that keys its own session table by
-    /// context. Not stable across [`BrowsingContextTree::discard`].
     pub fn slot(self) -> u32 {
         self.index
     }
 }
 
-/// A tuple origin, or an opaque one.
-///
-/// HTML's origin is either the (scheme, host, port) tuple of a URL or an
-/// opaque origin that is same-origin with nothing but itself — including
-/// another opaque origin minted at the same instant, which is why the opaque
-/// variant carries a serial rather than being a unit.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Origin {
     Tuple {
@@ -65,10 +23,6 @@ pub enum Origin {
 }
 
 impl Origin {
-    /// The origin of `url`, or an opaque origin when the URL has no tuple
-    /// origin (`data:`, `about:`, `blob:` without a tuple inner URL, or an
-    /// unparsable spelling). `opaque_serial` distinguishes this opaque origin
-    /// from every other; callers mint it from the tree's counter.
     pub fn of_url(url: &str, opaque_serial: u64) -> Self {
         match url::Url::parse(url).map(|url| url.origin()) {
             Ok(url::Origin::Tuple(scheme, host, port)) => Origin::Tuple {
@@ -80,14 +34,10 @@ impl Origin {
         }
     }
 
-    /// HTML's same-origin check. Two opaque origins are same-origin only when
-    /// they are *the* same opaque origin.
     pub fn is_same_origin(&self, other: &Self) -> bool {
         self == other
     }
 
-    /// The ASCII serialization used by `postMessage`'s `origin` and by
-    /// `targetOrigin` matching. An opaque origin serializes to `"null"`.
     pub fn serialize(&self) -> String {
         match self {
             Origin::Opaque(_) => "null".to_owned(),
@@ -112,12 +62,6 @@ fn default_port(scheme: &str) -> Option<u16> {
     }
 }
 
-/// HTML's sandboxing flag set, as far as one process can hold it.
-///
-/// Parsed from the `sandbox` content attribute: an absent attribute sets no
-/// flags at all, and a present one sets every flag that its token list does
-/// **not** unset. That inversion is the attribute's whole shape — `sandbox`
-/// with no tokens is the most restrictive value, not the least.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SandboxFlags(u32);
 
@@ -137,10 +81,8 @@ impl SandboxFlags {
     pub const TOP_NAVIGATION_BY_USER_ACTIVATION: Self = Self(1 << 12);
     pub const TOP_NAVIGATION_TO_CUSTOM_PROTOCOLS: Self = Self(1 << 13);
 
-    /// No flags: an unsandboxed context.
     pub const NONE: Self = Self(0);
 
-    /// Every flag a bare `sandbox=""` sets.
     pub const FULL: Self = Self(
         Self::NAVIGATION.0
             | Self::PLUGINS.0
@@ -170,8 +112,6 @@ impl SandboxFlags {
         self.0 == 0
     }
 
-    /// Parse a `sandbox` attribute value. `None` is an absent attribute
-    /// (no flags); `Some("")` is a present, empty one (every flag).
     pub fn parse(attribute: Option<&str>) -> Self {
         let Some(attribute) = attribute else {
             return Self::NONE;
@@ -207,7 +147,6 @@ impl SandboxFlags {
     }
 }
 
-/// The `loading` content attribute on an embedded-content element.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum FrameLoading {
     #[default]
@@ -216,9 +155,6 @@ pub enum FrameLoading {
 }
 
 impl FrameLoading {
-    /// `loading` is an enumerated attribute whose invalid *and* missing value
-    /// default is `eager`, so anything that is not an ASCII case-insensitive
-    /// `lazy` is eager.
     pub fn parse(attribute: Option<&str>) -> Self {
         match attribute {
             Some(value) if value.trim().eq_ignore_ascii_case("lazy") => FrameLoading::Lazy,
@@ -227,20 +163,11 @@ impl FrameLoading {
     }
 }
 
-/// One entry in a context's session history.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HistoryEntry {
     pub url: String,
-    /// The serialized `pushState` / `replaceState` state, encoded as a
-    /// structured-clone record. `None` is the null state a plain navigation
-    /// leaves. Deserialization happens in the realm reading the entry.
     pub state: Option<String>,
     pub title: Option<String>,
-    /// Which of the context's documents this entry belongs to. HTML decides
-    /// whether a traversal keeps the document by comparing *document*
-    /// identity, not URLs: `pushState` can move the URL anywhere within the
-    /// same document, and two entries can share a URL across a reload. The
-    /// context stamps this, and only a real navigation advances it.
     pub document: u64,
 }
 
@@ -254,7 +181,6 @@ impl HistoryEntry {
         }
     }
 
-    /// The same entry, stamped as belonging to document `serial`.
     #[must_use]
     pub fn in_document(mut self, serial: u64) -> Self {
         self.document = serial;
@@ -262,11 +188,6 @@ impl HistoryEntry {
     }
 }
 
-/// HTML's per-context session history.
-///
-/// One list plus a current index. `push` truncates everything after the
-/// current entry — the forward list a new navigation discards — which is the
-/// only reason this is not a plain `Vec` with an append.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SessionHistory {
     entries: Vec<HistoryEntry>,
@@ -283,7 +204,6 @@ impl SessionHistory {
         }
     }
 
-    /// `history.length`.
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -292,25 +212,20 @@ impl SessionHistory {
         false
     }
 
-    /// The index `history.go(0)` is already at.
     pub fn index(&self) -> usize {
         self.current
     }
 
-    /// Changes whenever a write or traversal can invalidate a queued target.
     pub fn generation(&self) -> u64 {
         self.generation
     }
 
-    /// Inspect a traversal target without moving the current entry.
     pub fn target(&self, delta: i64) -> Option<(usize, &HistoryEntry)> {
         let target = i64::try_from(self.current).ok()?.checked_add(delta)?;
         let target = usize::try_from(target).ok()?;
         self.entries.get(target).map(|entry| (target, entry))
     }
 
-    /// Select a previously inspected target only if no history operation has
-    /// changed the source or target while navigation was pending.
     pub fn select_if_unchanged(&mut self, target: usize, generation: u64) -> bool {
         if self.generation != generation || target >= self.entries.len() {
             return false;
@@ -333,8 +248,6 @@ impl SessionHistory {
         &self.entries
     }
 
-    /// `history.pushState` and a same-context navigation: append after the
-    /// current entry, discarding the forward list.
     pub fn push(&mut self, entry: HistoryEntry) {
         self.entries.truncate(self.current + 1);
         self.entries.push(entry);
@@ -342,14 +255,11 @@ impl SessionHistory {
         self.generation = self.generation.wrapping_add(1);
     }
 
-    /// `history.replaceState` and a `location.replace()` navigation.
     pub fn replace(&mut self, entry: HistoryEntry) {
         self.entries[self.current] = entry;
         self.generation = self.generation.wrapping_add(1);
     }
 
-    /// `history.go(delta)`. Out-of-range traversal is a no-op that returns
-    /// `None`, which is what HTML specifies rather than a clamp.
     pub fn go(&mut self, delta: i64) -> Option<&HistoryEntry> {
         let target = self.target(delta)?.0;
         self.current = target;
@@ -362,18 +272,10 @@ impl SessionHistory {
     }
 }
 
-/// What a context's active document is, as far as the tree needs to know.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ActiveDocument {
-    /// The document's URL, as `document.URL` reports it.
     pub url: String,
     pub origin: Origin,
-    /// True while this is the *initial* `about:blank` a freshly created child
-    /// context holds before its first real navigation. HTML gives that
-    /// document its container's origin and lets the first real load *replace*
-    /// its history entry rather than push one, and both rules key off this
-    /// bit rather than off the URL — a document can navigate to `about:blank`
-    /// deliberately, and that one is not initial.
     pub initial_about_blank: bool,
 }
 
@@ -387,29 +289,18 @@ impl ActiveDocument {
     }
 }
 
-/// One browsing context in the tree.
 #[derive(Clone, Debug)]
 pub struct BrowsingContext {
     id: BrowsingContextId,
     parent: Option<BrowsingContextId>,
     children: Vec<BrowsingContextId>,
-    /// The `opaque_id` of the embedder element in the *parent* document, or
-    /// `None` for the top-level context.
     container: Option<u64>,
-    /// The container's `name` content attribute — what `window.frames['x']`
-    /// and a `target` resolve against.
     name: String,
     document: ActiveDocument,
     history: SessionHistory,
     sandbox: SandboxFlags,
-    /// The `allow` attribute's raw value, stored rather than interpreted: the
-    /// Permissions Policy container-policy algorithm is a named residual.
     allow: String,
     loading: FrameLoading,
-    /// Which document this context is showing, counted rather than named.
-    /// Every real navigation advances it; a fragment navigation, a
-    /// `pushState` and a `replaceState` do not, which is exactly the
-    /// distinction a traversal needs.
     document_serial: u64,
 }
 
@@ -462,20 +353,10 @@ impl BrowsingContext {
         self.loading
     }
 
-    /// Replace the active document, joining the session history the way HTML
-    /// does: the first navigation *out of* an initial `about:blank` replaces
-    /// its entry, and every later one pushes.
     pub fn navigate(&mut self, document: ActiveDocument) {
         self.navigate_with(document, false);
     }
 
-    /// [`navigate`](Self::navigate) with an explicit replacement flag, which is
-    /// what `location.replace()` and a `replace`-flavoured traversal need. An
-    /// initial `about:blank` replaces regardless: HTML's history-handling
-    /// behaviour for the first navigation out of one is "replace" whatever the
-    /// caller asked for.
-    /// Which document this context is showing. Stamp a `pushState` entry with
-    /// it, and a traversal to an entry carrying it keeps the document.
     pub fn document_serial(&self) -> u64 {
         self.document_serial
     }
@@ -491,10 +372,6 @@ impl BrowsingContext {
         self.document = document;
     }
 
-    /// Show the document selected by a history traversal without replacing
-    /// that entry or its state. A discarded document gets a new serial; all
-    /// entries from the old document receive it so sibling entries can still
-    /// traverse within the newly opened document.
     pub fn activate_traversed_document(&mut self, document: ActiveDocument) {
         let old_serial = self.history.current().document;
         self.document_serial += 1;
@@ -503,14 +380,10 @@ impl BrowsingContext {
                 entry.document = self.document_serial;
             }
         }
-        // A redirect changes the landed entry's URL, not its serialized state.
         self.history.current_mut().url = document.url.clone();
         self.document = document;
     }
 
-    /// Adopt `url` without touching the session history: a fragment navigation
-    /// and a `replaceState` both move the document's URL under a history entry
-    /// the caller has already positioned.
     pub fn set_document_url(&mut self, url: impl Into<String>) {
         let url = url.into();
         self.document.initial_about_blank = false;
@@ -518,13 +391,11 @@ impl BrowsingContext {
     }
 }
 
-/// The tree of browsing contexts rooted at one top-level context.
 #[derive(Clone, Debug)]
 pub struct BrowsingContextTree {
     slots: Vec<Slot>,
     free: Vec<u32>,
     top: BrowsingContextId,
-    /// Serial for the next opaque origin this tree mints.
     next_opaque: u64,
 }
 
@@ -535,7 +406,6 @@ struct Slot {
 }
 
 impl BrowsingContextTree {
-    /// A tree with one top-level context holding `url`.
     pub fn new(url: impl Into<String>) -> Self {
         let url = url.into();
         let mut tree = Self {
@@ -572,8 +442,6 @@ impl BrowsingContextTree {
         tree
     }
 
-    /// The origin of `url` in this tree, minting a fresh opaque origin when
-    /// the URL has no tuple origin.
     pub fn mint_origin(&mut self, url: &str) -> Origin {
         let serial = self.next_opaque;
         let origin = Origin::of_url(url, serial);
@@ -583,8 +451,6 @@ impl BrowsingContextTree {
         origin
     }
 
-    /// A fresh opaque origin belonging to nothing else — what a
-    /// `sandbox` without `allow-same-origin` gives a child.
     pub fn mint_opaque_origin(&mut self) -> Origin {
         let origin = Origin::Opaque(self.next_opaque);
         self.next_opaque += 1;
@@ -609,7 +475,6 @@ impl BrowsingContextTree {
             .flatten()
     }
 
-    /// Every live context, in slot order.
     pub fn iter(&self) -> impl Iterator<Item = &BrowsingContext> {
         self.slots.iter().filter_map(|slot| slot.context.as_ref())
     }
@@ -625,14 +490,6 @@ impl BrowsingContextTree {
         false
     }
 
-    /// Create a child context for the `<iframe>` whose parent-document
-    /// `opaque_id` is `container`.
-    ///
-    /// The child starts on the *initial* `about:blank`: HTML creates the
-    /// nested context and its initial document synchronously when the element
-    /// is inserted, before anything is fetched, and gives that document its
-    /// container document's origin unless sandboxing takes it away. Nothing
-    /// here fetches; [`BrowsingContext::navigate`] joins the real load later.
     pub fn create_child(
         &mut self,
         parent: BrowsingContextId,
@@ -642,8 +499,6 @@ impl BrowsingContextTree {
         let parent_context = self.get(parent)?;
         let inherited_sandbox = parent_context.sandbox;
         let parent_origin = parent_context.document.origin.clone();
-        // A child inherits its parent's flags and adds its own container's;
-        // an `allow-same-origin` token cannot restore what an ancestor took.
         let sandbox = inherited_sandbox.union(SandboxFlags::parse(attributes.sandbox.as_deref()));
         let origin = if sandbox.contains(SandboxFlags::ORIGIN) {
             self.mint_opaque_origin()
@@ -670,9 +525,6 @@ impl BrowsingContextTree {
         Some(id)
     }
 
-    /// Discard a context and every descendant, returning them in
-    /// child-before-parent order so a caller can retire each one's runtime
-    /// and scene resources before its parent's.
     pub fn discard(&mut self, id: BrowsingContextId) -> Vec<BrowsingContextId> {
         let mut order = Vec::new();
         self.collect_descendants(id, &mut order);
@@ -703,20 +555,16 @@ impl BrowsingContextTree {
         out.push(id);
     }
 
-    /// The child context whose container element is `container`, if any.
     pub fn context_for_container(&self, container: u64) -> Option<BrowsingContextId> {
         self.iter()
             .find(|context| context.container == Some(container))
             .map(BrowsingContext::id)
     }
 
-    /// `window.parent`: the parent context, or the context itself when it is
-    /// top-level — HTML's `parent` never yields null for a live context.
     pub fn parent_of(&self, id: BrowsingContextId) -> Option<BrowsingContextId> {
         Some(self.get(id)?.parent.unwrap_or(id))
     }
 
-    /// `window.top`: the root of this context's tree.
     pub fn top_of(&self, id: BrowsingContextId) -> Option<BrowsingContextId> {
         let mut current = self.get(id)?;
         while let Some(parent) = current.parent {
@@ -725,14 +573,10 @@ impl BrowsingContextTree {
         Some(current.id)
     }
 
-    /// `window.frames[i]` / `window.length`: the child contexts in document
-    /// order.
     pub fn frames_of(&self, id: BrowsingContextId) -> &[BrowsingContextId] {
         self.get(id).map_or(&[], BrowsingContext::children)
     }
 
-    /// `window.frames['name']`: the first child whose container `name`
-    /// matches, searched in document order.
     pub fn named_frame(&self, id: BrowsingContextId, name: &str) -> Option<BrowsingContextId> {
         self.frames_of(id)
             .iter()
@@ -740,7 +584,6 @@ impl BrowsingContextTree {
             .find(|child| self.get(*child).is_some_and(|child| child.name == name))
     }
 
-    /// Whether `a` may synchronously reach `b`'s document.
     pub fn is_same_origin(&self, a: BrowsingContextId, b: BrowsingContextId) -> bool {
         match (self.get(a), self.get(b)) {
             (Some(a), Some(b)) => a.document.origin.is_same_origin(&b.document.origin),
@@ -748,8 +591,6 @@ impl BrowsingContextTree {
         }
     }
 
-    /// A map from container `opaque_id` to context, for a renderer that walks
-    /// the parent DOM and needs each iframe's child in one pass.
     pub fn containers(&self) -> HashMap<u64, BrowsingContextId> {
         self.iter()
             .filter_map(|context| Some((context.container?, context.id)))
@@ -778,10 +619,6 @@ impl BrowsingContextTree {
     }
 }
 
-/// The container attributes a child context is created from.
-///
-/// Collected by the loading pass from the `<iframe>` element, so the tree
-/// never has to know how to read a DOM.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct FrameAttributes {
     pub name: Option<String>,
@@ -887,7 +724,6 @@ mod tests {
         assert!(!flags.contains(SandboxFlags::FORMS));
         assert!(flags.contains(SandboxFlags::ORIGIN));
         assert!(flags.contains(SandboxFlags::TOP_NAVIGATION));
-        // An unknown token is ignored rather than clearing the set.
         let unknown = SandboxFlags::parse(Some("allow-everything"));
         assert_eq!(unknown, SandboxFlags::FULL);
     }
@@ -950,7 +786,6 @@ mod tests {
         let inner = tree
             .create_child(outer, 2, &frame(Some("allow-scripts allow-same-origin")))
             .expect("inner");
-        // The outer frame did not allow scripts, so the inner one cannot.
         assert!(
             tree.get(inner)
                 .unwrap()
@@ -1012,7 +847,6 @@ mod tests {
             title: None,
             document: 0,
         });
-        // The forward entries b and c are gone.
         assert_eq!(history.len(), 2);
         assert_eq!(history.index(), 1);
         assert_eq!(history.current().state.as_deref(), Some("{\"n\":1}"));
@@ -1068,7 +902,6 @@ mod tests {
         assert!(tree.frames_of(top).is_empty());
         assert_eq!(tree.len(), 1);
 
-        // A reused slot does not answer to the discarded id.
         let fresh = tree.create_child(top, 9, &frame(None)).expect("fresh");
         assert_ne!(fresh, a);
         assert!(tree.get(a).is_none());

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# F3 fidelity ledger: run both renderers over the same WPT directories.
-# Sequential by design (no concurrent test runs).
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 SP="${LEDGER_OUT:-./target/ledger}"

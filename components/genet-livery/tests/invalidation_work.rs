@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Count DOM work rather than timing a noisy test process. Every changed
-//! element still cascades and is checked against a fresh full style plane.
-
 use std::cell::Cell;
 
 use genet_livery::{Device, IncrementalStyle, InteractionStates, StyleSet, resolve_styles};
@@ -132,7 +126,6 @@ fn moving_sibling_work(count: usize) -> (usize, usize) {
     let stats = session.update(&dom, &styles, &device, &states, &mutations);
     let work = (dom.children.get(), dom.parents.get());
     assert_eq!(stats.hints, count);
-    // An unselected `style` change to a reset property stops at each node.
     assert_eq!(stats.restyled_elements, count);
     assert!(!stats.full_document);
     compare_full(&dom, &session, &styles, &states);
@@ -182,8 +175,6 @@ fn batched_ancestor_descendant_and_duplicate_hints_keep_full_cascade_results() {
         let device = Device::screen(800.0, 600.0);
         let mut session = IncrementalStyle::new();
         session.update(&dom, &styles, &device, &states, &[]);
-        // The later ancestor covers the earlier leaf, while the separate
-        // branch and repeated leaf mutations remain represented exactly once.
         dom.set_attribute(left_child, attr("style"), "height: 10px");
         dom.set_attribute(right_child, attr("style"), "height: 20px");
         dom.set_attribute(left, attr("style"), "--ink: red");

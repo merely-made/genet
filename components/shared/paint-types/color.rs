@@ -1,17 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use serde::{Deserialize, Serialize};
 
-/// The three non-alpha components of an absolute CSS color.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[repr(C)]
 pub struct ColorComponents(pub f32, pub f32, pub f32);
 
-/// A color space supported by absolute CSS colors.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[repr(u8)]
 pub enum ColorSpace {
@@ -32,7 +24,6 @@ pub enum ColorSpace {
     XyzD65,
 }
 
-/// Serialization flags retained with an absolute CSS color.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[repr(transparent)]
 pub struct ColorFlags(pub u8);
@@ -45,8 +36,6 @@ impl ColorFlags {
     pub const IS_LEGACY_SRGB: u8 = 1 << 4;
 }
 
-/// A resolved CSS color suitable for canvas messages and other paint-tier
-/// boundaries.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[repr(C)]
 pub struct AbsoluteColor {

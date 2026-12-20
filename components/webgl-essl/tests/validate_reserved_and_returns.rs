@@ -1,18 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 5 sixth chunk, R7 extension + R16:
-//! - R7 (extended): ESSL §3.6 future-reserved keyword names are
-//!   rejected as identifiers in addition to the prefixes the
-//!   original R7 already covered (`gl_` / `webgl_` / `_webgl_` /
-//!   names containing `__`).
-//! - R16: a non-void user function whose body does not return on
-//!   every path emits `MissingReturnInNonVoidFunction`. First-pass
-//!   is structural — the last top-level body stmt must be Return,
-//!   or recursively the last stmt of a Block, or both branches of
-//!   the trailing If with else.
-
 use webgl_essl::parse_source;
 use webgl_essl::validate::{ShaderStage, WebGlDiagnosticKind, validate};
 
@@ -39,8 +24,6 @@ fn missing_return_count(r: &webgl_essl::validate::ValidationResult) -> usize {
         })
         .count()
 }
-
-// ---------- R7 extension: future-reserved keyword names --------------
 
 #[test]
 fn local_named_goto_is_reserved() {
@@ -118,8 +101,6 @@ void main() {
         r.errors
     );
 }
-
-// ---------- R16: missing return in non-void function -----------------
 
 #[test]
 fn non_void_function_without_return_emits_r16() {
@@ -205,8 +186,6 @@ void main() {
 
 #[test]
 fn non_void_with_if_only_returning_emits_r16() {
-    // Only the then-branch returns — the else-implied path falls
-    // through. First-pass structural check rejects.
     let src = r#"
 precision mediump float;
 float pick(float a) {

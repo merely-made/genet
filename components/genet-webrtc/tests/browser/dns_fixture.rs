@@ -1,4 +1,3 @@
-//! Bounded, caller-driven DNS fixture shared by address and service tests.
 use super::*;
 use hickory_proto::op::{Message, OpCode};
 use hickory_proto::rr::RecordType;

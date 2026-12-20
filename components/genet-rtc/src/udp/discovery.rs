@@ -1,5 +1,3 @@
-//! STUN/TURN routing over the peer's existing physical socket.
-
 use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -29,31 +27,20 @@ mod managed;
 mod named;
 pub use named::NamedServer;
 
-/// An ICE server resolved by the host. Credentials are deliberately not Debug.
 #[derive(Clone)]
 pub struct Server {
-    /// Parsed URL, including TURN credentials. Its display form omits credentials.
     pub url: Url,
-    /// Concrete server endpoint. Resolution is outside this socket driver.
     pub address: SocketAddr,
 }
 
-/// Discovery policy supplied by the host, independently of the protocol engine.
 #[derive(Clone)]
 pub struct DiscoveryConfig {
-    /// At most 32 resolved UDP servers. Duplicate TURN endpoints are refused.
     pub servers: Vec<Server>,
-    /// UDP server names, preserving explicit versus discovered port/transport.
     pub named_servers: Vec<NamedServer>,
-    /// Caller-owned nonblocking resolver, used only when gathering starts.
     pub resolver: Option<Arc<dyn Resolver>>,
-    /// Suppress all host/reflexive candidates and all direct peer traffic.
     pub relay_only: bool,
-    /// Maximum gathering duration, including authentication and retransmission.
     pub timeout: Duration,
-    /// Optional allocation refresh interval cap, principally useful for qualification.
     pub allocation_refresh_interval_cap: Option<Duration>,
-    /// The same provider supplied to the peer connection's SettingEngine.
     pub crypto_provider: Arc<dyn RTCCryptoProvider>,
 }
 
@@ -156,8 +143,6 @@ impl Discovery {
         Ok(())
     }
 
-    /// Recheck STUN mappings while retaining TURN allocations, their pending
-    /// transactions, permissions and refresh deadlines on the same five-tuple.
     pub fn restart(&mut self, local: SocketAddr, now: Instant) -> Result<(), Error> {
         let mut next = Self::new(local, self.config.clone())?;
         for (old, new) in self.clients.iter_mut().zip(&mut next.clients) {
@@ -322,8 +307,6 @@ impl Discovery {
                         }
                         .new_candidate_server_reflexive()?;
                         let mut init = RTCIceCandidate::from(&candidate).to_json()?;
-                        // to_json is deliberately signaling-only. Supplying a
-                        // local candidate additionally needs its gatherer URL.
                         init.url = Some(managed.url.clone());
                         core.add_local_candidate(init)?;
                         managed.reflexive = Some(addr);
@@ -334,8 +317,6 @@ impl Discovery {
                     Event::AllocateResponse(_, addr) if !managed.done => {
                         let candidate = CandidateRelayConfig {
                             base_config: base(addr),
-                            // JSEP relay policy conceals the physical address
-                            // in candidate strings, SDP and transport getters.
                             rel_addr: if self.relay_only {
                                 if local.is_ipv4() { "0.0.0.0" } else { "::" }.into()
                             } else {
@@ -389,9 +370,6 @@ impl Discovery {
             }
         }
         self.collect_errors();
-        // Expose every terminal server error before completing gathering. In
-        // particular, a synchronous resolver refusal must not let a consumer
-        // harvest completion from the core before it can drain the 701 queue.
         if !self.finished && self.errors.is_empty() && self.clients.iter().all(|m| m.done) {
             self.finished = true;
             self.deadline = None;
@@ -410,7 +388,6 @@ impl Discovery {
             .find_map(|m| m.client.as_mut()?.poll_write())
     }
 
-    /// Only exact-server, transaction-matched responses or allocation data belong here.
     pub fn read(&mut self, packet: TaggedBytesMut) -> Result<Option<TaggedBytesMut>, Error> {
         let mut response = None;
         let mut indication = ChannelData::is_channel_data(&packet.message);
@@ -447,7 +424,6 @@ impl Discovery {
         }
     }
 
-    /// Return false while one permission is pending. The caller retains this packet.
     pub fn route(&mut self, packet: &TaggedBytesMut, local: SocketAddr) -> Result<bool, Error> {
         if let Some(managed) = self
             .clients
@@ -471,7 +447,6 @@ impl Discovery {
                     .iter()
                     .any(|m| m.reflexive == Some(packet.transport.local_addr)))
         {
-            // Direct writes are sent by the socket owner.
             Ok(false)
         } else {
             Err(Error::Route {
@@ -490,7 +465,6 @@ impl Discovery {
         self.started = false;
         for managed in &mut self.clients {
             if let Some(client) = &mut managed.client {
-                // Discard queued application traffic before the best-effort release.
                 while client.poll_write().is_some() {}
                 if let Some(addr) = managed.relay
                     && let Ok(mut relay) = client.relay(addr)

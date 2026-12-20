@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Named, non-reversed CSS counter operations. Values saturate to i32.
-
 use std::{fmt, str::FromStr};
 
 use cssparser::{Parser};

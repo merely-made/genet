@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use super::*;
 use crate::shader::ShaderTranslationError;
 
@@ -47,8 +43,6 @@ impl WebGlContext {
         };
         shader.source = source.to_string();
         shader.source_revision += 1;
-        // Source edits invalidate linking, but the debug extension observes
-        // the last translation until the next compile attempt.
         if let Some(compiled) = shader.compiled.take() {
             shader.previous_translation = compiled.into_wgsl();
         }
@@ -67,8 +61,6 @@ impl WebGlContext {
             self.record_error(WebGlError::InvalidOperation);
             return;
         };
-        // Each invocation produces an artifact for this exact source revision.
-        // A failed recompile must not leave the previous artifact linkable.
         shader.previous_translation = String::new();
         shader.compiled = None;
         shader.compiled_revision = None;
@@ -187,8 +179,6 @@ impl WebGlContext {
         if *attachment != Some(shader) {
             return Err(WebGlError::InvalidOperation);
         }
-        // Attachments affect the next link. The current executable and its
-        // reflection still belong to the last completed link.
         *attachment = None;
         Ok(())
     }
@@ -299,9 +289,6 @@ impl WebGlContext {
         program_object.translated = Some(translated);
         program_object.uniform_block_bytes = vec![0u8; reflection.uniform_block_size as usize];
         program_object.uniform_block_bindings = vec![0; reflection.uniform_blocks.len()];
-        // WebGL initializes sampler uniforms to texture unit 0. Keeping them
-        // unset here makes helper programs that rely on the default sampler
-        // value fail at draw time even though link succeeds.
         program_object.sampler_texture_units = vec![Some(0); reflection.samplers.len()];
         program_object.reflection = Some(Arc::new(reflection));
         program_object.pipelines.clear();

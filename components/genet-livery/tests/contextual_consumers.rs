@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! C3 receipts: contextual colors become numeric only at CSSOM, animation,
-//! and paint consumers, under each element's actual color context.
-
 use genet_livery::{Device, InteractionStates, LiveryDocument, StyleSet, resolve_styles};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};

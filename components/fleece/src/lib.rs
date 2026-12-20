@@ -1,30 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Fleece: render-free content extraction over [`LayoutDom`].
-//!
-//! "We don't just want to render the web, we want to analyze it too." This crate
-//! turns a parsed document into the structured content a crawler or the eidetic
-//! browsing corpus wants — links, title, headings, main text, metadata, reader
-//! blocks, and page-carried structured data —
-//! with **no cascade, layout, or paint**. Its required dependencies are the
-//! profile-neutral [`layout_dom_api`], hashing, and Unicode segmentation and
-//! bidirectional-text support. The optional `wire` feature adds Serde and JSON.
-//! The dependency-cone witness keeps fetching, networking, storage, and the
-//! render stack outside this extraction layer.
-//!
-//! Extraction is **not a lower render rung**: it is a different *output* (data, not
-//! pixels) that can draw from any rung's DOM. The cheap path runs over a no-JS
-//! [`genet_static_dom::StaticDocument`] (static-parse extract); the same functions
-//! run over a script-mutated DOM for the post-JS / SPA case (headless-scripted-DOM
-//! extract), since both are just `LayoutDom`s.
-//!
-//! All output is **unresolved and rect-free**: an `href` is the raw attribute value
-//! (the caller owns the document base URL and resolves it), and there is no geometry — this
-//! is the counterpart to the layout-coupled `LinkHit` (`href` + rect), for code that
-//! wants the link graph without laying the page out.
-
 #![deny(unsafe_code)]
 
 use std::collections::HashMap;
@@ -44,7 +17,6 @@ mod metadata;
 mod structured;
 mod table;
 mod text_fragment;
-/// W3C Web Annotation JSON for Fleece's selector values.
 #[cfg(feature = "wire")]
 pub mod w3c;
 #[cfg(feature = "wire")]
@@ -71,36 +43,23 @@ pub use wire::{
     WireTextDirection,
 };
 
-/// Stable schema identifier for one preserved embedded JSON-LD block.
 pub const JSON_LD_BLOCK_RECORD_SCHEMA_V1: &str =
     "https://merely.dev/ns/fleece/json-ld-block-record/v1";
 
-/// Syntax parser used to interpret the DOM text of preserved JSON-LD blocks.
 pub const JSON_LD_PARSER_PROFILE_V1: &str = "FleeceJsonSyntaxV1";
 
-/// The textual representation against which Fleece selectors are measured.
-///
-/// `FleeceDomTextV1` walks the supplied DOM in logical DOM order, excludes
-/// `head`, `script`, `style`, `template`, and `noscript` subtrees, removes markup,
-/// and collapses every Unicode whitespace run to one ASCII space. Each contributing
-/// DOM text node is separated from the next by one ASCII space; element boundaries
-/// add no other characters. Text is decoded DOM text, never source bytes or
-/// visual/layout order.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TextNormalization {
     #[default]
     FleeceDomTextV1,
 }
 
-/// A half-open Unicode-code-point range in [`TextNormalization::FleeceDomTextV1`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TextPositionSelector {
     pub start: u64,
     pub end: u64,
 }
 
-/// Quote evidence for one source segment. Prefix and suffix are adjacent context,
-/// not a refinement relationship with the position selector.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextQuoteSelector {
     pub exact: String,
@@ -108,29 +67,19 @@ pub struct TextQuoteSelector {
     pub suffix: String,
 }
 
-/// Sibling position and quote descriptions of one source segment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextAnchor {
     pub position: TextPositionSelector,
     pub quote: TextQuoteSelector,
 }
 
-/// The closest declared HTML language and the language effective at a canonical
-/// text range. Fleece preserves the raw declaration even when it is not a
-/// plausible BCP 47 tag; it does not canonicalize language tags.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanguageEvidence {
-    /// The raw nearest `lang` value, including an empty or invalid value.
     pub declared: Option<String>,
-    /// Whether [`Self::declared`] is a syntactically plausible HTML language
-    /// declaration. `None` means this range inherits its language.
     pub declaration_is_valid: Option<bool>,
-    /// The nearest inherited raw language declaration. `None` means Fleece found
-    /// no DOM declaration and leaves caller/transport fallback outside its scope.
     pub effective: Option<String>,
 }
 
-/// The HTML text direction represented by a `dir` declaration or default.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TextDirection {
     #[default]
@@ -139,23 +88,13 @@ pub enum TextDirection {
     Auto,
 }
 
-/// The closest declared HTML direction and the direction effective at a
-/// canonical text range. This is DOM evidence only, never a claim about
-/// rendered bidi resolution or visual order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectionEvidence {
-    /// The raw nearest `dir` value, including an invalid value.
     pub declared: Option<String>,
-    /// Whether [`Self::declared`] is one of `ltr`, `rtl`, or `auto` after ASCII
-    /// case-folding. `None` means this range inherits its direction.
     pub declaration_is_valid: Option<bool>,
-    /// The inherited effective HTML direction.
     pub effective: TextDirection,
 }
 
-/// Declared and inherited HTML language/direction evidence for a contiguous
-/// canonical-text range. Separator spaces inserted by Fleece normalization do
-/// not pretend to originate from a DOM text node and therefore have no span.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanguageDirectionSpan {
     pub position: TextPositionSelector,
@@ -163,26 +102,18 @@ pub struct LanguageDirectionSpan {
     pub direction: DirectionEvidence,
 }
 
-/// Stable schema identifier for the first preserved Fleece extraction record.
 pub const EXTRACTION_RECORD_SCHEMA_V1: &str = "https://merely.dev/ns/fleece/extraction-record/v1";
 
-/// Media type of Fleece's immutable canonical-text annotation resource.
 pub const CANONICAL_TEXT_MEDIA_TYPE: &str = "text/plain; charset=utf-8";
 
-/// The reader root-selection algorithm used for this extraction.
-///
-/// Later reader algorithms receive a new variant so a stored record never
-/// relies on an implementation version to infer its selection rules.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ReaderSelectionProfile {
     #[default]
     FleeceReaderV1,
 }
 
-/// Identity and representation facts for the canonical Fleece text resource.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CanonicalTextResource {
-    /// Content-derived, immutable IRI for exactly [`Self::media_type`] bytes.
     pub iri: String,
     pub media_type: &'static str,
 }
@@ -195,14 +126,11 @@ impl CanonicalTextResource {
         }
     }
 
-    /// Project sibling Web Annotation selector values for one canonical-text
-    /// anchor. The caller supplies the surrounding Annotation and target state.
     pub fn selector_projection(&self, anchor: &TextAnchor) -> CanonicalTextSelectorProjection {
         CanonicalTextSelectorProjection::from_anchor(self.iri.clone(), anchor)
     }
 }
 
-/// Deterministic facts needed to interpret a Fleece extraction after reopening.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtractionContract {
     pub schema_id: &'static str,
@@ -226,11 +154,8 @@ impl ExtractionContract {
     }
 }
 
-/// Options for the selector-bearing extraction entry points.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExtractionOptions {
-    /// Maximum Unicode code points retained on either side of a quote. The
-    /// resulting context is extended to whole grapheme clusters.
     pub quote_context: usize,
 }
 
@@ -240,31 +165,19 @@ impl Default for ExtractionOptions {
     }
 }
 
-/// One extracted hyperlink — the rect-free counterpart to a laid-out `LinkHit`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
-    /// The raw `href` attribute value, **unresolved**: extraction owns no URL
-    /// context, so the caller resolves it against the document base URL.
     pub href: String,
-    /// The anchor's descendant DOM text, whitespace-collapsed.
     pub text: String,
-    /// The `rel` token list, if present (`nofollow`, `noopener`, …). A crawler
-    /// honours `nofollow` when building its frontier; extraction just reports it.
     pub rel: Option<String>,
 }
 
-/// One extracted heading: its level (`1`–`6` for `<h1>`–`<h6>`) and collapsed text.
-/// The document outline — structure for the corpus and a summarization signal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Heading {
-    /// The heading level, `1`–`6`.
     pub level: u8,
-    /// The heading's descendant DOM text, whitespace-collapsed.
     pub text: String,
 }
 
-/// A rich inline run in a reader article. URLs remain raw attributes; callers
-/// resolve them against the source document's computed base URL.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Inline {
     Text(String),
@@ -273,17 +186,12 @@ pub enum Inline {
     Code(String),
 }
 
-/// A reader block together with optional evidence in the canonical Fleece text.
-///
-/// A missing anchor means the reader block is synthetic or joins discontinuous
-/// source text. Consumers must not treat it as an unquoted source selection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnchoredBlock {
     pub anchor: Option<TextAnchor>,
     pub block: Block,
 }
 
-/// Structured reader blocks, independent of layout and paint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Block {
     Heading {
@@ -315,24 +223,20 @@ pub enum Block {
     Rule,
 }
 
-/// The root-selection evidence attached to a reader rendering.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RootSelector {
     Main,
     ScoredCandidate { tag: String, score: i32 },
 }
 
-/// Reproducibility information for a reader extraction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtractionLineage {
     pub fleece_version: String,
-    /// The textual representation used by every selector in this article.
     pub normalization: TextNormalization,
     pub root_selector: RootSelector,
     pub block_count: usize,
 }
 
-/// The structured reader shape. Fleece returns it and retains no state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Article {
     pub title: Option<String>,
@@ -346,29 +250,19 @@ pub struct Article {
     pub lineage: ExtractionLineage,
 }
 
-/// The two extraction views produced from one selected live document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtractedDocument {
-    /// The deterministic extraction profile and canonical text identity. This is
-    /// present even when reader selection found no article.
     pub contract: ExtractionContract,
     pub page: PageExtract,
     pub article: Option<Article>,
-    /// Source language and direction evidence for contributing canonical-text
-    /// ranges, in logical DOM order.
     pub language_direction_spans: Vec<LanguageDirectionSpan>,
 }
 
 impl ExtractedDocument {
-    /// Project the required selector triple for this document's canonical text
-    /// resource.
     pub fn selector_projection(&self, anchor: &TextAnchor) -> CanonicalTextSelectorProjection {
         self.contract.canonical_text.selector_projection(anchor)
     }
 
-    /// Return all source language/direction spans that overlap an anchored
-    /// canonical-text range. A mixed-language block can therefore retain more
-    /// than one effective language without inventing a single block-wide value.
     pub fn language_direction_for_anchor(
         &self,
         anchor: &TextAnchor,
@@ -383,53 +277,30 @@ impl ExtractedDocument {
     }
 }
 
-/// A render-free extraction of a parsed document: the structured content a crawler
-/// or the eidetic corpus wants, with no cascade / layout / paint. `Default` is
-/// the empty extract.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PageExtract {
-    /// The document `<title>` text, whitespace-collapsed, if present and non-empty.
     pub title: Option<String>,
-    /// The page's declared metadata (description / canonical / OpenGraph).
     pub metadata: Metadata,
-    /// The `<h1>`–`<h6>` outline in document order.
     pub headings: Vec<Heading>,
-    /// The page's full canonical **DOM text**, whitespace-collapsed (pinned
-    /// non-content subtrees — `<script>` / `<style>` / `<head>` / … — excluded).
-    /// This is the indexing/corpus text (page chrome included);
-    /// for the article body alone, see [`main_text`](Self::main_text).
     pub text: String,
-    /// The **reader-mode article body**: the main content block by a
-    /// readability heuristic (semantic landmarks + paragraph density + class/id
-    /// signals), with page chrome (nav / header / footer / aside) dropped. `None`
-    /// when no contentful block stands out (a link list, an app shell). This is the
-    /// per-page payload for a reader-mode crawl.
     pub main_text: Option<String>,
-    /// Every `<a href>` in document order — the crawl frontier's source.
     pub links: Vec<Link>,
-    /// Convenience projection of parsed JSON-LD objects and HTML Microdata.
     pub structured_data: Vec<StructuredData>,
-    /// Every HTML JSON-LD script retained before the convenience projection.
     pub json_ld_blocks: Vec<EmbeddedJsonLdBlock>,
 }
 
-/// Extract the structured content of `dom` without rendering it. The one-call entry
-/// for the eidetic sink; the field functions below are the à-la-carte pieces.
 pub fn extract<D: LayoutDom>(dom: &D) -> PageExtract {
     extract_with_options(dom, ExtractionOptions::default())
 }
 
-/// Extract the flat index shape with caller-selected quote context.
 pub fn extract_with_options<D: LayoutDom>(dom: &D, options: ExtractionOptions) -> PageExtract {
     extract_document_with_options(dom, options).page
 }
 
-/// Extract the flat index shape and structured reader shape together.
 pub fn extract_document<D: LayoutDom>(dom: &D) -> ExtractedDocument {
     extract_document_with_options(dom, ExtractionOptions::default())
 }
 
-/// Extract both shapes with caller-selected quote context.
 pub fn extract_document_with_options<D: LayoutDom>(
     dom: &D,
     options: ExtractionOptions,
@@ -463,12 +334,10 @@ pub fn extract_document_with_options<D: LayoutDom>(
     }
 }
 
-/// Extract only the structured reader shape.
 pub fn extract_article<D: LayoutDom>(dom: &D) -> Option<Article> {
     extract_article_with_options(dom, ExtractionOptions::default())
 }
 
-/// Extract only the structured reader shape with caller-selected quote context.
 pub fn extract_article_with_options<D: LayoutDom>(
     dom: &D,
     options: ExtractionOptions,
@@ -476,19 +345,10 @@ pub fn extract_article_with_options<D: LayoutDom>(
     extract_document_with_options(dom, options).article
 }
 
-/// Whether the document carries a script element.
-///
-/// Hosts use this only as a fallback signal: a static parse that already
-/// yields an [`Article`] stays on the cheap path, while an empty scripted shell
-/// may be retried over its post-JS DOM.
 pub fn carries_script<D: LayoutDom>(dom: &D) -> bool {
     find_first(dom, dom.document(), "script").is_some()
 }
 
-/// Every `<a href>` in the document, in document (pre-order) order. The **rect-free
-/// anchor enumerator**: the link extractor for a crawl frontier, with no layout.
-/// Anchors without an `href` (named anchors / placeholders) are skipped — they are
-/// not navigable targets.
 pub fn extract_links<D: LayoutDom>(dom: &D) -> Vec<Link> {
     let mut out = Vec::new();
     link_occurrences::visit_link_nodes(dom, dom.document(), &mut |node, href| {
@@ -501,14 +361,12 @@ pub fn extract_links<D: LayoutDom>(dom: &D) -> Vec<Link> {
     out
 }
 
-/// The document `<title>` text (whitespace-collapsed), or `None` if absent/empty.
 pub fn extract_title<D: LayoutDom>(dom: &D) -> Option<String> {
     let id = find_first(dom, dom.document(), "title")?;
     let text = text_of(dom, id);
     (!text.is_empty()).then_some(text)
 }
 
-/// The first element with local name `name` in pre-order, or `None`.
 fn find_first<D: LayoutDom>(dom: &D, id: D::NodeId, name: &str) -> Option<D::NodeId> {
     if local_name(dom, id) == Some(name) {
         return Some(id);
@@ -521,8 +379,6 @@ fn find_first<D: LayoutDom>(dom: &D, id: D::NodeId, name: &str) -> Option<D::Nod
     None
 }
 
-/// The `<h1>`–`<h6>` outline in document (pre-order) order, each with its level and
-/// collapsed text. Empty headings are skipped (no text to outline).
 pub fn extract_headings<D: LayoutDom>(dom: &D) -> Vec<Heading> {
     let mut out = Vec::new();
     walk_headings(dom, dom.document(), &mut out);
@@ -541,8 +397,6 @@ fn walk_headings<D: LayoutDom>(dom: &D, id: D::NodeId, out: &mut Vec<Heading>) {
     }
 }
 
-/// `1`–`6` for `h1`–`h6`, else `None`.
-/// Lowercase hex SHA-256, the form fleece's identities and wire records carry.
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -557,16 +411,10 @@ fn heading_level(name: &str) -> Option<u8> {
     }
 }
 
-/// The page's full canonical **DOM text**, whitespace-collapsed: every text node
-/// except those under pinned non-content elements (`<script>` / `<style>` / `<template>` /
-/// `<noscript>` / the document `<head>`). The indexing/corpus text — deliberately
-/// *not* a main-content heuristic (which would drop nav/footer chrome); that
-/// readability pass is a later slice that can build on this.
 pub fn extract_text<D: LayoutDom>(dom: &D) -> String {
     FleeceTextIndex::build(dom).text
 }
 
-/// Names of subtrees excluded from the canonical DOM-text profile.
 fn is_non_rendered(name: &str) -> bool {
     matches!(name, "script" | "style" | "template" | "noscript" | "head")
 }
@@ -577,9 +425,6 @@ struct TextRange {
     end: u64,
 }
 
-/// The one normalized page stream and the source-node ranges that contributed to
-/// it. Composite extraction builds this once so page text and reader anchors share
-/// one coordinate system.
 struct FleeceTextIndex<Id> {
     text: String,
     text_len: u64,
@@ -675,8 +520,6 @@ impl<Id: std::hash::Hash + Eq + Copy> FleeceTextIndex<Id> {
             if range.start < range.end {
                 self.source_ranges.push((id, range));
             }
-            // Preserve Fleece 0.1's explicit separator between adjacent DOM text
-            // nodes, even where HTML source omitted whitespace between elements.
             self.pending_space = true;
         }
         for child in dom.dom_children(id) {
@@ -765,23 +608,11 @@ fn anchored_block<D: LayoutDom>(
     }
 }
 
-// ---- reader-mode / main-content extraction ------------------------------------
-//
-// A compact readability heuristic (technique borrowed from readability.js): a
-// semantic `<main>` wins outright; otherwise score block containers by paragraph
-// density and class/id signal and take the best. Then emit that block's text with
-// chrome (nav / header / footer / aside) and non-rendered subtrees dropped. The
-// per-page payload for a reader-mode crawl.
-
-/// Positive class/id signals: an element whose `class`/`id` contains one of these is
-/// likely the article body (readability.js's positive lexicon, trimmed).
 const POSITIVE_HINTS: &[&str] = &[
     "article", "body", "content", "entry", "main", "page", "post", "text", "blog", "story",
     "column", "prose",
 ];
 
-/// Negative class/id signals: chrome, boilerplate, furniture. An element matching one
-/// is penalized as unlikely to be the article body.
 const NEGATIVE_HINTS: &[&str] = &[
     "nav",
     "menu",
@@ -802,9 +633,6 @@ const NEGATIVE_HINTS: &[&str] = &[
     "breadcrumb",
 ];
 
-/// The page's **reader-mode article body**: locate the main content block and return
-/// its chrome-free text, whitespace-collapsed. `None` when nothing contentful stands
-/// out (an app shell, a pure link list). The per-page payload for a reader-mode crawl.
 pub fn extract_main_text<D: LayoutDom>(dom: &D) -> Option<String> {
     let selected = select_content(dom)?;
     let text = chrome_free_text(dom, &selected.roots);
@@ -816,8 +644,6 @@ struct SelectedContent<Id> {
     selector: RootSelector,
 }
 
-/// Select the article root and absorb adjacent article-grade siblings. Several
-/// `<article>` elements identify an index page rather than one readable article.
 fn select_content<D: LayoutDom>(dom: &D) -> Option<SelectedContent<D::NodeId>> {
     if count_elements(dom, dom.document(), "article") > 1 {
         return None;
@@ -880,7 +706,6 @@ fn absorb_siblings<D: LayoutDom>(dom: &D, root: D::NodeId) -> Vec<D::NodeId> {
     siblings[start..end].to_vec()
 }
 
-/// Score every candidate block in the tree, tracking the maximum.
 fn score_candidates<D: LayoutDom>(dom: &D, id: D::NodeId, best: &mut Option<(i32, D::NodeId)>) {
     if is_candidate_block(dom, id) {
         let score = score_block(dom, id);
@@ -897,7 +722,6 @@ fn score_candidates<D: LayoutDom>(dom: &D, id: D::NodeId, best: &mut Option<(i32
     }
 }
 
-/// The block-level containers that can be the article root.
 fn is_candidate_block<D: LayoutDom>(dom: &D, id: D::NodeId) -> bool {
     matches!(
         local_name(dom, id),
@@ -905,8 +729,6 @@ fn is_candidate_block<D: LayoutDom>(dom: &D, id: D::NodeId) -> bool {
     )
 }
 
-/// A block's readability score: a tag bonus, the class/id signal, and paragraph
-/// density (the dominant term — an article body is mostly paragraph text).
 fn score_block<D: LayoutDom>(dom: &D, id: D::NodeId) -> i32 {
     let mut score = classid_signal(dom, id);
     score += match local_name(dom, id) {
@@ -915,11 +737,7 @@ fn score_block<D: LayoutDom>(dom: &D, id: D::NodeId) -> i32 {
         Some("td") => 3,
         _ => 0,
     };
-    // Paragraph density in ~50-char units, capped so one giant block doesn't wholly
-    // swamp the class/tag signal.
     score += (paragraph_text_len(dom, id) / 50).min(50) as i32;
-    // Link-heavy candidates are navigation/index furniture, even when their labels
-    // happen to be long enough to resemble prose.
     score -= (link_density_percent(dom, id) / 2) as i32;
     score
 }
@@ -944,8 +762,6 @@ fn linked_text_len<D: LayoutDom>(dom: &D, id: D::NodeId, in_link: bool, total: &
     }
 }
 
-/// Sum of descendant `<p>` text lengths under `id` (tiny paragraphs ignored — UI
-/// labels, not prose).
 fn paragraph_text_len<D: LayoutDom>(dom: &D, id: D::NodeId) -> usize {
     let mut total = 0;
     walk_paragraph_len(dom, id, &mut total);
@@ -964,8 +780,6 @@ fn walk_paragraph_len<D: LayoutDom>(dom: &D, id: D::NodeId, total: &mut usize) {
     }
 }
 
-/// The class/id signal: `+25` if any positive hint and `-25` if any negative hint
-/// appears in the element's `class` or `id` (substring, lowercased), as readability does.
 fn classid_signal<D: LayoutDom>(dom: &D, id: D::NodeId) -> i32 {
     let haystack = format!(
         "{} {}",
@@ -983,8 +797,6 @@ fn classid_signal<D: LayoutDom>(dom: &D, id: D::NodeId) -> i32 {
     score
 }
 
-/// Text under `root` with chrome (nav / header / footer / aside) and non-rendered
-/// (script / style / …) subtrees dropped — the reader-mode body text.
 fn chrome_free_text<D: LayoutDom>(dom: &D, roots: &[D::NodeId]) -> String {
     let mut out = String::new();
     for root in roots {
@@ -995,7 +807,7 @@ fn chrome_free_text<D: LayoutDom>(dom: &D, roots: &[D::NodeId]) -> String {
 
 fn collect_main_text<D: LayoutDom>(dom: &D, id: D::NodeId, out: &mut String) {
     if local_name(dom, id).is_some_and(is_chrome_or_non_rendered) {
-        return; // skip chrome / non-rendered subtrees
+        return;
     }
     if let Some(t) = dom.text(id) {
         out.push_str(t);
@@ -1006,13 +818,9 @@ fn collect_main_text<D: LayoutDom>(dom: &D, id: D::NodeId, out: &mut String) {
     }
 }
 
-/// Subtrees excluded from reader-mode body text: non-rendered content plus page
-/// chrome (the landmarks that are not the article).
 fn is_chrome_or_non_rendered(name: &str) -> bool {
     is_non_rendered(name) || matches!(name, "nav" | "header" | "footer" | "aside")
 }
-
-// ---- structured reader extraction --------------------------------------------
 
 fn extract_article_with_page<D: LayoutDom>(
     dom: &D,
@@ -1348,9 +1156,6 @@ fn list_items<D: LayoutDom>(
                     .dom_children(item)
                     .any(|child| local_name(dom, child).is_some_and(is_structural_block));
                 blocks.push(AnchoredBlock {
-                    // The shallow paragraph skips structural children. Once one
-                    // exists, the contributing inline ranges are not represented
-                    // by the full `li` range and may be discontinuous around it.
                     anchor: (!has_structural_child)
                         .then(|| anchor_for_node(dom, item, text_index, options))
                         .flatten(),
@@ -1534,8 +1339,6 @@ fn figure_block<D: LayoutDom>(dom: &D, figure: D::NodeId) -> Option<Block> {
     })
 }
 
-// ---- source language and direction evidence ---------------------------------
-
 const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
@@ -1551,9 +1354,6 @@ fn language_evidence<D: LayoutDom>(dom: &D, id: D::NodeId) -> LanguageEvidence {
     }
 }
 
-/// Find the closest language declaration by the HTML language inheritance
-/// lookup: XML `xml:lang` wins on each element, followed by no-namespace `lang`
-/// on HTML or SVG elements. Caller/transport fallback remains outside Fleece.
 fn nearest_language_declaration<D: LayoutDom>(dom: &D, id: D::NodeId) -> Option<String> {
     let mut current = Some(id);
     while let Some(node) = current {
@@ -1570,8 +1370,6 @@ fn nearest_language_declaration<D: LayoutDom>(dom: &D, id: D::NodeId) -> Option<
     None
 }
 
-/// A conservative syntax check that separates raw invalid evidence from a
-/// plausible BCP 47 language tag without claiming complete BCP 47 validation.
 fn is_language_declaration(value: &str) -> bool {
     if value.is_empty() {
         return true;
@@ -1651,12 +1449,6 @@ fn parse_direction(value: &str) -> Option<TextDirection> {
     }
 }
 
-/// Resolve `dir=auto` and an unlabelled `<bdi>` from their first strong
-/// contained character. The walk excludes nested `bdi`, scripting/style and
-/// textarea content, and descendants with a defined `dir`, following the
-/// content boundary relevant to HTML auto directionality. The no-strong-
-/// character fallback is `ltr`; form control and shadow-tree directionality are
-/// host semantics and are not represented by a `LayoutDom` text walk.
 fn auto_direction<D: LayoutDom>(dom: &D, id: D::NodeId) -> TextDirection {
     let mut text = String::new();
     collect_auto_direction_text(dom, id, id, &mut text);
@@ -1695,14 +1487,10 @@ fn collect_auto_direction_text<D: LayoutDom>(
     }
 }
 
-// ---- small DOM helpers (rect-free, allocation-light) --------------------------
-
-/// `id`'s element local name as `&str`, or `None` for non-elements.
 fn local_name<D: LayoutDom>(dom: &D, id: D::NodeId) -> Option<&str> {
     dom.element_name(id).map(|q| q.local.as_str())
 }
 
-/// A null-namespace attribute (`href`, `rel`, `id`, … — the HTML common case).
 fn attr<D: LayoutDom>(dom: &D, id: D::NodeId, name: &str) -> Option<String> {
     dom.attribute(id, &Namespace::from(""), &LocalName::from(name))
         .map(str::to_string)
@@ -1728,10 +1516,6 @@ fn is_html_or_svg_element<D: LayoutDom>(dom: &D, id: D::NodeId) -> bool {
         .is_some_and(|name| matches!(name.ns.as_str(), HTML_NAMESPACE | SVG_NAMESPACE))
 }
 
-/// The whitespace-collapsed concatenation of all descendant text under `id` — an
-/// element's descendant DOM text for extraction (script/style content is parsed as text
-/// children, but anchors and titles do not contain them, so no filtering is needed
-/// at this slice; a main-text extractor will skip `<script>`/`<style>`).
 fn text_of<D: LayoutDom>(dom: &D, id: D::NodeId) -> String {
     let mut raw = String::new();
     collect_text(dom, id, &mut raw);
@@ -1741,7 +1525,7 @@ fn text_of<D: LayoutDom>(dom: &D, id: D::NodeId) -> String {
 fn collect_text<D: LayoutDom>(dom: &D, id: D::NodeId, out: &mut String) {
     if let Some(t) = dom.text(id) {
         out.push_str(t);
-        out.push(' '); // a separator so adjacent inline text nodes don't fuse
+        out.push(' ');
     }
     for child in dom.dom_children(id) {
         collect_text(dom, child, out);
@@ -1781,7 +1565,7 @@ mod tests {
             links[1],
             Link {
                 href: "https://example.com/two".into(),
-                text: "Second bold".into(), // descendant text concatenated + collapsed
+                text: "Second bold".into(),
                 rel: Some("nofollow".into()),
             },
         );
@@ -1789,8 +1573,6 @@ mod tests {
 
     #[test]
     fn anchor_href_is_unresolved_raw_attribute() {
-        // Extraction owns no URL context: the relative href comes back verbatim, for
-        // the caller to resolve against the document base URL.
         let doc = StaticDocument::parse("<body><a href=\"../sub/page.html\">x</a></body>");
         assert_eq!(extract_links(&doc)[0].href, "../sub/page.html");
     }
@@ -1848,7 +1630,6 @@ mod tests {
                     level: 2,
                     text: "Section one".into()
                 },
-                // the empty <h3> is skipped
                 Heading {
                     level: 2,
                     text: "Section two".into()
@@ -1884,7 +1665,6 @@ mod tests {
 
     #[test]
     fn canonical_rel_is_a_token_list() {
-        // `rel` is a space-separated token list; `canonical` need not be the only token.
         let doc =
             StaticDocument::parse("<head><link rel=\"alternate canonical\" href=\"/c\"></head>");
         assert_eq!(extract_metadata(&doc).canonical.as_deref(), Some("/c"));
@@ -1904,8 +1684,6 @@ mod tests {
              <script>var x = 'not visible';</script>\
              <p>Para two.</p></body></html>",
         );
-        // <head> (title + style) and the inline <script> are excluded; body text is
-        // concatenated and whitespace-collapsed.
         assert_eq!(extract_text(&doc), "Heading Para one. Para two.");
     }
 
@@ -1994,7 +1772,6 @@ mod tests {
             "{main}"
         );
         assert!(main.contains("second paragraph"), "{main}");
-        // Chrome outside the landmark, and an aside *inside* it, are all dropped.
         assert!(!main.contains("Menu Junk"), "nav dropped: {main}");
         assert!(!main.contains("Footer Junk"), "footer dropped: {main}");
         assert!(
@@ -2009,8 +1786,6 @@ mod tests {
 
     #[test]
     fn main_text_scores_content_over_sidebar() {
-        // No <main>: the heuristic must pick the article div over the sidebar by
-        // paragraph density + class signal, and drop an inline footer within it.
         let doc = StaticDocument::parse(
             "<body>\
                 <div class='sidebar'><p>Ads and promo links and sponsor junk over here.</p></div>\
@@ -2042,7 +1817,6 @@ mod tests {
 
     #[test]
     fn main_text_is_none_for_a_link_list() {
-        // A nav-only page (an app shell / index) has no article body.
         let doc = StaticDocument::parse(
             "<body><nav><a href='/a'>A</a><a href='/b'>B</a><a href='/c'>C</a></nav></body>",
         );

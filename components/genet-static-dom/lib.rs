@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 #![deny(unsafe_code)]
 
 use std::borrow::Cow;
@@ -22,25 +18,18 @@ pub use layout_dom_api::{
 mod shadow;
 mod xml;
 
-/// Stable identifier for a node in a [`StaticDocument`].
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct StaticNodeId(usize);
 
-/// A script-free HTML document tree.
 #[derive(Clone, Debug)]
 pub struct StaticDocument {
     nodes: Vec<StaticNode>,
     document: StaticNodeId,
     quirks_mode: StaticQuirksMode,
-    /// Shadow-tree tables, empty unless the declarative post-parse pass found a
-    /// `<template shadowrootmode>`. A script-free page renders its declarative
-    /// shadow trees through these, which is why the static DOM learns the flat
-    /// tree at all.
     shadow: shadow::ShadowTables,
 }
 
 impl StaticDocument {
-    /// Parse a full HTML document with html5ever.
     pub fn parse(input: &str) -> Self {
         let mut document: Self =
             parse_document(StaticTreeSink::new(), Default::default()).one(input);
@@ -48,17 +37,10 @@ impl StaticDocument {
         document
     }
 
-    /// Parse HTML **as a fragment source**: identical to [`parse`](Self::parse)
-    /// except that `<template shadowrootmode>` stays an ordinary template.
-    /// The `innerHTML` setter parses this way, because HTML only creates a
-    /// declarative shadow root from the document parser and from
-    /// `setHTMLUnsafe`, never from `innerHTML`.
     pub fn parse_fragment_source(input: &str) -> Self {
         parse_document(StaticTreeSink::new(), Default::default()).one(input)
     }
 
-    /// Parse a fragment using the context's qualified name, attributes and form pointer.
-    /// The document's synthetic HTML element holds the resulting fragment nodes.
     pub fn parse_html_fragment(
         input: &str,
         context: QualName,
@@ -84,7 +66,6 @@ impl StaticDocument {
             .one(input)
     }
 
-    /// Build an XHTML / XML tree with xml5ever, including any recovered nodes.
     pub fn parse_xml(input: &str) -> Self {
         let mut document = Self::parse_xml_source(input);
         document.realize_declarative_shadow_roots();
@@ -99,8 +80,6 @@ impl StaticDocument {
         document
     }
 
-    /// Parse XML under a wrapper carrying the context's in-scope namespaces.
-    /// A well-formed fragment has no nodes outside that wrapper.
     pub fn parse_xml_fragment<'a>(
         input: &str,
         namespaces: impl IntoIterator<Item = (Option<&'a str>, &'a str)>,
@@ -140,17 +119,10 @@ impl StaticDocument {
         (document.dom_children(document.document()).count() == 1).then_some(document)
     }
 
-    /// Build the same XML tree for callers that require a well-formed document.
     pub fn parse_xml_checked(input: &str) -> Option<Self> {
         xml::is_well_formed(input).then(|| Self::parse_xml(input))
     }
 
-    /// Parse choosing HTML vs XML by sniffing the source. XML/XHTML is marked by
-    /// an `<?xml` declaration or an XHTML `<!DOCTYPE ... XHTML ...>` (the WPT `.xht`
-    /// corpus uses the latter, no `<?xml`). Everything else is HTML. Lets callers
-    /// that hold only the source string route correctly; callers with a known
-    /// `.xht`/`.xhtml` extension or `application/xhtml+xml` content type should
-    /// prefer [`parse_xml`] directly.
     pub fn parse_auto(input: &str) -> Self {
         let head = input.trim_start();
         let looks_xml = head.starts_with("<?xml")
@@ -164,25 +136,18 @@ impl StaticDocument {
         }
     }
 
-    /// Return the document node id.
     pub fn document_node(&self) -> StaticNodeId {
         self.document
     }
 
-    /// Return the parser-selected quirks mode.
     pub fn quirks_mode(&self) -> StaticQuirksMode {
         self.quirks_mode
     }
 
-    /// Return a node by id.
     pub fn node(&self, id: StaticNodeId) -> &StaticNode {
         &self.nodes[id.0]
     }
 
-    /// The `<template>` element's contents fragment, if `id` is a template.
-    /// Detached from the tree: it is owned by the document's inert template
-    /// document, not by the template's parent, so no walk of the main tree
-    /// reaches it.
     pub fn template_contents(&self, id: StaticNodeId) -> Option<StaticNodeId> {
         match &self.nodes[id.0].kind {
             StaticNodeKind::Element {
@@ -192,7 +157,6 @@ impl StaticDocument {
         }
     }
 
-    /// Return the first element child of the document, normally `<html>`.
     pub fn document_element(&self) -> Option<StaticNodeId> {
         self.node(self.document)
             .children
@@ -202,14 +166,10 @@ impl StaticDocument {
     }
 }
 
-/// Static document quirks mode.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StaticQuirksMode {
-    /// Standards mode.
     NoQuirks,
-    /// Limited quirks mode.
     LimitedQuirks,
-    /// Full quirks mode.
     Quirks,
 }
 
@@ -223,7 +183,6 @@ impl From<QuirksMode> for StaticQuirksMode {
     }
 }
 
-/// A node in a [`StaticDocument`].
 #[derive(Clone, Debug)]
 pub struct StaticNode {
     parent: Option<StaticNodeId>,
@@ -232,66 +191,42 @@ pub struct StaticNode {
 }
 
 impl StaticNode {
-    /// Return this node's parent.
     pub fn parent(&self) -> Option<StaticNodeId> {
         self.parent
     }
 
-    /// Return this node's children.
     pub fn children(&self) -> &[StaticNodeId] {
         &self.children
     }
 
-    /// Return this node's kind.
     pub fn kind(&self) -> &StaticNodeKind {
         &self.kind
     }
 }
 
-/// Script-free static node payload.
 #[derive(Clone, Debug)]
 pub enum StaticNodeKind {
-    /// The document root.
     Document,
-    /// A detached `DocumentFragment` — today only a `<template>`'s contents.
     DocumentFragment,
-    /// A doctype node.
     Doctype {
-        /// Doctype name.
         name: String,
-        /// Public identifier.
         public_id: String,
-        /// System identifier.
         system_id: String,
     },
-    /// A text node.
     Text(String),
-    /// A comment node.
     Comment(String),
-    /// A shadow root: the root of a shadow tree hanging off `host`. Built only
-    /// by the declarative post-parse pass; the parser never produces one.
     ShadowRoot {
-        /// The host element this tree hangs off.
         host: StaticNodeId,
-        /// The mode and flags the `<template shadowroot*>` attributes named.
         init: ShadowRootInit,
     },
-    /// An element node.
     Element {
-        /// Qualified element name.
         name: QualName,
-        /// Element attributes.
         attrs: Vec<Attribute>,
-        /// Template content document fragment, if this is a template element.
         template_contents: Option<StaticNodeId>,
-        /// Whether this is a MathML annotation-xml integration point.
         mathml_annotation_xml_integration_point: bool,
     },
-    /// A processing instruction node.
     ProcessingInstruction {
-        /// Processing instruction target.
         target: String,
-        /// Processing instruction contents.
         contents: String,
     },
 }
@@ -390,7 +325,6 @@ impl LayoutDom for StaticDocument {
     }
 
     fn opaque_id(&self, id: StaticNodeId) -> u64 {
-        // StaticNodeId is a dense usize index; map directly.
         id.0 as u64
     }
 
@@ -591,9 +525,6 @@ impl TreeSink for StaticTreeSink {
         flags: ElementFlags,
     ) -> StaticNodeId {
         let mut tree = self.tree.borrow_mut();
-        // `template.content` is a DocumentFragment in the DOM, not a document;
-        // the *owner* is the inert template document, which the scripted tier
-        // materializes because only it exposes `ownerDocument`.
         let template_contents = flags
             .template
             .then(|| tree.push(StaticNodeKind::DocumentFragment));
@@ -746,8 +677,6 @@ mod tests {
 
     #[test]
     fn parses_xhtml_via_xml5ever() {
-        // A namespaced XHTML document (the .xht corpus shape): xmlns on <html>,
-        // self-closing tags. parse_xml drives the same StaticTreeSink.
         let document = StaticDocument::parse_xml(
             "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head>\
              <body><p>Hi</p><br/></body></html>",
@@ -765,7 +694,6 @@ mod tests {
             "xmlns should put <html> in the HTML namespace"
         );
 
-        // The body/p text round-trips through the shared sink.
         let mut found_p_text = false;
         for id in 0..document.nodes.len() {
             if let StaticNodeKind::Text(t) = document.node(StaticNodeId(id)).kind() {
@@ -862,7 +790,6 @@ mod tests {
             "<html><body><p id=\"a\"></p><p id=\"b\"></p><p id=\"c\"></p></body></html>",
         );
 
-        // Walk down to body, then check sibling navigation on its children.
         let body = {
             let mut found = None;
             for child in document.dom_children(document.document_element().unwrap()) {

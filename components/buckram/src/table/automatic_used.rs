@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Used-width selection for automatic CSS tables.
-//!
-//! K4c3 owns basis-free column measures. This module is the next, still
-//! model-only, step: it selects a used table width from those measures and
-//! assigns that width to logical K4b columns. No completed fragment, Taffy
-//! track, or adapter geometry can enter this boundary.
-
 use crate::{IntrinsicSizeCache, IntrinsicSizes, LogicalAxis};
 
 use super::{
@@ -18,24 +5,18 @@ use super::{
     TableInlineProperty, TableInlineSizingError, TableInlineSizingInput, TableInlineSizingResult,
 };
 
-/// Complete K4c4 input. K4c3's measures retain the K4b logical column order
-/// and the sizing input carries only CSS-facing table geometry.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableAutomaticInlineSizingInput<'a> {
     pub sizing: TableInlineSizingInput<'a>,
     pub measures: &'a TableAutomaticColumnMeasures,
 }
 
-/// Automatic sizing either has a concrete used size or explicitly records why
-/// the containing inline basis is not usable yet.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TableAutomaticInlineSizingOutcome {
     Sized(TableInlineSizingResult),
     Indefinite(TableAutomaticInlineSizingIndefinite),
 }
 
-/// An automatic table must not substitute a viewport or a fragment width for
-/// one of these missing CSS bases.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableAutomaticInlineSizingIndefinite {
     ContainingInlineSize,
@@ -48,14 +29,6 @@ enum ConstraintResolution {
     Indefinite(TableAutomaticInlineSizingIndefinite),
 }
 
-/// Size an automatic-layout table from K4c3's intrinsic column measures.
-///
-/// The distribution function is the CSS 2 interpolation observed in local
-/// Chrome 150 and Firefox 153: after percentage and absolute constrained
-/// tracks receive their selected width, the remaining width between intrinsic
-/// bounds grows the unqualified tracks in proportion to their
-/// `max-content - min-content` slack. Width above that upper guess grows the
-/// same eligible tracks in proportion to their max-content measures.
 pub fn size_automatic_table_inline(
     input: &TableAutomaticInlineSizingInput<'_>,
 ) -> Result<TableAutomaticInlineSizingOutcome, TableInlineSizingError> {
@@ -137,8 +110,6 @@ pub fn size_automatic_table_inline(
     )?;
     let assignable_column_inline_size = (used_grid_inline_size - undistributable).max(0.0);
     let mut column_sizes = distribute_columns(input.measures, assignable_column_inline_size)?;
-    // K4f: a collapsed column is removed after the distribution, never before
-    // it - the widths the other columns received are the widths they keep.
     let mut used_grid_inline_size = used_grid_inline_size;
     let mut used_table_inline_size = used_table_inline_size;
     super::collapse_columns(
@@ -155,9 +126,6 @@ pub fn size_automatic_table_inline(
         used_grid_inline_size,
         column_sizes,
     )?;
-    // The grid's intrinsic pair is expressed in the table's box-sizing edge.
-    // Apply the same CSS constraints as the selected width, then convert both
-    // ends to the border edge contributed by the generated wrapper.
     result.wrapper_intrinsic_sizes = IntrinsicSizes::new(
         table_size_to_grid_size(
             constrain(intrinsic_sizes.min_content),
@@ -173,9 +141,6 @@ pub fn size_automatic_table_inline(
     Ok(TableAutomaticInlineSizingOutcome::Sized(result))
 }
 
-/// Publish the table-grid intrinsic pair under the grid's standards-owned
-/// identity. A wrapper may still need K4e's caption contribution, so this
-/// deliberately caches the grid rather than manufacturing a wrapper answer.
 pub fn cache_automatic_table_grid_intrinsic_sizes(
     input: &TableAutomaticInlineSizingInput<'_>,
     cache: &mut IntrinsicSizeCache,
@@ -320,10 +285,6 @@ fn distribute_columns(
         });
     }
 
-    // K4c3 records the intrinsic increase made by each spanning cell. Remove
-    // those provisional shares before resolving percentages against the real
-    // table width: a percentage column's used width can itself satisfy the
-    // spanning minimum. Reapply only the span deficit that remains afterward.
     for span in &measures.span_distributions {
         let Some(end) = span
             .column_start
@@ -422,11 +383,6 @@ fn distribute_columns(
             .collect::<Vec<_>>();
         remaining = distribute_proportional(&mut sizes, &max_content_weights, remaining);
     }
-    // A grid with no column tracks has nowhere to put the assignable width,
-    // and that is a table with no cells rather than a distribution that
-    // failed. Every other empty case is already covered: `eligible` falls
-    // back to every column, so a table that has tracks always has somewhere
-    // to put it.
     if remaining > TableInlineSizingResult::SUBPIXEL_TOLERANCE && !sizes.is_empty() {
         return Err(TableInlineSizingError::GridSizeMismatch {
             expected: assignable_column_inline_size,
@@ -436,16 +392,6 @@ fn distribute_columns(
     Ok(sizes)
 }
 
-/// Assign up to `available` in proportion to the positive requested amounts.
-/// The last logical track receives the float remainder, keeping the aggregate
-/// sum stable without a physical-direction tie break.
-/// Spend all of `available` over the entries in proportion to their weights.
-///
-/// Unlike [`distribute_weighted`], the weights are proportions, not caps.
-/// This is the final growth phase: CSS 2 automatic tables grow without bound
-/// to fill an explicitly wider table, so no width may remain undistributed
-/// while an eligible column exists. Zero total weight falls back to equal
-/// shares, which covers a table of empty cells.
 fn distribute_proportional(sizes: &mut [f32], entries: &[(usize, f32)], available: f32) -> f32 {
     if available <= 0.0 || entries.is_empty() {
         return available;
@@ -701,8 +647,6 @@ mod tests {
             InlineSizeConstraint::Value(AffineLengthPercentage::px(1000.0));
         let inactive = sized(size_automatic_table_inline(&input).expect("inactive bounds"));
         let inactive_pair = inactive.wrapper_intrinsic_sizes.expect("auto wrapper pair");
-        // The column measures are 150/600; the wrapper also contains the
-        // table's 20px inline padding on both intrinsic passes.
         assert_close(inactive_pair.min_content, 170.0);
         assert_close(inactive_pair.max_content, 620.0);
 
@@ -721,11 +665,6 @@ mod tests {
         assert_close(capped_pair.max_content, 420.0);
     }
 
-    /// Surfaced by K4c5a's first live automatic shadow: with zero-slack
-    /// columns (`min == max`) and an explicit table width beyond the
-    /// max-content guess, the final growth phase treated max-content weights
-    /// as caps and left width undistributed, failing reconciliation. Growth
-    /// beyond the upper guess is unbounded.
     #[test]
     fn an_explicit_width_beyond_max_content_grows_zero_slack_columns() {
         let grid = grid(FlowAxes::HORIZONTAL_LTR);

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Run explicitly against a native Metal or Vulkan adapter.
 use std::{sync::Arc, time::Duration};
 use webcue::*;
 use genet_cue::*;

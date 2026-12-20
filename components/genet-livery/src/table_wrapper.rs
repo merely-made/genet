@@ -1,36 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Splitting one table element's computed values across two boxes.
-//!
-//! CSS 2.1 section 17.4 names the properties used on the table wrapper box
-//! rather than on the table grid box, and CSS Tables 3 section 3.6.1 extends
-//! that list with the properties that establish a containing block or a
-//! stacking context. The same section names the mechanism for whichever box
-//! does not own a property: "Where these values aren't applied to the table
-//! grid/wrapper, unset values are used instead." So neither box is written by
-//! hand; each is the element's own style with one list copied across.
-
 use livery::{
     ComputedValues, PropertyId,
     values::{Display as CssDisplay, Length, LengthPercentage, Size},
 };
 
-/// Properties used on the table wrapper box and not on the table grid box.
-///
-/// The first group is CSS 2.1 section 17.4 verbatim. The second is CSS
-/// Tables 3 section 3.6.1, narrowed to what Livery computes. The supported
-/// individual transforms, their origins, `transform-style`, and `perspective`
-/// belong to the wrapper with `transform`; the grid gets their initial values.
-/// Other grouping properties remain outside this supported list.
-///
-/// Paint reads the table element's style by DOM node and anchors these effects
-/// to its outer wrapper fragment, which also contains its captions.
 const WRAPPER_PROPERTIES: &[PropertyId] = &[
-    // CSS 2.1 section 17.4.
     PropertyId::Position,
     PropertyId::Float,
     PropertyId::MarginTop,
@@ -41,7 +14,6 @@ const WRAPPER_PROPERTIES: &[PropertyId] = &[
     PropertyId::Right,
     PropertyId::Bottom,
     PropertyId::Left,
-    // CSS Tables 3 section 3.6.1.
     PropertyId::OverflowX,
     PropertyId::OverflowY,
     PropertyId::Opacity,
@@ -55,25 +27,11 @@ const WRAPPER_PROPERTIES: &[PropertyId] = &[
     PropertyId::PerspectiveOrigin,
 ];
 
-/// The wrapper's half of a table element's computed values.
-///
-/// The wrapper is anonymous, and CSS 2.1 section 9.2.1.1 would have it
-/// inherit from its own parent, which is the table element's parent. It
-/// inherits from the *table element* here instead, and the difference is
-/// only visible where the table sets an inherited property itself. That case
-/// is the one that argues for this choice: a `margin: 2em` written on the
-/// table resolves against the table's font size, and the margin is now the
-/// wrapper's. Nothing else observes the wrapper's inherited values, because
-/// its children are the grid and the captions and each carries its own
-/// computed style.
 pub(crate) fn wrapper_style(table: &ComputedValues) -> ComputedValues {
     let mut style = ComputedValues::for_child(table);
     for property in WRAPPER_PROPERTIES {
         style.copy_property_from(*property, table);
     }
-    // CSS Tables 3 section 2.2.1: the wrapper is `inline-block` for an
-    // inline-table and `block` for a table, and establishes a block
-    // formatting context either way.
     style.display = match table.display {
         CssDisplay::InlineTable => CssDisplay::InlineBlock,
         _ => CssDisplay::Block,
@@ -81,24 +39,10 @@ pub(crate) fn wrapper_style(table: &ComputedValues) -> ComputedValues {
     style
 }
 
-/// The grid's half of a table element's computed values.
-///
-/// Width, height, borders, padding, and background stay, which is CSS 2.1
-/// section 17.4's complement: "all other values of non-inheritable properties
-/// are used on the table box and not the table wrapper box".
-///
-/// `containing` is the *wrapper's* containing block, which the same section
-/// makes the basis for a percentage width or height on the table: "Percentages
-/// on 'width' and 'height' on the table are relative to the table wrapper
-/// box's containing block, not the table wrapper box itself." Resolving them
-/// here rather than leaving them to the layout engine is what keeps that rule
-/// out of a loop, because the wrapper is itself sized from the grid.
 pub(crate) fn grid_style(
     table: &ComputedValues,
     containing: (Option<f32>, Option<f32>),
 ) -> ComputedValues {
-    // Every migrated property is non-inheritable, so `unset` is the initial
-    // value and one default style supplies all of them.
     let unset = ComputedValues::default();
     let mut style = table.clone();
     for property in WRAPPER_PROPERTIES {
@@ -157,7 +101,6 @@ mod tests {
         assert_eq!(grid.float, unset.float);
         assert_eq!(grid.margin_top, unset.margin_top);
         assert_eq!(grid.left, unset.left);
-        // Table-ness is not on the list, so the grid stays the table box.
         assert_eq!(grid.display, CssDisplay::Table);
     }
 

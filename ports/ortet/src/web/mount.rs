@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[wasm_bindgen(module = "/src/web/mount.js")]
@@ -52,7 +50,6 @@ struct Bindings {
     _listeners: Listeners,
 }
 
-/// Handle for a mounted canvas. Disposing it more than once is harmless.
 #[wasm_bindgen]
 pub struct OrtetMount {
     bindings: Rc<RefCell<Option<Bindings>>>,
@@ -97,7 +94,6 @@ impl OrtetMount {
         dispose(&self.bindings, &self.host);
     }
 
-    /// CSS pixels per DOM_DELTA_LINE unit. Applies to both scroll axes.
     pub fn set_wheel_line_pixels(&self, pixels: f32) -> Result<(), JsValue> {
         if !pixels.is_finite() || pixels <= 0.0 {
             return Err(JsValue::from_str(
@@ -124,7 +120,6 @@ impl OrtetMount {
         host.borrow().recovery.generation()
     }
 
-    /// Route the next acquisition through the ordinary surface-loss branch.
     pub fn inject_surface_loss_for_test(&self) -> Result<(), JsValue> {
         let host = self
             .host
@@ -136,7 +131,6 @@ impl OrtetMount {
         Ok(())
     }
 
-    /// Destroy the current GPU device to exercise the actual browser loss callback.
     pub fn destroy_device_for_test(&self) -> Result<(), JsValue> {
         let host = self
             .host

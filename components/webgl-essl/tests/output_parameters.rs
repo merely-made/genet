@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use webgl_essl::validate::ShaderStage::{Fragment, Vertex};
 use webgl_essl::{
     CompileError, check::TypeDiagnosticKind, compile, compile_artifact, compile_linked,

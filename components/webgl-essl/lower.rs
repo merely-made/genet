@@ -1,28 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 6 spike: lower a typechecked ESSL translation unit to WGSL via
-//! path A (ESSL â†’ SPIR-V (rspirv) â†’ naga IR (`spv-in`) â†’ WGSL
-//! (`wgsl-out`)).
-//!
-//! Widened from the first proof to handle:
-//!
-//! * `void main() { gl_FragColor = <expr>; }` (fragment)
-//! * `void main() { gl_Position  = <expr>; }` (vertex)
-//!
-//! where `<expr>` is built from:
-//!
-//! * Float / int literals (int promoted to float at the SPIR-V seam).
-//! * `attribute vec_n a_name;` references in vertex shaders, loaded
-//!   via OpLoad from sequentially-Location-decorated Input variables.
-//! * Numeric constructors over scalars, vectors, and square matrices.
-//!
-//! Unsupported shapes still return `LoweringError::UnsupportedShape`
-//! with a descriptive message. Each follow-up extension (uniforms,
-//! varyings, binary ops, function calls, swizzles, texture samples)
-//! drops into the same expression-driven shape.
-
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -90,18 +65,8 @@ pub enum LoweringError {
     NagaParse(String),
     NagaValidate(String),
     WgslEmit(String),
-    /// Failed to spawn the 8 MB-stack worker thread for naga work.
-    /// Effectively only possible under OS resource exhaustion.
     ThreadSpawn(String),
-    /// The worker thread panicked before signaling completion. The
-    /// payload, if it was a string, is captured.
     ThreadJoin(String),
-    /// naga's SPIR-V frontend or validator panicked. Caught via
-    /// `std::panic::catch_unwind`; mirrors ANGLE / mozangle's
-    /// `catch_unwind` posture on the GLSLâ†’SPIR-V path. naga's
-    /// recursive validator and a few WGSL-emit paths can throw on
-    /// malformed intermediate IR; for adversarial input this boundary
-    /// is load-bearing rather than just defensive.
     NagaPanic(String),
 }
 
@@ -121,22 +86,15 @@ impl std::fmt::Display for LoweringError {
     }
 }
 
-/// Public entry: lower `tu` to WGSL.
 pub fn lower_to_wgsl(tu: &TranslationUnit, stage: ShaderStage) -> Result<String, LoweringError> {
     lower_to_wgsl_with_plan(tu, stage, None)
 }
 
-/// Lower one linked stage using locations and uniform members assigned by the
-/// pair linker. The unlinked entry point above remains the single-shader API.
 pub(crate) fn lower_to_wgsl_with_plan(
     tu: &TranslationUnit,
     stage: ShaderStage,
     plan: Option<&crate::reflect::LinkedProgramPlan>,
 ) -> Result<String, LoweringError> {
-    // Run the typecheck pass so the lowering can consult the per-span
-    // type annotations when emitting SPIR-V opcodes that depend on
-    // operand types (e.g. OpFMul vs OpVectorTimesScalar).
-    // Other type diagnostics remain the caller's responsibility.
     let version = tu.effective_version();
     let constants = ShaderConstants::new(
         version,
@@ -172,7 +130,6 @@ pub(crate) fn lower_to_wgsl_with_plan(
     lower_to_wgsl_with_types(tu, stage, &checked, plan, constants)
 }
 
-/// Lower with the compiler's checked types, without repeating the type pass.
 pub(crate) fn lower_to_wgsl_with_types(
     tu: &TranslationUnit,
     stage: ShaderStage,
@@ -255,13 +212,6 @@ fn serialize_spirv(
     Ok(words.iter().flat_map(|w| w.to_le_bytes()).collect())
 }
 
-/// Run naga's `spv-in` parser, validator, and WGSL emitter inside an
-/// 8 MB-stack worker thread, capturing any panic via
-/// `std::panic::catch_unwind`. Mirrors ANGLE's hardening posture on
-/// the GLSL â†’ SPIR-V path: naga's recursive validator can overflow
-/// Windows' default 1 MB stack on deeply nested IR, and a few WGSL
-/// emit paths can panic on malformed intermediate IR. For adversarial
-/// shader input the boundary is load-bearing, not just defensive.
 fn naga_pipeline(bytes: Vec<u8>, image_rows: bool) -> Result<String, LoweringError> {
     naga_pipeline_with_window(bytes, image_rows).map(|shader| shader.wgsl)
 }
@@ -294,8 +244,6 @@ fn naga_pipeline_with_window(
     }
 }
 
-/// Read the actual emitted WGSL uniform block layout. Parsing runs in the same
-/// panic-isolated, 8 MiB worker used for shader translation.
 pub(crate) fn reflect_emitted_uniform_layout(
     wgsl: &str,
 ) -> Result<(Vec<EmittedUniformMember>, u32), LoweringError> {
@@ -360,9 +308,6 @@ pub(crate) struct EmittedUniformMember {
 }
 
 fn run_naga(bytes: &[u8], image_rows: bool) -> Result<RasterShader, LoweringError> {
-    // The intermediate keeps ESSL clip-space Y, which already points up
-    // like WGSL clip-space Y on the screen. For framebuffer image rows,
-    // negate only the final position Y so GL bottom maps to physical row 0.
     let options = naga::front::spv::Options {
         adjust_coordinate_space: image_rows,
         ..Default::default()
@@ -413,10 +358,6 @@ mod safety_boundary_tests {
 
     #[test]
     fn worker_thread_returns_inner_ok_unchanged() {
-        // Verify the thread + catch_unwind wrapper is transparent for
-        // happy-path bytes. Build a tiny SPIR-V module by hand (the
-        // canonical const-color fragment skeleton) and feed it
-        // through `naga_pipeline`.
         let mut b = Builder::new();
         b.set_version(1, 0);
         b.capability(Capability::Shader);
@@ -447,9 +388,6 @@ mod safety_boundary_tests {
 
     #[test]
     fn worker_thread_reports_naga_parse_error_for_garbage_bytes() {
-        // Bytes that are not valid SPIR-V should fail in `run_naga`
-        // at the parse step â€” not panic. The boundary still
-        // propagates the typed error rather than swallowing it.
         let bytes = vec![0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x01, 0x02, 0x03];
         let result = naga_pipeline(bytes, false);
         match result {
@@ -458,8 +396,6 @@ mod safety_boundary_tests {
         }
     }
 }
-
-// ---------- AST navigation --------------------------------------------
 
 fn find_main(tu: &TranslationUnit) -> Result<&FunctionDef, LoweringError> {
     tu.decls
@@ -470,8 +406,6 @@ fn find_main(tu: &TranslationUnit) -> Result<&FunctionDef, LoweringError> {
         })
         .ok_or(LoweringError::NoMain)
 }
-
-// ---------- SPIR-V emission -------------------------------------------
 
 struct Ctx<'a> {
     translation: &'a TranslationUnit,
@@ -497,92 +431,35 @@ struct Ctx<'a> {
     type_vec3: Word,
     type_vec4: Word,
     matrix_types: [[Word; 3]; 3],
-    /// ESSL identifier name -> Input variable binding. Vertex
-    /// attributes always live here; fragment varyings join when
-    /// stage == Fragment.
     inputs: HashMap<String, InputBinding>,
-    /// ESSL identifier name -> Output variable binding. Vertex
-    /// varyings live here when stage == Vertex; fragment shaders use
-    /// the single primary output (gl_FragColor) directly.
     outputs: HashMap<String, OutputBinding>,
-    /// ESSL uniform name -> the member index of that uniform inside
-    /// the per-shader uniform block. Empty when the shader declares
-    /// no uniforms.
     uniforms: HashMap<String, UniformBinding>,
     named_uniforms: named_uniforms::Registry,
     interface_indices: HashMap<Span, i64>,
     local_arrays: Option<constants::LocalArrays>,
-    /// ESSL sampler name -> its OpVariable in UniformConstant
-    /// storage and the matching SPIR-V SampledImage type id.
     samplers: HashMap<String, SamplerBinding>,
-    /// SPIR-V Word for the uniform-block OpVariable (the single struct
-    /// holding all uniforms). `None` when the shader has no uniforms.
     uniform_block_var: Option<Word>,
-    /// Cached `OpConstant int <i>` words for OpAccessChain indices.
     int_constants: HashMap<i32, Word>,
     global_constants: HashMap<String, Word>,
     private_globals: HashMap<String, VariableBinding>,
-    /// User-defined function name -> list of overload bindings.
-    /// Populated by the pre-pass before main is lowered. Each
-    /// `Vec` entry is a distinct (name, param-kinds) signature so
-    /// ESSL Â§6.1.1 overloads dispatch to the matching SPIR-V
-    /// function id at the call site.
     user_fns: HashMap<Span, UserFnBinding>,
     functions: &'a FunctionFacts,
-    /// While lowering a user function's body, parameter names map to
-    /// read-only OpFunctionParameter values. Mutable inputs have local storage.
     fn_params: HashMap<String, Word>,
-    /// Function-scope local variables in the body currently being
-    /// lowered. Keyed by the declaration's `Span` so two distinct
-    /// `int i` declarations in nested loops each get their own
-    /// `OpVariable` (and the runtime semantics stay correct under
-    /// shadowing). The pre-pass populates this map; the main pass
-    /// reads it via `lookup_local`. Cleared on function exit.
     locals: HashMap<Span, VariableBinding>,
-    /// Stack of name resolution scopes. Each scope maps an
-    /// identifier name to the `Span` of the declaration it resolves
-    /// to in the current lexical context. Pushed at every Block /
-    /// for-init / function entry; popped on exit. `lookup_local`
-    /// walks inner-out so an inner shadow correctly hides an outer
-    /// binding without aliasing its `OpVariable`.
     scope_stack: Vec<HashMap<String, Span>>,
-    /// Cached `OpTypePointer Function T` ids, one per value type.
-    /// Avoids emitting duplicate pointer type decls each time a
-    /// local variable is allocated.
     function_ptr_types: HashMap<TypeKind, Word>,
-    /// Stack of `break;` target labels. Each `emit_loop_cfg` pushes
-    /// the loop's merge; each `Stmt::Switch` pushes its merge.
-    /// `Stmt::Break` branches to the innermost entry.
     break_targets: Vec<Word>,
-    /// Stack of `continue;` target labels. Pushed by `emit_loop_cfg`
-    /// only â€” a switch does not push a continue target, so
-    /// `continue;` inside a switch falls through to the enclosing
-    /// loop's continue block (or errors if no loop encloses).
     continue_targets: Vec<Word>,
-    /// Per-span type annotations from the typecheck pass; used to
-    /// dispatch on operand types in binary-op lowering.
     types: &'a HashMap<Span, TypeKind>,
-    /// SPIR-V Word for the `GLSL.std.450` extended instruction set
-    /// import. Lazily allocated on the first built-in call that
-    /// uses it, so trivial shaders that never call sin/cos/etc.
-    /// don't carry the import.
     glsl_std_450: Option<Word>,
-    /// User-defined struct types. Index matches
-    /// [`TypeKind::Struct`] (and the parser's struct-index
-    /// assignment). Each entry caches the `OpTypeStruct` id and
-    /// a field map for `s.field` access lowering.
     struct_types: Vec<Option<StructTypeInfo>>,
     logical_array_types: HashMap<(Word, u32), Word>,
-    /// Struct tag name â†’ its registry index. Lets `Foo(args)`
-    /// constructor calls resolve in `lower_expr`'s `Call`
-    /// branch in O(1).
     struct_name_to_idx: HashMap<String, u32>,
 }
 
 #[derive(Clone)]
 struct StructTypeInfo {
     type_id: Word,
-    /// Field name â†’ (zero-based member index, ESSL type).
     fields: HashMap<String, (u32, TypeKind)>,
     field_types: Vec<TypeKind>,
     field_value_types: Vec<Word>,
@@ -590,44 +467,24 @@ struct StructTypeInfo {
 }
 
 struct InputBinding {
-    /// SPIR-V `OpVariable` Words for this input. A non-matrix
-    /// input has one entry; a matrix input is column-split into
-    /// N entries (one per column), each a vec_n Input variable
-    /// at sequential Locations. The Ident-lookup site loads each
-    /// column and composite-constructs the matrix.
     vars: Vec<Word>,
     array: Option<VariableBinding>,
-    /// SPIR-V type Word the `OpLoad` returns. For non-matrix
-    /// inputs that's the value type; for matrix inputs it's the
-    /// per-column vec_n type.
     pointee_type: Word,
-    /// ESSL value type of the assembled binding. For a matrix
-    /// input this is `Mat_n`, not the column type.
     kind: TypeKind,
     storage: StorageClass,
 }
 
 #[derive(Clone)]
 struct OutputBinding {
-    /// SPIR-V `OpVariable` Words for this output. One entry for
-    /// a non-matrix output; N entries for a column-split matrix
-    /// output (one per column, sequential Locations).
     vars: Vec<Word>,
-    /// Private logical array, exported to flat interface locations on return.
     array: Option<VariableBinding>,
-    /// ESSL value type of the assembled binding (matches the
-    /// declared `varying`/`out` type).
     kind: TypeKind,
     storage: StorageClass,
 }
 
 struct UniformBinding {
-    /// Zero-based index of this uniform inside the block struct.
     member_index: u32,
-    /// SPIR-V Word for the value type of this member (used in
-    /// OpAccessChain return type construction).
     pointee_type: Word,
-    /// ESSL value type. Mirror of InputBinding::kind.
     kind: TypeKind,
     array: Option<UniformArray>,
     fields: Rc<[UniformField]>,
@@ -657,10 +514,8 @@ struct UniformArray {
 
 #[derive(Clone)]
 struct UserFnBinding {
-    /// SPIR-V Word for the OpFunction (the callable id).
     func_id: Word,
     arguments: Vec<UserFnArgument>,
-    /// Return type.
     result: TypeKind,
 }
 
@@ -674,13 +529,8 @@ struct UserFnArgument {
 
 #[derive(Clone, Copy)]
 struct VariableBinding {
-    /// SPIR-V Word for the `OpVariable` allocating mutable storage.
     var: Word,
-    /// SPIR-V Word for the pointee (value) type. Used when emitting
-    /// `OpLoad` to read the local.
     pointee_type: Word,
-    /// ESSL value type. Mirror of `InputBinding::kind`. Used by
-    /// LHS-swizzle lowering to dispatch on component count.
     kind: TypeKind,
     array_length: Option<u32>,
     storage: StorageClass,
@@ -734,8 +584,6 @@ fn build_spirv(
         uint_types,
         matrix_types,
     };
-    // Inputs: vertex attributes always; fragment varyings under
-    // ShaderStage::Fragment.
     let reflection = crate::reflect::reflect(tu, stage);
     let mut array_types = HashMap::new();
     let mut inputs = register_inputs(
@@ -784,10 +632,6 @@ fn build_spirv(
         }
     }
 
-    // Outputs: under ShaderStage::Vertex, varyings become Output
-    // variables decorated with sequential Locations. Fragment shaders
-    // use the single gl_FragColor output and don't register varyings
-    // here.
     let mut outputs = register_varying_outputs(
         &mut b,
         tu,
@@ -831,15 +675,8 @@ fn build_spirv(
         }
     }
 
-    // Uniforms wrapped in a single Block-decorated struct.
     let (uniforms, uniform_block_var) = uniforms::register(&mut b, tu, stage_types, plan)?;
 
-    // Sampler uniforms live in their own `UniformConstant`
-    // storage class â€” they cannot go inside the Block-decorated
-    // struct. Each ESSL sampler becomes a pair of SPIR-V
-    // variables (image + sampler) decorated with consecutive
-    // bindings starting at 1 (Binding 0 is the uniform block
-    // when present).
     let samplers = texture::register(&mut b, tu, stage_types, type_sampler, plan)?;
     let standalone_blocks;
     let named_blocks = if let Some(plan) = plan {
@@ -861,8 +698,6 @@ fn build_spirv(
         constants::interface_indices(tu, types, builtin_constants)
     };
 
-    // ESSL 300 has no implicit color output, even when the shader only
-    // writes depth or discards. This also permits a real depth-only draw.
     let primary_output: Option<Word> =
         if stage == ShaderStage::Vertex || tu.effective_version() == 100 {
             let ptr_output = b.type_pointer(None, StorageClass::Output, type_vec4);
@@ -967,10 +802,6 @@ fn build_spirv(
         struct_name_to_idx: HashMap::new(),
     };
 
-    // Allocate `OpTypeStruct` for each user struct, in source
-    // order so the registry index matches the parser's
-    // `TypeKind::Struct(i)` assignment. Fields fall back to
-    // their member types via `spv_type_for_kind`.
     let dimensions = fold_interface_dimensions(tu, types, builtin_constants)?;
     for d in &tu.decls {
         let ExternalDecl::Struct(s) = d else { continue };
@@ -998,9 +829,6 @@ fn build_spirv(
                 },
             }
         }
-        // A struct containing an opaque field has no SPIR-V value type.
-        // Its projected uniform leaves are registered separately. Keep the
-        // parser's index so subsequent numeric struct types stay addressable.
         if !ok {
             ctx.struct_types.push(None);
             continue;
@@ -1021,12 +849,8 @@ fn build_spirv(
 
     constants::lower_globals(&mut ctx, tu)?;
 
-    // Emit user function definitions before main, so OpFunctionCall
-    // in main can reference them by id. ESSL allows forward
-    // references; this matches that ordering.
     emit_user_functions(&mut ctx, tu)?;
 
-    // void main() { ... }
     let fn_type = ctx.b.type_function(type_void, []);
     let main_fn = ctx
         .b
@@ -1048,9 +872,6 @@ fn build_spirv(
         .end_function()
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
 
-    // Entry-point interface: every input and every output variable
-    // the shader exposes. Uniforms are bound via DescriptorSet and
-    // are not in the interface list.
     let execution_model = match stage {
         ShaderStage::Vertex => ExecutionModel::Vertex,
         ShaderStage::Fragment => ExecutionModel::Fragment,
@@ -1094,11 +915,6 @@ fn register_varying_outputs(
     array_types: &mut HashMap<(Word, u32), Word>,
 ) -> Result<HashMap<String, OutputBinding>, LoweringError> {
     let mut outputs = HashMap::new();
-    // Output storage qualifiers per stage:
-    //   Vertex   stage: `varying` (ESSL 1.00) + `out` (ESSL 3.00).
-    //   Fragment stage: `out` only (ESSL 3.00); `gl_FragColor`
-    //                   is the implicit ESSL 1.00 output and is
-    //                   handled separately as the primary.
     for d in &tu.decls {
         let ExternalDecl::Global(g) = d else { continue };
         let Some(binding) = reflected.iter().find(|binding| binding.name == g.name) else {
@@ -1138,16 +954,7 @@ fn register_varying_outputs(
     Ok(outputs)
 }
 
-/// Context describing main's special output target. Threaded
-/// through `lower_stmt` so an assignment to `gl_Position` /
-/// `gl_FragColor` resolves to `primary_output` instead of an
-/// undefined identifier.
 struct MainCtx {
-    /// `(name, var)` of the implicit primary output:
-    /// `("gl_Position", var)` for Vertex, `("gl_FragColor", var)`
-    /// for Fragment under ESSL 1.00. `None` when the shader is
-    /// an ESSL 3.00 fragment that declares its own `out`
-    /// variables â€” assignments then route through `ctx.outputs`.
     primary: Option<(&'static str, Word)>,
 }
 
@@ -1164,15 +971,8 @@ fn lower_main_body(
             _ => None,
         },
     };
-    // Hoist all locals declared anywhere in the body (including
-    // nested If branches) into the entry block. SPIR-V requires
-    // Function-storage OpVariables to live in the function's
-    // first block.
     pre_allocate_locals(ctx, &main.body.stmts)?;
     stage_io::read_input_arrays(ctx)?;
-    // Push main's outermost lexical scope so top-level locals
-    // declared directly in the function body (not in a nested
-    // Block) have somewhere to register.
     ctx.scope_stack.push(HashMap::new());
     let mut walk_result = Ok(());
     for stmt in &main.body.stmts {
@@ -1188,11 +988,6 @@ fn lower_main_body(
     walk_result
 }
 
-/// Pre-pass over a function body: walk every nested `Stmt::Decl`
-/// (including those inside If branches, Block bodies, and For
-/// inits) and allocate the matching `OpVariable` with Function
-/// storage in the current (entry) block. Subsequent `lower_stmt`
-/// calls then only emit the initializer `OpStore`.
 fn pre_allocate_locals(ctx: &mut Ctx, stmts: &[Stmt]) -> Result<(), LoweringError> {
     for s in stmts {
         scan_stmt_for_decls(ctx, s)?;
@@ -1233,10 +1028,6 @@ fn scan_stmt_for_decls(ctx: &mut Ctx, s: &Stmt) -> Result<(), LoweringError> {
     }
 }
 
-/// Allocate one `OpVariable` per source-level declaration. Keyed
-/// by `d.span` (every Decl has a unique span), so two `int i`
-/// declarations in nested scopes each get their own variable and
-/// never alias.
 fn allocate_local(ctx: &mut Ctx, d: &crate::ast::LocalDecl) -> Result<(), LoweringError> {
     if ctx.locals.contains_key(&d.span) {
         return Ok(());
@@ -1276,8 +1067,6 @@ fn allocate_local(ctx: &mut Ctx, d: &crate::ast::LocalDecl) -> Result<(), Loweri
     Ok(())
 }
 
-/// Resolve `name` against the active lexical scope stack, walking
-/// inner-out so a shadowing inner declaration hides any outer one.
 fn lookup_local(ctx: &Ctx, name: &str) -> Option<VariableBinding> {
     for scope in ctx.scope_stack.iter().rev() {
         if let Some(span) = scope.get(name) {
@@ -1314,8 +1103,6 @@ fn lower_local_decl(ctx: &mut Ctx, decl: &LocalDecl) -> Result<(), LoweringError
         .ok_or_else(|| LoweringError::UnsupportedShape {
             what: format!("local `{}` was not pre-allocated", decl.name),
         })?;
-    // The name becomes visible after its initializer, which can still
-    // refer to an enclosing declaration of the same name.
     if let Some(init) = &decl.init {
         if binding.array_length.is_some() && ctx.version < 300 {
             return Err(LoweringError::UnsupportedShape {
@@ -1347,10 +1134,6 @@ fn lower_scoped_stmt(
     result
 }
 
-/// Lower a single statement. `main_ctx` is `Some` when lowering the
-/// entry-point body, providing the special-case routing for
-/// `gl_Position` / `gl_FragColor` writes. `None` when lowering a
-/// user function body.
 fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<(), LoweringError> {
     match stmt {
         Stmt::Decl(d) => lower_local_decl(ctx, d),
@@ -1361,10 +1144,6 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
             assignment::assign(ctx, *op, lhs, rhs, main_ctx).map(|_| ())
         },
         Stmt::Expr(expr) => {
-            // Side-effecting expressions as statements: increment /
-            // decrement on a local (`++i;`), or any other expression
-            // whose value is discarded. lower_expr emits the side
-            // effects; we drop the result.
             let _ = lower_expr(ctx, expr)?;
             Ok(())
         },
@@ -1391,10 +1170,6 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
             Ok(())
         },
         Stmt::Discard { .. } => {
-            // ESSL fragment-only. The validator's R2 already
-            // rejects discard in vertex stage, so we don't gate
-            // on `main_ctx.stage` here. OpKill is a block
-            // terminator.
             ctx.b
                 .kill()
                 .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
@@ -1425,12 +1200,6 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
             Ok(())
         },
         Stmt::Block(b) => {
-            // Push a fresh lexical scope so locals declared inside
-            // the block don't leak. The Function-storage
-            // `OpVariable`s still live for the entire function (per
-            // SPIR-V rules), but their name resolution is now
-            // scoped â€” a shadowed inner `int i` resolves to its
-            // own variable, distinct from any outer `i`.
             ctx.scope_stack.push(HashMap::new());
             let mut walk_result = Ok(());
             for s in &b.stmts {
@@ -1463,11 +1232,6 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
                 .branch_conditional(cond_id, then_label, else_label, [])
                 .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
 
-            // SPIR-V allows exactly one terminator per block. If
-            // the then- or else-stmt already emitted its own
-            // (Return / Discard), skip the unconditional branch
-            // to `merge_label`; otherwise the block would carry
-            // two terminators and naga's spv-in rejects on parse.
             let then_terminates = stmt_definitely_terminates(then);
             ctx.b
                 .begin_block(Some(then_label))
@@ -1509,10 +1273,6 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
             body,
             ..
         } => {
-            // For-init introduces a new lexical scope: the loop
-            // variable is visible in cond / step / body but not
-            // outside the loop. Two nested loops can each declare
-            // `int i` without aliasing.
             ctx.scope_stack.push(HashMap::new());
             let result = (|| -> Result<(), LoweringError> {
                 match init {
@@ -1543,14 +1303,6 @@ fn lower_stmt(ctx: &mut Ctx, stmt: &Stmt, main_ctx: Option<&MainCtx>) -> Result<
     }
 }
 
-/// Emit the SPIR-V CFG for a `switch` statement. The body's
-/// stmts are scanned and split into per-case segments at each
-/// `Stmt::Case` / `Stmt::Default` label. Each segment becomes a
-/// block; segments that don't end in a terminator fall through
-/// to the next segment's block (matching ESSL semantics).
-///
-/// First-pass restriction: case values must be `IntLit`s (the
-/// validator's R10 already enforces this).
 fn emit_switch_cfg(
     ctx: &mut Ctx,
     discriminant: &Expr,
@@ -1559,9 +1311,6 @@ fn emit_switch_cfg(
 ) -> Result<(), LoweringError> {
     let disc_id = lower_expr(ctx, discriminant)?;
 
-    // Segment the body stmts into [(label_value, label, stmts)]
-    // groups at each Case / Default. `label_value == None` is the
-    // default segment.
     struct Segment<'a> {
         value: Option<i64>,
         label: Word,
@@ -1618,8 +1367,6 @@ fn emit_switch_cfg(
         .switch(disc_id, default_label, case_pairs)
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
 
-    // A switch only adds a break target â€” `continue;` falls
-    // through to whatever loop (if any) encloses the switch.
     ctx.break_targets.push(merge_label);
     let mut result = Ok(());
     for (idx, seg) in segments.iter().enumerate() {
@@ -1641,8 +1388,6 @@ fn emit_switch_cfg(
             break;
         }
         if !terminated {
-            // Fall through to the next segment's block, or to
-            // the merge if this was the last segment.
             let next = segments
                 .get(idx + 1)
                 .map(|s| s.label)
@@ -1662,13 +1407,6 @@ fn emit_switch_cfg(
     Ok(())
 }
 
-/// Emit the SPIR-V CFG for a `do { body } while (cond);` loop.
-/// Differs from `for`/`while` in that the body always runs at
-/// least once and the condition is evaluated at the continue
-/// block (after each iteration of the body) rather than the
-/// header. The loop header is a structural-only block that
-/// unconditionally branches into the body so naga's structured-
-/// flow recognition keeps working.
 fn emit_do_while_cfg(
     ctx: &mut Ctx,
     body: &Stmt,
@@ -1724,10 +1462,6 @@ fn emit_do_while_cfg(
     Ok(())
 }
 
-/// Emit the SPIR-V CFG for a `for` or `while` loop body. Init has
-/// already been emitted in the predecessor block. The CFG shape is
-/// the SPIR-V canonical four-block loop: header â†’ body â†’ continue
-/// â†’ header, with `merge` as the exit target.
 fn emit_loop_cfg(
     ctx: &mut Ctx,
     cond: Option<&Expr>,
@@ -1740,13 +1474,10 @@ fn emit_loop_cfg(
     let cont = ctx.b.id();
     let merge = ctx.b.id();
 
-    // Predecessor (current block) â†’ header.
     ctx.b
         .branch(header)
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
 
-    // The loop header remains structural: OpLoopMerge must immediately
-    // precede the branch. A condition can emit its own nested selection.
     ctx.b
         .begin_block(Some(header))
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
@@ -1774,9 +1505,6 @@ fn emit_loop_cfg(
         },
     }
 
-    // Body: lower the body stmt, then jump to the continue block.
-    // Push the (break -> merge, continue -> cont) labels so any
-    // `break;` / `continue;` inside the body resolves to these.
     let body_terminates = stmt_definitely_terminates(body);
     ctx.break_targets.push(merge);
     ctx.continue_targets.push(cont);
@@ -1793,8 +1521,6 @@ fn emit_loop_cfg(
             .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
     }
 
-    // Continue: emit the for-loop step (if any), then jump back
-    // to the header.
     ctx.b
         .begin_block(Some(cont))
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
@@ -1805,15 +1531,12 @@ fn emit_loop_cfg(
         .branch(header)
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
 
-    // Merge: lowering continues here after the loop exits.
     ctx.b
         .begin_block(Some(merge))
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))?;
     Ok(())
 }
 
-/// Allocate one SPIR-V function ID per definition before emitting any
-/// body. Checked calls may refer forward only through a visible prototype.
 fn emit_user_functions(ctx: &mut Ctx, tu: &TranslationUnit) -> Result<(), LoweringError> {
     let mut prototypes: Vec<(&FunctionDef, FnPrototype)> = Vec::new();
     for d in &tu.decls {
@@ -1852,9 +1575,6 @@ fn emit_user_functions(ctx: &mut Ctx, tu: &TranslationUnit) -> Result<(), Loweri
     Ok(())
 }
 
-/// Pre-validated, pre-allocated state for a user function. Phase 1
-/// of [`emit_user_functions`] builds these; phase 2 emits the
-/// matching body using `func_id` so forward calls resolve.
 struct FnPrototype {
     func_id: Word,
     fn_type: Word,
@@ -1951,17 +1671,12 @@ fn emit_user_function_body(
     Ok(())
 }
 
-/// Walk a user function's body statements via `lower_stmt`. Adds
-/// the implicit `OpReturn` terminator for void functions whose
-/// body did not explicitly return.
 fn lower_user_body(
     ctx: &mut Ctx,
     f: &FunctionDef,
     proto: &FnPrototype,
     arguments: &[Word],
 ) -> Result<(), LoweringError> {
-    // Only private caller scratch is passed as a pointer. The mutable
-    // input-only form still uses an independent callee-local copy.
     let mut initializers = Vec::new();
     for (((param, &argument), &pointee_type), &pointer) in f
         .params
@@ -1998,7 +1713,6 @@ fn lower_user_body(
         );
         ctx.scope_stack[0].insert(param.name.clone(), param.span);
     }
-    // SPIR-V requires every local variable declaration ahead of stores.
     pre_allocate_locals(ctx, &f.body.stmts)?;
     for (var, argument) in initializers {
         ctx.b
@@ -2029,15 +1743,6 @@ fn lower_user_body(
     Ok(())
 }
 
-/// True when `s` is guaranteed to leave its block via a SPIR-V
-/// terminator. Used by the `If` arm and loop bodies to decide
-/// whether to emit a trailing branch (which would otherwise
-/// double-terminate the block).
-///
-/// Counts as terminating: `return`, `discard` (OpKill),
-/// `break` and `continue` (each emits an OpBranch), and a Block
-/// whose last stmt terminates, and an If whose then- and
-/// else-branches both terminate.
 fn stmt_definitely_terminates(s: &Stmt) -> bool {
     match s {
         Stmt::Return { .. } | Stmt::Discard { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => {
@@ -2065,9 +1770,6 @@ fn register_inputs(
     let mut inputs = HashMap::new();
     for d in &tu.decls {
         let ExternalDecl::Global(g) = d else { continue };
-        // Per-stage input filter:
-        //   Vertex stage: `attribute` (ESSL 1.00) + `in` (ESSL 3.00)
-        //   Fragment stage: `varying` (ESSL 1.00) + `in` (ESSL 3.00)
         let Some(binding) = reflection
             .inputs
             .iter()
@@ -2075,10 +1777,6 @@ fn register_inputs(
         else {
             continue;
         };
-        // Matrix inputs are column-split: a `mat_n` is emitted as
-        // N separate vec_n Input variables at sequential
-        // Locations. The Ident-lookup site loads each column and
-        // composite-constructs the matrix.
         let kind = g.ty.kind;
         let Some((column_type, column_count)) = types.location_type(kind) else {
             continue;
@@ -2089,9 +1787,6 @@ fn register_inputs(
         } else {
             linked_varying.map_or(binding.location, |varying| varying.location)
         };
-        // An unread fragment input need not have a matching vertex output.
-        // An uncalled function may still mention it in emitted code, so keep
-        // a private value without exposing an unlinked stage input.
         let storage =
             if stage == ShaderStage::Fragment && plan.is_some() && linked_varying.is_none() {
                 StorageClass::Private
@@ -2130,9 +1825,6 @@ fn register_inputs(
     Ok(inputs)
 }
 
-/// Best-effort AST-side classification of an expression's lowered
-/// type, using the typecheck pass's span->type map when present and
-/// falling back to AST inspection.
 fn classify_arg_kind(ctx: &Ctx, e: &Expr) -> Option<TypeKind> {
     if let Some(ty) = ctx.types.get(&e.span()).copied() {
         return Some(ty);
@@ -2154,15 +1846,8 @@ fn classify_arg_kind(ctx: &Ctx, e: &Expr) -> Option<TypeKind> {
     }
 }
 
-/// GLSL.std.450 instruction-set numbers for ESSL Â§8 built-ins that
-/// the lowering supports today. Coverage skips textures (samplers
-/// not yet plumbed) and matrix built-ins (matrixCompMult etc.);
-/// `dot` is the one ESSL Â§8 built-in that maps to a core SPIR-V
-/// opcode (OpDot) rather than a GLSL.std.450 extended instruction,
-/// so it is dispatched separately in `lower_expr`.
 fn builtin_glsl450_opcode(name: &str) -> Option<u32> {
     Some(match name {
-        // Â§8.1 Angle and trigonometry.
         "radians" => 11,
         "degrees" => 12,
         "sin" => 13,
@@ -2171,7 +1856,6 @@ fn builtin_glsl450_opcode(name: &str) -> Option<u32> {
         "asin" => 16,
         "acos" => 17,
         "atan" => 18,
-        // Â§8.2 Exponential.
         "pow" => 26,
         "exp" => 27,
         "log" => 28,
@@ -2179,23 +1863,17 @@ fn builtin_glsl450_opcode(name: &str) -> Option<u32> {
         "log2" => 30,
         "sqrt" => 31,
         "inversesqrt" => 32,
-        // Â§8.3 Common.
         "abs" => 4,
         "sign" => 6,
         "floor" => 8,
         "ceil" => 9,
         "fract" => 10,
-        // `mod` deliberately omitted: naga's spv-in rejects
-        // GLSL.std.450 FMod (35) with `UnsupportedExtInst(35)`.
-        // Future widening: inline as `x - y * floor(x/y)`.
         "min" => 37,
         "max" => 40,
         "clamp" => 43,
         "mix" => 46,
         "step" => 48,
         "smoothstep" => 49,
-        // Â§8.4 Geometric (length / distance return scalar â€” that
-        // shape is handled by the call's typecheck result kind).
         "length" => 66,
         "distance" => 67,
         "cross" => 68,
@@ -2207,24 +1885,6 @@ fn builtin_glsl450_opcode(name: &str) -> Option<u32> {
     })
 }
 
-/// For ESSL built-ins with mixed scalar / vector overloads
-/// (clamp / mix / step / smoothstep / min / max), returns true if
-/// the argument at `arg_idx` is one of the positions where ESSL
-/// permits a scalar arg that broadcasts to the result type. The
-/// lowering then splats a scalar arg into a vector before passing
-/// it to GLSL.std.450 FClamp / FMix / Step / etc., which require
-/// homogeneous operands.
-///
-/// Positions for the splat-eligible built-ins are taken from the
-/// ESSL 1.00 Â§8.3 registry:
-/// - clamp(T, T, T)      and clamp(T, float, float)
-/// - mix(T, T, T)        and mix(T, T, float)
-/// - step(T, T)          and step(float, T)
-/// - smoothstep(T,T,T)   and smoothstep(float, float, T)
-/// - min / max(T, T)     and min / max(T, float)
-///
-/// `refract(T, T, float)` is NOT splat-eligible at position 2; its
-/// trailing float (eta) is genuinely scalar.
 fn should_splat_scalar_for_builtin(name: &str, arg_idx: usize) -> bool {
     match name {
         "clamp" => arg_idx == 1 || arg_idx == 2,
@@ -2236,8 +1896,6 @@ fn should_splat_scalar_for_builtin(name: &str, arg_idx: usize) -> bool {
     }
 }
 
-/// Emit scalar or vector arithmetic for both expressions and compound
-/// assignments. ESSL broadcasts a scalar of the same element type.
 fn emit_binary_on_values(
     ctx: &mut Ctx,
     op: BinOp,
@@ -2261,14 +1919,12 @@ fn emit_binary_on_values(
     };
     let (lhs, rhs) = if let Some((vector, scalar, kind)) = vector_and_scalar {
         if op == BinOp::Mul {
-            // SPIR-V provides multiplication's vector-scalar fast path.
             return ctx
                 .b
                 .vector_times_scalar(result_ty, None, vector, scalar)
                 .map_err(emit_error);
         }
         let broadcast = splat_scalar_to_vector(ctx, scalar, kind)?;
-        // Preserve order for subtraction and division.
         if lhs_kind == TypeKind::Float {
             (broadcast, vector)
         } else {
@@ -2293,8 +1949,6 @@ fn is_float_vector(kind: TypeKind) -> bool {
     matches!(kind, TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4)
 }
 
-/// Lower a struct field read: `s.x` (or nested `s.inner.x`).
-/// Emits `OpAccessChain` to the leaf member then `OpLoad`.
 fn lower_struct_field_read(
     ctx: &mut Ctx,
     base: &Expr,
@@ -2316,10 +1970,6 @@ fn lower_struct_field_read(
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))
 }
 
-/// Resolve an assignment LHS to its `OpVariable`, ESSL value
-/// type, and SPIR-V storage class. Used by the write-side
-/// swizzle path to locate the variable so an `OpAccessChain` can
-/// be built into one of its components.
 struct LhsTarget {
     var: Word,
     kind: TypeKind,
@@ -2338,9 +1988,6 @@ fn resolve_lhs_target(ctx: &Ctx, name: &str, main_ctx: Option<&MainCtx>) -> Opti
         return None;
     }
     if let Some(out) = ctx.outputs.get(name) {
-        // LHS-swizzle on matrix outputs would need per-column
-        // OpAccessChain plumbing; not yet supported. Fall back to
-        // the single-var path only for non-matrix outputs.
         if out.array.is_none() && out.vars.len() == 1 {
             return Some(LhsTarget {
                 var: out.vars[0],
@@ -2363,10 +2010,6 @@ fn resolve_lhs_target(ctx: &Ctx, name: &str, main_ctx: Option<&MainCtx>) -> Opti
     None
 }
 
-/// Lower ESSL Â§8.6 vector relational built-ins. Two-arg
-/// comparison ops emit an ordered-float compare with a `bvec`
-/// result; `any` / `all` reduce a `bvec` to a `bool`; `not`
-/// negates a `bvec` component-wise.
 fn lower_vector_relational(
     ctx: &mut Ctx,
     callee: &str,
@@ -2399,13 +2042,10 @@ fn lower_vector_relational(
             })?;
             let lhs = lower_expr(ctx, &args[0])?;
             let rhs = lower_expr(ctx, &args[1])?;
-            // ivec inputs use the signed-integer compare ops; vec
-            // inputs use the ordered-float ops.
             let is_int_vec = matches!(
                 arg_kind,
                 TypeKind::Ivec2 | TypeKind::Ivec3 | TypeKind::Ivec4
             );
-            // Boolean vectors support equality only, with one result per lane.
             let boolean = matches!(
                 arg_kind,
                 TypeKind::Bvec2 | TypeKind::Bvec3 | TypeKind::Bvec4
@@ -2460,9 +2100,6 @@ fn lower_vector_relational(
     }
 }
 
-/// Lower `outerProduct(c, r)` by hand: column j of the result
-/// is `c * r[j]`, computed via `OpVectorTimesScalar`. Avoids
-/// `OpOuterProduct` because naga's WGSL backend rejects it.
 fn lower_outer_product_expansion(
     ctx: &mut Ctx,
     args: &[Expr],
@@ -2503,12 +2140,6 @@ fn lower_outer_product_expansion(
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))
 }
 
-/// Lower `matrixCompMult(a, b)` as a column-by-column
-/// element-wise multiply: extract each column from both
-/// matrices, `OpFMul` them, then `OpCompositeConstruct` the
-/// result matrix. SPIR-V does not have a single opcode for
-/// matrix component-wise multiplication; GLSL.std.450 has no
-/// equivalent either.
 fn lower_matrix_comp_mult(
     ctx: &mut Ctx,
     args: &[Expr],
@@ -2553,11 +2184,6 @@ fn lower_matrix_comp_mult(
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))
 }
 
-/// Inline ESSL `mod(x, y)` as `x - y * floor(x / y)`. The
-/// GLSL.std.450 `FMod` opcode would be cleaner, but naga's
-/// `spv-in` rejects it with `UnsupportedExtInst(35)`. The
-/// expansion runs over float and vec_n; the `mod(vec_n, float)`
-/// overload splats `y` to the vector width first.
 fn lower_mod_expansion(
     ctx: &mut Ctx,
     args: &[Expr],
@@ -2581,7 +2207,6 @@ fn lower_mod_expansion(
         })?;
     let x = lower_expr(ctx, &args[0])?;
     let mut y = lower_expr(ctx, &args[1])?;
-    // Splat scalar y to vector result.
     if matches!(
         result_kind,
         TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4
@@ -2608,9 +2233,6 @@ fn lower_mod_expansion(
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))
 }
 
-/// Emit an `OpCompositeConstruct` that broadcasts `scalar_id` to
-/// every component of `target_kind`. `target_kind` must be one of
-/// Vec2 / Vec3 / Vec4; other kinds error.
 fn splat_scalar_to_vector(
     ctx: &mut Ctx,
     scalar_id: Word,
@@ -2632,9 +2254,6 @@ fn splat_scalar_to_vector(
         .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))
 }
 
-/// Lazily allocate the `GLSL.std.450` `OpExtInstImport` and cache
-/// its id on `ctx`. The first built-in call that needs it pays the
-/// allocation; subsequent calls reuse the cached id.
 fn glsl_std_450_id(ctx: &mut Ctx) -> Word {
     if let Some(id) = ctx.glsl_std_450 {
         return id;
@@ -2672,9 +2291,6 @@ fn spv_type_for_kind(ctx: &Ctx, kind: TypeKind) -> Option<Word> {
     })
 }
 
-/// Get (or lazily allocate) the SPIR-V `OpTypePointer Function T`
-/// id for `kind`. Used when emitting `OpVariable` for a local. Each
-/// pointer type is allocated at most once per `Ctx`.
 fn function_ptr_for(ctx: &mut Ctx, kind: TypeKind) -> Result<Word, LoweringError> {
     if let Some(&w) = ctx.function_ptr_types.get(&kind) {
         return Ok(w);
@@ -2705,11 +2321,6 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
             .b
             .constant_bit32(ctx.type_float, (*value as f32).to_bits())),
         Expr::IntLit { value, span } => {
-            // Choose the constant's type from the typecheck. ESSL
-            // assigns Int to IntLit; the historical Float-promotion
-            // hack misfired for loop counters and is now gated to
-            // contexts that explicitly want Float (which we don't
-            // produce today, but the branch leaves the door open).
             let kind = ctx.types.get(span).copied().unwrap_or(TypeKind::Int);
             match kind {
                 TypeKind::Int => Ok(ctx.b.constant_bit32(ctx.type_int, *value as u32)),
@@ -2731,7 +2342,6 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
         },
         Expr::UintLit { value, .. } => Ok(ctx.b.constant_bit32(ctx.uint_types[0], *value)),
         Expr::Ident { name, .. } => {
-            // Inner lexical scopes can shadow a function parameter.
             if let Some(variable) = lookup_writable_variable(ctx, name) {
                 return ctx
                     .b
@@ -2774,8 +2384,6 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                         Ok(value)
                     };
                 }
-                // Matrix input: load each column, composite-
-                // construct the matrix.
                 let kind = binding.kind;
                 let vars: Vec<Word> = binding.vars.clone();
                 let mut columns: Vec<Word> = Vec::with_capacity(vars.len());
@@ -2796,13 +2404,6 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                     .composite_construct(result_ty, None, columns)
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
-            // Reading from a varying output in the vertex stage
-            // is spec-legal (ESSL 1.00 / 3.00: vertex outputs
-            // are mutable, not write-only). The compound-assign
-            // path needs this to compose `v += rhs` as
-            // `load(v); add; store`. For column-split matrix
-            // outputs, the load assembles the matrix from its
-            // column variables.
             if let Some(out) = ctx.outputs.get(name) {
                 if out.vars.len() == 1 {
                     let kind = out.kind;
@@ -2920,12 +2521,6 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
             {
                 return function_args::call(ctx, callee, &overload, args);
             }
-            // ESSL Â§8 built-ins (sin/cos/dot/...) dispatch first.
-            // Most map to GLSL.std.450 OpExtInst; `dot` is the one
-            // that uses a core SPIR-V opcode (OpDot). User-defined
-            // function calls go through OpFunctionCall next.
-            // Constructor calls (vec2 / vec3 / vec4) fall through
-            // to the composite-construct path below.
             if ctx.stage == ShaderStage::Fragment
                 && ctx.translation.derivatives_available()
                 && crate::ast::is_derivative(callee)
@@ -2951,12 +2546,8 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
             if callee == "mod" {
-                // naga's spv-in rejects GLSL.std.450 FMod (35). Inline
-                // as `x - y * floor(x / y)`, splatting y to vector
-                // width when the overload is `mod(vec_n, float)`.
                 return lower_mod_expansion(ctx, args, *span);
             }
-            // ESSL Â§8.5 matrix built-ins.
             if ctx.version >= 300 && callee == "transpose" && args.len() == 1 {
                 let m = lower_expr(ctx, &args[0])?;
                 let result_kind = ctx.types.get(span).copied().ok_or_else(|| {
@@ -2975,14 +2566,9 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
             if ctx.version >= 300 && callee == "outerProduct" && args.len() == 2 {
-                // naga rejects OpOuterProduct's WGSL emit. Inline
-                // as N columns where column j = c * r[j] (i.e.
-                // OpVectorTimesScalar of the first vector by each
-                // component of the second).
                 return lower_outer_product_expansion(ctx, args, *span);
             }
             if ctx.version >= 300 && callee == "inverse" && args.len() == 1 {
-                // GLSL.std.450 MatrixInverse (34).
                 let m = lower_expr(ctx, &args[0])?;
                 let result_kind = ctx.types.get(span).copied().ok_or_else(|| {
                     LoweringError::UnsupportedShape {
@@ -3001,18 +2587,11 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
             if callee == "matrixCompMult" && args.len() == 2 {
-                // No single SPIR-V opcode â€” component-wise mul
-                // means OpFMul on each column, then
-                // OpCompositeConstruct the result matrix.
                 return lower_matrix_comp_mult(ctx, args, *span);
             }
             if let Some(sample) = texture::lower_call(ctx, callee, args) {
                 return sample;
             }
-            // ESSL Â§8.6 vector relational. lessThan / equal / etc.
-            // map to ordered-float compares with a bvec result;
-            // any / all reduce a bvec to a bool; not negates a bvec
-            // component-wise.
             if matches!(
                 callee.as_str(),
                 "lessThan"
@@ -3028,9 +2607,6 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                 return lower_vector_relational(ctx, callee, args, *span);
             }
             if let Some(mut opcode) = builtin_glsl450_opcode(callee) {
-                // `atan(y, x)` (2-arg form) maps to GLSL.std.450
-                // Atan2 (25), not the 1-arg Atan (18) the table
-                // returns by name. Disambiguate by arity here.
                 if callee == "atan" && args.len() == 2 {
                     opcode = 25;
                 }
@@ -3046,12 +2622,6 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                         ),
                     }
                 })?;
-                // Lower each arg, splatting scalars into the result
-                // type when the built-in's signature admits scalar
-                // broadcast at this position. GLSL.std.450
-                // FClamp / FMix / Step / etc. require homogeneous
-                // operands, so the ESSL `clamp(vec3, float, float)`
-                // overload has to splat the bounds to vec3 first.
                 let mut arg_ids = Vec::with_capacity(args.len());
                 let result_is_vector = matches!(
                     result_kind,
@@ -3074,11 +2644,6 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
                     .ext_inst(result_ty, None, set_id, opcode, operands)
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
-            // Struct constructor `Foo(args)`. Each arg is
-            // lowered in order and `OpCompositeConstruct`
-            // packages them into the struct value. The
-            // typechecker has already verified the arg types
-            // against the declared field order.
             if let Some(&struct_idx) = ctx.struct_name_to_idx.get(callee.as_str()) {
                 let type_id = ctx.struct_types[struct_idx as usize].as_ref().expect("registered constructor").type_id;
                 let mut constituents: Vec<Word> = Vec::with_capacity(args.len());
@@ -3100,7 +2665,6 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
         Expr::Member {
             base, field, span, ..
         } => {
-            // Read a struct field or vector swizzle from the base value.
             if let Some(TypeKind::Struct(idx)) = classify_arg_kind(ctx, base) {
                 return lower_struct_field_read(ctx, base, field, idx);
             }
@@ -3112,11 +2676,6 @@ fn lower_expr(ctx: &mut Ctx, expr: &Expr) -> Result<Word, LoweringError> {
     }
 }
 
-/// Lower a unary expression. First-pass coverage: arithmetic
-/// negation on float/int (OpFNegate / OpSNegate), pre/post
-/// increment / decrement on a local variable of int or float
-/// type, and logical NOT on bool (OpLogicalNot). Other shapes
-/// (BitNot, vector negation on a non-local) are queued.
 fn lower_unary(ctx: &mut Ctx, op: UnaryOp, expr: &Expr) -> Result<Word, LoweringError> {
     match op {
         UnaryOp::Pos => lower_expr(ctx, expr),
@@ -3146,8 +2705,6 @@ fn lower_unary(ctx: &mut Ctx, op: UnaryOp, expr: &Expr) -> Result<Word, Lowering
                     .f_negate(ty, None, id)
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}"))),
                 kind if kind.matrix_dimensions().is_some() => {
-                    // OpFNegate has no matrix overload. Scaling by -1 is
-                    // component-wise and keeps the operand evaluated once.
                     let negative_one = ctx.b.constant_bit32(ctx.type_float, (-1.0_f32).to_bits());
                     ctx.b
                         .matrix_times_scalar(ty, None, id, negative_one)
@@ -3182,10 +2739,6 @@ fn lower_unary(ctx: &mut Ctx, op: UnaryOp, expr: &Expr) -> Result<Word, Lowering
     }
 }
 
-/// Store `value` to an output binding. For a single-var
-/// output, this is a plain `OpStore`. For a column-split
-/// matrix output, this `OpCompositeExtract`s each column from
-/// `value` and `OpStore`s it to the matching column variable.
 fn store_to_output(
     ctx: &mut Ctx,
     out: &OutputBinding,
@@ -3251,7 +2804,7 @@ fn lower_swizzle(
             2 => TypeKind::Vec2,
             3 => TypeKind::Vec3,
             4 => TypeKind::Vec4,
-            _ => TypeKind::Float, // unreachable from parse_swizzle_indices
+            _ => TypeKind::Float,
         }
     });
     let result_ty =
@@ -3259,14 +2812,10 @@ fn lower_swizzle(
             what: format!("swizzle result type {result_kind:?} not lowered"),
         })?;
     if indices.len() == 1 {
-        // Single-component access: OpCompositeExtract result_ty base [idx].
         ctx.b
             .composite_extract(result_ty, None, base_id, [indices[0]])
             .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))
     } else {
-        // Multi-component shuffle: OpVectorShuffle result_ty base
-        // base [indices...]. We pass the same base as both operands
-        // since we are picking from one vector.
         ctx.b
             .vector_shuffle(result_ty, None, base_id, base_id, indices)
             .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")))
@@ -3331,9 +2880,6 @@ fn lower_binary(
     }
     let product_kind = matrix_product(lhs_kind, rhs_kind);
     let result_kind = ctx.types.get(&span).copied().or_else(|| {
-        // Fall back to a structural rule if typecheck did not annotate
-        // (e.g. when no diagnostics were emitted but the span did not
-        // make it into the types map). Conservative.
         match (op, lhs_kind, rhs_kind) {
             (BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div, TypeKind::Float, k)
             | (BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div, k, TypeKind::Float)
@@ -3390,8 +2936,6 @@ fn emit_typed_binary(
             let col_ty = spv_type_for_kind(ctx, col_kind).expect("matrix column type");
             let build_error = |e| LoweringError::SpirvBuild(format!("{e:?}"));
             let mut values = Vec::with_capacity(columns as usize);
-            // SPIR-V arithmetic operates on scalar or vector operands;
-            // emit matrix component-wise arithmetic one column at a time.
             for column in 0..columns {
                 let mut operand = |matrix, kind, id| {
                     if matrix {
@@ -3415,29 +2959,24 @@ fn emit_typed_binary(
                 .map_err(build_error);
         },
         BinOp::Mul => {
-            // mat_n * vec_n -> OpMatrixTimesVector when dimensions
-            // match (mat4 * vec4, mat3 * vec3, mat2 * vec2).
             if mat_lhs && vec_rhs && product_kind.is_some() {
                 return ctx
                     .b
                     .matrix_times_vector(result_ty, None, lhs_id, rhs_id)
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
-            // vec_n * mat_n -> OpVectorTimesMatrix (row-vector mul).
             if vec_lhs && mat_rhs && product_kind.is_some() {
                 return ctx
                     .b
                     .vector_times_matrix(result_ty, None, lhs_id, rhs_id)
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
-            // mat_n * mat_n (same n) -> OpMatrixTimesMatrix.
             if mat_lhs && mat_rhs && product_kind.is_some() {
                 return ctx
                     .b
                     .matrix_times_matrix(result_ty, None, lhs_id, rhs_id)
                     .map_err(|e| LoweringError::SpirvBuild(format!("{e:?}")));
             }
-            // mat_n * float -> OpMatrixTimesScalar.
             if lhs_kind.matrix_dimensions().is_some() && scalar_rhs {
                 return ctx
                     .b
@@ -3470,8 +3009,6 @@ fn emit_typed_binary(
                 ctx.b.logical_not(ctx.type_bool, None, equal).map_err(error)
             };
         },
-        // Relational vector builtins return a boolean vector; GLSL equality
-        // operators instead compare all components and return one Bool.
         BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne
             if scalar_lhs && scalar_rhs =>
         {

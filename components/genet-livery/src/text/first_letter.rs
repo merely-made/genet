@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use icu_properties::{
     CodePointMapData,
     props::{GeneralCategory, GeneralCategoryGroup},
@@ -125,7 +122,6 @@ fn first_in_flow_child<Id>(boxes: &CssBoxTree<Id>, parent: BoxId) -> Option<BoxI
     })
 }
 
-/// The CSS 2.2 punctuation classes used by the CSS2 reference suite.
 fn first_letter_range(text: &str) -> Option<Range<usize>> {
     let category = CodePointMapData::<GeneralCategory>::new();
     let punctuation = |c| {

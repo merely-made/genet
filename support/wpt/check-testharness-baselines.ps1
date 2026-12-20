@@ -1,9 +1,3 @@
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
 [CmdletBinding()]
 param(
     [switch]$NoBuild
@@ -42,9 +36,6 @@ $baselines = @(
         Expectations = "ports/genet-wpt/expectations/testharness/dom_abort_boa.json"
     },
     @{
-        # H4 governance receipt: only the file named in this opt-in baseline
-        # runs. New files discovered under dom/abort remain skipped until their
-        # expectations are added deliberately.
         Subset = "dom/abort"
         Engine = "boa"
         Expectations = "ports/genet-wpt/expectations/testharness/h4_opt_in_dom_abort_boa.json"
@@ -60,7 +51,6 @@ $baselines = @(
         Expectations = "ports/genet-wpt/expectations/testharness/html_webappapis_timers_boa.json"
     },
     @{
-        # matchMedia over a default device (no GPU / render needed).
         Subset = "css/mediaqueries"
         Engine = "boa"
         Expectations = "ports/genet-wpt/expectations/testharness/css_mediaqueries_boa.json"
@@ -71,22 +61,11 @@ $baselines = @(
         Expectations = "ports/genet-wpt/expectations/testharness/css_position_boa.json"
     },
     @{
-        # `@keyframes` parsing + computed values. The event-order and
-        # interpolation-over-time tests in this corpus cannot pass yet: the
-        # testharness lane drives no layout session, so it has no animation clock
-        # and no rAF pump (see the CSS animations plan, A3). Pinned so the corpus
-        # moves visibly when that lands.
         Subset = "css/css-animations"
         Engine = "boa"
         Expectations = "ports/genet-wpt/expectations/testharness/css_animations_boa.json"
     },
     @{
-        # The Livery style route (harvest plan, H5 tree-counting). Only the
-        # parsing file passes fully today; the rest need keyframe re-resolution,
-        # shadow DOM, layout geometry, and registered properties, so this is
-        # pinned to move visibly as those slices land. Baselines record their
-        # renderer and the runner refuses a mismatched --renderer, so a Livery
-        # baseline cannot silently vouch for a foreign run.
         Subset = "css/css-values/tree-counting"
         Engine = "boa"
         Renderer = "livery"
@@ -94,11 +73,6 @@ $baselines = @(
     }
 )
 
-# The Livery advanced-math computed-value files (harvest plan, H5). Baselines
-# pin exact subtest counts (subtests_passed/subtests_total per file), so a
-# regression inside a still-failing file is unexpected, and a progression is
-# too -- re-pin with --write-expectations so the baseline ratchets upward.
-# Every math slice (ex/ch, NaN) reruns and updates these.
 $liveryMathFiles = @(
     "round-mod-rem-computed", "hypot-pow-sqrt-computed", "sin-cos-tan-computed",
     "acos-asin-atan-atan2-computed", "exp-log-compute"

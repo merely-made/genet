@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-// Geometry Interfaces: DOMPointReadOnly, DOMPoint, DOMQuad,
-// DOMMatrixReadOnly and DOMMatrix, with their structured serialization (and
-// DOMRect's, which the shell bootstrap defines). Window and worker realms;
-// the CSS string forms are Window-only, as the spec exposes them.
 (function() {
   'use strict';
   var O = Object, create = O.create, define = O.defineProperty, apply = Reflect.apply;
@@ -49,7 +42,6 @@
     return v === undefined ? fallback : num(v);
   }
 
-  // ----- DOMPointReadOnly / DOMPoint -----------------------------------------
   var points = new WeakMap();
   function pointSlot(self) {
     var s = get(points, self);
@@ -106,7 +98,6 @@
     return makePoint(DOMPoint, out[0], out[1], out[2], out[3]);
   }
 
-  // ----- DOMQuad -------------------------------------------------------------
   var quads = new WeakMap();
   function quadSlot(self) {
     var s = get(quads, self);

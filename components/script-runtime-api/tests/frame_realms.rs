@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Browsing-context acceptance through observable iframe APIs on both engines.
-//! These tests do not manually create realms or install child globals.
-
 use std::{cell::RefCell, rc::Rc};
 
 use script_engine_api::ScriptEngine;
@@ -53,8 +44,6 @@ fn check<E: ScriptEngine>(runtime: &mut Runtime<E>, expression: &str) {
 }
 
 fn drain<E: ScriptEngine>(runtime: &mut Runtime<E>) {
-    // All fixture tasks have zero delay. A second pass also catches accidental
-    // duplicate load events and replies posted while delivering another message.
     runtime.run_event_loop(100).expect("frame tasks");
     runtime.run_event_loop(100).expect("reply tasks");
 }

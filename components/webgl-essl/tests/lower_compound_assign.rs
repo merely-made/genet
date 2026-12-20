@@ -1,9 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Compound assignment on writable variable, indexed and masked targets.
-
 use webgl_essl::CompileError;
 use webgl_essl::compile;
 use webgl_essl::validate::ShaderStage;
@@ -16,8 +10,6 @@ fn frag_wgsl(body: &str) -> String {
         .unwrap_or_else(|e| panic!("compile: {e:?}\n--- src ---\n{src}"))
         .wgsl
 }
-
-// ---------- float locals -------------------------------------------
 
 #[test]
 fn float_add_assign_lowers() {
@@ -43,13 +35,8 @@ fn float_div_assign_lowers() {
     assert!(wgsl.contains("vec4"));
 }
 
-// ---------- int locals ---------------------------------------------
-
 #[test]
 fn int_add_assign_in_for_loop_lowers() {
-    // Appendix A requires the loop var to be declared in the
-    // for-init, so the receipt threads `i += 1` through the
-    // step slot rather than recovering `i` from outside.
     let src = r#"
 precision mediump float;
 uniform vec4 u_color;
@@ -64,8 +51,6 @@ void main() {
     let r = compile(src, ShaderStage::Fragment).expect("compile");
     assert!(r.wgsl.contains("for") || r.wgsl.contains("loop"));
 }
-
-// ---------- vec3 locals --------------------------------------------
 
 #[test]
 fn vec3_add_assign_lowers() {
@@ -85,14 +70,6 @@ fn vec3_mul_assign_by_scalar_lowers() {
     assert!(wgsl.contains("vec4"));
 }
 
-// ---------- rejection: compound on non-local LHS -------------------
-
-/// HAPPY (corrected). Earlier assumption: vertex varyings are
-/// write-only and `v += rhs` must error. ESSL 1.00 / 3.00
-/// actually permit reading vertex outputs (reading returns the
-/// current value). With the lowering's matrix-output read path
-/// added (and the existing vec3 store path), the compound
-/// assign now lowers.
 #[test]
 fn compound_assign_to_varying_lowers() {
     let src = r#"
@@ -108,7 +85,6 @@ void main() {
     assert!(r.wgsl.contains("location(0)"));
 }
 
-/// Compound assignment reuses the selected component pointer.
 #[test]
 fn compound_add_assign_on_single_component_swizzle_lowers() {
     let src = r#"
@@ -139,7 +115,6 @@ void main() {
     assert!(r.wgsl.contains("vec4"));
 }
 
-/// Compound assignment through a struct field writes through its address.
 #[test]
 fn compound_add_assign_on_struct_field_lowers() {
     let src = r#"
@@ -201,9 +176,6 @@ void main() {
     compile(source, ShaderStage::Fragment).unwrap();
 }
 
-/// HAPPY. Compound matrix-index assign on a column-split
-/// output: load the column variable, fold in rhs, store back
-/// to the same column variable.
 #[test]
 fn compound_add_assign_on_matrix_index_column_lowers() {
     let src = r#"

@@ -1,8 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-
-// Run the same manifest/served pages in installed, headed reference browsers.
-// Example: node webgl_reference.mjs --browser chromium --executable <chrome>
-//          --out <prepared census directory> --server-base <wpt serve origin>
 import { readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +12,6 @@ const images = JSON.parse(await readFile(new URL(
 ), "utf8"));
 const fixturePolicy = "wpt-cross-origin-images-v1";
 
-// Same Khronos imgUrl option and assets as the production-host runner.
 function pageUrl(server, testCase) {
     const target = new URL("/webgl/" + testCase.test, server);
     target.searchParams.set("webglVersion", testCase.profile);
@@ -51,8 +45,6 @@ function probeGpu() {
     return { user_agent: navigator.userAgent, contexts };
 }
 
-// This is the parent entry contract used by the Khronos JS. WPT messages supply
-// completion status and allow tests using only WPT's callbacks to be scored.
 function runPage(href, deadline) {
     const frame = document.createElement("iframe");
     frame.width = 800;
@@ -108,7 +100,6 @@ function runPage(href, deadline) {
             notifyFinished(path) {
                 if (path !== target.pathname || notified) return;
                 notified = true;
-                // First accept a WPT completion message if the test emits one.
                 completionWait = setTimeout(() => finish("ran", null), 100);
             },
         };
@@ -121,9 +112,6 @@ function runPage(href, deadline) {
 
 
 async function firefoxGraphics(executable, out) {
-    // Firefox buckets WebGL renderer strings for privacy. Use Firefox's own
-    // diagnostic page in a separate local session; suite pages run without
-    // privileged automation and without changing Firefox's privacy settings.
     const probe = await launchReference("firefox", executable, "about:support", out, { inspectGpu: true });
     try {
         const graphics = `JSON.stringify(Object.fromEntries(["webgl1", "webgl2"].map(profile => {
@@ -168,7 +156,6 @@ async function readPrior(journal, metadata, selection) {
         if (error.code === "ENOENT") return new Map();
         throw error;
     }
-    // Check before touching a torn line or accepting a complete journal.
     const prior = JSON.parse(await readFile(metadata, "utf8"));
     if (Object.keys(selection).some(key => prior[key] !== selection[key])) {
         throw new Error(`${journal} describes a different browser run; choose another output`);

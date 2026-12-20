@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `CanvasRenderingContext2D` and `OffscreenCanvasRenderingContext2D`
-//! behaviour, shared by both: state, transforms, paths, drawing and text.
-//! Drawing records surface items; they reach the pixels at `flush`, which
-//! every pixel read and frame calls.
-
 use crate::color::Rgba;
 use crate::font::{CanvasFont, FontBase};
 use crate::keywords::{CompositeOp, FillRule};
@@ -21,7 +13,6 @@ use netrender::vello_backends::surface::{SurfaceBatch, SurfaceItem, SurfacePaint
 mod layers;
 pub mod pixels;
 
-/// Pending items past this many are applied without waiting for a read.
 const FLUSH_ITEMS: usize = 4096;
 
 pub struct Context2d {
@@ -31,18 +22,11 @@ pub struct Context2d {
     pub states: StateStack,
     pub path: CanvasPath,
     pub text: TextEngine,
-    /// What relative font sizes resolve against.
     pub font_base: FontBase,
-    /// The canvas element's direction, for `direction = "inherit"`.
     pub inherited_rtl: bool,
-    /// `alpha: false`: the backing store is opaque black underneath.
     pub opaque: bool,
-    /// Items the surface refused (geometry it could not flatten).
     pub refused: usize,
-    /// Times a read moved the bitmap off the GPU.
     pub demotions: usize,
-    /// HTML's origin-clean flag. Once cleared it stays cleared: a resize or a
-    /// new surface does not clean the bitmap's history.
     pub origin_clean: bool,
 }
 
@@ -78,23 +62,18 @@ impl Context2d {
         self.surface.as_ref().map_or(0, |s| s.generation())
     }
 
-    /// The external texture a GPU-backed bitmap paints through.
     pub fn texture_key(&self) -> Option<u64> {
         self.surface.as_ref().and_then(|s| s.texture_key())
     }
 
-    /// Whether the device holding the bitmap was lost.
     pub fn lost(&self) -> bool {
         self.surface.as_ref().is_some_and(|s| s.lost())
     }
 
-    /// Move a GPU-backed bitmap to the CPU before script reads it: the only
-    /// way script makes the GPU wait (R11). Drawing state is kept.
     pub fn demote(&mut self) {
         let Some(surface) = &self.surface else {
             return;
         };
-        // A lost bitmap stays lost until restored.
         if surface.texture_key().is_none() || surface.lost() {
             return;
         }
@@ -105,7 +84,6 @@ impl Context2d {
         }
     }
 
-    /// A new bitmap (the canvas was resized): state and path reset.
     pub fn replace_surface(&mut self, surface: Option<Box<dyn CanvasSurface>>) {
         self.surface = surface;
         self.pending.clear();
@@ -115,7 +93,6 @@ impl Context2d {
         self.clear_bitmap();
     }
 
-    /// A new bitmap after device loss: the state (reset at loss) stays.
     pub fn restore_surface(&mut self, surface: Box<dyn CanvasSurface>) {
         self.surface = Some(surface);
         self.pending.clear();
@@ -123,7 +100,6 @@ impl Context2d {
         self.clear_bitmap();
     }
 
-    /// `reset()`.
     pub fn reset(&mut self) {
         self.pending.clear();
         self.layers.clear();
@@ -132,7 +108,6 @@ impl Context2d {
         self.clear_bitmap();
     }
 
-    /// Transparent black, or opaque black for an opaque context.
     pub fn clear_bitmap(&mut self) {
         let opaque = self.opaque;
         if let Some(surface) = &mut self.surface {
@@ -145,13 +120,11 @@ impl Context2d {
                     .0
                     .iter_mut()
                     .for_each(|px| px[3] = 255);
-                // The region is the whole surface and the pixels are valid.
                 let _ = surface.write([0, 0, w, h], &black);
             }
         }
     }
 
-    /// Apply every pending item to the pixels.
     pub fn flush(&mut self) {
         if self.pending.is_empty() {
             return;
@@ -175,9 +148,6 @@ impl Context2d {
             layer.items.extend(items);
             return;
         }
-        // A graph paint retains a full output texture until its segment
-        // composites. Do not accumulate thousands of such roots under the
-        // ordinary path-item limit. Keep each draw and its shadow together.
         let filtered=items.iter().any(|item|matches!(item,SurfaceItem::Draw(draw) if matches!(draw.paint,SurfacePaint::Filtered(_))));
         self.pending.extend(items);
         if filtered || self.pending.len() > FLUSH_ITEMS {
@@ -211,8 +181,6 @@ impl Context2d {
         self.states.current.transform
     }
 
-    // Transforms. Non-finite arguments are ignored.
-
     pub fn transform(&mut self, m: [f64; 6]) {
         if finite(&m) {
             let t = &mut self.states.current.transform;
@@ -240,8 +208,6 @@ impl Context2d {
             self.transform([c, s, -s, c, 0.0, 0.0]);
         }
     }
-
-    // Attributes whose setters validate.
 
     pub fn set_global_alpha(&mut self, alpha: f64) {
         if (0.0..=1.0).contains(&alpha) {
@@ -283,8 +249,6 @@ impl Context2d {
         }
     }
 
-    /// `currentcolor` is black for a context: canvas colours are parsed
-    /// without an element's computed colour.
     pub fn parse_color(&self, source: &str) -> Option<Rgba> {
         Rgba::parse(source, Rgba::BLACK)
     }
@@ -315,14 +279,10 @@ impl Context2d {
         }
     }
 
-    // Paths.
-
     pub fn begin_path(&mut self) {
         self.path.clear();
     }
 
-    /// A path argument in device space: the default path, or a `Path2D`
-    /// under the current matrix.
     fn device_path(&self, path: Option<&CanvasPath>) -> BezPath {
         match path {
             None => self.path.bez().clone(),
@@ -367,8 +327,6 @@ impl Context2d {
         )
     }
 
-    // Rectangles.
-
     pub fn fill_rect(&mut self, x: f64, y: f64, w: f64, h: f64) {
         if finite(&[x, y, w, h]) && w != 0.0 && h != 0.0 {
             let paint = self.fill_paint();
@@ -386,8 +344,6 @@ impl Context2d {
         self.draw(Geometry::Stroke(rect.bez().clone()), paint);
     }
 
-    /// Clear to transparent black inside the clip, ignoring filters, shadows,
-    /// globalAlpha and the composite operator.
     pub fn clear_rect(&mut self, x: f64, y: f64, w: f64, h: f64) {
         if !finite(&[x, y, w, h]) || w == 0.0 || h == 0.0 {
             return;
@@ -402,8 +358,6 @@ impl Context2d {
         let items = lower(&clearing, Geometry::Rect(rect), Paint::solid(Rgba::BLACK));
         self.push(items);
     }
-
-    // Text.
 
     pub fn fill_text(&mut self, text: &str, x: f64, y: f64, max_width: Option<f64>) {
         self.text_draw(text, x, y, max_width, false);

@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Livery document rendering and host spatial queries.
-
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::{error::Error, fmt};
@@ -41,10 +33,8 @@ const FOCUS_RING_COLOR: ColorF = ColorF {
 };
 const FOCUS_RING_WIDTH: f32 = 2.0;
 
-/// Per-element scroll offsets supplied by a host-owned input router.
 pub type ScrollOffsets<Id> = HashMap<Id, (f32, f32)>;
 
-/// Which side of a shaped cluster owns a caret at a shared byte boundary.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum VisualAffinity {
     #[default]
@@ -52,21 +42,18 @@ pub enum VisualAffinity {
     Upstream,
 }
 
-/// A caret in rendered byte space.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct VisualCaret {
     pub byte: usize,
     pub affinity: VisualAffinity,
 }
 
-/// A directed selection in rendered byte space.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct VisualSelection {
     pub anchor: VisualCaret,
     pub focus: VisualCaret,
 }
 
-/// A keyboard movement interpreted against shaped text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VisualMovement {
     PreviousCluster,
@@ -79,7 +66,6 @@ pub enum VisualMovement {
     LineEnd,
 }
 
-/// What to paint for a focused scripted-DOM element.
 pub struct TextCursor {
     pub node: NodeId,
     pub caret: usize,
@@ -88,7 +74,6 @@ pub struct TextCursor {
     pub editable: bool,
 }
 
-/// Host-neutral metadata for a producer texture emitted by a paint list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExternalTextureDraw {
     pub texture_key: u64,
@@ -97,14 +82,12 @@ pub struct ExternalTextureDraw {
     pub scene_op_boundary: usize,
 }
 
-/// A rendered document frame and its same-device producer-texture draws.
 #[derive(Clone, Debug)]
 pub struct RenderedFrame {
     pub scene: netrender::Scene,
     pub external_textures: Vec<ExternalTextureDraw>,
 }
 
-/// A failure in either the layout or paint translation stage.
 #[derive(Debug)]
 pub enum RenderError {
     Layout(LayoutError),
@@ -137,7 +120,6 @@ impl From<paint_list_render::TranslationError> for RenderError {
     fn from(error: paint_list_render::TranslationError) -> Self { Self::Translation(error) }
 }
 
-/// Lower any owned paint-list vocabulary through the shared NetRender bridge.
 pub fn translate_frame<L: PaintList>(
     list: &L,
 ) -> Result<RenderedFrame, paint_list_render::TranslationError> {
@@ -303,7 +285,6 @@ where
     )
 }
 
-/// Run Livery cascade, Buckram layout, paint emission, and scene translation.
 pub fn scene_from_scripted_dom(
     dom: &ScriptedDom,
     stylesheets: &[&str],
@@ -323,15 +304,6 @@ pub fn scene_from_scripted_dom(
     .scene)
 }
 
-/// [`scene_from_scripted_dom`] through a caller-owned text system.
-///
-/// The one-shot path builds a fresh `TextSystem` per call, which is fine
-/// wherever fontique can discover system fonts. On `wasm32` there are none:
-/// a host that ships its own font registers it once
-/// (`TextSystem::register_font_bytes`) on a text system it keeps, and lays
-/// out through here — otherwise every text run shapes against an empty
-/// collection and paints nothing. Shaping scratch space then also survives
-/// between frames, as it does for retained sessions.
 pub fn scene_from_scripted_dom_with_text_system(
     dom: &ScriptedDom,
     stylesheets: &[&str],
@@ -355,8 +327,6 @@ pub fn scene_from_scripted_dom_with_text_system(
     )
 }
 
-/// [`paint_list_from_scripted_dom`] through a caller-owned text system; see
-/// [`scene_from_scripted_dom_with_text_system`] for when that matters.
 pub fn paint_list_from_scripted_dom_with_text_system(
     dom: &ScriptedDom,
     stylesheets: &[&str],
@@ -397,7 +367,6 @@ pub fn paint_list_from_scripted_dom_with_text_system(
     Ok(list)
 }
 
-/// Render any neutral Genet DOM through the owned Livery and Buckram pair.
 pub fn scene_from_layout_dom<D>(
     dom: &D,
     stylesheets: &[&str],
@@ -421,7 +390,6 @@ where
     .scene)
 }
 
-/// The scripted one-shot path before NetRender lowering.
 pub fn paint_list_from_scripted_dom(
     dom: &ScriptedDom,
     stylesheets: &[&str],
@@ -494,7 +462,6 @@ fn append_session_cursor(
     }
 }
 
-/// Emit a focused scripted session through its retained Livery document.
 pub fn paint_list_from_session(
     session: &mut LiveryDocument<ScriptedDom>,
     cursor: Option<TextCursor>,
@@ -517,7 +484,6 @@ pub fn scene_from_session(
     Ok(translate_frame(&paint_list_from_session(session, cursor, width, height)?)?.scene)
 }
 
-/// Translate one retained Livery document frame.
 pub fn translated_frame_from_session_dom<D>(
     session: &mut LiveryDocument<D>,
     width: u32,
@@ -542,7 +508,6 @@ where
     Ok(translated_frame_from_session_dom(session, width, height)?.scene)
 }
 
-/// Livery paint emission already includes document and element scrollbars.
 pub fn scene_from_session_dom_with_scrollbars<D>(
     session: &mut LiveryDocument<D>,
     width: u32,
@@ -655,7 +620,6 @@ pub fn hit_test_node(
         .hit_test(x, y, scroll_offsets)
 }
 
-/// One Livery cascade and Buckram layout serving many host queries.
 pub struct LaidOutDocument<'a> {
     dom: &'a ScriptedDom,
     styles: StylePlane<NodeId>,

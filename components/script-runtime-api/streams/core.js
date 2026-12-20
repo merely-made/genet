@@ -1,5 +1,3 @@
-// Private per-realm operations. The agent root retains only ephemeron maps;
-// algorithms and instances are reachable through their branded live objects.
 var nativePerformPromiseThen = globalThis.__streamsPerformPromiseThen;
 delete globalThis.__streamsPerformPromiseThen;
 var Core = (function () {
@@ -102,8 +100,6 @@ var Core = (function () {
   function peek(q) { return q.head === q.tail ? undefined : q.items[q.head].value; }
   function length(q) { return q.tail - q.head; }
   function clear(q) { q.items = record(); q.head = 0; q.tail = 0; q.totalSize = 0; }
-  // Web IDL converts dictionary members before the constructor's prose.
-  // HWM range validation happens later, after source/sink conversion.
   function convertStrategy(dictionary) {
     var d = record();
     if (dictionary === undefined || dictionary === null) return d;

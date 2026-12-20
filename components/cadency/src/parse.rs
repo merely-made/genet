@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Selectors Level 4 grammar over `cssparser` tokens.
-
 use std::fmt;
 
 use cssparser::{BasicParseError, BasicParseErrorKind, Delimiter, Parser, SourcePosition, Token};
@@ -16,15 +8,9 @@ use crate::attr::{AttrOperator, Attribute, HTML_CASE_INSENSITIVE_ATTRIBUTES, Par
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ParseErrorKind {
-    /// A compound with nothing in it, or a list with no selectors.
     Empty,
-    /// A pseudo-class or pseudo-element this crate or the consumer's
-    /// vocabulary does not know.
     UnsupportedPseudo(String),
-    /// `ns|E`. Named namespace prefixes are not supported.
     NamespacePrefix(String),
-    /// A construct that is not allowed where it appeared, such as a class
-    /// after `::part()`.
     Misplaced,
     Attribute,
     UnexpectedToken(String),
@@ -46,9 +32,6 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// A failure and where the parser stood when it arose. cssparser 0.38
-/// errors carry no location, and the enclosing block or delimited parser
-/// skips ahead on failure, so the location is taken at the failure itself.
 #[derive(Debug)]
 struct Failure {
     kind: ParseErrorKind,
@@ -58,14 +41,10 @@ struct Failure {
 
 type Error = cssparser::ParseError<Failure>;
 
-/// Where in a selector the parser stands.
 #[derive(Clone, Copy, Default)]
 struct State {
-    /// Inside a functional pseudo-class: no `::slotted()` or `::part()`.
     nested: bool,
-    /// Right of `::slotted()`: nothing but functional pseudo-classes.
     after_slotted: bool,
-    /// Right of `::part()`: state pseudo-classes and functional ones.
     after_part: bool,
     after_generated: bool,
 }
@@ -84,7 +63,6 @@ impl State {
 }
 
 impl<P: PseudoClass> SelectorList<P> {
-    /// Parse a selector list. One invalid selector fails the list.
     pub fn parse(source: &str) -> Result<Self, ParseError> {
         let mut input = Parser::new(source);
         let parsed = parse_list(&mut input, State::default(), false);
@@ -92,8 +70,6 @@ impl<P: PseudoClass> SelectorList<P> {
             cssparser::ParseErrorKind::Custom(Failure { kind, line, column }) => {
                 ParseError { kind, line, column }
             },
-            // Only cssparser's own block bookkeeping (nesting limit, end of
-            // input) arrives unlocated; place it where the parser stopped.
             cssparser::ParseErrorKind::Basic(_) => {
                 let at = input.current_source_location();
                 ParseError {
@@ -106,7 +82,6 @@ impl<P: PseudoClass> SelectorList<P> {
     }
 }
 
-/// A failure located where the parser stands now.
 fn custom(input: &Parser<'_>, kind: ParseErrorKind) -> Error {
     let at = input.current_source_location();
     cssparser::ParseError::custom(Failure {
@@ -116,9 +91,6 @@ fn custom(input: &Parser<'_>, kind: ParseErrorKind) -> Error {
     })
 }
 
-/// The token read since `start` was not allowed here; its source text names
-/// it. A read that rewound (as `expect_exhausted` does) is stepped past the
-/// rejected token, so every unexpected-token error stands just after it.
 fn unexpected(input: &mut Parser<'_>, mut start: SourcePosition) -> Error {
     if input.position() == start {
         input.skip_whitespace();
@@ -131,7 +103,6 @@ fn unexpected(input: &mut Parser<'_>, mut start: SourcePosition) -> Error {
     )
 }
 
-/// Run one of cssparser's own reads, locating its failure as [`custom`] does.
 fn basic<'i, T>(
     input: &mut Parser<'i>,
     read: impl FnOnce(&mut Parser<'i>) -> Result<T, BasicParseError>,
@@ -143,8 +114,6 @@ fn basic<'i, T>(
     })
 }
 
-/// `forgiving` drops invalid selectors instead of failing, as `:is()` and
-/// `:where()` require, and so may return an empty list.
 fn parse_list<'i, P: PseudoClass>(
     input: &mut Parser<'i>,
     state: State,
@@ -191,8 +160,6 @@ fn parse_selector<'i, P: PseudoClass>(
     Ok(Selector::new(compounds, combinators))
 }
 
-/// `None` at the end of the selector. A bare non-combinator token is left for
-/// the caller's exhaustion check to reject.
 fn parse_combinator(input: &mut Parser<'_>) -> Option<Combinator> {
     let mut whitespace = false;
     loop {
@@ -211,9 +178,6 @@ fn parse_combinator(input: &mut Parser<'_>) -> Option<Combinator> {
     }
 }
 
-/// Parse one compound onto `compounds`. `::slotted()` and `::part()` close the
-/// compound they follow and open the subject compound, joined by their own
-/// combinator, so one call may push two.
 fn parse_compound<'i, P: PseudoClass>(
     input: &mut Parser<'i>,
     state: &mut State,
@@ -275,8 +239,6 @@ fn parse_compound<'i, P: PseudoClass>(
                     simples.push(Simple::Generated(pseudo));
                     state.after_generated = true;
                 } else if double {
-                    // Close the compound so far (possibly empty, as in a bare
-                    // `::slotted(p)`) and open the subject compound.
                     compounds.push(std::mem::take(&mut simples));
                     combinators.push(parse_pseudo_element(input, state, &mut simples)?);
                 } else {
@@ -304,8 +266,6 @@ fn expect_adjacent_ident<'i>(input: &mut Parser<'i>) -> Result<Box<str>, Error> 
     }
 }
 
-/// `E`, `*`, `*|E`, `*|*`, `|E`, `|*`. Pushes nothing when the compound has no
-/// type selector.
 fn parse_type_selector<'i, P>(
     input: &mut Parser<'i>,
     simples: &mut Vec<Simple<P>>,
@@ -445,8 +405,6 @@ fn parse_attribute<'i>(input: &mut Parser<'i>) -> Result<Attribute, Error> {
     })
 }
 
-/// After `::`. Pushes the pseudo-element onto `simples` and returns the
-/// combinator that joins it to the compound on its left.
 fn parse_pseudo_element<'i, P: PseudoClass>(
     input: &mut Parser<'i>,
     state: &mut State,
@@ -493,7 +451,6 @@ fn parse_pseudo_element<'i, P: PseudoClass>(
     }
 }
 
-/// One compound and nothing else, as `:host()` and `::slotted()` take.
 fn parse_compound_only<'i, P: PseudoClass>(
     input: &mut Parser<'i>,
     mut state: State,
@@ -505,7 +462,6 @@ fn parse_compound_only<'i, P: PseudoClass>(
     Ok(Selector::new(compounds, Vec::new()))
 }
 
-/// After a single `:`.
 fn parse_pseudo_class<'i, P: PseudoClass>(
     input: &mut Parser<'i>,
     state: State,

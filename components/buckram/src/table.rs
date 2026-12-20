@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Table topology derived from generated CSS boxes.
-//!
-//! Buckram consumes only box identities and typed span inputs. HTML attribute
-//! parsing belongs to the integrating adapter, so this model remains reusable
-//! for CSS-display tables and non-HTML document languages.
-
 use std::hash::Hash;
 
 use crate::{BoxId, CssBoxTree, InternalTableRole};
@@ -75,37 +63,21 @@ pub use sizing::{
     query_table_cell_inline_sizes,
 };
 
-/// The table topology needed by the temporary layout bridge and later table
-/// sizing and fragment algorithms.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TableGrid {
-    /// The anonymous outer box when this is a table root.
     pub wrapper: Option<BoxId>,
-    /// The principal or anonymous table-grid box.
     pub grid: BoxId,
-    /// Row groups in visual table order: header, body, then footer.
     pub row_groups: Vec<TableTrackGroup>,
-    /// Column groups in source order.
     pub column_groups: Vec<TableTrackGroup>,
-    /// Explicit and implicitly-created row tracks.
     pub rows: Vec<TableTrack>,
-    /// Explicit and implicitly-created column tracks.
     pub columns: Vec<TableTrack>,
-    /// Cells with their complete table-model placement.
     pub cells: Vec<TableCell>,
-    /// Caption boxes, retained separately from the grid's topology.
     pub captions: Vec<BoxId>,
-    /// Absolute and fixed row-group, row, and cell roots. They are retained
-    /// outside tracks so the K5 post-track formatter can give each one a
-    /// zero-track static-position anchor without changing table sizing.
     pub out_of_flow_parts: Vec<BoxId>,
-    /// One entry for every row/column slot after placement.
     pub slots: Vec<TableSlot>,
-    /// Malformed model inputs retained as deterministic diagnostics.
     pub errors: Vec<TableGridError>,
 }
 
-/// A row or column track. Implicit columns deliberately have no CSS box.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TableTrack {
     pub source: Option<BoxId>,
@@ -113,7 +85,6 @@ pub struct TableTrack {
     pub group: Option<usize>,
 }
 
-/// A contiguous run of row or column tracks with its source box.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TableTrackGroup {
     pub source: BoxId,
@@ -122,7 +93,6 @@ pub struct TableTrackGroup {
     pub span: usize,
 }
 
-/// The table role carried by a track group.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableTrackGroupKind {
     Header,
@@ -131,8 +101,6 @@ pub enum TableTrackGroupKind {
     Column,
 }
 
-/// A cell and its slot rectangle. Spans are table-model data, not Taffy grid
-/// placements.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TableCell {
     pub source: BoxId,
@@ -142,7 +110,6 @@ pub struct TableCell {
     pub column_span: usize,
 }
 
-/// Occupancy of one rectangular table slot.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TableSlot {
     pub row: usize,
@@ -150,14 +117,12 @@ pub struct TableSlot {
     pub cell: Option<usize>,
 }
 
-/// The adapter-normalized row span. `ToEndOfGroup` is HTML's `rowspan="0"`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableRowSpan {
     Count(usize),
     ToEndOfGroup,
 }
 
-/// Typed span input for one generated table-cell box.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TableCellInput {
     pub column_span: usize,
@@ -173,7 +138,6 @@ impl Default for TableCellInput {
     }
 }
 
-/// Typed span input for a generated column or column-group box.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TableTrackInput {
     pub span: usize,
@@ -185,7 +149,6 @@ impl Default for TableTrackInput {
     }
 }
 
-/// Document-language inputs normalized at the Buckram boundary.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct TableGridInputs {
     cell_inputs: Vec<(BoxId, TableCellInput)>,
@@ -229,8 +192,6 @@ impl TableGridInputs {
     }
 }
 
-/// Input errors are explicit so malformed documents do not make placement
-/// nondeterministic.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TableGridError {
     NotAGrid {
@@ -258,10 +219,6 @@ struct PendingCell {
 }
 
 impl TableGrid {
-    /// Build table topology from the K4a-normalized CSS box tree.
-    ///
-    /// Header and footer groups are ordered as CSS table tracks require, but
-    /// their source boxes remain unchanged. No DOM data is read here.
     pub fn from_box_tree<Id>(boxes: &CssBoxTree<Id>, grid: BoxId, inputs: &TableGridInputs) -> Self
     where
         Id: Copy + Eq + Hash,
@@ -337,10 +294,6 @@ impl TableGrid {
         table
     }
 
-    /// A fixed-layout table still needs a column to distribute its own used
-    /// width across. When every structural cell is out of flow, retain one
-    /// source-less column: it carries no cell constraints or intrinsic
-    /// contribution, but keeps the table's in-flow grid and paint model live.
     fn ensure_zero_contribution_column(&mut self) {
         if self.out_of_flow_parts.is_empty() || !self.columns.is_empty() {
             return;
@@ -544,10 +497,6 @@ impl TableGrid {
     }
 }
 
-/// Retain only the outermost absolute or fixed row-group, row, and cell in a
-/// table subtree. Its descendants are formatted together after K4d has
-/// emitted the in-flow tracks, so none of them can enter sizing through a
-/// second topology path.
 fn out_of_flow_table_parts<Id>(boxes: &CssBoxTree<Id>, grid: BoxId) -> Vec<BoxId>
 where
     Id: Copy + Eq + Hash,

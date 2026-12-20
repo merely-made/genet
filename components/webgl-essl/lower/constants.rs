@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Fold ESSL initializers with Naga's GLSL constant evaluator. Only folded
-//! literal and composite values cross into the shader's SPIR-V module.
-
 use std::collections::HashMap;
 
 use naga::proc::{ConstantEvaluator, ExpressionKindTracker, Layouter};
@@ -114,8 +107,6 @@ fn lower_private_variable(
     } else {
         element_type
     };
-    // Private storage belongs to one vertex, fragment or compute invocation.
-    // In capture compute, each invocation runs exactly one vertex body.
     let storage = StorageClass::Private;
     let pointer = ctx.b.type_pointer(None, storage, pointee_type);
     let var = ctx.b.variable(pointer, None, storage, initializer);

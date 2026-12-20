@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Document autofocus is ordered by connection, not by current tree order.
-//! Record it where both the HTML parser and script insert actual subtrees.
-//! Candidate ids are weak: they never pin disconnected nodes.
-
 use super::{NodeId, ScriptedDom};
 use layout_dom_api::NodeKind;
 use markup5ever::ns;
@@ -20,8 +13,6 @@ impl ScriptedDom {
         &self.autofocus.pending
     }
 
-    /// Consume this rendering turn's candidates. If none could be focused,
-    /// a later insertion may still supply the document's first target.
     pub fn finish_autofocus(&mut self, processed: bool) {
         self.autofocus.pending.clear();
         self.autofocus.processed |= processed;
@@ -50,8 +41,6 @@ impl ScriptedDom {
         if self.autofocus.processed || self.node(root).kind != NodeKind::Element {
             return;
         }
-        // Parser insertions are normally a single leaf. Don't allocate or
-        // walk the ancestor chain for leaves with no autofocus attribute.
         if self.node(root).children.is_empty() && self.shadow_root_of(root).is_none() {
             if self.is_autofocus_candidate(root) && self.tree_root(root) == Some(self.root) {
                 self.autofocus.pending.push(root);

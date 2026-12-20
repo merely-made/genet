@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Parser and type-checker coverage for shift, bitwise and complement
-//! operators. The separate shader validator gates them to ESSL 300.
-
 use webgl_essl::ast::*;
 use webgl_essl::check::check;
 use webgl_essl::parse_source;
@@ -50,8 +43,6 @@ fn first_body_stmt<'a>(tu: &'a TranslationUnit) -> &'a Stmt {
     &main.body.stmts[0]
 }
 
-// ---------- shift -----------------------------------------------------
-
 #[test]
 fn shift_left_int_int_resolves_to_int() {
     let src = "void main() { int x = 1 << 2; }";
@@ -70,7 +61,6 @@ fn shift_lower_precedence_than_additive() {
     let src = "void main() { int x = 1 + 2 << 3; }";
     let tu = parse_source(src).unwrap();
     let rhs = assign_rhs(first_body_stmt(&tu));
-    // (1 + 2) << 3 means top-level is Shl with left child Add.
     match rhs {
         Expr::Binary {
             op: BinOp::Shl,
@@ -83,8 +73,6 @@ fn shift_lower_precedence_than_additive() {
         other => panic!("expected Shl top-level, got {other:?}"),
     }
 }
-
-// ---------- bitwise ---------------------------------------------------
 
 #[test]
 fn bitwise_and_int_int_resolves_to_int() {
@@ -110,7 +98,6 @@ fn bitwise_and_binds_tighter_than_or() {
     let src = "void main() { int x = 1 | 2 & 3; }";
     let tu = parse_source(src).unwrap();
     let rhs = assign_rhs(first_body_stmt(&tu));
-    // 1 | (2 & 3): top-level BitOr with right child BitAnd.
     match rhs {
         Expr::Binary {
             op: BinOp::BitOr,
@@ -128,7 +115,6 @@ fn bitwise_and_binds_tighter_than_or() {
 
 #[test]
 fn bitwise_xor_between_or_and_and() {
-    // `1 | 2 ^ 3 & 4` parses as `1 | (2 ^ (3 & 4))`.
     let src = "void main() { int x = 1 | 2 ^ 3 & 4; }";
     let tu = parse_source(src).unwrap();
     let rhs = assign_rhs(first_body_stmt(&tu));
@@ -154,13 +140,10 @@ fn bitwise_xor_between_or_and_and() {
     }
 }
 
-// ---------- bitwise NOT (`~`) -----------------------------------------
-
 #[test]
 fn bit_not_on_int_resolves_to_int() {
     let src = "void main() { int x = ~7; }";
     let r = check_clean(src);
-    // lit 7 + Unary BitNot result.
     assert_eq!(count_of(&r, TypeKind::Int), 2);
 }
 
@@ -178,12 +161,8 @@ fn bit_not_parses_as_unary_with_bit_not_op() {
     }
 }
 
-// ---------- typecheck mismatch ---------------------------------------
-
 #[test]
 fn shift_on_float_emits_mismatch_diagnostic() {
-    // ESSL 1.00 has no shift at all; ESSL 3.00 limits to int (this
-    // pass's strict rule). float << int should not type.
     let src = "void main() { float f = 1.5; int x = f << 2; }";
     let r = check(&parse_source(src).unwrap());
     let mismatches: Vec<_> = r
@@ -213,18 +192,11 @@ fn bit_not_on_float_emits_mismatch_diagnostic() {
             )
         })
         .collect();
-    // f is float, ~ on float fails; the binding via assign also fails
-    // (~f resolves to nothing, so Assign sees no rhs type and stays
-    // quiet). Expect exactly the unary mismatch.
     assert_eq!(mismatches.len(), 1);
 }
 
-// ---------- existing 1.00 corpus still passes (regression) -----------
-
 #[test]
 fn renumbering_did_not_break_1_00_precedence() {
-    // additive vs multiplicative still parses correctly with the new
-    // table.
     let src = "void main() { gl_FragColor = vec4(1.0 + 2.0 * 3.0); }";
     let tu = parse_source(src).unwrap();
     let r = check(&tu);

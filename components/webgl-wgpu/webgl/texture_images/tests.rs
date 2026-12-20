@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::super::readback::read_texture_bytes;
 use super::super::test_support::make_context;
 use super::*;
@@ -524,8 +521,6 @@ fn framebuffer_copy_clips_outside_pixels_and_preserves_gl_row_order() {
 fn nearest_sampling_can_draw_an_rgba32f_texture() {
     let mut context = webgl2();
     allocate(&mut context, TEXTURE_2D);
-    // The default LINEAR magnifier is incomplete for a 32-bit texture
-    // until OES_texture_float_linear is acquired.
     for pname in [0x2800, 0x2801] {
         ok(
             &mut context,

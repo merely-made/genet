@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! CSS 2 fixed-table inline sizing over K4b's normalized grid.
-//!
-//! This is deliberately a model-only algorithm. It receives only the K4b
-//! topology and K4c1 logical sizing inputs. No backend track or completed
-//! fragment may enter here.
-
 use crate::BoxId;
 
 use super::{
@@ -18,11 +6,8 @@ use super::{
     TableInlineSizingResult,
 };
 
-/// CSS constraints for one normalized K4b column track.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableFixedColumnInput {
-    /// The `<col>` box when this is an explicit K4b column, or `None` for an
-    /// implicit column created by cell placement.
     pub source: Option<BoxId>,
     pub constraints: TableInlineConstraints,
 }
@@ -36,7 +21,6 @@ impl TableFixedColumnInput {
     }
 }
 
-/// CSS constraints for one normalized K4b column-group range.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableFixedColumnGroupInput {
     pub source: BoxId,
@@ -52,22 +36,15 @@ impl TableFixedColumnGroupInput {
     }
 }
 
-/// Complete input to the fixed inline algorithm.
-///
-/// The column and group vectors deliberately retain K4b order and identity.
-/// That lets the adapter map computed styles by `BoxId` without rediscovering
-/// tracks through DOM traversal.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableFixedInlineSizingInput<'a> {
     pub sizing: TableInlineSizingInput<'a>,
     pub columns: Vec<TableFixedColumnInput>,
     pub column_groups: Vec<TableFixedColumnGroupInput>,
-    /// One K4c1 measurement for every K4b cell, in K4b topology order.
     pub cells: Vec<TableCellInlineMeasure>,
 }
 
 impl<'a> TableFixedInlineSizingInput<'a> {
-    /// Construct auto constraints directly from K4b's normalized tracks.
     pub fn new(sizing: TableInlineSizingInput<'a>) -> Self {
         Self {
             columns: sizing
@@ -155,32 +132,18 @@ impl<'a> TableFixedInlineSizingInput<'a> {
     }
 }
 
-/// Fixed layout either produces concrete logical column sizes or deliberately
-/// hands control to K4c3's automatic algorithm.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TableFixedInlineSizingOutcome {
     Fixed(TableInlineSizingResult),
     Automatic(TableFixedLayoutFallback),
 }
 
-/// Reasons fixed sizing does not enter its arithmetic.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableFixedLayoutFallback {
-    /// CSS 2 permits automatic layout when `table-layout: fixed` has
-    /// `width: auto`; K4c chooses that conservative, interoperable policy.
     TableWidthAuto,
-    /// Intrinsic keywords and fit-content require K4c3's automatic measures.
     TableWidthNotDefinite,
 }
 
-/// Size a `table-layout: fixed` table under the selected border model.
-///
-/// The precedence follows CSS 2: explicit columns, normalized column groups,
-/// first-row cells, then equal shares for unresolved columns. Later-row
-/// measurements are intentionally validated but never consulted. The returned
-/// `used_table_inline_size` is measured at the table constraint's selected
-/// box-sizing edge; `used_grid_inline_size` includes table borders, padding,
-/// and each separated border-spacing interval exactly once.
 pub fn size_fixed_table_inline(
     input: &TableFixedInlineSizingInput<'_>,
 ) -> Result<TableFixedInlineSizingOutcome, TableInlineSizingError> {
@@ -189,10 +152,6 @@ pub fn size_fixed_table_inline(
     if grid.columns.is_empty() {
         return Err(TableInlineSizingError::FixedLayoutWithoutColumns);
     }
-    // K4e4: a measured caption floors the table size in fixed layout the same
-    // way it does in the automatic algorithm, where C3 of the K4e1 interop
-    // matrix shows the floor overriding even an authored width. Only an
-    // unmeasured caption still defers, through `measured`.
     let caption_min = input.sizing.caption_min.measured()?.unwrap_or(0.0);
 
     let Some(mut requested_table_size) = resolve_table_width(&input.sizing)? else {
@@ -270,8 +229,6 @@ pub fn size_fixed_table_inline(
         input.sizing.table_constraints.box_sizing,
         table_offsets,
     )?;
-    // K4f: a collapsed column is removed after the distribution, never before
-    // it - the widths the other columns received are the widths they keep.
     super::collapse_columns(
         &input.sizing.track_visibility,
         &mut column_sizes,
@@ -407,9 +364,6 @@ fn fixed_cell_border_box_size(
     };
     let size = match measure.box_sizing {
         TableBoxSizing::ContentBox => {
-            // Fixed layout knows the table width before it distributes columns,
-            // so a cell padding percentage has a real basis here. It is the
-            // same basis the cell's own width constraint resolves against.
             width
                 + measure.offsets.total(table_width).ok_or(
                     TableInlineSizingError::InvalidOffsets {
@@ -635,9 +589,6 @@ mod tests {
         }
     }
 
-    /// K4e4: a measured caption floors a fixed table's size the same way it
-    /// floors an automatic one - C3 of the K4e1 interop matrix shows the
-    /// floor overriding even an authored width.
     #[test]
     fn a_measured_caption_floors_a_fixed_tables_size() {
         let grid = grid(false);
@@ -684,7 +635,6 @@ mod tests {
     #[test]
     fn a_cell_padding_percentage_resolves_against_the_table_width() {
         let grid = grid(true);
-        // 1% and 1.5% of a 200px table are the same 2px and 3px.
         let percentage = super::super::CellInlineOffsets {
             padding_start: AffineLengthPercentage::new(0.0, 0.01).expect("finite percentage"),
             padding_end: AffineLengthPercentage::new(0.0, 0.015).expect("finite percentage"),

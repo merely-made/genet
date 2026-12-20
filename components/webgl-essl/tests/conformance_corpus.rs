@@ -1,17 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 2's done-condition corpus: a curated set of real-shape WebGL 1
-//! shaders that exercise distinct grammar features. The assertion is
-//! the same in every test (`parse_source` returns `Ok`) because Step 2's
-//! gate is grammar coverage, not semantic correctness. Validator-side
-//! receipts come later, when typecheck and the WebGL restrictions layer
-//! land (Steps 4 and 5).
-//!
-//! Each shader is annotated with the features it stresses so a failure
-//! points at the right grammar rule.
-
 use webgl_essl::parse_source;
 
 fn parse_ok(label: &str, src: &str) {
@@ -22,11 +8,6 @@ fn parse_ok(label: &str, src: &str) {
         );
     }
 }
-
-// ---------- 1. Solid color fragment ------------------------------------
-//
-// Trivial case. Exercises: precision decl, uniform vec4, main, assign
-// to `gl_FragColor`. Pure baseline.
 
 #[test]
 fn solid_color_fragment() {
@@ -39,13 +20,6 @@ void main() {
 "#;
     parse_ok("solid_color_fragment", src);
 }
-
-// ---------- 2. MVP transform vertex -----------------------------------
-//
-// The canonical 3D vertex shader. Exercises: uniform mat4, attribute
-// vec3, varying vec3, mat4 * vec4 (matrix-vector mul through the
-// multiplicative precedence level), vec4 constructor mixing an
-// attribute and a scalar.
 
 #[test]
 fn mvp_transform_vertex() {
@@ -64,12 +38,6 @@ void main() {
     parse_ok("mvp_transform_vertex", src);
 }
 
-// ---------- 3. Textured fragment with swizzle --------------------------
-//
-// Standard texturing path. Exercises: `texture2D` built-in (just an
-// identifier-call in our AST), member access for swizzles
-// (`.rgb` / `.a`), `vec4` constructor mixing a vec3 with a scalar.
-
 #[test]
 fn textured_fragment_with_swizzle() {
     let src = r#"
@@ -83,16 +51,6 @@ void main() {
 "#;
     parse_ok("textured_fragment_with_swizzle", src);
 }
-
-// ---------- 4. Lighting fragment with a struct uniform -----------------
-//
-// Real-world struct usage. Exercises: file-scope struct decl with
-// typed fields; uniform of struct type used elsewhere (parser sees
-// `Light` as an identifier in the uniform's type position — which is a
-// validator-side resolution concern; for the parser this only needs the
-// struct decl to lex+parse, since uniform's type slot is a type-keyword
-// path in the spike). To keep it parser-side honest, the uniform here
-// uses a built-in type, and the struct is just declared.
 
 #[test]
 fn struct_decl_plus_lighting_math() {
@@ -119,12 +77,6 @@ void main() {
     parse_ok("struct_decl_plus_lighting_math", src);
 }
 
-// ---------- 5. Toon shading with step + conditional + ternary ----------
-//
-// Mixed control flow. Exercises: `step` built-in, `if` / `else`,
-// ternary in an assignment RHS, comparison ops, multiplicative +
-// additive precedence in nested expressions.
-
 #[test]
 fn toon_shading_with_mixed_control_flow() {
     let src = r#"
@@ -150,11 +102,6 @@ void main() {
     parse_ok("toon_shading_with_mixed_control_flow", src);
 }
 
-// ---------- 6. Fog blending with `mix` ---------------------------------
-//
-// Exercises: float-valued built-ins (`length`, `exp`, `mix`), nested
-// calls, comparison, swizzle.
-
 #[test]
 fn fog_blending_with_mix() {
     let src = r#"
@@ -173,12 +120,6 @@ void main() {
     parse_ok("fog_blending_with_mix", src);
 }
 
-// ---------- 7. Const-bound loop accumulator ----------------------------
-//
-// A safe ESSL 1.00 loop (constant bound). Exercises: local int decl
-// with init, `for` with all three slots populated, postfix `++` in the
-// step slot, body that mutates the accumulator.
-
 #[test]
 fn const_bound_loop_accumulator() {
     let src = r#"
@@ -194,12 +135,6 @@ void main() {
 "#;
     parse_ok("const_bound_loop_accumulator", src);
 }
-
-// ---------- 8. Alpha-test discard --------------------------------------
-//
-// The common alpha-cutout idiom. Exercises: `if` guarding a `discard;`,
-// swizzle assigning to a single channel (read-only here), comparison
-// against a uniform threshold.
 
 #[test]
 fn alpha_test_discard() {
@@ -219,13 +154,6 @@ void main() {
     parse_ok("alpha_test_discard", src);
 }
 
-// ---------- 9. Helper function + call --------------------------------
-//
-// Multi-function shader. Exercises: function definition with parameters
-// (the second commit's first explicit receipt is single-function;
-// this one routes a real call site through the parameter-passing path),
-// the helper's `return` with a built-in inside it.
-
 #[test]
 fn helper_function_and_caller() {
     let src = r#"
@@ -243,12 +171,6 @@ void main() {
 "#;
     parse_ok("helper_function_and_caller", src);
 }
-
-// ---------- 10. Gamma correction with `pow` ---------------------------
-//
-// Exercises: `pow` builtin with vec arg, divide operator at the
-// multiplicative level (`/`), swizzle on a constructor expression,
-// floating-point literal in scientific notation (`1.0e0`).
 
 #[test]
 fn gamma_correction_with_pow() {

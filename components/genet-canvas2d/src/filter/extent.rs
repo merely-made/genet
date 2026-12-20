@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Work backwards from visible pixels through the live filter edges.
-//! Geometry and regions remain in output coordinates until rasterization.
 use super::Filter;
 use super::svg::{Op, Svg, scale_units};
 use crate::state::DrawingState;
@@ -40,8 +35,6 @@ fn input(r: Rect, effect: &Effect) -> Rect {
 impl Svg {
     fn include(&self, output: Rect, size: [f32; 2]) -> Rect {
         let region = self.filter_rect(size);
-        // Earlier results may be used by several branches. Accumulate their
-        // requests before descending; unrelated and dead nodes cost nothing.
         let mut needs = vec![None; self.nodes.len() + 2];
         *needs.last_mut().unwrap() = Some(output);
         let mut extent = output;

@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use webgl_essl::reflect::MipSizeTable;
 
 use super::*;
@@ -48,8 +45,6 @@ impl WebGlContext {
         if image.gpu.is_none() {
             return result;
         }
-        // A mutable level is independently defined; its dimensions need not
-        // match a canonical mip chain when the minification filter uses only base.
         let max = sampling.last_level(image, kind);
         for (index, level) in (base..=max).enumerate() {
             let Some(images) = self.mutable_level_images(id, kind, level) else {

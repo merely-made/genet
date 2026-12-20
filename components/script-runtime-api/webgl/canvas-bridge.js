@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
   var attachPlaceholder = sink('__webgl_attach_placeholder');
   canvasBridge.bind = function(context, canvas, offscreen, placeholder) {
     if (has(contexts, context)) {
@@ -13,8 +10,6 @@
     }
   };
   canvasBridge.profile = function(context) { return contextState(context).profile; };
-  // Hardware loss marks all realms before notifying any of them. Simulated
-  // loss uses the same transitions, but queues events only for its owner.
   var queueWebGLTask = globalThis.__queueTask;
   function markLost(state, simulated) {
     state.lost = true;
@@ -44,22 +39,19 @@
     error = parseInteger(send(ctx, 'getError'), 10) | 0;
     if (error === K.CONTEXT_LOST_WEBGL) {
       markLost(ctx, false);
-      ctx.pendingError = K.NO_ERROR; // Consumed here, before the loss task.
+      ctx.pendingError = K.NO_ERROR;
     }
     return error;
   };
   function notifyLost(state) {
     if (!state.life.live || !state.notify) return;
     state.notify = false;
-    // Eligibility starts only after dispatch has finished, even if a
-    // listener has already called preventDefault().
     state.eligible = !!state.canvas && !canvasBridge.event(state.canvas, 'webglcontextlost', state.offscreen);
   }
   function restoreDrawingBuffer(state) {
     if (!state.life.live || !state.eligible) return;
     if (restoreContext(S(state.id), state.width, state.height, state.profile,
         state.attributes[0], state.attributes[1]) !== '1') {
-      // A device transition can suspend the factory between tasks.
       state.retryRestore = true;
       return;
     }
@@ -73,8 +65,6 @@
     canvasBridge.event(state.canvas, 'webglcontextrestored', state.offscreen);
   }
 
-  // Methods can be borrowed across realms. Route the operation through
-  // the owner's closure so native handles and events stay in its realm.
   var lossOwners = agent.webglLossOwners || (agent.webglLossOwners = new W());
   function lossOwner(receiver) {
     var owner = get(lossOwners, receiver);
@@ -129,7 +119,6 @@
       if (phase === 'notify-lost' && !state.simulated) notifyLost(state);
       if (phase === 'restore' && (!state.simulated || state.retryRestore)) restoreDrawingBuffer(state);
     }
-    // A restored listener may already have created additional canvases.
     for (var j = length; j < instances.length; j++) instances[count++] = instances[j];
     instances.length = count;
   };
@@ -137,8 +126,6 @@
   var splitDrawingBufferInfo = S.prototype.split;
   function canvasPixels(state) {
     if (!state.life.live || state.lost) return null;
-    // Size the staging view from the backend's actual buffer, not a canvas
-    // dimension that might have been changed or rejected by a resize.
     var info = send(state, 'drawingBuffer');
     if (!info) return null;
     var fields = apply(splitDrawingBufferInfo, info, [',']);
@@ -148,7 +135,6 @@
     var bytes = new U8(length);
     var snapshot = send(state, 'snapshotCanvas', bytes);
     if (snapshot !== '#' + S(length)) {
-      // Still accept the byte-string reply from engines without native writes.
       if (typeof snapshot !== 'string' || snapshot.length !== length) return null;
       for (var i = 0; i < length; i++) bytes[i] = apply(charCode, snapshot, [i]);
     }

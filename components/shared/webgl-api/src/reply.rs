@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::{ContextAttributes, ObjectId};
 
 #[derive(Debug, PartialEq)]
@@ -40,7 +37,6 @@ pub enum Reply {
         external_texture_key: Option<u64>,
     },
     PixelRows {
-        /// Offset of the first pixel written, relative to the requested rectangle.
         x: u32,
         y: u32,
         row_bytes: u32,

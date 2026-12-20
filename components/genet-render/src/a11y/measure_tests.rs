@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Where the full projection's time goes on the table fixture. Run with
-//! `cargo test --release -p genet-render --lib a11y_stage_breakdown -- --ignored --nocapture`.
-
 use std::time::{Duration, Instant};
 
 use genet_scripted_dom::NodeId;
@@ -24,7 +17,6 @@ fn timed<T>(mut f: impl FnMut() -> T) -> Duration {
     start.elapsed() / RUNS
 }
 
-/// Full projection against the session's patch, over table scroll frames.
 #[test]
 #[ignore = "release timing; run by hand"]
 fn a11y_session_scroll_batch_timing() {
@@ -93,8 +85,6 @@ fn a11y_stage_breakdown() {
             .collect::<Vec<_>>()
     });
     let bounds = timed(|| projected.iter().filter_map(|n| layout.get(*n)).count());
-    // Rows take their names from their cells; the strip, a generic
-    // container, takes none (D65).
     let strip = by_id(&dom, "strip");
     let rows: Vec<_> = dom.dom_children(strip).collect();
     let row_names = timed(|| rows.iter().map(|n| built.name(*n)).collect::<Vec<_>>());

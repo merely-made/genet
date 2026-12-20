@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Map GL locations to native buffer slots. The layout cache keys on the
-//! resulting fetch layout, never the VAO, data or current generic values.
-
 use super::super::pipeline::{vertex_format, vertex_stride};
 use super::super::vertex_arrays::scalar_size;
 use super::*;
@@ -143,7 +137,6 @@ impl WebGlContext {
         {
             return Err(WebGlError::InvalidOperation);
         }
-        // Validate every source before allocating conversion buffers.
         let mut columns = Vec::with_capacity(reflection.attributes.len());
         for (attr, &index) in reflection.attributes.iter().zip(locations) {
             columns.push(Column {
@@ -158,9 +151,6 @@ impl WebGlContext {
         let limit = self.canvas.device.limits().max_vertex_buffers as usize;
         let mut groups = group_columns(&columns, !repeat_points);
         if groups.len() > limit {
-            // Preserve the zero-copy path for normal and interleaved VAOs.
-            // Independent arrays beyond the slot limit share one converted
-            // record per rate. Constants occupy one zero-stride record.
             groups = group_columns(&columns, false);
         }
         if groups.len() > limit {
@@ -312,8 +302,6 @@ impl WebGlContext {
         ))
     }
 
-    // Raster conversion and compute capture must agree on missing components,
-    // current values, signedness, normalized conversions and instance divisors.
     fn write_column(
         &self,
         source: Source<'_>,

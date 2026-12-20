@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use wgpu::TextureFormat::*;
 
@@ -19,8 +16,6 @@ const fn depth_row(
     row
 }
 
-// Keep the original packed bytes through pixel-store unpacking. Depth
-// texture uploads convert these words into native renderable aspects.
 pub(super) const SIZED: &[FormatRow] = &[
     depth_row(0x81a5, DEPTH_COMPONENT, USHORT, 2, Depth16Unorm),
     depth_row(0x81a5, DEPTH_COMPONENT, UINT, 4, Depth16Unorm),
@@ -30,7 +25,6 @@ pub(super) const SIZED: &[FormatRow] = &[
     depth_row(0x8cad, DEPTH_STENCIL, 0x8dad, 8, Depth32FloatStencil8),
 ];
 
-// These unsized WebGL 2 rows are also allowed by WEBGL_depth_texture.
 pub(super) const LEGACY: &[FormatRow] = &[
     depth_row(DEPTH_COMPONENT, DEPTH_COMPONENT, USHORT, 2, Depth16Unorm),
     depth_row(DEPTH_COMPONENT, DEPTH_COMPONENT, UINT, 4, Depth24Plus),

@@ -1,4 +1,3 @@
-// Post-failure fixture control only. Never qualifies native advertisement.
 import {isIPv4} from 'node:net';
 export function resolutionAnswer(name,address){
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.local$/.test(name)||!isIPv4(address))throw Error('resolution probe requires an owned UUID and IPv4 endpoint');

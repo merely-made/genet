@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! HTML presentational hints projected into the CSS cascade.
-//!
-//! The provider contract is deliberately DOM-neutral. HTML collection lives
-//! here at the Genet boundary; Livery receives only ordinary typed longhands
-//! at its dedicated cascade origin.
-
 use std::{collections::HashMap, hash::Hash};
 
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
@@ -25,8 +13,6 @@ use livery::{
 
 use crate::legacy_color::parse_legacy_color;
 
-/// A provider for typed presentational-hint declarations keyed by host node
-/// identity. The output contains neither custom properties nor layer data.
 pub trait PresentationalHintProvider<Id> {
     fn declarations_for(&self, id: Id) -> Option<&PresentationalDeclarations>;
 
@@ -35,8 +21,6 @@ pub trait PresentationalHintProvider<Id> {
     }
 }
 
-/// HTML's non-CSS request to adjust the used margins of a qualifying
-/// descendant. The deepest applicable legacy alignment owner wins.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LegacyDescendantAlignment {
     LineLeft,
@@ -44,7 +28,6 @@ pub enum LegacyDescendantAlignment {
     LineRight,
 }
 
-/// A diagnostic from presentational-hint collection or contract validation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PresentationalHintDiagnostic {
     InvalidNonNegativeInteger {
@@ -65,11 +48,6 @@ pub enum PresentationalHintDiagnostic {
     },
 }
 
-/// Typed declarations for one source element.
-///
-/// Construction is intentionally mediated by [`Self::push`], which rejects
-/// `!important`. Custom properties and cascade layers have no representation
-/// in this type, so a provider cannot smuggle either through the seam.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PresentationalDeclarations {
     declarations: Vec<Declaration>,
@@ -126,8 +104,6 @@ impl PresentationalDeclarations {
     }
 }
 
-/// A precomputed presentational-hint map. Providers can build their own maps;
-/// [`Self::from_html_dom`] is the Genet HTML implementation for PH1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PresentationalHints<Id: Eq + Hash> {
     by_node: HashMap<Id, PresentationalDeclarations>,
@@ -158,11 +134,6 @@ where
         self.by_node.is_empty() && self.descendant_alignment.is_empty()
     }
 
-    /// Collect the bounded HTML attributes admitted through PH4.
-    ///
-    /// `cellpadding` is expanded onto each cell belonging to its table. The
-    /// traversal stops at nested tables so a nested table's cells never inherit
-    /// the outer table's hint.
     pub fn from_html_dom<D>(dom: &D) -> Self
     where
         D: LayoutDom<NodeId = Id>,
@@ -245,7 +216,6 @@ where
     }
 }
 
-/// Project explicit HTML base-direction keywords through the hint cascade.
 fn collect_direction_hint<D>(dom: &D, id: D::NodeId, hints: &mut PresentationalHints<D::NodeId>)
 where
     D: LayoutDom,
@@ -721,10 +691,6 @@ fn legacy_text_alignment(raw: &str) -> Option<TextAlign> {
     }
 }
 
-/// Return whether this element has an applicable alignment attribute and the
-/// alignment it establishes for descendants. Some applicable values, such as
-/// `absmiddle` on a table cell, deliberately suppress an ancestor without
-/// establishing a new owner.
 fn legacy_alignment_behavior<D>(dom: &D, id: D::NodeId) -> (bool, Option<LegacyDescendantAlignment>)
 where
     D: LayoutDom,
@@ -1144,7 +1110,6 @@ impl LegacyTableFrame {
         }
     }
 
-    /// Physical order: top, right, bottom, left.
     fn styles(self) -> [BorderStyle; 4] {
         use BorderStyle::{Hidden, Outset};
         match self {
@@ -1419,8 +1384,6 @@ where
     dom.attribute(id, &Namespace::from(""), &LocalName::from(local))
 }
 
-/// HTML's integer parser consumes a signed decimal prefix after leading ASCII
-/// whitespace. Trailing legacy text does not invalidate that prefix.
 pub(crate) fn parse_integer(input: &str) -> Option<i64> {
     let bytes = input.as_bytes();
     let mut position = 0;
@@ -1451,10 +1414,6 @@ pub(crate) fn parse_integer(input: &str) -> Option<i64> {
     }
 }
 
-/// HTML's bounded non-negative integer parser for PH1. This intentionally
-/// does not call Livery's CSS value parser: HTML accepts an optional plus sign
-/// and consumes the leading digit sequence even when legacy trailing text
-/// remains.
 pub(crate) fn parse_non_negative_integer_px(input: &str) -> Option<f32> {
     let bytes = input.as_bytes();
     let mut position = 0;
@@ -1482,8 +1441,6 @@ pub(crate) fn parse_non_negative_integer_px(input: &str) -> Option<f32> {
         .map(|value| value as f32)
 }
 
-/// HTML's legacy `font[size]` parser. It consumes an optional relative sign
-/// and an ASCII-decimal prefix, then clamps the resulting HTML size to 1..=7.
 fn parse_legacy_font_size(input: &str) -> Option<FontSize> {
     #[derive(Clone, Copy)]
     enum Mode {
@@ -1561,9 +1518,6 @@ impl HtmlDimension {
     }
 }
 
-/// HTML's legacy dimension parser. Unlike CSS parsing, it requires an ASCII
-/// digit after leading whitespace, consumes a decimal prefix, and treats the
-/// value as a percentage only when `%` is the next unconsumed character.
 fn parse_dimension(input: &str) -> Option<HtmlDimension> {
     let bytes = input.as_bytes();
     let mut position = 0;

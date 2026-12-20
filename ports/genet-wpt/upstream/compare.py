@@ -1,6 +1,3 @@
-# SPDX-License-Identifier: MPL-2.0
-"""Run Genet and upstream WPT on one checkout and preserve both reports."""
-
 import argparse
 import hashlib
 import json
@@ -12,6 +9,8 @@ import shutil
 import subprocess
 import sys
 from urllib.parse import urlsplit
+
+CLI_DESCRIPTION = """Run Genet and upstream WPT on one checkout and preserve both reports."""
 
 
 WPT_REVISION = "4683b81f7b1e85c7ce7505ee5ff420417abe6bca"
@@ -40,9 +39,8 @@ def check_corpus(root):
 
 
 def selected_tests(root, manifest_path, subset):
-    # Use this checkout's own parser for generated URLs and test kinds.
     sys.path.insert(0, str(root / "tools"))
-    import localpaths  # noqa: F401 — registers WPT's vendored dependencies
+    import localpaths
     from manifest.manifest import load
 
     manifest = load(str(root), str(manifest_path))
@@ -56,8 +54,6 @@ def selected_tests(root, manifest_path, subset):
     elif scope and (root / path).is_dir():
         items = manifest.iterdir(str(path))
     else:
-        # A generated test URL may have no corresponding source file; a URL
-        # without a query or fragment selects every variant at that path.
         if scope and path.parent != Path("."):
             candidates = manifest.iterdir(str(path.parent))
         else:
@@ -86,7 +82,6 @@ def run(args):
     if any(output.iterdir()):
         raise ValueError("use an empty output directory for a new comparison")
 
-    # Run the two executors serially so each owns its browser and WPT servers.
     manifest = output / "MANIFEST.json"
     venv = args.venv.resolve()
     wpt = [sys.executable, root / "wpt", "--venv", venv]
@@ -135,8 +130,6 @@ def run(args):
     upstream_path = output / "upstream-wptreport.json"
     selection = [args.subset] if args.subset else []
     if (root / urlsplit(args.subset.lstrip("/")).path).is_file():
-        # Upstream selects runnable URLs. A single source can generate multiple
-        # documents, including .window.html variants and .test262.html URLs.
         selected = output / "upstream-urls.txt"
         selected.write_text("".join(url + "\n" for url in sorted(kinds)
                                     if kinds[url] in UPSTREAM_TYPES), encoding="utf-8")
@@ -160,8 +153,6 @@ def run(args):
             "--log-wptreport", upstream_path, *raw_log,
             "--timeout-multiplier", str(args.timeout_multiplier), "--test-types", *UPSTREAM_TYPES,
         ]
-        # AAM files do not have their own pytest.ini. Keep pytest discovery
-        # inside this corpus when upstream launches it from a temp directory.
         pytest_root = shlex.quote("--rootdir=" + root.as_posix())
         upstream_env = {**os.environ, "PYTEST_ADDOPTS":
                         (os.environ.get("PYTEST_ADDOPTS", "") + " " + pytest_root).strip()}
@@ -219,7 +210,7 @@ def run(args):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     for name in ("wpt-root", "venv", "genet-wpt", "ortet", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--engine", choices=("bole", "vano"), required=True)

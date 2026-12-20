@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -60,11 +56,6 @@ impl IIRFilter {
         let output = (inputs_sum - outputs_sum) / self.feedback[0];
 
         if output.is_nan() {
-            // Per spec:
-            // Note: The UA may produce a warning to notify the user that NaN values have occurred in the filter state.
-            // This is usually indicative of an unstable filter.
-            //
-            // But idk how to produce warnings
             warn!("NaN in IIRFilter state");
         }
 

@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-//! Real loader, parser-time metadata and owning-Document encoding receipts.
 use layout_dom_api::LayoutDom;
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{FetchOutcome, NoScriptLoader, Runtime, ScriptResourceLoader};
@@ -51,8 +48,6 @@ fn navigate<E: ScriptEngine>(rt: &mut Runtime<E>, page: &str) {
         .unwrap();
     rt.run_event_loop(100).unwrap();
 }
-// RED-only missing caller configuration adapter. GREEN changes this adapter
-// alone to invoke the additive runtime fallback setter; fixture values remain.
 fn configure_windows1252<E: ScriptEngine>(rt: &mut Runtime<E>) {
     rt.set_html_decode_options(script_runtime_api::HtmlDecodeOptions {
         fallback: genet_scripted_dom::form_encoding::Encoding::for_label(b"windows-1252").unwrap(),

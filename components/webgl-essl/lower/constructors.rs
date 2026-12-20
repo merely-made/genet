@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use rspirv::spirv::Word;
 
 use crate::ast::{Expr, TypeKind};
@@ -54,8 +50,6 @@ pub(super) fn lower_constructor(
 
     let needed = shape.components() as usize;
     let mut components = Vec::with_capacity(needed);
-    // Evaluate each argument once, from left to right. Extraction and
-    // conversion consume the resulting value, never duplicate evaluation.
     for (arg, arg_kind) in args.iter().zip(types) {
         let source = ConstructorShape::of(arg_kind).expect("checked constructor argument");
         let value = lower_expr(ctx, arg)?;

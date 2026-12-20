@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Source-coordinate break opportunities for an interrupted column flow.
-
 use super::*;
 
 impl AlgorithmRun<'_> {
@@ -23,8 +18,6 @@ impl AlgorithmRun<'_> {
                 continue;
             }
             if child.block_style.is_out_of_flow() {
-                // An explicit inset is relative to the actual containing
-                // block, not a column's static-position coordinate system.
                 if std::iter::successors(Some(node), |id| self.tree.nodes[id.index()].parent)
                     .any(|id| self.tree.nodes[id.index()].block_style.is_out_of_flow())
                     || child.block_style.replaced
@@ -35,10 +28,6 @@ impl AlgorithmRun<'_> {
                 continue;
             }
             if child.block_style.float != FloatSide::None {
-                // Direct floats share the owner's exclusion state. A float
-                // exported through a non-BFC ancestor needs to carry that
-                // ancestor's line constraints, including orphan and widow
-                // counts, across the break before it can join those runs.
                 let owner = &self.tree.nodes[parent.index()];
                 if (parent != node && !owner.block_style.establishes_bfc)
                     || owner
@@ -50,9 +39,6 @@ impl AlgorithmRun<'_> {
                     return false;
                 }
             }
-            // K4d measures table percentages before the column pass. Repeating
-            // an overwide group would tile content measured for the entire
-            // multicol box rather than for this track.
             if child
                 .table_wrapper_inline_size
                 .is_some_and(|measured| measured > width + f32::EPSILON)
@@ -298,9 +284,6 @@ impl AlgorithmRun<'_> {
                 node.block_style.size.width
             };
             if last.end < end && (nested || matches!(specified, BlockSizeValue::Length(_))) {
-                // Trailing space from a specified size is breakable in any
-                // column set. Do not make the last shaped line as tall as
-                // its containing box simply because there is no spanner.
                 let start = last.end;
                 out.push(ColumnRun {
                     force_before: false,

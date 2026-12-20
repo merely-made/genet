@@ -1,14 +1,3 @@
-// SubtleCrypto and CryptoKey over the native `__subtle_*` sinks (subtle.rs).
-//
-// This file holds Web Crypto's WebIDL conversions, algorithm normalisation,
-// usage and format rules, JWK handling, error names and promises. Key material
-// and every digest, MAC and key derivation stay native; a key here is an opaque id. The native
-// registry rechecks extractability and usages, so this side's brand data is
-// bookkeeping, not the authority.
-//
-// Each operation runs synchronously inside the promise executor. A conversion
-// failure therefore rejects rather than throws, as WebIDL requires of
-// promise-returning operations.
 (function() {
   var Obj = Object, defineProperty = Obj.defineProperty, create = Obj.create;
   var getDesc = Obj.getOwnPropertyDescriptor, freeze = Obj.freeze;
@@ -56,8 +45,6 @@
     delete globalThis.__subtle_secret_store; delete globalThis.__subtle_derive;
     delete globalThis.__subtle_derive_key;
   } catch (deleteError) {}
-  // `call(fn, receiver, ...args)` for captured intrinsics; `invoke(fn, ...args)`
-  // for the receiver-less native sinks.
   function call(fn, receiver) {
     var args = [];
     for (var i = 2; i < arguments.length; i++) args[i - 2] = arguments[i];
@@ -69,8 +56,6 @@
     return apply(fn, undefined, args);
   }
 
-  // Brands live on the agent so a key minted in one same-agent realm works in
-  // another; each brand carries the sinks of the realm that holds its bytes.
   var shared = globalThis.__agentTimers, brands;
   if (shared && (typeof shared === 'object' || typeof shared === 'function')) {
     var sharedDesc = getDesc(shared, '__subtleState');
@@ -91,8 +76,6 @@
   function typeError(message) { return new TypeErrorCtor(message); }
   function dom(name, message) { return new DOMExceptionCtor(message, name); }
 
-  // ---- WebIDL conversions ------------------------------------------------
-
   function toDOMString(value) {
     if (typeof value === 'symbol') throw typeError('Cannot convert a Symbol value to a string');
     return StringCtor(value);
@@ -100,7 +83,6 @@
   function isObject(value) {
     return value !== null && (typeof value === 'object' || typeof value === 'function');
   }
-  // [EnforceRange] unsigned long.
   function toEnforcedULong(value, what) {
     var x = NumberCtor(value);
     if (x !== x || !isFiniteFn(x)) throw typeError(what + ' is not a finite number');
@@ -108,7 +90,6 @@
     if (x < 0 || x > 4294967295) throw typeError(what + ' is out of range');
     return x;
   }
-  // [EnforceRange] unsigned short.
   function toEnforcedUShort(value, what) {
     var x = toEnforcedULong(value, what);
     if (x > 65535) throw typeError(what + ' is out of range');
@@ -143,10 +124,6 @@
   function toFormat(value) { return toEnum(value, KEY_FORMATS, 'KeyFormat'); }
   function toAlgorithmIdentifier(value) { return isObject(value) ? value : toDOMString(value); }
 
-  // A BufferSource, classified now (the WebIDL conversion) and copied later
-  // ("get a copy of the bytes held by the buffer source"), after algorithm
-  // normalisation has run any author getters. Captured intrinsic getters keep
-  // author overrides out; a detached buffer copies as empty.
   function toBufferSource(value, what) {
     if (isObject(value)) {
       if (call(typedTag, value) !== undefined) {
@@ -199,8 +176,6 @@
     return call(typedBuffer, out);
   }
 
-  // ---- Algorithm normalisation --------------------------------------------
-
   function asciiUpper(s) {
     var out = '';
     for (var i = 0; i < s.length; i++) {
@@ -210,8 +185,6 @@
     return out;
   }
 
-  // Dictionary converters by IDL type. Members are read in lexicographic order
-  // after the inherited `name`, as WebIDL dictionary conversion does.
   var HASHED = function(alg, out) {
     var hash = alg.hash;
     if (hash === undefined) throw typeError("Algorithm: 'hash' is required");
@@ -226,8 +199,6 @@
     }
   };
   DICTIONARIES.HmacKeyGenParams = DICTIONARIES.HmacImportParams;
-  // Members are converted in lexicographic order (hash, info/iterations, salt),
-  // so a bad hash name reports before a missing salt does.
   DICTIONARIES.HkdfParams = function(alg, out) {
     HASHED(alg, out);
     if (alg.info === undefined) throw typeError("Algorithm: 'info' is required");
@@ -247,9 +218,6 @@
     out.length = toEnforcedUShort(alg.length, "Algorithm: 'length'");
   };
 
-  // The registered algorithms, per operation, with each one's parameter type.
-  // A name missing here normalises to NotSupportedError; that is how every
-  // algorithm not yet implemented reports itself.
   var SUPPORTED = {
     digest: { 'SHA-1': 'Algorithm', 'SHA-256': 'Algorithm', 'SHA-384': 'Algorithm', 'SHA-512': 'Algorithm' },
     sign: { 'HMAC': 'Algorithm' },
@@ -281,14 +249,11 @@
     var out = { name: registered };
     var dictionary = table[registered];
     if (dictionary !== 'Algorithm') {
-      // The second conversion reads `name` again, as the spec's does.
       toDOMString(alg.name);
       DICTIONARIES[dictionary](alg, out);
     }
     return out;
   }
-
-  // ---- CryptoKey -----------------------------------------------------------
 
   function CryptoKey() { throw typeError('Illegal constructor'); }
   function keyBrand(value) {
@@ -309,7 +274,6 @@
   if (SymbolToStringTag) defineProperty(CryptoKey.prototype, SymbolToStringTag, { value: 'CryptoKey', configurable: true });
 
   var USAGE_ORDER = KEY_USAGES;
-  // The usage intersection, in the KeyUsage enum's order, without repeats.
   function intersect(usages, allowed) {
     var out = [];
     for (var i = 0; i < USAGE_ORDER.length; i++) {
@@ -328,8 +292,6 @@
     }
     return true;
   }
-  // `owner` is the sink set of the realm whose registry holds the bytes; it is
-  // this realm's own except for a key derived from another realm's base key.
   function makeKey(id, type, extractable, algorithm, usages, owner) {
     owner = owner || native;
     var key = create(CryptoKey.prototype);
@@ -346,8 +308,6 @@
     for (var i = 0; i < brand.usages.length; i++) if (brand.usages[i] === usage) return true;
     return false;
   }
-
-  // ---- HMAC ----------------------------------------------------------------
 
   var HMAC_USAGES = ['sign', 'verify'];
   function hashBlockBits(name) { return name === 'SHA-384' || name === 'SHA-512' ? 1024 : 512; }
@@ -419,11 +379,6 @@
     throw dom('NotSupportedError', 'HMAC keys export to raw or jwk');
   }
 
-  // ---- KDF base keys and AES keys ---------------------------------------------
-  // HKDF and PBKDF2 keys are raw secrets that only derive. AES keys are created
-  // here from raw bytes, as deriveKey needs; the ciphers, jwk and generateKey
-  // belong to the AES phase.
-
   var KDF_USAGES = ['deriveKey', 'deriveBits'];
   var AES_USAGES = {
     'AES-CBC': ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey'],
@@ -463,14 +418,12 @@
     return toArrayBuffer(data);
   }
 
-  // Import by the normalised algorithm's name.
   function importSecret(format, keyData, alg, extractable, usages) {
     if (alg.name === 'HMAC') return hmacImport(format, keyData, alg, extractable, usages);
     if (alg.name === 'HKDF' || alg.name === 'PBKDF2') return kdfImport(format, keyData, alg, extractable, usages);
     return aesImport(format, keyData, alg, extractable, usages);
   }
 
-  // "Get key length" for a derived key's algorithm; null for the KDFs.
   function derivedKeyBits(alg) {
     if (alg.name === 'HMAC') {
       if (alg.length === undefined) return hashBlockBits(alg.hash.name);
@@ -483,7 +436,6 @@
     return alg.length;
   }
 
-  // The derive-bits preconditions that fail with OperationError.
   function deriveCheck(alg, bits) {
     if (bits === null || bits % 8 !== 0) throw dom('OperationError', 'The length must be a multiple of 8');
     if (alg.name === 'HKDF') {
@@ -492,13 +444,10 @@
       throw dom('OperationError', 'PBKDF2 iterations must not be zero');
     }
   }
-  // The native parameters: HKDF's info, or PBKDF2's iterations, in one slot.
   function deriveParams(alg) {
     return [alg.name, alg.hash.name, copyBytes(alg.salt),
       alg.name === 'HKDF' ? copyBytes(alg.info) : StringCtor(alg.iterations)];
   }
-
-  // ---- JSON Web Key --------------------------------------------------------
 
   function toJsonWebKey(value) {
     if (value !== undefined && value !== null && !isObject(value)) throw typeError('keyData is not a JsonWebKey');
@@ -553,8 +502,6 @@
     }
     return out;
   }
-
-  // ---- SubtleCrypto --------------------------------------------------------
 
   function SubtleCrypto() { throw typeError('Illegal constructor'); }
   function promise(self, body) {
@@ -645,8 +592,6 @@
     if (!hasUsage(brand, 'deriveKey')) throw dom('InvalidAccessError', "The key does not allow 'deriveKey'");
     var bits = derivedKeyBits(lengthAlg);
     deriveCheck(normalized, bits);
-    // The import step's preconditions, ahead of the native work. A KDF target
-    // has no length, so it never gets here.
     var allowed = importAlg.name === 'HMAC' ? HMAC_USAGES : AES_USAGES[importAlg.name];
     if (!onlyAllowed(usages, allowed)) throw dom('SyntaxError', 'The derived key does not allow these usages');
     usages = intersect(usages, allowed);
@@ -726,10 +671,6 @@
   defineInterface(CryptoKey);
   defineInterface(SubtleCrypto);
 
-  // CryptoKey, SubtleCrypto and Crypto.prototype.subtle are [SecureContext]:
-  // present only in a secure context. The realm's flag decides at install;
-  // the host's `set_secure_context` re-decides through the private hook below
-  // before author script runs.
   var CryptoCtor = typeof Crypto === 'function' ? Crypto : null;
   function expose(secure) {
     if (secure) {

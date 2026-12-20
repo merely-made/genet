@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 mod ast;
 mod context;
 mod eval;
@@ -25,7 +21,6 @@ pub trait Dom {
     type NamespaceResolver: NamespaceResolver;
 }
 
-/// A handle to a DOM node exposing all functionality needed by xpath.
 pub trait Node: Eq + Clone + fmt::Debug {
     type ProcessingInstruction: ProcessingInstruction;
     type Document: Document<Node = Self>;
@@ -35,28 +30,16 @@ pub trait Node: Eq + Clone + fmt::Debug {
 
     fn is_comment(&self) -> bool;
     fn is_text(&self) -> bool;
-    /// Equivalent to [`textContent`](https://dom.spec.whatwg.org/#dom-node-textcontent) attribute.
     fn text_content(&self) -> String;
-    /// <https://html.spec.whatwg.org/multipage/#language>
     fn language(&self) -> Option<String>;
     fn parent(&self) -> Option<Self>;
     fn children(&self) -> impl Iterator<Item = Self>;
-    /// <https://dom.spec.whatwg.org/#concept-tree-order>
     fn compare_tree_order(&self, other: &Self) -> std::cmp::Ordering;
-    /// A non-shadow-including preorder traversal.
     fn traverse_preorder(&self) -> impl Iterator<Item = Self>;
     fn inclusive_ancestors(&self) -> impl Iterator<Item = Self>;
 
-    /// Return an iterator over all nodes that come before `self` in [tree order],
-    /// excluding any ancestors and attribute nodes.
-    ///
-    /// [tree order]: https://dom.spec.whatwg.org/#concept-tree-order
     fn preceding_nodes(&self) -> impl Iterator<Item = Self>;
 
-    /// Return an iterator over all nodes that come after `self` in [tree order],
-    /// excluding any descendants and attribute nodes.
-    ///
-    /// [tree order]: https://dom.spec.whatwg.org/#concept-tree-order
     fn following_nodes(&self) -> impl Iterator<Item = Self>;
     fn preceding_siblings(&self) -> impl Iterator<Item = Self>;
     fn following_siblings(&self) -> impl Iterator<Item = Self>;
@@ -79,7 +62,6 @@ pub trait ProcessingInstruction {
 pub trait Document {
     type Node: Node<Document = Self>;
 
-    /// Return an iterator over elements with the given ID in tree order.
     fn get_elements_with_id(&self, id: &str)
     -> impl Iterator<Item = <Self::Node as Node>::Element>;
 }
@@ -105,7 +87,6 @@ pub trait Attribute {
     fn local_name(&self) -> LocalName;
 }
 
-/// Evaluate an already-parsed XPath expression
 pub fn evaluate_parsed_xpath<D: Dom>(
     expr: &Expression,
     context_node: D::Node,
@@ -131,11 +112,6 @@ pub fn evaluate_parsed_xpath<D: Dom>(
 #[derive(Clone, Debug)]
 pub enum Error {
     NotANodeset,
-    /// It is not clear where variables used in XPath expression should come from.
-    /// Firefox throws "NS_ERROR_ILLEGAL_VALUE" when using them, chrome seems to return
-    /// an empty result. We also error out.
-    ///
-    /// See <https://github.com/whatwg/dom/issues/67>
     CannotUseVariables,
     InvalidQName {
         qname: QName,
@@ -145,7 +121,6 @@ pub enum Error {
     },
 }
 
-/// <https://www.w3.org/TR/xml/#NT-NameStartChar>
 fn is_valid_start(c: char) -> bool {
     matches!(c, ':' |
         'A'..='Z' |
@@ -165,7 +140,6 @@ fn is_valid_start(c: char) -> bool {
         '\u{10000}'..='\u{EFFFF}')
 }
 
-/// <https://www.w3.org/TR/xml/#NT-NameChar>
 fn is_valid_continuation(c: char) -> bool {
     is_valid_start(c)
         || matches!(c,
@@ -178,7 +152,6 @@ fn is_valid_continuation(c: char) -> bool {
 }
 
 #[cfg(test)]
-/// Provides a dummy DOM to be used for tests.
 mod dummy_implementation {
     use std::{cmp, iter};
 
@@ -186,7 +159,6 @@ mod dummy_implementation {
 
     use super::*;
 
-    // FIXME: Expand this as more features are required
     #[derive(Clone, Eq, Debug, PartialEq)]
     pub(crate) struct DummyNode;
     pub(crate) struct DummyProcessingInstruction;

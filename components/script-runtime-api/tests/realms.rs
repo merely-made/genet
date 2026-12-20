@@ -1,7 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 use script_engine_api::{MAIN_REALM, ScriptEngine};
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, HostState, Runtime};
 
@@ -88,8 +84,6 @@ fn separate_documents<E: ScriptEngine>() {
 
 fn shared_timer_order<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
-    // The top document's realm - where `eval` and the timers it sets run. Not
-    // the agent's bootstrap realm, which owns the timer *queue* but no document.
     let top = rt.top_realm();
     let realm = rt.create_child_realm(child_host()).expect("child");
     let log = rt.eval("globalThis.order=[]; order").unwrap();

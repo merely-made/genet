@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 const TYPE: u32 = 0x8cd0;
@@ -31,8 +28,6 @@ impl WebGlContext {
             STENCIL_ATTACHMENT => fbo.stencil,
             DEPTH_STENCIL_ATTACHMENT if self.profile == Profile::WebGl1 => fbo.combined,
             DEPTH_STENCIL_ATTACHMENT if fbo.depth == fbo.stencil => fbo.depth,
-            // Object queries compare names even when different layers of that
-            // object make the framebuffer unsupported for rendering.
             DEPTH_STENCIL_ATTACHMENT if matches!(pname, NAME | TYPE) => {
                 match (fbo.depth, fbo.stencil) {
                     (Some(FramebufferAttachment::Texture(d)), Some(FramebufferAttachment::Texture(s)))

@@ -1,11 +1,3 @@
-// IDBTransaction (https://w3c.github.io/IndexedDB/#transaction) and its
-// lifecycle: the active flag, the request list, delivering each result in a
-// task, autocommit at the microtask checkpoint, commit and abort.
-//
-// A request's operation runs against the service as soon as its transaction
-// has started, in request order; its result waits in the request list and is
-// delivered by its own task. Abort drops every write (the service keeps them
-// in the transaction until commit), so running early is not observable.
 (function() {
   'use strict';
   var idb = globalThis.__idbPrivate;
@@ -15,8 +7,8 @@
 
   var txns = new WeakMapCtor();
   var txnState = idb.brandCheck(txns, 'IDBTransaction');
-  var byId = create(null);   // 'handle:txn' -> IDBTransaction
-  var cleanupList = [];      // created since the last microtask checkpoint
+  var byId = create(null);
+  var cleanupList = [];
 
   function IDBTransaction() { idb.illegal(); }
   var proto = idb.defineInterface('IDBTransaction', IDBTransaction, null);
@@ -45,8 +37,6 @@
     return txn;
   };
 
-  // The upgrade transaction of an open request. It starts inactive; the
-  // upgradeneeded dispatch is its active period.
   idb.upgradeTransaction = function(db, dbs, id, request) {
     var txn = make(db, dbs, id, 'versionchange', dbs.stores, 'default');
     var t = stateOf(txn);
@@ -77,15 +67,12 @@
     checkCommit(txn);
   };
 
-  // Queue a request: its operation `run` returns the service's result, and
-  // `convert` turns that into the request's result at delivery.
   idb.addRequest = function(txn, request, run, convert) {
     var t = stateOf(txn);
     t.requests[t.requests.length] = { request: request, run: run, convert: convert, executed: false, cancelled: false };
     if (t.started) execute(txn);
     return request;
   };
-  // A cursor's request goes back on the list for each iteration.
   idb.reopenRequest = function(request) {
     var r = idb.requestOf(request);
     r.done = false; r.result = undefined; r.error = null;
@@ -107,7 +94,6 @@
   function deliver(txn, rec) {
     if (rec.cancelled) return;
     var t = stateOf(txn);
-    // A failed request of a committing transaction aborts it instead.
     if (rec.reply.error && t.state === 'committing') { abort(txn, rec.reply.error); return; }
     var at = t.requests.indexOf(rec);
     if (at !== -1) t.requests.splice(at, 1);
@@ -126,17 +112,12 @@
       r.result = value; r.error = null;
       out = idb.fire(rec.request, idb.makeEvent('success', false, false), [txn, t.db]);
     }
-    // Only now put the delivering transaction on the cleanup list. It
-    // stays active across the listeners' checkpoints; transactions created
-    // inside them are cleaned up separately as each listener returns.
     deactivateAtCheckpoint(txn);
-    // A transaction that commit() or abort() moved on is past these checks.
     if (t.state !== 'active') return;
     if (out.threw) abort(txn, dom('AbortError', 'A request listener threw.'));
     else if (failed && !out.canceled) abort(txn, failed);
   }
 
-  // Autocommit, or an explicit commit() whose requests have all delivered.
   function checkCommit(txn) {
     var t = stateOf(txn);
     if (t.finished || !t.started || t.requests.length) return;
@@ -161,8 +142,6 @@
     t.finished = true; t.state = 'finished';
     delete byId[t.dbs.handle + ':' + t.id];
     idb.queueTask(function() {
-      // The connection stops running the upgrade as the transaction is
-      // reported finished; the open request keeps it through the event.
       if (t.dbs.upgrade === txn) t.dbs.upgrade = null;
       idb.fire(txn, idb.makeEvent('complete', false, false), [t.db]);
       if (t.openRequest) idb.requestOf(t.openRequest).transaction = null;
@@ -198,12 +177,9 @@
     idb.queueTask(function() { idb.fire(request, idb.makeEvent('error', true, true), [txn, t.db]); });
   }
 
-  // An aborted upgrade leaves the connection as it was: its version, its
-  // stores and their names, and each store's indexes.
   function revertUpgrade(t) {
     var dbs = t.dbs, snapshot = t.snapshot, kept = [], original = create(null);
     for (var i = 0; i < snapshot.length; i++) original['$' + snapshot[i].meta.id] = true;
-    // A store this upgrade created is gone, and left with no indexes.
     var made = t.created || [];
     for (var c = 0; c < made.length; c++) {
       if (original['$' + made[c].id]) continue;
@@ -244,7 +220,6 @@
     }
   };
 
-  // ---- the interface ----
   idb.getter(proto, 'objectStoreNames', function() {
     var t = txnState(this, 'objectStoreNames');
     return idb.makeStringList(idb.sortedNames(t.mode === 'versionchange' ? t.dbs.stores : t.scope));

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! A single actual Core owns scopes and shader-counter attribution until retirement.
-//! Host state, textures and DOM borrows are deliberately absent from this module.
-
 use std::{cell::RefCell, future::Future as _, sync::{Arc, Mutex, Weak}, sync::atomic::{AtomicU8, Ordering}, task::{Context, Poll}, time::Duration};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -26,8 +20,6 @@ impl FrameGate {
     }
 }
 
-/// A retained Renderer borrow keeps legacy access exclusive for its lifetime.
-/// It cannot be used to obtain a long-lived raw reference after releasing the gate.
 pub struct RendererAccess<'a> { core: &'a RenderCore }
 impl std::ops::Deref for RendererAccess<'_> {
     type Target = netrender::Renderer;
@@ -47,8 +39,6 @@ impl RenderCore {
         Ok(RendererAccess { core:self })
     }
 
-    /// Owned-resource cleanup submits no work and observes no quality FIFO.
-    /// It is also valid after loss, unlike acquiring a live renderer accessor.
     pub fn retire_owned_external_image(&self, key:netrender::ImageKey) {
         #[cfg(not(feature = "classic-vello"))]
         self.unavailable();
@@ -86,7 +76,7 @@ impl Lease {
     fn release(&mut self, reusable: bool) {
         let operation = self.admission.lock().expect("frame admission poisoned").operation.take();
         self.gate.state.store(if reusable { IDLE } else { UNAVAILABLE }, Ordering::Release);
-        drop(operation); // Loss wake must run outside the admission lock.
+        drop(operation);
     }
     fn core(&self) -> Result<Arc<RenderCore>, RasterizeFailure> {
         if let Some(loss) = self.admission.lock().expect("frame admission poisoned").loss.clone() {
@@ -99,7 +89,7 @@ impl Lease {
         Ok(core)
     }
     fn check(&self) -> Result<Arc<RenderCore>, RasterizeFailure> {
-        let core = self.core()?; // Actual loss has priority over clock/provider errors.
+        let core = self.core()?;
         if web_time::Instant::now() >= self.deadline {
             return Err(unavailable("browser current-frame acceptance exceeded five seconds"));
         }
@@ -123,9 +113,6 @@ fn gpu_error(kind: &str, message: &str) -> RasterizeFailure {
     RasterizeFailure::ProviderError(Arc::new(netrender::VelloError::WgpuErrorFromScope(error)))
 }
 
-// Only raw scopes are used: mixing these pops with Rust ErrorScopeGuards
-// would corrupt wgpu's scope-depth bookkeeping. allSettled attaches rejection
-// handlers immediately, including when the Rust owner is disposed afterward.
 #[wasm_bindgen(inline_js = r#"
 export function genet_begin_frame_scopes(device) {
   const token = {device, pushed: [], closed:false};
@@ -166,8 +153,6 @@ extern "C" {
     #[wasm_bindgen(catch)] fn genet_seal_frame_scopes(token: &JsValue) -> Result<js_sys::Promise, JsValue>;
 }
 
-/// Acquired before any changed-source staging, shadow construction or raster.
-/// One synchronous submission closure covers the actual whole host frame.
 #[must_use]
 pub struct BrowserFrameSubmission {
     lease: Option<Lease>,
@@ -181,12 +166,9 @@ pub enum BrowserFrameStartError {
     Refused(RasterizeFailure),
 }
 
-/// Available only in the owner's synchronous closure. Checked legacy APIs
-/// refuse while occupied, including unrelated reentrant host calls.
 pub struct BrowserFrameCommands<'a> {
     core: &'a RenderCore,
     lease: &'a Lease,
-    // Borrowed only by the synchronous closure. Never retained across await.
     first_error: &'a RefCell<Option<RasterizeFailure>>,
     #[cfg(feature = "browser-surface-readback-diagnostics")]
     capture_context:crate::browser_surface_readback::SurfaceCaptureContext,
@@ -200,8 +182,6 @@ impl BrowserFrameCommands<'_> {
     }
     #[cfg(feature = "browser-surface-readback-diagnostics")]
     pub(crate) fn matches_core(&self, core:&RenderCore) -> bool { std::ptr::eq(self.core,core) }
-    /// A typed capture result is distinct from the renderer/frame outcome.
-    /// The exact enclosing phase2 still qualifies copy scopes/queue/FIFO.
     #[cfg(feature = "browser-surface-readback-diagnostics")]
     pub fn start_acquired_surface_readback(
         &self, frame:&wgpu::SurfaceTexture,configuration:&crate::SurfaceCaptureConfiguration,
@@ -209,15 +189,11 @@ impl BrowserFrameCommands<'_> {
     ) -> Result<crate::PendingSurfaceReadback,crate::SurfaceReadbackFailure> {
         crate::PendingSurfaceReadback::start(self.capture_context.clone(),frame,configuration,budget)
     }
-    /// Original frame loss/deadline admission, including immediately before present.
     pub fn check_current(&self) -> Result<(),RasterizeFailure> { self.observe(self.lease.check().map(|_| ())) }
     pub fn generation(&self) -> u64 { self.core.generation() }
     pub fn device(&self) -> &wgpu::Device { self.core.device() }
     pub fn queue(&self) -> &wgpu::Queue { self.core.queue() }
     pub fn renderer(&self) -> &netrender::Renderer { &self.core.renderer }
-    /// Compose inside this actual owner's synchronous scoped submission.
-    /// GPU scope and queue outcomes are collected by the enclosing pending
-    /// frame; a synchronous Ok does not prove completion or presentation.
     pub fn compose_external_texture(
         &self, source: &wgpu::TextureView, target: &wgpu::TextureView,
         format: wgpu::TextureFormat, width: u32, height: u32,
@@ -304,7 +280,6 @@ impl BrowserFrameSubmission {
     pub fn frame_identity(&self) -> Option<crate::SurfaceCaptureFrameIdentity> {
         self.lease.as_ref().map(|lease|lease.capture_identity.clone())
     }
-    /// No callback, borrow or error scope escapes across an await.
     pub fn submit<T>(&mut self, submit: impl FnOnce(&BrowserFrameCommands<'_>) -> Result<T, RasterizeFailure>) -> Result<T, RasterizeFailure> {
         let lease = self.lease.as_ref().expect("frame already sealed");
         if self.scopes.is_some() { return Err(unavailable("frame submission is single-use")); }
@@ -353,7 +328,6 @@ impl Drop for BrowserFrameSubmission {
     }
 }
 
-/// Poll on browser turns, including while hidden. Accepted construction is private.
 #[must_use]
 pub struct PendingBrowserFrame {
     lease: Option<Lease>,
@@ -364,9 +338,6 @@ pub struct PendingBrowserFrame {
     diagnostics:Option<crate::BrowserFrameQualityObservation>,
 }
 impl PendingBrowserFrame {
-    /// Yield to browser turns while the submitted GPU work and Classic quality
-    /// ledger settle. `poll` enforces the original five-second deadline and
-    /// gives device loss priority over timeout.
     pub async fn wait(mut self) -> Result<AcceptedBrowserFrame, RasterizeFailure> {
         loop {
             if let Some(result) = self.poll() { return result; }
@@ -424,8 +395,6 @@ impl PendingBrowserFrame {
                 }
             }
         }
-        // Provider FIFO is bounded at 256. Each error consumes one failed
-        // frame; do not return it while later counters remain unattributed.
         let mut zero = false;
         for _ in 0..=256 {
             match core.renderer.poll_vello_curve_quality() {
@@ -460,8 +429,6 @@ impl Drop for PendingBrowserFrame {
     }
 }
 fn retire(mut pending: PendingBrowserFrame) {
-    // Bounded cleanup owns only a weak Core and monitor admission. Disposal
-    // never keeps the host/old renderer alive; loss cancels admission eagerly.
     wasm_bindgen_futures::spawn_local(async move {
         loop {
             if let Some(result) = pending.poll() { drop(result); break }
@@ -470,7 +437,6 @@ fn retire(mut pending: PendingBrowserFrame) {
     });
 }
 
-/// Hold attribution through publication and the final surface handoff.
 #[must_use]
 pub struct AcceptedBrowserFrame {
     lease:Option<Lease>,
@@ -484,8 +450,6 @@ impl AcceptedBrowserFrame {
     pub fn frame_identity(&self) -> Option<crate::SurfaceCaptureFrameIdentity> {
         self.lease.as_ref().map(|lease|lease.capture_identity.clone())
     }
-    /// Detach only a copy belonging to this exact accepted frame, retaining
-    /// original deadline/loss checks without holding renderer attribution.
     #[cfg(feature = "browser-surface-readback-diagnostics")]
     pub fn accept_surface_readback(
         &self, pending:&mut Option<crate::PendingSurfaceReadback>,
@@ -496,12 +460,6 @@ impl AcceptedBrowserFrame {
             .check_accept(&core,&lease.capture_identity,lease.generation,lease.quality_phase)?;
         Ok(crate::AcceptedSurfaceReadback::new(pending.take().expect("validated pending capture")))
     }
-    /// Continue under the same actual Core owner after the first group was
-    /// qualified. The original admission, cancellation and five-second
-    /// deadline remain in force; no gate is reacquired or deadline restarted.
-    /// The next submit/seal/poll uses the existing scope, queue and quality
-    /// FIFO machinery. Host publication must await that next acceptance.
-    /// This does not establish visible rollback or physical display completion.
     pub fn into_continuation(mut self) -> Result<BrowserFrameSubmission, RasterizeFailure> {
         self.check_current()?;
         #[cfg(feature = "browser-surface-readback-diagnostics")]
@@ -525,10 +483,6 @@ impl AcceptedBrowserFrame {
         let core = self.lease.as_ref().expect("accepted frame collected").check()?;
         core.renderer.promote_external_images(moves).map_err(|error| unavailable(&format!("image publication refused: {error:?}")))
     }
-    /// Legacy synchronous, unscoped composition. Ok reports submission and
-    /// loss checks, not GPU scope or queue completion. Qualified final-target
-    /// work must use into_continuation and BrowserFrameCommands composition,
-    /// then seal and poll that continuation before host publication.
     pub fn compose_external_texture(
         &self, source:&wgpu::TextureView, target:&wgpu::TextureView,
         format:wgpu::TextureFormat, width:u32, height:u32,

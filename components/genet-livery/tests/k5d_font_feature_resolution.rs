@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use genet_livery::{Device, LiveryDocument, StyleSet};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
@@ -68,10 +62,6 @@ fn segoe_ui_symbol_bytes() -> Vec<u8> {
     .expect("Windows Segoe UI Symbol is the controlled authored secondary face")
 }
 
-/// T0 receipt: an all-Common item reaches Parley with Latin as its effective
-/// fallback script. Lato is an authored primary known to omit U+25BE, while
-/// its Latin control is covered. The Windows-only secondary is loaded as an
-/// authored `@font-face`, so the positive route does not rely on system fallback.
 #[cfg(windows)]
 #[test]
 fn common_script_fallback_diagnostic_records_effective_script_and_selected_faces() {
@@ -238,8 +228,6 @@ fn common_script_fallback_diagnostic_records_effective_script_and_selected_faces
     );
 }
 
-/// Windows T1 regression: one item rebuilds fallback state for each
-/// primary-missing cluster, so a prior Common symbol cannot supply the next.
 #[cfg(windows)]
 #[test]
 fn common_symbols_use_their_own_system_fallback_queries() {

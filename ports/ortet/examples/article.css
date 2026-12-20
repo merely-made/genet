@@ -1,7 +1,3 @@
-/* Fixture stylesheet for ports/ortet. Deliberately plain: this exists to
-   prove the linked-stylesheet fetch and the cascade reached layout, not to
-   look like anything. */
-
 body {
   margin: 0;
   padding: 32px 40px 48px;

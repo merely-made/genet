@@ -1,11 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The back half of a hop: record response-derived state (cookies, HSTS,
-//! Alt-Svc), then produce the terminal [`Response`] (tainting/filtering, body
-//! decode, SRI, and the cache tee).
-
 use std::time::SystemTime;
 
 use bytes::BytesMut;
@@ -24,8 +16,6 @@ use crate::transport::RawResponse;
 use super::cache_phase::{CachingBody, over_cache_size_cap, strip_body_encoding_headers};
 use super::util::header_val;
 
-/// Record the response-derived state a hop leaves behind: Set-Cookie (only when
-/// the hop uses credentials), HSTS (https only), and Alt-Svc advertisements.
 pub(super) fn record_response_metadata(
     cx: &FetchContext,
     current_url: &Url,
@@ -33,8 +23,6 @@ pub(super) fn record_response_metadata(
     cross_site_iframe: bool,
     raw_headers: &[(String, String)],
 ) {
-    // Record any Set-Cookie headers against the URL that produced them — only
-    // when this hop uses credentials (an `omit` fetch stores nothing).
     if use_credentials {
         for (name, value) in raw_headers {
             if name.eq_ignore_ascii_case("set-cookie")
@@ -45,7 +33,6 @@ pub(super) fn record_response_metadata(
         }
     }
 
-    // Record HSTS policy — only honored when delivered over https.
     if current_url.scheme() == "https" {
         if let Some(sts) = header_val(raw_headers, "strict-transport-security") {
             if let Some((max_age, include_subdomains)) = hsts::parse_sts(sts) {
@@ -56,7 +43,6 @@ pub(super) fn record_response_metadata(
         }
     }
 
-    // Record Alt-Svc advertisements so future requests to this origin use h3.
     if let Some(host) = current_url.host_str() {
         if let Some(value) = header_val(raw_headers, "alt-svc") {
             match altsvc::parse_alt_svc(value) {
@@ -68,9 +54,6 @@ pub(super) fn record_response_metadata(
     }
 }
 
-/// Terminal hop handling: tainting/filtering, then decode the transport-agnostic
-/// body. A cacheable GET 200 streams straight through while teeing into the cache;
-/// an enforced integrity check buffers and verifies the whole body first.
 pub(super) async fn finalize_response(
     request: &Request,
     cx: &FetchContext,
@@ -94,11 +77,7 @@ pub(super) async fn finalize_response(
         cors::Taint::Opaque => ResponseType::Opaque,
         cors::Taint::Blocked => return Response::network_error(),
     };
-    // An opaque (cross-origin no-cors) response is filtered: status 0, no
-    // headers, never cached. The body is the internal response's, kept for
-    // user-agent consumers (an image decode); script exposure drops it.
     if matches!(response_type, ResponseType::Opaque) {
-        // An opaque body can't be read, so an enforced integrity check fails.
         if genet_sri::is_enforced(&request.integrity) {
             return Response::network_error();
         }
@@ -117,9 +96,6 @@ pub(super) async fn finalize_response(
     };
     let body = decode_stream(content_encoding.as_deref(), raw.body);
 
-    // Subresource Integrity: buffer the body and verify it against the metadata; a
-    // mismatch is a network error. (Bypasses the streaming/cache paths — an
-    // integrity request needs the whole body anyway.)
     if genet_sri::is_enforced(&request.integrity) {
         let mut body = ResponseBody::new(body);
         let mut bytes = BytesMut::new();
@@ -147,11 +123,6 @@ pub(super) async fn finalize_response(
         };
     }
 
-    // Cacheable GET 200 → stream the body straight through, teeing it into the
-    // cache as it is read. The response resolves at its headers (no buffering up
-    // front, so a slow or never-read body cannot stall it); the entry is stored
-    // only once the body is read to completion. A declared length above the cap
-    // bypasses teeing; the tee also checks decoded bytes as they arrive.
     if let Some(key) = cache_key {
         if cache::is_cacheable(status, &headers) && !over_cache_size_cap(cx, &headers) {
             let mut stored_headers = headers;
@@ -178,7 +149,6 @@ pub(super) async fn finalize_response(
         }
     }
 
-    // Non-cacheable: stream straight through.
     Response {
         status,
         headers,

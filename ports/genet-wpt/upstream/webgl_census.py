@@ -1,19 +1,3 @@
-# SPDX-License-Identifier: MPL-2.0
-"""Drive/resume the production-host Genet WebGL census over wpt serve.
-
-Build: cargo test --release -p genet-wpt --features webgl-tests --no-run
-       cargo build --release -p genet-worker
-
-Prepare once, run the displayed wpt serve command, then use the same origin for
-both engines (run) and the two headed references (webgl_reference.mjs).
-Use a distinct output directory for incompatible build or selection changes.
-With run --diagnose, each invocation replays in a new diagnostics/ directory
-under --out, with the same deadlines. Read progress-*.ndjson alongside
-cpu-*.ndjson by PID, attempt and page. CPU is process-wide, not GPU time;
-compare progress.dispatch_us and in_flight_ms to the monotonic elapsed_ms.
-Discard a torn final sidecar line after a kill. Neither stream is scored.
-"""
-
 import argparse
 from collections import Counter
 import json
@@ -28,13 +12,28 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 from webgl_manifest import SUITE_ROOT, file_digest, manifest, write_fixed
 
+CLI_DESCRIPTION = """Drive/resume the production-host Genet WebGL census over wpt serve.
+
+Build: cargo test --release -p genet-wpt --features webgl-tests --no-run
+       cargo build --release -p genet-worker
+
+Prepare once, run the displayed wpt serve command, then use the same origin for
+both engines (run) and the two headed references (webgl_reference.mjs).
+Use a distinct output directory for incompatible build or selection changes.
+With run --diagnose, each invocation replays in a new diagnostics/ directory
+under --out, with the same deadlines. Read progress-*.ndjson alongside
+cpu-*.ndjson by PID, attempt and page. CPU is process-wide, not GPU time;
+compare progress.dispatch_us and in_flight_ms to the monotonic elapsed_ms.
+Discard a torn final sidecar line after a kill. Neither stream is scored.
+"""
+
 TEST = "webgl_census::webgl_conformance_census"
 ATTEMPT = "GENET_WEBGL_DIAGNOSTIC_ATTEMPT"
-SAMPLE_LIMIT = 256 * 1024  # bytes per sidecar per page
+SAMPLE_LIMIT = 256 * 1024
 
 
 def cli():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--out", type=Path, required=True)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("prepare", help="write the case manifest and wpt serve alias file")
@@ -108,7 +107,6 @@ def read_journal(path, offset=0):
             try:
                 record = json.loads(line)
             except (json.JSONDecodeError, UnicodeDecodeError):
-                # A killed worker can leave a torn final line.
                 continue
             if "start" in record:
                 pending = record["profile"], record["start"]
@@ -127,36 +125,31 @@ def resume_line(path):
 
 
 def process_cpu_ms(pid):
-    """Cumulative child user + kernel time, independent of JS or GL progress."""
     if os.name == "nt":
         import ctypes
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.OpenProcess.restype = ctypes.c_void_p
-        handle = ctypes.c_void_p(kernel.OpenProcess(0x1000, 0, pid))  # QUERY_LIMITED_INFORMATION
+        handle = ctypes.c_void_p(kernel.OpenProcess(0x1000, 0, pid))
         if not handle:
             raise ctypes.WinError(ctypes.get_last_error())
         try:
             times = [ctypes.c_uint64() for _ in range(4)]
             if not kernel.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
                 raise ctypes.WinError(ctypes.get_last_error())
-            return (times[2].value + times[3].value) // 10_000  # FILETIME ticks
+            return (times[2].value + times[3].value) // 10_000
         finally:
             kernel.CloseHandle(handle)
-    # Strip the (possibly parenthesized) executable name. Fields 14 and 15
-    # are user/system ticks, counting from field 3 after that prefix.
     stat = Path(f"/proc/{pid}/stat").read_bytes().rsplit(b") ", 1)[1].split()
     return (int(stat[11]) + int(stat[12])) * 1000 // os.sysconf("SC_CLK_TCK")
 
 
 def sample_worker(pid, engine, attempt, journal, offset, stop):
-    """Read-only observer. Never wait on the worker or send it a request."""
     pending = sink = None
     page = -1
     try:
         while not stop.wait(0.5):
             if not journal.exists():
                 continue
-            # Do not consume partial records or a previous worker's results.
             with journal.open("rb") as source:
                 source.seek(offset)
                 for line in source:
@@ -195,8 +188,6 @@ def sample_worker(pid, engine, attempt, journal, offset, stop):
 
 
 def crash_outcome(code, log, offset):
-    # STATUS_NO_MEMORY or STATUS_COMMITMENT_LIMIT, or Rust's host allocator
-    # abort in this child's stderr. A SIGKILL alone does not prove OOM.
     if os.name == "nt" and code in (0xC0000017, 0xC000012D):
         return "host-oom"
     with log.open("rb") as source:
@@ -305,7 +296,7 @@ def census(args, corpus):
 
     if helper:
         env["GENET_WORKER_HELPER"] = str(helper)
-    env.pop(ATTEMPT, None)  # scored runs never inherit instrumentation
+    env.pop(ATTEMPT, None)
 
     done, _ = read_journal(journal)
     remaining = [case for case in cases if key(case) not in done]
@@ -377,9 +368,6 @@ def reference_classification(chromium, firefox):
 
 ABSENT_EXTENSION = re.compile(r"No ((?:ANGLE|EXT|KHR|NV|OES|OVR|WEBGL)_[A-Za-z0-9_]+) support -- this is legal\.?$")
 
-# The frozen reporter retained only the last assertion (usually the JS-test
-# epilogue). In this pinned WebGL 1 fixture only the no-ANGLE branch passes with
-# exactly five Khronos assertions and reaches that epilogue.
 ANGLE_ABSENT = ("1", "conformance/extensions/angle-instanced-arrays.html")
 EXTENSION_CATALOG = "conformance/extensions/get-extension.html"
 AUDITED_IMPORT = "eeeb0204fc382851ac984a348f920e0d99927abb"
@@ -402,7 +390,6 @@ def pass_coverage(target, report, chromium, import_commit):
         return "extension-catalog-empty", []
     if ref_verdict(chromium) == "pass" and report["pass"] < chromium["pass"]:
         if import_commit == AUDITED_IMPORT and target[1] == EXTENSION_CATALOG:
-            # Its entire assertion body iterates the advertised extension list.
             return "extension-catalog-shortfall", []
         return "shorter-assertion-count", []
     return "all-pass", []

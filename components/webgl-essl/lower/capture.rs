@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Reuse the linked vertex program as an ordinary function, with the
-//! pre-rasterization ESSL values represented as typed inputs and outputs.
-
 use std::collections::HashSet;
 
 use naga::{
@@ -50,7 +43,6 @@ pub(super) struct CaptureOutput {
     pub(super) name: String,
     pub(super) kind: TypeKind,
     pub(super) size: u32,
-    /// The ordinary function returns one field per array element and matrix column.
     pub(super) return_members: Vec<u32>,
     pub(super) word_count: u32,
 }
@@ -451,8 +443,6 @@ mod tests {
             ]
         );
 
-        // Use only constant arguments in this test wrapper; the production
-        // dispatch may choose a storage ABI independently from the vertex body.
         let vertex = &body.module.functions[body.vertex];
         assert!(vertex.arguments.iter().all(|arg| arg.binding.is_none()));
         let components = vertex

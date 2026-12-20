@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Source custody for Ortet's local-file authoring. The engine works with file
-//! keys and revisions; only this owner opens or replaces a path.
-
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
@@ -77,8 +68,6 @@ pub struct LocalSourceOwner {
     files: BTreeMap<SourceFileKey, File>,
 }
 
-/// One frozen file revision. Staging it elsewhere does not prevent subsequent
-/// edits to the owner's working buffer.
 pub struct SaveSnapshot {
     file: SourceFileKey,
     path: PathBuf,
@@ -99,8 +88,6 @@ pub struct SaveAcknowledgement {
 }
 
 impl LocalSourceOwner {
-    /// Open a regular local file. Two paths resolving to the same path in the
-    /// file system share its working buffer and revisions.
     pub fn open(&mut self, path: &Path) -> Result<SourceFileKey, LocalSourceError> {
         let path = path.canonicalize()?;
         if let Some((file, _)) = self.files.iter().find(|(_, entry)| entry.path == path) {
@@ -151,7 +138,6 @@ impl LocalSourceOwner {
         Some(file.working.bytes != file.durable.bytes)
     }
 
-    /// Adopt a validated working buffer, refusing edits against a stale buffer.
     pub fn edit(
         &mut self,
         file: SourceFileKey,
@@ -195,13 +181,6 @@ impl LocalSourceOwner {
         })
     }
 
-    /// Compare the frozen revision with the current owner and disk state, then
-    /// publish one staged file and acknowledge only that revision. Failed
-    /// writes leave the working buffer and durable revision unchanged.
-    ///
-    /// The rename is atomic on the destination volume. An unrelated process can
-    /// still change the file between the comparison and rename, or afterwards;
-    /// this is not a filesystem compare-and-swap.
     pub fn commit(&mut self, staged: StagedSave) -> Result<SaveAcknowledgement, LocalSourceError> {
         let StagedSave {
             snapshot,
@@ -253,10 +232,6 @@ fn ensure_revision(
 }
 
 impl SaveSnapshot {
-    /// Sync replacement bytes into a temporary file beside the destination.
-    /// An uncommitted stage is removed on drop. A byte-identical snapshot
-    /// creates no temporary file. Directory-entry survival on power loss is
-    /// not guaranteed by this portable replace protocol.
     pub fn stage(self) -> Result<StagedSave, LocalSourceError> {
         let replacement = if self.original.bytes == self.candidate.bytes {
             None

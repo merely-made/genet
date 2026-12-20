@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::sync::Arc;
 
 use genet_documents::{NestedScrollPaint, RootScrollPaint};
@@ -23,8 +20,6 @@ use genet_render_host::webgl::{WebGlHost, WebGlImages};
 #[cfg(feature = "scripted")]
 pub(super) type WebGlSlot = Arc<std::sync::Mutex<Option<WebGlHost>>>;
 
-/// The device-backed script graphics a document gets: WebGL always, GPU
-/// 2D canvases when configured.
 #[cfg(feature = "scripted")]
 #[derive(Clone)]
 pub(super) struct GraphicsSlots {
@@ -37,7 +32,6 @@ struct ViewportTarget {
     view: wgpu::TextureView,
 }
 
-/// Owns the window's same-device render target and swapchain attachment.
 pub(super) struct Presenter {
     #[cfg(feature = "scripted")]
     restore_webgl: bool,
@@ -105,7 +99,6 @@ impl Presenter {
             self.detach_surface();
             #[cfg(feature = "scripted")]
             {
-                // GPU canvases report loss to script on its next pump.
                 self.canvas2d.lose();
                 let old = self.webgl.lock().expect("Ortet WebGL slot").take();
                 if let Some(old) = old {
@@ -119,7 +112,6 @@ impl Presenter {
             status = self.recovery.recover();
             #[cfg(feature = "scripted")]
             if self.restore_webgl && matches!(status, RecoveryStatus::Ready { .. }) {
-                // Deliver restoration on a later shell task than the loss event.
                 window.request_redraw();
                 return Ok(false);
             }
@@ -128,7 +120,7 @@ impl Presenter {
             RecoveryStatus::Ready { .. } => {
                 if self.surface.is_none() {
                     let Ok(core) = self.recovery.current() else {
-                        return Ok(false); // The subscription wakes on a new loss.
+                        return Ok(false);
                     };
                     let surface = SurfaceHost::from_shared_core(
                         Arc::clone(window),
@@ -291,8 +283,6 @@ impl Presenter {
         }
     }
 
-    /// Stage the frame's external textures: WebGL drawing buffers and GPU
-    /// 2D canvases, whose recorded batches draw here (R11).
     #[cfg(feature = "scripted")]
     pub(super) fn stage_webgl(
         &mut self,

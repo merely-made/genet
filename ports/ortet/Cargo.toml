@@ -12,15 +12,10 @@ description = "The raw Genet host: one window, one document, no chrome — the r
 
 [features]
 default = []
-# O5a is opt-in so the default Ortet target keeps the script-free dependency
-# cone. These only select existing genet-documents lanes; O5b scheduling and
-# host integration remain separate work.
 scripted = ["dep:webdriver", "dep:serde_json", "dep:uuid", "dep:base64", "genet-documents/scripted", "genet-presenter/native-webgl", "genet-presenter/native-canvas2d", "dep:genet-scripted", "dep:genet-bole", "genet-bole/wasm", "dep:genet-runtime", "dep:genet-webrtc"]
 scripted-nova = ["scripted", "dep:genet-vano", "genet-vano/wasm"]
-# Browser-only real-device lease probe; never exposed in ordinary artifacts.
 browser-frame-fixture = []
 browser-fetch-fixture = []
-# Main-thread headed device-recovery test, including AppKit's event loop.
 native-recovery-fixture = ["scripted"]
 
 [[test]]
@@ -41,17 +36,10 @@ path = "src/main.rs"
 bench = false
 
 [dependencies]
-# The session contracts ortet drives: SessionEngine, DocumentSession, the
-# neutral input vocabulary.
 document-session-api = { workspace = true, features = ["accesskit"] }
-# ResourceFetcher / ResourceResponse and host-owned href resolution.
 genet-host-api = { workspace = true }
-# The Livery lane as a session engine. Ortet needs the engine half only; no
-# reader lane, no smolweb, no controller.
 genet-documents = { workspace = true, features = ["livery", "image-decode"] }
 genet-document-resources = { workspace = true }
-# The target-neutral present core. Native and web hosts own their distinct
-# target/input adapters below.
 genet-presenter = { workspace = true }
 netrender = { workspace = true, features = ["classic-vello"] }
 
@@ -63,19 +51,14 @@ serde_json = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
 accesskit = { workspace = true }
-# Native O5a selection is feature-gated so the default target stays
-# script-free. The shell still defaults to the Livery route.
 genet-bole = { path = "../../components/script-engine-boa", optional = true }
 genet-vano = { path = "../../components/script-engine-nova", optional = true }
 genet-winit = { path = "../../components/genet-winit-host" }
-# http(s) for the fallback fetch lane, over netfetcher's default transport on a
-# background tokio runtime this host owns. Local addresses never reach it.
 netfetcher = { path = "../../components/netfetcher" }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time"] }
 url = { workspace = true }
 winit = { workspace = true }
 wgpu = { workspace = true }
-# The receipt artifact. `png` alone: ortet writes RGBA8 and reads nothing.
 png = "0.18"
 genet-runtime = { path = "../../components/script-runtime-api", optional = true }
 genet-scripted = { path = "../../components/genet-scripted", optional = true }

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Bounded one-shot client, including browsers that multicast their replies.
 use super::*;
 use hickory_proto::op::{Message, MessageType, OpCode, Query as Question, ResponseCode};
 use hickory_proto::rr::{DNSClass, Name, RData, RecordType};
@@ -12,20 +10,13 @@ mod receive;
 #[cfg(test)]
 mod tests;
 
-/// Aggregate host diagnostics, containing no names, addresses or packet data.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MdnsDiagnostics {
-    /// Requests that reached their deadline.
     pub timeouts: usize,
-    /// Requests terminated by a socket error.
     pub io_errors: usize,
-    /// Requests terminated by an invalid or ambiguous answer.
     pub invalid_answers: usize,
-    /// Datagrams received on the multicast membership socket.
     pub multicast_received: usize,
-    /// Datagrams refused by source port or subnet validation.
     pub source_refusals: usize,
-    /// Source-valid datagrams without an acceptable answer for this request.
     pub message_refusals: usize,
 }
 #[derive(Default)]
@@ -58,22 +49,15 @@ impl Counters {
     }
 }
 
-/// Selected local-link placement and bounded one-shot query policy.
 #[derive(Clone, Copy, Debug)]
 pub struct MdnsConfig {
-    /// Concrete IPv4 interface; never a wildcard or automatic route choice.
     pub interface: Ipv4Addr,
-    /// Actual on-link prefix length, used to validate unicast response sources.
     pub prefix_len: u8,
-    /// Overall lifetime of a request, bounded further by the caller's deadline.
     pub timeout: Duration,
-    /// Retry spacing; at least one second to bound multicast traffic.
     pub retry_interval: Duration,
-    /// Maximum transmitted queries per request.
     pub max_attempts: u8,
 }
 impl MdnsConfig {
-    /// Build explicit placement; validation occurs when enabling the resolver.
     pub fn new(interface: Ipv4Addr, prefix_len: u8) -> Self {
         Self {
             interface,
@@ -83,10 +67,6 @@ impl MdnsConfig {
             max_attempts: 3,
         }
     }
-    /// Read the selected interface's on-link prefix, without querying DNS.
-    ///
-    /// # Errors
-    /// Returns `Unavailable` if the interface/prefix cannot be determined.
     pub fn for_interface(interface: Ipv4Addr) -> Result<Self, ResolveError> {
         Ok(Self::new(interface, link::prefix(interface)?))
     }
@@ -173,9 +153,6 @@ impl Query {
         {
             return Err(ResolveError::Io);
         }
-        // Some browser responders multicast even replies to an ephemeral-port
-        // query. This receive-only membership lives exactly as long as this
-        // request; it never advertises, sends from 5353 or caches other names.
         let multicast = receive::Receiver::new(config.interface).map_err(|_| ResolveError::Io)?;
         Ok(Self {
             socket: Some(socket.into()),
@@ -227,8 +204,6 @@ impl Query {
             return Ok(None);
         };
         let identity = if multicast && count(4) == 0 {
-            // Chromium uses zero; Firefox echoes the request ID even on its
-            // multicast, questionless replies. Other transaction IDs fail.
             message.metadata.id == 0 || message.metadata.id == self.request.metadata.id
         } else {
             message.metadata.id == self.request.metadata.id

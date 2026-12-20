@@ -1,29 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! WebGL validator layer above the typecheck pass.
-//!
-//! Where [`crate::check`] enforces ESSL semantic rules, this module
-//! enforces the *WebGL* delta: spec restrictions that make valid ESSL
-//! invalid WebGL ESSL, plus the diagnostic shape WebGL implementations
-//! return through `getShaderInfoLog`.
-//!
-//! Borrowed from ANGLE's `ParseContext` + `CallDAG` + `Diagnostics`
-//! (cargo registry path
-//! `mozangle-0.5.5/gfx/angle/checkout/src/compiler/translator/`). Lifted:
-//!
-//! * The `CallDAG` pattern (build a call graph, fail with a
-//!   "recursion" verdict if it is not a DAG).
-//! * `Diagnostics`'s severity-aware aggregation with separate error /
-//!   warning counts, rendered to a single info-log string.
-//! * The `ERROR: 0:<line>: <message>` line shape implementations use
-//!   for `getShaderInfoLog`.
-//!
-//! Not lifted: ANGLE's pool allocator, `TInfoSinkBase`, the C++
-//! preprocessor split. Those are translator implementation details,
-//! not protocol.
-
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -38,11 +12,6 @@ use crate::ast::{
     PrecisionDecl, Stmt, TranslationUnit, TypeKind, UnaryOp,
 };
 
-/// Slot count for a single declaration of the given type, with no
-/// inter-decl packing. Conservative: scalars and vec_n cost one vec4
-/// slot each, matrices cost their column count, samplers and void
-/// don't count toward vector limits. R13 sums this over all decls in
-/// each storage class.
 fn slot_count_for(ty: TypeKind) -> u32 {
     match ty {
         TypeKind::Bool | TypeKind::Int | TypeKind::Uint | TypeKind::Float => 1,
@@ -63,16 +32,12 @@ fn slot_count_for(ty: TypeKind) -> u32 {
 use crate::span::{Span, line_column};
 use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};
 
-/// Which pipeline stage this shader source is compiled against.
-/// Required because several spec rules (discard, gl_Position write,
-/// gl_FragColor write) gate differently per stage.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum ShaderStage {
     Vertex,
     Fragment,
 }
 
-/// Hardware-backed limits for the two ESSL location-qualified interfaces.
 #[derive(Debug, Clone, Copy)]
 pub struct StageLocationLimits {
     pub vertex_attributes: u32,
@@ -91,7 +56,6 @@ impl Default for StageLocationLimits {
 impl StageLocationLimits {
     pub(crate) fn max_draw_buffers(self, version: u32) -> i32 {
         if version == 100 {
-            // The legacy language only exposes gl_FragData[0].
             1
         } else {
             i32::try_from(self.fragment_outputs).unwrap_or(i32::MAX)
@@ -99,7 +63,6 @@ impl StageLocationLimits {
     }
 }
 
-/// Effective per-stage capacity for uniforms outside named blocks.
 #[derive(Debug, Clone, Copy)]
 pub struct UniformVectorLimits {
     pub vertex: u32,
@@ -129,25 +92,11 @@ impl UniformVectorLimits {
     }
 }
 
-/// Run the validator over a parsed translation unit, producing the
-/// diagnostic shape WebGL implementations return through
-/// `getShaderInfoLog`.
-///
-/// `source` is the original ESSL text the translation unit was parsed
-/// from; it is consulted only to resolve diagnostic spans into 1-based
-/// line numbers for the `ERROR: 0:<line>: ...` info-log shape. Passing
-/// an empty string is valid and produces lines with `0:0:` line markers
-/// (the previous behavior before this seam was widened).
-///
-/// Internally calls [`crate::check::check`] to get per-span type
-/// annotations; rules R9 / R10 use them to gate switch-discriminant
-/// and case-value typing.
 pub fn validate(tu: &TranslationUnit, source: &str, stage: ShaderStage) -> ValidationResult {
     let check_result = crate::check::check_in_stage(tu, stage);
     validate_with_types(tu, source, stage, &check_result)
 }
 
-/// Validate using the type facts retained by the compiler's check phase.
 pub(crate) fn validate_with_types(
     tu: &TranslationUnit,
     source: &str,
@@ -184,8 +133,6 @@ pub(crate) fn validate_with_limits(
 pub struct ValidationResult {
     pub errors: Vec<WebGlDiagnostic>,
     pub warnings: Vec<WebGlDiagnostic>,
-    /// `getShaderInfoLog`-shaped text. Empty when there are no errors
-    /// or warnings.
     pub info_log: String,
 }
 
@@ -213,28 +160,17 @@ pub enum Severity {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum WebGlDiagnosticKind {
-    /// User function is part of a recursive cycle. ESSL 1.00 §6.1
-    /// "Recursion is not allowed."
     Recursion {
         cycle: Vec<String>,
     },
-    /// `discard` used outside a fragment shader. ESSL 1.00 §6.4
-    /// reserves discard for fragment shaders.
     DiscardOutsideFragment {
         function: String,
     },
-    /// No `main` function defined; every shader must have one.
     MainNotDefined,
-    /// `main` is defined but with the wrong signature; spec mandates
-    /// `void main()` (or `void main(void)`).
     MainBadSignature {
         return_ty: TypeKind,
         param_count: usize,
     },
-    /// `for` loop does not match the Appendix A restricted form
-    /// (ESSL 1.00 Appendix A §4): a counter-style loop with
-    /// integer / float init, comparison cond against a constant, and
-    /// loop-var increment / decrement step.
     ForLoopAppendixA {
         what: &'static str,
     },
@@ -242,96 +178,57 @@ pub enum WebGlDiagnosticKind {
         syntax: &'static str,
     },
     MixedLegacyFragmentOutputs,
-    /// User declaration of an identifier reserved for the
-    /// implementation. Names beginning with `gl_`, `webgl_`,
-    /// `_webgl_`, or containing `__` are reserved (ESSL 1.00 §3.7).
     ReservedIdentifier {
         name: String,
         reason: &'static str,
     },
-    /// Expression has more operations than the per-expression work bound.
     ExpressionTooComplex {
         count: usize,
         limit: usize,
     },
-    /// Call chain reachable from a user function exceeds the call
-    /// stack depth cap. Mirrors ANGLE's `limitCallStackDepth` flag.
     CallStackTooDeep {
         depth: usize,
         limit: usize,
     },
-    /// Fragment-stage declaration of a float-family type with no
-    /// precision qualifier and no preceding `precision <q> float;`
-    /// default. ESSL 1.00 §4.5.3: "The fragment language has no
-    /// default precision qualifier for floating point types."
     PrecisionMissingForFloat {
         name: String,
         ty: TypeKind,
     },
-    /// `switch` discriminant did not resolve to an integer type
-    /// (ESSL 3.00 §6.5: "The init-expression must be of type int").
     SwitchDiscriminantNotInt {
         actual: TypeKind,
     },
-    /// `case <value>:` label's value is not a literal integer
-    /// constant (ESSL 3.00 §6.5: case labels must be integer
-    /// constant expressions). The first-pass implementation only
-    /// accepts literal `IntLit`s; full constant-folding is queued.
     CaseValueNotIntegerConstant,
-    /// Two `case` labels inside the same switch share the same
-    /// integer value.
     DuplicateCaseValue {
         value: i64,
     },
-    /// `arr[<expr>]` where `<expr>` is neither a literal integer
-    /// constant nor an active loop induction variable. ESSL 1.00
-    /// Appendix A restricts WebGL 1 array indexing to constant-
-    /// index-expressions. ESSL 3.00 relaxes this; the rule is
-    /// gated to ESSL 1.00 source.
     IndirectArrayIndex,
     Essl300IntegerOperator,
     NonConstantTexelOffset,
-    /// `const T x;` declared without an initializer.
-    /// ESSL §4.3 requires `const` to have an init.
     ConstWithoutInit {
         name: String,
     },
-    /// `const T x = <expr>;` where `<expr>` is not a constant
-    /// expression per the first-pass acceptance set (literal +
-    /// recursive unary/binary on constants).
     ConstInitNotConstant {
         name: String,
     },
-    /// Assignment whose LHS targets a constant or a read-only input parameter.
     ConstAssignment {
         name: String,
     },
-    /// A non-void user function's body does not end with a
-    /// `return <expr>;`. ESSL §6.4: every path through a non-void
-    /// function must return a value.
     MissingReturnInNonVoidFunction {
         name: String,
     },
-    /// `return <expr>;` whose expression type does not match the
-    /// declared return type. ESSL §6.1 forbids implicit conversions.
     ReturnTypeMismatch {
         expected: TypeKind,
         actual: TypeKind,
     },
-    /// Two user function definitions share the same name AND the
-    /// same parameter types. ESSL §6.1.1.
     FunctionRedefinition {
         name: String,
     },
-    /// `attribute T x;` declared in a fragment shader. ESSL §4.3.3
-    /// restricts `attribute` to the vertex stage.
     AttributeInFragmentShader {
         name: String,
     },
     StageLocation {
         message: String,
     },
-    /// Attribute, varying, or default uniform storage exceeds its limit.
     PackingLimitExceeded {
         class: &'static str,
         used: u32,
@@ -432,16 +329,9 @@ impl WebGlDiagnosticKind {
     }
 }
 
-/// Maximum reachable call-chain depth from any user function
-/// (matches ANGLE's default).
 const MAX_CALL_STACK_DEPTH: usize = 16;
 
 impl WebGlDiagnostic {
-    /// Render in the standard `ERROR: 0:<line>: <message>` shape WebGL
-    /// implementations use for `getShaderInfoLog`. Line is 1-based;
-    /// column is omitted to match the dominant WebGL implementation
-    /// (Chrome/ANGLE) format, since web authors mostly care about the
-    /// line number.
     pub fn render_log_line(&self, src: &str) -> String {
         let line = self.span.map(|s| line_column(src, s.start).0).unwrap_or(0);
         self.render_log_at(0, line)
@@ -469,111 +359,45 @@ impl fmt::Display for WebGlDiagnostic {
     }
 }
 
-// ---------- ValidatorVisitor ------------------------------------------
-
 struct ValidatorVisitor<'tree> {
     stage: ShaderStage,
     current_function: Option<(&'tree str, Span)>,
-    /// Resolved definition spans keep overloaded functions distinct.
     call_graph: HashMap<Span, HashSet<Span>>,
     resolved_calls: HashMap<Span, Span>,
     parameter_lengths: HashMap<Span, u32>,
     discard_sites: Vec<DiscardSite<'tree>>,
     main_info: Option<MainInfo>,
-    /// (span, list of violation descriptions). Each `for` loop produces
-    /// at most one entry; the description is the first thing it failed
-    /// to match, to match ANGLE's halt-on-first-issue diagnostic style.
     for_loop_violations: Vec<(Span, &'static str)>,
     unsupported_loop_sites: Vec<(Span, &'static str)>,
     legacy_color_write: Option<Span>,
     legacy_data_write: Option<Span>,
-    /// (span where declared, name, reason it is reserved).
     reserved_identifiers: Vec<(Span, String, &'static str)>,
-    /// Recursion depth inside `visit_expr`. When this is 0 on Pre, we
-    /// know we are looking at a top-level expression (statement-expr,
-    /// decl init, control-flow cond / step, function call arg from a
-    /// statement, ...) and can count its full node tree against the
-    /// per-expression cap.
     expr_depth: usize,
-    /// (top-level expr span, total AST node count) for any expression
-    /// exceeding the per-expression complexity cap.
     expr_too_complex: Vec<(Span, usize)>,
-    /// True once a `precision <q> float;` declaration has been seen
-    /// at file scope. Subsequent float-family declarations without
-    /// inline precision are treated as having the default.
     float_default_set: bool,
-    /// (span where declared, name, type) for fragment-stage decls of
-    /// float-family types that have no inline precision and no
-    /// preceding default. Only populated when stage == Fragment.
     precision_missing: Vec<(Span, String, TypeKind)>,
-    /// Per-span type annotations from [`crate::check`]. Consulted by
-    /// R9 to gate the switch discriminant type.
     types: HashMap<Span, TypeKind>,
     call_outputs: HashSet<Span>,
-    /// (switch-stmt span, discriminant type) for switches whose
-    /// discriminant did not resolve to `int`.
     switch_discriminant_bad: Vec<(Span, TypeKind)>,
-    /// (case-stmt span) for case labels whose value is not a literal
-    /// integer constant. ESSL 1.00 §6.5 requires a constant integer
-    /// expression.
     case_value_not_constant: Vec<Span>,
-    /// (case-stmt span, duplicate value) for duplicate case values
-    /// within the same switch. Stack-of-sets pattern: each switch
-    /// body pushes a fresh set on visit_stmt Pre.
     case_duplicates: Vec<(Span, i64)>,
-    /// Stack of sets of case values seen so far within each
-    /// enclosing switch's body. Used to detect duplicates as the
-    /// visitor descends into nested switches.
     switch_case_stack: Vec<HashSet<i64>>,
-    /// `#version` directive value, propagated from
-    /// [`TranslationUnit::version`]. Used by R12 to gate the
-    /// indirect-array-index rule to ESSL 1.00. `None` is treated
-    /// as ESSL 1.00 (the WebGL 1 default).
     version: Option<u32>,
-    /// Stack of currently-active loop induction variable names.
-    /// Pushed on Stmt::For Pre, popped on Stmt::For Post. Used by
-    /// R12 to admit `arr[i]` when `i` is a loop iter var even
-    /// though it is not a literal integer constant.
     loop_var_stack: Vec<String>,
-    /// (index-expression span) for `arr[expr]` sites where the
-    /// index is neither a constant nor a loop iter var. ESSL 1.00
-    /// Appendix A constrains array indexing to constant-index-
-    /// expressions; full WebGL conformance requires this.
     indirect_index_sites: Vec<Span>,
     integer_operator_sites: Vec<Span>,
     nonconstant_texel_offsets: Vec<Span>,
     fragment_output_arrays: HashSet<&'tree str>,
     nonconstant_output_indices: Vec<Span>,
-    /// (name span, name) for `const T x;` declarations missing
-    /// an initializer. ESSL §4.3 requires `const` to be initialized.
     const_without_init_named: Vec<(Span, String)>,
-    /// (name span, name) for `const T x = <expr>;` declarations
-    /// whose initializer is not a constant expression.
     const_init_not_constant_named: Vec<(Span, String)>,
     constant_bindings: ConstantBindings<'tree>,
-    /// (expression span, target name) for modifications of a const binding.
     const_assignment_sites: Vec<(Span, String)>,
-    /// (function-def span, name) for non-void user functions whose
-    /// body does not end with a `Stmt::Return`. ESSL §6.4 requires
-    /// every path through a non-void function to return.
     missing_return_sites: Vec<(Span, String)>,
-    /// Currently-lowering function's return type. Set on
-    /// `visit_function_def` Pre, cleared on Post. R17 uses it to
-    /// gate `return <expr>;` typing inside the body.
     current_return_ty: Option<TypeKind>,
-    /// (return-stmt span, expected, actual) for `return <expr>;`
-    /// whose expression type does not match the enclosing
-    /// function's declared return type.
     return_type_mismatch_sites: Vec<(Span, TypeKind, TypeKind)>,
-    /// Map name -> first-seen (param types, span) for user
-    /// function definitions. R18 fires when a second definition
-    /// with the same name and same param types arrives.
     function_signatures: HashSet<(&'tree str, Vec<(TypeKind, Option<u32>)>)>,
-    /// (function-def span, name) for redefined user functions.
     function_redefinition_sites: Vec<(Span, String)>,
-    /// (global-decl span, name) for `attribute T x;` declared in a
-    /// fragment shader. ESSL §4.3.3 restricts `attribute` to
-    /// vertex shaders only.
     attribute_in_fragment_sites: Vec<(Span, String)>,
 }
 
@@ -588,19 +412,10 @@ struct MainInfo {
 }
 
 impl<'tree> ValidatorVisitor<'tree> {
-    /// True if the source was parsed under ESSL 1.00 (the WebGL 1
-    /// default). `None` is treated as 1.00 per the spec default;
-    /// `Some(100)` is the explicit form. Any other version (300, ...)
-    /// is ESSL 3.00+.
     fn is_essl_100(&self) -> bool {
         matches!(self.version, None | Some(100))
     }
 
-    /// R12 first-pass acceptance set: literal int, an Ident that
-    /// resolves to a currently-active loop induction variable, or a
-    /// unary/binary expression formed recursively from those.
-    /// Conservative — does not yet handle `const int N = ...; arr[N]`
-    /// (constant folding queued).
     fn is_constant_index_expr(&self, e: &Expr) -> bool {
         match e {
             Expr::IntLit { .. } => true,
@@ -738,8 +553,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R1: No recursion. Restrict the call graph to user-defined
-        // functions (built-ins can't cycle), then DFS for back edges.
         let user_fns: HashMap<Span, &str> = src
             .decls
             .iter()
@@ -763,7 +576,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R2: Discard only in fragment shaders.
         if self.stage == ShaderStage::Vertex {
             for site in self.discard_sites {
                 result.errors.push(WebGlDiagnostic {
@@ -776,7 +588,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             }
         }
 
-        // R3: main signature.
         match self.main_info {
             None => result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -797,7 +608,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             },
         }
 
-        // R4: Appendix A `for` loop restriction.
         for (span, what) in self.for_loop_violations {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -824,7 +634,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R5: Reserved identifier prefixes.
         for (span, name, reason) in self.reserved_identifiers {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -833,7 +642,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R6: Per-expression complexity cap.
         for (span, count) in self.expr_too_complex {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -845,9 +653,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R7: Call stack depth cap. Computed on the user-function
-        // subgraph. Only meaningful when no R1 cycle was detected
-        // (cycles produce infinite depth, but R1 already flagged them).
         if cycles_were_empty(&result) {
             let depth = longest_user_call_depth(&self.call_graph);
             if depth > MAX_CALL_STACK_DEPTH {
@@ -862,9 +667,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             }
         }
 
-        // R8: Missing precision on float-family declarations in
-        // fragment shaders. Only fires when the stage is Fragment;
-        // vertex defaults float precision to highp.
         for (span, name, ty) in self.precision_missing {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -873,7 +675,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R9: switch discriminant must be int.
         for (span, actual) in self.switch_discriminant_bad {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -882,7 +683,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R10: case value must be an integer constant.
         for span in self.case_value_not_constant {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -891,7 +691,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R11: duplicate case values within the same switch.
         for (span, value) in self.case_duplicates {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -900,7 +699,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R12: indirect array index (ESSL 1.00 only).
         for span in self.indirect_index_sites {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -923,14 +721,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R14: `const T x;` requires an initializer; the
-        // initializer must be a constant expression. First-pass
-        // acceptance set: literal IntLit / FloatLit / BoolLit and
-        // recursive unary / binary on constants.
-        // The names are looked up by reconstructing them from the
-        // span; for the diagnostic shape we pass back the bare
-        // span text would require source. Simpler: store the name
-        // alongside the span at note time. (Already done below.)
         for (span, name) in &self.const_without_init_named {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -946,7 +736,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R15: assignment to a `const`-qualified local.
         for (span, name) in self.const_assignment_sites {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -955,9 +744,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R16: non-void function whose body does not return on
-        // every path. First-pass: only structural ("last stmt is
-        // Return") — path-completeness is queued.
         for (span, name) in self.missing_return_sites {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -966,8 +752,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R17: return expression type must match the declared
-        // return type. ESSL has no implicit conversions.
         for (span, expected, actual) in self.return_type_mismatch_sites {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -976,7 +760,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R18: function redefinition with the same parameter types.
         for (span, name) in self.function_redefinition_sites {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -985,7 +768,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R19: `attribute` declared in a fragment shader.
         for (span, name) in self.attribute_in_fragment_sites {
             result.errors.push(WebGlDiagnostic {
                 severity: Severity::Error,
@@ -994,8 +776,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             });
         }
 
-        // R13: retain the separate attribute and varying slot checks.
-        // Default uniforms use the effective per-stage packing capacity.
         let mut attr_slots: u32 = 0;
         let mut varying_slots: u32 = 0;
         let mut first_attr: Option<Span> = None;
@@ -1061,9 +841,6 @@ impl<'tree> ValidatorVisitor<'tree> {
             limits.uniforms.for_stage(self.stage),
         ));
 
-        // Render info_log. ANGLE / Chrome shape: one line per
-        // error / warning, errors first, then warnings. Source text
-        // resolves spans to 1-based line numbers.
         let mut lines: Vec<String> = result
             .errors
             .iter_mut()
@@ -1091,7 +868,6 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
     fn visit_struct_decl(&mut self, s: &'tree crate::ast::StructDecl, visit: Visit) -> Walk {
         if visit == Visit::Pre && s.span != crate::ast::DEPTH_RANGE_DECL {
             if let (Some(name), Some(span)) = (&s.name, s.name_span) {
-                // Local structure names are made nominal by the parser.
                 let authored = name
                     .strip_prefix("$struct_")
                     .and_then(|scoped| scoped.split_once('_'))
@@ -1137,15 +913,9 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                         self.constant_bindings.bind_parameter(&p.name, p.is_const);
                     }
                 }
-                // R16: non-void function must end with a return on
-                // every path. First-pass check is purely structural:
-                // the last top-level body stmt must be a Return.
-                // True path-completeness analysis is queued.
                 if fd.return_ty.kind != TypeKind::Void && !body_definitely_returns(&fd.body.stmts) {
                     self.missing_return_sites.push((fd.span, fd.name.clone()));
                 }
-                // R17: track current return type so visit_stmt can
-                // gate `return <expr>;` against it.
                 self.current_return_ty = Some(fd.return_ty.kind);
                 if fd.name != "main" {
                     let params = fd
@@ -1213,7 +983,6 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 g.ty.kind,
                 g.precision.is_some(),
             );
-            // R19: `attribute` is vertex-only.
             if self.stage == ShaderStage::Fragment
                 && g.storage == crate::ast::StorageQualifier::Attribute
             {
@@ -1254,9 +1023,6 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
     fn visit_expr(&mut self, e: &'tree Expr, visit: Visit) -> Walk {
         match visit {
             Visit::Pre => {
-                // Top-level expression: count its full AST node tree
-                // against the per-expression complexity cap before
-                // descending.
                 if self.expr_depth == 0 {
                     let count = count_expr_nodes(e);
                     if count > MAX_EXPR_NODES {
@@ -1281,12 +1047,6 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                             .insert(definition);
                     }
                 }
-                // R12: indirect array index. ESSL 1.00 Appendix A
-                // restricts array indices to "constant-index-
-                // expressions". The first-pass acceptance set is
-                // literal IntLit and currently-active loop
-                // induction variable references. Gated to ESSL 1.00
-                // (version == None or Some(100)).
                 if self.is_essl_100() {
                     if matches!(
                         e,
@@ -1365,13 +1125,6 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                     value: Some(e),
                     span,
                 } => {
-                    // R17: return-expression type must match the
-                    // enclosing function's declared return type.
-                    // Skip when the typecheck did not annotate the
-                    // expression (covered elsewhere) or the
-                    // function's return type is Void (a stricter
-                    // rule rejects `return <expr>;` in void, but is
-                    // beyond R17's scope here).
                     if let (Some(expected), Some(actual)) =
                         (self.current_return_ty, self.types.get(&e.span()).copied())
                     {
@@ -1387,16 +1140,9 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                     {
                         self.for_loop_violations.push((*span, what));
                     }
-                    // R12 prelude: push the loop induction variable
-                    // name (when it can be determined). For loops
-                    // that fail check_for_appendix_a still push so
-                    // their body's `arr[i]` patterns are not also
-                    // flagged as indirect.
                     if let ForInit::Decl(d) = init {
                         self.loop_var_stack.push(d.name.clone());
                     } else {
-                        // Push a sentinel that no Ident will match;
-                        // keeps push/pop balanced for Post.
                         self.loop_var_stack.push(String::new());
                     }
                 },
@@ -1409,24 +1155,20 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
                 Stmt::Switch {
                     discriminant, span, ..
                 } => {
-                    // R9: discriminant must be Int.
                     if let Some(ty) = self.types.get(&discriminant.span()).copied() {
                         if ty != TypeKind::Int {
                             self.switch_discriminant_bad.push((*span, ty));
                         }
                     }
-                    // Open a fresh case-value set for this switch.
                     self.switch_case_stack.push(HashSet::new());
                 },
                 Stmt::Case { value, span } => {
-                    // R10: case value must be a literal IntLit.
                     let int_value = match value {
                         Expr::IntLit { value, .. } => Some(*value),
                         _ => None,
                     };
                     match int_value {
                         Some(v) => {
-                            // R11: duplicate within enclosing switch.
                             if let Some(set) = self.switch_case_stack.last_mut() {
                                 if !set.insert(v) {
                                     self.case_duplicates.push((*span, v));
@@ -1454,15 +1196,6 @@ impl<'tree> Visitor<'tree> for ValidatorVisitor<'tree> {
     }
 }
 
-// ---------- R4: Appendix A `for` loop check ---------------------------
-//
-// ESSL 1.00 Appendix A §4 restricts `for` loops to a counter-style
-// form. The full rule covers init, cond, step, and forbids the body
-// from modifying the loop variable. The body-modification check is a
-// deeper analysis and is queued for a follow-up; today's check covers
-// init / cond / step shape, which catches the bulk of real-world
-// hostile-input patterns.
-
 fn check_for_appendix_a(stmt: &Stmt) -> Option<&'static str> {
     let Stmt::For {
         init, cond, step, ..
@@ -1471,8 +1204,6 @@ fn check_for_appendix_a(stmt: &Stmt) -> Option<&'static str> {
         return None;
     };
 
-    // Init: must declare a single integer or float loop variable with
-    // an initializer.
     let loop_var: &str = match init {
         ForInit::Decl(d) => {
             if d.array_length.is_some() || !matches!(d.ty.kind, TypeKind::Int | TypeKind::Float) {
@@ -1490,8 +1221,6 @@ fn check_for_appendix_a(stmt: &Stmt) -> Option<&'static str> {
         },
     };
 
-    // Cond: must be a comparison binary expression involving the loop
-    // var.
     match cond {
         None => return Some("missing loop condition"),
         Some(Expr::Binary { op, lhs, rhs, .. }) => {
@@ -1517,7 +1246,6 @@ fn check_for_appendix_a(stmt: &Stmt) -> Option<&'static str> {
         Some(_) => return Some("loop condition must be a comparison expression"),
     }
 
-    // Step: must update the loop variable via ++ / -- / += / -= / *= / /=.
     match step {
         None => return Some("missing loop step expression"),
         Some(e) => {
@@ -1545,8 +1273,6 @@ fn check_for_appendix_a(stmt: &Stmt) -> Option<&'static str> {
 
     None
 }
-
-// ---------- R6: Per-expression AST node count -------------------------
 
 fn count_expr_nodes(e: &Expr) -> usize {
     1 + match e {
@@ -1579,8 +1305,6 @@ fn count_expr_nodes(e: &Expr) -> usize {
         Expr::Call { args, .. } => args.iter().map(count_expr_nodes).sum::<usize>(),
     }
 }
-
-// ---------- R7: Longest call chain over user functions -----------------
 
 fn cycles_were_empty(r: &ValidationResult) -> bool {
     !r.errors
@@ -1619,19 +1343,6 @@ fn depth_of(
     depth
 }
 
-// ---------- R16: non-void function must return on every path --------
-
-/// First-pass structural check: the body's last top-level
-/// statement is a `Stmt::Return`, OR the last stmt is a Block
-/// whose last stmt is a Return (recursive), OR the last stmt is
-/// an If with else where BOTH then- and else-stmts definitely
-/// return.
-///
-/// Stops short of full path analysis (would handle e.g. `for { ...
-/// return; }` plus an unreachable fallback, or switch-default
-/// completeness). Conservative: false positives reject some legal
-/// shaders; the receipts pin the boundary so a future widening
-/// flips them.
 fn body_definitely_returns(stmts: &[Stmt]) -> bool {
     match stmts.last() {
         Some(s) => stmt_path_returns(s),
@@ -1653,16 +1364,12 @@ fn stmt_path_returns(s: &Stmt) -> bool {
     }
 }
 
-// ---------- R8: Float-family type check ------------------------------
-
 fn is_float_family(ty: TypeKind) -> bool {
     matches!(
         ty,
         TypeKind::Float | TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4
     ) || ty.matrix_dimensions().is_some()
 }
-
-// ---------- R5: Reserved identifier prefix check ----------------------
 
 fn reserved_reason(name: &str) -> Option<&'static str> {
     if name.starts_with("gl_") {
@@ -1683,8 +1390,6 @@ fn reserved_reason(name: &str) -> Option<&'static str> {
     None
 }
 
-/// ESSL §3.6 names reserved for future use in both language versions.
-/// Kept sorted for binary search. The lexer recognizes actual keywords.
 const FUTURE_RESERVED: &[&str] = &[
     "active",
     "asm",
@@ -1736,8 +1441,6 @@ const FUTURE_RESERVED: &[&str] = &[
     "using",
     "volatile",
 ];
-
-// ---------- cycle detection (CallDAG-shaped) --------------------------
 
 #[derive(Clone, Copy, PartialEq)]
 enum Color {

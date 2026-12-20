@@ -1,39 +1,20 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use layout_dom_api::DomMutation;
 
-/// Work performed by one borrowed relayout attempt, including work before a refusal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BorrowedLayoutWork {
     pub route: BorrowedLayoutRoute,
-    /// The text edit formatted against the identical retained box tree.
     pub reused_text_boxes: bool,
-    /// All selected text sources kept their membership and DOM order.
     pub reused_text_source_order: bool,
-    /// A size- and position-stable clipping root isolated the text edit
-    /// from document scroll extent on both axes.
     pub document_scroll_extent_unchanged: bool,
-    /// Only the certified root can splice its previously recorded paint interval.
     pub text_paint_edit: Option<crate::RetainedTextPaintEdit>,
-    /// Root subtrees in a recognized scroll batch.
     pub entering_roots: usize,
     pub leaving_roots: usize,
-    /// Leaving and entering box identities checked during structural admission.
     pub identity_box_visits: usize,
-    /// Existing CSS boxes copied while constructing the scroll-batch box tree.
     pub copied_boxes: usize,
-    /// BoxId-to-slot entries written or removed while preparing or rolling back that tree.
     pub rewritten_slots: usize,
-    /// CSS boxes screened for positioned placement in attempted entering subtrees.
     pub positioned_box_visits: usize,
-    /// Fragment nodes emitted by local formatters, including promoted attempts.
     pub formatted_fragments: usize,
-    /// Reason box generation fell back to regenerating the tree during a scroll batch.
     pub splice_refusal: Option<BoxSpliceRefusal>,
 }
 
@@ -51,17 +32,6 @@ pub enum BorrowedLayoutRoute {
 }
 
 impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
-    /// Update retained fragments using a borrowed live DOM and its current
-    /// cascade. The caller owns the DOM, styles, resources, and scroll state.
-    /// Call with the complete batch since this layout and the same device,
-    /// text and image resources. A refusal leaves the published layout intact.
-    ///
-    /// `previous_styles` is the resolved plane the published layout was made
-    /// from. A scroll batch (see `scroll_batch`) patches it in place into the
-    /// plane resolved from `cascade`, which the caller keeps for the next
-    /// batch. `restyled` is `IncrementalStyle::restyled_elements` from the
-    /// update that produced `cascade`; without it no scroll batch is admitted.
-    /// The text route ignores it.
     #[expect(
         clippy::too_many_arguments,
         reason = "borrowed layout and its caller-owned inputs"
@@ -92,7 +62,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         )
     }
 
-    /// As [`Self::relayout_borrowed_dom`], recording the work of this call only.
     #[expect(
         clippy::too_many_arguments,
         reason = "borrowed layout and its caller-owned inputs"
@@ -125,8 +94,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         )
     }
 
-    /// Optionally record the admitted scroll splice for a second copy of the
-    /// immediately preceding planes. Other routes leave the output empty.
     #[expect(
         clippy::too_many_arguments,
         reason = "borrowed layout and its caller-owned inputs"
@@ -176,9 +143,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             }
             return Ok(retained);
         };
-        // The complete cascade includes selectors, generated content and
-        // inheritance outside the edited subtree. Keep the published plane
-        // only if those results and the resolved lengths agree.
         if cascade != &*previous_styles {
             let mut resolved = cascade.clone();
             resolved.resolve_ch_lengths(text, viewport);
@@ -246,7 +210,6 @@ where
     let owner = owner.filter(|owner| text && dom.is_live(*owner))?;
     let mut ancestor = owner;
     loop {
-        // Do not infer a composed-tree formatting root through slotting.
         if dom.assigned_slot(ancestor).is_some() || dom.shadow_root(ancestor).is_some() {
             return None;
         }
@@ -302,9 +265,6 @@ where
     D::NodeId: Copy + Eq + Hash,
 {
     let mut root = retained_table_owner(previous.boxes(), root).unwrap_or(root);
-    // Text content enters box generation only through its CSS whitespace
-    // class. The borrowed text route already checked unchanged styles and
-    // membership. A missing or ambiguous old text box needs full generation.
     let reuse_boxes = text_mutations.is_some_and(|mutations| {
         mutations.iter().all(|mutation| {
             let DomMutation::CharacterDataChanged { node } = mutation else {
@@ -322,8 +282,6 @@ where
     });
     let mut boxes =
         reuse_boxes.then(|| GeneratedBoxTree::from_tree(previous.buckram.take_box_tree()));
-    // Promotions share the candidate. The formatter moves it into its
-    // result only upon success, so both exits can return the original tree.
     let staged = loop {
         match layout_retained_formatting_root(
             dom,
@@ -348,7 +306,6 @@ where
             Err(error) => break Err(error),
         }
     };
-    // On refusal or error the candidate still owns the original boxes.
     if reuse_boxes && let Some(boxes) = boxes {
         previous.buckram.replace_box_tree(boxes.into_tree());
     }
@@ -399,9 +356,6 @@ where
     Ok(retained)
 }
 
-/// The document's extent includes the root border box; its line bounds and
-/// descendants stop contributing only when both axes clip. Only the one
-/// unchanged owner fragment can vouch for all rectangles attributed to it.
 fn clipped_root_extent_unchanged<Id: Copy + Eq + Hash>(
     styles: &StylePlane<Id>,
     previous: &LiveryLayout<Id>,
@@ -433,11 +387,9 @@ fn clipped_root_extent_unchanged<Id: Copy + Eq + Hash>(
 
 pub(in crate::layout) fn text_sources_in_flat_tree_order<D: LayoutDom>(dom: &D) -> Vec<D::NodeId> {
     fn visit<D: LayoutDom>(dom: &D, node: D::NodeId, sources: &mut Vec<D::NodeId>) {
-        // Native controls retain text under the element's own ID.
         if dom.kind(node) == NodeKind::Text || dom.form_control_state(node).is_some() {
             sources.push(node);
         }
-        // Follow the same shadow and slot distribution that produced the text fragments.
         for child in dom.flat_children(node) {
             visit(dom, child, sources);
         }

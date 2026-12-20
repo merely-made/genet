@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::f64::consts::{PI, SQRT_2};
 
 use smallvec::SmallVec;
@@ -48,22 +44,15 @@ pub enum BiquadFilterNodeMessage {
     SetFilterType(FilterType),
 }
 
-/// The last two input and output values, per-channel
-// Default sets all fields to zero
 #[derive(Default, Copy, Clone, PartialEq)]
 struct BiquadState {
-    /// The input value from last frame
     x1: f64,
-    /// The input value from two frames ago
     x2: f64,
-    /// The output value from last frame
     y1: f64,
-    /// The output value from two frames ago
     y2: f64,
 }
 
 impl BiquadState {
-    /// Update with new input/output values from this frame
     fn update(&mut self, x: f64, y: f64) {
         self.x2 = self.x1;
         self.x1 = x;
@@ -72,7 +61,6 @@ impl BiquadState {
     }
 }
 
-/// <https://webaudio.github.io/web-audio-api/#biquadfilternode>
 #[derive(AudioNodeCommon)]
 pub(crate) struct BiquadFilterNode {
     channel_info: ChannelInfo,
@@ -81,29 +69,11 @@ pub(crate) struct BiquadFilterNode {
     detune: Param,
     q: Param,
     gain: Param,
-    /// The computed filter parameter b0
-    /// This is actually b0 / a0, we pre-divide
-    /// for efficiency
     b0: f64,
-    /// The computed filter parameter b1
-    /// This is actually b1 / a0, we pre-divide
-    /// for efficiency
     b1: f64,
-    /// The computed filter parameter b2
-    /// This is actually b2 / a0, we pre-divide
-    /// for efficiency
     b2: f64,
-    /// The computed filter parameter a1
-    /// This is actually a1 / a0, we pre-divide
-    /// for efficiency
     a1: f64,
-    /// The computed filter parameter a2
-    /// This is actually a2 / a0, we pre-divide
-    /// for efficiency
     a2: f64,
-    /// Stored filter state, this contains the last two
-    /// frames of input and output values for every
-    /// channel
     state: SmallVec<[BiquadState; 2]>,
 }
 
@@ -143,7 +113,6 @@ impl BiquadFilterNode {
         changed
     }
 
-    /// Set to the constant z-transform y[n] = b0 * x[n]
     fn constant_z_transform(&mut self, b0: f64) {
         self.b0 = b0;
         self.b1 = 0.;
@@ -152,17 +121,12 @@ impl BiquadFilterNode {
         self.a2 = 0.;
     }
 
-    /// Update the coefficients a1, a2, b0, b1, b2, given the sample_rate
-    ///
-    /// See <https://webaudio.github.io/web-audio-api/#filters-characteristics>
     fn update_coefficients(&mut self, fs: f32) {
         let g: f64 = self.gain.value().into();
         let q: f64 = self.q.value().into();
         let freq: f64 = self.frequency.value().into();
         let f0: f64 = freq * (2.0_f64).powf(self.detune.value() as f64 / 1200.);
         let fs: f64 = fs.into();
-        // clamp to nominal range
-        // https://webaudio.github.io/web-audio-api/#biquadfilternode
         let f0 = if f0 > fs / 2. || !f0.is_finite() {
             fs / 2.
         } else if f0 < 0. {
@@ -174,8 +138,6 @@ impl BiquadFilterNode {
         let normalized = f0 / fs;
         let a = 10.0_f64.powf(g / 40.);
 
-        // the boundary values sometimes need limits to
-        // be taken
         match self.filter {
             FilterType::LowPass => {
                 if normalized == 1. {
@@ -258,7 +220,6 @@ impl BiquadFilterNode {
         let alpha_q_db = sin_omega / (2. * 10.0_f64.powf(q / 20.));
         let alpha_s = sin_omega / SQRT_2;
 
-        // we predivide by a0
         let a0;
 
         match self.filter {
@@ -348,22 +309,11 @@ impl AudioNodeEngine for BiquadFilterNode {
             .resize(inputs.blocks[0].chan_count() as usize, Default::default());
         self.update_parameters(info, Tick(0));
 
-        // XXXManishearth this node has tail time, so even if the block is silence
-        // we must still compute things on it. However, it is possible to become
-        // a dumb passthrough as long as we reach a quiescent state
-        //
-        // see https://dxr.mozilla.org/mozilla-central/rev/87a95e1b7ec691bef7b938e722fe1b01cce68664/dom/media/webaudio/blink/Biquad.cpp#81-91
-
         let repeat_or_silence = inputs.blocks[0].is_silence() || inputs.blocks[0].is_repeat();
 
         if repeat_or_silence && !self.state.iter().all(|s| *s == self.state[0]) {
-            // In case our input is repeat/silence but our states are not identical, we must
-            // explicitly duplicate, since mutate_with will otherwise only operate
-            // on the first channel, ignoring the states of the later ones
             inputs.blocks[0].explicit_repeat();
         } else {
-            // In case the states are identical, just make any silence explicit,
-            // since mutate_with can't handle silent blocks
             inputs.blocks[0].explicit_silence();
         }
 

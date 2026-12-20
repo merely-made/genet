@@ -1,5 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{
     FetchHandler, FetchOutcome, FetchRequest, NoScriptLoader, Runtime, ScriptResourceLoader,
@@ -52,7 +50,6 @@ fn cross_origin_base<E: ScriptEngine>() {
 }
 fn frozen<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
-    // No baseURI read before changing the document URL.
     rt.eval("var base=document.createElement('base'); base.setAttribute('href','relative/'); document.head.append(base); history.replaceState(null,'','/moved/page');").unwrap();
     check(
         &mut rt,

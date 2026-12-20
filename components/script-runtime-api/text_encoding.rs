@@ -1,9 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Native text decoding for `TextDecoder` and XHR response bodies.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,8 +9,6 @@ use crate::HostState;
 
 static NEXT_DECODER_ID: AtomicU64 = AtomicU64::new(1);
 
-/// IDs are process-wide and checked so a stale JS cleanup job can never name a
-/// later decoder, including after a runtime snapshot replaces HostState.
 fn allocate_decoder_id() -> Option<u64> {
     NEXT_DECODER_ID
         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
@@ -69,10 +61,6 @@ impl DecoderEntry {
     }
 
     fn decode(&mut self, bytes: &[u8], stream: bool) -> Result<String, ()> {
-        // An empty streaming chunk cannot change decoder state when there is no
-        // caller-unconsumed input to retry. In particular, do not ask legacy
-        // decoders to revisit a lead byte buffered internally, or let an empty
-        // chunk disturb initial BOM detection.
         if stream && bytes.is_empty() && self.pending.is_empty() {
             return Ok(String::new());
         }
@@ -96,8 +84,6 @@ impl DecoderEntry {
         let mut output = String::new();
         let mut offset = 0;
         loop {
-            // Reserve enough for the worst case and append directly. On
-            // OutputFull the decoder has consumed only the reported prefix.
             let reserve = active_decoder
                 .max_utf8_buffer_length_without_replacement(input.len() - offset)
                 .unwrap_or((input.len() - offset).saturating_mul(4).saturating_add(16));
@@ -133,9 +119,6 @@ impl DecoderEntry {
                 Step::InputEmpty => break,
                 Step::OutputFull => continue,
                 Step::Malformed => {
-                    // `read` is the only caller-input offset. The malformed
-                    // tuple describes error lengths, while the decoder keeps
-                    // any consumed replay bytes internally.
                     if stream {
                         pending.extend_from_slice(&input[offset..]);
                     } else {
@@ -170,8 +153,6 @@ impl<E: ScriptEngine> NativeFn<E> for XhrDecodeText {
         let label = arg_string::<E>(cx, 0)?;
         let bytes = arg_bytes::<E>(cx, 1)?;
         let fallback = Encoding::for_label(label.as_bytes()).unwrap_or(encoding_rs::UTF_8);
-        // XHR uses the Encoding Standard's one-shot decode, where a BOM takes
-        // priority over the label. TextDecoder keeps its explicit encoding.
         let (text, _, _) = fallback.decode(&bytes);
         cx.make_string(&text)
     }

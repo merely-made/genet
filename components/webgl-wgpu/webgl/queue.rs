@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Raster work can wait until a queue observation or resource mutation.
-//! Raw queue access is a barrier, including readbacks, uploads and queries.
-
 use super::{WebGlError, allocation};
 use std::cell::{Cell, RefCell};
 
@@ -12,8 +6,6 @@ const BATCH_SIZE: usize = 64;
 #[derive(Default)]
 struct Pending {
     commands: Vec<wgpu::CommandBuffer>,
-    // Command buffers hold raw wgpu handles. Keep transient GL stores
-    // charged until submission, including expanded indices and conversion.
     inputs: Vec<allocation::Buffer>,
     attachments: Vec<allocation::Texture>,
     upload: Option<allocation::Buffer>,
@@ -66,9 +58,6 @@ impl DrawQueue {
         }
     }
 
-    // write_buffer uploads run before *all* commands in a submission.
-    // When a prior draw still needs the previous value, copy from a
-    // distinct range in a reusable upload buffer at this point in order.
     pub(super) fn uniform(&self, target: &wgpu::Buffer, data: &[u8]) -> Result<(), WebGlError> {
         let size = data.len() as u64;
         let capacity = self.device.limits().max_uniform_buffer_binding_size;

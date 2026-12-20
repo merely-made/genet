@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A host-only stylesheet puts a vector face before a link with
-//! `content: url(...)`, without touching the guest DOM.
-
 use std::sync::{Arc, Mutex};
 
 use genet_livery::{Device, LiveryDocument, StyleSet, VectorImage};
@@ -18,7 +9,6 @@ use paint_list_api::{
 };
 
 const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
-/// Ahem's cap height and ascent are both 0.8 em.
 const AHEM_CAP: f32 = 0.8;
 const FACE: &str = "face:6162";
 const FACE_RULE: &str = "height: round(nearest, max(8px, 1cap), 1px); width: auto; \
@@ -116,8 +106,6 @@ fn a_content_image_is_a_cap_height_square_on_the_baseline_before_the_link_text()
             "{at}: bottom {} on baseline {probe_y}",
             rect.max.y
         );
-        // The owner's text starts after the image: it is left of the link's
-        // text, and the link (which holds both) is wider by the image.
         let [link_x, _, link_width, _] = link_rect(&document);
         assert!(rect.min.x >= link_x - 0.01, "{at}: face inside the link");
         assert!(

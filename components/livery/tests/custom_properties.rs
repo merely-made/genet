@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Harvest H1: custom properties, `var()` substitution, fallbacks, and
-//! cycle-scoped invalidation through the cascade.
-
 use livery::PropertyValue;
 use livery::cascade::{
     CascadeLayer, DeclarationErrorKind, MatchedCustomDeclaration, MatchedDeclaration, Origin,
@@ -94,8 +85,6 @@ fn custom_properties_reference_each_other() {
 
 #[test]
 fn cycles_invalidate_only_their_members() {
-    // --a and --b form the cycle; --c references it with a fallback and
-    // recovers, per the fork's member-wise poisoning.
     let (computed, custom) = resolve(
         "--a: var(--b); --b: var(--a); --c: var(--a, #00ff00); \
          color: var(--c); background-color: var(--a, #0000ff)",
@@ -112,11 +101,9 @@ fn cycles_invalidate_only_their_members() {
 
 #[test]
 fn invalid_at_computed_value_time_behaves_as_unset() {
-    // width is not inherited: unset = initial (auto).
     let (computed, _) = resolve("width: 50px; width: var(--missing)");
     assert_eq!(computed.width, Size::Auto);
 
-    // color is inherited: unset = inherit from the parent.
     let parent = {
         let (parent, _) = resolve("color: #112233");
         parent
@@ -152,7 +139,6 @@ fn custom_properties_inherit_and_child_declarations_override() {
     assert_eq!(computed.color, "#00ff00".parse::<Color>().unwrap());
     assert_eq!(child_custom.get("--keep").map(String::as_str), Some("1px"));
 
-    // `initial` removes the inherited value; `unset` restores it.
     let (declarations, custom) = matched_block("--accent: initial; --keep: unset", 1);
     let (_, child_custom) = cascade_with_custom(None, Some(&parent_custom), declarations, custom);
     assert!(!child_custom.contains_key("--accent"));
@@ -205,7 +191,6 @@ fn empty_and_whitespace_custom_values_are_preserved_as_declared() {
     let (_, custom) = resolve("--empty:; margin-top: 3px");
     assert_eq!(custom.get("--empty").map(String::as_str), Some(""));
     let (computed, _) = resolve("--pad: ; margin-top: var(--pad) 3px");
-    // Substituting an empty value leaves " 3px", one component: valid.
     assert_eq!(
         computed.margin_top,
         Margin::Value(LengthPercentage::Length(Length::px(3.0)))
@@ -217,7 +202,7 @@ fn pending_values_do_not_error_at_parse_time() {
     let block = parse_declaration_block("color: var(--x); width: var(--w, 4px)");
     assert!(block.errors.is_empty());
     assert_eq!(block.declarations.len(), 2);
-    let _ = PropertyValue::parse; // corpus uses the generated surface elsewhere
+    let _ = PropertyValue::parse;
 
     let bad = parse_declaration_block("--: nope");
     assert_eq!(bad.errors.len(), 1);

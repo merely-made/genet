@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::collections::HashMap;
 
 use rspirv::dr::{Builder, Operand};
@@ -19,7 +15,6 @@ pub(super) struct StageTypes {
     pub(super) float_types: [Word; 4],
     pub(super) int_types: [Word; 4],
     pub(super) uint_types: [Word; 4],
-    /// Indexed by column count then row count, both starting at two.
     pub(super) matrix_types: [[Word; 3]; 3],
 }
 
@@ -50,7 +45,6 @@ impl StageTypes {
     }
 }
 
-/// Synthetic output locations used only by the capture re-lowering.
 #[derive(Clone, Copy)]
 pub(super) struct CaptureLocations {
     pub(super) position: u32,
@@ -66,7 +60,6 @@ pub(super) fn builtin_input(
     let ptr = b.type_pointer(None, StorageClass::Input, ty);
     let var = b.variable(ptr, None, StorageClass::Input, None);
     b.decorate(var, Decoration::BuiltIn, [Operand::BuiltIn(builtin)]);
-    // Keep ESSL built-in names visible in the translated stage.
     let name = match builtin {
         BuiltIn::FragCoord => Some(crate::ast::FRAG_COORD),
         BuiltIn::FrontFacing => Some(crate::ast::FRONT_FACING),
@@ -89,8 +82,6 @@ pub(super) fn point_size(
     capture: Option<CaptureLocations>,
     ty: Word,
 ) -> OutputBinding {
-    // WebGPU does not expose programmable point size. Keep it as an
-    // ordinary ESSL value until the raster epilogue or capture reads it.
     let storage = if capture.is_some() {
         StorageClass::Output
     } else {
@@ -162,8 +153,6 @@ pub(super) fn private_array(
     }
 }
 
-/// Assemble each interpolated location into the shader's private input array
-/// before user functions run. Shader reads then use ordinary array indexing.
 pub(super) fn read_input_arrays(ctx: &mut Ctx) -> Result<(), LoweringError> {
     let mut arrays: Vec<_> = ctx
         .inputs
@@ -203,11 +192,8 @@ pub(super) fn read_input_arrays(ctx: &mut Ctx) -> Result<(), LoweringError> {
     Ok(())
 }
 
-/// Export existing private output arrays once when the entry point returns.
-/// Locations are array-major and, within a matrix, column-major.
 pub(super) fn write_output_arrays(ctx: &mut Ctx) -> Result<(), LoweringError> {
     if ctx.translation.broadcast_color {
-        // ESSL 100 cannot mix gl_FragColor writes with gl_FragData.
         let vars = &ctx.outputs["gl_FragData"].vars;
         let color = ctx
             .b

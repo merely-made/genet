@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Grid roles and table properties: from ARIA tokens and native tables
-//! (WAI-ARIA 1.2, HTML-AAM), their AccessKit lowering, and the session.
-
 use accesskit::{Role, SortDirection};
 use document_session_api::{
     DocumentA11yCount as Count, DocumentA11yNode, DocumentA11yProjection, DocumentA11yRole,
@@ -30,7 +23,6 @@ fn projection_for(html: &str) -> (ScriptedDom, DocumentA11yProjection) {
     (dom, projection)
 }
 
-/// The projected node for the element with `id`.
 fn node<'a>(
     dom: &ScriptedDom,
     projection: &'a DocumentA11yProjection,
@@ -80,7 +72,6 @@ fn native_th_follows_its_scope() {
 #[test]
 fn native_th_without_scope_follows_html_header_cells() {
     use DocumentA11yRole::*;
-    // The WPT html-aam/table-roles.html table.
     let html = "<table><thead><tr><th id=a>a<th>b<th>c</tr></thead>\
         <tbody><tr><th id=b>1<td id=c>2<td>3</tr><tr><th>4<td>5<td>6</tr></tbody>\
         <tfoot><tr><th id=d>x<th>y<th>z</tr></tfoot></table>";
@@ -88,10 +79,8 @@ fn native_th_without_scope_follows_html_header_cells() {
         roles(html, &["a", "b", "c", "d"]),
         [ColumnHeader, RowHeader, Cell, ColumnHeader]
     );
-    // Data cells in both its row and its column: neither header.
     let html = "<table><tr><td>a<th id=n>b</tr><tr><td>c<td>d</tr></table>";
     assert_eq!(roles(html, &["n"]), [Cell]);
-    // An invalid scope is the auto state.
     let html = "<table><tr><th scope=sideways id=s>h</tr><tr><td>1</tr></table>";
     assert_eq!(roles(html, &["s"]), [ColumnHeader]);
 }
@@ -99,10 +88,8 @@ fn native_th_without_scope_follows_html_header_cells() {
 #[test]
 fn spans_place_cells_in_the_table_model() {
     use DocumentA11yRole::*;
-    // A rowspan keeps the second row's data cell out of the header's column.
     let html = "<table><tr><th rowspan=2 id=h>h<td>1</tr><tr><td>2</tr></table>";
     assert_eq!(roles(html, &["h"]), [RowHeader]);
-    // A colspan header over a row of data is a column header.
     let html = "<table><tr><th colspan=2 id=h>h</tr><tr><td>1<td>2</tr></table>";
     assert_eq!(roles(html, &["h"]), [ColumnHeader]);
 }
@@ -148,7 +135,6 @@ fn invalid_values_are_absent() {
     for id in ["a", "b", "c"] {
         assert_eq!(table(html, id), DocumentA11yTable::default(), "{id}");
     }
-    // A count of 0 is an integer and is taken as authored.
     assert_eq!(table(html, "z").row_count, Some(Count::Known(0)));
 }
 
@@ -251,8 +237,6 @@ fn native_host() -> Host {
     })
 }
 
-/// The header in the first row is a row header until a data cell enters the
-/// second row ahead of its `th`: a change outside the header's own chain.
 #[test]
 fn a_change_inside_a_native_table_rebuilds() {
     let mut host = native_host();

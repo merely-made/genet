@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::{
     Device, InteractionStates, StyleSet, emit_paint_list_with_text_system, resolve_styles,
@@ -2000,8 +1994,6 @@ fn absolute_siblings_in_one_inline_keep_an_empty_first_fragment() {
         .fragments_for_box(box_for("containing"))
         .map(TreeFragment::physical_rect)
         .collect::<Vec<_>>();
-    // The empty first fragment is at the formatting line's top. The prefix's
-    // font content can bleed above that line under an explicit line-height.
     let marker = containing_fragments.first().expect("empty first fragment");
     assert_eq!((marker.width, marker.height), (0.0, 0.0));
     assert_eq!(marker.y, rect_for("container").y);
@@ -2467,8 +2459,6 @@ fn absolute_table_caption_uses_shared_k5d_wrapper_geometry() {
         wrapper_fragment.width, grid_fragment.width,
         "the out-of-flow caption must not widen the table wrapper",
     );
-    // The cell's 80px content width plus its initial 1px inline borders;
-    // the 240px out-of-flow caption does not participate in this width.
     assert_eq!(grid_fragment.width, 82.0);
     assert_eq!(caption_fragment.width, 240.0);
     assert_eq!(
@@ -2538,8 +2528,6 @@ fn fixed_table_caption_uses_shared_k5d_initial_geometry() {
         wrapper_fragment.width, grid_fragment.width,
         "the out-of-flow caption must not widen the table wrapper",
     );
-    // The cell's 80px content width plus its initial 1px inline borders;
-    // the 240px out-of-flow caption does not participate in this width.
     assert_eq!(grid_fragment.width, 82.0);
     assert_eq!(caption_static.containing_block, ContainingBlock::Initial);
     assert_eq!(caption_fragment.containing_fragment(), None);
@@ -2787,25 +2775,16 @@ fn assert_assigned_and_honored(ledger: &crate::table_shadow::TableShadowLedger) 
     assert_eq!(ledger.honored, 1, "{ledger:?}");
 }
 
-/// K4c5b: Buckram owns the fixed algorithm and the painted fragments
-/// honor its columns exactly.
 #[test]
 fn k4c5b_fixed_table_columns_are_buckram_owned() {
     assert_assigned_and_honored(&fixed_table_ledger("0"));
 }
 
-/// The first K4c5a divergence, resolved by authority. The deleted live
-/// helper omitted `border-spacing` from CSS 2.1 17.5.2.1's distribution
-/// and painted 89px columns; Buckram's 85px columns now paint, and the
-/// fragment verification proves it.
 #[test]
 fn k4c5b_fixed_border_spacing_distribution_is_painted() {
     assert_assigned_and_honored(&fixed_table_ledger("2px"));
 }
 
-/// K4c5b on the production text path: a fixed table routed through
-/// `InlineBuildState` receives Buckram columns before the main pass. This
-/// route previously had no fixed sizing at all.
 #[test]
 fn k4c5b_text_path_fixed_tables_are_buckram_owned() {
     let dom = StaticDocument::parse(
@@ -2833,12 +2812,6 @@ fn k4c5b_text_path_fixed_tables_are_buckram_owned() {
     assert_assigned_and_honored(layout.table_shadow_ledger());
 }
 
-/// A fixed table inside an inline-block builds under an atomic subtree's
-/// own `BuildState`; its assignment and verification survive into
-/// `LiveryLayout` through the accumulated plane ledger.
-///
-/// Span-based markup because a `<div>` start tag inside `<p>` closes the
-/// paragraph at the HTML parser, before box generation runs.
 #[test]
 fn k4c5b_tables_inside_atomic_inline_subtrees_are_buckram_owned() {
     let dom = StaticDocument::parse(
@@ -2871,13 +2844,6 @@ fn k4c5b_tables_inside_atomic_inline_subtrees_are_buckram_owned() {
     assert!(ledger.is_silent(), "{ledger:?}");
 }
 
-/// K4d6b: a `height` on a `<tr>` reaches the painted rows.
-///
-/// It is a row minimum under CSS 2.1 section 17.5.3. Buckram computes 40
-/// and 60 and writes the retained row fragments at those sizes.
-///
-/// The painted rectangles are asserted directly rather than through the
-/// ledger. A ledger that agreed with itself would prove nothing.
 #[test]
 fn k4d6b_row_heights_reach_the_painted_rows() {
     let dom = StaticDocument::parse(
@@ -2944,7 +2910,6 @@ fn k4d6b_row_heights_reach_the_painted_rows() {
             .expect("cell fragment")
             .physical_rect()
     }
-    // The first cell of each row, in document order.
     let first = cell_rect(&dom, &layout, 0);
     let second = cell_rect(&dom, &layout, 2);
     assert!(
@@ -2961,9 +2926,6 @@ fn k4d6b_row_heights_reach_the_painted_rows() {
     );
 }
 
-/// B3: the accepted K4d3 row-group rule must reach live geometry rather
-/// than remain a pure constraint. A definite `tbody` height is a minimum
-/// shared proportionally by only that group's 20px and 40px rows.
 #[test]
 fn b3_row_group_height_reaches_the_buckram_table_route() {
     let dom = StaticDocument::parse(
@@ -3016,10 +2978,6 @@ fn b3_row_group_height_reaches_the_buckram_table_route() {
     );
 }
 
-/// B3: a table's own definite height distributes across its rows once;
-/// an auto row group must not receive that height as a second constraint.
-/// This is the table geometry used by CSS2 containing-block-029's
-/// reference, kept here as a direct layout receipt.
 #[test]
 fn b3_auto_row_group_does_not_repeat_the_table_height() {
     let html = "<table><col id=first><col id=second><tbody><tr><td></td><td></td></tr>\
@@ -3044,7 +3002,6 @@ fn b3_auto_row_group_does_not_repeat_the_table_height() {
     );
 }
 
-/// Lay out one document and return every table-role box's rectangle.
 fn table_boxes(html: &str, css: &str) -> Vec<(InternalTableRole, PhysicalRect)> {
     let dom = StaticDocument::parse(html);
     let styles = resolve_styles(
@@ -3080,7 +3037,6 @@ fn table_boxes(html: &str, css: &str) -> Vec<(InternalTableRole, PhysicalRect)> 
         .collect()
 }
 
-/// Every rectangle laid out for one table role, in tree order.
 fn table_role_rects(html: &str, css: &str, role: InternalTableRole) -> Vec<PhysicalRect> {
     table_boxes(html, css)
         .into_iter()
@@ -3089,7 +3045,6 @@ fn table_role_rects(html: &str, css: &str, role: InternalTableRole) -> Vec<Physi
         .collect()
 }
 
-/// The table wrapper box and the table grid box, in that order.
 fn table_wrapper_and_grid(html: &str, css: &str) -> (PhysicalRect, PhysicalRect) {
     let one = |role| {
         *table_role_rects(html, css, role)
@@ -3115,14 +3070,6 @@ fn ph2_table_width_hint_reaches_buckram_through_computed_css() {
     assert!((grid.width - 100.0).abs() < 0.5, "grid: {grid:?}");
 }
 
-/// K4e1: the wrapper and the grid are two boxes that split one element.
-///
-/// CSS 2.1 section 17.4 uses `margin-*` on the wrapper and leaves `width`,
-/// `border`, and `padding` on the grid. Both are observable at once: the
-/// margin has to move the wrapper, and the grid's own border box has to
-/// still contain the border and padding the wrapper does not have. CSS
-/// Tables 3 section 2.2.1 then makes the two the same width, because the
-/// wrapper's width *is* the grid's border-edge width.
 #[test]
 fn k4e1_the_wrapper_takes_the_margin_and_the_grid_keeps_its_own_box() {
     let (wrapper, grid) = table_wrapper_and_grid(
@@ -3134,12 +3081,8 @@ fn k4e1_the_wrapper_takes_the_margin_and_the_grid_keeps_its_own_box() {
          tr { display: table-row; } td { display: table-cell; padding: 0; }",
     );
 
-    // The margin is the wrapper's, so both boxes start past it.
     assert!((wrapper.x - 20.0).abs() < 0.5, "wrapper: {wrapper:?}");
     assert!((grid.x - 20.0).abs() < 0.5, "grid: {grid:?}");
-    // The grid's border edge is 100 of content plus its own padding and
-    // border, and the wrapper is exactly that wide - no wider, which is
-    // what would happen if it had kept the border and padding too.
     assert!((grid.width - 116.0).abs() < 0.5, "grid: {grid:?}");
     assert!(
         (wrapper.width - grid.width).abs() < 0.5,
@@ -3147,13 +3090,6 @@ fn k4e1_the_wrapper_takes_the_margin_and_the_grid_keeps_its_own_box() {
     );
 }
 
-/// K4e1: `position` is the wrapper's, and a percentage size skips it.
-///
-/// CSS 2.1 section 17.4 again: "Percentages on 'width' and 'height' on the
-/// table are relative to the table wrapper box's containing block, not the
-/// table wrapper box itself." Without that rule the grid's `50%` resolves
-/// against a wrapper that is itself waiting on the grid, and the pair
-/// collapses to zero - which is what `absolute-tables-012` measures.
 #[test]
 fn k4e1_a_percentage_table_skips_the_wrapper_it_would_otherwise_wait_on() {
     let (wrapper, grid) = table_wrapper_and_grid(
@@ -3169,13 +3105,6 @@ fn k4e1_a_percentage_table_skips_the_wrapper_it_would_otherwise_wait_on() {
     }
 }
 
-/// K4e1: a table flex item is the wrapper, and it does not stretch.
-///
-/// Inserting the wrapper makes it, not the grid, the flex item. CSS
-/// Tables 3 section 2.2.1 keeps its width the grid's, so a column flex
-/// container's default `align-items: stretch` has nothing to stretch -
-/// the width is not `auto`. `table-as-item-cell-percentage-002` fails the
-/// moment the wrapper widens to the container instead.
 #[test]
 fn k4e1_a_table_flex_item_is_the_wrapper_and_keeps_the_grids_width() {
     let (wrapper, grid) = table_wrapper_and_grid(
@@ -3189,13 +3118,6 @@ fn k4e1_a_table_flex_item_is_the_wrapper_and_keeps_the_grids_width() {
     assert!((grid.width - 100.0).abs() < 0.5, "grid: {grid:?}");
 }
 
-/// K4e2: an `auto`-width wrapper measures the grid rather than filling.
-///
-/// This is the half of CSS Tables 3 section 2.2.1 that cannot be computed
-/// before layout. An ordinary block with `width: auto` would take all 300
-/// of the container; the wrapper takes the 80 its two columns come to,
-/// through Buckram's intrinsic shrink-to-fit lane rather than through the
-/// `float: left` that used to stand in for it.
 #[test]
 fn k4e2_an_auto_width_wrapper_measures_the_grid_instead_of_filling() {
     let (wrapper, grid) = table_wrapper_and_grid(
@@ -3210,12 +3132,6 @@ fn k4e2_an_auto_width_wrapper_measures_the_grid_instead_of_filling() {
     assert!((wrapper.width - 80.0).abs() < 0.5, "wrapper: {wrapper:?}");
 }
 
-/// K4e2: auto margins centre a table, which a float cannot do.
-///
-/// The margins are the wrapper's under CSS 2.1 section 17.4, and a float
-/// resolves an `auto` margin to zero. Once the wrapper is an in-flow
-/// shrink-to-fit block on K3's equations, `margin: 0 auto` on a table
-/// centres it the way it does on any other block.
 #[test]
 fn k4e2_auto_margins_centre_a_table() {
     let (wrapper, grid) = table_wrapper_and_grid(
@@ -3232,12 +3148,6 @@ fn k4e2_auto_margins_centre_a_table() {
     assert!((grid.x - 100.0).abs() < 0.5, "grid: {grid:?}");
 }
 
-/// K4e3: a captioned table stops deferring.
-///
-/// The point of the gate. `CaptionMinContribution::PendingK4e` was a named
-/// gap rather than a defect, and the 2026-08-03 census counted it firing
-/// 17 times; a measured caption closes it, and Buckram sizes the table
-/// instead of declining it.
 #[test]
 fn k4e3_a_captioned_table_no_longer_defers() {
     let dom = StaticDocument::parse(
@@ -3269,13 +3179,6 @@ fn k4e3_a_captioned_table_no_longer_defers() {
     assert_assigned_and_honored(ledger);
 }
 
-/// K4f: `visibility: collapse` removes a row's space, not just its ink.
-///
-/// CSS 2.1 section 17.5.5 reduces the table's height by exactly what the
-/// collapsed row occupied and leaves the other rows the heights they were
-/// given. Three 20px rows come to 60; collapsing the middle one leaves 40,
-/// with the third row moved up into the gap rather than a hole left where
-/// the second used to be.
 #[test]
 fn k4f_a_collapsed_row_gives_its_space_back_to_the_table() {
     let html = "<div id=host><table><tr id=a><td></td></tr>\
@@ -3305,10 +3208,6 @@ fn k4f_a_collapsed_row_gives_its_space_back_to_the_table() {
     );
 }
 
-/// K4f: a collapsed column gives its width back the same way.
-///
-/// Applied through the column group here, which section 17.5.5 also
-/// allows: a collapsed `<colgroup>` collapses every column in its range.
 #[test]
 fn k4f_a_collapsed_column_group_gives_its_width_back() {
     let html = "<div id=host><table><colgroup id=g><col></colgroup>\
@@ -3327,15 +3226,9 @@ fn k4f_a_collapsed_column_group_gives_its_width_back() {
 
     assert!((before.width - 80.0).abs() < 0.5, "before: {before:?}");
     assert!((after.width - 40.0).abs() < 0.5, "after: {after:?}");
-    // K4e2's rule still holds through the collapse.
     assert!((wrapper.width - after.width).abs() < 0.5, "{wrapper:?}");
 }
 
-/// K4e4: used `width` and `height` answer from the grid, not the wrapper.
-///
-/// The `height` property stayed on the grid under CSS 2.1 section 17.4,
-/// so `getComputedStyle(table).height` reports the grid's border box - the
-/// 40px of rows, not the 70px wrapper that also contains the caption.
 #[test]
 fn k4e4_used_height_of_a_captioned_table_is_the_grids() {
     let dom = StaticDocument::parse("<table><caption>above</caption><tr><td>one</td></tr></table>");
@@ -3451,14 +3344,6 @@ fn live_used_values_match_shaped_text_and_loaded_image_fragments() {
     assert!(painted.width > 0.0 && painted.height > 0.0);
 }
 
-/// K4e4: an inline-table occupies line space as an atom.
-///
-/// Deleting K4a's wrapper/grid exclusion from `box_is_inline` lets the
-/// wrapper join the inline group, and the atomic-inline lane lays its
-/// subtree out separately - the same route an inline-block rides. The
-/// receipt is placement: the table sits to the right of the text that
-/// precedes it in the same line, at the grid's own width, instead of
-/// dropping to a line of its own as the block it used to be built as.
 #[test]
 fn k4e4_an_inline_table_sits_in_the_text_line() {
     let (wrapper, grid) = table_wrapper_and_grid(
@@ -3476,7 +3361,6 @@ fn k4e4_an_inline_table_sits_in_the_text_line() {
         (wrapper.width - grid.width).abs() < 0.5,
         "{wrapper:?} {grid:?}"
     );
-    // In the line, after the word, not below it.
     assert!(
         wrapper.x > 30.0,
         "the atom must sit after 'before': {wrapper:?}"
@@ -3487,12 +3371,6 @@ fn k4e4_an_inline_table_sits_in_the_text_line() {
     );
 }
 
-/// B3: K4d5's first table baseline positions a baseline-aligned
-/// inline-table. It is the first row's, which is its first cell's first line
-/// box's (CSS 2.1 17.5.3). The cell is taller than its word and the second
-/// row makes the table taller still, so neither the cell's block end (40px)
-/// nor the wrapper's (100px) can stand in for it. Chromium puts the peer and
-/// the cell's word on one baseline, with the table's top at the line's.
 #[test]
 fn b3_inline_table_uses_its_first_table_baseline() {
     fn by_id(
@@ -3554,7 +3432,6 @@ fn b3_inline_table_uses_its_first_table_baseline() {
         1,
         &mut text,
     );
-    // A glyph's pen position sits on its line's baseline.
     let glyphs = paint
         .commands()
         .iter()
@@ -3594,18 +3471,6 @@ fn b3_inline_table_uses_its_first_table_baseline() {
     );
 }
 
-/// K4e3: a caption wider than the table widens the *grid*.
-///
-/// The two engines break CSS Tables 3 section 2.2.1 apart here, measured
-/// in the K4e1 interop matrix: Chrome grows the grid and its columns to
-/// the caption, Firefox leaves the grid at its own content width and lets
-/// only the wrapper be caption-wide. Section 2.2.1 says the wrapper's
-/// width *is* the grid's border-edge width, which Firefox's answer
-/// contradicts and Chrome's keeps, so this keeps the rule.
-///
-/// C7 of that matrix is the sharpest case to assert, because a specified
-/// caption width fixes the expected number without depending on font
-/// metrics: the caption's 300 reaches the single column.
 #[test]
 fn k4e3_a_caption_widens_the_grid_and_its_columns() {
     let html = "<div id=host><table><caption>x</caption>\
@@ -3620,18 +3485,12 @@ fn k4e3_a_caption_widens_the_grid_and_its_columns() {
 
     assert!((grid.width - 300.0).abs() < 0.5, "grid: {grid:?}");
     assert!((cells[0].width - 300.0).abs() < 0.5, "cell: {:?}", cells[0]);
-    // Section 2.2.1 still holds: the wrapper is the grid's width.
     assert!(
         (wrapper.width - grid.width).abs() < 0.5,
         "{wrapper:?} {grid:?}"
     );
 }
 
-/// K4e3: a caption's own margins are part of the floor it puts down.
-///
-/// C5 of the interop matrix, where both engines agree: a 176-wide caption
-/// with `margin-left: 30px` contributes 206. Asserted with a specified
-/// width so the number does not depend on font metrics.
 #[test]
 fn k4e3_a_captions_margins_count_toward_what_it_contributes() {
     let html = "<div id=host><table><caption>x</caption>\
@@ -3647,13 +3506,6 @@ fn k4e3_a_captions_margins_count_toward_what_it_contributes() {
     assert!((grid.width - 230.0).abs() < 0.5, "grid: {grid:?}");
 }
 
-/// K4e3: `caption-side` decides which side of the grid a caption lands on.
-///
-/// CSS 2.1 section 17.4.1 lays a caption above or below the grid inside
-/// the wrapper's margins. Buckram's box tree keeps every caption before
-/// the grid, so a bottom caption has to be reordered on the way into
-/// layout - and C4 of the matrix pins that the side does not change what
-/// the caption contributes to sizing.
 #[test]
 fn k4e3_caption_side_moves_the_caption_without_changing_the_table() {
     let html = "<div id=host><table><caption>x</caption>\
@@ -3679,15 +3531,10 @@ fn k4e3_caption_side_moves_the_caption_without_changing_the_table() {
         bottom_caption.y > bottom_grid.y,
         "a bottom caption sits below the grid: {bottom_caption:?} {bottom_grid:?}"
     );
-    // The side is placement only; the sizing it forces is the same.
     assert!((top_grid.width - bottom_grid.width).abs() < 0.5);
     assert!((top_wrapper.height - bottom_wrapper.height).abs() < 0.5);
 }
 
-/// B3: `caption-side` is the table wrapper's logical block-axis order.
-/// In vertical-rl, block-start is physical right and block-end is left;
-/// assigning caption placement to fragmentation would lose that wrapper
-/// relationship before any fragmentainer exists.
 #[test]
 fn b3_vertical_caption_side_uses_the_wrappers_logical_block_axis() {
     let html = "<div id=host><table><caption>x</caption>\
@@ -3718,10 +3565,6 @@ fn b3_vertical_caption_side_uses_the_wrappers_logical_block_axis() {
     }
 }
 
-/// K4d6: a table row now has a fragment of its own.
-///
-/// Buckram emits the whole structural subtree from the track model, so
-/// each part gets its exact rectangle whether or not a cell covers it.
 #[test]
 fn k4d6_rows_groups_and_columns_have_their_own_fragments() {
     let dom = StaticDocument::parse(
@@ -3766,8 +3609,6 @@ fn k4d6_rows_groups_and_columns_have_their_own_fragments() {
         }
         let mut found = Vec::new();
         walk(&dom, dom.document(), local, &mut found);
-        // A table element generates a wrapper and a grid; only one of
-        // them carries the fragment.
         layout
             .boxes()
             .boxes_for_node(found[nth])
@@ -3783,7 +3624,6 @@ fn k4d6_rows_groups_and_columns_have_their_own_fragments() {
     let group = rect_of("tbody", 0);
     let column = rect_of("col", 0);
 
-    // Each row spans the grid and holds exactly its own track.
     assert!((first.height - 40.0).abs() < 0.5, "first row: {first:?}");
     assert!((second.height - 60.0).abs() < 0.5, "second row: {second:?}");
     assert!(
@@ -3792,23 +3632,13 @@ fn k4d6_rows_groups_and_columns_have_their_own_fragments() {
     );
     assert!((first.width - 200.0).abs() < 0.5, "{first:?}");
 
-    // A group's rectangle is the exact union of its track range, not a
-    // box reconstructed from the cells inside it.
     assert!((group.y - first.y).abs() < 0.5, "{group:?}");
     assert!((group.height - 100.0).abs() < 0.5, "{group:?}");
 
-    // A column runs the table's whole block extent.
     assert!((column.height - table.height).abs() < 0.5, "{column:?}");
     assert!((column.width - 200.0).abs() < 0.5, "{column:?}");
 }
 
-/// K4d4c: `min-height` and `max-height` do not reach a table cell.
-///
-/// CSS 2.1 section 10.7 leaves their effect on table cells, rows, and row
-/// groups undefined, and Chrome 150 and Firefox 153 both ignore them
-/// outright in all eight measured cases. So a cell carrying them is
-/// ordinary work rather than a deferral, and a 100px child keeps its
-/// 100px row against a `max-height: 20px` cell.
 #[test]
 fn k4d4c_cell_min_and_max_height_are_ignored() {
     let dom = StaticDocument::parse(
@@ -3870,24 +3700,16 @@ fn automatic_table_ledger(table_css: &str) -> crate::table_shadow::TableShadowLe
         .clone()
 }
 
-/// K4c5b: a shrink-to-fit automatic table is sized by Buckram from cell
-/// intrinsics measured through the live machinery before the main pass.
 #[test]
 fn k4c5b_automatic_shrink_to_fit_is_buckram_owned() {
     assert_assigned_and_honored(&automatic_table_ledger(""));
 }
 
-/// The second K4c5a divergence, resolved by authority: an automatic table
-/// explicitly wider than its max-content distributes the extra space over
-/// its columns (CSS 2.1 17.5.2.2). Buckram's 100px columns paint,
-/// verified against the fragments.
 #[test]
 fn k4c5b_automatic_explicit_width_is_distributed_and_painted() {
     assert_assigned_and_honored(&automatic_table_ledger("width: 300px;"));
 }
 
-/// K4c5b on the production text path: automatic tables there previously
-/// could not even be shadowed; they are now sized by Buckram.
 #[test]
 fn k4c5b_text_path_automatic_tables_are_buckram_owned() {
     let dom = StaticDocument::parse(
@@ -3920,12 +3742,6 @@ fn k4c5b_text_path_automatic_tables_are_buckram_owned() {
     assert!(ledger.is_silent(), "{ledger:?}");
 }
 
-/// Regression for the K4a/K4b-window crash in WPT
-/// `css/CSS2/css21-errata/s-11-1-1b-005.html`, run byte-exact from the
-/// in-repo corpus: the root element styled `display: table` with a bare
-/// `table-cell` `<body>` whose `margin-top: -15px` places its baseline
-/// above the parent's block-start edge. Baseline propagation asserted
-/// offsets were non-negative and panicked on the legitimate negative one.
 #[test]
 fn a_root_element_table_with_a_negative_margin_cell_does_not_panic() {
     let source = std::fs::read_to_string(concat!(
@@ -3956,12 +3772,6 @@ fn a_root_element_table_with_a_negative_margin_cell_does_not_panic() {
     .expect("layout must not panic");
 }
 
-/// K4d1 adapter fixture: a `TableCellFormatter` over the live algorithm
-/// tree formats block and flex cell contents at the exact inline size the
-/// table algorithm supplies. The scratch tree contains only cell
-/// subtrees, so the table and its row structurally record no backend
-/// call, while the flex cell dispatches through its own algorithm; the
-/// old bridge's table-as-Grid node does not exist here at all.
 #[test]
 fn k4d1_cell_formatter_formats_contents_at_exact_inline_sizes() {
     use buckram::{
@@ -4016,8 +3826,6 @@ fn k4d1_cell_formatter_formats_contents_at_exact_inline_sizes() {
             Ok(TableCellLayoutOutput {
                 content_block_size: layout.height,
                 border_box_min_block_size: layout.height,
-                // K4d5 owns real cell baselines; the contract placeholder
-                // synthesizes from the block end.
                 baselines: buckram::Baselines::synthesized_from_block_end(layout.height),
                 overflow: buckram::LogicalRect::default(),
                 fragments,
@@ -4025,8 +3833,6 @@ fn k4d1_cell_formatter_formats_contents_at_exact_inline_sizes() {
         }
     }
 
-    // A real grid from a two-cell table document; the algorithm tree gets
-    // one block cell and one flex cell, and nothing else.
     let dom = StaticDocument::parse(
         "<table><tbody><tr><td id=blocky>x</td><td id=flexy><i>a</i><i>b</i></td></tr></tbody></table>",
     );
@@ -4117,15 +3923,12 @@ fn k4d1_cell_formatter_formats_contents_at_exact_inline_sizes() {
         .expect("formatted cells");
 
     assert_eq!(outputs.len(), 2);
-    // Exact K4c column sizes reached the formatter.
     let widths = formatter
         .formatted
         .iter()
         .map(|(_, width)| *width)
         .collect::<Vec<_>>();
     assert_eq!(widths, vec![90.0, 60.0]);
-    // The tree holds only cell subtrees: no node represents the table or
-    // the row, so neither can have recorded a backend call.
     assert_eq!(tree.node_ids().count(), 3);
     assert!(
         tree.node_ids()
@@ -4134,10 +3937,6 @@ fn k4d1_cell_formatter_formats_contents_at_exact_inline_sizes() {
     );
 }
 
-/// K4d2 adapter fixture: real cell contents are formatted at exact K4c
-/// inline sizes with an indefinite first-pass block size, and the row
-/// minima that follow come from those measured contents. The taller row
-/// is taller because its content is, not because anything was assumed.
 #[test]
 fn k4d2_row_minima_follow_from_formatted_cell_contents() {
     use buckram::{
@@ -4168,9 +3967,6 @@ fn k4d2_row_minima_follow_from_formatted_cell_contents() {
                 node,
                 AlgorithmSize::new(
                     AlgorithmAvailableSpace::Definite(input.content_inline_size),
-                    // The first pass is deliberately indefinite in the
-                    // block axis: a cell height must not stretch its
-                    // content formatting context.
                     AlgorithmAvailableSpace::MaxContent,
                 ),
                 |known, _, _, context, _| {
@@ -4194,7 +3990,6 @@ fn k4d2_row_minima_follow_from_formatted_cell_contents() {
         }
     }
 
-    // Row 0's cell is three stacked 9px blocks; row 1's is one.
     let dom = StaticDocument::parse(
         "<table><tbody><tr><td id=tall><i></i><i></i><i></i></td></tr><tr><td id=short><i></i></td></tr></tbody></table>",
     );
@@ -4296,8 +4091,6 @@ fn k4d2_row_minima_follow_from_formatted_cell_contents() {
     let outputs = buckram::format_table_cells(&input, 0.0, |_, _| 0.0, &mut formatter)
         .expect("formatted cells");
 
-    // Every first-pass request carried the exact column size and an
-    // indefinite block size.
     assert!(formatter.requests.iter().all(|request| {
         request.content_inline_size == 80.0
             && request.available_block_size.is_none()
@@ -4318,10 +4111,6 @@ fn k4d2_row_minima_follow_from_formatted_cell_contents() {
     assert!(rows.iter().all(|row| !row.constrained && row.row.is_some()));
 }
 
-/// K4d5 adapter fixture: block and flex cell contents return their
-/// baselines through the formatter's own output, and the table algorithm
-/// aligns from those values alone. Nothing walks a backend descendant to
-/// rediscover a baseline, and no physical coordinate is stored as one.
 #[test]
 fn k4d5_cell_contents_return_baselines_directly() {
     use buckram::{
@@ -4364,7 +4153,6 @@ fn k4d5_cell_contents_return_baselines_directly() {
             );
             self.tree.propagate_baselines();
             let layout = self.tree.layout(node);
-            // The formatting context hands its baselines back directly.
             let baselines = self.tree.baselines(node);
             Ok(TableCellLayoutOutput {
                 content_block_size: layout.height,
@@ -4400,8 +4188,6 @@ fn k4d5_cell_contents_return_baselines_directly() {
     let mut tree: AlgorithmTree<TextMeasure, Option<BoxId>> = AlgorithmTree::new();
     let mut nodes = HashMap::new();
     for (index, cell) in grid.cells.iter().enumerate() {
-        // A block container's first baseline is its first child's, so the
-        // cells differ in their first block rather than their count.
         let height = if index == 0 { 20.0 } else { 12.0 };
         let blocks = vec![tree.new_with_children_and_block_style(
             AlgorithmKind::Block,
@@ -4472,7 +4258,6 @@ fn k4d5_cell_contents_return_baselines_directly() {
     };
     let outputs = buckram::format_table_cells(&input, 0.0, |_, _| 0.0, &mut formatter)
         .expect("formatted cells");
-    // Each cell reported a real baseline from its own formatting context.
     assert!(
         outputs
             .iter()
@@ -4493,8 +4278,6 @@ fn k4d5_cell_contents_return_baselines_directly() {
     let alignment =
         buckram::align_table_cells(&input, &sizing, &styles, &outputs, 0.0).expect("alignment");
 
-    // Cell a's baseline is 20 and cell b's is 12, so the row takes 20 and
-    // shifts b down by 8 to meet it.
     assert!(alignment.rows[0].from_aligned_cell);
     assert!(
         (alignment.rows[0].baseline - 20.0).abs() < 0.05,
@@ -4513,7 +4296,6 @@ fn k4d5_cell_contents_return_baselines_directly() {
         Some(alignment.rows[0].baseline),
         "the table's first baseline is its first row's"
     );
-    // Alignment never touches K4c's columns.
     assert_eq!(inline.column_sizes, vec![40.0, 40.0]);
     assert!(
         alignment
@@ -5337,10 +5119,6 @@ fn live_empty_clearance_keeps_its_following_margin_chain_in_buckram() {
     assert_eq!(algorithms.taffy, 0);
 }
 
-/// A text system whose CSS generics all resolve to Ahem, so a test's line
-/// geometry does not depend on which fonts the host platform maps `serif`,
-/// `sans-serif` or `monospace` to. Ahem's em box is its content area and every
-/// glyph advances exactly one em.
 fn ahem_text_system() -> TextSystem {
     let ahem = include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf");
     let mut text = TextSystem::new();
@@ -5952,8 +5730,6 @@ fn live_nowrap_nested_inline_content_uses_float_bands_in_both_directions() {
     assert_eq!(ltr_lines.len(), 1, "nowrap must remain one line");
     assert_eq!(rtl_lines.len(), 1, "nowrap must remain one line");
     assert_eq!(reference_lines.len(), 1);
-    // Float bands change available inline space, not the font content's
-    // vertical alignment within its explicit 20px formatting line.
     let content_top = reference_lines[0].y - reference.y;
     assert_eq!(
         (ltr_lines[0].x, ltr_lines[0].y),
@@ -6470,12 +6246,6 @@ fn live_auto_float_width_clamps_retained_inline_intrinsics() {
     assert_eq!(algorithms.taffy, 0);
 }
 
-/// Recorded defect, found while making the intrinsic-subtree test
-/// font-independent. A line's trailing space hangs, so an inline-block's
-/// min-content width is its longest word ("aaaa", 40px in 10px Ahem), not the
-/// word plus the space that follows it ("aaaa ", 50px). Shrink-to-fit in a 45px
-/// container is therefore 45px, but the measured layout width includes the
-/// space and yields 50px.
 #[test]
 #[ignore = "known defect: an inline-block's min-content width counts the line's hanging trailing space"]
 fn inline_block_min_content_excludes_hanging_trailing_space() {
@@ -6607,7 +6377,6 @@ fn live_multi_child_float_and_atomic_inline_use_intrinsic_subtrees() {
 
     assert_eq!(atomic_inline_width(30.0), 30.0);
     assert_eq!(atomic_inline_width(80.0), 80.0);
-    // Max-content: nineteen 5px Ahem advances.
     assert_eq!(atomic_inline_width(200.0), 95.0);
 }
 
@@ -7204,10 +6973,6 @@ fn live_flex_shorthands_reach_taffy_and_change_wrap_geometry() {
 
 #[test]
 fn percentage_bearing_calc_resolves_against_the_same_basis_as_a_bare_percentage() {
-    // Stated without depending on which box supplies the basis: whatever the
-    // engine resolves a bare 50% against, calc(50% - 10px) must land exactly
-    // 10px short of it. A disagreement means the percentage inside calc() went
-    // to a different basis -- to zero, before these properties were tagged.
     let probe = |declaration: &str| {
         let dom = StaticDocument::parse("<div id=box><div id=inner></div></div>");
         let styles = resolve_styles(
@@ -7323,18 +7088,11 @@ fn replaced_auto_width_is_intrinsic_in_flow_and_stretchable_in_flex_and_grid() {
         (rect.width, rect.height)
     };
 
-    // CSS 2.1 10.3.4: block-level replaced, `width: auto` is the intrinsic
-    // width, not the containing block. This is the case that laid a 100x100
-    // canvas out at 200x200.
     assert_eq!(
         used_size("#parent { width: 200px; } #item { display: block; }"),
         (100.0, 100.0),
         "block flow keeps the natural size"
     );
-    // Flexbox 9.8 makes a single-line stretched cross size definite. With
-    // no authored main size, the natural ratio therefore supplies that size.
-    // The equivalent row-axis case is pinned by WPT's
-    // flexbox-definite-cross-size-constrained-percentage.html/.ref.
     assert_eq!(
         used_size(
             "#parent { display: flex; flex-direction: column; width: 200px; height: 200px; }"
@@ -7361,14 +7119,6 @@ fn replaced_auto_width_is_intrinsic_in_flow_and_stretchable_in_flex_and_grid() {
         (200.0, 100.0),
         "a row flex item still grows along the main axis"
     );
-    // Grid: justify-self and align-self default to stretch for a non-ratio'd
-    // auto size, and a replaced item must not be exempted by its natural width.
-    // css-grid-1 6.2: `normal` behaves as `start`, not `stretch`, for a replaced
-    // item with a natural size in the axis. WPT states it outright in
-    // css-grid/alignment/grid-align-stretching-replaced-items.html: "default
-    // alignment is resolved as 'start' for replaced elements so it prevents
-    // stretching to be applied". An explicit `stretch` still stretches, which
-    // the next assertion pins.
     assert_eq!(
         used_size("#parent { display: grid; width: 200px; height: 200px; }"),
         (100.0, 100.0),
@@ -7382,17 +7132,12 @@ fn replaced_auto_width_is_intrinsic_in_flow_and_stretchable_in_flex_and_grid() {
         "an explicit stretch still stretches a replaced grid item"
     );
 
-    // An inline replaced element is 10.3.2 and is already right through the
-    // atomic-root path; the block rule must leave it alone. Both halves of a
-    // reftest render here, so widening into inline moved the references.
     assert_eq!(
         used_size("#parent { width: 200px; }"),
         (100.0, 100.0),
         "an inline canvas keeps its natural box through the inline path"
     );
 
-    // Each of these is a css-sizing reftest cluster that regressed when the
-    // block-flow rule was wider than CSS 2.1 10.3.2 allows.
     assert_eq!(
         used_size("#parent { width: 200px; } #item { display: block; height: 50px; }"),
         (50.0, 50.0),
@@ -7412,11 +7157,6 @@ fn replaced_auto_width_is_intrinsic_in_flow_and_stretchable_in_flex_and_grid() {
         (100.0, 50.0),
         "an author aspect-ratio owns the transfer, not the natural size"
     );
-    // Under border-box the box resolves CSS 2.1 10.4 itself and hands Taffy
-    // both axes as definite border-box lengths: the natural 100 plus 10px of
-    // padding each side. Forcing only a width had bypassed the
-    // ratio-preserving min/max clamp and failed box-sizing-replaced-001..003
-    // twice; resolving the whole table in content space keeps them green.
     assert_eq!(
         used_size(
             "#parent { width: 200px; } #item { display: block; padding: 10px; box-sizing: border-box; }"
@@ -7456,13 +7196,6 @@ fn inline_replaced_auto_width_is_intrinsic_whatever_its_display() {
         (rect.width, rect.height)
     };
 
-    // CSS 2.1 10.3.2 does not consult display: an inline replaced element with
-    // `width: auto` uses its intrinsic width. Before the atomic-root wrapper
-    // learned to skip replaced roots, only the first of these was right: an
-    // `inline-block` replaced root was wrapped in a viewport-sized containing
-    // block, formatted under MaxContent, and stretched to 320 with its height
-    // then taken from the natural ratio. `img` carries `display: inline-block`
-    // from the UA sheet, so every bare image took that path.
     for display in ["inline", "inline-block", "block"] {
         assert_eq!(
             used_size(&format!(
@@ -7472,8 +7205,6 @@ fn inline_replaced_auto_width_is_intrinsic_whatever_its_display() {
             "a replaced element with an auto width keeps its natural box as `display: {display}`"
         );
     }
-    // The other two conjuncts of the shrink-to-fit predicate, pinned so a
-    // change to either is a deliberate one rather than a silent regression.
     assert_eq!(
         used_size(
             "#parent { width: 200px; } #item { display: inline-block; vertical-align: bottom; }"
@@ -7490,16 +7221,6 @@ fn inline_replaced_auto_width_is_intrinsic_whatever_its_display() {
 
 #[test]
 fn replaced_element_as_table_cell_lays_out_like_a_cell_around_it() {
-    // CSS2/tables/table-anonymous-objects-211, byte for byte: row 1 wraps its
-    // images in cell <div>s; row 2 gives the first two images
-    // `display: table-cell` directly, under `white-space: pre`. CSS 2.1 17.2.1
-    // says a replaced element cannot be an internal table box -- it is treated
-    // as inline and an anonymous cell is generated around it and its
-    // surrounding whitespace -- so the two rows must lay out identically.
-    // Three things had to hold for that: the demotion itself, whitespace-only
-    // boxes between table parts being dropped on their content rather than
-    // on whether they collapse, and the demoted element still being admitted
-    // as an atomic inline when layout re-reads its computed display.
     let html = "<div class=\"table\"><div class=\"row\" id=\"r1\">\n      <div class=\"table-cell\"> <canvas width=\"15\" height=\"15\"></canvas>\t <canvas width=\"15\" height=\"15\"></canvas>   </div>\n      <div class=\"table-cell\"><canvas width=\"15\" height=\"15\"></canvas></div>\t <div class=\"table-cell\"><canvas width=\"15\" height=\"15\"></canvas></div>\n    </div><div class=\"row\" id=\"r2\"> <canvas class=\"table-cell\" width=\"15\" height=\"15\"></canvas>\t <canvas class=\"table-cell\" width=\"15\" height=\"15\"></canvas>   <div class=\"table-cell\"><canvas width=\"15\" height=\"15\"></canvas></div>\t <div class=\"table-cell\"><canvas width=\"15\" height=\"15\"></canvas></div>\n    </div></div>";
     let dom = StaticDocument::parse(html);
     let styles = resolve_styles(
@@ -7565,14 +7286,7 @@ fn replaced_element_as_table_cell_lays_out_like_a_cell_around_it() {
 
 #[test]
 fn replaced_min_max_follows_css21_10_4_for_every_box_sizing_replaced_case() {
-    // The sixty cases of css-sizing/box-sizing-replaced-001..003, reduced to
-    // content-box inputs. Each test's images share one edge rule:
-    // 001 `.with-padding` (5px padding, border-box) = 10px of edges,
-    // 002 `.with-borderpadding` (5px padding + 5px border, border-box) = 20px,
-    // 003 `.content-box` = none. The reference for all three is a 75x75 image.
-    // (natural w, natural h, [min-w, max-w, min-h, max-h] in border-box px)
     let cases: &[(&str, f32, f32, f32, [Option<f32>; 4])] = &[
-        // test, natural w, natural h, edges, constraints
         ("001", 75.0, 75.0, 10.0, [None, None, None, None]),
         (
             "001",
@@ -7981,11 +7695,6 @@ fn replaced_min_max_follows_css21_10_4_for_every_box_sizing_replaced_case() {
     }
 }
 
-// Receipts for `layout/hit_testing.rs`. Each names one function of the module
-// and states its contract directly, so the module can be judged on its own
-// rather than through whichever layout test happens to route a pointer
-// through it.
-
 #[test]
 fn hit_test_with_scroll_shifts_the_descendants_of_a_scrolled_container() {
     let dom =
@@ -8002,8 +7711,6 @@ fn hit_test_with_scroll_shifts_the_descendants_of_a_scrolled_container() {
     let layout = layout(&dom, &styles, 320.0, 240.0).expect("layout");
     let node = |id| node_by_id(&dom, dom.document(), id).expect(id);
 
-    // Unscrolled, the target sits below the container's clip and the spacer
-    // owns the visible area.
     assert_eq!(
         hit_test(&dom, &styles, &layout, 10.0, 10.0),
         Some(node("spacer"))
@@ -8013,8 +7720,6 @@ fn hit_test_with_scroll_shifts_the_descendants_of_a_scrolled_container() {
         Some(node("target"))
     );
 
-    // Scrolled by the spacer's height, the target's visible fragment starts
-    // at the container's top edge; the container itself does not move.
     let mut offsets = HashMap::new();
     offsets.insert(node("scroller"), (0.0, 150.0));
     assert_eq!(
@@ -8115,17 +7820,12 @@ fn stacking_paint_children_applies_order_first_and_stacking_level_second() {
     );
     let node = |id| node_by_id(&dom, dom.document(), id).expect(id);
 
-    // `order` yields b, c, a; the stable sort by stacking level then lifts b
-    // (level 5) past the two level-0 items without reordering them.
     let fragments = layout(&dom, &styles, 320.0, 240.0).expect("layout");
     assert_eq!(
         hit_testing::stacking_paint_children(&dom, &styles, &fragments, node("flex")),
         vec![node("c"), node("a"), node("b")]
     );
 }
-
-// Receipts for `layout/taffy_style.rs`: the value converters, stated against
-// parsed CSS so the shapes they receive are the ones the cascade produces.
 
 #[test]
 fn dimension_converters_tag_percentage_bearing_calc_for_the_basis_and_pass_the_rest_through() {
@@ -8147,8 +7847,6 @@ fn dimension_converters_tag_percentage_bearing_calc_for_the_basis_and_pass_the_r
     );
     let computed = styles.get(node).expect("box style");
 
-    // A calc() mixing a percentage with lengths becomes a tagged slot whose
-    // resolution waits for the real basis.
     let width = dimension(computed.width, 16.0).into_raw();
     assert!(
         width.is_plain_calc(),
@@ -8156,13 +7854,10 @@ fn dimension_converters_tag_percentage_bearing_calc_for_the_basis_and_pass_the_r
     );
     assert_eq!(resolve_taffy_calc(width.calc_value(), 200.0), 90.0);
 
-    // Plain values keep their native Taffy forms.
     assert_eq!(dimension(computed.max_width, 16.0), Dimension::length(30.0));
     assert_eq!(dimension(computed.height, 16.0), Dimension::percent(0.5));
     assert_eq!(dimension(CssSize::Auto, 16.0), Dimension::auto());
 
-    // With a definite basis a math length resolves; without one it is auto,
-    // never a value resolved against zero.
     assert_eq!(
         dimension_with_basis(computed.min_width, 16.0, Some(500.0)),
         Dimension::length(452.0)
@@ -8181,7 +7876,6 @@ fn dimension_converters_tag_percentage_bearing_calc_for_the_basis_and_pass_the_r
         Some(30.0)
     );
 
-    // Margins and gaps take the same three paths.
     let margin_left = margin(computed.margin_left, 16.0).into_raw();
     assert!(margin_left.is_plain_calc());
     assert_eq!(resolve_taffy_calc(margin_left.calc_value(), 200.0), 54.0);
@@ -8194,7 +7888,6 @@ fn dimension_converters_tag_percentage_bearing_calc_for_the_basis_and_pass_the_r
         LengthPercentage::percent(0.1)
     );
 
-    // A tag is scoped to its pass: after the reset it resolves to nothing.
     reset_calc_scratch();
     assert_eq!(resolve_taffy_calc(width.calc_value(), 200.0), 0.0);
 }
@@ -8247,8 +7940,6 @@ fn border_line_height_alignment_and_overflow_converters_follow_their_css_tables(
         18.0
     );
 
-    // `auto` self-alignment defers to the container unless a content-keyword
-    // size has already defeated stretch.
     assert_eq!(self_alignment(CssAlignment::Auto, CssSize::Auto), None);
     assert_eq!(
         self_alignment(CssAlignment::Auto, CssSize::MinContent).map(|a| a.keyword),

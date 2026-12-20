@@ -1,6 +1,3 @@
-// IDBDatabase (https://w3c.github.io/IndexedDB/#database-interface) and the
-// router for the service's connection events: versionchange, blocked,
-// upgradeneeded, open and delete results, and transaction starts.
 (function() {
   'use strict';
   var idb = globalThis.__idbPrivate;
@@ -13,12 +10,10 @@
 
   var dbs = new WeakMapCtor();
   var dbState = idb.brandCheck(dbs, 'IDBDatabase');
-  var connections = create(null);   // 'handle:conn' -> IDBDatabase
-  var openRequests = create(null);  // request id -> IDBOpenDBRequest
+  var connections = create(null);
+  var openRequests = create(null);
   var nextRequest = 0;
 
-  // A store's schema as the binding mirrors it: {id, name, keyPath, auto,
-  // indexes: [{id, name, keyPath, unique, multi}]}.
   function copySchema(stores) {
     var out = [];
     for (var i = 0; i < stores.length; i++) {
@@ -107,7 +102,6 @@
     idb.send({ op: 'close', db: s.handle, conn: s.conn });
   });
 
-  // createObjectStore and deleteObjectStore run only inside upgradeneeded.
   function upgradeFor(s, what) {
     var txn = s.upgrade;
     if (!txn) throw dom('InvalidStateError', what + ' is only allowed in a version change transaction.');
@@ -148,7 +142,6 @@
     s.stores = kept;
     meta.deleted = true;
     for (var j = 0; j < meta.indexes.length; j++) meta.indexes[j].deleted = true;
-    // A deleted store's handles show no indexes; an abort restores them.
     meta.indexes = [];
   }
   idb.handlerAttribute(proto, 'abort', dbState);
@@ -156,7 +149,6 @@
   idb.handlerAttribute(proto, 'error', dbState);
   idb.handlerAttribute(proto, 'versionchange', dbState);
 
-  // ---- service events ----
   function openRequest(req) { return openRequests[req]; }
   function settle(req, result, error) {
     var request = openRequest(req);
@@ -172,7 +164,6 @@
         idb.queueTask(function() {
           var s = db && call(weakGet, dbs, db);
           if (s && !s.closePending) idb.fire(db, idb.versionEvent('versionchange', e.old, e['new']));
-          // After the listeners' microtasks, which may close the connection.
           idb.atCheckpoint(function() { idb.send({ op: 'ack', db: e.db, conn: e.conn }); });
         });
         return;
@@ -225,7 +216,6 @@
     }
   };
 
-  // IDBFactory's open and deleteDatabase.
   idb.openRequest = function(command, name) {
     var request = idb.makeRequest(null, null, true);
     var id = ++nextRequest;

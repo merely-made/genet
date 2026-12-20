@@ -1,17 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The block-level builder: projects the box tree's block, flex, grid and
-//! table subtrees into Buckram's algorithm tree.
-
 use super::*;
 
-/// Lower only fully definite horizontal sequential column parameters.
-/// Unsupported balancing and cyclic/indefinite inputs remain absent from
-/// Buckram's input plane and therefore retain the ordinary fallback.
 pub(in crate::layout) fn lower_sequential_multicol(
     computed: &ComputedValues,
     block_style: BlockStyle,
@@ -32,9 +20,6 @@ pub(in crate::layout) fn lower_sequential_multicol(
         },
         _ => None,
     };
-    // Keep admission narrow until the run-side used-size seam resolves the
-    // actual content box. These values are validation only and never enter
-    // the style-owned input.
     let CssSize::Value(width_value) = computed.width else {
         return None;
     };
@@ -90,14 +75,8 @@ pub(in crate::layout) struct BuildState<'a, D: LayoutDom> {
     pub(in crate::layout) text: Option<&'a mut TextSystem>,
     pub(in crate::layout) table_shadow: TableShadowLedger,
     pub(in crate::layout) pending_tables: Vec<PendingTable<D::NodeId>>,
-    /// An atomic inline root formatted for its contribution: its own
-    /// containing-block percentages act as CSS Sizing 3 section 5.2.1 says.
     pub(in crate::layout) contribution_root: Option<D::NodeId>,
-    /// An atomic inline root given its shrink-to-fit border-box width, for
-    /// the roots Buckram does not size that way itself.
     pub(in crate::layout) width_override: Option<(D::NodeId, f32)>,
-    /// The atomic inline root a scratch build formats to measure its
-    /// shrink-to-fit width, which it does not measure again.
     pub(in crate::layout) measuring_root: Option<D::NodeId>,
     pub(in crate::layout) pending_text: Vec<PendingTextMeasure>,
 }
@@ -234,9 +213,6 @@ where
         false
     }
 
-    /// One intrinsic inline query through the same measure contract the main
-    /// layout uses. Only sound once painted fragments have been collected,
-    /// because it recomputes the subtree's scratch layout.
     pub(in crate::layout) fn measure_intrinsic_width(
         &mut self,
         node: AlgorithmNodeId,
@@ -266,10 +242,6 @@ where
         self.tree.layout(node).width
     }
 
-    /// Measure one cell's border-box intrinsic pair through the live measure
-    /// contract. The cell's own width sizing is neutralized for the query,
-    /// because Buckram applies those constraints itself, and restored
-    /// afterwards so the main layout pass sees the real style.
     pub(in crate::layout) fn measure_cell_intrinsics(
         &mut self,
         cell_node: AlgorithmNodeId,
@@ -307,14 +279,6 @@ where
         IntrinsicSizes::new(min, max.max(min))
     }
 
-    /// The floor a caption puts under the table's inline size.
-    ///
-    /// Its own min-content width plus its horizontal margins, which is what
-    /// C5 and C6 of the K4e1 interop matrix pin. Unlike a cell measurement
-    /// this does *not* neutralize the caption's own `width`: C7 shows a
-    /// specified caption width participating like any other box, so a
-    /// `width: 300px` caption puts a floor of 300 under the table. Several
-    /// captions each put their own floor down and the widest one wins.
     pub(in crate::layout) fn measure_caption_min(
         &mut self,
         captions: &[(AlgorithmNodeId, f32)],
@@ -409,10 +373,6 @@ where
         Ok(Some(node))
     }
 
-    /// K4c5b and K4d6b: compute Buckram's columns for every noted table and
-    /// pin them as explicit grid tracks, then lay out the block axis. Runs
-    /// after the tree is built and before the main layout pass; the queries
-    /// only scribble on scratch layout state that the main pass recomputes.
     pub(in crate::layout) fn apply_buckram_table_layout(&mut self) {
         if !crate::TABLE_LAYOUT {
             return;
@@ -499,26 +459,10 @@ where
         self.pending_tables = pendings;
     }
 
-    /// Give the wrapper the grid's border-edge width, which is CSS Tables 3
-    /// section 2.2.1: "the width of the table wrapper box is the border-edge
-    /// width of the table grid box inside it."
-    ///
-    /// Buckram's table inline sizing has just produced that width, so the rule
-    /// is an assignment rather than a measurement, and an `auto` table width is
-    /// no harder than a specified one - the shrink-wrapping already happened,
-    /// inside the table algorithm that owns it.
-    ///
-    /// A table Buckram deferred has no such width. Its wrapper falls back to
-    /// the `float: left` shrink-to-fit that stood in for this rule before
-    /// K4e2, whose domain is now exactly the deferral set.
     pub(in crate::layout) fn size_wrapper_from_grid(&mut self, pending: &PendingTable<D::NodeId>) {
         let (Some(wrapper), Some(inline)) = (pending.wrapper, pending.assigned.as_ref()) else {
             return;
         };
-        // The fallback float was applied when the tree was built, before this
-        // width existed. Retire it here rather than leaving both in play - but
-        // only where it was this route that put it there, never where the
-        // author wrote `float` on the table and K4e1 migrated it.
         let authored_float = pending
             .node
             .and_then(|node| self.styles.get(node))
@@ -532,7 +476,6 @@ where
             .set_table_wrapper_inline_size(wrapper, inline.used_grid_inline_size);
     }
 
-    /// Run Buckram's block pipeline for every table whose columns it assigned.
     pub(in crate::layout) fn apply_buckram_table_rows(
         &mut self,
         pendings: &mut [PendingTable<D::NodeId>],
@@ -625,14 +568,10 @@ where
         table_shadow.block = ledger;
     }
 
-    /// The retained structural paint model for every table Buckram laid out.
     pub(in crate::layout) fn table_paint_plane(&self) -> TablePaintPlane {
         table_paint_plane(&self.pending_tables, self.boxes, self.styles)
     }
 
-    /// Assert the painted fragments honored every assigned column vector, and
-    /// record how far the painted cells sit from Buckram's block rectangles.
-    /// Runs after fragment collection.
     pub(in crate::layout) fn verify_table_layout(
         &mut self,
         live_rect_of: impl Fn(BoxId) -> Option<Fragment>,
@@ -648,10 +587,6 @@ where
         }
     }
 
-    /// Format each detached table part only after K4d has emitted its
-    /// in-flow structural parent. The parent fragment is the zero-track
-    /// static-position source; the local root itself never joins the table
-    /// algorithm tree or changes a row/column measurement.
     pub(in crate::layout) fn collect_out_of_flow_table_parts(
         &mut self,
         fragments: &mut FragmentTree,
@@ -708,11 +643,6 @@ where
         Ok(())
     }
 
-    /// The single entry every nesting level of the block descent passes
-    /// through, so it is where the descent buys stack. `build_box` ->
-    /// `build_children` -> `build_flow_children` -> `build_box` is the cycle;
-    /// the other two are unreachable except through this one, so guarding here
-    /// covers the whole loop with one check per level.
     pub(in crate::layout) fn build_box(
         &mut self,
         box_id: BoxId,
@@ -725,9 +655,6 @@ where
         })
     }
 
-    /// `node`'s shrink-to-fit border-box width against `containing_size`,
-    /// measured on a scratch build of its box, when Buckram does not size it
-    /// that way itself (`fallback_shrink_to_fit_width`).
     fn measured_shrink_to_fit_width(
         &self,
         box_id: BoxId,
@@ -787,9 +714,6 @@ where
                 if self.contribution_root == Some(node) {
                     contribution_style(&mut computed);
                 }
-                // The one-shot entry has no atomic pass, so an atomic root
-                // Buckram does not shrink to fit takes that pass's fallback
-                // here, against its real containing block.
                 let width = match self.width_override {
                     Some((target, width)) if target == node => Some(width),
                     _ if self.text.is_none()
@@ -819,8 +743,6 @@ where
                     }));
                     computed.box_sizing = CssBoxSizing::BorderBox;
                 }
-                // K4e1: the wrapper above this grid took the properties
-                // CSS 2.1 section 17.4 assigns to it; the grid sees them unset.
                 let (computed, table_style) =
                     if self.boxes[box_id].display.internal_table == Some(InternalTableRole::Grid) {
                         (grid_style(&computed, containing_size), Some(computed))
@@ -835,14 +757,8 @@ where
                     .parent(node)
                     .is_some_and(|parent| self.dom.kind(parent) == NodeKind::Document)
                 {
-                    // The root element's containing block is the initial
-                    // containing block. Preserve its definite block size for
-                    // percentage-height descendants even when the root's own
-                    // height is auto.
                     child_containing_size.1 = child_containing_size.1.or(containing_size.1);
                 }
-                // A `display: table` box takes its flattened cells directly,
-                // so the row-group and row boxes never enter the tree.
                 let table = (crate::TABLE_LAYOUT
                     && matches!(
                         computed.display,
@@ -928,7 +844,6 @@ where
                         self.boxes[box_id].display.outside,
                         Some(buckram::DisplayOutside::Block)
                     ) && !stretched_by_ancestor_context(self.boxes, box_id),
-                    // Percentage padding against an indefinite basis is zero.
                     containing_size.0.unwrap_or(0.0),
                 )
                 .or_else(|| {
@@ -941,23 +856,6 @@ where
                         containing_size.0.unwrap_or(0.0),
                     )
                 });
-                // Taffy exempts a compressible replaced element from block
-                // stretch-sizing (CSS 2.1 10.3.4) and from grid `normal`
-                // stretching (css-grid-1 6.2). Two conditions narrow it.
-                //
-                // It is armed only for a box that actually becomes a measured
-                // leaf, where the natural content size is available.
-                //
-                // And only under `content-box`. Arming it for a border-box
-                // replaced element changes which path applies CSS 2.1 10.4's
-                // ratio-preserving min/max clamp, and box-sizing-replaced-001,
-                // -002 and -003 fail when it does. The cost is named: a
-                // border-box replaced element still stretches, in a block
-                // container and as a grid item alike.
-                // Since taffy's block path stopped reading this flag, arming it
-                // reaches only the grid `normal` exemption, so border-box leaves
-                // are safe to include: a border-box replaced grid item no longer
-                // stretches either.
                 taffy_style.item_is_replaced = replaced_size.is_some() && children.is_empty();
                 let block_style =
                     to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
@@ -1000,9 +898,6 @@ where
                     box_id,
                     node,
                 );
-                // K4c5b: Buckram owns this table's columns. They are computed
-                // before the main layout pass, once the whole tree exists and
-                // intrinsic queries can run, and pinned as explicit tracks.
                 if let Some(grid) = table {
                     self.pending_tables.push(PendingTable {
                         table: box_id,
@@ -1149,7 +1044,6 @@ where
                 };
                 let font_size = font_size_px(&style.font_size, parent_font_size);
                 let line_height = line_height_px(&style.line_height, font_size);
-                // Marker strings preserve repeated authored spaces.
                 let marker_width = marker.chars().count() as f32 * font_size * 0.6;
                 let min_width = marker_width;
                 let max_width = marker_width;
@@ -1179,7 +1073,6 @@ where
                 .then(|| wrapped_table_grid(self.boxes, box_id))
                 .flatten()
                 {
-                    // See InlineBuildState's corresponding K4e1 wrapper.
                     let table = match legacy_origin_node(self.boxes, grid) {
                         Some(element) => self
                             .styles

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Canvas text: shaping through `genet-fonts`, alignment, baselines,
-//! `maxWidth` squeezing, glyph outlines and `TextMetrics`.
-
 use crate::font::FontStyle;
 use crate::keywords::{Direction, FontKerning, FontVariantCaps, TextAlign, TextBaseline};
 use crate::state::TextState;
@@ -13,7 +7,6 @@ use genet_fonts::{
 };
 use kurbo::{Affine, BezPath};
 
-/// `TextMetrics`, in CSS pixels relative to the alignment point.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct TextMetrics {
     pub width: f64,
@@ -30,25 +23,19 @@ pub struct TextMetrics {
     pub ideographic_baseline: f64,
 }
 
-/// Shapes and outlines text for one context.
 pub struct TextEngine {
     pub fonts: FontSet,
     shaper: RunShaper,
     outlines: GlyphOutlines,
 }
 
-/// A shaped run placed relative to the alignment point.
 pub struct PlacedRun {
     pub run: ShapedRun,
-    /// Offset of the run's start from the alignment point, before squeezing.
     pub dx: f64,
-    /// Height of the `textBaseline` line above the alphabetic baseline.
     pub baseline: f64,
-    /// Horizontal squeeze for `maxWidth`.
     pub scale_x: f64,
 }
 
-/// ASCII whitespace becomes U+0020, as the text preparation algorithm says.
 pub fn prepare(text: &str) -> String {
     text.chars()
         .map(|c| {
@@ -99,7 +86,6 @@ impl TextEngine {
         }
     }
 
-    /// Shape `text` under `state`; `inherited_rtl` resolves `inherit`.
     pub fn place(&mut self, state: &TextState, text: &str, inherited_rtl: bool) -> PlacedRun {
         let rtl = match state.direction {
             Direction::Ltr => false,
@@ -139,7 +125,6 @@ impl TextEngine {
         }
     }
 
-    /// The user-space outline of a placed run drawn at (x, y).
     pub fn outline(&mut self, placed: &PlacedRun, x: f64, y: f64) -> BezPath {
         let mut path = BezPath::new();
         let origin = Affine::translate((x, y + placed.baseline))
@@ -184,7 +169,6 @@ impl TextEngine {
     }
 }
 
-/// The height of a `textBaseline` line above the alphabetic baseline.
 fn baseline_height(m: &RunMetrics, baseline: TextBaseline) -> f64 {
     let f = |v: f32| f64::from(v);
     match baseline {
@@ -197,7 +181,6 @@ fn baseline_height(m: &RunMetrics, baseline: TextBaseline) -> f64 {
     }
 }
 
-/// Apply `maxWidth`: `None` draws nothing (zero, negative or NaN).
 pub fn squeeze(mut placed: PlacedRun, max_width: Option<f64>) -> Option<PlacedRun> {
     if let Some(max) = max_width {
         if max.is_nan() || max <= 0.0 {

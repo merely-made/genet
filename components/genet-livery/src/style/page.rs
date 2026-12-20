@@ -1,14 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The page decision uses the same declarations as cascade, before winner selection.
 use super::*;
 use livery::values::{Color, ColorScheme, NormalScheme, SystemColor};
 
-/// Host-supplied replacements for Canvas and CanvasText, respectively.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PageColors {
     pub paper: Color,
@@ -69,7 +61,6 @@ impl<Id: Copy + Eq> PageMatch<Id> {
 }
 
 impl<Id: Copy + Eq + Hash> StylePlane<Id> {
-    /// Child media preference and configured normal policy for this embedding element.
     pub fn frame_schemes(&self, id: Id) -> Option<(ColorScheme, NormalScheme)> {
         let context = self.color_context;
         let scheme = self
@@ -97,9 +88,6 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
     }
 }
 
-/// Match two elements before the first cascade. Incremental updates instead
-/// observe the matches already made for a touched root or body; only a flip
-/// requires a new whole-tree pass.
 pub(super) fn prepare<D, P>(
     tree: &SelectorTree<'_, D>,
     set: &StyleSet,
@@ -176,10 +164,6 @@ where
         .map_or(&[][..], Vec::as_slice);
     let mut matched = Vec::new();
     let mut matched_custom = Vec::new();
-    // Only the rules the selector index offers this element are matched.
-    // They arrive in ascending rule position, so the visit order — and
-    // with it the cascade order the `source_order` on each matched
-    // declaration carries — is the unbucketed loop's order exactly.
     let mut rule_candidates = Vec::new();
     style_set.index.candidates(
         element_local_name(selector_tree.dom(), id).as_deref(),
@@ -204,10 +188,6 @@ where
             );
         }
     } else {
-        // This element's own tree scope: the shadow root containing it, or
-        // the document. A rule matches normally only inside its own scope;
-        // across the boundary only `:host`, `::slotted()` and `::part()`
-        // are offered, and only those three can then match.
         let element_scope = selector_tree
             .dom()
             .containing_shadow_root(id)
@@ -216,8 +196,6 @@ where
             let index = position as usize;
             let rule = &style_set.rules[index];
             let rule_scope = scopes.scope_of(index);
-            // UA rules are not scoped: `slot { display: contents }` has to
-            // reach inside every shadow tree.
             let same_scope = rule.origin() == Origin::UserAgent
                 || rule_scope.map(|(root, _)| root) == element_scope;
             if !same_scope && !rule.crosses_tree_scope() {
@@ -241,9 +219,6 @@ where
                 .presentational_hint_diagnostics
                 .insert(id, declarations.diagnostics().to_vec());
         }
-        // Providers expose only ordinary typed longhands. The cascade
-        // origin, not synthetic selector specificity or a CSS layer,
-        // gives these declarations their HTML-defined precedence.
         matched.extend(declarations.declarations().iter().cloned().enumerate().map(
             |(index, declaration)| MatchedDeclaration {
                 declaration,

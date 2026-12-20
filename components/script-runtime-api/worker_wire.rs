@@ -1,20 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Worker helper framing, protocol 6 (plan R6). A frame is a big-endian
-//! `u32` length, then a kind byte and its body:
-//!
-//! - `JSON`: the message as JSON.
-//! - `ATTACHED`: `u32` JSON length, the JSON, `u32` count, then each
-//!   attachment: a tag byte, for an image `u32` width and `u32` height, then
-//!   `u32` length and the bytes (premultiplied RGBA8 for an image).
-//! - `CANVAS`: a committed placeholder frame: `u64` placeholder, `u32` width,
-//!   `u32` height, `u64` generation, a `u8` origin-clean flag, `u32` length,
-//!   premultiplied RGBA8.
-//!
-//! The JSON part keeps the configured frame cap; binary sections have their
-//! own bounds, so pixels never count against it or pass through base64.
-
 use std::io::{self, Read, Write};
 use std::sync::Arc;
 
@@ -34,19 +17,15 @@ const CANVAS: u8 = 2;
 const TAG_IMAGE: u8 = 0;
 const TAG_BYTES: u8 = 1;
 
-/// Largest single binary section: one maximal canvas bitmap.
 const MAX_SECTION: usize = (MAX_PIXELS * 4) as usize;
 pub(crate) const MAX_WEBGL_PACKET_BYTES: usize = MAX_SECTION;
-/// Largest binary total in one frame.
 const MAX_BINARY: usize = 256 * 1024 * 1024;
 
-/// What one frame carried.
 pub(crate) enum Frame<T> {
     Message(T),
     Canvas(u64, CanvasFrame),
 }
 
-/// Messages whose attachments travel in the frame's binary section.
 pub(crate) trait Attached {
     fn take_attachments(&mut self) -> Attachments;
     fn put_attachments(&mut self, attachments: Attachments);
@@ -106,7 +85,6 @@ fn put_u32(body: &mut Vec<u8>, value: usize) -> io::Result<()> {
     Ok(())
 }
 
-/// Write a plain JSON frame (the hello exchange).
 pub(crate) fn write_json<T: Serialize>(
     out: &mut impl Write,
     value: &T,
@@ -115,7 +93,6 @@ pub(crate) fn write_json<T: Serialize>(
     emit(out, JSON, &json(value, max)?)
 }
 
-/// Write a message, with its attachments when it has any.
 pub(crate) fn write_message<T: Serialize + Attached>(
     out: &mut impl Write,
     mut value: T,
@@ -150,7 +127,6 @@ pub(crate) fn write_message<T: Serialize + Attached>(
     emit(out, ATTACHED, &body)
 }
 
-/// Write one committed placeholder frame.
 pub(crate) fn write_canvas(
     out: &mut impl Write,
     placeholder: u64,
@@ -167,7 +143,6 @@ pub(crate) fn write_canvas(
     emit(out, CANVAS, &body)
 }
 
-/// A bounds-checked reader over one frame body.
 struct Body<'a> {
     bytes: &'a [u8],
 }
@@ -242,7 +217,6 @@ fn attachments(body: &mut Body<'_>) -> io::Result<Attachments> {
     Ok(Attachments(out))
 }
 
-/// Read one frame; `None` at a clean end of stream.
 pub(crate) fn read_frame<T: DeserializeOwned + Attached>(
     input: &mut impl Read,
     max: usize,
@@ -303,7 +277,6 @@ fn read_bounded<T: DeserializeOwned + Attached>(
     Ok(Some(frame))
 }
 
-/// Read a plain JSON frame (the hello exchange).
 pub(crate) fn read_json<T: DeserializeOwned>(
     input: &mut impl Read,
     max: usize,

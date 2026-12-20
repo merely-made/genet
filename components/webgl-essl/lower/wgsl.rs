@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, you can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use naga::{BinaryOperator, Expression, Function, Module};
 
 use super::LoweringError;
@@ -23,9 +19,6 @@ pub(super) fn emit(module: &mut Module) -> Result<String, LoweringError> {
         .map_err(|err| LoweringError::WgslEmit(format!("{err:?}")))
 }
 
-/// SPIR-V import keeps the SSA arithmetic flat, but WGSL writing would
-/// inline every single-use result and rebuild the long expression. Name
-/// periodic results at their existing emission points without changing order.
 fn name_arithmetic_steps(function: &mut Function) {
     const MAX_INLINE_ARITHMETIC: u8 = 24;
     let mut inline_depth = vec![0u8; function.expressions.len()];

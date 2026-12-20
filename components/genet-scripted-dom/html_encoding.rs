@@ -1,5 +1,3 @@
-//! Byte-backed HTML input selection. Unicode input uses `DocumentEncoding::default()`.
-//! The prescan is bounded to the first 1024 bytes; this module does not restart parsers.
 use crate::form_encoding::{Encoding, UTF_8};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,10 +30,8 @@ impl Default for DocumentEncoding {
 }
 #[derive(Clone, Copy, Debug)]
 pub struct HtmlDecodeOptions {
-    /// Configurable fallback policy; UTF-8 is the compatibility default.
     pub fallback: &'static Encoding,
     pub override_encoding: Option<&'static Encoding>,
-    /// Supply only for an eligible same-origin parent, excluding UTF-16.
     pub same_origin_parent_encoding: Option<&'static Encoding>,
 }
 impl Default for HtmlDecodeOptions {
@@ -72,7 +68,6 @@ pub fn decode_html_document(
     } else {
         (options.fallback, Tentative)
     };
-    // decode consumes a BOM and returns the actual decoder selected by it.
     let (source, actual, _) = encoding.decode(bytes);
     DecodedHtmlDocument {
         source: source.into_owned(),
@@ -118,9 +113,6 @@ fn http_token(c: char) -> bool {
 fn http_quoted_token(c: char) -> bool {
     matches!(c, '\t' | '\u{20}'..='\u{7E}' | '\u{80}'..='\u{FF}')
 }
-/// MIME parsing validates the essence and parameter insertion rules before
-/// charset precedence. Accepted unsupported labels and quoted-empty values
-/// block later duplicates; skipped invalid parameters do not.
 fn transport_encoding(header: &str) -> Option<&'static Encoding> {
     let header = header.trim_matches(http_whitespace);
     let (mime_type, rest) = header.split_once('/')?;
@@ -135,7 +127,7 @@ fn transport_encoding(header: &str) -> Option<&'static Encoding> {
     let parameters: Vec<char> = rest[subtype_end..].chars().collect();
     let mut i = 0;
     while i < parameters.len() {
-        i += 1; // semicolon
+        i += 1;
         while i < parameters.len() && http_whitespace(parameters[i]) {
             i += 1;
         }
@@ -150,7 +142,7 @@ fn transport_encoding(header: &str) -> Option<&'static Encoding> {
         if parameters[i] == ';' {
             continue;
         }
-        i += 1; // equals; leading value whitespace is not stripped
+        i += 1;
         if i == parameters.len() {
             break;
         }
@@ -170,7 +162,6 @@ fn transport_encoding(header: &str) -> Option<&'static Encoding> {
                     value.push(c);
                 }
             }
-            // MIME ignores trailing material after a collected quoted string.
             while i < parameters.len() && parameters[i] != ';' {
                 i += 1;
             }
@@ -195,7 +186,6 @@ fn transport_encoding(header: &str) -> Option<&'static Encoding> {
     }
     None
 }
-/// HTML's prescan attribute reader. EOF inside an attribute aborts the tag.
 fn attribute(b: &[u8], i: &mut usize) -> Result<Option<(Vec<u8>, Vec<u8>)>, ()> {
     while *i < b.len() && (space(b[*i]) || b[*i] == b'/') {
         *i += 1;
@@ -307,7 +297,6 @@ fn prescan(b: &[u8]) -> Option<&'static Encoding> {
     prescan_meta(b).or_else(|| xml_encoding(b))
 }
 fn prescan_meta(b: &[u8]) -> Option<&'static Encoding> {
-    // The XML prefix fallback also participates in HTML's bounded prescan.
     if b.starts_with(b"<\0?\0x\0") {
         return label(b"utf-16le");
     }
@@ -403,8 +392,6 @@ fn prescan_meta(b: &[u8]) -> Option<&'static Encoding> {
     None
 }
 fn xml_encoding(b: &[u8]) -> Option<&'static Encoding> {
-    // XML declarations with an ASCII-compatible encoding label are a fallback
-    // only after scanning for an HTML meta declaration.
     if b.starts_with(b"<?xml") {
         let end = b.iter().position(|&c| c == b'>')?;
         let s = &b[5..end];

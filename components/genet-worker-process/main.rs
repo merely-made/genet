@@ -1,12 +1,6 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use script_runtime_api::{WorkerBackend, run_worker_process};
 
 fn main() {
-    // Bole's realm initialization can exhaust the Windows main thread's stack
-    // before it requests the worker script. Give the engine room to start.
     let engine = std::thread::Builder::new()
         .name("genet-worker".into())
         .stack_size(8 * 1024 * 1024)

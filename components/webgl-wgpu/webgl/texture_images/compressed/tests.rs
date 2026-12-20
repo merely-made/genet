@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::super::super::test_support::{make_context, make_device_with_features};
 use super::*;
 use crate::extension_device_features;
@@ -252,7 +249,6 @@ fn bc1_through_bc7_sample_native_immutable_tail_mips_and_mutable_cube_array_laye
                 [129, 193, 0, 255]
             },
             0x8e8c | 0x8e8d => {
-                // BC7 mode 6: two zero RGBA endpoints and zero indices.
                 data.extend([0x40]);
                 data.extend([0; 15]);
                 [0, 0, 0, 0]
@@ -317,8 +313,6 @@ fn bc1_through_bc7_sample_native_immutable_tail_mips_and_mutable_cube_array_laye
             );
         }
     }
-    // Two levels of a 4x4 image are incomplete until MAX_LEVEL
-    // explicitly excludes the missing 1x1 tail.
     expect_pixel(&mut context, [0, 0, 0, 255]);
     work(
         &mut context,

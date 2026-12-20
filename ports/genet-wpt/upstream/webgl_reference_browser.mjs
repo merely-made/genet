@@ -1,7 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-
-// Isolated headed browser sessions for the local conformance fixture.
-// Chromium uses its DevTools socket; Firefox uses the native BiDi endpoint.
 import { spawn } from "node:child_process";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -195,7 +191,6 @@ export async function launchReference(kind, executable, parentUrl, output, { ins
                 try {
                     await browser.close();
                 } catch (error) {
-                    // A normal browser exit can close the transport before replying.
                     console.error(error.message);
                 } finally {
                     protocol.close();

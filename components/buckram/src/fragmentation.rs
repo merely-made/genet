@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Retained fragmentation inputs and the experimental block resume kernel.
-//!
-//! The live adapter records unsupported sequential multicol input. The block
-//! resume kernel has only synthetic callers and is compiled only with
-//! `experimental-fragmentation-kernel` until a formatter consumes it.
-
 #[cfg(feature = "experimental-fragmentation-kernel")]
 use crate::{BlockMarginState, FragmentId, FragmentTree};
 use crate::{BoxId, FlowAxes, LogicalRect, LogicalSize};
@@ -18,7 +6,6 @@ use crate::{BoxId, FlowAxes, LogicalRect, LogicalSize};
 pub struct FragmentationContextId(u32);
 
 impl FragmentationContextId {
-    /// The unfragmented root context used by the existing continuous lane.
     pub const INITIAL: Self = Self(0);
 
     pub(crate) const fn from_index(index: u32) -> Self {
@@ -48,11 +35,6 @@ pub enum FragmentainerKind {
     Column,
 }
 
-/// The only multicol input admitted by the first live formatter seam.
-///
-/// `Auto` is represented explicitly so balancing cannot be mistaken for this
-/// sequential lane. The formatter still owns used-size resolution and
-/// producing fragmentainers; this value carries only style-owned parameters.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MulticolFill {
     Auto,
@@ -179,9 +161,6 @@ impl Fragmentainer {
     }
 }
 
-/// The live block formatter's exclusion snapshot is still crate-private and
-/// includes rounded shape geometry. K6b retains an explicit typed deferral
-/// rather than inventing a lossy public copy of that state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg(feature = "experimental-fragmentation-kernel")]
 pub enum FloatExclusionState {
@@ -198,8 +177,6 @@ impl Default for FloatExclusionState {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[cfg(feature = "experimental-fragmentation-kernel")]
 pub enum ClearanceState {
-    /// Clearance ownership remains in the ordinary block formatter until the
-    /// continuation path consumes the live float state.
     #[default]
     Deferred,
 }
@@ -211,17 +188,12 @@ pub enum InlineResumeState {
     Deferred,
 }
 
-/// The state required to resume an ordinary block without replaying accepted
-/// children. Nested and inline state remain typed even when a given block has
-/// no nested child or inline content.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg(feature = "experimental-fragmentation-kernel")]
 pub struct BlockBreakToken {
     pub box_id: BoxId,
     pub next_child: usize,
     pub nested_child: Option<Box<BreakToken>>,
-    /// Provisional model state. The live margin-collapse owner has not yet
-    /// been threaded through this synthetic kernel.
     pub carried_margin: BlockMarginState,
     pub float_exclusions: FloatExclusionState,
     pub clearance: ClearanceState,
@@ -240,17 +212,12 @@ pub struct DeferredBreakToken {
     pub kind: DeferredBreakKind,
 }
 
-/// Algorithm-owned continuation variants. Consumers must match the variant
-/// rather than interpreting a numeric offset with formatter-specific meaning.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BreakToken {
     #[cfg(feature = "experimental-fragmentation-kernel")]
     Block(BlockBreakToken),
     Deferred(DeferredBreakToken),
-    /// The next part of this same box starts in the set after a
-    /// column-spanning descendant. Its children have a fresh source origin.
     ColumnSpanner,
-    /// Resume at an already formatted block or line boundary in this flow.
     ColumnFlow {
         block_offset: f32,
         nested_content: Option<f32>,
@@ -312,13 +279,6 @@ pub(crate) enum BlockFragmentOutcome {
     Monolithic(BoxId),
 }
 
-/// Emit one ordinary block fragment into a fixed fragmentainer.
-///
-/// The caller supplies the retained box identity and child list. The next
-/// call consumes the returned token and appends to the same [`FragmentTree`].
-/// This intentionally handles breaks between ordinary children only; forced
-/// break, widows/orphans, and monolithic-child policy belong to the next
-/// formatter gate.
 #[cfg(feature = "experimental-fragmentation-kernel")]
 pub(crate) fn start_block_fragment(
     fragments: &mut FragmentTree,
@@ -330,8 +290,6 @@ pub(crate) fn start_block_fragment(
     emit_block_fragment(fragments, fragmentainer, box_id, children, state, None)
 }
 
-/// Resume an ordinary block from the token produced by the prior step. The
-/// token is the sole source of carried state on this path.
 #[cfg(feature = "experimental-fragmentation-kernel")]
 pub(crate) fn resume_block_fragment(
     fragments: &mut FragmentTree,
@@ -387,8 +345,6 @@ fn emit_block_fragment(
     while next_child < children.len() {
         let child = children[next_child];
         if cursor == 0.0 && child.block_size > capacity {
-            // Monolithic children are reported as a continuation boundary and
-            // remain whole. The caller can route them to a later policy gate.
             monolithic = Some(child.box_id);
             break;
         }
@@ -410,8 +366,6 @@ fn emit_block_fragment(
             },
             record.flow(),
         );
-        // The parent is inserted first below, so child materialization is
-        // deferred until the parent id exists.
         let _ = child_fragment;
         cursor += child.block_size;
         next_child += 1;
@@ -599,7 +553,6 @@ mod tests {
             other => panic!("unexpected nested continuation: {other:?}"),
         }
 
-        // A resumed formatter takes state from its token.
         let second = resume_block_fragment(&mut fragments, second_column, root, &children, token);
         assert_eq!(second.outcome, BlockFragmentOutcome::Completed);
         let second_id = second.fragment.expect("the continuation emits a fragment");
@@ -695,8 +648,6 @@ mod tests {
             fragments.fragmentainer(second_column).unwrap().sequence(),
             1
         );
-        // Baselines are not synthesized by this kernel; the next inline/block
-        // formatter gate supplies real baseline outputs.
         assert_eq!(
             fragments.get(first_id).unwrap().baselines,
             Baselines::default()

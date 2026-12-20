@@ -1,14 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Who owns what (D6). Script's bootstrap retains a handle for every wrapper it
-//! makes and for every buffer it attaches, and releases it when a
-//! `FinalizationRegistry` reports the wrapper or buffer collected. The last
-//! release frees the entry for reuse. wasmi frees nothing short of dropping its
-//! store, so when no wrapper and no buffer is live the host drops its engine and
-//! store and starts fresh.
-
 use wasmi::ExternRef;
 
 use crate::host::{UNBOUNDED_FUEL, WasmHost, fresh_store};
@@ -16,23 +5,15 @@ use crate::sections::{FUNC_KIND, GLOBAL_KIND, MEMORY_KIND, TABLE_KIND};
 
 pub const MODULE_KIND: u8 = 4;
 pub const INSTANCE_KIND: u8 = 5;
-/// A buffer retains its memory. It counts as a buffer, not a wrapper.
 pub const BUFFER_KIND: u8 = 6;
-/// A keeper slot holding a script value an `externref` carries.
 pub const EXTERN_KIND: u8 = 7;
 
-/// What the host holds, for tests and the curious.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
-    /// Wrappers script holds that have not been collected.
     pub wrappers: usize,
-    /// Buffers over wasm memory that are still attached.
     pub buffers: usize,
-    /// Entries in the handle tables.
     pub handles: usize,
-    /// `externref` slots.
     pub externs: usize,
-    /// Times the store has been dropped and rebuilt.
     pub resets: usize,
 }
 
@@ -52,13 +33,11 @@ impl<V> WasmHost<V> {
         }
     }
 
-    /// Whether script holds anything that lives in this store.
     pub fn is_live(&self) -> bool {
         let stats = self.stats();
         stats.wrappers + stats.buffers + stats.handles > 0
     }
 
-    /// Add an owner to a handle.
     pub fn retain(&self, kind: u8, handle: usize) {
         let held = match kind {
             FUNC_KIND => self.funcs.borrow_mut().retain(handle),
@@ -78,14 +57,6 @@ impl<V> WasmHost<V> {
         }
     }
 
-    /// Drop an owner of a handle, freeing the entry after the last. A buffer's
-    /// release (`current`: it was the memory's current one) drops the memory's
-    /// record of it. An instance, which nothing retains, is freed outright, and
-    /// so is an `externref` slot.
-    ///
-    /// When that leaves no wrapper and no buffer the store is rebuilt. The
-    /// memories that still had a buffer recorded then are returned, for their
-    /// buffers to be detached before they can dangle.
     pub fn release(&self, kind: u8, handle: usize, current: bool) -> Vec<usize> {
         let dropped = match kind {
             FUNC_KIND => self
@@ -136,7 +107,6 @@ impl<V> WasmHost<V> {
         Vec::new()
     }
 
-    /// Drop the engine and store and start fresh, keeping the fuel left.
     fn reset(&self) -> Vec<usize> {
         let leftover = self.recorded();
         let fuel = self.store.borrow().get_fuel().unwrap_or(UNBOUNDED_FUEL);
@@ -158,7 +128,6 @@ impl<V> WasmHost<V> {
         leftover
     }
 
-    /// A fresh `externref` slot, for script to hold a value in.
     pub fn extern_new(&self) -> usize {
         let slot = self.next_extern.get();
         self.next_extern.set(slot + 1);
@@ -171,7 +140,6 @@ impl<V> WasmHost<V> {
         self.externs.borrow().get(&slot).copied()
     }
 
-    /// The keeper slot an `externref` carries.
     pub fn extern_slot(&self, extern_ref: &ExternRef) -> Option<usize> {
         let store = self.store.borrow();
         extern_ref.data(&*store).downcast_ref::<usize>().copied()

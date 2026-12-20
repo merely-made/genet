@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use webgl_essl::{
     compile_artifact, link_compiled, reflect::UniformStorage, validate::ShaderStage::*,
 };

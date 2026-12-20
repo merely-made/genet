@@ -1,33 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! One run of the layout algorithms over an [`AlgorithmTree`].
-//!
-//! `AlgorithmRun` borrows the tree for the duration of a single
-//! layout pass and carries the per-run state Taffy's traits need: the
-//! float line constraints, nested float state, and the intrinsic
-//! inline-size computation the block path queries.
-
 use super::*;
 
 mod columns;
 mod spanners;
 
-/// The leaf measure callback, type-erased.
-///
-/// Erased on purpose (2026-09-02). Taken by value as a type parameter, every
-/// call site's closure made its own `AlgorithmRun` type, and every one of
-/// Taffy's tree traits — the whole algorithm — was instantiated once per
-/// closure: fourteen copies in graphshell-web alone, ~44k functions, and the
-/// DWARF that crashed the wasm linker. Behind `dyn` there is one copy per
-/// `(Context, Source)` pair, for an indirect call per leaf measure.
-///
-/// The caller's measure context is looked up by the erasing closure, so the
-/// run is also independent of the `(Context, Source)` pair (2026-10-14): one
-/// copy of the active Taffy implementation.
 pub(in crate::taffy_adapter) type MeasureFn<'m> = dyn FnMut(
         AlgorithmSize<Option<f32>>,
         AlgorithmSize<AlgorithmAvailableSpace>,
@@ -51,13 +26,7 @@ pub(in crate::taffy_adapter) struct AlgorithmRun<'a> {
 
 #[derive(Clone, Copy)]
 pub(in crate::taffy_adapter) struct BlockChildInput {
-    /// The containing formatting context's logical axes. A child can have a
-    /// different own flow, but its containing-size inputs remain in this
-    /// context's coordinate space until the adapter boundary.
     containing_flow: FlowAxes,
-    /// A same-flow parent has already solved this physical dimension through
-    /// its inline-size equation. An orthogonal child must size that physical
-    /// axis in its own formatting context instead.
     border_box_inline_size: Option<f32>,
     containing_size: LogicalOptionalSize,
     available_size: AlgorithmSize<AlgorithmAvailableSpace>,
@@ -121,9 +90,6 @@ impl AlgorithmRun<'_> {
             let child_node = &self.tree.nodes[child.index()];
             let child_style = child_node.block_style;
             if child_style.is_out_of_flow() {
-                // The parent preserves this child's static rectangle and
-                // formats it locally below. It does not participate in the
-                // normal-flow cursor or make the whole parent fall back.
                 continue;
             }
             if let Some(deferral) = child_style.deferral() {
@@ -142,18 +108,11 @@ impl AlgorithmRun<'_> {
                 child_style,
                 self.style(child.into_taffy()).flex_direction,
             );
-            // Float exclusions live in their owning BFC's logical axes. Do
-            // not copy physical left/right state into an orthogonal child;
-            // only same-flow continuation is admitted until that transform
-            // has its own modeled contract.
             if child_style.flow.is_horizontal() != child_style.containing_flow.is_horizontal()
                 && (child_style.float != FloatSide::None
                     || child_style.clear != ClearSide::None
                     || *active_left_float
                     || *active_right_float
-                    // A flex item's float is ignored by flex layout. The
-                    // admitted vertical row shape therefore cannot export
-                    // that descendant float into its horizontal BFC.
                     || (!admitted_orthogonal_flex_auto_block && self.exports_float_state(child)))
             {
                 return Some(BlockDeferral::NestedFloatState);
@@ -194,26 +153,9 @@ impl AlgorithmRun<'_> {
 
             let floats_are_active = *active_left_float || *active_right_float;
             if is_opaque_formatting_root(child_style) {
-                // CSS 2.1 section 9.4.1: a box that establishes an independent
-                // formatting context is opaque to this one. Its own algorithm
-                // lays it out (Buckram's block path, the table pipeline, flex,
-                // grid, or Taffy's block algorithm when its own root defers),
-                // and only its border box and margins take part in this flow,
-                // so nothing inside it is walked here. The one parent-level
-                // rule is section 9.5: beside an active float its border box
-                // may not overlap the float. That needs Livery's avoidance
-                // opt-in (K3g) and otherwise stays a named deferral.
                 if floats_are_active && !child_node.float_avoidance_enabled {
                     return Some(BlockDeferral::FloatFormattingContextAvoidance);
                 }
-                // Flex and grid keep their established dispatch until their
-                // own lane measures the change: without a float that needs
-                // the K3g lane, an ordinary parent still defers for them.
-                // The one admitted exception is a horizontal BFC's
-                // orthogonal, vertical flex child with a definite logical
-                // inline size and an automatic logical block size. Its width
-                // is Taffy's flex cross size, so do not leak the parent's
-                // solved horizontal inline size into that axis.
                 if !floats_are_active
                     && matches!(child_node.kind, AlgorithmKind::Flex | AlgorithmKind::Grid)
                     && !admitted_orthogonal_flex_auto_block
@@ -223,9 +165,6 @@ impl AlgorithmRun<'_> {
                 continue;
             }
 
-            // From here on the child participates in this block formatting
-            // context: floats, clearance, and line boxes inside it are this
-            // context's concern.
             let exports_float_state =
                 child_node.kind == AlgorithmKind::Block && self.exports_float_state(child);
             let contains_clearance =
@@ -346,8 +285,6 @@ impl AlgorithmRun<'_> {
         if line_constraints.is_some() || nested_float_state.is_some()
             || self.tree.nodes[child.index()].span_slice.previous.is_some()
         {
-            // Earlier ancestor slices and float geometry are not represented
-            // in the cache key. Recompute with this pass's preceding sizes.
             self.tree.nodes[child.index()].cache.clear();
         }
         let previous_line_constraints =
@@ -395,16 +332,6 @@ impl AlgorithmRun<'_> {
         output
     }
 
-    /// Format one out-of-flow child in its own local coordinate space. The
-    /// caller owns its participation and static position, so its root may use
-    /// Buckram's ordinary block algorithm after temporarily removing only the
-    /// root's position deferral.
-    /// Run one Taffy block fallback with this node's absolute and fixed
-    /// children presented to Taffy as out of flow. Buckram owns their final
-    /// geometry; the fallback only needs them to take no normal-flow space
-    /// and to report their hypothetical in-flow position as
-    /// `static_location`. Each child's private backend role is restored
-    /// afterwards so its own leaf or block layout is unchanged.
     fn with_out_of_flow_children_excluded<R>(
         &mut self,
         node_id: NodeId,
@@ -492,8 +419,6 @@ impl AlgorithmRun<'_> {
             IntrinsicSizes::new(content_size, content_size).ok_or(BlockDeferral::IntrinsicSize)?
         } else {
             match kind {
-                // K4d6 supplies table intrinsics from the accepted K4c query
-                // contract; nothing constructs the tag before then.
                 AlgorithmKind::Hidden | AlgorithmKind::Table => {
                     IntrinsicSizes::new(0.0, 0.0).expect("zero intrinsic sizes are valid")
                 },
@@ -517,16 +442,10 @@ impl AlgorithmRun<'_> {
                     let children = self.tree.nodes[node.index()].children.clone();
                     let mut min_content = 0.0_f32;
                     let mut max_content = 0.0_f32;
-                    // Floats participate in a max-content query as an
-                    // unwrapped float line. Keep adjacent floats together,
-                    // but end the line before an in-flow block or `clear`.
                     let mut float_min_content = 0.0_f32;
                     let mut float_max_content = 0.0_f32;
                     for child in children {
                         let child_style = self.tree.nodes[child.index()].block_style;
-                        // An absolutely or fixed positioned child is out of
-                        // flow: it adds nothing to its parent's intrinsic
-                        // sizes.
                         if child_style.is_out_of_flow() {
                             continue;
                         }
@@ -565,10 +484,6 @@ impl AlgorithmRun<'_> {
                     IntrinsicSizes::new(min_content, max_content)
                         .ok_or(BlockDeferral::IntrinsicSize)?
                 },
-                // Flex and grid retain their formatting roles. Taffy is queried
-                // in its intrinsic mode for these admitted algorithm subtrees;
-                // Buckram never reads a completed normal-flow layout back as the
-                // browser-facing intrinsic answer.
                 AlgorithmKind::Flex | AlgorithmKind::Grid => {
                     self.measure_admitted_algorithm_inline_intrinsic(node, style)?
                 },
@@ -594,14 +509,6 @@ impl AlgorithmRun<'_> {
             .ok_or(BlockDeferral::IntrinsicSize)
     }
 
-    /// Resolve the contribution of a perpendicular child to this formatting
-    /// root's intrinsic inline size. Writing Modes requires the child's sizing
-    /// phase to run first: its auto inline size becomes fit-content, then its
-    /// used block size contributes to the parent's min/max-content query.
-    ///
-    /// The query temporarily treats the child as the root of its own flow and
-    /// accepts only a Buckram block result (or a formatter leaf). A Taffy block
-    /// fallback therefore cannot become an intrinsic answer.
     fn measure_orthogonal_block_outer_contribution(
         &mut self,
         node: AlgorithmNodeId,
@@ -735,9 +642,6 @@ impl AlgorithmRun<'_> {
         style: BlockStyle,
         containing_inline_size: f32,
     ) -> Result<crate::UsedInlineSize, BlockDeferral> {
-        // Auto-width floats and atomic inline roots need fixed-size leaf
-        // descendants in their intrinsic contribution. Positioned queries
-        // keep their separately admitted empty-leaf contract.
         let previous = std::mem::replace(&mut self.fixed_leaf_intrinsics_enabled, true);
         let intrinsic = self.measure_intrinsic_inline_subtree(node, None);
         self.fixed_leaf_intrinsics_enabled = previous;
@@ -758,11 +662,6 @@ impl AlgorithmRun<'_> {
         if !constraint.is_finite()
             || constraint < 0.0
             || style.flow.is_horizontal() == style.containing_flow.is_horizontal()
-            // The vertical-host half of this first slice sizes a direct
-            // perpendicular block contribution. Walking through same-flow
-            // wrappers can reach a nested horizontal atomic inline while an
-            // adjacent vertical text run remains unsupported, producing two
-            // different answers for otherwise equivalent subtrees.
             || (!style.flow.is_horizontal()
                 && !self.tree.nodes[node.index()].children.iter().any(|child| {
                     let child_kind = self.tree.nodes[child.index()].kind;
@@ -784,9 +683,6 @@ impl AlgorithmRun<'_> {
         let original_style = self.tree.nodes[node.index()].block_style;
         let mut query_style = style;
         query_style.containing_flow = query_style.flow;
-        // This first slice admits only absolute padding and margins. Their
-        // percentage basis differs across the sizing and positioning phases;
-        // accepting percentages here would silently choose the wrong phase.
         intrinsic_inline_padding_border(query_style)?;
         intrinsic_inline_margins(query_style)?;
         self.tree.nodes[node.index()].block_style = query_style;
@@ -834,12 +730,6 @@ impl AlgorithmRun<'_> {
             return margins;
         }
 
-        // A leaf, an algorithm-owned context (table, flex, grid), or a block
-        // that Taffy laid out for its own reasons contributes margins modeled
-        // from its style and used size. Taffy receives such a block with
-        // `vertical_margins_are_collapsible: FALSE`, so the margins of its
-        // own children lie inside the border box it returned; only an empty
-        // box with no block-axis separator collapses through.
         let child_size_logical = child_style.containing_flow.logical_size(child_size);
         let child_has_line_boxes = child_node.has_context;
         let child_collapses_through = child_style.can_collapse_through(
@@ -865,8 +755,6 @@ impl AlgorithmRun<'_> {
     }
 
     fn shares_parent_float_context(&self, child: AlgorithmNodeId, child_style: BlockStyle) -> bool {
-        // Relative positioning preserves the box's normal-flow BFC geometry;
-        // its retained visual offset is applied after this layout.
         self.tree.nodes[child.index()].nested_float_state_enabled
             && self.tree.nodes[child.index()].kind == AlgorithmKind::Block
             && !child_style.establishes_bfc
@@ -876,9 +764,6 @@ impl AlgorithmRun<'_> {
             )
             && child_style.float == FloatSide::None
             && !child_style.replaced
-            // Capability admission decides whether a horizontal direction
-            // boundary may use this transform. Once admitted, the block axis
-            // is unchanged and Buckram mirrors the inline geometry.
             && (child_style.flow == child_style.containing_flow
                 || child_style.flow.is_horizontal()
                     && child_style.containing_flow.is_horizontal())
@@ -911,11 +796,6 @@ impl AlgorithmRun<'_> {
         )
     }
 
-    /// Whether a row flex item's used basis falls through to its content.
-    ///
-    /// `auto` consults the preferred main size first, while `content` skips
-    /// it. The narrow bridge below only covers the shared content case where
-    /// `auto` has no preferred width to use.
     fn row_flex_basis_uses_content(&self, node: AlgorithmNodeId) -> bool {
         let flex_basis = self.style(node.into_taffy()).flex_basis;
         flex_basis.is_content()
@@ -926,11 +806,6 @@ impl AlgorithmRun<'_> {
                 ))
     }
 
-    /// The column counterpart of [`Self::row_flex_basis_uses_content`].
-    ///
-    /// In a column, `auto` first consults the preferred height. It reaches
-    /// the content-sizing path only when that preferred height is itself
-    /// automatic.
     fn column_flex_basis_uses_content(&self, node: AlgorithmNodeId) -> bool {
         let flex_basis = self.style(node.into_taffy()).flex_basis;
         flex_basis.is_content()
@@ -958,8 +833,6 @@ impl AlgorithmRun<'_> {
         }
     }
 
-    /// Derive the fit-content inline border box Flexbox §9.2 Step E needs
-    /// while it measures a column item's content-based main size.
     fn column_flex_content_inline_size(
         &mut self,
         node: AlgorithmNodeId,
@@ -972,10 +845,6 @@ impl AlgorithmRun<'_> {
             .or(inputs.available_space.width.into_option())
             .filter(|width| width.is_finite() && *width >= 0.0)
             .ok_or(BlockDeferral::IndefiniteInlineSize)?;
-        // Flexbox substitutes fit-content for an indefinite automatic cross
-        // size during this main-axis query. Reuse the admitted intrinsic
-        // provider, but keep the stored style unchanged for the subsequent
-        // owned-block format at the resolved width.
         let original_style = style;
         let mut query_style = style;
         query_style.shrink_to_fit = true;
@@ -987,11 +856,6 @@ impl AlgorithmRun<'_> {
         result.map(|used_inline| used_inline.border_box)
     }
 
-    /// Answer Flexbox §9.2 Step E's max-content query for an ordinary block
-    /// subtree. The general owned-block route deliberately accepts only a
-    /// full normal-flow layout; using Taffy's generic block fallback here
-    /// loses Buckram's intrinsic inline-subtree measurement before the flex
-    /// algorithm can establish the base size.
     fn compute_flex_base_intrinsic_block(
         &mut self,
         node: AlgorithmNodeId,
@@ -1059,17 +923,11 @@ impl AlgorithmRun<'_> {
                 Some(width) => width,
                 None => self.column_flex_content_inline_size(node, style, inputs)?,
             };
-            // The fitting-width query establishes only the cross size. The
-            // existing owned-block formatter still supplies the block-axis
-            // contribution that Step E adopts as the flex base size.
             let previous_marker = self.tree.nodes[node.index()].flex_content_base_query;
             let previous_probe_active =
                 self.tree.nodes[node.index()].flex_content_base_probe_active;
             self.tree.nodes[node.index()].flex_content_base_query = true;
             self.tree.nodes[node.index()].flex_content_base_probe_active = true;
-            // `content` replaces the preferred main size for this query.
-            // `auto` reaches the same branch only when its preferred height
-            // is already automatic, so it needs no substitution.
             let ignores_preferred_height = self.style(node.into_taffy()).flex_basis.is_content();
             if ignores_preferred_height {
                 let mut probe_style = style;
@@ -1108,9 +966,6 @@ impl AlgorithmRun<'_> {
             return result.map(Some);
         }
 
-        // Step E substitutes the used flex basis for the item's main size.
-        // A definite preferred inline size therefore cannot participate in
-        // this query, even though it remains authored for the final layout.
         let original_style = style;
         let mut intrinsic_style = style;
         intrinsic_style.size.width = BlockSizeValue::Auto;
@@ -1123,9 +978,6 @@ impl AlgorithmRun<'_> {
         self.tree.nodes[node.index()].block_style = original_style;
         self.clear_subtree_cache(node);
         let intrinsic = intrinsic?;
-        // This exact query succeeded, so the final layout may take Buckram's
-        // normal block-formatting route even though its direct parent is a
-        // flex container. Other flex children keep Taffy's fallback.
         self.tree.nodes[node.index()].flex_content_base_query = true;
         let (padding_border_start, padding_border_end) = intrinsic_inline_padding_border(style)?;
         let width = intrinsic.max_content + padding_border_start + padding_border_end;
@@ -1172,8 +1024,6 @@ impl AlgorithmRun<'_> {
             && inputs.known_dimensions.width.is_some()
             && inputs.known_dimensions.height.is_none()
             && inputs.available_space.height == taffy::AvailableSpace::MaxContent;
-        // A column Step E query first supplies the fit-content inline size
-        // itself, then asks Buckram for the item's auto block contribution.
         let content_column_base_probe = measured_content_flex_item
             && parent_is_column_flex
             && inputs.run_mode == RunMode::ComputeSize
@@ -1182,16 +1032,10 @@ impl AlgorithmRun<'_> {
             && inputs.known_dimensions.width.is_some()
             && inputs.known_dimensions.height.is_none()
             && inputs.available_space.height == taffy::AvailableSpace::MaxContent;
-        // Taffy enters the final flex-item pass with ContentSize after the
-        // Step E query. Admit that one pass only after the exact Buckram
-        // content measurement above succeeded.
         let final_content_layout = inputs.run_mode == RunMode::PerformLayout
             && inputs.axis == taffy::RequestedAxis::Both
             && (inputs.sizing_mode == SizingMode::InherentSize
                 || (measured_content_flex_item && inputs.sizing_mode == SizingMode::ContentSize));
-        // Flexbox asks for the auto cross size after Step E fixes the main
-        // size. Let the existing owned-block formatter answer that exact
-        // query at its supplied width, which preserves a flex item's BFC.
         if !final_content_layout && !content_row_height_query && !content_column_base_probe {
             return Err(BlockDeferral::BackendSizingMode);
         }
@@ -1205,10 +1049,6 @@ impl AlgorithmRun<'_> {
         }
 
         let mut style = self.tree.nodes[node_index].block_style;
-        // Flex items establish an independent formatting context for their
-        // contents. The regular Livery block style records only properties
-        // authored on the item itself, so retain that parent-derived fact for
-        // the narrow Buckram route above.
         let current = &self.tree.nodes[node_index];
         let spanner = current.spans_columns && current.parent.is_some_and(|parent| {
             self.tree.nodes[parent.index()].columns.is_some()
@@ -1233,9 +1073,6 @@ impl AlgorithmRun<'_> {
             .inline
             .or(containing_available.inline)
             .ok_or(BlockDeferral::IndefiniteInlineSize)?;
-        // Physical CSS width/height resolve against the containing block's
-        // physical axes. Once resolved, keep the box's own logical axes until
-        // its auto block size is known.
         let own_parent = logical_optional_size(style.flow, parent_physical);
         let own_available_optional = logical_optional_size(style.flow, available_physical);
         let own_available = logical_available_size(style.flow, inputs.available_space);
@@ -1245,22 +1082,12 @@ impl AlgorithmRun<'_> {
         let padding_border = padding.zip_map(border, |padding, border| padding + border);
 
         let mut outer = PhysicalOptionalSize::from_taffy(inputs.known_dimensions);
-        // Taffy's root setup offers the available physical width as a known
-        // dimension. For an orthogonal root that axis is its own auto block
-        // axis, not a completed used size. Retain the logical query until
-        // children establish the block contribution below.
         if is_layout_root
             && !style.flow.is_horizontal()
             && matches!(style.size.width, BlockSizeValue::Auto)
         {
             outer.width = None;
         }
-        // A horizontal child in an auto-sized vertical containing block (or
-        // the converse) has an indefinite physical width, but orthogonal-flow
-        // sizing supplies the containing context's available physical width
-        // as the percentage fallback. Keep ordinary percentage resolution
-        // tied to the actual containing block; this fallback exists only at a
-        // cross-flow boundary.
         let width_percentage_basis = parent_physical.width.or_else(|| {
             (style.flow.is_horizontal() != style.containing_flow.is_horizontal())
                 .then_some(available_physical.width)
@@ -1287,9 +1114,6 @@ impl AlgorithmRun<'_> {
             )
         });
         let mut outer_logical = logical_optional_size(style.flow, outer);
-        // Only the final slice resolves the original preferred block size.
-        // Earlier slices consumed unbalanced content, excluding the spanners
-        // themselves and their margins.
         let split = self.tree.nodes[node_index].span_slice;
         let consumed = split.previous.map_or(0.0, |previous| {
             self.tree.nodes[previous.index()].span_slice.consumed
@@ -1298,9 +1122,6 @@ impl AlgorithmRun<'_> {
             let edges = style.flow.logical_sides(padding_border);
             *block = (*block - consumed).max(edges.block_start + edges.block_end);
         }
-        // A table wrapper box that nobody else sized (a layout root or an
-        // out-of-flow root) takes its grid's border-edge inline size rather
-        // than filling the available space.
         let table_wrapper_inline = self.table_wrapper_inline_size(node);
         let orthogonal_auto_inline = if table_wrapper_inline.is_none()
             && outer_logical.inline.is_none()
@@ -1429,8 +1250,6 @@ impl AlgorithmRun<'_> {
                 false,
             );
             if self.column_block_limit.is_some() {
-                // A nested column owner may begin partway down an outer
-                // track, after siblings or intervening padding and margins.
                 let parent_start = if tracks.is_some() {
                     0.0
                 } else {
@@ -1518,9 +1337,6 @@ impl AlgorithmRun<'_> {
                         provisional_margin_state,
                         measured_block_size,
                     );
-                    // The float band is not represented in Taffy's cache
-                    // key, and earlier intrinsic/root probes may have cached
-                    // this isolated subtree at the full containing width.
                     self.clear_subtree_cache(child);
                     let output = self.compute_block_child(
                         child,
@@ -1893,12 +1709,6 @@ impl AlgorithmRun<'_> {
         Ok(LayoutOutput::from_outer_size(final_size))
     }
 
-    /// The one entry every level of the layout computation passes through: the
-    /// backend recurses into children by calling back here
-    /// (`compute_child_layout` / `compute_block_child_layout` /
-    /// the flex and grid equivalents all land on `compute_node`), so this is
-    /// where the descent buys stack. See [`crate::box_tree::with_box_tree_stack`]
-    /// for the measurement and the parameters.
     fn compute_node(
         &mut self,
         node_id: NodeId,
@@ -1967,12 +1777,6 @@ impl AlgorithmRun<'_> {
                 },
                 AlgorithmKind::Flex => compute_flexbox_layout(tree, node_id, inputs),
                 AlgorithmKind::Grid => compute_grid_layout(tree, node_id, inputs),
-                // Buckram owns table layout outright. The caller computed the
-                // grid and every cell rectangle before this walk began and
-                // wrote them through `set_layout`, so this arm reports the
-                // size it was given and deliberately does not lay out
-                // children: recursing would overwrite the table algorithm's
-                // own result with a backend guess.
                 AlgorithmKind::Table => {
                     let grid = &mut tree.tree.nodes[node_index];
                     let mut size = grid.final_layout.size;
@@ -2026,8 +1830,6 @@ pub(in crate::taffy_adapter) fn intrinsic_inline_style_is_admitted(
     style: BlockStyle,
     is_root: bool,
 ) -> bool {
-    // A relative or sticky box sizes as a static one; its offset only moves
-    // it afterwards.
     if style.flow != style.containing_flow
         || style.is_out_of_flow()
         || style.size_containment.width
@@ -2048,9 +1850,6 @@ pub(in crate::taffy_adapter) fn intrinsic_inline_style_is_admitted(
     if !child_size_is_supported {
         return false;
     }
-    // A fixed-size float contributes a definite outer box to the parent's
-    // max-content float line. Auto-width floats retain the dedicated
-    // shrink-to-fit admission instead of being guessed from this traversal.
     if !is_root && style.float != FloatSide::None && intrinsic_absolute_size(inline_size).is_none()
     {
         return false;
@@ -2357,14 +2156,6 @@ impl LayoutGridContainer for AlgorithmRun<'_> {
         container_border: taffy::geometry::Rect<f32>,
         container_border_box: taffy::Size<f32>,
     ) -> taffy::geometry::Rect<f32> {
-        // CSS Grid §9.2 aligns the direct absolute child as the sole grid item
-        // in an area formed by the grid container's content edges, unless the
-        // grid container also generates the child's containing block; then
-        // the §9.1 grid area applies, an `auto` line being the padding edge.
-        // The renderer records that K5a relationship through
-        // `use_grid_area_for_static_position`. Either way the placement area
-        // stays available to the containing-block route in
-        // `grid_positioned_area`.
         if self.tree.nodes[AlgorithmNodeId::from_taffy(child_node_id).index()]
             .grid_static_position_uses_grid_area
         {

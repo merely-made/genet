@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[test]
@@ -62,7 +56,6 @@ fn a_late_refusal_preserves_the_box_tree_for_the_next_splice() {
     assert_eq!(session.layout.boxes().highest_id(), previous.highest_id());
     assert!(session.styles == previous_styles);
 
-    // Restore the caller-owned DOM to the retained layout before retrying.
     for index in [FIRST + WINDOW, FIRST + WINDOW + 1] {
         let trial = row_node(&session.dom, index);
         session.dom.remove(trial);

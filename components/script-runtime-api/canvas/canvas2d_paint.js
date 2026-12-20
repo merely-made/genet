@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-// Part two of the canvas2d.js script (concatenated in lib.rs): paths,
-// Path2D, gradients, patterns, TextMetrics, ImageData and image sources.
-
-  // ----- Paths (CanvasPath, shared by contexts and Path2D) -----------------
   var paths = new WeakMap();
   function pathSink(self) {
     var rec = get(records, self);
@@ -17,7 +10,6 @@
     if (v === null || v === undefined) return [0, 0];
     return [v.x === undefined ? 0 : +v.x, v.y === undefined ? 0 : +v.y];
   }
-  // roundRect's radii: a number, a DOMPointInit, or a sequence of either.
   function radiiList(radii) {
     if (radii === undefined) return [0];
     if (radii !== null && (typeof radii === 'object' || typeof radii === 'function')) {
@@ -93,7 +85,6 @@
     }
   };
 
-  // SVG path data for `new Path2D(string)`: drawn up to the first error.
   function svgPath(text) {
     var ops = [], i = 0, n = text.length;
     var cx = 0, cy = 0, sx = 0, sy = 0, lastCtrl = null, lastCmd = '';
@@ -212,7 +203,6 @@
   O.keys(pathMethods).forEach(function(name) { method(Path2D.prototype, name, pathMethods[name]); });
   exposeInterface('Path2D', Path2D);
 
-  // ----- CanvasGradient and CanvasPattern ---------------------------------
   var gradients = new WeakMap(), patterns = new WeakMap();
   var styleVersion = 0;
   function CanvasGradient() { illegal(); }
@@ -248,7 +238,6 @@
   });
   exposeInterface('CanvasPattern', CanvasPattern);
 
-  // ----- TextMetrics -------------------------------------------------------
   var metrics = new WeakMap();
   function TextMetrics() { illegal(); }
   ['width', 'actualBoundingBoxLeft', 'actualBoundingBoxRight', 'fontBoundingBoxAscent',
@@ -263,7 +252,6 @@
   });
   exposeInterface('TextMetrics', TextMetrics);
 
-  // ----- ImageData ---------------------------------------------------------
   var imageData = new WeakMap();
   var COLOR_SPACES = ['srgb', 'display-p3'];
   function settingsSpace(settings) {
@@ -318,9 +306,6 @@
   });
   exposeInterface('ImageData', ImageData);
 
-  // ----- Image sources -----------------------------------------------------
-  // A drawable source: `{ id, width, height, temp }` or null for one with
-  // nothing to draw yet; throws as drawImage and createPattern do.
   var sourceHooks = [];
   function imageSource(image) {
     if (image === null || (typeof image !== 'object' && typeof image !== 'function'))
@@ -331,7 +316,6 @@
     }
     throw new TypeError('The image argument is not a CanvasImageSource');
   }
-  // The snapshot of a canvas's 2D bitmap as a registered image.
   function snapshotSource(rec, width, height) {
     if (!width || !height) throw domError('InvalidStateError', 'The image source has no pixels.');
     if (!rec) return null;

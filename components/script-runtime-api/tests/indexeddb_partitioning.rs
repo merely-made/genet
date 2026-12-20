@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! A framed global's databases are keyed by its origin and top-level site;
-//! local files get storage by the runtime's setting.
-
 use script_engine_api::{RealmId, ScriptEngine};
 use script_runtime_api::{FileStorage, NoScriptLoader, Runtime, ScriptResourceLoader, StoragePartitioning};
 
@@ -38,7 +32,6 @@ fn child<E: ScriptEngine>(rt: &mut Runtime<E>, parent: RealmId, url: &str) -> Re
     rt.frame_realms(parent).last().unwrap().1
 }
 
-/// The names `indexedDB.databases()` lists in `realm`.
 fn names<E: ScriptEngine>(rt: &mut Runtime<E>, realm: RealmId) -> String {
     rt.eval_in_realm(
         realm,
@@ -64,13 +57,10 @@ fn keyed<E: ScriptEngine>(partitioning: StoragePartitioning, nested_sees: &str) 
     assert_eq!(names(&mut rt, same_site), "");
     assert_eq!(names(&mut rt, cross), "");
     assert_eq!(names(&mut rt, nested), nested_sees);
-    // Same origin and site as the top: the first party's databases.
     let same_origin = child(&mut rt, top, "https://a.test/other");
     assert_eq!(names(&mut rt, same_origin), "first-party");
 }
 
-/// What opening a database in `realm` and listing them gives: the name, or
-/// the error's name.
 fn opens<E: ScriptEngine>(rt: &mut Runtime<E>, realm: RealmId, name: &str) -> String {
     rt.eval_in_realm(
         realm,
@@ -106,7 +96,6 @@ fn under_an_opaque_top<E: ScriptEngine>() {
 fn local_files_on_boa() {
     local_files::<script_engine_boa::BoaEngine>(FileStorage::Shared, "local");
     local_files::<script_engine_boa::BoaEngine>(FileStorage::PerFile, "");
-    // databases() rejects, so nothing is listed.
     local_files::<script_engine_boa::BoaEngine>(FileStorage::Refused, "null");
 }
 

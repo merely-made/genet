@@ -1,13 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! JSON over UTF-16 code units, for the structured-clone record the binding
-//! hands across. JS strings may hold lone surrogates, which `JSON.stringify`
-//! escapes as `\uD800`; a UTF-8 JSON reader rejects those, so this one keeps
-//! strings as code units. Output is code units too, ready for a DOMString.
-
-/// A JSON value with UTF-16 strings. Object members keep their order.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Json {
     Null,
@@ -22,9 +12,6 @@ pub enum Json {
 pub struct JsonError(pub usize);
 
 impl Json {
-    /// # Errors
-    ///
-    /// The offset of the first unit that is not JSON.
     pub fn parse(text: &[u16]) -> Result<Json, JsonError> {
         let mut parser = Parser { text, at: 0 };
         let value = parser.value(0)?;
@@ -74,7 +61,6 @@ impl Json {
         out
     }
 
-    /// The member named `name` of an object.
     pub fn get(&self, name: &str) -> Option<&Json> {
         let Json::Object(members) = self else {
             return None;
@@ -90,8 +76,6 @@ fn push_ascii(out: &mut Vec<u16>, text: &str) {
     out.extend(text.bytes().map(u16::from));
 }
 
-/// Well-formed output, as `JSON.stringify` writes it: a lone surrogate is
-/// escaped, so an engine whose `JSON.parse` wants valid UTF-16 accepts it.
 fn write_string(out: &mut Vec<u16>, units: &[u16]) {
     out.push(u16::from(b'"'));
     let mut i = 0;
@@ -113,7 +97,6 @@ fn write_string(out: &mut Vec<u16>, units: &[u16]) {
     out.push(u16::from(b'"'));
 }
 
-/// Nesting cap: deeper input is rejected rather than overflowing the stack.
 const MAX_DEPTH: usize = 512;
 
 struct Parser<'a> {

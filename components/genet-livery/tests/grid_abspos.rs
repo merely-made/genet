@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use genet_livery::{Device, InteractionStates, StyleSet, layout, resolve_styles};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
@@ -33,7 +27,6 @@ fn explicit_block_align_content_stretch_keeps_child_margins_inside() {
 }
 
 fn positioned_grid_items_with_body_alignment(body_alignment: &str, extra_y: f32) {
-    // css/css-grid/abspos/positioned-grid-items-001.html, reduced.
     let html = r#"<html><body>
       <div id="grid">
         <div id="first">First item</div>
@@ -72,11 +65,6 @@ fn positioned_grid_items_with_body_alignment(body_alignment: &str, extra_y: f32)
     let fragments = layout(&document, &styles, 800.0, 600.0).unwrap();
 
     let by_id = |needle: &str| find(&document, document.document(), needle).expect(needle);
-    // css-grid section 9: a grid-placed absolutely positioned item's
-    // containing block is its grid area, and with auto insets its static
-    // position is the grid-area origin. The grid's content origin is its
-    // border (6,9) plus padding (5,20) inside a border box at (12,8); the
-    // column tracks are 200/300 and the row tracks 150/100.
     for (name, x, y) in [
         ("first", 23.0, 37.0),
         ("second", 223.0, 37.0),
@@ -189,8 +177,6 @@ fn auto_sized_inline_grid_resolves_half_fr_area_against_its_used_size() {
 
 #[test]
 fn fractional_rows_are_resolved_after_the_auto_height_is_known() {
-    // flex-sizing-rows-indefinite-height-002: a 100px item yields two 40px
-    // intrinsic rows. Once the grid is 80px high each row uses 0.4 * 80px.
     for (tracks, height, second_row) in [
         ("repeat(2, minmax(0, .4fr))", 80.0, 32.0),
         ("repeat(2, 32px)", 64.0, 32.0),

@@ -1,13 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Object store writes: "store a record into an object store", "delete
-//! records from an object store", "clear an object store", and the key
-//! generator. Each operation checks everything before it writes, so a failed
-//! operation leaves the transaction as it was ("revert all changes made by
-//! operation").
-
 use std::ops::Bound;
 
 use crate::backend::Direction;
@@ -19,24 +9,14 @@ use crate::range::KeyRange;
 use crate::schema::{IndexId, IndexMeta, StoreId};
 use crate::value::CloneRecord;
 
-/// The largest key a generator produces: 2^53.
 pub const GENERATOR_MAX: u64 = 1 << 53;
 
-/// A put or add that passed its synchronous checks.
 #[derive(Clone, Debug)]
 pub struct PreparedPut {
     pub record: CloneRecord,
-    /// The explicit or in-line key; `None` when the generator supplies one.
     pub key: Option<Key>,
 }
 
-/// The synchronous half of `put` and `add`: the checks that throw
-/// `DataError` before a request exists. `key` is the explicit key argument,
-/// already converted.
-///
-/// # Errors
-///
-/// The [`Error`] the binding raises as a DOMException.
 pub fn prepare_put(
     db: &Database,
     txn: &Transaction,
@@ -83,8 +63,6 @@ fn decode_value(bytes: &[u8]) -> Result<CloneRecord, Error> {
     CloneRecord::from_bytes(bytes).map_err(|e| Error::Backend(format!("stored value: {e:?}")))
 }
 
-/// Whether a unique index already holds `index_key` for a record other than
-/// `primary`.
 fn unique_taken(
     db: &Database,
     txn: &Transaction,
@@ -157,11 +135,6 @@ fn remove_index_entries(
     Ok(())
 }
 
-/// "Store a record into an object store". Returns the record's key.
-///
-/// # Errors
-///
-/// The [`Error`] the binding raises as a DOMException.
 pub fn store_record(
     db: &Database,
     txn: &mut Transaction,
@@ -208,8 +181,6 @@ pub fn store_record(
     if no_overwrite && existing.is_some() {
         return Err(Error::Constraint);
     }
-    // Unique checks before any write. Index entries of the record this one
-    // replaces are mapped to the same primary key, so they do not collide.
     let indexes: Vec<(IndexId, IndexMeta)> = db
         .schema_for(txn)
         .indexes_of(store)
@@ -239,11 +210,6 @@ pub fn store_record(
     Ok(key)
 }
 
-/// "Delete records from an object store".
-///
-/// # Errors
-///
-/// The [`Error`] the binding raises as a DOMException.
 pub fn delete_records(
     db: &Database,
     txn: &mut Transaction,
@@ -277,11 +243,6 @@ pub fn delete_records(
     }
 }
 
-/// "Clear an object store": its records and every entry of its indexes.
-///
-/// # Errors
-///
-/// The [`Error`] the binding raises as a DOMException.
 pub fn clear(db: &Database, txn: &mut Transaction, store: StoreId) -> Result<(), Error> {
     if txn.mode == crate::database::Mode::ReadOnly {
         return Err(Error::ReadOnly);

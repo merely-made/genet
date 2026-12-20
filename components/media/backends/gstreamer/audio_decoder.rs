@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::io::{Cursor, Read};
 use std::sync::{Arc, Mutex, mpsc};
 
@@ -61,9 +57,6 @@ impl AudioDecoder for GStreamerAudioDecoder {
             },
         };
 
-        // decodebin uses something called a "sometimes-pad", which is basically
-        // a pad that will show up when a certain condition is met,
-        // in decodebins case that is media being decoded
         if let Err(e) = pipeline.add_many([&appsrc, &decodebin]) {
             return callbacks.error(AudioDecoderError::Backend(e.to_string()));
         }
@@ -82,24 +75,7 @@ impl AudioDecoder for GStreamerAudioDecoder {
         let pipeline_ = pipeline.downgrade();
         let callbacks_ = callbacks.clone();
         let sender_ = sender.clone();
-        // Initial pipeline looks like
-        //
-        // appsrc ! decodebin2! ...
-        //
-        // We plug in the second part of the pipeline, including the deinterleave element,
-        // once the media starts being decoded.
         decodebin.connect_pad_added(move |_, src_pad| {
-            // A decodebin pad was added, if this is an audio file,
-            // plug in a deinterleave element to separate each planar channel.
-            //
-            // Sub pipeline looks like
-            //
-            // ... decodebin2 ! audioconvert ! audioresample ! capsfilter ! deinterleave ...
-            //
-            // deinterleave also uses a sometime-pad, so we need to wait until
-            // a pad for a planar channel is added to plug in the last part of
-            // the pipeline, with the appsink that will be pulling the data from
-            // each channel.
 
             let callbacks = &callbacks_;
             let sender = &sender_;
@@ -184,12 +160,6 @@ impl AudioDecoder for GStreamerAudioDecoder {
                 let pipeline_ = pipeline.downgrade();
                 let callbacks_ = callbacks.clone();
                 deinterleave.connect_pad_added(move |_, src_pad| {
-                    // A new pad for a planar channel was added in deinterleave.
-                    // Plug in an appsink so we can pull the data from each channel.
-                    //
-                    // The end of the pipeline looks like:
-                    //
-                    // ... deinterleave ! queue ! appsink.
                     let callbacks = &callbacks_;
                     let pipeline = match pipeline_.upgrade() {
                         Some(pipeline) => pipeline,
@@ -403,7 +373,6 @@ impl AudioDecoder for GStreamerAudioDecoder {
         }
         let _ = appsrc.end_of_stream();
 
-        // Wait until we get an error or EOS.
         receiver.recv().unwrap();
         let _ = pipeline.set_state(gstreamer::State::Null);
     }

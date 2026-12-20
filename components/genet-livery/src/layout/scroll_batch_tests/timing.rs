@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The release phase breakdown of one admitted scroll batch on a document the
-//! size of Graphshell's table, against a fresh complete layout of the same
-//! final DOM. Run with
-//! `cargo test --release -p genet-livery --lib scroll_batch_release_breakdown -- --ignored --nocapture`.
-
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -67,7 +56,6 @@ fn div(dom: &mut ScriptedDom) -> NodeId {
     ))
 }
 
-/// One scroll frame as the table sends it.
 fn scroll_frame(dom: &mut ScriptedDom, first: usize) {
     let strip = by_id(dom, "rows");
     dom.set_attribute(
@@ -183,7 +171,6 @@ fn scroll_batch_release_breakdown() {
             }
         }
     }
-    // What the whole-plane style resolve is made of, on the final DOM.
     let cascade = resolve_styles(&dom, &styles_set, &device, &InteractionStates::default());
     let (mut clone, mut ch, mut relative) = (Vec::new(), Vec::new(), Vec::new());
     for _ in 0..FRAMES {

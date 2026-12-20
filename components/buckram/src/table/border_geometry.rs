@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! K4g5's final collapsed-border geometry.
-//!
-//! Conflict resolution and metric projection happen before this module. It
-//! consumes that one resolved atomic winner grid together with the final K4g4
-//! table lines, and produces CSS-pixel paint strips without reselecting a
-//! winner or rounding to a device scale.
-
 use std::collections::BTreeSet;
 
 use crate::{BoxId, LogicalRect};
@@ -20,11 +7,6 @@ use super::{
     TableFragments, TableGridEdge,
 };
 
-/// Final logical grid-line positions, relative to the table grid fragment.
-///
-/// Every line, including the two outer lines, comes from the final K4g4 row
-/// and column track fragments. The grid fragment can include collapsed outer
-/// metric space and must not move a border away from its track edge.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableGridLines {
     pub inline: Vec<f32>,
@@ -32,7 +14,6 @@ pub struct TableGridLines {
 }
 
 impl TableGridLines {
-    /// Recover final table lines from the K4d6 fragment model.
     pub fn from_fragments(
         fragments: &TableFragments,
     ) -> Result<Self, CollapsedBorderGeometryError> {
@@ -63,8 +44,6 @@ impl TableGridLines {
                 lines.push(last.rect.inline_start + last.rect.inline_size);
                 lines
             },
-            // Empty tracks have no atomic cell edge to paint. Preserve the
-            // grid endpoints so validation stays total for an empty table.
             (None, None) => vec![
                 grid.rect.inline_start,
                 grid.rect.inline_start + grid.rect.inline_size,
@@ -84,7 +63,6 @@ impl TableGridLines {
                 lines.push(last.rect.block_start + last.rect.block_size);
                 lines
             },
-            // See the matching inline-axis empty-table case above.
             (None, None) => vec![
                 grid.rect.block_start,
                 grid.rect.block_start + grid.rect.block_size,
@@ -103,11 +81,6 @@ impl TableGridLines {
     }
 }
 
-/// One resolved winner lowered to its final logical CSS-pixel paint strip.
-///
-/// A table consumer turns this rectangle into one or more neutral commands
-/// for the requested style. The winner and table identities remain attached
-/// here so a paint consumer never needs to revisit candidate selection.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CollapsedBorderPaintSegment<Color> {
     pub table: BoxId,
@@ -118,14 +91,12 @@ pub struct CollapsedBorderPaintSegment<Color> {
     pub rect: LogicalRect,
 }
 
-/// The final, one-winner-per-atomic-edge collapsed-border paint model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CollapsedBorderGeometry<Color> {
     pub table: BoxId,
     pub segments: Vec<CollapsedBorderPaintSegment<Color>>,
 }
 
-/// The resolved grid cannot be lowered against the final table lines.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CollapsedBorderGeometryError {
     MissingGridFragment,
@@ -148,11 +119,6 @@ pub enum CollapsedBorderGeometryError {
     },
 }
 
-/// Lower resolved atomic winners to CSS-pixel strips.
-///
-/// Segments remain in deterministic edge order. At a multi-way join each
-/// winner owns its full centered strip and later command lowering follows this
-/// order, so overlap is deliberate rather than a device-rounded accident.
 pub fn resolve_collapsed_border_geometry<Color: Clone>(
     table: BoxId,
     lines: &TableGridLines,

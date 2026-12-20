@@ -1,9 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 function WebGLRenderbuffer() { throw new TypeError('Illegal constructor'); }
 globalThis.WebGLRenderbuffer = WebGLRenderbuffer;
-// Install enums after bootstrap has wrapped the shared methods.
 var renderbufferEnums = {
   RENDERBUFFER: 0x8D41, RENDERBUFFER_BINDING: 0x8CA7, MAX_RENDERBUFFER_SIZE: 0x84E8,
   RENDERBUFFER_WIDTH: 0x8D42, RENDERBUFFER_HEIGHT: 0x8D43, RENDERBUFFER_INTERNAL_FORMAT: 0x8D44,

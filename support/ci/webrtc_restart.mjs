@@ -1,5 +1,3 @@
-// ICE-restart checks shared by the installed-browser receiving runner.
-// Signaling descriptions stay in memory; receipts contain only assertions.
 import {watchFirefoxClose} from './webrtc_firefox_close_trace.mjs';
 import {RestartSignals} from './webrtc_restart_signals.mjs';
 import {FirefoxPairOrder, fixtureAnswers, holdBrowserSignal} from './webrtc_firefox_pair_order.mjs';

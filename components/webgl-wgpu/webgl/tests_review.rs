@@ -1,5 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
 use super::test_support::{make_context, make_device_with_features};
 use super::*;
 use webgl_api::{BufferData, ClearBufferValue, Command, Reply, UniformList};
@@ -58,8 +56,6 @@ fn validation_errors_and_shared_device_budget_are_recoverable() {
     assert_eq!(budget.live_bytes(), initial);
     b.tex_image_2d_rgba8(2, 1, &[1; 8]);
     assert_eq!(b.get_error(), WebGlError::NoError);
-    // Invalid native usage exercises a real device validation error, not a
-    // fake GL enum or an over-limit size.
     assert_eq!(
         allocation::buffer(&device, "invalid buffer", 4, wgpu::BufferUsages::empty()).unwrap_err(),
         WebGlError::InvalidOperation

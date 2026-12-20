@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 use super::*;
 use hickory_proto::rr::{Name, Record, RecordType};
 use std::collections::VecDeque;
@@ -128,7 +127,6 @@ impl Cursor {
             return Err(ResolveError::Limit);
         }
         self.queries += 1;
-        // Reserve time for untried branches and an actual protocol attempt.
         let share = self.deadline.saturating_duration_since(now) / (self.tasks.len() as u32 + 2);
         let end = now
             .checked_add(limits.timeout.min(share))

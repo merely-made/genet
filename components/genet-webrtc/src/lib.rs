@@ -1,7 +1,3 @@
-//! Native WebRTC host for Genet's engine-neutral browser bindings.
-//! The caller pumps I/O. No runtime, worker thread, application identity or
-//! invitation is created by this adapter.
-
 #![forbid(unsafe_code)]
 
 mod channels;
@@ -43,7 +39,6 @@ use genet_rtc::udp::{IoLimits, Output, ReadInterest, UdpPeer};
 use script_runtime_api::{WebRtcError, WebRtcFactory, WebRtcOperation, WebRtcPeer};
 use serde_json::{Value, json};
 
-/// Network placement and resource budgets supplied by the document host.
 #[derive(Clone, Copy)]
 pub struct Settings {
     pub bind: IpAddr,
@@ -83,7 +78,6 @@ impl Default for Settings {
     }
 }
 
-/// Native peer factory; sharing it between realms shares its resource ceiling.
 pub struct NativeWebRtcFactory {
     settings: Settings,
     resolver: Arc<dyn Resolver>,
@@ -91,10 +85,6 @@ pub struct NativeWebRtcFactory {
 }
 
 impl NativeWebRtcFactory {
-    /// Create a caller-driven factory.
-    ///
-    /// # Errors
-    /// Returns `TypeError` for an unspecified bind address or invalid resource budgets.
     pub fn new(settings: Settings) -> Result<Self, WebRtcError> {
         let mut resolver = DnsResolver::new(DnsConfig::system(DnsLimits::default()))
             .map_err(|_| failure("TypeError", "Invalid RTC resolver budgets"))?;
@@ -108,11 +98,6 @@ impl NativeWebRtcFactory {
         Self::with_resolver(settings, Arc::new(resolver))
     }
 
-    /// Use caller-owned DNS placement and budgets, shared across realms.
-    /// Requests are polled by the document host; no worker or executor is created.
-    ///
-    /// # Errors
-    /// Returns `TypeError` for an unspecified bind address or invalid host budgets.
     pub fn with_resolver(
         settings: Settings,
         resolver: Arc<dyn Resolver>,
@@ -205,8 +190,6 @@ fn configuration(v: &Value) -> Result<RTCConfiguration, WebRtcError> {
 
 enum Endpoint {
     Host(Box<UdpPeer>),
-    // No usable relay server is configured. Keep negotiation available without
-    // registering a local candidate or owning a direct route.
     NoRoute(Box<RTCPeerConnection>),
 }
 impl Endpoint {
@@ -260,16 +243,11 @@ impl WebRtcFactory for NativeWebRtcFactory {
             crypto.clone(),
             self.resolver.clone(),
         )?;
-        // mDNS requires its own multicast socket. Enabling the core's default
-        // QueryOnly mode without that route wedges the single UDP output queue.
         let settings_engine = SettingEngineBuilder::new()
             .with_crypto_provider(crypto)
             .with_multicast_dns_mode(MulticastDnsMode::Disabled)
             .build();
         let mut engine_config = config.clone();
-        // The core rejects relay-only configurations with no TURN server,
-        // whereas WebRTC permits creating them. The I/O driver enforces relay
-        // policy independently, and NoRoute owns no socket or local candidate.
         if config["iceTransportPolicy"] == "relay" {
             engine_config["iceTransportPolicy"] = json!("all");
         }
@@ -382,15 +360,10 @@ impl State {
         self.endpoint.core().sctp().map_or(Value::Null, |sctp| {
             let dtls=sctp.transport(); let ice=dtls.ice_transport();
             let mut state=sctp.state().to_string();
-            // The web "connected procedure" assigns stream IDs before exposing
-            // Connected. The raw association can become established before its
-            // completion event has crossed the protocol pipeline.
             if state=="connected" && self.transports["state"]!="connected" && self.channels.values().any(|c|c["id"].is_null() && c["readyState"]!="closed") {
                 state="connecting".into();
             }
             let candidates=|values:Vec<RTCIceCandidate>,local:bool| values.into_iter().filter_map(|mut c|{
-                // getRemoteCandidates exposes signaled candidates, not the
-                // peer-reflexive addresses ICE learns from incoming traffic.
                 if !local && c.typ==genet_rtc::rtc::peer_connection::transport::RTCIceCandidateType::Prflx { return None; }
                 if local { c.url=self.candidate_urls.get(&c.id).cloned(); }
                 let mut value = candidate_value(c,local)?;
@@ -642,8 +615,6 @@ impl WebRtcPeer for NativePeer {
                         let _ = peer.close();
                     },
                 }
-                // Nonblocking flush; dropping the per-realm handle then releases
-                // the socket independently of VM collection or native threads.
                 if let Endpoint::Host(peer) = &mut state.endpoint {
                     for _ in 0..4 {
                         if matches!(
@@ -659,9 +630,6 @@ impl WebRtcPeer for NativePeer {
         };
         state.harvest();
         state.harvest_transports();
-        // Applying SDP changes signaling state and fires its event in the same
-        // task, before the operation promise resolves. Other observations stay
-        // queued for separate host tasks.
         let mut immediate = Vec::new();
         if matches!(
             operation,
@@ -719,9 +687,6 @@ impl WebRtcPeer for NativePeer {
                     } else {
                         Ok(())
                     };
-                    // No configured relay exists. Discard protocol output here;
-                    // this endpoint owns no socket and cannot fall back to a
-                    // direct route. Timers still reach their failure states.
                     for _ in 0..8 {
                         if peer.poll_write().is_none() {
                             break;

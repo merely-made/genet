@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::super::super::readback::read_texture_bytes;
 use super::super::super::test_support::make_context;
 use super::*;
@@ -117,13 +114,13 @@ fn typed_volume_uses_source_offset_row_alignment_and_image_stride_in_order() {
             Reply::Int(i64::from(value))
         );
     }
-    let mut samples = vec![231; 3]; // Offset is in elements, not full pixels.
+    let mut samples = vec![231; 3];
     for layer in 0..3 {
         for row in 0..3 {
             for column in 0..3 {
                 samples.extend_from_slice(&[layer * 50 + row * 10 + column, 0, 0, 255]);
             }
-            samples.extend_from_slice(&[235; 4]); // 12 data bytes aligned up to 16.
+            samples.extend_from_slice(&[235; 4]);
         }
     }
     let upload = |bytes| {
@@ -466,8 +463,6 @@ fn generated_mips_reduce_depth_but_keep_array_layers_independent() {
     ] {
         for immutable in [false, true] {
             let id = bind(&mut context, target);
-            // Only depth can extend the 3D chain beyond level one. An array
-            // with the same shape must not gain a third level.
             let volume = kind == TextureKind::Texture3D;
             let pixels = PixelSource {
                 kind: PixelArrayKind::Byte,

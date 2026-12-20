@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Legacy `clip` in the paint list.
-
 use genet_livery::{Device, InteractionStates, StyleSet, emit_paint_list, layout, resolve_styles};
 use genet_static_dom::StaticDocument;
 use paint_list_api::{ClipKind, DeviceIntSize, PaintCmd, PaintList};
@@ -49,7 +41,6 @@ fn clip_rect_scopes_an_absolutely_positioned_box() {
 
 #[test]
 fn visually_hidden_clip_is_an_empty_rectangle() {
-    // The "visually hidden" idiom: a fixed box clipped to nothing.
     let css = format!("{BOX} position: fixed; clip: rect(0, 0, 0, 0); }}");
     assert_eq!(clip_rects(&css), vec![(12.0, 12.0, 12.0, 12.0)]);
 }

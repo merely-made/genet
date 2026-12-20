@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use script_runtime_api::TestResult;
 use serde::{Deserialize, Serialize};
 
@@ -45,9 +39,6 @@ impl CaseReports {
                     .map_err(|error| format!("decode the Khronos reporter: {error}"))
             })
             .transpose();
-        // The old prelude is always present, even for a standalone Khronos
-        // page. WPT times out an empty test list. Never waive a timeout from
-        // an authored WPT harness or from one that registered real work.
         let idle_wpt_timeout = match (&wpt, &khronos) {
             (
                 HarnessOutcome::Stopped {
@@ -136,7 +127,6 @@ pub(super) fn record(rel: &str, profile: &str, reports: CaseReports) -> serde_js
     } else {
         "none"
     };
-    // js-test-pre's successful completion wrapper is not a GL assertion.
     ordinary.retain(|result| result.name != "Overall test" || !result.passed());
     let wpt_pass = ordinary.iter().filter(|result| result.passed()).count() as u64;
     let wpt_fail = ordinary.len() as u64 - wpt_pass;

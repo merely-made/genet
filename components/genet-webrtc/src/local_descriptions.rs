@@ -1,6 +1,3 @@
-//! Reverse a generated local SDP projection without guessing concealed routes.
-//! Match the core's two latest-description slots. Observed snapshots must not
-//! replace these entries, and edited public SDP must still reach core validation.
 #[derive(Default)]
 pub(crate) struct Descriptions {
     offer: Option<(String, String)>,

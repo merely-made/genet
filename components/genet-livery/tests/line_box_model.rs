@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! CSS 2.1 section 10.8's line box model against Chromium 152, in standards
-//! and quirks mode. Each case is one 160px block in Ahem 16px/20px, laid out
-//! alone; the expectations are Chromium's `getBoundingClientRect` heights and
-//! atom offsets for the same markup (design_docs/2026-09-25_line_box_model_plan.md).
-
 use genet_livery::{Device, LiveryDocument, StyleSet};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
@@ -19,7 +8,6 @@ const CSS: &str = "body { margin: 0; } .case { width: 160px; font: 16px/20px Ahe
     .wide { display: inline-block; width: 80px; height: 40px; } \
     button, input, select, textarea { font: inherit; }";
 
-/// A case's markup, then Chromium's block height and atom offset.
 type Case = (&'static str, &'static str, f32, Option<f32>);
 
 fn find(
@@ -36,7 +24,6 @@ fn find(
         .find_map(|child| find(dom, child, needle))
 }
 
-/// The block's height, and its `#atom`'s offset from the block's top.
 fn measure(doctype: &str, inner: &str) -> (f32, Option<f32>) {
     let html = format!("{doctype}<html><body><div class=case id=case>{inner}</div></body></html>");
     let mut session = LiveryDocument::new(
@@ -79,7 +66,6 @@ fn standards_mode_line_boxes_match_chromium() {
     assert_matches_chromium(
         "<!DOCTYPE html>",
         &[
-            // Knot's gap: an atom on a wrapped line sits below the line above.
             (
                 "wrapped-atom",
                 "aaaa bbbb cccc <span class=wide id=atom></span> dddd eeee ffff",
@@ -182,8 +168,6 @@ fn standards_mode_line_boxes_match_chromium() {
                 40.0,
                 None,
             ),
-            // Nested boxes align within their parent: a `top` or `bottom` box
-            // places its whole aligned subtree, and raises chain.
             (
                 "top-subtree",
                 "x <span style='vertical-align: top'><span style='font-size: 40px'>x</span>\
@@ -223,8 +207,6 @@ fn standards_mode_line_boxes_match_chromium() {
     );
 }
 
-/// The line height calculation quirk: a box counts only where it holds text
-/// directly or has inline-axis margins, borders or padding.
 #[test]
 fn quirks_mode_line_boxes_match_chromium() {
     assert_matches_chromium(
@@ -310,8 +292,6 @@ fn quirks_mode_line_boxes_match_chromium() {
                 Some(0.0),
             ),
             ("text-and-atom", "x<span class=ib></span>", 20.0, None),
-            // A forced break brings the strut only to an otherwise empty line,
-            // but always brings its own inline box.
             ("atom-br", "<span class=ib></span><br>", 12.0, None),
             ("atom-space-br", "<span class=ib></span> <br>", 12.0, None),
             (
@@ -321,7 +301,6 @@ fn quirks_mode_line_boxes_match_chromium() {
                 None,
             ),
             ("br-br", "<br><br>", 40.0, None),
-            // Inline-axis borders and padding make a box count; margins do not.
             (
                 "margin-span",
                 "<span style='margin: 0 5px; line-height: 40px'></span>",
@@ -338,11 +317,6 @@ fn quirks_mode_line_boxes_match_chromium() {
     );
 }
 
-/// Atoms align on their own baselines: an inline-block or button on its last
-/// line box, unless it has none or scrolls; a table cell on its first, which
-/// an inline table exports; a single-line text control on its centred line.
-/// Controls carry explicit padding and borders so both engines draw the same
-/// boxes and only the baseline rules differ.
 #[test]
 fn atom_baselines_match_chromium() {
     assert_matches_chromium(
@@ -386,7 +360,6 @@ fn atom_baselines_match_chromium() {
                 38.0,
                 Some(0.0),
             ),
-            // A button takes its content's baseline even when it scrolls.
             (
                 "button-overflow-hidden",
                 "x <button id=atom style='padding: 8px; border: 1px solid; overflow: hidden'>\
@@ -394,8 +367,6 @@ fn atom_baselines_match_chromium() {
                 38.0,
                 Some(0.0),
             ),
-            // A preserved newline keeps its line from being phantom, so the
-            // inline-block aligns on it (WPT's `inline-block-baseline-016`).
             (
                 "inline-block-newline-only",
                 "<span class=ib id=atom></span> \
@@ -431,9 +402,6 @@ fn atom_baselines_match_chromium() {
                 27.0,
                 Some(10.0),
             ),
-            // A cell counts a nested table's first row; an inline-block
-            // counts only line boxes, so it skips the table. The marker's
-            // bottom edge sits on the outer baseline.
             (
                 "cell-nested-table",
                 "<table style='border-spacing: 0'><tr>\
@@ -468,9 +436,6 @@ fn atom_baselines_match_chromium() {
                 68.0,
                 Some(51.0),
             ),
-            // A cell with no line box takes no part in its row's baseline; a
-            // row with none sits on its cells' content edges, each cell's box
-            // filling the row.
             (
                 "inline-table-empty-tall-cell",
                 "<span class=ib id=atom></span> <span style='display: inline-table'>\
@@ -510,9 +475,6 @@ fn atom_baselines_match_chromium() {
                 85.0,
                 Some(68.0),
             ),
-            // A table's caption is no line box of what holds the table: a
-            // cell and an inline table align on the first row below it, an
-            // inline-block on its bottom edge.
             (
                 "cell-captioned-table",
                 "<table style='border-spacing: 0'><tr>\

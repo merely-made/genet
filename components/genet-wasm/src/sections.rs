@@ -1,20 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! What the bridge needs from a module's sections before wasmi sees it: the
-//! index behind each export (an exported function's `name` is its index, and
-//! an exported memory below the imported count is an import passed through),
-//! and the start function moved out of instantiation.
-//!
-//! wasmi runs a start function inside `Instance::new` with a plain call, so an
-//! import called there cannot suspend for script. The rewrite drops the start
-//! section and exports the start function under [`START_EXPORT`]; the bridge
-//! calls it resumably once the instance exists. Malformed bytes are passed
-//! through untouched, so wasmi reports the compile error.
-
-/// Private export name for a moved start function. A NUL is valid in an export
-/// name, so no module can collide with it by accident and still be shown it.
 pub const START_EXPORT: &str = "\0genet-start";
 
 const IMPORT_SECTION: u8 = 2;
@@ -25,20 +8,15 @@ pub const TABLE_KIND: u8 = 1;
 pub const MEMORY_KIND: u8 = 2;
 pub const GLOBAL_KIND: u8 = 3;
 
-/// The parts of a module the bridge uses, and the bytes to compile.
 pub struct Prepared {
     pub bytes: Vec<u8>,
     pub has_start: bool,
-    /// `(name, kind, index)` for every export, in order.
     pub exports: Vec<(String, u8, u32)>,
-    /// `(module, name, kind)` for every import, in the module's order, which
-    /// wasmi does not keep. Empty if the section could not be read.
     pub imports: Vec<(String, String, u8)>,
 }
 
 struct Section {
     id: u8,
-    /// Range of the whole section, id byte included.
     whole: std::ops::Range<usize>,
     payload: std::ops::Range<usize>,
 }
@@ -56,7 +34,6 @@ fn leb_u32(bytes: &[u8], at: &mut usize) -> Option<u32> {
     None
 }
 
-/// Step over one LEB128 number of any width.
 fn skip_leb(bytes: &[u8], at: &mut usize) -> Option<()> {
     loop {
         let byte = *bytes.get(*at)?;
@@ -70,7 +47,6 @@ fn skip_leb(bytes: &[u8], at: &mut usize) -> Option<()> {
 fn skip_ref_or_val_type(bytes: &[u8], at: &mut usize) -> Option<()> {
     let byte = *bytes.get(*at)?;
     *at += 1;
-    // `(ref null ht)` and `(ref ht)` carry a heap type.
     if byte == 0x63 || byte == 0x64 {
         skip_leb(bytes, at)?;
     }
@@ -193,7 +169,6 @@ fn export_section(entries: &[(String, u8, u32)]) -> Vec<u8> {
     section
 }
 
-/// Read the exports and move the start function, or pass the bytes through.
 pub fn prepare(bytes: Vec<u8>) -> Prepared {
     let untouched = |bytes| Prepared {
         bytes,
@@ -232,8 +207,6 @@ pub fn prepare(bytes: Vec<u8>) -> Prepared {
     };
     entries.push((START_EXPORT.to_string(), FUNC_KIND, start_index));
     let replacement = export_section(&entries);
-    // Sections keep their order: the export section goes where it was, or just
-    // before the start section it replaces when the module had none.
     let mut out = bytes[..8].to_vec();
     for section in &list {
         match section.id {

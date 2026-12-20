@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use super::*;
 use crate::database::Mode;
 use crate::keypath::KeyPath;
@@ -16,8 +12,6 @@ fn t(text: &str) -> KeyBytes {
     Key::String(u(text)).encode()
 }
 
-/// Store `s` (key path `id`) with index `i` on `tag`:
-/// 1:a 2:b 3:b 4:b 5:c
 fn fixture() -> (Database, StoreId, IndexId) {
     let mut db = fresh();
     let mut up = db.begin_upgrade(1);
@@ -75,7 +69,6 @@ fn directions_over_an_index() {
         unique,
         vec![(t("a"), n(1.0)), (t("b"), n(2.0)), (t("c"), n(5.0))]
     );
-    // prevunique visits each key once, at its lowest primary key.
     let prev_unique = walk(&db, &txn, src, CursorDirection::PrevUnique);
     assert_eq!(
         prev_unique,
@@ -90,7 +83,6 @@ fn continue_targets_and_advance() {
     let src = Source::Index(index);
     let all = KeyRange::unbounded();
     let at = |key, primary| Some(Found { key, primary });
-    // continue('b') from a:1 lands on b:2.
     let seek = Seek {
         position: at(t("a"), n(1.0)),
         key: Some(t("b")),
@@ -100,7 +92,6 @@ fn continue_targets_and_advance() {
         step(&db, &txn, src, &all, CursorDirection::Next, &seek).unwrap(),
         at(t("b"), n(2.0))
     );
-    // continuePrimaryKey('b', 3) lands on b:3.
     let seek = Seek {
         position: at(t("a"), n(1.0)),
         key: Some(t("b")),
@@ -110,7 +101,6 @@ fn continue_targets_and_advance() {
         step(&db, &txn, src, &all, CursorDirection::Next, &seek).unwrap(),
         at(t("b"), n(3.0))
     );
-    // prev with continuePrimaryKey('b', 3) from c:5 lands on b:3.
     let seek = Seek {
         position: at(t("c"), n(5.0)),
         key: Some(t("b")),
@@ -120,7 +110,6 @@ fn continue_targets_and_advance() {
         step(&db, &txn, src, &all, CursorDirection::Prev, &seek).unwrap(),
         at(t("b"), n(3.0))
     );
-    // advance(3) from the start of the store.
     let seek = Seek {
         position: at(n(1.0), n(1.0)),
         key: None,
@@ -252,7 +241,6 @@ fn writes_between_steps_are_seen() {
     )
     .unwrap()
     .unwrap();
-    // Insert a record that sorts right after the cursor, and delete the next one.
     let prepared = prepare_put(&db, &txn, store, rec(Some(0.5), "a"), None).unwrap();
     store_record(&db, &mut txn, store, prepared, true).unwrap();
     crate::store::delete_records(&db, &mut txn, store, &KeyRange::only(n(2.0))).unwrap();

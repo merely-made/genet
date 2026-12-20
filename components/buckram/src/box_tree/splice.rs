@@ -1,31 +1,12 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Retained edits to a generated box tree: removing a subtree, and
-//! generating one child in place where the surrounding fixups provably
-//! ignore it, so the result equals regenerating the whole tree.
-
 use super::*;
 
-/// Why [`CssBoxTree::insert_generated_child`] refused; the caller
-/// regenerates the tree instead.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ChildSpliceRefusal {
-    /// The parent is not a block-level flow container.
     Parent,
-    /// The index is past the parent's children.
     Index,
-    /// A child of the parent is in flow, so its fixups read the child list.
     InFlowSibling,
-    /// The input does not generate exactly one out-of-flow element box.
     NotOneOutOfFlowBox,
-    /// An ancestor is an in-flow inline or sits among table parts, where a
-    /// fixup reads its descendants' white space.
     AncestorContext,
-    /// A node of the input already has boxes in the tree.
     NodeHasBoxes,
 }
 
@@ -33,9 +14,6 @@ impl<Id> CssBoxTree<Id>
 where
     Id: Copy + Eq + Hash,
 {
-    /// Remove `root` and every box under it, preserving iteration order for
-    /// the remaining boxes. Containing blocks are ancestors, so no remaining
-    /// box refers into the removed subtree. Returns false for an absent `root`.
     pub fn remove_subtree(&mut self, root: BoxId) -> bool {
         if !self.contains_box(root) {
             return false;
@@ -80,15 +58,6 @@ where
         }
     }
 
-    /// Generate `input` as the `index`th child of `parent`, exactly as
-    /// [`generate_box_tree`] would among the parent's other children, with
-    /// fresh ids above every id in the tree and the same iteration order as generation.
-    ///
-    /// Admitted only where no fixup reads the change: the parent is a
-    /// block-level flow container whose children are all out of flow, the
-    /// input generates one out-of-flow element box, and no ancestor's
-    /// white-space test can see the parent. Anything else is refused with
-    /// the tree unchanged.
     pub fn insert_generated_child(
         &mut self,
         parent: BoxId,
@@ -98,8 +67,6 @@ where
         let Some(parent_box) = self.contains_box(parent).then(|| &self[parent]) else {
             return Err(ChildSpliceRefusal::Parent);
         };
-        // Such a parent's flow fixup keeps its children as they are, and an
-        // out-of-flow child never makes it a block formatting context.
         let display = parent_box.display;
         if display.generation != BoxGeneration::Normal
             || display.outside != Some(DisplayOutside::Block)
@@ -124,8 +91,6 @@ where
             return Err(ChildSpliceRefusal::InFlowSibling);
         }
         self.check_ancestor_context(parent)?;
-        // A block parent gives its children a block float context and, not
-        // being flex or grid, does not blockify them as items.
         let mut protos = normalize_input(input, false, FloatContextProvenance::Block);
         let proto = match protos.pop() {
             Some(proto)
@@ -142,8 +107,6 @@ where
         }
         let containing_blocks = self.containing_blocks_for_children(parent);
         let mut next = Some(self.next_fresh_id());
-        // In generation order, the new subtree follows the previous sibling's
-        // last descendant, or follows the parent when it is the first child.
         let predecessor = match index.checked_sub(1) {
             Some(previous) => self.last_slot_under(self[parent].children[previous]),
             None => self.slots[&parent],
@@ -160,9 +123,6 @@ where
         Ok(id)
     }
 
-    /// An inline ancestor joins its parent's inline run, whose white-space
-    /// test reads every descendant; table parts discard white-space
-    /// siblings. Either could see a change in the parent's children.
     fn check_ancestor_context(&self, parent: BoxId) -> Result<(), ChildSpliceRefusal> {
         let mut current = parent;
         loop {
@@ -190,7 +150,6 @@ where
         }
     }
 
-    /// The slot of the final descendant in tree order.
     fn last_slot_under(&self, root: BoxId) -> usize {
         let mut last = root;
         while let Some(child) = self[last].children.last() {
@@ -210,8 +169,6 @@ where
                 .any(|child| self.proto_has_boxes(child))
     }
 
-    /// What `materialize` hands `parent`'s children: the nearest
-    /// ancestor-or-self establishing each containing block.
     fn containing_blocks_for_children(&self, parent: BoxId) -> ContainingBlockState {
         let mut state = ContainingBlockState::INITIAL;
         let mut current = Some(parent);

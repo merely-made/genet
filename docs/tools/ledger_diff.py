@@ -1,10 +1,3 @@
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
-"""F3 fidelity ledger: diff Stylo vs Livery pass sets per WPT directory."""
 import json, os, glob, collections
 
 SP = os.environ.get("LEDGER_OUT", "./target/ledger")
@@ -25,11 +18,9 @@ for d in dirs:
     l = load(f"{SP}/{d}_livery.json")
     if s is None or l is None:
         continue
-    # subtest totals
     ss = sum(v.get("subtests_passed", 0) for v in s.values())
     ls = sum(v.get("subtests_passed", 0) for v in l.values())
     tot_s += ss; tot_l += ls
-    # per-file: where stylo strictly beats livery
     worse = []
     for url, sv in s.items():
         lv = l.get(url)

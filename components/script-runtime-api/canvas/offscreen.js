@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-// ImageBitmap, createImageBitmap, OffscreenCanvas and the canvas encoders
-// (toDataURL, toBlob, convertToBlob), over canvas2d.js and the image
-// registry. Runs after canvas2d.js in window and worker realms.
 (function() {
   'use strict';
   var O = Object, create = O.create, define = O.defineProperty, apply = Reflect.apply;
@@ -39,8 +33,6 @@
   }
   var MAX_LONG_LONG = Number.MAX_SAFE_INTEGER, MAX_LONG = 4294967295;
 
-  // ----- ImageBitmap -------------------------------------------------------
-  // Bitmaps share registry images by id; the last close releases one.
   var bitmaps = new WeakMap(), refs = create(null);
   function retain(id) { refs[id] = (refs[id] || 0) + 1; }
   function release(id) {
@@ -84,7 +76,6 @@
     return slot.id < 0 ? null : { id: slot.id, width: slot.width, height: slot.height, temp: false, clean: slot.clean };
   });
 
-  // ----- OffscreenCanvas ---------------------------------------------------
   var canvases = new WeakMap();
   var CONTEXT_IDS = ['2d', 'bitmaprenderer', 'webgl', 'webgl2', 'webgpu'];
   function canvasSlot(self) {
@@ -203,9 +194,6 @@
     return c2d.snapshot(contextRecord(slot), slot.width, slot.height);
   });
 
-  // ----- Encoding ----------------------------------------------------------
-  // A canvas bitmap as a temporary registry image: a snapshot, or a blank
-  // one for a canvas without a context. Callers release it.
   function canvasImage(rec, width, height) {
     if (rec) {
       if (rec.layerDepth) throw domError('InvalidStateError', 'Canvas has open layers.');
@@ -215,7 +203,6 @@
     var blank = imageOp(IMG.FROM_DATA, new U8C(width * height * 4), width, height);
     return blank === null ? -1 : +blank;
   }
-  // [mime, bytes] for a registry image, or null.
   function encode(id, type, quality) {
     if (id < 0) return null;
     var packed = imageOp(IMG.ENCODE, id, type, quality);
@@ -266,9 +253,6 @@
       setTimer(function() { callback(blob); }, 0);
     });
 
-    // transferControlToOffscreen: the element becomes a placeholder that
-    // shows the frames the returned OffscreenCanvas commits, in this agent
-    // or in whichever worker it is transferred to.
     var placeholders = new WeakMap();
     var isPlaceholder = function(canvas) { return get(placeholders, canvas) !== undefined; };
     method(HTMLCanvas.prototype, 'transferControlToOffscreen', function transferControlToOffscreen() {
@@ -280,7 +264,6 @@
       canvasSlot(offscreen).placeholder = +id;
       return offscreen;
     });
-    // As an image source, a placeholder shows its latest committed frame.
     c2d.sourceHooks.unshift(function(image) {
       if (!(image instanceof HTMLCanvas) || !isPlaceholder(image)) return undefined;
       var id = imageOp(IMG.PLACEHOLDER, get(placeholders, image), scratchBytes);
@@ -311,7 +294,6 @@
     });
   }
 
-  // ----- createImageBitmap -------------------------------------------------
   var ORIENTATIONS = ['from-image', 'flipY', 'none'];
   var PREMULTIPLY = ['none', 'premultiply', 'default'];
   var CONVERSIONS = ['none', 'default'];
@@ -330,16 +312,12 @@
     if (out.width === 0 || out.height === 0) throw domError('InvalidStateError', 'The resize size is zero.');
     return out;
   }
-  // A source for createImageBitmap: { id, width, height, temp } or a
-  // promise of one (Blob), or null for a source with no pixels yet.
   function bitmapSource(image, options) {
     if (image !== null && typeof image === 'object') {
       var data = get(c2d.imageData, image);
       if (data) {
         if (!data.width || !data.height || data.data.length !== data.width * data.height * 4)
           throw domError('InvalidStateError', 'The ImageData has been detached.');
-        // Resample the original representation before choosing the output's
-        // alpha mode. An unscaled, premultiplied copy needs no straight data.
         var straight = options.premultiply === 'none' ||
           options.width !== undefined || options.height !== undefined;
         var id = imageOp(IMG.FROM_DATA, data.data, data.width, data.height, straight ? 2 : 0);
@@ -400,7 +378,6 @@
         resolve(source.then(function(s) { return cropped(s, rect, options); }));
         return;
       }
-      // The bitmap is made now; the promise settles in a later task.
       var bitmap = cropped(source, rect, options);
       setTimer(function() { resolve(bitmap); }, 0);
     });

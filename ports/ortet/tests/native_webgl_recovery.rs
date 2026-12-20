@@ -1,9 +1,4 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 fn main() {
-    // AppKit requires a process main thread for each native event loop.
-    // Run both supported engines in their own process, with separate captures.
     let args: Vec<_> = std::env::args().skip(1).collect();
     let engines = [
         "bole",

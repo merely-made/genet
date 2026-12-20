@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! A retained accessibility projection (D62). An update patches a batch it
-//! can prove local (D63, D67) and rebuilds the whole projection otherwise.
-
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
@@ -17,59 +10,38 @@ use super::pass::Pass;
 use super::{A11yStyleQueries, AncestorScroll, aria_true, neutral_node_id, projection_from};
 use crate::render::ScrollOffsets;
 
-/// What an update did. Node data is read back by id from the session.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum A11yUpdate {
-    /// Only these nodes differ from the previous projection.
     Patched {
         added: Vec<DocumentA11yNodeId>,
         changed: Vec<DocumentA11yNodeId>,
         removed: Vec<DocumentA11yNodeId>,
-        /// Kept nodes whose bounds alone moved (D69). A host that supplies its
-        /// own bounds ignores this list.
         moved: Vec<DocumentA11yNodeId>,
     },
-    /// The batch was not provably local; every node was projected again.
     #[default]
     Rebuilt,
 }
 
-/// Why an update rebuilt rather than patched.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {
-    /// No restyled set: the style session restyled the whole document.
     NoRestyledSet,
     ScrollOffsetsChanged,
-    /// A mutation other than an insertion, removal or attribute write.
     UnsupportedMutation,
     ReferenceAttributeWritten,
-    /// A kept reference now resolves differently.
     ReferenceChanged,
-    /// An inserted reference resolves outside its inserted subtree.
     ReferenceLeavesSubtree,
-    /// A removed reference pointed at a node that remains.
     RemovedReferenceToKeptNode,
-    /// A change inside a node some reference reads.
     ChangeInsideReferencedNode,
-    /// A change inside a `<label>`, which names its control.
     ChangeInsideLabel,
     ChangeInsideAriaHidden,
-    /// A shadow host, slot or slotted node at the change.
     ShadowTree,
-    /// A kept node gained or lost its projected node.
     ProjectionChanged,
-    /// An inserted node was already projected (a move).
     Reinserted,
-    /// A mutation at or inside a native `<table>`: its cells' roles read the
-    /// whole table (HTML header cells) and the table's role.
     NativeTable,
 }
 
-/// A batch's mutations, sorted for admission.
 struct Batch<Id> {
-    /// Every node recorded as inserted.
     inserted: HashSet<Id>,
-    /// Kept nodes whose subtree or own data the batch changed.
     touched: Vec<Id>,
 }
 
@@ -95,8 +67,6 @@ impl<Id: Copy + Eq + Hash> Batch<Id> {
                 _ => return Err(Refusal::UnsupportedMutation),
             }
         }
-        // Writes inside an entering subtree are part of it; a kept node's
-        // reference attribute is not patched.
         for (node, reference) in written {
             if !dom.is_live(node) || batch.root_of(dom, node).is_some() {
                 continue;
@@ -109,7 +79,6 @@ impl<Id: Copy + Eq + Hash> Batch<Id> {
         Ok(batch)
     }
 
-    /// The entering root `node` lies in, if any.
     fn root_of<D: LayoutDom<NodeId = Id>>(&self, dom: &D, node: Id) -> Option<Id> {
         let mut at = node;
         loop {
@@ -128,7 +97,6 @@ struct Retained<Id> {
     scroll: AncestorScroll,
 }
 
-/// The last projection of one document, kept to patch the next.
 pub struct A11ySession<Id> {
     revision: u64,
     root: DocumentA11yNodeId,
@@ -157,8 +125,6 @@ fn flat_parent<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<D::NodeId> {
         .or_else(|| dom.shadow_host(node))
 }
 
-/// Whether `node` is or lies inside an HTML `table` in the DOM tree, which is
-/// the tree the table model reads.
 fn in_native_table<D: LayoutDom>(dom: &D, node: D::NodeId) -> bool {
     let mut at = Some(node).filter(|n| dom.is_live(*n));
     while let Some(node) = at {
@@ -175,7 +141,6 @@ fn tag<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<&str> {
 }
 
 impl<Id: Copy + Eq + Hash> A11ySession<Id> {
-    /// A full projection, as [`super::document_a11y_projection_with_style`].
     pub fn new<D: LayoutDom<NodeId = Id>>(
         dom: &D,
         fragments: &LiveryLayout<Id>,
@@ -207,10 +172,6 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
         session
     }
 
-    /// Bring the projection up to date with `mutations`, the complete batch
-    /// since the last update. `restyled` is the style session's restyled set
-    /// for the same batch (`IncrementalStyle::restyled_elements`); `None`
-    /// rebuilds.
     #[expect(
         clippy::too_many_arguments,
         reason = "the projection's inputs, as the free functions take them, plus the batch"
@@ -269,7 +230,6 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
         self.nodes.is_empty()
     }
 
-    /// The whole projection, nodes in the order the full projection gives.
     pub fn projection(&self) -> DocumentA11yProjection {
         let mut out = Vec::with_capacity(self.nodes.len());
         let mut pending = vec![(self.root, false)];
@@ -287,7 +247,6 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
         projection_from(self.revision, self.root, out)
     }
 
-    /// Why the last update rebuilt, if it did.
     #[cfg(test)]
     pub(crate) fn refusal(&self) -> Option<Refusal> {
         self.refused
@@ -361,7 +320,6 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
         })
     }
 
-    /// Entering element roots with their parents. A root's parent is touched.
     fn entering_roots<D: LayoutDom<NodeId = Id>>(
         &self,
         dom: &D,
@@ -400,8 +358,6 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
         Ok(roots)
     }
 
-    /// Restyled kept elements are touched; one that gained or lost its
-    /// projected node refuses.
     fn restyled_kept<D: LayoutDom<NodeId = Id>>(
         &self,
         pass: &Pass<'_, D>,
@@ -425,8 +381,6 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
         Ok(())
     }
 
-    /// Every kept projected node on a touched node's ancestor chain, to be
-    /// projected again. The chain must hold nothing a name reads across.
     fn chains<D: LayoutDom<NodeId = Id>>(
         &self,
         pass: &Pass<'_, D>,
@@ -463,7 +417,6 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
         Ok(again)
     }
 
-    /// Project each entering subtree under its owner; returns the new ids.
     fn insert<D: LayoutDom<NodeId = Id>>(
         &mut self,
         pass: &Pass<'_, D>,
@@ -482,8 +435,6 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
         added
     }
 
-    /// Project `again` anew and refresh every kept node's bounds (D69);
-    /// returns the changed nodes and those whose bounds alone moved.
     fn refresh<D: LayoutDom<NodeId = Id>>(
         &mut self,
         pass: &Pass<'_, D>,
@@ -509,7 +460,6 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
                     retained.node.parent,
                     pass.children(retained.dom),
                 );
-                // Compare everything but bounds, which are reported apart.
                 node.bounds = retained.node.bounds;
                 differs = node != retained.node;
                 if differs {
@@ -527,8 +477,6 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
         Ok((changed, moved))
     }
 
-    /// D67: references are unchanged outside the inserted subtrees, and an
-    /// inserted reference reads only its own subtree.
     fn check_references<D: LayoutDom<NodeId = Id>>(
         &self,
         dom: &D,
@@ -574,8 +522,6 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
         false
     }
 
-    /// The projected owner of a node inserted under `parent`, and the scroll
-    /// its ancestors apply.
     fn place<D: LayoutDom<NodeId = Id>>(
         &self,
         pass: &Pass<'_, D>,

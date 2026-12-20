@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use webgl_essl::validate::ShaderStage::{Fragment, Vertex};
 use webgl_essl::{compile, compile_linked, parse_source};
 
@@ -47,8 +44,6 @@ fn explicit_and_default_inputs_share_copy_in_semantics_in_both_versions() {
             .map(|(_, f)| f)
             .find(|function| function.arguments.len() == 3)
             .unwrap();
-        // Two mutable arguments and the inner shadow are stored locally;
-        // the caller's values are not passed as pointers.
         assert_eq!(function.local_variables.len(), 3);
         assert!(function.arguments.iter().all(|argument| {
             !matches!(

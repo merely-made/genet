@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! W14: keep all HTTP hops and WebSocket handshakes on the served WPT origins.
-
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -21,8 +16,6 @@ pub(super) fn configure(origin: &str) {
     assert_eq!(active.0, base, "one WPT origin per census process");
 }
 
-// The network runtime is shared across threads. Install this only when the
-// census connected, leaving normal WPT and disk-mode tests alone.
 pub(crate) fn restrict(cx: &mut FetchContext) {
     if let Some(origins) = ORIGINS.get() {
         cx.csp = Box::new(origins.clone());
@@ -42,15 +35,12 @@ fn literal_loopback(host: &str) -> bool {
 
 impl CspChecker for WptOrigins {
     fn allows_connect(&self, url: &Url) -> bool {
-        // netfetcher asks before CORS preflight, on every redirect and on
-        // the equivalent HTTP(S) URL of a WebSocket. data: never goes to wire.
         let Some(host) = url.host_str() else {
             return false;
         };
         if !matches!(url.scheme(), "http" | "https") {
             return false;
         }
-        // WPT allocates additional HTTP(S) and WS(S) ports dynamically.
         if belongs_to(host, "web-platform.test") || belongs_to(host, "not-web-platform.test") {
             return true;
         }
@@ -77,8 +67,6 @@ pub(super) fn page_url(document: &str, rel: &str, profile: &str) -> Url {
     url.query_pairs_mut()
         .append_pair("webglVersion", profile)
         .append_pair("quiet", "1");
-    // Khronos switches to its local image only on literal loopback. Else its
-    // imgUrl option is required: failure of the public URL has no fallback.
     if let Some(asset) = images.get(rel)
         && let Some(host) = url.host_str()
         && !literal_loopback(host)

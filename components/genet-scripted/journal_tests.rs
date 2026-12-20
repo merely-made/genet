@@ -125,8 +125,6 @@ fn frame_after_edit(capture: bool) -> FrameResult {
         );
     }
 
-    // Bypass the document's evaluate/flush wrapper. The next real frame must
-    // capture this edit before Livery observes and compacts the same journal.
     document
         .rt
         .eval("document.getElementById('card').setAttribute('class', 'card active')")

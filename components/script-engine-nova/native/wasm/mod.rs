@@ -1,11 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! A `WebAssembly` global for scripts on Vano, backed by wasmi (Genet's
-//! WebAssembly object plan, D2 and D4). Off unless the `wasm` feature is on and
-//! the host calls [`NovaEngine::install_webassembly`].
-
 mod bridge;
 mod entities_natives;
 mod handle_natives;
@@ -25,13 +17,10 @@ pub(crate) use memory_natives::resize_hook;
 
 use super::{NovaCallCx, NovaEngine, NovaValue, ScriptEngine, create_named_host_function};
 
-/// The engine's wasm state over Vano's rooted values.
 pub(crate) type WasmHost = genet_wasm::WasmHost<NovaValue>;
 
-/// What `GenetHostHooks::get_host_data` hands the natives.
 pub(crate) type WasmSlot = RefCell<Option<Rc<WasmHost>>>;
 
-/// The native behind each name the bootstrap expects (`genet_wasm::NATIVES`).
 fn native(name: &str) -> RegularFn {
     match name {
         "Compile" => natives::compile,
@@ -69,13 +58,11 @@ fn native(name: &str) -> RegularFn {
     }
 }
 
-/// Create the engine-wide wasm state if no realm has installed it yet.
 fn ensure_host(slot: &WasmSlot) {
     slot.borrow_mut()
         .get_or_insert_with(|| Rc::new(WasmHost::new()));
 }
 
-/// Define the bootstrap's natives on `target`'s global, as that realm's functions.
 fn define_natives(
     agent: &mut Agent,
     target: Realm<'_>,
@@ -111,7 +98,6 @@ fn define_natives(
     out
 }
 
-/// Install `WebAssembly` in the realm active in `cx`, for a realm made inside a native call.
 pub(crate) fn install_from_call(cx: &mut NovaCallCx<'_>) -> Result<(), String> {
     let slot = cx
         .agent
@@ -127,24 +113,10 @@ pub(crate) fn install_from_call(cx: &mut NovaCallCx<'_>) -> Result<(), String> {
 }
 
 impl NovaEngine {
-    /// Give the main realm a `WebAssembly` global. Wasm calls draw on the fuel
-    /// [`set_wasm_fuel`](Self::set_wasm_fuel) sets, unbounded until it is set.
-    ///
-    /// # Errors
-    ///
-    /// If the natives cannot be defined or the bootstrap throws.
     pub fn install_webassembly(&mut self) -> Result<(), String> {
         self.install_webassembly_in_realm(MAIN_REALM)
     }
 
-    /// [`install_webassembly`](Self::install_webassembly) on `realm`'s global,
-    /// for a page whose scripts run in a child realm. The store is the
-    /// engine's, shared by every realm that installs it.
-    ///
-    /// # Errors
-    ///
-    /// If the realm is unknown, the natives cannot be defined or the bootstrap
-    /// throws.
     pub fn install_webassembly_in_realm(&mut self, realm: RealmId) -> Result<(), String> {
         if !self.registry.realms.borrow().contains_key(&realm) {
             return Err(format!("no such realm: {realm}"));
@@ -168,13 +140,6 @@ impl NovaEngine {
             .map_err(|e| format!("{e:?}"))
     }
 
-    /// Set the fuel all wasm calls on this engine draw from; `None` is
-    /// unbounded. A call that runs out throws a `WebAssembly.RuntimeError`, and
-    /// fuel stays exhausted until this is called again.
-    ///
-    /// # Errors
-    ///
-    /// If `WebAssembly` has not been installed.
     pub fn set_wasm_fuel(&mut self, fuel: Option<u64>) -> Result<(), String> {
         match self.hook_owner.wasm.borrow().as_ref() {
             Some(host) => {
@@ -185,9 +150,6 @@ impl NovaEngine {
         }
     }
 
-    /// What the engine's wasm store holds: live wrappers and buffers, handle
-    /// table entries, `externref` slots and store resets. `None` if
-    /// `WebAssembly` has not been installed.
     pub fn wasm_stats(&self) -> Option<genet_wasm::Stats> {
         self.hook_owner
             .wasm
@@ -196,8 +158,6 @@ impl NovaEngine {
             .map(|host| host.stats())
     }
 
-    /// A clone cannot share the donor's store, so a live wasm object refuses
-    /// the clone; an installed but unused `WebAssembly` gets a fresh store.
     pub(super) fn wasm_clone_slot(&self) -> Result<Option<Rc<WasmHost>>, String> {
         match self.hook_owner.wasm.borrow().as_ref() {
             Some(host) if host.is_live() => {

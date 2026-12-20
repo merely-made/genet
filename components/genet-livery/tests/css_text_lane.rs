@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! css-text lane (2026-08-21) fixtures: the text properties and white-space
-//! rules `genet-livery/src/text.rs` carries to Parley. Each test names the
-//! `css/css-text` family it stands for; the numbers come from the same
-//! retained document session the WPT runner uses.
-
 use genet_livery::{Device, LiveryDocument, StyleSet};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
@@ -28,7 +17,6 @@ fn find(
         .find_map(|child| find(dom, child, needle))
 }
 
-/// One painted glyph run: the glyph ids in visual order and their points.
 #[derive(Clone, Debug)]
 struct Run {
     ids: Vec<u32>,
@@ -53,7 +41,6 @@ impl Rendered {
         Self { session, commands }
     }
 
-    /// `(x, y, width, height)` of the element's fragment.
     fn rect(&self, id: &str) -> (f32, f32, f32, f32) {
         let node = find(self.session.dom(), self.session.dom().document(), id).expect(id);
         let [x, y, width, height] = self
@@ -63,8 +50,6 @@ impl Rendered {
         (x, y, width, height)
     }
 
-    /// The glyph runs painted in `color`, in paint order. Fixtures give each
-    /// element under test its own colour so this selects one element's text.
     fn runs(&self, color: ColorF) -> Vec<Run> {
         self.commands
             .iter()
@@ -82,7 +67,6 @@ impl Rendered {
             .collect()
     }
 
-    /// Every glyph painted in `color`, flattened across runs.
     fn glyphs(&self, color: ColorF) -> Vec<(u32, f32, f32)> {
         self.runs(color)
             .into_iter()
@@ -125,10 +109,6 @@ fn distinct_line_ys(glyphs: &[(u32, f32, f32)]) -> Vec<f32> {
     ys
 }
 
-/// `css/css-text/i18n/*` references, `white-space/white-space-normal-011`,
-/// `white-space/white-space-pre-031`: a forced line break inside text keeps
-/// every line in the block's height. The block height was collapsing to one
-/// line whenever a `<br>` atom was present.
 #[test]
 fn forced_line_break_keeps_both_lines_in_the_block_height() {
     let rendered = Rendered::new(
@@ -145,10 +125,6 @@ fn forced_line_break_keeps_both_lines_in_the_block_height() {
     );
 }
 
-/// `css/css-text/white-space/pre-line-051`,
-/// `white-space-collapse-preserve-breaks-001`: `pre-line` collapses spaces
-/// but keeps segment breaks as forced breaks, removing the spaces around
-/// them.
 #[test]
 fn pre_line_preserves_segment_breaks_and_collapses_spaces() {
     let rendered = Rendered::new(
@@ -166,9 +142,6 @@ fn pre_line_preserves_segment_breaks_and_collapses_spaces() {
     );
 }
 
-/// `css/css-text/white-space/white-space-pre-031`, `tab-size/*`: a
-/// preserved tab advances to the next tab stop, `tab-size` space advances
-/// wide, instead of shaping U+0009 as a missing glyph.
 #[test]
 fn preserved_tabs_advance_to_tab_stops() {
     let rendered = Rendered::new(
@@ -292,8 +265,6 @@ fn ideographic_space_hangs_before_an_emergency_wrap() {
     );
 }
 
-/// `css/css-text/text-transform/*`: case mapping, full-width, and
-/// full-size-kana transforms apply before shaping.
 #[test]
 fn text_transform_maps_text_before_shaping() {
     let cases = [
@@ -334,9 +305,6 @@ fn text_transform_maps_text_before_shaping() {
     }
 }
 
-/// `css/css-text/letter-spacing/letter-spacing-percent-001`,
-/// `word-spacing/word-spacing-percent-001`: percentage spacing resolves
-/// against the element's own font size.
 #[test]
 fn percentage_letter_and_word_spacing_resolve_against_font_size() {
     let rendered = Rendered::new(
@@ -354,9 +322,6 @@ fn percentage_letter_and_word_spacing_resolve_against_font_size() {
     }
 }
 
-/// `css/css-text/overflow-wrap/overflow-wrap-001`, `-anywhere-001`,
-/// `word-break/word-break-break-all-*`: emergency and all-character breaks
-/// wrap an unbreakable word inside a narrow block.
 #[test]
 fn overflow_wrap_and_word_break_wrap_unbreakable_words() {
     let word = "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM";
@@ -390,8 +355,6 @@ fn overflow_wrap_and_word_break_wrap_unbreakable_words() {
     }
 }
 
-/// `css/css-text/word-break/word-break-keep-all-*`: `keep-all` suppresses
-/// the implicit break opportunities between CJK characters.
 #[test]
 fn word_break_keep_all_keeps_cjk_runs_together() {
     let text = "\u{4e2d}\u{6587}\u{4e2d}\u{6587}\u{4e2d}\u{6587}\u{4e2d}\u{6587}";
@@ -406,10 +369,6 @@ fn word_break_keep_all_keeps_cjk_runs_together() {
     assert_eq!(rendered.rect("keep").3, 20.0, "keep-all does not");
 }
 
-/// `css/css-text/text-indent/text-indent-length-001`, `-percentage-001`,
-/// `text-indent-each-line-hanging`: the first line starts after the indent,
-/// a percentage resolves against the containing block, and `hanging` or
-/// `each-line` select the other lines.
 #[test]
 fn text_indent_offsets_the_selected_lines() {
     let rendered = Rendered::new(
@@ -452,9 +411,6 @@ fn text_indent_offsets_the_selected_lines() {
     );
 }
 
-/// `css/css-text/text-align/text-align-start-001`, `-end-001`,
-/// `text-align-justify-001`: `start` and `end` follow the computed
-/// `direction`, so an RTL block starts at its right edge.
 #[test]
 fn text_align_start_and_end_follow_direction() {
     let rendered = Rendered::new(
@@ -473,8 +429,6 @@ fn text_align_start_and_end_follow_direction() {
     );
 }
 
-/// Soft-wrapped Latin words in an RTL paragraph keep their ink at the
-/// physical left for text-align:end, including lines ending in a space.
 #[test]
 fn wrapped_rtl_end_matches_physical_left() {
     let words = "AA AA AA AA AA AA AA";
@@ -505,10 +459,6 @@ fn wrapped_rtl_end_matches_physical_left() {
     assert_eq!(line_origins(RED), left);
 }
 
-/// `css/css-text/text-align/text-align-last-simple`,
-/// `text-align-*-last-*`, `text-align-justifyall-*`: the last line of a
-/// block and the line before a forced break take `text-align-last`;
-/// `justify-all` justifies them too.
 #[test]
 fn text_align_last_aligns_the_final_line() {
     let rendered = Rendered::new(
@@ -537,9 +487,6 @@ fn text_align_last_aligns_the_final_line() {
     );
 }
 
-/// `css/css-text/text-align/text-align-justifyall-001`: `justify-all`
-/// stretches the last line as well; `text-justify: none` disables
-/// justification entirely.
 #[test]
 fn justify_all_and_text_justify_none() {
     let words = "aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt";
@@ -575,8 +522,6 @@ fn justify_all_and_text_justify_none() {
     );
 }
 
-/// `css/css-text/hyphens/hyphens-none-*`: `hyphens: none` removes the
-/// soft-hyphen break opportunities; the default `manual` keeps them.
 #[test]
 fn hyphens_none_suppresses_soft_hyphen_breaks() {
     let word = "ab\u{ad}cd\u{ad}ef\u{ad}gh\u{ad}ij\u{ad}kl\u{ad}mn\u{ad}op";
@@ -591,9 +536,6 @@ fn hyphens_none_suppresses_soft_hyphen_breaks() {
     assert_eq!(rendered.rect("none").3, 20.0, "none keeps the word whole");
 }
 
-/// `css/css-text/white-space/white-space-wrap-after-nowrap-001`,
-/// `line-breaking/*`: a `nowrap` inline inside a wrapping block keeps its
-/// own text on one line while the block still wraps around it.
 #[test]
 fn nowrap_inline_inside_a_wrapping_block() {
     let rendered = Rendered::new(
@@ -612,10 +554,6 @@ fn nowrap_inline_inside_a_wrapping_block() {
     );
 }
 
-/// `css/css-text/text-align/text-align-center-*` under `white-space: nowrap`
-/// and `pre`: a non-wrapping line is still placed by `text-align` within its
-/// containing block. The wrapping block beside it is the positive control,
-/// and an inline-block in an overflowing `nowrap` line must not wrap it.
 #[test]
 fn text_align_places_non_wrapping_lines() {
     let rendered = Rendered::new(

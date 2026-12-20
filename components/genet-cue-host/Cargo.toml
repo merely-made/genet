@@ -13,7 +13,6 @@ name = "genet_cue"
 path = "src/lib.rs"
 
 [dependencies]
-# Cue's control and presenter contracts.
 webcue = ">=0.3.0,<0.4.0"
 wgpu-cue = ">=0.3.0,<0.4.0"
 document-session-api = { workspace = true }

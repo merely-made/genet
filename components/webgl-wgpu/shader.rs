@@ -1,14 +1,5 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::fmt;
 
-/// Canonical ESSL 1.00 vertex shader used by the W3 smoke. The
-/// switch-over to `webgl-essl` lifted the per-character canonical
-/// restriction the old narrow parser enforced, but the smoke
-/// surface keeps these two shaders as the documented starting
-/// point.
 pub const CANONICAL_TRIANGLE_VERTEX_SHADER: &str = r#"
 attribute vec2 a_position;
 void main() {
@@ -16,7 +7,6 @@ void main() {
 }
 "#;
 
-/// Canonical ESSL 1.00 fragment shader used by the W3 smoke.
 pub const CANONICAL_TRIANGLE_FRAGMENT_SHADER: &str = r#"
 precision mediump float;
 void main() {
@@ -45,25 +35,13 @@ pub(crate) struct ProgramCacheKey {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ProgramReflection {
-    /// Shader inputs in declaration order, one entry per location. Matrix
-    /// columns share a name; active_attributes retains the original type.
     pub(crate) attributes: Vec<VertexAttributeReflection>,
-    /// Every uniform that lives inside the per-shader `Block`
-    /// struct (vec_n / float / int / mat_n), in source order.
-    /// Each entry carries the byte offset and size inside the
-    /// Block, so a setter can mutate one member without
-    /// disturbing the others.
     pub(crate) uniforms: Vec<UniformReflection>,
-    /// Every sampler uniform in source order. The image is at `@binding(N)`,
-    /// and its sampler or integer sampling state is at `@binding(N+1)`.
     pub(crate) samplers: Vec<SamplerReflection>,
     pub(crate) mip_sizes: Option<webgl_essl::reflect::MipSizeTable>,
-    /// Total byte size of the uniform `Block` buffer. `0` when
-    /// the program has no non-sampler uniforms.
     pub(crate) uniform_block_size: u32,
     pub(crate) fragment_float_precision: WebGlPrecision,
     pub(crate) active_attributes: Vec<webgl_essl::reflect::ActiveAttribute>,
-    /// Authored slots are also the WebGL fetch indices, ahead of API requests.
     pub(crate) explicit_attribute_locations: Vec<u32>,
     pub(crate) active_uniforms: Vec<webgl_essl::reflect::ActiveUniform>,
     pub(crate) uniform_blocks: Vec<webgl_essl::reflect::UniformBlockBinding>,
@@ -117,23 +95,13 @@ impl VertexAttributeKind {
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(crate) struct UniformReflection {
     pub(crate) name: String,
-    /// `@binding(N)` on the descriptor: `0` for the uniform
-    /// Block (every non-sampler uniform shares this binding),
-    /// `image_binding` of the corresponding sampler otherwise.
     pub(crate) binding: u32,
     pub(crate) kind: UniformKind,
-    /// Member index inside the Block (0 for the first non-
-    /// sampler uniform, 1 for the second, ...). Samplers live
-    /// outside the Block and carry index `0`.
     pub(crate) member_index: u32,
-    /// Byte offset inside the emitted WGSL Block struct. Samplers carry `0`.
     pub(crate) block_offset: u32,
-    /// Byte size of this member's contribution inside the
-    /// Naga's emitted WGSL member type size. `0` for samplers.
     pub(crate) block_size: u32,
     pub(crate) array_length: Option<u32>,
     pub(crate) array_stride: Option<u32>,
-    /// Matrix column stride in bytes as emitted by WGSL/Naga.
     pub(crate) matrix_stride: Option<u32>,
 }
 

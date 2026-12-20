@@ -1,32 +1,7 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The structured serialize / deserialize algorithm, and `structuredClone()`.
-//!
-//! Engine-neutral by construction: a value walk written in JS over the VM's own
-//! object model. Its only natives move bytes between a `Uint8Array` and the
-//! base64 text a clone record carries, so binary data costs no script loop. It is its own module because it is
-//! substrate — `MessagePort.postMessage`, `BroadcastChannel` and (later) `Worker`
-//! all clone through the same walker, and a transferable registers itself with
-//! [`__sc_registerTransferable`](STRUCTURED_CLONE_BOOTSTRAP) rather than being
-//! special-cased here.
-//!
-//! Same-realm clones use the fused memoised walk (`__structuredClone`). Realm
-//! messages serialize in the sender and deserialize the resulting record in the
-//! recipient, so the clone uses the recipient's intrinsics. Worker messages wrap
-//! that same record in JSON for transport across agents.
-//!
-//! Known gaps, in WPT terms: `SharedArrayBuffer` (no shared memory in the scripted
-//! tier), `ImageData` / `ImageBitmap` / `CryptoKey` / `DOMException` and the other
-//! serializable platform objects that do not exist here yet, and true detachment
-//! of a transferred `ArrayBuffer` on a backend without `ArrayBuffer.prototype.transfer`.
-
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
-/// `__scBytesToBase64(uint8Array)` → base64 text.
 struct BytesToBase64;
 impl<E: ScriptEngine> NativeFn<E> for BytesToBase64 {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -36,8 +11,6 @@ impl<E: ScriptEngine> NativeFn<E> for BytesToBase64 {
     }
 }
 
-/// `__scBase64Into(text, uint8Array)`: decode into an array of the decoded
-/// length.
 struct Base64Into;
 impl<E: ScriptEngine> NativeFn<E> for Base64Into {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -65,13 +38,9 @@ pub(crate) fn install_structured_clone_surface<E: ScriptEngine>(
     Ok(())
 }
 
-/// `structuredClone(value, { transfer })` plus the `__structuredClone` /
-/// `__sc_registerTransferable` entry points other surfaces clone through.
 const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
 (function() {
   'use strict';
-  // Capture bootstrap intrinsics before authored code can replace globals.
-  // Outgoing records must not retain any source-realm object prototype.
   var objectCreate = Object.create, objectDefine = Object.defineProperty;
   var ownDescriptor = Object.getOwnPropertyDescriptor, ownNames = Reflect.ownKeys;
   var isEnumerable = Object.prototype.propertyIsEnumerable;
@@ -104,23 +73,12 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     return new NativeDOMException(what + " could not be cloned.", "DataCloneError");
   }
 
-  // Transferable kinds registered by the surface that owns them (MessagePort).
-  // Each entry: { ctor, transfer(obj) -> record, adopt(record) -> object }.
   var transferables = [];
   globalThis.__sc_registerTransferable = function(entry) { transferables.push(entry); };
-  // Platform objects whose interface is not [Serializable] (for example
-  // PerformanceEntry): cloning one by value throws DataCloneError.
   var uncloneables = [];
   globalThis.__sc_registerUncloneable = function(ctor, name) { uncloneables.push({ ctor: ctor, name: name }); };
-  // [Serializable] platform objects (ImageData, ImageBitmap, DOMMatrix...):
-  // { is(v), tag, name, clone(v) -> copy in this realm, serialize(v) -> data,
-  // deserialize(data) -> object }. Consulted before transferables, so one
-  // that is both clones by value when it is not in the transfer list.
   var serializables = [];
   globalThis.__sc_registerSerializable = function(entry) { serializables.push(entry); };
-  // Worker-wire mode (plan R6): codecs given `wire` stage binary attachments
-  // with the host and record their indexes; `incoming` is the arrived
-  // message's attachment token. Hooks run as a wire serialization begins.
   var wire = false, incoming = null, wireHooks = [];
   globalThis.__sc_onWireBegin = function(fn) { wireHooks.push(fn); };
   function serializableFor(v) {
@@ -165,7 +123,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     return buf.slice(0);
   }
 
-  // Own enumerable string-keyed properties, in own-property order.
   function ownKeys(o) {
     var keys = Object.keys(o), out = [];
     for (var i = 0; i < keys.length; i++) {
@@ -175,9 +132,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     return out;
   }
 
-  // The fused serialize/deserialize walk. `memo` preserves identity, so cycles
-  // and shared subgraphs come out the far side shared, not duplicated.
-  // `moved` maps an already-transferred object to its adopted replacement.
   function clone(v, memo, moved) {
     var t = typeof v;
     if (v === null || t === 'undefined' || t === 'boolean' || t === 'number' ||
@@ -187,8 +141,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     if (t === 'symbol') throw dataClone("A symbol");
     if (t === 'function') throw dataClone("A function");
 
-    // Stream serialization requires transfer plumbing, which is not installed.
-    // Consult trusted brands before mutable tags, constructors or own getters.
     if (isStream(v)) throw dataClone("A stream");
     if (moved.has(v)) return moved.get(v);
     if (memo.has(v)) return memo.get(v);
@@ -211,7 +163,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
 
     var kind = tag(v);
 
-    // Boxed primitives.
     if (kind === '[object Boolean]') { out = new Boolean(v.valueOf()); memo.set(v, out); return out; }
     if (kind === '[object Number]') { out = new Number(v.valueOf()); memo.set(v, out); return out; }
     if (kind === '[object String]') { out = new String(v.valueOf()); memo.set(v, out); return out; }
@@ -238,7 +189,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
       return out;
     }
 
-    // A transferable reached by value (not in the transfer list) is not cloneable.
     var tr = transferableFor(v);
     if (tr) throw dataClone("A " + (tr.name || 'transferable'));
     for (var ui = 0; ui < uncloneables.length; ui++) {
@@ -263,15 +213,13 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
       out = new Array(v.length);
       memo.set(v, out);
       for (var i = 0; i < v.length; i++) {
-        if (ownEnumerable(v, i)) out[i] = clone(v[i], memo, moved);   // holes stay holes
+        if (ownEnumerable(v, i)) out[i] = clone(v[i], memo, moved);
       }
       copyExtraProps(v, out, memo, moved, /^(?:0|[1-9][0-9]*)$/);
       return out;
     }
     if (v instanceof Error && ERROR_NAMES[v.name]) {
       var C = globalThis[v.name] || Error;
-      // Only name, message, cause and stack survive; own extra properties do not.
-      // `message` keeps its own-property presence: `new Error` has none.
       var hasMessage = Object.prototype.hasOwnProperty.call(v, 'message');
       out = hasMessage ? new C(String(v.message)) : new C();
       if (!hasMessage && Object.prototype.hasOwnProperty.call(out, 'message')) {
@@ -286,9 +234,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
       return out;
     }
 
-    // Platform objects are not cloneable. An ordinary script object is, whatever
-    // its prototype: only its own enumerable string-keyed properties travel, so
-    // an inherited or non-enumerable property is dropped rather than copied.
     if (isPlatformObject(v)) {
       throw dataClone("An object of type " + (v.constructor && v.constructor.name ? v.constructor.name : kind));
     }
@@ -298,9 +243,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     return out;
   }
 
-  // A platform object: a DOM node, an event, an event target, a promise, or the
-  // global itself. The scripted tier has no [Serializable] platform objects
-  // beyond Blob / File, which are handled above.
   function isPlatformObject(v) {
     if (v === globalThis) return true;
     if (apply(hasDOMNode, domNodes, [v])) return true;
@@ -310,8 +252,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     return false;
   }
 
-  // Own enumerable string keys, skipping those `skip` matches (array indices,
-  // already copied). Getters are invoked, as the spec's [[Get]] does.
   function copyExtraProps(src, dst, memo, moved, skip) {
     var keys = ownKeys(src);
     for (var i = 0; i < keys.length; i++) {
@@ -320,8 +260,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     }
   }
 
-  // "Transfer" step: each entry leaves its original detached / disentangled and
-  // yields the object the receiving side adopts.
   function performTransfer(list) {
     var moved = new Map();
     if (list === undefined || list === null) return moved;
@@ -338,13 +276,9 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
         if (item.byteLength === 0 && item.__detached) throw dataClone("A detached ArrayBuffer");
         var adopted = null;
         if (typeof item.transfer === 'function') {
-          // Real detachment (ES2024), where the backend implements it.
           try { adopted = item.transfer(); } catch (e) { adopted = null; }
         }
         if (adopted === null) {
-          // No backend detach: copy the bytes and shadow the prototype's
-          // byteLength getter with an own zero, so the sender's handle reads
-          // detached. The buffer's storage is not actually released.
           adopted = item.slice(0);
           try {
             Object.defineProperty(item, 'byteLength', { value: 0, configurable: true });
@@ -361,7 +295,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     return moved;
   }
 
-  // The entry point every clone site uses. `transfer` is an optional sequence.
   globalThis.__structuredClone = function(value, transfer) {
     var moved = performTransfer(transfer);
     return clone(value, new Map(), moved);
@@ -373,18 +306,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     return globalThis.__structuredClone(value, transfer);
   };
 
-  // ---- The transportable record (realms and the cross-agent wire) ----
-  //
-  // The fused walk above cannot cross an agent boundary: its output is live
-  // objects in this realm. Serialize in the sender, where its platform-object
-  // and transferable brands are registered; deserialize in the recipient so
-  // every reconstructed object has the recipient's intrinsics. Inside one agent
-  // the record is passed directly. Workers use the JSON wrappers below.
-
-  // Copy only own data descriptors into an immutable, recursively inert graph.
-  // This also sanitizes a transferable codec's record, without mutating it.
-  // Accessors and executable values are refused rather than called or exposed.
-  // Keep Array identity for JSON, but remove its source-realm prototype.
   function inertRecord(value, memo) {
     if (value === null || typeof value === 'undefined' || typeof value === 'string' ||
         typeof value === 'number' || typeof value === 'boolean') return value;
@@ -427,8 +348,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     if (n === '-0') return -0;
     return NaN;
   }
-  // Bytes travel base64: JSON strings are UTF-16 and would mangle lone bytes.
-  // The conversion is native; a byte loop in script costs seconds per 64 KB.
   function b64(bytes) {
     return bytesToBase64(bytes instanceof NativeUint8Array ? bytes : new NativeUint8Array(bytes));
   }
@@ -439,8 +358,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     return u;
   }
 
-  // Transferables that survive the wire register a `tag` plus `serialize` /
-  // `deserialize`; MessagePort is the only one today.
   function codecForTag(t) {
     for (var i = 0; i < transferables.length; i++) {
       if (transferables[i].tag === t) return transferables[i];
@@ -505,8 +422,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
       if (sz) return { t: 'Z', x: sz.tag, d: sz.serialize(v, wire) };
     }
     if (tr) {
-      // A transferable reached by value is not cloneable; one in the transfer
-      // list serializes through its own codec.
       if (!transferred || !tr.serialize) throw dataClone("A " + (tr.name || 'transferable'));
       return { t: 'X', x: tr.tag, d: tr.serialize(v, wire) };
     }
@@ -525,7 +440,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     if (Array.isArray(v)) {
       var items = [];
       for (var i = 0; i < v.length; i++) {
-        // Own enumerable elements only (holes stay holes; inherited ones are skipped).
         if (ownEnumerable(v, i)) items.push([String(i), ser(v[i], h, memo, moved)]);
       }
       return { t: 'A', n: v.length, p: items.concat(serProps(v, h, memo, moved, /^(?:0|[1-9][0-9]*)$/)) };
@@ -641,8 +555,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     }
   }
 
-  // Build a detached record in the sending realm. It contains data rather than
-  // references to the input graph; cycles and aliases are explicit heap indexes.
   function serializeRecord(value, transfer) {
     var moved = performTransfer(transfer);
     var h = [];
@@ -651,11 +563,7 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
   }
   globalThis.__scSerializeRecord = serializeRecord;
 
-  // Run this function from the receiving realm, even when `rec` was allocated
-  // in another realm of this agent. The reconstructed objects are local.
   function deserializeRecord(record) {
-    // Validate/copy incoming records by descriptor before following fields.
-    // Ordinary accessors are rejected without executing their getter.
     var rec = inertRecord(record, new NativeMap());
     var cache = new NativeArray(rec.h.length);
     setPrototype(cache, null);
@@ -663,9 +571,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
   }
   globalThis.__scDeserializeRecord = deserializeRecord;
 
-  // Keep the Worker wire format and entry points unchanged.
-  // `toWire` is set by the cross-agent senders; history state and nested port
-  // queues stay self-contained text.
   globalThis.__scSerialize = function(value, transfer, toWire) {
     var outer = wire;
     wire = !!toWire;
@@ -685,8 +590,6 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
       incoming = outer;
     }
   };
-  // Both surfaces finish synchronously before any authored script runs. The
-  // returned brand predicate and clone operation remain in private closures.
   isStream = globalThis.__finishStreamsClone(globalThis.__structuredClone);
 })();
 "#;

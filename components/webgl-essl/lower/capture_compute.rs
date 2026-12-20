@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Emit one invocation per submitted vertex. Group zero keeps the linked program's
-//! resources; group one contains only the input records and packed output words.
-
 use naga::{
     AddressSpace, ArraySize, BinaryOperator, Binding, Block, BuiltIn, EntryPoint, Expression,
     Function, FunctionArgument, GlobalVariable, Handle, Literal, Module, ResourceBinding, Scalar,
@@ -21,9 +14,7 @@ pub const CAPTURE_WORKGROUP_SIZE: u32 = 64;
 #[derive(Clone, Debug)]
 pub struct CaptureShader {
     pub wgsl: String,
-    /// The compute vertex body reads the draw's viewport depth state.
     pub depth_range: bool,
-    /// Each record starts with vertex ID and instance ID as raw u32.
     pub input_stride_words: u32,
     pub inputs: Vec<CaptureInput>,
     pub varyings: Vec<CaptureVarying>,
@@ -42,13 +33,10 @@ pub struct CaptureInput {
 pub struct CaptureVarying {
     pub name: String,
     pub kind: TypeKind,
-    /// Number of captured values of this type (one for a selected element).
     pub size: u32,
     pub word_count: u32,
 }
 
-/// Compile the second entry point using the same linked locations and uniforms
-/// as rasterization. Capture is intentionally independent of raster clip-space fixes.
 pub fn compile_capture(
     vertex: &CompiledShader,
     fragment: &CompiledShader,

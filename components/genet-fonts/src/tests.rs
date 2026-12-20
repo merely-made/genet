@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use kurbo::{Rect, Shape};
 
@@ -112,7 +109,6 @@ fn metrics_come_from_the_first_listed_family_and_track_registration() {
     let missing = shaper.metrics(&mut fonts, &style("Ahem"));
     assert_eq!(missing.font_ascent, 8.0);
     assert!(fonts.register_face(AHEM.to_vec(), "Tall", &[]));
-    // The cache is keyed on the generation, so it sees the new face.
     let tall_style = RunStyle {
         size: 20.0,
         ..style("Missing, Tall")
@@ -160,7 +156,6 @@ fn the_ledger_builds_faces_from_held_sources() {
     let mut shaper = RunShaper::new();
     assert_eq!(shaper.shape(&mut fonts, "X", &style("Claimed")).advance, 10.0);
     assert_eq!(shaper.shape(&mut fonts, "X", &style("serif")).advance, 10.0);
-    // Unclaimed sources register under their own names.
     let mut bare = FontLedger::new();
     bare.set_source("a.ttf".into(), AHEM.to_vec());
     let mut unclaimed = bare.build(FontSet::without_system_fonts(), []);

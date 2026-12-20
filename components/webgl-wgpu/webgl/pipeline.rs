@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use super::samplers::{SamplerView, integer_class, sample_type, view_dimension};
 use super::uniform_buffers::UniformBlockResource;
 use super::*;
@@ -50,8 +46,6 @@ impl ProgramObject {
         key: &VertexPipelineKey,
         pipeline: PipelineObject,
     ) {
-        // A page may change depth range every draw. Retain only the current
-        // specialization, while sharing its ordinary format/state variants.
         if let Some(points) = key.point_raster {
             self.pipelines.retain(|old, _| old.point_raster.is_none_or(|p| p.viewport == points.viewport));
         }
@@ -59,7 +53,6 @@ impl ProgramObject {
             self.pipelines
                 .retain(|old, _| old.depth_range == key.depth_range);
         }
-        // Keep unbiased pipelines, but only one page-selected bias per program.
         if let Some(state) = key.depth_stencil.as_ref().filter(|state| state.bias.is_enabled()) {
             self.pipelines.retain(|old, _| {
                 old.depth_stencil.as_ref().is_none_or(|old| {
@@ -102,8 +95,6 @@ pub(super) fn build_render_pipeline(
         label: Some("webgl-wgpu vertex shader"),
         source: wgpu::ShaderSource::Wgsl(vertex_source.as_str().into()),
     });
-    // Keep GLSL depth reads and writes, but omit the pipeline export in a
-    // pass with no active depth attachment (including stencil-only passes).
     let fragment_source = if pipeline_key.fragment_depth_attached {
         translated.fragment_wgsl.as_str()
     } else {
@@ -208,8 +199,6 @@ pub(super) fn program_binding_layout(
     visibility: wgpu::ShaderStages,
     filterable_samplers: &[bool],
 ) -> wgpu::BindGroupLayout {
-    // Group zero is part of the linked ESSL interface and is shared by both
-    // raster stages and the separate vertex-capture compute entry point.
     debug_assert_eq!(reflection.samplers.len(), filterable_samplers.len());
     let mut entries = Vec::new();
     if reflection.uniform_block_size > 0 {
@@ -316,8 +305,6 @@ pub(super) struct GroupZeroResources<'a> {
     pub(super) uniform_blocks: &'a [UniformBlockResource],
 }
 
-// Sizes and binding numbers are fixed until relink. Queue writes precede the
-// next submission, so capture and raster can share one copy of each block.
 struct Uniform {
     buffer: allocation::Buffer,
     uploaded: Vec<u8>,
@@ -404,8 +391,6 @@ impl Bindings {
         let slot = usize::from(capture);
         if self.samplers != resources.samplers || self.blocks != resources.uniform_blocks {
             self.groups = [None, None];
-            // If a driver allocation fails, discard partial updates so that a
-            // retry can't pair old descriptors with newly installed handles.
             if let Err(error) = self.refresh(canvas, resources) {
                 self.forget_resources();
                 return Err(error);

@@ -1,18 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! HTML serialization of the scripted DOM via html5ever's serializer — the inverse
-//! of the `TreeSink` parse path genet-static-dom already implements. Powers
-//! `outerHTML` / `innerHTML` and the verso flip's DOM-snapshot layer.
-//!
-//! This side only walks the tree and names start/end elements, text, comments, and
-//! doctype; html5ever owns the correctness it is famous for: void elements (no close
-//! tag), attribute and text escaping, and raw-text elements (`<script>`/`<style>`).
-//! Mirrors servo's `dom/node.rs` serialize.
-
 use std::io;
 
 use html5ever::serialize::{HtmlSerializer, SerializeOpts};
@@ -21,9 +6,6 @@ use markup5ever::serialize::{Serializer, TraversalScope};
 
 use crate::{CharacterData, NodeId, ScriptedDom};
 
-/// Ordinary HTML escaping commutes with the DOMString key encoding: the
-/// marker and payload are private-use scalars. Decode only after html5ever
-/// has serialized names, attributes, character data and element delimiters.
 struct HtmlOutput {
     html: HtmlSerializer<Vec<u8>>,
 }
@@ -55,13 +37,9 @@ impl HtmlOutput {
     }
 }
 
-/// A `(ScriptedDom, NodeId)` pair html5ever's serializer can walk.
 struct SerializableNode<'a> {
     dom: &'a ScriptedDom,
     id: NodeId,
-    /// Write each **serializable** shadow root back out as the `<template
-    /// shadowrootmode>` that would rebuild it. `getHTML({serializableShadowRoots:
-    /// true})`; `innerHTML` leaves it false and never crosses the boundary.
     include_shadow: bool,
 }
 
@@ -74,8 +52,6 @@ impl SerializableNode<'_> {
         }
     }
 
-    /// Serialize every child as its own included node (shared by element bodies,
-    /// the document/fragment roots, and `ChildrenOnly`).
     fn serialize_children(&self, serializer: &mut HtmlOutput) -> io::Result<()> {
         for &child in &self.dom.node(self.id).children {
             self.child(child)
@@ -84,9 +60,6 @@ impl SerializableNode<'_> {
         Ok(())
     }
 
-    /// Emit `<template shadowrootmode=...>` plus the shadow tree's children, in
-    /// front of the host's own light-DOM children — where the parser expects to
-    /// find it, so the output round-trips through the declarative pass.
     fn serialize_shadow_root(&self, serializer: &mut HtmlOutput) -> io::Result<()> {
         if !self.include_shadow {
             return Ok(());
@@ -151,8 +124,6 @@ impl SerializableNode<'_> {
                         self.serialize_children(serializer)?;
                         serializer.html.end_elem(name.clone())?;
                     },
-                    // A nameless "element" is malformed; emit its children rather
-                    // than a bare tag.
                     None => self.serialize_children(serializer)?,
                 },
                 NodeKind::Text => {
@@ -174,17 +145,11 @@ impl SerializableNode<'_> {
                     )?;
                 },
                 NodeKind::Attribute => {},
-                // HTML has no CDATA sections; serializing an XML subtree as HTML
-                // emits the character data, which is what the round trip means.
                 NodeKind::CdataSection => {
                     serializer.character_data(node.text.as_ref(), |html, value| {
                         html.write_text(value)
                     })?;
                 },
-                // A shadow root serializes as its children, like any other
-                // fragment. Whether a host's shadow tree is reached at all is
-                // the caller's question — `innerHTML` never crosses the
-                // boundary, `getHTML({serializableShadowRoots})` does.
                 NodeKind::Document | NodeKind::DocumentFragment | NodeKind::ShadowRoot => {
                     self.serialize_children(serializer)?;
                 },
@@ -195,10 +160,6 @@ impl SerializableNode<'_> {
                     })?;
                 },
             },
-            // Children-only is `innerHTML` / `getHTML`, and HTML's fragment
-            // serialization emits a serializable shadow root *before* the
-            // host's own children — so a `getHTML` on the host itself carries
-            // its root, not only its descendants'.
             TraversalScope::ChildrenOnly(_) => {
                 self.serialize_shadow_root(serializer)?;
                 self.serialize_children(serializer)?;
@@ -209,36 +170,26 @@ impl SerializableNode<'_> {
 }
 
 impl ScriptedDom {
-    /// Serialize `node` and its subtree to HTML (`outerHTML`).
-    ///
-    /// Routes through html5ever's serializer, so void elements, attribute/text
-    /// escaping, and raw-text elements are handled by the engine, not here.
     pub fn outer_html(&self, node: NodeId) -> String {
         self.serialize_scope_with(node, TraversalScope::IncludeNode, false)
             .scalar_text()
     }
 
-    /// Serialize only `node`'s children (`innerHTML`).
     pub fn inner_html(&self, node: NodeId) -> String {
         self.serialize_scope_with(node, TraversalScope::ChildrenOnly(None), false)
             .scalar_text()
     }
 
-    /// `innerHTML` plus every **serializable** shadow root under `node`, each
-    /// written as the `<template shadowrootmode>` that rebuilds it —
-    /// `getHTML({serializableShadowRoots: true})`.
     pub fn inner_html_with_shadow_roots(&self, node: NodeId) -> String {
         self.serialize_scope_with(node, TraversalScope::ChildrenOnly(None), true)
             .scalar_text()
     }
 
-    /// `outerHTML` including serializable shadow roots.
     pub fn outer_html_with_shadow_roots(&self, node: NodeId) -> String {
         self.serialize_scope_with(node, TraversalScope::IncludeNode, true)
             .scalar_text()
     }
 
-    /// Script-visible HTML serialization of the children, preserving character data.
     pub fn inner_html_units(&self, node: NodeId, include_shadow: bool) -> Vec<u16> {
         self.serialize_scope_with(node, TraversalScope::ChildrenOnly(None), include_shadow)
             .units()
@@ -290,7 +241,6 @@ mod tests {
         dom.set_attribute(div, QualName::new(None, ns!(), local_name!("class")), "x");
         let text = dom.create_text("hi & bye");
         dom.append_child(div, text);
-        // html5ever owns the `&` escaping.
         assert_eq!(dom.outer_html(div), r#"<div class="x">hi &amp; bye</div>"#);
     }
 

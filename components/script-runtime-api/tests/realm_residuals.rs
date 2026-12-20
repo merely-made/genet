@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Regressions found after the headed Realms acceptance.
-
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 

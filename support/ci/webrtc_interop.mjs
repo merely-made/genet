@@ -1,30 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-// Native Genet vs installed, headed browsers. No third-party automation library.
-// Firefox BiDi: https://developer.mozilla.org/en-US/docs/Web/WebDriver/How_to/Create_BiDi_connection
-// Protocol: https://www.w3.org/TR/webdriver-bidi/
-// Build (debug=0, jobs=1, stable target/build paths):
-//   cargo build -p genet-webrtc --example interop_host --locked --offline -j 1
-// Start components/genet-rtc/tests/coturn.sh in WSL, then from Genet:
-//   node support/ci/webrtc_interop.mjs --server NUMERIC_WSL_IP:34790
-// Add --dns controlled for explicit-port native hostname URLs, controlled A
-// replies, and interrupted-DNS cleanup. Browser peers use the numeric endpoint.
-// --dns service instead uses portless URLs and controlled SRV/S-NAPTR replies.
-// --local-mdns enabled tests native advertisement without rewriting native names.
-// Direct initial browser candidates are delayed to prove browser name resolution.
-// --mdns-alias-browser firefox explicitly tests its local sockets with fixture
-// names, leaving that browser's own mDNS advertisement gate unqualified.
-// Optional matrix filters: --browser chrome|firefox --engine boa|nova
-// --route direct|relay --offerer native|browser --cleanup close|navigate.
-// Restart append mode checkpoints each case. --resume latest continues a run
-// only with identical source, native binary, lock, server/interface and browsers.
-// --answer-delay-ms 0..10000 holds restart answers for the bounded late-check
-// regression. The delay is part of checkpoint identity.
-// --bind selects the Windows interface explicitly. Default is the default-route
-// IPv4 interface; the UDP fixture front end accepts only local-machine clients.
-// Firefox BiDi grants local-network access only to this fixture origin and
-// resets it on shutdown. No camera/microphone grant or WebRTC pref override.
-// Profiles stay in the marker-owned stable target cache: receiving-environment
-// earlier cleanup was rejected as blocked by policy; reviewer not established. Live owners forbid reuse.
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -83,7 +56,6 @@ const registrationProbes=args.get('--registration-probes')==='yes';
 if(args.has('--registration-probes')&&(!registrationProbes||!restartDiagnostic||!mdnsAliasBrowser))throw Error('registration probes require a restart diagnostic and its mDNS fixture');
 const gate=localMdns?'E2ah':mdnsEnabled?'E2m':dnsMode==='service'?'E2s':dnsEnabled?'E2d':restart?'E2r':'E2h';
 if(restart && restart!=='both')throw Error('--restart requires both');
-// Diagnostic signaling delay, bounded below the retained-route deadline.
 const answerDelayMs=Number(args.get('--answer-delay-ms')||0);
 if(!Number.isSafeInteger(answerDelayMs)||answerDelayMs<0||answerDelayMs>10000||(!restart&&answerDelayMs))throw Error('invalid restart answer delay');
 const receiptMode=args.get('--receipt-mode')||'append';
@@ -124,9 +96,6 @@ async function freePort() {
 }
 async function bindIP() {
   const socket = createSocket('udp4');
-  // A route lookup only: no datagram is sent to this documentation address.
-  // The direct WSL endpoint timed out in this receiving environment. Use the
-  // Windows-facing default-route interface for both peers and the UDP front end.
   try { await new Promise((resolve,reject) => { socket.once('error',reject); socket.connect(9,'192.0.2.1',resolve); }); return args.get('--bind') || socket.address().address; }
   finally { socket.close(); }
 }
@@ -167,7 +136,6 @@ function powershell(script) {
     {encoding:'utf8',windowsHide:true,timeout:15000,maxBuffer:65536}).trim();
 }
 async function ownedUdp(pid) {
-  // Keep forwarding STUN/TURN datagrams while Windows measures socket ownership.
   const {stdout} = await execFileAsync('C:/Program Files/PowerShell/7/pwsh.exe',
     ['-NoProfile','-NonInteractive','-Command',`@(Get-NetUDPEndpoint -OwningProcess ${pid} -ErrorAction SilentlyContinue | ForEach-Object { @{address=$_.LocalAddress;port=$_.LocalPort} }) | ConvertTo-Json -Compress`],
     {encoding:'utf8',windowsHide:true,timeout:15000,maxBuffer:65536});
@@ -176,8 +144,6 @@ async function ownedUdp(pid) {
 }
 async function released(routes) {
   for (const route of routes) {
-    // Port 5353 is deliberately shared with browser/system responders. Native
-    // ownership is independently checked as zero before this shared rebind.
     const socket = createSocket({type:'udp4',reuseAddr:route.port===5353});
     try { await new Promise((resolve,reject) => { socket.once('error',reject); socket.bind(route.port,route.address,resolve); }); }
     finally { socket.close(); }
@@ -269,8 +235,6 @@ class Browser {
     }
     this.networkPermissions=[];this.permissionOrigin=new URL(url).origin;
     if(name==='firefox') {
-      // LNA is an ordinary per-origin browser permission, separate from media.
-      // Grant only this disposable localhost fixture's origin through BiDi.
       for(const permission of ['local-network','loopback-network','local-network-access']) {
         const query=`(async()=>{try{return (await navigator.permissions.query({name:${JSON.stringify(permission)}})).state;}catch{return 'unsupported';}})()`;
         const before=await this.evaluate(query,true);
@@ -283,7 +247,6 @@ class Browser {
     }
     this.windowPid=this.process.pid;
     if(!visibleWindows(this.windowPid)) {
-      // Firefox's Windows launcher can hand off to a child browser process.
       const rows=JSON.parse(powershell(`@(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'firefox.exe' -and ($_.ParentProcessId -eq ${this.process.pid} -or $_.CommandLine -like '*${this.profile.replaceAll("'","''")}*') } | ForEach-Object { $_.ProcessId }) | ConvertTo-Json -Compress`) || '[]');
       for(const pid of Array.isArray(rows)?rows:[rows])if(visibleWindows(pid)){this.windowPid=pid;break;}
     }
@@ -332,9 +295,6 @@ class Browser {
       const marker=JSON.parse(await readFile(path.join(this.profile,'genet-rtc-owner.json'),'utf8'));
       assert(marker.kind==='genet-rtc-interop' && marker.owner===process.pid,'profile owner mismatch');
       assert(path.dirname(path.resolve(this.profile))===path.resolve(scratch),'profile cleanup outside owned scratch');
-      // Retain this bounded, marked cache: a cleanup command was rejected as blocked by policy; reviewer not established.
-      // Preserve the marked profiles in the receiving environment. Reuse requires
-      // both the previous controller and its browser to have exited.
     }
   }
 }
@@ -387,7 +347,6 @@ function verifyStats(a,b,route) {
   }
 }
 
-// Check supported application rules before starting any listener or browser.
 try {
   const {stdout}=await execFileAsync('C:/Program Files/PowerShell/7/pwsh.exe',[
     '-NoLogo','-NoProfile','-NonInteractive','-File',path.join(repo,'support/ci/webrtc_permissions.ps1'),
@@ -457,8 +416,6 @@ try {
             for(const signal of await browser.value('__interop.takeSignals()')){
               if(localMdns&&route==='direct'&&'candidate' in signal){assert(heldBrowserCandidates.length<128,'held candidate budget exceeded');heldBrowserCandidates.push(signal);continue;}
               const mapped=await mapBrowserSignal(signal);
-              // Delayed trickling is intentional: require browser-initiated
-              // connectivity to the native name before supplying a numeric route.
               if(localMdns&&route==='direct'&&mapped.description)mapped.description={...mapped.description,sdp:mapped.description.sdp.replace(/^a=candidate:.*\r?\n/gm,'')};
               await native.evaluate(`__interop.receive(${JSON.stringify(mapped)})`);
             }
@@ -521,9 +478,6 @@ try {
           const interruptedMdns=mdnsEnabled&&route!=='relay';
           assert(dnsPending===Number(interruptedDns)+Number(interruptedMdns),'unexpected pending DNS ownership');
           const sockets=await ownedUdp(native.process.pid);
-          // Windows' UDP owner table can omit shared 5353 bindings (confirmed
-          // with an independent live bind). Count only observable endpoints;
-          // provider socket/drop tests cover the receive-only membership.
           const sharedMdnsEndpointsObserved=sockets.filter(s=>s.port===5353).length;
           assert(sharedMdnsEndpointsObserved<=Number(interruptedMdns)+Number(localMdns&&route!=='relay')*2&&sockets.length===1+dnsPending+sharedMdnsEndpointsObserved,'unexpected observable RTC/DNS socket ownership');
           if(restart)assert(initialSockets.filter(s=>s.port!==5353).length===1&&sockets.some(s=>s.address===initialSockets.find(s=>s.port!==5353).address&&s.port===initialSockets.find(s=>s.port!==5353).port),'restart replaced the native RTC socket');

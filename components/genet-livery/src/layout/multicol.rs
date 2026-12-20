@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Flow into Buckram column fragmentainers.
-
 use super::*;
 
 mod input;
@@ -105,8 +100,6 @@ where
         return None;
     }
     let owner = &boxes[context.formatting_owner];
-    // A single direct inline formatting context supplies actual line breaks.
-    // Block-child and mixed flows need block continuation before admission.
     if !matches!(owner.origin, BoxOrigin::Element(_))
         || !matches!(
             owner.display.inside,
@@ -403,8 +396,6 @@ where
             resumed = Some(plan);
             next
         } else {
-            // A spanned flow resumes in its *formatted* block coordinate.
-            // The retained column sets already contain their source cursors.
             continued_from.unwrap_or(0.0) + section_size
         };
         if let Some(block_offset) = block_offset {
@@ -442,9 +433,6 @@ where
         },
     });
     let direct_group = layout.is_direct_inline().then(|| tree.children(node)[0]);
-    // Spanners follow the outer flow, outside their own multicol tracks.
-    // Only visit siblings from the current set, even for empty spanners or
-    // negative margins that put two sets at the same source offset.
     let siblings = tree.children(node);
     let sets = layout
         .sections

@@ -1,4 +1,3 @@
-// Evidence for native advertisement; never rewrites a signaled candidate.
 import { createHash } from 'node:crypto';
 const assert=(value,message)=>{if(!value)throw Error(message);};
 export function validateAdvertisement(view,browserStats,route,bind,before) {
@@ -26,8 +25,6 @@ export function validateAdvertisement(view,browserStats,route,bind,before) {
   }
   const nameSHA256=createHash('sha256').update(JSON.stringify(names)).digest('hex');
   if(before)assert(before.nameSHA256===nameSHA256,'restart changed the registered name');
-  // With only native UUID hosts signaled, a selected browser host candidate
-  // demonstrates use of the named candidate instead of a peer-reflexive route.
   if(route==='direct')assert(browserStats.pair?.remote==='host','browser selected a fallback instead of the named native host');
   return {hostCount:1,private:true,nameSHA256,nameStable:!!before,browserNamedHostSelected:route==='direct'};
 }

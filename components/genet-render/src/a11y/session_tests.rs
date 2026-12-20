@@ -1,11 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Receipts for the retained session: after every batch the session equals a
-//! full projection of the same DOM, by id with each child order exact, and a
-//! patch's change set is exactly the difference between the two projections.
-
 use std::collections::HashMap;
 
 use document_session_api::{DocumentA11yNode, DocumentA11yNodeId, DocumentA11yProjection};
@@ -29,7 +21,6 @@ pub(super) struct Host {
     previous: DocumentA11yProjection,
 }
 
-/// Run `f` with the style owner's queries for the current styles.
 fn with_queries<R>(
     dom: &ScriptedDom,
     style: &IncrementalStyle<NodeId>,
@@ -77,7 +68,6 @@ impl Host {
         layout(dom, style.styles(), WIDTH as f32, HEIGHT as f32).expect("layout")
     }
 
-    /// Apply `edit`, restyle and lay out, then update the session.
     pub(super) fn prepare(
         &mut self,
         edit: impl FnOnce(&mut ScriptedDom),
@@ -124,8 +114,6 @@ impl Host {
         update
     }
 
-    /// One frame with the session's update and a full projection timed, and
-    /// the restyled set's size; the session must patch.
     pub(super) fn timed(
         &mut self,
         edit: impl FnOnce(&mut ScriptedDom),
@@ -153,14 +141,12 @@ impl Host {
         })
     }
 
-    /// A batch the session must patch.
     pub(super) fn admitted(&mut self, edit: impl FnOnce(&mut ScriptedDom)) -> A11yUpdate {
         let update = self.frame_with(edit, true, None);
         assert_ne!(update, A11yUpdate::Rebuilt, "{:?}", self.session.refusal());
         update
     }
 
-    /// A batch the session must refuse, for `reason`.
     pub(super) fn refused(&mut self, reason: Refusal, edit: impl FnOnce(&mut ScriptedDom)) {
         assert_eq!(self.frame_with(edit, true, None), A11yUpdate::Rebuilt);
         assert_eq!(self.session.refusal(), Some(reason));
@@ -187,7 +173,6 @@ fn assert_same(retained: &DocumentA11yProjection, full: &DocumentA11yProjection)
     }
 }
 
-/// The change set a patch from `old` to `new` must report.
 fn expected_changes(old: &DocumentA11yProjection, new: &DocumentA11yProjection) -> A11yUpdate {
     let (old, new) = (by_id_map(old), by_id_map(new));
     let sorted = |mut ids: Vec<DocumentA11yNodeId>| {
@@ -223,7 +208,6 @@ fn expected_changes(old: &DocumentA11yProjection, new: &DocumentA11yProjection) 
     }
 }
 
-/// Compare change sets as sets.
 fn normalized(update: A11yUpdate) -> A11yUpdate {
     match update {
         A11yUpdate::Patched {
@@ -284,11 +268,9 @@ fn the_table_scroll_batch_patches_over_several_frames() {
             (17, 17),
             "one row in, one out"
         );
-        // Only the strip's child list changes; kept rows only move.
         assert_eq!(changed, [node_id(&host.dom, by_id(&host.dom, "strip"))]);
         assert!(moved.len() > 400, "kept rows moved with the strip");
     }
-    // Scrolling back inserts before the first kept row.
     host.admitted(|dom| {
         let strip = by_id(dom, "strip");
         dom.set_attribute(
@@ -322,7 +304,6 @@ fn the_strip_moving_alone_only_moves_bounds() {
         dom.set_attribute(strip, attr("style"), "top: -100px");
     }));
     assert!(added.is_empty() && changed.is_empty() && removed.is_empty());
-    // Every row node and the strip itself.
     assert_eq!(moved.len(), WINDOW * 17 + 1);
 }
 
@@ -345,7 +326,6 @@ fn a_kept_write_reports_the_node_and_the_names_it_feeds() {
     let [_, changed, _, _] = parts(host.admitted(|dom| {
         dom.set_attribute(target, attr("aria-label"), "Renamed");
     }));
-    // The row takes its name from its cells' contents.
     let mut expected = vec![node_id(&host.dom, target), node_id(&host.dom, row)];
     expected.sort();
     assert_eq!(changed, expected);
@@ -367,7 +347,6 @@ fn focus_moves_as_node_changes_and_a_removed_focus_is_removed() {
     let mut both = vec![node_id(&host.dom, first), node_id(&host.dom, second)];
     both.sort();
     assert_eq!(parts(host.admitted(|_| {}))[1], both);
-    // The focused cell leaves with its row.
     let leaving = node_id(&host.dom, second);
     let [_, _, removed, _] = parts(host.admitted(|dom| {
         dom.remove(by_id(dom, &format!("r{}", FIRST + 1)));
@@ -386,7 +365,6 @@ fn an_inserted_row_may_reference_inside_itself() {
     });
 }
 
-/// A fixture element appended to the body before the session starts.
 pub(super) fn host_with(build: impl FnOnce(&mut ScriptedDom)) -> Host {
     let mut dom = table_dom(FIRST);
     build(&mut dom);

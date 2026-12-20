@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::{LayoutDom, LiveryDocument, LiveryPaintList};
 use crate::NestedScrollSlot;
 
@@ -14,9 +11,6 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + std::hash::Hash,
 {
-    /// Offer the canonical commands for one scrollport with its current offset.
-    /// The host's acceptance lets later input reuse those commands. Ordinary
-    /// frame preparation rebuilds them before reading a deferred scroll.
     pub fn with_nested_scroll_paint<R>(
         &mut self,
         width: u32,

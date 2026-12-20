@@ -1,33 +1,9 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! A value-level scripting contract beside the JS-shaped [`ScriptEngine`].
-//!
-//! [`ScriptEngine`] is a JavaScript VM's contract: realms, `WindowProxy`
-//! traps, reflectors carrying DOM nodes, host promises. A script that only
-//! computes over values (a scene rule, a style expression) needs none of
-//! that, and an engine without a DOM (Lua in Inker's `script-didge`, a configuration
-//! language) cannot
-//! sensibly implement it. [`ValueEngine`] is what such scripts share: neutral
-//! values in and out, host functions over neutral values, and evaluation under
-//! a [`Budget`]. Engine-native values stay inside the backend, as they do for
-//! [`ScriptEngine`]. (mere's Scenograph editor plan, rulings SE39 and SE40.)
-//!
-//! A host that needs reproducible results registers its maths as host
-//! functions on a deterministic library and loads no engine-built-in maths,
-//! so a rule gives the same bits natively and in the browser.
-//!
-//! [`ScriptEngine`]: crate::ScriptEngine
-
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
 use crate::Budget;
 
-/// A value crossing the boundary, copied in each direction. Maps are ordered,
-/// so a value's encoding and iteration do not depend on a hash seed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ScriptValue {
     Unit,
@@ -40,7 +16,6 @@ pub enum ScriptValue {
 }
 
 impl ScriptValue {
-    /// The value as a float: a `Float`, or an `Int` widened.
     pub fn as_float(&self) -> Option<f64> {
         match self {
             Self::Float(value) => Some(*value),
@@ -49,7 +24,6 @@ impl ScriptValue {
         }
     }
 
-    /// A short name for the value's kind, for errors.
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Unit => "unit",
@@ -63,22 +37,14 @@ impl ScriptValue {
     }
 }
 
-/// A host function a script may call: neutral arguments in, a neutral value
-/// or a message out. Shared, so one registration can serve many engines.
 pub type HostFunction = Arc<dyn Fn(&[ScriptValue]) -> Result<ScriptValue, String> + Send + Sync>;
 
-/// Why an evaluation did not return a value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ValueError {
-    /// The [`Budget`] ran out before the script finished.
     Budget,
-    /// The script's state grew past the engine's memory ceiling, in bytes.
     Heap { max_bytes: usize },
-    /// The script failed to parse or raised an error, in the engine's words.
     Script(String),
-    /// A host function refused, in its own words.
     Host(String),
-    /// The script returned something the boundary cannot carry.
     Value(String),
 }
 
@@ -98,16 +64,9 @@ impl fmt::Display for ValueError {
 
 impl std::error::Error for ValueError {}
 
-/// An engine that evaluates scripts over neutral values.
-///
-/// The script sees only the globals and host functions given to it: what a
-/// script may do is the set of functions registered, so one engine serves a
-/// trusted author and a stranger alike with different sets.
 pub trait ValueEngine {
-    /// Bind `name` to `value` for every later evaluation.
     fn set_global(&mut self, name: &str, value: ScriptValue) -> Result<(), ValueError>;
 
-    /// Expose `function` to scripts as `name`, taking `arity` arguments.
     fn register(
         &mut self,
         name: &str,
@@ -115,9 +74,6 @@ pub trait ValueEngine {
         function: HostFunction,
     ) -> Result<(), ValueError>;
 
-    /// Evaluate `source` and return its value. [`Budget::Steps`] bounds the
-    /// work in the backend's own unit (operations, instructions or ticks), and
-    /// running past it is [`ValueError::Budget`], never a hang.
     fn eval(&mut self, source: &str, budget: Budget) -> Result<ScriptValue, ValueError>;
 }
 
@@ -125,8 +81,6 @@ pub trait ValueEngine {
 mod tests {
     use super::*;
 
-    /// A toy backend: its "script" is a host function name, evaluated with the
-    /// globals `a` and `b` as arguments; one step per call.
     #[derive(Default)]
     struct Toy {
         globals: BTreeMap<String, ScriptValue>,

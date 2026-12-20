@@ -1,11 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The command wire's JSON shapes: reading a command's fields and writing
-//! schemas, keys and scheduler events. Keys travel as strings of one code
-//! unit per encoded byte; values as the clone record's `{r, h}` object.
-
 use crate::error::Error;
 use crate::json::Json;
 use crate::key::KeyBytes;
@@ -36,7 +28,6 @@ fn malformed(field: &str) -> Error {
     Error::Backend(format!("malformed command field `{field}`"))
 }
 
-/// A command's fields.
 pub(crate) struct Args<'a>(pub &'a Json);
 
 impl<'a> Args<'a> {
@@ -109,7 +100,6 @@ impl<'a> Args<'a> {
         }
     }
 
-    /// `{lo, hi, loOpen, hiOpen}`, or absent for every key.
     pub fn range(&self, name: &str) -> Result<KeyRange, Error> {
         let Some(json) = self.get(name) else {
             return Ok(KeyRange::unbounded());
@@ -126,7 +116,6 @@ impl<'a> Args<'a> {
         KeyRange::new(lower, upper).map_err(|_| Error::Data)
     }
 
-    /// A key path: a string, an array of strings, or absent.
     pub fn key_path(&self, name: &str) -> Result<Option<KeyPath>, Error> {
         match self.get(name) {
             None => Ok(None),
@@ -163,7 +152,6 @@ pub(crate) fn key_path(path: Option<&KeyPath>) -> Json {
     }
 }
 
-/// `{version, stores: [{id, name, keyPath, auto, indexes: [...]}]}`.
 pub(crate) fn schema(schema: &Schema) -> Json {
     let stores = schema
         .stores
@@ -200,8 +188,6 @@ fn version(new: Option<u64>) -> Json {
     new.map_or(Json::Null, number)
 }
 
-/// A scheduler event for the binding. `db` is the database's handle and
-/// `schema` its schema as the event's connection sees it.
 pub(crate) fn event(out: &Out, db: u64, schema: Option<Json>) -> Json {
     let schema = schema.unwrap_or(Json::Null);
     match out {
@@ -263,7 +249,6 @@ pub(crate) fn event(out: &Out, db: u64, schema: Option<Json>) -> Json {
     }
 }
 
-/// The agent an event is for.
 pub(crate) fn agent_of(out: &Out) -> u64 {
     match out {
         Out::VersionChange { agent, .. }

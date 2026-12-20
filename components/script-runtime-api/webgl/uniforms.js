@@ -1,14 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-// Installed inside the bootstrap closure so locations retain the private
-// resource brand and dispatch through the receiver context's native sink.
 var webglListIterator = Symbol.iterator;
 function typedInput(value, arrayType, typeName) {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function'))
     throw new TypeError('WebGL numeric list required');
-  // Snapshot typed inputs, including shared backing buffers, into the
-  // ordinary typed arrays the native bridge can copy on both engines.
   if (apply(typedArrayName, value, []) === typeName) return new arrayType(value);
   var iter = value[webglListIterator];
   if (typeof iter !== 'function') throw new TypeError('WebGL numeric list required');

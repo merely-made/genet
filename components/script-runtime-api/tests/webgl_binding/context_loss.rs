@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn exercise_loss<E: ScriptEngine>() {
@@ -73,7 +70,6 @@ fn exercise_loss<E: ScriptEngine>() {
         "check(early && events.length === 1, 'event eligibility');",
     );
 
-    // Device recovery cannot restore an extension loss without the request.
     rt.webgl_device_lost().unwrap();
     assert!(!rt.host().borrow().has_live_webgl_contexts());
     run_in_top(

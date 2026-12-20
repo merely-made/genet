@@ -1,29 +1,17 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The event path (DOM "dispatch" steps 5.x, "get the parent") and
-//! `composedPath()`.
-
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{LayoutDom, NodeKind, ShadowRootMode};
 
 use crate::registry::TargetKey;
 
-/// One struct of the event path.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PathItem {
     pub target: TargetKey,
-    /// The target listeners at this item see as `event.target`; `None` for items
-    /// that share the previous item's target (same tree level, and the window).
     pub adjusted: Option<TargetKey>,
-    /// Frozen at dispatch, even if a listener moves the target out of its shadow tree.
     pub in_shadow_tree: bool,
     pub root_of_closed_tree: bool,
     pub slot_in_closed_tree: bool,
 }
 
-/// A built path plus the post-dispatch `clearTargets` decision.
 #[derive(Clone, Debug)]
 pub struct EventPath {
     pub items: Vec<PathItem>,
@@ -57,7 +45,6 @@ fn is_shadow_including_inclusive_ancestor(dom: &ScriptedDom, ancestor: NodeId, n
     false
 }
 
-/// DOM "get the parent". `first` is the path's first invocation target.
 fn event_parent(
     dom: &ScriptedDom,
     node: NodeId,
@@ -88,8 +75,6 @@ fn event_parent(
     }
 }
 
-/// Build the path for an event dispatched at `target`. `window` is the key of
-/// the window that terminates a connected path; a non-node target has no tree.
 pub fn build_path(
     dom: &ScriptedDom,
     target: TargetKey,
@@ -178,9 +163,6 @@ pub fn build_path(
 }
 
 impl EventPath {
-    /// Freeze relatedTarget alongside the dispatch path. Two focus targets
-    /// inside one shadow tree are the same target outside it. Ancestors there
-    /// must not observe even capture or once-listener consumption.
     pub fn adjust_related(
         &mut self,
         dom: &ScriptedDom,
@@ -214,7 +196,6 @@ impl EventPath {
     }
 }
 
-/// `Event.composedPath()` (DOM) for `path` while `current` is firing.
 pub fn composed_path(path: &[PathItem], current: TargetKey) -> Vec<TargetKey> {
     if path.is_empty() {
         return Vec::new();

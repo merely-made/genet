@@ -1,4 +1,3 @@
-// Regression for durable run identity and resumption, independent of browsers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile, readFile, unlink } from 'node:fs/promises';

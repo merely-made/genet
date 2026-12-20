@@ -1,7 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-/// A handle issued by one context. Zero is the WebIDL null object.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct ObjectId(pub u64);
 
@@ -30,7 +26,6 @@ pub enum ObjectKind {
 pub enum BufferData {
     Size(i64),
     Bytes(Vec<u8>),
-    /// Source window outside the client view. Do not copy the backing store.
     InvalidRange,
     Null,
 }

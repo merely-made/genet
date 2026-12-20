@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use livery::PropertyValue;
 use livery::cascade::{
     CascadeLayer, MatchedDeclaration, Origin, Specificity, cascade, parse_declaration_block,
@@ -1090,8 +1084,6 @@ fn grid_placement_shorthands_expand_to_their_longhands() {
             ("grid-column-end", GridPlacement::Line(2)),
         ]
     );
-    // An omitted second value is auto, never a copy: the bounded grammar has
-    // no named lines for the copy rule to apply to.
     assert_eq!(
         placements("grid-row: span 2"),
         vec![
@@ -1117,7 +1109,6 @@ fn grid_placement_shorthands_expand_to_their_longhands() {
             ("grid-column-end", GridPlacement::Auto),
         ]
     );
-    // Malformed forms are declaration errors, not silent drops.
     for css in [
         "grid-column: 1 / 2 / 3",
         "grid-row: florp",

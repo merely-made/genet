@@ -1,11 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! A host shares the document's listener registry: a Rust-owned listener sits
-//! between two JS listeners on one node and one script-driven dispatch runs all
-//! three in registration order, on both engines.
-
 use genet_events::{Invocation, InvokeResult, Invoker, ListenerSpec, Owner, TargetKey};
 use genet_scripted::ScriptedDocument;
 use layout_dom_api::LayoutDom;
@@ -14,8 +6,6 @@ use script_runtime_api::{NoScriptLoader, Runtime};
 
 const HOST: Owner = Owner(7);
 
-/// The host's listener: it writes into the page's own console, so the order of
-/// all three listeners is read from one place.
 struct Host<H: Fn(&str)>(H);
 impl<H: Fn(&str)> Invoker for Host<H> {
     fn invoke(&mut self, call: Invocation<'_>) -> InvokeResult {

@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Map parallel-flow children into an existing column visit.
-
 use super::*;
 
 pub(in crate::layout) fn cell_origin<Id: Copy + Eq + Hash>(
@@ -12,12 +7,6 @@ pub(in crate::layout) fn cell_origin<Id: Copy + Eq + Hash>(
     output: &FragmentOutput<'_>,
     rounded_rect: Fragment,
 ) -> Fragment {
-    // K4d's structural table fragments retain Buckram's subpixel cell
-    // positions. Taffy's final rounding is still the ordinary algorithm-tree
-    // geometry, but using it as the origin for cell descendants accumulates a
-    // pixel of text drift across sibling columns. Descendants of an emitted
-    // cell therefore start from the authoritative structural rectangle that
-    // already exists in the fragment tree.
     tree.source(node)
         .iter()
         .find(|box_id| boxes[**box_id].display.internal_table == Some(InternalTableRole::Cell))
@@ -46,8 +35,6 @@ pub(in crate::layout) fn static_anchor<Id: Copy + Eq + Hash>(
     computed: buckram::AlgorithmLayout,
     output: &mut FragmentOutput<'_>,
 ) -> LogicalRect {
-    // A column container is a traversal cursor, not necessarily the
-    // retained parent: an in-flow relative ancestor may intervene.
     let containing = if boxes[box_id].positioning.is_in_flow() {
         cursor.containing
     } else {
@@ -114,8 +101,6 @@ pub(in crate::layout) fn visit_parallel<Id: Copy + Eq + Hash>(
             .get(parent)
             .expect("live row cell")
             .physical_rect();
-        // Group clones restart their contents. Body rowspans instead
-        // continue after the block extent consumed by earlier cell pieces.
         let box_id = output.fragments.get(parent).unwrap().box_id();
         let repeats = std::iter::successors(boxes[box_id].parent(), |id| boxes[*id].parent())
             .take_while(|id| boxes[*id].display.internal_table != Some(InternalTableRole::Grid))
@@ -190,8 +175,6 @@ pub(in crate::layout) fn visit_parallel<Id: Copy + Eq + Hash>(
         .iter()
         .any(|id| !boxes[*id].positioning.is_in_flow())
     {
-        // Static positions, unlike normal flow children, do not consume
-        // space. Only the track containing that anchor owns the subtree.
         if !column.contains_start(source.block_start) {
             return Some(Ok(()));
         }
@@ -226,9 +209,6 @@ pub(in crate::layout) fn visit_parallel<Id: Copy + Eq + Hash>(
     if column.overlaps(source) {
         return None;
     }
-    // A definite-height ancestor can run out of its own border box before
-    // its descendants finish. Keep advancing their source coordinates
-    // without synthesizing a duplicate border-box fragment.
     if source.block_start + source.block_size <= column.start && tree.block_columns(node).is_none()
     {
         let cursor = FragmentCursor {

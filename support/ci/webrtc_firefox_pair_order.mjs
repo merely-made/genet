@@ -1,4 +1,3 @@
-// Bounded nICEr ordering evidence. Stream labels and pair codewords stay in memory.
 import {currentNativeCandidate, resolutionAnswer} from './webrtc_firefox_resolution_probe.mjs';
 
 const iceStates = new Map([[1,'unpaired'],[2,'frozen'],[3,'active'],[4,'connected'],[5,'failed']]);

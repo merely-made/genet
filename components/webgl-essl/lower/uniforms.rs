@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -165,7 +161,6 @@ fn emit_struct(
     size: u32,
     nested_vec2: Option<Word>,
 ) -> (Word, Vec<u32>) {
-    // Materialize gaps so the intended offsets survive Naga's WGSL writer.
     let mut slots = Vec::new();
     let mut value_slots = Vec::new();
     let mut end_of_previous = 0;
@@ -174,11 +169,6 @@ fn emit_struct(
             slots.push((padding_word, offset));
         }
         value_slots.push(slots.len() as u32);
-        // Naga's SPIR-V writer adapts two-row uniform matrices in the block
-        // and array elements, but doesn't recurse into struct-valued fields.
-        // There it would look up a compatibility type it never registered.
-        // Materialize adjacent vec2 slots at the *same* offsets. Wrapping the
-        // columns in another struct would move a scalar following a mat3x2.
         if let Some(vec2) = nested_vec2.filter(|_| member.matrix_stride == Some(8)) {
             slots.extend(
                 (0..member.size)
@@ -297,8 +287,6 @@ pub(super) fn load_value(
             .load(pointee, None, pointer, None, [])
             .map_err(build_error)?;
         if boolean_storage_kind(kind).is_some() {
-            // WGSL cannot put bool or vecN<bool> in a uniform block.
-            // Preserve the ESSL type in SSA; any nonzero stored word is true.
             let result = spv_type_for_kind(ctx, kind).expect("Boolean shader type");
             let zero = ctx.b.constant_null(pointee);
             return ctx
@@ -378,7 +366,6 @@ pub(super) fn emitted_members(
         };
         let (element_type, array_stride) = match module.types[member.ty].inner {
             naga::TypeInner::Array { base, stride, .. } => {
-                // Present array wrappers always contain the value in member 0.
                 let value = match &module.types[base].inner {
                     naga::TypeInner::Struct { members, .. } => members[0].ty,
                     _ => base,
@@ -416,8 +403,6 @@ fn padded_element_type(
     stride: u32,
     padding_word: Word,
 ) -> Word {
-    // Explicit SPIR-V offsets alone disappear when Naga writes WGSL.
-    // Actual padding members give the element a 16-byte-aligned stride.
     let padding = (stride - element.size) / 4;
     let ty = b.type_struct(
         std::iter::once(element.ty).chain(std::iter::repeat_n(padding_word, padding as usize)),

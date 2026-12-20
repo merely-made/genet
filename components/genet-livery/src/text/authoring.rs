@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[derive(Clone)]
@@ -19,8 +13,6 @@ pub(crate) struct DisplayOffsets {
 
 impl DisplayOffsets {
     fn resolve(raw: &str, displayed: &str, style: &ComputedValues) -> Option<Self> {
-        // The first space of a run depends on the preceding inline text.
-        // The exact retained string selects the matching normalization.
         for predecessor in ["", "x", " ", "\n"] {
             let mut units = normalized_units(raw, predecessor, style.white_space_collapse);
             if style.hyphens == Hyphens::None {
@@ -178,7 +170,6 @@ impl<Id: Copy + Eq + Hash> TextFrame<Id> {
             .text_clusters
             .iter()
             .filter(|cluster| cluster.source == source)
-            // Distance from the offset to the cluster, zero when inside it.
             .min_by_key(|cluster| {
                 cluster
                     .range

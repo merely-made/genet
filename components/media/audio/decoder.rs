@@ -1,20 +1,11 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::sync::Mutex;
 
 #[derive(Debug, PartialEq)]
 pub enum AudioDecoderError {
-    /// Backend specific error.
     Backend(String),
-    /// Could not read the audio buffer content.
     BufferReadFailed,
-    /// The media trying to be decoded has an invalid format.
     InvalidMediaFormat,
-    /// An invalid sample was found while decoding the audio.
     InvalidSample,
-    /// Could not move to a different state.
     StateChangeFailed,
 }
 

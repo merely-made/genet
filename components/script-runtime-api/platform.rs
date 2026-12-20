@@ -1,16 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Window platform services: `location` (and, as they land, `localStorage` /
-//! `history`).
-//!
-//! Same shape as the other surfaces ([`crate::dom`], [`crate::fetch`]): a few
-//! native sinks that reach the host [`HostState`], plus a JS bootstrap that
-//! assembles the ergonomic objects. `location` reflects the document URL already
-//! held in `HostState::base_url` (the same value `__resolve_url` resolves
-//! against), parsed WHATWG-correctly with `url::Url`.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -19,9 +6,6 @@ use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
 use crate::{HostState, OwnerResolvedCx};
 
-/// Hide a parsed Scroll-to-Text Fragment directive from every script-visible
-/// document URL surface. The ordinary element fragment before `:~:` remains
-/// observable and is still available to navigation fallback.
 pub(crate) fn script_visible_document_url(input: &str) -> String {
     let Ok(mut url) = url::Url::parse(input) else {
         return input
@@ -44,8 +28,6 @@ pub(crate) fn script_visible_document_url(input: &str) -> String {
     url.to_string()
 }
 
-/// Run `f` against the host state, recovered from the engine host-data slot.
-/// `None` when no host state is set.
 fn with_host<E: ScriptEngine, R>(
     cx: &mut E::CallCx<'_>,
     f: impl FnOnce(&mut HostState) -> R,
@@ -56,13 +38,7 @@ fn with_host<E: ScriptEngine, R>(
     Some(f(&mut host))
 }
 
-// ── location ─────────────────────────────────────────────────────────────────
-
-/// One component of the document URL, mirroring the WHATWG `Location` getters.
-/// An absent / unparseable base yields `""` (only `href` survives a base that
-/// is not an absolute URL).
 fn location_field(href: Option<&str>, field: &str) -> String {
-    // No document URL yet -> `about:blank` (the default top-level location).
     let visible_href = script_visible_document_url(href.unwrap_or("about:blank"));
     let href = visible_href.as_str();
     let Ok(u) = url::Url::parse(href) else {
@@ -90,8 +66,6 @@ fn location_field(href: Option<&str>, field: &str) -> String {
     }
 }
 
-/// WHATWG-resolve `input` against the document `base` (if absolute); otherwise
-/// return `input` unchanged. Shared by `location` and `history`.
 fn resolve_against(base: Option<&str>, input: &str) -> String {
     match base.and_then(|b| url::Url::parse(b).ok()) {
         Some(b) => b
@@ -102,8 +76,6 @@ fn resolve_against(base: Option<&str>, input: &str) -> String {
     }
 }
 
-/// `__locationField(field)` -> a Location URL component, or the separate
-/// retained Document URL for the private `documentURL` selector.
 struct LocationField;
 impl<E: ScriptEngine> NativeFn<E> for LocationField {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -146,8 +118,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocumentLastModified {
     }
 }
 
-/// Read through the reflector's current owner, retaining the native host as a
-/// fallback only after its execution registration has been retired.
 struct NodeBaseURI;
 impl<E: ScriptEngine> NativeFn<E> for NodeBaseURI {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -196,9 +166,6 @@ impl<E: ScriptEngine> NativeFn<E> for NodeBaseURI {
     }
 }
 
-/// Parse a URL using its owner document's encoding for URL queries. Return
-/// components for hyperlinks, or the serialized URL with the raw input fallback
-/// for form actions.
 struct ParseDocumentUrl;
 impl<E: ScriptEngine> NativeFn<E> for ParseDocumentUrl {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -214,8 +181,6 @@ impl<E: ScriptEngine> NativeFn<E> for ParseDocumentUrl {
         let encode: &dyn for<'a> Fn(&'a str) -> std::borrow::Cow<'a, [u8]> = &|s| {
             let (bytes, _, had_errors) = encoding.encode(s);
             if !had_errors { return bytes; }
-            // The query parser has already split on '#', so numeric references
-            // here are encoding_rs's replacements for unmappable code points.
             let mut out = Vec::with_capacity(bytes.len());
             let mut i = 0;
             while i < bytes.len() {
@@ -251,8 +216,6 @@ impl<E: ScriptEngine> NativeFn<E> for ParseDocumentUrl {
     }
 }
 
-/// Update a parsed hyperlink URL, returning an empty string for setters whose
-/// preconditions prohibit writing back to the href content attribute.
 struct SetHyperlinkUrlComponent;
 impl<E: ScriptEngine> NativeFn<E> for SetHyperlinkUrlComponent {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -311,8 +274,6 @@ impl<E: ScriptEngine> NativeFn<E> for EnvironmentOrigin {
                 if realm != target && !a.frames.same_origin(realm, target) {
                     return "__security_error__".to_owned();
                 }
-                // Context origins include inherited and sandboxed origins. A bare
-                // runtime or worker has no context tree, so use its host URL.
                 a.frames.environment_origin(target).unwrap_or_else(|| {
                     a.hosts
                         .get(&target)
@@ -367,26 +328,15 @@ impl<E: ScriptEngine> NativeFn<E> for AncestorOrigins {
     }
 }
 
-// ── localStorage ─────────────────────────────────────────────────────────────
-
-/// The host's backing for `localStorage` (e.g. a durable, persona + origin-partitioned
-/// store over eidetic). When set, the `localStorage` sinks route through it instead of
-/// the in-memory [`HostState::storage`] default (kept for tests / WPT / no-host runs).
-/// Methods mirror the WHATWG `Storage` interface; the host owns persistence and the
-/// insertion order that `key(n)` / `length` report. Install with
-/// [`Runtime::set_local_storage_provider`](crate::Runtime::set_local_storage_provider).
 pub trait StorageProvider {
     fn get(&self, key: &str) -> Option<String>;
     fn set(&self, key: &str, value: &str);
     fn remove(&self, key: &str);
     fn clear(&self);
-    /// The nth key in insertion order, or `None` when out of range.
     fn key(&self, index: usize) -> Option<String>;
     fn length(&self) -> usize;
 }
 
-/// Clone the localStorage provider out of host state (so it is not borrowed while
-/// invoked). `None` = no provider, so the sinks fall back to in-memory storage.
 fn host_local_storage<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<Rc<dyn StorageProvider>> {
     let data = cx.host_data()?;
     let cell = data.downcast_ref::<RefCell<HostState>>()?;
@@ -394,7 +344,6 @@ fn host_local_storage<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<Rc<dyn 
     provider
 }
 
-/// `__storageGet(key)` -> the stored value, or `null` if absent.
 struct StorageGet;
 impl<E: ScriptEngine> NativeFn<E> for StorageGet {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -417,7 +366,6 @@ impl<E: ScriptEngine> NativeFn<E> for StorageGet {
     }
 }
 
-/// `__storageSet(key, value)` -> insert or replace, preserving insertion order.
 struct StorageSet;
 impl<E: ScriptEngine> NativeFn<E> for StorageSet {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -440,7 +388,6 @@ impl<E: ScriptEngine> NativeFn<E> for StorageSet {
     }
 }
 
-/// `__storageRemove(key)` -> remove if present.
 struct StorageRemove;
 impl<E: ScriptEngine> NativeFn<E> for StorageRemove {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -455,7 +402,6 @@ impl<E: ScriptEngine> NativeFn<E> for StorageRemove {
     }
 }
 
-/// `__storageClear()` -> empty the store.
 struct StorageClear;
 impl<E: ScriptEngine> NativeFn<E> for StorageClear {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -468,7 +414,6 @@ impl<E: ScriptEngine> NativeFn<E> for StorageClear {
     }
 }
 
-/// `__storageKey(index)` -> the nth key in insertion order, or `null`.
 struct StorageKey;
 impl<E: ScriptEngine> NativeFn<E> for StorageKey {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -488,8 +433,6 @@ impl<E: ScriptEngine> NativeFn<E> for StorageKey {
     }
 }
 
-/// `__storageLength()` -> the key count, as a string (no number-minting primitive
-/// yet, so JS does `Number(...)`).
 struct StorageLength;
 impl<E: ScriptEngine> NativeFn<E> for StorageLength {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -501,10 +444,6 @@ impl<E: ScriptEngine> NativeFn<E> for StorageLength {
     }
 }
 
-// ── history ──────────────────────────────────────────────────────────────────
-
-/// A realm with a browsing context uses its session history. Bare Window
-/// realms use the same `SessionHistory` type through `with_bare_history`.
 fn context_history<E: ScriptEngine, R>(
     cx: &mut E::CallCx<'_>,
     f: impl FnOnce(&mut browsing_context_api::BrowsingContext) -> R,
@@ -513,7 +452,6 @@ fn context_history<E: ScriptEngine, R>(
     crate::frames::with_context::<E, R>(cx, realm, f)
 }
 
-/// Adopt `url` as the document URL of the realm `cx` is in.
 fn adopt_document_url<E: ScriptEngine>(cx: &mut E::CallCx<'_>, url: &str) {
     with_host::<E, _>(cx, |h| {
         let _ = h.document_base_url();
@@ -521,9 +459,6 @@ fn adopt_document_url<E: ScriptEngine>(cx: &mut E::CallCx<'_>, url: &str) {
     });
 }
 
-/// `__historyPush(stateRecord, url, hasUrl)` -> push a new entry (dropping any
-/// forward entries) and make it current. `hasUrl == "true"` resolves `url`
-/// against the current document URL and adopts it; otherwise the URL is unchanged.
 struct HistoryPush;
 impl<E: ScriptEngine> NativeFn<E> for HistoryPush {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -531,8 +466,6 @@ impl<E: ScriptEngine> NativeFn<E> for HistoryPush {
     }
 }
 
-/// `__historyReplace(stateRecord, url, hasUrl)` -> replace the current entry in
-/// place (same `hasUrl` semantics as push).
 struct HistoryReplace;
 impl<E: ScriptEngine> NativeFn<E> for HistoryReplace {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -540,8 +473,6 @@ impl<E: ScriptEngine> NativeFn<E> for HistoryReplace {
     }
 }
 
-/// The shared body of `pushState` and `replaceState`. Neither navigates: the
-/// document stays, and only the session history and the document URL move.
 fn history_write<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     replace: bool,
@@ -560,8 +491,6 @@ fn history_write<E: ScriptEngine>(
         base.clone().unwrap_or_else(|| "about:blank".to_string())
     };
     let joined = context_history::<E, _>(cx, |context| {
-        // Stamped with the document showing now: a `pushState` entry is an
-        // entry *of this document*, and traversing back to it must not reload.
         let entry = browsing_context_api::HistoryEntry {
             url: entry_url.clone(),
             state: Some(state.clone()),
@@ -591,8 +520,6 @@ fn history_write<E: ScriptEngine>(
     Ok(cx.undefined())
 }
 
-/// `__historyState()` -> the current entry's structured-clone record text.
-/// An empty string represents a navigation entry with null state.
 struct HistoryState;
 impl<E: ScriptEngine> NativeFn<E> for HistoryState {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -606,7 +533,6 @@ impl<E: ScriptEngine> NativeFn<E> for HistoryState {
     }
 }
 
-/// `__historyLength()` -> the entry count, as a string.
 struct HistoryLength;
 impl<E: ScriptEngine> NativeFn<E> for HistoryLength {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -617,13 +543,6 @@ impl<E: ScriptEngine> NativeFn<E> for HistoryLength {
     }
 }
 
-/// `__historyGo(delta)` -> traverse the session history by `delta`.
-///
-/// A traversal to an entry for the *same* document keeps it: the URL moves, and
-/// `popstate` is fired from a task, plus `hashchange` when only the fragment
-/// changed. A traversal to a different document is a navigation like any other,
-/// and replaces the realm. An out-of-range traversal is a no-op, which is what
-/// HTML specifies rather than a clamp.
 struct HistoryGo;
 impl<E: ScriptEngine> NativeFn<E> for HistoryGo {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -647,7 +566,6 @@ impl<E: ScriptEngine> NativeFn<E> for HistoryGo {
             }
         });
         let Some(moved) = moved else {
-            // Bare Window profile: traversal updates its URL without events.
             let url = crate::frames::with_bare_history::<E, _>(cx, |history| {
                 history.go(delta).map(|entry| entry.url.clone())
             }).flatten();
@@ -659,8 +577,6 @@ impl<E: ScriptEngine> NativeFn<E> for HistoryGo {
         };
         if !same_document {
             let realm = cx.current_realm();
-            // Select only after policy and response acceptance, when the queued
-            // target still belongs to this exact history generation.
             return crate::frames::navigate_history_entry::<E>(
                 cx, realm, &entry.url, traversal.expect("cross-document target"),
             );
@@ -705,16 +621,9 @@ pub(crate) fn install_platform_surface<E: ScriptEngine>(
     Ok(())
 }
 
-/// ES5-flavored (no classes / `let`) for the widest backend coverage, matching
-/// the other bootstraps.
 const PLATFORM_BOOTSTRAP: &str = r#"
 (function() {
-  // ── location ── a LIVE view of the document URL (HostState.base_url): the
-  // getters re-read it each access, so it stays correct after `assign` / `href =`
-  // (unlike a snapshot). `set_base_url` only updates the host's base URL now.
   var location = {};
-  // DOMStringList has indexed getters, not Array mutation methods. Its backing
-  // strings are private snapshots; retaining one never retains a Document.
   var platformState = globalThis.__agentTimers;
   var globalOrigins = platformState.globalOrigins || (platformState.globalOrigins = new WeakMap());
   globalOrigins.set(globalThis, __environmentOrigin('realm'));
@@ -735,9 +644,6 @@ const PLATFORM_BOOTSTRAP: &str = r#"
       Object.defineProperty(this, 'origin', {configurable:true, enumerable:true, writable:true, value:value});
     }
   });
-  // Secure Contexts: whether the global's origin is potentially trustworthy
-  // (https/wss, or a loopback host over http/ws). An opaque origin is not. The
-  // ancestor condition for nested contexts is not applied here.
   function trustworthyOrigin(origin) {
     var m = /^([a-z][a-z0-9+.-]*):\/\/([^\/:]*|\[[^\]]*\])(?::\d+)?$/.exec(origin);
     if (!m) return false;
@@ -801,7 +707,6 @@ const PLATFORM_BOOTSTRAP: &str = r#"
     stringLists.set(list, data);
     return list;
   }
-  // Exposed to windows and workers; IndexedDB makes its lists here too.
   globalThis.DOMStringList = DOMStringList;
   platformState.makeStringList = makeStringList;
   if (typeof window !== 'undefined') {
@@ -832,11 +737,6 @@ const PLATFORM_BOOTSTRAP: &str = r#"
       });
     })(getOnly[i]);
   }
-  // Assignment, `assign`, `replace` and `reload` all go through HTML's
-  // "navigate": a fragment-only change keeps the document and fires
-  // `hashchange`, and anything else replaces the document, the realm and the
-  // session-history entry. The browsing context, its container element and its
-  // WindowProxy are the same objects on the other side.
   Object.defineProperty(location, 'href', {
     enumerable: true,
     configurable: true,
@@ -845,7 +745,6 @@ const PLATFORM_BOOTSTRAP: &str = r#"
   });
   location.assign = function(url) { __navigate(String(url), 'assign'); };
   location.replace = function(url) { __navigate(String(url), 'replace'); };
-  // A reload is a replace-flavoured navigation to the document's own URL.
   location.reload = function() { __navigate(__locationField('href'), 'reload'); };
   location.toString = function() { return __locationField('href'); };
   globalThis.location = location;
@@ -866,9 +765,6 @@ const PLATFORM_BOOTSTRAP: &str = r#"
   }
   delete globalThis.__documentLastModified;
 
-  // ── localStorage ── an in-memory Storage (one origin per runtime). The methods
-  // sit on a backing object; a Proxy adds the named-property access Storage has
-  // (`localStorage.foo`, `'foo' in localStorage`, `delete`, `Object.keys`).
   var storageApi = {
     getItem: function(k) { return __storageGet(String(k)); },
     setItem: function(k, v) { __storageSet(String(k), String(v)); },
@@ -915,9 +811,6 @@ const PLATFORM_BOOTSTRAP: &str = r#"
     },
   });
 
-  // ── history ── Each entry stores a detached structured-clone record.
-  // Capture the codec here so authored replacements of its global names cannot
-  // change history writes, reads or traversal events.
   var serializeHistoryState = globalThis.__scSerialize;
   var deserializeHistoryState = globalThis.__scDeserialize;
   var pushHistory = __historyPush, replaceHistory = __historyReplace;
@@ -1005,8 +898,6 @@ mod tests {
         }
     }
 
-    /// `location` reflects the document URL (`HostState::base_url`), parsed into
-    /// the WHATWG components.
     fn location_reflects_base_url<E: ScriptEngine>() {
         let mut rt = Runtime::<E>::new().expect("runtime");
         rt.set_base_url("https://example.com:8080/dir/page.html?q=1#frag")
@@ -1041,17 +932,6 @@ mod tests {
         );
     }
 
-    /// `location.assign` / `location.href =` resolve relative to the current URL
-    /// and update what the getters (and `__resolve_url`) read - **once the
-    /// navigation they queue has run**.
-    ///
-    /// HTML's "navigate" is a task, not a synchronous call, so a read taken in
-    /// the same script still sees the URL the document was loaded with. That is
-    /// what a browser does, and since the top-level context now navigates by
-    /// the same route a child does - unload, new realm, new `Document` - it is
-    /// what genet does too. The synchronous URL move this test used to assert
-    /// was an artifact of a top-level navigation that only ever edited the base
-    /// URL of a realm it could not replace.
     fn location_assign_updates_url<E: ScriptEngine>() {
         let mut rt = Runtime::<E>::new().expect("runtime");
         rt.set_base_url("https://example.com/a/b.html")
@@ -1123,8 +1003,6 @@ mod tests {
         );
     }
 
-    /// A request without a document loader or fetch transport cannot replace
-    /// the current document or join session history.
     fn location_assign_without_transport_keeps_document<E: ScriptEngine>() {
         let mut rt = Runtime::<E>::new().expect("runtime");
         rt.set_base_url("https://example.com/a/b.html")
@@ -1143,8 +1021,6 @@ mod tests {
         );
     }
 
-    /// Parsed Text Fragments may drive retained host navigation, but their
-    /// `:~:` suffix is not exposed through document or location URL surfaces.
     fn text_fragment_is_hidden_from_script_urls<E: ScriptEngine>() {
         let mut rt = Runtime::<E>::new().expect("runtime");
         rt.set_base_url("https://example.com/guide#heading:~:text=private%20phrase")
@@ -1172,9 +1048,6 @@ mod tests {
         );
     }
 
-    /// `localStorage` round-trips via the methods and named access, reports
-    /// `length` / `key(n)` in insertion order, and supports `in` / `Object.keys`
-    /// / `removeItem` / `clear`.
     fn local_storage_round_trips<E: ScriptEngine>() {
         let mut rt = Runtime::<E>::new().expect("runtime");
         rt.eval(
@@ -1195,21 +1068,18 @@ mod tests {
         assert_eq!(
             rt.host().borrow().console,
             vec![
-                "1,1,2",      // getItem('a'), .a, .b
-                "2",          // length
-                "a,b,true",   // key(0), key(1), key(2)===null
-                "true",       // getItem('missing')===null
-                "true,false", // 'a' in / 'missing' in
-                "a|b",        // Object.keys (insertion order)
-                "true,1",     // getItem('a')===null after remove, length
-                "0",          // length after clear
+                "1,1,2",
+                "2",
+                "a,b,true",
+                "true",
+                "true,false",
+                "a|b",
+                "true,1",
+                "0",
             ],
         );
     }
 
-    /// With a host `StorageProvider` installed, the `localStorage` sinks route to it
-    /// (the durable host backing) instead of the in-memory default. (Native session
-    /// store 6b.)
     fn local_storage_routes_to_provider<E: ScriptEngine>() {
         use std::cell::RefCell;
         use std::rc::Rc;
@@ -1261,14 +1131,10 @@ mod tests {
         )
         .expect("storage provider script");
         assert_eq!(rt.host().borrow().console, vec!["1,2,b", "true,1"]);
-        // The writes landed in the host-backed store, not the in-memory default.
         assert_eq!(*items.borrow(), vec![("b".to_string(), "2".to_string())]);
         assert!(rt.host().borrow().storage.is_empty());
     }
 
-    /// `history` records state + URL across pushState / replaceState, keeps
-    /// `length` correct (dropping forward entries on a new push), navigates with
-    /// back / forward, and syncs the document URL.
     fn history_navigation<E: ScriptEngine>() {
         let mut rt = Runtime::<E>::new().expect("runtime");
         rt.set_base_url("https://example.com/a").expect("base url");
@@ -1291,13 +1157,13 @@ mod tests {
         assert_eq!(
             rt.host().borrow().console,
             vec![
-                "2,/b,1",          // pushState /b
-                "3,/c,2",          // pushState c (relative)
-                "/b,1",            // back -> entry 1
-                "3,/b,9",          // replaceState (no url) keeps length + url
-                "3,/d",            // pushState /d drops the dropped-forward /c entry
-                "3,/d",            // forward clamps at the last entry
-                "[object Object]", // history.state is the parsed object
+                "2,/b,1",
+                "3,/c,2",
+                "/b,1",
+                "3,/b,9",
+                "3,/d",
+                "3,/d",
+                "[object Object]",
             ],
         );
     }

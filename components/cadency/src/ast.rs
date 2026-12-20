@@ -1,23 +1,12 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The parsed form, and the facts a cascade index reads off it.
-
 use crate::attr::Attribute;
 
-/// What joins a compound to the one on its left.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Combinator {
     Descendant,
     Child,
     NextSibling,
     LaterSibling,
-    /// From a `::slotted()` subject to the slot it is assigned to.
     SlotAssignment,
-    /// From a `::part()` subject to the shadow host exposing it.
     Part,
 }
 
@@ -44,11 +33,9 @@ pub struct Nth<P> {
     pub(crate) kind: NthKind,
     pub(crate) a: i32,
     pub(crate) b: i32,
-    /// `of S`. Empty when absent.
     pub(crate) of: Vec<Selector<P>>,
 }
 
-/// One simple selector.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum GeneratedPseudo {
     Before,
@@ -56,12 +43,9 @@ pub enum GeneratedPseudo {
     FirstLetter,
 }
 
-/// One simple selector.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Simple<P> {
-    /// `*`. Matches everything; kept so an explicit universal is a compound.
     Universal,
-    /// `|E`: the element must be in no namespace.
     NoNamespace,
     LocalName {
         name: Box<str>,
@@ -74,7 +58,6 @@ pub enum Simple<P> {
     Empty,
     Scope,
     Nth(Nth<P>),
-    /// `:only-child` / `:only-of-type`.
     Only {
         of_type: bool,
     },
@@ -88,35 +71,25 @@ pub enum Simple<P> {
     Generated(GeneratedPseudo),
 }
 
-/// How far out of its own tree scope a selector can reach.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Reach {
-    /// Matches only inside the selector's own tree scope.
     Inner,
-    /// `:host` / `:host(...)` in the subject compound.
     Host,
-    /// `::slotted(...)`.
     Slotted,
-    /// `::part(...)`.
     Part,
 }
 
-/// The name a selector's subject compound requires of any element it matches.
-/// Sound as an index key only because every matching element carries it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Key<'a> {
     Id(&'a str),
     Class(&'a str),
-    /// ASCII-lowercased.
     LocalName(&'a str),
     Universal,
 }
 
-/// One complex selector. Compounds are stored subject first.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Selector<P> {
     pub(crate) compounds: Vec<Vec<Simple<P>>>,
-    /// `combinators[i]` joins `compounds[i]` to `compounds[i + 1]`.
     pub(crate) combinators: Vec<Combinator>,
     specificity: u32,
 }
@@ -195,12 +168,10 @@ impl<P> Selector<P> {
         }
     }
 
-    /// Packed `id << 20 | class << 10 | element`, each capped at 10 bits.
     pub fn specificity(&self) -> u32 {
         self.specificity
     }
 
-    /// The subject compound.
     pub fn subject(&self) -> &[Simple<P>] {
         &self.compounds[0]
     }
@@ -225,10 +196,6 @@ impl<P> Selector<P> {
         }
     }
 
-    /// The most selective name the subject compound requires. Arguments of
-    /// `:is()`, `:where()` and `:not()` are not descended into: a key from one
-    /// branch would be unsound for the others. A selector that reaches across
-    /// a tree scope keys as universal, since the boundary picks its subject.
     pub fn subject_key(&self) -> Key<'_> {
         if self.reach() != Reach::Inner {
             return Key::Universal;
@@ -280,14 +247,11 @@ impl<P> Selector<P> {
             })
     }
 
-    /// A change to one element may alter the match of a sibling: a sibling
-    /// combinator anywhere, or an `of S` filter that renumbers siblings.
     pub fn depends_on_siblings(&self) -> bool {
         self.any_combinator(&|c| matches!(c, Combinator::NextSibling | Combinator::LaterSibling))
             || self.any_simple(&|s| matches!(s, Simple::Nth(nth) if !nth.of.is_empty()))
     }
 
-    /// A child-list change may alter the match: `:empty` or a positional form.
     pub fn depends_on_structure(&self) -> bool {
         self.any_simple(&|s| matches!(s, Simple::Empty | Simple::Nth(_) | Simple::Only { .. }))
     }
@@ -303,7 +267,6 @@ impl<P> Selector<P> {
     }
 }
 
-/// A comma-separated selector list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SelectorList<P>(pub(crate) Vec<Selector<P>>);
 

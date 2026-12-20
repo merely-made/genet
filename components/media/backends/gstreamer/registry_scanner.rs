@@ -1,14 +1,7 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::collections::HashSet;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
-// The GStreamer registry holds the metadata of the set of plugins available in the host.
-// This scanner is used to lazily analyze the registry and to provide information about
-// the set of supported mime types and codecs that the backend is able to deal with.
 pub static GSTREAMER_REGISTRY_SCANNER: LazyLock<GStreamerRegistryScanner> =
     LazyLock::new(GStreamerRegistryScanner::new);
 

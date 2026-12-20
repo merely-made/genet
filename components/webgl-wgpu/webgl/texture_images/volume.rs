@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[cfg(test)]
@@ -398,8 +395,6 @@ impl WebGlContext {
                 },
             )?;
             if initialize {
-                // Native zero initialization suffices except where a GL RGB
-                // format uses physical RGBA storage with opaque alpha.
                 for level in 0..immutable_levels.max(1) {
                     let [w, h, layers] = volume_mip_size(kind, size, level);
                     if let Some(plane) = row.zero_pixels(w, h)? {

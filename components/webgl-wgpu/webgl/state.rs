@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use super::*;
 
 impl WebGlContext {
@@ -18,9 +14,6 @@ impl WebGlContext {
         error
     }
 
-    /// `gl.enable(DEPTH_TEST)` / `gl.disable(DEPTH_TEST)`
-    /// equivalent for typed callers. Records `InvalidOperation` when
-    /// enabling the test without an attached depth buffer.
     pub fn set_depth_test_enabled(&mut self, enabled: bool) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
@@ -35,8 +28,6 @@ impl WebGlContext {
         self.depth.enabled = enabled;
     }
 
-    /// `gl.colorMask(r, g, b, a)` — per-channel write enable. Affects both
-    /// subsequent draws and `clear`. Default is all-true.
     pub fn set_color_mask(&mut self, r: bool, g: bool, b: bool, a: bool) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
@@ -45,12 +36,10 @@ impl WebGlContext {
         self.color_mask = [r, g, b, a];
     }
 
-    /// The current `gl.colorMask` state (R, G, B, A).
     pub fn color_mask(&self) -> [bool; 4] {
         self.color_mask
     }
 
-    /// `gl.depthFunc(func)`. Default is `Less`.
     pub fn set_depth_func(&mut self, func: DepthFunc) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
@@ -59,8 +48,6 @@ impl WebGlContext {
         self.depth.compare = func;
     }
 
-    /// `gl.clearDepth(d)` — set the depth value used on the
-    /// next `clear_depth_buffer` call. Clamped to [0, 1].
     pub fn set_clear_depth(&mut self, depth: f32) {
         if self.lost {
             self.record_error(WebGlError::ContextLostWebgl);
@@ -69,7 +56,6 @@ impl WebGlContext {
         self.depth.clear = depth::clamp_depth(depth);
     }
 
-    /// `gl.clear(DEPTH_BUFFER_BIT)` equivalent for the bound draw target.
     pub fn clear_depth_buffer(&mut self) {
         self.clear_depth_to(self.depth.clear);
     }
@@ -154,8 +140,6 @@ impl WebGlContext {
         if self.lost {
             return;
         }
-        // A retained handler must still answer lost-context queries, but
-        // it must not keep the previous object stores or queue upload alive.
         self.lost = true;
         self.pending_error = WebGlError::ContextLostWebgl;
         self.canvas.release_attachments();

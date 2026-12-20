@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::mpsc::Sender;
@@ -74,14 +70,12 @@ impl AudioNodeEngine for MediaElementSourceNode {
         };
         let next_offset = self.playback_offset + samples_to_copy;
         if samples_to_copy == FRAMES_PER_BLOCK.0 as usize {
-            // copy entire chan
             let mut block = Block::empty();
             for chan in 0..chans {
                 block.push_chan(&buffers[chan as usize][self.playback_offset..next_offset]);
             }
             inputs.blocks.push(block)
         } else {
-            // silent fill and copy
             let mut block = Block::default();
             block.repeat(chans);
             block.explicit_repeat();

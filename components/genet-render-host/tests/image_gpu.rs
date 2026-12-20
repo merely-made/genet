@@ -1,13 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! IMG-GPU: decoded document images drawn on the shared RenderCore device
-//! and read back. Opaque, translucent, replacement, removal and child-frame
-//! composition, each against computed expected pixels and a backdrop control.
-//!
-//! Set `GENET_IMG_GPU_EVIDENCE=<dir>` to write each readback as a PNG.
-
 use genet_livery::{Device, LiveryDocument, LiveryPaintList, StyleSet};
 use genet_render_host::{RenderCore, RgbaFrame};
 use genet_scripted_dom::ScriptedDom;
@@ -23,9 +13,7 @@ const MAGENTA: [u8; 4] = [255, 0, 255, 255];
 const YELLOW: [u8; 4] = [255, 255, 0, 255];
 const GREEN: [u8; 4] = [0, 128, 0, 255];
 const TRANSLUCENT: [u8; 4] = [0, 255, 0, 128];
-// src-over of TRANSLUCENT on RED: 255 * (1 - 128/255) = 127, 255 * 128/255 = 128.
 const TRANSLUCENT_OVER_RED: [u8; 4] = [127, 128, 0, 255];
-// Supplier crates whose resolved revisions must agree in the consumer lock.
 const SUPPLIER: [&str; 4] = ["netrender", "netrender_device", "paint_list_api", "paint_list_render"];
 
 fn png(size: u32, color: [u8; 4]) -> Vec<u8> {
@@ -44,7 +32,6 @@ fn document(html: &str, css: &str) -> LiveryDocument<ScriptedDom> {
     )
 }
 
-/// The one revision every supplier crate resolves to in the workspace lock.
 fn consumer_netrender_rev() -> String {
     let lock_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock");
     let lock = std::fs::read_to_string(lock_path).expect("workspace Cargo.lock");
@@ -77,8 +64,6 @@ struct Gate {
 }
 
 impl Gate {
-    /// Translate, rasterize on the shared device, read back. Also witnesses
-    /// that the scene's image blobs are the document's decoded allocations.
     fn draw(&self, surface: u64, list: &LiveryPaintList, case: &str) -> RgbaFrame {
         let scene = paint_list_render::translate_paint_list(list).expect("translate paint list");
         for (key, image) in &scene.image_sources {
@@ -125,7 +110,6 @@ fn pixel(frame: &RgbaFrame, x: u32, y: u32) -> [u8; 4] {
     frame.rgba[i..i + 4].try_into().unwrap()
 }
 
-/// Mismatches are collected so one run reports the whole matrix.
 static MISMATCHES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 fn expect(frame: &RgbaFrame, case: &str, (x, y): (u32, u32), want: [u8; 4], tolerance: u8) {
@@ -157,8 +141,6 @@ fn img_gpu_decoded_images_draw_and_read_back_on_the_shared_device() {
     );
     let gate = Gate { core };
 
-    // Opaque, translucent, replacement and removal share one retained document
-    // and one surface key, so the renderer's retained state is reused.
     const SUBJECT: u64 = 0x494d_472d_4750_5531;
     let mut subject = document(
         "<html><body><div id=backdrop></div><img id=opaque src='opaque.png'>\
@@ -187,7 +169,6 @@ fn img_gpu_decoded_images_draw_and_read_back_on_the_shared_device() {
         .data
         .clone();
 
-    // Replacement: same URL, new pixels and a smaller natural size.
     subject.replace_image_resources([
         ("opaque.png".into(), png(8, MAGENTA)),
         ("translucent.png".into(), png(16, TRANSLUCENT)),
@@ -206,7 +187,6 @@ fn img_gpu_decoded_images_draw_and_read_back_on_the_shared_device() {
     expect(&frame, "replacement old area", (20, 20), WHITE, 0);
     expect(&frame, "replacement keeps translucent", (44, 20), TRANSLUCENT_OVER_RED, 1);
 
-    // Removal: no resource, no stale raster.
     subject.replace_image_resources(std::iter::empty());
     let removed = subject.frame(DIM, DIM).expect("removal frame");
     assert!(removed.images().is_empty());
@@ -214,8 +194,6 @@ fn img_gpu_decoded_images_draw_and_read_back_on_the_shared_device() {
     expect(&frame, "removed opaque", (12, 12), WHITE, 0);
     expect(&frame, "removed translucent", (44, 20), RED, 0);
 
-    // Frame composition: parent and child both own image key 1; the child is
-    // spliced over parent content the way genet-documents composites frames.
     const COMPOSED: u64 = 0x494d_472d_4750_5532;
     let mut parent = document(
         "<html><body><img src='parent.png'><iframe></iframe></body></html>",

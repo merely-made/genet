@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::test_support::make_context;
 use super::*;
 use webgl_api::{Command, ReadDestination, RenderbufferCommand, Reply};
@@ -122,14 +119,14 @@ fn renderbuffer_depth_stencil_initialization_and_scissor_target_physical_rows() 
 
     triangle(&mut context);
     context.scissor(0, 0, 4, 2);
-    context.dispatch(Command::Enable(0x0c11)); // SCISSOR_TEST
+    context.dispatch(Command::Enable(0x0c11));
     context.dispatch(Command::ClearDepth(0.0));
     context.dispatch(Command::ClearStencil(1));
     context.dispatch(Command::StencilMask(1));
     context.dispatch(Command::Clear(0x0100 | 0x0400));
     context.dispatch(Command::Disable(0x0c11));
-    context.dispatch(Command::Enable(0x0b71)); // DEPTH_TEST
-    context.dispatch(Command::Enable(0x0b90)); // STENCIL_TEST
+    context.dispatch(Command::Enable(0x0b71));
+    context.dispatch(Command::Enable(0x0b90));
     context.dispatch(Command::StencilFunc {
         func: 0x0202,
         reference: 0,
@@ -155,7 +152,6 @@ fn renderbuffer_depth_stencil_initialization_and_scissor_target_physical_rows() 
     assert_eq!(physical, expected);
     assert_eq!(context.read_pixels(0, 0, 4, 4).unwrap(), expected);
 
-    // Losing the only color attachment leaves a valid depth/stencil FBO.
     attach(&mut context, COLOR, ObjectId::NULL);
     assert_eq!(
         context.read_pixels_command([0, 0], [1, 1], 0x1908, 0x1401, ReadDestination::Bytes(4)),
@@ -249,8 +245,6 @@ fn renderbuffer_aliases_dimensions_and_lifetime_are_profile_correct() {
     assert_eq!(context.get_error(), WebGlError::InvalidValue);
     storage(&mut context, PACKED, 4, 4);
 
-    // Deletion detaches draw/read bindings, not a different FBO which still
-    // retains the backing image. It also clears the renderbuffer binding.
     context.bind_framebuffer(Some(second));
     attach(&mut context, DEPTH_STENCIL, packed);
     context.dispatch(Command::Delete {

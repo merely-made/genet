@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Host text paint must stay inside the field's CSS paint context.
-
 use std::collections::HashMap;
 
 use genet_livery::{
@@ -70,7 +65,6 @@ fn exercise(css: &str, scrolled: bool) {
         &HashMap::new(),
     );
 
-    // Control: the old host overlay paints after the author overlay.
     let old_overlay = {
         let mut old = list.clone();
         old.push_overlay_rect(
@@ -213,8 +207,6 @@ fn text_slots_survive_frame_and_host_leaf_splices_and_skip_hidden_fields() {
     assert!(color_index(commands, leaf_color) < color_index(commands, SELECTION));
     assert!(color_index(commands, SELECTION) < color_index(commands, CARET));
 
-    // The inverse splice order must also keep earlier text insertions ahead of
-    // subsequent host and frame content.
     let mut inverse = emit_paint_list_with_text_system_scrolled_with_images(
         &dom,
         &styles,

@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::buffer_read::buffer_target;
 use super::*;
 use webgl_api::{Command, ContextRequest, Reply};
@@ -97,7 +94,6 @@ impl WebGlContext {
                     | Command::DrawElements { .. }
                     | Command::DrawElementsInstanced { .. }
             );
-        // Also cover transient driver allocations during encoding and submission.
         let device = self.canvas.device.clone();
         let result = allocation::checked(&device, || self.execute(command)).and_then(|r| r);
         if default_draw && result.is_ok() {
@@ -223,8 +219,6 @@ impl WebGlContext {
             Sampler(command) => self.sampler_command(command)?,
             UniformBlock(command) => self.uniform_block_command(command)?,
             ClearColor(value) => {
-                // Conversion belongs to the attachment, not the state setter:
-                // one clear may target both floating-point and normalized stores.
                 self.clear_color = value;
                 Reply::None
             },

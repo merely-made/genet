@@ -1,4 +1,3 @@
-# upstream files we should not format
 exclude = ["third_party/**", "tests/**"]
 
 [formatting]

@@ -1,12 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! `crypto.subtle`, phase 1 of the Web Crypto plan
-//! (design_docs/2026-10-20_webcrypto_subtle_plan.md): the interface shape,
-//! digest, HMAC, raw and JWK import/export, the error names, and the native
-//! registry's authority over extractability. Each body runs on both backends.
-
 use std::time::{Duration, Instant};
 
 use script_engine_api::ScriptEngine;
@@ -17,8 +8,6 @@ fn read<E: ScriptEngine>(rt: &mut Runtime<E>, expr: &str) -> String {
     rt.value_to_string(&v).expect("stringify")
 }
 
-/// Evaluate a promise-valued `expr`, drain the loop, and read its outcome:
-/// the fulfilled value as a string, or `E:<name>` for a rejection.
 fn settle<E: ScriptEngine>(rt: &mut Runtime<E>, expr: &str) -> String {
     rt.eval(&format!(
         "globalThis.__out = 'pending'; Promise.resolve().then(function(){{ return {expr}; }})\
@@ -50,14 +39,12 @@ fn subtle_shape<E: ScriptEngine>() {
     for (name, length) in [("digest", 2), ("sign", 3), ("verify", 4), ("importKey", 5), ("unwrapKey", 7)] {
         assert_eq!(read(&mut rt, &format!("String(SubtleCrypto.prototype.{name}.length)")), length.to_string());
     }
-    // A method on the wrong receiver rejects rather than throws.
     assert_eq!(settle(&mut rt, "SubtleCrypto.prototype.digest.call({}, 'SHA-1', new Uint8Array(0))"), "E:TypeError");
 }
 
 fn digest_vectors<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(HELPERS).expect("helpers");
-    // FIPS 180-4 examples for the one-block message "abc".
     for (alg, expected) in [
         ("SHA-1", "a9993e364706816aba3e25717850c26c9cd0d89d"),
         ("sha-256", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
@@ -70,7 +57,6 @@ fn digest_vectors<E: ScriptEngine>() {
             "{alg}"
         );
     }
-    // Views over an offset, DataViews and bare buffers all copy the right bytes.
     assert_eq!(
         settle(&mut rt, "crypto.subtle.digest('SHA-1', new DataView(bytes('xabcx').buffer, 1, 3)).then(hex)"),
         "a9993e364706816aba3e25717850c26c9cd0d89d"
@@ -78,14 +64,12 @@ fn digest_vectors<E: ScriptEngine>() {
     assert_eq!(settle(&mut rt, "crypto.subtle.digest('MD5', new Uint8Array(1))"), "E:NotSupportedError");
     assert_eq!(settle(&mut rt, "crypto.subtle.digest({}, new Uint8Array(1))"), "E:TypeError");
     assert_eq!(settle(&mut rt, "crypto.subtle.digest('SHA-1', 'abc')"), "E:TypeError");
-    // Only ASCII case-folds: the Kelvin sign is not a K.
     assert_eq!(settle(&mut rt, "crypto.subtle.digest('S\\u212AA-1', new Uint8Array(1))"), "E:NotSupportedError");
 }
 
 fn hmac_vectors_and_rules<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(HELPERS).expect("helpers");
-    // RFC 4231 test case 2.
     rt.eval(
         "globalThis.keyP = crypto.subtle.importKey('raw', bytes('Jefe'), {name: 'HMAC', hash: 'SHA-256'}, true, ['verify', 'sign', 'sign']);\
          globalThis.msg = bytes('what do ya want for nothing?');",
@@ -108,7 +92,6 @@ fn hmac_vectors_and_rules<E: ScriptEngine>() {
         settle(&mut rt, "keyP.then(function(k){ return crypto.subtle.verify('HMAC', k, sig.slice(0, 16), msg); })"),
         "false"
     );
-    // Raw and JWK export round trips; JWK carries alg, key_ops and ext.
     assert_eq!(settle(&mut rt, "keyP.then(function(k){ return crypto.subtle.exportKey('raw', k); }).then(hex)"), "4a656665");
     assert_eq!(
         settle(&mut rt, "keyP.then(function(k){ return crypto.subtle.exportKey('jwk', k); }).then(function(j){ return [j.kty, j.k, j.alg, j.key_ops.join('+'), j.ext].join(); })"),
@@ -118,7 +101,6 @@ fn hmac_vectors_and_rules<E: ScriptEngine>() {
         settle(&mut rt, "crypto.subtle.importKey('jwk', {kty: 'oct', k: 'SmVmZQ', alg: 'HS256'}, {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']).then(function(k){ return crypto.subtle.sign('HMAC', k, msg); }).then(hex)"),
         tag
     );
-    // The error names the spec assigns.
     for (expr, name) in [
         ("crypto.subtle.importKey('jwk', {kty: 'oct', k: 'SmVmZQ', alg: 'HS512'}, {name: 'HMAC', hash: 'SHA-256'}, false, ['sign'])", "DataError"),
         ("crypto.subtle.importKey('jwk', {kty: 'oct', k: 'Sm*mZQ'}, {name: 'HMAC', hash: 'SHA-256'}, false, ['sign'])", "DataError"),
@@ -139,16 +121,12 @@ fn hmac_vectors_and_rules<E: ScriptEngine>() {
     ] {
         assert_eq!(settle(&mut rt, expr), format!("E:{name}"), "{expr}");
     }
-    // Generated keys take the hash's block size by default and sign.
     assert_eq!(
         settle(&mut rt, "crypto.subtle.generateKey({name: 'HMAC', hash: 'SHA-512'}, true, ['sign']).then(function(k){ return crypto.subtle.exportKey('raw', k).then(function(raw){ return k.algorithm.length + ':' + raw.byteLength; }); })"),
         "1024:128"
     );
 }
 
-/// Page script can reach neither the native sinks nor the brand records:
-/// both are captured by the bootstrap and removed from the global. (The
-/// registry's own refusal to export or misuse a key is tested in subtle.rs.)
 fn subtle_internals_are_private<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     assert_eq!(
@@ -183,8 +161,6 @@ const WEB_CRYPTO_MEMBERS: &str = "[typeof crypto.subtle, 'subtle' in crypto, typ
 const PRESENT: &str = "object,true,function,true";
 const ABSENT: &str = "undefined,false,undefined,false";
 
-/// Web Crypto's `[SecureContext]` members exist only in a secure context: the
-/// document URL decides, the host may override, and `getRandomValues` stays.
 fn secure_context_gates_web_crypto<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     assert_eq!(read(&mut rt, WEB_CRYPTO_MEMBERS), PRESENT, "no URL yet: secure by default");
@@ -202,7 +178,6 @@ fn secure_context_gates_web_crypto<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "typeof __subtleExposure"), "undefined", "the host hook is private");
 }
 
-/// A nested document needs a secure parent; `about:blank` inherits its creator.
 fn frames_inherit_secure_context<E: ScriptEngine>() {
     for (page, expected) in [("https://parent.test/", PRESENT), ("http://parent.test/", ABSENT)] {
         let mut rt = Runtime::<E>::new().expect("runtime");
@@ -226,7 +201,6 @@ impl ScriptResourceLoader for Scripts {
     }
 }
 
-/// A worker inherits its owner's context, not its script URL's.
 fn workers_inherit_secure_context<E: ScriptEngine>() {
     for (secure, expected) in [(true, PRESENT), (false, ABSENT)] {
         let mut rt = Runtime::<E>::new().expect("runtime");

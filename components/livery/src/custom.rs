@@ -1,58 +1,28 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Custom properties (harvest H1): `--name` declarations, `var()`
-//! substitution with fallbacks, and cycle-scoped invalidation.
-//!
-//! The resolution shapes follow the fork's `custom_properties.rs` at rev
-//! `b157d92526` (on-demand resolution with an explicit visiting stack,
-//! cycle members poisoned individually, substitution size guard), reshaped
-//! onto livery's string token layer. Custom property names are
-//! case-sensitive and stored with their `--` prefix.
-
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The computed custom-property map of one element, inherited wholesale by
-/// its children. Values are fully substituted token strings.
 pub type CustomProperties = BTreeMap<String, String>;
 
-/// One `--name: value` declaration as authored.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CustomDeclaration {
-    /// Full case-sensitive name, including the `--` prefix.
     pub name: String,
     pub value: CustomDeclaredValue,
     pub important: bool,
 }
 
-/// A custom property's declared value, including the CSS-wide keywords.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CustomDeclaredValue {
     Value(String),
-    /// `initial`: the guaranteed-invalid value (the name is absent).
     Initial,
     Inherit,
-    /// Custom properties inherit, so `unset` behaves as `inherit`.
     Unset,
 }
 
-/// Substitution failed: an unresolvable `var()` without a usable fallback,
-/// or a runaway expansion. The referencing declaration is invalid at
-/// computed-value time.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SubstitutionError;
 
-/// The fork's guard against exponential `var()` expansion, sized down for
-/// livery's lanes.
 const SUBSTITUTION_BUDGET: usize = 65_536;
 const REFERENCE_DEPTH_LIMIT: usize = 128;
 
-/// True when `value` contains a `var(` function outside quotes, at any
-/// nesting depth. The declaration must then defer parsing until
-/// computed-value time.
 pub fn contains_var(value: &str) -> bool {
     let bytes = value.as_bytes();
     let mut quote: Option<u8> = None;
@@ -94,9 +64,6 @@ fn is_var_open(bytes: &[u8]) -> bool {
     bytes.len() >= 4 && bytes[..3].eq_ignore_ascii_case(b"var") && bytes[3] == b'('
 }
 
-/// Substitute every `var()` reference in `raw` against a fully resolved
-/// map. Fallbacks substitute recursively; an unresolvable reference with
-/// no fallback fails the whole value.
 pub fn substitute(raw: &str, map: &CustomProperties) -> Result<String, SubstitutionError> {
     let mut budget = SUBSTITUTION_BUDGET;
     substitute_with(raw, &mut |name| map.get(name).cloned(), &mut budget)
@@ -166,7 +133,6 @@ fn substitute_with(
     Ok(out)
 }
 
-/// Find the `)` matching the `(` at byte offset `open`, quote-aware.
 fn matching_paren(input: &str, open: usize) -> Option<usize> {
     let bytes = input.as_bytes();
     debug_assert_eq!(bytes[open], b'(');
@@ -199,8 +165,6 @@ fn matching_paren(input: &str, open: usize) -> Option<usize> {
     None
 }
 
-/// Split `var()` arguments at the first top-level comma: `--name` vs the
-/// fallback (which keeps any further commas).
 fn split_var_arguments(arguments: &str) -> (&str, Option<&str>) {
     let bytes = arguments.as_bytes();
     let mut depth = 0_u32;
@@ -230,9 +194,6 @@ fn split_var_arguments(arguments: &str) -> (&str, Option<&str>) {
     (arguments, None)
 }
 
-/// Resolve one element's custom-property map: the parent map (inheritance)
-/// updated by this element's winning declarations, with `var()` references
-/// among them substituted on demand and cycles invalidated member-wise.
 pub fn resolve_custom_map(
     parent: Option<&CustomProperties>,
     winners: impl IntoIterator<Item = (String, CustomDeclaredValue)>,
@@ -291,9 +252,6 @@ fn resolve_name(name: &str, state: &mut ResolutionState) -> Option<String> {
         return None;
     }
     if let Some(position) = state.visiting.iter().position(|active| active == name) {
-        // A reference cycle. Exactly the members of the cycle become
-        // invalid; earlier entries on the stack may still recover
-        // through fallbacks.
         let (invalid, visiting) = (&mut state.invalid, &state.visiting);
         for member in &visiting[position..] {
             invalid.insert(member.clone());

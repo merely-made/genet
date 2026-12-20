@@ -1,23 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Host-neutral scripted document/runtime tier.
-//!
-//! A JS script, handed a **reflector** (a value carrying a `NodeId`), can mutate
-//! the corresponding `genet-scripted-dom` node through a native callback: the
-//! callback recovers the `NodeId` from the reflector and calls [`LayoutDomMut`].
-//! This closes the JS→DOM half of the live-scripting loop. Livery observes the
-//! runtime-owned mutation stream through its retained CSSOM session.
-//!
-//! Built on the engine-neutral `script-engine-api` contract (`NativeFn` +
-//! `CallCx` + host data), implemented by `script-engine-nova`. The host DOM
-//! reaches the callback through Nova host-defined data, not a `thread_local`. See
-//! `design_docs/archive_docs/2026-12-07/2026-05-26_pluggable_engines_testharness_plan.md`.
-//!
-//! Nova is available on 64-bit targets, including wasm64. Hosts can pair the same
-//! document/runtime surface with Boa on wasm32.
-
 #![cfg_attr(target_arch = "wasm32", allow(unused_crate_dependencies))]
 
 use genet_scripted_dom::{NodeId, ScriptedDom};
@@ -39,12 +19,8 @@ pub use livery::{LiveryCssom, ScriptedClick};
 pub use resource_bridge::{ScriptResourceBridge, ScriptWake, ScriptWakeEvent};
 pub use script_runtime_api::{ValidationMessageCatalog, ValidationMessageKind};
 
-/// Byte-loading seam supplied by a shell or worker host. Networking and filesystem
-/// policy stay above the scripted document owner. This is the shared host contract;
-/// the scripted lane no longer carries its own duplicate fetch trait.
 pub use genet_host_api::ResourceFetcher;
 
-/// Structural defaults shared by every host of [`ScriptedDocument`].
 pub const STRUCTURAL_SHEET: &[&str] = &[
     "html, body, div, p, h1, h2, h3, h4, h5, h6, ul, ol, li, dl, dt, dd, \
      section, article, header, footer, nav, main, aside, figure, figcaption, \
@@ -53,19 +29,6 @@ pub const STRUCTURAL_SHEET: &[&str] = &[
     "body { padding: 8px; }",
 ];
 
-/// Resolve a URL or local path against `base`, without treating a Windows drive
-/// as a URL scheme.
-///
-/// When `base` is a real URL this is the URL standard's relative resolution,
-/// through [`url::Url::join`], which is the only thing that answers `./dep.js`,
-/// `../dep.js`, the empty string, `#frag` and `?q=1` correctly. It used to be
-/// plain prefix concatenation, so a module's `import './dep.js'` resolved to
-/// `http://x/./dep.js` and never matched the resource route's key — the bug the
-/// module tests in `document.rs` had recorded as their reason for being ignored.
-///
-/// A scheme-less base (a bare relative path, a Windows path) is not a URL and
-/// cannot go through `Url`, so it keeps the prefix form, extended with the same
-/// five relative cases and RFC 3986 dot-segment removal.
 pub fn resolve_href(base: &str, href: &str) -> String {
     if is_windows_drive(href) || href.starts_with('\\') || has_scheme(href) {
         return href.to_string();
@@ -78,17 +41,11 @@ pub fn resolve_href(base: &str, href: &str) -> String {
     resolve_pathlike(base, href)
 }
 
-/// `C:\...` / `c:/...`: a one-letter "scheme" is a drive letter, not a scheme.
 fn is_windows_drive(s: &str) -> bool {
     let bytes = s.as_bytes();
     bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
 
-/// The URL standard's relative cases over a base that is not a URL: an empty
-/// reference is the base minus its fragment, a fragment-only or query-only
-/// reference replaces that component, an absolute path replaces the whole path,
-/// and anything else joins at the base's last separator with `.` and `..`
-/// removed.
 fn resolve_pathlike(base: &str, href: &str) -> String {
     let base_no_frag = base.split('#').next().unwrap_or("");
     if href.is_empty() {
@@ -114,8 +71,6 @@ fn resolve_pathlike(base: &str, href: &str) -> String {
     format!("{}{href_rest}", remove_dot_segments(&joined))
 }
 
-/// RFC 3986 "remove dot segments", over the `/` separator only: a Windows path
-/// has no `.`/`..` convention a browser href would use.
 fn remove_dot_segments(path: &str) -> String {
     if !path.contains("./") && !path.ends_with('.') {
         return path.to_string();
@@ -149,43 +104,18 @@ fn has_scheme(url: &str) -> bool {
     }
 }
 
-/// The reflector-pin table (G1 reflector liveness) now lives next to the
-/// collector it feeds, in `genet-scripted-dom` as [`Pins`] (keyed on `NodeId`).
-/// Re-exported here as `ReflectorPins` — the *host's* word for it — so callers
-/// and the engine-coupled helpers below keep a stable name. The host `pin`s a
-/// node while script can reach it and `retire`s the ids the engine reports dead;
-/// [`collect_dom`] then treats the pinned set as extra mark roots.
 pub use genet_scripted_dom::Pins as ReflectorPins;
 
-/// Pump the engine's microtasks, then retire into `pins` any reflectors it
-/// reported dead. The host calls this at task boundaries (the
-/// [`pump_microtasks`](ScriptEngine::pump_microtasks) cadence). On a fallback
-/// backend the drain is empty, so this is pump + a no-op retire (epoch-pin
-/// mode); on a death-reporting backend it unpins the freshly collected nodes,
-/// the signal G3's collector acts on. The engine reports deaths as
-/// [`ReflectorData`] (`u64`); each *is* a `NodeId`'s raw value (the bridge packs
-/// `id.raw()`), so they map back through `NodeId::from_raw`. Returns the number
-/// of nodes unpinned.
 pub fn pump_and_retire<E: ScriptEngine>(engine: &mut E, pins: &mut ReflectorPins) -> usize {
     engine.pump_microtasks();
     let dead = engine.drain_dead_reflectors();
     pins.retire_dead(dead.into_iter().map(|data| NodeId::from_raw(data)))
 }
 
-/// Run a mark-sweep collection over `dom`, treating the currently-pinned ids as
-/// extra roots (G3). The pin set keeps any orphaned subtree a live reflector can
-/// still reach; everything else detached is reaped. Returns the number of nodes
-/// pruned.
 pub fn collect_dom(dom: &mut ScriptedDom, pins: &ReflectorPins) -> usize {
     dom.collect(pins.iter())
 }
 
-/// The full scripted-tier GC tick: pump microtasks, retire the reflectors the
-/// engine reported dead (unpinning their nodes), then collect — so a node that
-/// JS just dropped its last reference to is reaped in the same step. This is the
-/// post-unpin cadence; the host also calls [`collect_dom`] at the
-/// `drain_mutations` boundary and on an idle tick. Returns
-/// `(reflectors_unpinned, nodes_collected)`.
 pub fn pump_retire_collect<E: ScriptEngine>(
     engine: &mut E,
     pins: &mut ReflectorPins,
@@ -206,12 +136,8 @@ mod native {
     use script_engine_api::{CallCx, NativeFn, ScriptEngine, ScriptEngineLive};
     use script_engine_nova::NovaEngine;
 
-    /// The host DOM stashed in engine host data, recovered inside the callback.
     type HostDom = RefCell<ScriptedDom>;
 
-    /// `setText(node, text)` — recover the `NodeId` off the reflector argument, read
-    /// the text, and set it on the host DOM. Host state arrives through host-defined
-    /// data (`CallCx::host_data`), not a `thread_local`.
     struct SetText;
 
     impl NativeFn<NovaEngine> for SetText {
@@ -234,8 +160,6 @@ mod native {
         }
     }
 
-    /// Run `source` against an engine wired so JS can mutate `dom` through the `node`
-    /// reflector (which reflects `reflect`).
     pub fn run_script(dom: Rc<RefCell<ScriptedDom>>, reflect: NodeId, source: &str) {
         let mut engine = NovaEngine::new().expect("NovaEngine");
         engine.set_host_data(dom);
@@ -269,11 +193,10 @@ mod native {
                 ));
                 d.append_child(root, div);
                 let mut drained = Vec::new();
-                d.drain_mutations(&mut drained); // clear the append
+                d.drain_mutations(&mut drained);
                 div
             };
 
-            // JS reaches the host DOM node via its reflector and mutates it.
             run_script(dom.clone(), div, "setText(node, 'hello from JS')");
 
             let mut d = dom.borrow_mut();
@@ -292,8 +215,6 @@ mod native {
 mod pin_tests {
     use super::*;
 
-    // The pure pin-set unit tests live with the type in genet-scripted-dom; this
-    // guards the host helper `collect_dom` that feeds the pins into `collect`.
     #[test]
     fn collect_dom_uses_pins_as_roots() {
         use layout_dom_api::{LayoutDom, LayoutDomMut, LocalName, Namespace, QualName};
@@ -303,15 +224,13 @@ mod pin_tests {
         let root = dom.document();
         let orphan = dom.create_element(qual("o"));
         dom.append_child(root, orphan);
-        dom.remove_child(orphan); // detach it from the document
+        dom.remove_child(orphan);
 
-        // A live reflector pins the orphan: collect_dom spares it.
         let mut pins = ReflectorPins::new();
         pins.pin(orphan);
         assert_eq!(collect_dom(&mut dom, &pins), 0);
         assert!(dom.is_live(orphan));
 
-        // JS drops the reflector → unpin → the orphan is reaped.
         pins.unpin(orphan);
         assert_eq!(collect_dom(&mut dom, &pins), 1);
         assert!(!dom.is_live(orphan));
@@ -324,39 +243,24 @@ mod drain_tests {
     use script_engine_api::ScriptEngineLive;
     use script_engine_nova::NovaEngine;
 
-    /// Only *canonical* reflectors (minted through `reflector_for` and weakly
-    /// cached) are death-tracked by `drain_dead_reflectors`. A one-off
-    /// `make_reflector` value is not in the canonical cache, so the drain never
-    /// reports it and `pump_and_retire` leaves its pin intact until teardown.
-    /// (The real canonical-reflector reclamation is exercised end-to-end in
-    /// each backend crate's `reflector_for_reports_death_after_gc` — Nova, Boa,
-    /// and piccolo all report deaths now; this guards the host pin-table seam.)
     #[test]
     fn non_canonical_reflector_pin_survives_until_teardown() {
         let mut engine = NovaEngine::new().unwrap();
         let mut pins = ReflectorPins::new();
 
-        // Mint a non-canonical reflector for node 0x42 and pin it.
         let reflector = engine.make_reflector(0x42).unwrap();
         pins.pin(NodeId::from_raw(0x42));
-        // Drop the only host handle to the reflector.
         drop(reflector);
 
-        // Pump + drain: 0x42 is not in the canonical cache, so the drain reports
-        // no death and the pin survives.
         let unpinned = pump_and_retire(&mut engine, &mut pins);
         assert_eq!(unpinned, 0);
         assert!(pins.is_pinned(NodeId::from_raw(0x42)));
 
-        // Teardown clears it.
         pins.clear();
         assert!(pins.is_empty());
     }
 }
 
-/// [`resolve_href`], one case per relative form the URL standard defines.
-/// Every one of these is a specifier a module `import` can carry, and the
-/// prefix-concatenation version answered four of them wrongly.
 #[cfg(test)]
 mod href_tests {
     use super::resolve_href;
@@ -371,7 +275,6 @@ mod href_tests {
             resolve_href("http://x/a/b/main.js", "./dep.js"),
             "http://x/a/b/dep.js"
         );
-        // Directory-relative `.` on a scheme-less base takes the same route.
         assert_eq!(resolve_href("a/b/main.js", "./dep.js"), "a/b/dep.js");
     }
 
@@ -385,7 +288,6 @@ mod href_tests {
             resolve_href("http://x/a/b/main.js", "../../dep.js"),
             "http://x/dep.js"
         );
-        // Past the root the URL standard clamps rather than escaping the host.
         assert_eq!(
             resolve_href("http://x/a/main.js", "../../../dep.js"),
             "http://x/dep.js"
@@ -426,15 +328,11 @@ mod href_tests {
 
     #[test]
     fn absolute_and_opaque_references_are_unchanged_relative_forms() {
-        // An absolute path against a URL base gains the base's origin, which is
-        // what the resource route is keyed by.
         assert_eq!(
             resolve_href("http://x/a/main.js", "/dep.js"),
             "http://x/dep.js"
         );
-        // Against a scheme-less base there is no origin to gain.
         assert_eq!(resolve_href("a/b/main.js", "/dep.js"), "/dep.js");
-        // A specifier with its own scheme wins outright.
         assert_eq!(
             resolve_href("http://x/main.js", "https://y/dep.js"),
             "https://y/dep.js"
@@ -451,8 +349,6 @@ mod href_tests {
             resolve_href("docs/a.html", "C:\\pages\\root.html"),
             "C:\\pages\\root.html"
         );
-        // As a base it must not be handed to `Url`, which would read `c:` as an
-        // opaque scheme and produce nonsense.
         assert_eq!(
             resolve_href("C:\\pages\\index.html", "dep.js"),
             "C:\\pages\\dep.js"

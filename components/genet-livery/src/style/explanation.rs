@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use livery::cascade::{CascadeExplanation, DeclarationOccurrence, explain_cascade};
 
 use super::*;
@@ -64,9 +58,6 @@ impl<Id> ExplanationProbe<Id> {
     }
 }
 
-/// Resolve one node's cascade explanation using the normal style pass. Pass
-/// the completed layout's container snapshots to include container rules.
-/// No explanation storage or additional matching is used in ordinary frames.
 pub fn explain_element_cascade<D>(
     dom: &D,
     style_set: &StyleSet,

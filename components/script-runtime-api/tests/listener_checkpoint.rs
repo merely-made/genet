@@ -1,12 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! HTML "clean up after running script": a listener of an event dispatched
-//! from a task returns to an empty JavaScript stack, so microtasks run before
-//! the next listener. A dispatch from script keeps them for its caller's
-//! checkpoint.
-
 use layout_dom_api::LayoutDom;
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{NoScriptLoader, Runtime};
@@ -58,8 +49,6 @@ fn script_dispatch_keeps_microtasks_for_its_caller<E: ScriptEngine>() {
     );
 }
 
-/// A dispatch a listener starts runs from script, inside the task's dispatch:
-/// its listeners get no checkpoint, the outer listener's return does.
 fn nested_dispatch_waits_for_the_outer_listener<E: ScriptEngine>() {
     let (mut rt, document) = runtime::<E>();
     rt.eval(
@@ -82,8 +71,6 @@ fn nested_dispatch_waits_for_the_outer_listener<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "log.join(',')"), "inner,outer,inner-micro,next");
 }
 
-/// "Report the exception" follows the callback's cleanup, so the microtask a
-/// throwing listener queued runs before `error` fires.
 fn listener_exception_is_reported_after_the_checkpoint<E: ScriptEngine>() {
     let (mut rt, document) = runtime::<E>();
     rt.eval(
@@ -102,8 +89,6 @@ fn listener_exception_is_reported_after_the_checkpoint<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "log.join(',')"), "micro,error:boom,next");
 }
 
-/// From script, the report still comes before the next listener, and the
-/// microtask waits for the caller.
 fn script_dispatch_reports_before_the_next_listener<E: ScriptEngine>() {
     let (mut rt, _) = runtime::<E>();
     rt.eval(
@@ -123,8 +108,6 @@ fn script_dispatch_reports_before_the_next_listener<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "log.join(',')"), "error:boom,next,micro");
 }
 
-/// A MutationObserver record a listener caused is delivered at that
-/// listener's checkpoint, before the next listener.
 fn mutation_records_deliver_between_listeners<E: ScriptEngine>() {
     let (mut rt, document) = runtime::<E>();
     rt.eval(
@@ -141,8 +124,6 @@ fn mutation_records_deliver_between_listeners<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "log.join(',')"), "a,observed,b");
 }
 
-/// Flags a listener's microtask sets reach the dispatch: stop-immediate skips
-/// the next listener and a cancel reaches the host.
 fn microtask_flags_reach_the_dispatch<E: ScriptEngine>() {
     let (mut rt, document) = runtime::<E>();
     rt.eval(
@@ -161,8 +142,6 @@ fn microtask_flags_reach_the_dispatch<E: ScriptEngine>() {
     assert!(!proceed, "a cancel from the listener's microtask reaches the host");
 }
 
-/// The passive flag holds through the listener's cleanup, so its microtask
-/// cannot cancel the event.
 fn passive_listener_microtask_cannot_cancel<E: ScriptEngine>() {
     let (mut rt, document) = runtime::<E>();
     rt.eval(
@@ -179,7 +158,6 @@ fn passive_listener_microtask_cannot_cancel<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "log.join(',')"), "false");
 }
 
-/// A message is delivered by a task: each listener gets its checkpoint.
 fn message_delivery_checkpoints_after_each_listener<E: ScriptEngine>() {
     let (mut rt, _) = runtime::<E>();
     rt.eval(
@@ -201,8 +179,6 @@ fn message_delivery_checkpoints_after_each_listener<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "log.join(',')"), "a,a-micro,b,b-micro");
 }
 
-/// The delivering transaction spans the dispatch, while a transaction
-/// created by a listener lasts through just that listener's checkpoint.
 fn indexeddb_request_listener_cleanup<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.set_base_url("https://example.test/").unwrap();
@@ -246,8 +222,6 @@ fn indexeddb_request_listener_cleanup<E: ScriptEngine>() {
     );
 }
 
-/// Cancellation during callback cleanup reaches the bubbling event and
-/// prevents the default action (aborting the delivering transaction).
 fn indexeddb_error_listener_can_cancel_in_microtask<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.set_base_url("https://example.test/").unwrap();
@@ -281,7 +255,6 @@ fn indexeddb_error_listener_can_cancel_in_microtask<E: ScriptEngine>() {
     );
 }
 
-/// A timer callback is script: a dispatch it makes keeps its microtasks.
 fn timer_dispatch_keeps_microtasks_for_the_timer<E: ScriptEngine>() {
     let (mut rt, _) = runtime::<E>();
     rt.eval(LISTENERS).expect("listeners");

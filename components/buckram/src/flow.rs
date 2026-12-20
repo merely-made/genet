@@ -1,17 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! CSS logical axes and their physical mappings.
-//!
-//! The side table follows CSS Writing Modes Level 4 section 6.4:
-//! <https://drafts.csswg.org/css-writing-modes-4/#logical-to-physical>.
-
 pub use css_flow::{Direction, LogicalAxis, PhysicalSide, WritingMode};
 
-/// The flow-relative axes for one CSS box.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct FlowAxes {
     pub writing_mode: WritingMode,
@@ -79,8 +67,6 @@ impl FlowAxes {
         }
     }
 
-    /// Convert a physical rectangle in one containing block into logical
-    /// coordinates for this writing mode.
     pub fn logical_rect(
         self,
         physical: PhysicalRect,
@@ -110,7 +96,6 @@ impl FlowAxes {
         }
     }
 
-    /// Derive a physical rectangle at a consumer edge from logical geometry.
     pub fn physical_rect(
         self,
         logical: LogicalRect,
@@ -152,11 +137,6 @@ impl FlowAxes {
         }
     }
 
-    /// Convert a logical translation in this flow into a physical translation.
-    ///
-    /// Unlike a rectangle conversion, an offset has no size or containing
-    /// block. The sign comes entirely from the physical sides that serve as
-    /// this flow's logical starts.
     pub const fn physical_offset(self, logical: LogicalOffset) -> PhysicalOffset {
         let inline = match self.inline_start() {
             PhysicalSide::Top => PhysicalOffset {
@@ -200,7 +180,6 @@ impl FlowAxes {
         }
     }
 
-    /// Express a physical translation in this flow's logical axes.
     pub const fn logical_offset(self, physical: PhysicalOffset) -> LogicalOffset {
         let inline = match self.inline_start() {
             PhysicalSide::Top => physical.y,
@@ -224,7 +203,6 @@ pub struct PhysicalSize {
     pub height: f32,
 }
 
-/// A physical translation applied to fragment geometry at an integration edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PhysicalOffset {
     pub x: f32,
@@ -323,7 +301,6 @@ pub struct LogicalSize {
     pub block: f32,
 }
 
-/// A translation in the inline and block directions of one flow.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LogicalOffset {
     pub inline: f32,
@@ -338,7 +315,6 @@ pub struct PhysicalRect {
     pub height: f32,
 }
 
-/// Geometry in a fragment's inline and block axes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LogicalRect {
     pub inline_start: f32,
@@ -348,7 +324,6 @@ pub struct LogicalRect {
 }
 
 impl LogicalRect {
-    /// Compatibility with the current horizontal physical layout lane.
     pub fn from_horizontal_physical(rect: PhysicalRect) -> Self {
         Self {
             inline_start: rect.x,

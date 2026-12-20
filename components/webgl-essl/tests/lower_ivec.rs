@@ -1,15 +1,5 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Integer vector types `ivec2` / `ivec3` / `ivec4` and the
-//! arithmetic, swizzle, constructor, and §8.6 relational
-//! built-ins that apply to them.
-
 use webgl_essl::compile;
 use webgl_essl::validate::ShaderStage;
-
-// ---------- declarations + constructors -----------------------------
 
 #[test]
 fn ivec3_local_with_literal_init_lowers() {
@@ -37,8 +27,6 @@ void main() {
     let result = compile(src, ShaderStage::Fragment).expect("compile");
     assert!(result.wgsl.contains("vec2<i32>"));
 }
-
-// ---------- arithmetic ----------------------------------------------
 
 #[test]
 fn ivec3_add_lowers() {
@@ -98,8 +86,6 @@ void main() {
     assert!(r.wgsl.contains("vec4"));
 }
 
-// ---------- swizzle returns int / ivec ------------------------------
-
 #[test]
 fn ivec3_dot_x_returns_int_lowers() {
     let src = r#"
@@ -114,8 +100,6 @@ void main() {
     let r = compile(src, ShaderStage::Fragment).expect("compile");
     assert!(r.wgsl.contains("vec4"));
 }
-
-// ---------- §8.6 lessThan on ivec ---------------------------------
 
 #[test]
 fn less_than_of_ivec3_returns_bvec_lowers() {
@@ -153,8 +137,6 @@ void main() {
     let r = compile(src, ShaderStage::Fragment).expect("compile");
     assert!(r.wgsl.contains("if"));
 }
-
-// ---------- unary -ivec --------------------------------------------
 
 #[test]
 fn unary_neg_ivec_lowers() {

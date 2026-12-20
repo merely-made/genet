@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::any::Any;
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -126,7 +122,6 @@ impl GStreamerMediaStream {
         Self::create_video_from(videotestsrc)
     }
 
-    /// Attaches encoding adapters to the stream, returning the source element when successful.
     pub fn encoded(&mut self) -> Result<gstreamer::Element, BoolError> {
         let pipeline = self
             .pipeline

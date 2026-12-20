@@ -1,13 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::fs;
 use std::process::Command;
 
 use serde_json::{Value, json};
 
-/// Exercises discovery, both polarities, GPU capture, result export and the
-/// conformance join on the same small set of documents.
 #[test]
 #[ignore = "requires a GPU adapter for Livery reftests"]
 fn authored_references_determine_cli_and_report_counts() {

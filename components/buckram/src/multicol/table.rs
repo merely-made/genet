@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Row boundaries are measured in the original K4d grid. Only repeated
-//! header/footer groups consume extra space in the enclosing block flow.
-
 use crate::LogicalRect;
 use crate::{TableFragment, TableFragmentRole, TableTrackGroupKind};
 
@@ -16,9 +10,6 @@ pub struct TableSlice {
 }
 
 impl TableSlice {
-    /// Reconstruct a piece using the retained grid chain, keeping paint and
-    /// structural fragments on the same row coordinates. The source table
-    /// itself never acquires duplicate tracks.
     pub fn from_grid(
         parts: &[TableFragment],
         previous_height: f32,
@@ -52,8 +43,6 @@ impl TableSlice {
         }
     }
 
-    /// A repeated group stays complete. A rowspan or column track crossing
-    /// a boundary contributes only the intersection in this fragmentainer.
     pub fn project(self, mut rect: LogicalRect) -> Option<LogicalRect> {
         let start = rect.block_start;
         let end = start + rect.block_size;
@@ -82,8 +71,6 @@ impl TableSlice {
         Some(rect)
     }
 
-    /// Collapsed border strokes straddle their winning track edge, so use
-    /// the centerline to choose a band rather than clipping the stroke.
     pub fn border(self, mut rect: LogicalRect, horizontal: bool) -> Option<LogicalRect> {
         if !horizontal {
             return self.project(rect);
@@ -140,8 +127,6 @@ impl TableRows {
         })
     }
 
-    /// Keep whole rows wherever a legal row break fits. If a header and a
-    /// footer consume the whole track there is no resumable body.
     pub(crate) fn layout(&mut self, limit: Option<f32>, start: f32) -> f32 {
         self.ends.clear();
         let Some(limit) = limit.filter(|v| *v > self.header + self.footer) else {

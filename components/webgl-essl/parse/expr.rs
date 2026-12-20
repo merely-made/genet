@@ -1,17 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Expressions: Pratt-driven climbing-precedence loop, primary atoms
-//! (literals, identifiers, parenthesized expressions, constructor calls),
-//! and the binding-power tables that govern operator precedence.
-//!
-//! Technique borrowed from chumsky's `pratt` module and matklad's
-//! "Simple but Powerful Pratt Parsing"
-//! (<https://matklad.github.io/2020/04/13/simple-but-powerful-pratt-parsing.html>).
-//! Higher binding power = tighter binding. Left-associative pairs have
-//! `r_bp > l_bp`; right-associative have `r_bp < l_bp`.
-
 use crate::ast::{
     ArithmeticStep, AssignOp, BinOp, Expr, MAX_EXPR_DEPTH, MAX_EXPR_NODES, TypeKind, UnaryOp,
 };
@@ -45,7 +31,7 @@ impl Parser {
             let next = self.expr_bp(0)?;
             span = span.merge(next.span());
             usage = usage.combine(next.usage);
-            usage.nodes += 1; // Account for the comma even in the flat tree.
+            usage.nodes += 1;
             if usage.nodes > MAX_EXPR_NODES {
                 return Err(expression_limit(span, "node count", MAX_EXPR_NODES));
             }
@@ -73,7 +59,6 @@ impl Parser {
     }
 
     fn expr_inner(&mut self, min_bp: u8) -> Result<ParsedExpr, Error> {
-        // Prefix or primary.
         let mut lhs = if let Some(TokenKind::Punct(p)) = self.peek_kind() {
             if let Some(r_bp) = prefix_bp(*p) {
                 let op_punct = *p;
@@ -97,7 +82,6 @@ impl Parser {
             self.primary_expr()?
         };
 
-        // Postfix + infix + ternary loop.
         loop {
             let p = match self.peek_kind() {
                 Some(TokenKind::Punct(p)) => *p,
@@ -113,11 +97,6 @@ impl Parser {
                 continue;
             }
             if p == Punct::Question {
-                // Ternary `cond ? then : else_`. Binding power 3 sits
-                // between assign (2) and log-or (3 too, but checked
-                // after this arm). Right-associative: both branches
-                // accept assignment via `expr_bp(0)`, so a nested
-                // ternary in `else_` is grabbed via that recursion.
                 let l_bp = TERNARY_BP;
                 if l_bp < min_bp {
                     break;
@@ -163,8 +142,6 @@ impl Parser {
             Punct::LParen => {
                 let (args, args_usage) = self.call_args()?;
                 let rparen = self.expect_punct(Punct::RParen, "`)`")?;
-                // Callable shape is `ident(args)`; non-ident bases reach
-                // here as `<computed>` so the validator rejects them.
                 let callee_name = match &lhs.node {
                     Expr::Ident { name, .. } => match self.scoped_name(name) {
                         Some(ScopedName::Structure(index)) => {
@@ -300,13 +277,8 @@ impl Parser {
                     TokenKind::Ident(s) => s,
                     _ => unreachable!(),
                 };
-                // Postfix `(` / `.` / `[` / `++` / `--` are handled by
-                // [`Self::apply_postfix`] via the Pratt loop.
                 Ok(ParsedExpr::leaf(Expr::Ident { name, span }))
             },
-            // Constructor: `<type-keyword>(args)`. Type keywords cannot
-            // stand alone as expressions, so primary eats the whole call
-            // shape directly.
             Some(TokenKind::Keyword(k)) if TypeKind::from_keyword(*k).is_some() => {
                 let callee_span = self.peek_span();
                 let kw = *k;
@@ -382,16 +354,6 @@ impl Parser {
     }
 }
 
-// ---------- binding-power tables --------------------------------------
-//
-// Numbers gapped by 2. Renumbered for ESSL 3.00's full precedence
-// table: shift / relational / equality / bitwise AND / bitwise XOR /
-// bitwise OR all need slots between additive and the logical
-// operators.
-
-/// Binding power for the ternary `?:` operator. Sits between
-/// assignment (l_bp = 2) and logical OR (l_bp = 5), checked as a
-/// special case in the Pratt loop because ternary is mixfix.
 const TERNARY_BP: u8 = 3;
 
 fn infix_bp(p: Punct) -> Option<(u8, u8)> {

@@ -1,14 +1,9 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::path::PathBuf;
 
 use super::*;
 use crate::IdbService;
 use crate::json::Json;
 
-/// A fresh file under the temp dir, removed when dropped.
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -54,7 +49,6 @@ fn first_event(reply: &Json) -> &Json {
 const RECORD: &str = r#"{"r":["r",0],"h":[{"t":"O","p":[["id",["d",7]]]}]}"#;
 const KEY_7: &str = r#""\u0010À\u001c\u0000\u0000\u0000\u0000\u0000\u0000""#;
 
-/// Create a database with one record in `key`, committed; returns nothing.
 fn create_with_record(service: &IdbService, key: &str, name: &str) {
     let agent = service.attach();
     let reply = call(service, agent, key, &format!(r#"{{"op":"open","name":"{name}","version":1,"req":1}}"#));
@@ -71,8 +65,6 @@ fn create_with_record(service: &IdbService, key: &str, name: &str) {
     service.detach(agent);
 }
 
-/// Open `name` in `key` and count the records of store 1, or the version
-/// event if the database was new.
 fn reopen(service: &IdbService, key: &str, name: &str) -> (String, u64) {
     let agent = service.attach();
     let reply = call(service, agent, key, &format!(r#"{{"op":"open","name":"{name}","req":1}}"#));
@@ -101,7 +93,6 @@ fn reopen(service: &IdbService, key: &str, name: &str) -> (String, u64) {
 fn committed_data_survives_a_restart_and_stays_in_its_storage_key() {
     let scratch = Scratch::new("restart");
     create_with_record(&scratch.service(), "https://a.test", "db");
-    // A new service over the same file is a restarted browser.
     let service = scratch.service();
     assert_eq!(reopen(&service, "https://a.test", "db"), ("opened".into(), 1));
     let agent = service.attach();
@@ -113,7 +104,6 @@ fn committed_data_survives_a_restart_and_stays_in_its_storage_key() {
             ("version", Json::Number(1.0)),
         ])]))
     );
-    // Another storage key sees no database of that name.
     let other = call(&service, agent, "https://b.test", r#"{"op":"databases"}"#);
     assert_eq!(other.get("ok"), Some(&Json::Array(Vec::new())));
     let (kind, _) = reopen(&service, "https://b.test", "db");

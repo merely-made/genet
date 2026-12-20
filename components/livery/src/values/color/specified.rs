@@ -1,22 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The specified-value form of a color.
-//!
-//! CSSOM's `getPropertyValue()` returns the *specified* value, and CSS keeps
-//! more of the authored shape there than the computed value does: named
-//! keywords stay keywords, and `color-mix()` and relative colors serialize as
-//! themselves rather than as their resolved color
-//! (<https://github.com/w3c/csswg-drafts/issues/7302>). Livery's [`Color`] is
-//! the computed form and resolves eagerly, which is correct for the cascade
-//! and paint but wrong for `e.style` reads; this type is the retained layer
-//! in between.
-//!
-//! Validation is the resolving parser's job: a string only becomes a
-//! `SpecifiedColor` if [`Color`] accepts it, so this module never widens the
-//! grammar. It only remembers what the resolver forgets.
-
 use std::{fmt, str::FromStr};
 
 use cssparser::{Parser, Token};
@@ -25,14 +6,9 @@ use super::layers::BlendMode;
 use super::{Color, ColorSpace, parse};
 use crate::values::{ParseError, format_number};
 
-/// A color as CSSOM's specified level serializes it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SpecifiedColor {
-    /// A bare keyword: a named color, `transparent`, `currentcolor`, or a
-    /// system color. Keywords round-trip at the specified level.
     Keyword(String),
-    /// Everything that resolves at parse time and serializes resolved:
-    /// hex and the absolute color functions.
     Absolute(Color),
     Relative(RelativeForm),
     Mix(MixForm),
@@ -41,43 +17,33 @@ pub enum SpecifiedColor {
     Layers(LayersForm),
 }
 
-/// A retained `rgb(from ...)`-family value.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RelativeForm {
-    /// Canonical function name (`rgba` has already become `rgb`).
     function: String,
-    /// The `color()` color-space ident, authored spelling, lowercased.
     space: Option<String>,
     origin: Box<SpecifiedColor>,
     channels: [String; 3],
     alpha: Option<String>,
 }
 
-/// A retained `color-mix()` value.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MixForm {
-    /// The interpolation-space ident, authored spelling, lowercased.
     space: String,
-    /// The hue method when it is not the `shorter` default, which serializes
-    /// to nothing.
     hue: Option<String>,
     operands: Vec<MixOperand>,
 }
 
-/// A retained `alpha()` value.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlphaForm {
     origin: Box<SpecifiedColor>,
     alpha: Option<String>,
 }
 
-/// A retained `contrast-color()` value.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContrastForm {
     origin: Box<SpecifiedColor>,
 }
 
-/// A retained `color-layers()` value.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayersForm {
     blend_mode: BlendMode,
@@ -93,27 +59,19 @@ struct MixOperand {
 #[derive(Clone, Debug, PartialEq)]
 enum Percentage {
     Number(f32),
-    /// A retained math expression; its complement cannot be computed, so it
-    /// serializes alone.
     Math(String),
 }
 
 type Failure = cssparser::ParseError<()>;
 
-/// Undo the f32 noise of scaling a tokenizer unit value by 100: an authored
-/// `30%` arrives as 0.30000001 and must not serialize as `30.000002%`. Four
-/// decimals keeps every percentage an author can meaningfully write.
 fn percent_value(unit_value: f32) -> f32 {
     ((f64::from(unit_value) * 100.0 * 10_000.0).round() / 10_000.0) as f32
 }
 
 impl SpecifiedColor {
-    /// The resolved computed-form color, when one exists at parse time.
     pub fn resolved(&self) -> Option<Color> {
         match self {
             Self::Absolute(color) => Some(*color),
-            // Keywords and retained functions re-resolve through the
-            // computed parser; a keyword always succeeds.
             _ => self.to_string().parse::<Color>().ok(),
         }
     }
@@ -128,8 +86,6 @@ impl FromStr for SpecifiedColor {
         match capture(&mut parser) {
             Ok(Some(captured)) if parser.expect_exhausted().is_ok() => Ok(captured),
             _ => {
-                // Anything without a retained form is still validated by the
-                // resolving parser and serializes resolved.
                 let resolved = input.parse::<Color>()?;
                 if !input.contains('(') && !input.starts_with('#') {
                     Ok(Self::Keyword(input.to_ascii_lowercase()))
@@ -141,8 +97,6 @@ impl FromStr for SpecifiedColor {
     }
 }
 
-/// Shallow structural capture. Returns `Ok(None)` for shapes with no retained
-/// form; the caller falls back to the resolved color.
 fn capture<'i>(input: &mut Parser<'i>) -> Result<Option<SpecifiedColor>, Failure> {
     let name = match input.next()?.clone() {
         Token::Function(name) => name.to_string().to_ascii_lowercase(),
@@ -168,7 +122,6 @@ fn capture_relative<'i>(
         .try_parse(|i| i.expect_ident_matching("from"))
         .is_err()
     {
-        // Not a relative color: an absolute function, no retained form.
         while input.next().is_ok() {}
         return Ok(None);
     }
@@ -204,12 +157,6 @@ fn capture_relative<'i>(
     Ok(Some(SpecifiedColor::Relative(form)))
 }
 
-/// Validate the relative channels against a resolvable stand-in origin.
-///
-/// The origin's value does not change the grammar. Replacing it with red lets
-/// the computed parser reject bad channel names and dimensions while the
-/// specified form still retains a valid unresolved origin such as
-/// `currentcolor`.
 fn validate_relative(form: &RelativeForm) -> Result<(), Failure> {
     let mut candidate = format!("{}(from red", form.function);
     if let Some(space) = &form.space {
@@ -323,10 +270,6 @@ fn capture_alpha<'i>(input: &mut Parser<'i>) -> Result<SpecifiedColor, Failure> 
     Ok(SpecifiedColor::Alpha(form))
 }
 
-/// CSS math serialization places a constant before `alpha` for commutative
-/// binary addition and multiplication. The retained math program does not
-/// carry symbolic channel keywords yet, so canonicalize this bounded shape
-/// before preserving all other valid expressions verbatim.
 fn canonicalize_alpha_component(source: String) -> String {
     let lower = source.to_ascii_lowercase();
     let Some(body) = lower
@@ -411,8 +354,6 @@ fn capture_percentage<'i>(input: &mut Parser<'i>) -> Result<Percentage, Failure>
             }
             Ok(Percentage::Number(value))
         },
-        // Only the math functions may stand in for a percentage; anything
-        // else here is the operand's color (`hsl(...)` must not be eaten).
         Token::Function(name) if parse::is_math_function(&name) => {
             input.parse_nested_block(|inner| {
                 while inner.next().is_ok() {}
@@ -429,8 +370,6 @@ fn capture_percentage<'i>(input: &mut Parser<'i>) -> Result<Percentage, Failure>
     }
 }
 
-/// One color argument, advanced by the resolving parser (which validates it)
-/// and captured as its source slice, then recursively given a specified form.
 fn capture_origin<'i>(input: &mut Parser<'i>) -> Result<SpecifiedColor, Failure> {
     let position = input.position();
     let start = input.state();
@@ -446,8 +385,6 @@ fn capture_origin<'i>(input: &mut Parser<'i>) -> Result<SpecifiedColor, Failure>
         .map_err(|_| cssparser::ParseError::custom(()))
 }
 
-/// One channel value, canonicalized token-by-token: idents lowercase, numbers
-/// and percentages through the shared formatter, math functions kept whole.
 fn capture_component<'i>(input: &mut Parser<'i>) -> Result<String, Failure> {
     let position = input.position();
     match input.next()?.clone() {
@@ -531,10 +468,6 @@ impl fmt::Display for MixForm {
 }
 
 impl MixForm {
-    /// CSS Color 5 §11.1 keeps authored percentages, fills omitted numeric
-    /// percentages, and omits every percentage only when all effective
-    /// percentages are exactly `100% / N`. A math percentage makes omitted
-    /// percentages unknown.
     fn serialized_percentages(&self) -> Vec<Option<String>> {
         let has_math = self
             .operands

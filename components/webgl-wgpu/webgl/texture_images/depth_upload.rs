@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl WebGlContext {
@@ -63,9 +60,6 @@ impl WebGlContext {
         let depth = upload.pipeline(device, format, UploadPass::Depth);
         let depth_group = upload.bind(device, &staging, region.offset, 0)?;
         let stencil = if format.has_stencil_aspect() {
-            // Native APIs do not permit arbitrary packed buffer-to-depth
-            // transfers. Clear this rectangle's stencil, then replace its
-            // individual bits according to real uploaded stencil values.
             std::iter::once(0)
                 .chain((0..8).map(|index| 1 << index))
                 .map(|reference| {

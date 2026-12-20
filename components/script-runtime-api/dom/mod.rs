@@ -1,54 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The `document` / `Node` construction surface — the live-DOM rung of the host
-//! layer (`pluggable_engines_testharness_plan` step 2).
-//!
-//! Same shape as the rest of the host surface: native sinks (here, mutators of the
-//! [`ScriptedDom`] in host state) plus a JS bootstrap that assembles the ergonomic
-//! `document` object and wraps node handles. The JS→DOM bridge is the **reflector**
-//! — a JS-opaque value carrying a `NodeId` (proven by `genet-scripted`'s `setText`,
-//! generalized here and made engine-neutral). Incoming nodes are recovered with
-//! `CallCx::reflector_data`; outgoing nodes (`createElement`, `getElementById`) are
-//! returned via `CallCx::reflector_for`, which mints **canonical** reflectors (one
-//! per node), so the JS wrapper cache keyed on them gives identity
-//! (`getElementById('x') === getElementById('x')`).
-//!
-//! Construction/mutation half: `createElement`, `createTextNode`, `appendChild`,
-//! `setAttribute`, `textContent` (setter), `getElementById`. Read half
-//! (`getAttribute`, `tagName`, `textContent` getter, `getElementsByTagName`,
-//! `parentNode`), via `CallCx::make_string` / `make_null`. Generic over the
-//! backend; tested on Boa + Nova like the rest of the host surface.
-//!
-//! Dispatch is prototype-based with an `Element` / `Text` / `Document` split over
-//! `Node` (`instanceof`, `nodeType`); nodes are `EventTarget`s with real tree
-//! propagation (capture → target → bubble over `parentNode`, `stopPropagation`).
-//! A source document can be cloned in ([`clone_into`] /
-//! [`crate::Runtime::load_dom`]), with `document.body` / `documentElement` /
-//! `head` over it. The `Element` surface: `getAttribute` / `setAttribute` /
-//! `hasAttribute` / `removeAttribute` / `toggleAttribute`, `id` / `className`
-//! reflection, `classList`, and `querySelector` / `querySelectorAll` / `matches`
-//! (via [`crate::selector`]). Node traversal: `childNodes` / `firstChild` /
-//! siblings / element-filtered views, `nodeName` / `nodeValue`, the mutators
-//! `removeChild` / `insertBefore` / `replaceChild` (throwing `NotFoundError`), and
-//! the `ChildNode` mixin. Namespaces: `localName` / `namespaceURI` / `prefix`,
-//! namespace-gated `tagName`, `createElementNS`. A **reflected IDL attribute**
-//! layer on `Element.prototype` (DOMString / boolean / approximate-enumerated /
-//! long kinds, table-driven) and `TreeWalker` / `NodeIterator` / `NodeFilter`.
-//! `Comment` / `DocumentFragment` node types (`createComment` /
-//! `createDocumentFragment`, nodeType 8 / 11), `cloneNode` (shallow + deep), and
-//! **live** `HTMLCollection`s — `getElementsByTagName` / `getElementsByTagNameNS` / `getElementsByClassName` /
-//! `children` are Proxy-backed and re-walked per access, so they reflect later
-//! mutations — plus `DOMTokenList` (`classList` / `relList`), `dataset`, and
-//! `NodeList` (`childNodes`). The reflected-attribute table carries `tokenlist`
-//! (`t`, e.g. `relList`) and `url` (`u`, e.g. `href` / `src`, resolved against the
-//! document base URL) kinds alongside DOMString / boolean / enumerated / long.
-//! Verified by `dom_fragment_clone`, `dom_collections_works`,
-//! `dom_tokenlist_dataset_works`, `dom_url_reflection_works`. Positive double
-//! reflection is supported for `progress.max`. See
-//! `design_docs/archive_docs/2026-12-07/2026-05-26_pluggable_engines_testharness_plan.md`.
-
 use crate::OwnerResolvedCx as _;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -63,7 +12,6 @@ use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 use crate::HostState;
 mod form_controls;
 
-/// The XHTML namespace — HTML elements live here; `tagName` upper-cases only in it.
 trait DomKeyCx: CallCx {
     fn key_from_value(&mut self, value: &Self::Value) -> Result<String, Self::Error> {
         Ok(genet_scripted_dom::fragment_strings::units_key(
@@ -78,7 +26,6 @@ impl<T: CallCx> DomKeyCx for T {}
 
 pub(crate) const XHTML_NS: &str = "http://www.w3.org/1999/xhtml";
 
-/// A node's qualified name (`prefix:local`, or just `local`), case preserved.
 fn qualified_of(name: &QualName) -> String {
     match name.prefix.as_ref() {
         Some(p) => format!("{}:{}", p.as_str(), name.local.as_str()),
@@ -86,19 +33,12 @@ fn qualified_of(name: &QualName) -> String {
     }
 }
 
-/// Clone `src`'s tree (elements with attributes + text) under `dst_parent` in the
-/// scripted DOM, recursively. Backs [`crate::Runtime::load_dom`] and
-/// `DOMParser.parseFromString`: a parsed document (any [`LayoutDom`]) becomes a
-/// live document scripts query. Every node kind survives — comments, processing
-/// instructions, CDATA sections and the doctype included, so `document.doctype`
-/// and a `MutationObserver` on a parsed comment have something to name.
 pub(crate) fn clone_into<D: LayoutDom>(
     src: &D,
     src_node: D::NodeId,
     dst: &mut ScriptedDom,
     dst_parent: NodeId,
 ) {
-    // A document's mode travels with its tree.
     if src.kind(src_node) == NodeKind::Document && dst.kind(dst_parent) == NodeKind::Document {
         dst.set_quirks_mode(dst_parent, src.quirks_mode());
     }
@@ -120,17 +60,10 @@ pub(crate) fn clone_into<D: LayoutDom>(
                 if let Some(state) = src.option_selected_state(child) {
                     dst.set_option_selected_state(el, state);
                 }
-                // A `<template>`'s contents are not its children: the copier has
-                // to ask for the fragment, or the scripted tier would show an
-                // empty `template.content` for a parsed template.
                 if let Some(contents) = src.template_contents(child) {
                     let dst_contents = dst.ensure_template_contents(el);
                     clone_into(src, contents, dst, dst_contents);
                 }
-                // Nor is a shadow root. The static tier's declarative post-parse
-                // pass has already run, so what arrives here is a real shadow
-                // root; carrying it over is what makes a scripted page and a
-                // script-free page agree on the flat tree.
                 if let Some(root) = src.shadow_root(child) {
                     let init = src.shadow_init(child).unwrap_or_default();
                     let dst_root = dst.attach_shadow_unchecked(el, init, true);
@@ -171,14 +104,11 @@ pub(crate) fn clone_into<D: LayoutDom>(
     }
 }
 
-/// First element child of `node` (e.g. `<html>` under the document).
 fn first_element_child(dom: &ScriptedDom, node: NodeId) -> Option<NodeId> {
     dom.dom_children(node)
         .find(|&c| matches!(dom.kind(c), NodeKind::Element))
 }
 
-/// Install the `document`/`Node` surface: native sinks, then the JS bootstrap that
-/// builds `document` and the node wrappers over them.
 pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
@@ -344,7 +274,6 @@ impl<E: ScriptEngine> NativeFn<E> for MakeNodeListLengthGetter {
     }
 }
 
-/// An HTML-namespaced element name matching the retained Livery cascade key.
 fn html_qual(local: &str) -> QualName {
     QualName::new(
         None,
@@ -353,13 +282,10 @@ fn html_qual(local: &str) -> QualName {
     )
 }
 
-/// A null-namespace attribute name (the common case: `id`, `class`, …).
 fn attr_qual(local: &str) -> QualName {
     QualName::new(None, Namespace::from(""), LocalName::from(local))
 }
 
-/// A namespaced attribute name from a namespace and a qualified name, splitting
-/// `prefix:local` the way `createElementNS` does. An empty namespace is null.
 fn ns_attr_qual(ns: &str, qname: &str) -> QualName {
     let (prefix, local) = match qname.split_once(':') {
         Some((p, l)) => (Some(Prefix::from(p)), l),
@@ -368,11 +294,6 @@ fn ns_attr_qual(ns: &str, qname: &str) -> QualName {
     QualName::new(prefix, Namespace::from(ns), LocalName::from(local))
 }
 
-/// Run `f` against the host's [`ScriptedDom`], recovered from the engine host-data
-/// slot (a `RefCell<HostState>`). `None` if no host state is set.
-/// Run `f` over the whole host state. `with_dom` is the common case; this is
-/// for a native that must touch the arena *and* something beside it (the
-/// already-started flag, say).
 fn with_host_state<E: ScriptEngine, R>(
     cx: &mut E::CallCx<'_>,
     f: impl FnOnce(&mut HostState) -> R,
@@ -392,20 +313,9 @@ fn with_dom<E: ScriptEngine, R>(
     with_host_state::<E, R>(cx, |host| f(&mut host.dom))
 }
 
-/// The host's computed-style seam for `getComputedStyle`. Mirrors
-/// [`FetchHandler`](crate::FetchHandler): the runtime never links a layout
-/// engine, so a host that has one (e.g. pelt's `ScriptedDocument` over
-/// `IncrementalLayout`) implements this to serialize a node's **computed** value
-/// for a CSS longhand. `node` is the reflector's raw id; `property` is a longhand
-/// name. `None` (unstyled / unsupported / no handler) surfaces to script as `""`.
-/// Install with [`Runtime::set_computed_style_handler`](crate::Runtime::set_computed_style_handler).
 pub trait ComputedStyleHandler {
     fn computed_value(&self, node: u64, property: &str) -> Option<String>;
 
-    /// Resolve a value inside a nested browsing context. `context` identifies
-    /// the embedding element whose laid-out content box establishes the child
-    /// viewport. Handlers without nested-document support retain the ordinary
-    /// behavior.
     fn computed_value_in_context(
         &self,
         _context: u64,
@@ -416,39 +326,26 @@ pub trait ComputedStyleHandler {
     }
 }
 
-/// Result of asking the selected CSS engine to normalize one inline specified
-/// value. `PassThrough` is essential at this shared boundary: a bounded engine
-/// cannot declare unfamiliar but valid full-web syntax invalid.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum InlineStyleValueResult {
     PassThrough,
     Invalid,
     Canonical(String),
-    /// A recognized value whose custom-property substitution must remain
-    /// deferred. It is supported, but cannot yet be expanded into longhands.
     SupportedDeferred,
-    /// A canonical shorthand expansion in the CSS engine's longhand order.
     Expanded(Vec<(String, String)>),
 }
 
-/// The selected CSS engine's specified-value seam for `element.style`.
 pub trait InlineStyleHandler {
     fn canonicalize(&self, property: &str, value: &str) -> InlineStyleValueResult;
 
-    /// Ordered longhands for a recognized shorthand. The runtime uses this
-    /// metadata for generic declaration-map replacement and removal.
     fn shorthand_components(&self, _property: &str) -> Vec<String> {
         Vec::new()
     }
 
-    /// Supported shorthand names, in a stable serialization order.  This lets
-    /// the shared declaration surface serialize complete component sets without
-    /// knowing any engine-specific shorthand names.
     fn shorthands(&self) -> Vec<String> {
         Vec::new()
     }
 
-    /// Reconstruct a shorthand from its complete current longhand set.
     fn reconstruct_shorthand(
         &self,
         _property: &str,
@@ -466,11 +363,6 @@ fn host_inline_style<E: ScriptEngine>(
     handler
 }
 
-/// Inline-style record protocol: rows are separated by raw LF, fields by raw
-/// TAB, and every field escapes backslash, LF, CR, TAB as \\, \n, \r, \t.
-/// Empty record means zero rows. A decoder must reject a malformed escape or
-/// unexpected field count before applying any row. The status record returned
-/// by `__inlineStyleValue` has an unescaped kind line and one escaped payload.
 fn escape_inline_style_field(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
@@ -536,9 +428,6 @@ fn decode_inline_style_rows(record: &str, width: usize) -> Option<Vec<Vec<String
         .collect()
 }
 
-/// `__inlineStyleDeclarations(text)` -> ordered name/value/priority rows parsed
-/// as a whole by Livery's CSS declaration grammar. `priority` is exactly
-/// `important` or empty; unsupported property values remain authored text.
 struct InlineStyleDeclarations;
 impl<E: ScriptEngine> NativeFn<E> for InlineStyleDeclarations {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -561,8 +450,6 @@ impl<E: ScriptEngine> NativeFn<E> for InlineStyleDeclarations {
     }
 }
 
-/// `__inlineStyleValue(property, value)` -> an escaped line record consumed by
-/// the JS CSSStyleDeclaration.
 struct InlineStyleValue;
 impl<E: ScriptEngine> NativeFn<E> for InlineStyleValue {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -592,8 +479,6 @@ impl<E: ScriptEngine> NativeFn<E> for InlineStyleValue {
     }
 }
 
-/// `__inlineStyleShorthandComponents(property)` -> escaped newline-separated
-/// ordered longhand names, or the empty string for an unknown shorthand.
 struct InlineStyleShorthandComponents;
 impl<E: ScriptEngine> NativeFn<E> for InlineStyleShorthandComponents {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -611,8 +496,6 @@ impl<E: ScriptEngine> NativeFn<E> for InlineStyleShorthandComponents {
     }
 }
 
-/// `__inlineStyleShorthands()` -> escaped newline-separated shorthand names in
-/// the CSS engine's stable serialization order.
 struct InlineStyleShorthands;
 impl<E: ScriptEngine> NativeFn<E> for InlineStyleShorthands {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -628,9 +511,6 @@ impl<E: ScriptEngine> NativeFn<E> for InlineStyleShorthands {
     }
 }
 
-/// `__inlineStyleShorthandValue(property, components)` -> the reconstructed
-/// shorthand, or the empty string. Components use the escaped `name\tvalue`
-/// line record used by shorthand expansion.
 struct InlineStyleShorthandValue;
 impl<E: ScriptEngine> NativeFn<E> for InlineStyleShorthandValue {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -653,9 +533,6 @@ impl<E: ScriptEngine> NativeFn<E> for InlineStyleShorthandValue {
     }
 }
 
-/// `__supportsStyleValue(property, value)` -> a textual boolean. Native call
-/// contexts expose strings but not a boolean constructor, so the bootstrap
-/// performs the final conversion.
 struct SupportsStyleValue;
 impl<E: ScriptEngine> NativeFn<E> for SupportsStyleValue {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -676,8 +553,6 @@ impl<E: ScriptEngine> NativeFn<E> for SupportsStyleValue {
     }
 }
 
-/// Clone the computed-style handler out of host state (so it is not borrowed
-/// while invoked).
 fn host_computed_style<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
 ) -> Option<Rc<dyn ComputedStyleHandler>> {
@@ -686,8 +561,6 @@ fn host_computed_style<E: ScriptEngine>(
     handler
 }
 
-/// `__computedStyleValue(nodeRef, property)` -> the host's serialized computed
-/// value for the longhand, or `null` when there is no value / no handler.
 struct ComputedStyleValue;
 impl<E: ScriptEngine> NativeFn<E> for ComputedStyleValue {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -706,8 +579,6 @@ impl<E: ScriptEngine> NativeFn<E> for ComputedStyleValue {
     }
 }
 
-/// `__computedStyleValueInContext(contextRef, nodeRef, property)` is the
-/// nested-browsing-context counterpart of [`ComputedStyleValue`].
 struct ComputedStyleValueInContext;
 impl<E: ScriptEngine> NativeFn<E> for ComputedStyleValueInContext {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -730,16 +601,12 @@ impl<E: ScriptEngine> NativeFn<E> for ComputedStyleValueInContext {
     }
 }
 
-/// A stylesheet mutation failure translated into its CSSOM exception class.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StyleSheetMutationError {
     IndexSize,
     Syntax(String),
 }
 
-/// CSSOM metadata for a leading `@import` rule supplied by the selected style
-/// engine. The runtime retains only this browser-facing projection; resource
-/// discovery and child loading remain engine-neutral.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StyleSheetImportRule {
     pub href: String,
@@ -747,16 +614,12 @@ pub struct StyleSheetImportRule {
     pub child_sheet_key: Option<String>,
 }
 
-/// The parent import rule for an imported CSSOM stylesheet.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StyleSheetImportOwner {
     pub parent_sheet_key: String,
     pub import_index: usize,
 }
 
-/// Every CSS rule kind the selected style engine can project today. The names
-/// deliberately stay engine-neutral; the JavaScript bootstrap maps them onto
-/// the browser-facing constructors.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StyleSheetRuleKind {
     Style,
@@ -768,9 +631,6 @@ pub enum StyleSheetRuleKind {
     Keyframe,
 }
 
-/// A read-only CSS rule object supplied by the selected style engine. Rule
-/// mutations remain rooted at `CSSStyleSheet` until nested-group mutation owns
-/// a parser and resource-graph transaction of its own.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StyleSheetRule {
     pub kind: StyleSheetRuleKind,
@@ -783,9 +643,6 @@ pub struct StyleSheetRule {
     pub child_count: usize,
 }
 
-/// The host's retained author-stylesheet seam. The runtime owns the JS CSSOM
-/// wrappers, while the selected CSS engine owns rule parsing, mutation, and
-/// generation tracking behind this object-safe contract.
 pub trait StyleSheetHandler {
     fn sheet_count(&self) -> usize;
     fn rule_count(&self, sheet: usize) -> Option<usize>;
@@ -797,19 +654,14 @@ pub trait StyleSheetHandler {
     ) -> Result<usize, StyleSheetMutationError>;
     fn delete_rule(&self, sheet: usize, index: usize) -> Result<(), StyleSheetMutationError>;
 
-    /// Stable opaque identity for a document-list sheet. The default preserves
-    /// the earlier positional contract for fixed sheet lists; live hosts
-    /// override it with the owning DOM element's identity.
     fn sheet_key(&self, sheet: usize) -> Option<String> {
         (sheet < self.sheet_count()).then(|| sheet.to_string())
     }
 
-    /// Look up a CSSOM sheet through its stable key.
     fn rule_count_by_key(&self, key: &str) -> Option<usize> {
         key.parse().ok().and_then(|sheet| self.rule_count(sheet))
     }
 
-    /// Mutate a CSSOM sheet through its stable key.
     fn insert_rule_by_key(
         &self,
         key: &str,
@@ -822,7 +674,6 @@ pub trait StyleSheetHandler {
             })
     }
 
-    /// Remove a CSSOM rule through its stable sheet key.
     fn delete_rule_by_key(&self, key: &str, index: usize) -> Result<(), StyleSheetMutationError> {
         key.parse()
             .map_or(Err(StyleSheetMutationError::IndexSize), |sheet| {
@@ -830,25 +681,18 @@ pub trait StyleSheetHandler {
             })
     }
 
-    /// The direct `<style>` / `<link>` owner for a document-list sheet.
-    /// `None` is correct for host-supplied anonymous sheets and stale wrappers.
     fn owner_node_by_key(&self, _key: &str) -> Option<u64> {
         None
     }
 
-    /// A leading import rule in this sheet's CSSOM rule list.
     fn import_rule_by_key(&self, _key: &str, _index: usize) -> Option<StyleSheetImportRule> {
         None
     }
 
-    /// The import rule which owns an imported child sheet.
     fn import_owner_by_key(&self, _key: &str) -> Option<StyleSheetImportOwner> {
         None
     }
 
-    /// Look up one root-to-child rule path. The compatibility default still
-    /// exposes a leading import for older hosts that only implemented the
-    /// R5c import callback; full engines override it for every supported rule.
     fn rule_by_key(&self, key: &str, path: &[usize]) -> Option<StyleSheetRule> {
         let [index] = path else {
             return None;
@@ -875,7 +719,6 @@ pub trait StyleSheetHandler {
     }
 }
 
-/// Clone the stylesheet handler out of host state before invoking it.
 fn host_stylesheets<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<Rc<dyn StyleSheetHandler>> {
     let data = cx.host_data()?;
     let cell = data.downcast_ref::<RefCell<HostState>>()?;
@@ -920,7 +763,6 @@ fn mutation_record(result: Result<usize, StyleSheetMutationError>) -> String {
     }
 }
 
-/// `__styleSheetCount()` -> retained author-sheet count.
 struct StyleSheetCount;
 impl<E: ScriptEngine> NativeFn<E> for StyleSheetCount {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -929,7 +771,6 @@ impl<E: ScriptEngine> NativeFn<E> for StyleSheetCount {
     }
 }
 
-/// `__styleSheetKey(index)` -> stable key for the live list slot, or `-1`.
 struct StyleSheetKey;
 impl<E: ScriptEngine> NativeFn<E> for StyleSheetKey {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -940,8 +781,6 @@ impl<E: ScriptEngine> NativeFn<E> for StyleSheetKey {
     }
 }
 
-/// `__styleSheetRuleCount(sheet, path)` -> the list length at `path`, or `-1`
-/// for a stale sheet/rule wrapper. An empty path addresses the sheet root.
 struct StyleSheetRuleCount;
 impl<E: ScriptEngine> NativeFn<E> for StyleSheetRuleCount {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -971,8 +810,6 @@ fn rule_kind_name(kind: StyleSheetRuleKind) -> &'static str {
     }
 }
 
-/// `__styleSheetRuleKind(sheet, path)` -> one engine-neutral kind name, or
-/// `null` for an invalid/stale rule path.
 struct StyleSheetRuleKindNative;
 impl<E: ScriptEngine> NativeFn<E> for StyleSheetRuleKindNative {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1053,8 +890,6 @@ impl<E: ScriptEngine> NativeFn<E> for StyleSheetRuleChildCount {
     }
 }
 
-/// `__styleSheetOwnerNode(key)` -> the owner element's canonical reflector, or
-/// `null` for anonymous / stale sheets.
 struct StyleSheetOwnerNode;
 impl<E: ScriptEngine> NativeFn<E> for StyleSheetOwnerNode {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1073,8 +908,6 @@ fn import_rule_arg<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<StyleSheet
     host_stylesheets::<E>(cx)?.import_rule_by_key(&key, index)
 }
 
-/// `__styleSheetImportHref(parent, index)` -> the authored import URL, or
-/// `null` when that CSSOM rule is not an import.
 struct StyleSheetImportHref;
 impl<E: ScriptEngine> NativeFn<E> for StyleSheetImportHref {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1085,8 +918,6 @@ impl<E: ScriptEngine> NativeFn<E> for StyleSheetImportHref {
     }
 }
 
-/// `__styleSheetImportMedia(parent, index)` -> the import media text, or
-/// `null` when that CSSOM rule is not an import.
 struct StyleSheetImportMedia;
 impl<E: ScriptEngine> NativeFn<E> for StyleSheetImportMedia {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1097,8 +928,6 @@ impl<E: ScriptEngine> NativeFn<E> for StyleSheetImportMedia {
     }
 }
 
-/// `__styleSheetImportChildKey(parent, index)` -> the imported child sheet key,
-/// or `null` when the rule has no loaded child.
 struct StyleSheetImportChildKey;
 impl<E: ScriptEngine> NativeFn<E> for StyleSheetImportChildKey {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1109,8 +938,6 @@ impl<E: ScriptEngine> NativeFn<E> for StyleSheetImportChildKey {
     }
 }
 
-/// `__styleSheetOwnerImportParentKey(child)` -> the parent sheet key for an
-/// imported child, or `null` for direct and stale sheets.
 struct StyleSheetOwnerImportParentKey;
 impl<E: ScriptEngine> NativeFn<E> for StyleSheetOwnerImportParentKey {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1123,8 +950,6 @@ impl<E: ScriptEngine> NativeFn<E> for StyleSheetOwnerImportParentKey {
     }
 }
 
-/// `__styleSheetOwnerImportIndex(child)` -> the parent import-rule index, or
-/// `-1` for direct and stale sheets.
 struct StyleSheetOwnerImportIndex;
 impl<E: ScriptEngine> NativeFn<E> for StyleSheetOwnerImportIndex {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1135,8 +960,6 @@ impl<E: ScriptEngine> NativeFn<E> for StyleSheetOwnerImportIndex {
     }
 }
 
-/// `__insertRule(sheet, rule, index)` -> a line record consumed by the JS
-/// wrapper: `ok`, `index`, or `syntax` plus its result/message.
 struct InsertRule;
 impl<E: ScriptEngine> NativeFn<E> for InsertRule {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1154,7 +977,6 @@ impl<E: ScriptEngine> NativeFn<E> for InsertRule {
     }
 }
 
-/// `__deleteRule(sheet, index)` -> the same mutation record as insertRule.
 struct DeleteRule;
 impl<E: ScriptEngine> NativeFn<E> for DeleteRule {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1170,17 +992,10 @@ impl<E: ScriptEngine> NativeFn<E> for DeleteRule {
     }
 }
 
-/// The host's media-query seam for `window.matchMedia`. Mirrors
-/// [`ComputedStyleHandler`]: the runtime links no layout engine, so a host with
-/// one (evaluating against its `IncrementalLayout` device) implements this to
-/// parse + evaluate a media query string. Returns the *serialized* (normalized)
-/// query and whether it currently matches. Install with
-/// [`Runtime::set_media_query_handler`](crate::Runtime::set_media_query_handler).
 pub trait MediaQueryHandler {
     fn evaluate(&self, query: &str) -> (String, bool);
 }
 
-/// Clone the media-query handler out of host state (not borrowed while invoked).
 fn host_media_query<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<Rc<dyn MediaQueryHandler>> {
     let data = cx.host_data()?;
     let cell = data.downcast_ref::<RefCell<HostState>>()?;
@@ -1188,9 +1003,6 @@ fn host_media_query<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<Rc<dyn Me
     handler
 }
 
-/// `__matchMedia(query)` -> `"<0|1>\n<serialized media>"` (matches flag + the
-/// normalized query), which the `matchMedia` shim splits into a MediaQueryList.
-/// With no handler bound, returns `"0\n<raw query>"`.
 struct MatchMedia;
 impl<E: ScriptEngine> NativeFn<E> for MatchMedia {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1204,20 +1016,11 @@ impl<E: ScriptEngine> NativeFn<E> for MatchMedia {
     }
 }
 
-/// The host's cookie store for `document.cookie` (e.g. meerkat's view over the
-/// netfetcher session jar). The runtime owns no networking, so the host supplies the
-/// document's cookies. [`get_cookies`](Self::get_cookies) returns the *script-visible*
-/// cookies for the current document — HttpOnly excluded, the host's job — as a
-/// `"n1=v1; n2=v2"` string; [`set_cookie`](Self::set_cookie) takes one
-/// `Set-Cookie`-style assignment (`"name=value; Path=/; ..."`). `None` = no store, so
-/// `document.cookie` reads `""` and a write is a no-op. Install with
-/// [`Runtime::set_cookie_provider`](crate::Runtime::set_cookie_provider).
 pub trait CookieProvider {
     fn get_cookies(&self) -> String;
     fn set_cookie(&self, cookie: &str);
 }
 
-/// Clone the cookie provider out of host state (so it is not borrowed while invoked).
 fn host_cookies<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<Rc<dyn CookieProvider>> {
     let data = cx.host_data()?;
     let cell = data.downcast_ref::<RefCell<HostState>>()?;
@@ -1225,8 +1028,6 @@ fn host_cookies<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<Rc<dyn Cookie
     provider
 }
 
-/// `__cookieGet()` -> the document's script-visible cookies as a header string
-/// (`""` when there is no provider).
 struct CookieGet;
 impl<E: ScriptEngine> NativeFn<E> for CookieGet {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1237,8 +1038,6 @@ impl<E: ScriptEngine> NativeFn<E> for CookieGet {
     }
 }
 
-/// `__cookieSet(value)` -> record one `Set-Cookie`-style assignment (no-op without a
-/// provider).
 struct CookieSet;
 impl<E: ScriptEngine> NativeFn<E> for CookieSet {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1251,24 +1050,6 @@ impl<E: ScriptEngine> NativeFn<E> for CookieSet {
     }
 }
 
-/// Hand script the **canonical** reflector for the node with raw id `raw`, and
-/// **pin** that node (G1/G3). Every place a binding returns a node to script
-/// routes through here: the node is now script-reachable, so the host pins it
-/// until [`Runtime::collect_garbage`](crate::Runtime::collect_garbage) sees the
-/// engine report the reflector dead. Pinning must be complete — a node handed
-/// out unpinned could be swept while script still holds it — which is why this
-/// is the sole node-handoff path (no binding calls `reflector_for` directly).
-/// Take an engine root on every already-reflected node in the subtree rooted at
-/// `node`, if that subtree is now connected to the document.
-///
-/// The mint path roots a node that is *already* connected when script is handed
-/// it, but the common shape is the other order: create detached, decorate, then
-/// insert. Between the insertion and the next GC tick, Boa's allocation-threshold
-/// collector can fire, and without this the just-connected wrapper - carrying the
-/// listeners and the custom-element upgrade state script just put on it - would
-/// be collectable in that window. The host pin table is the list of nodes that
-/// have a reflector, so the walk roots exactly those and skips freshly parsed
-/// subtrees entirely.
 pub(crate) fn root_connected_subtree<E: ScriptEngine>(cx: &mut E::CallCx<'_>, node: NodeId) {
     let Some(start) = adoption::current_host(cx) else {
         return;
@@ -1276,7 +1057,6 @@ pub(crate) fn root_connected_subtree<E: ScriptEngine>(cx: &mut E::CallCx<'_>, no
     let Some((owner_realm, owner)) = adoption::owner_host(&start, node) else {
         return;
     };
-    // A retired document is not host-rooted (see `retained`).
     if retained::is_retired(&start, owner_realm) {
         return;
     }
@@ -1294,8 +1074,6 @@ pub(crate) fn root_connected_subtree<E: ScriptEngine>(cx: &mut E::CallCx<'_>, no
             let kids: Vec<NodeId> = host.dom.dom_children(id).collect();
             stack.extend(kids);
             stack.extend(host.dom.materialized_attributes(id));
-            // A shadow tree hangs off its host rather than sitting among its
-            // children, so its wrappers need the host's rooting explicitly.
             if let Some(root) = host.dom.shadow_root_of(id) {
                 stack.push(root);
             }
@@ -1318,7 +1096,6 @@ pub(crate) fn reflect_pinned<E: ScriptEngine>(cx: &mut E::CallCx<'_>, raw: u64) 
         return Ok(cx.make_null());
     };
     let realm = adoption::reflector_realm(&start, id).unwrap_or_else(|| cx.current_realm());
-    // A retired document is not host-rooted; its nodes group, never root.
     let connected = owner.borrow_mut().is_connected_node(id)
         && !retained::is_retired(&start, owner_realm);
     let value = cx
@@ -1328,21 +1105,15 @@ pub(crate) fn reflect_pinned<E: ScriptEngine>(cx: &mut E::CallCx<'_>, raw: u64) 
         cx.root_reflector_in_realm(realm, raw)
             .map_err(|e| cx.error(&format!("{e:?}")))?;
     }
-    // A reflector minted for a retired document lives in its custody realm;
-    // record that, so later moves and adoption find this one and no other.
     if retained::is_retired(&start, owner_realm) {
         if let Some(agent) = start.borrow().agent.upgrade() {
             agent.borrow_mut().dom_adoption.note_custody(raw, realm);
         }
     }
-    // Commit storage retention only after both fallible engine operations succeed.
     owner.borrow_mut().pins.pin(id);
     Ok(value)
 }
 
-/// Depth-first search under `root` for the first element whose null-namespace `id`
-/// equals `target`. `root` lets queries scope to a created document, not just the
-/// primary one.
 fn find_by_id(dom: &ScriptedDom, root: NodeId, target: &str) -> Option<NodeId> {
     fn walk(dom: &ScriptedDom, node: NodeId, target: &str) -> Option<NodeId> {
         if dom.attribute_key(node, &Namespace::from(""), &LocalName::from("id")) == Some(target) {
@@ -1384,13 +1155,8 @@ use query_traverse::*;
 use tree::*;
 use xpath_eval::*;
 
-/// `document` plus node wrappers. A wrapper is a plain object carrying its reflector
-/// (`__ref`) and the methods that drive the native sinks. ES5-style (no arrows /
-/// classes / let) for the widest backend coverage, matching the other bootstraps.
 const DOM_BOOTSTRAP: &str = include_str!("bootstrap.js");
 
-/// These accessors resolve the reflector's owning arena, including retained
-/// secondary and removed-frame Documents, rather than the current realm root.
 struct DocumentEncodingName;
 impl<E: ScriptEngine> NativeFn<E> for DocumentEncodingName {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {

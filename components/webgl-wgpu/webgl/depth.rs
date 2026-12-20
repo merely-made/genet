@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use webgl_api::{Command, Reply};
 
@@ -56,7 +53,6 @@ impl DepthState {
             return wgpu::DepthBiasState::default();
         }
         let [factor, units] = self.polygon_offset;
-        // WebGL stores a float, while wgpu accepts only whole native depth units.
         wgpu::DepthBiasState {
             constant: units.round() as i32,
             slope_scale: if factor.is_finite() { factor } else { 0.0 },

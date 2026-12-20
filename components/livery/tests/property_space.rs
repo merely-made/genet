@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Harvest H0 guard: the imported servo-lane property space is known to
-//! the catalog, disjoint from the implemented set, and rejected by the
-//! parser with the known-unimplemented diagnostic.
-
 use livery::{
     PropertyId, ShorthandId, UNIMPLEMENTED_LONGHANDS, UNIMPLEMENTED_SHORTHANDS,
     cascade::{DeclarationErrorKind, parse_declaration_block},
@@ -119,7 +109,6 @@ fn generated_interpolation_dispatches_by_family() {
     use livery::values::{Color, ComputedColor, Display, Opacity};
     use livery::{ComputedValues, PropertyValue};
 
-    // A family with defined interpolation blends.
     let from = PropertyValue::Color(ComputedColor::from("#000000".parse::<Color>().unwrap()));
     let to = PropertyValue::Color(ComputedColor::from("#0000ff".parse::<Color>().unwrap()));
     let mid = from.interpolate(&to, 0.5);
@@ -132,7 +121,6 @@ fn generated_interpolation_dispatches_by_family() {
         )))
     );
 
-    // A discrete family flips at the midpoint.
     let from = PropertyValue::Display(Display::Block);
     let to = PropertyValue::Display(Display::Flex);
     assert_eq!(
@@ -144,7 +132,6 @@ fn generated_interpolation_dispatches_by_family() {
         PropertyValue::Display(Display::Flex)
     );
 
-    // Tagged reads round-trip through set().
     let mut style = ComputedValues::default();
     let value = PropertyValue::Opacity("0.25".parse::<Opacity>().unwrap());
     style.set(PropertyId::Opacity, value.clone()).unwrap();

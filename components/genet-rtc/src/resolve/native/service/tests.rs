@@ -141,7 +141,6 @@ fn service_discovery_is_lazy_preserves_ports_and_stops_on_drop() {
             "last.example.test."
         ]
     );
-    // A successful protocol attempt drops the cursor instead of polling ahead.
     let mut stopped = resolver
         .start_server(
             &request(Service::Turn, false, None),

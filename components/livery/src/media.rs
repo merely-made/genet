@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Genet-shaped media environment and first-lane query evaluation.
-
 use std::{error::Error, fmt, str::FromStr};
 
 use crate::values::{Color, SystemColor};
@@ -18,11 +10,6 @@ pub enum MediaType {
     Print,
 }
 
-/// Host-owned colors for every system color under each supported scheme.
-///
-/// The default preserves C1's light palette for compatibility and supplies a
-/// conventional dark baseline. Hosts may replace individual entries or the
-/// complete palette without conflating that choice with media preference.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SystemPalette {
     colors: [[Color; SystemColor::COUNT]; 2],
@@ -196,8 +183,6 @@ impl PointerCapabilities {
     };
 }
 
-/// Union of every pointing device, preserving the multi-capability
-/// `any-pointer` model needed by hybrid touchscreen/mouse hosts.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct AnyPointerCapabilities {
     pub coarse: bool,
@@ -218,7 +203,6 @@ impl AnyPointerCapabilities {
     };
 }
 
-/// One physical viewport size used by viewport-relative length resolution.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewportSize {
     pub width: f32,
@@ -231,11 +215,6 @@ impl ViewportSize {
     }
 }
 
-/// The small, large, and dynamic viewport sizes supplied by the host.
-///
-/// Desktop hosts normally use one size for all three. Hosts with retractable
-/// browser chrome can supply distinct sizes without changing Livery's value
-/// model.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewportSizes {
     pub small: ViewportSize,
@@ -254,15 +233,12 @@ impl ViewportSizes {
     }
 }
 
-/// Host-owned media state. Updating one field never resets the others.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Device {
     pub media_type: MediaType,
     pub viewport_width: f32,
     pub viewport_height: f32,
     pub viewport_sizes: ViewportSizes,
-    /// Host preference for media queries. Element `color-scheme` chooses its
-    /// own used scheme from this preference and never mutates it.
     pub color_scheme: ColorScheme,
     pub normal_scheme: NormalScheme,
     pub system_palette: SystemPalette,
@@ -303,15 +279,12 @@ impl Device {
         }
     }
 
-    /// Update the layout viewport and make all viewport-unit families share
-    /// that size. This is the normal desktop resize path.
     pub fn set_viewport_size(&mut self, width: f32, height: f32) {
         self.viewport_width = width;
         self.viewport_height = height;
         self.viewport_sizes = ViewportSizes::uniform(width, height);
     }
 
-    /// Supply distinct small, large, and dynamic viewport sizes.
     pub fn set_viewport_sizes(&mut self, sizes: ViewportSizes) {
         self.viewport_width = sizes.dynamic.width;
         self.viewport_height = sizes.dynamic.height;
@@ -425,8 +398,6 @@ impl MediaQuery {
     }
 }
 
-/// A comma-separated media query list. Queries are ORed; features joined with
-/// `and` inside one query are ANDed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MediaQueryList(Vec<MediaQuery>);
 

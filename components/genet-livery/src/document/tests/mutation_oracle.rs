@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use buckram::{BoxId, BoxOrigin, PhysicalRect};
 
@@ -51,8 +48,6 @@ fn document(dom: ScriptedDom) -> LiveryDocument<ScriptedDom> {
     doc
 }
 
-// Compare box topology and fragments in tree order. Arena handles may differ
-// after a retained subtree is reconciled with the previous frame.
 fn geometry(layout: &crate::LiveryLayout<NodeId>) -> Vec<(usize, String, Vec<PhysicalRect>)> {
     fn visit(
         layout: &crate::LiveryLayout<NodeId>,

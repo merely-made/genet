@@ -1,4 +1,3 @@
-//! Physical socket operations shared by both host drivers.
 use super::*;
 
 pub(super) enum Socket {

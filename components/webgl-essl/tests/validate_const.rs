@@ -1,13 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 5 sixth chunk, R14 + R15: `const`-qualified locals must be
-//! initialized with a constant expression and must not be assigned
-//! to. The first-pass constant-expression acceptance set is
-//! literal IntLit / FloatLit / BoolLit and recursive unary / binary
-//! on constants (no constant folding for identifiers yet).
-
 use webgl_essl::parse_source;
 use webgl_essl::validate::{ShaderStage, WebGlDiagnosticKind, validate};
 
@@ -36,8 +26,6 @@ fn r15_count(r: &webgl_essl::validate::ValidationResult) -> usize {
         .filter(|d| matches!(d.kind, WebGlDiagnosticKind::ConstAssignment { .. }))
         .count()
 }
-
-// ---------- R14: const initializer required + constant ----------------
 
 #[test]
 fn const_with_float_literal_init_passes_r14() {
@@ -96,8 +84,6 @@ void main() {
 
 #[test]
 fn const_with_identifier_init_emits_r14() {
-    // First-pass: identifier (even bound to another const) is not
-    // folded. Future widening: track const-ident bindings.
     let src = r#"
 precision mediump float;
 uniform float u;
@@ -117,8 +103,6 @@ void main() {
 
 #[test]
 fn const_without_init_emits_r14() {
-    // Parser may or may not accept `const T x;` without an init.
-    // If it does parse, validator must flag.
     let src = r#"
 precision mediump float;
 void main() {
@@ -129,9 +113,6 @@ void main() {
     let r = parse_source(src);
     match r {
         Err(_) => {
-            // Parser rejects; nothing for the validator to check.
-            // Receipt still pins the constraint: a `const` without
-            // init must not reach lowering.
         },
         Ok(tu) => {
             let v = validate(&tu, src, ShaderStage::Fragment);
@@ -144,8 +125,6 @@ void main() {
         },
     }
 }
-
-// ---------- R15: cannot assign to const ------------------------------
 
 #[test]
 fn assignment_to_const_local_emits_r15() {
@@ -187,7 +166,6 @@ void main() {
 
 #[test]
 fn read_of_const_local_passes_r15() {
-    // Reading a const is fine; only writing fires R15.
     let src = r#"
 precision mediump float;
 void main() {

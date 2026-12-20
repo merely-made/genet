@@ -1,30 +1,11 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Rotation + opacity bake pipeline. Used by present() when either
-//! (a) the world_transform's linear part has a non-zero off-diagonal
-//! (rotation/skew — wp_viewporter can't express it) or
-//! (b) wp_alpha_modifier_v1 isn't bound and opacity != 1.0
-//! (no per-surface protocol multiplier available).
-//!
-//! Single textured-quad render pipeline reused across surfaces.
-
-/// Uniform passed to the bake shader.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct BakeUniform {
-    /// Linear 2x2 affine: [m11, m12, m21, m22, _pad, _pad, _pad, _pad].
-    /// Padded to 16-byte aligned for WGSL std140 row layout.
     linear: [f32; 4],
-    /// Opacity multiplier applied in the fragment shader. 1.0 for
-    /// rotation-only bakes.
     opacity: f32,
     _pad: [f32; 3],
 }
 
-// SAFETY: BakeUniform is repr(C) with only f32 fields; safe to interpret
-// as raw bytes for the uniform buffer upload.
 unsafe impl bytemuck::Pod for BakeUniform {}
 unsafe impl bytemuck::Zeroable for BakeUniform {}
 
@@ -48,9 +29,6 @@ struct VsOut {
 
 @vertex
 fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
-    // Quad covering [-1, 1] in source-NDC. Vertex shader applies the
-    // linear affine (m11, m12, m21, m22) to rotate/skew the quad into
-    // the destination NDC space.
     var positions = array<vec2<f32>, 4>(
         vec2<f32>(-1.0, -1.0),
         vec2<f32>( 1.0, -1.0),
@@ -194,9 +172,6 @@ impl BakePipeline {
         }
     }
 
-    /// Execute a bake: sample `src` (the per-key dest texture) with the
-    /// given linear affine + opacity multiplier, render into `dst` (the
-    /// bake-target exportable VkImage wrapped as wgpu::Texture).
     pub fn bake(
         &self,
         device: &wgpu::Device,

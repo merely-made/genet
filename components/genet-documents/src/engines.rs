@@ -1,15 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The lanes as inker session engines: `SessionEngine<Scene>` /
-//! `DocumentSession<Scene>` impls wrapping [`LoadedDocument`], the scripted
-//! document.
-//!
-//! Construction seams (fetchers, themes, cookie jars) live on the engine at
-//! registration time; the spawn request stays plain data (session-engines
-//! plan, review-resolved 2026-07-10).
-
 #[cfg(feature = "scripted")]
 use document_session_api::{DocumentCapabilities, DocumentCapabilityStatus};
 
@@ -67,7 +55,6 @@ pub use livery::{
 #[cfg(feature = "scripted")]
 pub use scripted::{AuthoredScriptedCallback, DeferredDomWork, ScriptedDocumentSession, ScriptedSessionEngine};
 
-/// Add the shared inert validation alert after document geometry is projected.
 #[cfg(feature = "livery")]
 fn with_validation_alert(
     projection: document_session_api::DocumentA11yProjection,
@@ -90,9 +77,6 @@ fn with_validation_alert(
         })
         .map(|(_, id)| id)
         .unwrap_or_else(|| {
-            // Host-only nodes cannot alias any current arena projection.
-            // A repeated report receives a new ID so unchanged text can
-            // still be announced as a new alert.
             let previous = cache.get().map(|(_, id)| id);
             (0..=u64::MAX)
                 .rev()

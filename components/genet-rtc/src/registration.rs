@@ -1,4 +1,3 @@
-//! Owned, nonblocking IPv4 mDNS registration. No worker or shared cache.
 use network_interface::{NetworkInterface, NetworkInterfaceConfig};
 use rtc::mdns::responder::{RegistrationState, Responder, ResponderConfig};
 use socket_pktinfo::PktInfoUdpSocket;
@@ -7,9 +6,6 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
-/// Generate one unpredictable UUID-v4 candidate name, without opening sockets.
-/// # Errors
-/// Returns an I/O error when system entropy is unavailable.
 pub fn candidate_name() -> io::Result<String> {
     let mut b = [0; 16];
     getrandom::fill(&mut b).map_err(io::Error::other)?;
@@ -26,9 +22,6 @@ pub fn candidate_name() -> io::Result<String> {
     ))
 }
 
-/// One owned advertisement. Dropping withdraws once and releases both sockets.
-/// The caller bounds concurrent registrations (for example with its peer quota).
-/// Incoming queries use multicast; direct-unicast querying is not supported.
 pub struct Registration {
     receiver: PktInfoUdpSocket,
     sender: UdpSocket,
@@ -38,9 +31,6 @@ pub struct Registration {
     prefix: u8,
 }
 impl Registration {
-    /// Bind a registration to one selected interface and on-link prefix.
-    /// # Errors
-    /// Returns a sanitized validation or socket error; never falls back to DNS.
     pub fn new(name: &str, interface: Ipv4Addr, prefix: u8, now: Instant) -> io::Result<Self> {
         if !(1..=32).contains(&prefix) {
             return Err(io::Error::other("Invalid mDNS prefix"));
@@ -83,9 +73,6 @@ impl Registration {
             prefix,
         })
     }
-    /// Make bounded progress. The caller supplies its clock and input budget.
-    /// # Errors
-    /// Returns socket or entropy failure. The caller must drop the registration.
     pub fn poll(&mut self, now: Instant, budget: usize) -> io::Result<()> {
         let mut buffer = [0; 1501];
         for _ in 0..budget.min(8) {
@@ -103,7 +90,6 @@ impl Registration {
                         continue;
                     }
                     let mut random = [0];
-                    // Rejection sampling gives uniform 20..=120 ms jitter.
                     for _ in 0..8 {
                         getrandom::fill(&mut random).map_err(io::Error::other)?;
                         if random[0] < 202 {
@@ -134,7 +120,6 @@ impl Registration {
         }
         Ok(())
     }
-    /// Whether the unique name has been withdrawn after a conflict.
     pub fn conflicted(&self) -> bool {
         self.responder.state() == RegistrationState::Conflict
     }

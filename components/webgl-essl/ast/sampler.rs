@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use super::TypeKind;
 use crate::token::Keyword;
 
@@ -49,7 +45,6 @@ impl TypeKind {
         })
     }
 
-    /// The dimension and sampled component class of an opaque ESSL type.
     pub fn sampler_type(self) -> Option<SamplerType> {
         use SamplerClass::{Depth, Float, Sint, Uint};
         use SamplerDimension::{Cube, D2, D2Array, D3};

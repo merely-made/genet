@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Caller-owned scratch tree for Taffy's low-level layout algorithms.
-//!
-//! Taffy supplies block, flex, and grid algorithms. Buckram owns the tree,
-//! source identity, contexts, and returned placements. The scratch tree takes
-//! Taffy's concrete `Style` until the remaining backend roles are owned here.
-
 use std::slice;
 
 use taffy::{
@@ -41,7 +29,6 @@ mod tests;
 
 use run::*;
 
-/// Formatting role selected by Buckram before entering a backend algorithm.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AlgorithmKind {
     Hidden,
@@ -49,9 +36,6 @@ pub enum AlgorithmKind {
     Block,
     Flex,
     Grid,
-    /// A Buckram table formatting context. K4h selects it for every table
-    /// grid before layout; K4d6 supplies final geometry when the table
-    /// pipeline accepts its sizing input.
     Table,
 }
 
@@ -61,9 +45,6 @@ pub enum BlockAlgorithm {
     Taffy,
 }
 
-/// Dispatch state for a completed algorithm run. A sequential input currently
-/// records an explicit unsupported dispatch until the formatter can publish
-/// continuation geometry; it must never look like ordinary continuous flow.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FragmentationDispatch {
     Continuous,
@@ -82,7 +63,6 @@ pub struct FragmentationOutput {
     pub sequential_inputs: Vec<(AlgorithmNodeId, SequentialMulticolInput)>,
 }
 
-/// Stable identity within one scratch algorithm tree.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct AlgorithmNodeId(u32);
 
@@ -104,7 +84,6 @@ impl AlgorithmNodeId {
     }
 }
 
-/// Width and height pair at the algorithm boundary.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AlgorithmSize<T> {
     pub width: T,
@@ -117,7 +96,6 @@ impl<T> AlgorithmSize<T> {
     }
 }
 
-/// Available-space constraint without exposing the backend enum.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AlgorithmAvailableSpace {
     Definite(f32),
@@ -125,7 +103,6 @@ pub enum AlgorithmAvailableSpace {
     MaxContent,
 }
 
-/// Parent-relative placement returned by the algorithm backend.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AlgorithmLayout {
     pub x: f32,
@@ -152,8 +129,6 @@ struct AlgorithmNode {
     table_wrapper_inline_size: Option<f32>,
     table_rows: Option<Box<crate::multicol::TableRows>>,
     style: Style,
-    /// Whether the caller attached a measure context. The context itself is
-    /// stored beside the node so the algorithms never depend on its type.
     has_context: bool,
     vertical_leaf_intrinsics: bool,
     parent: Option<AlgorithmNodeId>,
@@ -163,11 +138,6 @@ struct AlgorithmNode {
     final_layout: Layout,
     detailed_info: DetailedLayoutInfo,
     hoisted_children: Vec<NodeId>,
-    /// CSS Grid §9.2: a direct absolute or fixed child's static position is
-    /// aligned in the grid container's content box unless that grid also
-    /// generates the child's containing block, in which case the §9.1 grid
-    /// area applies. The renderer sets this from the K5a box graph; the
-    /// adapter never derives it from backend positioning.
     grid_static_position_uses_grid_area: bool,
     baselines: Baselines,
     sequential_multicol: Option<SequentialMulticolInput>,
@@ -179,11 +149,6 @@ struct AlgorithmNode {
     column_lines: crate::ColumnLineMeasure,
 }
 
-/// A caller-owned arena used only while running layout algorithms.
-///
-/// Source identity lives on each node, so callers need no parallel
-/// `NodeId -> source` map. The remaining backend style is explicitly Taffy's;
-/// caller-owned context and source identity stay outside the algorithm core.
 pub struct AlgorithmTree<Context, Source> {
     core: AlgorithmCore,
     contexts: Vec<Option<Context>>,
@@ -191,21 +156,10 @@ pub struct AlgorithmTree<Context, Source> {
     column_lines: Option<fn(&Context, AlgorithmSize<f32>) -> crate::ColumnLineMeasure>,
 }
 
-/// The algorithm state of an [`AlgorithmTree`], without its caller-owned
-/// measure contexts and source identities.
-///
-/// Every layout algorithm runs over this type, so Taffy's tree traits are
-/// instantiated once rather than once per `(Context, Source)` pair
-/// (2026-10-14: two such pairs duplicated the whole of Taffy in the browser
-/// viewer). Reached through the tree's `Deref`.
 #[doc(hidden)]
 pub struct AlgorithmCore {
     nodes: Vec<AlgorithmNode>,
     fragmentation_output: FragmentationOutput,
-    /// Resolves a Taffy calc() pointer against a percentage basis. The tree
-    /// owner stores calc values with stable addresses, tags them into
-    /// `Dimension::calc`, and installs the matching interpreter here; without
-    /// one, a calc dimension resolves to zero (Taffy's own fallback).
     calc_resolver: Option<fn(*const (), f32) -> f32>,
 }
 
@@ -344,13 +298,6 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
         &self.sources[id.index()]
     }
 
-    /// Query admitted min-content and max-content widths for an out-of-flow
-    /// formatting root.
-    ///
-    /// The caller remains responsible for selecting the containing block and
-    /// resolving the positioned inset equation. This temporarily removes the
-    /// position deferral only for the intrinsic query, so a completed
-    /// normal-flow rectangle never becomes the browser-facing auto width.
     pub fn positioned_intrinsic_inline_sizes<Measure>(
         &mut self,
         id: AlgorithmNodeId,
@@ -379,11 +326,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
         {
             let root_style = &mut self.nodes[id.index()].block_style;
             root_style.position = crate::BlockPosition::Static;
-            // Intrinsic measurements describe the detached root in its own
-            // writing mode, before the positioned equation projects them.
             root_style.containing_flow = root_style.flow;
-            // The intrinsic query measures the root's contents. K5d applies
-            // the root's preferred ratio to those contributions afterwards.
             root_style.aspect_ratio = None;
         }
         if !self.intrinsic_inline_subtree_is_admitted(id, true) {
@@ -455,14 +398,12 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
         self.nodes[id.index()].column_layout.as_deref()
     }
 
-    /// The leaf measures intrinsic inline sizes on the physical height axis.
     pub fn enable_vertical_leaf_intrinsics(&mut self, id: AlgorithmNodeId) {
         let node = &mut self.core.nodes[id.index()];
         debug_assert!(node.kind == AlgorithmKind::Leaf && node.has_context);
         node.vertical_leaf_intrinsics = true;
     }
 
-    /// Update measured contexts and invalidate cached layouts once for the tree.
     pub fn update_contexts(&mut self, mut update: impl FnMut(AlgorithmNodeId, &mut Context)) {
         self.clear_layout_cache();
         for (index, context) in self.contexts.iter_mut().enumerate() {
@@ -487,8 +428,6 @@ impl<Context, Source> std::ops::DerefMut for AlgorithmTree<Context, Source> {
 }
 
 impl AlgorithmCore {
-    /// Install the interpreter for calc()-tagged dimensions in this tree's
-    /// styles. The caller guarantees every tagged pointer outlives the tree.
     pub fn set_calc_resolver(&mut self, resolver: fn(*const (), f32) -> f32) {
         self.calc_resolver = Some(resolver);
     }
@@ -509,12 +448,6 @@ impl AlgorithmCore {
         self.nodes[id.index()].block_algorithm
     }
 
-    /// The named Buckram boundary that selected Taffy's block algorithm.
-    ///
-    /// `None` means this node either used Buckram's block algorithm or is not
-    /// a block-algorithm node. Taffy descendants reached while an ancestor's
-    /// fallback is already active report `BackendSizingMode`; their ancestor
-    /// retains the CSS-facing reason.
     pub fn block_deferral(&self, id: AlgorithmNodeId) -> Option<BlockDeferral> {
         self.nodes[id.index()].block_deferral
     }
@@ -523,20 +456,11 @@ impl AlgorithmCore {
         self.nodes[id.index()].block_margins
     }
 
-    /// Supply style-owned sequential multicol parameters from the CSS owner.
-    /// Used container geometry remains a run-side responsibility. This is a
-    /// dormant formatter contract until the run emits fragmentainer and
-    /// continuation records.
     pub fn set_sequential_multicol(&mut self, id: AlgorithmNodeId, input: SequentialMulticolInput) {
         self.nodes[id.index()].sequential_multicol = Some(input);
         self.nodes[id.index()].cache.clear();
     }
 
-    /// Remove a previously lowered sequential input before the next run.
-    ///
-    /// The formatter owns admission lifetime. Clearing the input also clears
-    /// the run's backend cache so a later continuous run cannot reuse the
-    /// unsupported input's measurements.
     pub fn clear_sequential_multicol(&mut self, id: AlgorithmNodeId) {
         self.nodes[id.index()].sequential_multicol = None;
         self.nodes[id.index()].cache.clear();
@@ -560,11 +484,6 @@ impl AlgorithmCore {
         })
     }
 
-    /// Count Taffy block runs by their named Buckram deferral.
-    ///
-    /// This keeps CSS-facing fallback distinct from scratch measurement in
-    /// [`BlockDeferral::BackendSizingMode`]. A table cell's intrinsic pass may
-    /// use the latter without causing any block ancestor to abandon Buckram.
     pub fn block_deferral_count(&self, deferral: BlockDeferral) -> usize {
         self.nodes
             .iter()
@@ -581,14 +500,6 @@ impl AlgorithmCore {
 
 
 
-    /// Admit this direct flex/grid child to the renderer's static-position
-    /// provider. Buckram selects the narrow participation boundary and keeps
-    /// the resulting rectangle as the K5b formatter output; callers never
-    /// lower a CSS positioning role into the backend style themselves.
-    ///
-    /// The provider is deliberately unavailable outside a flex or grid
-    /// parent. Ordinary block, inline, and table-internal out-of-flow routes
-    /// have separate Buckram formatting boundaries.
     pub fn enable_flex_grid_static_position_provider(&mut self, id: AlgorithmNodeId) {
         let parent = self.nodes[id.index()]
             .parent
@@ -610,12 +521,6 @@ impl AlgorithmCore {
         self.nodes[id.index()].style.position = taffy::Position::Absolute;
     }
 
-    /// Select this direct grid child's finalized grid area as its
-    /// static-position alignment container (CSS Grid §9.2, second sentence).
-    /// Callers make this selection only when the K5a containing-block graph
-    /// chose this same grid as the child's containing block; otherwise the
-    /// provider keeps the grid's content box. With `auto` grid lines the area
-    /// is bounded by the grid's padding edges, as §9.1 requires.
     pub fn use_grid_area_for_static_position(&mut self, id: AlgorithmNodeId) {
         let parent = self.nodes[id.index()]
             .parent
@@ -635,11 +540,6 @@ impl AlgorithmCore {
         self.nodes[id.index()].grid_static_position_uses_grid_area = true;
     }
 
-    /// Supply the resolved CSS inline size to a detached absolute/fixed
-    /// formatting root before its second formatting pass. The positioned
-    /// solver owns the value; this scratch-tree setter merely gives the local
-    /// formatter the same constraint without asking Taffy to select a
-    /// containing block or out-of-flow participation.
     pub fn set_positioned_inline_size(&mut self, id: AlgorithmNodeId, size: f32) {
         assert!(
             size.is_finite() && size >= 0.0,
@@ -654,8 +554,6 @@ impl AlgorithmCore {
         }
     }
 
-    /// Supply a standards-resolved block size to a detached absolute/fixed
-    /// formatting root before its constrained second formatting pass.
     pub fn set_positioned_block_size(&mut self, id: AlgorithmNodeId, size: f32) {
         assert!(
             size.is_finite() && size >= 0.0,
@@ -670,9 +568,6 @@ impl AlgorithmCore {
         }
     }
 
-    /// Clear formatter state after a standards-owned used size changes a
-    /// detached formatting root. The next tree walk must visit that root and
-    /// its ancestors rather than reuse the pre-positioning layout cache.
     pub fn clear_layout_cache(&mut self) {
         for node in &mut self.nodes {
             node.cache.clear();
@@ -680,10 +575,6 @@ impl AlgorithmCore {
         }
     }
 
-    /// Admit this direct measured leaf to Buckram's float-aware line lane.
-    ///
-    /// Measured contexts opt in explicitly because a generic callback is not
-    /// necessarily an inline formatter and may ignore float constraints.
     pub fn enable_float_line_constraints(&mut self, id: AlgorithmNodeId) {
         assert!(
             self.nodes[id.index()].has_context,
@@ -692,11 +583,6 @@ impl AlgorithmCore {
         self.nodes[id.index()].float_line_constraints_enabled = true;
     }
 
-    /// Admit this ordinary block as a continuation of its parent's BFC.
-    ///
-    /// Callers decide from the generated CSS box role, keeping backend display
-    /// lookalikes and unresolved formatting-context boundaries outside this
-    /// lane.
     pub fn enable_nested_float_state(&mut self, id: AlgorithmNodeId) {
         let node = &self.nodes[id.index()];
         assert_eq!(
@@ -711,8 +597,6 @@ impl AlgorithmCore {
         self.nodes[id.index()].nested_float_state_enabled = true;
     }
 
-    /// Preserve the generated-box fact that this blockified float originated
-    /// inside an inline formatting context.
     pub fn mark_inline_context_float(&mut self, id: AlgorithmNodeId) {
         assert_ne!(
             self.nodes[id.index()].block_style.float,
@@ -722,12 +606,6 @@ impl AlgorithmCore {
         self.nodes[id.index()].inline_context_float = true;
     }
 
-    /// Admit this block-level independent formatting context to Buckram's
-    /// float-avoidance policy.
-    ///
-    /// The caller opts in because a generic flex/grid backend or atomic inline
-    /// box can establish a BFC while still requiring sizing and baseline work
-    /// outside this lane.
     pub fn enable_float_avoidance(&mut self, id: AlgorithmNodeId) {
         let node = &mut self.nodes[id.index()];
         assert!(
@@ -747,11 +625,6 @@ impl AlgorithmCore {
         node.float_avoidance_enabled = true;
     }
 
-    /// Whether this auto-width box has a complete intrinsic inline provider.
-    ///
-    /// The provider keeps block, inline, flex, and grid roles distinct. It
-    /// rejects percentage and cyclic shapes instead of recovering a width from
-    /// a completed backend layout.
     pub fn supports_intrinsic_shrink_to_fit(&self, id: AlgorithmNodeId) -> bool {
         let node = &self.nodes[id.index()];
         matches!(
@@ -761,8 +634,6 @@ impl AlgorithmCore {
             && self.intrinsic_inline_subtree_is_admitted(id, true)
     }
 
-    /// Admit an auto-width float or atomic inline box to Buckram's intrinsic
-    /// shrink-to-fit lane.
     pub fn enable_intrinsic_shrink_to_fit(&mut self, id: AlgorithmNodeId) {
         let node = &self.nodes[id.index()];
         assert!(
@@ -786,15 +657,12 @@ impl AlgorithmCore {
         self.nodes[id.index()].intrinsic_shrink_to_fit_enabled = true;
     }
 
-    /// Whether this node is using Buckram's admitted intrinsic query lane.
     pub fn uses_intrinsic_shrink_to_fit(&self, id: AlgorithmNodeId) -> bool {
         self.nodes[id.index()].intrinsic_shrink_to_fit_enabled
     }
 
     fn intrinsic_inline_subtree_is_admitted(&self, id: AlgorithmNodeId, is_root: bool) -> bool {
         let node = &self.nodes[id.index()];
-        // An absolute or fixed child adds nothing to its parent's intrinsic
-        // sizes, and the measurement skips it, so it cannot refuse the query.
         if !is_root && node.block_style.is_out_of_flow() {
             return true;
         }
@@ -808,7 +676,6 @@ impl AlgorithmCore {
         if !intrinsic_inline_style_is_admitted(node.block_style, is_root) {
             return false;
         }
-        // A vertical measured leaf must explicitly support height queries.
         if !node.block_style.flow.is_horizontal()
             && (matches!(node.kind, AlgorithmKind::Flex | AlgorithmKind::Grid)
                 || (node.kind == AlgorithmKind::Leaf
@@ -819,17 +686,12 @@ impl AlgorithmCore {
         }
         let admitted = match node.kind {
             AlgorithmKind::Hidden => true,
-            // A context-free leaf represents an empty formatting root. Its
-            // min-content and max-content contributions are both zero, so it
-            // is safe to admit without asking a formatter callback to infer a
-            // normal-flow fallback rectangle.
             AlgorithmKind::Leaf => true,
             AlgorithmKind::Block | AlgorithmKind::Flex | AlgorithmKind::Grid => node
                 .children
                 .iter()
                 .copied()
                 .all(|child| self.intrinsic_inline_subtree_is_admitted(child, false)),
-            // K4d owns table intrinsic admission when live dispatch lands.
             AlgorithmKind::Table => false,
         };
         admitted
@@ -839,9 +701,6 @@ impl AlgorithmCore {
         &self.nodes[id.index()].children
     }
 
-    /// The formatting coordinate assigned before CSS positioning applies
-    /// insets. This carries a formatter output into Buckram's K5 positioning
-    /// pass; it does not expose backend node identity or parent selection.
     pub fn static_layout(&self, id: AlgorithmNodeId) -> AlgorithmLayout {
         let layout = self.nodes[id.index()].final_layout;
         AlgorithmLayout {
@@ -852,11 +711,6 @@ impl AlgorithmCore {
         }
     }
 
-    /// The grid area Taffy finalized for this direct absolutely positioned
-    /// child before it applied the child's insets and self-alignment. Taffy
-    /// reports its grid-column and grid-row axes as horizontal X/Y; project
-    /// those track coordinates through the container flow before exposing the
-    /// physical rectangle that the K5 route consumes.
     pub fn grid_positioned_area(&self, id: AlgorithmNodeId) -> Option<PhysicalRect> {
         let parent = self.nodes[id.index()].parent?;
         if self.nodes[parent.index()].kind != AlgorithmKind::Grid {
@@ -886,11 +740,6 @@ impl AlgorithmCore {
         ))
     }
 
-    /// The rectangle an algorithm wrote, before the backend's rounding pass.
-    ///
-    /// An owned formatting context that adjusts its own subtree after writing
-    /// it must read back the same store it wrote, or it would fold one
-    /// rounding into the unrounded values and round twice.
     pub fn unrounded_layout(&self, id: AlgorithmNodeId) -> AlgorithmLayout {
         let layout = self.nodes[id.index()].unrounded_layout;
         AlgorithmLayout {
@@ -901,27 +750,10 @@ impl AlgorithmCore {
         }
     }
 
-    /// Hand one node's dispatch to a Buckram algorithm after the table's
-    /// block pipeline has written its final geometry. Table grids begin on
-    /// the Buckram dispatcher too, so a named sizing deferral never revives a
-    /// backend table route.
     pub fn set_kind(&mut self, id: AlgorithmNodeId, kind: AlgorithmKind) {
         self.nodes[id.index()].kind = kind;
     }
 
-    /// Write a rectangle a Buckram algorithm already decided.
-    ///
-    /// A formatting context Buckram owns outright computes its own geometry
-    /// and its children's before the backend walk begins; its node then
-    /// reports that size and does not recurse, so nothing overwrites what was
-    /// written here. Positions are relative to the node's parent, matching
-    /// [`AlgorithmTree::layout`].
-    ///
-    /// The rectangle is written unrounded. The backend's rounding pass walks
-    /// the whole tree from the root and derives every final layout from the
-    /// unrounded one, so writing only the final layout would be discarded,
-    /// and writing only a pre-rounded value would round this subtree on a
-    /// different grid from its siblings.
     pub fn set_layout(&mut self, id: AlgorithmNodeId, layout: AlgorithmLayout) {
         assert!(
             [layout.x, layout.y, layout.width, layout.height]
@@ -937,15 +769,10 @@ impl AlgorithmCore {
         node.final_layout = node.unrounded_layout;
     }
 
-    /// First and last baseline outputs produced by this formatting context.
-    /// They are logical offsets from the node's block-start edge.
     pub fn baselines(&self, id: AlgorithmNodeId) -> Baselines {
         self.nodes[id.index()].baselines
     }
 
-    /// Replace a direct formatting-context baseline result before parent
-    /// contexts consume it. The adapter stores the modeled output and never
-    /// asks Taffy to rediscover a descendant baseline later.
     pub fn set_baselines(&mut self, id: AlgorithmNodeId, baselines: Baselines) {
         assert!(
             Baselines::new(baselines.first, baselines.last).is_some(),
@@ -954,11 +781,6 @@ impl AlgorithmCore {
         self.nodes[id.index()].baselines = baselines;
     }
 
-    /// Propagate child formatting-context baseline outputs through the
-    /// standards-owned scratch tree. This consumes each child's declared
-    /// output and parent-relative placement, never Taffy's child traversal.
-    /// A `Table` node keeps the baselines its table algorithm declared, as it
-    /// keeps the size it was given.
     pub fn propagate_baselines(&mut self) {
         for node in &mut self.nodes {
             if node.kind != AlgorithmKind::Table {
@@ -969,17 +791,12 @@ impl AlgorithmCore {
         self.propagate_declared_baselines();
     }
 
-    /// Re-run parent baseline selection after a caller has supplied direct
-    /// line-formatting baselines for admitted measured contexts.
     pub fn propagate_declared_baselines(&mut self) {
         for index in (0..self.nodes.len()).rev() {
             self.select_declared_baselines(index);
         }
     }
 
-    /// [`Self::propagate_declared_baselines`] over the subtree at `root`,
-    /// children before parents, for a formatter that finishes one subtree
-    /// before the rest of the tree, as a table cell does.
     pub fn propagate_declared_baselines_within(&mut self, root: AlgorithmNodeId) {
         let mut order = Vec::new();
         let mut stack = vec![root];
@@ -992,9 +809,6 @@ impl AlgorithmCore {
         }
     }
 
-    /// Give the node at `index` the first and last baselines of its in-flow
-    /// children's declared outputs, when any child has one. A `Table` node's
-    /// come from its rows, which its table algorithm already chose.
     fn select_declared_baselines(&mut self, index: usize) {
         if self.nodes[index].kind == AlgorithmKind::Table {
             return;
@@ -1055,13 +869,6 @@ impl AlgorithmCore {
 }
 
 impl<Context, Source> AlgorithmTree<Context, Source> {
-    /// Run scratch layout with the root's renderer-owned positioned children
-    /// presented to Taffy as out of flow.
-    ///
-    /// Buckram retains their CSS position and final geometry separately. This
-    /// adapter role only prevents a direct absolute or fixed child from
-    /// contributing to an intrinsic or table-cell measurement while preserving
-    /// the backend node for later formatting and fragment collection.
     pub fn compute_layout_with_measure_excluding_out_of_flow_children<Measure>(
         &mut self,
         root: AlgorithmNodeId,
@@ -1091,8 +898,6 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
         for (child, previous) in flipped {
             self.nodes[child.index()].style.position = previous;
         }
-        // The next ordinary run must not reuse a cache entry made while those
-        // private backend roles were temporarily different.
         self.clear_layout_cache();
     }
 
@@ -1328,23 +1133,10 @@ fn to_taffy_rect(sides: PhysicalSides<f32>) -> taffy::Rect<f32> {
     }
 }
 
-/// Whether a box is opaque to the block formatting context it participates
-/// in: it establishes an independent formatting context and is not a float,
-/// so CSS 2.1 section 9.4.1 gives it its own algorithm and nothing inside it
-/// interacts with the outside. Floats keep their existing walk because their
-/// placement is the parent's decision (section 9.5).
 fn is_opaque_formatting_root(style: BlockStyle) -> bool {
     style.establishes_bfc && style.float == FloatSide::None
 }
 
-/// The narrow orthogonal flex shape whose automatic block size can be left to
-/// Taffy while its horizontal block parent keeps Buckram's normal-flow walk.
-///
-/// The child's definite logical inline size gives Taffy a complete flex main
-/// axis. Its logical block axis is the physical width here, so it must remain
-/// unknown rather than inheriting the horizontal parent's definite inline
-/// size. Livery lowers only CSS `row` and `row-reverse` in this vertical flow
-/// to Taffy's physical `Column` directions.
 fn admits_orthogonal_auto_block_flex_child(
     parent_style: BlockStyle,
     child_kind: AlgorithmKind,
@@ -1390,7 +1182,6 @@ fn admits_orthogonal_auto_block_flex_child(
         )
 }
 
-/// Whether an intrinsic query ignores authored preferred sizes.
 fn is_content_sizing_mode(sizing_mode: SizingMode) -> bool {
     matches!(
         sizing_mode,

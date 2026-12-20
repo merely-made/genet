@@ -1,15 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! HTML's "perform a microtask checkpoint", one step list for its two callers:
-//! the runtime between tasks, and the dispatch walk after each listener of an
-//! event dispatched from a task. There "clean up after running script" finds the
-//! JavaScript execution context stack empty (only the host's own frames are
-//! left), so the checkpoint runs inside the dispatch, before the next listener.
-//!
-//! <https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint>
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -17,33 +5,23 @@ use script_engine_api::{MAIN_REALM, RealmId, ScriptEngine};
 
 use crate::{AgentState, PendingTraceEvent, Runtime, SharedHost};
 
-/// What a checkpoint needs from whoever runs it.
 pub(crate) trait CheckpointSite {
-    /// Every live document realm, the top-level one first.
     fn hosts(&self) -> Vec<(RealmId, SharedHost)>;
-    /// Run a realm's private task hook with no arguments.
     fn call_hook(&mut self, realm: RealmId, name: &'static str) -> Result<(), String>;
-    /// Run a realm's private task hook with one string argument.
     fn call_hook_with(
         &mut self,
         realm: RealmId,
         name: &'static str,
         arg: &str,
     ) -> Result<(), String>;
-    /// Run the job queue to quiescence; the first uncatchable error, if any.
     fn pump(&mut self) -> Option<String>;
     fn report(&mut self, message: &str);
 }
 
-/// The checkpoint's steps. A checkpoint reached while one is running does
-/// nothing (steps 1 and 2).
 pub(crate) fn perform(agent: &RefCell<AgentState>, site: &mut impl CheckpointSite) {
     if agent.borrow().performing_microtask_checkpoint.replace(true) {
         return;
     }
-    // Custom element reactions recorded with no reactions scope open (the
-    // parser, a native host edit) go to the backup element queue, which the
-    // bootstrap processes in a microtask of this checkpoint.
     let reacting = realms_where(site, |host| host.dom.has_reaction_candidates());
     for realm in reacting {
         if let Err(error) = site.call_hook(realm, "__cePump") {
@@ -51,24 +29,15 @@ pub(crate) fn perform(agent: &RefCell<AgentState>, site: &mut impl CheckpointSit
         }
     }
     image_births(site);
-    // MutationObserver: hand the arena's pending record to the registry before
-    // the queue is pumped, so "notify mutation observers" is a microtask of
-    // *this* checkpoint. Costs nothing until something observes.
     let observing = realms_where(site, |host| host.dom.is_observing());
     for realm in observing {
         if let Err(error) = site.call_hook(realm, "__moPump") {
             site.report(&format!("MutationObserver delivery: {error}"));
         }
     }
-    // Step 3: "While the event loop's microtask queue is not empty". The VM
-    // owns the queue, budget behaviour, and kept-object cleanup. An error the
-    // engine could not throw (a limit, say) would otherwise cost the page its
-    // work without a trace: report it like any script failure.
     if let Some(error) = site.pump() {
         site.report(&format!("Job queue error: {error}"));
     }
-    // Step 5: "Cleanup Indexed Database transactions", in each global that
-    // used IndexedDB since the last checkpoint.
     let cleaning: Vec<RealmId> = site
         .hosts()
         .into_iter()
@@ -84,8 +53,6 @@ pub(crate) fn perform(agent: &RefCell<AgentState>, site: &mut impl CheckpointSit
     agent.borrow().performing_microtask_checkpoint.set(false);
 }
 
-/// Start the request of every `img` a document's store allocated since the
-/// last pass (parser, clone, markup insertion), in that document's realm.
 pub(crate) fn image_births(site: &mut impl CheckpointSite) {
     for (realm, host) in site.hosts() {
         let births = {
@@ -100,7 +67,6 @@ pub(crate) fn image_births(site: &mut impl CheckpointSite) {
             .map(|id| id.raw().to_string())
             .collect::<Vec<_>>()
             .join(",");
-        // A realm without image requests (no window) has no hook.
         let _ = site.call_hook_with(realm, "__imgBirths", &ids);
     }
 }
@@ -115,7 +81,6 @@ fn realms_where(
         .collect()
 }
 
-/// The runtime's own checkpoint, between tasks.
 pub(crate) struct RuntimeSite<'a, E: ScriptEngine>(pub(crate) &'a mut Runtime<E>);
 
 impl<E: ScriptEngine> CheckpointSite for RuntimeSite<'_, E> {
@@ -150,8 +115,6 @@ impl<E: ScriptEngine> CheckpointSite for RuntimeSite<'_, E> {
     }
 }
 
-/// A checkpoint run from inside a native call: the dispatch walk's, after a
-/// listener of an event dispatched from a task returns.
 struct CallSite<'a, 'cx, E: ScriptEngine + 'cx> {
     cx: &'a mut E::CallCx<'cx>,
     agent: &'a RefCell<AgentState>,
@@ -225,11 +188,6 @@ impl<'cx, E: ScriptEngine + 'cx> CheckpointSite for CallSite<'_, 'cx, E> {
     }
 }
 
-/// A host task that fires events, open while it runs. A listener of an event
-/// dispatched inside one returns to a stack holding only the host's frames, so
-/// the dispatch walk performs a checkpoint before the next listener. Opened by
-/// the runtime around a task hook, or by script for a task the bootstrap queued
-/// itself (`eventTask`).
 pub(crate) struct EventTask(Rc<RefCell<AgentState>>);
 
 impl EventTask {
@@ -247,12 +205,10 @@ impl Drop for EventTask {
     }
 }
 
-/// Run a checkpoint from inside a native call, traced like the runtime's.
 pub(crate) fn perform_from_call<'cx, E: ScriptEngine + 'cx>(
     cx: &mut E::CallCx<'cx>,
     agent: &Rc<RefCell<AgentState>>,
 ) {
-    // A dispatch started inside a checkpoint has nothing to do here.
     if agent.borrow().performing_microtask_checkpoint.get() {
         return;
     }

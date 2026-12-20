@@ -1,29 +1,13 @@
-//! Atomic inline boxes against their real containing block (Buckram K7,
-//! `design_docs/archive_docs/2026-12-07/2026-09-24_buckram_k7_atomic_inline_basis_execution_plan.md`).
-//!
-//! The atomic pre-pass formats every atomic inline root before the main
-//! layout has placed any containing block. Its first pass formats each root
-//! for its contribution. After the main layout, this module finds the roots
-//! whose used size depends on the containing block they actually got, so the
-//! pre-pass can format them again against it.
-
 use super::*;
 
-/// The containing block an atomic root is formatted against: its content
-/// width, and its content height when that height is definite.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::layout) struct AtomicBasis {
     pub(in crate::layout) width: f32,
     pub(in crate::layout) height: Option<f32>,
 }
 
-/// Which atomic pre-pass is running.
 pub(in crate::layout) enum AtomicPass<'a> {
-    /// Every root formatted for its contribution.
     Contribution,
-    /// The roots in `bases` formatted against their real containing block,
-    /// each keeping its contribution-pass width in `contributions` for
-    /// intrinsic queries. Every other root is formatted as in the first pass.
     Basis {
         bases: &'a HashMap<BoxId, AtomicBasis>,
         contributions: &'a HashMap<BoxId, f32>,
@@ -36,8 +20,6 @@ impl AtomicLayoutPlane {
     }
 }
 
-/// Whether `style` holds a percentage that its containing block resolves:
-/// in a size, in padding or a margin on any side, or in a relative inset.
 pub(in crate::layout) fn has_containing_percentage(style: &ComputedValues) -> bool {
     let size = |size: CssSize| matches!(size, CssSize::Value(value) | CssSize::FitContent(value) if value.has_percentage());
     let margin = |margin: Margin| matches!(margin, Margin::Value(value) if value.has_percentage());
@@ -74,9 +56,6 @@ pub(in crate::layout) fn has_containing_percentage(style: &ComputedValues) -> bo
                 .any(inset))
 }
 
-/// CSS Sizing 3 section 5.2.1, for an atomic root's contribution: a
-/// percentage preferred or max size acts as its initial value, and a
-/// percentage in a min size, padding or a margin resolves against zero.
 pub(in crate::layout) fn contribution_style(style: &mut ComputedValues) {
     let percentage = |size: CssSize| matches!(size, CssSize::Value(value) | CssSize::FitContent(value) if value.has_percentage());
     for size in [&mut style.width, &mut style.height] {
@@ -114,7 +93,6 @@ pub(in crate::layout) fn contribution_style(style: &mut ComputedValues) {
     }
 }
 
-/// `value` with its percentage resolved against zero.
 fn against_zero(value: CssLengthPercentage) -> CssLengthPercentage {
     match value {
         CssLengthPercentage::Percentage(_) => CssLengthPercentage::Zero,
@@ -126,12 +104,6 @@ fn against_zero(value: CssLengthPercentage) -> CssLengthPercentage {
     }
 }
 
-/// The atomic roots whose used size depends on the containing block the main
-/// layout gave them, each with that block. A root that is not replaced is
-/// sensitive when its style holds a containing-block percentage, or when it
-/// is auto-width and its contribution-pass width reached the smaller of the
-/// pre-pass's available size and the real one: in a narrower block or a
-/// wider one, it would have come out another width.
 pub(in crate::layout) fn basis_sensitive_roots<Id>(
     styles: &StylePlane<Id>,
     layout: &LiveryLayout<Id>,
@@ -153,8 +125,6 @@ where
         let Some(basis) = containing_basis(styles, layout, root, viewport) else {
             continue;
         };
-        // A replaced root keeps its natural-size path: formatted against a
-        // definite width it would stretch to it (see `layout_atomic_subtrees`).
         if boxes[root].replaced {
             continue;
         }
@@ -172,7 +142,6 @@ where
     bases
 }
 
-/// The content box of the block that contains `root` in `layout`.
 pub(in crate::layout) fn containing_basis<Id>(
     styles: &StylePlane<Id>,
     layout: &LiveryLayout<Id>,
@@ -214,12 +183,6 @@ where
     })
 }
 
-/// The shrink-to-fit border-box width (CSS 2.1 section 10.3.9) of an
-/// auto-width atomic root that Buckram does not admit to its intrinsic
-/// shrink-to-fit, such as one with percentage padding or a percentage child,
-/// which would otherwise fill `basis_width`. `None` when the root is sized
-/// some other way. Taffy's intrinsic widths leave percentage padding out, so
-/// its share of `basis_width` is added back.
 pub(in crate::layout) fn fallback_shrink_to_fit_width<D>(
     state: &mut BuildState<'_, D>,
     root: AlgorithmNodeId,
@@ -271,9 +234,6 @@ fn horizontal_margins(style: &ComputedValues, basis: f32) -> f32 {
         .sum()
 }
 
-/// After the basis pass, every sensitive root must still sit in the
-/// containing block it was formatted against: its contribution kept that
-/// block's size. A mismatch means the two passes disagree, which is loud.
 pub(in crate::layout) fn debug_assert_bases_held<Id>(
     styles: &StylePlane<Id>,
     layout: &LiveryLayout<Id>,
@@ -302,7 +262,6 @@ thread_local! {
     static BASIS_PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// How many basis passes this thread's layouts have run.
 #[cfg(test)]
 pub(crate) fn basis_passes() -> usize {
     BASIS_PASSES.with(std::cell::Cell::get)

@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Clean-room Parley adapter for Livery inline formatting.
 mod authoring;
 mod cache;
 mod first_letter;
@@ -80,8 +73,6 @@ pub(crate) trait FragmentLookup<Id> {
         None
     }
 
-    /// A first baseline from the atomic box's margin-box block-start. The
-    /// default leaves existing atomic boxes on Parley's block-end fallback.
     fn atomic_box_baseline(&self, _box_id: BoxId) -> Option<f32> {
         None
     }
@@ -102,7 +93,6 @@ struct Brush {
     source_index: usize,
 }
 
-/// One retained text rectangle in viewport coordinates.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TextRect {
     pub x: f32,
@@ -111,8 +101,6 @@ pub struct TextRect {
     pub height: f32,
 }
 
-/// One already-shaped run for a host-owned viewport overlay. These runs have
-/// no DOM source and never enter text selection or the retained document tree.
 #[derive(Clone, Debug)]
 pub(crate) struct NativeOverlayTextRun {
     pub font: FontResource,
@@ -124,14 +112,12 @@ pub(crate) struct NativeOverlayTextRun {
     pub line_y: f32,
 }
 
-/// Livery-shaped native overlay text in coordinates rooted at `(0, 0)`.
 #[derive(Clone, Debug)]
 pub(crate) struct NativeOverlayText {
     pub runs: Vec<NativeOverlayTextRun>,
     pub bounds: LayoutRect,
 }
 
-/// A source-node text range in rendered byte space.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextRange<Id> {
     pub anchor_node: Id,
@@ -140,7 +126,6 @@ pub struct TextRange<Id> {
     pub focus_offset: usize,
 }
 
-/// A non-collapsed retained selection over Livery's shaped text.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextSelection<Id> {
     pub range: TextRange<Id>,
@@ -202,8 +187,6 @@ fn break_inline_lines(
                     continue;
                 }
 
-                // Trailing whitespace hangs, so it never has to fit beside a
-                // float; only the content ahead of it does.
                 let content_advance = line.advance - line.trailing_whitespace;
                 if content_advance > available.inline_size + 0.01
                     && let Some(next_top) = constraints.next_wider_block_start(
@@ -276,7 +259,6 @@ pub(crate) struct ShapeResult {
 
 #[cfg(test)]
 thread_local! {
-    // Counts actual key-resolution call sites and key/materialization boundaries.
     pub(crate) static READY_KEY_TIMED: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
     pub(crate) static BORROWED_KEY_WORK: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
     pub(crate) static READY_KEY_WORK: std::cell::Cell<(usize, usize, usize, usize)> = const { std::cell::Cell::new((0, 0, 0, 0)) };
@@ -305,8 +287,6 @@ struct ResolvedShapeStyles {
     span_tab_stops: Vec<f32>,
 }
 
-/// Retained font discovery, shaping scratch space, and font resources for one
-/// Livery document session.
 pub struct TextSystem {
     worker: shaping::ShapeWorker,
     #[cfg(all(feature = "parallel-text", not(target_arch = "wasm32")))]
@@ -324,8 +304,6 @@ pub struct TextSystem {
     shaping_options: TextShapingOptions,
 }
 
-/// A font at a style's size: its ascent, descent, line gap and x-height, which
-/// CSS 2.1 10.8 builds an inline box's extent from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct FontBoxMetrics {
     font_size: f32,
@@ -333,8 +311,6 @@ struct FontBoxMetrics {
     descent: f32,
     line_gap: f32,
     x_height: f32,
-    /// The font's cap height, or its ascent where the font gives none (CSS
-    /// Values 4, `cap`).
     cap_height: f32,
 }
 
@@ -359,7 +335,6 @@ struct ChMetricKey {
     font_style: u8,
 }
 
-/// Refusal to bind an explicit host face to a CSS generic family.
 pub use genet_fonts::GenericFontError;
 
 impl Default for TextSystem {
@@ -392,7 +367,6 @@ impl TextSystem {
         }
     }
 
-    /// A fresh system over `fonts`, keeping counters, options and the pool.
     pub(crate) fn with_fonts(&self, fonts: genet_fonts::FontSet) -> Self {
         let mut fresh = Self::over(fonts);
         fresh.shape_count = self.shape_count;
@@ -403,9 +377,6 @@ impl TextSystem {
         fresh
     }
 
-    /// Number of shape transactions, excluding separate metric builders.
-    /// Unlike `format_requests`, this legacy counter tracks actual shaping
-    /// when retained layouts are introduced.
     pub fn shape_count(&self) -> u64 {
         self.shape_count
     }
@@ -457,18 +428,12 @@ impl TextSystem {
         self.fonts.len()
     }
 
-    /// Register host-supplied font bytes with this retained text system. A
-    /// document owner rebuilds the system when its complete resource ledger
-    /// changes, so removed faces cannot remain reachable.
     pub fn register_font_bytes(&mut self, bytes: Vec<u8>) {
         if self.worker.fonts.register_bytes(bytes) {
             self.fonts_changed();
         }
     }
 
-    /// Bind a host-supplied face to one CSS generic, without changing authored
-    /// family requests or installing a global/system fallback. Invalid bytes
-    /// leave the existing generic mapping intact. Returns registered families.
     pub fn register_generic_font_bytes(
         &mut self,
         bytes: Vec<u8>,
@@ -479,8 +444,6 @@ impl TextSystem {
         Ok(count)
     }
 
-    /// Register one host-resolved `@font-face` source under its authored CSS
-    /// family and retain the face-level OpenType defaults for shaping.
     pub fn register_font_face_bytes(
         &mut self,
         bytes: Vec<u8>,
@@ -503,9 +466,6 @@ impl TextSystem {
         self.box_metrics.clear();
     }
 
-    /// Resolve one CSS `ch` unit from the same font collection and matching
-    /// inputs used by ordinary text shaping. CSS falls back to `0.5em` only
-    /// when no usable `0` advance is available.
     pub(crate) fn ch_advance(&mut self, style: &ComputedValues) -> f32 {
         let font_size = super::paint::used_font_size(style);
         let key = metric_key(style, font_size);
@@ -545,13 +505,10 @@ impl TextSystem {
         advance
     }
 
-    /// Resolve one CSS `cap` unit: the cap height of `style`'s first
-    /// available font, or its ascent where the font gives none.
     pub(crate) fn cap_height(&mut self, style: &ComputedValues) -> f32 {
         self.box_metrics(style).cap_height
     }
 
-    /// `style`'s first available font's box metrics, probed once per font.
     fn box_metrics(&mut self, style: &ComputedValues) -> FontBoxMetrics {
         let font_size = super::paint::used_font_size(style);
         let key = metric_key(style, font_size);
@@ -609,8 +566,6 @@ impl TextSystem {
         metrics
     }
 
-    /// The line box one line of `style`'s own text makes: its space above the
-    /// baseline and its height (CSS 2.1 10.8.1).
     pub(crate) fn line_box(&mut self, style: &ComputedValues) -> (f32, f32) {
         let metrics = self.box_metrics(style);
         let (above, below) = leading_extent(
@@ -627,8 +582,6 @@ impl TextSystem {
         if let Some(advance) = self.space_advances.get(&key) {
             return *advance;
         }
-        // Shape the space between two zeroes so font fallback cannot assign
-        // an isolated whitespace run to a different face.
         let mut builder = self.worker.layout_context.ranged_builder(
             self.worker.fonts.context_mut(),
             "0 0",
@@ -716,10 +669,6 @@ impl TextSystem {
                     .to_string()
                     .eq_ignore_ascii_case("monospace")
                 {
-                    // CSS generic monospace guarantees equal advances;
-                    // use the retained `ch` metric so tab stops and `ch`
-                    // lengths share that invariant even if fallback gave
-                    // an isolated space a different face.
                     self.ch_advance(style)
                 } else {
                     self.space_advance(style)
@@ -730,7 +679,6 @@ impl TextSystem {
         }
     }
 
-    /// Format one consecutive inline group for both layout and paint.
     pub(crate) fn format_inline_group<D, F>(
         &mut self,
         dom: &D,
@@ -905,9 +853,6 @@ impl TextSystem {
             } => (None, Some((results, generation, group))),
             Candidates::DirectNoTransaction => (None, None),
         };
-        // A forced break adds text without a span, so a block holding only
-        // `<br>` still formats its line. Empty-inline markers alone leave the
-        // line phantom (CSS 2.1 9.4.2).
         if text.is_empty()
             && inline_boxes
                 .iter()
@@ -1098,8 +1043,6 @@ impl TextSystem {
         {
             return false;
         }
-        // The outer inline box is recorded under the same node identity.
-        // Its geometry marker does not mean the control's value was shaped.
         if frame.prepared_controls.contains(&node) {
             return true;
         }
@@ -1239,9 +1182,6 @@ impl TextSystem {
         true
     }
 
-    /// Shape each consecutive inline child group into one Parley layout. The
-    /// glyph runs stay keyed by their source text node so the DOM paint walk
-    /// keeps source order while line breaking and baselines are shared.
     pub(crate) fn prepare_inline_children<D>(
         &mut self,
         frame: &mut TextFrame<D::NodeId>,
@@ -1980,7 +1920,6 @@ impl TextSystem {
                 (output, stats::elapsed_ns(start))
             })
             .collect();
-        // Publication happens only after every task has joined successfully.
         let count = misses.len() as u64;
         self.shaping_stats.batches = self.shaping_stats.batches.saturating_add(1);
         #[cfg(all(feature = "parallel-text", not(target_arch = "wasm32")))]
@@ -2345,7 +2284,6 @@ impl TextSystem {
             .shaping_stats
             .unbroken_layout_clone_ns
             .saturating_add(stats::elapsed_ns(clone_start));
-        // Preserve the prospective break model for its unit tests only.
         #[cfg(test)]
         let mut break_stream = {
             let mut unbounded_projection = layout.clone();
@@ -2381,14 +2319,9 @@ impl TextSystem {
         );
         #[cfg(test)]
         {
-            // The unbounded clone supplies the full logical clusters before the
-            // finite breaker chooses lines. Refresh only the break flags from
-            // the matching finite-layout clusters; retain the original glyph,
-            // source, font, and coordinate metadata.
             let mut retained_cluster_indices = HashMap::new();
             for (index, item) in break_stream.items.iter().enumerate() {
                 if let LogicalBreakItem::Cluster { text_range, .. } = item {
-                    // Keep the former first-match rule if ranges repeat.
                     retained_cluster_indices
                         .entry((text_range.start, text_range.end))
                         .or_insert(index);
@@ -2469,16 +2402,12 @@ impl TextSystem {
         let records_columns = root_style.column_count != livery::values::ColumnCount::Auto
             || root_style.column_width != livery::values::ColumnWidth::Auto;
         let mut column_lines = Vec::new();
-        // CSS 2.1 10.8: a line box is the union of its boxes' extents about
-        // the baseline, starting from a strut in the root's own font.
         let root_metrics = self.box_metrics(root_style);
         let strut = leading_extent(
             root_metrics.ascent,
             root_metrics.descent,
             used_line_height(root_style, root_metrics),
         );
-        // Each inline box's parent box, from the ownership chains; a box with
-        // none sits in the line's root.
         let mut parents = HashMap::new();
         let chains = spans
             .iter()
@@ -2505,8 +2434,6 @@ impl TextSystem {
             .iter()
             .map(|(id, style)| (*id, self.box_metrics(style)))
             .collect::<HashMap<_, _>>();
-        // Each box's extent, and its raise over its parent box's baseline
-        // against the parent's font (CSS 2.1 10.8.1).
         let box_placements = inline_styles
             .iter()
             .map(|(id, style)| {
@@ -2527,11 +2454,6 @@ impl TextSystem {
                 .copied()
                 .find(|id| box_placements.contains_key(id))
         };
-        // The line height calculation quirk, as Chromium applies it: in quirks
-        // mode an inline box counts on a line only where it holds text or a
-        // forced break directly, or has inline-axis borders or padding (not
-        // margins); the strut only where the root holds text, or a forced
-        // break on a line where nothing else counts.
         let edged = quirks.then(|| {
             inline_boxes
                 .iter()
@@ -2539,18 +2461,12 @@ impl TextSystem {
                 .map(|inline_box| inline_box.source)
                 .collect::<HashSet<_>>()
         });
-        // How far the model's line boxes have moved lines from where
-        // Parley's float-aware breaking started them.
         let mut drift = 0.0_f32;
-        // A non-wrapping paragraph is one unbounded Parley line per forced
-        // break, which Parley aligns within its longest line; Livery places
-        // each within the containing block (or float band) instead.
         let places_lines =
             root_style.text_wrap_mode != TextWrapMode::Wrap && width.is_finite() && width > 0.0;
         let mut previous_break = None;
         let mut span_cursor = 0;
         let mut baselines: Option<(f32, f32)> = None;
-        // Empty inlines that hold no source fragment of their own.
         let empty_inlines = inline_boxes
             .iter()
             .filter(|inline_box| inline_box.empty_line && !inline_box.paint)
@@ -2617,14 +2533,12 @@ impl TextSystem {
             for item in line.items() {
                 let (position, counts) = match item {
                     PositionedLayoutItem::GlyphRun(run) => {
-                        // Text sits on its parent inline box's baseline.
                         let span = spans.get(run.style().brush.source_index);
                         let (anchor, mut extent) = span
                             .and_then(|span| innermost(&span.owners))
                             .map_or((Anchor::root(), strut), |owner| {
                                 (box_anchors[&owner], box_placements[&owner].extent)
                             });
-                        // A fallback font's own metrics count under `normal`.
                         if let Some(span) = span.filter(|span| span.first_letter) {
                             let metrics = self.box_metrics(&span.style);
                             extent = leading_extent(
@@ -2655,8 +2569,6 @@ impl TextSystem {
                             .ok()
                             .and_then(|index| inline_boxes.get(index));
                         let position = inline_box.and_then(|inline_box| {
-                            // The box an edge belongs to is on this line, and
-                            // so are an atom's inline ancestors.
                             if inline_box.edge {
                                 extents.include_boxes(
                                     &mut seen_boxes,
@@ -2678,7 +2590,6 @@ impl TextSystem {
                                     (box_anchors[&inline_box.source], placement.extent)
                                 })
                             } else {
-                                // An atom aligns within its parent inline box.
                                 let parent = innermost(&inline_box.owners);
                                 let extent = (
                                     inline_box.baseline,
@@ -2703,7 +2614,6 @@ impl TextSystem {
                                 Some((anchor, extent))
                             }
                         });
-                        // An empty inline box holds no text.
                         let counts =
                             !(quirks && inline_box.is_some_and(|inline_box| inline_box.empty_line));
                         (position, counts)
@@ -2714,10 +2624,6 @@ impl TextSystem {
                 }
                 positions.push(position);
             }
-            // Text on the line puts its inline boxes there, with their own
-            // extents, even a box whose only content here is a preserved
-            // newline or forced break that Parley gives no item. An atom-only
-            // line's range is empty.
             let range = line.text_range();
             let mut root_break = false;
             let mut break_box = None;
@@ -2809,14 +2715,10 @@ impl TextSystem {
                         if glyphs.is_empty() {
                             continue;
                         }
-                        // Parley set every glyph on its own line's baseline.
                         for glyph in &mut glyphs {
                             glyph.point.y += own_baseline - source_metrics.baseline;
                         }
                         let line_fragment_y = line_top + (own_baseline - baseline);
-                        // CSS 2.2 10.6.1: font content bounds are independent
-                        // of line-height. Negative leading may put them outside
-                        // the formatting line box, which still owns layout.
                         let metrics = span.map_or(root_metrics, |span| {
                             if span.first_letter {
                                 self.box_metrics(&span.style)
@@ -2908,8 +2810,6 @@ impl TextSystem {
                         else {
                             continue;
                         };
-                        // Atoms use their margin box; edges use their own font
-                        // content area and baseline, independently of line-height.
                         let top = match position {
                             Some((_, (above, _))) => own_baseline - above,
                             None => line_top,
@@ -2956,8 +2856,6 @@ impl TextSystem {
                     },
                 }
             }
-            // A line ending in a forced break is no phantom even with nothing
-            // else on it (CSS 2.1 9.4.2).
             if result.len() > emitted || line.break_reason() == BreakReason::Explicit {
                 baselines =
                     Some(baselines.map_or((baseline, baseline), |(first, _)| (first, baseline)));
@@ -2965,9 +2863,6 @@ impl TextSystem {
                     column_lines.push((line_top, line_top + line_height.max(0.0)));
                 }
             }
-            // Parley may omit a newline from glyph runs. Retain the break
-            // at the line end rather than letting the whole formatting group
-            // become its hit area.
             if let Some(source) = break_box {
                 let advance = if root_style.direction == Direction::Rtl {
                     0.0
@@ -2986,7 +2881,6 @@ impl TextSystem {
                     line_y: line_top,
                 });
             }
-            // Each sits on its own font's content area, as an edge does.
             for &(_, x, source) in empty_inlines
                 .iter()
                 .filter(|(line, ..)| *line == line_index)
@@ -3029,8 +2923,6 @@ impl TextSystem {
         }
     }
 
-    /// Shape inert host text through the retained Livery font collection. The
-    /// returned runs have no source node, owner, or selection registration.
     pub(crate) fn shape_native_overlay(
         &mut self,
         text: &str,
@@ -3116,7 +3008,6 @@ impl TextSystem {
     }
 }
 
-/// `@font-face` feature descriptors as genet-fonts face defaults.
 pub(crate) fn face_features(settings: &CssFontFeatureSettings) -> Vec<genet_fonts::FaceFeature> {
     settings
         .settings()
@@ -3313,11 +3204,6 @@ where
         lines
     }
 
-    /// The first and last line boxes' baselines, relative to this inline
-    /// formatting context's block-start edge; a line of atoms alone has one
-    /// too (CSS 2.1 10.8), as does a line holding only a forced break (9.4.2).
-    /// None when no line holds anything, so the formatting context
-    /// synthesizes its block-end fallback.
     pub(crate) fn baselines(&self) -> Option<(f32, f32)> {
         self.baselines
             .filter(|(first, last)| first.is_finite() && last.is_finite())
@@ -3602,7 +3488,6 @@ where
     }
 }
 
-/// One element's recorded inline boxes and the lines they sit on.
 pub(crate) struct InlineBoxes {
     fragments: Option<Vec<Fragment>>,
     line_keys: Option<Vec<f32>>,
@@ -3615,10 +3500,6 @@ fn restore<Id: Eq + Hash, V>(map: &mut HashMap<Id, V>, key: Id, value: Option<V>
     };
 }
 
-/// The only retained information about the editing value is its grapheme
-/// byte boundaries. Shaped text, selection text and paint commands keep the
-/// mask. Query inputs/outputs remain source bytes even when one glyph stands
-/// for several source scalars (or a single ASCII byte).
 #[derive(Clone, Debug)]
 struct PasswordOffsets {
     boundaries: Vec<usize>,
@@ -3634,8 +3515,6 @@ impl PasswordOffsets {
     }
 
     fn display_offset(&self, source: usize, round_up: bool) -> usize {
-        // Interior caret positions use the leading edge. A selection's end
-        // rounds outwards so selecting part of a grapheme covers its bullet.
         let index = if round_up {
             self.boundaries
                 .partition_point(|boundary| *boundary < source)
@@ -3661,8 +3540,6 @@ pub(crate) struct TextFrame<Id> {
     prepared_controls: HashSet<Id>,
     inline_fragments: HashMap<Id, Vec<Fragment>>,
     inline_line_keys: HashMap<Id, Vec<f32>>,
-    /// Formatting-line bounds directly owned by each inline context, in
-    /// physical layout coordinates. Separate from font-content fragments.
     line_bounds: HashMap<Id, Fragment>,
     painted_decorations: HashSet<Id>,
     deferred_decorations: Vec<DeferredDecorations<Id>>,
@@ -3673,9 +3550,6 @@ pub(crate) struct TextFrame<Id> {
     password_offsets: HashMap<Id, PasswordOffsets>,
     text_groups: HashMap<Id, usize>,
     text_clusters: Vec<RetainedTextCluster<Id>>,
-    /// Every source that has ever contributed a retained cluster. It only
-    /// grows, so it is a safe over-approximation: when it says a subtree owns
-    /// no clusters, the subtree owns none.
     cluster_sources: HashSet<Id>,
     next_text_group: usize,
 }
@@ -3740,8 +3614,6 @@ where
         prepared
     }
 
-    /// The earliest line, in `group`, of a decoration that has yet to paint at
-    /// its source-order walk. Runs on or after it wait for that walk.
     fn deferred_limit(&self, group: usize) -> Option<f32> {
         self.deferred_decorations
             .iter()
@@ -3750,9 +3622,6 @@ where
             .min_by(|left, right| left.total_cmp(right))
     }
 
-    /// Open a deferral scope: `elements` are decorations that begin on a later
-    /// line than the group's first, and `groups` the shaped text groups whose
-    /// runs they overlap.
     pub(crate) fn begin_deferred_decorations(
         &mut self,
         sources: &[Id],
@@ -3772,15 +3641,12 @@ where
         true
     }
 
-    /// An element reached its source-order walk: its decoration (if any) is
-    /// about to paint, so the runs it was holding back may drain.
     pub(crate) fn note_walked(&mut self, element: Id) {
         for deferred in &mut self.deferred_decorations {
             deferred.pending.retain(|(id, _)| *id != element);
         }
     }
 
-    /// Close the innermost deferral scope and emit every run it still holds.
     pub(crate) fn end_deferred_decorations(&mut self, commands: &mut Vec<PaintCmd>) {
         let Some(deferred) = self.deferred_decorations.pop() else {
             return;
@@ -3805,8 +3671,6 @@ where
         }
     }
 
-    /// A lone source in a clipped formatting root has no sibling or deferred
-    /// inline decorations. Read just its group without draining the live frame.
     pub(crate) fn isolated_glyphs(&self, source: Id) -> Option<impl Iterator<Item = PaintCmd> + '_> {
         let group = self.prepared_groups.get(*self.source_groups.get(&source)?)?;
         (!group.is_empty() && group.iter().all(|cmd| cmd.source == source && cmd.rotation.is_none()))
@@ -3819,10 +3683,6 @@ where
             .all(|id| self.text_values.contains_key(id) == fresh.text_values.contains_key(id))
     }
 
-    /// Replace text data produced by one retained formatting subtree without
-    /// disturbing shaped commands, clusters, and text order outside it. The
-    /// caller supplies flat-tree order if membership or DOM order may have
-    /// changed; otherwise the existing source order remains authoritative.
     pub(crate) fn replace_subtree_from(
         &mut self,
         fresh: &Self,
@@ -3941,11 +3801,6 @@ where
         self.painted_decorations.insert(source)
     }
 
-    /// Move all shaped text belonging to a translated DOM subtree.
-    ///
-    /// Final relative and absolute positioning moves the fragment tree after
-    /// inline formatting has already placed glyphs in document coordinates.
-    /// Keep the retained text frame in lockstep with that fragment translation.
     pub(crate) fn translate_subtree<D>(&mut self, dom: &D, root: Id, offset: (f32, f32))
     where
         D: LayoutDom<NodeId = Id>,
@@ -3955,10 +3810,6 @@ where
         }
         let mut nodes = HashSet::new();
         collect_subtree_nodes(dom, root, &mut nodes);
-        // T2: final positioning calls this once per positioned box. A document
-        // whose positioned boxes carry no text — the L0b shape, and most
-        // application chrome — must not pay a corpus scan per box, so the
-        // subtree is asked first whether it owns any retained text at all.
         let owns_text = nodes.iter().any(|node| {
             self.source_groups.contains_key(node)
                 || self.cluster_sources.contains(node)
@@ -3988,7 +3839,6 @@ where
                 }
             }
         }
-        // The keyed planes are walked by subtree node, not by corpus entry.
         for node in &nodes {
             if let Some(bounds) = self.line_bounds.get_mut(node) {
                 translate_fragment(bounds, offset);
@@ -4011,11 +3861,6 @@ where
         }
     }
 
-    /// Whether a retained DOM subtree owns shaped text commands.
-    ///
-    /// A geometry-only leaf resize cannot reuse these commands because a new
-    /// inline size may change wrapping and glyph placement. Pure translation
-    /// remains safe and is handled by [`Self::translate_subtree`].
     pub(crate) fn subtree_has_prepared_text<D>(&self, dom: &D, root: Id) -> bool
     where
         D: LayoutDom<NodeId = Id>,
@@ -4056,8 +3901,6 @@ where
             .or_insert(bounds);
     }
 
-    /// `source`'s recorded inline boxes, to put back with
-    /// [`Self::restore_inline_boxes`].
     pub(crate) fn inline_boxes(&self, source: Id) -> InlineBoxes {
         InlineBoxes {
             fragments: self.inline_fragments.get(&source).cloned(),
@@ -4065,7 +3908,6 @@ where
         }
     }
 
-    /// Put back the inline boxes [`Self::inline_boxes`] read for `source`.
     pub(crate) fn restore_inline_boxes(&mut self, source: Id, boxes: InlineBoxes) {
         restore(&mut self.inline_fragments, source, boxes.fragments);
         restore(&mut self.inline_line_keys, source, boxes.line_keys);
@@ -4114,9 +3956,6 @@ where
             let Some(value) = text.get(range.clone()) else {
                 continue;
             };
-            // A <br> contributes a newline to shaping but has no text node.
-            // Keep it as a group boundary for selection, Find and text fragments.
-            // Soft wraps introduce no gap in the logical source.
             if previous_end.is_none_or(|end| {
                 text.get(end..range.start).is_some_and(|gap| gap.contains('\n'))
             }) {
@@ -4335,13 +4174,8 @@ where
 struct PreparedCommand<Id> {
     source: Id,
     owners: Vec<Id>,
-    /// The line key the run sits on, in the same coordinates as
-    /// `inline_line_keys`, so paint can hold a run back until a decoration
-    /// that begins on its line has been emitted.
     line_y: f32,
     rotation: Option<TransformSpec>,
-    // Keep shaped glyph coordinates local. Positioning a subtree moves the run
-    // origin; adding it to every glyph earlier would round twice.
     glyph_origin: (f64, f64),
     run: TextRunItem,
 }
@@ -4358,10 +4192,6 @@ impl<Id> PreparedCommand<Id> {
     }
 }
 
-/// Inline decorations that begin on a later line than their group's first
-/// line, which paint at their source-order walk rather than in the prepass.
-/// Text on or after such a line must not drain before that walk, or the
-/// decoration's background would cover it.
 #[derive(Clone, Debug)]
 struct DeferredDecorations<Id> {
     groups: HashSet<usize>,
@@ -4376,8 +4206,6 @@ struct RetainedTextCluster<Id> {
     rtl: bool,
 }
 
-// A forced newline owns a box but is not a selectable text node. Keep its
-// identity separately from the source of glyphs and text clusters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SpanKind<Id> {
     Text,
@@ -4395,7 +4223,6 @@ struct SourceSpan<Id> {
     range: Range<usize>,
 }
 
-// A styled letter splits a source span without splitting the live text node.
 fn source_start<Id: Copy + Eq>(spans: &[SourceSpan<Id>], index: usize, source: Id) -> usize {
     let mut start = spans[index].range.start;
     for span in spans[..index].iter().rev() {
@@ -4477,44 +4304,31 @@ pub(crate) struct InlineAtom<Id> {
     fragment: Fragment,
     line_width: f32,
     line_box_height: f32,
-    /// First baseline from this atom's margin-box block-start. Non-table
-    /// atomic boxes keep their prior block-end fallback here.
     baseline: f32,
     margin_left: f32,
     margin_top: f32,
     edge: bool,
     paint: bool,
     marker: bool,
-    /// An empty inline element standing in for its own box on the line; its
-    /// extent comes from its font, not from `line_box_height`.
     empty_line: bool,
     vertical_align: VerticalAlign,
     font_size: f32,
     line_height: f32,
 }
 
-/// What shaping one inline formatting context produced.
 struct Shaped<Id> {
     items: Vec<ShapedItem<Id>>,
     #[cfg(test)]
     break_stream: LogicalBreakStream<Id>,
     #[cfg(test)]
     finite_break_flags: Vec<(Range<usize>, bool, bool)>,
-    /// The block extent of the line boxes that end in a preserved newline or
-    /// forced break. Such a line box may hold no item, yet CSS 2.1 section
-    /// 9.4.2 gives it height; an empty line after a trailing break has none.
     break_lines: Option<(f32, f32)>,
     column_lines: Vec<(f32, f32)>,
-    /// The first and last baselines of the line boxes that hold anything,
-    /// a line of atoms alone or of a forced break alone included.
     baselines: Option<(f32, f32)>,
     positioned_anchors: Vec<(Id, Fragment)>,
     content_inline_extent: f32,
 }
 
-/// Test-only view of a paragraph before Parley's finite-width breaker
-/// selects lines. Byte ranges refer to the exact transformed/collapsed input
-/// passed to Parley; `span_range` is local to its transformed source span.
 #[derive(Clone, Debug)]
 #[allow(dead_code, reason = "test-only prospective break diagnostics")]
 #[cfg(test)]
@@ -4719,8 +4533,6 @@ where
     let mut items = Vec::new();
     for line in layout.lines() {
         for run in line.runs() {
-            // `Run::clusters()` is logical order. Do not use positioned
-            // GlyphRuns here: visual runs may split a logical run by style.
             for cluster in run.clusters() {
                 let text_range = cluster.text_range();
                 let source_mappings = spans
@@ -4807,8 +4619,6 @@ where
         });
     }
     items.sort_by_key(|item| match item {
-        // An atom inserted at this byte offset precedes the following text
-        // cluster. Text ending at the offset already sorts before the atom.
         LogicalBreakItem::Cluster { text_range, .. } => (text_range.start, usize::MAX),
         LogicalBreakItem::InlineBox {
             byte_index,
@@ -4817,9 +4627,6 @@ where
         } => (*byte_index, insertion_order.saturating_add(1)),
     });
 
-    // ICU4X returns UTF-8 byte offsets. Keep ordinary and emergency
-    // opportunities distinct so a later breaker can exhaust ordinary
-    // opportunities before considering overflow-wrap opportunities.
     let atomic_text = inline_marker_text(text, inline_boxes);
     let mut style_pairs = vec![(
         root_style.line_break,
@@ -4862,7 +4669,6 @@ where
         .filter(|atom| !atom.marker && !atom.edge && !atom.empty_line)
         .map(|atom| atom.index)
         .collect::<BTreeSet<_>>();
-    // Multiplicity matters: every atom contributes a marker at the same offset.
     let mut atomic_marker_indices = inline_boxes
         .iter()
         .filter(|atom| !atom.marker && !atom.edge && !atom.empty_line)
@@ -5044,15 +4850,10 @@ fn atomic_side_opportunity<Id: Copy + Eq + Hash>(
     if style.text_wrap_mode != TextWrapMode::Wrap {
         return None;
     }
-    // `line-break: anywhere` explicitly overrides the GL/WJ/ZWJ blockers for
-    // atomic-inline opportunities, after the owning style and nowrap gate.
     if style.line_break == CssLineBreak::Anywhere {
         return Some(SelectedBreakKind::Regular);
     }
     let adjacent = atom_side_text_neighbor(text, atom, insertion_order, items, before);
-    // CSS Text's atomic-inline rule creates both sides even where the normal
-    // UAX #14 pair would suppress a break. Glue, WJ, and ZWJ remain blockers;
-    // NBSP keeps the explicitly required CSS compatibility exception.
     let blocked = adjacent.is_some_and(|character| {
         if character == '\u{00a0}' {
             return false;
@@ -5182,11 +4983,6 @@ fn icu_line_candidates(
     let segmenter = LineSegmenter::new_for_non_complex_scripts(options);
     let mut candidates = segmenter.segment_str(text).collect::<BTreeSet<_>>();
     let mut emergency = BTreeSet::new();
-    // CSS Text requires a soft opportunity between typographic letter units
-    // when the UA cannot perform the lexical analysis needed by the writing
-    // system. ICU's non-complex segmenter has no dictionary path for SA runs,
-    // so use extended grapheme boundaries between adjacent SA units as that
-    // normal (non-emergency) fallback.
     candidates.extend(complex_context_fallback_boundaries(text));
     if line_break == CssLineBreak::Anywhere {
         candidates.extend(icu_segmenter::GraphemeClusterSegmenter::new().segment_str(text));
@@ -5240,10 +5036,6 @@ fn common_style<'a, Id: Copy + Eq + Hash>(
         .unwrap_or(root_style)
 }
 
-/// Lookup tables for CSS boundary ownership, built once per shaped paragraph.
-/// Owners are borrowed, not copied per opportunity. Sorting includes the logical
-/// item ordinal to preserve the scan's last-equal left / first-equal right rules,
-/// including gaps, overlapping ranges and bidi runs. Atoms do not own text edges.
 #[cfg(test)]
 struct BoundaryIndex<'a, Id> {
     starts: Vec<(usize, usize, &'a [Id])>,
@@ -5279,10 +5071,6 @@ impl<'a, Id> BoundaryIndex<'a, Id> {
                 ) {
                     continue;
                 }
-                // Real source mappings are clipped to their cluster. Inspect
-                // only that slice, not all items at every space boundary. ASCII
-                // space ends are necessarily valid UTF-8 boundaries. Iteration
-                // and first insertion retain the former find_map precedence.
                 let start = mapping.text_range.start.min(text.len());
                 let end = mapping.text_range.end.min(text.len());
                 if let Some(bytes) = text.as_bytes().get(start..end) {
@@ -5352,7 +5140,6 @@ impl<Id: Copy + Eq + Hash> BoundaryIndex<'_, Id> {
     }
 }
 
-// Straightforward S1.1 scans remain only as an independent test oracle.
 #[cfg(test)]
 fn adjacent_cluster_owners<Id: Copy>(
     offset: usize,
@@ -5536,8 +5323,6 @@ enum ShapedItem<Id> {
         paint: bool,
         line_y: f32,
     },
-    /// An empty inline's zero-width box at its place in the line: geometry
-    /// only, never painted and outside the line's bounds.
     Empty {
         source: Id,
         forced_break: bool,
@@ -5560,11 +5345,6 @@ struct ShapedRun<Id> {
     clusters: Vec<ShapedCluster<Id>>,
 }
 
-/// A positioned inline whose first in-flow content wraps to the next line
-/// still owns an empty first fragment at the preceding line's content end.
-/// Keep this as retained geometry after line breaking instead of an in-flow
-/// Parley atom: an atom would make a preceding collapsible space significant
-/// and shift the CSS fragment start.
 fn append_positioned_inline_start_markers<Id>(
     items: &mut Vec<ShapedItem<Id>>,
     inline_boxes: &[InlineAtom<Id>],
@@ -5652,9 +5432,6 @@ fn shaped_item_inline_end<Id>(item: &ShapedItem<Id>) -> f32 {
     }
 }
 
-/// Where an empty inline at byte `index` sits: its line and the visual x of
-/// that offset in Parley's layout, before Livery's line shift. Downstream: the
-/// next cluster's leading side, else the previous one's trailing side.
 fn empty_inline_position(
     layout: &parley::Layout<Brush>,
     text: &str,
@@ -5790,8 +5567,6 @@ impl<D: LayoutDom> TapeCollector<'_, D>
 where
     D::NodeId: Copy + Eq + Hash,
 {
-    /// Nested inline boxes recurse here below `build_box`'s guard, so a deep inline
-    /// run can outgrow its red zone between two checks; each level checks again.
     fn collect(&mut self, box_id: BoxId, inherited: &ComputedValues) {
         crate::with_recursion_stack(|| self.collect_level(box_id, inherited));
     }
@@ -5799,7 +5574,6 @@ where
     fn collect_level(&mut self, box_id: BoxId, inherited: &ComputedValues) {
         let css_box = &self.boxes[box_id];
         if matches!(css_box.origin, BoxOrigin::Pseudo { .. }) && !css_box.positioning.is_in_flow() {
-            // Its generated text belongs to the positioned fragment's paint slot.
             return;
         }
         match css_box.origin {
@@ -5823,10 +5597,6 @@ where
                     css_box.positioning,
                     buckram::PositioningScheme::Absolute | buckram::PositioningScheme::Fixed
                 ) {
-                    // The enclosing inline run supplies this box's static
-                    // source, but an out-of-flow subtree never contributes
-                    // text, line width, or line height to that run. Livery's
-                    // layout bridge formats the root separately for K5d.
                     return;
                 }
                 let Some(style) = self.styles.get(node).cloned() else {
@@ -5885,11 +5655,6 @@ where
                 self.inline_styles.insert(box_id, style);
             },
             BoxOrigin::Anonymous { .. } => {
-                // K4e4: an inline-table's wrapper is the atom that occupies
-                // line space - the box that carries the element's margins
-                // (CSS 2.1 section 17.4) and contains its captions. Without
-                // this arm the wrapper would be walked as an ordinary inline
-                // container and the grid's blocks shredded into the line.
                 if css_box.display.internal_table == Some(InternalTableRole::Wrapper)
                     && css_box.display.outside == Some(DisplayOutside::Inline)
                     && let Some(owner) =
@@ -5899,9 +5664,6 @@ where
                         return;
                     }
                     let mut style = crate::table_wrapper::wrapper_style(owner);
-                    // Alignment in the line is the table element's own
-                    // vertical-align; it is not on the wrapper's migrated
-                    // property list, and for_child reset it.
                     style.vertical_align = owner.vertical_align;
                     self.events.push(prepared::GeometryEvent::Atomic {
                         source: box_id,
@@ -5925,14 +5687,11 @@ where
                 let Some(marker) = inside_marker_text(self.dom, self.styles, owner, style) else {
                     return;
                 };
-                // Marker pseudo-elements preserve an authored string verbatim.
                 append_generated_marker(self.text, self.spans, box_id, self.owners, style, &marker);
             },
             BoxOrigin::Pseudo { owner, pseudo }
                 if crate::generated_image::is_generated_image(css_box) =>
             {
-                // A lone `content: url()` image is one atom on the line; its
-                // geometry comes from the atomic plane like any replaced root.
                 let Some(style) = self.styles.generated_style(owner, pseudo) else {
                     return;
                 };
@@ -5977,8 +5736,6 @@ struct GeometryMaterializer<'a, Id, F: FragmentLookup<Id>> {
     marker: std::marker::PhantomData<Id>,
 }
 impl<Id, F: FragmentLookup<Id>> GeometryMaterializer<'_, Id, F> {
-    /// One atomic inline box: its whole subtree was laid out separately and
-    /// its rectangle occupies line space as a unit.
     fn push_atomic_box(&mut self, box_id: BoxId, style: &ComputedValues) {
         let Some(mut fragment) = self.fragments.atomic_box_rect(box_id).copied() else {
             return;
@@ -6055,11 +5812,6 @@ impl<Id, F: FragmentLookup<Id>> GeometryMaterializer<'_, Id, F> {
         }
     }
 
-    /// Keep the first content edge of a positioned inline even when its first
-    /// visible content wraps to a following line. This zero-width atom does
-    /// not paint or consume line width; it gives the retained fragment tree
-    /// the empty first box fragment CSS Positioned Layout uses for the
-    /// containing block of an absolute descendant.
     fn push_positioned_start_marker(
         &mut self,
         source: BoxId,
@@ -6099,16 +5851,12 @@ impl<Id, F: FragmentLookup<Id>> GeometryMaterializer<'_, Id, F> {
         owners: &[BoxId],
         positioned: bool,
     ) {
-        // An empty positioned inline still establishes the containing block
-        // for an absolute descendant, so its atom keeps its line rectangle.
         self.inline_boxes.push(empty_inline_atom(
             source, owners, self.index, style, positioned,
         ));
     }
 }
 
-/// The admitted inside-marker slice follows HTML ordered-list ordinals. Outside
-/// markers retain their separate formatting path.
 pub(crate) fn inside_marker_text<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -6421,8 +6169,6 @@ where
         style: &ComputedValues,
         owners: &[D::NodeId],
     ) {
-        // Paint's pass skips prepared text, so an inline here may only look
-        // empty; it takes the atom alone, never a marker.
         let atom = empty_inline_atom(source, owners, self.text.len(), style, false);
         if !atom.marker {
             self.inline_boxes.push(atom);
@@ -6435,10 +6181,6 @@ where
     }
 }
 
-/// An inline element holding no text and no atoms. Under an explicit line
-/// height it is a zero-width Parley atom adding its own line height; otherwise
-/// a marker kept out of Parley, boxed after line breaking (CSS 2.1 10.8).
-/// `retain` keeps an atom's line rectangle as its source fragment.
 fn empty_inline_atom<Id: Clone>(
     source: Id,
     owners: &[Id],
@@ -6482,9 +6224,6 @@ struct InlineDecorationEdges {
     bottom: f32,
 }
 
-/// Resolve the physical margin that occupies the inline start or end edge.
-/// Parley's line coordinates follow the CSS inline axis, not always physical
-/// left-to-right, so vertical writing modes use top and bottom margins.
 fn inline_axis_margin(style: &ComputedValues, start: bool, percentage_basis: f32) -> f32 {
     let margin = if style.writing_mode.is_vertical() {
         if start {
@@ -6504,9 +6243,6 @@ fn inline_axis_margin(style: &ComputedValues, start: bool, percentage_basis: f32
     )
 }
 
-/// Resolve the physical decoration that occupies the inline start or end
-/// edge. Left and right borders belong to the block axis in vertical writing
-/// modes and therefore must not widen the inline line box.
 fn inline_axis_decoration(
     style: &ComputedValues,
     edges: InlineDecorationEdges,
@@ -6830,8 +6566,6 @@ fn append_preserving_breaks(target: &mut String, source: &str) {
     }
 }
 
-/// A forced break sits in its parent inline box on the line, as text does, so
-/// that box's extent counts there; with no source it is not text content.
 fn push_forced_break_span<Id>(
     spans: &mut Vec<SourceSpan<Id>>,
     source: Id,
@@ -6947,11 +6681,6 @@ fn text_alignment(style: TextAlign, direction: Direction, justify: TextJustify) 
     }
 }
 
-/// How far a non-wrapping line moves from where Parley aligned it, within its
-/// longest line, to where `text-align` places it within `available`. Mirrors
-/// Parley's own alignment: an overflowing line sits at its start edge, and
-/// justification (which spreads spaces rather than moving the line) is left
-/// as Parley set it.
 fn non_wrapping_line_shift(
     metrics: &parley::LineMetrics,
     indent: f32,
@@ -7034,9 +6763,6 @@ fn overflow_wrap(
     style: &ComputedValues,
     intrinsic_kind: Option<IntrinsicSizeKind>,
 ) -> ParleyOverflowWrap {
-    // The legacy `word-break: break-word` value has the min-content
-    // behavior of `overflow-wrap: anywhere`, unlike
-    // `overflow-wrap: break-word` itself.
     if style.word_break == CssWordBreak::BreakWord {
         return ParleyOverflowWrap::Anywhere;
     }
@@ -7060,7 +6786,6 @@ fn text_wrap_mode(style: &ComputedValues) -> ParleyTextWrapMode {
     }
 }
 
-/// The used `line-height` of a box in `style` whose font has `metrics`.
 fn used_line_height(style: &ComputedValues, metrics: FontBoxMetrics) -> f32 {
     match style.line_height {
         CssLineHeight::Normal => {
@@ -7070,17 +6795,10 @@ fn used_line_height(style: &ComputedValues, metrics: FontBoxMetrics) -> f32 {
     }
 }
 
-/// `line-height: normal`: ascent, descent and line gap each rounded, as
-/// Chromium's font metrics do, so a normal line box is a whole number of
-/// pixels (18 for Arial at 16px, not 18.4).
 fn normal_line_height(ascent: f32, descent: f32, line_gap: f32) -> f32 {
     ascent.round() + descent.round() + line_gap.round()
 }
 
-/// An inline box's space above and below its baseline (CSS 2.1 10.8.1): its
-/// font's ascent and descent, rounded first, plus half the leading on each
-/// side, the larger half below. Chromium's rule, which Parley's quantized
-/// metrics follow for whole-pixel leadings.
 fn leading_extent(ascent: f32, descent: f32, line_height: f32) -> (f32, f32) {
     let (ascent, descent) = (ascent.round(), descent.round());
     let leading = line_height - (ascent + descent);
@@ -7088,10 +6806,6 @@ fn leading_extent(ascent: f32, descent: f32, line_height: f32) -> (f32, f32) {
     (ascent + above, descent + leading - above)
 }
 
-/// How far `vertical-align` raises a box whose extent about its baseline is
-/// `(above, below)`, against its parent's font; `sub` and `super` take
-/// Chromium's offsets from the parent's size. None for `top` and `bottom`,
-/// which align to the line box once the rest are placed.
 fn vertical_align_raise(
     value: VerticalAlign,
     font_size: f32,
@@ -7114,24 +6828,16 @@ fn vertical_align_raise(
     })
 }
 
-/// Whether the line height calculation quirk applies to lines whose root is
-/// `root`: in quirks and limited-quirks mode, except in a list item, which
-/// forces strict line height (whatwg/quirks#38, as Chromium does).
 fn line_height_quirk(mode: QuirksMode, root: &ComputedValues) -> bool {
     mode != QuirksMode::NoQuirks && root.display != Display::ListItem
 }
 
-/// Where Parley started a line: its baseline less the quantized ascent and
-/// upper half-leading it added.
 fn parley_line_top(metrics: &parley::LineMetrics) -> f32 {
     let (ascent, descent) = (metrics.ascent.round(), metrics.descent.round());
     let leading = metrics.line_height - (ascent + descent);
     metrics.baseline - ascent - (leading * 0.5).floor()
 }
 
-/// One inline box: its `vertical-align`, its extent (above, below) about its
-/// own baseline, and how far that baseline sits above its parent box's; None
-/// for `top` and `bottom`.
 #[derive(Clone, Copy)]
 struct Placement {
     value: VerticalAlign,
@@ -7139,9 +6845,6 @@ struct Placement {
     raise: Option<f32>,
 }
 
-/// Where a baseline sits on the line: in the root's aligned subtree (`group`
-/// None) or in the one a `top` or `bottom` box heads, `raise` above that
-/// subtree's baseline (CSS 2.1 10.8.1's aligned subtrees).
 #[derive(Clone, Copy)]
 struct Anchor<Id> {
     group: Option<(Id, VerticalAlign)>,
@@ -7156,7 +6859,6 @@ impl<Id> Anchor<Id> {
         }
     }
 
-    /// A baseline `raise` above this one.
     fn raised(self, raise: f32) -> Self {
         Self {
             group: self.group,
@@ -7165,8 +6867,6 @@ impl<Id> Anchor<Id> {
     }
 }
 
-/// An inline box in `style` with font `metrics`: its extent about its baseline
-/// and its `vertical-align` raise over its parent's (CSS 2.1 10.8.1).
 fn inline_box_placement(
     style: &ComputedValues,
     metrics: FontBoxMetrics,
@@ -7187,8 +6887,6 @@ fn inline_box_placement(
     }
 }
 
-/// `id`'s anchor: its own aligned subtree when it is `top` or `bottom`, else
-/// its parent's anchor raised by its own raise. Memoized in `anchors`.
 fn anchor_of<Id>(
     id: Id,
     parents: &HashMap<Id, Id>,
@@ -7218,9 +6916,6 @@ where
     anchor
 }
 
-/// The space a line box needs about its baseline (CSS 2.1 10.8): the root's
-/// aligned subtree, and each subtree a `top` or `bottom` box heads, held back
-/// until the rest is placed and then growing the line if taller.
 struct LineExtents<Id> {
     above: f32,
     below: f32,
@@ -7239,12 +6934,10 @@ where
         }
     }
 
-    /// Whether nothing on the line has counted yet.
     fn is_empty(&self) -> bool {
         !self.above.is_finite() && self.held.is_empty()
     }
 
-    /// Include a box whose baseline sits at `anchor`, with its extent about it.
     fn include(&mut self, anchor: Anchor<Id>, (above, below): (f32, f32)) {
         let (above, below) = (above + anchor.raise, below - anchor.raise);
         match anchor.group {
@@ -7262,8 +6955,6 @@ where
         }
     }
 
-    /// Include each of `boxes` not yet seen on this line by its own extent;
-    /// in quirks mode, only those in `edged`.
     fn include_boxes(
         &mut self,
         seen: &mut Vec<Id>,
@@ -7282,9 +6973,7 @@ where
         }
     }
 
-    /// The space above the root's baseline, and the line box's height.
     fn resolve(&self) -> (f32, f32) {
-        // Only a quirks-mode line can hold nothing that counts.
         let (mut above, mut below) = if self.above.is_finite() {
             (self.above, self.below)
         } else {
@@ -7303,8 +6992,6 @@ where
         (above, above + below)
     }
 
-    /// The baseline at `anchor`, on a line box with the given root baseline,
-    /// top and height.
     fn baseline_at(&self, anchor: Anchor<Id>, baseline: f32, line_top: f32, height: f32) -> f32 {
         let group = anchor.group.and_then(|(id, value)| {
             let &(_, _, above, below) = self.held.iter().find(|held| held.0 == id)?;
@@ -9142,11 +8829,6 @@ mod tests {
 
     #[test]
     fn correct_today_css_text_and_line_box_breaks_are_candidates() {
-        // Mirrors every property arm in
-        // css_text_lane::overflow_wrap_and_word_break_wrap_unbreakable_words,
-        // using its exact word, font, size, and width. The normal case has no
-        // interior candidate; each current wrapping case must expose the
-        // selected logical breaks through its correct opportunity class.
         let word = "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM";
         let cases = [
             (
@@ -9282,9 +8964,6 @@ mod tests {
                 "{label} selected breaks must match their exact ordinary/emergency candidates"
             );
         }
-        // Mirrors the `wrapped-atom` line-box fixture in
-        // tests/line_box_model.rs: ordinary word spaces and an 80px inline
-        // atom compete for line endings in a 160px block.
         let text = "aaaa bbbb cccc  dddd eeee ffff";
         let mut style = ComputedValues::default();
         style.color = "black".parse().expect("test text color");
@@ -9344,8 +9023,6 @@ mod tests {
         base.font_size = CssFontSize::Value("16px".parse().expect("16px font size"));
         base.line_height = CssLineHeight::Value("20px".parse().expect("20px line height"));
 
-        // Exact text and child/block widths from
-        // css_text_lane::word_break_keep_all_keeps_cjk_runs_together.
         let cjk = "\u{4e2d}\u{6587}\u{4e2d}\u{6587}\u{4e2d}\u{6587}\u{4e2d}\u{6587}";
         let mut normal = base.clone();
         let normal_spans = &mut [SourceSpan {
@@ -9385,8 +9062,6 @@ mod tests {
                 .any(|offset| 0 < *offset && *offset < cjk.len())
         );
 
-        // Exact two-span text, white-space ownership, sans-serif font, and
-        // 120px block from css_text_lane::nowrap_inline_inside_a_wrapping_block.
         let nowrap_text = "aaaa bbbb cccc dddd eeee";
         let nowrap_root = base.clone();
         let mut nowrap_span = base.clone();
@@ -9444,8 +9119,6 @@ mod tests {
         );
         assert!(nowrap_stream.selected_breaks_are_permitted());
 
-        // The pre-line fixture's effective text has collapsed spaces but
-        // retains the segment break; the exact block is 300px wide.
         let pre_line_text = "ab\ncd";
         let mut pre_line = base.clone();
         pre_line.white_space_collapse = WhiteSpaceCollapse::PreserveBreaks;
@@ -9476,7 +9149,6 @@ mod tests {
         )));
         assert!(pre_stream.selected_breaks_are_permitted());
 
-        // Exact preserved-tab content from preserved_tabs_advance_to_tab_stops.
         let tab_text = "ab\tx\n\tx";
         let mut preserved = base.clone();
         preserved.font_family = CssFontFamily::Named("monospace".into());
@@ -9507,8 +9179,6 @@ mod tests {
         )));
         assert!(tab_stream.selected_breaks_are_permitted());
 
-        // `<br>` is represented by the forced segment break in the shaped
-        // stream. It is not treated as a regular/emergency word opportunity.
         let forced_text = "one\ntwo";
         let mut forced_spans = [SourceSpan {
             first_letter: false,
@@ -9537,8 +9207,6 @@ mod tests {
         )));
         assert!(forced_stream.selected_breaks.is_empty());
 
-        // Exact ideographic-space fixture text, monospace 25px/25px, 2ch
-        // (50px) block and overflow-wrap:anywhere.
         let ideographic_text = "XX\u{3000}XX";
         let mut ideographic = ComputedValues::default();
         ideographic.color = "black".parse().expect("test text color");
@@ -9566,8 +9234,6 @@ mod tests {
         assert!(!ideographic_stream.selected_breaks.is_empty());
         assert!(ideographic_stream.selected_breaks_are_permitted());
 
-        // The existing manual-vs-none fixture compares the same SHY word,
-        // sans-serif 16px/20px and 40px block after its actual text transform.
         let shy_word = "ab\u{00ad}cd\u{00ad}ef\u{00ad}gh\u{00ad}ij\u{00ad}kl\u{00ad}mn\u{00ad}op";
         let mut manual = base.clone();
         manual.hyphens = Hyphens::Manual;
@@ -10001,11 +9667,6 @@ mod tests {
         style_map.insert(2, collapsed_later.clone());
         style_map.insert(3, ineligible.clone());
 
-        // The first three clusters tie at byte 3 and overlap. The source
-        // mappings deliberately put an ineligible white-space style first,
-        // followed by two eligible owners for the same disappearing space.
-        // The final clusters tie at byte 8 and leave a gap at 7..8. Atomic
-        // boxes are interspersed at both boundaries but own no text edge.
         let items = vec![
             boundary_test_cluster(
                 0..3,
@@ -10153,8 +9814,6 @@ mod tests {
                 range: following_start..ligature_text.len(),
             },
         ];
-        // This WPT font is specifically designed to create common ligatures;
-        // register the same face alias used by its @font-face fixture.
         let lato_font = include_bytes!("../../../tests/wpt/tests/fonts/Lato-Medium-Liga.ttf");
         let ligature_stream = shape_fixture_stream_with_font_face(
             ligature_text,
@@ -10633,7 +10292,6 @@ pub(crate) mod prepared_geometry_tests {
             let after = system.shaping_stats();
             assert_eq!(after.format_requests, before.format_requests);
             assert_eq!(after.shape_wall_ns, before.shape_wall_ns);
-            // Metadata injection occurs after batch cache publication.
             if fault != 1 {
                 assert!(after.cache_misses > before.cache_misses);
             }
@@ -11146,7 +10804,6 @@ pub(crate) mod prepared_geometry_tests {
             options.record_timings = true;
             system.set_shaping_options(options);
         }
-        // Seed a distinct successful batch first. Failure must not undo this publication.
         let seed_key = old.prepared_shape_key::<Node, _>(&prepared, &plane, 100.0, None, &parent);
         let current_seed =
             current.prepared_shape_key::<Node, _>(&prepared, &plane, 100.0, None, &parent);
@@ -11806,7 +11463,6 @@ pub(crate) mod prepared_geometry_tests {
                                 .collect::<Vec<_>>()
                         };
                         assert_eq!(sources(&left), sources(&right));
-                        // Include ordered lines, source/owner binding, atom geometry and glyphs.
                         let items = |layout: &InlineLayout<BoxId>| {
                             layout
                                 .items
@@ -12196,7 +11852,6 @@ pub(crate) mod prepared_geometry_tests {
                 assert_eq!(rejected.size(), first.size());
             }
         }
-        // Retention is enabled, but a second unique key evicts the first.
         let mut options = system.shaping_options();
         options.retained_entries = 1;
         system.set_shaping_options(options);

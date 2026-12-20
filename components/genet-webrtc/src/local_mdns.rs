@@ -1,14 +1,10 @@
-//! Local name lifetime and web-visible projection, separate from numeric ICE routes.
 use super::*;
 use genet_rtc::registration::{Registration, candidate_name};
 
-/// Host-configurable local-address exposure.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum LocalAddressPolicy {
-    /// Preserve numeric candidates for explicitly trusted host environments.
     #[default]
     Expose,
-    /// Conceal the selected IPv4 interface behind a private per-peer UUID.
     Mdns,
 }
 pub(super) struct Local {
@@ -28,8 +24,6 @@ impl Local {
         };
         let name = candidate_name()
             .map_err(|_| failure("OperationError", "Local candidate entropy unavailable"))?;
-        // Keep projecting even when the interface cannot register. Failure must
-        // not become a script-visible numeric fallback or registration oracle.
         let registration = MdnsConfig::for_interface(ip)
             .ok()
             .and_then(|c| Registration::new(&name, ip, c.prefix_len, Instant::now()).ok());
@@ -241,8 +235,6 @@ mod description_tests {
         let public = description["sdp"].as_str().unwrap();
         assert!(!public.contains("192.0.2.10"));
         assert_eq!(l.restore("offer", public), private);
-        // Snapshots may acquire candidates after generation. Their projection
-        // must not overwrite the canonical generated offer.
         let mut snapshot =
             json!({"type":"offer","sdp":format!("{private}a=end-of-candidates\r\n")});
         l.project(&mut snapshot);

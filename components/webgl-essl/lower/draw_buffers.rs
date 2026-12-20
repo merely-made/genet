@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! ESSL 100 GL_EXT_draw_buffers. All indexed writes use a private array,
-//! exported on each return from main, just like ESSL 300 output arrays.
-
 use super::*;
 use crate::validate::modified_name;
 use crate::visit::{Visit, Visitor, Walk, walk_translation_unit};

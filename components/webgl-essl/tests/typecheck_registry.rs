@@ -1,12 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 4b second chunk: ESSL 1.00 §8 built-in function registry and
-//! user-defined function call typechecking. Each test isolates one
-//! piece of the Call resolution stack (constructor → registry →
-//! scope) so a regression points at the right call site.
-
 use webgl_essl::ast::*;
 use webgl_essl::check::{TypeDiagnosticKind, check};
 use webgl_essl::parse_source;
@@ -32,14 +23,10 @@ fn count_of(r: &webgl_essl::check::CheckResult, ty: TypeKind) -> usize {
     r.types.values().filter(|&&t| t == ty).count()
 }
 
-// ---------- §8.1 trig ---------------------------------------------------
-
 #[test]
 fn sin_float_resolves_to_float() {
     let src = "void main() { float x = sin(1.0); }";
     let r = check_clean(src);
-    // 1.0 (Float), sin(1.0) (Float). Decl init annotation is Float
-    // both at the literal and at the call expression.
     assert!(count_of(&r, TypeKind::Float) >= 2);
 }
 
@@ -62,8 +49,6 @@ fn atan_two_arg_overload_resolves() {
     check_clean(src);
 }
 
-// ---------- §8.2 exp ---------------------------------------------------
-
 #[test]
 fn pow_vec_vec_resolves_to_vec() {
     let src = r#"
@@ -82,8 +67,6 @@ fn sqrt_float_resolves_to_float() {
     let src = "void main() { float r = sqrt(2.0); }";
     check_clean(src);
 }
-
-// ---------- §8.3 common -----------------------------------------------
 
 #[test]
 fn mix_vec_vec_float_overload_resolves() {
@@ -130,8 +113,6 @@ void main() {
 "#;
     check_clean(src);
 }
-
-// ---------- §8.4 geometric --------------------------------------------
 
 #[test]
 fn length_vec3_resolves_to_float() {
@@ -183,8 +164,6 @@ void main() {
     check_clean(src);
 }
 
-// ---------- §8.7 texture lookup ---------------------------------------
-
 #[test]
 fn texture2d_sampler_vec2_resolves_to_vec4() {
     let src = r#"
@@ -224,8 +203,6 @@ void main() {
     check_clean(src);
 }
 
-// ---------- mismatch diagnostics --------------------------------------
-
 #[test]
 fn sin_int_emits_signature_mismatch() {
     let src = "void main() { float x = sin(1); }";
@@ -244,7 +221,6 @@ fn sin_int_emits_signature_mismatch() {
 
 #[test]
 fn cross_vec2_emits_signature_mismatch() {
-    // cross is vec3-only in ESSL 1.00.
     let src = r#"
 uniform vec2 a;
 uniform vec2 b;
@@ -261,8 +237,6 @@ void main() {
     assert_eq!(mismatches.len(), 1);
 }
 
-// ---------- user-defined functions ------------------------------------
-
 #[test]
 fn user_function_call_resolves_with_signature() {
     let src = r#"
@@ -275,7 +249,6 @@ void main() {
 }
 "#;
     let r = check_clean(src);
-    // square call should annotate the call expression as Float.
     assert!(count_of(&r, TypeKind::Float) >= 3);
 }
 
@@ -342,12 +315,8 @@ fn unknown_function_carries_the_callee_name() {
     }
 }
 
-// ---------- constructor still wins over registry-shaped lookup --------
-
 #[test]
 fn vec4_constructor_resolves_via_constructor_not_registry() {
-    // vec4 is not in the built-in registry; it's a constructor.
-    // Make sure that path still works after the Call refactor.
     let src = "void main() { vec4 v = vec4(1.0, 0.0, 0.0, 1.0); }";
     let r = check_clean(src);
     assert!(count_of(&r, TypeKind::Vec4) >= 1);
@@ -358,8 +327,6 @@ fn mat4_constructor_still_resolves() {
     let src = "void main() { mat4 m = mat4(1.0); }";
     check_clean(src);
 }
-
-// ---------- realistic lighting shader uses many built-ins ------------
 
 #[test]
 fn realistic_lighting_fragment_full_check_clean() {

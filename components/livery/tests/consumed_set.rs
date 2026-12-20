@@ -1,19 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The historical F0 consumed-longhand baseline, asserted.
-//!
-//! This table records an older consumer audit and bounded additions. The test
-//! checks whether those names still resolve in Livery's current catalog; it
-//! cannot prove that all current runtime readers appear in the table.
-//!
-//! That receipt lives here on purpose. The import tool that first produced
-//! the census needed a fork checkout, and both are deleted. This test reads
-//! two checked-in files and nothing else.
-
 use std::collections::BTreeSet;
 
 use livery::{PropertyId, ShorthandId};
@@ -25,8 +9,6 @@ struct Consumed {
     consumers: String,
 }
 
-/// The historical audit's overlap table, as data. Parsed with the same `toml` the build
-/// script uses, so the file cannot drift into a shape the generator rejects.
 fn consumed_set() -> Vec<Consumed> {
     let table: toml::Table = CONSUMED.parse().expect("consumed_longhands.toml parses");
     let longhands = table
@@ -55,20 +37,10 @@ fn consumed_set() -> Vec<Consumed> {
     entries
 }
 
-/// A baseline name is covered if the parser resolves it, as a longhand or as
-/// the other kind. Livery models a few upstream shorthands as single longhands
-/// (`background-position`), and the reverse; the catalog census treats those as
-/// covered, so this catalog-resolution receipt must agree with it. Resolution
-/// alone does not prove a property is consumed or fully implemented.
 fn is_covered(name: &str) -> bool {
     PropertyId::from_css_name(name).is_some() || ShorthandId::from_css_name(name).is_some()
 }
 
-/// Properties the catalog admits are only partly built.
-///
-/// A partial property parses and honours a named subset of its
-/// specification. This ratchet counts it as resolved, while the separate
-/// partial report prevents a name count from becoming a conformance claim.
 fn partial_properties() -> Vec<(&'static str, &'static str)> {
     PropertyId::ALL
         .iter()
@@ -126,27 +98,8 @@ fn the_historical_consumed_set_has_129_longhands() {
     }
 }
 
-/// How many historical baseline names Livery may still fail to resolve.
-///
-/// F0's historical receipt is this reaching 0; until then it is a ratchet. A
-/// permanently red test would just be noise everyone learns to skip, and it would block the
-/// workspace-green rule the cutover plan's own receipts depend on. A ratchet is
-/// green today, cannot silently regress, and reports the remaining worklist on
-/// every run.
-///
-/// **Lower this as F0 slices land. Never raise it.** Raising it means a
-/// baseline name stopped resolving, which is an F0 regression, not a new
-/// baseline. When it reaches 0, replace the ratchet with a plain equality
-/// assertion and F0's receipt is closed.
-///
-/// 38 as of 2026-07-25; 35 as of 2026-07-26 (the grid/alignment
-/// stragglers landed); 31 as of 2026-08-24 (animation-delay, clear,
-/// contain, and direction landed); 27 as of 2026-08-25 after the current
-/// catalog reconciliation and the shape-outside consumer landed.
 const MAX_REMAINING: usize = 27;
 
-/// F0's historical catalog-resolution receipt, as a ratchet. Prints the exact
-/// remaining baseline worklist with the catalog group for each name.
 #[test]
 fn f0_historical_consumed_longhands_still_resolve() {
     let consumed = consumed_set();
@@ -162,8 +115,6 @@ fn f0_historical_consumed_longhands_still_resolve() {
         consumed.len(),
         missing.len(),
     );
-    // Partials count as resolved by this name-based ratchet. Say so in the
-    // report, or the number reads as a conformance claim the catalog cannot support.
     let partial = partial_properties();
     if !partial.is_empty() {
         report.push_str(
@@ -194,9 +145,6 @@ fn f0_historical_consumed_longhands_still_resolve() {
         }
     }
 
-    // A baseline name that is in neither table is worse than an unimplemented
-    // one: the census cannot count it, so it is invisible to the property
-    // space and to F0's progress number. Never allowed, at any ratchet value.
     assert!(
         uncatalogued.is_empty(),
         "{report}\n  NOT IN THE CATALOG AT ALL (neither implemented nor \
@@ -224,10 +172,6 @@ fn f0_historical_consumed_longhands_still_resolve() {
     }
 }
 
-/// The multicol knockout (cutover plan D0, ruled 2026-07-25) removed
-/// `column-count`, `column-width`, and `column-span` from the F4 parity bar.
-/// The old F0 table did not include them. This assertion preserves that
-/// historical scope; it makes no claim about current multicol readers.
 #[test]
 fn the_historical_multicol_knockout_does_not_touch_the_baseline() {
     let consumed = consumed_set();

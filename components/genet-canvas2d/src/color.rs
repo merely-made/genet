@@ -1,13 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Canvas colours: CSS parsing through Livery, straight alpha, and the
-//! canvas serialization (`#rrggbb` when opaque, `rgba(...)` otherwise).
-
 use livery::media::{ColorScheme, SystemPalette};
 use livery::values::Color;
 
-/// Straight-alpha sRGB, every channel in 0..=1.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rgba {
     pub r: f32,
@@ -24,13 +17,10 @@ impl Rgba {
         Self { r, g, b, a }
     }
 
-    /// Parse a CSS colour; `currentcolor` takes `current`. `None` for
-    /// anything that is not a colour, which canvas setters ignore.
     pub fn parse(source: &str, current: Self) -> Option<Self> {
         let color: Color = source.parse().ok()?;
         let color = match color {
             Color::CurrentColor => return Some(current),
-            // Detached and worker canvases have no document palette.
             Color::System(name) => SystemPalette::default().get(ColorScheme::Light, name),
             other => other,
         };
@@ -62,7 +52,6 @@ impl Rgba {
         peniko::Color::new([self.r, self.g, self.b, self.a])
     }
 
-    /// This colour with its alpha multiplied by `alpha`.
     pub fn with_alpha_scaled(self, alpha: f32) -> Self {
         Self {
             a: self.a * alpha,
@@ -70,7 +59,6 @@ impl Rgba {
         }
     }
 
-    /// The canvas serialization of a colour.
     pub fn serialize(self) -> String {
         let [r, g, b, a] = self.to8();
         if a == 255 {
@@ -81,8 +69,6 @@ impl Rgba {
     }
 }
 
-/// CSSOM's alpha rule: two decimals if they round-trip the 8-bit value,
-/// otherwise three, without trailing zeros.
 fn serialize_alpha(a: u8) -> String {
     let two = (f64::from(a) / 255.0 * 100.0).round() / 100.0;
     let value = if (two * 255.0).round() as u8 == a {

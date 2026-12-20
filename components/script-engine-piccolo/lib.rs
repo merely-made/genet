@@ -1,37 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Piccolo (stackless Lua) backend for [`script_engine_api`] — the seam's third
-//! backend and the piccolo fork's first in-tree consumer (G4 in
-//! `design_docs/2026-06-11_gc_arena_dom_plan.md`).
-//!
-//! An **option module**: a pluggable Lua backend for mod-scripting, not a third
-//! first-party substrate (the Rust+JS decision stands). It exercises the fork
-//! and makes the cross-backend conformance suite real (the seam stops being
-//! JS-only).
-//!
-//! **Scope (clean surface).** `eval`, value→string, globals, native host-fns,
-//! and native-data reflectors (Lua `userdata` carrying a `NodeId`, with a
-//! canonical-identity cache). Engine-native types (`Lua`, `Context`, `Value`,
-//! `UserData`) stay confined here, mirroring the Nova and Boa backends.
-//!
-//! The host-promise bridge is built on piccolo's executor-level yield/resume:
-//! `new_host_promise` mints a promise userdata; the global `await(p)` suspends
-//! the running executor on it; `settle_host_promise` resumes that executor
-//! (resolve → value, reject → raised Lua error); `pump` drives resumed
-//! executors to completion.
-//!
-//! **Documented deviations** (Lua is not JS):
-//! - No `null`/`undefined` distinction — both [`CallCx::make_null`] and
-//!   [`CallCx::undefined`] yield Lua `nil`.
-//! - `await` is an explicit global function (`await(p)`), not syntax, and there
-//!   are no Promise combinators (`.then`, `Promise.all`). `eval` of a chunk
-//!   that awaits *yields* rather than returning its final value (the host sees
-//!   completion via `pump` after `settle`, like top-level await).
-//! - `pump` refuses `Budget::Steps` and drains only on `Budget::Unbounded`;
-//!   Lua has no microtask queue, so it returns `Quiescent`.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -48,14 +14,6 @@ use script_engine_api::{
     ScriptEngineLive,
 };
 
-/// The canonical-reflector cache, an **in-arena** table mapping a `NodeId` to a
-/// *weak* reference to its reflector userdata. Weak-held (`GcWeak`) so it pins
-/// canonical identity (`node == node`) only while script still references the
-/// reflector, and reports the death once script drops it and the userdata is
-/// collected (G1 reflector liveness). It lives in the arena as a piccolo
-/// [`Singleton`] — reachable from both the in-callback `reflector_for` and the
-/// engine-level `drain_dead_reflectors` through `ctx` — because a `GcWeak` is
-/// `'gc`-branded and cannot be stashed `'static` in the Rust-side `HostSlot`.
 #[derive(Collect)]
 #[collect(no_drop)]
 struct ReflectorCache<'gc> {
@@ -70,31 +28,13 @@ impl<'gc> Singleton<'gc> for ReflectorCache<'gc> {
     }
 }
 
-/// The native data a host-promise userdata carries: its [`PromiseToken`]. A
-/// distinct type from a reflector's `u64`, so `downcast_static` tells a promise
-/// from a reflector.
 struct PromiseTokenData(PromiseToken);
 
-/// Engine-side state reachable from native callbacks. Fully `'static` — it holds
-/// the neutral [`HostData`] (the `Rc<dyn Any>`) plus the host-promise bridge
-/// tables (registry handles, themselves `'static`) — so it needs no `Collect`
-/// impl and rides into callbacks as a captured `Rc`, the piccolo analogue of
-/// Nova's realm `[[HostDefined]]` slot. The canonical-reflector cache does *not*
-/// live here (a `GcWeak` is `'gc`-branded); it is the in-arena
-/// [`ReflectorCache`] singleton. Engine-side, off the neutral wall (rule 1).
 struct HostSlot {
-    /// The neutral host state (the DOM), set once via [`ScriptEngine::set_host_data`].
     data: RefCell<Option<HostData>>,
-    /// Monotonic [`PromiseToken`] source.
     next_token: Cell<u64>,
-    /// Executors parked on `await(p)`, keyed by the promise's token. Resumed by
-    /// [`settle_host_promise`](ScriptEngine::settle_host_promise).
     waiters: RefCell<HashMap<PromiseToken, StashedExecutor>>,
-    /// Outcomes settled *before* anyone awaited (the settle-before-await race):
-    /// `Ok` resolves, `Err` rejects. `await` drains this before parking.
     settled: RefCell<HashMap<PromiseToken, Result<StashedValue, StashedValue>>>,
-    /// Executors resumed by a settle and awaiting a [`pump`](ScriptEngine::pump)
-    /// to drive them to completion (or their next `await`).
     runnable: RefCell<Vec<StashedExecutor>>,
 }
 
@@ -116,9 +56,6 @@ impl HostSlot {
     }
 }
 
-/// Lua text for a value: Lua `tostring` coercion where it applies (strings,
-/// numbers), else the type's display. The seam's `value_to_string` is a
-/// `ToString`-style coercion, and this matches it for the value surface.
 fn value_to_lua_string<'gc>(ctx: Context<'gc>, value: Value<'gc>) -> String {
     match value.into_string(ctx) {
         Some(s) => std::string::String::from_utf8_lossy(s.as_bytes()).into_owned(),
@@ -126,20 +63,15 @@ fn value_to_lua_string<'gc>(ctx: Context<'gc>, value: Value<'gc>) -> String {
     }
 }
 
-/// A Piccolo-backed scripting engine.
 pub struct PiccoloEngine {
     lua: Lua,
     slot: Rc<HostSlot>,
-    /// Heap ceiling for `eval_bounded`, in bytes; `usize::MAX` is no limit.
     max_heap_bytes: usize,
 }
 
-/// Fuel per budget step: `Steps(n)` is `n` slices of this much fuel.
 const FUEL_PER_STEP: u64 = 4096;
 
 impl PiccoloEngine {
-    /// Refuse a bounded eval whose state grows past `bytes`. Off by default
-    /// (`usize::MAX`): a long-lived state grows with the page.
     #[must_use]
     pub fn with_heap_ceiling(mut self, bytes: usize) -> Self {
         self.max_heap_bytes = bytes;
@@ -147,10 +79,6 @@ impl PiccoloEngine {
     }
 }
 
-/// The call context handed to a native callback. Piccolo's callback gives
-/// `(Context<'gc>, Execution<'gc, '_>, Stack<'gc, '_>)`; the trampoline roots
-/// the arguments into `StashedValue`s and collapses the rest onto the single
-/// `'gc` lifetime the engine-neutral [`CallCx`] GAT carries.
 pub struct PiccoloCallCx<'gc> {
     ctx: Context<'gc>,
     slot: Rc<HostSlot>,
@@ -214,8 +142,6 @@ impl CallCx for PiccoloCallCx<'_> {
     fn reflector_for(&mut self, data: ReflectorData) -> Result<Self::Value, Self::Error> {
         let ctx = self.ctx;
         let cache = ctx.singleton::<Rootable![ReflectorCache<'_>]>();
-        // Cache hit *and still alive*: return the same userdata so the reflectors
-        // compare equal in Lua. A dead weak (script dropped it) falls through.
         if let Some(inner) = cache
             .map
             .borrow()
@@ -225,7 +151,6 @@ impl CallCx for PiccoloCallCx<'_> {
             let ud = UserData::from_inner(inner);
             return Ok(ctx.stash(Value::UserData(ud)));
         }
-        // Miss/dead: mint once, cache a *weak* handle, return the userdata.
         let ud = UserData::new_static(&ctx, data);
         cache
             .map
@@ -240,7 +165,6 @@ impl CallCx for PiccoloCallCx<'_> {
     }
 
     fn make_null(&mut self) -> Self::Value {
-        // Deviation: Lua has no null; both null and undefined are nil.
         self.ctx.stash(Value::Nil)
     }
 
@@ -249,17 +173,12 @@ impl CallCx for PiccoloCallCx<'_> {
     }
 
     fn new_host_promise(&mut self) -> Result<(Self::Value, PromiseToken), Self::Error> {
-        // In-callback mint: an async host fn returns this so Lua can `await` it.
         let token = self.slot.mint_token();
         let ud = UserData::new_static(&self.ctx, PromiseTokenData(token));
         Ok((self.ctx.stash(Value::UserData(ud)), token))
     }
 }
 
-/// Install the global `await(p)`: suspend the current executor on a host promise
-/// `p` until the host settles it. A resolve resumes `await` with the value; a
-/// reject resumes it with a Lua error (catchable by `pcall`); a promise already
-/// settled before the `await` returns/raises immediately.
 fn install_await(ctx: Context<'_>, slot: Rc<HostSlot>) {
     let await_cb = Callback::from_fn(&ctx, move |ctx, exec, mut stack| {
         let arg0 = if stack.is_empty() {
@@ -283,7 +202,6 @@ fn install_await(ctx: Context<'_>, slot: Rc<HostSlot>) {
             },
         };
         stack.clear();
-        // Settle-before-await: hand back (or raise) the stored outcome now.
         if let Some(outcome) = slot.settled.borrow_mut().remove(&token) {
             return match outcome {
                 Ok(v) => {
@@ -293,8 +211,6 @@ fn install_await(ctx: Context<'_>, slot: Rc<HostSlot>) {
                 Err(e) => Err(ctx.fetch(&e).into()),
             };
         }
-        // Park the current executor under this token, then yield it out to the
-        // host (which resumes it on settle, driven by `pump`).
         slot.waiters
             .borrow_mut()
             .insert(token, ctx.stash(exec.executor()));
@@ -307,8 +223,6 @@ fn install_await(ctx: Context<'_>, slot: Rc<HostSlot>) {
 }
 
 impl PiccoloEngine {
-    /// Take the first completion value off a finished executor (Lua returns a
-    /// value list; the seam wants one). Shared by `eval` and `eval_bounded`.
     fn take_first(&mut self, executor: &StashedExecutor) -> Result<StashedValue, String> {
         self.lua
             .try_enter(|ctx| {
@@ -369,8 +283,6 @@ impl ScriptEngine for PiccoloEngine {
             })
             .map_err(|e| BoundedEvalError::Engine(e.to_string()))?;
 
-        // `drive` steps 4,096-fuel slices, so `Steps(n)` is n x 4,096 fuel:
-        // the work a budget meant before. The heap ceiling rides along.
         let max_ops = match budget {
             Budget::Unbounded => None,
             Budget::Steps(n) => Some(n.saturating_mul(FUEL_PER_STEP)),
@@ -378,7 +290,6 @@ impl ScriptEngine for PiccoloEngine {
         let limits = DriveLimits { max_ops, max_heap_bytes: self.max_heap_bytes };
         drive(&mut self.lua, &executor, limits).map_err(|e| {
             BoundedEvalError::Engine(match e {
-                // Out of fuel means all n slices were spent, so n is honest.
                 DriveError::OutOfFuel { max_ops } => format!(
                     "script budget exhausted after {} steps (~{max_ops} fuel)",
                     max_ops / FUEL_PER_STEP
@@ -419,10 +330,6 @@ impl ScriptEngine for PiccoloEngine {
     ) -> Result<(), Self::Error> {
         let slot = self.slot.clone();
         self.lua.enter(|ctx| {
-            // The trampoline captures the host slot (a `'static` `Rc`) and is
-            // monomorphized per `F` (which it names but does not capture by
-            // value). State reaches `F::call` through `host_data` and the
-            // reflector args, mirroring the other backends.
             let callback = Callback::from_fn(&ctx, move |ctx, _exec, mut stack| {
                 let args: Vec<StashedValue> =
                     (0..stack.len()).map(|i| ctx.stash(stack[i])).collect();
@@ -456,10 +363,6 @@ impl ScriptEngine for PiccoloEngine {
         if matches!(budget, Budget::Steps(_)) {
             return PumpOutcome::UnsupportedBound;
         }
-        // Drive every executor a settle made runnable to completion (or its next
-        // `await`, which re-parks it in `waiters`). Lua has no microtask queue,
-        // so once the runnable set drains the engine is quiescent. A fresh
-        // `eval` chunk runs synchronously and needs no pumping.
         loop {
             let next = self.slot.runnable.borrow_mut().pop();
             let Some(executor) = next else { break };
@@ -482,11 +385,6 @@ impl ScriptEngine for PiccoloEngine {
         token: PromiseToken,
         outcome: Result<&Self::Value, &Self::Value>,
     ) -> Result<(), Self::Error> {
-        // A parked executor resumes with the value (resolve) or a raised error
-        // (reject), then becomes runnable for the next `pump`. With no waiter yet
-        // (settle-before-await), stash the outcome for `await` to drain. An
-        // unknown/already-settled token leaves no waiter and stashes a settled
-        // value nobody reads — a harmless no-op, so double-settle is safe.
         let waiter = self.slot.waiters.borrow_mut().remove(&token);
         if let Some(executor) = waiter {
             self.lua.enter(|ctx| {
@@ -514,11 +412,6 @@ impl ScriptEngine for PiccoloEngine {
     }
 
     fn drain_dead_reflectors(&mut self) -> Vec<ReflectorData> {
-        // Real death-reporting: sweep the in-arena weak cache and report (and
-        // forget) the reflectors whose userdata has been collected. piccolo *is*
-        // gc-arena, so this needs no fork patch (unlike Boa/Nova). The host
-        // unpins each returned id, freeing the underlying detached node for
-        // collection (G3).
         self.lua.enter(|ctx| {
             let cache = ctx.singleton::<Rootable![ReflectorCache<'_>]>();
             let mut map = cache.map.borrow_mut(&ctx);
@@ -561,7 +454,6 @@ mod tests {
         let mut engine = PiccoloEngine::new().unwrap();
         let v = engine.make_reflector(0xDEAD_BEEF).unwrap();
         assert_eq!(engine.reflector_data(&v), Some(0xDEAD_BEEF));
-        // A non-reflector value (a Lua table) yields None.
         let other = engine.eval("return {}").unwrap();
         assert_eq!(engine.reflector_data(&other), None);
     }
@@ -579,7 +471,6 @@ mod tests {
         assert!(!PiccoloEngine::execution_capabilities().bounded_pump_jobs);
         let mut engine = PiccoloEngine::new().unwrap();
         assert_eq!(engine.pump(Budget::Steps(1)), PumpOutcome::UnsupportedBound);
-        // A terminating loop well under the cap completes normally.
         let v = engine
             .eval_bounded(
                 "local s = 0 for i = 1, 100 do s = s + i end return s",
@@ -599,7 +490,6 @@ mod tests {
             matches!(&err, BoundedEvalError::Engine(message) if message.contains("budget exhausted")),
             "a runaway script must exhaust its fuel, got: {err:?}"
         );
-        // The engine is still usable after stopping a runaway.
         let v = engine
             .eval_bounded("return 1 + 1", Budget::Steps(100))
             .unwrap();
@@ -670,16 +560,12 @@ mod tests {
         use std::cell::RefCell;
         use std::rc::Rc;
 
-        // The host sink a `setText`-style callback writes to (stands in for the DOM).
         type Sink = RefCell<Vec<(ReflectorData, String)>>;
         let sink: Rc<Sink> = Rc::new(RefCell::new(Vec::new()));
 
         let mut engine = PiccoloEngine::new().unwrap();
         engine.set_host_data(sink.clone());
 
-        // setText(node, text): recover the node id off the reflector arg, read the
-        // text, and record both into host data — the Lua→host write path, reached
-        // via the captured host slot, not a thread_local.
         struct SetText;
         impl NativeFn<PiccoloEngine> for SetText {
             fn call(cx: &mut PiccoloCallCx<'_>) -> Result<StashedValue, String> {
@@ -706,8 +592,6 @@ mod tests {
 
     #[test]
     fn reflector_for_is_canonical() {
-        // `reflector_for` returns the same userdata for the same id, so the two
-        // reflectors compare equal in Lua (`==` on userdata is identity).
         struct Canonical;
         impl NativeFn<PiccoloEngine> for Canonical {
             fn call(cx: &mut PiccoloCallCx<'_>) -> Result<StashedValue, String> {
@@ -732,17 +616,14 @@ mod tests {
         let mut engine = PiccoloEngine::new().unwrap();
         engine.set_function::<Canonical>("canonical", 0).unwrap();
 
-        // Hold the reflector in a global: while referenced, no death is reported.
         engine.eval("x = canonical()").unwrap();
         assert!(engine.drain_dead_reflectors().is_empty());
 
-        // Drop the last reference and collect: the weak cache reports the death.
         engine.eval("x = nil").unwrap();
         engine.lua.gc_collect();
         engine.lua.gc_collect();
         assert_eq!(engine.drain_dead_reflectors(), vec![0x42]);
 
-        // The dead entry was swept, so a second drain is empty.
         assert!(engine.drain_dead_reflectors().is_empty());
     }
 
@@ -757,11 +638,8 @@ mod tests {
     fn host_promise_bridges_lua_await() {
         let mut engine = PiccoloEngine::new().unwrap();
 
-        // Resolve path: a parked `await(p)` resumes when the host settles it.
         let (promise, token) = engine.new_host_promise().unwrap();
         engine.set_global("p", &promise).unwrap();
-        // The chunk awaits at top level, so `eval` yields the executor; `out`
-        // stays at its pre-await value until the settle+pump resumes it.
         engine.eval("out = 'pending'; out = await(p)").unwrap();
         let parked = engine.eval("return out").unwrap();
         assert_eq!(engine.value_to_string(&parked).unwrap(), "pending");
@@ -772,7 +650,6 @@ mod tests {
         let resumed = engine.eval("return out").unwrap();
         assert_eq!(engine.value_to_string(&resumed).unwrap(), "resolved!");
 
-        // Reject path: the awaiting `pcall` sees the host's error value.
         let (promise2, token2) = engine.new_host_promise().unwrap();
         engine.set_global("q", &promise2).unwrap();
         engine
@@ -784,8 +661,6 @@ mod tests {
         let caught = engine.eval("return err").unwrap();
         assert_eq!(engine.value_to_string(&caught).unwrap(), "boom");
 
-        // Settle-before-await: `await` returns the stored value immediately,
-        // without yielding (so no pump is needed).
         let (promise3, token3) = engine.new_host_promise().unwrap();
         engine.set_global("r", &promise3).unwrap();
         let early = engine.eval("return 'early'").unwrap();
@@ -794,7 +669,6 @@ mod tests {
         let got = engine.eval("return got").unwrap();
         assert_eq!(engine.value_to_string(&got).unwrap(), "early");
 
-        // Double-settle of an already-resumed token is a silent no-op.
         engine.settle_host_promise(token, Ok(&resolution)).unwrap();
     }
 }

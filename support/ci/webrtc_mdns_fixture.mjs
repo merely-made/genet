@@ -1,4 +1,3 @@
-// Controlled IPv4 one-shot responder. Other browser mDNS names stay untouched.
 import { observeNames } from './webrtc_mdns_observer.mjs';
 import { createSocket } from 'node:dgram';
 import { randomUUID } from 'node:crypto';
@@ -54,8 +53,6 @@ export class MdnsFixture {
     if(fields[2]?.toLowerCase()!=='udp'||fields[6]!=='typ'||fields[7]!=='host')return value;
     const browserName=fields[4]?.toLowerCase().endsWith('.local');
     if(browserName&&(!aliasBrowserNames||!this.ipv4Ports.has(Number(fields[5])))){this.browserNames.add(fields[4].toLowerCase());return value;}
-    // This opt-in receiving fixture maps local browser sockets to its selected
-    // IPv4 host. It does not qualify that browser's own name advertisements.
     if(browserName)this.aliasedBrowserNames.add(fields[4].toLowerCase());
     else if(fields[4]!==this.bind)return value;
     const key=fields[4]+':'+fields[5];let name=this.endpoints.get(key);

@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 #[derive(Debug, PartialEq)]
 pub struct ClientBytes {
     pub bytes: Vec<u8>,

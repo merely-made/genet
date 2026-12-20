@@ -110,9 +110,6 @@ async fn encrypted_udp_preserves_multiple_channel_modes_and_message_boundaries()
     let binary: Vec<u8> = (0..48_000).map(|n| (n % 251) as u8).collect();
 
     while received_right.len() < 3 || received_left.is_empty() {
-        // Keep receiving packets and sending the reverse reply while the
-        // right application's data queue is paused. Resume it only once the
-        // reply crosses the wire, without a timing/performance assumption.
         let right_interest = if received_left.is_empty() {
             ReadInterest::MediaOnly
         } else {
@@ -186,7 +183,6 @@ async fn encrypted_udp_preserves_multiple_channel_modes_and_message_boundaries()
         .unwrap();
     assert_eq!(unordered_message.1.data.as_ref(), b"datagram mode");
 
-    // The certificate from the handshake, not a copied SDP field, is exposed.
     assert_eq!(certificate_fingerprint(&left), fingerprint(&answer.sdp));
     assert_eq!(certificate_fingerprint(&right), fingerprint(&offer.sdp));
 
@@ -218,7 +214,6 @@ async fn close_pair(left: &mut UdpPeer, right: &mut UdpPeer) {
 async fn cancellation_and_drop_release_the_socket_without_a_background_owner() {
     let mut peer = peer().await;
     let address = peer.local_addr();
-    // Drive past the finite gathering notifications, then cancel while waiting.
     let outer = tokio::time::timeout(Duration::from_millis(25), async {
         loop {
             peer.next(Instant::now() + Duration::from_secs(1))

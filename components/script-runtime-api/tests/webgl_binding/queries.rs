@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[test]
@@ -80,8 +77,6 @@ fn verify_queries<E: ScriptEngine>() {
         error(gl.INVALID_OPERATION, 'active result rejection');
 
         gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 0);
-        // The second, real draw resolves zero, but must not overwrite the first
-        // draw's nonzero result. Culling actually reaches the GPU rasterizer.
         gl.enable(gl.CULL_FACE);
         gl.cullFace(gl.FRONT);
         gl.drawArrays(gl.TRIANGLES, 0, 3);

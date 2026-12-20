@@ -1,4 +1,3 @@
-# mere/design_docs/mere_docs/implementation_strategy/2026-10-30_house_style_plan.md (H2); all physical source lines count.
 ceiling = 600
 
 [[exclude]]
@@ -106,14 +105,6 @@ path = "components/genet-compositor/compositor.rs"
 reason = "OS presentation and master-texture capture backends. Existing source-size debt; a responsibility split must preserve PresentationRoute, PresentationStage, PresentationOutcome and existing module visibility."
 
 [[exception]]
-path = "components/genet-compositor/compositor_dxgi.rs"
-reason = "Windows DXGI Composition OsCompositorBackend impl. Existing source-size debt; a responsibility split must preserve DxgiSurface, WindowsDxgiBackend, BackendError and existing module visibility."
-
-[[exception]]
-path = "components/genet-compositor/compositor_wayland/mod.rs"
-reason = "Linux Wayland subsurface OsCompositorBackend impl. Existing source-size debt; a responsibility split must preserve WaylandSubsurfaceBackend, WaylandSurface and existing module visibility."
-
-[[exception]]
 path = "components/genet-document-resources/lib.rs"
 reason = "Engine-neutral document resource discovery. Existing source-size debt; a responsibility split must preserve ByteFetcher, ResponseFetcher, StylesheetOwner and existing module visibility."
 
@@ -132,10 +123,6 @@ reason = "Engines tests. Existing source-size debt; a responsibility split must 
 [[exception]]
 path = "components/genet-livery/src/box_tree.rs"
 reason = "Livery computed-value and DOM adapter for Buckram's CSS box generator. Existing source-size debt; a responsibility split must preserve GeneratedBoxTree and existing module visibility."
-
-[[exception]]
-path = "components/genet-livery/src/document.rs"
-reason = "Retained Livery document ownership. Existing source-size debt; a responsibility split must preserve ClickOutcome, LinkTarget, LayoutDamageKind and existing module visibility."
 
 [[exception]]
 path = "components/genet-livery/src/document/tests.rs"
@@ -190,10 +177,6 @@ path = "components/genet-livery/src/style.rs"
 reason = "Style. Existing source-size debt; a responsibility split must preserve UsedValueContext, AuthorStylesheet, CssomImportRule and existing module visibility."
 
 [[exception]]
-path = "components/genet-livery/src/table_block.rs"
-reason = "K4d6b: Buckram lays out a live table's block axis. Existing source-size debt; a responsibility split must preserve TableBlockSkip, TableBlockQuantity, TableBlockDivergence and existing module visibility."
-
-[[exception]]
 path = "components/genet-livery/src/table_shadow.rs"
 reason = "K4c5b: Buckram owns live table inline sizing. Existing source-size debt; a responsibility split must preserve TableSizingQuantity, TableSizingDivergence, TableShadowSkip and existing module visibility."
 
@@ -210,20 +193,12 @@ path = "components/genet-livery/tests/cambium_lane.rs"
 reason = "Cambium lane. Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
 
 [[exception]]
-path = "components/genet-livery/tests/css_text_lane.rs"
-reason = "css-text lane (2026-08-21) fixtures: the text properties and white-space rules genet-livery/src/text.rs carries to Parley. Existing source-size debt; a responsibility split must preserve Run, Rendered and existing module visibility."
-
-[[exception]]
 path = "components/genet-livery/tests/interaction.rs"
 reason = "Interaction. Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
 
 [[exception]]
 path = "components/genet-livery/tests/paint.rs"
 reason = "Paint. Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
-
-[[exception]]
-path = "components/genet-livery/tests/transform_context.rs"
-reason = "Positioned descendants use the same transform context in retained layout and paint. Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
 
 [[exception]]
 path = "components/genet-render-host/src/lib.rs"
@@ -326,10 +301,6 @@ path = "components/livery/src/values/calc.rs"
 reason = "Dimensional parsing and reduction for CSS math expressions. Existing source-size debt; a responsibility split must preserve Numeric, MathDimension, MathBuilder and existing module visibility."
 
 [[exception]]
-path = "components/livery/src/values/color/specified.rs"
-reason = "The specified-value form of a color. Existing source-size debt; a responsibility split must preserve SpecifiedColor, RelativeForm, MixForm and existing module visibility."
-
-[[exception]]
 path = "components/livery/src/values/length.rs"
 reason = "Length. Existing source-size debt; a responsibility split must preserve LengthUnit, ContainerAxisSize, TreeCounts and existing module visibility."
 
@@ -370,10 +341,6 @@ path = "components/livery/tests/values.rs"
 reason = "Values. Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
 
 [[exception]]
-path = "components/media/audio/block.rs"
-reason = "Block. Existing source-size debt; a responsibility split must preserve Tick, Chunk, Block and existing module visibility."
-
-[[exception]]
 path = "components/media/backends/gstreamer/player.rs"
 reason = "Player. Existing source-size debt; a responsibility split must preserve PlayerSource, PlayerInner, SeekChannel and existing module visibility."
 
@@ -384,10 +351,6 @@ reason = "Webrtc. Existing source-size debt; a responsibility split must preserv
 [[exception]]
 path = "components/netfetcher/src/cookie_jar.rs"
 reason = "An in-memory RFC 6265bis cookie jar. Existing source-size debt; a responsibility split must preserve StoredCookie, InMemoryCookieJar and existing module visibility."
-
-[[exception]]
-path = "components/netfetcher/src/cors.rs"
-reason = "Cross-origin policy: response tainting + CORS gating (WHATWG Fetch). Existing source-size debt; a responsibility split must preserve Taint, PreflightCache, InMemoryPreflightCache and existing module visibility."
 
 [[exception]]
 path = "components/netfetcher/src/fetch/tests.rs"
@@ -482,10 +445,6 @@ path = "components/script-runtime-api/streams/writable.js"
 reason = "Writable. Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
 
 [[exception]]
-path = "components/script-runtime-api/structured_clone.rs"
-reason = "The structured serialize / deserialize algorithm, and structuredClone(). Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
-
-[[exception]]
 path = "components/script-runtime-api/subtle.rs"
 reason = "Web Crypto's crypto.subtle: native key storage plus the operations, each delegated to a maintained RustCrypto crate. Existing source-size debt; a responsibility split must preserve HashAlg, KeyAlgorithm, Kdf and existing module visibility."
 
@@ -512,10 +471,6 @@ reason = "HTML's parsing model with scripts interleaved: a script sees the tree 
 [[exception]]
 path = "components/script-runtime-api/tests/top_level_navigation.rs"
 reason = "The top-level browsing context navigates the way a child does. Existing source-size debt; a responsibility split must preserve Journal, Pages, HistoryReply and existing module visibility."
-
-[[exception]]
-path = "components/script-runtime-api/tests/websocket_binding.rs"
-reason = "The WebSocket host object over its own host seam. Existing source-size debt; a responsibility split must preserve Op, Recorder and existing module visibility."
 
 [[exception]]
 path = "components/script-runtime-api/timing.rs"
@@ -556,10 +511,6 @@ reason = "First typecheck pass: symbol resolution, literal types, identifier typ
 [[exception]]
 path = "components/webgl-essl/lower.rs"
 reason = "Step 6 spike: lower a typechecked ESSL translation unit to WGSL via path A (ESSL → SPIR-V (rspirv) → naga IR (spv-in) → WGSL (wgsl-out)). Existing source-size debt; a responsibility split must preserve LoweringError, Ctx, StructTypeInfo and existing module visibility."
-
-[[exception]]
-path = "components/webgl-essl/tests/lower_spike.rs"
-reason = "Step 6 path-A receipt: ESSL → SPIR-V (rspirv) → naga IR (spv-in) → WGSL (wgsl-out). Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
 
 [[exception]]
 path = "components/webgl-essl/validate.rs"

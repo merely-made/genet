@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 function exposeBlendConstants(constructor, target, constants) {
   for (var name in constants) {
     var descriptor = { value: constants[name], enumerable: true };

@@ -1,18 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Ortet's accessibility custody.
-//!
-//! `DocumentA11yNodeId` is local to one session. AccessKit requests carry only
-//! a host node id, action, and data, so this module owns the publication record
-//! that binds those raw requests to one session generation and one projection
-//! revision. A fresh host id is allocated for every publication: a queued
-//! request can therefore never be silently attributed to a newer revision or a
-//! replacement session that reuses the same local document id.
-
 use std::collections::HashMap;
 
 use accesskit::{
@@ -37,7 +22,6 @@ struct PublishedNode {
     actions: Vec<DocumentA11yAction>,
 }
 
-/// The result of revalidating one raw platform request.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum RoutedAction {
     Rejected,
@@ -45,7 +29,6 @@ pub(crate) enum RoutedAction {
     Click { x: f32, y: f32 },
 }
 
-/// Host-owned identity and custody for the tree currently advertised to the OS.
 #[derive(Debug)]
 pub(crate) struct Accessibility {
     generation: u64,
@@ -78,8 +61,6 @@ impl Accessibility {
         self.published.clear();
     }
 
-    /// Lower a newly observed projection. `None` withdraws the former session's
-    /// content with a content-free document tree; routing is cleared with it.
     pub(crate) fn publish(
         &mut self,
         projection: Option<DocumentA11yProjection>,
@@ -241,7 +222,7 @@ fn lower_node(
     if let DocumentA11yRole::Heading { level } = node.role
         && level > 0
     {
-        access.set_level(usize::from(level) - 1); // AccessKit is zero-based.
+        access.set_level(usize::from(level) - 1);
     }
     document_session_api::a11y::lower_accesskit_text(&mut access, node);
     if node.state.disabled {
@@ -256,9 +237,6 @@ fn lower_node(
     if node.state.required {
         access.set_required();
     }
-    // AccessKit 0.24 has no separate editable-state property. Text fields
-    // retain their text role and read-only bit; multiline selects the distinct
-    // multiline text role below. Do not invent a false editable value here.
     if let Some(selected) = node.state.selected {
         access.set_selected(selected);
     }
@@ -337,8 +315,6 @@ fn lower_node(
     access
 }
 
-/// Table properties: an unknown count and `aria-sort=none` set nothing, and
-/// ARIA's one-based indexes become AccessKit's zero-based ones.
 fn lower_table(access: &mut AccessNode, table: &DocumentA11yTable) {
     let known = |count: Option<DocumentA11yCount>| match count? {
         DocumentA11yCount::Known(count) => Some(count as usize),
@@ -687,9 +663,6 @@ mod tests {
         let queued = action(Action::Focus, custody.host_id_for(local));
 
         let mut second = session("<input aria-label=\"Second\" value=\"b\">");
-        // Livery currently salts local IDs by session, but the host contract
-        // explicitly permits a replacement engine to reuse one. Model that
-        // permitted case by publishing A's local projection as B's mapping.
         let second_projection = first_projection.clone();
         assert_eq!(
             second_projection

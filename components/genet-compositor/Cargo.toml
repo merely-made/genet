@@ -44,7 +44,6 @@ windows = { workspace = true }
 windows = { workspace = true, features = ["Win32_Graphics_Gdi"] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
-# macOS compositor backend (compositor_calayer.rs).
 objc2 = { workspace = true }
 objc2-core-foundation = { workspace = true, features = ["CFBase", "CFDictionary", "CFString", "CFNumber"] }
 objc2-foundation = { workspace = true }
@@ -53,17 +52,11 @@ objc2-quartz-core = { workspace = true }
 objc2-metal = { workspace = true, features = ["MTLDevice", "MTLTexture", "MTLAllocation", "MTLResource", "objc2-io-surface"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# AppKit-only: `compositor_factory.rs` extracts the NSView's `CALayer` from
-# `RawWindowHandle::AppKit`. iOS / iPadOS go through UIKit instead.
 objc2-app-kit = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# Wayland compositor backend (compositor_wayland/). ash matches wgpu-hal 30's
-# lockfile-pinned 0.38.0+1.3.281 so the types line up.
 ash = "0.38"
 bytemuck = { workspace = true }
 smallvec = { workspace = true }
-# `system` exposes `Backend::from_foreign_display` + `ObjectId::from_ptr`, which
-# adopt the embedder-owned wl_display/wl_surface from raw-window-handle.
 wayland-client = { version = "0.31", features = ["system"] }
 wayland-protocols = { version = "0.32", features = ["client", "unstable", "staging"] }

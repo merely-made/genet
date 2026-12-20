@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -15,7 +11,6 @@ use url::Url;
 
 use crate::media_stream::{GStreamerMediaStream, RTP_CAPS_OPUS, RTP_CAPS_VP8};
 
-// Implementation sub-module of the GObject
 mod imp {
 
     use super::*;
@@ -58,15 +53,9 @@ mod imp {
             src: &gstreamer::Element,
             only_stream: bool,
         ) -> Result<(), PlayerError> {
-            // XXXferjm the current design limits the number of streams to one
-            // per type. This fulfills the basic use case for WebRTC, but we should
-            // implement support for multiple streams per type at some point, which
-            // likely involves encoding and muxing all streams of the same type
-            // in a single stream.
 
             gstreamer::log!(self.cat, "Setting stream");
 
-            // Append a proxysink to the media stream pipeline.
             let pipeline = stream.pipeline_or_new();
             let last_element = stream.encoded().map_err(|_| PlayerError::SetStreamFailed)?;
             let sink = gstreamer::ElementFactory::make("proxysink")
@@ -78,8 +67,6 @@ mod imp {
             gstreamer::Element::link_many(&[&last_element, &sink][..])
                 .map_err(|_| PlayerError::SetStreamFailed)?;
 
-            // Create the appropriate proxysrc depending on the stream type
-            // and connect the media stream proxysink to it.
             self.setup_proxy_src(stream.ty(), &sink, src, only_stream);
 
             sink.sync_state_with_parent()
@@ -118,7 +105,6 @@ mod imp {
             };
             proxysrc.set_property("proxysink", sink);
 
-            // Add proxysrc to bin
             let bin = src.downcast_ref::<gstreamer::Bin>().unwrap();
             bin.add(proxysrc)
                 .expect("Could not add proxysrc element to bin");
@@ -146,7 +132,6 @@ mod imp {
         }
     }
 
-    // Basic declaration of our type for the GObject type system.
     #[glib::object_subclass]
     impl ObjectSubclass for ServoMediaStreamSrc {
         const NAME: &'static str = "ServoMediaStreamSrc";
@@ -154,8 +139,6 @@ mod imp {
         type ParentType = gstreamer::Bin;
         type Interfaces = (gstreamer::URIHandler,);
 
-        // Called once at the very beginning of instantiation of each instance and
-        // creates the data structure that contains all our state
         fn with_class(_klass: &Self::Class) -> Self {
             let flow_combiner = Arc::new(Mutex::new(UniqueFlowCombiner::new()));
 
@@ -218,17 +201,10 @@ mod imp {
         }
     }
 
-    // The ObjectImpl trait provides the setters/getters for GObject properties.
-    // Here we need to provide the values that are internally stored back to the
-    // caller, or store whatever new value the caller is providing.
-    //
-    // This maps between the GObject properties and our internal storage of the
-    // corresponding values of the properties.
     impl ObjectImpl for ServoMediaStreamSrc {
         fn properties() -> &'static [glib::ParamSpec] {
             static PROPERTIES: LazyLock<Vec<glib::ParamSpec>> = LazyLock::new(|| {
                 vec![
-                    // Let playbin3 know we are a live source.
                     glib::ParamSpecBoolean::builder("is-live")
                         .nick("Is Live")
                         .blurb("Let playbin3 know we are a live source")
@@ -251,7 +227,6 @@ mod imp {
 
     impl GstObjectImpl for ServoMediaStreamSrc {}
 
-    // Implementation of gstreamer::Element virtual methods
     impl ElementImpl for ServoMediaStreamSrc {
         fn metadata() -> Option<&'static gstreamer::subclass::ElementMetadata> {
             static ELEMENT_METADATA: LazyLock<gstreamer::subclass::ElementMetadata> =
@@ -269,10 +244,6 @@ mod imp {
 
         fn pad_templates() -> &'static [gstreamer::PadTemplate] {
             static PAD_TEMPLATES: LazyLock<Vec<gstreamer::PadTemplate>> = LazyLock::new(|| {
-                // Add pad templates for our audio and video source pads.
-                // These are later used for actually creating the pads and beforehand
-                // already provide information to GStreamer about all possible
-                // pads that could exist for this type.
                 vec![
                     AUDIO_SRC_PAD_TEMPLATE.clone(),
                     VIDEO_SRC_PAD_TEMPLATE.clone(),
@@ -283,7 +254,6 @@ mod imp {
         }
     }
 
-    // Implementation of gstreamer::Bin virtual methods
     impl BinImpl for ServoMediaStreamSrc {}
 
     impl URIHandlerImpl for ServoMediaStreamSrc {
@@ -311,8 +281,6 @@ mod imp {
     }
 }
 
-// Public part of the ServoMediaStreamSrc type. This behaves like a normal
-// GObject binding
 glib::wrapper! {
     pub struct ServoMediaStreamSrc(ObjectSubclass<imp::ServoMediaStreamSrc>)
         @extends gstreamer::Bin, gstreamer::Element, gstreamer::Object, @implements gstreamer::URIHandler;
@@ -332,9 +300,6 @@ impl ServoMediaStreamSrc {
     }
 }
 
-// Registers the type for our element, and then registers in GStreamer
-// under the name "servomediastreamsrc" for being able to instantiate it via e.g.
-// gstreamer::ElementFactory::make().
 pub fn register_servo_media_stream_src() -> Result<(), glib::BoolError> {
     gstreamer::Element::register(
         None,

@@ -1,5 +1,3 @@
-// The XHR MIME parser is also used when FileReader completes an asynchronous
-// read. Capture the intrinsics now: parsing a Blob type must not call authors.
 var parseMime = (function () {
   'use strict';
   var lower = String.prototype.toLowerCase, slice = String.prototype.slice;
@@ -10,8 +8,6 @@ var parseMime = (function () {
     while (end > start && space(s[end - 1])) --end;
     return call(slice, s, [start, end]);
   }
-  // MIME Sniffing keeps the first valid charset parameter. A quoted empty
-  // value is present; an unquoted empty value is skipped.
   function mimeCharset(s, semi) {
     while (semi >= 0) {
       var start = semi + 1;

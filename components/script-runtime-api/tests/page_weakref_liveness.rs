@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Page weak reachability must agree with native DOM retention, including when
-//! a wrapper's creation realm differs from the node's current storage owner.
 use genet_scripted_dom::NodeId;
 use layout_dom_api::LayoutDom;
 use script_engine_api::ScriptEngine;
@@ -14,8 +9,6 @@ fn eval_text<E: ScriptEngine>(rt: &mut Runtime<E>, source: &str) -> String {
 }
 
 fn finish_job<E: ScriptEngine>(rt: &mut Runtime<E>) {
-    // Enqueue a real Promise job. Merely evaluating another script, or draining
-    // an empty queue, is not evidence that the backend ran ClearKeptObjects.
     rt.eval("Promise.resolve().then(function(){globalThis.weakJobTurns++;});")
         .unwrap();
     rt.run_microtasks();
@@ -48,9 +41,6 @@ fn page_weakref_and_native_liveness_agree<E: ScriptEngine>(adopt: bool) {
         rt.host().clone()
     };
 
-    // A Nova host eval is itself a job boundary (GcAgent::run_in_realm
-    // performs ClearKeptObjects on return). Check construction/drop/deref within
-    // one evaluation; do not assume later host calls are the same JS job.
     rt.eval("weak=new WeakRef(held); held=null; if(weak.deref().marker!=='original wrapper') throw new Error('construction job lost wrapper');")
         .unwrap();
 
@@ -58,14 +48,11 @@ fn page_weakref_and_native_liveness_agree<E: ScriptEngine>(adopt: bool) {
     for _ in 0..12 {
         finish_job(&mut rt);
         rt.collect_garbage();
-        // Inspect only an expando first: a DOM getter must not hide an earlier
-        // accounting error by reminting a reflector or throwing on a dead ID.
         let state = eval_text(
             &mut rt,
             "(function(){observed=weak.deref();return observed===undefined?'dead':observed.marker;})()",
         );
         if state == "dead" {
-            // Some collectors notify native weak caches one pass later.
             finish_job(&mut rt);
             rt.collect_garbage();
             assert!(
@@ -85,8 +72,6 @@ fn page_weakref_and_native_liveness_agree<E: ScriptEngine>(adopt: bool) {
         );
         assert_eq!(eval_text(&mut rt, "observed.textContent"), "native payload");
         assert_eq!(eval_text(&mut rt, "__nodeRawId(observed.__ref)"), raw);
-        // The successful deref was promoted to an explicit authored root, so
-        // it remains valid across subsequent host jobs and forced collection.
         rt.collect_garbage();
         assert!(
             owner.borrow().dom.is_live(id),

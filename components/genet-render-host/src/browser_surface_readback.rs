@@ -1,4 +1,3 @@
-// Output-only proposal; not applied or compiled.
 use std::sync::{Arc, Weak};
 use wasm_bindgen::prelude::*;
 use crate::{DeviceLossMonitor, PendingRgbaReadback, ReadbackFailure, RenderCore, RgbaFrame};
@@ -33,11 +32,9 @@ impl PartialEq for SurfaceCaptureFrameIdentity {
 impl Eq for SurfaceCaptureFrameIdentity {}
 impl SurfaceCaptureFrameIdentity {
     pub(crate) fn new() -> Self { Self(Arc::new(())) }
-    /// Process-local diagnostic label. Retaining the identity prevents ABA.
     pub fn diagnostic_label(&self) -> String { format!("{:p}",Arc::as_ptr(&self.0)) }
 }
 
-/// Copied bounded observations, not an independently forgeable acceptance token.
 #[derive(Clone, Debug)]
 pub struct BrowserFrameScopeObservation {
     pub filter:Option<String>, pub status:Option<String>, pub error:Option<bool>, pub message:String,
@@ -59,7 +56,6 @@ pub struct SurfaceCaptureConfiguration {
     pub(crate) alpha_mode:wgpu::CompositeAlphaMode,
     pub(crate) width:u32,
     pub(crate) height:u32,
-    // Constructed only by the owned WindowSurface diagnostic configuration.
     _private:(),
 }
 impl SurfaceCaptureConfiguration {
@@ -92,7 +88,6 @@ impl SurfaceCaptureConfiguration {
     }
 }
 
-/// A synchronous configuration call observation, not GPU scope acceptance.
 #[derive(Clone, Debug)]
 pub struct SurfaceCapturePreparation {
     configuration:SurfaceCaptureConfiguration,
@@ -117,11 +112,9 @@ pub struct AcquiredSurfaceMetadata {
     pub quality_phase:u32,
     pub frame:SurfaceCaptureFrameIdentity,
     pub layout:SurfaceCaptureLayout,
-    // Raw coverage alpha is retained even when opaque canvas ignores it.
     pub normalization:&'static str,
 }
 
-// No raw texture, Core, Host or renderer capability escapes via this helper.
 #[wasm_bindgen(inline_js = r#"
 export function genet_observe_acquired_surface(texture) {
   const width=texture.width, height=texture.height, usage=texture.usage;
@@ -156,7 +149,6 @@ impl SurfaceCaptureContext {
     }
 }
 
-/// Private until the exact phase2 token is accepted. No polling/public pixel API.
 pub struct PendingSurfaceReadback {
     inner:Option<PendingRgbaReadback>,
     context:SurfaceCaptureContext,
@@ -226,8 +218,6 @@ impl PendingSurfaceReadback {
         let submission=core.queue().submit([encoder.finish()]);
         let (send,mapped)=std::sync::mpsc::channel();
         buffer.slice(..).map_async(wgpu::MapMode::Read,move |result| { let _=send.send(result); });
-        // The outer owner already holds monitor admission until resources are
-        // registered. PendingRgbaReadback cancellation runs before host wake.
         let monitor:&Arc<DeviceLossMonitor>=&core.loss;
         let inner=PendingRgbaReadback::new(core.device().clone(),buffer,mapped,submission,
             width,height,layout.padded_row_bytes,monitor);
@@ -235,8 +225,6 @@ impl PendingSurfaceReadback {
             observed_format:format,observed_width:width,observed_height:height,generation:context.generation,
             quality_phase:context.quality_phase,frame:context.frame.clone(),layout,normalization:"padding removed; BGRA swizzled if needed; raw encoded attachment RGBA preserved without alpha conversion" };
         let pending=Self { inner:Some(inner),context,metadata,reservation:Some(reservation) };
-        // Once registered, ownership must reach the host's private slot even
-        // if the original frame postcheck later refuses. No late by-value drop.
         Ok(pending)
     }
     pub(crate) fn check_accept(
@@ -251,7 +239,6 @@ impl PendingSurfaceReadback {
 }
 impl Drop for PendingSurfaceReadback {
     fn drop(&mut self) {
-        // Internal readback abort takes handles outside its state mutex.
         if let Some(mut inner)=self.inner.take() { inner.cancel(); }
         drop(self.reservation.take());
     }
@@ -275,7 +262,6 @@ impl AcceptedSurfaceReadback {
             self.completed=true;drop(self.pending.take());return Some(Err(error));
         }
         let result=pending.inner.as_mut().expect("owned pending readback").poll()?;
-        // Actual monitor loss/deadline wins over a simultaneous map result.
         if let Err(error)=pending.context.check() {
             self.completed=true;drop(self.pending.take());return Some(Err(error));
         }
@@ -298,7 +284,7 @@ impl AcceptedSurfaceReadback {
             }
         }
         if let Err(error)=pending.context.check() { return Some(Err(error)); }
-        drop(pending.inner.take()); // Mapped view was dropped/unmapped by collection.
+        drop(pending.inner.take());
         let mut reservation=pending.reservation.take().expect("owned capture reservation");
         if let Err(error)=reservation.release_buffer_bytes(pending.metadata.layout) {
             return Some(Err(SurfaceReadbackFailure::Limit(error)));
@@ -306,7 +292,6 @@ impl AcceptedSurfaceReadback {
         Some(Ok(AcquiredSurfaceFrame {metadata:pending.metadata.clone(),context:pending.context.clone(),rgba,_reservation:reservation}))
     }
 }
-/// Move-only CPU output. Its raw-byte credit survives retained artifact storage.
 pub struct AcquiredSurfaceFrame {
     metadata:AcquiredSurfaceMetadata,
     context:SurfaceCaptureContext,
@@ -314,7 +299,6 @@ pub struct AcquiredSurfaceFrame {
     _reservation:SurfaceCaptureReservation,
 }
 impl AcquiredSurfaceFrame {
-    /// Call at success delivery; historical exported pixels remain immutable.
     pub fn check_current(&self) -> Result<(),SurfaceReadbackFailure> { self.context.check().map(|_| ()) }
     pub fn metadata(&self) -> &AcquiredSurfaceMetadata { &self.metadata }
     pub fn rgba(&self) -> &[u8] { &self.rgba }

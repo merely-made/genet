@@ -1,8 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 (function (page, define, stringify, string) {
     "use strict";
     const path = page.location.pathname;
@@ -58,7 +53,6 @@
         throw new Error("Khronos reporter is not visible on window.parent");
     }
 
-    // Register before the page can start a WPT test or its adapter wrapper.
     add_start_callback(() => { wptStarted = true; });
     define(globalThis, "__genetReadKhronosReport", {
         value: () => stringify({

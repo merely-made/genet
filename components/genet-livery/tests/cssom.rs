@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Harvest H3: CSSOM-shaped mutation and getComputedStyle serialization
-//! against the retained Livery style plane, the bounded corpus the
-//! genet-scripted bridge will drive.
-
 use genet_livery::{LiveryDocument, StyleSet};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::LayoutDom;
@@ -260,7 +250,6 @@ fn insert_and_delete_author_rules_restyle_the_retained_document() {
         Some("rgb(17, 17, 17)")
     );
 
-    // A later same-specificity rule wins the cascade tie.
     let index = retained
         .insert_author_rule(0, ".card { color: #222222; }", 1)
         .expect("insert");

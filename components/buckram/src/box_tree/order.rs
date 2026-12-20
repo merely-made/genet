@@ -1,13 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::num::NonZeroUsize;
 
-/// Logical iteration order over a dense, swap-removed array of boxes.
-/// Links are stored by slot so walking the order needs no ID lookups.
 #[derive(Clone, Debug, Default)]
 pub(super) struct BoxOrder {
     links: Vec<Links>,
@@ -48,7 +40,6 @@ impl BoxOrder {
         self.last = slot;
     }
 
-    /// Unlink a slot, then redirect the physical tail's neighbors if it moves.
     pub(super) fn swap_remove(&mut self, slot: usize) {
         let removed = self.links[slot];
         self.join(removed.previous, removed.next);
@@ -61,7 +52,6 @@ impl BoxOrder {
         }
     }
 
-    /// Move the appended suffix beginning at `first` after an existing slot.
     pub(super) fn move_suffix_after(&mut self, first: usize, after: usize) {
         let after_link = Link::to(after);
         let old_tail = self.links[first].previous;

@@ -7,7 +7,6 @@ license = "MPL-2.0"
 repository = "https://github.com/merely-made/genet"
 description = "Caller-driven WebRTC protocol and optional native UDP host adapter"
 readme = "README.md"
-# Git supplier until an upstream registry release includes the pinned fix.
 publish = false
 
 [features]
@@ -19,9 +18,6 @@ dns = ["host", "dep:hickory-proto", "dep:getrandom", "dep:socket2", "dep:ipconfi
 udp = ["host", "dep:tokio"]
 
 [dependencies]
-# Published 0.21.1 loses DCEP reliability on accepted channels. This exact
-# supplier includes DCEP, bounded restart path/consent, continued DTLS role
-# and recovery of exhausted checks after authenticated restart requests.
 rtc = { git = "https://github.com/merely-made/rtc", branch = "main", default-features = false }
 bytes = { version = "1", optional = true }
 thiserror = { version = "2", optional = true }

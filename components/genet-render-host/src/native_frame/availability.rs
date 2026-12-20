@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! One-shot availability hints share native admission's phase mutex.
-
 use super::{Arc, Mutex, NativeFrames, RenderCore, State, Wake, Weak};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,8 +15,6 @@ pub(super) struct Signal {
 }
 impl Signal {
     pub(super) fn notify(&self) {
-        // A failed notification cannot starve the other waiting hosts. Every
-        // readiness bit was set before any callback, outside all gate locks.
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (self.wake)()));
     }
 }
@@ -53,13 +46,6 @@ impl Gate {
     }
 }
 
-/// One registered availability hint. This retains neither Core nor GPU state:
-/// its owner link is weak and points only to the CPU admission gate.
-///
-/// Drop unregisters it. A notification already taken by `finish` may still run
-/// after Drop, so the supplied wake must retain notification state rather than
-/// a Host/Core. Readiness is sticky, not a reservation; another host may obtain
-/// admission before the notified host retries.
 #[must_use = "retain the waiter until retry or cancellation"]
 pub struct NativeFrameWaiter {
     owner: Weak<Mutex<Gate>>,
@@ -118,9 +104,6 @@ impl NativeFrames {
 }
 
 impl RenderCore {
-    /// Register atomically with native retirement, avoiding the Busy-to-idle
-    /// lost-wake race. Idle or terminal unavailability notifies immediately;
-    /// every callback runs outside the gate lock and GPU qualification scopes.
     pub fn notify_native_frame_available(self: &Arc<Self>, wake: Wake) -> NativeFrameWaiter {
         self.native_frames.notify_available(wake)
     }

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use genet_livery::{DraftRefusal, write_inline_stylesheet};
 use genet_scripted_dom::source_reconcile::{
     Difference, ParsedRevision, PredictionMismatch, ReconcileReport, SourceReconciler,
@@ -19,8 +13,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         reconciler.observe_live(&mut self.rt.host().borrow_mut().dom);
     }
 
-    /// Inspect top-context DOM, styles and geometry from the last rendered frame.
-    /// This read neither resolves styles nor computes a frame.
     pub fn with_retained_styled_frame_and_dom<R>(
         &self,
         read: impl FnOnce(
@@ -111,10 +103,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         Ok(true)
     }
 
-    /// Apply a prepared engine edit to the live arena. This deliberately uses
-    /// the arena's normal mutation journal and form-control state, not a new
-    /// DOM built from serialization. The borrow ends before callbacks run.
-    /// The caller prepares and validates its full edit before entering here.
     pub fn mutate_authoring_dom<R>(&mut self, apply: impl FnOnce(&mut ScriptedDom) -> R) -> R {
         let applied = apply(&mut self.rt.host().borrow_mut().dom);
         self.finish_host_key();

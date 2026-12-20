@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use serde::{Deserialize, Serialize};
 #[cfg(any(
     target_os = "linux",
@@ -184,9 +178,6 @@ pub struct NativeFontHandle {
     pub path: String,
 }
 
-// Other targets (notably wasm32-unknown-unknown) have no native font handle;
-// fonts come from the host (parley's system fonts / the browser). A unit
-// placeholder so the type and its re-export exist. (wasm de-IPC pass, 2026-06-06.)
 #[cfg(not(any(
     target_os = "linux",
     target_os = "android",

@@ -1,36 +1,13 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Declarative shadow roots on the script-free tree.
-//!
-//! Mark's ruling for this lane: `<template shadowrootmode>` is recognized by a
-//! **post-parse pass**, not by modifying html5ever. The parser therefore behaves
-//! exactly as before and produces an ordinary `<template>` element with its
-//! contents fragment; this pass then walks the finished tree, converts each
-//! qualifying template into a shadow root on its parent, and computes the
-//! resulting slot assignment once. There is no mutation afterwards on a static
-//! document, so the tables are built once and read forever.
-//!
-//! Doing it here rather than in the parser also means the *same* recognition
-//! rules serve the scripted tier, which runs the equivalent pass over its arena
-//! after cloning this tree in.
-
 use std::collections::HashMap;
 
 use layout_dom_api::{ShadowRootInit, ShadowRootMode, SlotAssignmentMode, may_host_shadow_tree};
 
 use crate::{StaticDocument, StaticNode, StaticNodeId, StaticNodeKind};
 
-/// The per-document shadow tables. Empty (and free) for every document with no
-/// declarative shadow root, which is nearly all of them.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ShadowTables {
-    /// Host -> its shadow root.
     pub(crate) hosts: HashMap<StaticNodeId, StaticNodeId>,
-    /// Slottable -> the slot it is assigned to.
     pub(crate) assigned_slot: HashMap<StaticNodeId, StaticNodeId>,
-    /// Slot -> its assigned nodes, in tree order.
     pub(crate) assignment: HashMap<StaticNodeId, Vec<StaticNodeId>>,
 }
 
@@ -41,9 +18,6 @@ impl ShadowTables {
 }
 
 impl StaticDocument {
-    /// Convert every `<template shadowrootmode="open|closed">` whose parent may
-    /// host a shadow tree into a real shadow root, then compute slot assignment
-    /// for each root produced. Idempotent: a second call finds no templates left.
     pub(crate) fn realize_declarative_shadow_roots(&mut self) {
         let mut templates = Vec::new();
         self.collect_declarative_templates(self.document, &mut templates);
@@ -59,8 +33,6 @@ impl StaticDocument {
         }
     }
 
-    /// Pre-order search for qualifying templates. Descends template contents
-    /// too, so a declarative root nested inside another one is found.
     fn collect_declarative_templates(&self, node: StaticNodeId, out: &mut Vec<StaticNodeId>) {
         if self.declarative_shadow_init(node).is_some() {
             out.push(node);
@@ -73,8 +45,6 @@ impl StaticDocument {
         }
     }
 
-    /// The shadow-root init a `<template>` declares, if it declares one and its
-    /// parent may host a shadow tree.
     fn declarative_shadow_init(&self, node: StaticNodeId) -> Option<ShadowRootInit> {
         let StaticNodeKind::Element { name, attrs, .. } = &self.nodes[node.0].kind else {
             return None;
@@ -108,10 +78,6 @@ impl StaticDocument {
         })
     }
 
-    /// Turn one qualifying `<template>` into its parent's shadow root: mint the
-    /// root node, move the template's contents into it, and drop the template
-    /// from the tree. HTML's own steps do exactly this at the parser; running it
-    /// afterwards reaches the same tree.
     fn realize_one(&mut self, template: StaticNodeId) {
         let Some(init) = self.declarative_shadow_init(template) else {
             return;
@@ -133,9 +99,6 @@ impl StaticDocument {
             }
             self.nodes[root.0].children = children;
         }
-        // Unlink the template itself: HTML never leaves a declarative template
-        // in the tree, and leaving it would give the host an extra child that
-        // slot assignment would then try to place.
         self.nodes[host.0]
             .children
             .retain(|child| *child != template);
@@ -143,8 +106,6 @@ impl StaticDocument {
         self.shadow.hosts.insert(host, root);
     }
 
-    /// "Assign slottables for a tree" on one static shadow root. Runs once, at
-    /// parse time; a static document never mutates.
     fn assign_slottables(&mut self, root: StaticNodeId) {
         let StaticNodeKind::ShadowRoot { host, init } = self.nodes[root.0].kind.clone() else {
             return;
@@ -154,8 +115,6 @@ impl StaticDocument {
         if slots.is_empty() {
             return;
         }
-        // A static document has no `assign()` call site, so manual assignment
-        // leaves every slot empty and every slot shows its fallback content.
         if init.slot_assignment == SlotAssignmentMode::Manual {
             return;
         }
@@ -182,8 +141,6 @@ impl StaticDocument {
         }
     }
 
-    /// Every `<slot>` in `root`'s tree in tree order, not descending into a
-    /// nested host's own shadow tree (which is not a child of the host).
     fn collect_slots(&self, root: StaticNodeId, out: &mut Vec<StaticNodeId>) {
         for child in &self.nodes[root.0].children {
             let StaticNodeKind::Element { name, .. } = &self.nodes[child.0].kind else {
@@ -206,12 +163,10 @@ impl StaticDocument {
             .map(|a| a.value.as_ref())
     }
 
-    /// The shadow root attached to `host`, if any.
     pub fn shadow_root_of(&self, host: StaticNodeId) -> Option<StaticNodeId> {
         self.shadow.hosts.get(&host).copied()
     }
 
-    /// The host of shadow root `root`, if `root` is one.
     pub fn shadow_host_of(&self, root: StaticNodeId) -> Option<StaticNodeId> {
         match &self.nodes[root.0].kind {
             StaticNodeKind::ShadowRoot { host, .. } => Some(*host),
@@ -219,7 +174,6 @@ impl StaticDocument {
         }
     }
 
-    /// The init dictionary a shadow root was declared with.
     pub fn shadow_init_of(&self, root: StaticNodeId) -> Option<ShadowRootInit> {
         match &self.nodes[root.0].kind {
             StaticNodeKind::ShadowRoot { init, .. } => Some(*init),
@@ -227,24 +181,20 @@ impl StaticDocument {
         }
     }
 
-    /// Every shadow root in this document, in node-id order.
     pub fn shadow_root_ids(&self) -> Vec<StaticNodeId> {
         let mut roots: Vec<StaticNodeId> = self.shadow.hosts.values().copied().collect();
         roots.sort_unstable_by_key(|id| id.0);
         roots
     }
 
-    /// Whether this document holds any shadow root at all.
     pub fn has_shadow_roots(&self) -> bool {
         !self.shadow.is_empty()
     }
 
-    /// The slot `node` is assigned to.
     pub fn assigned_slot_of(&self, node: StaticNodeId) -> Option<StaticNodeId> {
         self.shadow.assigned_slot.get(&node).copied()
     }
 
-    /// The nodes assigned to `slot`, in tree order.
     pub fn assigned_nodes_of(&self, slot: StaticNodeId) -> &[StaticNodeId] {
         self.shadow
             .assignment
@@ -252,7 +202,6 @@ impl StaticDocument {
             .map_or(&[][..], Vec::as_slice)
     }
 
-    /// Flat-tree children of `id`. See [`LayoutDom::flat_children`].
     pub(crate) fn flat_children_of(&self, id: StaticNodeId) -> std::slice::Iter<'_, StaticNodeId> {
         if self.shadow.is_empty() {
             return self.nodes[id.0].children.iter();

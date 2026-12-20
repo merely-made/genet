@@ -4,8 +4,6 @@ channel = "1.99.1"
 components = [
     "clippy",
     "rustfmt",
-    # For rust-analyzer
     "rust-src",
-    # For coverage (cargo-llvm-cov)
     "llvm-tools",
 ]

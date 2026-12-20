@@ -1,4 +1,3 @@
-// Compact, append-only checkpoints for the long headed restart matrix.
 import { readFile, appendFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -132,8 +131,6 @@ export class RestartJournal {
   async append(kind,data) {
     const old=await readFile(this.file,'utf8');
     assertWritablePacket(old);
-    // A killed writer may leave one incomplete block. Preserve it and begin a
-    // fresh block; only complete, parsed records can count as passed cases.
     const lastFence=[...old.matchAll(/(?:^|\n)```[^\n]*(?:\n|$)/g)].at(-1)?.[0].trim();
     const repair=lastFence&&lastFence!=='```'?'\n```\n\nInterrupted checkpoint retained; incomplete JSON is not counted.\n':'';
     const row={...data,schema:2,gate:this.gate+'-'+kind,run:this.run,utc:new Date().toISOString()};

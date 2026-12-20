@@ -1,13 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The storage key a global keeps its databases under: its origin as storage
-//! spells it, partitioned by top-level site. `file:` pages get a key by the
-//! runtime's [`FileStorage`] setting; any other opaque origin has none. A
-//! partition under an opaque top-level page is unique to that page and lives
-//! in memory only ([`genet_idb::TRANSIENT_MARK`]).
-
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use browsing_context_api::Origin;
@@ -15,33 +5,21 @@ use script_engine_api::RealmId;
 
 use crate::SharedHost;
 
-/// How a framed global's storage key relates to the page around it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StoragePartitioning {
-    /// Keyed by origin and top-level site, with a mark for a cross-site
-    /// ancestor, so a third-party frame cannot see what its origin stored as
-    /// a first party (what Chrome, Firefox and Safari ship).
     #[default]
     ByTopLevelSite,
-    /// Keyed by origin alone, wherever the global is framed.
     ByOrigin,
 }
 
-/// Whether `file:` pages, whose origin HTML leaves to the browser, get
-/// storage.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FileStorage {
-    /// Every local file shares one storage key.
     #[default]
     Shared,
-    /// Each file (its URL without query or fragment) has its own key.
     PerFile,
-    /// Local files are opaque origins: no storage.
     Refused,
 }
 
-/// Mints the per-runtime half of an opaque partition's name, so runtimes
-/// sharing one service never share one.
 #[derive(Debug)]
 pub(crate) struct PartitionNonce(u64);
 
@@ -52,21 +30,17 @@ impl Default for PartitionNonce {
     }
 }
 
-/// What the key reads from the runtime.
 struct Policy {
     partitioning: StoragePartitioning,
     files: FileStorage,
     nonce: u64,
 }
 
-/// A document's origin and the URL that minted it.
 struct Document {
     origin: Origin,
     url: String,
 }
 
-/// `origin` as a storage key spells it; `None` for an opaque origin that is
-/// not a permitted local file.
 fn spelling(document: &Document, files: FileStorage) -> Option<String> {
     match document.origin {
         Origin::Tuple { .. } => Some(document.origin.serialize()),
@@ -87,8 +61,6 @@ fn file_spelling(url: &str, files: FileStorage) -> Option<String> {
     }
 }
 
-/// The site of a spelled origin: its scheme and registrable domain. Every
-/// local file is one site.
 fn site(origin: &str) -> String {
     let Ok(url) = url::Url::parse(origin) else {
         return origin.to_owned();
@@ -98,8 +70,6 @@ fn site(origin: &str) -> String {
     format!("{}://{domain}", url.scheme())
 }
 
-/// The key for a global whose document is `chain[0]` and whose ancestors
-/// follow it, top-level last.
 fn key(chain: &[Document], policy: &Policy) -> Option<String> {
     let own = spelling(chain.first()?, policy.files)?;
     let top = chain.last()?;
@@ -126,9 +96,6 @@ fn key(chain: &[Document], policy: &Policy) -> Option<String> {
     })
 }
 
-/// A blank or `srcdoc` document holding an opaque origin it inherited takes
-/// the URL of the ancestor that minted it, so a `file:` page's frame shares
-/// its storage.
 fn minted(mut chain: Vec<Document>) -> Vec<Document> {
     for i in 0..chain.len() {
         if matches!(chain[i].origin, Origin::Opaque(_)) && chain[i].url.starts_with("about:") {
@@ -144,8 +111,6 @@ fn minted(mut chain: Vec<Document>) -> Vec<Document> {
     chain
 }
 
-/// The storage key of the global `realm`, which `host` belongs to; `None`
-/// when its origin is opaque.
 pub(super) fn storage_key_of(host: &SharedHost, realm: RealmId) -> Option<String> {
     let state = host.borrow();
     let Some(agent) = state.agent.upgrade() else {
@@ -159,8 +124,6 @@ pub(super) fn storage_key_of(host: &SharedHost, realm: RealmId) -> Option<String
     };
     let frames = &agent.frames;
     let (Some(tree), Some(id)) = (frames.tree.as_ref(), frames.context_of(realm)) else {
-        // No context: a destroyed one keeps its last origin, a page without a
-        // tree its base URL.
         return match frames.environment_origin(realm) {
             Some(origin) => Some(origin).filter(|o| o != "null"),
             None => base_url_key(state.base_url.as_deref(), policy.files),
@@ -176,7 +139,6 @@ pub(super) fn storage_key_of(host: &SharedHost, realm: RealmId) -> Option<String
     key(&minted(chain), &policy)
 }
 
-/// The key of a global known only by its base URL (no browsing context).
 pub(super) fn base_url_key(base_url: Option<&str>, files: FileStorage) -> Option<String> {
     let url = url::Url::parse(base_url?).ok()?;
     let document = Document {

@@ -1,4 +1,3 @@
-// Firefox-only, process-local IPC diagnostics. Full profiles never leave Firefox.
 export function summarizeMdnsIpc(profile){
   const events=[],counts={querySent:0,queryReceived:0,completionSent:0,completionReceived:0};
   let processes=0,markers=0,omitted=0;

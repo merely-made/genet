@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use crate::ast::{ExternalDecl, GlobalDecl, StorageQualifier, TranslationUnit, TypeKind};
 use crate::reflect::{global_location_span, reflect};
 
@@ -120,8 +116,6 @@ fn check_interface_types(
             TypeKind::Float | TypeKind::Vec2 | TypeKind::Vec3 | TypeKind::Vec4
         ) || kind.matrix_dimensions().is_some();
         if tu.effective_version() == 100 {
-            // ESSL 1.00 sections 4.3.3 and 4.3.5. Varyings can be arrays
-            // of floating-point types; attributes cannot be arrays.
             let invalid = match global.storage {
                 StorageQualifier::Attribute => {
                     !float || global.array_length.is_some() || global.array_length_expr.is_some()

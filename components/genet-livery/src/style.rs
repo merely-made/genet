@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::{
     collections::{HashMap, HashSet},
     hash::Hash,
@@ -50,20 +44,12 @@ use crate::{
     PresentationalHintDiagnostic, PresentationalHintProvider, PresentationalHints, SelectorTree,
 };
 
-/// Layout facts needed to serialize properties whose CSSOM result is a used
-/// value rather than only a computed value.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UsedValueContext {
     pub border_box: (f32, f32),
     pub containing_inline_size: Option<f32>,
 }
 
-/// Parsed UA and author rules for one document class. The sheets are
-/// retained as CSSOM-shaped objects (harvest H3); the flattened rule and
-/// keyframes views are rebuilt after every mutation.
-/// One retained author sheet plus the HTML ownership that introduced it.
-/// CSSOM consumers can keep a stable sheet identity while the cascade only
-/// needs the enclosed parsed stylesheet.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AuthorStylesheet {
     sheet_id: u64,
@@ -105,9 +91,6 @@ impl AuthorStylesheet {
         self.owner
     }
 
-    /// The stable document-element identity for a direct sheet. Imported
-    /// sheets retain their root's value for source attribution, but are not
-    /// members of `document.styleSheets`.
     pub fn owner_node(&self) -> Option<u64> {
         self.owner_node
     }
@@ -120,15 +103,10 @@ impl AuthorStylesheet {
         self.media.as_deref()
     }
 
-    /// Opaque CSSOM identity. Direct sheets derive it from their owner element;
-    /// imported sheets derive it from their parent import path.
     pub fn cssom_key(&self) -> &str {
         &self.cssom_key
     }
 
-    /// Font descriptors for Livery's host-facing flattened view. CSSOM keeps
-    /// the raw stylesheet spelling, while resource registration needs the
-    /// source-relative identity of every URL.
     fn resolved_font_faces(&self) -> impl Iterator<Item = FontFaceRule> + '_ {
         let source_url = self.source_url.as_deref();
         self.stylesheet
@@ -158,7 +136,6 @@ impl AuthorStylesheet {
     }
 }
 
-/// CSSOM metadata for a retained `@import` rule.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CssomImportRule {
     pub href: String,
@@ -166,7 +143,6 @@ pub struct CssomImportRule {
     pub child_sheet_key: Option<String>,
 }
 
-/// The parent import rule for an imported CSSOM stylesheet.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CssomImportOwner {
     pub parent_sheet_key: String,
@@ -187,28 +163,11 @@ impl DerefMut for AuthorStylesheet {
     }
 }
 
-/// Rules bucketed by what their rightmost compound requires of a candidate
-/// element, so the cascade tests a handful of rules per element instead of
-/// every rule in the set.
-///
-/// Each bucket holds *positions into `StyleSet::rules`*, ascending, because
-/// they are filled in rule order. That is the whole of how cascade order is
-/// preserved: a candidate list is the sorted, deduplicated merge of the
-/// buckets an element hits, so the rules are visited in exactly the source
-/// order the unbucketed loop visited them in, and every rule still runs the
-/// same full `SelectorList` match it ran before. The index only decides which
-/// rules are *offered*; it never decides whether one matches.
-///
-/// A rule appears once per distinct key across its selector list, so
-/// `.a, #b { }` sits in two buckets and the merge's dedup keeps it from being
-/// matched twice.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct SelectorIndex {
     by_id: HashMap<Box<str>, Vec<u32>>,
     by_class: HashMap<Box<str>, Vec<u32>>,
     by_local_name: HashMap<Box<str>, Vec<u32>>,
-    /// Rules whose rightmost compound names nothing indexable, plus every
-    /// tree-scope-crossing rule. Offered to every element.
     universal: Vec<u32>,
 }
 
@@ -236,10 +195,6 @@ impl SelectorIndex {
         index
     }
 
-    /// The positions of every rule that could match an element with this
-    /// lowercased local name, `id` attribute and `class` attribute, ascending
-    /// and deduplicated. `out` is a caller-owned scratch buffer so the descent
-    /// does not allocate one per element.
     fn candidates(
         &self,
         local_name: Option<&str>,
@@ -266,8 +221,6 @@ impl SelectorIndex {
                 }
             }
         }
-        // Back into source order, which is what makes the bucketed visit
-        // indistinguishable from the unbucketed one.
         out.sort_unstable();
         out.dedup();
     }
@@ -275,18 +228,12 @@ impl SelectorIndex {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StyleSet {
-    // Document-owned input, retained across sheet edits, never a CSS declaration.
     pub(crate) page_defaults: Option<PageDefaults>,
     ua: Stylesheet,
     authors: Vec<AuthorStylesheet>,
     document_base_url: Option<String>,
     rules: Vec<StyleRule>,
-    /// `rules` bucketed by rightmost compound. Rebuilt with `rules`; it is a
-    /// derived view, so it takes part in `PartialEq` harmlessly.
     index: SelectorIndex,
-    /// The author sheet each entry of `rules` came from, `None` for a UA rule.
-    /// The style pass turns this into a tree scope per rule; without it a
-    /// flattened cascade cannot say which shadow tree a rule belongs to.
     rule_sheets: Vec<Option<usize>>,
     font_faces: Vec<FontFaceRule>,
     keyframes: Vec<SourcedKeyframes>,
@@ -294,7 +241,6 @@ pub struct StyleSet {
     generation: u64,
 }
 
-/// A parsed animation and the URL base of the stylesheet that owns it.
 #[derive(Clone, Debug, PartialEq)]
 struct SourcedKeyframes {
     rule: Keyframes,
@@ -379,8 +325,6 @@ impl StyleSet {
         Self::parse_resolved(ua_sheet, &author_sheets)
     }
 
-    /// Build an author cascade from the host's ordered document resource set.
-    /// Link `media` remains separate metadata until Livery evaluates it.
     pub fn cambium_resources(author_sheets: &[ResolvedStylesheet]) -> Self {
         Self::parse_resolved(CAMBIUM_UA_DEFAULTS, author_sheets)
     }
@@ -404,12 +348,6 @@ impl StyleSet {
         result
     }
 
-    /// Reconcile a live document's freshly resolved resource set. Direct
-    /// `<style>` and `<link>` sheets with unchanged owner, identity, media,
-    /// response metadata, and source text retain their parsed CSSOM object, so
-    /// prior `insertRule` / `deleteRule` mutations survive an unrelated sheet
-    /// insertion, removal, or reorder. Imported sheets always derive afresh
-    /// from their current parent response.
     pub fn replace_author_sheets(&mut self, author_sheets: &[ResolvedStylesheet]) {
         let cssom_keys = cssom_keys(author_sheets);
         let mut previous = self
@@ -440,8 +378,6 @@ impl StyleSet {
         self.rebuild();
     }
 
-    /// Rebuild the flattened cascade views from the retained sheets, with
-    /// author source order running across sheets in document order.
     fn rebuild(&mut self) {
         self.rules.clear();
         self.rule_sheets.clear();
@@ -489,19 +425,14 @@ impl StyleSet {
         self.generation = self.generation.saturating_add(1);
     }
 
-    /// The author sheet index each flattened rule came from (`None` for UA).
     pub fn rule_sheets(&self) -> &[Option<usize>] {
         &self.rule_sheets
     }
 
-    /// The retained author sheets, in document order.
     pub fn author_sheets(&self) -> &[AuthorStylesheet] {
         &self.authors
     }
 
-    /// Author-sheet slots which appear in `document.styleSheets`. Flattened
-    /// `@import` sheets contribute to the cascade but remain children of their
-    /// parent sheet rather than document-list entries.
     pub fn document_sheet_indexes(&self) -> Vec<usize> {
         self.authors
             .iter()
@@ -512,8 +443,6 @@ impl StyleSet {
             .collect()
     }
 
-    /// Look up either a direct document sheet or an imported child through its
-    /// stable opaque CSSOM key.
     pub fn author_index_by_cssom_key(&self, key: &str) -> Option<usize> {
         self.authors
             .iter()
@@ -524,19 +453,12 @@ impl StyleSet {
         self.authors.get(sheet).map(AuthorStylesheet::cssom_key)
     }
 
-    /// Top-level CSSOM rules. The resolver has already removed leading imports
-    /// from the parser input, so restore their visible positions before the
-    /// selected engine's parsed rule count.
     pub fn cssom_rule_count(&self, sheet: usize) -> Option<usize> {
         self.authors
             .get(sheet)
             .map(|sheet| sheet.imports.len().saturating_add(sheet.items().len()))
     }
 
-    /// A parsed rule object at a root-to-child CSSOM path. Leading imports are
-    /// resource-graph entries, then Livery's complete supported parsed rule
-    /// set follows. Group child paths are read-only projections today; only a
-    /// sheet root accepts CSSOM `insertRule` / `deleteRule`.
     pub fn cssom_rule(&self, sheet: usize, path: &[usize]) -> Option<CssomRule> {
         let (first, rest) = path.split_first()?;
         let parent = self.authors.get(sheet)?;
@@ -584,10 +506,6 @@ impl StyleSet {
         })
     }
 
-    /// Monotonic author-cascade stamp for consumers retaining a style plane.
-    /// This changes for sheet replacement/reordering as well as CSSOM rule
-    /// mutations, even when individual parsed sheet generations happen to sum
-    /// to the same value.
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -612,7 +530,6 @@ impl StyleSet {
         self.rules.iter().any(StyleRule::has_container_query)
     }
 
-    /// CSSOM `insertRule` on one author sheet; the cascade views rebuild.
     pub fn insert_author_rule(
         &mut self,
         sheet: usize,
@@ -632,10 +549,6 @@ impl StyleSet {
         Ok(inserted)
     }
 
-    /// CSSOM mutation counts leading `@import` rules even though the selected
-    /// parser receives their flattened child sheets separately. Import-rule
-    /// mutation itself stays outside this projection because the immutable
-    /// resource graph, not the parser, owns fetch and child replacement.
     pub fn insert_cssom_rule(
         &mut self,
         sheet: usize,
@@ -657,7 +570,6 @@ impl StyleSet {
             .map(|inserted| inserted.saturating_add(import_count))
     }
 
-    /// CSSOM `deleteRule` on one author sheet; the cascade views rebuild.
     pub fn delete_author_rule(
         &mut self,
         sheet: usize,
@@ -695,9 +607,6 @@ impl StyleSet {
         &self.rules
     }
 
-    /// Author and UA font faces in stylesheet order. Author source URLs are
-    /// resolved against each sheet's final identity; retained CSSOM text stays
-    /// authored, and the host separately supplies the matching bytes.
     pub fn font_faces(&self) -> &[FontFaceRule] {
         &self.font_faces
     }
@@ -726,7 +635,6 @@ mod explanation;
 pub use explanation::explain_element_cascade;
 use explanation::{ExplanationProbe, with_source_url};
 
-/// Concrete Livery computed styles keyed by the source DOM node.
 #[derive(Clone, Debug)]
 pub struct StylePlane<Id> {
     values: HashMap<Id, ComputedValues>,
@@ -736,14 +644,10 @@ pub struct StylePlane<Id> {
     inline_diagnostics: HashMap<Id, Vec<DeclarationError>>,
     presentational_hint_diagnostics: HashMap<Id, Vec<PresentationalHintDiagnostic>>,
     legacy_descendant_alignment: HashMap<Id, LegacyDescendantAlignment>,
-    // Elements whose cascade, or a generated pseudo's, copied a non-inherited
-    // property from its parent through `inherit`.
     explicit_inheritance: HashSet<Id>,
     explanation_probe: Option<ExplanationProbe<Id>>,
     page: Option<page::PageMatch<Id>>,
     color_context: ColorComputeContext,
-    // Derived numeric paint view. Every mutation gateway below invalidates it;
-    // clones share only this immutable view, never mutable computed styles.
     used_colors: OnceLock<Arc<Self>>,
 }
 
@@ -814,8 +718,6 @@ where
         })
     }
 
-    /// Current computed background sources, including generated boxes. The
-    /// retained image cache uses these to release removed data URLs.
     pub(crate) fn background_image_urls(&self) -> impl Iterator<Item = &str> {
         self.values
             .values()
@@ -826,15 +728,12 @@ where
             })
     }
 
-    /// Resolved, admitted inline generated text; shared by layout and AccName.
     pub fn generated_text(&self, id: Id, pseudo: buckram::PseudoElement) -> Option<&str> {
         self.generated
             .get(&(id, pseudo))
             .map(|(_, text)| text.as_str())
     }
 
-    /// The image URL of an admitted pseudo whose `content` is a single
-    /// `url(...)`: that pseudo is a replaced inline box, not text.
     pub(crate) fn generated_image(&self, id: Id, pseudo: buckram::PseudoElement) -> Option<&str> {
         self.generated_style(id, pseudo)?.content.single_image()
     }
@@ -874,10 +773,6 @@ where
         Some(style)
     }
 
-    /// Whether only `background-color` changed for already styled elements.
-    /// This is the first K5h paint-only reuse admission: it deliberately
-    /// excludes every property that can alter box generation, geometry,
-    /// inherited metrics, resources, or paint ordering.
     pub(crate) fn differs_only_in_background_color(&self, previous: &Self) -> bool {
         let mut changed = false;
         let only_background = self.values.len() == previous.values.len()
@@ -898,12 +793,6 @@ where
         only_background && changed
     }
 
-    /// Repaint already transformed positioned boxes without reformatting.
-    ///
-    /// Changing `none` to a transform changes containing-block establishment;
-    /// changing an automatic stacking level changes context establishment.
-    /// Both stay on the layout path, as do all non-motion computed values.
-    /// The caller must separately exclude text/structural/resource mutations.
     pub(crate) fn differs_only_in_positioned_motion(&self, previous: &Self) -> bool {
         use livery::values::{Transform, TransformStyle, ZIndex};
 
@@ -943,13 +832,6 @@ where
         only_motion && changed
     }
 
-    /// Return the sole absolute/fixed element whose computed insets changed.
-    ///
-    /// This is a deliberately narrow K5h admission: every other computed
-    /// value, custom property, diagnostic, and style-plane identity must stay
-    /// unchanged. The retained layout can then rerun only Buckram's final
-    /// positioning equation for a fragment subtree whose used size is proven
-    /// stable.
     pub(crate) fn only_positioned_insets_changed(&self, previous: &Self) -> Option<Id>
     where
         Id: Copy,
@@ -987,10 +869,6 @@ where
         changed
     }
 
-    /// Return the sole absolute/fixed element whose insets and preferred
-    /// physical size changed, but no other computed value did. This admission
-    /// is for a retained leaf only: a descendant-bearing formatting root must
-    /// be reformatted rather than have its border box resized in place.
     pub(crate) fn only_positioned_leaf_geometry_changed(&self, previous: &Self) -> Option<Id>
     where
         Id: Copy,
@@ -1031,22 +909,16 @@ where
         changed
     }
 
-    /// Resolve contextual colors for one element using the exact palette and
-    /// used `color-scheme` that created this style plane.
     pub(crate) fn used_color_context(&self, id: Id) -> Option<UsedColorContext> {
         self.get(id)
             .map(|values| self.used_color_context_for(values))
     }
 
-    /// The `Canvas` system color under this element's used color scheme.
     pub(crate) fn used_canvas_color(&self, id: Id) -> Option<livery::values::Color> {
         let context = self.used_color_context(id)?;
         Some(ComputedColor::System(SystemColor::Canvas).resolve_used(context))
     }
 
-    /// Used foreground color as encoded sRGB channels and straight alpha.
-    /// Resolves contextual expressions through this plane's device palette
-    /// and the element's used color scheme, exactly as paint does.
     pub fn used_color(&self, id: Id) -> Option<[f32; 4]>
     where
         Id: Copy,
@@ -1059,9 +931,6 @@ where
         Some([r, g, b, a])
     }
 
-    /// Turn all color-bearing fields into numeric leaves for a paint
-    /// consumer, once per unchanged plane. The retained plane stays contextual so
-    /// inheritance and CSSOM can still use the authored computed model.
     pub(crate) fn with_used_colors(&self) -> &Self
     where
         Id: Clone,
@@ -1084,9 +953,6 @@ where
         self.used_colors.take();
     }
 
-    /// Resolve one tagged property for an animation endpoint. This is the
-    /// shared endpoint conversion used by transitions and keyframes before
-    /// their normal numeric interpolation dispatch.
     pub(crate) fn resolve_used_color_value(&self, id: Id, value: PropertyValue) -> PropertyValue {
         if let Some(context) = self.used_color_context(id) {
             resolve_property_used_colors(value, context)
@@ -1095,24 +961,14 @@ where
         }
     }
 
-    /// The element's computed custom-property map (harvest H1).
     pub fn custom_properties(&self, id: Id) -> Option<&CustomProperties> {
         self.custom.get(&id)
     }
 
-    /// Serialize one computed longhand or custom property from this plane.
-    /// This is shared by retained documents and scripted on-demand reads, so
-    /// both JS and native CSSOM surfaces use the generated H2 value dispatch.
     pub fn computed_style(&self, id: Id, property: &str) -> Option<String> {
         self.computed_style_with_used_size(id, property, None)
     }
 
-    /// Serialize a computed value with an optional retained layout size.
-    ///
-    /// CSSOM exposes used pixel values for width and height. A caller that has
-    /// laid out the current style plane can supply that border-box size; the
-    /// bounded lane uses it only when no padding or border changes the
-    /// relationship between the fragment and the property value.
     pub fn computed_style_with_used_size(
         &self,
         id: Id,
@@ -1129,9 +985,6 @@ where
         )
     }
 
-    /// Serialize a computed value with the layout bases needed by CSSOM used
-    /// values. The current bounded surface covers box size and physical
-    /// margins; other adorned-box properties remain explicit follow-ons.
     pub fn computed_style_with_used_values(
         &self,
         id: Id,
@@ -1238,7 +1091,6 @@ where
         self.values.get_mut(&id)
     }
 
-    /// Resolve one element's relative lengths, reporting whether any changed.
     pub(crate) fn resolve_relative_lengths(
         &mut self,
         id: Id,
@@ -1250,16 +1102,12 @@ where
             .is_some_and(|computed| resolve_relative_lengths(computed, environment))
     }
 
-    /// Resolve `ch` and `cap` after the retained text owner has the document's complete
-    /// font ledger. Earlier cascade passes deliberately leave this metric
-    /// deferred because `Device` does not own font resources.
     pub(crate) fn resolve_ch_lengths(
         &mut self,
         text: &mut crate::TextSystem,
         viewport: ViewportSizes,
     ) {
         self.invalidate_used_colors();
-        // Generated boxes too: a `content: url()` image is sized in `cap`.
         let generated = self.generated.values_mut().map(|(style, _)| style);
         for computed in self.values.values_mut().chain(generated) {
             batch_patch::resolve_ch(computed, text, viewport);
@@ -1270,16 +1118,12 @@ where
         self.inline_diagnostics.get(&id).map_or(&[], Vec::as_slice)
     }
 
-    /// Diagnostics emitted while collecting an HTML presentational hint for
-    /// this element. Hints remain outside CSSOM and inline-style diagnostics.
     pub fn presentational_hint_diagnostics(&self, id: Id) -> &[PresentationalHintDiagnostic] {
         self.presentational_hint_diagnostics
             .get(&id)
             .map_or(&[], Vec::as_slice)
     }
 
-    /// HTML-owned used-margin alignment selected for this element by the
-    /// deepest applicable legacy alignment ancestor.
     pub fn legacy_descendant_alignment(&self, id: Id) -> Option<LegacyDescendantAlignment> {
         self.legacy_descendant_alignment.get(&id).copied()
     }
@@ -1288,8 +1132,6 @@ where
         self.values.len()
     }
 
-    /// Whether any generated content reads a counter, so counter resolution
-    /// can rewrite generated text anywhere in the document.
     pub(crate) fn uses_counters(&self) -> bool {
         self.generated
             .values()
@@ -1329,9 +1171,6 @@ where
     where
         Id: Copy,
     {
-        // A no-op incremental update still tests liveness. Preserve the view
-        // unless a removal actually occurs, clearing before the first write
-        // even if a later predicate call unwinds.
         let used_colors = &mut self.used_colors;
         let mut keep = |id| {
             let retained = keep_id(id);
@@ -1358,13 +1197,6 @@ where
         }
     }
 
-    /// The style a box takes when no element and no parent box supplied one:
-    /// the anonymous box around text hung straight off the document, or an
-    /// element the plane has no entry for. It is the initial values with their
-    /// colors resolved under this plane's host palette and the scheme the
-    /// initial `color-scheme` uses, which is what the cascade does for a root
-    /// element. `ComputedValues::default()` alone keeps `color` as the
-    /// contextual system color `CanvasText`, which text shaping cannot paint.
     pub(crate) fn initial_style(&self) -> ComputedValues {
         let mut values = ComputedValues::default();
         let context = self.used_color_context_for(&values);
@@ -1406,7 +1238,6 @@ fn resolve_property_used_colors(value: PropertyValue, context: UsedColorContext)
     }
 }
 
-/// Resolve every element in a neutral Genet DOM through Livery.
 pub fn resolve_styles<D>(
     dom: &D,
     style_set: &StyleSet,
@@ -1421,8 +1252,6 @@ where
     resolve_styles_with_presentational_hints(dom, style_set, device, states, &hints)
 }
 
-/// Resolve every element while projecting a caller-owned presentational-hint
-/// provider through Livery's dedicated cascade origin.
 pub fn resolve_styles_with_presentational_hints<D, P>(
     dom: &D,
     style_set: &StyleSet,
@@ -1506,17 +1335,7 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
-/// Which tree scope each flattened rule belongs to, and that scope's host.
-///
-/// A shadow tree's stylesheet styles that tree; the document's does not reach
-/// in, and the shadow tree's does not leak out. The boundary is decided *per
-/// rule* rather than per element because a flattened cascade has already lost
-/// the sheet it came from — [`StyleSet::rule_sheets`] is what puts it back.
-///
-/// Empty, and built in no time at all, for a document with no shadow tree.
 pub(crate) struct TreeScopes<Id> {
-    /// Per flattened rule: the shadow root's opaque id and its host, or `None`
-    /// for a rule in the document scope (which includes every UA rule).
     rule: Vec<Option<(u64, Id)>>,
 }
 
@@ -1534,10 +1353,6 @@ impl<Id: Copy> TreeScopes<Id> {
     }
 }
 
-/// Build the per-rule scope table by resolving each author sheet's owner node
-/// to the shadow root that contains it. The owner node is an opaque id, so the
-/// shadow trees are walked once to build the opaque -> root index; a document
-/// with no shadow tree skips the walk entirely.
 pub(crate) fn tree_scopes<D>(dom: &D, style_set: &StyleSet) -> TreeScopes<D::NodeId>
 where
     D: LayoutDom,
@@ -1604,9 +1419,6 @@ where
     )
 }
 
-/// The element step of [`resolve_subtree`] alone, for a restyle root that may
-/// stop. The caller stores the returned values with
-/// [`StylePlane::insert_element`] once it has decided whether to descend.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_root_element<D>(
     selector_tree: &SelectorTree<'_, D>,
@@ -1642,8 +1454,6 @@ where
     )
 }
 
-/// The descent of [`resolve_subtree`] below an element resolved by
-/// [`resolve_root_element`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_root_children<D>(
     selector_tree: &SelectorTree<'_, D>,
@@ -1673,9 +1483,6 @@ where
     )
 }
 
-/// Whether an element taking `id` as its style parent, or one of its
-/// generated pseudos, copied a non-inherited property through `inherit`.
-/// Non-element nodes pass the parent through, so their elements count.
 pub(crate) fn children_inherit_explicitly<D>(
     dom: &D,
     plane: &StylePlane<D::NodeId>,
@@ -1694,15 +1501,6 @@ where
     })
 }
 
-/// The children the cascade descends into, each with the tree counts its
-/// `:nth-child` family needs.
-///
-/// The two trees are deliberately different here. Descent follows the **flat
-/// tree**, because inheritance does: a slotted element inherits from its slot's
-/// parent, not from its own DOM parent. The ordinals follow the **node tree**,
-/// because `:nth-child` is defined over an element's parent in its own tree —
-/// slotting must not renumber a light-DOM child. On a document with no shadow
-/// tree the two coincide and this is the old function verbatim.
 fn cascade_children<D>(dom: &D, id: D::NodeId) -> Vec<(D::NodeId, TreeCounts)>
 where
     D: LayoutDom,
@@ -1712,9 +1510,6 @@ where
         return child_tree_counts(dom, id);
     }
     let flat: Vec<D::NodeId> = dom.flat_children(id).collect();
-    // One `child_tree_counts` per distinct node-tree parent, not per child: a
-    // slot's assigned nodes all share one parent, so the ordinals cost one walk
-    // for the whole group rather than one per node.
     let mut by_parent: HashMap<D::NodeId, Vec<(D::NodeId, TreeCounts)>> = HashMap::new();
     flat.into_iter()
         .map(|child| {
@@ -1732,10 +1527,6 @@ where
         .collect()
 }
 
-/// The one-based position of every element child of `id`, in tree order, and
-/// the size of that sibling group. Non-element children keep the deferred
-/// counts: they never carry a style of their own, and they must not shift the
-/// ordinals of the elements around them.
 fn child_tree_counts<D>(dom: &D, id: D::NodeId) -> Vec<(D::NodeId, TreeCounts)>
 where
     D: LayoutDom,
@@ -1760,9 +1551,6 @@ where
         .collect()
 }
 
-/// Immutable document facts shared by every disjoint root in one restyle.
-/// The DOM cannot mutate during an update, so hints/scopes need one traversal
-/// and root ordinals need one sibling traversal per distinct node-tree parent.
 pub(crate) struct SubtreeStyleContext<Id: Eq + Hash> {
     hints: PresentationalHints<Id>,
     scopes: TreeScopes<Id>,
@@ -1792,10 +1580,6 @@ impl<Id: Copy + Eq + Hash> SubtreeStyleContext<Id> {
     }
 }
 
-/// The single entry every nesting level of the cascade descent passes through:
-/// it is the only function in the style pass that recurses on DOM children, so
-/// guarding here buys stack once per level. See [`crate::with_recursion_stack`]
-/// for why the descent needs to buy any.
 #[allow(clippy::too_many_arguments)]
 fn resolve_subtree_with_containers<D, P>(
     selector_tree: &SelectorTree<'_, D>,
@@ -1833,11 +1617,6 @@ where
     })
 }
 
-/// An element's local name, ASCII-lowercased for the selector index.
-///
-/// `ElementRef::has_local_name` compares case-insensitively, so the index has
-/// to key both sides the same way. Parsed HTML names are already lowercase, so
-/// the borrow is the common path and the allocation is the XML-ish exception.
 fn element_local_name<D>(dom: &D, id: D::NodeId) -> Option<std::borrow::Cow<'_, str>>
 where
     D: LayoutDom,
@@ -1850,8 +1629,6 @@ where
     }
 }
 
-/// HTML attribute names are ASCII-insensitive for generated `attr()` text.
-/// Both initial pseudo admission and counter refresh use this single lookup.
 fn generated_content_attribute<D: LayoutDom>(dom: &D, id: D::NodeId, name: &str) -> Option<String> {
     let name = if dom
         .element_name(id)
@@ -1929,7 +1706,6 @@ where
     }
 }
 
-/// Cascade the flat-tree children of `id` against an already resolved parent.
 #[allow(clippy::too_many_arguments)]
 fn resolve_children<D, P>(
     selector_tree: &SelectorTree<'_, D>,
@@ -1967,8 +1743,6 @@ where
     resolved
 }
 
-/// Cascade one element and its generated pseudos. Writes every per-element
-/// plane entry except the computed and custom values, which are returned.
 #[allow(clippy::too_many_arguments)]
 fn resolve_element<D, P>(
     selector_tree: &SelectorTree<'_, D>,
@@ -2071,7 +1845,6 @@ where
     for (_, box_pseudo, mut pseudo_matched, pseudo_custom) in pseudos {
         let Some(box_pseudo) = box_pseudo else {
             plane.first_letter.remove(&id);
-            // The inline formatter consumes these properties from styled glyph runs.
             pseudo_matched.retain(|matched| {
                 let property = matched.declaration.property;
                 property.metadata().name.starts_with("font-")
@@ -2111,8 +1884,6 @@ where
         explicit_inheritance |= pseudo_inheritance;
         resolve_viewport_units(&mut pseudo_style, device, tree_counts);
         resolve_font_metrics(&mut pseudo_style, Some(&computed));
-        // Inline generated content and out-of-flow text boxes have layout
-        // representations. Preserve other display modes for a future formatter.
         let inline = pseudo_style.display == livery::values::Display::Inline
             && pseudo_style.position == Position::Static
             && pseudo_style.float == livery::values::Float::None;
@@ -2141,12 +1912,6 @@ where
     (computed, custom)
 }
 
-/// Resolve generated logical properties after the winning writing mode and
-/// direction are known, while leaving declarations in their ordinary cascade
-/// priority order beside their physical counterparts. Generated logical fields
-/// retain the CSSOM values; layout consumes the mapped physical longhands.
-/// Also reports whether either pass copied a non-inherited property from
-/// `parent` through `inherit`.
 fn cascade_reporting_logical_properties(
     parent: Option<&ComputedValues>,
     parent_custom: Option<&CustomProperties>,
@@ -2212,9 +1977,6 @@ fn cascade_with_logical_properties(
     (computed, custom)
 }
 
-/// The `without-table-layout` projection of the table display values. The
-/// table-internal boxes become blocks (columns and column groups, which paint
-/// nothing, become `none`), `table` a block and `inline-table` an inline block.
 fn flatten_table_display(computed: &mut ComputedValues) {
     use livery::values::Display;
     computed.display = match computed.display {
@@ -2238,12 +2000,6 @@ fn resolve_viewport_units(computed: &mut ComputedValues, device: &Device, tree_c
     let _ = resolve_relative_lengths(computed, environment);
 }
 
-/// Resolve one element's relative lengths, reporting whether any value moved.
-///
-/// The generated in-place walk replaces a `get`/`set` round trip over all
-/// generated properties: that round trip built a tagged `PropertyValue` and
-/// cloned every non-Copy value once per property per element, on every pass,
-/// which is a first frame's per-element constant rather than its exponent.
 fn resolve_relative_lengths(
     computed: &mut ComputedValues,
     environment: livery::values::RelativeLengthEnvironment,
@@ -2312,8 +2068,6 @@ fn resolve_length_percentage(value: LengthPercentage, em: f32, percentage_basis:
 }
 
 fn definite_transform_reference_box(values: &ComputedValues, em: f32) -> Option<(f32, f32)> {
-    // Without retained layout, this CSSOM path can derive a border box only
-    // for a definite, unadorned box. Paint always receives the actual fragment.
     if !box_is_unadorned(values) {
         return None;
     }

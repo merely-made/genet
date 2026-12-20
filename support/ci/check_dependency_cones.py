@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
 
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
-"""Dependency-cone witnesses for Genet profile boundaries."""
 
 from __future__ import annotations
 
@@ -270,9 +263,6 @@ def assert_ports_depend_inward(metadata: dict) -> None:
             "expected components/genet-host-api/Cargo.toml"
         )
 
-    # Pelt left for mere on 2026-09-03 (platform boundary plan, consumers-first
-    # order); ortet is genet's headed host and takes the same assertion
-    # (design_docs/2026-09-03_ortet_founding_plan.md, O4).
     expected_ortet = {"ortet": (ports / "ortet" / "Cargo.toml").resolve()}
     if ortet_packages != expected_ortet:
         rendered = {
@@ -281,14 +271,6 @@ def assert_ports_depend_inward(metadata: dict) -> None:
         fail(f"Ortet package manifests are {rendered}, expected {expected_ortet}")
 
 
-# Genet resolves without Mere (platform boundary plan, mere
-# design_docs/mere_docs/implementation_strategy/
-# 2026-09-02_platform_boundary_and_repository_topology_plan.md, invariant 1).
-# Three ways a Mere source can enter the graph, each checked: a git source at
-# Mere's repository, a path dependency that leaves this repository for a `mere`
-# checkout, and a registry crate that Mere publishes. The name list is the
-# unprefixed publishable members of Mere's workspace on 2026-09-02; prefixed
-# families are matched by prefix. Extend it when Mere publishes a new family.
 MERE_GIT_SOURCE = re.compile(r"merely-made/mere(?:\.git)?(?:[?#/]|$)")
 MERE_CRATE_PREFIXES = ("mere-", "graphshell", "sceno", "register-")
 MERE_CRATES = {
@@ -301,10 +283,6 @@ MERE_CRATES = {
     "stickleback", "titulus", "ux-events", "uxtree", "script-rhai",
 }
 
-# Names and families moved to Mere by the 2026-09-03 platform-boundary
-# landing. This is shared by the registry-source and Ortet-cone witnesses so
-# the two guards cannot drift. The older MERE_CRATES/MERE_CRATE_PREFIXES above
-# remain the pre-existing global Mere catalog.
 MOVED_TO_MERE_NAMES = frozenset({
     "pelt", "pelt-core", "pelt-desktop", "tabard", "knot-editor-host",
     "cambium", "cambium-rootstock", "cambium-winit", "cambium-a11y",
@@ -325,7 +303,6 @@ def is_mere_crate(name: str) -> bool:
 
 
 def cargo_metadata_resolved() -> dict:
-    """The full resolved graph: transitive sources are what the invariant is about."""
     result = subprocess.run(
         ["cargo", "metadata", "--format-version", "1"],
         cwd=ROOT,
@@ -341,7 +318,6 @@ def cargo_metadata_resolved() -> dict:
 
 
 def mere_sources(metadata: dict) -> list[str]:
-    """Every package in the resolved graph that comes from Mere, as messages."""
     found = []
     for package in metadata["packages"]:
         name = package["name"]
@@ -364,7 +340,6 @@ def assert_no_mere_source(metadata: dict) -> None:
 
 
 def self_test_mere_witness() -> None:
-    """Positive control: the witness must catch each of the three entry routes."""
     registry = "registry+https://github.com/rust-lang/crates.io-index"
     moved_registry_names = {
         "inker", "cambium", "workbench", "nematic", "sprigging", "meristem",
@@ -414,10 +389,6 @@ def self_test_mere_witness() -> None:
         fail(f"mere witness negative control classified independent crates as Mere: {mere_sources(clean)}")
 
 
-# netfetcher's authority split (platform boundary plan P1): the Fetch semantics
-# Genet owns must link no transport. With default features off the resolved
-# graph may not contain any of these; the transport lanes bring them in only
-# behind `hyper-transport`, `h3` and `websocket`.
 NETFETCHER_TRANSPORT_CRATES = {
     "hyper", "hyper-util", "hyper-rustls", "rustls", "quinn", "h3", "h3-quinn",
     "tokio-tungstenite", "webpki-roots", "http", "http-body-util",
@@ -445,16 +416,10 @@ def assert_netfetcher_semantics_cone() -> None:
         fail(f"netfetcher's semantics-only build reaches transport crates: {reached}")
 
 
-# genet-host-api's authority split (platform boundary plan P1): the raw engine
-# host half keeps the name and depends on nothing in the workspace. The
-# application half, mere-surface-api, left for mere on 2026-09-03 with
-# workbench and the Cambium family, so it is no longer a member to check here;
-# its cone is mere's to witness.
 def assert_host_api_cone(metadata: dict) -> None:
     members = {package["name"] for package in metadata["packages"]}
     by_name = {package["name"]: package for package in metadata["packages"]}
     for name, allowed in (("genet-host-api", set()),
-                          # inker's engine-facing contract half (P1): a leaf.
                           ("document-session-api", set())):
         package = by_name.get(name)
         if package is None:
@@ -462,12 +427,6 @@ def assert_host_api_cone(metadata: dict) -> None:
         deps = {d["name"] for d in package["dependencies"] if d["name"] in members}
         if deps - allowed:
             fail(f"{name} depends on workspace crates {sorted(deps - allowed)}; allowed {sorted(allowed)}")
-    # Engine crates the plan keeps never depend on crates it moves. genet-render
-    # reaches inker's contracts through the contract crate; genet-documents,
-    # split by authority, keeps only the Livery and Scripted lanes and links no
-    # controller, content lane or transport. Both subjects are members that
-    # stay; the banned names on the right left genet in P3 on 2026-09-03 and
-    # are kept, like ORTET_FORBIDDEN, as names the edge may never carry again.
     forbidden = {
         "genet-render": {"inker"},
         "genet-documents": {"inker", "nematic", "errand", "document-canvas", "netfetcher"},
@@ -478,23 +437,8 @@ def assert_host_api_cone(metadata: dict) -> None:
             fail(f"{name} depends on {sorted(deps & banned)}, which the boundary plan moves to Mere")
 
 
-# Ortet's cone (2026-09-03 ortet founding plan, O0). Ortet is the one headed
-# host that proves the engine runs without Mere, so its resolved cone must
-# contain no crate the platform boundary plan moves to Mere, and no other port.
-# Every name below is now a crate that has left genet: `tabard`,
-# `knot-editor-host` and the `pelt` prefix on 2026-09-03; the `cambium` and
-# `mere-` prefixes and `workbench` the same day; `inker`, `nematic`, `errand`
-# and `document-canvas` with the engine-management layer in P3. They stay in
-# the list: it is a set of names the cone may not reach, not a set of workspace
-# members, so keeping them fails loudly if any of them ever arrives back from
-# mere as a git or registry source.
 ORTET_FORBIDDEN = MOVED_TO_MERE_NAMES
 ORTET_FORBIDDEN_PREFIXES = ("mere-",) + MOVED_TO_MERE_PREFIXES
-# The founding plan corrected its original classification of `fleece` to
-# independent under boundary-plan section 9.1. The engine's clip lane reaches
-# it legitimately. This set reports that presence; it grants no exception to
-# the forbidden-name check above. The independent registry control separately
-# proves that `fleece` stays outside the shared moved-to-Mere classification.
 ORTET_RECLASSED = {"fleece"}
 
 
@@ -503,8 +447,6 @@ def is_ortet_forbidden(name: str) -> bool:
 
 
 def resolved_cone(metadata: dict, package: str) -> set[str]:
-    """Package names reachable from `package` over normal (non-dev, non-build)
-    dependency edges in cargo's resolve graph."""
     resolve = metadata.get("resolve")
     if resolve is None:
         fail("cargo metadata carried no resolve graph")
@@ -514,11 +456,6 @@ def resolved_cone(metadata: dict, package: str) -> set[str]:
     if len(roots) != 1:
         fail(f"expected exactly one {package} package, found {len(roots)}")
 
-    # Cargo resolves package *ids*, not names.  Two versions of one crate may
-    # have different outgoing edges, so de-duplicating by display name can hide
-    # a forbidden dependency behind whichever version happened to be queued
-    # first.  Keep the traversal identity-based; names are the witness's
-    # reporting vocabulary only.
     seen_ids: set[str] = {roots[0]}
     seen_names: set[str] = set()
     queue = [roots[0]]
@@ -529,8 +466,6 @@ def resolved_cone(metadata: dict, package: str) -> set[str]:
             continue
         for dependency in node["deps"]:
             kinds = dependency.get("dep_kinds") or [{"kind": None}]
-            # A `kind` of None is a normal dependency; "dev" and "build" are not
-            # part of what the binary links.
             if not any(entry.get("kind") is None for entry in kinds):
                 continue
             name = name_of.get(dependency["pkg"])
@@ -542,10 +477,6 @@ def resolved_cone(metadata: dict, package: str) -> set[str]:
     return seen_names
 
 
-# The only current JS-free static tier is genet-static-dom. Keep its normal
-# resolved cone free of script engines and the render/host/media/WebGL systems;
-# older profile launchers also named a genet-static-html package that no longer
-# exists. This uses the same package-ID walk as the Ortet boundary witness.
 STATIC_DOM_FORBIDDEN = frozenset({
     "boa", "boa_engine", "nova", "nova_vm", "mozjs", "mozjs-sys",
     "genet-runtime", "servo-script", "servo-script-bindings", "servo-media",
@@ -571,16 +502,12 @@ def assert_static_dom_cone(metadata: dict) -> None:
 
 
 def self_test_resolved_cone() -> None:
-    """Exercise the resolve walk with Cargo-shaped package ids and edge kinds."""
     def package(identifier: str, name: str) -> dict:
         return {"id": identifier, "name": name}
 
     def dependency(identifier: str, kind: str | None = None) -> dict:
         return {"pkg": identifier, "dep_kinds": [{"kind": kind}]}
 
-    # `relay@1` and `relay@2` deliberately share a name.  Each has a distinct
-    # outgoing forbidden path; both must be followed.  The old name-deduping
-    # walk visited only one of them.  Dev/build-only poison must remain absent.
     positive = {
         "packages": [
             package("root 0.1.0", "synthetic-root"),
@@ -656,25 +583,6 @@ def assert_ortet_forbidden_cone(cone: set[str], label: str) -> None:
             f"Mere: {breached}"
         )
 
-    # Positive controls: the check must be able to SEE what it forbids. A walk
-    # that reports nothing on a cone known to contain forbidden crates is a
-    # broken instrument, not a clean cone.
-    #
-    # THE LIVE CONTROL RETIRED WITH P3. It was pelt-desktop, whose cone
-    # exercised both halves of `is_ortet_forbidden` at once -- an exact name
-    # (`inker`) and a prefix (`cambium`, `mere-`, `pelt`) -- until Pelt left
-    # for mere on 2026-09-03. The prefix half then moved to
-    # `cambium-genet-winit-host`, which left with the Cambium family the same
-    # day, and the exact half to `document-canvas`, which left with the
-    # engine-management layer in P3. No member remains whose cone reaches any
-    # forbidden name, so there is no crate left to carry a live walk, and one
-    # cannot be invented without reintroducing what the boundary removed.
-    # `self_test_resolved_cone` is the current graph control: it runs this
-    # actual traversal through a Cargo-shaped graph with exact and prefix
-    # forbidden paths, same-name package ids, and non-normal edges. The
-    # predicate assertions below remain a separate guard on the name rule; the
-    # live Ortet walk must still reach genet-documents and netrender.
-    # The exact-name and prefix halves of the predicate, asserted directly.
     for forbidden_name in sorted(ORTET_FORBIDDEN):
         if not is_ortet_forbidden(forbidden_name):
             fail(
@@ -688,7 +596,6 @@ def assert_ortet_forbidden_cone(cone: set[str], label: str) -> None:
                 f"does not forbid {accepted}, so the prefix half of the rule "
                 "is not in force"
             )
-    # ...and the matching negative, so the predicate is not simply always true.
     if is_ortet_forbidden("genet-livery"):
         fail(
             "cone witness control failed: is_ortet_forbidden forbids "
@@ -714,8 +621,6 @@ def assert_ortet_cone(metadata: dict) -> None:
     assert_ortet_forbidden_cone(resolved_cone(metadata, "ortet"), "ortet")
 
 
-# The native Ortet host owns these adapters. The wasm host has a browser canvas
-# surface and DOM events instead, so none may be reachable in its normal cone.
 ORTET_WASM_NATIVE_ADAPTERS = frozenset({"accesskit", "winit", "genet-winit"})
 
 
@@ -724,13 +629,6 @@ def ortet_wasm_native_adapters(cone: set[str]) -> list[str]:
 
 
 def cargo_tree_resolved_cone(package: str, target: str) -> set[str]:
-    """The target-filtered normal dependency graph for one package.
-
-    `cargo metadata --filter-platform` still unifies features from unrelated
-    workspace members. `cargo tree -p ... --target ...` is the resolved cone
-    Cargo will link for this package/target pair, so it is the witness for a
-    target-specific host boundary.
-    """
     result = subprocess.run(
         [
             "cargo", "tree", "-p", package, "--target", target,

@@ -165,9 +165,6 @@ fn counters_paint_like_literal_text_and_preserve_dom_selection() {
         "body {counter-reset:n} span::before {counter-increment:n;content:counter(n) '. '}",
     );
     let mut literal = document("<span>1. First</span> <span>2. Second</span>", "");
-    // Generated and literal text shape as different runs, so their glyph
-    // origins are sums of the same advances in a different order and can
-    // differ in the last float bits; only glyph identity must match exactly.
     let (generated_glyphs, literal_glyphs) = (painted(&mut generated), painted(&mut literal));
     assert_eq!(generated_glyphs.len(), literal_glyphs.len());
     for (generated, literal) in generated_glyphs.iter().zip(&literal_glyphs) {
@@ -228,7 +225,6 @@ fn partial_restyle_refreshes_later_counter_users_and_matches_fresh() {
         names(&mut fresh, &["b"])[0]
     );
     assert_eq!(painted(&mut retained), painted(&mut fresh));
-    // Removing the earlier box must also remove its contribution.
     retained.mutate_dom(|dom| {
         dom.set_attribute(
             first,

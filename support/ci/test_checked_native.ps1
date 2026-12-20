@@ -1,4 +1,3 @@
-# Windows: pwsh -NoProfile -File support/ci/test_checked_native.ps1
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'

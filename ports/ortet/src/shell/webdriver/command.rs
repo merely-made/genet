@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Classic commands for an admitted client on the native event loop.
-
 use super::*;
 use ::webdriver::{
     capabilities::CapabilitiesMatching,
@@ -73,8 +70,6 @@ impl Driver {
                 self.input = Default::default();
                 app.modifiers = Default::default();
                 app.cursor = (0.0, 0.0);
-                // A closed session owns no script realm. Park a static blank page
-                // until the next client requests a fresh scripted browsing context.
                 let idle = LiverySessionEngine::new(OrtetFetcher::local_only());
                 let page = Self::page(&idle, app.logical_size(), "about:blank")?;
                 let outcome = app.session_driver().install(page, "about:blank".into());
@@ -102,7 +97,6 @@ impl Driver {
             _ if !self.selected => return Err(error(Code::NoSuchWindow, "selected window closed")),
             Cmd::GetWindowHandle => value(json!(self.active)),
             Cmd::NewWindow(_) => {
-                // The requested type is a hint. Ortet supports real tab contexts.
                 let handle = id();
                 let wake = ScriptWake::new();
                 let proxy = events.create_proxy();
@@ -189,7 +183,6 @@ impl Driver {
                     let previous = win.surface_size();
                     let requested = logical.to_physical(win.scale_factor());
                     if let Some(applied) = win.request_surface_size(logical.into()) {
-                        // Synchronous platforms can omit SurfaceResized entirely.
                         app.resize_surface(applied);
                         app.render(events);
                     } else {

@@ -1,16 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use genet_document_resources::{ResolvedStylesheet, StylesheetOwner};
 use genet_livery::{DraftRefusal, prepare_stylesheet_draft};
 
 use super::*;
 
 impl LiveryCssom {
-    /// The retained generation stamp for one author sheet.
     pub fn generation(&self, sheet: usize) -> Option<u64> {
         let state = self.state.borrow();
         let sheet = *state.document_sheets.get(sheet)?;
@@ -21,8 +14,6 @@ impl LiveryCssom {
             .map(|sheet| sheet.generation())
     }
 
-    /// The shared resource ledger for a live CSSOM installation. Static
-    /// `install` sessions have no resource owner and return `None`.
     pub fn resource_set(&self) -> Option<ResolvedDocumentResources> {
         self.state
             .borrow()

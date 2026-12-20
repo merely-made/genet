@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::{collections::HashSet, sync::Arc};
 
 use livery::selector::{
@@ -372,8 +366,6 @@ fn tree_counting_values_widen_structural_restyles_without_a_structural_selector(
     let plain = rule("z-index: 3;");
     assert!(!plain.has_structural_dependency());
 
-    // The selector is not structural, but the value's result changes for
-    // every sibling when the child list does.
     for declarations in [
         "z-index: calc(sibling-index());",
         "left: calc(10px * SIBLING-COUNT());",
@@ -385,7 +377,6 @@ fn tree_counting_values_widen_structural_restyles_without_a_structural_selector(
         );
     }
 
-    // The name only counts as a function call.
     assert!(!rule("z-index: 3; /* sibling-index */").has_structural_dependency());
 }
 
@@ -443,9 +434,6 @@ fn rules_join_selector_media_and_cascade_ordering() {
     assert_eq!(plain.background_color, Color::TRANSPARENT);
 }
 
-/// A rule's selector error names the offending token and where the selector
-/// parser stopped, just past it (cssparser 0.38 errors carry no location of
-/// their own). Line is 0-based, column 1-based.
 #[test]
 fn rule_selector_error_names_the_token_and_where_parsing_stopped() {
     let error = StyleRule::parse(

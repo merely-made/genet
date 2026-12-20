@@ -1,41 +1,3 @@
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
-# Native, headed, real-UIAutomation acceptance of the O2 bridge-action
-# rejection gate, closed with Action::Focus instead of Action::Click/Invoke.
-#
-# The 2026-09-09 companion runner (run_ortet_o2_bridge_action_receipt.ps1)
-# found that article.html's hyperlinks advertise no UIA control patterns at
-# all under the currently accepted source, so InvokePattern is unavailable
-# and the 2026-09-05 Invoke-based receipt does not reproduce. That residual
-# is recorded separately (Code/testing/genet/design_docs/receipts/2026-09-09_o2_bridge_action).
-#
-# This runner does not depend on Invoke. `AutomationElement.SetFocus()`
-# always forwards `Action::Focus` to the host through
-# accesskit_windows::node::PlatformNode_Impl::SetFocus (a raw do_action call
-# with no local pattern gate), so it reaches Ortet's `a11y.rs` `route()` and
-# exercises the same fresh-ID publication policy the O2 gate is about:
-#
-#   - Case "accept": a current Focus action against the currently published
-#     node is dispatched, and the focused projection is observed back out
-#     through the platform's own `AutomationElement.FocusedElement`.
-#   - Case "stale-reject": the same client-cached element is reused for a
-#     second Focus action after the first one's republish retired its host
-#     id -- a queued action against a replaced/stale publication.
-#   - Case "unadvertised-reject": Focus is requested on the "Ortet" heading,
-#     which never advertises Action::Focus -- an action outside the
-#     currently advertised set.
-#
-# Each case is a deliberate assertion, not an observation: the script throws
-# if the rejection log line is absent where one is required, or present where
-# it must not be. That makes "accept" the deliberate failing control for the
-# two reject cases (if the gate silently stopped rejecting, "accept" alone
-# would not show it, but "stale-reject"/"unadvertised-reject" would fail
-# outright) and vice versa.
-
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
@@ -73,8 +35,6 @@ function ToFileUri {
 }
 
 function Wait-OrtetWindow {
-    # See run_ortet_o2_bridge_action_receipt.ps1's identical helper for why
-    # Process.MainWindowHandle is not used here.
     param([System.Diagnostics.Process]$Proc, [int]$TimeoutMs = 60000)
     $desktop = [System.Windows.Automation.AutomationElement]::RootElement
     $deadline = (Get-Date).AddMilliseconds($TimeoutMs)
@@ -216,7 +176,6 @@ try {
     $articleUri = ToFileUri $fixture
     $results = [ordered]@{}
 
-    # --- Case: focus-accept (positive control) ---
     $caseAccept = New-Case 'focus-accept'
     $procAccept = Start-CaseProcess -Exe $exe -Dir $caseAccept -ArticleUri $articleUri
     $driver = New-Object System.Collections.Generic.List[string]
@@ -253,7 +212,6 @@ try {
     } | ConvertTo-Json | Set-Content (Join-Path $caseAccept 'result.json')
     $results['focus-accept'] = 'PASS'
 
-    # --- Case: focus-stale-reject (a queued action against a retired publication) ---
     $caseStale = New-Case 'focus-stale-reject'
     $procStale = Start-CaseProcess -Exe $exe -Dir $caseStale -ArticleUri $articleUri
     $driverS = New-Object System.Collections.Generic.List[string]
@@ -301,7 +259,6 @@ try {
     } | ConvertTo-Json | Set-Content (Join-Path $caseStale 'result.json')
     $results['focus-stale-reject'] = if ($rejectStale.Count -gt 0) { 'PASS' } else { 'PASS (OS-layer rejection only)' }
 
-    # --- Case: focus-unadvertised-reject (an action outside the advertised set) ---
     $caseUnadv = New-Case 'focus-unadvertised-reject'
     $procUnadv = Start-CaseProcess -Exe $exe -Dir $caseUnadv -ArticleUri $articleUri
     $driverU = New-Object System.Collections.Generic.List[string]
@@ -347,7 +304,6 @@ try {
     } | ConvertTo-Json | Set-Content (Join-Path $caseUnadv 'result.json')
     $results['focus-unadvertised-reject'] = if ($rejectUnadv.Count -gt 0) { 'PASS' } else { 'PASS (OS-layer rejection only)' }
 
-    # --- Diagnostics: the Invoke residual (not a pass/fail case) ---
     $diag = New-Case 'diagnostics'
     $procDiag = Start-CaseProcess -Exe $exe -Dir $diag -ArticleUri $articleUri
     $driverD = New-Object System.Collections.Generic.List[string]
@@ -381,8 +337,6 @@ try {
         }
         $patternDump | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $diag 'hyperlink-patterns.json')
 
-        # Synthetic pointer click at the first link's screen-space center, to
-        # show the pointer pipeline is independently healthy.
         $first = $links[0]
         $rect = $first.Current.BoundingRectangle
         $cx = [int]($rect.X + $rect.Width / 2)

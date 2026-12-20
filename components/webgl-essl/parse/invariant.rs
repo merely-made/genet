@@ -1,13 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::BTreeMap;
 
 use super::{Error, ExternalDecl, Keyword, Parser, Punct, Span, TokenKind};
 
 impl Parser {
-    /// ESSL §4.6.1. The standalone form can name built-ins or previously
-    /// declared globals; it is not a new declaration or a static access.
     pub(super) fn invariant_decl(
         &mut self,
         decls: &mut Vec<ExternalDecl>,

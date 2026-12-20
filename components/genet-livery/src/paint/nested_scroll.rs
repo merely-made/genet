@@ -1,12 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::ops::Range;
 
 use super::{CssOverflow, LayoutDom, LiveryPaintList, StylePlane};
 
-/// A scrollport's contents and the optional scroll transform around them.
-/// Indices refer to the canonical paint list before root scroll or host splices.
 #[derive(Clone, Copy, Debug)]
 pub struct NestedScrollSlot {
     pub(crate) owner: u64,

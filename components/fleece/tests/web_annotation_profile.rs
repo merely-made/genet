@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Conformance fixtures for Fleece's `text/plain` Web Annotation selectors.
-
 use fleece::{
     CANONICAL_TEXT_MEDIA_TYPE, CanonicalTextSelectorProjection, ExtractionOptions,
     FragmentSelector, RFC5147_CONFORMS_TO, TextPositionSelector, anchor_for_range,
@@ -109,10 +101,6 @@ fn selectors_can_be_projected_for_an_arbitrary_unicode_segment() {
 
 #[test]
 fn repeated_quote_resolution_retains_overlapping_matches() {
-    // Web Annotation Data Model §4.2.4 says an ambiguous quote selector SHOULD
-    // match all matching text sequences. `str::match_indices` skips overlaps,
-    // so this fixture protects the second `aba` beginning at code point two.
-    // https://www.w3.org/TR/annotation-model/#text-quote-selector
     let text = "ababa";
     let anchor = anchor_for_range(text, TextPositionSelector { start: 0, end: 3 }, 0)
         .expect("first occurrence");

@@ -1,8 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Storage-only adoption prerequisite. These are not JS adoption receipts.
 use genet_scripted_dom::{
     NodeId, NodeIdentityError, Pins, ScriptedDom, ShadowRootInit, ShadowRootMode,
     SlotAssignmentMode, SubtreeTransferError,
@@ -180,7 +175,6 @@ fn queued_mutations_and_observer_records_must_be_consumed_first() {
 fn a_parse_refuses_only_what_the_tree_builder_still_holds() {
     let mut a = ScriptedDom::new();
     let mut b = ScriptedDom::new();
-    // A completed sibling subtree and the element the parser is inside of.
     let open = a.create_element(qual("section"));
     a.append_child(a.document(), open);
     let done = a.create_element(qual("p"));
@@ -189,12 +183,8 @@ fn a_parse_refuses_only_what_the_tree_builder_still_holds() {
     drain(&mut a);
     a.set_parsing(true);
     a.set_parser_guard(vec![open, done], Some(open), None);
-    // `done` was created and never popped, but it is not an inclusive ancestor
-    // of the current node, so it is not on the stack of open elements.
     assert!(a.parser_holds(open));
     assert!(!a.parser_holds(done));
-    // `open` is still attached, so the read-only preflight is what names the
-    // parser as the obstacle; the detached transfer would stop at its parent.
     assert_eq!(
         a.preflight_subtree_transfer_to(&b, open),
         Err(SubtreeTransferError::PendingSourceWork)
@@ -205,7 +195,6 @@ fn a_parse_refuses_only_what_the_tree_builder_still_holds() {
     );
     assert!(b.is_live(done));
 
-    // The form element pointer protects its element wherever it sits.
     let form = a.create_element(qual("form"));
     a.set_parser_guard(vec![open], Some(open), Some(form));
     assert_refused(
@@ -266,8 +255,6 @@ fn a_shadow_tree_and_its_nested_hosts_travel_with_the_host() {
         assert!(members.contains(&id), "{id:?} did not travel");
         assert!(b.is_live(id) && !a.is_live(id));
     }
-    // The shadow root's side maps came with it, closed stays closed, and the
-    // source keeps none of the bookkeeping.
     assert_eq!(b.shadow_root_of(host), Some(root));
     assert_eq!(b.shadow_host_of(root), Some(host));
     assert_eq!(b.shadow_root_of(inner_host), Some(inner_root));
@@ -291,11 +278,7 @@ fn a_shadow_root_is_never_the_thing_adopted_and_a_split_host_is_refused() {
     let inside = a.create_element(qual("p"));
     a.append_child(root, inside);
     drain(&mut a);
-    // A shadow root has no parent and is not an adoptable node of its own.
     assert_refused(&mut a, &mut b, root, SubtreeTransferError::UnsupportedNode);
-    // Neither is a node that would leave its containing shadow tree behind:
-    // `inside` is attached, so the runtime removes it first; here the storage
-    // boundary sees an attached root.
     assert_refused(&mut a, &mut b, inside, SubtreeTransferError::AttachedRoot);
     assert_eq!(a.shadow_root_of(host), Some(root));
 }
@@ -310,8 +293,6 @@ fn template_contents_are_rehomed_to_the_destination_inert_document() {
     a.append_child(contents, nested);
     let nested_contents = a.ensure_template_contents(nested);
     let source_owner = a.template_owner_document_if_any().unwrap();
-    // Something else already owns an inert document in the destination, so the
-    // re-homing must land on *that* one rather than minting a second.
     let resident = b.create_element(qual("template"));
     let resident_contents = b.ensure_template_contents(resident);
     let destination_owner = b.template_owner_document_if_any().unwrap();
@@ -328,7 +309,6 @@ fn template_contents_are_rehomed_to_the_destination_inert_document() {
     assert_eq!(b.template_owner_document_if_any(), Some(destination_owner));
     assert_eq!(b.template_contents_of(resident), Some(resident_contents));
     assert_eq!(a.template_contents_of(template), None);
-    // A contents fragment whose template stays behind is still refused.
     let orphan = b.create_element(qual("template"));
     let orphan_contents = b.ensure_template_contents(orphan);
     drain(&mut b);
@@ -386,7 +366,7 @@ fn preflight_then_removal_preserves_layout_queue_until_its_consumer_drains() {
     let mut target = ScriptedDom::new();
     let control = source.create_element(qual("aside"));
     source.append_child(source.document(), control);
-    drain(&mut source); // Give the retained layout queue a nonzero base.
+    drain(&mut source);
     source.set_observing(true);
     let node = source.create_element(qual("p"));
     let text = source.create_text("retained");
@@ -456,7 +436,6 @@ fn unsupported_preflight_does_not_detach_or_consume_pending_work() {
     let queue = format!("{:?}", source.pending_mutations());
     let epoch = source.structure_epoch();
     let count = source.live_node_count();
-    // A shadow root travels with its host; it is never adopted on its own.
     assert_eq!(
         source.preflight_subtree_transfer_to(&target, root),
         Err(SubtreeTransferError::UnsupportedNode)
@@ -469,9 +448,6 @@ fn unsupported_preflight_does_not_detach_or_consume_pending_work() {
     assert_eq!(target.live_node_count(), 1);
 }
 
-/// Assignment is a property of the shadow tree, not of connectedness: it must
-/// survive the host leaving its document, the transfer, and the insertion on the
-/// far side, because no member changed parent in any of those steps.
 #[test]
 fn slot_assignment_survives_removal_transfer_and_reinsertion() {
     let mut a = ScriptedDom::new();

@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The reftest lane: reference resolution, fuzzy-match policy, image
-//! comparison, and the table ledger a reftest run publishes.
-
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,26 +26,9 @@ mod references;
 use references::*;
 pub(crate) use references::{resolve_reftest_reference, source_references};
 
-/// Skip reftests whose pixels depend on script having run. Inline + linked CSS
-/// and local images are loaded; remote resources just render as missing.
-///
-/// Reftests render with no JS engine, so the question is not "is there script"
-/// but "would running it change the screenshot". A document with no `<script>`
-/// or event/wait entry points is runnable. One with script is runnable only if every
-/// script is a property read (`document.body.offsetTop;`) and nothing else in
-/// the document can hand script a way in. That read is a WPT idiom for forcing
-/// a style/layout flush partway through parsing, so the flushed and unflushed
-/// renders are the same picture; the tests using it are otherwise static.
-///
-/// Everything ambiguous skips. A script we cannot read (`src=`), a tag we
-/// cannot pair with its close, an event handler we will not fire, and
-/// `reftest-wait` (WPT's contract that the screenshot waits for script) all
-/// count as needing script.
 pub(crate) fn needs_script(html: &str) -> bool {
     let lower = html.to_ascii_lowercase();
     let mut cursor = 0;
-    // Lexical, not DOM: a `<script` inside a comment or in text counts as a
-    // script here. That over-counts, which is the safe direction.
     while let Some(offset) = lower[cursor..].find("<script") {
         let open = cursor + offset;
         let Some(tag_end) = lower[open..].find('>').map(|i| open + i) else {
@@ -103,13 +77,8 @@ pub(crate) fn needs_script(html: &str) -> bool {
     false
 }
 
-/// A script body that can only read: every statement is a bare property access,
-/// with no call, assignment, operator, or control flow. Reading a DOM property
-/// paints nothing, and a body restricted to reads cannot have installed a
-/// getter that would.
 pub(crate) fn is_read_only_script(body: &str) -> bool {
     let body = body.trim();
-    // XHTML tests wrap script bodies in CDATA; the wrapper is syntax, not code.
     let body = body
         .strip_prefix("<![CDATA[")
         .and_then(|b| b.strip_suffix("]]>"))
@@ -119,7 +88,6 @@ pub(crate) fn is_read_only_script(body: &str) -> bool {
         .all(|statement| statement.is_empty() || is_property_path(statement))
 }
 
-/// `foo`, `document.body.offsetTop` — an identifier path and nothing else.
 pub(crate) fn is_property_path(text: &str) -> bool {
     !text.is_empty()
         && text.split('.').all(|segment| {
@@ -131,7 +99,6 @@ pub(crate) fn is_property_path(text: &str) -> bool {
         })
 }
 
-/// Whether `name` appears as an attribute name in a lowercased open tag.
 pub(crate) fn has_attribute(tag: &str, name: &str) -> bool {
     let bytes = tag.as_bytes();
     let mut cursor = 0;
@@ -155,9 +122,6 @@ pub(crate) fn attribute_value_follows(bytes: &[u8], mut at: usize) -> bool {
     bytes.get(at) == Some(&b'=')
 }
 
-/// WPT `<meta name="fuzzy" content="...">` tolerance, as
-/// inclusive `(max_per_channel_difference, max_differing_pixels)` ranges.
-/// Common forms: `maxDifference=0-2;totalPixels=0-100` or `0-2;0-100`.
 #[cfg(test)]
 pub(crate) fn parse_fuzzy(html: &str) -> Option<FuzzyRange> {
     let doc = StaticDocument::parse_auto(html);
@@ -223,11 +187,6 @@ pub(crate) fn parse_fuzzy_range(value: &str) -> Option<(u64, u64)> {
     (lo <= hi).then_some((lo, hi))
 }
 
-/// Whether two images match under an optional fuzzy tolerance. With
-/// `None`, exact. With a range, the observed largest channel delta and number
-/// of pixels with any non-zero delta must fall within their independent WPT
-/// ranges. WPT treats a zero observation as acceptable when that metric's
-/// lower bound is zero, even if the other metric has a positive lower bound.
 #[cfg(test)]
 pub(crate) fn images_match(
     a: &render::Image,
@@ -365,12 +324,6 @@ pub(crate) fn validate_reference_verification_path(
     }
 }
 
-/// Full per-pixel diff between a test render and its reference. The shape of a
-/// failure buckets it (Lever 2 diagnosis): `differing == total` with a large
-/// `max_channel_diff` → whole render diverges (layout/parse/UA-stylesheet);
-/// `max_channel_diff` small with many `differing` → anti-aliasing / sub-pixel
-/// (a fuzzy-tolerance case); `max_channel_diff` large but `differing` localized →
-/// a specific paint/feature gap. `!same_dims` → a sizing divergence before paint.
 #[derive(Clone, Debug)]
 pub(crate) struct DiffStats {
     pub(crate) same_dims: bool,
@@ -398,9 +351,6 @@ pub(crate) fn diff_stats(a: &render::Image, b: &render::Image) -> DiffStats {
     comparison_stats(a, b).0
 }
 
-/// The upstream Python executor calculates its pixel mask from an 8-bit
-/// luminance conversion of the RGB difference. Small red or blue changes can
-/// round to zero there. Keep its observed metrics apart from the authored ones.
 fn comparison_stats(a: &render::Image, b: &render::Image) -> (DiffStats, DiffStats) {
     let total = u64::from(a.width()) * u64::from(a.height());
     let initial = DiffStats {
@@ -437,26 +387,22 @@ fn comparison_stats(a: &render::Image, b: &render::Image) -> (DiffStats, DiffSta
     (authored, upstream)
 }
 
-/// One-line classification of a FAIL's diff shape, for `-v` triage.
 pub(crate) fn diff_label(s: &DiffStats) -> &'static str {
     if !s.same_dims {
-        "dims" // different output size — layout/sizing divergence pre-paint
+        "dims"
     } else if s.differing == 0 {
-        "equal?" // identical yet failed match — a harness/tolerance quirk
+        "equal?"
     } else if s.total > 0 && s.differing * 100 / s.total >= 50 {
-        "whole" // >=50% of pixels differ — wholesale (layout / UA stylesheet)
+        "whole"
     } else if s.max_channel_diff <= 16 {
-        "aa" // small per-channel diffs — anti-aliasing / sub-pixel
+        "aa"
     } else {
-        "local" // localized large diffs — a specific paint/feature gap
+        "local"
     }
 }
 
 pub(crate) const ABOUT_BLANK_DOCUMENT: &str = "<!doctype html><meta charset=\"utf-8\">";
 
-/// Represent WPT's built-in empty document without treating it as a file under
-/// the test root. The synthetic path gives the renderer the test root as its
-/// resource directory and keeps it on the ordinary HTML path.
 pub(crate) fn about_blank_reference(href: &str, tests_root: &Path) -> Option<(PathBuf, String)> {
     let href = href.split(['#', '?']).next().unwrap_or(href);
     href.eq_ignore_ascii_case("about:blank").then(|| {
@@ -467,8 +413,6 @@ pub(crate) fn about_blank_reference(href: &str, tests_root: &Path) -> Option<(Pa
     })
 }
 
-/// Resolve a reftest `href` to a file: `/`-absolute against the tests
-/// root, otherwise relative to the test's directory. Drops fragment/query.
 pub(crate) fn resolve_ref(test_path: &Path, href: &str, tests_root: &Path) -> Option<PathBuf> {
     let href = href.split(['#', '?']).next().unwrap_or(href);
     if href.is_empty() {
@@ -480,10 +424,6 @@ pub(crate) fn resolve_ref(test_path: &Path, href: &str, tests_root: &Path) -> Op
     })
 }
 
-/// Aggregate the exact dispatch records from documents the Livery reftest
-/// renderer completed. This is deliberately separate from reftest pass/fail:
-/// a fallback can still paint the expected pixels, so pixels cannot stand in
-/// for ownership accounting.
 #[derive(Default)]
 pub(crate) struct TableLedgerSummary {
     pub(crate) documents: usize,
@@ -628,8 +568,6 @@ pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
         .write_table_ledger
         .as_ref()
         .map(|_| TableLedgerSummary::default());
-    // Per-test coarse status for the optional expectations baseline (mirrors the
-    // testharness lane's `ActualRecord`s), fed to `finish_expectations` below.
     let mut actuals: Vec<ActualRecord> = Vec::new();
     let mut gpu_disagreements = 0;
     let mut executor_disagreements = 0;
@@ -790,9 +728,6 @@ pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
         eprintln!("cannot write table ledger {}: {error}", path.display());
         std::process::exit(1);
     }
-    // Optional expectations baseline (write or check). When a baseline is
-    // checked, its `unexpected=0` verdict owns the exit code; the raw
-    // failed/errored exit only applies to un-guarded runs.
     finish_expectations(args, "reftest", &actuals);
     if args.expectations.is_none() && (failed > 0 || errored > 0) {
         std::process::exit(1);

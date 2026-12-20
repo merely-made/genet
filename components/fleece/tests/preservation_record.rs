@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Conformance fixtures for the identity and range portions of Fleece's first
-//! preserved extraction profile.
-
 use fleece::{
     CANONICAL_TEXT_MEDIA_TYPE, EXTRACTION_RECORD_SCHEMA_V1, ExtractionOptions,
     ReaderSelectionProfile, TextNormalization, TextPositionSelector, anchor_for_range,
@@ -90,8 +81,6 @@ fn arbitrary_unicode_ranges_use_code_points_and_whole_graphemes() {
     assert_eq!(resolve_anchor(text, &anchor), vec![position]);
     assert!(valid_range(text, position));
 
-    // The combining mark is part of the preceding grapheme and cannot be cut
-    // into a second selector range.
     assert!(!valid_range(
         text,
         TextPositionSelector { start: 3, end: 4 }

@@ -1,8 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! A private retained renderer on the embedding host's existing GPU device.
-//! Quality counters belong to this renderer, never to the host's renderer or
-//! another producer. Polling does not wait for GPU work or mapping callbacks.
-//! It uses Vello Classic.
 use netrender::{Scene, WgpuHandles};
 use std::{
     future::Future,
@@ -42,8 +37,6 @@ impl SceneRasterizer {
     pub fn suspend(&mut self) {
         self.pending = None;
     }
-    /// Poll an already submitted target. None means that new scene preparation
-    /// may proceed; Pending means no blocking wait and no fresh submission.
     pub fn poll(&mut self, cx: &RenderContext<'_>) -> Result<Option<Rendered>> {
         cx.viewport.validate()?;
         if cx.device != &self.renderer.wgpu_device.core.device
@@ -116,8 +109,6 @@ impl SceneRasterizer {
         }
         Ok(None)
     }
-    /// `content_revision` must change when layout/content changes. Allocations
-    /// are independently stamped here because every submission creates a target.
     pub fn render(
         &mut self,
         cx: &RenderContext<'_>,
@@ -127,8 +118,6 @@ impl SceneRasterizer {
         self.render_with(cx, scene, stamp, |_| Ok(()))
     }
 
-    /// Stage same-device image sources inside the submission's GPU error
-    /// scopes, immediately before rasterizing a new scene.
     pub fn render_with(
         &mut self,
         cx: &RenderContext<'_>,
@@ -146,7 +135,7 @@ impl SceneRasterizer {
             return Ok(rendered);
         }
         static NEXT_ALLOCATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        #[allow(deprecated)] // Preserve the shared MSRV's atomic spelling.
+        #[allow(deprecated)]
         let allocation = NEXT_ALLOCATION
             .fetch_update(
                 std::sync::atomic::Ordering::Relaxed,
@@ -185,8 +174,6 @@ impl SceneRasterizer {
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
-        // Surface key 1 is private to this renderer. Its allocation/cache cannot
-        // collide with another producer or the host's retained surfaces.
         let submitted = self.renderer.render_vello_scaled_for_checked(
             1,
             scene,

@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Several agents on one service: two windows, a dedicated worker, and an
-//! agent that goes away mid-upgrade.
-
 use std::time::{Duration, Instant};
 
 use genet_idb::IdbService;
@@ -13,8 +6,6 @@ use script_engine_api::ScriptEngine;
 use super::eval_string;
 use crate::{Runtime, ScriptResourceLoader, WorkerPolicy};
 
-/// One event-loop turn for each runtime, until `done` in the first reads
-/// `"true"` or the deadline passes.
 fn drive<E: ScriptEngine>(rts: &mut [&mut Runtime<E>], done: &str) -> bool {
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut now = 0.0;
@@ -33,8 +24,6 @@ fn drive<E: ScriptEngine>(rts: &mut [&mut Runtime<E>], done: &str) -> bool {
     false
 }
 
-/// A connection held open in one window hears versionchange when another
-/// window asks for a newer version, without itself calling into IndexedDB.
 fn versionchange_crosses_windows<E: ScriptEngine>() {
     let service = IdbService::default();
     let mut a = super::page::<E>();
@@ -91,8 +80,6 @@ impl ScriptResourceLoader for Scripts {
     }
 }
 
-/// A worker's database is its page's: the worker writes, the page reads, and a
-/// worker terminated mid-upgrade leaves the old version in place.
 fn worker_shares_the_page_database<E: ScriptEngine>() {
     let mut rt = super::page::<E>();
     rt.set_worker_policy(WorkerPolicy::TrustedCooperative {
@@ -105,7 +92,6 @@ fn worker_shares_the_page_database<E: ScriptEngine>() {
           var req = indexedDB.open('w', e.data);
           req.onupgradeneeded = function() {
             if (e.data === 1) { req.result.createObjectStore('s').put('from worker', 1); return; }
-            // Keep the upgrade running until the page terminates the worker.
             var store = req.transaction.objectStore('s');
             (function spin() { store.get(1).onsuccess = spin; })();
             postMessage('upgrading');
@@ -150,7 +136,6 @@ fn worker_shares_the_page_database_on_nova() {
     worker_shares_the_page_database::<script_engine_nova::NovaEngine>();
 }
 
-/// A `data:` worker's origin is opaque, so it has no databases.
 fn data_url_worker_is_refused<E: ScriptEngine>() {
     let mut rt = super::page::<E>();
     rt.set_worker_policy(WorkerPolicy::TrustedCooperative {

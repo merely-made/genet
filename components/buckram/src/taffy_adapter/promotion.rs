@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Split only the scratch formatting work at a descendant spanner. The CSS
-//! box tree is unchanged: each ancestor slice uses its existing source ID.
-
 use super::*;
 
 #[derive(Clone, Copy, Default)]
@@ -14,8 +8,6 @@ pub(super) struct SpanSlice {
 }
 
 impl<Context, Source> AlgorithmTree<Context, Source> {
-    /// A used spanner is contained by its nearest multicol owner, not by
-    /// the last piece of its interrupted ancestor in the preceding set.
     pub fn active_column_spanner(&self, id: AlgorithmNodeId) -> bool {
         let node = &self.nodes[id.index()];
         node.spans_columns
@@ -25,7 +17,6 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
                 .is_some_and(|columns| !columns.sections.is_empty())
     }
 
-    /// (resumes an ancestor, continues after a spanner).
     pub fn column_slice(&self, id: AlgorithmNodeId) -> (bool, bool) {
         let slice = self.nodes[id.index()].span_slice;
         (slice.previous.is_some(), slice.following)
@@ -33,9 +24,6 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
 }
 
 impl<Context, Source: Clone> AlgorithmTree<Context, Source> {
-    /// The caller identifies fixed-position containing blocks and cloned
-    /// decorations from CSS. Only in-flow block formatting descendants of
-    /// the nearest column owner participate.
     pub fn promote_column_spanners(
         &mut self,
         owner: AlgorithmNodeId,
@@ -55,13 +43,8 @@ impl<Context, Source: Clone> AlgorithmTree<Context, Source> {
                 || style.flow.is_horizontal() != flow.is_horizontal()
                 || !matches!(node.kind, AlgorithmKind::Block | AlgorithmKind::Leaf)
             {
-                // Match the block-column kernel's admission test. Never
-                // split a tree destined for an unfragmented fallback.
                 return;
             }
-            // Preserve the eligibility of the whole path. Nested columns,
-            // existing spanners, BFCs and fixed-position containing blocks
-            // all isolate their descendants from this column owner.
             let passes = id == owner
                 || (reaches_owner
                     && !node.spans_columns
@@ -103,8 +86,6 @@ impl<Context, Source: Clone> AlgorithmTree<Context, Source> {
                 continue;
             }
             let slice = &children[start..end];
-            // Adjacent spanners share a collapsing margin chain. Inserting
-            // a synthetic empty slice here would break that chain.
             if slice.is_empty()
                 && previous.is_some()
                 && let Some(span) = span
@@ -174,8 +155,6 @@ fn slice_style(mut style: BlockStyle, before: bool, after: bool, clone_edges: bo
             padding.block_end = FlowLength::ZERO;
             border.block_end = 0.0;
         }
-        // Preceding sets take just the content they contain. The final
-        // slice gets the remaining specified block-size, if any.
         if flow.is_horizontal() {
             style.size.height = BlockSizeValue::Auto;
             style.min_size.height = BlockSizeValue::Auto;

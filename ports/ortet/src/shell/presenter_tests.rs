@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -87,7 +84,7 @@ impl TargetProbe {
                     core.device_failure().unwrap().reason,
                     wgpu::DeviceLostReason::Destroyed
                 );
-                return; // Genet's installed loss subscription requests redraw.
+                return;
             }
         } else {
             assert_eq!(created, 1, "same-size redraw allocated another target");
@@ -95,13 +92,10 @@ impl TargetProbe {
             if self.steady_frames == 3 && !self.resize_requested {
                 self.resize_requested = true;
                 self.capture("steady");
-                // Have the compositor send the native resize event.
                 let window = self.app.window.as_ref().unwrap();
                 if self.scripted {
                     let size = winit::dpi::PhysicalSize::new(size.0 + 128, size.1 + 64);
                     if let Some(applied) = window.request_surface_size(size.into()) {
-                        // Wayland can apply the requested size immediately. In
-                        // that case winit returns it instead of a resize event.
                         let id = window.id();
                         self.app.window_event(event_loop, id, WindowEvent::SurfaceResized(applied));
                     }
@@ -209,8 +203,6 @@ pub(super) fn run_target_probe(engine: &str) {
     });
     std::fs::create_dir_all(&evidence).unwrap();
     let path = evidence.join("fixture.html");
-    // Integer-aligned solid fills make the byte comparison independent of
-    // GPU edge coverage variation across renderer generations.
     std::fs::write(
         &path,
         if scripted { include_str!("../../tests/native/webgl_recovery.html") } else { r#"<!doctype html><style>

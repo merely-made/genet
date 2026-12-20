@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! K6 continuation contracts for sequential-fill multicol.
-//!
-//! These fixtures pin the first structural and retained-session receipts for
-//! block, inline, and table roots. They compile before the K6 continuation
-//! kernel exists and are unignored gate by gate as that kernel and its
-//! consumers land.
-
 use genet_livery::{
     BoxId, Device, Fragment, FragmentationContextId, InternalTableRole, LiveryDocument,
     LiveryLayout, StyleSet,
@@ -356,8 +343,6 @@ fn fragmented_and_positioned_runs_keep_identical_glyph_coordinates() {
             Device::screen(800.0, 600.0),
         );
         let frame = doc.frame(800, 600).expect("lay out multicol fixture");
-        // Body margin 8 + the second outer column's offset 204. Both fixtures
-        // put five Ks here, using the same font, font size and baseline.
         let run = frame.commands().iter().find_map(|command| match command {
             PaintCmd::DrawText(run) if run.glyphs.first().is_some_and(|g| g.point.x == 212.0) => {
                 Some(run)

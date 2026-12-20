@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 (function() {
   'use strict';
   var agent = globalThis.__agentTimers;
@@ -42,8 +39,6 @@
       throw c2d.domError('SecurityError', 'The texture source is not origin-clean.');
     }
     var bitmap = images.bitmaps.get(value);
-    // Canvas stores premultiplied pixels. ImageBitmap supplies its own
-    // alpha and orientation choices instead of taking WebGL unpack flags.
     var flags = bitmap ? (bitmap.premultiplied ? 1 : 4) : 3;
     return {
       width: source.width, height: source.height,

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-  // ----- Canvas filters -----------------------------------------------------
-  // Numeric steps are snapshots. SVG references are resolved at draw time;
-  // save/restore and assignment retain the original CanvasFilter object.
   var canvasFilters = new WeakMap();
   function filterList(effects) {
     if (!effects.length) return [0];
@@ -45,8 +39,6 @@
     for (var i = 0; i < steps.length; i++) {
       if (typeof steps[i] !== 'string') effects.push(steps[i]);
       else {
-        // A missing resource invalidates the whole list. Still inspect the
-        // remaining references for paints or images that require tainting.
         try { effects.push(svgGraph(steps[i], security)); }
         catch (_) { valid = false; }
       }
@@ -61,8 +53,6 @@
     var payload = resolveFilter(definition, rec);
     rec.state.filterTaints = !!payload.taints;
     emit(rec, [OP.SET_FILTER].concat(payload));
-    // reserve() can flush the previous buffer. Attach temporary registry
-    // handles only after emitting the command that owns their lifetime.
     if (payload.temp) for (var id of payload.temp) rec.temp.push(id);
   }
 
@@ -88,7 +78,6 @@
       if (pair.length === 2) return pair;
       if (pair.length > 2) throw new TypeError('Expected one or two numbers');
     }
-    // [] and [number] also convert as scalar WebIDL floats.
     var n = filterNumber(v);
     return [n, n];
   }
@@ -107,7 +96,6 @@
     if (type === 'identity') return [0];
     return [type === 'table' ? 1 : 2, values.length].concat(values);
   }
-  // Numeric snapshots have no remaining dependencies on user dictionaries.
   function filterPrimitive(o) {
     if (!filterObject(o)) throw new TypeError('Expected a filter dictionary');
     switch (String(o.name)) {
@@ -188,7 +176,6 @@
   }
   exposeInterface('CanvasFilter', CanvasFilter);
 
-  // Layer boundaries save outer effects while the group is open.
   function beginLayer() {
     var rec = record(this), options = arguments[0];
     if (options != null && !filterObject(options)) throw new TypeError('Expected layer options');

@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -68,8 +65,6 @@ impl Macros {
         span: Span,
         limit: usize,
     ) -> Result<(), Error> {
-        // Even unreferenced definitions must respect the token limit.
-        // Check normalized lexemes, not the length of the replacement list.
         if let Some(token) = tokens.iter().find(|token| token.text.len() > limit) {
             return Err(Error::new(
                 ErrorKind::TokenTooLong { limit },
@@ -88,8 +83,6 @@ impl Macros {
         {
             return Err(invalid(name.origin.span, "reserved macro name"));
         }
-        // A parenthesis denotes parameters only when adjacent in the
-        // normalized input, even if a splice joined its original spelling.
         let parameters = if rest
             .first()
             .is_some_and(|token| !token.separated && token.text.as_ref() == "(")
@@ -118,8 +111,6 @@ impl Macros {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        // Identical redefinitions may vary the amount of whitespace, but
-        // not the presence of a separation between replacement tokens.
         let separation: Vec<_> = rest.iter().skip(1).map(|token| token.separated).collect();
         if let Some(previous) = self.definitions.get(&name.text) {
             if previous.parameters == parameters
@@ -171,8 +162,6 @@ impl Macros {
         let mut output = Vec::new();
         while let Some(token) = pending.pop_front() {
             if condition && token.text.as_ref() == "defined" {
-                // WebGL makes generated `defined` an error rather than
-                // inheriting C++'s undefined preprocessor behavior.
                 if !token.hidden.is_empty() {
                     return Err(invalid(
                         token.origin.span,
@@ -218,8 +207,6 @@ impl Macros {
                         )?);
                     }
                 }
-                // Only the macros disabled on both sides of the invocation
-                // remain disabled when a function call crosses an expansion.
                 let hidden = token
                     .hidden
                     .iter()
@@ -231,8 +218,6 @@ impl Macros {
                 (token.hidden.clone(), Vec::new())
             };
             hide(&mut hidden, definition.id, token.origin.span)?;
-            // Put replacement tokens back before unread input rather than
-            // finishing a local string so aliases can consume following '('.
             for piece in definition.replacement.iter().rev() {
                 match piece {
                     Piece::Token(text) => {

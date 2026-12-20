@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use layout_dom_api::DomMutation;
 
 use crate::layout::scroll_batch_shape::scroll_batch_shape;
@@ -44,9 +38,6 @@ fn reconciliation_refuses_an_off_row_identity_change_at_equal_tree_size() {
     assert_eq!(outside_box, previous.principal_box(outside).unwrap());
     assert!(admitted);
 
-    // Inject a generation-context change outside the original batch. Both
-    // candidates have the same number of boxes, but this one reassigns a
-    // kept node's ID. Test admission directly to isolate its identity proof.
     session
         .dom
         .set_attribute(outside, attr("style"), "position: relative");

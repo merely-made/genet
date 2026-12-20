@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -21,12 +18,6 @@ fn runtime<E: ScriptEngine>() -> Runtime<E> {
     rt
 }
 
-/// Two boundaries that used to answer the same way and no longer do. A borrowed
-/// *stream* (`document.open`/`write`/`close`) still refuses: a stream belongs to
-/// the callback realm's own arena. A borrowed `contentWindow` getter does not,
-/// because the owner-resolved accessor knows which document contains the
-/// element - and HTML parents the nested context in *that* document's browsing
-/// context, not in the realm whose script read the property.
 fn borrowed_document_stream_refuses_without_mutation<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(r#"

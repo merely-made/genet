@@ -112,7 +112,6 @@ fn address_fallback_is_bounded_deduplicated_and_reports_one_original_url_error()
         "127.0.0.2:3478".parse::<SocketAddr>().unwrap()
     );
     assert!(discovery.poll_error().is_none());
-    // A silent first endpoint gets half the remaining budget.
     discovery.progress(now + Duration::from_millis(501));
     assert_eq!(
         discovery.poll_write().unwrap().transport.peer_addr,

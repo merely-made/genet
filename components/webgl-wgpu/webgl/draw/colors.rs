@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::webgl::framebuffers::ColorTarget;
 use webgl_essl::ast::TypeKind;
@@ -65,9 +62,6 @@ impl WebGlContext {
             }
         }
         if !has_depth_stencil && result.states.iter().all(Option::is_none) {
-            // WebGPU needs a raster attachment, even when GL has no enabled
-            // color output. A write-disabled private target retains raster and
-            // occlusion behavior without modifying a disabled GL image.
             let format = match output_type(reflection, 0) {
                 Some(TextureSampleType::Sint) => TextureFormat::Rgba8Sint,
                 Some(TextureSampleType::Uint) => TextureFormat::Rgba8Uint,
@@ -105,8 +99,6 @@ impl WebGlContext {
                 blend: None,
             })];
         }
-        // Native alpha-to-coverage needs a blendable attachment with alpha at
-        // location 0, as well as the shader's corresponding floating output.
         let alpha_target = result.states.first().and_then(Option::as_ref).is_some_and(|state| {
             framebuffers::color_bits(state.format)[3] != 0
                 && state.format.guaranteed_format_features(self.canvas.device.features())

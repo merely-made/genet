@@ -1,14 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Smoke for the visitor infrastructure: a `NodeCounter` that records
-//! Pre-phase visits per node kind, plus a `Skipper` proving
-//! `Walk::Skip` from a PreVisit prunes the subtree but lets siblings
-//! continue. The point is to exercise the walker mechanics; the
-//! per-kind counts and the skip semantics are what every typecheck or
-//! validator pass will lean on.
-
 use webgl_essl::ast::*;
 use webgl_essl::parse_source;
 use webgl_essl::visit::{Visit, Visitor, Walk, walk_translation_unit};
@@ -108,13 +97,11 @@ void main() {
     assert_eq!(c.block, 1, "main body");
     assert_eq!(c.stmt, 1, "the assignment statement");
     assert_eq!(c.local_decl, 0);
-    // 3 exprs: the assignment node, plus its lhs ident and rhs ident.
     assert_eq!(c.expr, 3, "assign + lhs ident + rhs ident");
 }
 
 #[test]
 fn counts_scale_with_a_more_complex_shader() {
-    // Vertex + a few attributes / varyings / locals / control flow.
     let src = r#"
 attribute vec2 a_position;
 attribute vec3 a_color;
@@ -139,23 +126,11 @@ void main() {
         c.block, 3,
         "main body + then-branch block + else-branch block"
     );
-    // 7 visit_stmt calls: local decl `scaled`, the `if`, the `then` Stmt::Block
-    // wrapper, the assign inside it, the `else` Stmt::Block wrapper, the
-    // assign inside it, the `gl_Position` assign. `Stmt::Block(b)` is a
-    // Stmt variant so visit_stmt fires for the wrapper before walk_block
-    // descends into the contained Block.
     assert_eq!(c.stmt, 7);
     assert_eq!(c.local_decl, 1);
-    // Exprs are harder to hand-audit precisely; assert sanity bounds.
     assert!(c.expr >= 15, "got {} (expected many)", c.expr);
 }
 
-// ---------- Skip semantics ---------------------------------------------
-
-/// Visitor that returns `Walk::Skip` for one specific external-decl
-/// kind during PreVisit. Counts how many exprs were visited; the skip
-/// should prevent descent into the skipped subtree while leaving the
-/// other external decls intact.
 #[derive(Default)]
 struct Skipper {
     expr_count: usize,
@@ -190,16 +165,9 @@ void main() {
     let mut s = Skipper::default();
     walk_translation_unit(&mut s, &tu);
     assert_eq!(s.function_def_count, 1, "PreVisit fires");
-    // Skipping the function def's PreVisit means walk_block is never
-    // entered, so no exprs from gl_FragColor = u_color get counted.
     assert_eq!(s.expr_count, 0, "function body skipped entirely");
 }
 
-// ---------- Path tracking pattern (sanity sketch) ----------------------
-
-/// Sketch of the path-tracking pattern the typecheck pass will use:
-/// the visitor maintains its own ancestor stack via Pre / Post. Tests
-/// that the stack returns to empty after a full walk.
 #[derive(Default)]
 struct PathTracker<'tree> {
     function_stack: Vec<&'tree FunctionDef>,

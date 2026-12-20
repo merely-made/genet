@@ -1,10 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Live-DOM adapter for Cadency's shared selector grammar. Queries walk DOM
-//! children, not flat-tree or shadow-root children.
-
 use cadency::{AttrOperation, CaseSensitivity, Element, NamespaceConstraint, PseudoClass, SelectorList};
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 
@@ -28,8 +21,6 @@ impl PseudoClass for ValidityPseudo {
     }
 }
 
-/// DOM selectors compare the original stored identities. CSS supplies scalar
-/// operands after input preprocessing; a lone unit cannot equal U+FFFD.
 pub trait SelectorDom: LayoutDom {
     fn query_name(&self, id: Self::NodeId) -> Option<&layout_dom_api::QualName>;
     fn query_attrs(
@@ -60,8 +51,6 @@ pub fn parse(input: &str) -> Result<Selectors, cadency::ParseError> {
     Selectors::parse(input)
 }
 
-/// One query uses the receiver as its explicit `:scope` element. A Document
-/// supplies its document element; a fragment has no element scoping root.
 fn scope_element<D: SelectorDom>(dom: &D, scope: D::NodeId) -> Option<D::NodeId> {
     match dom.kind(scope) {
         NodeKind::Element => Some(scope),
@@ -80,8 +69,6 @@ pub fn matches<D: SelectorDom>(
     selectors.matches_scoped(&element, None, Some(&element))
 }
 
-/// One preorder traversal and one test per element. The returned IDs describe
-/// static membership; the host materializes canonical reflectors before JS runs.
 pub fn query_all<D: SelectorDom>(
     selectors: &Selectors,
     dom: &D,
@@ -418,7 +405,6 @@ fn associated_with_form<D: SelectorDom>(
 ) -> bool {
     let owner = dom.form_control_form_owner(control);
     if owner.is_some() || native_validity {
-        // None is authoritative when native validation is implemented.
         return owner == Some(form);
     }
     let namespace = Namespace::from("");
@@ -504,7 +490,6 @@ mod tests {
         let selectors = parse("i").expect("selector");
         let matched = query_all(&selectors, &counted, body, true);
         assert_eq!(matched.len(), 500);
-        // One body enumeration, then one child enumeration per matched node.
         assert_eq!(counted.child_walks.get(), 501);
     }
 }

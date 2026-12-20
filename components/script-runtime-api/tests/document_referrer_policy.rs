@@ -1,14 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The document policy container reaches the host with every request. The referrer
-//! policy comes from `<meta name=referrer>` (legacy spellings included) or the
-//! `Referrer-Policy` header the host hands over, applies to a request that names
-//! none, and loses to the request's own. The two mixed-content directives,
-//! `upgrade-insecure-requests` and `block-all-mixed-content`, come from a
-//! `<meta http-equiv=Content-Security-Policy>` or the header. Backends: Boa and Vano.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -36,7 +25,6 @@ impl FetchHandler for Record {
     }
 }
 
-/// A runtime on `http://a.test/page` holding `html`, and the requests its handler sees.
 fn page<E: ScriptEngine>(
     html: &str,
     headers: Vec<(String, String)>,
@@ -68,7 +56,6 @@ fn meta_and_header<E: ScriptEngine>() {
     let p = |html: &str, headers: &[(&str, &str)], init: &str| {
         policy_of_fetch::<E>(html, headers, init)
     };
-    // No policy anywhere: the default, which is the empty string on the request.
     assert_eq!(p("<body></body>", &[], "{}"), "");
     for (content, expected) in [
         ("always", "unsafe-url"),
@@ -81,7 +68,6 @@ fn meta_and_header<E: ScriptEngine>() {
         let html = format!("<head><meta name=referrer content='{content}'></head><body></body>");
         assert_eq!(p(&html, &[], "{}"), expected, "meta {content}");
     }
-    // The header alone, last known token winning.
     assert_eq!(
         p(
             "<body></body>",
@@ -90,7 +76,6 @@ fn meta_and_header<E: ScriptEngine>() {
         ),
         "same-origin"
     );
-    // A meta after the header overrides it; an invalid meta changes nothing.
     assert_eq!(
         p(
             "<head><meta name=referrer content=never></head>",
@@ -107,7 +92,6 @@ fn meta_and_header<E: ScriptEngine>() {
         ),
         "origin"
     );
-    // The last valid meta wins; the name is matched without regard to case.
     assert_eq!(
         p(
             "<head><meta name=referrer content=never><META NAME=Referrer content=unsafe-url></head>",
@@ -116,7 +100,6 @@ fn meta_and_header<E: ScriptEngine>() {
         ),
         "unsafe-url"
     );
-    // The request's own policy beats the document's.
     assert_eq!(
         p(
             "<head><meta name=referrer content=never></head>",
@@ -168,7 +151,6 @@ fn csp_directives<E: ScriptEngine>() {
         ),
         (true, true)
     );
-    // A report-only policy enforces nothing, and an unrelated directive names neither.
     assert_eq!(
         flags(
             "<body></body>",

@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use crate::block::{Block, Chunk, FRAMES_PER_BLOCK, Tick};
 use crate::node::{
     AudioNodeEngine, AudioNodeType, AudioScheduledSourceNodeMessage, BlockInfo, ChannelInfo,
@@ -9,35 +5,22 @@ use crate::node::{
 };
 use crate::param::{Param, ParamType};
 
-/// Control messages directed to AudioBufferSourceNodes.
 #[derive(Debug, Clone)]
 pub enum AudioBufferSourceNodeMessage {
-    /// Set the data block holding the audio sample data to be played.
     SetBuffer(Option<AudioBuffer>),
-    /// Set loop parameter.
     SetLoopEnabled(bool),
-    /// Set loop parameter.
     SetLoopEnd(f64),
-    /// Set loop parameter.
     SetLoopStart(f64),
-    /// Set start parameters (when, offset, duration).
     SetStartParams(f64, Option<f64>, Option<f64>),
 }
 
-/// This specifies options for constructing an AudioBufferSourceNode.
 #[derive(Debug, Clone)]
 pub struct AudioBufferSourceNodeOptions {
-    /// The audio asset to be played.
     pub buffer: Option<AudioBuffer>,
-    /// The initial value for the detune AudioParam.
     pub detune: f32,
-    /// The initial value for the loop_enabled attribute.
     pub loop_enabled: bool,
-    /// The initial value for the loop_end attribute.
     pub loop_end: Option<f64>,
-    /// The initial value for the loop_start attribute.
     pub loop_start: Option<f64>,
-    /// The initial value for the playback_rate AudioParam.
     pub playback_rate: f32,
 }
 
@@ -54,50 +37,24 @@ impl Default for AudioBufferSourceNodeOptions {
     }
 }
 
-/// AudioBufferSourceNode engine.
-/// <https://webaudio.github.io/web-audio-api/#AudioBufferSourceNode>
 #[derive(AudioScheduledSourceNode, AudioNodeCommon)]
 #[allow(dead_code)]
 pub(crate) struct AudioBufferSourceNode {
     channel_info: ChannelInfo,
-    /// A data block holding the audio sample data to be played.
     buffer: Option<AudioBuffer>,
-    /// How many more buffer-frames to output. See buffer_pos for clarification.
     buffer_duration: f64,
-    /// "Index" of the next buffer frame to play. "Index" is in quotes because
-    /// this variable maps to a playhead position (the offset in seconds can be
-    /// obtained by dividing by self.buffer.sample_rate), and therefore has
-    /// subsample accuracy; a fractional "index" means interpolation is needed.
     buffer_pos: f64,
-    /// AudioParam to modulate the speed at which is rendered the audio stream.
     detune: Param,
-    /// Whether we need to compute offsets from scratch.
     initialized_pos: bool,
-    /// Indicates if the region of audio data designated by loopStart and loopEnd
-    /// should be played continuously in a loop.
     loop_enabled: bool,
-    /// An playhead position where looping should end if the loop_enabled
-    /// attribute is true.
     loop_end: Option<f64>,
-    /// An playhead position where looping should begin if the loop_enabled
-    /// attribute is true.
     loop_start: Option<f64>,
-    /// The speed at which to render the audio stream. Can be negative if the
-    /// audio is to be played backwards. With a negative playback_rate, looping
-    /// jumps from loop_start to loop_end instead of the other way around.
     playback_rate: Param,
-    /// Time at which the source should start playing.
     start_at: Option<Tick>,
-    /// Offset parameter passed to Start().
     start_offset: Option<f64>,
-    /// Duration parameter passed to Start().
     start_duration: Option<f64>,
-    /// The same as start_at, but with subsample accuracy.
-    /// FIXME: AudioScheduledSourceNode should use this as well.
     start_when: f64,
-    /// Time at which the source should stop playing.
     stop_at: Option<Tick>,
-    /// The ended event callback.
     pub onended_callback: Option<OnEndedCallback>,
 }
 
@@ -128,8 +85,6 @@ impl AudioBufferSourceNode {
             AudioBufferSourceNodeMessage::SetBuffer(buffer) => {
                 self.buffer = buffer;
             },
-            // XXX(collares): To fully support dynamically updating loop bounds,
-            // Must truncate self.buffer_pos if it is now outside the loop.
             AudioBufferSourceNodeMessage::SetLoopEnabled(loop_enabled) => {
                 self.loop_enabled = loop_enabled
             },
@@ -184,10 +139,8 @@ impl AudioNodeEngine for AudioBufferSourceNode {
             }
         }
 
-        // https://webaudio.github.io/web-audio-api/#computedplaybackrate
         self.playback_rate.update(info, Tick(0));
         self.detune.update(info, Tick(0));
-        // computed_playback_rate can be negative or zero.
         let computed_playback_rate =
             self.playback_rate.value() as f64 * (2.0_f64).powf(self.detune.value() as f64 / 1200.);
         let forward = computed_playback_rate >= 0.;
@@ -195,9 +148,6 @@ impl AudioNodeEngine for AudioBufferSourceNode {
         if !self.initialized_pos {
             self.initialized_pos = true;
 
-            // Apply the offset and duration parameters passed to start. We handle
-            // this here because the buffer may be set after Start() gets called, so
-            // this might be the first time we know the buffer's sample rate.
             if let Some(start_offset) = self.start_offset {
                 self.buffer_pos = start_offset * (buffer.sample_rate as f64);
                 if self.buffer_pos < 0. {
@@ -211,7 +161,6 @@ impl AudioNodeEngine for AudioBufferSourceNode {
                 if forward && self.buffer_pos >= actual_loop_end {
                     self.buffer_pos = actual_loop_start;
                 }
-                // https://github.com/WebAudio/web-audio-api/issues/2031
                 if !forward && self.buffer_pos < actual_loop_start {
                     self.buffer_pos = actual_loop_end;
                 }
@@ -221,15 +170,6 @@ impl AudioNodeEngine for AudioBufferSourceNode {
                 self.buffer_duration = start_duration * (buffer.sample_rate as f64);
             }
 
-            // start_when can be subsample accurate. Correct buffer_pos.
-            //
-            // XXX(collares): What happens to "start_when" if the buffer gets
-            // set after Start()?
-            // XXX(collares): Need a better way to distingush between Start()
-            // being called with "when" in the past (in which case "when" must
-            // be ignored) and Start() being called with "when" in the future.
-            // This can now make a difference if "when" shouldn't be ignored
-            // but falls after the last frame of the previous quantum.
             if self.start_when > info.time - 1. / info.sample_rate as f64 {
                 let first_time = info.time + start_at as f64 / info.sample_rate as f64;
                 if self.start_when <= first_time {
@@ -245,16 +185,6 @@ impl AudioNodeEngine for AudioBufferSourceNode {
         let mut buffer_offset_per_tick =
             computed_playback_rate * (buffer.sample_rate as f64 / info.sample_rate as f64);
 
-        // WebAudio §1.9.5: "Setting the loop attribute to true causes playback of
-        // the region of the buffer defined by the endpoints loopStart and loopEnd
-        // to continue indefinitely, once any part of the looped region has been
-        // played. While loop remains true, looped playback will continue until one
-        // of the following occurs:
-        //  * stop() is called,
-        //  * the scheduled stop time has been reached,
-        //  * the duration has been exceeded, if start() was called with a duration value."
-        // Even with extreme playback rates we must stay inside the loop body, so wrap
-        // the per-tick delta instead of bailing.
         if self.loop_enabled && actual_loop_end > actual_loop_start {
             let loop_length = actual_loop_end - actual_loop_start;
             if loop_length > 0. {
@@ -269,11 +199,8 @@ impl AudioNodeEngine for AudioBufferSourceNode {
             }
         }
 
-        // We will output at most this many frames (fewer if we run out of data).
         let frames_to_output = stop_at - start_at;
 
-        // Fast path for the case where we can just copy FRAMES_PER_BLOCK
-        // frames straight from the buffer.
         if frames_to_output == FRAMES_PER_BLOCK.0 as usize
             && forward
             && buffer_offset_per_tick == 1.
@@ -292,7 +219,6 @@ impl AudioNodeEngine for AudioBufferSourceNode {
             self.buffer_pos += FRAMES_PER_BLOCK.0 as f64;
             self.buffer_duration -= FRAMES_PER_BLOCK.0 as f64;
         } else {
-            // Slow path, with interpolation.
             let mut block = Block::default();
             block.repeat(buffer.chans());
             block.explicit_repeat();
@@ -327,7 +253,6 @@ impl AudioNodeEngine for AudioBufferSourceNode {
                     duration -= buffer_offset_per_tick.abs();
                 }
 
-                // This is the last channel, update parameters.
                 if chan == buffer.chans() - 1 {
                     self.buffer_pos = pos;
                     self.buffer_duration = duration;
@@ -362,7 +287,6 @@ impl AudioNodeEngine for AudioBufferSourceNode {
 
 #[derive(Debug, Clone)]
 pub struct AudioBuffer {
-    /// Invariant: all buffers must be of the same length
     pub buffers: Vec<Vec<f32>>,
     pub sample_rate: f32,
 }
@@ -406,10 +330,6 @@ impl AudioBuffer {
         self.buffers.len() as u8
     }
 
-    // XXX(collares): There are better fast interpolation algorithms.
-    // Firefox uses (via Speex's resampler) the algorithm described in
-    // https://ccrma.stanford.edu/~jos/resample/resample.pdf
-    // There are Rust bindings: https://github.com/rust-av/speexdsp-rs
     pub fn interpolate(&self, chan: u8, pos: f64) -> f32 {
         debug_assert!(pos >= 0. && pos < self.len() as f64);
 
@@ -421,7 +341,6 @@ impl AudioBuffer {
                     + offset * (*next_sample as f64)) as f32
             },
             _ => {
-                // linear extrapolation of two prev samples if there are two
                 if prev > 0 {
                     ((1. + offset) * (self.buffers[chan as usize][prev] as f64)
                         - offset * (self.buffers[chan as usize][prev - 1] as f64))

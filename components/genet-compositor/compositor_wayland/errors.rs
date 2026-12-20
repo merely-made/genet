@@ -1,34 +1,15 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Errors raised by `WaylandSubsurfaceBackend`.
-
 use crate::interop::InteropBackend;
 
-/// Errors raised by [`crate::compositor_wayland::WaylandSubsurfaceBackend`]
-/// construction or per-frame operations.
 #[derive(Debug)]
 pub enum BackendError {
-    /// The supplied host wgpu context is not running on Vulkan.
     WrongBackend(InteropBackend),
-    /// The provided wl_display pointer was null.
     NullDisplay,
-    /// The provided wl_surface pointer was null.
     NullSurface,
-    /// A Wayland registry global the backend requires was not advertised
-    /// by the compositor.
     MissingGlobal(&'static str),
-    /// No `(DRM format, modifier)` pair is supported by both Vulkan
-    /// (RADV) and the Wayland compositor.
     NoCompatibleFormat,
-    /// The compositor has not released either buffer in the requested pool.
     BuffersBusy,
-    /// A Vulkan call failed during dmabuf import setup.
     Dmabuf(String),
-    /// A Wayland protocol call failed.
     Wayland(String),
-    /// A path that hasn't been wired yet — see the named area.
     Unwired(&'static str),
 }
 

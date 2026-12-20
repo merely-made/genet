@@ -1,9 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The natives for `Global` and `Table`, on Bole.
-
 use boa_engine::{Context, JsResult, JsValue};
 use genet_wasm::entities::{table_type_of, val_ref};
 use genet_wasm::json;
@@ -15,8 +9,6 @@ use super::bridge::{
     type_error,
 };
 
-/// A count as a number, or as the decimal string the bootstrap sends for a
-/// 64-bit limit.
 pub(super) fn u64_arg(value: &JsValue) -> Option<u64> {
     match string_arg(value) {
         Some(text) => text.parse().ok(),
@@ -24,7 +16,6 @@ pub(super) fn u64_arg(value: &JsValue) -> Option<u64> {
     }
 }
 
-/// An optional maximum: undefined, or a count.
 pub(super) fn maximum_arg(value: &JsValue) -> Result<Option<u64>, ()> {
     if value.is_undefined() {
         return Ok(None);
@@ -32,7 +23,6 @@ pub(super) fn maximum_arg(value: &JsValue) -> Result<Option<u64>, ()> {
     u64_arg(value).map(Some).ok_or(())
 }
 
-/// `globalNew(type, mutable, value)`: a global handle.
 pub(super) fn global_new(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     let host = require_host(ctx)?;
     let Some(ty) = string_arg(&arg(args, 0)).and_then(|t| json::val_type(&t)) else {
@@ -45,7 +35,6 @@ pub(super) fn global_new(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> Js
     Ok(number(host.global_new(value, mutable)))
 }
 
-/// `globalGet(global)`: its value.
 pub(super) fn global_get(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     let host = require_host(ctx)?;
     match handle_arg(&arg(args, 0)).and_then(|h| host.global_get(h)) {
@@ -54,7 +43,6 @@ pub(super) fn global_get(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> Js
     }
 }
 
-/// `globalSet(global, value)`; an immutable global throws `TypeError`.
 pub(super) fn global_set(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     let host = require_host(ctx)?;
     let handle = handle_arg(&arg(args, 0));
@@ -68,7 +56,6 @@ pub(super) fn global_set(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> Js
     Ok(JsValue::undefined())
 }
 
-/// `globalType(global)`: its type as JSON.
 pub(super) fn global_type(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     let host = require_host(ctx)?;
     let Some(ty) = handle_arg(&arg(args, 0)).and_then(|h| host.global_type(h)) else {
@@ -91,7 +78,6 @@ fn table_element(host: &WasmHost, handle: usize) -> Option<ValType> {
     Some(element_type(host.table_type(handle)?.element()))
 }
 
-/// `tableNew(element, initial, maximum?, init, is64)`: a table handle.
 pub(super) fn table_new(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     let host = require_host(ctx)?;
     let element = string_arg(&arg(args, 0)).and_then(|t| json::ref_type(&t));
@@ -110,7 +96,6 @@ pub(super) fn table_new(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsR
     Ok(number(handle))
 }
 
-/// `tableGet(table, index)`: the element.
 pub(super) fn table_get(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     let host = require_host(ctx)?;
     let handle = handle_arg(&arg(args, 0));
@@ -122,7 +107,6 @@ pub(super) fn table_get(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsR
     }
 }
 
-/// `tableSet(table, index, value)`.
 pub(super) fn table_set(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     let host = require_host(ctx)?;
     let handle = handle_arg(&arg(args, 0));
@@ -141,7 +125,6 @@ pub(super) fn table_set(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsR
     Ok(JsValue::undefined())
 }
 
-/// `tableGrow(table, delta, init)`: the old length.
 pub(super) fn table_grow(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     let host = require_host(ctx)?;
     let handle = handle_arg(&arg(args, 0));
@@ -161,7 +144,6 @@ pub(super) fn table_grow(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> Js
     Ok(JsValue::new(old as f64))
 }
 
-/// `tableLength(table)`.
 pub(super) fn table_length(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     let host = require_host(ctx)?;
     match handle_arg(&arg(args, 0)).and_then(|h| host.table_size(h)) {
@@ -170,7 +152,6 @@ pub(super) fn table_length(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> 
     }
 }
 
-/// `tableType(table)`: its type as JSON, `minimum` its current length.
 pub(super) fn table_type(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     let host = require_host(ctx)?;
     let handle = handle_arg(&arg(args, 0));

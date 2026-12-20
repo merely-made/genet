@@ -1,70 +1,47 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::collections::{HashMap, HashSet};
 
 use layout_dom_api::{LayoutDom, NodeKind};
 
 use crate::{Inline, attr, inline_runs};
 
-/// An extracted HTML table, independent of CSS layout or presentation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table {
-    /// The source table's raw `id` attribute, if present.
     pub id: Option<String>,
-    /// Inline content from the first direct HTML `<caption>`, if present.
     pub caption: Option<Vec<Inline>>,
-    /// Row groups in table-model order. Pending `tfoot` groups appear last.
     pub row_groups: Vec<TableRowGroup>,
-    /// Every row in computed grid order, including source-empty rows.
     pub rows: Vec<TableRow>,
-    /// Computed number of grid columns.
     pub width: u32,
-    /// Computed number of grid rows.
     pub height: u32,
-    /// Deterministic table-model errors found while assigning cell slots.
     pub errors: Vec<TableModelError>,
 }
 
-/// A recoverable error in HTML table-model formation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TableModelError {
-    /// A later cell covers a slot already covered by an earlier cell.
     OverlappingCells {
-        /// The doubly-covered grid slot.
         x: u32,
         y: u32,
-        /// Grid anchor of the cell that retains ownership of the slot.
         existing_x: u32,
         existing_y: u32,
-        /// Grid anchor of the later overlapping cell.
         incoming_x: u32,
         incoming_y: u32,
     },
 }
 
-/// One table-model row group.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableRowGroup {
     pub kind: TableRowGroupKind,
-    /// Grid row at which this group begins.
     pub start: u32,
-    /// Indices into [`Table::rows`], in grid order.
     pub rows: Vec<u32>,
 }
 
-/// The HTML construct that supplied a row group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TableRowGroupKind {
     Head,
     Body,
     Foot,
-    /// Consecutive direct `<tr>` children of a table.
     Implicit,
 }
 
-/// The supported HTML `scope` states for header cells.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TableScope {
     #[default]
@@ -75,7 +52,6 @@ pub enum TableScope {
     ColumnGroup,
 }
 
-/// A header cell associated with a cell by HTML's header algorithm.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableHeader {
     pub id: Option<String>,
@@ -84,47 +60,30 @@ pub struct TableHeader {
     pub scope: TableScope,
 }
 
-/// One cell in the HTML table model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableCell {
-    /// Whether the source used `<th>` rather than `<td>`.
     pub header: bool,
     pub runs: Vec<Inline>,
-    /// Raw source `id`, if present.
     pub id: Option<String>,
-    /// Parsed `scope` state. Non-header cells remain `Auto`.
     pub scope: TableScope,
-    /// Raw `headers` tokens, split on HTML ASCII whitespace in declared order.
-    ///
-    /// Repeated tokens are preserved here. Resolution deduplicates only the
-    /// resulting associated header cells.
     pub headers: Vec<String>,
-    /// Parsed `colspan`, normalized to the HTML range (minimum one).
     pub colspan: u32,
-    /// Parsed `rowspan`; zero is retained for "rest of row group".
     pub rowspan: u32,
-    /// Grid anchor coordinates.
     pub x: u32,
     pub y: u32,
-    /// Effective dimensions in the computed grid.
     pub width: u32,
     pub height: u32,
-    /// Header cells associated by explicit `headers` or the automatic algorithm.
     pub associated_headers: Vec<TableHeader>,
 }
 
-/// One table row. A row is a header row when every non-empty source cell is a header.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableRow {
     pub header: bool,
     pub cells: Vec<TableCell>,
-    /// Grid row coordinate.
     pub y: u32,
-    /// Index into [`Table::row_groups`].
     pub row_group: Option<usize>,
 }
 
-/// Form the table model from one HTML `<table>` element.
 pub fn extract_table<D: LayoutDom>(dom: &D, table: D::NodeId) -> Table {
     let caption = html_element_children(dom, table)
         .into_iter()
@@ -293,7 +252,6 @@ struct CellWork<N> {
     y: usize,
     width: usize,
     height: usize,
-    /// A real row-group element. Direct table rows have no group element.
     row_group: Option<usize>,
     runs: Vec<Inline>,
     empty: bool,
@@ -673,8 +631,6 @@ fn positive_span(value: Option<String>, maximum: usize) -> usize {
         .unwrap_or(1)
 }
 
-/// HTML's parser for a non-negative integer: only leading HTML ASCII space is
-/// skipped and the first non-digit ends the integer.
 fn parsed_non_negative_integer(value: Option<String>) -> Option<usize> {
     let value = value?;
     let bytes = value.as_bytes();
@@ -705,8 +661,6 @@ fn is_html_ascii_space(character: char) -> bool {
     )
 }
 
-/// Inline extraction for one outer table cell. An HTML table starts a new table
-/// model, so its descendants cannot contribute runs to the containing cell.
 fn cell_inline_runs<D: LayoutDom>(dom: &D, cell: D::NodeId) -> Vec<Inline> {
     let mut runs = Vec::new();
     for child in dom.dom_children(cell) {

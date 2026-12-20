@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! CSS source pieces before shorthand expansion and value computation.
-
 use std::ops::Range;
 
 use cssparser::Parser;
@@ -45,9 +37,6 @@ impl DeclarationRanges {
     }
 }
 
-/// Source ranges are relative to the declaration-list input. In an inline
-/// style these are the DOM attribute's decoded UTF-8 coordinates; only the
-/// HTML adapter can project them through source entities and file encoding.
 pub fn parse_declarations_with_ranges(input: &str) -> Vec<AuthoredDeclaration> {
     parse_declaration_syntax(input)
         .into_iter()
@@ -112,8 +101,6 @@ pub(crate) fn parse_declaration_syntax(
 }
 
 pub(crate) fn project_slice(map: &CommentMap, slice: &str) -> Range<usize> {
-    // All callers pass borrows sliced from map.clean. In particular, we do
-    // not search for the contents, which would conflate duplicate values.
     let start = slice.as_ptr().addr() - map.clean.as_ptr().addr();
     debug_assert!(start + slice.len() <= map.clean.len());
     map.project(start..start + slice.len())
@@ -130,8 +117,6 @@ fn rules_in_range(
     depth: usize,
 ) -> Vec<RuleRanges> {
     let mut rules = Vec::new();
-    // The semantic lane currently supports only one level of groups. Keep
-    // lexical provenance for other groups without unbounded recursion.
     if depth >= 128 {
         return rules;
     }
@@ -288,8 +273,6 @@ pub(crate) fn find_open_brace(input: &str, start: usize) -> Option<usize> {
     None
 }
 
-/// The semicolon that ends the statement at-rule starting at `start`,
-/// outside any quoted string. A `{` first means it is a block rule.
 pub(crate) fn find_statement_end(input: &str, start: usize) -> Option<usize> {
     let mut quote = None;
     let mut escaped = false;

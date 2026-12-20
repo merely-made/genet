@@ -1,18 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Generates `components/script-runtime-api/dom/html_interfaces_generated.rs`
-//! from two vendored WPT inputs: `interfaces/*.idl` (interface shape, parents,
-//! `[Exposed]`, `[HTMLConstructor]`, named constructors, `[Reflect*]`
-//! attributes) and `html/semantics/interfaces.js` (tag-name mapping, which
-//! WebIDL does not carry).
-//!
-//! Offline and deterministic: same inputs, byte-identical output. The
-//! hand-written exceptions live in [`OVERRIDES`] with a reason each.
-
 pub mod idl;
 pub mod tags;
 
@@ -20,19 +5,11 @@ use idl::{Attribute, Idl};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// The relative path, from the repository root, of the file this crate writes.
 pub const OUTPUT_PATH: &str = "components/script-runtime-api/dom/html_interfaces_generated.rs";
-
-// ---------------------------------------------------------------------------
-// Reflected-attribute model (mirrors the runtime's `ReflectedAttribute`).
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reflected {
     pub idl: String,
-    /// s=DOMString, s-null-empty=LegacyNullToEmptyString, tc=textContent,
-    /// b=boolean, e=enumerated, l=long,
-    /// ul=unsigned long, t=DOMTokenList, u=URL.
     pub kind: &'static str,
     pub attr: Option<String>,
     pub keywords: Vec<&'static str>,
@@ -79,7 +56,6 @@ impl Reflected {
     }
 }
 
-/// The eight `referrerpolicy` keywords, spelled once.
 const REFERRER_POLICY: &[&str] = &[
     "",
     "no-referrer",
@@ -101,15 +77,8 @@ const ENCTYPE: &[&str] = &[
 ];
 const ON_OFF: &[&str] = &["on", "off"];
 
-// ---------------------------------------------------------------------------
-// Overrides.
-// ---------------------------------------------------------------------------
-
-/// What an override does to one `(interface, IDL attribute)` pair.
 pub enum Op {
-    /// Replace or insert the attribute with this shape.
     Set(fn() -> Reflected),
-    /// Drop the generated attribute entirely.
     Drop,
 }
 
@@ -117,7 +86,6 @@ pub struct Override {
     pub iface: &'static str,
     pub idl: &'static str,
     pub op: Op,
-    /// Why the IDL alone cannot produce this entry.
     pub reason: &'static str,
 }
 
@@ -132,19 +100,10 @@ macro_rules! set {
     };
 }
 
-/// Reasons fall into three families:
-///
-/// * `enum` — HTML's enumerated attributes are plain `DOMString` in WebIDL and
-///   carry no `[Reflect]`; the keyword set and missing-value default are prose.
-/// * `prose` — HTML prose defines reflection rules beyond the IDL, or the
-///   runtime approximates a prose-defined getter through content reflection.
-/// * `union` — the IDL type is a union the reflection kinds do not model.
 pub const OVERRIDES: &[Override] = &[
-    // Action URL reflection has document-URL defaults unlike ordinary URL reflection.
     set!("HTMLFormElement", "action", "prose", r("action", "form-action")),
     set!("HTMLInputElement", "formAction", "prose", r("formAction", "form-action").attr("formaction")),
     set!("HTMLButtonElement", "formAction", "prose", r("formAction", "form-action").attr("formaction")),
-    // enum: keyword sets and missing-value defaults are prose, not IDL.
     set!(
         "HTMLElement",
         "dir",
@@ -339,8 +298,6 @@ pub const OVERRIDES: &[Override] = &[
         "enum",
         s("autocomplete").keywords(ON_OFF)
     ),
-    // prose: the IDL member is not `[Reflect]`, but the runtime's approximation
-    // is a reflection of the named content attribute (or of text content).
     set!("HTMLTitleElement", "text", "prose", r("text", "tc")),
     set!("HTMLAnchorElement", "text", "prose", r("text", "tc")),
     set!("HTMLOptionElement", "text", "prose", r("text", "tc")),
@@ -352,7 +309,6 @@ pub const OVERRIDES: &[Override] = &[
         "prose",
         r("tabIndex", "l").missing("-1")
     ),
-    // HTML form control values are arena state, not content-attribute reflection.
     set!("HTMLInputElement", "type", "prose", r("type", "it")),
     set!("HTMLInputElement", "value", "prose", r("value", "fv")),
     set!("HTMLInputElement", "checked", "prose", r("checked", "fc")),
@@ -373,11 +329,7 @@ pub const OVERRIDES: &[Override] = &[
         "prose",
         r("height", "ul").missing("150")
     ),
-    // union: `hidden` is `(boolean or unrestricted double or DOMString)?`; the
-    // runtime models only the boolean form.
     set!("HTMLElement", "hidden", "union", r("hidden", "b")),
-    // HTML's input size prose specifies positive reflection with default 20
-    // and an IndexSizeError for a setter value of zero.
     set!(
         "HTMLInputElement",
         "size",
@@ -386,21 +338,9 @@ pub const OVERRIDES: &[Override] = &[
     ),
 ];
 
-/// Interfaces whose bootstrap glue is keyed by name in `bootstrap.js`.
 const MEMBERS: &[(&str, &[&str])] = &[("HTMLCanvasElement", &["canvas_context"])];
 
-/// `dom.idl` / `cssom.idl` / `selection-api.idl` interfaces the shape-only pass
-/// must not touch, each
-/// because a page feature-detects it and takes a different path when it is a
-/// bare shape rather than a working implementation.
-// `MutationObserver` / `MutationRecord` left this list on 2026-09-07: the
-// bootstrap implements both, so the shape pass finds the name taken and only
-// stamps the class string.
 const SHAPE_ONLY_DENY: &[&str] = &["AbortController", "AbortSignal", "XSLTProcessor"];
-
-// ---------------------------------------------------------------------------
-// Generated records.
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
 pub struct GenInterface {
@@ -422,9 +362,7 @@ pub struct GenShape {
     pub constructible: bool,
 }
 
-/// Classify one IDL attribute as a reflected attribute, or `None`.
 fn classify(a: &Attribute, interface: &str) -> Option<Reflected> {
-    // These href accessors share the URL record used by the hyperlink mixins.
     if a.name == "href" && matches!(interface, "HTMLAnchorElement" | "HTMLAreaElement") {
         return None;
     }
@@ -465,8 +403,6 @@ fn classify(a: &Attribute, interface: &str) -> Option<Reflected> {
     {
         "meter-double"
     } else if a.ext.has("ReflectSetter") && a.ty == "USVString" {
-        // The getter is prose (it resolves against the base URL) — which is
-        // exactly what the runtime's `u` kind does.
         "u"
     } else {
         return None;
@@ -523,11 +459,8 @@ fn exposed_of(i: &idl::Interface) -> Vec<String> {
     }
 }
 
-/// Tag rows WPT's `interfaces.js` does not carry, keyed by the full interface
-/// name (the parsed rows are expanded to full names before they get here).
 pub const TAG_ADDITIONS: &[(&str, &str)] = &[("template", "HTMLTemplateElement")];
 
-/// Build the HTML element table and the shape-only DOM/CSSOM table.
 pub fn build(wpt: &Path) -> Result<(Vec<GenInterface>, Vec<GenShape>), String> {
     let html = parse_idl(wpt, &["html.idl"])?;
     let tag_src = std::fs::read_to_string(wpt.join("html/semantics/interfaces.js"))
@@ -535,10 +468,6 @@ pub fn build(wpt: &Path) -> Result<(Vec<GenInterface>, Vec<GenShape>), String> {
     let tag_pairs = tags::parse(&tag_src);
 
     let mut tags_by_iface: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    // WPT's `interfaces.js` is a *test* of the element-interface mapping, not a
-    // complete one: it omits `template`, whose interface HTML nevertheless
-    // names. Without this row a `<template>` would wrap as `HTMLElement` and
-    // `HTMLTemplateElement.prototype.content` would reach no element.
     for (tag, iface) in TAG_ADDITIONS {
         tags_by_iface
             .entry((*iface).to_owned())
@@ -546,8 +475,6 @@ pub fn build(wpt: &Path) -> Result<(Vec<GenInterface>, Vec<GenShape>), String> {
             .push((*tag).to_owned());
     }
     for (tag, iface) in &tag_pairs {
-        // Only lowercase ASCII tag names key the runtime's per-tag table; the
-        // file's `foo-BAR` / `å-bar` rows exercise the unknown-name fallback.
         if tag
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
@@ -559,7 +486,6 @@ pub fn build(wpt: &Path) -> Result<(Vec<GenInterface>, Vec<GenShape>), String> {
         }
     }
 
-    // Every interface that reaches HTMLElement through `parent` links.
     let mut html_elements: Vec<&idl::Interface> = html
         .interfaces
         .values()
@@ -593,7 +519,6 @@ pub fn build(wpt: &Path) -> Result<(Vec<GenInterface>, Vec<GenShape>), String> {
                 reflected.push(refl);
             }
         }
-        // Apply the overrides for this interface, in table order.
         for ov in OVERRIDES {
             if ov.iface != i.name {
                 continue;
@@ -625,7 +550,6 @@ pub fn build(wpt: &Path) -> Result<(Vec<GenInterface>, Vec<GenShape>), String> {
         });
     }
 
-    // Parents before children: the bootstrap builds prototype chains in order.
     let known: BTreeSet<String> = out.iter().map(|i| i.name.clone()).collect();
     let mut ordered: Vec<GenInterface> = Vec::new();
     let mut placed: BTreeSet<String> = BTreeSet::new();
@@ -646,10 +570,6 @@ pub fn build(wpt: &Path) -> Result<(Vec<GenInterface>, Vec<GenShape>), String> {
         }
     }
 
-    // Shape-only DOM / CSSOM interfaces.
-    // `selection-api.idl` joins the shape sources for `Selection`, whose
-    // implementation the bootstrap supplies; the shape pass then only stamps
-    // its class string.
     let other = parse_idl(wpt, &["dom.idl", "cssom.idl", "selection-api.idl"])?;
     let mut shapes: Vec<&idl::Interface> = other
         .interfaces
@@ -671,7 +591,6 @@ pub fn build(wpt: &Path) -> Result<(Vec<GenInterface>, Vec<GenShape>), String> {
             constructible: i.has_constructor,
         })
         .collect();
-    // Same parents-first rule, treating an out-of-set parent as already present.
     let mut sorted: Vec<GenShape> = Vec::new();
     let mut done: BTreeSet<String> = BTreeSet::new();
     while sorted.len() < shape_out.len() {
@@ -697,9 +616,6 @@ pub fn build(wpt: &Path) -> Result<(Vec<GenInterface>, Vec<GenShape>), String> {
     Ok((ordered, shape_out))
 }
 
-/// Every `(interface, member)` the vendored IDL marks `[CEReactions]`, mixin
-/// members listed under each interface that includes them. The bootstrap wraps
-/// each one that exists in a custom element reactions scope.
 pub fn ce_reactions(wpt: &Path) -> Result<Vec<(String, String)>, String> {
     let all = parse_idl(wpt, &["dom.idl", "html.idl", "cssom.idl", "wai-aria.idl"])?;
     let mut out = BTreeSet::new();
@@ -710,10 +626,6 @@ pub fn ce_reactions(wpt: &Path) -> Result<Vec<(String, String)>, String> {
     }
     Ok(out.into_iter().collect())
 }
-
-// ---------------------------------------------------------------------------
-// Emission.
-// ---------------------------------------------------------------------------
 
 fn rust_str(v: &str) -> String {
     format!("{:?}", v)
@@ -736,7 +648,6 @@ fn rust_opt(v: Option<&String>) -> String {
     }
 }
 
-/// Render the generated Rust source. Deterministic for fixed inputs.
 pub fn emit(
     interfaces: &[GenInterface],
     shapes: &[GenShape],
@@ -744,22 +655,8 @@ pub fn emit(
 ) -> String {
     let mut o = String::new();
     o.push_str(
-        "// Copyright 2026 Mark Alan Boykin\n\
-         // This Source Code Form is subject to the terms of the Mozilla Public\n\
-         // License, v. 2.0. If a copy of the MPL was not distributed with this\n\
-         // file, You can obtain one at https://mozilla.org/MPL/2.0/.\n\
-         // SPDX-License-Identifier: MPL-2.0\n\n\
-         //! @generated by `cargo run -p genet-idl-interface-table`. DO NOT EDIT.\n\
-         //!\n\
-         //! Sources: `tests/wpt/tests/interfaces/{html,dom,cssom,wai-aria}.idl` and\n\
-         //! `tests/wpt/tests/html/semantics/interfaces.js`. Hand-written\n\
-         //! exceptions live in the generator's `OVERRIDES` table, each with a\n\
-         //! reason; `dom/tests.rs::generated_table_is_current` regenerates this\n\
-         //! file and fails on any drift.\n\n\
-         use super::html_interfaces::{HtmlInterface, ReflectedAttribute, ShapeInterface};\n\n",
+        "use super::html_interfaces::{HtmlInterface, ReflectedAttribute, ShapeInterface};\n\n",
     );
-    // `#[rustfmt::skip]` keeps the emitted literal byte-identical to what the
-    // drift test regenerates, whatever rustfmt would do to the long arrays.
     o.push_str("#[rustfmt::skip]\npub(crate) const HTML_INTERFACES: &[HtmlInterface] = &[\n");
     for i in interfaces {
         o.push_str("    HtmlInterface {\n");
@@ -828,7 +725,6 @@ pub fn emit(
     }
     o.push_str("];\n\n");
 
-    o.push_str("/// `(interface, member)` pairs the vendored IDL marks `[CEReactions]`.\n");
     o.push_str("#[rustfmt::skip]\npub(crate) const CE_REACTIONS: &[(&str, &str)] = &[\n");
     for (iface, member) in ce_reactions {
         o.push_str(&format!("    ({}, {}),\n", rust_str(iface), rust_str(member)));
@@ -837,7 +733,6 @@ pub fn emit(
     o
 }
 
-/// Read the vendored WPT inputs under `wpt` and render the table.
 pub fn generate(wpt: &Path) -> Result<String, String> {
     let (interfaces, shapes) = build(wpt)?;
     let ce = ce_reactions(wpt)?;

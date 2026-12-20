@@ -1,4 +1,3 @@
-//! Synchronous resolver failure must remain observable before gathering ends.
 #![cfg(feature = "host")]
 use genet_rtc::resolve::{Family, Lookup, ResolveError, Resolver};
 use genet_rtc::rtc::crypto::default_provider;

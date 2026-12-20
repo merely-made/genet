@@ -1,22 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! K4c5b: Buckram owns live table inline sizing.
-//!
-//! Every table is noted at box-build time. Before the main
-//! compute, [`buckram_table_columns`] lowers the table once, runs Buckram's
-//! fixed or automatic algorithm, and the block pipeline commits the resulting
-//! table geometry before backend dispatch.
-//!
-//! A table Buckram cannot size yet defers under a named skip, counted, never
-//! silent. It remains on the Buckram table dispatcher. After fragment collection,
-//! [`verify_assigned_columns`] asserts the painted single-span cell widths
-//! match what Buckram assigned; a divergence there is an invariant violation
-//! rather than a sizing disagreement.
-
 use std::{collections::HashMap, hash::Hash};
 
 #[cfg(test)]
@@ -50,17 +31,12 @@ use crate::{
     },
 };
 
-/// The quantity a verification disagreed on.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableSizingQuantity {
     ColumnCount,
-    /// A painted single-span cell's width differs from the Buckram column it
-    /// was assigned.
     ColumnSize(usize),
 }
 
-/// One disagreement between Buckram's assigned columns and the painted
-/// fragments, attributable to a table box.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableSizingDivergence {
     pub table: BoxId,
@@ -69,25 +45,15 @@ pub struct TableSizingDivergence {
     pub livery: f32,
 }
 
-/// Why a table received no Buckram columns.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TableShadowSkip {
-    /// A named K4 gap. Never a silent fallback.
     Deferred(TableDeferral),
-    /// A grid cell built no algorithm node, so its intrinsic pair cannot be
-    /// measured.
     AutomaticIncompleteCells,
-    /// Buckram declined a used size for an explicitly named missing basis.
     AutomaticIndefinite(TableAutomaticInlineSizingIndefinite),
-    /// K4g2 could not retain a collapsed-border winner grid. This is distinct
-    /// from a normal sizing deferral and is never silent.
     CollapsedBorder(CollapsedBorderLoweringError),
     Error(TableInlineSizingError),
 }
 
-/// A positioned table part whose containing-block and static-position rules
-/// belong to K5. K4h keeps the table on Buckram dispatch and records the gap
-/// instead of letting a backend table algorithm stand in for it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TablePositioningGap {
     Absolute,
@@ -95,7 +61,6 @@ pub enum TablePositioningGap {
     Sticky,
 }
 
-/// One table part deferred to K5 positioning work.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TablePositioningGapRecord {
     pub table: BoxId,
@@ -103,36 +68,18 @@ pub struct TablePositioningGapRecord {
     pub gap: TablePositioningGap,
 }
 
-/// Deferral counters and the honoring-verification record for one layout.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableShadowLedger {
-    /// Collapsed tables whose K4g3 winners and metrics were lowered before
-    /// the still-explicit K4g4 sizing deferral.
     pub collapsed_metrics: usize,
-    /// Tables whose columns Buckram assigned.
     pub assigned: usize,
-    /// Assigned tables whose painted fragments were verified.
     pub verified: usize,
-    /// Verified tables whose fragments matched the assignment.
     pub honored: usize,
     pub divergences: Vec<TableSizingDivergence>,
     pub skipped: Vec<(BoxId, TableShadowSkip)>,
-    /// Positioned table parts that remain a K5 containing-block and
-    /// static-positioning concern.
     pub positioning_gaps: Vec<TablePositioningGapRecord>,
-    /// K4d6b's block-axis counters. Nested rather than parallel: a table's
-    /// two axes are one dispatch decision, and two ledgers threaded through
-    /// three routes would drift apart.
     pub block: TableBlockLedger,
-    /// Exact table-owned contributions. The public fields above are a
-    /// materialized receipt for a completed layout. Build and retained-update
-    /// code changes these records first, then publishes the receipt once.
     per_table: HashMap<BoxId, Box<TableShadowLedger>>,
-    /// Once contributions own this receipt, an empty source set means an
-    /// empty aggregate, not a standalone ledger with editable counters.
     aggregate: bool,
-    /// A standalone contribution without a table key (for example one merged
-    /// from an atomic build) must survive later table replacement as well.
     unkeyed: Option<Box<TableShadowLedger>>,
 }
 
@@ -141,16 +88,11 @@ impl TableShadowLedger {
         self.divergences.is_empty()
     }
 
-    /// Fold another ledger in. Atomic subtrees each build under their own
-    /// `BuildState`, and dropping their ledgers would leave tables reached
-    /// through the text path unaccounted.
     pub fn merge(&mut self, other: Self) {
         self.merge_deferred(other);
         self.materialize_summary();
     }
 
-    /// Stage contributions during layout construction; publication refreshes
-    /// the public fields once after all table updates.
     pub(crate) fn merge_deferred(&mut self, mut other: Self) {
         self.begin_aggregate();
         if other.aggregate {
@@ -224,14 +166,11 @@ impl TableShadowLedger {
         self.block.remap_box_ids(id_of);
     }
 
-    /// Retain a completed one-table contribution. The public receipt is
-    /// refreshed at publication, after all tables have been verified.
     pub(crate) fn record_table(&mut self, table: BoxId, entry: Self) {
         self.begin_aggregate();
         self.per_table.insert(table, Box::new(entry));
     }
 
-    /// Take one contribution while it receives its post-fragment verification.
     pub(crate) fn take_table(&mut self, table: BoxId) -> Self {
         self.per_table
             .remove(&table)
@@ -299,9 +238,6 @@ impl TableShadowLedger {
         self.block.merge(other.block.clone());
     }
 
-    /// Build the public whole-layout receipt once from its authoritative
-    /// contributions. Sorting keys gives detail vectors a stable table order;
-    /// each table's own detail order is retained.
     pub(crate) fn materialize_summary(&mut self) {
         if !self.aggregate {
             return;
@@ -333,7 +269,6 @@ impl TableShadowLedger {
         })
     }
 
-    /// Counts per named K4 gap, so a deferral can never be read as support.
     pub fn deferral_count(&self, deferral: TableDeferral) -> usize {
         self.deferrals().filter(|(_, one)| *one == deferral).count()
     }
@@ -560,76 +495,35 @@ mod ledger_tests {
     }
 }
 
-/// Tolerance for verifying assigned columns against painted fragments.
-/// Fragments are pixel-rounded cumulatively (three 28.9px tracks paint as
-/// 29, 29, 28), while Buckram's output is unrounded arithmetic, so 1px is
-/// the honest unit of agreement.
 const FRAGMENT_TOLERANCE: f32 = 1.0;
 
-/// The live path resolves `rem` against a hardcoded 16px rather than the root
-/// element's computed font size, in `length_percentage_px` and
-/// `border_width_px`. The lowering matches that constant so Buckram's columns
-/// and the rest of live layout resolve font-relative units identically.
-/// Fixing the live assumption is its own change.
 pub(crate) const LIVE_ROOT_FONT_SIZE: f32 = 16.0;
 
-/// A flattenable table noted at box-build time. Its columns are computed
-/// before the main compute and verified against fragments after collection.
 pub struct PendingTable<Id> {
     pub table: BoxId,
     pub node: Option<Id>,
     pub table_style: ComputedValues,
     pub table_node: AlgorithmNodeId,
-    /// The table wrapper box's node, once K4e1's wrapper has been built. It is
-    /// built after the grid, so it registers itself here rather than arriving
-    /// with the rest.
     pub wrapper: Option<AlgorithmNodeId>,
-    /// Each caption's node and the horizontal margins around it, resolved when
-    /// the wrapper was built. K4e3 measures the node and adds the margins to
-    /// get the floor a caption puts under the table's inline size.
     pub captions: Vec<(AlgorithmNodeId, f32)>,
     pub grid: TableGrid,
-    /// K4g2's logical atomic winners. K4g3 turns them into metrics before
-    /// sizing consumes them.
     pub collapsed_borders: Option<ResolvedTableBorderGrid<ComputedColor>>,
-    /// K4g3's exact segment-backed metric projection. K4g4 is its first
-    /// sizing consumer; retaining it beside the winner grid prevents either
-    /// K4c or K4d from selecting a side scalar on its own.
     pub collapsed_border_metrics: Option<CollapsedBorderMetrics>,
-    /// One entry per K4b grid cell, in topology order.
     pub cell_nodes: Vec<Option<AlgorithmNodeId>>,
-    /// Absolute and fixed table-part roots formatted after K4d has emitted
-    /// every in-flow track. Their static anchors are zero-track placeholders,
-    /// so they cannot re-enter table sizing.
     pub out_of_flow_parts: Vec<DetachedTablePart>,
     pub font_size: f32,
     pub containing_width: Option<f32>,
     pub containing_height: Option<f32>,
-    /// The inline result Buckram assigned, once `buckram_table_columns` has
-    /// run. The whole result is retained, not just its columns: K4d's block
-    /// pipeline takes it as its inline input, and re-deriving the grid width
-    /// or the undistributable remainder from the column vector alone would
-    /// reintroduce exactly the arithmetic K4c owns.
     pub assigned: Option<TableInlineSizingResult>,
-    /// The block-axis result, once the K4d pipeline has run.
     pub block: Option<TableBlockLayout>,
 }
 
-/// One table-internal absolute/fixed root detached from K4b/K4d track work.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DetachedTablePart {
     pub box_id: BoxId,
     pub node: AlgorithmNodeId,
 }
 
-/// Compute Buckram's authoritative inline result for one live table.
-///
-/// `cell_border_box_intrinsics` are min/max-content border-box widths
-/// measured through the live intrinsic machinery, per K4b cell; the cell's
-/// lowered offsets convert them to the content pairs Buckram's contract
-/// expects. They are consulted by the automatic algorithm, including the
-/// CSS 2.1 fallback of a fixed-layout table whose width is not definite.
-/// `None` means Buckram declined; the reason is recorded in the ledger.
 #[expect(clippy::too_many_arguments, reason = "one call site per route")]
 pub(crate) fn buckram_table_columns<Id>(
     boxes: &GeneratedBoxTree<Id>,
@@ -647,9 +541,6 @@ pub(crate) fn buckram_table_columns<Id>(
 where
     Id: Copy + Eq + Hash,
 {
-    // K4g produces the winner grid before either Buckram algorithm runs. A
-    // lowering failure is already recorded as `CollapsedBorder` by the caller;
-    // never reinterpret that table as `border-collapse: separate` here.
     if computed.border_collapse == BorderCollapse::Collapse && collapsed_border_metrics.is_none() {
         return None;
     }
@@ -676,8 +567,6 @@ where
                 ledger.assigned += 1;
                 return Some(result);
             },
-            // CSS 2.1 17.5.2.1: fixed layout with an indefinite width uses
-            // the automatic algorithm. Fall through.
             Ok(TableFixedInlineSizingOutcome::Automatic(_)) => {},
             Err(error) => {
                 ledger.skip(table, classify(error));
@@ -762,8 +651,6 @@ where
                 .offsets
                 .absolute_total()
                 .ok_or(TableInlineSizingError::InvalidOffsets { box_id: source })?;
-            // Live layout measures border boxes; Buckram's contract carries the
-            // content pair and adds offsets itself.
             IntrinsicSizes::new(
                 (raw.min_content - offsets).max(0.0),
                 (raw.max_content - offsets).max(0.0),
@@ -814,9 +701,6 @@ where
     }
 }
 
-/// Assert the painted fragments honored an assigned column vector. `live`
-/// holds one painted single-span cell width per K4b column, where a fragment
-/// answers for it.
 pub(crate) fn verify_assigned_columns(
     table: BoxId,
     assigned: &[f32],
@@ -864,12 +748,6 @@ fn classify(error: TableInlineSizingError) -> TableShadowSkip {
     }
 }
 
-/// K4f: which row and column tracks `visibility: collapse` removes.
-///
-/// CSS 2.1 section 17.5.5 applies the value to rows, row groups, columns, and
-/// column groups; a group collapses every track in its range. The mask is
-/// built from track and group identity rather than from cells, so a track with
-/// no cell in it still collapses.
 pub(crate) fn track_visibility<Id>(
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
@@ -905,7 +783,6 @@ where
     }
 }
 
-/// Lower the table box's own geometry into the shared sizing input.
 #[expect(
     clippy::too_many_arguments,
     reason = "the shared lowering both algorithms call; every argument is a               distinct CSS input rather than a group with a name"
@@ -947,10 +824,6 @@ where
         },
     };
 
-    // K4e3 measures every in-flow caption through the live intrinsic
-    // machinery before table sizing. The generated table topology, not the
-    // DOM display value, decides participation: an absolute or fixed caption
-    // is out of flow and therefore cannot put a sizing floor under the grid.
     let caption_min = if grid.captions.is_empty() {
         CaptionMinContribution::NoCaption
     } else {
@@ -969,8 +842,6 @@ where
     })
 }
 
-/// Lower every grid cell, supplying each content pair from `content_for` by
-/// K4b cell index.
 fn lowered_cells<Id>(
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
@@ -1023,7 +894,6 @@ where
     Ok(cells)
 }
 
-/// Lower the live table once into Buckram's fixed input.
 #[expect(
     clippy::too_many_arguments,
     reason = "lowering takes the whole context"
@@ -1063,7 +933,6 @@ where
             table_inline_constraints(&style, font_size, root_font_size)
         })
     });
-    // Fixed layout never consults content, by definition of the algorithm.
     let cells = lowered_cells(
         boxes,
         styles,

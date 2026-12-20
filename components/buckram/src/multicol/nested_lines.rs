@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl BlockColumnLayout {
@@ -16,7 +13,6 @@ impl BlockColumnLayout {
         let tracks = measured.tracks?;
         let (orphans, widows) = input.direct_inline?;
         let &(_, end) = measured.lines.last()?;
-        // A single line is monolithic even if the outer column is shorter.
         if measured.lines.len() < 2 {
             return None;
         }
@@ -47,7 +43,6 @@ impl BlockColumnLayout {
                     block_edges,
                 );
                 outer_breaks = breaks;
-                // A single set uses its final track geometry directly.
                 if outer_breaks.len() == 1 {
                     plan = last;
                 }
@@ -81,7 +76,6 @@ impl BlockColumnLayout {
 
 fn cloned_fixed_breaks(content: f32, outer: f32, decoration: f32) -> Vec<f32> {
     let space = outer - decoration;
-    // Match the block column planner's limit on slices of one source run.
     let full = ((content / space).ceil() as usize)
         .saturating_sub(1)
         .min(MAX_SPLITS_PER_RUN);

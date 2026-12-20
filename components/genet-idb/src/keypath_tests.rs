@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use super::*;
 
 fn u(text: &str) -> Vec<u16> {
@@ -29,7 +25,6 @@ fn validity() {
     assert!(KeyPath::Sequence(vec![u("a"), u("")]).is_valid());
 }
 
-// { id: 3, name: "x", tags: ["a", "b", "a"], nested: { when: Date(5) }, hole: [1, , 2] }
 const RECORD: &str = r#"{"r":["r",0],"h":[
   {"t":"O","p":[["id",["d",3]],["name",["s","x"]],["tags",["r",1]],["nested",["r",2]],["hole",["r",4]],["u",["u"]]]},
   {"t":"A","n":3,"p":[["0",["s","a"]],["1",["s","b"]],["2",["s","a"]]]},
@@ -83,7 +78,6 @@ fn multi_entry_dedupes_and_skips_invalid() {
 
 #[test]
 fn binary_views() {
-    // AQID is [1, 2, 3]; a Uint8Array at offset 1, length 2.
     let r = record(
         r#"{"r":["r",0],"h":[{"t":"TV","k":"Uint8Array","o":1,"l":2,"buf":["r",1]},{"t":"AB","b":"AQID"}]}"#,
     );
@@ -111,8 +105,6 @@ fn injects_generated_keys() {
     assert!(!can_inject(&date, &u("id")));
 }
 
-/// An array met twice in one key is invalid, as the spec's `seen` (never
-/// emptied) and `keys.js` have it; a long array is read in one pass.
 #[test]
 fn repeated_arrays_are_invalid_and_long_arrays_are_linear() {
     let twice = record(

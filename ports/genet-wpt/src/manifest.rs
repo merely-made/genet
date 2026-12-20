@@ -1,34 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! MANIFEST.json reader (WPT manifest v8/v9).
-//!
-//! Replaces the runner's heuristic discovery (`collect`'s directory walk,
-//! `synthesize_any_js`'s `.any.js` -> `.any.html`/`.any.worker.html` expansion,
-//! and `parse_fuzzy`'s reftest-metadata reconstruction) with the
-//! upstream-generated, authoritative enumeration: every test's URL(s), kind,
-//! reftest references, fuzzy tolerance, and timeout, exactly as `wpt run` sees
-//! them. This is grand-audit lever 1 / harness-exactness H1.
-//!
-//! ## Manifest shape
-//!
-//! `{"version": 9, "url_base": "/", "items": {<kind>: <tree>}}` where each
-//! `<tree>` is nested by path component (`{"FileAPI": {"Blob": {"x.html":
-//! <leaf>}}}`). A node whose value is an **object** is a directory; a node whose
-//! value is an **array** is a test **leaf**: `[hash, variant, variant, ...]`.
-//! Each variant is `[url, extras]` for a testharness-family test (one entry per
-//! global / `?query` variant; `.any.js` is pre-expanded here for discovery) or
-//! `[url, references, extras]` for a reftest. A `null` url means "use the leaf's
-//! own path".
-
 use std::path::Path;
 
 use serde_json::Value;
 
-/// The kind of a manifest test (the `items.<kind>` bucket it came from).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TestKind {
     Testharness,
@@ -57,12 +30,10 @@ impl TestKind {
         (Self::ConformanceChecker, "conformancechecker"),
     ];
 
-    /// Whether this kind carries reftest references (`[url, refs, extras]` leaf).
     fn is_reftest(self) -> bool {
         matches!(self, TestKind::Reftest | TestKind::PrintReftest)
     }
 
-    /// A short label for listings (mirrors the runner's `Kind::label`).
     pub fn label(self) -> &'static str {
         match self {
             TestKind::Testharness => "testharness",
@@ -79,14 +50,12 @@ impl TestKind {
     }
 }
 
-/// A reftest reference comparison.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RefMatch {
     Equal,
     NotEqual,
 }
 
-/// A single authored image comparison and its own WPT tolerance.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reference {
     pub url: String,
@@ -94,51 +63,34 @@ pub struct Reference {
     pub fuzzy: Option<super::FuzzyRange>,
 }
 
-/// One runnable test enumerated from the manifest. A `.any.js` test or a
-/// multi-`?query` test expands to several of these (one per variant URL).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ManifestTest {
-    /// The backing file path inside the tests root. For generated variants such
-    /// as `/dom/foo.any.html`, this remains the source `dom/foo.any.js`.
     pub source_path: String,
-    /// The test URL, `url_base`-relative (e.g. `/FileAPI/Blob/x.any.worker.html`).
     pub url: String,
     pub kind: TestKind,
-    /// Direct references declared by this runnable variant.
     pub refs: Vec<Reference>,
-    /// Whether the manifest marks the test `timeout: long`.
     pub long_timeout: bool,
 }
 
 impl ManifestTest {
-    /// Whether this variant runs in a global the runner cannot host: a shared
-    /// worker, a service worker, or a shadow realm. Dedicated workers left this
-    /// set when the worker lane landed — the runner now runs them in a real
-    /// second agent — so callers skip only these.
     pub fn is_unhostable_variant(&self) -> bool {
         self.url.contains(".sharedworker.")
             || self.url.contains(".serviceworker.")
             || self.url.contains(".shadowrealm-")
     }
 
-    /// Whether this variant runs in a dedicated worker (`.worker.html` /
-    /// `.any.worker.html`), which the runner hosts.
     pub fn is_dedicated_worker(&self) -> bool {
         !self.is_unhostable_variant()
             && (self.url.contains(".worker.") || self.url.contains(".worker?"))
     }
 }
 
-/// A parsed WPT MANIFEST.json.
 pub struct Manifest {
     items: Value,
     url_base: String,
 }
 
 impl Manifest {
-    /// Load + parse `MANIFEST.json` (the upstream-generated tree, usually at
-    /// `<tests-root>/../meta/MANIFEST.json`). The file is large (tens of MB); this
-    /// parses it once at startup.
     pub fn load(path: &Path) -> std::io::Result<Manifest> {
         let file = std::fs::File::open(path)?;
         let root: Value = serde_json::from_reader(std::io::BufReader::new(file))
@@ -303,10 +255,6 @@ impl Manifest {
         }
     }
 
-    /// Enumerate the runnable tests of the kinds this runner can host, with
-    /// variants expanded. Unhostable globals are included (flagged by
-    /// [`ManifestTest::is_unhostable_variant`]); the caller decides whether to
-    /// skip them.
     pub fn tests(&self) -> Vec<ManifestTest> {
         let mut out = Vec::new();
         for (kind, key) in TestKind::BUCKETS {
@@ -317,9 +265,6 @@ impl Manifest {
         out
     }
 
-    /// The tests whose URL falls under `subset` (a tests-root-relative dir like
-    /// `dom` or `css/CSS2/floats`, or `""` for the whole tree) — for spot-checking
-    /// the manifest enumeration against the directory walk.
     pub fn tests_under(&self, subset: &str) -> Vec<ManifestTest> {
         let subset = subset.trim_matches('/');
         if subset.is_empty() {
@@ -350,7 +295,6 @@ impl Manifest {
 
     fn walk(&self, node: &Value, kind: TestKind, prefix: &mut String, out: &mut Vec<ManifestTest>) {
         match node {
-            // Directory node: recurse, extending the path prefix by the component.
             Value::Object(map) => {
                 for (component, child) in map {
                     let restore = prefix.len();
@@ -362,7 +306,6 @@ impl Manifest {
                     prefix.truncate(restore);
                 }
             },
-            // Test leaf: `[hash, variant, variant, ...]`.
             Value::Array(leaf) => {
                 for variant in leaf.iter().skip(1) {
                     if let Some(test) = self.parse_variant(variant, kind, prefix) {
@@ -374,13 +317,10 @@ impl Manifest {
         }
     }
 
-    /// Parse one variant of a leaf: `[url, extras]` (testharness family) or
-    /// `[url, references, extras]` (reftest). `url == null` -> the leaf's path.
     fn parse_variant(&self, variant: &Value, kind: TestKind, prefix: &str) -> Option<ManifestTest> {
         let arr = variant.as_array()?;
         let url = match arr.first() {
             Some(Value::String(s)) => s.clone(),
-            // null url -> the file path itself, under url_base.
             Some(Value::Null) | None => format!("{}{}", self.url_base, prefix),
             _ => return None,
         };
@@ -426,7 +366,6 @@ fn invalid_manifest(kind: TestKind, path: &str, detail: &str) -> std::io::Error 
     )
 }
 
-/// Parse a reftest references value: `[[ref_url, "=="|"!="], ...]`.
 fn parse_refs(value: Option<&Value>) -> Vec<(String, RefMatch)> {
     let Some(Value::Array(list)) = value else {
         return Vec::new();
@@ -444,10 +383,6 @@ fn parse_refs(value: Option<&Value>) -> Vec<(String, RefMatch)> {
         .collect()
 }
 
-/// Select the fuzzy metadata for the reference this runner will compare.
-/// Entries can be unkeyed, reference-keyed, or keyed by the exact
-/// `(test, reference, relation)` triple. Wptrunner gives the exact key
-/// precedence over the reference-only and unkeyed forms.
 fn parse_fuzzy(
     value: &Value,
     test_url: &str,
@@ -455,7 +390,6 @@ fn parse_fuzzy(
 ) -> Option<((u32, u32), (u32, u32))> {
     fn range_pair(v: &Value) -> Option<((u32, u32), (u32, u32))> {
         let a = v.as_array()?;
-        // `a` is `[[lo,hi],[lo,hi]]`: the maxDifference range and totalPixels range.
         let diff = a.first()?.as_array()?;
         let total = a.get(1)?.as_array()?;
         let n = |x: Option<&Value>| x.and_then(Value::as_u64).map(|v| v as u32);
@@ -535,9 +469,6 @@ mod tests {
     }
 
     fn fixture() -> Manifest {
-        // A tiny hand-built manifest exercising: a directory, a plain testharness
-        // test (null url -> path), a `.any.js` expanded to two global variants,
-        // and a reftest with a `==` ref + fuzzy.
         let json = serde_json::json!({
             "version": 9,
             "url_base": "/",
@@ -574,14 +505,12 @@ mod tests {
     #[test]
     fn enumerates_testharness_variants_and_paths() {
         let tests = fixture().tests();
-        // Plain test: null url -> the path under url_base.
         let size = tests
             .iter()
             .find(|t| t.url == "/FileAPI/Blob/size.html")
             .expect("size.html");
         assert_eq!(size.kind, TestKind::Testharness);
         assert!(!size.long_timeout);
-        // `.any.js` is pre-expanded: window + worker variants, no synthesize needed.
         assert!(
             tests
                 .iter()
@@ -595,8 +524,6 @@ mod tests {
             worker.is_dedicated_worker() && !worker.is_unhostable_variant(),
             "a dedicated-worker variant is hostable, not skipped"
         );
-        // Real manifests mix leading-slash and slashless explicit variant URLs.
-        // Subset filtering must treat both as the same URL space.
         assert!(
             fixture()
                 .tests_under("FileAPI/Blob")
@@ -687,12 +614,9 @@ mod tests {
         assert!(error.to_string().contains("variant 1"));
     }
 
-    /// Opt-in integration test against the real ~39MB manifest (heavy; run with
-    /// `cargo test -p genet-wpt -- --ignored real_manifest`).
     #[test]
     #[ignore = "loads the real ~39MB MANIFEST.json"]
     fn real_manifest_enumerates_sanely() {
-        // CWD under `cargo test` is the package dir; the manifest is at the genet root.
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt/meta/MANIFEST.json");
         let m = Manifest::load(&path).expect("load real manifest");
         let tests = m.tests();

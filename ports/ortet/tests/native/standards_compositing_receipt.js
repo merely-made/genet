@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 const state = document.getElementById("state");
 const ids = ["source", "canvas-opacity", "group-canvas", "clip-canvas", "boxed", "nested-canvas"];
 const canvases = ids.map((id) => document.getElementById(id));
@@ -26,7 +20,7 @@ function run() {
   try {
     if (canvases.some((c, i) => !c || c.width !== initial[i][0] || c.height !== initial[i][1]))
       throw new Error("canvas attributes before draw");
-    clear(canvases[0], [0, 0.5, 0, 0.5]); // premultiplied half-green source-over oracle
+    clear(canvases[0], [0, 0.5, 0, 0.5]);
     clear(canvases[1], [0.5, 0, 0.5, 1]);
     const groupGl = clear(canvases[2], [1, 0, 0, 1]);
     clear(canvases[3], [1, 1, 0, 1]);
@@ -54,9 +48,6 @@ function run() {
     if (!getComputedStyle(domOverlay).backgroundColor) throw new Error("DOM overlay color");
     if (canvases.some((c, i) => c.width !== initial[i][0] || c.height !== initial[i][1]))
       throw new Error("canvas attributes changed");
-    // Keep the initial pixels through the first RAF, then clear the same
-    // WebGL canvas to green. The two following RAF turns each leave
-    // a frame to present the refreshed generation before completion.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       try {
         if (clear(canvases[2], [0, 1, 0, 1]) !== groupGl)

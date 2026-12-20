@@ -1,18 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! A deterministic, product-neutral playback state machine.
-//!
-//! Source I/O and audio-device ownership stay behind caller-supplied traits.
-//! The controller only orders commands, backend signals, and authoritative
-//! sink snapshots.
-
-//! The shared playback vocabulary (`PlaybackState`, `PlayerError`,
-//! `PlaybackSnapshot`) lives here too, so a consumer that only drives the
-//! controller needs no media backend crate. `servo-media-player` re-exports
-//! all of it.
-
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -77,9 +62,6 @@ pub trait PlaybackSource {
     fn set_rate(&mut self, rate: f64) -> Result<(), String>;
 }
 
-/// The host-owned sink supplies the presentation clock used for persisted
-/// timed targets. Implementations should subtract queued output from accepted
-/// frames before returning `position`.
 pub trait PlaybackSink {
     fn set_playing(&mut self, playing: bool) -> Result<(), String>;
     fn reset(&mut self, position: Duration) -> Result<(), String>;
@@ -480,36 +462,19 @@ pub enum PlaybackState {
 
 #[derive(Debug, PartialEq)]
 pub enum PlayerError {
-    /// Backend specific error.
     Backend(String),
-    /// Could not push buffer contents to the player.
     BufferPushFailed,
-    /// The player cannot consume more data.
     EnoughData,
-    /// Setting End Of Stream failed.
     EOSFailed,
-    /// The media stream is not seekable.
     NonSeekableStream,
-    /// The backend or source does not support changing playback rate.
     UnsupportedPlaybackRate,
-    /// The requested playback rate is non-finite, non-positive, or outside the
-    /// supported range.
     InvalidPlaybackRate,
-    /// Tried to seek out of range.
     SeekOutOfRange,
-    /// The backend cannot provide an authoritative position yet.
     PositionUnavailable,
-    /// Setting an audio or video stream failed.
-    /// Possibly because the type of source is not PlayerSource::Stream.
     SetStreamFailed,
-    // Setting an audio or video track failed.
     SetTrackFailed,
 }
 
-/// An authoritative synchronous view of the active playback clock.
-///
-/// UI timer events are useful for display, but consumers that persist timed
-/// targets should use this snapshot at the moment of the action.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlaybackSnapshot {
     pub state: PlaybackState,

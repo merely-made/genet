@@ -1,19 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The cascade's selector index, tested at the only level that matters: the
-//! computed values it produces.
-//!
-//! The index buckets rules by what their rightmost compound requires of a
-//! candidate element, so the cascade offers each element a handful of rules
-//! instead of the whole style set. Every case here is a way that bucketing
-//! could quietly change an answer — a rule reached through the wrong key, a
-//! rule not reached at all, or rules reached in an order that is not source
-//! order — and asserts that it does not.
-
 use genet_livery::{Device, InteractionStates, StyleSet, resolve_styles};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
@@ -34,7 +18,6 @@ fn by_id(dom: &StaticDocument, needle: &str) -> Id {
     find(dom, dom.document(), needle).unwrap_or_else(|| panic!("no element with id {needle}"))
 }
 
-/// Resolve `page` against `css` and read one element's computed property.
 fn computed(page: &str, css: &str, element: &str, property: &str) -> String {
     let dom = StaticDocument::parse(page);
     let styles = resolve_styles(
@@ -54,11 +37,6 @@ const PAGE: &str = "<!doctype html><html><body>\
      </section>\
      </body></html>";
 
-/// Two rules of *equal* specificity that land in different buckets — one in
-/// the class bucket, one in the local-name bucket. The cascade's tie-break is
-/// source order, so whichever is written second must win. If the index handed
-/// its buckets over one after another instead of merging them back into source
-/// order, exactly one of these two directions would come out wrong.
 #[test]
 fn equal_specificity_rules_in_different_buckets_keep_source_order() {
     assert_eq!(
@@ -83,9 +61,6 @@ fn equal_specificity_rules_in_different_buckets_keep_source_order() {
     );
 }
 
-/// A compound that names nothing indexable has to be offered to every element.
-/// An attribute selector, a structural pseudo-class and a bare universal are
-/// the three shapes of that.
 #[test]
 fn compounds_naming_nothing_indexable_still_reach_every_element() {
     assert_eq!(
@@ -115,9 +90,6 @@ fn compounds_naming_nothing_indexable_still_reach_every_element() {
     );
 }
 
-/// An attribute or pseudo-class beside a name narrows the compound, so the
-/// rule is bucketed on the name and still has to match — and still has to
-/// *not* match when the narrowing part fails.
 #[test]
 fn a_narrowed_compound_is_bucketed_on_the_name_it_carries() {
     assert_eq!(
@@ -142,9 +114,6 @@ fn a_narrowed_compound_is_bucketed_on_the_name_it_carries() {
     );
 }
 
-/// `Element::has_local_name` compares ASCII-case-insensitively, so the index
-/// has to key both sides the same way or an uppercase type selector would
-/// silently stop matching.
 #[test]
 fn an_uppercase_type_selector_still_matches_a_lowercase_element() {
     assert_eq!(
@@ -154,9 +123,6 @@ fn an_uppercase_type_selector_still_matches_a_lowercase_element() {
     );
 }
 
-/// The key is the *rightmost* compound. A descendant combinator's left-hand
-/// side must not put the rule in a bucket the subject cannot reach, and must
-/// not offer it to an element that only carries the ancestor's name.
 #[test]
 fn the_key_is_the_rightmost_compound_not_the_leftmost() {
     assert_eq!(
@@ -171,9 +137,6 @@ fn the_key_is_the_rightmost_compound_not_the_leftmost() {
     );
 }
 
-/// A selector list spreads one rule across several buckets. The rule has to be
-/// reachable through each of them, and reaching it twice must not change the
-/// answer — the merge deduplicates before matching.
 #[test]
 fn a_rule_is_reachable_through_every_key_in_its_selector_list() {
     assert_eq!(
@@ -198,8 +161,6 @@ fn a_rule_is_reachable_through_every_key_in_its_selector_list() {
     );
 }
 
-/// The id bucket is case-sensitive, as `NoQuirks` id matching is, and a
-/// mismatched id must not be offered through it.
 #[test]
 fn the_id_bucket_follows_case_sensitive_id_matching() {
     assert_eq!(
@@ -224,8 +185,6 @@ fn the_id_bucket_follows_case_sensitive_id_matching() {
     );
 }
 
-/// The UA sheet is in the same flattened set as the author sheets, so it goes
-/// through the same buckets. A `div` still has to get its UA `display: block`.
 #[test]
 fn the_ua_sheet_is_bucketed_with_the_rest_and_still_applies() {
     assert_eq!(

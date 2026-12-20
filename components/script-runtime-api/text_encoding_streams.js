@@ -1,8 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, you can obtain one at https://mozilla.org/MPL/2.0/.
-
-  // Included in the Encoding bootstrap to reuse its captured realm operations.
   var encoderStreamBrands = Core.sharedMap('encoding.encoderStreams');
   var decoderStreamBrands = Core.sharedMap('encoding.decoderStreams');
   var encUnregister = encRegistry ? EncFinalizationRegistry.prototype.unregister : null;
@@ -49,8 +44,6 @@
   function TextDecoderStream(label, options) {
     if (!new.target) throw encTypeError("Constructor TextDecoderStream requires 'new'");
     var decoder = encCreateDecoder(label, options);
-    // The transform callbacks own the native decoder while either side can use
-    // it, even when the public wrapper has already been collected.
     encRegisterDecoder(decoder, decoder.id, decoder);
     function release() {
       var id = decoder.id;

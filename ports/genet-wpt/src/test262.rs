@@ -1,55 +1,23 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! test262 runner core: frontmatter parsing + test-script assembly.
-//!
-//! test262 (the ECMAScript conformance suite, vendored at
-//! `tests/wpt/tests/third_party/test262`) is where the Nova-vs-Boa gap lives —
-//! WPT excludes ECMAScript, and `compare` showed Boa/Nova at parity on WPT, so
-//! Nova's actual worklist is here. A test262 test is a `.js` file with a
-//! `/*--- … ---*/` YAML frontmatter declaring `includes:` (extra harness files),
-//! `flags:` (raw / onlyStrict / noStrict / module / async), `negative:`
-//! (expected error), and `features:`. Running it means assembling the harness
-//! (`assert.js` + `sta.js`, unless `raw`) + the declared includes + the test,
-//! optionally under `"use strict"`, then evaluating it. A negative test can pass
-//! only with structured proof of its declared error type and phase.
-//!
-//! This module is the engine-independent core for parsing, routing, and outcome
-//! classification. The run path wires it in [`crate::main`].
-
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use script_engine_api::{ExecutionObservation, ExecutionPhase};
 
-/// The `flags: [...]` set that shapes how a test is run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Flags {
-    /// No harness, no strict-wrapping: run the source exactly as-is.
     pub raw: bool,
-    /// Run only in strict mode (a `"use strict"` prefix).
     pub only_strict: bool,
-    /// Run only in sloppy mode.
     pub no_strict: bool,
-    /// An ES module (different eval entry).
     pub module: bool,
-    /// Async: completion is signalled via `$DONE` (needs `doneprintHandle.js`).
     pub r#async: bool,
 }
 
-/// A `negative:` block: the test is expected to throw `error_type` at `phase`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Negative {
-    /// `parse` | `resolution` | `runtime`.
     pub phase: String,
-    /// The expected error constructor name (e.g. `SyntaxError`, `TypeError`).
     pub error_type: String,
 }
 
-/// Parsed test262 frontmatter.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Test262Meta {
     pub includes: Vec<String>,
@@ -58,10 +26,6 @@ pub struct Test262Meta {
     pub features: Vec<String>,
 }
 
-/// Parse the `/*--- … ---*/` frontmatter. Absent frontmatter yields the default
-/// (positive, sloppy+strict, no includes). A line-based parse of the subset of
-/// YAML test262 uses (flow lists for `includes`/`flags`/`features`, a small block
-/// mapping for `negative`); not a general YAML reader.
 pub fn parse_meta(src: &str) -> Test262Meta {
     let Some(block) = frontmatter(src) else {
         return Test262Meta::default();
@@ -88,7 +52,6 @@ pub fn parse_meta(src: &str) -> Test262Meta {
                 }
             }
         } else if trimmed.starts_with("negative:") {
-            // The following more-indented lines carry `phase:` and `type:`.
             let base_indent = indent_of(line);
             let (mut phase, mut error_type) = (String::new(), String::new());
             while i + 1 < lines.len() && indent_of(lines[i + 1]) > base_indent {
@@ -109,7 +72,6 @@ pub fn parse_meta(src: &str) -> Test262Meta {
     meta
 }
 
-/// Extract the text between `/*---` and `---*/`.
 fn frontmatter(src: &str) -> Option<&str> {
     let start = src.find("/*---")? + "/*---".len();
     let end = src[start..].find("---*/")? + start;
@@ -120,8 +82,6 @@ fn indent_of(line: &str) -> usize {
     line.len() - line.trim_start().len()
 }
 
-/// Parse a YAML list that is either an inline flow list (`[a, b]` on `rest`, the
-/// text after the key) or a block list (`- a` / `- b` on the following lines).
 fn parse_list(rest: &str, lines: &[&str], i: &mut usize) -> Vec<String> {
     let rest = rest.trim();
     if rest.starts_with('[') {
@@ -132,7 +92,6 @@ fn parse_list(rest: &str, lines: &[&str], i: &mut usize) -> Vec<String> {
             .filter(|s| !s.is_empty())
             .collect();
     }
-    // Block list: consume following `- item` lines (more-indented).
     let base = indent_of(lines[*i]);
     let mut out = Vec::new();
     while *i + 1 < lines.len() {
@@ -151,8 +110,6 @@ fn parse_list(rest: &str, lines: &[&str], i: &mut usize) -> Vec<String> {
     out
 }
 
-/// The test262 harness directory (`sta.js` + `assert.js` are loaded eagerly; the
-/// `includes:` files are read on demand).
 pub struct Harness {
     dir: PathBuf,
     assert_js: String,
@@ -172,9 +129,6 @@ impl Harness {
         fs::read_to_string(self.dir.join(name))
     }
 
-    /// Assemble the runnable script: (strict prefix) + `assert.js` + `sta.js` +
-    /// (`doneprintHandle.js` if async) + each include + the test. A `raw` test is
-    /// returned verbatim (no harness, no strict-wrapping).
     pub fn assemble(&self, test_src: &str, meta: &Test262Meta, strict: bool) -> io::Result<String> {
         if meta.flags.raw {
             return Ok(test_src.to_string());
@@ -199,9 +153,6 @@ impl Harness {
         Ok(out)
     }
 
-    /// The harness preamble *without* the test body (`assert.js` + `sta.js` +
-    /// `doneprintHandle.js` if async + the includes). It runs as a sloppy setup
-    /// script before each module or script body. Raw tests have no preamble.
     pub fn preamble(&self, meta: &Test262Meta) -> io::Result<String> {
         if meta.flags.raw {
             return Ok(String::new());
@@ -223,9 +174,6 @@ impl Harness {
     }
 }
 
-/// Which strict-mode variants to run for a test: `raw`/`module` once
-/// (non-strict-wrapped), `onlyStrict`/`noStrict` once in that mode, otherwise
-/// both. `true` = run under `"use strict"`.
 pub fn strict_variants(flags: &Flags) -> Vec<bool> {
     if flags.raw || flags.module {
         return vec![false];
@@ -237,7 +185,6 @@ pub fn strict_variants(flags: &Flags) -> Vec<bool> {
     }
 }
 
-/// The body evaluation entry and whether `$DONE` must finish it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BodyRoute {
     Script { strict: bool, completion: bool },
@@ -278,7 +225,6 @@ pub enum Outcome {
     Error,
 }
 
-/// A diagnostic string alone does not establish either error field.
 pub fn classify(negative: Option<&Negative>, observation: &Observation) -> Outcome {
     match observation {
         Observation::SetupError => Outcome::Error,
@@ -476,7 +422,6 @@ mod tests {
 
     #[test]
     fn assemble_wraps_strict_and_skips_for_raw() {
-        // A stub harness via a temp dir.
         let dir = std::env::temp_dir().join("genet-test262-asm");
         let _ = fs::create_dir_all(&dir);
         fs::write(dir.join("assert.js"), "/*assert*/").unwrap();
@@ -497,7 +442,6 @@ mod tests {
         assert_eq!(h.preamble(&raw_meta).unwrap(), "");
     }
 
-    /// Opt-in: parse a real test262 test (run with `--ignored real_test262`).
     #[test]
     #[ignore = "reads a real test262 file"]
     fn real_test262_parses() {
@@ -510,7 +454,7 @@ mod tests {
             .find(|p| p.extension().is_some_and(|e| e == "js"))
             .expect("a boolean test");
         let src = fs::read_to_string(&file).unwrap();
-        let _ = parse_meta(&src); // must not panic
+        let _ = parse_meta(&src);
         let harness = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/wpt/tests/third_party/test262/harness");
         assert!(Harness::load(&harness).is_ok(), "harness loads");

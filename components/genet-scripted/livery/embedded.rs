@@ -1,15 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use script_engine_api::RealmId;
 
 impl LiveryCssom {
-    /// The slot is not available until paint. Resolve the same element
-    /// through the parent's live style plane for pre-paint child script.
     pub(crate) fn child_device(
         realm: RealmId,
         host: &SharedHost,
@@ -52,9 +44,6 @@ impl LiveryCssom {
         }
     }
 
-    /// A child is a separate document arena. Bind its own live stylesheet
-    /// source before authored child script, including hosts using this CSSOM
-    /// adapter directly rather than LiveryScriptedDocument's paint registry.
     pub(super) fn install_child_providers<E: ScriptEngine>(
         &self,
         runtime: &mut Runtime<E>,
@@ -95,8 +84,6 @@ impl LiveryCssom {
         });
         let future = initialize.clone();
         runtime.set_child_host_initializer(move |realm, host| future(realm, host));
-        // A host can install CSSOM after parsing a document which already has
-        // children. Bind those arenas as well as future inserted frames.
         let mut parents = vec![runtime.top_realm()];
         while let Some(parent) = parents.pop() {
             let style = runtime
@@ -105,9 +92,6 @@ impl LiveryCssom {
                 .and_then(|host| host.borrow().computed_style.clone());
             for (owner, realm) in runtime.frame_realms(parent) {
                 if let Ok(host) = runtime.host_in_realm(realm) {
-                    // Eager frame creation can precede installing this adapter.
-                    // Resolve the existing child's viewport against its parent's
-                    // newly installed provider before constructing its device.
                     let dimension = |name: &str, fallback: f32| {
                         style
                             .as_ref()

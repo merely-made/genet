@@ -1,23 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A `::before` / `::after` whose `content` is a single `url(...)` image is a
-//! replaced atomic inline box (css-content-3 section 1.2).
-//!
-//! Box generation marks it a replaced pseudo box; layout sizes it as an
-//! `<img>` and lays it in the line as an atom (`layout/generated_image.rs`,
-//! `text.rs`); this module owns what is shared and its paint. The image is
-//! registered by the embedder under the declared URL (resolved against the
-//! declaring sheet), as a vector image or as raster bytes. An unregistered
-//! URL generates a zero-size box that paints nothing.
-//!
-//! Limits: `content` mixing strings and images keeps its text and ignores the
-//! images, and an owner inside an inline-block or inline-table, or one that is
-//! not a block or inline box, generates no image (see `box_tree.rs`).
-
 use std::hash::Hash;
 
 use buckram::{BoxOrigin, BoxId, CssBox, CssBoxTree, PseudoElement};
@@ -26,7 +6,6 @@ use livery::values::Visibility;
 
 use crate::{LiveryLayout, StylePlane, paint::PaintBuilder};
 
-/// A box generated for a pseudo's replaced image (never a marker).
 pub(crate) fn is_generated_image<Id>(css_box: &CssBox<Id>) -> bool {
     css_box.replaced
         && matches!(
@@ -35,9 +14,6 @@ pub(crate) fn is_generated_image<Id>(css_box: &CssBox<Id>) -> bool {
         )
 }
 
-/// The node an inline placement is recorded against. A generated image owns
-/// no DOM node: attributing its rectangle to the owner would stretch the
-/// owner's own inline fragments, so it has none and paints from its box.
 pub(crate) fn inline_node<Id: Copy + Eq + Hash>(
     boxes: &CssBoxTree<Id>,
     box_id: BoxId,
@@ -49,7 +25,6 @@ pub(crate) fn inline_node<Id: Copy + Eq + Hash>(
     }
 }
 
-/// Paint `owner`'s generated images where they were placed in its lines.
 pub(crate) fn paint<D>(
     styles: &StylePlane<D::NodeId>,
     fragments: &LiveryLayout<D::NodeId>,

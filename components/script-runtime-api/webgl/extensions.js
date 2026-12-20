@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
   define(P, 'COMPRESSED_TEXTURE_FORMATS', { value: 0x86A3, enumerable: true });
   define(WebGLRenderingContext, 'COMPRESSED_TEXTURE_FORMATS', { value: 0x86A3, enumerable: true });
   define(WebGL2RenderingContext, 'COMPRESSED_TEXTURE_FORMATS', { value: 0x86A3, enumerable: true });

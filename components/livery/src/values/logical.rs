@@ -1,13 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Flow-relative geometry used by generated logical-property mappings.
-//!
-//! This is a bounded adaptation of `genet-stylo` 0.19.1's
-//! `logical_geometry.rs`. Livery keeps its own value enums and retains only
-//! the axis/side projection required by its generated property catalog.
-
 use super::{Direction, WritingMode};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

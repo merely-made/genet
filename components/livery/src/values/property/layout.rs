@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Box and layout values: sizing, flex and grid vocabulary, aspect
-//! ratio, radii, gaps and spacing, ordering, padding, decoration lines,
-//! border width, and stacking level.
-
 use super::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -155,9 +145,6 @@ pub enum BorderWidth {
 }
 
 impl BorderWidth {
-    /// Interpolate the bounded line-width family used by the border paint
-    /// lane. Fixed keyword widths participate in the px family; length
-    /// endpoints interpolate only when their units match.
     pub fn interpolate(self, other: Self, progress: f32) -> Self {
         let progress = progress.clamp(0.0, 1.0);
         match (self, other) {
@@ -264,9 +251,6 @@ impl fmt::Display for Size {
     }
 }
 
-/// The `flex-basis` grammar is deliberately separate from generic box sizes.
-/// In particular it admits `content` and the intrinsic sizing keywords, while
-/// rejecting width-only `none`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FlexBasis {
     Auto,
@@ -299,9 +283,6 @@ impl FlexBasis {
         Self::Value(value)
     }
 
-    /// Resolve font-relative terms for the computed-value boundary. A
-    /// definite negative result is clamped as required by flex-basis's
-    /// non-negative range; percentage-dependent results remain deferred.
     pub fn resolve_font_relative(self, em: f32, rem: f32) -> Self {
         let Self::Value(value) = self else {
             return self;
@@ -309,9 +290,6 @@ impl FlexBasis {
         Self::Value(value.resolve_font_relative(em, rem)).clamp_definite_nonnegative()
     }
 
-    /// Resolve available environment-relative terms and reapply the computed
-    /// non-negative range once the result becomes definite. Font-relative and
-    /// percentage-dependent values remain deferred to their own boundaries.
     pub fn resolve_relative(self, environment: RelativeLengthEnvironment) -> Self {
         let Self::Value(value) = self else {
             return self;
@@ -319,9 +297,6 @@ impl FlexBasis {
         Self::Value(value.resolve_relative(environment)).clamp_definite_nonnegative()
     }
 
-    /// Interpolate numeric bases through their shared length-percentage
-    /// representation. Keywords and incompatible value families switch at
-    /// the animation midpoint.
     pub fn interpolate(self, other: Self, progress: f32) -> Self {
         match (self, other) {
             (Self::Value(from), Self::Value(to)) => Self::Value(from.interpolate(to, progress)),
@@ -330,7 +305,6 @@ impl FlexBasis {
         }
     }
 
-    /// A computed pure percentage serializes without a redundant `calc()`.
     pub fn computed_value(self) -> Self {
         let Self::Value(LengthPercentage::Calc(calc)) = self else {
             return self;
@@ -434,14 +408,10 @@ impl fmt::Display for GridPlacement {
     }
 }
 
-/// CSS `aspect-ratio`, represented as width divided by height.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AspectRatio {
     Auto,
     Ratio(f32),
-    /// HTML dimension attributes contribute `auto <ratio>`. The operands are
-    /// retained separately because HTML permits zero in this mapping even
-    /// though an authored CSS `<ratio>` requires two positive numbers.
     AutoRatio {
         width: f32,
         height: f32,
@@ -449,8 +419,6 @@ pub enum AspectRatio {
 }
 
 impl AspectRatio {
-    /// Return the usable preferred ratio. Degenerate HTML ratios remain
-    /// serializable computed values but do not enter layout arithmetic.
     pub fn preferred_ratio(self) -> Option<f32> {
         let ratio = match self {
             Self::Auto => return None,
@@ -558,16 +526,12 @@ macro_rules! auto_length_percentage {
 auto_length_percentage!(Inset);
 auto_length_percentage!(Margin);
 
-/// A non-negative border corner radius component.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Radius(pub LengthPercentage);
 
 impl Radius {
     pub const ZERO: Self = Self(LengthPercentage::ZERO);
 
-    /// Interpolate the bounded radius forms used by the retained paint lane.
-    /// Zero and a concrete length/percentage share the same scalar family;
-    /// mixed non-zero units stay discrete until the broader value ratchet.
     pub fn interpolate(self, other: Self, progress: f32) -> Self {
         Self(self.0.interpolate(other.0, progress))
     }
@@ -598,7 +562,6 @@ impl fmt::Display for Radius {
     }
 }
 
-/// An explicit gap or the layout context's normal gap.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Gap {
     Normal,
@@ -640,8 +603,6 @@ impl fmt::Display for Gap {
     }
 }
 
-/// The horizontal and vertical distances in CSS 2.1's separated-border
-/// model. Percentages and negative values are invalid for `border-spacing`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableBorderSpacing {
     pub horizontal: Length,
@@ -749,7 +710,6 @@ impl fmt::Display for Order {
     }
 }
 
-/// A CSS spacing value, with `normal` represented explicitly.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Spacing {
     Normal,
@@ -883,17 +843,13 @@ impl fmt::Display for TextDecorationLine {
     }
 }
 
-// `Eq` is unavailable now that a z-index can retain a float-bearing math
-// program; nothing in the tree needs more than `PartialEq`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ZIndex {
     Auto,
     Integer(i32),
-    /// The [`Rotate::Deferred`] twin for integer-valued expressions.
     Deferred(MathLengthPercentage),
 }
 
-/// Round a resolved number to the integer a `<integer>` property stores.
 fn rounded_integer(value: f32) -> Option<i32> {
     let rounded = (value + 0.5).floor();
     (rounded >= i32::MIN as f32 && rounded <= i32::MAX as f32).then_some(rounded as i32)

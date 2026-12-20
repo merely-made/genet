@@ -95,7 +95,6 @@ fn shared_server_response_demux_checks_transaction_and_source_but_preserves_ice_
             ecn: None,
         },
     };
-    // Even a Binding request with the same ID belongs to ICE, not discovery.
     assert!(
         discovery
             .read(packet(message.raw.clone(), server))

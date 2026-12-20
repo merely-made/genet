@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Ortet's fetch seam: two lanes and a scheme split between them.
-//!
-//! `data:`, `file:` and bare paths are answered by `genet-documents`'
-//! [`LocalFetcher`]. `http(s)` goes to netfetcher's default transport on a
-//! background tokio runtime this host owns. Every other scheme is a miss —
-//! ortet has no trust store, no protocol registry, and no smolweb lane, and
-//! adding one is a product decision that belongs to Mere.
-
 use std::sync::Arc;
 
 use genet_documents::LocalFetcher;
@@ -21,21 +7,15 @@ use genet_host_api::{
     ResourceRequest, ResourceResponse,
 };
 
-/// Which lane serves an address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FetchLane {
-    /// `data:`, `file:`, or a bare filesystem path.
     Local,
-    /// `http:` or `https:`.
     Remote,
-    /// Anything else. Ortet answers `None`; it does not guess a transport.
     Unsupported,
 }
 
-/// The scheme split, as a pure function so it is testable without a network.
 pub fn lane_for(url: &str) -> FetchLane {
     match crate::args::url_scheme(url) {
-        // No scheme is a filesystem path, which is what `LocalFetcher` reads.
         None => FetchLane::Local,
         Some(scheme) => {
             let scheme = scheme.to_ascii_lowercase();
@@ -48,34 +28,26 @@ pub fn lane_for(url: &str) -> FetchLane {
     }
 }
 
-/// The one fetcher the session engine is constructed with.
 #[derive(Clone)]
 pub struct OrtetFetcher {
     remote: Option<Arc<RemoteFetcher>>,
 }
 
 impl OrtetFetcher {
-    /// Local schemes only. The receipts run this way, and so does any run whose
-    /// document never names a remote resource.
     pub fn local_only() -> Self {
         Self { remote: None }
     }
 
-    /// Local schemes plus http(s) over netfetcher.
     pub fn with_network() -> Result<Self, String> {
         Self::with_network_policy(ResourceFetchPolicy::default())
     }
 
-    /// The host selects one policy for this fetcher and all its clones.
     pub fn with_network_policy(policy: ResourceFetchPolicy) -> Result<Self, String> {
         Ok(Self {
             remote: Some(Arc::new(RemoteFetcher::with_policy(policy)?)),
         })
     }
 
-    /// Local schemes plus http(s), with the certificates in `ca_pem` trusted
-    /// alongside the usual roots. This is for test servers that sign with
-    /// their own CA, such as WPT's; ordinary browsing does not use it.
     pub fn with_network_trusting(ca_pem: &std::path::Path) -> Result<Self, String> {
         let mut remote = RemoteFetcher::with_policy(ResourceFetchPolicy::default())?;
         remote.trust_extra_roots(ca_pem)?;
@@ -143,10 +115,6 @@ impl ResourceFetcher for OrtetFetcher {
     }
 }
 
-/// http(s) over netfetcher's default transport.
-///
-/// Document and buffered resource loads run to completion on the host-owned
-/// runtime. Scripted response bodies use that same runtime and transport policy.
 pub struct RemoteFetcher {
     runtime: tokio::runtime::Runtime,
     context: Arc<netfetcher::FetchContext>,
@@ -154,9 +122,6 @@ pub struct RemoteFetcher {
     permits: Arc<tokio::sync::Semaphore>,
 }
 
-/// Why a native remote resource could not be delivered. The legacy
-/// `ResourceFetcher` trait maps failures to `None`; the native host can use
-/// this result directly when it needs a precise report.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NativeFetchFailure {
     UnsupportedScheme,
@@ -169,7 +134,6 @@ pub enum NativeFetchFailure {
 }
 
 impl RemoteFetcher {
-    /// Send every request through a pool that also trusts `ca_pem`.
     fn trust_extra_roots(&mut self, ca_pem: &std::path::Path) -> Result<(), String> {
         let engine = netfetcher::wire::hyper::HttpTransport::webpki_with_extra_roots(ca_pem, true)?;
         let transport: Arc<dyn netfetcher::Transport> =
@@ -325,7 +289,6 @@ fn response_metadata(response: &netfetcher::Response, requested_url: &str) -> Re
             .map(|(_, value)| value.clone()),
         bytes: Vec::new(),
         status: response.status,
-        // netfetcher exposes the numeric status, without a transport reason phrase.
         status_text: String::new(),
         headers: response.headers.clone(),
         response_type: match response.response_type {
@@ -340,7 +303,6 @@ fn response_metadata(response: &netfetcher::Response, requested_url: &str) -> Re
     }
 }
 
-// The runtime copies each delivery on the document thread.
 const MAX_STREAM_CHUNK: usize = 16 * 1024;
 
 struct RemoteStream {
@@ -389,8 +351,6 @@ impl RemoteFetcher {
                     return Err(NativeFetchFailure::Network);
                 }
                 let metadata = response_metadata(&response, &requested_url);
-                // An opaque response (status 0) still streams: its internal
-                // body is for the user agent (an image decode); script sees none.
                 if head || matches!(metadata.status, 101 | 103 | 204 | 205 | 304) {
                     deliver(ResourceFetchEvent::Settle(Some(metadata)));
                     return Ok(());
@@ -400,8 +360,6 @@ impl RemoteFetcher {
                 started = true;
                 let mut total = 0;
                 let mut remaining = None;
-                // Hold at most the remainder of one decoded transport chunk.
-                // Do not poll the body again until a reader asks for more.
                 while pulls.recv().await.is_some() {
                     let mut bytes = match remaining.take() {
                         Some(bytes) => bytes,
@@ -468,8 +426,6 @@ mod tests {
         assert_eq!(lane_for("HTTPS://example.invalid/a"), FetchLane::Remote);
     }
 
-    /// Ortet is not a protocol registry. A scheme it does not serve is a clean
-    /// miss, never a guess at a transport or a fall-through to the filesystem.
     #[test]
     fn every_other_scheme_is_an_honest_miss() {
         assert_eq!(
@@ -481,13 +437,10 @@ mod tests {
 
         let fetcher = OrtetFetcher::local_only();
         assert!(fetcher.fetch("gemini://capsule.invalid/").is_none());
-        // With no network lane wired, http(s) is a miss rather than a panic.
         assert!(fetcher.fetch("https://example.invalid/a").is_none());
         assert!(fetcher.fetch("/no/such/ortet/file.html").is_none());
     }
 
-    /// The local lane really reads bytes, so a passing "miss" test above is not
-    /// merely an instrument that answers `None` to everything.
     #[test]
     fn the_local_lane_reads_a_real_file() {
         let fixture = std::env::temp_dir().join(format!(
@@ -509,7 +462,6 @@ mod tests {
         std::fs::remove_file(&fixture).expect("remove fixture");
     }
 
-    // TASK5 DRAFT WIRE FIXTURES BEGIN. Real owned HTTP, never a transport fake.
     #[derive(Debug)]
     struct T5WireRequest { method:String,target:String,headers:Vec<(String,String)>,body:Vec<u8>,raw:Vec<u8> }
     struct T5HttpReply { status:u16,location:Option<&'static str>,body:&'static [u8] }
@@ -674,10 +626,8 @@ mod tests {
             assert_eq!(response.bytes,b"<p id=final>FINAL</p>");
             final_urls.push((response.final_url,format!("{}{}",server.origin,want_suffix)));
         }
-        // All chains execute before the independent fragment metadata comparison.
         for (actual,want) in final_urls {assert_eq!(actual,want,"per-hop fragment inheritance, explicit empty wins");}
     }
-    // TASK5 DRAFT WIRE FIXTURES END.
 
     fn policy_http_server(
         headers: String,
@@ -698,7 +648,6 @@ mod tests {
                 .write_all(headers.as_bytes())
                 .map_err(|error| error.to_string())?;
             std::thread::sleep(body_delay);
-            // A timed-out client may already have closed the socket.
             let _ = stream.write_all(&body);
             Ok(request)
         });

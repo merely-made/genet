@@ -1,9 +1,3 @@
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
@@ -27,8 +21,6 @@ Copy-Item (Join-Path $repo 'tests\wpt\tests\fonts\Ahem.ttf') (Join-Path $artifac
 Push-Location $repo
 try {
     $env:CARGO_TARGET_DIR = $target
-    # This repository deliberately does not track Cargo.lock.  Offline keeps
-    # the receipt reproducible against the caller's prepared dependency cache.
     cargo build -p ortet --lib --target wasm32-unknown-unknown --offline
     if ($LASTEXITCODE -ne 0) { throw 'wasm build failed.' }
     wasm-bindgen (Join-Path $target 'wasm32-unknown-unknown\debug\ortet.wasm') --target web --out-dir $artifact --no-typescript

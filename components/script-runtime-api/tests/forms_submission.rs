@@ -1,7 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-//! Semantic submission/default-action fixtures. Test-local missing-capability
-//! adapters avoid compiler/ReferenceError-only RED and never supply expectations.
 use script_engine_api::ScriptEngineLive;
 use script_runtime_api::{
     DocumentEncoding, EncodingConfidence, FetchHandler, FetchOutcome, FetchRequest, NoScriptLoader,
@@ -49,9 +45,7 @@ var fixtureError=Error, missingCapabilities=[];
 function check(value,message){if(!value)throw new fixtureError(message);}
 function errorName(fn){try{fn();return 'none';}catch(e){return e.name;}}
 function makeForm(){var f=document.createElement('form');f.id='f';f.action='/send?old=1#frag';f.innerHTML='<input name=q value="a b"><button id=s name=mode value=go>go</button>';document.body.appendChild(f);return f;}
-// RED-only missing-method adapter. Does not emulate submission or validation.
 function fixtureRequestSubmit(f,s){if(typeof f.requestSubmit==='function')return arguments.length>1?f.requestSubmit(s):f.requestSubmit();missingCapabilities.push('requestSubmit');}
-// RED-only missing-method adapter. Does not synthesize an alternative algorithm.
 function fixtureSubmit(f){if(typeof f.submit==='function')return f.submit();missingCapabilities.push('submit');}
 function fixtureClick(x){if(typeof x.click==='function')return x.click();missingCapabilities.push('HTMLElement.click');}
 function observe(f){globalThis.events=[];globalThis.lastSubmit=null;globalThis.lastData=null;f.addEventListener('submit',function(e){events.push('submit');lastSubmit=e;});f.addEventListener('formdata',function(e){events.push('formdata');lastData=e;});}
@@ -88,8 +82,6 @@ fn header<'a>(request: &'a FetchRequest, name: &str) -> Option<&'a str> {
         .find(|(k, _)| k.eq_ignore_ascii_case(name))
         .map(|(_, v)| v.as_str())
 }
-// RED-only host adapter routes the existing actual event bridge, which has no
-// form activation. GREEN may change only this named adapter to the new host API.
 fn host_click_adapter<E: ScriptEngineLive>(
     rt: &mut Runtime<E>,
     id: u64,
@@ -97,7 +89,6 @@ fn host_click_adapter<E: ScriptEngineLive>(
 ) -> bool {
     rt.dispatch_form_activation(id, _position).expect("private host form activation")
 }
-// RED-only host adapter: current string-only bridge does not carry key/modifiers.
 fn host_key_adapter<E: ScriptEngineLive>(
     rt: &mut Runtime<E>,
     id: u64,
@@ -225,9 +216,6 @@ fn submitter_target_override<E: ScriptEngineLive>() {
         "submitter target uses existing child context"
     );
 }
-// enctypes-helper.js: each case removes its named iframe in cleanup and the
-// next case appends a fresh one under the same name and submits within the
-// same task, before the removed context's teardown task runs.
 fn reused_target_name<E: ScriptEngineLive>(settle_teardown: bool) {
     struct Reply(Requests);
     impl FetchHandler for Reply {
@@ -519,8 +507,6 @@ fn native_click_order<E: ScriptEngineLive>() {
     );
     let id = node_id(&mut rt, "s");
     assert!(host_click_adapter(&mut rt, id, None));
-    // A native click is dispatched from a task: its listener's microtask runs
-    // as the listener returns, before activation fires submit.
     assert_eq!(
         read(&mut rt, "events.join(',')"),
         "click,microtask,submit,formdata"
@@ -819,8 +805,6 @@ both! {
     phase_c_forms_submission_unknown_target_declines=>unknown_target_declines,
 }
 
-// Separately authorized review regressions. Original Phase C scenarios above
-// stay frozen; these expectations are literal and independent of native encoders.
 fn fix1_submit_listener_bypass<E: ScriptEngineLive>() {
     let (mut rt, rec) = runtime::<E>();
     run(
@@ -1128,7 +1112,6 @@ both! {
     phase_c_task4_fix1_transient_native_hooks_absent=>fix1_transient_native_hooks_absent,
 }
 
-// Final Phase C review regressions: submission validity and listener mutations.
 fn review_submission_user_validity<E: ScriptEngineLive>() {
     let (mut rt, rec) = runtime::<E>();
     run(&mut rt, r#"

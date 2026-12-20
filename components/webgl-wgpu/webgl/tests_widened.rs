@@ -1,12 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Receipts for the post-widening `ProgramReflection` surface:
-//! arbitrary attribute kinds (vec3 included), arbitrary uniform
-//! Block layouts (mat4 / multi-uniform), and end-to-end draws
-//! that exercise the new pipeline / bind-group factories.
-
 use super::test_support::{make_context, make_context_with_depth};
 use super::*;
 use crate::CANONICAL_TRIANGLE_VERTEX_SHADER;
@@ -35,7 +26,6 @@ void main() {
         .create_program_from_essl(vertex, fragment)
         .expect("widened-attribute program links");
 
-    // Three attributes at locations 0, 1, 2 — vec3, vec3, vec2.
     assert_eq!(context.get_attrib_location(program, "a_position"), 0);
     assert_eq!(context.get_attrib_location(program, "a_normal"), 1);
     assert_eq!(context.get_attrib_location(program, "a_uv"), 2);
@@ -63,16 +53,13 @@ void main() {
         .expect("mat4 uniform program links");
     context.use_program(Some(program));
 
-    // The Block is one mat4 → 64 bytes (aligned up to 16, no
-    // change). `getUniformLocation` resolves to the BlockMember
-    // slot for `u_mvp`; `uniformMatrix4fv` writes through it.
     let location = context
         .get_uniform_location(program, "u_mvp")
         .expect("u_mvp uniform location");
     let identity: [f32; 16] = [
-        1.0, 0.0, 0.0, 0.0, //
-        0.0, 1.0, 0.0, 0.0, //
-        0.0, 0.0, 1.0, 0.0, //
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
         0.0, 0.0, 0.0, 1.0,
     ];
     context.uniform_matrix4fv(location, &identity);
@@ -101,8 +88,6 @@ void main() {
         .expect("multi-uniform program links");
     context.use_program(Some(program));
 
-    // Two uniforms in the union list — mat4 (offset 0, size 64)
-    // then vec3 (offset 64, size 12, padded to 16-byte buffer).
     let mvp_loc = context
         .get_uniform_location(program, "u_mvp")
         .expect("u_mvp location");
@@ -112,9 +97,9 @@ void main() {
     context.uniform_matrix4fv(
         mvp_loc,
         &[
-            1.0, 0.0, 0.0, 0.0, //
-            0.0, 1.0, 0.0, 0.0, //
-            0.0, 0.0, 1.0, 0.0, //
+            1.0, 0.0, 0.0, 0.0,
+            0.0, 1.0, 0.0, 0.0,
+            0.0, 0.0, 1.0, 0.0,
             0.0, 0.0, 0.0, 1.0,
         ],
     );
@@ -150,7 +135,6 @@ void main() {
     let location = context.get_attrib_location(program, "a_position");
     assert_eq!(location, 0);
 
-    // Three vertices of a triangle, z=0.0 in clip space.
     let vertices = context.create_buffer();
     context.bind_buffer(BufferTarget::ArrayBuffer, Some(vertices));
     context.buffer_data_f32(
@@ -178,8 +162,6 @@ fn raster_clips_against_webgl_near_and_far_planes() {
         BufferUsage::StaticDraw,
     );
 
-    // Test the direct position result and a shader returning other
-    // varying outputs alongside position.
     for (varying, assign, color) in [
         ("", "", "vec4(0.0, 1.0, 0.0, 1.0)"),
         (
@@ -227,11 +209,6 @@ fn raster_clips_against_webgl_near_and_far_planes() {
 
 #[test]
 fn mvp_matrix_drives_3d_triangle() {
-    // The classic 3D draw: vec3 position + mat4 MVP uniform.
-    // The MVP here is an identity scale that brings each vertex
-    // into the visible -1..1 clip range; the fragment paints
-    // green so the center pixel test confirms the triangle hit
-    // the target through the new uniform path.
     let mut context = make_context(32, 32);
     let vertex = r#"
 attribute vec3 a_position;
@@ -261,9 +238,9 @@ void main() {
         .get_uniform_location(program, "u_mvp")
         .expect("u_mvp location");
     let identity: [f32; 16] = [
-        1.0, 0.0, 0.0, 0.0, //
-        0.0, 1.0, 0.0, 0.0, //
-        0.0, 0.0, 1.0, 0.0, //
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
         0.0, 0.0, 0.0, 1.0,
     ];
     context.uniform_matrix4fv(mvp_loc, &identity);
@@ -286,12 +263,6 @@ void main() {
     assert_eq!(&corner[0..4], &[255, 0, 0, 255]);
     assert_eq!(context.get_error(), WebGlError::NoError);
 }
-
-// =====================================================================
-// stage-interface varyings: arbitrary kinds flow from the vertex
-// shader through to the fragment shader via webgl-essl's
-// outputs/inputs.
-// =====================================================================
 
 #[test]
 fn varying_vec3_passes_uniform_color_through_to_fragment() {
@@ -326,7 +297,6 @@ void main() {
     let color_location = context.get_attrib_location(program, "a_color") as u32;
     let vertices = context.create_buffer();
     context.bind_buffer(BufferTarget::ArrayBuffer, Some(vertices));
-    // Three vertices, each (vec2 pos, vec3 cyan) — stride 20 bytes.
     context.buffer_data_f32(
         BufferTarget::ArrayBuffer,
         &[
@@ -378,7 +348,6 @@ void main() {
     let intensity_location = context.get_attrib_location(program, "a_intensity") as u32;
     let vertices = context.create_buffer();
     context.bind_buffer(BufferTarget::ArrayBuffer, Some(vertices));
-    // Per-vertex (vec2 pos, float 1.0). Stride 12, intensity at offset 8.
     context.buffer_data_f32(
         BufferTarget::ArrayBuffer,
         &[-0.8, -0.8, 1.0, 0.8, -0.8, 1.0, 0.0, 0.8, 1.0],
@@ -397,12 +366,6 @@ void main() {
 
 #[test]
 fn lit_triangle_uses_varying_normal_and_uniform_light() {
-    // Per-vertex normal + uniform light direction, dotted in
-    // the fragment shader. With all three normals pointing
-    // along +Z and the light along +Z, the surface gets full
-    // intensity; redirecting the light to +X turns it black.
-    // This pins both the varying-vec3 path and the use of a
-    // uniform-driven fragment computation.
     let vertex_source = r#"
 attribute vec2 a_position;
 attribute vec3 a_normal;
@@ -421,7 +384,6 @@ void main() {
     gl_FragColor = vec4(vec3(intensity), 1.0);
 }
 "#;
-    // Case A: light along +Z, all normals +Z → bright center.
     {
         let mut context = make_context(32, 32);
         context.clear(wgpu::Color {
@@ -442,7 +404,6 @@ void main() {
         context.uniform3f(light, 0.0, 0.0, 1.0);
         let vertices = context.create_buffer();
         context.bind_buffer(BufferTarget::ArrayBuffer, Some(vertices));
-        // Stride 20 bytes: vec2 pos + vec3 normal each row.
         context.buffer_data_f32(
             BufferTarget::ArrayBuffer,
             &[
@@ -461,8 +422,6 @@ void main() {
         assert_eq!(context.get_error(), WebGlError::NoError);
     }
 
-    // Case B: light along +X, all normals +Z → dot is 0,
-    // intensity clamps to 0 → black center.
     {
         let mut context = make_context(32, 32);
         context.clear(wgpu::Color {
@@ -502,22 +461,8 @@ void main() {
     }
 }
 
-// =====================================================================
-// depth test: occlusion via the lazily-allocated depth attachment.
-// =====================================================================
-
 #[test]
 fn depth_test_occludes_back_triangle_drawn_before_front() {
-    // Two triangles cover the same screen-space region. Drawn
-    // in order (front first, back second), without depth test
-    // the second write would win and the center pixel would be
-    // green. With depth test enabled and DepthFunc::Less, the
-    // back triangle fails (0.8 < 0.0 is false), so the front
-    // (red) color survives.
-    //
-    // Vertex shader threads gl_Position.z through, so each
-    // draw can pin its own clip-space depth. wgpu's NDC depth
-    // range is [0, 1]; we clear depth to 1.0 to start.
     let vertex = r#"
 attribute vec3 a_position;
 void main() {
@@ -553,7 +498,6 @@ void main() { gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }
 
     let front_vertices = context.create_buffer();
     let back_vertices = context.create_buffer();
-    // Same x/y; z=0.0 (front) vs z=0.8 (back).
     context.bind_buffer(BufferTarget::ArrayBuffer, Some(front_vertices));
     context.buffer_data_f32(
         BufferTarget::ArrayBuffer,
@@ -567,14 +511,12 @@ void main() { gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }
         BufferUsage::StaticDraw,
     );
 
-    // Front (red) draws first.
     context.use_program(Some(red));
     context.bind_buffer(BufferTarget::ArrayBuffer, Some(front_vertices));
     context.enable_vertex_attrib_array(0);
     context.vertex_attrib_pointer_f32(0, 3, false, 0, 0);
     context.draw_arrays(PrimitiveMode::Triangles, 0, 3);
 
-    // Back (green) draws second — must lose the depth test.
     context.use_program(Some(green));
     context.bind_buffer(BufferTarget::ArrayBuffer, Some(back_vertices));
     context.enable_vertex_attrib_array(0);
@@ -588,10 +530,6 @@ void main() { gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }
 
 #[test]
 fn depth_test_disabled_lets_last_drawn_overwrite() {
-    // Sanity-check counterpart: with depth test off, the same
-    // draw order ends with the second (green) write winning,
-    // proving the depth test is what made the first variant
-    // survive.
     let vertex = r#"
 attribute vec3 a_position;
 void main() {
@@ -655,18 +593,11 @@ void main() { gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }
 
 #[test]
 fn enabling_depth_test_on_depthless_canvas_records_invalid_operation() {
-    // The default canvas isn't built with `depth = true`, so
-    // there's no depth attachment for the pipeline to render
-    // into. Asking for depth test under those conditions must
-    // surface as `InvalidOperation` — silently no-op'ing here
-    // would mean a user thinking depth was on while their
-    // overlapping geometry still flickered last-write-wins.
     let mut context = make_context(8, 8);
     assert_eq!(context.get_error(), WebGlError::NoError);
     context.set_depth_test_enabled(true);
     assert_eq!(context.get_error(), WebGlError::InvalidOperation);
 
-    // Same call on a canvas built with depth = true succeeds.
     let mut depth_context = make_context_with_depth(8, 8);
     depth_context.set_depth_test_enabled(true);
     assert_eq!(depth_context.get_error(), WebGlError::NoError);
@@ -676,9 +607,6 @@ fn enabling_depth_test_on_depthless_canvas_records_invalid_operation() {
 
 #[test]
 fn clear_depth_buffer_on_depthless_canvas_records_invalid_operation() {
-    // Symmetric guardrail: even without enabling depth test,
-    // attempting to clear a depth attachment that doesn't
-    // exist must error rather than silently no-op.
     let mut context = make_context(8, 8);
     context.set_clear_depth(0.5);
     assert_eq!(context.get_error(), WebGlError::NoError);
@@ -686,19 +614,8 @@ fn clear_depth_buffer_on_depthless_canvas_records_invalid_operation() {
     assert_eq!(context.get_error(), WebGlError::InvalidOperation);
 }
 
-// =====================================================================
-// multi-sampler: two sampler2D uniforms in one fragment shader
-// bind their image+sampler pairs into the single @group(0) BGL.
-// =====================================================================
-
 #[test]
 fn two_samplers_combine_into_one_fragment() {
-    // Red texture at texture unit 0, green texture at unit 1.
-    // Fragment shader sums them: (1,0,0,1) + (0,1,0,1) clamps to
-    // (1,1,0,2) -> writes (1,1,0,1) into Rgba8Unorm (alpha
-    // saturates at 1.0). Center pixel reads as yellow only if
-    // BOTH samplers are actually being sampled — proves the new
-    // multi-sampler entries are wired into the bind group.
     let vertex = r#"
 attribute vec2 a_position;
 attribute vec2 a_uv;
@@ -770,29 +687,15 @@ void main() {
 
     context.draw_arrays(PrimitiveMode::Triangles, 0, 3);
 
-    // Inside the triangle: red + green = yellow.
     let center = context.read_pixels(16, 16, 1, 1).expect("center");
     assert_eq!(&center[0..4], &[255, 255, 0, 255]);
-    // Outside (corner): cleared blue.
     let corner = context.read_pixels(0, 0, 1, 1).expect("corner");
     assert_eq!(&corner[0..4], &[0, 0, 255, 255]);
     assert_eq!(context.get_error(), WebGlError::NoError);
 }
 
-// =====================================================================
-// samplerCube: per-face uploads through bind_texture_cube +
-// tex_image_2d_cube_face, sampled in the fragment via textureCube.
-// =====================================================================
-
 #[test]
 fn sampler_cube_samples_positive_z_face() {
-    // Each face is 1x1 with a distinct color:
-    //   +X red, -X yellow, +Y magenta, -Y cyan, +Z green, -Z white
-    // The varying carries a constant direction (0, 0, 1) which
-    // textureCube samples from the +Z face. A center pixel of
-    // green proves both that the cube view dimension is wired
-    // through to the BGL and that webgl-essl's textureCube
-    // lowering goes end-to-end.
     let vertex = r#"
 attribute vec2 a_position;
 varying vec3 v_dir;
@@ -855,10 +758,6 @@ void main() {
 
 #[test]
 fn sampler_cube_binding_2d_texture_records_invalid_operation() {
-    // The texture-kind cross-check at draw time catches the
-    // wrong-slot bind: a 2D texture lookup-by-cube-sampler must
-    // surface as InvalidOperation rather than panicking inside
-    // wgpu when the view dimension doesn't match the BGL entry.
     let vertex = r#"
 attribute vec2 a_position;
 varying vec3 v_dir;
@@ -885,10 +784,6 @@ void main() {
         .expect("u_env");
     context.uniform1i(env_loc, 0);
 
-    // Bind a 2D texture into unit 0's CUBE slot — the bind is
-    // *allowed* (it just records the id), but the draw-time
-    // resolution rejects it because the texture's kind is 2D
-    // while the sampler expects Cube.
     let bad = context.create_texture();
     context.active_texture(0);
     context.bind_texture_2d(Some(bad));
@@ -909,16 +804,8 @@ void main() {
     assert_eq!(context.get_error(), WebGlError::InvalidOperation);
 }
 
-// =====================================================================
-// colorMask: per-channel write enable for both clear and draw.
-// =====================================================================
-
 #[test]
 fn color_mask_alpha_only_clear_preserves_rgb() {
-    // The Khronos gl-clear case: clear to transparent black, then with
-    // colorMask(false,false,false,true) clear to white — only alpha is
-    // written, RGB stays 0. wgpu's LoadOp::Clear ignores masks, so this
-    // exercises the full-viewport masked-clear emulation.
     let mut context = make_context(16, 16);
     context.clear(wgpu::Color {
         r: 0.0,
@@ -940,8 +827,6 @@ fn color_mask_alpha_only_clear_preserves_rgb() {
 
 #[test]
 fn color_mask_single_channel_clear_preserves_others() {
-    // Start red, then green-only masked clear to white -> the G channel
-    // becomes 255 while R/B/A are preserved from the red background.
     let mut context = make_context(16, 16);
     context.clear(wgpu::Color {
         r: 1.0,
@@ -957,15 +842,12 @@ fn color_mask_single_channel_clear_preserves_others() {
         a: 1.0,
     });
     let px = context.read_pixels(8, 8, 1, 1).expect("read");
-    // R preserved 255, G set 255, B preserved 0, A preserved 255 -> yellow.
     assert_eq!(&px[0..4], &[255, 255, 0, 255]);
     assert_eq!(context.get_error(), WebGlError::NoError);
 }
 
 #[test]
 fn color_mask_restores_to_full_clear_after_reset() {
-    // After a masked clear, resetting the mask to all-true takes the fast
-    // LoadOp::Clear path again and writes every channel.
     let mut context = make_context(16, 16);
     context.set_color_mask(false, false, false, true);
     context.clear(wgpu::Color {
@@ -988,8 +870,6 @@ fn color_mask_restores_to_full_clear_after_reset() {
 
 #[test]
 fn color_mask_draw_writes_only_enabled_channels() {
-    // Background blue, then a full-viewport white triangle drawn with
-    // colorMask(true,false,false,true): R and A written, G/B preserved.
     let mut context = make_context(16, 16);
     context.clear(wgpu::Color {
         r: 0.0,
@@ -1019,7 +899,6 @@ void main() { gl_FragColor = u_color; }
 
     let vertices = context.create_buffer();
     context.bind_buffer(BufferTarget::ArrayBuffer, Some(vertices));
-    // Oversized covering triangle.
     context.buffer_data_f32(
         BufferTarget::ArrayBuffer,
         &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0],
@@ -1030,7 +909,6 @@ void main() { gl_FragColor = u_color; }
     context.draw_arrays(PrimitiveMode::Triangles, 0, 3);
 
     let px = context.read_pixels(8, 8, 1, 1).expect("read");
-    // R written 255, G preserved 0, B preserved 255, A written 255 -> magenta.
     assert_eq!(&px[0..4], &[255, 0, 255, 255]);
     assert_eq!(context.get_error(), WebGlError::NoError);
 }
@@ -1059,20 +937,17 @@ void main() {
         .get_uniform_location(program, "u_color")
         .expect("u_color location");
 
-    // The uniform is vec3; calling uniformMatrix4fv on it must
-    // record InvalidOperation (the kind tag doesn't match).
     context.uniform_matrix4fv(
         location,
         &[
-            1.0, 0.0, 0.0, 0.0, //
-            0.0, 1.0, 0.0, 0.0, //
-            0.0, 0.0, 1.0, 0.0, //
+            1.0, 0.0, 0.0, 0.0,
+            0.0, 1.0, 0.0, 0.0,
+            0.0, 0.0, 1.0, 0.0,
             0.0, 0.0, 0.0, 1.0,
         ],
     );
     assert_eq!(context.get_error(), WebGlError::InvalidOperation);
 
-    // The right setter passes.
     context.uniform3f(location, 0.5, 0.25, 0.75);
     assert_eq!(context.get_error(), WebGlError::NoError);
 }
@@ -1095,9 +970,6 @@ void main() {
     let alpha = context
         .get_uniform_location(program, "u_alpha")
         .expect("u_alpha location");
-    // There is no mat2 setter on this WebGL surface. Its zero-initialized
-    // matrix keeps the first two output channels at zero; the scalar upload
-    // must still reach the byte offset the emitted WGSL reads.
     context.uniform1f(alpha, 0.625);
 
     let vertices = context.create_buffer();
@@ -1143,9 +1015,9 @@ void main() {
     context.uniform_matrix3fv(
         transform,
         &[
-            1.0, 0.0, 0.0, // column 0
-            0.0, 1.0, 0.0, // column 1
-            0.0, 0.0, 1.0, // column 2
+            1.0, 0.0, 0.0,
+            0.0, 1.0, 0.0,
+            0.0, 0.0, 1.0,
         ],
     );
 

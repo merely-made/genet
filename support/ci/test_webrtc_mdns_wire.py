@@ -1,4 +1,3 @@
-"""Coverage for the mDNS packet reducer used by the optional Windows trace."""
 import struct
 import unittest
 

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::{collections::HashMap, sync::Arc};
 
 use genet_livery::{
@@ -431,12 +425,6 @@ fn negative_delay_keyframe_rotate_reaches_the_paint_transform() {
     );
 }
 
-/// `animation-play-state: paused` must freeze the sampled progress at the
-/// clock value in effect when the animation was scheduled, even once the
-/// document clock is later pumped forward — this is what lets a WPT
-/// reftest's negative-delay + paused convention capture a deterministic
-/// mid-progress frame regardless of when (or whether) the harness advances
-/// its virtual clock.
 #[test]
 fn paused_keyframe_rotate_freezes_progress_across_a_later_pump() {
     let document = StaticDocument::parse(r#"<html><body><div class="box"></div></body></html>"#);
@@ -463,8 +451,6 @@ fn paused_keyframe_rotate_freezes_progress_across_a_later_pump() {
         })
         .expect("paused animation still opens a coordinate space at its frozen progress");
 
-    // Advance the document clock well past the animation's duration. A
-    // paused animation must not move.
     retained.pump(10_000.0);
     let second = retained.frame(320, 240).expect("frame after pump");
     let second_transform = second
@@ -480,8 +466,6 @@ fn paused_keyframe_rotate_freezes_progress_across_a_later_pump() {
         first_transform, second_transform,
         "a paused keyframe animation must not advance when the document clock is pumped"
     );
-    // And the frozen value should be the mid-progress rotation (45deg), not
-    // the start (0deg) or end (90deg) of the keyframe range.
     assert!(
         (first_transform.m11 - std::f32::consts::FRAC_1_SQRT_2).abs() < 0.01,
         "expected the -500ms delay to freeze at 50% progress (45deg), got {first_transform:?}"
@@ -512,17 +496,12 @@ fn zero_delay_running_keyframe_rotate_applies_at_progress_zero() {
             _ => None,
         })
         .expect("a from/to-constant `rotate` keyframe still applies at progress 0");
-    // cos(44deg) ~= 0.719.
     assert!(
         (transform.m11 - 44.0_f32.to_radians().cos()).abs() < 0.01,
         "expected the constant 44deg rotate keyframe value at progress 0, got {transform:?}"
     );
 }
 
-/// The opacity counterpart to `paused_keyframe_rotate_freezes_progress_across_a_later_pump`:
-/// a paused, negative-delay `opacity` keyframe animation must sample its
-/// mid-progress value and hold it across a later clock pump, matching the
-/// WPT reftest convention `scale-interpolation` and its siblings rely on.
 #[test]
 fn paused_keyframe_opacity_freezes_progress_across_a_later_pump() {
     let document = StaticDocument::parse(r#"<html><body><div class="box"></div></body></html>"#);
@@ -1131,8 +1110,6 @@ fn inline_replaced_image_uses_the_shaped_line_fragment() {
         "data:image/png;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(png)
     );
-    // Standards mode: in quirks mode a line holding only the image shrinks to
-    // it, so `vertical-align` cannot move it (the line height quirk).
     let html = format!(
         r#"<!DOCTYPE html><html><body><div class="label"><img src="{data_uri}" class="image"></div></body></html>"#
     );
@@ -2154,9 +2131,6 @@ fn shared_inline_group_height_contains_its_painted_lines() {
         ]),
         Device::screen(320.0, 240.0),
     );
-    // A font whose content area exceeds the 20px line height legitimately
-    // paints past its line box, so the fixture pins a font (Ahem: content area
-    // exactly one em) instead of taking the platform's default sans/serif.
     let ahem = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
     document
         .replace_generic_font_resources(
@@ -2449,8 +2423,6 @@ fn vertical_inline_edges_paint_outside_the_line_box() {
         .expect("text node");
     let [_, content_top, _, content_height] =
         document.fragment_rect(text).expect("text content fragment");
-    // Top padding4 + border2, bottom padding6 + border2 attach to the
-    // font content area, independently of the explicit 20px line height.
     assert_eq!(decoration.min.y, content_top - 6.0);
     assert_eq!(decoration.max.y, content_top + content_height + 8.0);
     assert!(
@@ -2532,11 +2504,6 @@ fn wrapped_inline_spans_paint_one_fragment_per_line() {
     );
 }
 
-/// A wrapped inline's background on a continuation line paints before the
-/// text it backs. Decorations that begin on a later line paint at their
-/// source-order walk (so their borders can bleed over the preceding line), but
-/// the paragraph's text stream used to drain at the first text node, so those
-/// backgrounds covered their own line's text.
 #[test]
 fn wrapped_inline_text_paints_over_its_background_on_every_line() {
     let list = render(
@@ -2610,15 +2577,6 @@ fn inline_blocks_occupy_atomic_space_in_the_text_line() {
     assert!(with_badge - without_badge > 29.0);
 }
 
-/// K4d6: a table row's background reaches the paint list.
-///
-/// Buckram emits the whole structural
-/// K4e4: a table's background paints on the grid, not on the wrapper.
-///
-/// CSS 2.1 section 17.4 leaves `background` on the table grid box, and the
-/// wrapper contains the captions, so painting the element's background on the
-/// wrapper would wrongly cover the caption. The caption here is 30px tall
-/// above a 40px grid: the table's red must start below it and be grid-sized.
 #[test]
 fn a_tables_background_paints_on_the_grid_and_spares_the_caption() {
     let list = render(
@@ -2651,11 +2609,6 @@ fn a_tables_background_paints_on_the_grid_and_spares_the_caption() {
     );
 }
 
-/// K4e4: `opacity` belongs to the wrapper, so its layer wraps the caption.
-///
-/// CSS Tables 3 section 3.6.1 moves `opacity` onto the table wrapper box.
-/// Observable as ordering: the caption's background must paint between the
-/// PushLayer and PopLayer the table's opacity opens and closes.
 #[test]
 fn a_tables_opacity_layer_wraps_its_caption() {
     let list = render(
@@ -2693,7 +2646,6 @@ fn a_tables_opacity_layer_wraps_its_caption() {
     );
 }
 
-/// subtree from its track model, so each one has a rectangle to paint into.
 #[test]
 fn table_row_and_group_backgrounds_paint() {
     let list = render(
@@ -2724,7 +2676,6 @@ fn table_row_and_group_backgrounds_paint() {
         .find(|rect| rect.color == ColorF::new(0.0, 0.0, 1.0, 1.0))
         .expect("the second row's background must paint");
 
-    // Each row paints exactly its own track, across the whole grid.
     let (red, blue) = (red.placement.bounds, blue.placement.bounds);
     assert!((red.max.y - red.min.y - 40.0).abs() < 0.5, "{red:?}");
     assert!((blue.max.y - blue.min.y - 60.0).abs() < 0.5, "{blue:?}");
@@ -2735,8 +2686,6 @@ fn table_row_and_group_backgrounds_paint() {
     );
 }
 
-/// B5: the separated model paints each structural background layer before
-/// cells, and cells retain DOM order even when their spans change placement.
 #[test]
 fn separated_table_backgrounds_follow_table_phase_and_cell_dom_order() {
     let list = render(
@@ -2794,8 +2743,6 @@ fn separated_table_backgrounds_follow_table_phase_and_cell_dom_order() {
     );
 }
 
-/// B5: `empty-cells: hide` consults the cell's content, not its nonzero track
-/// rectangle. The whitespace-only cell loses both its background and border.
 #[test]
 fn empty_cells_hide_suppresses_an_actual_blank_cells_ink() {
     let html = "<table><tbody><tr><td id=empty></td><td>content</td></tr></tbody></table>";
@@ -2825,9 +2772,6 @@ fn empty_cells_hide_suppresses_an_actual_blank_cells_ink() {
     assert_eq!(borders(&shown), borders(&hidden) + 1);
 }
 
-/// B5: border spacing is already part of Buckram's track geometry. The table
-/// layer fills the gaps, while the two cell fragments remain one 10px interval
-/// apart rather than receiving spacing a second time.
 #[test]
 fn separated_table_background_fills_single_sized_border_spacing_gaps() {
     let list = render(
@@ -2866,9 +2810,6 @@ fn separated_table_background_fills_single_sized_border_spacing_gaps() {
     );
 }
 
-/// B5: a cell crossing a collapsed column keeps its content inside the
-/// accepted post-collapse cell edge, then lets the column disappear from the
-/// table's used width.
 #[test]
 fn a_cell_spanning_a_collapsed_column_gets_an_exact_content_clip() {
     let list = render(
@@ -2909,9 +2850,6 @@ fn a_cell_spanning_a_collapsed_column_gets_an_exact_content_clip() {
     );
 }
 
-/// B5: the table grid owns its shadow, while `overflow` clips at the wrapper
-/// that also contains a caption. This keeps the two CSS Tables 3 boxes from
-/// being silently conflated by the paint path.
 #[test]
 fn table_shadow_uses_the_grid_while_overflow_clips_the_wrapper() {
     let list = render(
@@ -2968,8 +2906,6 @@ fn table_shadow_uses_the_grid_while_overflow_clips_the_wrapper() {
     );
 }
 
-/// B5: inline-table atoms retain the same structural paint fragments after
-/// their local layout tree is merged into the page fragment tree.
 #[test]
 fn inline_table_atoms_keep_their_structural_background_layers() {
     let list = render(
@@ -2993,9 +2929,6 @@ fn inline_table_atoms_keep_their_structural_background_layers() {
     assert!(table < row && row < cell, "{table} {row} {cell}");
 }
 
-/// E0.2: page zoom lays the document out at the shrunk CSS viewport and scales
-/// the emitted frame back up, so the paint list keeps the host's own pixel size
-/// and every primitive rides one root scale.
 #[test]
 fn page_zoom_scales_an_emitted_frame_into_the_presentation_viewport() {
     let list = render(

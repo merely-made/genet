@@ -1,7 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -40,7 +36,6 @@ fn init(ty: &str, bubbles: bool) -> EventInit {
 
 type Hook = Box<dyn FnMut(u64, &Invocation<'_>) -> InvokeResult>;
 
-/// Records `(token, current, target, phase)` and lets a test react per token.
 struct Rec {
     log: Vec<(u64, TargetKey, Option<TargetKey>, Phase)>,
     hook: Hook,
@@ -112,13 +107,11 @@ fn capture_target_bubble_order_with_window() {
     }
     let mut rec = Rec::new();
     run(&reg, &t.dom, i, Some(9), &init("x", true), &mut rec);
-    // Capture root-down, target capture then bubble listeners, bubble upward.
     assert_eq!(rec.tokens(), vec![1, 4, 7, 6, 5, 3, 2]);
     let phases: Vec<_> = rec.log.iter().map(|e| e.3).collect();
     assert_eq!(phases[2], Phase::AtTarget);
     assert_eq!(phases[3], Phase::AtTarget);
     assert_eq!(phases[4], Phase::Bubbling);
-    // Window listeners see the last non-null target, the span.
     assert_eq!(rec.log[0].2, Some(i));
 }
 
@@ -188,7 +181,6 @@ fn once_removes_before_call_and_removal_skips_pending() {
     reg.borrow_mut().add(i, spec(2, "x", false));
     reg.borrow_mut().add(i, spec(3, "x", false));
     let mut rec = Rec::new();
-    // Listener 2 removes listener 3 while the dispatch is in flight.
     rec.hook = Box::new({
         let reg = reg.clone();
         move |token, _| {

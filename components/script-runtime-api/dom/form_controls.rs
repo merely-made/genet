@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! HTML live control state. Native entry points resolve genuine node owners;
-//! script properties are projections, never the authority for current values.
 use super::*;
 
 use layout_dom_api::SelectionDirection;
@@ -284,7 +279,6 @@ impl<E: ScriptEngine> NativeFn<E> for ResetFormControl {
     }
 }
 
-/// One live flag, read from the same native view used by CSS selectors.
 pub(crate) struct FormControlValidityGet;
 impl<E: ScriptEngine> NativeFn<E> for FormControlValidityGet {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -334,9 +328,6 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlValidityGet {
     }
 }
 
-/// Bootstrap-private sink for native `reportValidity()` feedback. It is
-/// captured and deleted before authored script runs; only uncanceled trusted
-/// invalid dispatches reach it.
 pub(crate) struct QueueValidationReport;
 impl<E: ScriptEngine> NativeFn<E> for QueueValidationReport {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -346,8 +337,6 @@ impl<E: ScriptEngine> NativeFn<E> for QueueValidationReport {
         };
         let message_value = cx.arg(1);
         let message = cx.value_to_string(&message_value)?;
-        // Allocate ordering before borrowing the owner host's queue. The agent
-        // and host are distinct RefCells, but never hold both borrows at once.
         let agent = { node.host().borrow().agent.upgrade() };
         let sequence = agent.map_or(0, |agent| {
             let mut agent = agent.borrow_mut();
@@ -384,8 +373,6 @@ impl<E: ScriptEngine> NativeFn<E> for SetCustomValidity {
     }
 }
 
-/// Form association and option collections use native tree order and owners.
-/// The count/item protocol follows the existing DOM collection sinks.
 pub(crate) struct FormControlListCount;
 impl<E: ScriptEngine> NativeFn<E> for FormControlListCount {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {

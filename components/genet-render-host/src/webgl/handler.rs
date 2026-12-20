@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use script_runtime_api::WebGlHandler;
 use webgl_api::{Command, Reply};
 
@@ -23,8 +20,6 @@ impl Drop for NativeWebGl {
 
 impl WebGlHandler for NativeWebGl {
     fn dispatch(&mut self, command: Command) -> Reply {
-        // Lock registry before context, as in eviction. Only a command
-        // which can change membership needs both locks during execution.
         let mut registry = self.registry.lock().expect("WebGL registry lock");
         if !matches!(
             command,

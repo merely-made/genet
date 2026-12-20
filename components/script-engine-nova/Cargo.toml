@@ -1,11 +1,3 @@
-# Vano/Nova backend for script-engine-api — the primary backend on 64-bit targets.
-# Nova is pointer-width-bound (its `Value` is usize-sized), so `nova_vm` is gated
-# by pointer width rather than by native-vs-wasm. This admits wasm64 while keeping
-# every 32-bit target (including wasm32) on the Boa backend.
-#
-# This exact Vano revision is required by the scoped host-hook owner and
-# builtin-name copy proof in lib.rs. Audit those contracts before updating it.
-# Local path overrides are development-only.
 [package]
 rust-version = "1.97.1"
 name = "genet-vano"
@@ -19,7 +11,6 @@ name = "script_engine_nova"
 path = "lib.rs"
 
 [features]
-# A `WebAssembly` global backed by wasmi (Genet's WebAssembly object plan, D4).
 wasm = ["dep:genet-wasm"]
 
 [dependencies]
@@ -29,7 +20,6 @@ script-engine-api = { path = "../script-engine-api" }
 wtf8 = "0.1"
 
 [target.'cfg(all(target_pointer_width = "64", not(target_family = "wasm")))'.dependencies]
-# The Vano fork, named by git so a bare clone resolves.
 nova_vm = { version = "1", git = "https://github.com/merely-made/vano.git", branch = "main" }
 genet-wasm = { path = "../genet-wasm", optional = true }
 
@@ -37,9 +27,6 @@ genet-wasm = { path = "../genet-wasm", optional = true }
 wat = "1"
 
 [target.'cfg(all(target_pointer_width = "64", target_family = "wasm"))'.dependencies]
-# The first browser lane keeps ArrayBuffer/TypedArray but deliberately excludes
-# SharedArrayBuffer, Atomics, and Temporal. Shared JS memory is a later threaded
-# artifact; Temporal currently pulls a wasm32-only timezone provider.
 nova_vm = { version = "1", git = "https://github.com/merely-made/vano.git", branch = "main", default-features = false, features = [
     "math",
     "json",

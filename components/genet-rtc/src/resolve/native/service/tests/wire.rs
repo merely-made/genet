@@ -95,7 +95,6 @@ fn truncated_srv_uses_owned_tcp_then_resolves_the_discovered_port() {
 
 #[test]
 fn service_record_limits_and_unsupported_transports_are_bounded() {
-    // Unsupported advertised protocols count as no supported initial result.
     let dns = server();
     let resolver = resolver(
         vec![dns.local_addr().unwrap()],

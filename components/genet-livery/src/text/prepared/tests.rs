@@ -1,6 +1,5 @@
 use super::*;
 
-// Intrinsic-dependent properties must also be checked by can_share_eager_key.
 #[cfg(test)]
 fn legacy_properties(
     style: &ComputedValues,

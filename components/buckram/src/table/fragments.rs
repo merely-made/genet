@@ -1,21 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! K4d6a: the table's own fragment subtree.
-//!
-//! Every table-internal box gets a fragment with its own logical rectangle
-//! and structural parent, emitted from the accepted K4c inline result, K4d3
-//! row sizing, and K4d5 alignment. Nothing is reconstructed later from
-//! painted cells: a column's rectangle exists because a column track exists,
-//! not because something inferred it from the cells that happen to sit in it.
-//!
-//! Fragments are emitted, not committed. K4d6b hands the tree to Livery's
-//! `FragmentTree`; until then no draft can reach painted output, exactly as
-//! K4d1's draft discipline requires.
-
 use crate::{BoxId, LogicalRect};
 
 use super::{
@@ -23,7 +5,6 @@ use super::{
     TableRowLayoutError, TableRowSizing, TableTrackGroupKind,
 };
 
-/// The role a table-internal fragment plays in the table model.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableFragmentRole {
     Grid,
@@ -34,29 +15,18 @@ pub enum TableFragmentRole {
     Cell,
 }
 
-/// One emitted table-internal fragment.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableFragment {
-    /// The CSS box this fragment belongs to. `None` for a track created
-    /// implicitly by placement, which has no box and therefore no identity to
-    /// borrow from a neighbour.
     pub box_id: Option<BoxId>,
     pub role: TableFragmentRole,
-    /// The fragment's border-box rectangle in the table's logical axes,
-    /// relative to the grid's block-start inline-start corner.
     pub rect: LogicalRect,
-    /// This fragment's own rectangle unioned with everything it contains.
     pub overflow: LogicalRect,
-    /// Structural parent within the same vector. Parents always precede
-    /// their children, so a consumer can commit in order.
     pub parent: Option<usize>,
 }
 
-/// The table's complete fragment subtree, in tree order with the grid first.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableFragments {
     fragments: Vec<TableFragment>,
-    /// Index of each K4b cell's fragment, in K4b cell order.
     cell_fragments: Vec<usize>,
 }
 
@@ -69,7 +39,6 @@ impl TableFragments {
         self.fragments.first()
     }
 
-    /// The fragment emitted for one K4b cell, by cell index.
     pub fn cell(&self, index: usize) -> Option<&TableFragment> {
         self.cell_fragments
             .get(index)
@@ -84,30 +53,18 @@ impl TableFragments {
         self.fragments.is_empty()
     }
 
-    /// Rekey every sourced table fragment after its owning CSS box tree has
-    /// reconciled retained identities. Implicit tracks retain `None` because
-    /// they deliberately have no generated-box owner.
     pub fn remap_box_ids(&mut self, mut id_of: impl FnMut(BoxId) -> BoxId) {
         for fragment in &mut self.fragments {
             fragment.box_id = fragment.box_id.map(&mut id_of);
         }
     }
 
-    /// Every fragment with the given role, in tree order.
     pub fn with_role(&self, role: TableFragmentRole) -> impl Iterator<Item = &TableFragment> {
         self.fragments
             .iter()
             .filter(move |fragment| fragment.role == role)
     }
 
-    /// Apply each table part's relative-position offset to its whole emitted
-    /// subtree. Returns the cumulative offset for every sourced fragment so
-    /// the embedding layout tree can move its corresponding cell contents.
-    ///
-    /// Relative positioning changes painted geometry but never table sizing.
-    /// The table pipeline therefore emits its unshifted track geometry first;
-    /// this late pass retains that geometry while moving the affected part and
-    /// all of its structural descendants together.
     pub fn apply_relative_offsets(
         &mut self,
         mut offset_of: impl FnMut(BoxId) -> (f32, f32),
@@ -134,9 +91,6 @@ impl TableFragments {
             fragment.overflow.block_start += offset.1;
         }
 
-        // Relative descendants may now spill outside their former ancestors.
-        // Rebuild the overflow unions from the translated rectangles, while
-        // retaining pre-existing cell and border overflow.
         for index in (1..self.fragments.len()).rev() {
             let (overflow, parent) = (self.fragments[index].overflow, self.fragments[index].parent);
             if let Some(parent) = parent {
@@ -166,10 +120,6 @@ fn union(one: LogicalRect, other: LogicalRect) -> LogicalRect {
     }
 }
 
-/// Emit the table's fragment subtree.
-///
-/// `cell_outputs` supply each cell's own overflow, which unions upward into
-/// the cell, its row, that row's group, and the grid.
 pub fn emit_table_fragments(
     input: &TableBlockSizingInput<'_>,
     sizing: &TableRowSizing,
@@ -216,8 +166,6 @@ pub fn emit_table_fragments(
         parent: None,
     }];
 
-    // Row groups, then their rows. A row outside every group hangs directly
-    // from the grid, which is what an anonymous row-group-free table needs.
     let mut row_parents = vec![0usize; grid.rows.len()];
     for group in &grid.row_groups {
         let end = (group.start + group.span).min(grid.rows.len());
@@ -236,8 +184,6 @@ pub fn emit_table_fragments(
         fragments.push(TableFragment {
             box_id: Some(group.source),
             role: TableFragmentRole::RowGroup(group.kind),
-            // A group's rectangle is the exact union of its track range,
-            // never a box reconstructed from the cells inside it.
             rect,
             overflow: rect,
             parent: Some(0),
@@ -263,8 +209,6 @@ pub fn emit_table_fragments(
         row_fragments.push(fragments.len() - 1);
     }
 
-    // Column groups and columns. Their rectangles come from the track model,
-    // so a column exists even where no cell occupies it.
     let mut inline_offsets = Vec::with_capacity(grid.columns.len());
     let mut cursor = inline_spacing;
     for size in &input.inline.column_sizes {
@@ -311,9 +255,6 @@ pub fn emit_table_fragments(
         });
     }
 
-    // Cells, under the row they originate in. A spanning cell gets exactly
-    // one fragment covering its whole range; nothing is split here, and K6
-    // owns the fragmented case.
     let mut cell_fragments = Vec::with_capacity(grid.cells.len());
     for (index, cell) in grid.cells.iter().enumerate() {
         let placement = &alignment.cells[index];
@@ -336,8 +277,6 @@ pub fn emit_table_fragments(
         cell_fragments.push(fragments.len() - 1);
     }
 
-    // Union every fragment's overflow into its structural ancestors. Children
-    // always follow their parents, so one reverse sweep suffices.
     for index in (1..fragments.len()).rev() {
         let (overflow, parent) = (fragments[index].overflow, fragments[index].parent);
         if let Some(parent) = parent {
@@ -384,7 +323,6 @@ mod tests {
         )
     }
 
-    /// A two-row table in one row group, with a colgroup over both columns.
     fn grid() -> TableGrid {
         let row = |id: u8, cells: Vec<BoxTreeInput<u8>>| {
             BoxTreeInput::new(
@@ -515,7 +453,6 @@ mod tests {
         let grid = grid();
         let (fragments, sizing) = emit(&grid, vec![LogicalRect::default(); grid.cells.len()]);
 
-        // Grid first, parents always before their children.
         assert_eq!(
             fragments.grid().expect("grid").role,
             TableFragmentRole::Grid
@@ -526,8 +463,6 @@ mod tests {
             }
         }
 
-        // One fragment per table box: grid, row group, two rows, column
-        // group, two columns, three cells.
         assert_eq!(fragments.len(), 1 + 1 + 2 + 1 + 2 + 3);
         assert_eq!(fragments.with_role(TableFragmentRole::Row).count(), 2);
         assert_eq!(fragments.with_role(TableFragmentRole::Column).count(), 2);
@@ -539,7 +474,6 @@ mod tests {
             1
         );
 
-        // A row group's rectangle is the exact union of its track range.
         let group = fragments
             .with_role(TableFragmentRole::RowGroup(TableTrackGroupKind::Body))
             .next()
@@ -547,13 +481,11 @@ mod tests {
         let expected = sizing.row_offsets[1] + sizing.row_sizes[1] - sizing.row_offsets[0];
         assert!((group.rect.block_size - expected).abs() < 0.05, "{group:?}");
 
-        // A column group spans both columns exactly.
         let column_group = fragments
             .with_role(TableFragmentRole::ColumnGroup)
             .next()
             .expect("column group");
         assert!((column_group.rect.inline_size - 100.0).abs() < 0.05);
-        // Columns come from the track model, not from the cells in them.
         let columns = fragments
             .with_role(TableFragmentRole::Column)
             .map(|fragment| fragment.rect.inline_size)
@@ -561,8 +493,6 @@ mod tests {
         assert_eq!(columns, vec![60.0, 40.0]);
     }
 
-    /// Row 1 holds a single cell, so column 1 has no cell in it at all. Its
-    /// fragment still exists with the track's own rectangle.
     #[test]
     fn a_column_without_cells_still_has_its_own_rectangle() {
         let grid = grid();
@@ -571,19 +501,15 @@ mod tests {
             .with_role(TableFragmentRole::Column)
             .collect::<Vec<_>>();
         assert_eq!(columns.len(), 2);
-        // Both columns run the full grid block size, whatever occupies them.
         for column in columns {
             assert!((column.rect.block_size - sizing.used_table_block_size).abs() < 0.05);
         }
     }
 
-    /// A cell's overflow unions into its row, that row's group, and the grid,
-    /// without any of them losing their own rectangle.
     #[test]
     fn overflow_unions_upward_through_the_structural_parents() {
         let grid = grid();
         let mut overflows = vec![LogicalRect::default(); grid.cells.len()];
-        // The first cell overflows well past the grid's block end.
         overflows[0] = LogicalRect {
             inline_start: 0.0,
             block_start: 0.0,
@@ -597,7 +523,6 @@ mod tests {
             grid_fragment.overflow.block_size >= 500.0,
             "{grid_fragment:?}"
         );
-        // The grid's own rectangle is untouched by the overflow union.
         assert!((grid_fragment.rect.block_size - sizing.used_table_block_size).abs() < 0.05);
 
         let row = fragments
@@ -608,7 +533,6 @@ mod tests {
         assert!((row.rect.block_size - sizing.row_sizes[0]).abs() < 0.05);
     }
 
-    /// A spanning cell gets exactly one fragment covering its whole range.
     #[test]
     fn a_spanning_cell_gets_one_unfragmented_rectangle() {
         let row = |id: u8, cells: Vec<BoxTreeInput<u8>>| {

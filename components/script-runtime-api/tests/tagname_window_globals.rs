@@ -1,15 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Tag-name casing per document type, and the window global's own properties.
-//!
-//! `tagName` / `nodeName` uppercase only for an HTML-namespaced element whose
-//! *current* node document is an HTML document, so adoption changes the answer;
-//! `localName` never folds; custom element names are case-sensitive. `window`
-//! and `document` are `[LegacyUnforgeable]` on a Window and `self` is
-//! `[Replaceable]`. Engine-generic bodies instantiated per backend.
-
 use genet_static_dom::StaticDocument;
 use script_engine_api::ScriptEngine;
 use script_runtime_api::Runtime;
@@ -24,8 +12,6 @@ fn console<E: ScriptEngine>(source: &str) -> Vec<String> {
     out
 }
 
-/// The HTML-document rule: HTML-namespaced names uppercase (prefix included),
-/// other namespaces never do, and `localName` always preserves case.
 fn tag_name_folds_only_html_in_html_document<E: ScriptEngine>() {
     assert_eq!(
         console::<E>(
@@ -46,8 +32,6 @@ fn tag_name_folds_only_html_in_html_document<E: ScriptEngine>() {
     );
 }
 
-/// An XML document preserves case, and importing into the HTML document folds
-/// the same node's name — the property is read per access, not stored.
 fn tag_name_follows_the_node_document<E: ScriptEngine>() {
     assert_eq!(
         console::<E>(
@@ -69,10 +53,6 @@ fn tag_name_follows_the_node_document<E: ScriptEngine>() {
     );
 }
 
-/// Custom element names are case-sensitive and must start with an ASCII
-/// lowercase letter, so `foo-BAR` and the a-with-ring name are
-/// `HTMLUnknownElement` while `foo-bar` is `HTMLElement`. `createElement` folds
-/// only ASCII, which is what keeps them distinguishable.
 fn custom_element_names_are_case_sensitive<E: ScriptEngine>() {
     assert_eq!(
         console::<E>(
@@ -97,7 +77,6 @@ fn custom_element_names_are_case_sensitive<E: ScriptEngine>() {
     );
 }
 
-/// A `foo-bar` definition must not claim a `foo-BAR` element.
 fn custom_element_definitions_do_not_fold<E: ScriptEngine>() {
     assert_eq!(
         console::<E>(
@@ -115,10 +94,6 @@ fn custom_element_definitions_do_not_fold<E: ScriptEngine>() {
     );
 }
 
-/// `window` and `document` are `[LegacyUnforgeable]`: getter, no setter,
-/// non-configurable, so neither can be deleted or redefined. This is also the
-/// engine question the plan records — a backend that refuses a non-configurable
-/// accessor on its global fails here rather than silently approximating.
 fn window_and_document_are_unforgeable<E: ScriptEngine>() {
     assert_eq!(
         console::<E>(
@@ -148,8 +123,6 @@ fn window_and_document_are_unforgeable<E: ScriptEngine>() {
     );
 }
 
-/// `self` is `[Replaceable]`: an accessor whose setter redefines it as an
-/// ordinary writable data property.
 fn self_is_replaceable_on_window<E: ScriptEngine>() {
     assert_eq!(
         console::<E>(

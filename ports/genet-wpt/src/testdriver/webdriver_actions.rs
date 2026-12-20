@@ -1,48 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The WebDriver Actions tick interpreter: spec action sequences in,
-//! per-tick [`InputEvent`]s out.
-//!
-//! This is the *one* interpreter the native-automation plan puts beneath both
-//! consumers: the classic-protocol adapter (phase 4) hands it the Actions JSON a
-//! remote client sent, and `genet-wpt`'s `test_driver_internal.action_sequence`
-//! hands it the same JSON from inside a test page. It lives beside
-//! `webdriver.rs` because its input types are the pinned `webdriver` crate's
-//! (already a dependency here) and its output is this crate's [`InputEvent`]
-//! vocabulary — the same events a host's real input path produces, delivered
-//! through the surviving `WebDriverCommandMsg::InputEvent` seam or a host's own
-//! dispatch.
-//!
-//! Interpretation is pure: no clock, no DOM. Two consequences:
-//!
-//! - **Element origins are resolved by the caller.** A `PointerOrigin::Element`
-//!   names a node only the caller can locate (via the semantic projection or a
-//!   handle registry); the interpreter takes a resolver closure and fails
-//!   loudly on an element it cannot resolve, never guessing a position.
-//! - **Time is reported, not slept.** Each tick carries its spec duration (the
-//!   max of its actions' durations); the consumer decides whether to honor it
-//!   (a headed run pacing real frames) or collapse it (a headless test).
-//!
-//! Deliberate first-cut deviations from the spec, each stated where it bites:
-//! pointer moves emit a single event at the final position rather than
-//! interpolated intermediates; key events do not maintain a modifier state
-//! (shift does not uppercase subsequent characters). Pen pointers are
-//! interpreted as mouse.
-//!
-//! **Pointer types.** `pointerType: "mouse"` (and `"pen"`) emit mouse events;
-//! `"touch"` emits touch events, because a touch pointer is a finger, not a
-//! cursor. Two consequences fall out of that and are load-bearing (WPT's
-//! `dom/events/non-cancelable-when-passive` depends on both):
-//! - A touch pointer that is **not down emits nothing on a move**. There is no
-//!   "hovering finger"; the spec's own `injectInput` idiom moves a touch pointer
-//!   to its origin *before* pressing, and that move must not fabricate a
-//!   `touchmove`. Position is still tracked, so the subsequent press lands right.
-//! - Touch events carry no button; a touch source's down/up are `Down`/`Up`
-//!   touch events keyed by the source's touch id (its input-source index, which
-//!   is stable for the transaction).
-
 use euclid::Point2D;
 use keyboard_types::{Key, KeyState, NamedKey};
 use webdriver::actions::{
@@ -56,31 +11,17 @@ use super::input_events::{
     TouchEventType, TouchId, WheelDelta, WheelEvent, WheelMode,
 };
 
-/// One tick of an actions transaction: the events every input source emitted at
-/// this index, in source order, plus the tick's spec duration.
 #[derive(Debug)]
 pub struct ActionsTick {
-    /// The tick's duration in ms — the max of its actions' durations. Reported
-    /// for the consumer to honor or collapse, never slept here.
     pub duration_ms: u64,
     pub events: Vec<InputEvent>,
 }
 
-/// Why a sequence could not be interpreted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ActionsError {
-    /// A pointer or wheel origin named an element the caller's resolver could
-    /// not locate. Carries the element reference verbatim.
     UnresolvedElementOrigin(String),
 }
 
-/// Interpret spec action sequences into per-tick input events.
-///
-/// `sequences` is the transaction's parallel input sources; per the spec, tick
-/// `i` performs item `i` of every source at once (a source with fewer items
-/// idles). `resolve_element` maps an element reference (the spec's opaque
-/// element id) to its in-view center in page (CSS-pixel) coordinates — the
-/// caller owns that lookup because only the caller has the tree.
 pub fn interpret_actions(
     sequences: &[ActionSequence],
     resolve_element: &dyn Fn(&str) -> Option<(f64, f64)>,
@@ -96,12 +37,7 @@ pub fn interpret_actions(
         .max()
         .unwrap_or(0);
 
-    // Per-pointer-source position state, keyed by sequence index: `pointer`
-    // origins are relative to where that source last moved.
     let mut positions: Vec<(f64, f64)> = vec![(0.0, 0.0); sequences.len()];
-    // Per-pointer-source pressed state, keyed the same way. Only touch reads it
-    // (a finger that is not down emits nothing on a move, and cannot lift); a
-    // mouse hovers and moves freely, so it ignores this.
     let mut down_sources: Vec<bool> = vec![false; sequences.len()];
 
     let mut ticks = Vec::with_capacity(tick_count);
@@ -169,7 +105,6 @@ pub fn interpret_actions(
                                 let was_down = down_sources[source_index];
                                 down_sources[source_index] = false;
                                 events.push(if is_touch {
-                                    // A finger that never touched down cannot lift.
                                     if !was_down {
                                         continue;
                                     }
@@ -195,12 +130,7 @@ pub fn interpret_actions(
                                     resolve_element,
                                 )?;
                                 positions[source_index] = target;
-                                // Spec allows interpolated intermediate events over
-                                // the duration; this emits the final position once.
                                 if is_touch {
-                                    // No hovering finger: a touch pointer that is not
-                                    // down emits nothing. The position is still
-                                    // tracked above, so the next press lands here.
                                     if down_sources[source_index] {
                                         events.push(InputEvent::Touch(TouchEvent::new(
                                             TouchEventType::Move,
@@ -214,9 +144,6 @@ pub fn interpret_actions(
                                     )));
                                 }
                             },
-                            // Cancel rewinds a source's effects mid-transaction; no
-                            // consumer needs it yet, and a silent partial rewind
-                            // would be worse than none.
                             PointerAction::Cancel => {},
                         },
                         None => {},
@@ -234,9 +161,6 @@ pub fn interpret_actions(
                             positions[source_index],
                             resolve_element,
                         )?;
-                        // Sign flip: the spec's positive deltaY scrolls the page
-                        // down; this crate's positive WheelDelta scrolls the view
-                        // up (revealing content above).
                         events.push(InputEvent::Wheel(WheelEvent::new(
                             WheelDelta {
                                 x: -(scroll.deltaX.unwrap_or(0) as f64),
@@ -285,11 +209,6 @@ fn resolve_origin(
     }
 }
 
-/// A WebDriver key action's value (one grapheme) to a `keyboard_types::Key`.
-/// The spec assigns Unicode private-use codepoints (`\u{E000}`…) to named keys;
-/// the common subset is mapped here, an unknown private-use codepoint becomes
-/// `Unidentified` (loud in a test, harmless in a page), and anything else is
-/// the printable character itself.
 fn key_from_webdriver(value: &str) -> Key {
     let mut chars = value.chars();
     let (Some(first), None) = (chars.next(), chars.next()) else {
@@ -333,10 +252,6 @@ mod tests {
         None
     }
 
-    /// The canonical "click this element" transaction thirtyfour and
-    /// test_driver both emit: move-to-element, down, up — three ticks, the
-    /// move landing at the element's resolved center and the press happening
-    /// where the pointer now is.
     #[test]
     fn element_click_resolves_move_down_up() {
         let sequence = ActionSequence {
@@ -387,9 +302,6 @@ mod tests {
         ));
     }
 
-    /// An element origin the caller cannot resolve is an error, not a guess:
-    /// clicking at a made-up position is exactly the coordinate-drift failure
-    /// the semantic layer exists to end.
     #[test]
     fn unresolvable_element_origin_fails_loudly() {
         let sequence = ActionSequence {
@@ -410,9 +322,6 @@ mod tests {
         ));
     }
 
-    /// Pointer-relative moves accumulate across ticks; parallel sources zip
-    /// into the same tick (the spec's lockstep model), and a pause sets the
-    /// tick's duration without emitting anything.
     #[test]
     fn relative_moves_accumulate_and_sources_zip() {
         let pointer = ActionSequence {
@@ -451,7 +360,6 @@ mod tests {
         assert_eq!(ticks.len(), 2);
         assert_eq!(ticks[0].duration_ms, 250, "the pause paces its whole tick");
         assert_eq!(ticks[0].events.len(), 1, "tick 0: the absolute move only");
-        // Tick 1: the relative move lands at 110, 45 and the key lands beside it.
         let expected = WebViewPoint::Page(Point2D::new(110.0, 45.0));
         assert!(matches!(
             ticks[1].events[..],
@@ -462,9 +370,6 @@ mod tests {
         ));
     }
 
-    /// Key values map per the spec's private-use table: named keys for the
-    /// mapped subset, `Unidentified` for an unmapped private-use codepoint,
-    /// the character itself otherwise. Up mirrors down.
     #[test]
     fn key_values_map_to_keyboard_types() {
         let seq = ActionSequence {
@@ -501,9 +406,6 @@ mod tests {
         );
     }
 
-    /// Wheel deltas flip sign crossing the vocabulary boundary: the spec's
-    /// positive deltaY scrolls the page down; this crate's positive delta
-    /// scrolls the view up.
     #[test]
     fn wheel_scroll_flips_delta_signs() {
         use webdriver::actions::WheelScrollAction;

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Shared pure HTML form encoders. Entry lists remain untouched; file bodies
-//! are immutable bytes and never pass through charset or newline conversion.
-
 use crate::{FormEntry, FormEntryValue};
 pub use encoding_rs::{Encoding, UTF_8};
 
@@ -18,15 +12,12 @@ mod phase_c_boundary_fixtures {
     use super::*;
     use crate::{FormEntryValue, FormFile};
     use std::sync::Arc;
-    // RED-only missing automatic-boundary adapter uses the existing literal
-    // primitive. This is not claimed to be an existing collision detector.
     fn boundary_adapter(entries: &[FormEntry], encoding: &'static Encoding) -> String {
         select_multipart_boundary(entries, encoding)
     }
     fn auto_adapter(entries: &[FormEntry], encoding: &'static Encoding) -> EncodedFormBody {
         encode_multipart_auto(entries, encoding).unwrap()
     }
-    // RED-only missing chunk scanner, explicitly independent of final body.
     fn chunk_boundary_adapter(chunks: &[&[u8]]) -> String {
         select_multipart_boundary_from_chunks(chunks.iter().copied())
     }
@@ -86,8 +77,6 @@ mod phase_c_boundary_fixtures {
             file("x", "a.bin", "genetboundary0", b"safe"),
         ] {
             let selected = boundary_adapter(&[entry.clone()], UTF_8);
-            // MIME is ASCII-lowercased natively: lowercase is not a collision
-            // with the case-sensitive candidate; this is a positive control.
             let expected = if matches!(&entry.value,FormEntryValue::File{file,..} if file.mime_type=="genetboundary0")
             {
                 "GenetBoundary0"
@@ -173,8 +162,6 @@ pub fn encode_text_plain(entries: &[FormEntry], encoding: &'static Encoding) -> 
     encoded(&result, encoding)
 }
 
-/// Caller supplies a generated boundary. Require a safe unquoted MIME token,
-/// independent of any randomness provider or script engine.
 pub fn encode_multipart(
     entries: &[FormEntry],
     encoding: &'static Encoding,
@@ -217,7 +204,6 @@ fn multipart_part(entry: &FormEntry, encoding: &'static Encoding) -> Vec<u8> {
         },
         FormEntryValue::File { file, .. } => {
             bytes.extend_from_slice(b"; filename=\"");
-            // Filename newlines are escaped directly, never normalized.
             escape_header(&encoded(&file.name, encoding), &mut bytes);
             bytes.extend_from_slice(b"\"\r\nContent-Type: ");
             let mime = if file.mime_type.is_empty()
@@ -304,8 +290,6 @@ fn pair_value(entry: &FormEntry) -> &str {
 }
 
 fn encoded(value: &str, encoding: &'static Encoding) -> Vec<u8> {
-    // Encoding_rs applies output encoding and decimal references for scalars
-    // unrepresentable in a legacy encoding, as required by Encoding/HTML.
     encoding.encode(value).0.into_owned()
 }
 

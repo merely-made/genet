@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use rspirv::spirv::{StorageClass, Word};
 
 use crate::ast::{Expr, TypeKind};
@@ -163,7 +159,6 @@ pub(super) fn lower_index_rhs(
             what: format!("subscript {raw_index} is out of bounds for {kind:?}"),
         })?;
 
-    // A matrix's stage I/O already has a separate variable per column.
     if let Expr::Ident { name, .. } = base {
         let variable = ctx
             .inputs
@@ -215,9 +210,6 @@ fn lower_struct_array_element(
             .map_err(build_error);
     }
 
-    // Dynamic extraction of a value array needs an address. A scratch
-    // Function variable must be declared in the entry block, even when
-    // the access itself is in a branch or loop.
     let array_pointer = ctx.b.type_pointer(None, StorageClass::Function, array_ty);
     let scratch = super::function_args::scratch_variable(ctx, array_pointer)?;
     ctx.b.store(scratch, value, None, []).map_err(build_error)?;
@@ -248,9 +240,6 @@ fn lower_dynamic_matrix_column(
     let boolean = ctx.type_bool;
     let mask = [ctx.type_bvec2, ctx.type_bvec3, ctx.type_bvec4][rows as usize - 2];
     let error = |e| LoweringError::SpirvBuild(format!("{e:?}"));
-    // SPIR-V has no dynamic matrix extract on a value. Select among its
-    // statically extracted columns, keeping the base/index evaluation once.
-    // ESSL leaves a nonconstant out-of-range read undefined.
     let mut selected = ctx
         .b
         .composite_extract(column_ty, None, value, [0])
@@ -277,8 +266,6 @@ fn lower_dynamic_matrix_column(
     Ok(selected)
 }
 
-/// Default uniforms use a physical padded/encoded array layout. An input
-/// argument receives ordinary ESSL values in the callee's logical array.
 pub(super) fn input_array_value(
     ctx: &mut Ctx,
     arg: &Expr,
@@ -356,7 +343,6 @@ fn load_uniform_value_at(
     let member_index = int_constant(ctx, member as i32);
     let mut indices = vec![member_index, value_index];
     if array.padded {
-        // The real value is the first member of the array's padded element.
         indices.push(int_constant(ctx, 0));
     }
     let base = ctx

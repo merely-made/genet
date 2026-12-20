@@ -1,15 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The native helper that hosts dedicated workers for the testharness lane.
-//!
-//! The runtime's default `WorkerPolicy::RequireCancellation` admits a worker
-//! only through a killable helper process, so every `Runtime` the lane builds
-//! gets a launcher when the helper resolves. Resolution happens in each
-//! process (the `testharness-one` children inherit the environment and share
-//! this executable's directory), so nothing is passed between them.
-
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -18,13 +6,8 @@ use script_runtime_api::{WorkerBackend, WorkerProcessLauncher};
 
 const HELPER_ENV: &str = "GENET_WORKER_HELPER";
 const HELPER_NAME: &str = "genet-worker-process";
-/// The largest outbound queue the launcher accepts. The helper exits when it
-/// overflows, and a worker running a testharness file bursts a few messages
-/// per subtest, so the default of 32 killed workers with more than a dozen.
 const MAX_QUEUED_MESSAGES: usize = 1024;
 
-/// `GENET_WORKER_HELPER` when it names an existing absolute path, else the
-/// helper beside `exe`.
 fn resolve(env: Option<PathBuf>, exe: Option<&Path>) -> Option<PathBuf> {
     if let Some(path) = env.filter(|path| path.is_absolute() && path.is_file()) {
         return Some(path);
@@ -47,8 +30,6 @@ fn helper() -> Option<&'static Path> {
         .as_deref()
 }
 
-/// One stderr line when no helper resolves; worker variants then error with
-/// the runtime's `NotSupportedError`.
 pub(crate) fn announce_if_missing() {
     if helper().is_none() {
         eprintln!(
@@ -59,8 +40,6 @@ pub(crate) fn announce_if_missing() {
     }
 }
 
-/// The launcher for engine `E`, or `None` when no helper resolves or the
-/// engine has no native worker backend.
 pub(crate) fn launcher<E: ScriptEngine>() -> Option<WorkerProcessLauncher> {
     let backend = match E::native_worker_backend()? {
         "boa" => WorkerBackend::Boa,

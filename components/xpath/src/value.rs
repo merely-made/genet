@@ -1,18 +1,12 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::borrow::ToOwned;
 use std::collections::HashSet;
 use std::mem;
 
 use crate::Node;
 
-/// The primary types of values that an XPath expression returns as a result.
 #[derive(Debug)]
 pub enum Value<N: Node> {
     Boolean(bool),
-    /// A IEEE-754 double-precision floating point number.
     Number(f64),
     String(String),
     NodeSet(NodeSet<N>),
@@ -54,15 +48,10 @@ impl<N: Node> NodeSet<N> {
         self.nodes.extend(iter);
     }
 
-    /// Whether this set is known to be sorted in tree order.
-    ///
-    /// This method is pessimistic and will never look at the elements in the set.
-    /// As such, it *may* return `false` even if the set happens to be sorted.
     pub(crate) fn is_sorted(&self) -> bool {
         self.is_sorted || self.nodes.len() < 2
     }
 
-    /// Assume that this set is sorted, without actually sorting it.
     pub(crate) fn assume_sorted(&mut self) {
         debug_assert!(
             self.nodes
@@ -76,8 +65,6 @@ impl<N: Node> NodeSet<N> {
             return;
         }
 
-        // Using sort_unstable_by here is fine because duplicates won't appear in the final
-        // result anyways.
         self.nodes.sort_unstable_by(|a, b| a.compare_tree_order(b));
     }
 
@@ -85,9 +72,6 @@ impl<N: Node> NodeSet<N> {
         self.nodes.iter()
     }
 
-    /// Return the first node in tree order that appears within this set.
-    ///
-    /// This method will not sort the set itself.
     pub(crate) fn first(&self) -> Option<N> {
         if self.is_sorted() {
             return self.nodes.first().cloned();
@@ -107,11 +91,6 @@ impl<N: Node> NodeSet<N> {
             .collect();
     }
 
-    /// Retains only the elements specified by the predicate.
-    ///
-    /// In other words, remove all elements `e` for which `f(&e)` returns `false`.
-    /// This method operates in place, visiting each element exactly once in the
-    /// original order, and preserves the order of the retained elements.
     pub(crate) fn retain<F>(&mut self, f: F)
     where
         F: FnMut(&N) -> bool,
@@ -143,18 +122,10 @@ impl<N: Node> FromIterator<N> for NodeSet<N> {
 }
 
 pub(crate) fn parse_number_from_string(string: &str) -> f64 {
-    // https://www.w3.org/TR/1999/REC-xpath-19991116/#function-number:
-    // > a string that consists of optional whitespace followed by an optional minus sign followed
-    // > by a Number followed by whitespace is converted to the IEEE 754 number that is nearest
-    // > (according to the IEEE 754 round-to-nearest rule) to the mathematical value represented
-    // > by the string; any other string is converted to NaN
 
-    // The specification does not define what "whitespace" means exactly, we choose to trim only ascii whitespace,
-    // as that seems to be what other browsers do.
     string.trim_ascii().parse().unwrap_or(f64::NAN)
 }
 
-/// Helper for `PartialEq<Value>` implementations
 fn num_vals<N: Node>(nodes: &NodeSet<N>) -> Vec<f64> {
     nodes
         .iter()
@@ -194,7 +165,6 @@ impl<N: Node> PartialEq<Value<N>> for Value<N> {
 }
 
 impl<N: Node> Value<N> {
-    /// <https://www.w3.org/TR/1999/REC-xpath-19991116/#function-boolean>
     pub fn convert_to_boolean(&self) -> bool {
         match self {
             Value::Boolean(boolean) => *boolean,
@@ -204,7 +174,6 @@ impl<N: Node> Value<N> {
         }
     }
 
-    /// <https://www.w3.org/TR/1999/REC-xpath-19991116/#function-number>
     pub fn convert_to_number(&self) -> f64 {
         match self {
             Value::Boolean(boolean) => {
@@ -220,7 +189,6 @@ impl<N: Node> Value<N> {
         }
     }
 
-    /// <https://www.w3.org/TR/1999/REC-xpath-19991116/#function-string>
     pub fn convert_to_string(&self) -> String {
         match self {
             Value::Boolean(value) => value.to_string(),
@@ -232,7 +200,6 @@ impl<N: Node> Value<N> {
                         "Infinity".to_owned()
                     }
                 } else if *number == 0.0 {
-                    // catches -0.0 also
                     "0".into()
                 } else {
                     number.to_string()
@@ -312,7 +279,6 @@ mod tests {
                 .is_nan()
         );
 
-        // U+2004 is non-ascii whitespace, which should be rejected
         assert!(
             Value::String("\u{2004}42".into())
                 .convert_to_number()

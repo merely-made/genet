@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 const HTML: u8 = 1;
@@ -26,7 +20,6 @@ fn element(
     )
 }
 
-/// An absolute row holding one absolute cell with text.
 fn row(index: u8) -> BoxTreeInput<u8> {
     let text = BoxTreeInput::text(
         BoxOrigin::Text(100 + index),
@@ -48,8 +41,6 @@ fn row(index: u8) -> BoxTreeInput<u8> {
     )
 }
 
-/// html > body (relative) > strip (absolute) > rows, plus `extra` under
-/// body after the strip and `strip_extra` under the strip after the rows.
 fn document(
     rows: &[u8],
     body: DisplayRole,
@@ -83,8 +74,6 @@ fn plain(rows: &[u8]) -> CssBoxTree<u8> {
     document(rows, DisplayRole::BLOCK_FLOW, Vec::new(), Vec::new())
 }
 
-/// Equal boxes under equal ids, visited in the same order, with equal tree
-/// positions and provenance maps.
 fn assert_same_tree(spliced: &CssBoxTree<u8>, regenerated: &CssBoxTree<u8>) {
     assert_eq!(spliced.roots, regenerated.roots);
     assert_eq!(
@@ -97,7 +86,6 @@ fn assert_same_tree(spliced: &CssBoxTree<u8>, regenerated: &CssBoxTree<u8>) {
     assert_eq!(spliced.boxes_by_node, regenerated.boxes_by_node);
 }
 
-/// Regenerate `next` and reconcile it against `previous`, as a relayout does.
 fn regenerated(previous: &CssBoxTree<u8>, next: CssBoxTree<u8>) -> CssBoxTree<u8> {
     let mut next = next;
     next.reconcile_identifiers(previous);
@@ -139,8 +127,6 @@ fn a_row_entering_between_kept_rows_iterates_in_tree_order() {
         .unwrap();
     assert_same_tree(&spliced, &regenerated(&previous, plain(&[1, 2, 3])));
 
-    // Reconciliation assigns fresh ids in iteration order even when the
-    // current tree has already spliced new boxes into its middle.
     let initial = plain(&[]);
     spliced.reconcile_identifiers(&initial);
     assert_same_tree(&spliced, &regenerated(&initial, plain(&[1, 2, 3])));

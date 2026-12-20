@@ -1,11 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Byte-level lexer for ESSL 1.00 source. Produces a flat `Vec<Token>`;
-//! parser consumes by index. ESSL source is small (single shader file),
-//! so collecting up-front beats streaming.
-
 use crate::error::{Error, ErrorKind};
 use crate::span::Span;
 use crate::token::{Keyword, Punct, Token, TokenKind};
@@ -21,12 +13,10 @@ pub(crate) fn lex_version(src: &str, version: u32) -> Result<Vec<Token>, Error> 
     while i < bytes.len() {
         let start = i;
         let b = bytes[i];
-        // Whitespace
         if matches!(b, b' ' | b'\t' | b'\r' | b'\n') {
             i += 1;
             continue;
         }
-        // Comments
         if b == b'/' && i + 1 < bytes.len() {
             if bytes[i + 1] == b'/' {
                 while i < bytes.len() && bytes[i] != b'\n' {
@@ -43,7 +33,6 @@ pub(crate) fn lex_version(src: &str, version: u32) -> Result<Vec<Token>, Error> 
                 continue;
             }
         }
-        // Identifier or keyword
         if is_ident_start(b) {
             let word_start = i;
             i += 1;
@@ -62,13 +51,11 @@ pub(crate) fn lex_version(src: &str, version: u32) -> Result<Vec<Token>, Error> 
             });
             continue;
         }
-        // Number literal
         if b.is_ascii_digit() || (b == b'.' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit())
         {
             i = lex_number(src, bytes, i, version, &mut tokens)?;
             continue;
         }
-        // Punctuation. Order matters: longer matches first.
         if let Some((p, len)) = match_punct(bytes, i) {
             tokens.push(Token {
                 kind: TokenKind::Punct(p),
@@ -138,7 +125,6 @@ fn lex_number(
             return Err(Error::new(ErrorKind::MalformedNumber, Span::new(start, i)));
         }
     }
-    // Keep the existing float suffix handling independent of integer types.
     let kind = if is_float {
         if matches!(bytes.get(i), Some(b'f' | b'F')) {
             i += 1;
@@ -194,7 +180,6 @@ fn integer_token(
 pub(crate) fn match_punct(bytes: &[u8], i: usize) -> Option<(Punct, usize)> {
     let b = bytes[i];
     let b2 = bytes.get(i + 1).copied();
-    // Two-byte matches first.
     if let Some(n) = b2 {
         let pair = (b, n);
         let two = match pair {

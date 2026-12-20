@@ -15,13 +15,10 @@ name = "webgl_essl"
 path = "lib.rs"
 
 [dependencies]
-# Step 6 lowering path A: ESSL -> SPIR-V (rspirv) -> naga IR (spv-in)
-# -> WGSL (wgsl-out). Pinned to the naga that ships with wgpu 29.
 naga = { version = "30", default-features = false, features = ["spv-in", "wgsl-in", "wgsl-out"] }
 rspirv = "0.13"
 
 [dev-dependencies]
-# Exercise the Vulkan writer on the same WGSL that wgpu consumes.
 naga = { version = "30", default-features = false, features = ["spv-out"] }
 
 [lints]

@@ -1,5 +1,3 @@
-// Checked buffer layout and reservation accounting for surface-readback diagnostics.
-// Compiled with browser-surface-readback-diagnostics; this module issues no GPU work.
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 const FRAME_LIMIT: u64 = 32 * 1024 * 1024;
@@ -54,10 +52,6 @@ impl SurfaceCaptureLayout {
     }
 }
 
-// One shared budget belongs to the diagnostic capture session, across sibling
-// hosts and Core replacement. Existing retained fixture/reference bytes must
-// reserve tickets from this SAME budget before adding acquired-surface copies.
-// Per-Core budgets alone would double the cap after replacement.
 #[derive(Default)]
 pub struct SurfaceCaptureBudget { reserved:AtomicU64 }
 impl SurfaceCaptureBudget {
@@ -71,9 +65,6 @@ impl SurfaceCaptureBudget {
     pub fn reserved_bytes(&self) -> u64 { self.reserved.load(Ordering::Acquire) }
 }
 
-// Move-only; retained normalized pixels keep their CPU-byte reservation.
-// This exposes no arbitrary release count. Buffer owners release padded bytes
-// only after mapped views are dropped, unmap is requested and buffer dropped.
 pub struct SurfaceCaptureReservation { budget:Arc<SurfaceCaptureBudget>, bytes:u64 }
 impl SurfaceCaptureReservation {
     pub(super) fn release_buffer_bytes(&mut self, layout:SurfaceCaptureLayout) -> Result<(),SurfaceCaptureLimit> {
@@ -124,8 +115,8 @@ mod tests {
         assert_eq!(budget.reserved_bytes(),3 * FRAME_LIMIT);
         let replacement = budget.reserve(FRAME_LIMIT).unwrap();
         assert_eq!(budget.reserved_bytes(),TOTAL_LIMIT);
-        drop(first); // Accepted retained pixels release once when their owner drops.
-        drop(sibling); // Cancellation releases the complete pending reservation.
+        drop(first);
+        drop(sibling);
         drop(replacement);
         assert_eq!(budget.reserved_bytes(),0);
         let next = budget.reserve(TOTAL_LIMIT).unwrap();

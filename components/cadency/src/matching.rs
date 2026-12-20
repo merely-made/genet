@@ -1,21 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Right-to-left matching over an [`Element`].
-//!
-//! The shadow-tree rules (featureless host, slot assignment, part forwarding
-//! through `exportparts`) follow CSS Scoping 1 and CSS Shadow Parts 1, with
-//! servo's `selectors` crate read as a reference for their edge cases.
-
 use crate::ast::{Combinator, Nth, Selector, SelectorList, Simple};
 use crate::attr::{AttrOperation, CaseSensitivity, NamespaceConstraint, ParsedCase};
 use crate::{Element, PseudoClass};
 
 impl<P: PseudoClass> SelectorList<P> {
-    /// The strongest specificity among the selectors that match, if any do.
     pub fn matching_specificity<E>(&self, element: &E, shadow_host: Option<&E>) -> Option<u32>
     where
         E: Element<PseudoClass = P>,
@@ -34,8 +21,6 @@ impl<P: PseudoClass> SelectorList<P> {
         self.matches_scoped(element, shadow_host, None)
     }
 
-    /// Match with an explicit `:scope` element for DOM queries. Stylesheet
-    /// matching uses `None`, retaining its root fallback.
     pub fn matches_scoped<E>(&self, element: &E, shadow_host: Option<&E>, scope: Option<&E>) -> bool
     where
         E: Element<PseudoClass = P>,
@@ -47,9 +32,6 @@ impl<P: PseudoClass> SelectorList<P> {
 }
 
 impl<P: PseudoClass> Selector<P> {
-    /// `shadow_host` is the host of the tree scope the selector's stylesheet
-    /// lives in, or `None` for a document stylesheet. `:host` compares against
-    /// it, and `::slotted()` and `::part()` resolve relative to it.
     pub fn matches<E>(&self, element: &E, shadow_host: Option<&E>) -> bool
     where
         E: Element<PseudoClass = P>,
@@ -65,8 +47,6 @@ impl<P: PseudoClass> Selector<P> {
             && matches_from(self, 0, element, false, shadow_host, scope)
     }
 
-    /// Match a generated pseudo against its originating element. Ordinary
-    /// element queries never match a generated pseudo selector.
     pub fn matches_generated<E>(
         &self,
         element: &E,
@@ -91,9 +71,6 @@ fn list_matches<E: Element>(
         .any(|selector| matches_from(selector, 0, element, featureless, host, scope))
 }
 
-/// Match `selector.compounds[index..]` with `element` as the candidate for
-/// compound `index`. `featureless` marks a shadow host reached from inside its
-/// own shadow tree, which only `:host` can see.
 fn matches_from<E: Element>(
     selector: &Selector<E::PseudoClass>,
     index: usize,
@@ -112,7 +89,6 @@ fn matches_from<E: Element>(
     let Some(combinator) = selector.combinators.get(index) else {
         return true;
     };
-    // Nothing outside a shadow tree is visible from inside it.
     if featureless {
         return false;
     }
@@ -155,8 +131,6 @@ fn matches_from<E: Element>(
     }
 }
 
-/// The parent element, or the featureless host when the parent is a shadow
-/// root.
 fn ancestor_step<E: Element>(element: &E) -> Option<(E, bool)> {
     if let Some(parent) = element.parent_element() {
         return Some((parent, false));
@@ -175,8 +149,6 @@ fn same<E: Element>(a: Option<&E>, b: Option<&E>) -> bool {
     }
 }
 
-/// The slot, in the stylesheet's own shadow tree, that `element` ends up
-/// assigned to. A slot may itself be slotted into a deeper tree.
 fn slot_in_scope<E: Element>(element: &E, host: Option<&E>) -> Option<E> {
     let host = host?;
     let mut slot = element.assigned_slot()?;
@@ -189,8 +161,6 @@ fn slot_in_scope<E: Element>(element: &E, host: Option<&E>) -> Option<E> {
     Some(slot)
 }
 
-/// The host, visible from the stylesheet's scope, whose shadow tree (or a
-/// tree nested in it) holds `element`.
 fn host_for_part<E: Element>(element: &E, scope: Option<&E>) -> Option<E> {
     let mut current = element.containing_shadow_host()?;
     if same(Some(&current), scope) {
@@ -205,8 +175,6 @@ fn host_for_part<E: Element>(element: &E, scope: Option<&E>) -> Option<E> {
     }
 }
 
-/// Whether `element` is exposed under every name in `names` to the
-/// stylesheet's scope, translating through each intervening `exportparts`.
 fn matches_part<E: Element>(element: &E, names: &[Box<str>], scope: Option<&E>) -> bool {
     let Some(mut current) = element.containing_shadow_host() else {
         return false;
@@ -237,7 +205,6 @@ fn matches_part<E: Element>(element: &E, names: &[Box<str>], scope: Option<&E>) 
     })
 }
 
-/// `:host` alone, the only compound that can name a featureless host.
 fn host_only<P>(selector: &Selector<P>) -> bool {
     selector.combinators.is_empty()
         && selector.compounds[0]
@@ -315,7 +282,6 @@ fn matches_simple<E: Element>(
         Simple::Not(list) => !list_matches(list, element, false, host, scope),
         Simple::Is(list) | Simple::Where(list) => list_matches(list, element, false, host, scope),
         Simple::Host(_) => matches_host(simple, element, host, scope),
-        // Slots are never slotted content themselves.
         Simple::Slotted(inner) => {
             !element.is_slot() && matches_from(inner, 0, element, false, host, scope)
         },
@@ -340,7 +306,6 @@ fn matches_host<E: Element>(
             .is_none_or(|inner| matches_from(inner, 0, element, false, host, scope))
 }
 
-/// 1-based position among the siblings that count.
 fn sibling_index<E: Element>(
     element: &E,
     of_type: bool,
@@ -379,7 +344,6 @@ fn matches_nth<E: Element>(nth: &Nth<E::PseudoClass>, element: &E, host: Option<
         host,
         scope,
     );
-    // index = a*n + b for some n >= 0.
     let offset = i64::from(index) - i64::from(nth.b);
     match i64::from(nth.a) {
         0 => offset == 0,

@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::borrow::Cow;
 
 use super::super::{buffer_read::client_byte_range, extensions::BlockFormat};

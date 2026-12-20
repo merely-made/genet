@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Retained canvas items. A cached frame keeps each canvas element's content
-//! as a slot keyed by its node, so a canvas that only redrew patches its
-//! image in place instead of re-emitting the list. A GPU canvas's texture is
-//! staged each frame by the host and never touches the list.
-
 use std::sync::Arc;
 
 use super::LiveryPaintList;
@@ -13,16 +5,10 @@ use crate::ImageSourceLookup;
 
 #[derive(Clone, Debug)]
 pub(crate) enum CanvasContent {
-    /// The canvas was not painted (no box, or an empty one): its pixels
-    /// cannot change the frame until layout does.
     Hidden,
-    /// Painted, with nothing to show.
     Nothing,
-    /// A software bitmap in `images[image]`.
     Raster { image: usize, data: Arc<Vec<u8>> },
-    /// A GPU-backed 2D canvas's texture.
     Texture(u64),
-    /// A texture bound through the DOM (WebGL); DOM mutation re-emits.
     External,
 }
 
@@ -33,10 +19,6 @@ pub(crate) struct CanvasSlot {
 }
 
 impl LiveryPaintList {
-    /// Bring the canvas pixels of a cached frame up to date, as
-    /// `generation`: whether any changed. `None` when a canvas changed what
-    /// it shows (gained or lost a bitmap, or moved between CPU and GPU), and
-    /// the list must be emitted again.
     pub fn refresh_canvases(
         &mut self,
         sources: &dyn ImageSourceLookup,

@@ -1,18 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Absolutely positioned block children of a relatively positioned block.
-//!
-//! Found 2026-08-21 while remeasuring `css/CSS2/tables/table-anonymous-objects-059`
-//! through `-098`: the family's red/green overlay depends on an absolute box
-//! with `top: 0` landing at the top of its relative parent regardless of its
-//! sibling order, and on that box taking no normal-flow space whatever it
-//! contains. Both fixtures here are the minimal shapes that exposed the two
-//! defects; their numbers come from the same `layout` entry the runner uses.
-
 use genet_livery::{Device, InteractionStates, LiveryDocument, StyleSet, layout, resolve_styles};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
@@ -32,8 +17,6 @@ fn find(
         .find_map(|child| find(dom, child, needle))
 }
 
-/// Lay out `html` and return each id's physical border rectangle as
-/// `(x, y, width, height)`.
 fn rects(html: &str, ids: &[&str]) -> Vec<(f32, f32, f32, f32)> {
     let document = StaticDocument::parse(html);
     let styles = resolve_styles(
@@ -56,9 +39,6 @@ fn rects(html: &str, ids: &[&str]) -> Vec<(f32, f32, f32, f32)> {
         .collect()
 }
 
-/// Lay out `html` through the retained document session the WPT runner and
-/// the hosts use, and return each id's fragment rectangle as
-/// `(x, y, width, height)`.
 fn document_rects(html: &str, ids: &[&str]) -> Vec<(f32, f32, f32, f32)> {
     let mut session = LiveryDocument::new(
         StaticDocument::parse(html),
@@ -77,15 +57,8 @@ fn document_rects(html: &str, ids: &[&str]) -> Vec<(f32, f32, f32, f32)> {
         .collect()
 }
 
-/// The painted glyphs of an absolutely positioned box must sit inside the
-/// box's final fragment, not at the static position the inline formatter
-/// shaped them at.
 #[test]
 fn document_session_paints_the_text_of_a_moved_absolute_block_inside_its_fragment() {
-    // The second case puts a table in the sibling, which sends the whole
-    // block tree through the Taffy fallback; the overlay must paint the same.
-    // The remaining cases are the runner probe that first showed the text
-    // painting below the sibling, then that probe with one ingredient removed.
     let probe = |body_style: &str, lead: &str, parent_style: &str| {
         format!(
             "<html><body style=\"{body_style}\">{lead}\
@@ -177,10 +150,6 @@ fn document_session_paints_the_text_of_a_moved_absolute_block_inside_its_fragmen
     }
 }
 
-/// `css/css-position/position-relative-006`, `-007`, `-010`, and `-013` in
-/// one fixture: a block-axis percentage inset on a relatively positioned box
-/// resolves against its containing block's specified block size, and is
-/// `auto` when that size is indefinite.
 #[test]
 fn relative_block_percentage_insets_resolve_only_against_a_specified_height() {
     let cases = [
@@ -267,10 +236,6 @@ fn relative_block_percentage_insets_resolve_only_against_a_specified_height() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// `css/css-position/position-relative-table-*-left` in miniature: an
-/// absolutely positioned box with an `auto` block inset that precedes an
-/// in-flow table keeps the static position it would have had before the
-/// table, not one after it.
 #[test]
 fn absolute_box_before_a_table_keeps_its_static_position_above_the_table() {
     let html = "<html><body style=\"margin:0\">\
@@ -296,9 +261,6 @@ fn absolute_box_before_a_table_keeps_its_static_position_above_the_table() {
     assert_eq!(indicator.0, group.0 + 100.0, "left: 100px {indicator:?}");
 }
 
-/// `css/css-position/position-relative-table-caption` in miniature: a
-/// relatively positioned caption moves like any other relatively positioned
-/// block inside the table wrapper.
 #[test]
 fn relative_caption_moves_by_its_inset() {
     let html = "<html><body style=\"margin:0\">\
@@ -374,9 +336,6 @@ fn relative_table_parts_move_their_positioned_descendants() {
     }
 }
 
-/// Which block algorithm a page with an ordinary in-flow table runs on.
-/// Recorded as evidence, not as an assertion: it explains why the
-/// absolute-box flow-space defect only showed up with table content.
 #[test]
 fn plain_in_flow_table_block_algorithm_census() {
     let html = "<html><body style=\"margin:0\">\
@@ -404,8 +363,6 @@ fn document_session_places_an_absolute_block_after_an_in_flow_sibling_at_top_zer
     );
 }
 
-/// The exact probe markup that fails in the WPT runner, then one feature
-/// removed at a time, so the failing ingredient names itself.
 #[test]
 fn document_session_probe_bisection_for_top_zero_after_a_sibling() {
     let cases = [

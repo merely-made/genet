@@ -1,11 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The natives for `Global` and `Table`. Values arrive converted by
-//! the bootstrap for the entity's type; a bad handle or a value of the wrong
-//! type throws `TypeError`, and a bound exceeded throws `RangeError`.
-
 use genet_wasm::wasmi::ValType;
 use nova_vm::ecmascript::{Agent, ArgumentsList, ExceptionType, JsResult, Value};
 use nova_vm::engine::GcScope;
@@ -16,8 +8,6 @@ use super::bridge::{
 use genet_wasm::entities::{table_type_of, val_ref};
 use genet_wasm::json;
 
-/// A count as a number, or as the decimal string the bootstrap sends for a
-/// 64-bit limit.
 pub(super) fn u64_arg(agent: &Agent, value: Value) -> Option<u64> {
     match string_arg(agent, value) {
         Some(text) => text.parse().ok(),
@@ -25,7 +15,6 @@ pub(super) fn u64_arg(agent: &Agent, value: Value) -> Option<u64> {
     }
 }
 
-/// An optional maximum: undefined, or a page or element count.
 pub(super) fn maximum_arg(agent: &Agent, value: Value) -> Result<Option<u64>, ()> {
     match value {
         Value::Undefined => Ok(None),
@@ -33,7 +22,6 @@ pub(super) fn maximum_arg(agent: &Agent, value: Value) -> Result<Option<u64>, ()
     }
 }
 
-/// `globalNew(type, mutable, value)`: a global handle.
 pub(super) fn global_new<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -52,7 +40,6 @@ pub(super) fn global_new<'gc>(
     Ok(number(agent, host.global_new(value, mutable) as f64, gc))
 }
 
-/// `globalGet(global)`: its value.
 pub(super) fn global_get<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -67,7 +54,6 @@ pub(super) fn global_get<'gc>(
     }
 }
 
-/// `globalSet(global, value)`; an immutable global throws `TypeError`.
 pub(super) fn global_set<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -89,7 +75,6 @@ pub(super) fn global_set<'gc>(
     }
 }
 
-/// `globalType(global)`: its type as JSON.
 pub(super) fn global_type<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -114,8 +99,6 @@ fn table_element(host: &super::WasmHost, handle: usize) -> Option<ValType> {
     })
 }
 
-/// `tableNew(element, initial, maximum?, init, is64)`: a table handle; a
-/// maximum below the initial size throws `RangeError`.
 pub(super) fn table_new<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -152,7 +135,6 @@ pub(super) fn table_new<'gc>(
     }
 }
 
-/// `tableGet(table, index)`: the element.
 pub(super) fn table_get<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -175,7 +157,6 @@ pub(super) fn table_get<'gc>(
     }
 }
 
-/// `tableSet(table, index, value)`.
 pub(super) fn table_set<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -201,7 +182,6 @@ pub(super) fn table_set<'gc>(
     }
 }
 
-/// `tableGrow(table, delta, init)`: the old length.
 pub(super) fn table_grow<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -227,7 +207,6 @@ pub(super) fn table_grow<'gc>(
     }
 }
 
-/// `tableLength(table)`.
 pub(super) fn table_length<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -242,7 +221,6 @@ pub(super) fn table_length<'gc>(
     }
 }
 
-/// `tableType(table)`: its type as JSON.
 pub(super) fn table_type<'gc>(
     agent: &mut Agent,
     _this: Value,

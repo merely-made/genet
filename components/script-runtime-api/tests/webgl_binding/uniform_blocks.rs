@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn indexed_uniform_buffers_feed_raster_and_capture<E: ScriptEngine>() {

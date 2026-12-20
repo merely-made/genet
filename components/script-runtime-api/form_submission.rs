@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-//! Shared native decisions, request planning and private host activation.
 use crate::{
     OwnerResolvedCx as _,
     dom::{adoption, reflect_pinned},
@@ -10,7 +7,6 @@ use genet_scripted_dom::{FormEditCommand, FormEditOutcome, FormImplicitSubmissio
 use layout_dom_api::{LayoutDom, LocalName, Namespace};
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
-/// Physical key modifiers supplied by a native input host.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FormKeyModifiers {
     pub alt: bool,
@@ -18,8 +14,6 @@ pub struct FormKeyModifiers {
     pub meta: bool,
     pub shift: bool,
 }
-/// The only script-facing user edit callback. The shared DOM owns value,
-/// selection, grapheme movement, draft state, and control eligibility.
 pub(crate) struct HostFormEdit;
 impl<E: ScriptEngine> NativeFn<E> for HostFormEdit {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -184,9 +178,6 @@ struct Options {
     resolution_base: Option<String>,
 }
 fn options(node: &adoption::OwnedNode, submitter: Option<&adoption::OwnedNode>) -> Options {
-    // Listener mutations may change the captured submitter's type or owner.
-    // Read its current attributes in its actual owning arena, before borrowing
-    // the original form's host. That form still owns the entries and encoding.
     let (action, method, enctype, target, no_validate, resolution_base) =
         submitter.unwrap_or(node).with_host(|host| {
             let resolution_base = host.document_base_url();
@@ -380,7 +371,6 @@ impl<E: ScriptEngine> crate::Runtime<E> {
             .engine
             .eval_in_realm(realm, "void 0")
             .map_err(|e| self.engine_error(&e.to_string()))?;
-        // Host input is a task: its events are dispatched from one.
         let result = {
             let _task = crate::checkpoint::EventTask::enter(&self.agent);
             self.engine.call_function(function, &this, &[op, id, details])
@@ -396,7 +386,6 @@ impl<E: ScriptEngine> crate::Runtime<E> {
     fn private_form_host(&mut self, raw: u64, op: &str, details: &str) -> Result<bool, E::Error> {
         Ok(self.private_form_host_result(raw, op, details, true)?.is_some_and(|value| value != "false"))
     }
-    /// A host input turn finishes its defaults before this final checkpoint.
     pub fn finish_host_input(&mut self) { self.perform_microtask_checkpoint(); }
     pub fn dispatch_host_focus_step(&mut self, raw: u64, focused: bool) -> Result<bool, E::Error> {
         Ok(self.private_form_host_result(raw, "formFocusRaw", if focused { "true" } else { "false" }, false)?.is_some_and(|value| value != "false"))
@@ -412,7 +401,6 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         let details = format!("{{\"phase\":{},\"text\":{}}}", crate::js_str(phase), crate::js_str(text));
         Ok(self.private_form_host_result(raw, "hostCompositionRaw", &details, false)?.is_some_and(|value| value != "false"))
     }
-    /// Set the represented realm's private host focus projection.
     pub fn dispatch_form_focus(
         &mut self,
         raw_node_id: u64,
@@ -436,9 +424,6 @@ impl<E: ScriptEngine> crate::Runtime<E> {
             if focused { "true" } else { "false" },
         )
     }
-    /// Dispatch a trusted pointer click, then its cancellation/default action,
-    /// before the turn's final microtask checkpoint (each listener also gets
-    /// its own). The position is relative to an image.
     pub fn dispatch_form_activation(
         &mut self,
         raw_node_id: u64,
@@ -446,8 +431,6 @@ impl<E: ScriptEngine> crate::Runtime<E> {
     ) -> Result<bool, E::Error> {
         Ok(self.dispatch_pointer_activation(raw_node_id, image_position)?.0)
     }
-    /// Return whether the click was allowed and the live href, if the walk
-    /// actually selected a link. The embedding host owns that navigation.
     pub fn dispatch_pointer_activation(
         &mut self,
         raw_node_id: u64,
@@ -460,9 +443,6 @@ impl<E: ScriptEngine> crate::Runtime<E> {
             None => (false, None),
         })
     }
-    /// Dispatch a trusted keydown and, for unmodified Enter, use the shared
-    /// native implicit-submission decision before the turn's final checkpoint.
-    /// A key reaches the focused control, so the target is host-focused first.
     pub fn dispatch_form_keydown(
         &mut self,
         raw_node_id: u64,
@@ -480,15 +460,11 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         );
         self.private_form_host(raw_node_id, "formKeyRaw", &text)
     }
-    /// Dispatch a host keyboard event without the turn's final checkpoint; the
-    /// embedding document still has to apply Tab and text defaults for this
-    /// same turn. Each listener's own checkpoint has already run by then.
     pub fn dispatch_host_key_step(&mut self, raw: u64, key: &str, down: bool, repeat: bool, modifiers: FormKeyModifiers) -> Result<bool, E::Error> {
         let details = key_details(key, down, repeat, modifiers);
         Ok(self.private_form_host_result(raw, "hostKeyRaw", &details, false)?.is_some_and(|value| value != "false"))
     }
 
-    /// Focus established by native input or the document's focusing steps.
     pub fn focused_node(&self) -> Option<NodeId> {
         let host = self.host.borrow();
         host.focused_node.filter(|&id| {
@@ -496,14 +472,11 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         })
     }
 
-    /// Resolve the target afresh on every step. In particular, the target of a
-    /// Tab keyup can differ from that of its keydown.
     pub fn dispatch_focused_key(&mut self, key: &str, down: bool, repeat: bool, modifiers: FormKeyModifiers) -> Result<bool, E::Error> {
         let raw = self.host.borrow().dom.document().raw();
         self.private_form_host(raw, "focusKey", &key_details(key, down, repeat, modifiers))
     }
 
-    /// Default action of an uncanceled pointer press.
     pub fn dispatch_pointer_focus(&mut self, raw: u64) -> Result<bool, E::Error> {
         self.private_form_host(raw, "focusPointer", "")
     }

@@ -1,9 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The natives that own and free handles (`genet-wasm`'s `handles.rs`).
-
 use nova_vm::ecmascript::{Agent, ArgumentsList, JsResult, Value};
 use nova_vm::engine::GcScope;
 
@@ -14,7 +8,6 @@ fn kind_and_handle(agent: &Agent, args: &ArgumentsList) -> Option<(u8, usize)> {
     Some((kind, handle_arg(agent, args.get(1))?))
 }
 
-/// `retain(kind, handle)`: add an owner to a handle.
 pub(super) fn retain<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -30,8 +23,6 @@ pub(super) fn retain<'gc>(
     Ok(Value::Undefined)
 }
 
-/// `release(kind, handle, current)`: drop an owner. Returns the buffers to
-/// detach, as `stale` does, if that rebuilt the store.
 pub(super) fn release<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -48,7 +39,6 @@ pub(super) fn release<'gc>(
     Ok(string(agent, list.join(","), gc))
 }
 
-/// `extern()`: a fresh slot for a value an `externref` holds.
 pub(super) fn extern_new<'gc>(
     agent: &mut Agent,
     _this: Value,

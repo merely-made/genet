@@ -1,9 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The description's title check and the name-from-content gate.
-
 use std::collections::HashSet;
 
 use genet_scripted_dom::ScriptedDom;
@@ -34,7 +28,6 @@ fn elements(dom: &ScriptedDom) -> Vec<genet_scripted_dom::NodeId> {
     out
 }
 
-/// The description as computed before the title check moved first.
 fn description_with_recompute<D: LayoutDom>(names: &Names<D>, node: D::NodeId) -> Option<String> {
     if !names.references(node, "aria-describedby").is_empty()
         || attr(names.dom, node, "aria-description").is_some()
@@ -81,7 +74,6 @@ fn root_name(html: &str) -> Option<String> {
 
 #[test]
 fn a_generic_is_named_only_through_its_direct_text() {
-    // Direct text keeps main's whole content traversal (D65, interim).
     for (html, name) in [
         ("<p id=target>text</p>", "text"),
         ("<div id=target>Hello <b>world</b></div>", "Hello world"),
@@ -90,19 +82,16 @@ fn a_generic_is_named_only_through_its_direct_text() {
     ] {
         assert_eq!(root_name(html).as_deref(), Some(name), "{html}");
     }
-    // Element children only, or whitespace-only text: no name.
     assert_eq!(root_name("<div id=target><span>x</span></div>"), None);
     assert_eq!(root_name("<div id=target> <span>x</span> </div>"), None);
     assert_eq!(
         root_name("<div id=target><div>a</div><div>b</div></div>"),
         None
     );
-    // Title still names a generic that takes no content.
     assert_eq!(
         root_name("<div id=target title=Tip><span>x</span></div>").as_deref(),
         Some("Tip")
     );
-    // Name-from-contents roles take content without direct text.
     assert_eq!(
         root_name("<div role=row id=target><span>Row</span></div>").as_deref(),
         Some("Row")
@@ -111,13 +100,11 @@ fn a_generic_is_named_only_through_its_direct_text() {
         root_name("<div role=columnheader id=target><b>Col</b></div>").as_deref(),
         Some("Col")
     );
-    // The denylist is unchanged: direct text does not name a group.
     assert_eq!(root_name("<div role=group id=target>Text</div>"), None);
 }
 
 #[test]
 fn generated_text_counts_as_direct_text() {
-    // Provisional, matching main: a generic whose only text is generated.
     let mut dom = ScriptedDom::new();
     dom.set_inner_html(dom.document(), "<div id=target><span>x</span></div>");
     let generated = |_| ("Before ".to_owned(), String::new());

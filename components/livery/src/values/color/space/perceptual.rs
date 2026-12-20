@@ -1,22 +1,8 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The perceptual spaces: Lab, LCH, Oklab, and OkLCH.
-//!
-//! Split out of `space.rs` to keep each file under the repo's size
-//! ceiling. Provenance is the parent module's.
-
 use super::{Components, Matrix, WhitePoint, normalize_hue, transform};
 
-// ── Lab, LCH, Oklab, OkLCH ───────────────────────────────────────────────
-
-/// <https://drafts.csswg.org/css-color-4/#lab-to-lch>
 pub(super) fn orthogonal_to_polar(from: Components, epsilon: f32) -> Components {
     let Components(lightness, a, b) = from;
     let chroma = (a * a + b * b).sqrt();
-    // Near the achromatic axis the hue angle swings wildly and is essentially
-    // random, so the spec treats it as powerless, which is to say missing.
     let hue = if (a.abs() < epsilon && b.abs() < epsilon) || chroma.abs() < epsilon {
         f32::NAN
     } else {
@@ -25,7 +11,6 @@ pub(super) fn orthogonal_to_polar(from: Components, epsilon: f32) -> Components 
     Components(lightness, chroma, hue)
 }
 
-/// <https://drafts.csswg.org/css-color-4/#lch-to-lab>
 pub(super) fn polar_to_orthogonal(from: Components) -> Components {
     let Components(lightness, chroma, hue) = from;
     if hue.is_nan() {

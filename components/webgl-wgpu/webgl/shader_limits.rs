@@ -1,15 +1,10 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use webgl_essl::validate::StageLocationLimits;
 use webgl_essl::{ContextShaderLimits, TextureUnitLimits};
 
-// The translator currently reserves eight interstage locations.
 const VARYING_VECTORS: u32 = 8;
 
 impl WebGlContext {
-    // The WebGL context selects both limits even for ESSL 1.00 in WebGL 2.
     pub(super) fn shader_name_limit(&self) -> usize {
         match self.profile {
             Profile::WebGl1 => 256,
@@ -48,8 +43,6 @@ impl WebGlContext {
 
     pub(super) fn texture_image_units(&self) -> u32 {
         let limits = self.canvas.device.limits();
-        // Separate per-stage visibility lets both stages use their full
-        // native sampler count. Each linked sampler still needs two slots.
         2 * (MAX_TEXTURE_IMAGE_UNITS as u32 / 2)
             .min(limits.max_sampled_textures_per_shader_stage)
             .min(limits.max_samplers_per_shader_stage)

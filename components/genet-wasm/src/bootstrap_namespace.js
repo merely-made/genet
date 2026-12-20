@@ -1,8 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-// The bootstrap ends: modules, instances and the namespace.
   const modules = new WeakMap();
   const instanceExports = new WeakMap();
 
@@ -48,9 +43,6 @@
     }
   }
 
-  // One import as the natives take it: a plan entry. A script function goes in
-  // the group's keeper. What is merged into the group, or must outlive the
-  // wait for instantiation, is kept in `held`.
   const linkImport = (imp, value, group, held, temps) => {
     const where = `${imp.module}.${imp.name}`;
     const shared = (kind, handle) => {
@@ -106,9 +98,6 @@
     }
   };
 
-  // Reading the imports and instantiating are two steps, because
-  // `WebAssembly.instantiate` with a module reads the import object at once
-  // and instantiates on a later turn.
   const readImports = (module, importObject) => {
     const handle = moduleHandle(module);
     const { imports, exports } = parse(N.Describe(handle));
@@ -133,7 +122,6 @@
       throw e;
     }
   };
-  // The instance is needed only to read its exports, so it is released after.
   const instantiateRead = (target, { handle, exports, plan, group, held, temps }) => {
     try {
       const instance = N.Instantiate(handle, plan.join(','), group.call);
@@ -167,7 +155,6 @@
     }
   }
 
-  // WebIDL members are enumerable, unlike class members.
   const enumerable = (target, skip) => {
     for (const key of Object.getOwnPropertyNames(target)) {
       if (!skip.includes(key)) defineProperty(target, key, { enumerable: true });
@@ -198,8 +185,6 @@
       return new Promise((resolve) => resolve(new Module(bytes)));
     },
     instantiate(source, importObject = undefined) {
-      // From bytes, the import object is read on a later turn, after
-      // compiling, as the JS API's asynchronous instantiation does.
       if (modules.has(source)) {
         let read;
         try {

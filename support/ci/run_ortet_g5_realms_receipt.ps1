@@ -1,32 +1,3 @@
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
-# The full headed G5 realms acceptance.
-#
-# A parent document and a same-origin child iframe, driven by one native click:
-# the parent's script builds associated state on the child's subtree (an open
-# shadow root holding a nested closed one, plus a parser-created template),
-# adopts that subtree into the parent, sends the parent's own link the other
-# way, navigates the child twice, brings the subtree back into the child, keeps
-# one link in the parent, and navigates the top level. Three things outside the
-# script are then correlated with it, per engine: the presented frame's digest,
-# the accessibility projection the host published, and the live-node census of
-# the top document's arena.
-#
-# The fixture is served over one loopback http origin because this engine gives
-# every `file:` URL an opaque origin, and an opaque origin is same-origin with
-# nothing — the parent could not reach `frame.contentDocument` at all from the
-# filesystem. See support/ci/ortet_g5_realms_receipt_server.mjs.
-#
-# The window is stated in physical pixels and the display scale is read back
-# from Ortet's own `display scale=` line, so the CSS viewport this receipt
-# asserts against is recorded rather than assumed (the 2026-09-10 correction to
-# the O2 bridge-action receipt). Nothing in the fixture is drawn below 20 px, so
-# its digest does not inherit the frames fixture's bimodal instability.
-
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
@@ -43,9 +14,6 @@ param(
     [int]$FailureTimeoutMs = 25,
     [ValidateRange(1, 10)]
     [int]$Repeats = 3,
-    # Physical pixels. At this display's scale factor of 2.0 this is a 640x560
-    # CSS viewport, which is what puts every link the projection advertises
-    # inside the window.
     [string]$Size = '1280x1120'
 )
 
@@ -60,9 +28,6 @@ $keptLink = 'Adopted link kept in the parent'
 $awayLink = 'Link adopted into the child'
 New-Item -ItemType Directory -Path $artifact -Force | Out-Null
 
-# Every replay must name exactly what it was built from. Same contract as the
-# G5 arena receipt: clean checkouts for every local path dependency, the locked
-# graph, the lockfile hash and the compiler.
 function Get-SourceIdentity {
     $metadataText = cargo metadata --format-version 1 --locked --offline
     if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the locked receipt dependency graph.' }
@@ -109,9 +74,6 @@ function Assert-ReceiptLog {
     $identity = "engine $engineId backend $Engine presented"
     if ($Output -notmatch [regex]::Escape($identity)) { throw "Ortet $Engine did not report engine/backend identity '$identity'." }
     if ($Output -notmatch [regex]::Escape("semantic heading `"$completion`"")) { throw "Ortet $Engine did not report semantic completion." }
-    # The top-level navigation happens inside the session, so the host's own
-    # address is still the one it opened. The completion heading only exists in
-    # the document the top level navigated *to*; matching it is the proof.
     if ($Output -notmatch [regex]::Escape("settled at $ExpectedAddress")) { throw "Ortet $Engine did not settle at $ExpectedAddress." }
 }
 
@@ -137,7 +99,6 @@ function Assert-CompletionPixels {
     finally { $bitmap.Dispose() }
 }
 
-# Split the appended dump into one record per published revision.
 function Read-Projections {
     param([string]$Path)
 
@@ -173,10 +134,6 @@ function Read-Projections {
     return $revisions
 }
 
-# The accessibility half of the acceptance, asserted on one and the same
-# published revision: the link that ended up in the parent is there, as a Link
-# with a Click action, and the link that was adopted into the child and
-# navigated away is not.
 function Assert-Projection {
     param([object[]]$Revisions, [string]$Engine, [string]$RecordPath)
 
@@ -192,9 +149,6 @@ function Assert-Projection {
     if ($settled.nodes | Where-Object { $_.name -eq $awayLink }) {
         throw "Ortet $Engine still projects the link that was adopted into the child and navigated away."
     }
-    # The subtree came from the child's arena, so the adopted link's node id is
-    # tagged with a different arena than the parent's document root. That the
-    # parent's projection carries it at all is the cross-arena half of this.
     if ($kept.id.Substring(0, 3) -eq $settled.root.Substring(0, 3)) {
         Write-Warning "Ortet $Engine projected the adopted link under a parent-arena id; the arena tag could not be distinguished."
     }
@@ -213,21 +167,10 @@ function Assert-Projection {
     } | ConvertTo-Json -Depth 5 | Set-Content $RecordPath
 }
 
-# Run the host and capture everything it said.
-#
-# `& $exe ... 2>&1 | Tee-Object` cannot be used here for two reasons, both
-# observed rather than assumed. Ortet writes progress lines to stderr, and with
-# `$ErrorActionPreference = 'Stop'` a redirected native stderr line becomes a
-# terminating error. Ortet also previously lingered after its event loop
-# exited. Keep a process deadline and retain its log on failure; completion
-# also requires a normal process exit.
 function Invoke-Ortet {
     param([string]$Exe, [string[]]$Arguments, [string]$Log, [int]$GraceMs)
 
     $errorLog = "$Log.err"
-    # A raw .NET process, not Start-Process: `Start-Process -PassThru` without
-    # `-Wait` does not reliably populate `ExitCode`, and this receipt reads the
-    # exit code.
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = $Exe
     foreach ($argument in $Arguments) { $info.ArgumentList.Add([string]$argument) }
@@ -236,8 +179,6 @@ function Invoke-Ortet {
     $info.UseShellExecute = $false
     $info.WorkingDirectory = (Get-Location).Path
     $process = [Diagnostics.Process]::Start($info)
-    # Read both pipes on their own threads: a full pipe buffer would otherwise
-    # stall the host before it finished writing its receipt.
     $outTask = $process.StandardOutput.ReadToEndAsync()
     $errTask = $process.StandardError.ReadToEndAsync()
     $exited = $process.WaitForExit($GraceMs)
@@ -295,8 +236,6 @@ try {
                 $png = Join-Path $passArtifact 'receipt.png'
                 $log = Join-Path $passArtifact 'receipt.log'
                 $dump = Join-Path $passArtifact 'a11y.txt'
-                # The dump is appended to, one block per published revision, so
-                # a re-run must start from an empty file.
                 if (Test-Path $dump) { Remove-Item $dump -Force }
                 $run = Invoke-Ortet -Exe $exe -Log $log -GraceMs ($ReceiptTimeoutMs + 20000) -Arguments @(
                     '--url', $url, '--engine', $engine, '--size', $Size, '--artifact', $png,
@@ -323,10 +262,6 @@ try {
                 if (-not $digest.Success) { throw "Ortet $engine pass $pass reported no frame digest." }
                 $digests += $digest.Groups['digest'].Value
 
-                # Live-node census: the sequence adopts a subtree out and back
-                # and then navigates the top level. The incoming document is the
-                # same shape as the outgoing one, so the arena must not end above
-                # where it began — a leaked outgoing document would.
                 $census = [regex]::Match($output, 'ortet: receipt live nodes first=(?<first>\d+) last=(?<last>\d+)')
                 if (-not $census.Success) { throw "Ortet $engine pass $pass reported no live-node census." }
                 $first = [int]$census.Groups['first'].Value
@@ -334,9 +269,6 @@ try {
                 if ($last -gt $first) { throw "Ortet $engine pass $pass left the arena larger than it began: first=$first last=$last." }
                 $censuses += [pscustomobject]@{ pass = $pass; first = $first; last = $last }
 
-                # Collection: the released subtree is actually reaped, through
-                # the same production `Runtime::collect_garbage` accounting the
-                # arena receipts already treat as authoritative.
                 $stats = [regex]::Match($output, 'ortet: receipt collection unpinned=(?<unpinned>\d+) collected=(?<collected>\d+)')
                 if (-not $stats.Success) { throw "Ortet $engine pass $pass reported no collection stats." }
                 if ([int]$stats.Groups['collected'].Value -lt 2 -or [int]$stats.Groups['unpinned'].Value -lt 2) {
@@ -374,8 +306,6 @@ try {
             }
             $summary += [pscustomobject]@{ engine = $engine; digest = "0x$($distinct[0])"; runs = $Repeats }
 
-            # Deliberate failing control: an unmet completion condition under a
-            # short deadline must fail the run rather than silently succeed.
             $failArtifact = Join-Path $engineArtifact 'timeout'
             New-Item -ItemType Directory -Path $failArtifact -Force | Out-Null
             $failLog = Join-Path $failArtifact 'receipt.log'

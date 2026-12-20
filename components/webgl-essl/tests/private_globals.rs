@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use webgl_essl::lower::compile_capture;
 use webgl_essl::validate::ShaderStage;
 use webgl_essl::{compile_artifact, compile_linked};
@@ -45,7 +42,6 @@ fn mutable_globals_keep_typed_storage_across_shader_functions() {
     assert_private(&linked.fragment_wgsl, "working", true);
     assert_private(&linked.fragment_wgsl, "gain", true);
     assert_private(&linked.fragment_wgsl, "accumulator", true);
-    // Naga may express an unspecified initial value as explicit zero.
     assert!(linked.fragment_wgsl.contains("var<private> samples"));
     assert!(linked.reflection.active_uniforms.is_empty());
 }

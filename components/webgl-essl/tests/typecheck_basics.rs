@@ -1,11 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! First typecheck pass: symbol resolution, literal types, identifier
-//! types. Each test isolates one rule so a regression points at the
-//! right line in `check.rs`.
-
 use webgl_essl::ast::*;
 use webgl_essl::check::{TypeDiagnosticKind, check};
 use webgl_essl::parse_source;
@@ -26,8 +18,6 @@ fn check_clean(src: &str) -> webgl_essl::check::CheckResult {
     }
     r
 }
-
-// ---------- literal types ----------------------------------------------
 
 #[test]
 fn literal_types_are_annotated() {
@@ -54,8 +44,6 @@ void main() {
     assert_eq!(float_count, 1, "one FloatLit (3.14)");
     assert_eq!(bool_count, 1, "one BoolLit (true)");
 }
-
-// ---------- local variable resolution ----------------------------------
 
 #[test]
 fn local_var_resolves_in_same_block() {
@@ -87,8 +75,6 @@ void b() {
     }
 }
 
-// ---------- global variable resolution ---------------------------------
-
 #[test]
 fn global_uniform_resolves_inside_function() {
     let src = r#"
@@ -110,8 +96,6 @@ void main() {
 "#;
     check_clean(src);
 }
-
-// ---------- function parameter resolution ------------------------------
 
 #[test]
 fn param_resolves_inside_body() {
@@ -140,8 +124,6 @@ void main() {
     }
 }
 
-// ---------- function name + recursion ----------------------------------
-
 #[test]
 fn function_name_visible_to_callers() {
     let src = r#"
@@ -152,14 +134,8 @@ void main() {
     float y = helper(1.0);
 }
 "#;
-    // `helper` reaches the Ident lookup path? Actually no, because the
-    // parser folds `helper(1.0)` into a Call with `callee: "helper"`,
-    // not Ident("helper") followed by call. The Call itself is not yet
-    // typechecked, so this is silently clean.
     check_clean(src);
 }
-
-// ---------- built-ins ---------------------------------------------------
 
 #[test]
 fn gl_fragcolor_is_seeded_as_builtin() {
@@ -184,8 +160,6 @@ void main() {
     check_clean(src);
 }
 
-// ---------- nested resolution through call args ------------------------
-
 #[test]
 fn ident_inside_call_args_resolves() {
     let src = r#"
@@ -194,8 +168,6 @@ void main() {
     gl_FragColor = vec4(u_color.r, 0.0, 0.0, 1.0);
 }
 "#;
-    // u_color.r is a Member { base: Ident(u_color) }. The base ident
-    // gets visited and resolved.
     check_clean(src);
 }
 
@@ -211,8 +183,6 @@ void main() {
 "#;
     check_clean(src);
 }
-
-// ---------- block scope -------------------------------------------------
 
 #[test]
 fn block_local_does_not_escape_its_block() {
@@ -249,8 +219,6 @@ void main() {
     check_clean(src);
 }
 
-// ---------- unknown identifier diagnostic ------------------------------
-
 #[test]
 fn unknown_ident_diagnostic_carries_name_and_span() {
     let src = "void main() { float y = unknown_var; }";
@@ -261,7 +229,6 @@ fn unknown_ident_diagnostic_carries_name_and_span() {
         TypeDiagnosticKind::UnknownIdentifier { name } => assert_eq!(name, "unknown_var"),
         other => panic!("expected UnknownIdentifier, got {other:?}"),
     }
-    // Span points at the identifier reference, not the declaration.
     let rendered = format!("{}", d.display(src));
     assert!(rendered.contains("unknown_var"), "rendered: {rendered}");
     assert!(
@@ -270,14 +237,8 @@ fn unknown_ident_diagnostic_carries_name_and_span() {
     );
 }
 
-// ---------- scope teardown ---------------------------------------------
-
 #[test]
 fn scopes_pop_clean_after_walk() {
-    // If the typechecker leaks scopes, subsequent unresolved idents
-    // would still find symbols from prior functions. This test parses
-    // two functions and looks up an ident in the second that was only
-    // declared in the first.
     let src = r#"
 void a() {
     float only_in_a = 1.0;

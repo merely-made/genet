@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::{borrow::Cow, ops::Range, sync::mpsc};
 
 use super::*;
@@ -105,8 +102,6 @@ impl BufferObject {
         self.bytes = None;
     }
 
-    // A partial patch cannot recover unknown GPU bytes. A complete overwrite
-    // can, and a size-only store has a known, implicit zero-filled prefix/tail.
     fn prepare_patch(&mut self, length: u64) -> Result<(), WebGlError> {
         if self.bytes.is_none() && (!self.gpu_written || length == self.byte_len) {
             let mut bytes = Vec::new();
@@ -152,8 +147,6 @@ impl BufferObject {
         let bytes = if aligned_start == start && aligned_end == end {
             data
         } else {
-            // Only the edge words can have bytes to preserve. Never stage
-            // the region being replaced, even if a GPU writer owned it.
             let length = (aligned_end - aligned_start) as usize;
             let mut upload = Vec::new();
             upload

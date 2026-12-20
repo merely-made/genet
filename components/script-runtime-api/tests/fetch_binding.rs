@@ -1,18 +1,6 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The `fetch()` host seam end-to-end through the JS surface, with a stub
-//! handler (no real network). Proves: fetch() returns a Promise that resolves to
-//! a Response carrying the handler's status/headers/body; the request reaches the
-//! handler with method/url/headers/body intact; and no handler = a network error
-//! (rejected promise). Backends: Boa (all targets) and Vano (64-bit targets).
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, Runtime};
 
-/// Echoes the request back: 200, a couple of headers describing the request, and
-/// a body naming the method + url. Records the seen request for assertions.
 struct EchoFetch;
 
 impl FetchHandler for EchoFetch {
@@ -48,9 +36,6 @@ fn read<E: ScriptEngine>(rt: &mut Runtime<E>, expr: &str) -> String {
         .expect("value_to_string")
 }
 
-/// A deferred host: `start` records the id and returns `None` (leaving the Promise
-/// pending); the test settles it later via `Runtime::settle_fetch` / `fail_fetch`,
-/// and `cancel` records aborted ids. This is the actor-mailbox shape.
 struct DeferredRecorder {
     seen: std::rc::Rc<std::cell::RefCell<Vec<(u64, String)>>>,
     cancelled: std::rc::Rc<std::cell::RefCell<Vec<u64>>>,
@@ -75,7 +60,6 @@ fn case_deferred_fetch_settles_later<E: ScriptEngine>() {
         cancelled: cancelled.clone(),
     }));
 
-    // (1) A deferred fetch stays pending until the host settles it.
     rt.eval(r#"var D={}; fetch("http://x/a").then(function(r){D.s=r.status; return r.text();}).then(function(t){D.b=t;});"#).unwrap();
     rt.run_microtasks();
     assert_eq!(rt.pending_fetches(), 1, "deferred fetch is pending");
@@ -106,14 +90,12 @@ fn case_deferred_fetch_settles_later<E: ScriptEngine>() {
         "settling removes the pending entry"
     );
 
-    // (2) fail_fetch rejects with a TypeError (a network error).
     rt.eval(r#"var F={}; fetch("http://x/b").then(function(){F.r="ok";}, function(e){F.r=(e instanceof TypeError)?"TypeError":"other";});"#).unwrap();
     rt.run_microtasks();
     let id_b = seen.borrow()[1].0;
     rt.fail_fetch(id_b, "boom").unwrap();
     assert_eq!(read(&mut rt, "F.r"), "TypeError");
 
-    // (3) Mid-flight abort cancels the in-flight request and rejects with AbortError.
     rt.eval(r#"var A={}; var c=new AbortController(); fetch("http://x/c",{signal:c.signal}).then(function(){A.r="ok";}, function(e){A.r=e.name;}); c.abort();"#).unwrap();
     rt.run_microtasks();
     let id_c = seen.borrow()[2].0;
@@ -151,8 +133,6 @@ fn case_streaming_response_body_delivers_incrementally<E: ScriptEngine>() {
         cancelled,
     }));
 
-    // (1) Incremental read via response.body.getReader(): each chunk surfaces as it
-    // is pushed; the reader parks between chunks and ends on close.
     rt.eval(
         r#"
         var S = { chunks: [] };
@@ -194,8 +174,6 @@ fn case_streaming_response_body_delivers_incrementally<E: ScriptEngine>() {
         "closing a stream removes the pending entry"
     );
 
-    // (2) Async drain via text() on a streaming response (resolves a primitive once
-    // all chunks have arrived).
     rt.eval(r#"var T={}; fetch("http://x/s2").then(function(r){ return r.text(); }).then(function(t){ T.text = t; });"#).unwrap();
     rt.run_microtasks();
     let id2 = seen.borrow()[1].0;
@@ -310,7 +288,6 @@ fn case_post_body_reaches_the_handler<E: ScriptEngine>() {
 
 fn case_no_handler_is_a_network_error<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
-    // No set_fetch_handler → every fetch is a network error (rejected promise).
     rt.eval(
         r#"
         var R = { rejected: false };
@@ -326,11 +303,8 @@ fn case_no_handler_is_a_network_error<E: ScriptEngine>() {
     );
 }
 
-// ---- Fetch API object semantics (no network / handler needed) ----
-
 fn case_headers_object_semantics<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
-    // append combines; get joins with ", "; case-insensitive; iteration sorted.
     assert_eq!(
         read(
             &mut rt,
@@ -352,7 +326,6 @@ fn case_headers_object_semantics<E: ScriptEngine>() {
         ),
         "9"
     );
-    // sorted iteration of names.
     assert_eq!(
         read(
             &mut rt,
@@ -367,7 +340,6 @@ fn case_headers_object_semantics<E: ScriptEngine>() {
         ),
         "x=1|y=2"
     );
-    // invalid header name throws TypeError.
     assert_eq!(
         read(
             &mut rt,
@@ -391,7 +363,6 @@ fn case_request_object_semantics<E: ScriptEngine>() {
         read(&mut rt, r#"new Request("http://x/y").url"#),
         "http://x/y"
     );
-    // GET + body throws.
     assert_eq!(
         read(
             &mut rt,
@@ -399,7 +370,6 @@ fn case_request_object_semantics<E: ScriptEngine>() {
         ),
         "TypeError"
     );
-    // clone copies; reading body works.
     assert_eq!(
         read(
             &mut rt,
@@ -407,7 +377,6 @@ fn case_request_object_semantics<E: ScriptEngine>() {
         ),
         "POST"
     );
-    // header init carried.
     assert_eq!(
         read(
             &mut rt,
@@ -431,7 +400,6 @@ fn case_response_object_semantics<E: ScriptEngine>() {
         read(&mut rt, r#"String(new Response(null,{status:404}).ok)"#),
         "false"
     );
-    // out-of-range status throws RangeError.
     assert_eq!(
         read(
             &mut rt,
@@ -439,7 +407,6 @@ fn case_response_object_semantics<E: ScriptEngine>() {
         ),
         "RangeError"
     );
-    // statics.
     assert_eq!(read(&mut rt, r#"Response.error().type"#), "error");
     assert_eq!(read(&mut rt, r#"String(Response.error().status)"#), "0");
     assert_eq!(
@@ -467,7 +434,6 @@ fn case_response_object_semantics<E: ScriptEngine>() {
 
 fn case_body_is_single_use<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
-    // text() then json() of the same body: second read rejects.
     rt.eval(
         r#"
         var B = {};
@@ -486,7 +452,6 @@ fn case_body_is_single_use<E: ScriptEngine>() {
         "rejected",
         "a consumed body cannot be re-read"
     );
-    // json() parses.
     rt.eval(r#"var J={}; new Response('{"k":42}').json().then(function(o){J.k=o.k;});"#)
         .unwrap();
     rt.run_microtasks();
@@ -495,7 +460,6 @@ fn case_body_is_single_use<E: ScriptEngine>() {
 
 fn case_url_object_semantics<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
-    // Components.
     rt.eval(r#"var u = new URL("http://example.com:8080/a/b?x=1#h");"#)
         .unwrap();
     assert_eq!(read(&mut rt, "u.protocol"), "http:");
@@ -505,12 +469,10 @@ fn case_url_object_semantics<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "u.search"), "?x=1");
     assert_eq!(read(&mut rt, "u.hash"), "#h");
     assert_eq!(read(&mut rt, "u.origin"), "http://example.com:8080");
-    // Relative resolution against a base.
     assert_eq!(
         read(&mut rt, r#"new URL("c", "http://h/a/b").href"#),
         "http://h/a/c"
     );
-    // An invalid URL throws; canParse reports it.
     assert_eq!(
         read(
             &mut rt,
@@ -523,7 +485,6 @@ fn case_url_object_semantics<E: ScriptEngine>() {
         "true"
     );
     assert_eq!(read(&mut rt, r#"String(URL.canParse("nope"))"#), "false");
-    // A setter re-serializes through the url crate, and searchParams stays in sync.
     rt.eval(r#"var u2 = new URL("http://h/?a=1&b=2");"#)
         .unwrap();
     assert_eq!(read(&mut rt, r#"u2.searchParams.get("a")"#), "1");
@@ -538,8 +499,6 @@ fn case_url_object_semantics<E: ScriptEngine>() {
 
 fn case_abort_controller_and_pre_aborted_fetch<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
-    // No fetch handler installed: a pre-aborted signal must reject with the abort
-    // reason *before* any network attempt (which would otherwise be a TypeError).
     rt.eval(
         r#"
         var A = {};
@@ -566,7 +525,6 @@ fn case_abort_controller_and_pre_aborted_fetch<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(A.after)"), "true");
     assert_eq!(read(&mut rt, "order.join(',')"), "true,true,last,false,last");
     assert_eq!(read(&mut rt, "A.r"), "abort");
-    // The custom abort reason propagates.
     rt.eval(
         r#"
         var R = {};
@@ -581,7 +539,6 @@ fn case_abort_controller_and_pre_aborted_fetch<E: ScriptEngine>() {
     rt.run_microtasks();
     assert_eq!(read(&mut rt, "String(R.same)"), "true");
     assert_eq!(read(&mut rt, "String(R.rejected)"), "true");
-    // No public constructor.
     assert_eq!(
         read(
             &mut rt,
@@ -593,7 +550,6 @@ fn case_abort_controller_and_pre_aborted_fetch<E: ScriptEngine>() {
 
 fn case_web_globals_present<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
-    // URLSearchParams.
     assert_eq!(
         read(&mut rt, r#"new URLSearchParams("a=1&b=2").get("b")"#),
         "2"
@@ -609,7 +565,6 @@ fn case_web_globals_present<E: ScriptEngine>() {
         read(&mut rt, r#"new URLSearchParams({x:"y"}).toString()"#),
         "x=y"
     );
-    // TextEncoder / TextDecoder round-trip.
     assert_eq!(
         read(&mut rt, r#"String(new TextEncoder().encode("A")[0])"#),
         "65"
@@ -621,13 +576,11 @@ fn case_web_globals_present<E: ScriptEngine>() {
         ),
         "héllo"
     );
-    // Blob.
     assert_eq!(read(&mut rt, r#"String(new Blob(["hi","!"]).size)"#), "3");
     rt.eval(r#"var BL={}; new Blob(["hi"]).text().then(function(t){BL.t=t;});"#)
         .unwrap();
     rt.run_microtasks();
     assert_eq!(read(&mut rt, "BL.t"), "hi");
-    // FormData.
     assert_eq!(
         read(
             &mut rt,
@@ -635,7 +588,6 @@ fn case_web_globals_present<E: ScriptEngine>() {
         ),
         "v"
     );
-    // ReadableStream: read the single enqueued chunk, then done.
     rt.eval(
         r#"
         var S = {};
@@ -648,7 +600,6 @@ fn case_web_globals_present<E: ScriptEngine>() {
     rt.run_microtasks();
     assert_eq!(read(&mut rt, "S.first"), "yo");
     assert_eq!(read(&mut rt, "String(S.done)"), "true");
-    // Response body as a stream.
     rt.eval(
         r#"
         var RB = {};
@@ -662,8 +613,6 @@ fn case_web_globals_present<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "RB.text"), "body!");
 }
 
-/// Echoes the raw request body bytes back as the response body (and reports the
-/// received byte length), so a test can prove bytes survive the round trip.
 struct BinaryEcho;
 
 impl FetchHandler for BinaryEcho {
@@ -686,9 +635,6 @@ fn case_binary_body_round_trips_losslessly<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
     rt.set_fetch_handler(Box::new(BinaryEcho));
 
-    // A request body of every byte 0..256 (including NUL, 0x80, 0xFF) is echoed
-    // back; the bytes must be identical end to end (JS -> binary string -> Rust
-    // bytes -> handler -> binary string -> JS bytes).
     rt.eval(
         r#"
         var B = {};
@@ -722,7 +668,6 @@ fn case_binary_body_round_trips_losslessly<E: ScriptEngine>() {
 
 fn case_stream_backed_body_semantics<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
-    // A stream already locked / disturbed is not a usable body (from-stream).
     assert_eq!(
         read(
             &mut rt,
@@ -730,7 +675,6 @@ fn case_stream_backed_body_semantics<E: ScriptEngine>() {
         ),
         "TypeError"
     );
-    // A non-Uint8Array chunk makes consumption fail with a TypeError (bad-chunk).
     rt.eval(
         r#"
         var BC = {};
@@ -740,7 +684,6 @@ fn case_stream_backed_body_semantics<E: ScriptEngine>() {
     ).unwrap();
     rt.run_microtasks();
     assert_eq!(read(&mut rt, "BC.r"), "TypeError");
-    // After consuming, body is non-null but getReader() throws (disturbed-5).
     rt.eval(
         r#"
         var D = {};
@@ -757,7 +700,6 @@ fn case_stream_backed_body_semantics<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "D.text"), "hi");
     assert_eq!(read(&mut rt, "String(D.bodyNotNull)"), "true");
     assert_eq!(read(&mut rt, "D.getReader"), "TypeError");
-    // Reading the original stream disturbs the response's body (disturbed-6).
     rt.eval(
         r#"
         var U = {};
@@ -779,7 +721,6 @@ fn case_stream_backed_body_semantics<E: ScriptEngine>() {
 
 fn case_writable_stream_and_pipe<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
-    // pipeTo disturbs the source synchronously (the by-pipe tests).
     rt.eval(
         r#"
         var P = {};
@@ -810,7 +751,6 @@ fn case_writable_stream_and_pipe<E: ScriptEngine>() {
         "true",
         "pipeThrough returns the readable"
     );
-    // A WritableStream sink receives writes; a TransformStream relays chunks.
     rt.eval(
         r#"
         var W = {};

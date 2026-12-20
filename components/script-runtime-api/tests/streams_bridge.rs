@@ -1,8 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Streams consumers, realm brands, collection, and native body preservation.
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -162,8 +157,6 @@ fn discarded_stream_cycles_are_collected_by_normal_pump<E: ScriptEngine>() {
     rt.run_microtasks();
     for _ in 0..4 {
         rt.collect_garbage();
-        // The first collection ends WeakRef's kept-object turn; collect again
-        // before observing, so a polling deref cannot perpetually retain it.
         rt.collect_garbage();
         rt.run_event_loop(16).expect("pump after collection");
         if read(

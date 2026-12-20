@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Receipts for ordinary sibling tables in block flow.
-
 use std::collections::HashMap;
 
 use genet_livery::{
@@ -86,9 +78,6 @@ fn render_with_body_style(position: &str, body_style: &str, content: &str) -> Re
     render_with_text_system(position, body_style, content, TextSystem::new())
 }
 
-/// A text system whose generic families all resolve to Ahem, whose glyphs
-/// advance exactly one em, so a fixture's column widths do not depend on the
-/// platform's monospace font.
 fn ahem_text_system() -> TextSystem {
     let ahem = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
     let mut text = TextSystem::new();
@@ -221,10 +210,6 @@ fn inherited_nowrap_aligns_sibling_table_glyphs_with_block_rows() {
 
 #[test]
 fn inferred_cells_with_nested_tables_match_html_table_glyphs() {
-    // Ahem at 16px (the layer's 2em of an 8px body) keeps the three 14-glyph
-    // columns inside the 784px container, so this checks inferred-cell
-    // geometry rather than the constrained-width distribution, which the
-    // ignored test below records separately.
     let generated = render_with_text_system(
         "relative",
         "font-size:8px",
@@ -258,8 +243,6 @@ fn inferred_cells_with_nested_tables_match_html_table_glyphs() {
     assert_glyph_points_match(generated, html);
 }
 
-/// A nested auto-width table contributes its intrinsic width to the outer
-/// cell. Its selected layout width must not bias the outer column measures.
 #[test]
 fn nested_table_cell_does_not_change_constrained_column_distribution() {
     let rows = |third: &str| {

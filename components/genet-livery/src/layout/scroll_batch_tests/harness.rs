@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The receipts' fixture: a windowed table on a borrowed `ScriptedDom`, the
-//! cascade run by hand on each side of a batch as a host that owns its DOM
-//! does, and everything a reader of the layout can observe.
-
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{DomMutation, LayoutDomMut, QualName};
 use paint_list_api::{DeviceIntSize, PaintList};
@@ -56,7 +46,6 @@ pub(super) fn row_html(index: usize) -> String {
     )
 }
 
-/// The table at row `first`: the strip is moved up so row `first` shows.
 pub(super) fn table_html(first: usize) -> String {
     let rows = (first..first + WINDOW).map(row_html).collect::<String>();
     let top = first * ROW;
@@ -77,7 +66,6 @@ pub(super) fn by_id(dom: &ScriptedDom, id: &str) -> NodeId {
     panic!("fixture node {id}")
 }
 
-/// Append row `index` under the strip, built detached first as a host does.
 pub(super) fn insert_row(dom: &mut ScriptedDom, index: usize, before: Option<NodeId>) -> NodeId {
     let element = |dom: &mut ScriptedDom, class: &str| {
         let node = dom.create_element(QualName::new(
@@ -139,7 +127,6 @@ pub(super) struct Session {
     pub(super) layout: LiveryLayout<NodeId>,
     pub(super) work: BorrowedLayoutWork,
     pub(super) text: TextSystem,
-    /// The host's style session: the cascade and its restyled set.
     pub(super) session: IncrementalStyle<NodeId>,
 }
 
@@ -169,7 +156,6 @@ impl Session {
         }
     }
 
-    /// Bring the style session up to date with the DOM's mutations.
     pub(super) fn restyle(&mut self) -> Vec<DomMutation<NodeId>> {
         let mut mutations = Vec::new();
         self.dom.drain_mutations(&mut mutations);
@@ -183,7 +169,6 @@ impl Session {
         mutations
     }
 
-    /// Run one batch through the borrowed retained route.
     pub(super) fn batch(&mut self, edit: impl FnOnce(&mut ScriptedDom)) -> bool {
         self.batch_recorded(edit, None)
     }
@@ -212,8 +197,6 @@ impl Session {
             .expect("retained relayout")
     }
 
-    /// Everything a reader of the layout can observe, keyed by DOM node
-    /// rather than by identities only a retained layout keeps.
     pub(super) fn observed(&mut self, needles: &[String]) -> Observed {
         observe(
             &self.dom,
@@ -234,7 +217,6 @@ impl Session {
         observe(&self.dom, &styles, &layout, &mut self.text, &needles)
     }
 
-    /// A batch that must take the route and match a fresh layout.
     pub(super) fn admitted(&mut self, edit: impl FnOnce(&mut ScriptedDom)) {
         let before = scroll_batches();
         assert!(self.batch(edit), "the batch is admitted");
@@ -244,14 +226,12 @@ impl Session {
         retained.assert_eq(&fresh);
     }
 
-    /// A batch that must be refused with the published layout untouched.
     pub(super) fn refused(&mut self, edit: impl FnOnce(&mut ScriptedDom)) {
         let needles = needles(&self.dom);
         let before = self.observed(&needles);
         let batches = scroll_batches();
         assert!(!self.batch(edit), "the batch is refused");
         assert_eq!(scroll_batches(), batches);
-        // The DOM moved on, so only what the layout itself holds is compared.
         self.observed(&needles).assert_layout_eq(&before);
     }
 }
@@ -289,7 +269,6 @@ pub(super) struct Observed {
 }
 
 impl Observed {
-    /// What the layout holds; paint and hit testing also walk the DOM.
     pub(super) fn assert_layout_eq(&self, other: &Self) {
         assert_eq!(
             self.fragments, other.fragments,
@@ -307,7 +286,6 @@ impl Observed {
     }
 }
 
-/// The text a receipt looks for: fixed words and each current row's label.
 pub(super) fn needles(dom: &ScriptedDom) -> Vec<String> {
     let strip = by_id(dom, "rows");
     let rows = dom
@@ -331,8 +309,6 @@ pub(super) fn observe(
     let boxes = layout.boxes();
     let fragments = layout.fragments();
     let origin = |box_id: BoxId| format!("{:?}", boxes[box_id].origin);
-    // Box-tree order is generation order, the same for both layouts of one
-    // DOM; fragment order itself shows in paint and hit-test order.
     let fragment_lines = boxes
         .iter()
         .flat_map(|(box_id, _)| fragments.fragments_for_box(box_id))

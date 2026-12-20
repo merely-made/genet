@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! GPU-backed Canvas 2D bitmaps on the shared device (R2, R11). Script only
-//! records: a canvas's batches queue here, and the host draws them when it
-//! stages the frame. A script read waits for the GPU once and moves the
-//! canvas to the CPU.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -24,32 +13,23 @@ enum Op {
 }
 
 struct Slot {
-    /// `None` once the device is lost.
     surface: Option<GpuSurface>,
     ops: Vec<Op>,
-    /// Batches the GPU renderer refused when drawn.
     failed: usize,
-    /// Recorded changes, so a staged view refreshes when the pixels do.
     generation: u64,
 }
 
-/// Queued operations a canvas may hold before they are drawn without
-/// waiting for a frame (R11's admission bound).
 pub const DEFAULT_QUEUE_LIMIT: usize = 256;
 
 struct Shared {
-    /// `None` once the device is lost: its pipelines and textures go with it.
     renderer: Option<GpuSurfaceRenderer>,
     queue_limit: usize,
     slots: HashMap<u64, Slot>,
     lost: bool,
-    /// Times script made the GPU wait: reads and demotions (R11 asks for
-    /// this to stay near zero on the GPU path).
     sync_waits: u64,
 }
 
 impl Shared {
-    /// Draw a slot's queued operations.
     fn drain(&mut self, key: u64) {
         let Some(slot) = self.slots.get_mut(&key) else {
             return;
@@ -74,7 +54,6 @@ impl Shared {
     }
 }
 
-/// The GPU canvases of one device. Clones share it.
 #[derive(Clone)]
 pub struct Canvas2dGpuHost {
     shared: Arc<Mutex<Shared>>,
@@ -83,7 +62,6 @@ pub struct Canvas2dGpuHost {
 }
 
 impl Canvas2dGpuHost {
-    /// Build from the render core's device; this makes no second device.
     pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
         Self {
             shared: Arc::new(Mutex::new(Shared {
@@ -110,33 +88,26 @@ impl Canvas2dGpuHost {
         &self.queue
     }
 
-    /// Whether these handles belong to the device that owns the canvases.
     pub fn matches_device(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
         &self.device == device && &self.queue == queue
     }
 
-    /// Times script waited for the GPU (reads and demotions).
     pub fn sync_waits(&self) -> u64 {
         self.lock().sync_waits
     }
 
-    /// How many operations a canvas queues before drawing them at once.
     pub fn set_queue_limit(&self, limit: usize) {
         self.lock().queue_limit = limit.max(1);
     }
 
-    /// Batches the GPU refused when drawn, across live canvases.
     pub fn failed_batches(&self) -> usize {
         self.lock().slots.values().map(|slot| slot.failed).sum()
     }
 
-    /// Live GPU canvases.
     pub fn live_canvases(&self) -> usize {
         self.lock().slots.len()
     }
 
-    /// The device was lost: every GPU canvas drops its pixels and reports
-    /// itself lost to script, which fires `contextlost` (R4).
     pub fn mark_lost(&self) {
         let mut shared = self.lock();
         shared.lost = true;
@@ -147,7 +118,6 @@ impl Canvas2dGpuHost {
         shared.renderer = None;
     }
 
-    /// Draw every canvas's queued batches; the frame stages after this.
     pub fn draw_pending(&self) {
         let mut shared = self.lock();
         let keys: Vec<u64> = shared.slots.keys().copied().collect();
@@ -183,9 +153,6 @@ impl genet_canvas2d::SurfaceFactory for Canvas2dGpuHost {
     }
 }
 
-/// The host a document's canvases draw on, swapped across device recovery.
-/// Canvases made on a lost host report themselves lost; the context's
-/// restoration asks this slot again and gets the new device's host.
 #[derive(Clone, Default)]
 pub struct Canvas2dGpuSlot(Arc<Mutex<Option<Canvas2dGpuHost>>>);
 
@@ -194,19 +161,16 @@ impl Canvas2dGpuSlot {
         Self(Arc::new(Mutex::new(Some(host))))
     }
 
-    /// The current host.
     pub fn host(&self) -> Option<Canvas2dGpuHost> {
         self.0.lock().expect("GPU canvas slot").clone()
     }
 
-    /// The device was lost: drop every canvas's pixels and the host.
     pub fn lose(&self) {
         if let Some(host) = self.0.lock().expect("GPU canvas slot").take() {
             host.mark_lost();
         }
     }
 
-    /// Install the recovered device's host.
     pub fn restore(&self, host: Canvas2dGpuHost) {
         *self.0.lock().expect("GPU canvas slot") = Some(host);
     }
@@ -218,8 +182,6 @@ impl genet_canvas2d::SurfaceFactory for Canvas2dGpuSlot {
     }
 }
 
-/// Script's handle on one GPU canvas. Its generation counts recorded
-/// changes, so paint sees a new frame before the GPU has drawn it.
 struct GpuCanvas {
     key: u64,
     size: (u32, u32),
@@ -235,7 +197,6 @@ impl GpuCanvas {
         let Some(slot) = shared.slots.get_mut(&self.key) else {
             return;
         };
-        // A lost canvas draws nothing; nothing will drain it.
         if slot.surface.is_none() {
             return;
         }
@@ -277,7 +238,6 @@ impl CanvasSurface for GpuCanvas {
                 shared.sync_waits += 1;
                 surface.read(renderer, region, out)
             },
-            // Lost: transparent black.
             _ => {
                 out.fill(0);
                 Ok(())
@@ -321,7 +281,6 @@ impl CanvasSurface for GpuCanvas {
     }
 }
 
-/// The GPU canvases staged into one renderer.
 #[derive(Default)]
 pub struct Canvas2dImages {
     staged: HashSet<netrender::ImageKey>,
@@ -332,18 +291,12 @@ impl Canvas2dImages {
         self.staged.len()
     }
 
-    /// Retire this renderer's canvas views before detaching it.
     pub fn clear(&mut self, renderer: &netrender::Renderer) {
         for key in self.staged.drain() {
             renderer.unregister_external_image(key);
         }
     }
 
-    /// Draw pending batches, then stage the canvases among `keys` (the
-    /// frame's external texture draws) and retire the rest.
-    ///
-    /// # Errors
-    /// When the renderer and canvas host use different devices.
     pub fn sync(
         &mut self,
         host: &Canvas2dGpuHost,
@@ -354,8 +307,6 @@ impl Canvas2dImages {
         if !host.matches_device(&core.device, &core.queue) {
             return Err("GPU canvases belong to a different render device");
         }
-        // Draw and stage under one lock, so a staged generation is never
-        // newer than the pixels drawn.
         let mut shared = host.lock();
         let all: Vec<u64> = shared.slots.keys().copied().collect();
         for key in all {

@@ -1,14 +1,3 @@
-// IndexedDB keys: JS value to key conversion, the key codec, IDBKeyRange and
-// indexedDB.cmp (https://w3c.github.io/IndexedDB/#key-construct).
-//
-// A key crosses the script boundary as its encoding (genet-idb `key.rs`) in a
-// string of one code unit per byte. The encoding sorts as keys compare, and
-// JS compares strings by code unit, so comparing two encoded keys is `<`.
-// The codec here and the Rust codec must agree byte for byte; the binding
-// tests hold them together.
-//
-// Later IndexedDB files reach this one through `__idbPrivate`, which the last
-// of them deletes.
 (function(ranges) {
   'use strict';
   var Obj = Object, defineProperty = Obj.defineProperty, getDesc = Obj.getOwnPropertyDescriptor;
@@ -55,14 +44,9 @@
   var TAG_NUMBER = 0x10, TAG_DATE = 0x20, TAG_STRING = 0x30, TAG_BINARY = 0x40, TAG_ARRAY = 0x50;
   var floatBuffer = new NativeArrayBuffer(8);
   var floatView = new NativeDataView(floatBuffer), floatBytes = new U8(floatBuffer);
-  // One code unit; `apply` with a literal list skips `call`'s argument copy.
   function unitAt(s, i) { return apply(charCodeAt, s, [i]); }
   var setFloat64 = NativeDataView.prototype.setFloat64, getFloat64 = NativeDataView.prototype.getFloat64;
 
-  // Code units gather in a Uint16Array chunk turned into a string by
-  // fromCharCode, and the chunks are joined once: a unit-at-a-time append is
-  // quadratic on some engines, and so are objects with many index keys.
-  // Typed array indices and an own `length` keep author hooks out.
   var CHUNK = 8192, concat = String.prototype.concat, U16 = Uint16Array;
   function Units() {
     var w = create(null);
@@ -95,7 +79,6 @@
       put(w, negative ? (~b & 0xFF) : (i === 0 ? b | 0x80 : b));
     }
   }
-  // Escape 0x00 and 0x01 so the body never holds the terminator.
   function putByte(w, b) {
     if (b === 0) { put(w, 1); put(w, 1); } else if (b === 1) { put(w, 1); put(w, 2); } else put(w, b);
   }
@@ -113,8 +96,6 @@
     put(w, 0);
   }
 
-  // A buffer source's live bytes, or null when the buffer is detached. Captured
-  // intrinsic getters keep author overrides out.
   function isDetached(buffer) {
     if (bufferDetached) return call(bufferDetached, buffer);
     return call(bufferLength, buffer) === 0 && getDesc(buffer, '__detached') !== undefined;
@@ -146,13 +127,10 @@
     return null;
   }
 
-  // "Convert a value to a key": the encoded key, or null for invalid.
-  // Exceptions from author getters propagate ("rethrow").
   function toKey(input, seen) {
     var w = Units();
     return writeKey(w, input, seen, 0) ? text(w) : null;
   }
-  // Arrays nest at most MAX_DEPTH deep (genet-idb `key::MAX_DEPTH`).
   var MAX_DEPTH = 1000;
   function writeKey(w, input, seen, depth) {
     if (typeof input === 'number') {
@@ -199,13 +177,9 @@
     return key;
   }
 
-  // Add to an array the script will see, without running Array.prototype
-  // setters (which an assignment to a missing index would).
   function append(list, item) {
     defineProperty(list, list.length, { value: item, writable: true, enumerable: true, configurable: true });
   }
-  // "Potentially valid key range" types its input: a key-like type that is
-  // not a valid key is a query that throws, not an options dictionary.
   function keyLikeType(input) {
     if (typeof input === 'number' || typeof input === 'string') return true;
     if (!isObject(input)) return false;
@@ -214,14 +188,11 @@
     return bufferSourceKind(input) !== null;
   }
 
-  // "Convert a key to a value".
   function fromKey(encoded) {
     var at = { i: 0 };
     var value = readKey(encoded, at);
     return value;
   }
-  // Walk an escaped body to its terminator, handing each byte to `sink`;
-  // returns the byte count.
   function readBody(encoded, at, sink, target) {
     for (var n = 0; ; n++) {
       var b = unitAt(encoded, at.i++);
@@ -264,9 +235,6 @@
   }
   function compare(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
 
-  // ---- IDBKeyRange ----
-  // A range is a value, not a database handle. Its immutable bounds can
-  // be consumed in any realm of this agent without running page getters.
   function IDBKeyRange() { throw new NativeTypeError('Illegal constructor'); }
   function makeRange(lower, upper, lowerOpen, upperOpen) {
     var range = create(IDBKeyRange.prototype);
@@ -336,8 +304,6 @@
   defineProperty(rangeProto, 'constructor', { value: IDBKeyRange, writable: true, enumerable: false, configurable: true });
   defineProperty(globalThis, 'IDBKeyRange', { value: IDBKeyRange, writable: true, enumerable: false, configurable: true });
 
-  // "Convert a value to a key range" (null allowed when `nullDisallowed` is
-  // false). Returns the range state, or null for "unbounded".
   function toRange(value, nullDisallowed) {
     var state = isObject(value) ? call(weakGet, ranges, value) : undefined;
     if (state) return state;

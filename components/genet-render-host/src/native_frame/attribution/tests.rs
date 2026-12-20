@@ -1,5 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
 use super::*;
 
 fn span(wall: u64, cpu: Option<u64>) -> NativeWorkSpan {
@@ -135,8 +133,6 @@ fn native_worker_attribution_preserves_output_and_reports_real_capability() {
         .expect("CPU diagnostics independent of GPU support");
     assert_eq!(data.batch_id, id);
     assert_eq!(data.core_generation, core.generation());
-    // The comparable worker wall interval also includes diagnostic report
-    // finalization after the narrower same-thread observation has ended.
     assert!(data.total.wall <= accepted.timing().worker());
     let parts = [
         data.poll,
@@ -174,8 +170,6 @@ fn native_worker_attribution_preserves_output_and_reports_real_capability() {
         expected.rgba
     );
     if data.gpu_timestamp_enabled {
-        // Test-only following native turn observes any late diagnostic map;
-        // production qualification never waits for a timing probe.
         let follow = core.try_begin_native_frame().unwrap();
         collect(&mut follow.seal(()))
             .unwrap()

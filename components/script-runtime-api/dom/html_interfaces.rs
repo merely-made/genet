@@ -1,32 +1,13 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Declarative interface metadata consumed by the DOM bootstrap.
-//!
-//! The data is generated from WPT's vendored WebIDL — see
-//! `html_interfaces_generated.rs` and `support/idl-interface-table` — while
-//! the shared JS bootstrap keeps the algorithm glue that calls native sinks.
-//! This file owns the record shapes and the JS serialization only.
-
 use super::html_interfaces_generated::{HTML_INTERFACES, SHAPE_INTERFACES};
 
-/// One HTML element interface: its prototype chain, the tag names that select
-/// it, and the IDL attributes the bootstrap can install by reflection alone.
 pub(crate) struct HtmlInterface {
     pub(crate) name: &'static str,
     pub(crate) parent: &'static str,
     pub(crate) tags: &'static [&'static str],
     pub(crate) reflected: &'static [ReflectedAttribute],
-    /// Names of the hand-written member groups `bootstrap.js` installs for
-    /// this interface (canvas's `getContext`, and the like).
     pub(crate) members: &'static [&'static str],
     pub(crate) exposed: &'static [&'static str],
-    /// `[HTMLConstructor]` in IDL. Without it the constructor always throws.
     pub(crate) html_constructor: bool,
-    /// `[LegacyFactoryFunction]` names: `Image`, `Audio`, `Option`.
     pub(crate) named_constructors: &'static [&'static str],
 }
 
@@ -41,9 +22,6 @@ pub(crate) struct ReflectedAttribute {
     pub(crate) readonly: bool,
 }
 
-/// A DOM / CSSOM interface the bootstrap installs shape-only: the interface
-/// object, its prototype chain and its class string, with no members. Used to
-/// fill gaps, never to replace an interface the bootstrap already defines.
 pub(crate) struct ShapeInterface {
     pub(crate) name: &'static str,
     pub(crate) parent: &'static str,
@@ -51,7 +29,6 @@ pub(crate) struct ShapeInterface {
     pub(crate) constructible: bool,
 }
 
-/// Counts reported by the plan and asserted by the drift test.
 #[cfg(test)]
 pub(crate) fn table_size() -> (usize, usize, usize) {
     (

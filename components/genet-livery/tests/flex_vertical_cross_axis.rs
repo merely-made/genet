@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use genet_livery::{Device, InteractionStates, StyleSet, layout, resolve_styles};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
@@ -196,17 +190,10 @@ fn rtl_vertical_columns_project_explicit_align_self_across_wrap_states() {
         (child.x - container.x, child.y - container.y)
     };
 
-    // CSS column's cross axis is the vertical inline axis. RTL vertical text
-    // starts at the physical bottom, so `start` and no-wrap `flex-start`
-    // lower to taffy's physical end for the projected physical row.
     assert_eq!(relative("nowrap", "nowrap-start").1, 41.0);
     assert_eq!(relative("nowrap", "nowrap-flex").1, 41.0);
-    // In a wrapped reverse cross axis, flex-start remains flex-relative. The
-    // complemented wrap bit owns that reversal, while `start` stays logical.
     assert_eq!(relative("wrap", "wrap-start").1, 11.0);
     assert_eq!(relative("wrap", "wrap-flex").1, 31.0);
-    // Vertical-lr has the same RTL inline cross start, exercising the other
-    // physical main-direction projection.
     assert_eq!(relative("vertical-lr", "vertical-lr-end").1, 1.0);
 }
 
@@ -250,8 +237,6 @@ fn flex_self_start_uses_the_subject_writing_mode() {
     let horizontal_end = rect("horizontal-end");
     let vertical_end = rect("vertical-end");
 
-    // The parent cross start is right. The horizontal subject's inline start
-    // is left, while the vertical-rl subject's block start is right.
     assert_eq!(horizontal_start.x - flex.x, 1.0);
     assert_eq!(vertical_start.x - flex.x, 41.0);
     assert_eq!(horizontal_end.x - flex.x, 41.0);
@@ -308,10 +293,6 @@ fn anonymous_flex_item_does_not_reuse_its_owners_self_alignment() {
         .expect("block fragment")
         .physical_rect();
 
-    // The raw text becomes an anonymous flex item. Its own `align-self` is
-    // auto, so it follows the container's bottom logical cross start just as
-    // the ordinary block item does. Reusing `#flex`'s `align-self: end` for
-    // that anonymous item incorrectly moves the text to the top edge.
     assert!(text.y > flex.y + flex.height / 2.0);
     assert!(block.y > flex.y + flex.height / 2.0);
 }

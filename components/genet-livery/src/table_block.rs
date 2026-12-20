@@ -1,22 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! K4d6b: Buckram lays out a live table's block axis.
-//!
-//! K4c5b made Buckram authoritative for live table columns. This module
-//! lowers the block axis the same way: the table's own block metrics, every
-//! cell's block style, and every row's constraint travel into
-//! [`buckram::layout_table_block`], which owns the phase order. The result is
-//! a complete set of cell rectangles and the emitted fragment subtree.
-//!
-//! A table Buckram cannot lay out defers under a named gap and is counted,
-//! never silent. The ledger separates the two failure shapes that matter: a
-//! deferral is a gap the plan already names, while a divergence is Buckram
-//! and the live tree disagreeing about geometry.
-
 use std::hash::Hash;
 
 use buckram::{
@@ -43,29 +24,21 @@ use crate::{
     },
 };
 
-/// Why a table received no Buckram block layout.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TableBlockSkip {
-    /// A named K4 gap in the block axis.
     Deferred(TableBlockDeferral),
-    /// A named K4 gap reached while lowering a style.
     DeferredInLowering(TableInlineSizingError),
-    /// A grid cell built no algorithm node, so it cannot be formatted.
     IncompleteCells,
-    /// A K4b row-group source could not be lowered to its computed block
-    /// constraint, so accepting the table would silently discard geometry.
     IncompleteRowGroup,
     Error(TableRowLayoutError),
 }
 
-/// The block-axis quantity a verification disagreed on.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableBlockQuantity {
     CellBlockStart,
     CellBlockSize,
 }
 
-/// One disagreement between Buckram's block layout and the painted fragments.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableBlockDivergence {
     pub table: BoxId,
@@ -75,25 +48,17 @@ pub struct TableBlockDivergence {
     pub livery: f32,
 }
 
-/// Counters for one layout's block-axis dispatch.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableBlockLedger {
-    /// Tables whose block axis Buckram laid out.
     pub laid_out: usize,
-    /// Cells the percentage pass relaid out, across every laid-out table.
     pub relaid_out: usize,
-    /// Laid-out tables compared against their painted fragments.
     pub verified: usize,
-    /// Verified tables whose painted cells matched Buckram's rectangles.
     pub agreed: usize,
     pub divergences: Vec<TableBlockDivergence>,
     pub skipped: Vec<(BoxId, TableBlockSkip)>,
 }
 
 impl TableBlockLedger {
-    /// Fold another ledger in. Atomic subtrees each build under their own
-    /// state, and dropping their ledgers would leave tables reached through
-    /// the text path unaccounted.
     pub fn merge(&mut self, other: Self) {
         self.laid_out += other.laid_out;
         self.relaid_out += other.relaid_out;
@@ -117,7 +82,6 @@ impl TableBlockLedger {
         self.skipped.push((table, reason));
     }
 
-    /// Counts per named K4 gap, so a deferral can never be read as support.
     pub fn deferral_count(&self, deferral: TableBlockDeferral) -> usize {
         self.skipped
             .iter()
@@ -126,33 +90,22 @@ impl TableBlockLedger {
     }
 }
 
-/// One cell's block-axis facts, in K4b cell order.
 pub(crate) struct CellBlockInput {
     pub style: TableCellBlockStyle,
-    /// The cell's resolved inline offsets, which K4c's accepted result makes
-    /// definite. `format_table_cells` subtracts them from the spanned columns.
     pub inline_offsets: f32,
 }
 
-/// Everything the block pipeline needs that only the caller's tree can
-/// supply, keyed by K4b cell index.
 pub(crate) struct TableBlockInputs {
     pub cells: Vec<CellBlockInput>,
     pub rows: Vec<TableBlockConstraint>,
-    /// K4d3's measured group-height constraint, aligned with K4b visual row
-    /// groups. A group is still a structural range, never a synthetic row.
     pub row_groups: Vec<TableBlockConstraint>,
     pub table_constraint: TableBlockConstraint,
     pub table_box_sizing: TableBoxSizing,
     pub border_metrics: TableBlockBorderMetrics,
     pub inline_spacing: f32,
-    /// K4f's row and column mask, built once during lowering so the two axes
-    /// collapse the same tracks.
     pub track_visibility: TableTrackVisibility,
 }
 
-/// Lower one live table's block axis. Returns `None` with a named skip when
-/// any part of the lowering has no contract yet.
 #[expect(clippy::too_many_arguments, reason = "one call site per route")]
 pub(crate) fn table_block_inputs<Id>(
     boxes: &GeneratedBoxTree<Id>,
@@ -179,9 +132,6 @@ where
 
     let border_metrics = match computed.border_collapse {
         BorderCollapse::Collapse => {
-            // The inline lowering rejects and records a collapsed table whose
-            // winner grid failed before it can obtain an assignment. A block
-            // input therefore never has a separated or generic fallback.
             let metrics = collapsed_border_metrics
                 .expect("an assigned collapsed table retains its winner-derived metrics");
             let table_style = match table_cell_block_style(computed, axes, font_size, root) {
@@ -215,9 +165,6 @@ where
             })
         },
         BorderCollapse::Separate => {
-            // The table's own block-axis padding and border, lowered through
-            // the cell contract because the two boxes take the same edges.
-            // Only its offsets are read here.
             let table_style = match table_cell_block_style(computed, axes, font_size, root) {
                 Ok(style) => style,
                 Err(error) => {
@@ -235,11 +182,6 @@ where
         },
     };
 
-    // `min-height` and `max-height` reach neither cells nor rows. CSS 2.1
-    // section 10.7 leaves their effect on table cells, rows, and row groups
-    // undefined, and the K4d4c matrix measured Chrome 150 and Firefox 153
-    // ignoring them outright in all eight cases. Ignoring them is therefore
-    // the modeled behavior, not a gap, so nothing defers for them.
     let mut cells = Vec::with_capacity(grid.cells.len());
     for cell in &grid.cells {
         let style = match boxes[cell.source].origin {
@@ -272,7 +214,6 @@ where
 
     let mut rows = Vec::with_capacity(grid.rows.len());
     for track in &grid.rows {
-        // An implicit row track has no CSS box, so it carries no constraint.
         let Some(style) = track.source.and_then(style_of) else {
             rows.push(TableBlockConstraint::Auto);
             continue;
@@ -282,11 +223,6 @@ where
 
     let mut row_groups = Vec::with_capacity(grid.row_groups.len());
     for group in &grid.row_groups {
-        // K4b records direct rows as one-row visual groups so spans and
-        // ordering stay uniform. They have no row-group box of their own:
-        // reusing the row's `height` as a group constraint would make that
-        // height participate twice. Only an authored row-group element owns
-        // the CSS `height` that B3 carries to the row algorithm.
         if !matches!(boxes[group.source].origin, BoxOrigin::Element(_))
             || !matches!(
                 boxes[group.source].display.internal_table,
@@ -300,8 +236,6 @@ where
             row_groups.push(TableBlockConstraint::Auto);
             continue;
         }
-        // An authored group must have an author style. Inventing `auto` for a
-        // missing style would turn an adapter fault into silent geometry.
         let Some(style) = style_of(group.source) else {
             ledger.skip(table, TableBlockSkip::IncompleteRowGroup);
             return None;
@@ -318,9 +252,6 @@ where
             block_size_constraint(computed.height, font_size, root),
             containing_block_size,
         ),
-        // The UA stylesheet gives a `<table>` element `border-box` and leaves
-        // a `display: table` box at `content-box`, so this is read from the
-        // computed style rather than assumed.
         table_box_sizing: match computed.box_sizing {
             livery::values::BoxSizing::ContentBox => TableBoxSizing::ContentBox,
             livery::values::BoxSizing::BorderBox => TableBoxSizing::BorderBox,
@@ -334,13 +265,6 @@ where
     })
 }
 
-/// Resolve the table's own percentage block size against its containing
-/// block, which is Livery's to know and not Buckram's to guess.
-///
-/// This is ordinary CSS, unrelated to K4d4's rule for percentage *rows and
-/// cells*: those resolve against the table's own specified size, while the
-/// table itself resolves against its containing block like any other box.
-/// A percentage with no definite basis computes to `auto`.
 fn resolved_table_block_size(
     constraint: TableBlockConstraint,
     containing_block_size: Option<f32>,
@@ -399,12 +323,6 @@ where
     })
 }
 
-/// Whether any descendant of `cell` carries a block size that gains a basis
-/// once the cell's own used block size is known.
-///
-/// Over-reporting only costs one extra format pass, which the percentage pass
-/// bounds; under-reporting silently produces the wrong geometry. So a
-/// percentage anywhere in the subtree counts.
 fn contents_depend_on_block_size<Id>(
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
@@ -414,8 +332,6 @@ fn contents_depend_on_block_size<Id>(
 where
     Id: Copy + Eq + Hash,
 {
-    // A cell whose own block size is indefinite gives its descendants no
-    // basis to gain, so nothing inside it can depend on one.
     if cell_style.height == Size::Auto {
         return false;
     }
@@ -443,7 +359,6 @@ fn is_percentage_size(size: Size) -> bool {
     )
 }
 
-/// Run Buckram's block pipeline for one live table.
 pub(crate) fn buckram_table_block(
     grid: &TableGrid,
     table: BoxId,
@@ -497,8 +412,6 @@ pub(crate) fn buckram_table_block(
     }
 }
 
-/// A [`TableCellFormatter`] whose per-cell work the caller supplies, because
-/// only the caller owns the algorithm tree the cell lives in.
 pub(crate) struct CellFormatter<F>(pub F);
 
 impl<F> TableCellFormatter for CellFormatter<F>
@@ -513,23 +426,10 @@ where
     }
 }
 
-/// The content block size a formatted cell reports, from the border box the
-/// backend produced and the offsets Buckram will add back itself.
 pub(crate) fn cell_content_block_size(border_box: f32, offsets: CellBlockOffsets) -> f32 {
     (border_box - offsets.total().unwrap_or(0.0)).max(0.0)
 }
 
-/// Commit one table's Buckram block layout to the algorithm tree.
-///
-/// Every cell rectangle is written through the owned-context seam, each cell's
-/// contents are shifted by the alignment offset the table chose, and the table
-/// node is resized and re-dispatched so the backend reports that size without
-/// laying the cells out again.
-///
-/// Rectangles are logical and the live path is horizontal LTR throughout, so
-/// inline maps to x and block to y. A vertical writing mode reaches this only
-/// once K4f gives the table one, and the flow axes it would need are not
-/// invented here.
 pub(crate) fn commit_table_block<Context, Source>(
     tree: &mut AlgorithmTree<Context, Source>,
     table_node: AlgorithmNodeId,
@@ -550,10 +450,6 @@ pub(crate) fn commit_table_block<Context, Source>(
                 height: placement.rect.block_size,
             },
         );
-        // The cell's border box now fills its whole row range, so its
-        // contents no longer sit where the formatting pass left them. CSS 2.1
-        // section 17.5.3 places them by the cell's alignment, which is a
-        // placement offset and never a change to the computed padding.
         if placement.content_block_offset.abs() > f32::EPSILON {
             for child in tree.children(node).to_vec() {
                 let mut child_layout = tree.unrounded_layout(child);
@@ -573,26 +469,12 @@ pub(crate) fn commit_table_block<Context, Source>(
             height: layout.sizing.used_table_block_size,
         },
     );
-    // K4d5 owns the baselines, including the last baseline for inline tables.
     tree.set_baselines(table_node, layout.alignment.baselines);
     tree.set_kind(table_node, AlgorithmKind::Table);
 }
 
-/// Fragments are pixel-rounded cumulatively while Buckram's output is
-/// unrounded arithmetic, so 1px is the honest unit of agreement. This matches
-/// the inline axis's tolerance for the same reason.
 const FRAGMENT_TOLERANCE: f32 = 1.0;
 
-/// Compare Buckram's cell rectangles against the painted fragments.
-///
-/// `live_cell` answers with a painted cell's block-start and block-size, both
-/// already made relative to the table grid's own painted origin: Buckram's
-/// rectangles are grid-relative, and comparing against absolute coordinates
-/// would report the table's position in the page as a table-layout
-/// disagreement.
-///
-/// The emitted structural fragments are authoritative. A divergence therefore
-/// records a failure to preserve the table pipeline's committed geometry.
 pub(crate) fn verify_table_block(
     table: BoxId,
     layout: &TableBlockLayout,

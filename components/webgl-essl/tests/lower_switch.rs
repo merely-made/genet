@@ -1,14 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! `switch` statement lowering. The validator already enforces
-//! R9-R11 (int discriminant, integer-constant case values, no
-//! duplicate values); the lowering emits the SPIR-V
-//! `OpSelectionMerge` + `OpSwitch` block-graph and handles
-//! fall-through naturally by branching each case body to the
-//! next segment's label when it doesn't terminate.
-
 use webgl_essl::compile;
 use webgl_essl::validate::ShaderStage;
 
@@ -20,8 +9,6 @@ fn frag_switch(body: &str) -> String {
         .wgsl
 }
 
-// ---------- two cases + default + break -----------------------------
-
 #[test]
 fn switch_two_cases_with_default_and_break_lowers() {
     let wgsl = frag_switch(
@@ -29,8 +16,6 @@ fn switch_two_cases_with_default_and_break_lowers() {
     );
     assert!(wgsl.contains("switch") || wgsl.contains("case"));
 }
-
-// ---------- fall-through (case 0 falls into case 1) ----------------
 
 #[test]
 fn switch_fallthrough_lowers() {
@@ -40,8 +25,6 @@ fn switch_fallthrough_lowers() {
     assert!(wgsl.contains("switch") || wgsl.contains("case"));
 }
 
-// ---------- no default -----------------------------------------------
-
 #[test]
 fn switch_without_default_lowers() {
     let wgsl = frag_switch(
@@ -49,8 +32,6 @@ fn switch_without_default_lowers() {
     );
     assert!(wgsl.contains("switch") || wgsl.contains("case"));
 }
-
-// ---------- switch inside a for-loop (break exits switch, not loop) -
 
 #[test]
 fn switch_inside_for_break_exits_switch_only() {
@@ -76,8 +57,6 @@ void main() {
     assert!(r.wgsl.contains("for") || r.wgsl.contains("loop"));
 }
 
-// ---------- continue inside switch falls through to enclosing loop --
-
 #[test]
 fn continue_inside_switch_inside_for_targets_for_continue() {
     let src = r#"
@@ -101,15 +80,11 @@ void main() {
     assert!(r.wgsl.contains("for") || r.wgsl.contains("loop"));
 }
 
-// ---------- empty switch --------------------------------------------
-
 #[test]
 fn empty_switch_lowers() {
     let wgsl = frag_switch("gl_FragColor = vec4(0.0);\n    switch (sel) {}");
     assert!(wgsl.contains("vec4"));
 }
-
-// ---------- break outside loop/switch is rejected -------------------
 
 #[test]
 fn break_outside_loop_or_switch_does_not_lower() {

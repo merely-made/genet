@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Neutral incremental style invalidation for Livery.
-//!
-//! The mutable DOM reports facts as `DomMutation`; this module owns the style
-//! snapshots, conservative restyle hints, and retained computed plane. It uses
-//! selector dependency summaries only to widen a scope. Ambiguity therefore
-//! costs work, never correctness.
-
 use std::{
     collections::{HashMap, HashSet},
     hash::Hash,
@@ -25,15 +12,12 @@ use crate::style::{
 };
 use crate::{InteractionStates, SelectorTree, StylePlane, StyleSet, resolve_styles};
 
-/// One pre-mutation attribute value retained for invalidation diagnostics.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AttributeSnapshot {
     pub name: QualName,
     pub old_value: Option<String>,
 }
 
-/// Coalesced change facts for one element. Repeated writes to one attribute
-/// retain the first old value, the state before the whole mutation batch.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ElementSnapshot<Id> {
     pub node: Id,
@@ -41,30 +25,18 @@ pub struct ElementSnapshot<Id> {
     pub state_changed: bool,
 }
 
-/// Work performed by the latest incremental style update.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RestyleStats {
-    /// Elements carrying a coalesced attribute or interaction snapshot.
     pub snapshots: usize,
-    /// Disjoint subtree roots after ancestor coalescing.
     pub hints: usize,
-    /// Elements whose cascade was recomputed.
     pub restyled_elements: usize,
-    /// Elements whose identity was needed while selector matching.
     pub selector_elements: usize,
-    /// Attached elements retained after this pass.
     pub total_elements: usize,
-    /// True whenever this pass recomputed every attached element.
     pub full_document: bool,
-    /// The style-set generation changed since the prior pass.
     pub stylesheet_invalidated: bool,
-    /// The media device changed since the prior pass.
     pub device_invalidated: bool,
 }
 
-/// A computed style plane retained across DOM, interaction, and stylesheet
-/// changes. Callers supply the mutation batch without transferring ownership;
-/// this lets scripting and layout observe the same DOM log independently.
 pub struct IncrementalStyle<Id> {
     plane: StylePlane<Id>,
     initialized: bool,
@@ -74,8 +46,6 @@ pub struct IncrementalStyle<Id> {
     device: Option<Device>,
     snapshots: Vec<ElementSnapshot<Id>>,
     last_stats: RestyleStats,
-    /// Nodes whose plane entries the last update wrote or removed; `None`
-    /// when that update restyled the whole document or ran counters.
     restyled: Option<HashSet<Id>>,
 }
 
@@ -115,21 +85,10 @@ where
         self.last_stats
     }
 
-    /// Every node whose entries in [`Self::styles`] the last `update` wrote
-    /// or removed: the flat subtree of each restyle root (or the root alone
-    /// when an inline-style root stopped), each removed subtree, and every
-    /// released node. Computed values, custom properties, generated pseudos,
-    /// diagnostics, presentational-hint and legacy-alignment entries and
-    /// explicit-inheritance marks are all keyed by element, so an element
-    /// outside the set kept every entry. `None` after a pass that restyled
-    /// the whole document (first, forced, stylesheet or device change, or
-    /// every element hinted), or when counter output exists, since counters
-    /// rewrite generated text anywhere in the document.
     pub fn restyled_elements(&self) -> Option<&HashSet<Id>> {
         self.restyled.as_ref()
     }
 
-    /// Force the next update through the full-document correctness path.
     pub fn invalidate(&mut self) {
         self.force_full = true;
     }
@@ -164,16 +123,12 @@ where
         let structural_dependencies = style_set.has_structural_dependencies();
         let text_dependencies = style_set.depends_on_text_content();
         let mut roots = Vec::new();
-        // Elements hinted by their own `style` attribute when no selector
-        // tests it: that cannot change matching here or among siblings.
         let mut inline_roots = Vec::new();
         let mut style_tested = None;
         let mut form_trees = FormTrees::default();
         let mut restyled = HashSet::new();
 
         for mutation in mutations {
-            // HTML title is metadata unless a selector tests it or a
-            // generated box on this element reads it through attr().
             if let DomMutation::AttributeChanged { node, name, .. } = mutation
                 && name.ns == Namespace::from("")
                 && name.local == LocalName::from("title")
@@ -240,7 +195,6 @@ where
             push_element_hint(dom, &mut roots, node, sibling_dependencies);
         }
 
-        // innerHTML can retire old ids before the mutation is observed.
         self.plane.retain(|id| {
             let live = dom.is_live(id);
             if !live {
@@ -261,7 +215,6 @@ where
         let selector_elements = selector_tree.len();
         let context = (!roots.is_empty()).then(|| SubtreeStyleContext::new(dom, style_set, &roots));
         let mut restyled_elements = 0;
-        // Roots under a may-stop root that descended were cascaded with it.
         let mut descended = HashSet::new();
         for root in roots.iter().copied() {
             if !descended.is_empty() && under_any(dom, root, &descended) {
@@ -287,7 +240,6 @@ where
                 }
                 continue;
             }
-            // The cascade rewrites exactly the flat subtree this removes.
             remove_subtree(dom, &mut self.plane, root, &mut restyled);
             restyled_elements += resolve_subtree(
                 &selector_tree,
@@ -325,8 +277,6 @@ where
     }
 }
 
-/// Which DOM trees hold a form, fieldset or radio, by tree root. One batch of
-/// mutations read against one DOM shares it, so each tree is walked once.
 pub(crate) struct FormTrees<Id>(HashMap<Id, bool>);
 
 impl<Id> Default for FormTrees<Id> {
@@ -342,8 +292,6 @@ impl<Id> FormTrees<Id> {
     }
 }
 
-/// Mutation facts shared by style and retained layout. The consumers choose
-/// their own restyle and formatting roots from these affected DOM owners.
 pub(crate) enum MutationDependency<Id> {
     Element(Id),
     SemanticOwner(Id),
@@ -365,9 +313,6 @@ pub(crate) enum StructureKind {
     Moved,
 }
 
-/// Classify one mutation after it has been applied to the DOM. Keep both the
-/// former and current parent of a move, since neither can be reconstructed
-/// from the post-mutation tree alone.
 pub(crate) fn for_each_mutation_dependency<D: LayoutDom>(
     dom: &D,
     mutation: &DomMutation<D::NodeId>,
@@ -385,12 +330,9 @@ pub(crate) fn for_each_mutation_dependency<D: LayoutDom>(
             }
             affected(MutationDependency::Element(*node));
             emit_validity_owners(dom, *node, &mut affected);
-            // Ownership changes reach controls outside this subtree. An ID
-            // on any element can also block an external form association.
             if form_association_attribute_changed(dom, *node, name) {
                 emit_form_tree(dom, *node, form_trees, &mut affected);
             }
-            // The first old value matters when a radio changes type.
             if radio_group_attribute_changed(dom, *node, name, old_value.as_deref())
                 && let Some(root) = radio_tree_root(dom, *node)
             {
@@ -444,8 +386,6 @@ pub(crate) fn for_each_mutation_dependency<D: LayoutDom>(
             if !dom.is_live(*node) {
                 return;
             }
-            // Text can feed select/option values or textarea defaults. It
-            // cannot change control membership, form ownership or radio groups.
             if let Some(control) = std::iter::successors(dom.parent(*node), |id| dom.parent(*id))
                 .find(|id| {
                     dom.element_name(*id).is_some_and(|name| {
@@ -587,8 +527,6 @@ fn push_element_hint<D>(
     push_root(dom, roots, root);
 }
 
-/// Semantic owners affected by a control or option's validity change. The
-/// caller decides how each owner maps to its invalidation plane.
 fn for_each_validity_dependent<D: LayoutDom>(
     dom: &D,
     node: D::NodeId,
@@ -616,9 +554,6 @@ fn for_each_validity_dependent<D: LayoutDom>(
     }
 }
 
-/// Option membership and tree position can change a select's value-missing
-/// state without changing any selectedness. Include the mutation boundary so
-/// direct select-child changes reach its external form owner too.
 fn for_each_select_validity_dependent<D: LayoutDom>(
     dom: &D,
     node: D::NodeId,
@@ -695,8 +630,6 @@ fn form_association_attribute_changed<D: LayoutDom>(
         return false;
     };
     match name.local.as_ref() {
-        // Any earlier element with this ID can block a later form from owning
-        // an explicitly-associated control, regardless of that element's tag.
         "id" => true,
         "form" => {
             element.ns.as_str() == "http://www.w3.org/1999/xhtml"
@@ -709,8 +642,6 @@ fn form_association_attribute_changed<D: LayoutDom>(
     }
 }
 
-/// Radio requiredness is shared by the whole same-name/form-owner group. The
-/// selector owner has no reverse group index, so widen to this radio's tree.
 fn radio_tree_root<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<D::NodeId> {
     if !dom.is_live(node) {
         return None;
@@ -722,10 +653,6 @@ fn radio_tree_root<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<D::NodeId> 
     Some(root)
 }
 
-/// Aggregate validity depends on descendant membership and explicit form
-/// owners, including controls outside a form subtree. Radio validity also
-/// depends on same-name group membership. Widen only DOM trees containing one
-/// of those dependencies, so ordinary documents retain the existing scope.
 fn form_validity_tree_root<D: LayoutDom>(
     dom: &D,
     node: D::NodeId,
@@ -768,10 +695,6 @@ where
     }
 }
 
-// Coalesce the complete candidate set once. Checking each root against all
-// earlier roots makes a batch of moving siblings quadratic. An ancestor walk
-// gives the same disjoint coverage and preserves first-occurrence order.
-// A may-stop root absorbs nothing: roots below it stay, ordered after it.
 fn coalesce_roots<D>(dom: &D, roots: &mut Vec<D::NodeId>, may_stop: &HashSet<D::NodeId>)
 where
     D: LayoutDom,
@@ -799,7 +722,6 @@ where
         true
     });
     if nested {
-        // Ancestors first, so a may-stop root decides before roots below it.
         roots.sort_by_cached_key(|node| {
             std::iter::successors(dom.parent(*node), |id| dom.parent(*id)).count()
         });
@@ -814,8 +736,6 @@ where
     std::iter::successors(dom.parent(node), |id| dom.parent(*id)).any(|id| ancestors.contains(&id))
 }
 
-/// Merge the inline-style candidates into `roots`, returning those that may
-/// stop: hinted by nothing but their own unselected `style` attribute.
 fn inline_style_roots<Id>(roots: &mut Vec<Id>, inline_roots: Vec<Id>) -> HashSet<Id>
 where
     Id: Copy + Eq + Hash,
@@ -830,11 +750,6 @@ where
     may_stop
 }
 
-/// Cascade a root changed only by its unselected `style` attribute. When its
-/// inherited and custom values are unchanged and none of its children reads a
-/// non-inherited value from it through `inherit`, descendants keep their
-/// entries: grandchildren read only children, which did not change. Returns
-/// the elements cascaded and whether it descended.
 #[allow(clippy::too_many_arguments)]
 fn restyle_inline_style_root<D>(
     dom: &D,
@@ -906,7 +821,6 @@ where
     (None, None)
 }
 
-/// Remove the flat subtree at `root`, noting every node it removes.
 fn remove_subtree<D>(
     dom: &D,
     plane: &mut StylePlane<D::NodeId>,

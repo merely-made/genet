@@ -1,15 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::WebGlError;
 
 mod budget;
 pub use budget::{StagedCanvasView, WebGlDevice};
 pub(crate) use budget::{Buffer, Texture, View};
 
-// wgpu's default uncaptured OOM handler panics. Check allocations before
-// mapping, binding or publishing the returned (possibly invalid) handle.
-// Native error scopes resolve immediately; this never waits for GPU work.
 pub(crate) fn checked<T>(
     device: &wgpu::Device,
     allocate: impl FnOnce() -> T,
@@ -46,8 +40,6 @@ pub(super) fn buffer(
     .map(|buffer| lease.track(buffer))
 }
 
-// DeviceExt::create_buffer_init maps immediately, before the OOM scope
-// can reject an invalid allocation. Check the handle first instead.
 pub(super) fn initialized(
     device: &WebGlDevice,
     label: &'static str,

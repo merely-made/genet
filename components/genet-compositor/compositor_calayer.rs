@@ -1,80 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! macOS / iOS `OsCompositorBackend` impl using CALayer + Metal.
-//!
-//! Bridges netrender's wgpu Metal master texture into a `CAMetalLayer`
-//! attached to an `NSView`. The embedder hands an `NSView` (or
-//! `CALayer` / `UIView` on iOS) at construction; the backend creates a
-//! sublayer (`CAMetalLayer`) on top of it, pulls drawables per frame,
-//! and blits the master into them via Metal.
-//!
-//! ## Why CAMetalLayer (not bare CALayer + IOSurface)
-//!
-//! There are two viable paths on macOS:
-//!
-//! 1. **`CAMetalLayer`** — managed swap chain; Metal hands us a
-//!    drawable per frame whose `texture` we render/blit into. The OS
-//!    compositor handles the visual tree integration. This is the
-//!    standard path for new macOS Metal apps and what wgpu uses for
-//!    its native macOS surfaces.
-//! 2. **`CALayer.contents` + IOSurface** — manual; we own an
-//!    `IOSurface`, render into it via Metal (`MTLTexture` backed by
-//!    the surface), then assign the IOSurface to a CALayer's
-//!    `contents`. More flexible (multiple surfaces, custom z-order)
-//!    but the IOSurface pool, validation, and CATransaction
-//!    bookkeeping are all manual.
-//!
-//! C4 uses (1) for the master path — same shape as the
-//! `WindowsDxgiBackend`'s composition swapchain. (2) is reserved for
-//! per-`SurfaceKey` declared compositor surfaces (iframes, video,
-//! `will-change` islands), which are deferred.
-//!
-//! ## Construction
-//!
-//! Caller passes a `*mut c_void` pointing to an `NSView` (typical
-//! winit) or `CALayer` (root layer of an embedded surface). The
-//! backend creates a `CAMetalLayer`, configures it for the wgpu Metal
-//! device (`MTLPixelFormat::BGRA8Unorm`, premultiplied alpha,
-//! framebuffer-only=false because we blit into it), and attaches it
-//! as a sublayer.
-//!
-//! ## Synchronization
-//!
-//! The master->drawable copy runs on wgpu's queue (the same queue
-//! netrender's vello submits to), so it gets natural FIFO ordering
-//! against vello's render submit — no fence dance, no
-//! `device.poll(Wait)` CPU stall, no own-`MTLCommandQueue`
-//! allocation. `[drawable present]` (the no-arg
-//! `MTLDrawable::present`) waits on the drawable's pending GPU
-//! writes per Apple's `MTLDrawable` docs, sidestepping the wgpu-
-//! hal `MTLCommandQueue` accessor that would otherwise be needed
-//! to put `presentDrawable:` on the same Metal command buffer as
-//! the blit.
-//!
-//! ## Status
-//!
-//! **Master path landed.** `new` extracts the `MTLDevice` from
-//! the wgpu-hal Metal device, attaches a `CAMetalLayer`
-//! (`BGRA8Unorm`, Apple-blessed) to the embedder root layer, and
-//! allocates a reusable `wgpu::util::TextureBlitter` for the
-//! per-frame `Rgba8Unorm` master -> `Bgra8Unorm` drawable format
-//! conversion. `present_master` syncs `drawableSize`, imports the
-//! drawable's `MTLTexture` into wgpu via `texture_from_raw` +
-//! `create_texture_from_hal::<Metal>`, runs the `TextureBlitter`
-//! copy on wgpu's queue, submits, and presents the drawable.
-//!
-//! **Per-`SurfaceKey` path landed.** `declare` allocates an
-//! `IOSurface` (`'RGBA'` FourCC for blit-format-match against the
-//! `Rgba8Unorm` master), wraps it as an `MTLTexture` via
-//! `MTLDevice::newTextureWithDescriptor:iosurface:plane:`, hands
-//! to wgpu via `create_texture_from_hal::<Metal>`, creates a
-//! per-surface `CALayer` with `contents = IOSurface`, and adds it
-//! as a sublayer. `present` applies `transform` / `clip` /
-//! `opacity` to the per-surface CALayer; `destroy` unparents the
-//! sublayer.
-
 #![allow(unsafe_code)]
 #![allow(dead_code)]
 
@@ -107,68 +30,16 @@ use iosurface::{
     create_iosurface_rgba8, iosurface_to_mtl_texture, wgpu_texture_from_iosurface_mtl,
 };
 
-/// macOS / iOS CALayer-backed compositor backend.
-///
-/// Construction allocates:
-/// - The wgpu `MTLDevice` + `MTLCommandQueue` (cached from the
-///   `HostWgpuContext` so the backend's `MTLBlitCommandEncoder` runs
-///   on the same Metal queue as netrender's submit — natural FIFO
-///   ordering without explicit fences).
-/// - A `CAMetalLayer` configured for the device, attached as a
-///   sublayer of the embedder-supplied root `CALayer`.
-/// - An `MTLSharedEvent` for the producer/consumer fence dance
-///   (currently unused for the same-queue path; reserved for the
-///   multi-queue future).
 pub struct MacosCALayerBackend {
-    /// Cloned wgpu device handle. Used for:
-    ///   - allocating per-frame `CommandEncoder`s in `present_master`
-    ///   - the per-`SurfaceKey` `declare` path's
-    ///     `create_texture_from_hal` import of IOSurface-backed
-    ///     MTLTextures.
-    /// `wgpu::Device` is `Arc`-shared internally so the clone is
-    /// cheap.
     wgpu_device: wgpu::Device,
-    /// Cloned wgpu queue. The per-frame master->drawable copy
-    /// submits on this queue, getting natural FIFO ordering against
-    /// netrender's vello submit (which also runs on this queue).
-    /// No `device.poll(Wait)` CPU stall, no MTLSharedEvent, no own
-    /// MTLCommandQueue.
     wgpu_queue: wgpu::Queue,
-    /// Reusable format-converting copy from `Rgba8Unorm` master to
-    /// `Bgra8Unorm` drawable. Vello hardcodes `Rgba8Unorm` as its
-    /// storage-binding format and explicitly recommends a
-    /// `TextureBlitter` to format-convert at the
-    /// surface/drawable boundary (vello/src/lib.rs:466-473);
-    /// CAMetalLayer documents `BGRA8Unorm` as a supported
-    /// `pixelFormat` value, `RGBA8Unorm` is not on the list.
-    /// Allocated once at backend construction and reused per frame.
     master_to_drawable_blitter: wgpu::util::TextureBlitter,
     metal_device: Retained<ProtocolObject<dyn MTLDevice>>,
     metal_layer: Retained<CAMetalLayer>,
-    /// Embedder-supplied root layer; we hold a reference so the
-    /// `metal_layer` sublayer attachment outlives the backend.
     parent_layer: Retained<CALayer>,
     surfaces: FxHashMap<SurfaceKey, CALayerSurface>,
 }
 
-/// Per-`SurfaceKey` CALayer node. Holds everything keyed to a
-/// declared compositor surface (iframes, video, will-change
-/// islands):
-///
-/// - `layer`: a `CALayer` (sublayer of `parent_layer`) whose
-///   `contents` is set to the IOSurface; the OS compositor
-///   composites pixels directly from the shared memory.
-/// - `iosurface`: the underlying shared memory the
-///   destination `MTLTexture` is backed by. Held for refcount
-///   ownership; CoreAnimation also retains it via
-///   `layer.contents`.
-/// - `_mtl_texture`: the IOSurface-backed `MTLTexture` we handed
-///   to wgpu via `texture_from_raw`. wgpu's
-///   `create_texture_from_hal` retains its own copy, but we keep a
-///   reference here in case the wgpu side ever drops first.
-/// - `_destination_format`: format we created the wgpu wrapper at;
-///   stashed for future format-change detection if/when we grow
-///   reallocation logic.
 struct CALayerSurface {
     layer: Retained<CALayer>,
     iosurface: CFRetained<IOSurfaceRef>,
@@ -179,33 +50,11 @@ struct CALayerSurface {
 unsafe impl Send for MacosCALayerBackend {}
 
 impl MacosCALayerBackend {
-    /// Start tracking an opaque declared pane at pointer-down. Its contents must cover
-    /// the entire layer. Returns None for an unknown key or an already-active drag.
     #[cfg(target_os = "macos")]
     pub fn begin_opaque_pane_drag(&self, key: SurfaceKey) -> Option<OpaquePaneDrag> {
         OpaquePaneDrag::begin(&self.surfaces.get(&key)?.layer)
     }
 
-    /// Construct a backend over the embedder-supplied root layer.
-    ///
-    /// `root_layer` must be a raw pointer to a **`CALayer`**, not an
-    /// `NSView` or `UIView`. Views are not CALayers — they have a
-    /// backing CALayer accessible via the `layer` property.
-    /// Embedders that hold an NSView/UIView should call its
-    /// `[view layer]` (after `setWantsLayer:YES` for AppKit, which
-    /// `[crate::compositor_factory::default_compositor_for_window]`
-    /// does for them) and pass the result here.
-    ///
-    /// The pointer must outlive the backend; the caller is
-    /// responsible for retaining the underlying CALayer on their
-    /// side. The backend retains its own reference internally, so
-    /// the caller's reference is independent of the backend's copy.
-    ///
-    /// # Safety
-    ///
-    /// `root_layer` must point to a valid `CALayer` (or subclass)
-    /// instance. The returned backend retains the layer; the
-    /// caller's reference is not consumed.
     pub unsafe fn new(
         host: &HostWgpuContext,
         root_layer: *mut std::ffi::c_void,
@@ -217,11 +66,6 @@ impl MacosCALayerBackend {
             return Err(BackendError::NullLayer);
         }
 
-        // Pull the wgpu Metal device's underlying `MTLDevice` out
-        // via wgpu-hal. Same pattern `grafting` uses for the import side
-        // (see `wgpu-graft/grafting/src/sync_metal.rs`).
-        // The hal-device borrow ends with the explicit drop; the
-        // `Retained<MTLDevice>` survives independently.
         let metal_device: Retained<ProtocolObject<dyn MTLDevice>> = unsafe {
             let hal_device = host
                 .device
@@ -232,35 +76,10 @@ impl MacosCALayerBackend {
             device
         };
 
-        // Retain the embedder-supplied root layer (NSView.layer or
-        // CALayer*). The caller is responsible for ensuring the
-        // pointer stays valid for the lifetime of this backend.
         let parent_layer: Retained<CALayer> = unsafe {
             Retained::retain(root_layer.cast::<CALayer>()).ok_or(BackendError::NullLayer)?
         };
 
-        // Configure CAMetalLayer for the wgpu Metal device.
-        // `BGRA8Unorm` is on Apple's documented
-        // `CAMetalLayer.pixelFormat` allow-list (alongside
-        // `BGRA8Unorm_sRGB` / `RGBA16Float` / etc.). Vello's
-        // master is `Rgba8Unorm` (its compute pipeline's
-        // storage-binding format is hardcoded — see
-        // `vello/src/lib.rs:474`), so we use a
-        // `wgpu::util::TextureBlitter` per-frame in
-        // `present_master` to format-convert master → drawable.
-        // Vello's own docs explicitly recommend `TextureBlitter`
-        // for this conversion at the surface boundary.
-        //
-        // `framebufferOnly: false` is required because the
-        // TextureBlitter renders into the drawable's texture (it
-        // uses a render pass), not just present-only access.
-        //
-        // Frame + autoresizing: a freshly-allocated CALayer has
-        // `frame == {0,0,0,0}`, which would make the sublayer
-        // invisible regardless of `drawableSize` or how much we
-        // present into it. Anchor it to the parent's current bounds
-        // and set the standard width/height autoresizing mask so it
-        // tracks the embedder view as it lays out / resizes.
         let metal_layer: Retained<CAMetalLayer> = {
             let layer = CAMetalLayer::new();
             layer.setDevice(Some(&*metal_device));
@@ -270,20 +89,11 @@ impl MacosCALayerBackend {
             layer.setAutoresizingMask(
                 CAAutoresizingMask::LayerWidthSizable | CAAutoresizingMask::LayerHeightSizable,
             );
-            // Inherit contentsScale from the parent so the
-            // CAMetalLayer presents at the screen's backing pixel
-            // density. AppKit sets the parent layer's contentsScale
-            // to the host display's `backingScaleFactor`
-            // automatically; programmatically-added sublayers
-            // default to 1.0 and would render at half-resolution on
-            // Retina without this inheritance.
             layer.setContentsScale(parent_layer.contentsScale());
             layer
         };
         parent_layer.addSublayer(&metal_layer);
 
-        // Allocate the master->drawable format-converting copy
-        // once. Reused per frame in `present_master`.
         let master_to_drawable_blitter =
             wgpu::util::TextureBlitter::new(&host.device, wgpu::TextureFormat::Bgra8Unorm);
 
@@ -298,38 +108,12 @@ impl MacosCALayerBackend {
         })
     }
 
-    /// Present the netrender master texture into the CAMetalLayer.
-    ///
-    /// Per-frame flow:
-    /// 1. Sync `metal_layer.drawableSize` to the master dims so the
-    ///    OS doesn't resample.
-    /// 2. Acquire `nextDrawable` and pull its `MTLTexture`.
-    /// 3. Import the drawable's `MTLTexture` into wgpu via
-    ///    `wgpu::hal::metal::Device::texture_from_raw` +
-    ///    `Device::create_texture_from_hal::<Metal>`.
-    /// 4. Encode the master->drawable copy with
-    ///    `wgpu::util::TextureBlitter::copy` — handles the
-    ///    `Rgba8Unorm` master to `Bgra8Unorm` drawable format
-    ///    conversion via its built-in fragment-shader-based blit.
-    /// 5. Submit on wgpu's queue. Submit is FIFO-ordered against
-    ///    netrender's vello submit (same queue), so no fence /
-    ///    `device.poll(Wait)` stall is needed.
-    /// 6. Call `[drawable present]` (the no-arg `MTLDrawable::present`).
-    ///    Apple's docs guarantee the OS waits for the drawable's
-    ///    pending GPU writes (which the wgpu submit registered as
-    ///    pending) before displaying — sidesteps the wgpu-hal
-    ///    `MTLCommandQueue`-accessor block that would otherwise
-    ///    require us to put `presentDrawable:` on the same command
-    ///    buffer as the blit.
     pub fn present_master(&mut self, master: &Texture) -> Result<(), BackendError> {
         let size = master.size();
         if size.width == 0 || size.height == 0 {
             return Ok(());
         }
 
-        // Match `drawableSize` to the master so the OS compositor
-        // hands back a drawable of the right dimensions and doesn't
-        // resample. CGSize is f64 per the AppKit convention.
         let target_size = CGSize {
             width: size.width as f64,
             height: size.height as f64,
@@ -338,27 +122,12 @@ impl MacosCALayerBackend {
             self.metal_layer.setDrawableSize(target_size);
         }
 
-        // Acquire the next drawable. Blocks if the layer's pool is
-        // exhausted (`maximumDrawableCount` defaults to 3).
         let drawable: Retained<ProtocolObject<dyn CAMetalDrawable>> = self
             .metal_layer
             .nextDrawable()
             .ok_or(BackendError::NoDrawable)?;
         let drawable_mtl_texture: Retained<ProtocolObject<dyn MTLTexture>> = drawable.texture();
 
-        // Import the drawable's `MTLTexture` into wgpu so the
-        // `TextureBlitter` (which speaks wgpu) can render into it.
-        // `raw_handle` -> `texture_from_raw` -> `create_texture_from_hal`
-        // is the same import path the per-`SurfaceKey` IOSurface
-        // helper uses; here the underlying texture is the
-        // CAMetalLayer's per-frame drawable instead of an
-        // IOSurface-backed allocation.
-        //
-        // SAFETY: drawable_mtl_texture is a fresh, valid MTLTexture
-        // returned by `[CAMetalDrawable texture]`. It's retained by
-        // `drawable` for the duration of this function. The wgpu
-        // wrapper takes its own retain via `texture_from_raw`'s
-        // `Retained` argument (we clone the retained handle for it).
         let drawable_wgpu = unsafe {
             let hal_texture = wgpu::hal::metal::Device::texture_from_raw(
                 drawable_mtl_texture.clone(),
@@ -371,7 +140,6 @@ impl MacosCALayerBackend {
                     height: size.height,
                     depth: 1,
                 },
-                // The drawable's texture is retained; nothing else to release on drop.
                 None,
             );
             self.wgpu_device
@@ -397,9 +165,6 @@ impl MacosCALayerBackend {
         let master_view = master.create_view(&wgpu::TextureViewDescriptor::default());
         let drawable_view = drawable_wgpu.create_view(&wgpu::TextureViewDescriptor::default());
 
-        // Encode the format-converting copy and submit on wgpu's
-        // queue (same queue netrender's vello submits to → FIFO
-        // ordering, no fence needed).
         let mut encoder =
             self.wgpu_device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -413,12 +178,6 @@ impl MacosCALayerBackend {
         );
         self.wgpu_queue.submit([encoder.finish()]);
 
-        // `[drawable present]` (no-arg `MTLDrawable::present`)
-        // schedules the drawable for display at the next refresh
-        // tick. Per Apple's `MTLDrawable` docs, the OS waits for
-        // any pending GPU writes to the drawable's texture to
-        // complete before display — covering our just-submitted
-        // wgpu blit — so no explicit fence wiring is needed.
         let drawable_obj: &ProtocolObject<dyn objc2_metal::MTLDrawable> =
             ProtocolObject::from_ref(&*drawable);
         drawable_obj.present();
@@ -433,8 +192,6 @@ impl OsCompositorBackend for MacosCALayerBackend {
     }
 
     fn sync_mechanism(&self) -> SyncMechanism {
-        // Same-queue submits are FIFO-ordered on Metal; the
-        // shared-event path is reserved for multi-queue.
         SyncMechanism::None
     }
 
@@ -454,58 +211,31 @@ impl OsCompositorBackend for MacosCALayerBackend {
         height: u32,
         format: wgpu::TextureFormat,
     ) -> Result<wgpu::Texture, crate::compositor::BoxedBackendError> {
-        // Currently only `Rgba8Unorm` is supported — vello 0.8's
-        // compute pipeline hardcodes that as its storage-texture
-        // binding format, so the master is `Rgba8Unorm` and the
-        // per-surface IOSurface-backed destination must match for
-        // `copy_texture_to_texture` to succeed (same-format src/dst
-        // requirement). See the pixel-format note in
-        // `MacosCALayerBackend::new` for the BGRA-vs-RGBA story.
-        // Wide-gamut / HDR support follows the master format
-        // story; lift this when those land.
         if format != wgpu::TextureFormat::Rgba8Unorm {
             return Err(Box::new(BackendError::UnsupportedFormat(format!(
                 "{format:?} (only Rgba8Unorm is supported today)"
             ))));
         }
 
-        // 1. Allocate IOSurface (shared memory the OS compositor +
-        //    Metal both read).
         let iosurface = create_iosurface_rgba8(width, height)
             .map_err(|e| Box::new(BackendError::IOSurface(format!("{e}"))))?;
 
-        // 2. Wrap as a Metal texture so wgpu can render into it.
         let mtl_texture =
             iosurface_to_mtl_texture(&self.metal_device, &iosurface, width, height)
                 .map_err(|e| Box::new(BackendError::MtlTextureFromIOSurface(format!("{e}"))))?;
 
-        // 3. Hand the MTLTexture to wgpu via wgpu-hal's
-        //    `texture_from_raw`. The returned `wgpu::Texture` is a
-        //    handle into the same MTLTexture; wgpu's `copy_*` and
-        //    render-pass APIs work against it normally.
         let dest =
             wgpu_texture_from_iosurface_mtl(host, mtl_texture.clone(), width, height, format);
 
-        // 4. Create a per-surface CALayer; set `contents` to the
-        //    IOSurface so the OS compositor reads pixels directly
-        //    from shared memory (no draw step).
         let layer = unsafe {
             let l = CALayer::new();
             l.setContentsScale(self.parent_layer.contentsScale());
-            // CALayer.contents accepts `Option<&AnyObject>`; an
-            // IOSurface is an `AnyObject` via its `__IOSurfaceRef`
-            // type-encoding. Cast through the raw pointer.
             let iosurface_obj: *mut objc2::runtime::AnyObject =
                 CFRetained::as_ptr(&iosurface).as_ptr() as *mut _;
             l.setContents(Some(&*iosurface_obj));
             l
         };
 
-        // Frame the per-surface CALayer at its declared bounds. The
-        // wrapper computes bounds-relative position; here we set the
-        // raw frame against the parent. `present` overrides this on
-        // each frame from the `transform` arg, so this is just the
-        // initial position.
         layer.setFrame(CGRect {
             origin: CGPoint { x: 0.0, y: 0.0 },
             size: CGSize {
@@ -546,16 +276,6 @@ impl OsCompositorBackend for MacosCALayerBackend {
             return Err(format!("present({key:?}) called before declare").into());
         };
 
-        // World coordinates are pixels; CALayer's coordinate space
-        // is points. `setAffineTransform`'s linear part (a/b/c/d)
-        // is unitless rotation/scale and passes through unchanged,
-        // but the translation (tx, ty) must be converted to points
-        // via `contentsScale`. netrender composes the surface's
-        // `bounds.origin` into `world_transform.tx/ty` already
-        // (see `netrender::vello_tile_rasterizer::build_layer_presents`),
-        // so this single conversion places the per-surface CALayer
-        // at its declared world-position without a separate origin
-        // application step.
         let scale = self.parent_layer.contentsScale();
         surface
             .layer
@@ -568,9 +288,6 @@ impl OsCompositorBackend for MacosCALayerBackend {
                 ty: transform[5] as f64 / scale,
             });
 
-        // Clip: `Some([min_x, min_y, max_x, max_y])` becomes the
-        // layer's `bounds` + `masksToBounds`. `None` clears the mask
-        // so the full layer composites.
         match clip {
             Some([x0, y0, x1, y1]) => {
                 surface.layer.setMasksToBounds(true);

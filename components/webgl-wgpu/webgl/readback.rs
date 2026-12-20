@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::sync::mpsc;
 
 use super::*;
@@ -113,8 +109,6 @@ impl WebGlContext {
             .ok_or(WebGlError::InvalidOperation)?;
         let image_rows = self.read_framebuffer.is_some();
         let row_bytes = size[0] * 4;
-        // Only cache a small rectangle from the drawing buffer we own.
-        // Attachment textures have independent mutation and lifetime paths.
         let cacheable = !image_rows && u64::from(row_bytes) * u64::from(size[1]) <= 4096;
         let cached = self
             .readback
@@ -210,7 +204,6 @@ pub(super) fn flip_rows(bytes: &mut [u8], stride: usize) {
     }
 }
 
-/// Native packed bytes in WebGPU row order; callers choose GL conversion and orientation.
 pub(super) fn read_texture_bytes(
     device: &crate::WebGlDevice,
     queue: &wgpu::Queue,

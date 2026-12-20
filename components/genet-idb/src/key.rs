@@ -1,27 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! IndexedDB keys and their order-preserving byte encoding.
-//!
-//! <https://w3c.github.io/IndexedDB/#key-construct>. Comparison follows
-//! "compare two keys": type first (array > binary > string > date > number),
-//! then value. [`Key::encode`] maps keys to bytes whose lexicographic order is
-//! that comparison, so any ordered byte store can hold records and index
-//! entries, and the JS bootstrap can compare encoded keys as strings.
-//!
-//! Layout: a type tag, then
-//! - number and date: the `f64` bits, sign-flipped and big-endian (`-0` is
-//!   written as `+0`, since the two compare equal);
-//! - string: each UTF-16 code unit big-endian, escaped, then `0x00`;
-//! - binary: each byte, escaped, then `0x00`;
-//! - array: each element's encoding, then `0x00`.
-//!
-//! Escaping writes `0x00` as `0x01 0x01` and `0x01` as `0x01 0x02`, so `0x00`
-//! never occurs inside a string or binary body. Every tag is above `0x01`, so
-//! the encoding is prefix-free: `index key ‖ primary key` orders by index key,
-//! then primary key.
-
 use std::cmp::Ordering;
 
 pub const TAG_NUMBER: u8 = 0x10;
@@ -32,7 +8,6 @@ pub const TAG_ARRAY: u8 = 0x50;
 const END: u8 = 0x00;
 const ESC: u8 = 0x01;
 
-/// A valid key. Numbers and dates are never NaN.
 #[derive(Clone, Debug)]
 pub enum Key {
     Number(f64),
@@ -42,11 +17,9 @@ pub enum Key {
     Array(Vec<Key>),
 }
 
-/// An encoded key. Byte order is key order.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct KeyBytes(pub Vec<u8>);
 
-/// Why a byte string is not an encoded key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DecodeError {
     Truncated,
@@ -54,12 +27,9 @@ pub enum DecodeError {
     BadEscape,
     NotANumber,
     Trailing,
-    /// Arrays nested deeper than [`MAX_DEPTH`].
     TooDeep,
 }
 
-/// The deepest array nesting a key may have, so decoding and comparing a
-/// key never exhaust the stack.
 pub const MAX_DEPTH: usize = 1000;
 
 impl Key {
@@ -73,7 +43,6 @@ impl Key {
         }
     }
 
-    /// "Compare two keys".
     pub fn compare(&self, other: &Key) -> Ordering {
         match (self, other) {
             (Key::Number(a), Key::Number(b)) | (Key::Date(a), Key::Date(b)) => {
@@ -130,11 +99,6 @@ impl Key {
         }
     }
 
-    /// Decode one whole key.
-    ///
-    /// # Errors
-    ///
-    /// [`DecodeError`] when the bytes are not one encoded key.
     pub fn decode(bytes: &[u8]) -> Result<Key, DecodeError> {
         let mut reader = Reader { bytes, at: 0, depth: 0 };
         let key = reader.key()?;
@@ -144,12 +108,6 @@ impl Key {
         Ok(key)
     }
 
-    /// Decode the key at the front of `bytes`, returning it and its length.
-    /// Splits `index key ‖ primary key`.
-    ///
-    /// # Errors
-    ///
-    /// [`DecodeError`] when the bytes are not one encoded key.
     pub fn decode_prefix(bytes: &[u8]) -> Result<(Key, usize), DecodeError> {
         let mut reader = Reader { bytes, at: 0, depth: 0 };
         let key = reader.key()?;
@@ -164,20 +122,14 @@ impl PartialEq for Key {
 }
 
 impl KeyBytes {
-    /// # Errors
-    ///
-    /// [`DecodeError`] when the bytes are not one encoded key.
     pub fn decode(&self) -> Result<Key, DecodeError> {
         Key::decode(&self.0)
     }
 
-    /// One char per byte: the form keys take across the script boundary.
     pub fn to_latin1(&self) -> String {
         self.0.iter().map(|&b| char::from(b)).collect()
     }
 
-    /// The inverse of [`to_latin1`](Self::to_latin1). `None` if a unit is
-    /// above `0xFF`.
     pub fn from_units(units: &[u16]) -> Option<KeyBytes> {
         units
             .iter()

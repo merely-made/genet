@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Clone records cross the engine's actual realm boundary without a JSON wire.
-//! Serialization runs in the sender; reconstruction uses recipient intrinsics.
-
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 use script_runtime_api::{HostState, Runtime};
 
@@ -19,8 +10,6 @@ fn with_child<E: ScriptEngine>() -> Runtime<E> {
         .engine_mut()
         .realm_global(child)
         .expect("child global");
-    // `set_global` is the bootstrap realm's; the top document - which is what
-    // `Runtime::eval` evaluates in - is a realm of its own.
     let top = runtime.top_realm();
     runtime
         .engine_mut()
@@ -248,7 +237,6 @@ fn native_rethrow_preserves_authored_value<E: ScriptEngine>() {
     let mut runtime = Runtime::<E>::new().unwrap();
     let child = runtime.create_child_realm(HostState::default()).unwrap();
     let global = runtime.engine_mut().realm_global(child).unwrap();
-    // Both go in the top document's realm, which is where `eval` reads them.
     let top = runtime.top_realm();
     runtime
         .engine_mut()

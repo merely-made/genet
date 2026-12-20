@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 var colorBufferConstants = { COLOR: 0x1800, READ_BUFFER: 0x0C02 };
 for (var i = 0; i < 16; i++) {
   colorBufferConstants['COLOR_ATTACHMENT' + i] = 0x8CE0 + i;

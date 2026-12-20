@@ -1,18 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 5 fifth chunk, R12: ESSL 1.00 Appendix A constrains array,
-//! vector, and matrix indices to constant-index-expressions. The
-//! first-pass acceptance set is literal integer constants and
-//! currently-active loop induction variables. ESSL 3.00 relaxes the
-//! rule, so each test pins the version it targets.
-//!
-//! Test shape note: the parser does not yet accept global array
-//! declarations like `uniform vec4 u[4];`. Matrix column indexing
-//! (`mat4 m; m[i]`) exercises the same `Expr::Index` path R12
-//! validates and stays inside the parser's supported surface.
-
 use webgl_essl::parse_source;
 use webgl_essl::validate::{ShaderStage, WebGlDiagnosticKind, validate};
 
@@ -27,8 +12,6 @@ fn r12_count(r: &webgl_essl::validate::ValidationResult) -> usize {
         .filter(|d| matches!(d.kind, WebGlDiagnosticKind::IndirectArrayIndex))
         .count()
 }
-
-// ---------- accept set: literal int, loop var, constant expr ----------
 
 #[test]
 fn literal_int_index_passes_r12() {
@@ -95,12 +78,8 @@ void main() {
     assert_eq!(r12_count(&r), 0, "loop_var + const should pass R12");
 }
 
-// ---------- reject set: dynamic ident, runtime expr ------------------
-
 #[test]
 fn dynamic_uniform_index_emits_r12() {
-    // `idx` is a uniform; not a constant, not a loop var. WebGL 1
-    // rejects.
     let src = r#"
 precision mediump float;
 uniform int idx;
@@ -115,7 +94,6 @@ void main() {
 
 #[test]
 fn non_loop_var_index_emits_r12() {
-    // `j` is a local int but not a loop induction variable.
     let src = r#"
 precision mediump float;
 uniform mat4 m;
@@ -128,13 +106,8 @@ void main() {
     assert_eq!(r12_count(&r), 1, "non-loop-var index should fail R12");
 }
 
-// ---------- loop-var scope rule --------------------------------------
-
 #[test]
 fn loop_var_used_outside_loop_emits_r12() {
-    // Once the loop ends, the induction var is no longer "active"
-    // in the visitor's stack; using its name as an index outside
-    // the loop must fail R12.
     let src = r#"
 precision mediump float;
 uniform mat4 m;
@@ -172,12 +145,8 @@ void main() {
     );
 }
 
-// ---------- version gate ----------------------------------------------
-
 #[test]
 fn essl_300_relaxes_r12() {
-    // ESSL 3.00 permits indirect indexing on non-sampler arrays /
-    // matrices; R12 must not fire under `#version 300 es`.
     let src = r#"#version 300 es
 precision mediump float;
 uniform int idx;

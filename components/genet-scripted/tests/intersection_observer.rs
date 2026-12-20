@@ -1,6 +1,3 @@
-//! `IntersectionObserver` from script through the geometry seam and the
-//! rendering-turn update step, on both engines.
-
 use genet_livery::Device;
 use genet_scripted::LiveryCssom;
 use genet_static_dom::StaticDocument;
@@ -42,7 +39,6 @@ impl<E: ScriptEngine> Page<E> {
         self.runtime.host().borrow().console.clone()
     }
 
-    /// One rendering turn: the update step, then the task that delivers.
     fn turn(&mut self) -> usize {
         let queued = self
             .runtime
@@ -111,8 +107,6 @@ fn the_first_update_reports_every_target_once<E: ScriptEngine>() {
     );
     assert_eq!(page.turn(), 2, "one entry per distinct target");
     let out = page.eval("console.log(log.join('|'));");
-    // `#target` starts at y = 100, edge-adjacent to the 100px viewport: it
-    // intersects with zero area. `#above` fills the viewport.
     assert_eq!(
         out[0],
         "target,true,0,100,0,100,false,number,true,true|above,true,1,0,100,100,false,number,true,true"
@@ -150,7 +144,6 @@ fn takerecords_and_disconnect_and_unobserve<E: ScriptEngine>() {
          o.observe(document.getElementById('target')); \
          o.observe(document.getElementById('above'));",
     );
-    // The update step queues; takeRecords empties the queue before delivery.
     page.runtime
         .update_intersection_observations()
         .expect("update");
@@ -267,7 +260,6 @@ fn an_explicit_root_is_computed_against<E: ScriptEngine>() {
     );
     assert_eq!(page.turn(), 2);
     let out = page.eval("console.log(log.join('|'));");
-    // `#target` is not inside `#above`, so it never intersects it.
     assert_eq!(out[0], "false:100:0");
 }
 

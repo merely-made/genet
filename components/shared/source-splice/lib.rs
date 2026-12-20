@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Byte-preserving edits to an owner-supplied source revision. This crate
-//! neither parses the document nor writes files.
-
 #![forbid(unsafe_code)]
 
 use std::borrow::Cow;
@@ -40,8 +31,6 @@ pub struct Splice {
 pub struct Patch {
     pub file: SourceFileKey,
     pub base: SourceRevision,
-    /// In base coordinates. Same-offset insertions are applied in list order.
-    /// At a replacement's start, insertions must precede the replacement.
     pub splices: Vec<Splice>,
 }
 
@@ -102,14 +91,10 @@ impl fmt::Display for PatchError {
 impl std::error::Error for PatchError {}
 
 impl Patch {
-    /// Apply a patch to opaque bytes. Text adapters should use
-    /// [`Self::apply_with_boundaries`] and encode replacements before calling.
     pub fn apply<'a>(&'a self, source: Source<'a>) -> Result<AppliedPatch<'a>, PatchError> {
         self.apply_with_boundaries(source, |_| true)
     }
 
-    /// Apply a patch only at boundaries admitted by the source adapter. The
-    /// adapter still owns encoding of replacements and semantic validation.
     pub fn apply_with_boundaries<'a>(
         &'a self,
         source: Source<'a>,
@@ -199,14 +184,10 @@ impl<'a> AppliedPatch<'a> {
         matches!(self.bytes, Cow::Owned(_))
     }
 
-    /// `Borrowed` means every splice was a no-op and the owner need not write.
     pub fn into_bytes(self) -> Cow<'a, [u8]> {
         self.bytes
     }
 
-    /// Move a surviving piece into the new byte coordinates. An insertion on
-    /// its leading boundary precedes it; one at its trailing boundary follows
-    /// it. A piece intersecting an actual edit needs fresh parser provenance.
     pub fn translate_untouched_range(&self, old: Range<usize>) -> Option<Range<usize>> {
         if old.end > self.original_len || old.start > old.end {
             return None;

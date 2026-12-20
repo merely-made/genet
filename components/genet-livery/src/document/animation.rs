@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The document's clocks: CSS transitions and keyframe animations.
-//!
-//! `pump` advances them against a host-supplied millisecond clock, and
-//! `settled` reports when nothing is left to advance.
-
 use super::*;
 
 impl<D> LiveryDocument<D>
@@ -16,10 +5,6 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    /// Start a host-driven opacity transition for one retained element. This
-    /// is the runtime clock seam. CSS transitions use the same clock when the bounded transition
-    /// longhands are present; this explicit method remains useful to hosts
-    /// that need a direct paint-only animation.
     pub fn animate_opacity(
         &mut self,
         node: D::NodeId,
@@ -52,9 +37,6 @@ where
         true
     }
 
-    /// Advance retained animation time. A following frame samples the
-    /// interpolated style through the ordinary retained-layout path, so text
-    /// shaping and every paint consumer see the same frame value.
     pub fn pump(&mut self, now_ms: f64) -> bool {
         if (self.transitions.is_empty() && self.keyframe_animation.is_none()) || !now_ms.is_finite()
         {
@@ -76,9 +58,6 @@ where
             .iter()
             .all(|transition| self.clock_ms >= transition.start_ms + transition.duration_ms);
         let keyframe_settled = self.keyframe_animation.as_ref().is_none_or(|animation| {
-            // A paused animation's sample is frozen (see `apply_keyframe_animation`),
-            // so it will never produce a different frame on its own and counts as
-            // settled regardless of where the live clock sits.
             animation.paused || self.clock_ms >= animation.start_ms + animation.duration_ms
         });
         transitions_settled && keyframe_settled
@@ -107,11 +86,6 @@ where
         else {
             return;
         };
-        // A paused animation samples against the clock value it was
-        // scheduled at, not the live clock: this is what lets negative
-        // `animation-delay` + `animation-play-state: paused` freeze a
-        // deterministic mid-progress value while the document clock keeps
-        // advancing underneath it (see `KeyframeAnimation::scheduled_at_ms`).
         let sample_at_ms = if animation.paused {
             animation.scheduled_at_ms
         } else {
@@ -233,8 +207,6 @@ where
         let Some(layout) = self.layout.as_ref().or(self.identity_source.as_ref()) else {
             return;
         };
-        // One live transition per longhand at a time, as the per-property
-        // clock had it; the first differing node in DOM order wins.
         let mut scheduled = Vec::new();
         for &property in TransitionProperty::TRANSITIONABLE {
             if self

@@ -1,9 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Failures, named by the DOMException the binding raises for each.
-
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,12 +13,10 @@ pub enum Error {
     Version,
     Abort,
     Quota,
-    /// The backend failed (`UnknownError`).
     Backend(String),
 }
 
 impl Error {
-    /// The DOMException name.
     pub fn name(&self) -> &'static str {
         match self {
             Error::Constraint => "ConstraintError",

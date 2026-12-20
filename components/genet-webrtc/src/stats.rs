@@ -33,15 +33,10 @@ pub(super) fn report(state: &mut State, now: Instant) -> Value {
 }
 
 fn add_missing_candidates(state: &State, entries: &mut Vec<Value>) {
-    // Peer-reflexive candidates can be discovered inside ICE,
-    // without passing through the core's stats registration hook.
-    // Describe those real candidates before repairing references.
     if let Some(sctp) = state.endpoint.core().sctp() {
         let ice = sctp.transport().ice_transport();
         let mut local_candidates = ice.get_local_candidates();
         let mut remote_candidates = ice.get_remote_candidates();
-        // The previous nominated path remains real while a restart
-        // is checked, although it is outside the new candidate lists.
         if let Some(pair) = ice.get_selected_candidate_pair() {
             if !local_candidates.iter().any(|c| c.id == pair.local().id) {
                 local_candidates.push(pair.local().clone());
@@ -96,17 +91,11 @@ fn add_missing_candidates(state: &State, entries: &mut Vec<Value>) {
 }
 
 fn normalize_references(entries: &mut Vec<Value>) {
-    // The current core registers namespaced candidate statistics
-    // but its pair accumulator still refers to raw candidate IDs.
-    // Every web-visible reference must identify an actual map row.
     let ids: std::collections::BTreeSet<String> = entries
         .iter()
         .filter_map(|v| v["id"].as_str().map(str::to_owned))
         .collect();
     for entry in entries.iter_mut() {
-        // W3C RTCIceCandidateStats defaults remote addresses to
-        // null. Keep this conservative even for signaled addresses;
-        // remote server URLs and relay protocols are never exposed.
         if entry["type"] == "remote-candidate"
             && let Some(object) = entry.as_object_mut()
         {
@@ -131,9 +120,6 @@ fn normalize_references(entries: &mut Vec<Value>) {
             }
         }
     }
-    // The core may retain historical pair accumulators after their
-    // peer-reflexive candidates have retired. Omit unresolvable
-    // history instead of manufacturing candidate observations.
     entries.retain(|entry| {
         entry["type"] != "candidate-pair"
             || ["localCandidateId", "remoteCandidateId"]

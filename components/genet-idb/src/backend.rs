@@ -1,16 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The persistence seam: an ordered byte store that applies a batch of
-//! writes atomically.
-//!
-//! A transaction never writes to the backend while it runs. Its writes wait
-//! in an [`Overlay`] that its own reads see through; commit hands the overlay
-//! to [`Backend::commit`] as one batch, and abort drops it. Concurrent
-//! transactions on disjoint scopes each keep their own overlay, so a backend
-//! with a single writer (redb) still serves them, and no backend needs undo.
-
 use std::collections::BTreeMap;
 use std::ops::Bound;
 
@@ -22,23 +9,13 @@ pub enum Direction {
     Reverse,
 }
 
-/// One entry: key and value bytes.
 pub type Entry = (Vec<u8>, Vec<u8>);
 
-/// Pending writes: `None` deletes.
 pub type Batch = BTreeMap<Vec<u8>, Option<Vec<u8>>>;
 
 pub trait Backend: Send {
-    /// # Errors
-    ///
-    /// Fails when the store does.
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, Error>;
 
-    /// The first entry inside the bounds, from the low end or the high end.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the store does.
     fn seek(
         &self,
         lower: Bound<&[u8]>,
@@ -46,15 +23,9 @@ pub trait Backend: Send {
         direction: Direction,
     ) -> Result<Option<Entry>, Error>;
 
-    /// Apply every write or none.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the store does.
     fn commit(&mut self, batch: &Batch) -> Result<(), Error>;
 }
 
-/// The in-memory store WPT runs and tests use.
 #[derive(Debug, Default)]
 pub struct MemoryBackend {
     entries: BTreeMap<Vec<u8>, Vec<u8>>,
@@ -83,7 +54,6 @@ fn first_in<'a, V>(
     if let (Bound::Included(l) | Bound::Excluded(l), Bound::Included(u) | Bound::Excluded(u)) =
         (lower, upper)
     {
-        // BTreeMap::range panics on inverted or empty-exclusive bounds.
         if l > u
             || (l == u
                 && !(matches!(lower, Bound::Included(_)) && matches!(upper, Bound::Included(_))))
@@ -123,7 +93,6 @@ impl Backend for MemoryBackend {
     }
 }
 
-/// A transaction's pending writes, read through over the backend.
 #[derive(Debug, Default)]
 pub struct Overlay {
     pub writes: Batch,
@@ -138,9 +107,6 @@ impl Overlay {
         self.writes.insert(key, None);
     }
 
-    /// # Errors
-    ///
-    /// Fails when the store does.
     pub fn get(&self, backend: &dyn Backend, key: &[u8]) -> Result<Option<Vec<u8>>, Error> {
         match self.writes.get(key) {
             Some(value) => Ok(value.clone()),
@@ -148,12 +114,6 @@ impl Overlay {
         }
     }
 
-    /// The first live entry inside the bounds, merging pending writes over
-    /// the backend. A pending delete hides the backend entry it shadows.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the store does.
     pub fn seek(
         &self,
         backend: &dyn Backend,
@@ -184,7 +144,6 @@ impl Overlay {
             if let Some(value) = value {
                 return Ok(Some((key.clone(), value.clone())));
             }
-            // A pending delete: step past it and look again.
             match direction {
                 Direction::Forward => low = Bound::Excluded(key.clone()),
                 Direction::Reverse => high = Bound::Excluded(key.clone()),

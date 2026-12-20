@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use super::test_support::make_context;
 use super::*;
 use crate::{CANONICAL_TRIANGLE_FRAGMENT_SHADER, CANONICAL_TRIANGLE_VERTEX_SHADER};
@@ -114,8 +110,6 @@ fn webgl_context_clear_triangle_read_pixels_and_get_error() {
 #[test]
 fn webgl_context_rejects_invalid_shader_pair() {
     let mut context = make_context(4, 4);
-    // Reserved `gl_*` identifier — webgl-essl validator R5
-    // rejects this at compile time.
     let program = context.create_program_from_essl(
         "attribute vec2 a_position; uniform vec4 gl_userColor; \
          void main() { gl_Position = vec4(a_position, 0.0, 1.0) * gl_userColor; }",
@@ -138,9 +132,6 @@ fn webgl_context_get_attrib_location_reports_invalid_program() {
 
 #[test]
 fn webgl_context_caches_translation_across_identical_source_pairs() {
-    // Two programs built from the same source pair share the translated
-    // entry. Distinct text has a distinct key; successful shader objects
-    // retain their parsed and checked artifacts for a cold pair link.
     let mut context = make_context(4, 4);
     let first = context
         .create_program_from_essl(
@@ -185,7 +176,6 @@ fn compiled_shader_artifacts_survive_links_and_expire_with_source_revision() {
     }
     assert_eq!(context.translated_programs.len(), 1);
 
-    // The same text still begins a new source revision and needs compilation.
     context.shader_source(vertex, CANONICAL_TRIANGLE_VERTEX_SHADER);
     assert!(context.shaders[&vertex].compiled.is_none());
     assert_eq!(context.shaders[&vertex].compiled_revision, None);
@@ -307,8 +297,6 @@ void main() {
 fn webgl_context_compile_failure_reports_shader_info_log() {
     let mut context = make_context(4, 4);
     let fragment = context.create_shader(ShaderStage::Fragment);
-    // Reserved `gl_*` identifier — R5 — surfaces at compile
-    // time with a non-empty info log.
     context.shader_source(
         fragment,
         "precision mediump float; uniform vec4 gl_userColor; \

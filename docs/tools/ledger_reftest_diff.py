@@ -1,16 +1,8 @@
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
-"""F3b reftest ledger: diff Stylo vs Livery layout/paint pass sets per directory."""
 import json, os, glob
 
 SP = os.environ.get("LEDGER_OUT", "./target/ledger-reftest")
 
 def status(v):
-    # reftest expectations store a bare status string; testharness stores a dict
     return v if isinstance(v, str) else v.get("status")
 
 def load(p):
@@ -31,7 +23,6 @@ for d in dirs:
     sp = sum(1 for v in s.values() if status(v) == "pass")
     lp = sum(1 for v in l.values() if status(v) == "pass")
     tot_s += sp; tot_l += lp
-    # files stylo renders correctly and livery does not
     worse = [u for u, sv in s.items()
              if status(sv) == "pass" and u in l and status(l[u]) != "pass"]
     rows.append((d, sp, lp, len(worse), len(s)))

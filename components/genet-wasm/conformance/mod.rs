@@ -1,14 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The WebAssembly object's tests, shared by every backend (Genet's
-//! WebAssembly object plan, W5): W1 and W2 in `calls.rs`, W4 in `entities.rs`,
-//! SIMD and 64-bit addresses in `wide.rs`.
-//! A backend includes this module in a test crate, implements [`Harness`] for
-//! its engine and invokes `conformance_tests!` with it; `suite` runs the
-//! tree's web platform tests the same way.
-
 #![allow(dead_code)]
 
 pub mod calls;
@@ -17,50 +6,36 @@ pub mod freeing;
 pub mod suite;
 pub mod wide;
 
-/// What the tests need from an engine with `WebAssembly` installed.
 pub trait Harness: Sized {
-    /// An engine with the namespace installed.
     fn new() -> Self;
-    /// Evaluate `source`; its completion value as a string, or the error.
     fn try_eval(&mut self, source: &str) -> Result<String, String>;
-    /// Run pending microtasks.
     fn pump(&mut self);
-    /// Set the wasm fuel budget.
     fn set_fuel(&mut self, fuel: Option<u64>);
-    /// Collect garbage, and run the jobs it queues (`FinalizationRegistry`
-    /// cleanups), until nothing more is freed.
     fn collect(&mut self);
-    /// What the wasm store holds.
     fn stats(&mut self) -> genet_wasm::Stats;
 
-    /// An engine with `bytes` bound to `wat`'s module as a `Uint8Array`.
     fn with_module(wat: &str) -> Self {
         let mut engine = Self::new();
         engine.eval(&bytes_script(wat));
         engine
     }
 
-    /// Evaluate `body` as a function body; what it returns, or what it threw.
     fn run(&mut self, body: &str) -> String {
         self.try_eval(&run_script(body))
             .expect("the wrapper catches")
     }
 
-    /// Evaluate a script for its effects.
     fn eval(&mut self, source: &str) {
         self.try_eval(source).expect("script evaluates");
     }
 }
 
-/// The source `with_module` binds `bytes` with.
 pub fn bytes_script(wat: &str) -> String {
     let bytes = wat::parse_str(wat).expect("test module parses");
     let list: Vec<String> = bytes.iter().map(u8::to_string).collect();
     format!("globalThis.bytes = new Uint8Array([{}]);", list.join(","))
 }
 
-/// The wrapper `run` evaluates: `body`'s return value as a string, or what
-/// it threw.
 pub fn run_script(body: &str) -> String {
     format!(
         "(() => {{ try {{ return String((() => {{ {body} }})()); }} \
@@ -68,7 +43,6 @@ pub fn run_script(body: &str) -> String {
     )
 }
 
-/// One `#[test]` per shared test, for the harness type given.
 #[allow(unused_macros)]
 macro_rules! conformance_tests {
     ($harness:ty) => {

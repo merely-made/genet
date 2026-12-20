@@ -1,19 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Out-of-flow placement: static positions, relative offsets, and the
-//! absolute/fixed containing-block and inset resolution.
-
 use std::collections::VecDeque;
 
 use super::*;
 
-/// Publish a static-position rectangle at the formatting boundary that
-/// produced it. The selected absolute or fixed containing block comes from
-/// Buckram's K5a box graph; the backend never chooses it here.
 pub(in crate::layout) fn static_position_record<Id>(
     boxes: &GeneratedBoxTree<Id>,
     box_id: BoxId,
@@ -85,14 +73,6 @@ pub(in crate::layout) fn record_static_position<Id>(
     }
 }
 
-/// Apply relative positioning only after every normal-flow fragment exists.
-///
-/// Taffy receives auto insets for `position: relative`; it determines the
-/// unshifted flow rectangle, while Buckram resolves the retained CSS inputs
-/// and moves the emitted fragment subtree. Internal table parts keep the K4h
-/// table traversal for now, because it owns their structural fragment draft
-/// and cell-content offset together. The table wrapper itself is ordinary
-/// flow geometry and uses this route.
 pub(in crate::layout) fn apply_relative_positioning<D>(
     fragments: &mut FragmentTree,
     boxes: &GeneratedBoxTree<D::NodeId>,
@@ -140,10 +120,6 @@ pub(in crate::layout) fn apply_relative_positioning<D>(
         .collect::<Vec<_>>();
 
     for (_box_id, node, style, roots) in placements {
-        // The retained text frame shaped this box's glyphs at its normal-flow
-        // position. Move those glyphs in lockstep with the fragment subtree,
-        // once per box, while nested relative descendants retain their own
-        // additional offset.
         let mut text_offset: Option<PhysicalOffset> = None;
         for root in roots {
             let containing = fragments
@@ -179,15 +155,9 @@ pub(in crate::layout) fn apply_relative_positioning<D>(
             text.translate_subtree(dom, node, (offset.x, offset.y));
         }
     }
-    // One aggregate-overflow rebuild for the whole relative pass, not one per
-    // positioned box.
     fragments.flush_overflow();
 }
 
-/// The content-box size of a containing block whose block-axis size is
-/// specified, so a block-axis percentage inset has a basis. A containing block
-/// sized by its content has no such basis and CSS treats the percentage as
-/// `auto`; this reports `None` for it.
 pub(in crate::layout) fn definite_containing_block_size<Id>(
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
@@ -207,8 +177,6 @@ where
     };
     let definite = match block_size_value(block_axis, font_size) {
         BlockSizeValue::Length(length) if length.percentage == 0.0 => true,
-        // A percentage block size is only as definite as the size it
-        // resolves against (CSS 2.1 §10.5).
         BlockSizeValue::Length(_) => match css_box.parent() {
             None => true,
             Some(parent) => fragments
@@ -227,10 +195,6 @@ where
     Some(PhysicalSize { width, height })
 }
 
-/// CSS Flexbox §9.8 and CSS Grid §6.6: once a stretched flex item's cross
-/// size or a grid item's area is laid out, its descendants treat that size as
-/// definite, so a percentage inset resolves against it even though the item's
-/// own block size computes to `auto`.
 pub(in crate::layout) fn stretched_item_block_size_is_definite<Id>(
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
@@ -250,11 +214,6 @@ where
     else {
         return false;
     };
-    // `normal` is the initial value of the items properties and behaves as
-    // `stretch` in flex, so a flex item under a default container still gets a
-    // definite cross size. Grid is where `normal` and `stretch` diverge, and
-    // only for a replaced item with a natural size; that divergence is resolved
-    // inside the grid algorithm rather than here.
     let stretch = |alignment: CssAlignment| {
         matches!(
             alignment,
@@ -304,8 +263,6 @@ impl PositionedPlacement {
         )
     }
 
-    /// Convert Buckram's border-box answer back into the formatter's CSS
-    /// inline-size input, on the formatter's own physical axis.
     pub(in crate::layout) fn formatter_inline_size(self) -> Option<f32> {
         let orthogonal = self.style.flow.is_horizontal() != self.containing_flow.is_horizontal();
         if orthogonal && !self.has_orthogonal_intrinsic {
@@ -345,8 +302,6 @@ impl PositionedPlacement {
         })
     }
 
-    /// Convert a standards-resolved block size back into the formatter's CSS
-    /// input for the constrained second pass.
     pub(in crate::layout) fn formatter_block_size(self) -> Option<f32> {
         let orthogonal = self.style.flow.is_horizontal() != self.containing_flow.is_horizontal();
         if !(self.has_orthogonal_intrinsic || (!orthogonal && self.geometry.block_size_solved)) {
@@ -383,10 +338,6 @@ impl PositionedPlacement {
     }
 }
 
-/// Resolve absolute and fixed used geometry from K5a/K5b inputs after a
-/// formatting pass has supplied static rectangles and admitted intrinsic
-/// contributions. The returned record keeps positioning separate from the
-/// later fragment translation and possible constrained reformat.
 #[expect(
     clippy::too_many_arguments,
     reason = "the positioning boundary needs fragment, box, style, replaced-source, intrinsic, and viewport inputs"
@@ -422,8 +373,6 @@ where
         .collect()
 }
 
-/// The placement of one absolute or fixed box, without the every-box walk of
-/// [`positioned_placements`]. Admits exactly the boxes that walk admits.
 #[expect(
     clippy::too_many_arguments,
     reason = "one placement needs the same inputs as the batch"
@@ -455,8 +404,6 @@ where
     )
 }
 
-/// An absolute or fixed box awaiting placement. Its static-position record is
-/// relative to its source fragment, so a move leaves it valid.
 struct PositionedCandidate<Id> {
     box_id: BoxId,
     node: Id,
@@ -464,8 +411,6 @@ struct PositionedCandidate<Id> {
     static_position: StaticPosition,
 }
 
-/// Every absolute and fixed box the formatting pass gave a fragment and a
-/// static position, ancestors before descendants.
 fn positioned_candidates<Id>(
     fragments: &FragmentTree,
     boxes: &buckram::CssBoxTree<Id>,
@@ -515,7 +460,6 @@ where
     })
 }
 
-/// `candidate`'s placement, read from the fragment tree as it stands now.
 #[expect(
     clippy::too_many_arguments,
     reason = "one placement needs the same fragment, box, style, replaced-source, intrinsic, and viewport inputs as the batch"
@@ -693,8 +637,6 @@ where
     })
 }
 
-/// Supply the explicit substitute intrinsic contribution for the positioned
-/// inline axis only when that physical axis is size-contained.
 pub(in crate::layout) fn positioned_contain_intrinsic_inline(
     computed: &ComputedValues,
     style: &BlockStyle,
@@ -717,11 +659,6 @@ pub(in crate::layout) fn positioned_contain_intrinsic_inline(
     IntrinsicSizes::new(inline, inline)
 }
 
-/// Resolve the ordinary absolute/fixed containing-block rectangle from an
-/// established ancestor fragment. CSS Positioned Layout defines a non-inline
-/// ancestor's containing block at its padding edge. An inline ancestor instead
-/// combines the logical start content edges of its first fragment with the
-/// logical end content edges of its last fragment.
 pub(in crate::layout) fn positioned_containing_block_rect<Id>(
     border_rect: PhysicalRect,
     containing_box: BoxId,
@@ -781,13 +718,6 @@ where
     }
 }
 
-/// CSS Positioned Layout's special containing-block rule for an inline
-/// positioned ancestor. The fragment tree retains the in-order line fragments
-/// emitted by the inline formatter, including generated continuation boxes
-/// around an in-flow block. The CSS rectangle starts at the first fragment's
-/// logical content starts and ends at the last fragment's logical content ends,
-/// so it can span intervening lines without treating their union as a normal
-/// block border box.
 pub(in crate::layout) fn positioned_inline_containing_block_rect<Id>(
     containing_box: BoxId,
     fragments: &FragmentTree,
@@ -799,10 +729,6 @@ pub(in crate::layout) fn positioned_inline_containing_block_rect<Id>(
 where
     Id: Copy + Eq + Hash,
 {
-    // One DOM inline can lower to several generated boxes when it is split by
-    // an in-flow block. K5a names the continuation that structurally owns the
-    // positioned descendant, but CSS Position defines one containing block
-    // from every fragment of the original inline element.
     let fragment_ids = boxes[containing_box]
         .origin
         .node()
@@ -828,9 +754,6 @@ where
     let first = first.physical_rect();
     let last = last.physical_rect();
 
-    // Inline padding percentages use the inline formatting context's resolved
-    // width, which is also the basis supplied to the retained text formatter.
-    // The structural containing fragment is that formatting-context fragment.
     let percentage_basis = fragments
         .get(*fragment_ids.first()?)
         .and_then(TreeFragment::containing_fragment)
@@ -895,9 +818,6 @@ where
     })
 }
 
-/// Reformat an admitted auto-sized positioned root at Buckram's resolved
-/// inline size. Other positioned subtrees retain the formatter fallback
-/// until their own K5d sizing route is implemented.
 pub(in crate::layout) fn apply_admitted_positioned_inline_sizes<Context, Source>(
     tree: &mut AlgorithmTree<Context, Source>,
     candidates: &[(BoxId, AlgorithmNodeId)],
@@ -905,11 +825,6 @@ pub(in crate::layout) fn apply_admitted_positioned_inline_sizes<Context, Source>
     intrinsic_sizes: &HashMap<BoxId, IntrinsicSizes>,
 ) -> bool {
     let mut changed = false;
-    // One lookup table instead of a linear scan of `placements` per candidate.
-    // Both lists carry one entry per positioned box, so the scan was O(n^2)
-    // and was the whole of the layout phase's residual growth on the L0b grid
-    // (19.9 us/element at 50,000 against 1.3 us at 5,000). `or_insert` keeps
-    // the first entry for a repeated box id, which is what `find` returned.
     let mut placement_by_box: HashMap<BoxId, &PositionedPlacement> =
         HashMap::with_capacity(placements.len());
     for placement in placements {
@@ -921,9 +836,6 @@ pub(in crate::layout) fn apply_admitted_positioned_inline_sizes<Context, Source>
         let Some(placement) = placement_by_box.get(box_id).copied() else {
             continue;
         };
-        // Size containment excludes content-intrinsic measurement. An explicit
-        // substitute has already supplied Buckram's used width and needs the
-        // same constrained reformat so descendant-bearing roots receive it.
         let contained_root_is_admitted = placement.has_contained_intrinsic_inline
             && matches!(tree.kind(*node), AlgorithmKind::Block | AlgorithmKind::Leaf);
         if (intrinsic_sizes.contains_key(box_id) || contained_root_is_admitted)
@@ -953,9 +865,6 @@ pub(in crate::layout) fn apply_admitted_positioned_inline_sizes<Context, Source>
     changed
 }
 
-/// Apply final absolute and fixed offsets from Buckram's resolved used
-/// geometry. The formatter supplies content fragments only; this bridge never
-/// lets it select the CSS containing block or final inset origin.
 #[expect(
     clippy::too_many_arguments,
     reason = "the final positioning bridge receives the same explicit CSS and replaced-source inputs as placement"
@@ -988,8 +897,6 @@ pub(in crate::layout) fn apply_absolute_and_fixed_positioning<D>(
     );
 }
 
-/// Apply the positioned pass to a generated subtree in the scratch formatter.
-/// Breadth-first order matches the full pass's stable sort by box depth.
 #[expect(
     clippy::too_many_arguments,
     reason = "shared placement and local candidate inputs"
@@ -1047,10 +954,6 @@ fn apply_positioned_candidates<D>(
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    // Each box is placed from the tree as its ancestors' moves left it. A
-    // fixed box's containing block, the viewport, stays put while an absolute
-    // ancestor's move carries the fixed box along, so a placement resolved
-    // before that move would undo only its own.
     for candidate in candidates {
         let Some(placement) = positioned_placement(
             fragments,
@@ -1065,9 +968,6 @@ fn apply_positioned_candidates<D>(
             continue;
         };
         let target = placement.target_rect();
-        // The formatter owns positioned subtrees, but a fragment with no
-        // descendants has no child containing block to invalidate. Publish
-        // Buckram's used border box directly for that leaf.
         fragments.resize_leaf(
             placement.root,
             PhysicalSize {
@@ -1088,7 +988,6 @@ fn apply_positioned_candidates<D>(
         }
         fragments.set_containing_fragment(placement.root, placement.containing_fragment);
     }
-    // One aggregate-overflow rebuild for the whole positioned pass.
     fragments.flush_overflow();
 }
 
@@ -1106,9 +1005,6 @@ where
     if css_box.display.outside == Some(DisplayOutside::Inline)
         && css_box.display.inside == Some(DisplayInside::FlowRoot)
     {
-        // The admitted atomic lane currently has no line-baseline provider of
-        // its own. Its modeled fallback is therefore its block-end edge,
-        // rather than a value inferred from the parent's line rectangle.
         Baselines::synthesized_from_block_end(rect.height)
     } else {
         tree.baselines(node)

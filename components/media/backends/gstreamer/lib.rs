@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 pub mod audio_decoder;
 pub mod audio_sink;
 pub mod audio_stream_reader;
@@ -59,7 +55,6 @@ pub struct GStreamerBackend {
     capture_mocking: AtomicBool,
     instances: Arc<Mutex<WeakMediaInstanceHashMap>>,
     next_instance_id: AtomicUsize,
-    /// Channel to communicate media instances with its owner Backend.
     backend_chan: Arc<Mutex<Sender<BackendMsg>>>,
 }
 
@@ -74,10 +69,6 @@ impl GStreamerBackend {
     ) -> Result<Box<dyn Backend>, ErrorLoadingPlugins<'a>> {
         gstreamer::init().unwrap();
 
-        // GStreamer between 1.19.1 and 1.22.7 will not send messages like "end of stream"
-        // to GstPlayer unless there is a GLib main loop running somewhere. We should remove
-        // this workaround when we raise of required version of GStreamer.
-        // See https://github.com/servo/media/pull/393.
         let needs_background_glib_main_loop = {
             let (major, minor, micro, _) = gstreamer::version();
             (major, minor, micro) >= (1, 19, 1) && (major, minor, micro) <= (1, 22, 7)
@@ -90,11 +81,6 @@ impl GStreamerBackend {
             });
         }
 
-        // This is a workaround for a race condition in GStreamer. Real fix is
-        // in
-        // https://gitlab.freedesktop.org/gstreamer/gstreamer/-/merge_requests/12194
-        // . This will hold a connection to the server but it won't create
-        // streams. This happens during READY -> PAUSED.
         #[cfg(target_os = "linux")]
         {
             static PULSESINK_KEEPALIVE: std::sync::OnceLock<Option<gstreamer::Element>> =
@@ -145,7 +131,6 @@ impl GStreamerBackend {
                                 instances_.remove(&context);
                             }
                         }
-                        // tell caller we are done removing this instance
                         let _ = tx_ack.send(());
                     },
                 };
@@ -256,7 +241,6 @@ impl Backend for GStreamerBackend {
 
     fn create_audioinput_stream(&self, set: MediaTrackConstraintSet) -> Option<MediaStreamId> {
         if self.capture_mocking.load(Ordering::Acquire) {
-            // XXXManishearth we should caps filter this
             return Some(self.create_audiostream());
         }
         media_capture::create_audioinput_stream(set)
@@ -264,7 +248,6 @@ impl Backend for GStreamerBackend {
 
     fn create_videoinput_stream(&self, set: MediaTrackConstraintSet) -> Option<MediaStreamId> {
         if self.capture_mocking.load(Ordering::Acquire) {
-            // XXXManishearth we should caps filter this
             return Some(self.create_videostream());
         }
         media_capture::create_videoinput_stream(set)

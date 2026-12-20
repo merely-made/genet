@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{NoScriptLoader, Runtime};
 
@@ -53,7 +50,6 @@ fn recover<E: ScriptEngine>() {
     "#).unwrap();
     rt.webgl_device_lost().unwrap();
     assert!(!rt.host().borrow().has_live_webgl_contexts());
-    // Repeated host observations of the same loss must not redispatch it.
     rt.webgl_device_lost().unwrap();
     rt.eval(r#"
         a.width = 37;

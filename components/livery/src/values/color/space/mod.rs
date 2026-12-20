@@ -1,27 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Color spaces and the conversions between them.
-//!
-//! Harvest lift (cutover plan F0, harvest plan fork-and-own rules). Algorithms,
-//! matrices, and constants come from CSS Color 4's conversion code
-//! (<https://drafts.csswg.org/css-color-4/#color-conversion-code>) by way of the
-//! stylo fork's `style/color/convert.rs` (mark-ik/stylo, branch genet-rename,
-//! rev b157d925267fdd37b03f43e3387ab2f0909e57b0), MPL-2.0.
-//!
-//! Two deliberate departures from the donor:
-//!
-//! - No `euclid`. The donor's matrices are pre-transposed for
-//!   `Transform3D::transform_vector3d`; these are written in the spec's own
-//!   row-major order and multiplied directly, so they can be diffed against
-//!   the spec text without mentally transposing.
-//! - Missing components are carried as NaN, as in the donor, but every public
-//!   entry point that leaves this module resolves them. NaN is an in-module
-//!   representation, never a value a consumer sees.
-
 use std::fmt;
 
 use crate::values::ParseError;
@@ -40,7 +16,6 @@ use rgb::{
     rec2020_to_linear, rgb_from_xyz, rgb_to_hsl, rgb_to_hwb, rgb_to_xyz, srgb_to_linear,
 };
 
-/// Three color channels. Missing components (CSS `none`) are NaN.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Components(pub f32, pub f32, pub f32);
 
@@ -49,8 +24,6 @@ impl Components {
         Self(f(self.0), f(self.1), f(self.2))
     }
 
-    /// Missing components become zero. CSS Color 4 requires this before any
-    /// conversion: `none` participates as 0 once a color leaves its own space.
     pub fn resolve_missing(self) -> Self {
         self.map(|v| if v.is_nan() { 0.0 } else { v })
     }
@@ -64,8 +37,6 @@ impl Components {
     }
 }
 
-/// Row-major 3x3, in the spec's own orientation:
-/// `out.0 = m[0][0] * x + m[0][1] * y + m[0][2] * z`.
 pub(super) type Matrix = [[f32; 3]; 3];
 
 pub(super) fn transform(from: Components, m: &Matrix) -> Components {
@@ -77,7 +48,6 @@ pub(super) fn transform(from: Components, m: &Matrix) -> Components {
     )
 }
 
-/// Normalize hue into [0, 360).
 pub fn normalize_hue(hue: f32) -> f32 {
     hue - 360.0 * (hue / 360.0).floor()
 }
@@ -86,7 +56,6 @@ fn epsilon_for_range(min: f32, max: f32) -> f32 {
     (max - min) / 1.0e5
 }
 
-/// The reference white a space is defined against.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum WhitePoint {
     D50,
@@ -146,10 +115,6 @@ fn adapt_white_point(from: WhitePoint, to: WhitePoint, xyz: Components) -> Compo
     }
 }
 
-/// Every color space Livery can hold a color in.
-///
-/// `Hsl` and `Hwb` are here because CSS Color 4 interpolates and serializes
-/// them as their own spaces even though they are alternate notations for sRGB.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ColorSpace {
     Srgb,
@@ -169,8 +134,6 @@ pub enum ColorSpace {
 }
 
 impl ColorSpace {
-    /// The `color()` function's predefined spaces. Other spaces have their own
-    /// function syntax and are not valid inside `color()`.
     pub fn from_predefined_name(name: &str) -> Option<Self> {
         Some(match_ignore_ascii_case(
             name,
@@ -188,7 +151,6 @@ impl ColorSpace {
         )?)
     }
 
-    /// Every space nameable as a `color-mix()` interpolation space.
     pub fn from_interpolation_name(name: &str) -> Option<Self> {
         match_ignore_ascii_case(
             name,
@@ -212,7 +174,6 @@ impl ColorSpace {
         )
     }
 
-    /// The CSS name used when serializing a `color()` value.
     pub fn predefined_name(self) -> Option<&'static str> {
         Some(match self {
             Self::Srgb => "srgb",
@@ -227,8 +188,6 @@ impl ColorSpace {
         })
     }
 
-    /// Whether the third component is a hue angle, which interpolates the
-    /// short way round rather than linearly.
     pub fn hue_index(self) -> Option<usize> {
         match self {
             Self::Hsl | Self::Hwb => Some(0),
@@ -237,8 +196,6 @@ impl ColorSpace {
         }
     }
 
-    /// Whether `color()` may name this space, which also decides serialization
-    /// form: `color(space c1 c2 c3)` versus `lab(...)`, `oklch(...)`, and so on.
     pub fn is_predefined(self) -> bool {
         self.predefined_name().is_some()
     }
@@ -250,7 +207,6 @@ impl ColorSpace {
         }
     }
 
-    /// Convert these components into XYZ at this space's own white point.
     fn to_xyz(self, from: Components) -> Components {
         match self {
             Self::XyzD50 | Self::XyzD65 => from,
@@ -269,7 +225,6 @@ impl ColorSpace {
         }
     }
 
-    /// Convert XYZ at this space's own white point back into these components.
     fn from_xyz(self, xyz: Components) -> Components {
         match self {
             Self::XyzD50 | Self::XyzD65 => xyz,
@@ -288,10 +243,6 @@ impl ColorSpace {
         }
     }
 
-    /// Convert components from this space into `to`.
-    ///
-    /// Missing components resolve to zero first, per CSS Color 4: `none` only
-    /// survives while a color stays in its own space.
     pub fn convert(self, to: Self, from: Components) -> Components {
         if self == to {
             return from;

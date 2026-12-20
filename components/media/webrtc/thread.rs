@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::sync::mpsc::{Sender, channel};
 use std::thread;
 
@@ -15,7 +11,6 @@ use crate::{
 };
 
 #[derive(Clone)]
-/// Entry point for all client webrtc interactions.
 pub struct WebRtcController {
     sender: Sender<RtcThreadEvent>,
 }
@@ -31,7 +26,6 @@ impl WebRtcController {
         thread::spawn(move || {
             while let Ok(event) = receiver.recv() {
                 if !handle_rtc_event(&mut controller, event) {
-                    // shut down event loop
                     break;
                 }
             }
@@ -90,7 +84,6 @@ impl WebRtcController {
         let _ = self.sender.send(RtcThreadEvent::CloseDataChannel(*id));
     }
 
-    /// This should not be invoked by clients
     pub fn internal_event(&self, event: InternalEvent) {
         let _ = self.sender.send(RtcThreadEvent::InternalEvent(event));
     }
@@ -115,11 +108,6 @@ pub enum RtcThreadEvent {
     Quit,
 }
 
-/// To allow everything to occur on the event loop,
-/// the backend may need to send signals to itself
-///
-/// This is a somewhat leaky abstraction, but we don't
-/// plan on having too many backends anyway
 pub enum InternalEvent {
     OnNegotiationNeeded,
     OnIceCandidate(IceCandidate),
@@ -129,7 +117,7 @@ pub enum InternalEvent {
         Box<dyn FnOnce() + Send + 'static>,
         DescriptionType,
         SdpType,
-        /* remote offer generation */ u32,
+        u32,
     ),
     UpdateSignalingState,
     UpdateGatheringState,

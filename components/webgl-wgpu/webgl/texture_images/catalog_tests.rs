@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::super::readback::read_texture_bytes;
 use super::super::test_support::make_context;
 use super::*;
@@ -45,8 +42,6 @@ fn all_generated_webgl2_color_tuples_write_the_expected_native_texel() {
     let small_float = (15u32 << 6).to_ne_bytes();
     let shared_exponent = ((16u32 << 27) | 256).to_ne_bytes();
     let unorm_210 = 0xc00003ffu32.to_ne_bytes();
-    // The 34 triples in the pinned generator, with deliberately independent
-    // expected native pixels. DOM origin supplies color before GL conversion.
     let cases: [(u32, u32, u32, &[u8]); 34] = [
         (0x8229, RED, BYTE, &one8),
         (0x822d, RED, HALF, &one16),

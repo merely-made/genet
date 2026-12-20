@@ -1,32 +1,16 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Referrer computation (W3C **Referrer Policy**).
-//!
-//! Given the request's referrer URL (the initiator document), the per-hop
-//! target URL, and the active policy, produce the `Referer` header value — or
-//! `None` for no referrer. Recomputed per redirect hop, because the target's
-//! origin (and a `Referrer-Policy` response header on the redirect) can change
-//! the answer.
-
 use url::Url;
 
 use crate::request::ReferrerPolicy;
 
-/// The `Referer` header value for a request to `target`, derived from the
-/// request's `referrer` URL under `policy`. `None` = send no `Referer`.
 pub(crate) fn referrer_header(
     referrer: &Url,
     target: &Url,
     policy: ReferrerPolicy,
 ) -> Option<String> {
     use ReferrerPolicy::*;
-    // Local documents and non-HTTP protocols can carry private paths or data.
     if !matches!(referrer.scheme(), "http" | "https") {
         return None;
     }
-    // An unset policy applies the default (strict-origin-when-cross-origin).
     let policy = match policy {
         Empty => StrictOriginWhenCrossOrigin,
         other => other,
@@ -35,12 +19,8 @@ pub(crate) fn referrer_header(
         return None;
     }
     let same_origin = referrer.origin() == target.origin();
-    // A downgrade: a secure (potentially-trustworthy) referrer to a non-secure
-    // target. (Scheme-based; the localhost special case is not modeled.)
     let downgrade = is_secure(referrer) && !is_secure(target);
     let origin = || origin_referrer(referrer);
-    // Fetch's "determine request's referrer": a stripped referrer URL whose
-    // serialization is longer than 4096 bytes is cut down to its origin.
     let full = || {
         let stripped = strip_referrer(referrer);
         if stripped.len() > MAX_REFERRER_LEN {
@@ -65,20 +45,16 @@ pub(crate) fn referrer_header(
                 Some(origin())
             }
         },
-        // Handled above.
         Empty | NoReferrer => None,
     }
 }
 
-/// The longest referrer URL a request carries (bytes of its serialization).
 const MAX_REFERRER_LEN: usize = 4096;
 
 fn is_secure(u: &Url) -> bool {
     matches!(u.scheme(), "https" | "wss")
 }
 
-/// The "full" referrer: the URL with its fragment and any credentials removed
-/// (W3C "strip url for use as a referrer", keep-path form).
 fn strip_referrer(u: &Url) -> String {
     let mut u = u.clone();
     u.set_fragment(None);
@@ -87,14 +63,10 @@ fn strip_referrer(u: &Url) -> String {
     u.to_string()
 }
 
-/// The origin-only referrer: the referrer's origin serialized with a trailing
-/// `/` (e.g. `http://example.test:8000/`).
 fn origin_referrer(u: &Url) -> String {
     format!("{}/", u.origin().ascii_serialization())
 }
 
-/// Parse one `Referrer-Policy` token (or init value) into a policy. An empty or
-/// unknown token yields `None` (the caller keeps the current policy).
 pub(crate) fn parse_policy(token: &str) -> Option<ReferrerPolicy> {
     use ReferrerPolicy::*;
     Some(match token.trim().to_ascii_lowercase().as_str() {
@@ -110,9 +82,6 @@ pub(crate) fn parse_policy(token: &str) -> Option<ReferrerPolicy> {
     })
 }
 
-/// Apply a `Referrer-Policy` response header (a comma-separated list): the last
-/// valid, non-empty token wins; an absent/empty/unknown header leaves `current`
-/// unchanged.
 pub(crate) fn policy_from_header(current: ReferrerPolicy, header_value: &str) -> ReferrerPolicy {
     header_value
         .split(',')
@@ -176,7 +145,6 @@ mod tests {
                 "{policy:?}"
             );
         }
-        // Same-origin policies cut too; no-referrer still sends nothing.
         assert_eq!(
             referrer_header(&over, &url("http://a.test/x"), ReferrerPolicy::SameOrigin),
             Some("http://a.test/".to_owned())
@@ -190,12 +158,10 @@ mod tests {
     #[test]
     fn default_policy_is_strict_origin_when_cross_origin() {
         let r = url("http://a.test/page?x=1");
-        // same-origin → full URL
         assert_eq!(
             referrer_header(&r, &url("http://a.test/other"), ReferrerPolicy::Empty),
             Some("http://a.test/page?x=1".to_owned())
         );
-        // cross-origin (no downgrade) → origin only
         assert_eq!(
             referrer_header(&r, &url("http://b.test/x"), ReferrerPolicy::Empty),
             Some("http://a.test/".to_owned())
@@ -231,7 +197,7 @@ mod tests {
     #[test]
     fn https_to_http_downgrade_drops_referrer() {
         let r = url("https://a.test/p");
-        let http = url("http://a.test/x"); // same host, scheme downgrade
+        let http = url("http://a.test/x");
         assert_eq!(
             referrer_header(&r, &http, ReferrerPolicy::NoReferrerWhenDowngrade),
             None
@@ -246,7 +212,6 @@ mod tests {
     fn response_header_last_valid_token_wins() {
         let p = policy_from_header(ReferrerPolicy::SameOrigin, "no-referrer, bogus, origin");
         assert_eq!(p, ReferrerPolicy::Origin);
-        // empty / unknown keeps the current policy
         assert_eq!(
             policy_from_header(ReferrerPolicy::SameOrigin, ""),
             ReferrerPolicy::SameOrigin

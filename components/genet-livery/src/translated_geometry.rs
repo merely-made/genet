@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Batched retained geometry for hosts whose placements use CSS translations.
-
 use std::collections::HashMap;
 
 use layout_dom_api::{LayoutDom, NodeKind};
@@ -13,36 +8,14 @@ use crate::{LiveryLayout, StylePlane, document::visible_generated_text};
 #[cfg(test)]
 mod tests;
 
-/// One node's retained geometry and style facts, in CSS pixels.
-///
-/// `border_rect` applies the translation terms of each ancestor's and this
-/// node's `transform` matrix, then removes ancestor element scroll. This is
-/// the translate-only host convention: it does not project rotated, scaled,
-/// perspective, or individual transform properties. Use [`crate::element_geometry`]
-/// for the full supported 2D paint mapping. Viewport scroll and physical-pixel
-/// scaling belong to the host and are not applied here.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TranslatedGeometry<'a> {
     pub border_rect: Option<(f32, f32, f32, f32)>,
-    /// Content box, with the same translation and ancestor-scroll adjustment
-    /// as `border_rect`. Borders and padding use the existing layout query's
-    /// fragment-width percentage-padding basis.
     pub content_rect: Option<(f32, f32, f32, f32)>,
-    /// Inclusive accumulated `transform` matrix translation terms.
     pub translation: (f32, f32),
-    /// Ancestor offsets only: a node's own scroll moves its descendants.
     pub ancestor_scroll: (f32, f32),
-    /// No `display: none` ancestor and computed visible rendering. A visible
-    /// child of a `visibility: hidden` parent can be rendered.
     pub rendered: bool,
-    /// Every element from the scope root through this node has a style and
-    /// visible, non-`none` rendering. This uses `element_geometry`'s style
-    /// admission rule on the walked flat tree, including rejection of hidden
-    /// ancestors even when a descendant overrides visibility. It is distinct
-    /// from `rendered`.
     pub placement_visible: bool,
-    /// Admitted visible inline before/after text, borrowed from the style
-    /// owner. Suppressed and replaced owners contribute no generated text.
     pub generated_text: (&'a str, &'a str),
 }
 
@@ -55,13 +28,6 @@ struct Inherited {
     parent_element_rendered: Option<bool>,
 }
 
-/// Visit retained geometry in flat-tree preorder with one descent and no
-/// ancestor queries. The supplied DOM's `document()` is the scope boundary:
-/// ancestor styles, transforms and scroll outside a subtree view do not leak
-/// into its local layout space. Missing fragments do not prevent descent.
-///
-/// No geometry cache is retained. Every invocation reads the caller's current
-/// fragments, styles and scroll offsets, including restyles without layout.
 pub fn walk_translated_geometry<'a, D: LayoutDom>(
     dom: &D,
     styles: &'a StylePlane<D::NodeId>,

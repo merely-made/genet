@@ -1,19 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A `::before` / `::after` whose `content` is one `url(...)` image: a
-//! replaced atomic inline box (css-content-3 section 1.2). It is sized as an
-//! `<img>` is, from the pseudo's own computed width and height and the
-//! image's natural size, and joins the atomic plane like any replaced root.
-
 use super::*;
 pub(super) use crate::generated_image::is_generated_image;
 
-/// The natural size of the image registered under `url`: a vector image
-/// first, then decoded raster bytes.
 pub(super) fn natural_size(
     image_sources: &dyn crate::ImageSourceLookup,
     url: &str,
@@ -30,8 +17,6 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    /// The replaced leaf for a generated image. An image nobody registered
-    /// (or one that has not loaded) is a zero-size leaf that paints nothing.
     pub(in crate::layout) fn build_generated_image(
         &mut self,
         box_id: BoxId,

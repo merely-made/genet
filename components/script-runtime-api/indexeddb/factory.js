@@ -1,5 +1,3 @@
-// IDBFactory and the global `indexedDB` attribute
-// (https://w3c.github.io/IndexedDB/#factory-interface).
 (function() {
   'use strict';
   var idb = globalThis.__idbPrivate;
@@ -57,8 +55,6 @@
 
   var factory = create(proto);
   factories.add(factory);
-  // [SameObject] on WindowOrWorkerGlobalScope; a [Global] interface's
-  // attributes live on the global itself.
   var get = function() { return factory; };
   defineProperty(get, 'name', { value: 'get indexedDB' });
   defineProperty(globalThis, 'indexedDB', { get: get, enumerable: true, configurable: true });

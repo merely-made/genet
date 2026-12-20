@@ -1,17 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Used-color projection agrees with the former all-property algorithm while
-//! preserving the source style's contextual expressions and unrelated fields.
-
 use livery::media::SystemPalette;
 use livery::values::{
     BackgroundImage, BoxShadow, Color, ColorScheme, ComputedColor, SystemColor, UsedColorContext,
 };
 use livery::{ComputedValues, PropertyId, PropertyValue, ValueType};
 
-/// The former StylePlane lowering: each property is read as a tagged value,
-/// its used colors are resolved, then it is assigned back to the style.
 fn former_all_property_projection(
     source: &ComputedValues,
     context: UsedColorContext,
@@ -57,10 +49,6 @@ fn populated_style(color: &str, image: &str, shadow: &str) -> ComputedValues {
                 families[2] += 1;
                 shadow
             },
-            // Also populate unrelated strings, lists and scalar fields so an
-            // all-property equality check verifies that they stay unchanged.
-            // Some catalog seeds describe function families ("perspective()")
-            // rather than complete values; use a parsed seed or the initial.
             _ => {
                 if let Some(value) = metadata
                     .seed_values
@@ -87,8 +75,6 @@ fn populated_style(color: &str, image: &str, shadow: &str) -> ComputedValues {
 fn palette() -> SystemPalette {
     let mut palette = SystemPalette::default();
     for (index, system) in SystemColor::ALL.into_iter().enumerate() {
-        // Every system leaf has a distinct color under both schemes, so the
-        // equivalence test cannot pass by always using a default palette.
         for (scheme, offset) in [(ColorScheme::Light, 16), (ColorScheme::Dark, 128)] {
             let channel = index + offset;
             let css = format!("#{channel:02x}4567");

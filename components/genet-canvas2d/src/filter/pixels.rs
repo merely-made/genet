@@ -1,7 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Color-only fast path for operations that commute with geometric coverage.
 use super::{Filter, Transfer};
 
 trait Evaluate {
@@ -42,8 +38,6 @@ fn transform(m: &[f32; 20], input: [f32; 4]) -> [f32; 4] {
 }
 
 impl Filter {
-    /// If an effect commutes with multiplying by coverage, shade a solid
-    /// once instead of rasterizing an entire surface for every path.
     pub(crate) fn solid(&self, mut ink: [f32; 4]) -> Option<[f32; 4]> {
         for step in self.steps() {
             ink = match step {

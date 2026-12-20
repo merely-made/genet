@@ -1,16 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Shadow-tree and `<template>` command sinks.
-//!
-//! The arena owns the shadow root, its init dictionary and the slot assignment
-//! table; these natives are the narrow window the bootstrap reads and writes
-//! them through. Mode policy (`element.shadowRoot` is `null` for a closed root)
-//! lives in the bootstrap, not here: layout, serialization and the reflector
-//! policy all need the root regardless of mode, so the arena answers honestly
-//! and the DOM surface withholds.
-
 use crate::OwnerResolvedCx as _;
 use genet_scripted_dom::{
     AttachShadowError, ShadowRootInit, ShadowRootMode, SlotAssignmentMode, may_host_shadow_tree,
@@ -18,9 +5,6 @@ use genet_scripted_dom::{
 
 use super::*;
 
-/// Ids as the bootstrap passes and receives them: a comma-separated list of raw
-/// arena indices. The count/item pair used elsewhere would need one `RefCell`
-/// borrow per element; these lists are short and read whole.
 fn parse_raw_ids(list: &str) -> Vec<NodeId> {
     list.split(',')
         .filter(|part| !part.is_empty())
@@ -36,8 +20,6 @@ fn join_raw_ids(ids: &[NodeId]) -> String {
         .join(",")
 }
 
-/// `__mayHostShadow(localName)` → `"1"` if a shadow root may be attached to an
-/// element with that local name.
 pub(crate) struct MayHostShadow;
 impl<E: ScriptEngine> NativeFn<E> for MayHostShadow {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -51,9 +33,6 @@ impl<E: ScriptEngine> NativeFn<E> for MayHostShadow {
     }
 }
 
-/// `__attachShadow(host, mode, delegatesFocus, clonable, serializable,
-/// slotAssignment)` → the shadow root's reflector, or the name of the
-/// `DOMException` the DOM requires, as a string.
 pub(crate) struct AttachShadow;
 impl<E: ScriptEngine> NativeFn<E> for AttachShadow {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -102,8 +81,6 @@ impl<E: ScriptEngine> NativeFn<E> for AttachShadow {
     }
 }
 
-/// `__shadowRoot(host)` → the shadow root's reflector regardless of mode, or
-/// null. The bootstrap decides what `element.shadowRoot` may reveal.
 pub(crate) struct ShadowRootOf;
 impl<E: ScriptEngine> NativeFn<E> for ShadowRootOf {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -119,7 +96,6 @@ impl<E: ScriptEngine> NativeFn<E> for ShadowRootOf {
     }
 }
 
-/// `__shadowHost(root)` → the host element's reflector, or null.
 pub(crate) struct ShadowHostOf;
 impl<E: ScriptEngine> NativeFn<E> for ShadowHostOf {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -135,9 +111,6 @@ impl<E: ScriptEngine> NativeFn<E> for ShadowHostOf {
     }
 }
 
-/// `__shadowInit(root)` → `"mode,delegatesFocus,clonable,serializable,slotAssignment"`,
-/// or `""` when `root` is not a shadow root. One native for the whole
-/// dictionary: every field is a fixed read and script asks for them together.
 pub(crate) struct ShadowInitOf;
 impl<E: ScriptEngine> NativeFn<E> for ShadowInitOf {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -161,7 +134,6 @@ impl<E: ScriptEngine> NativeFn<E> for ShadowInitOf {
     }
 }
 
-/// `__assignedSlot(node)` → the slot's reflector, or null.
 pub(crate) struct AssignedSlotOf;
 impl<E: ScriptEngine> NativeFn<E> for AssignedSlotOf {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -177,7 +149,6 @@ impl<E: ScriptEngine> NativeFn<E> for AssignedSlotOf {
     }
 }
 
-/// `__assignedNodes(slot)` → the assigned node ids, comma-separated.
 pub(crate) struct AssignedNodesOf;
 impl<E: ScriptEngine> NativeFn<E> for AssignedNodesOf {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -191,7 +162,6 @@ impl<E: ScriptEngine> NativeFn<E> for AssignedNodesOf {
     }
 }
 
-/// `__slotAssign(slot, "id,id")` — `HTMLSlotElement.assign()`.
 pub(crate) struct SlotAssign;
 impl<E: ScriptEngine> NativeFn<E> for SlotAssign {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -207,8 +177,6 @@ impl<E: ScriptEngine> NativeFn<E> for SlotAssign {
     }
 }
 
-/// `__takeSlotChanges()` → the ids of slots whose assignment moved since the
-/// last call, comma-separated. The bootstrap fires one `slotchange` each.
 pub(crate) struct TakeSlotChanges;
 impl<E: ScriptEngine> NativeFn<E> for TakeSlotChanges {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -218,8 +186,6 @@ impl<E: ScriptEngine> NativeFn<E> for TakeSlotChanges {
     }
 }
 
-/// `__templateContent(template)` → the contents fragment's reflector, minting
-/// the fragment (and the shared inert owner document behind it) on first ask.
 pub(crate) struct TemplateContent;
 impl<E: ScriptEngine> NativeFn<E> for TemplateContent {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -242,13 +208,6 @@ impl<E: ScriptEngine> NativeFn<E> for TemplateContent {
     }
 }
 
-/// `__templateHost(fragment)` → the `<template>` element whose contents
-/// `fragment` is, or null. DOM's "host-including inclusive ancestor" walk needs
-/// it: a contents fragment's host is its template, so appending one of that
-/// template's own ancestors into the contents is a cycle. This is deliberately
-/// not folded into `__shadowHost`, which decides interface selection and the
-/// composed root - a contents fragment is neither a shadow root nor part of its
-/// template's composed tree.
 pub(crate) struct TemplateHostOf;
 impl<E: ScriptEngine> NativeFn<E> for TemplateHostOf {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -264,14 +223,6 @@ impl<E: ScriptEngine> NativeFn<E> for TemplateHostOf {
     }
 }
 
-/// `__templateOwnerDocument(node?)` → the inert template-contents owner
-/// document of the arena that holds `node`, minting it if no template there has
-/// asked yet; with no argument, the calling realm's own. `content.ownerDocument`.
-///
-/// The owner belongs to an *arena*, not to the calling realm. HTML's "adopt the
-/// template's contents" re-homes an adopted template's contents onto the
-/// destination document's inert owner, so a reader still holding the fragment
-/// from the origin realm must be told that one and not its own.
 pub(crate) struct TemplateOwnerDocument;
 impl<E: ScriptEngine> NativeFn<E> for TemplateOwnerDocument {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -287,9 +238,6 @@ impl<E: ScriptEngine> NativeFn<E> for TemplateOwnerDocument {
     }
 }
 
-/// `__realizeDeclarativeShadow(node)` → the number of shadow roots the
-/// declarative pass built under `node`. `setHTMLUnsafe` calls it; `innerHTML`
-/// must not, which is why it is a separate step rather than part of parsing.
 pub(crate) struct RealizeDeclarativeShadow;
 impl<E: ScriptEngine> NativeFn<E> for RealizeDeclarativeShadow {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -302,10 +250,6 @@ impl<E: ScriptEngine> NativeFn<E> for RealizeDeclarativeShadow {
     }
 }
 
-/// `__getHTML(node, includeSerializable)` → the node's `innerHTML`, with each
-/// serializable shadow root written back as a `<template shadowrootmode>` when
-/// asked. The inverse of the declarative post-parse pass, and the only
-/// serializer that crosses a shadow boundary.
 pub(crate) struct GetHtmlWithShadow;
 impl<E: ScriptEngine> NativeFn<E> for GetHtmlWithShadow {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {

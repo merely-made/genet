@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn multiple_color_targets<E: ScriptEngine>() {
@@ -94,8 +91,6 @@ fn multiple_color_targets<E: ScriptEngine>() {
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER,a+2,gl.RENDERBUFFER,integer);
         error(gl.NO_ERROR,'attach genuine integer renderbuffer');
 
-        // The test device requests the downlevel 32-byte budget. Three RGBA8
-        // targets and one RGBA32UI would need 40 bytes in one pass.
         gl.drawBuffers([a,a+1,a+2,a+3]);
         check(gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_UNSUPPORTED,
           'combined mixed pixel cost exceeds the native pass budget');

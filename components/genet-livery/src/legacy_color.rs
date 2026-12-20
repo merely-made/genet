@@ -1,19 +1,8 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! HTML's legacy color parser.
-//!
-//! Harvested from Stylo's `servo::attr` implementation and reduced to
-//! Livery's absolute computed-color representation.
-
 use cssparser::color::parse_named_color;
 use livery::values::{Color, ComputedColor};
 
 const HTML_SPACE_CHARACTERS: &[char] = &['\u{0009}', '\u{000a}', '\u{000c}', '\u{000d}', ' '];
 
-/// Parse a color using HTML's legacy attribute algorithm rather than CSS's
-/// color grammar.
 pub(crate) fn parse_legacy_color(mut input: &str) -> Option<ComputedColor> {
     if input.is_empty() {
         return None;

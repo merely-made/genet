@@ -1,10 +1,3 @@
-//! A caller-owned UDP socket and peer connection, with no spawned tasks.
-//!
-//! [`UdpPeer::poll`] processes a bounded nonblocking host turn. The optional
-//! `udp` feature adds async `next`/`next_with_interest` on the same driver.
-//! Dropping an async wait is cancellation-safe: an unsent datagram stays
-//! pending. Dropping the peer releases its socket.
-
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
@@ -28,82 +21,53 @@ pub use discovery::{DiscoveryConfig, NamedServer, Server};
 mod socket;
 use socket::Socket;
 
-/// Host-selected I/O budgets. These do not change data-channel message limits.
 #[derive(Clone, Copy, Debug)]
 pub struct IoLimits {
-    /// Largest accepted UDP datagram, between 1 and 65,535 bytes.
     pub datagram_bytes: usize,
-    /// Maximum outgoing datagrams processed before yielding to the host.
     pub packets_per_turn: usize,
-    /// Floor for repeated protocol deadlines that are already due.
     pub timer_floor: Duration,
 }
 
-/// A protocol, socket or explicit host-configuration failure.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// The host supplied an invalid budget or a wildcard bind address.
     #[error("invalid RTC UDP host configuration: {0}")]
     Configuration(&'static str),
-    /// A datagram exceeded the explicit host budget; it was not truncated.
     #[error("RTC datagram has {actual} bytes, exceeding the {limit}-byte host limit")]
     DatagramLimit {
-        /// Observed size, possibly only a lower bound for an incoming datagram.
         actual: usize,
-        /// Configured ceiling.
         limit: usize,
     },
-    /// A packet requested an unsupported transport or local address.
     #[error("RTC packet does not belong to this UDP socket")]
     Route {
-        /// The requested route, without packet contents or credentials.
         transport: TransportContext,
     },
-    /// A TURN permission or established relay transaction failed.
     #[error("RTC relay transaction failed")]
     RelayUnavailable,
-    /// The underlying socket operation failed.
     #[error(transparent)]
     Io(#[from] std::io::Error),
-    /// The protocol implementation rejected an operation or input.
     #[error(transparent)]
     Protocol(#[from] rtc::shared::error::Error),
 }
 
-/// One observation from a caller-driven host turn.
 pub enum Output {
-    /// A configured server failed gathering. The URL excludes TURN credentials.
     GatheringError {
-        /// Server whose attempt failed.
         url: String,
-        /// WebRTC host gathering error (701: server could not be reached/used).
         code: u16,
     },
-    /// A peer-connection state or channel event, preserving upstream order.
     Event(RTCPeerConnectionEvent),
-    /// An inbound media or data-channel message, preserving message boundaries.
     Message(TaggedRTCMessage),
-    /// I/O or a protocol timer advanced; let the host dispatch its other work.
     Progress,
-    /// The caller's deadline elapsed. It does not implicitly close the peer.
     Deadline,
-    /// Local close or remote DTLS closure has ended this adapter's route.
-    /// This does not synthesize a peer-connection state event.
     Closed,
 }
 
-/// Which application queues the host has capacity to receive from this turn.
 #[derive(Clone, Copy, Debug)]
 pub enum ReadInterest {
-    /// Deliver media and data-channel messages in upstream arrival order.
     All,
-    /// Keep data-channel messages under SCTP backpressure while delivering media.
     MediaOnly,
-    /// Service protocol events, I/O and timers without draining either queue.
     EventsOnly,
 }
 
-/// A peer and one concrete local UDP route, owned entirely by the caller.
 pub struct UdpPeer {
     core: RTCPeerConnection,
     socket: Socket,
@@ -119,15 +83,6 @@ pub struct UdpPeer {
 }
 
 impl UdpPeer {
-    /// Bind a concrete local address and register its host candidate.
-    ///
-    /// Port zero requests an ephemeral port. Wildcard addresses are refused:
-    /// this adapter cannot invent the destination interface of received UDP.
-    /// This creates no thread/task and performs no STUN, TURN or DNS discovery.
-    /// Call [`Self::finish_host_candidates`] when host-only gathering is done.
-    ///
-    /// # Errors
-    /// Returns an error for invalid budgets, a failed bind or invalid candidates.
     #[cfg(feature = "udp")]
     pub async fn bind(
         core: RTCPeerConnection,
@@ -139,11 +94,6 @@ impl UdpPeer {
         Self::from_socket(core, socket, limits, None)
     }
 
-    /// Bind a nonblocking host socket without a Tokio runtime or background task.
-    /// Drive it through [`Self::poll`] and schedule its [`Self::next_deadline`].
-    ///
-    /// # Errors
-    /// Returns an error for invalid budgets, a failed bind or invalid candidates.
     pub fn bind_host(
         core: RTCPeerConnection,
         bind: SocketAddr,
@@ -155,11 +105,6 @@ impl UdpPeer {
         Self::from_socket(core, Socket::Host(socket), limits, None)
     }
 
-    /// Bind with host-resolved UDP discovery. Gathering starts only when
-    /// [`Self::finish_host_candidates`] is called. This performs no DNS lookup.
-    ///
-    /// # Errors
-    /// Returns an error for invalid discovery/budgets, socket bind or candidates.
     pub fn bind_host_with_discovery(
         core: RTCPeerConnection,
         bind: SocketAddr,
@@ -172,10 +117,6 @@ impl UdpPeer {
         Self::from_socket(core, Socket::Host(socket), limits, Some(discovery))
     }
 
-    /// Async socket counterpart of [`Self::bind_host_with_discovery`].
-    ///
-    /// # Errors
-    /// Returns an error for invalid discovery/budgets, socket bind or candidates.
     #[cfg(feature = "udp")]
     pub async fn bind_with_discovery(
         core: RTCPeerConnection,
@@ -234,10 +175,6 @@ impl UdpPeer {
             socket,
             local_addr,
             limits,
-            // Receive a full UDP datagram even under a small acceptance
-            // budget. Windows reports WSAEMSGSIZE instead of a byte count
-            // for a short receive buffer, so a limit-sized buffer cannot
-            // portably distinguish an oversize packet from other I/O errors.
             buffer: vec![0; 65_536],
             pending: None,
             pending_socket: None,
@@ -248,27 +185,18 @@ impl UdpPeer {
         })
     }
 
-    /// The bound route, including its actual ephemeral port.
     pub fn local_addr(&self) -> SocketAddr {
         self.local_addr
     }
 
-    /// Observe the protocol state without granting it an I/O runtime.
     pub fn core(&self) -> &RTCPeerConnection {
         &self.core
     }
 
-    /// Apply protocol commands, including offers, answers and channel writes.
     pub fn core_mut(&mut self) -> &mut RTCPeerConnection {
         &mut self.core
     }
 
-    /// Finish supplying host candidates and start configured server discovery.
-    /// With no servers, gathering completes immediately. Otherwise completion
-    /// waits for every server's result or the configured gathering deadline.
-    ///
-    /// # Errors
-    /// Returns a discovery-client or candidate-registration error.
     pub fn finish_host_candidates(&mut self) -> Result<(), Error> {
         if let Some(discovery) = &mut self.discovery {
             discovery.start(self.local_addr, Instant::now())?;
@@ -279,15 +207,6 @@ impl UdpPeer {
         Ok(())
     }
 
-    /// Finish gathering for a newly applied ICE generation on the same socket.
-    ///
-    /// Call after applying a restart description in the core. Existing local
-    /// candidates and TURN allocations remain usable; STUN gets fresh bounded
-    /// transactions. This does not replace servers, rebind interfaces or restart
-    /// DTLS/SCTP. The caller publishes retained candidates for the new generation.
-    ///
-    /// # Errors
-    /// Returns a configuration error after close, or a discovery/protocol error.
     pub fn restart_gathering(&mut self) -> Result<(), Error> {
         if self.closed {
             return Err(Error::Configuration("cannot gather on a closed peer"));
@@ -301,11 +220,6 @@ impl UdpPeer {
         Ok(())
     }
 
-    /// Start graceful protocol close; continue polling to flush close packets.
-    /// Dropping the peer instead immediately releases the socket.
-    ///
-    /// # Errors
-    /// Returns the protocol engine's close error.
     pub fn close(&mut self) -> Result<(), Error> {
         self.core.close()?;
         self.closed = true;
@@ -400,7 +314,6 @@ impl UdpPeer {
         Ok(sent)
     }
 
-    /// Next protocol wakeup, including the host's repeated-timeout floor.
     pub fn next_deadline(&mut self) -> Option<Instant> {
         if self.closed {
             return None;
@@ -414,12 +327,6 @@ impl UdpPeer {
             .map(|time| floor.map_or(time, |floor| time.max(floor)))
     }
 
-    /// Process one bounded, nonblocking host turn. `None` means wait for socket
-    /// readiness or [`Self::next_deadline`]. Both native socket adapters use
-    /// this same packet, timer, event, message and backpressure machinery.
-    ///
-    /// # Errors
-    /// Returns socket, route, datagram-budget, discovery or protocol errors.
     pub fn poll(
         &mut self,
         deadline: Instant,
@@ -430,7 +337,6 @@ impl UdpPeer {
             return Ok(Some(Output::Deadline));
         }
         let mut progress = self.flush()?;
-        // Service timers even while application events/messages are queued.
         if self.next_deadline().is_some_and(|time| time <= now) {
             self.core.handle_timeout(now)?;
             if let Some(discovery) = &mut self.discovery {
@@ -511,8 +417,6 @@ impl UdpPeer {
                     .as_ref()
                     .is_some_and(Discovery::gathering_pending) =>
             {
-                // Unconnected UDP supplies no source address for an ICMP
-                // refusal. Let per-address deadlines advance the correct URL.
                 progress = true;
             }
             Err(error) => return Err(error.into()),
@@ -520,20 +424,11 @@ impl UdpPeer {
         Ok(progress.then_some(Output::Progress))
     }
 
-    /// Deliver an observation or await native I/O until the host's deadline.
-    ///
-    /// # Errors
-    /// Returns the errors from polling or waiting for the socket.
     #[cfg(feature = "udp")]
     pub async fn next(&mut self, deadline: Instant) -> Result<Output, Error> {
         self.next_with_interest(deadline, ReadInterest::All).await
     }
 
-    /// Await I/O while honoring the host's current receive capacity. A full
-    /// data consumer can keep servicing protocol timers, I/O and media.
-    ///
-    /// # Errors
-    /// Returns the errors from polling or waiting for the socket.
     #[cfg(feature = "udp")]
     pub async fn next_with_interest(
         &mut self,
@@ -561,8 +456,6 @@ impl UdpPeer {
         self.released = true;
         if let Some(discovery) = &mut self.discovery {
             discovery.close();
-            // One release per bounded server list, best effort on a nonblocking
-            // socket. Dropping never waits for a server or spawns cleanup work.
             while let Some(packet) = discovery.poll_write() {
                 let _ = self
                     .socket

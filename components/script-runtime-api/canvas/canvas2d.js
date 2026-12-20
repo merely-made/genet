@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-// Canvas 2D for window and worker realms: CanvasRenderingContext2D,
-// OffscreenCanvasRenderingContext2D, Path2D, CanvasGradient, CanvasPattern,
-// CanvasFilter, TextMetrics and ImageData. Script converts arguments and throws; drawing
-// is recorded as [opcode, args...] in a Float64Array that the host decodes
-// (genet-canvas2d's cmd.rs) at flush points and at the end of each task.
-// One script: paint, filters and context bindings follow this prelude.
 (function() {
   'use strict';
   var O = Object, F64 = Float64Array, U8 = Uint8Array, U8C = Uint8ClampedArray;
@@ -34,7 +25,6 @@
   if (bridge) delete agent.canvas2dBridge;
   var isWindow = globalThis.window === globalThis && typeof globalThis.HTMLCanvasElement === 'function';
 
-  // Opcodes and queries (genet-canvas2d cmd.rs, canvas/natives.rs).
   var OP = {
     SAVE: 1, RESTORE: 2, RESET: 3, SET_TRANSFORM: 4, SET_ALPHA: 5, SET_COMPOSITE: 6,
     SET_LINE_WIDTH: 7, SET_LINE_CAP: 8, SET_LINE_JOIN: 9, SET_MITER_LIMIT: 10, SET_DASH: 11,
@@ -67,7 +57,6 @@
   var QUALITY = ['low', 'medium', 'high'];
   var REPETITION = ['repeat', 'repeat-x', 'repeat-y', 'no-repeat'];
 
-  // WebIDL conversions.
   function num(v) { return +v; }
   function finiteDouble(v, what) {
     var n = +v;
@@ -101,14 +90,12 @@
     return v === undefined ? 0 : enumValue(v, ['nonzero', 'evenodd'], 'CanvasFillRule') === 'evenodd' ? 1 : 0;
   }
 
-  // Colours parse in the host; four f64 come back through a scratch buffer.
   var scratch = new F64(12), scratchBytes = new U8(scratch.buffer);
   function parseColor(text) {
     var css = native.Color(String(text), scratchBytes);
     return css === null ? null : { css: css, rgba: [scratch[0], scratch[1], scratch[2], scratch[3]] };
   }
 
-  // ----- Records ---------------------------------------------------------
   var MAX_BUFFER = 1 << 16;
   var records = new WeakMap();
   var pending = [];
@@ -137,8 +124,6 @@
   function newRecord(canvas, ref, id, attributes) {
     return { canvas: canvas, ref: ref, id: id, attributes: attributes, buf: new F64(256), len: 0,
       strs: [], strLen: 0, state: defaultState(), stack: [], layerDepth: 0, queued: false, temp: [], lost: false,
-      // The bitmap's origin-clean flag, cleared for good by drawing a
-      // non-origin-clean image or pattern.
       tainted: false };
   }
   function record(context) {
@@ -180,7 +165,6 @@
     pending = [];
     for (var i = 0; i < list.length; i++) if (list[i].queued) flush(list[i]);
   }
-  // Apply recorded commands, then answer `query` with its arguments.
   function flush(rec, query, a, b, c, d, e, f) {
     var values = rec.len ? rec.buf.subarray(0, rec.len) : null;
     var count = rec.len, strings = rec.strLen ? apply(join, rec.strs, ['']) : '';
@@ -207,12 +191,10 @@
     return true;
   }
 
-  // DOMMatrix2DInit and DOMMatrix, from geometry.js.
   var geometry = agent.geometry;
   function matrixInit(init) { return geometry.matrix2D(init); }
   function makeMatrix(m) { return geometry.makeMatrix(m); }
 
-  // ----- Interfaces --------------------------------------------------------
   function method(proto, name, fn) {
     define(proto, name, { configurable: true, enumerable: true, writable: true, value: fn });
   }

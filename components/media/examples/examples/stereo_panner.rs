@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 extern crate servo_media;
 extern crate servo_media_auto;
 
@@ -37,12 +33,10 @@ fn run_example(servo_media: Arc<ServoMedia>) {
         osc,
         AudioNodeMessage::AudioScheduledSourceNode(AudioScheduledSourceNodeMessage::Start(0.)),
     );
-    // 2s: Set pan to -1
     context.message_node(
         pan,
         AudioNodeMessage::SetParam(ParamType::Pan, UserAutomationEvent::SetValueAtTime(-1., 2.)),
     );
-    // 4s: Linearly ramp pan to 0
     context.message_node(
         pan,
         AudioNodeMessage::SetParam(
@@ -50,7 +44,6 @@ fn run_example(servo_media: Arc<ServoMedia>) {
             UserAutomationEvent::RampToValueAtTime(RampKind::Linear, 0., 4.),
         ),
     );
-    // 6s: Linearly ramp pan to 1
     context.message_node(
         pan,
         AudioNodeMessage::SetParam(

@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! T1: lowering CSS Transforms Level 2 into the shared paint/hit-test matrix,
-//! the `preserve-3d` depth sort, the backface cull and the perspective gap.
-
 use genet_livery::{
     Device, InteractionStates, LiveryPaintList, StyleSet, emit_paint_list,
     layout, resolve_styles,
@@ -35,8 +26,6 @@ fn render(html: &str, css: &str) -> LiveryPaintList {
     )
 }
 
-/// Every pushed transform, in paint order, folded back to the full matrix the
-/// renderer sees: the spec's matrix followed by its placement origin.
 fn transforms(list: &LiveryPaintList) -> Vec<LayoutTransform> {
     list.commands()
         .iter()
@@ -52,7 +41,6 @@ fn transforms(list: &LiveryPaintList) -> Vec<LayoutTransform> {
         .collect()
 }
 
-/// The fill colors in paint order, which is the z order of the boxes.
 fn fill_order(list: &LiveryPaintList) -> Vec<(u8, u8, u8)> {
     list.commands()
         .iter()
@@ -76,9 +64,6 @@ fn close(actual: f32, expected: f32, what: &str) {
 
 #[test]
 fn a_three_d_transform_reaches_the_paint_matrix_as_a_full_four_by_four() {
-    // Inside a 3D rendering context the whole 4x4 is pushed. Outside one the
-    // same transform is flattened into its parent's plane, which is the case
-    // the second half of this test covers.
     let list = render(
         "<html><body><div id=p><div id=a></div></div></body></html>",
         "#p { transform-style: preserve-3d; } \
@@ -86,19 +71,13 @@ fn a_three_d_transform_reaches_the_paint_matrix_as_a_full_four_by_four() {
          transform: translate3d(1px, 2px, 3px) rotateY(90deg); }",
     );
     let [matrix] = transforms(&list).try_into().expect("one transform");
-    // rotateY(90deg) takes the local X axis onto -Z, which the 4x4 must carry.
     close(matrix.m11, 0.0, "m11");
     close(matrix.m13, -1.0, "m13");
     close(matrix.m31, 1.0, "m31");
-    // transform-origin 0 0 is the border-box corner at (10, 20). The origin
-    // round trip carries that corner through the rotated axes, so the Y offset
-    // stays the authored 2px and the corner's X becomes depth.
     close(matrix.m41, 11.0, "m41");
     close(matrix.m42, 2.0, "m42");
     close(matrix.m43, 13.0, "m43");
 
-    // The same box under a flat parent is projected: the Z row and column go
-    // back to the identity and only the planar six cells survive.
     let flat = render(
         "<html><body><div id=a></div></body></html>",
         "#a { left: 10px; top: 20px; transform-origin: 0 0; \
@@ -114,9 +93,6 @@ fn a_three_d_transform_reaches_the_paint_matrix_as_a_full_four_by_four() {
 
 #[test]
 fn a_flat_parent_flattens_its_child_instead_of_composing_in_three_d() {
-    // Two nested rotateX(45deg) under the default `flat` compose as two
-    // projected foreshortenings, not as one rotateX(90deg) that would
-    // collapse the box to nothing.
     let list = render(
         "<html><body><div id=p><div id=c></div></div></body></html>",
         "#p { transform-origin: 0 0; transform: rotateX(45deg); } \
@@ -130,8 +106,6 @@ fn a_flat_parent_flattens_its_child_instead_of_composing_in_three_d() {
         assert_eq!(matrix.m23, 0.0, "the Z column survived a flat boundary");
         assert_eq!(matrix.m32, 0.0, "the Z row survived a flat boundary");
     }
-    // Under `preserve-3d` the same pair keeps its Z terms and composes to a
-    // half turn about X.
     let preserved = render(
         "<html><body><div id=p><div id=c></div></div></body></html>",
         "#p { transform-origin: 0 0; transform: rotateX(45deg); \
@@ -147,9 +121,6 @@ fn a_flat_parent_flattens_its_child_instead_of_composing_in_three_d() {
 
 #[test]
 fn individual_properties_apply_before_transform_in_the_spec_order() {
-    // translate, then rotate, then scale, then `transform`. With the origin at
-    // the box corner and a quarter turn, the order is visible in m41/m42: the
-    // translation is not rotated, and the transform list is.
     let list = render(
         "<html><body><div id=a></div></body></html>",
         "#a { left: 0; top: 0; transform-origin: 0 0; translate: 10px 0; rotate: 90deg; \
@@ -158,13 +129,9 @@ fn individual_properties_apply_before_transform_in_the_spec_order() {
     let [matrix] = transforms(&list).try_into().expect("one transform");
     close(matrix.m11, 0.0, "m11");
     close(matrix.m12, 1.0, "m12");
-    // translate(10, 0) then rotate 90deg then translate(5, 0): the inner 5px
-    // travels down the rotated X axis.
     close(matrix.m41, 10.0, "m41");
     close(matrix.m42, 5.0, "m42");
 
-    // The reverse authored order gives a different matrix, so the order is a
-    // real rule here and not an accident of composition.
     let reversed = render(
         "<html><body><div id=a></div></body></html>",
         "#a { left: 0; top: 0; transform-origin: 0 0; \
@@ -177,8 +144,6 @@ fn individual_properties_apply_before_transform_in_the_spec_order() {
 
 #[test]
 fn an_individual_rotate_moves_alone_while_the_parent_matrix_is_unchanged() {
-    // T1's yaw receipt in miniature: the parent's pushed matrix is identical
-    // across frames while the child's rotate changes.
     let mut parents = Vec::new();
     let mut children = Vec::new();
     for yaw in ["0deg", "20deg", "40deg"] {
@@ -204,7 +169,6 @@ fn an_individual_rotate_moves_alone_while_the_parent_matrix_is_unchanged() {
 #[test]
 fn a_preserve_3d_context_paints_its_boxes_in_transformed_depth_order() {
     let html = "<html><body><div id=p><div id=near></div><div id=far></div></div></body></html>";
-    // `near` is in front, so it paints last whichever way the DOM orders them.
     let front = render(
         html,
         "#p { transform-style: preserve-3d; } \
@@ -213,7 +177,6 @@ fn a_preserve_3d_context_paints_its_boxes_in_transformed_depth_order() {
     );
     assert_eq!(fill_order(&front), vec![(0, 0, 255), (255, 0, 0)]);
 
-    // Flip the rotation of the context and the order reverses with it.
     let flipped = render(
         html,
         "#p { transform-style: preserve-3d; transform-origin: 0 0; transform: rotateY(180deg); } \
@@ -222,7 +185,6 @@ fn a_preserve_3d_context_paints_its_boxes_in_transformed_depth_order() {
     );
     assert_eq!(fill_order(&flipped), vec![(255, 0, 0), (0, 0, 255)]);
 
-    // Without `preserve-3d` the context flattens and DOM order stands.
     let flat = render(
         html,
         "#near { background: rgb(255, 0, 0); transform: translateZ(50px); } \
@@ -248,15 +210,12 @@ fn backface_visibility_hidden_culls_a_box_whose_normal_turned_away() {
     );
     assert!(fill_order(&hidden).is_empty(), "the backface was painted");
 
-    // Without the property the same box still paints.
     let kept = render(
         html,
         "#a { background: rgb(255, 0, 0); transform: rotateY(160deg); }",
     );
     assert_eq!(fill_order(&kept), vec![(255, 0, 0)]);
 
-    // An ancestor's rotation turns a child's face away too: the cull reads
-    // the accumulated matrix, not the element's own.
     let inherited = render(
         "<html><body><div id=p><div id=c></div></div></body></html>",
         "#p { transform-origin: 0 0; transform: rotateY(180deg); transform-style: preserve-3d; } \
@@ -270,7 +229,6 @@ fn backface_visibility_hidden_culls_a_box_whose_normal_turned_away() {
 
 #[test]
 fn the_paint_stream_keeps_projective_w_across_flat_boundaries() {
-    // The `perspective()` function inside the list.
     let list = render(
         "<html><body><div id=a></div></body></html>",
         "#a { background: rgb(0, 255, 0); transform-origin: 0 0; \
@@ -281,7 +239,6 @@ fn the_paint_stream_keeps_projective_w_across_flat_boundaries() {
     assert!(list.transform_gaps().is_empty());
     assert_eq!(fill_order(&list), vec![(0, 255, 0)]);
 
-    // The `perspective` property on the parent reaches the child's matrix.
     let from_property = render(
         "<html><body><div id=p><div id=c></div></div></body></html>",
         "#p { perspective: 400px; perspective-origin: 0 0; } \
@@ -290,7 +247,6 @@ fn the_paint_stream_keeps_projective_w_across_flat_boundaries() {
     let matrices = transforms(&from_property);
     close(matrices.last().unwrap().m44, 0.75, "the child receives its parent's perspective");
 
-    // An affine 3D transform reports nothing.
     let orthographic = render(
         "<html><body><div id=a></div></body></html>",
         "#a { transform: rotateY(30deg) translateZ(20px); }",
@@ -300,8 +256,6 @@ fn the_paint_stream_keeps_projective_w_across_flat_boundaries() {
 
 #[test]
 fn orthographic_three_d_is_exact_in_the_projected_cells() {
-    // The wing's case: no perspective, so the planar six cells netrender reads
-    // are the exact orthographic projection of the 4x4, not an approximation.
     let list = render(
         "<html><body><div id=a></div></body></html>",
         "#a { left: 0; top: 0; transform-origin: 0 0; \
@@ -314,7 +268,6 @@ fn orthographic_three_d_is_exact_in_the_projected_cells() {
     close(matrix.m12, 0.0, "m12");
     close(matrix.m21, 0.0, "m21");
     close(matrix.m22, 1.0, "m22");
-    // The X and Z translations both project onto the screen X axis.
     close(matrix.m41, 10.0 * cos + 30.0 * sin, "m41");
     close(matrix.m42, 20.0, "m42");
     assert_eq!(matrix.m14, 0.0);

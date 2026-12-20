@@ -15,8 +15,6 @@ use script_runtime_api::Runtime;
 
 const PAGE: &str = "https://example.test/docs/index.html";
 
-// Opaque 2x3 RGBA PNGs. Their different pixels make a URL identity collision
-// visible at the paint output, including the replaced-image path.
 const RED: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAEUlEQVR4nGP4z8DwH4QZMBgAoXkL9U3EmgcAAAAASUVORK5CYII=";
 const BLUE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAEElEQVR4nGNgYPj/H4LRGQCVhQv15UfOvQAAAABJRU5ErkJggg==";
 const GREEN: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAADklEQVR4nGNg+A+FGAwAm38L9SgUsAQAAAAASUVORK5CYII=";

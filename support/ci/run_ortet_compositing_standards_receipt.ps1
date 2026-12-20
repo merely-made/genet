@@ -1,9 +1,3 @@
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$ArtifactDir,
@@ -97,9 +91,6 @@ function Assert-Pixels([string]$png, [string]$log, [string]$record, [switch]$Ele
             @{ name='group-clip-outside'; logical=@(142,13); color=@(255,255,255) },
             @{ name='clip-inside'; logical=@(220,30); color=@(255,255,0) },
             @{ name='clip-outside'; logical=@(240,30); color=@(255,255,255) },
-            # Outer map: (x,y) -> (165 + 1.25*x, 110 + 1.25*y).
-            # Inner clip: [177.5,122.5,252.5,185]. Transformed canvas starts
-            # at (221.25,147.5); visible content ends at (252.5,185).
             @{ name='nested-inside'; logical=@(230,155); color=@(255,0,255) },
             @{ name='nested-leading-outside'; logical=@(219,160); color=@(255,255,255) },
             @{ name='nested-leading-inside'; logical=@(224,160); color=@(255,0,255) },

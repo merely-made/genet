@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::cmp::min;
 use std::sync::mpsc::Sender;
 
@@ -21,7 +17,6 @@ use crate::param::{Param, ParamRate, ParamType, UserAutomationEvent};
 use crate::stereo_panner::StereoPannerOptions;
 use crate::wave_shaper_node::{WaveShaperNodeMessage, WaveShaperNodeOptions};
 
-/// Information required to construct an audio node
 pub enum AudioNodeInit {
     AnalyserNode(Box<dyn FnMut(Block) + Send>),
     BiquadFilterNode(BiquadFilterNodeOptions),
@@ -46,10 +41,8 @@ pub enum AudioNodeInit {
     WaveShaperNode(WaveShaperNodeOptions),
 }
 
-/// Type of AudioNodeEngine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AudioNodeType {
-    /// Not a constructable node
     AudioListenerNode,
     AnalyserNode,
     BiquadFilterNode,
@@ -96,8 +89,6 @@ pub struct BlockInfo {
 }
 
 impl BlockInfo {
-    /// Given the current block, calculate the absolute zero-relative
-    /// tick of the given tick
     pub fn absolute_tick(&self, tick: Tick) -> Tick {
         self.frame + tick
     }
@@ -122,7 +113,6 @@ impl Default for ChannelInfo {
 }
 
 impl ChannelInfo {
-    /// <https://webaudio.github.io/web-audio-api/#computednumberofchannels>
     pub fn computed_number_of_channels(&self) -> u8 {
         match self.mode {
             ChannelCountMode::Max => self.context_channel_count,
@@ -138,7 +128,6 @@ pub(crate) trait AudioNodeCommon {
     fn channel_info_mut(&mut self) -> &mut ChannelInfo;
 }
 
-/// This trait represents the common features of all audio nodes.
 pub(crate) trait AudioNodeEngine: Send + AudioNodeCommon {
     fn node_type(&self) -> AudioNodeType;
 
@@ -160,7 +149,6 @@ pub(crate) trait AudioNodeEngine: Send + AudioNodeCommon {
         }
     }
 
-    /// Messages specific to this node
     fn message_specific(&mut self, _: AudioNodeMessage, _sample_rate: f32) {}
 
     fn input_count(&self) -> u32 {
@@ -170,7 +158,6 @@ pub(crate) trait AudioNodeEngine: Send + AudioNodeCommon {
         1
     }
 
-    /// Number of input channels for each input port
     fn channel_count(&self) -> u8 {
         self.channel_info().count
     }
@@ -193,7 +180,6 @@ pub(crate) trait AudioNodeEngine: Send + AudioNodeCommon {
         self.channel_info_mut().mode = m;
     }
 
-    /// If we're the destination node, extract the contained data
     fn destination_data(&mut self) -> Option<Chunk> {
         None
     }
@@ -231,20 +217,14 @@ impl OnEndedCallback {
     }
 }
 
-/// Type of message directed to AudioScheduledSourceNodes.
 pub enum AudioScheduledSourceNodeMessage {
-    /// Schedules a sound to playback at an exact time.
     Start(f64),
-    /// Schedules a sound to stop playback at an exact time.
     Stop(f64),
-    /// Register onended event callback.
     RegisterOnEndedCallback(OnEndedCallback),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ShouldPlay {
-    /// Don't play anything
     No,
-    /// Play, given start and end tick offsets
     Between(Tick, Tick),
 }

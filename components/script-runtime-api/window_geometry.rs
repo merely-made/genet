@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Geometry of the native window containing a document, shared by its realms.
 use super::{CallCx, HostState, NativeFn, RefCell, ScriptEngine, Surface, SurfaceError};
 use std::sync::{Arc, RwLock};
 

@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 pub(super) struct DepthStencilImage<'a> {
@@ -188,7 +185,6 @@ impl WebGlContext {
                 self.renderbuffer_image(id)
                     .map_or(1, |image| image.samples.max(1))
             },
-            // Texture images and the default drawing buffer use one native sample.
             _ => 1,
         }
     }

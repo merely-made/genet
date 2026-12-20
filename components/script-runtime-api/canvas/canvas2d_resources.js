@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-  // Cache documents, never resolved nodes. A redirect changes the base of
-  // relative image URLs inside an external filter.
   var loadFilterDocument = null;
   var Serializer = isWindow && globalThis.XMLSerializer;
   var serializeFragment = Serializer && Serializer.prototype.serializeToString;
@@ -31,9 +26,6 @@
     return { doc: doc, base: base, target: target };
   }
 
-  // Referenced SVG elements instantiate like <use>, not standalone images.
-  // The inert decoder disables nested image I/O. Keep defs and style rules
-  // in scope without altering the live tree or painting its other children.
   function svgFragment(target, filter, security) {
     if (!serializeFragment || !encodeFragment || target === filter || target.contains(filter)) return null;
     var name = target.localName.toLowerCase();
@@ -43,8 +35,6 @@
     if (root.localName.toLowerCase() !== 'svg') return null;
     var source = apply(serializeFragment, new Serializer(), [root]);
     var id = target.getAttribute('id').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-    // Render the filter region rather than clipping the referenced geometry
-    // to the destination. A later offset can bring those pixels into view.
     var w = +security.canvas.width, h = +security.canvas.height;
     var object = svgAttr(filter, 'primitiveUnits', '') === 'objectBoundingBox';
     var region = svgRect(filter), relative = svgAttr(filter, 'filterUnits', 'objectBoundingBox') === 'objectBoundingBox';

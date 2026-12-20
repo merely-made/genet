@@ -1,12 +1,7 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use crate::{is_valid_continuation, is_valid_start};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// A variable reference (like `$foo`) failed to parse.
     InvalidVariableReference,
     InvalidNCName,
     ExpectedOperator,
@@ -50,39 +45,22 @@ pub(crate) enum Token<'a> {
     CName(CNameToken<'a>),
     Operator(OperatorToken),
     Literal(LiteralToken<'a>),
-    /// e.g. `child::`
     AxisIdentifier(&'a str),
-    /// `..`
     ParentNode,
-    /// `.`
     SelfNode,
-    /// `/`
     Parent,
-    /// `//`
     Ancestor,
-    /// `foo(`
     FunctionCall(&'a str),
-    /// `(`
     OpeningParenthesis,
-    /// `)`
     ClosingParenthesis,
-    /// `[`
     OpeningBracket,
-    /// `]`
     ClosingBracket,
-    /// `,`
     Comma,
-    /// `@`
     AtSign,
-    /// `processing-instruction(`
     ProcessingInstructionTest,
-    /// `comment(`
     CommentTest,
-    /// `node(`
     NodeTest,
-    /// `text(`
     TextTest,
-    /// `|`
     Union,
 }
 
@@ -91,7 +69,6 @@ struct Tokenizer<'a> {
 }
 
 impl<'a> Tokenizer<'a> {
-    /// If the result is `Err(_)` then `self.remaining` is unchanged.
     fn consume_ncname(&mut self, allow_wildcard: bool) -> Result<&'a str, Error> {
         if allow_wildcard && self.remaining.starts_with('*') {
             self.remaining = &self.remaining[1..];
@@ -117,10 +94,6 @@ impl<'a> Tokenizer<'a> {
         Ok(ncname)
     }
 
-    /// Parses a single token from the beginning and updates the remaining input accordingly.
-    ///
-    /// ## Panics
-    /// Panics when the remaining input is empty.
     fn consume_single_token(&mut self, expect_operator_token: bool) -> Result<Token<'a>, Error> {
         if self.remaining.starts_with('$') {
             self.remaining = &self.remaining[1..];
@@ -138,12 +111,10 @@ impl<'a> Tokenizer<'a> {
             if self.remaining.starts_with(':') {
                 self.remaining = &self.remaining[1..];
                 if self.remaining.starts_with(':') {
-                    // This is an axis identifier
                     self.remaining = &self.remaining[1..];
                     return Ok(Token::AxisIdentifier(ncname));
                 }
 
-                // The previous name was the prefix of a qualified name (foo:bar)
                 return Ok(Token::CName(CNameToken {
                     prefix: Some(ncname),
                     local_name: self.consume_ncname(true)?,
@@ -181,9 +152,6 @@ impl<'a> Tokenizer<'a> {
                 Ok(Token::Literal(LiteralToken::String(string)))
             },
             '.' => {
-                // This is tricky: A period can either be
-                // the parent node (".."), a numeric literal (".123") or
-                // self-node (".").
                 match self.remaining.chars().nth(1) {
                     Some('0'..='9') => Ok(Token::Literal(self.consume_numeric_literal())),
                     Some('.') => {
@@ -288,7 +256,6 @@ impl<'a> Tokenizer<'a> {
         Ok(literal)
     }
 
-    /// <https://www.w3.org/TR/1999/REC-xpath-19991116/#NT-Number>
     fn consume_numeric_literal(&mut self) -> LiteralToken<'a> {
         let mut has_period = false;
         let mut end = self.remaining.len();
@@ -309,16 +276,12 @@ impl<'a> Tokenizer<'a> {
         );
         self.remaining = remaining;
 
-        // Treat the literal as a float iff it has a period character
-        // that is not at the very end.
         let mut is_integer_literal = !has_period;
         if let Some(integer_literal) = number.strip_suffix('.') {
             number = integer_literal;
             is_integer_literal = true;
         };
 
-        // FIXME: When the literal is negated, use a negative number in case
-        // of a parsing error.
         if is_integer_literal {
             let value = number
                 .parse()
@@ -366,7 +329,6 @@ fn match_operator_name(operator_name: &str) -> Result<OperatorToken, Error> {
 }
 
 impl OperatorToken {
-    /// Return a handle that can be used to compare two [OperatorToken]s in terms of precedence (binding order).
     pub(crate) fn precedence(&self) -> impl Ord {
         match self {
             Self::Or => 0,
@@ -398,7 +360,6 @@ impl<'a> Token<'a> {
         )
     }
 
-    /// Used to implement the first bullet point of <https://www.w3.org/TR/1999/REC-xpath-19991116/#exprlex>.
     fn followed_by_operator(&self) -> bool {
         matches!(
             self,
@@ -417,10 +378,6 @@ pub(crate) fn tokenize(input: &str) -> Result<Vec<Token<'_>>, Error> {
     let mut tokenizer = Tokenizer { remaining: input };
     let mut tokens: Vec<Token> = vec![];
 
-    // https://www.w3.org/TR/1999/REC-xpath-19991116/#exprlex:
-    // > If there is a preceding token and the preceding token is not one of @, ::, (, [, ,
-    // > or an Operator, then a * must be recognized as a MultiplyOperator and an NCName
-    // > must be recognized as an OperatorName.
     let mut expect_operator_token = false;
 
     tokenizer.skip_whitespace();

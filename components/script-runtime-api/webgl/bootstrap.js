@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
   var O = Object, W = WeakMap, N = Number, S = String;
   var parseJSON = JSON.parse;
   var create = O.create, define = O.defineProperty;
@@ -30,17 +24,12 @@
   var resources = agent.webglResources || (agent.webglResources = new W());
   var lifetimes = agent.webglRealmLifetimes || (agent.webglRealmLifetimes = create(null));
   var realm = globalThis.__realmId || 0;
-  // Each bootstrap owns its record even if the realm id is later reused.
-  // Snapshot restoration rotates only the record's current token, leaving
-  // inherited contexts tied to the old token.
   var realmRecord = lifetimes[realm] = { current: { live: true }, closed: false };
   function lifetime() {
     if (realmRecord.closed || !realmRecord.current.live)
       throw new TypeError('WebGL realm is gone');
     return realmRecord.current;
   }
-  // Surface::set_function makes these setup-only globals configurable. After
-  // capture, authored script cannot call the registry-indexed native sinks.
   function sink(name) {
     var fn = globalThis[name];
     if (typeof fn !== 'function' || !delete globalThis[name])
@@ -73,7 +62,6 @@
       throw new TypeError('Invalid WebGL power preference');
     return [flags, power];
   }
-  // WebGL enum values; the backend validates them by profile.
   var K = {
     DEPTH_BUFFER_BIT: 0x0100, STENCIL_BUFFER_BIT: 0x0400, COLOR_BUFFER_BIT: 0x4000,
     POINTS: 0x0000, LINES: 0x0001, LINE_LOOP: 0x0002, LINE_STRIP: 0x0003,
@@ -103,7 +91,6 @@
     NO_ERROR: 0x0000, INVALID_ENUM: 0x0500, INVALID_VALUE: 0x0501,
     INVALID_OPERATION: 0x0502, OUT_OF_MEMORY: 0x0505, INVALID_FRAMEBUFFER_OPERATION: 0x0506,
     CONTEXT_LOST_WEBGL: 0x9242,
-    // Capabilities for enable/disable/isEnabled.
     CULL_FACE: 0x0B44, DEPTH_TEST: 0x0B71, BLEND: 0x0BE2,
     LINE_WIDTH: 0x0B21, ALIASED_LINE_WIDTH_RANGE: 0x846E, ALIASED_POINT_SIZE_RANGE: 0x846D,
     DEPTH_RANGE: 0x0B70, DEPTH_WRITEMASK: 0x0B72,
@@ -126,7 +113,6 @@
     STENCIL_BACK_PASS_DEPTH_PASS: 0x8803, STENCIL_BACK_REF: 0x8CA3,
     STENCIL_BACK_VALUE_MASK: 0x8CA4, STENCIL_BACK_WRITEMASK: 0x8CA5,
     ZERO: 0, ONE: 1,
-    // Textures.
     TEXTURE_2D: 0x0DE1, TEXTURE_CUBE_MAP: 0x8513, RGBA: 0x1908, RGB: 0x1907,
     TEXTURE_CUBE_MAP_POSITIVE_X: 0x8515, TEXTURE_CUBE_MAP_NEGATIVE_X: 0x8516,
     TEXTURE_CUBE_MAP_POSITIVE_Y: 0x8517, TEXTURE_CUBE_MAP_NEGATIVE_Y: 0x8518,
@@ -153,7 +139,6 @@
 
   for (var unit = 0; unit < 32; ++unit) K['TEXTURE' + unit] = 0x84C0 + unit;
 
-  // Public constructors carry no authority. Only the private maps do.
   function WebGLBuffer() { throw new TypeError('Illegal constructor'); }
   function WebGLShader() { throw new TypeError('Illegal constructor'); }
   function WebGLProgram() { throw new TypeError('Illegal constructor'); }
@@ -240,7 +225,6 @@
   defineBaseConstants(WebGLRenderingContext);
   defineBaseConstants(WebGL2RenderingContext);
   function exposeBaseMixin() {
-    // WebIDL mixins contribute own properties, not another prototype in the chain.
     var descriptors = O.getOwnPropertyDescriptors(P);
     O.defineProperties(WebGLRenderingContext.prototype, descriptors);
     O.defineProperties(WebGL2RenderingContext.prototype, descriptors);
@@ -289,7 +273,6 @@
     if (!ctx.lost) setDrawingBuffer(ctx, send(ctx, 'resize', w, h));
   };
 
-  // State / framebuffer.
   P.clearColor = function(r, g, b, a) {
     var ctx = contextState(this);
     send(ctx, 'clearColor', number(r), number(g), number(b), number(a));
@@ -323,7 +306,6 @@
     return result;
   };
 
-  // Buffers.
   P.createBuffer = function() {
     var ctx = contextState(this);
     return makeResource(ctx, WebGLBuffer, 'buffer', send(ctx, 'createBuffer'));
@@ -340,7 +322,6 @@
     return reply === null ? null : N(reply);
   };
 
-  // Shaders.
   P.createShader = function(stage) {
     var ctx = contextState(this);
     return makeResource(ctx, WebGLShader, 'shader', send(ctx, 'createShader', u32(stage)));
@@ -369,7 +350,6 @@
     return send(ctx, 'getShaderSource', resourceId(ctx, shader, 'shader'));
   };
 
-  // Programs.
   P.createProgram = function() {
     var ctx = contextState(this);
     return makeResource(ctx, WebGLProgram, 'program', send(ctx, 'createProgram'));
@@ -432,7 +412,6 @@
     return reply === null ? -1 : N(reply);
   };
 
-  // Attributes / uniforms.
   P.getAttribLocation = function(program, name) {
     var ctx = contextState(this);
     var text = S(name);
@@ -444,7 +423,6 @@
   installStencil(P);
   installFramebuffers(P, WebGL2RenderingContext.prototype);
 
-  // Textures.
   P.createTexture = function() {
     var ctx = contextState(this);
     return makeResource(ctx, WebGLTexture, 'texture', send(ctx, 'createTexture'));
@@ -456,7 +434,6 @@
   P.activeTexture = function(unit) { send(contextState(this), 'activeTexture', u32(unit)); };
   installTextureImages(P, WebGL2RenderingContext.prototype);
 
-  // Draw.
   P.drawElements = function(mode, count, type, offset) {
     send(contextState(this), 'drawElements', u32(mode), i32(count), u32(type), number(offset));
   };
@@ -516,9 +493,6 @@
   P.flush = function() { send(contextState(this), 'flush'); };
   P.finish = function() { send(contextState(this), 'finish'); };
 
-  // Loss suppresses commands and uses the WebGL return values for the
-  // represented getter types. Invalidated resources on a restored context
-  // report INVALID_OPERATION without issuing their old numeric handle.
   var unavailable = { __proto__: null, getBufferParameter: null, getProgramParameter: null, getUniform: null,
     getTexParameter: null, getRenderbufferParameter: null, getFramebufferAttachmentParameter: null,
     getShaderParameter: null, getUniformLocation: null, getAttribLocation: -1,
@@ -558,7 +532,6 @@
     get: function() { var ctx = contextState(this); return ctx.lost ? 0 : ctx.width; } });
   define(P, 'drawingBufferHeight', { enumerable: true, configurable: true,
     get: function() { var ctx = contextState(this); return ctx.lost ? 0 : ctx.height; } });
-  // Constructors on the global so tests can `instanceof` them.
   globalThis.WebGLRenderingContext = WebGLRenderingContext;
   globalThis.WebGL2RenderingContext = WebGL2RenderingContext;
   globalThis.WebGLBuffer = WebGLBuffer;
@@ -570,13 +543,8 @@
   globalThis.WebGLVertexArrayObject = WebGLVertexArrayObject;
   globalThis.WebGLFramebuffer = WebGLFramebuffer;
 
-  // Host / test helper: a bare context at the given drawing-buffer size
-  // (defaults to the HTML canvas 300x150). A missing or refusing factory
-  // returns null without constructing a JS context.
   function makeWebGLContext(width, height, profile = 1, options = undefined) {
     lifetime();
-    // A canvas resize can deliberately pass zero, which the host clamps to
-    // one pixel. Keep the same dimensions for bare and canvas contexts.
     var w = width === undefined ? 300 : max(1, u32(width));
     var h = height === undefined ? 150 : max(1, u32(height));
     var attributes = contextOptions(options);

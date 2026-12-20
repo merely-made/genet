@@ -1,7 +1,3 @@
-# Scripted tier: binds JS engines to genet-scripted-dom — JS
-# mutates the DOM through NodeId reflectors. The reflector/host-callback binding is
-# engine-specific (per Appendix A). Nova is available on 64-bit targets (including
-# wasm64); Boa supplies the wasm32 compatibility lane.
 [package]
 name = "genet-scripted"
 version.workspace = true
@@ -19,10 +15,7 @@ path = "lib.rs"
 
 [features]
 default = ["livery", "image-decode"]
-# Forwards genet-livery's image decoding to the Livery crates `livery` enables;
-# see genet-livery's `image-decode` feature.
 image-decode = ["genet-livery?/image-decode", "genet-render?/image-decode"]
-# Owned CSSOM, layout, and paint bridge for scripted/fullweb hosts.
 livery = ["dep:genet-livery", "dep:genet-render", "dep:livery", "dep:paint_list_api", "dep:paint_list_render", "dep:netrender"]
 
 [dependencies]
@@ -32,8 +25,6 @@ genet-host-api = { workspace = true }
 layout-dom-api = { version = ">=0.3.0,<0.4.0", path = "../shared/layout-dom", features = ["capture"] }
 genet-livery = { version = ">=0.2.0,<0.3.0", path = "../genet-livery", optional = true, default-features = false, features = ["scripted-dom"] }
 genet-render = { version = ">=0.3.0,<0.4.0", path = "../genet-render", optional = true, default-features = false, features = ["livery", "accesskit"] }
-# The style engine itself, for `livery::media::MediaQueryList`: genet-livery
-# re-exports `Device` but not the query parser `matchMedia` needs.
 livery = { version = ">=0.2.0,<0.3.0", path = "../livery", optional = true }
 paint_list_api = { workspace = true, optional = true }
 paint_list_render = { workspace = true, optional = true }
@@ -45,24 +36,17 @@ netrender = { workspace = true, optional = true }
 encoding_rs = { workspace = true }
 postcard = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
-# Subresource Integrity for `<script integrity>`: the routine fetch shares.
 genet-sri = { version = ">=0.1.0,<0.2.0", path = "../genet-sri" }
 url = { workspace = true }
 engine_observables_api = { workspace = true }
-# Engine-neutral scripting contract (the native-callback + host-data surface).
 script-engine-api = { version = ">=0.3.0,<0.4.0", path = "../script-engine-api" }
 
 [dev-dependencies]
-# Boa backs the in-crate tests only. A host picks one engine crate itself:
-# script-engine-boa or script-engine-nova, never both by way of this crate.
 genet-bole = { path = "../script-engine-boa", features = ["wasm"] }
-# Test fixtures hash and encode their own `integrity` values.
 sha2 = { workspace = true }
 base64 = { workspace = true }
 
 [target.'cfg(all(genet_vano, target_pointer_width = "64"))'.dev-dependencies]
-# genet-vano test rows, compiled only under `--cfg genet_vano` so an
-# ordinary test run never builds vano.
 genet-vano = { path = "../script-engine-nova" }
 
 [lints]

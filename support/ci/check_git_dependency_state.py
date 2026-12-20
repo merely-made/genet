@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
 
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
+from __future__ import annotations
 
-"""Report drift in Cargo git dependencies without changing the workspace.
+import argparse
+import dataclasses
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tomllib
+import urllib.parse
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
+
+CLI_DESCRIPTION = """Report drift in Cargo git dependencies without changing the workspace.
 
 The checker joins four views that are misleading when read separately:
 
@@ -26,20 +34,6 @@ Or for every Cargo repository below a checkout tree:
 The command is read-only. It prints a repair command for stale branch edges but
 never runs ``cargo update`` itself.
 """
-
-from __future__ import annotations
-
-import argparse
-import dataclasses
-import json
-import os
-import pathlib
-import subprocess
-import sys
-import tomllib
-import urllib.parse
-from collections import defaultdict
-from collections.abc import Iterable, Mapping
 
 
 DEFAULT_OWNED_URL_PREFIXES = (
@@ -178,7 +172,6 @@ def load_toml(path: pathlib.Path) -> dict:
 
 
 def normalize_git_url(value: str) -> str:
-    """Normalize common Cargo and Git remote spellings for comparison."""
 
     value = value.strip()
     if value.startswith("git+"):
@@ -443,7 +436,6 @@ def active_packages_from_lock(
     manifests: Iterable[pathlib.Path],
     overrides: Iterable[ExpectedOverride],
 ) -> list[ActivePackage]:
-    """Read active packages while deliberately excluding ``[[patch.unused]]``."""
 
     packages: list[ActivePackage] = []
     document = load_toml(lock)
@@ -1089,7 +1081,7 @@ def render_text(audits: Iterable[WorkspaceAudit]) -> None:
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     target = parser.add_mutually_exclusive_group()
     target.add_argument(
         "--workspace",

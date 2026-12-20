@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The batch's box tree is spliced where Buckram can prove it equal to a
-//! regeneration, and regenerated with a reason everywhere else. Debug builds
-//! also compare every splice with a regeneration inside the route.
-
 use buckram::ChildSpliceRefusal;
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::LayoutDomMut;
@@ -25,8 +15,6 @@ fn regenerated(reason: BoxSpliceRefusal) -> Vec<Result<(), BoxSpliceRefusal>> {
     vec![Err(reason)]
 }
 
-/// A table whose body holds `before` ahead of the strip and whose strip
-/// holds `lead` ahead of the rows.
 fn table_with(first: usize, before: &str, lead: &str) -> String {
     let rows = (first..first + WINDOW).map(row_html).collect::<String>();
     format!(
@@ -36,7 +24,6 @@ fn table_with(first: usize, before: &str, lead: &str) -> String {
     )
 }
 
-/// A bare row element, not yet in the document.
 fn bare_row(dom: &mut ScriptedDom, index: usize, style: &str) -> NodeId {
     let row = div(dom);
     dom.set_attribute(row, attr("class"), "row");
@@ -74,7 +61,6 @@ fn assert_boxes_match_regeneration(session: &Session, previous: &buckram::CssBox
     assert!(same_box_tree(session.layout.boxes(), &regenerated));
 }
 
-// Keep row contents and scroll distance fixed. Every row fits in the viewport.
 fn one_row_entry(window: usize) -> BorrowedLayoutWork {
     let rows = (FIRST..FIRST + window).map(row_html).collect::<String>();
     let html = format!(
@@ -97,7 +83,6 @@ fn one_row_entry(window: usize) -> BorrowedLayoutWork {
     work
 }
 
-/// D81: work on the box tree stays bounded by the changed rows.
 #[test]
 fn d81_one_row_entry_has_bounded_identity_visits() {
     let samples = [4, 8, 12].map(|window| (window, one_row_entry(window)));
@@ -121,8 +106,6 @@ fn d81_one_row_entry_has_bounded_identity_visits() {
             work.rewritten_slots, baseline.rewritten_slots,
             "{window} rows"
         );
-        // An entry writes its slots. An exit retires its slots and may move up
-        // to one box into each vacated slot.
         assert!(
             (2 * BOXES_PER_ROW..=3 * BOXES_PER_ROW).contains(&work.rewritten_slots),
             "{window} rows rewrote {} slots",
@@ -250,7 +233,6 @@ fn an_in_flow_child_of_the_strip_regenerates_and_the_route_refuses() {
 
 #[test]
 fn a_leaving_root_without_a_box_regenerates_and_the_route_refuses() {
-    // Absolute with a definite size, so only its missing box refuses it.
     let lead = "<div id=wrap style=\"display: contents; position: absolute; width: 10px;         height: 10px\"></div>";
     let mut session = Session::new(&table_with(FIRST, "", lead));
     take_box_splices();
@@ -277,7 +259,6 @@ fn rows_entering_a_parent_without_a_box_regenerate_and_the_route_refuses() {
     assert_eq!(take_box_splices(), regenerated(BoxSpliceRefusal::ParentBox));
 }
 
-/// The debug check's comparison tells a changed tree from an equal one.
 #[test]
 fn the_box_tree_comparison_sees_a_removed_row() {
     let session = Session::new(&table_html(FIRST));

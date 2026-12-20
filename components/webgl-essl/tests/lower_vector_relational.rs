@@ -1,11 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! ESSL §8.6 vector relational built-ins. Each receipt
-//! compiles a fragment shader exercising one of the §8.6
-//! family and confirms the round-trip through naga to WGSL.
-
 use webgl_essl::compile;
 use webgl_essl::validate::ShaderStage;
 
@@ -17,8 +9,6 @@ fn frag_wgsl(body: &str) -> String {
         .unwrap_or_else(|e| panic!("compile: {e:?}\n--- src ---\n{src}"))
         .wgsl
 }
-
-// ---------- comparisons return bvec ---------------------------------
 
 #[test]
 fn less_than_vec3_lowers() {
@@ -68,8 +58,6 @@ fn not_equal_vec3_lowers() {
     assert!(wgsl.contains("if"));
 }
 
-// ---------- reductions: any / all reduce bvec to bool ---------------
-
 #[test]
 fn any_of_less_than_lowers() {
     let wgsl = frag_wgsl(
@@ -86,8 +74,6 @@ fn all_of_less_than_lowers() {
     assert!(wgsl.contains("if"));
 }
 
-// ---------- component-wise negation ---------------------------------
-
 #[test]
 fn not_of_less_than_lowers() {
     let wgsl = frag_wgsl(
@@ -95,8 +81,6 @@ fn not_of_less_than_lowers() {
     );
     assert!(wgsl.contains("if"));
 }
-
-// ---------- vec2 width ------------------------------------------------
 
 #[test]
 fn less_than_vec2_lowers() {
@@ -115,8 +99,6 @@ void main() {
     let r = compile(src, ShaderStage::Fragment).expect("compile");
     assert!(r.wgsl.contains("if"));
 }
-
-// ---------- vec4 width ------------------------------------------------
 
 #[test]
 fn less_than_vec4_with_all_reduction_lowers() {

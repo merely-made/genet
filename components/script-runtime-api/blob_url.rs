@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The blob URL store (File API): `URL.createObjectURL` and
-//! `revokeObjectURL`, and `blob:` resolution for `fetch`, XHR and worker
-//! scripts. One store is shared by a page, its same-agent frames and its
-//! thread workers. A helper-process worker keeps its own store and still
-//! resolves the page's URLs through the page's resource route.
-
 use crate::fetch::{FetchOutcome, FetchRequest};
 use crate::{HostState, SharedHost};
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
@@ -35,12 +26,10 @@ impl BlobUrlStore {
         }
     }
 
-    /// Answer a `blob:` request, or `None` for any other scheme.
     pub(crate) fn resolve(&self, request: &FetchRequest) -> Option<FetchOutcome> {
         if !request.url.get(..5)?.eq_ignore_ascii_case("blob:") {
             return None;
         }
-        // The fragment is not part of the store key.
         let key = request.url.split('#').next().unwrap_or_default();
         let found = self
             .0
@@ -72,7 +61,6 @@ fn host<C: CallCx + ?Sized>(cx: &C) -> Option<SharedHost> {
     cx.host_data()?.downcast::<RefCell<HostState>>().ok()
 }
 
-/// The `blob:` URL's origin part: the settings object's origin.
 fn origin(host: &HostState) -> String {
     host.base_url
         .as_deref()
@@ -81,7 +69,6 @@ fn origin(host: &HostState) -> String {
         .unwrap_or_else(|| "null".to_owned())
 }
 
-/// A version 4 UUID from the host's random source.
 fn uuid<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<String> {
     let mut b = [0u8; 16];
     if !crate::crypto::fill_random::<E>(cx, &mut b) {
@@ -100,7 +87,6 @@ fn uuid<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<String> {
     ))
 }
 
-/// `__blobUrlCreate(bytes, type)` -> the new URL.
 struct Create;
 impl<E: ScriptEngine> NativeFn<E> for Create {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -129,7 +115,6 @@ impl<E: ScriptEngine> NativeFn<E> for Create {
     }
 }
 
-/// `__blobUrlRevoke(url)`: only a URL this origin minted is removed.
 struct Revoke;
 impl<E: ScriptEngine> NativeFn<E> for Revoke {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {

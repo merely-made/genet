@@ -14,21 +14,11 @@ name = "genet_winit_host"
 path = "src/lib.rs"
 
 [dependencies]
-# The present stack: a netrender Renderer rasterizes genet scenes and composites
-# them onto the surface (workspace path dep on the sibling netrender checkout).
 netrender = { workspace = true, features = ["classic-vello"] }
-# The target-neutral present core (device boot, surface configuration, scene
-# rasterization). Re-exported from this crate's root so existing callers of
-# `genet_winit_host::RenderCore` are unaffected by the split.
 genet-presenter = { workspace = true }
-# Windowing + wgpu surface (workspace pins: winit 0.30 / wgpu 29).
 winit = ">=0.31.0-beta.5"
 wgpu = { version = "30.0.2", default-features = false, features = ["std", "wgsl"] }
-# Host-neutral diagnostics facade (P3 raster spans); the app owns the subscriber.
 tracing = "0.1"
-# AccessKit bridge (src/a11y.rs): pushes a host's `TreeUpdate` to the OS a11y API
-# and drains screen-reader action requests. The core crate here; the platform
-# adapters are target-gated below so a wasm build never pulls them.
 accesskit = { workspace = true }
 raw-window-handle = { workspace = true }
 
@@ -42,7 +32,6 @@ accesskit_macos = { workspace = true }
 accesskit_unix = { workspace = true }
 
 [dev-dependencies]
-# Match the Unix adapter's consumer; guest-tree update order is tested at each boundary.
 accesskit_consumer = ">=0.39.1"
 
 [lints]

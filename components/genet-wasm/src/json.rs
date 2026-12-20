@@ -1,11 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Types described as JSON for the bootstrap, shaped like type reflection's
-//! descriptors and named as it names them (`funcref`; the bootstrap also
-//! takes the older `anyfunc`).
-
 use wasmi::{
     ExternType, FuncType, GlobalType, MemoryType, Mutability, RefType, TableType, ValType,
 };
@@ -22,7 +14,6 @@ pub fn val_type_name(ty: ValType) -> &'static str {
     }
 }
 
-/// The value type a JS API name stands for.
 pub fn val_type(name: &str) -> Option<ValType> {
     Some(match name {
         "i32" => ValType::I32,
@@ -75,8 +66,6 @@ fn types(out: &mut String, types: &[ValType]) {
     out.push(']');
 }
 
-/// A limit as a JSON number, or a string for a 64-bit type, which the
-/// bootstrap turns into a BigInt.
 fn limit(out: &mut String, name: &str, value: u64, is64: bool) {
     let quote = if is64 { "\"" } else { "" };
     out.push_str(&format!("\"{name}\":{quote}{value}{quote}"));
@@ -97,7 +86,6 @@ fn address(out: &mut String, is64: bool) {
     });
 }
 
-/// `"parameters":[…],"results":[…]`.
 pub fn func(out: &mut String, ty: &FuncType) {
     out.push_str("\"parameters\":");
     types(out, ty.params());
@@ -105,8 +93,6 @@ pub fn func(out: &mut String, ty: &FuncType) {
     types(out, ty.results());
 }
 
-/// A memory's type, with `minimum` its current size in pages as type
-/// reflection reports it.
 pub fn memory(out: &mut String, ty: &MemoryType, size: u64) {
     limit(out, "minimum", size, ty.is_64());
     maximum(out, ty.maximum(), ty.is_64());
@@ -114,7 +100,6 @@ pub fn memory(out: &mut String, ty: &MemoryType, size: u64) {
     address(out, ty.is_64());
 }
 
-/// A table's type, with `minimum` its current length.
 pub fn table(out: &mut String, ty: &TableType, size: u64) {
     limit(out, "minimum", size, ty.is_64());
     maximum(out, ty.maximum(), ty.is_64());
@@ -140,7 +125,6 @@ pub fn kind_name(ty: &ExternType) -> &'static str {
     }
 }
 
-/// `"kind":…,"type":{…}` for an import or export.
 pub fn extern_type(out: &mut String, ty: &ExternType) {
     out.push_str("\"kind\":");
     string(out, kind_name(ty));

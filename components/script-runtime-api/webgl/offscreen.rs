@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Route transferred WebGL canvases over the existing latest-frame slots.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use genet_canvas2d::{CanvasFrame, context::pixels::premultiply};

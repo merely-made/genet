@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! In-place application of source changes against a separate script-free tree.
-
 use std::collections::{HashMap, HashSet};
 
 use layout_dom_api::{
@@ -14,8 +6,6 @@ use layout_dom_api::{
 
 use crate::{NodeId, ScriptedDom};
 
-/// Identity of an authored occurrence after transporting unchanged pieces
-/// through the patch. These identifiers are meaningful only in one mount.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct PieceIdentity(pub u64);
 
@@ -76,8 +66,6 @@ impl ScriptChanges {
         self.fields.extend(other.fields);
     }
 
-    /// Supply only author-external mutation facts. Parser construction and
-    /// reconcile's own writes must not feed this stream.
     pub fn observe(&mut self, mutation: &DomMutation<NodeId>) {
         match mutation {
             DomMutation::Moved { node, .. } | DomMutation::Removed { node, .. } => {
@@ -145,14 +133,8 @@ pub enum SkipReason {
 pub struct ReconcileReport {
     pub applied: Vec<Difference>,
     pub skipped: Vec<(Difference, SkipReason)>,
-    /// Script elements that must stay inert. The runtime enters these in its
-    /// already-started set before running the mutation checkpoint.
     pub inert_scripts: HashSet<NodeId>,
-    /// Changed declaration attributes; the session refreshes their bindings
-    /// only after the corresponding live write was admitted.
     pub binding_changes: Vec<(NodeId, String)>,
-    /// Inserted/moved scope roots and changed `data-handlers` owners whose
-    /// descendants may resolve an authored declaration differently.
     pub binding_scopes: Vec<NodeId>,
 }
 
@@ -182,8 +164,6 @@ impl SourceReconciler {
         &self.live
     }
 
-    /// Parsing scripts can write before the steady-state observer is mounted.
-    /// Seed known fields and moves from the original parse-to-live relation.
     pub fn mark_initialized_drift(&mut self, live: &ScriptedDom) {
         let original = &self.previous.dom;
         for (&parsed, &node) in &self.live {
@@ -219,8 +199,6 @@ impl SourceReconciler {
         }
     }
 
-    /// Capture writes at the arena's mutation source, before any reader drains
-    /// the journal. Reconcile temporarily suspends this observation itself.
     pub fn observe_live(&self, dom: &mut ScriptedDom) {
         dom.reconcile_observation = Some(ReconcileObservation {
             nodes: self.live.values().copied().collect(),
@@ -228,8 +206,6 @@ impl SourceReconciler {
         });
     }
 
-    /// Form the same diff used for a visual edit, a typed edit or undo. The
-    /// `previous`, `parent` and `before` ids all belong to the previous parse.
     pub fn differences(&self, candidate: &ParsedRevision) -> Vec<Difference> {
         self.plan(candidate)
             .into_iter()

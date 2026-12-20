@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! C0 receipts for the contextual color seam.
-//!
-//! These assert at the cascade layer on purpose. A `SpecifiedColor` CSSOM
-//! round trip proves the parser retains a contextual expression; it does not
-//! prove the expression survives into a computed value. The plan for the rest
-//! of the seam is `docs/2026-07-28_livery_contextual_color_computation_plan.md`.
-
 use livery::ComputedValues;
 use livery::cascade::{
     CascadeLayer, ColorComputeContext, MatchedCustomDeclaration, MatchedDeclaration, Origin,
@@ -19,8 +6,6 @@ use livery::cascade::{
 use livery::media::SystemPalette;
 use livery::values::{BackgroundImage, BoxShadow, Color, ColorScheme, ComputedColor, SystemColor};
 
-/// Every contextual family named by the plan, written so its correct result is
-/// exactly the element's used foreground.
 const FOREGROUND_EQUIVALENT: &[(&str, &str)] = &[
     (
         "color-mix()",
@@ -93,15 +78,6 @@ fn palette_context() -> ColorComputeContext {
     ColorComputeContext::new(ColorScheme::Light, livery::values::NormalScheme::HostPreference, palette)
 }
 
-/// A valid contextual declaration must reach the cascade at all. This is the
-/// weakest possible claim in the seam and the one that gates every other test
-/// here, which is why it fails first: measured on 2026-07-31, every family
-/// above is rejected as `DeclarationError { kind: InvalidValue }`, because the
-/// declaration parser targets the eager `Color` leaf and that leaf cannot hold
-/// a contextual expression.
-///
-/// The same expressions round trip correctly through `SpecifiedColor` in
-/// `tests/color.rs`. That is the false receipt this file exists to rule out.
 #[test]
 fn contextual_declarations_are_not_discarded_at_parse_time() {
     for (family, value) in FOREGROUND_EQUIVALENT {
@@ -204,8 +180,6 @@ fn c1_keeps_one_contextual_value_through_cascade_paths_and_nested_owners() {
     ));
 }
 
-/// C2's discriminating receipt: direct system colors select the child's used
-/// scheme, while an inherited value is already the parent's absolute result.
 #[test]
 fn c2_system_colors_resolve_under_the_elements_used_scheme_before_inheritance() {
     let context = palette_context();
@@ -281,9 +255,6 @@ fn a_contextual_background_resolves_against_the_used_foreground() {
     }
 }
 
-/// The distinguishing case for `ColorRole`. A non-foreground `currentcolor`
-/// expression must stay contextual across inheritance so it re-resolves on a
-/// descendant, rather than freezing to the parent's RGBA.
 #[test]
 #[ignore = "C3 verifies this at retained StylePlane CSSOM and paint consumers"]
 fn an_inherited_contextual_background_re_resolves_on_the_child() {
@@ -301,9 +272,6 @@ fn an_inherited_contextual_background_re_resolves_on_the_child() {
     }
 }
 
-/// `ColorRole::Foreground` is the exception: a `currentcolor` expression on the
-/// `color` property resolves against the *inherited* foreground, before the new
-/// foreground is itself inherited.
 #[test]
 fn a_foreground_contextual_color_resolves_against_the_inherited_foreground() {
     for (family, value) in FOREGROUND_EQUIVALENT {
@@ -317,8 +285,6 @@ fn a_foreground_contextual_color_resolves_against_the_inherited_foreground() {
     }
 }
 
-/// `contrast-color()` is tested by contrast rather than by a pinned value: its
-/// result must track the foreground it is given.
 #[test]
 #[ignore = "C3 verifies this at retained StylePlane CSSOM and paint consumers"]
 fn contrast_color_tracks_the_elements_foreground() {
@@ -342,8 +308,6 @@ fn contrast_color_tracks_the_elements_foreground() {
     );
 }
 
-/// The plan's stop rule: a valid expression must never silently become black or
-/// the property's initial value.
 #[test]
 #[ignore = "C3 verifies this at retained StylePlane CSSOM and paint consumers"]
 fn a_valid_contextual_declaration_never_falls_back_to_the_initial_value() {

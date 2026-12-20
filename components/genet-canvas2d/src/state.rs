@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The drawing state and its save stack.
-
 use crate::color::Rgba;
 use crate::font::CanvasFont;
 use crate::keywords::{
@@ -13,7 +8,6 @@ use crate::paint::{CanvasGradient, CanvasPattern};
 use kurbo::{Affine, BezPath};
 use std::sync::Arc;
 
-/// A fill or stroke style.
 #[derive(Debug, Clone)]
 pub enum Style {
     Color(Rgba),
@@ -27,7 +21,6 @@ pub struct LineStyle {
     pub cap: LineCap,
     pub join: LineJoin,
     pub miter_limit: f64,
-    /// Even-length: an odd list is doubled when set.
     pub dash: Arc<[f64]>,
     pub dash_offset: f64,
 }
@@ -46,7 +39,6 @@ impl Default for LineStyle {
 }
 
 impl LineStyle {
-    /// `setLineDash`: ignored unless every value is finite and non-negative.
     pub fn set_dash(&mut self, segments: &[f64]) -> bool {
         if segments.iter().any(|v| !v.is_finite() || *v < 0.0) {
             return false;
@@ -74,7 +66,6 @@ impl LineStyle {
             .with_join(join)
             .with_caps(cap)
             .with_miter_limit(self.miter_limit);
-        // An all-zero pattern draws as solid.
         if self.dash.iter().any(|v| *v > 0.0) {
             stroke.with_dashes(self.dash_offset, self.dash.iter().copied())
         } else {
@@ -103,7 +94,6 @@ impl Default for Shadow {
 }
 
 impl Shadow {
-    /// Whether shadows are drawn at all.
     pub fn is_drawn(&self) -> bool {
         !self.color.is_transparent()
             && (self.blur != 0.0 || self.offset_x != 0.0 || self.offset_y != 0.0)
@@ -116,7 +106,6 @@ pub struct TextState {
     pub align: TextAlign,
     pub baseline: TextBaseline,
     pub direction: Direction,
-    /// Serialized as set, applied in pixels.
     pub letter_spacing: (String, f64),
     pub word_spacing: (String, f64),
     pub kerning: FontKerning,
@@ -144,7 +133,6 @@ impl Default for TextState {
     }
 }
 
-/// One device-space clip region; a state's clips intersect.
 #[derive(Debug, Clone)]
 pub struct Clip {
     pub path: BezPath,
@@ -163,7 +151,6 @@ pub struct DrawingState {
     pub image_smoothing: bool,
     pub smoothing_quality: SmoothingQuality,
     pub filter: crate::filter::Filter,
-    /// Shared so `save` is cheap; `clip` copies on write.
     pub clips: Arc<Vec<Clip>>,
     pub text: TextState,
 }
@@ -198,14 +185,12 @@ impl DrawingState {
     }
 }
 
-/// The current state and the stack `save` pushes it on.
 #[derive(Debug, Clone, Default)]
 pub struct StateStack {
     pub current: DrawingState,
     saved: Vec<DrawingState>,
 }
 
-/// Saves past this depth are ignored, as engines bound the stack.
 pub const MAX_SAVE_DEPTH: usize = 1 << 16;
 
 impl StateStack {

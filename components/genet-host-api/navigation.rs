@@ -1,16 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Host-owned navigation address resolution.
-//!
-//! This stays dependency-free and deliberately handles bare local paths and
-//! Windows drive paths alongside web-like URLs. Document engines consume the
-//! resolved address; they do not own browser history or navigation policy.
-
-/// Resolve a link `href` against the `base` address the document was loaded
-/// from. Absolute hrefs pass through. Remote, root-relative, scheme-relative,
-/// and bare local paths retain Pelt's established local-first behavior.
 pub fn resolve_href(base: &str, href: &str) -> String {
     if has_scheme(href) {
         return href.to_string();

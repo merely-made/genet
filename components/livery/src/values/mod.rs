@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Typed values used by Livery's first property lane.
-
 use std::{error::Error, fmt, str::FromStr};
 
 mod calc;
@@ -52,7 +44,6 @@ pub use property::{
 };
 pub use transform_matrix::{Matrix2D, Matrix3D};
 
-/// A rejected CSS value from Livery's bounded first-lane grammar.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ParseError {
     expected: &'static str,
@@ -72,7 +63,6 @@ impl fmt::Display for ParseError {
 
 impl Error for ParseError {}
 
-/// Common parse/serialize contract for Livery value types.
 pub trait CssValue: Sized + fmt::Display + FromStr<Err = ParseError> {
     fn parse_css(input: &str) -> Result<Self, ParseError> {
         input.parse()
@@ -85,10 +75,6 @@ pub trait CssValue: Sized + fmt::Display + FromStr<Err = ParseError> {
 
 impl<T> CssValue for T where T: Sized + fmt::Display + FromStr<Err = ParseError> {}
 
-/// Resolve viewport-relative lengths at the specified-to-computed boundary.
-///
-/// Every generated value family implements this trait so adding a new family
-/// requires an explicit decision about whether it contains viewport units.
 pub trait ResolveViewport: Clone {
     fn resolve_viewport(&self, viewport_width: f32, viewport_height: f32) -> Self {
         self.resolve_relative_lengths(RelativeLengthEnvironment::uniform_viewport(
@@ -101,11 +87,6 @@ pub trait ResolveViewport: Clone {
         self.clone()
     }
 
-    /// Whether this family can carry a relative length or a math program at
-    /// all. The default resolution is the identity, so a `false` here lets the
-    /// generated in-place resolver skip the value outright instead of cloning
-    /// and comparing it once per element per pass (T2's per-element constant).
-    /// Every explicit implementation below sets it to `true`.
     const RESOLVES_RELATIVE: bool = false;
 }
 
@@ -207,8 +188,6 @@ impl ResolveViewport for ColumnWidth {
     }
 }
 
-// The three bounded scalar families carry no lengths, but they can retain a
-// math program whose tree-counting leaves resolve from the same environment.
 impl ResolveViewport for Rotate {
     const RESOLVES_RELATIVE: bool = true;
 
@@ -580,12 +559,6 @@ impl ResolveViewport for VerticalAlign {
     }
 }
 
-/// Computed-value interpolation (harvest H2), the general machinery the
-/// retained transition clock dispatches through. The default is the
-/// discrete midpoint flip of css-transitions; families with a defined
-/// interpolation override it. Every generated `PropertyValue` variant type
-/// must have an impl below, so adding a value family without deciding its
-/// interpolation is a compile error.
 pub trait Interpolate: Clone {
     fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
         if progress < 0.5 {
@@ -715,7 +688,6 @@ impl Interpolate for Rotate {
     fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
         let progress = progress.clamp(0.0, 1.0);
         let scalar = |from: f32, to: f32| from + (to - from) * progress;
-        // `none` interpolates as a zero rotation, unless both sides are `none`.
         let (from, to) = match (*self, *other) {
             (Self::None, Self::None) => return Self::None,
             (Self::None, to) => (Self::Angle(0.0), to),
@@ -724,8 +696,6 @@ impl Interpolate for Rotate {
         };
         match (from, to) {
             (Self::Angle(from), Self::Angle(to)) => Self::Angle(scalar(from, to)),
-            // A shared axis interpolates its angle. A differing axis needs
-            // quaternion slerp, which is a named gap: it stays discrete.
             (Self::Axis(fx, fy, fz, from), Self::Axis(tx, ty, tz, to))
                 if (fx, fy, fz) == (tx, ty, tz) =>
             {
@@ -743,7 +713,6 @@ impl Interpolate for Scale {
     fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
         let progress = progress.clamp(0.0, 1.0);
         let scalar = |from: f32, to: f32| from + (to - from) * progress;
-        // `none` interpolates as `1 1 1`, unless both sides are `none`.
         if matches!((self, other), (Self::None, Self::None)) {
             return Self::None;
         }
@@ -863,7 +832,6 @@ impl Interpolate for Perspective {
     }
 }
 
-/// Crate-internal alias for the specified-value boundary in lib.rs.
 pub(crate) fn format_number_public(value: f32) -> String {
     format_number(value)
 }

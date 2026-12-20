@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Clip semantics shared by the document lanes that retain a DOM:
-//! selection ranges, the structural content report, and the semantic
-//! clip projections the Livery and scripted sessions both serve.
-
 use document_session_api::session_engine::DocumentClip;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 
@@ -140,8 +130,6 @@ where
     }
     let anchor_path = dom_path(dom, selection.range.anchor_node)?;
     let focus_path = dom_path(dom, selection.range.focus_node)?;
-    // These orders refer to the DOM supplying the range. A consumer can
-    // reuse them against an admitted representation of that document.
     let selector = serde_json::json!({
         "type": "dom-range",
         "version": 1,

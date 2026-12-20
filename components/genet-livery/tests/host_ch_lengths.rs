@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The caller-owned text/font ledger entry used by Cambium's OwnedLayout.
-
 use genet_livery::{
     Device, InteractionStates, StylePlane, StyleSet, TextSystem, ViewportSizes,
     layout_with_text_system, resolve_styles,
@@ -100,8 +92,6 @@ fn assert_widths(actual: &[f32], expected: &[f32]) {
 fn host_layout_resolves_ch_and_mixed_calc_from_registered_zero_advance() {
     let mut text = TextSystem::new();
     text.register_font_face_bytes(AHEM.to_vec(), "host-ch", &FontFeatureSettings::Normal);
-    // Ahem's zero is one em wide; the old host path used half an em for bare
-    // ch and dropped the ch contribution from calc entirely.
     assert_widths(
         &HostFixture::new(20.0, 2000.0).widths(&mut text),
         &[1440.0, 1492.0, 1440.0, 720.0, 1440.0],

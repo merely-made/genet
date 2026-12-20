@@ -1,22 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Reading a mutation batch as a scroll batch: which subtrees entered and
-//! left which parent, and whether every other record leaves layout to the
-//! style planes.
-
 use layout_dom_api::DomMutation;
 
 use super::scroll_batch::ScrollBatch;
 use super::*;
 
-/// The scroll-batch reading of `mutations`, or `None` for any other shape.
-/// Records inside an entering or leaving subtree are absorbed by it. Outside
-/// them only attribute writes are admitted, and only on elements whose layout
-/// reads no attribute directly; their style effect is judged from the planes.
 pub(in crate::layout) fn scroll_batch_shape<D: LayoutDom>(
     dom: &D,
     previous: &LiveryLayout<D::NodeId>,
@@ -41,7 +27,6 @@ where
         return None;
     }
     let under = |set: &HashSet<D::NodeId>, node: D::NodeId| {
-        // A released node has no parent to ask.
         std::iter::successors(Some(node), |node| {
             dom.is_live(*node).then(|| dom.parent(*node)).flatten()
         })
@@ -105,7 +90,6 @@ where
     {
         return None;
     }
-    // Document order, so each root is inserted after its previous sibling.
     inserted.sort_by_key(|node| {
         parent.and_then(|parent| dom.dom_children(parent).position(|child| child == *node))
     });
@@ -138,8 +122,6 @@ where
     })
 }
 
-/// Elements whose layout reads attributes besides through the cascade:
-/// replaced content, form controls, tables, lists and slots.
 fn reads_attributes_in_layout<D: LayoutDom>(dom: &D, node: D::NodeId) -> bool
 where
     D::NodeId: Copy + Eq + Hash,
@@ -161,7 +143,6 @@ where
     })
 }
 
-/// Whether `node` or an ancestor takes part in a shadow tree's composition.
 fn composed_through_slots<D: LayoutDom>(dom: &D, node: D::NodeId) -> bool
 where
     D::NodeId: Copy + Eq + Hash,

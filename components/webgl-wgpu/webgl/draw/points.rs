@@ -1,12 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use webgl_essl::lower::points::CORNERS;
 
-/// A single ordinary array draw can consume the original vertex buffers
-/// directly, stepping once per quad. Otherwise preserve the GL instance
-/// stream and replicate only vertex-rate columns, not uniforms or divisors.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub(in crate::webgl) struct PointRaster {
     pub(in crate::webgl) viewport: [u32; 2],
@@ -41,7 +35,6 @@ impl WebGlContext {
         }
         key.polygon_mode = wgpu::PolygonMode::Fill;
         key.cull_face = None;
-        // Points always use front stencil state and report front-facing.
         key.front_face = if key.image_rows {
             wgpu::FrontFace::Cw
         } else {

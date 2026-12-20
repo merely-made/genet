@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use super::pipeline::{f32_slice_to_bytes, u16_slice_to_bytes};
 use super::*;
 use webgl_api::BufferData;
@@ -46,8 +42,6 @@ impl WebGlContext {
         }
     }
 
-    // Both profiles separate element arrays from other data. WebGL 2
-    // copy targets can access previously typed buffers of either kind.
     pub(super) fn set_buffer_type(
         &mut self,
         target: BufferTarget,
@@ -159,12 +153,6 @@ impl WebGlContext {
         }
     }
 
-    /// Upload one face of the cube texture bound to the active
-    /// texture unit's `TEXTURE_CUBE_MAP` slot. If the texture
-    /// doesn't exist yet, it's allocated at `width x height x 6`
-    /// (all 6 layers zero-initialized — wgpu requires a complete
-    /// cube view to be sample-able). Subsequent calls for other
-    /// faces update their specific layer.
     pub fn tex_image_2d_cube_face(
         &mut self,
         face: CubeFace,

@@ -1,28 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Linux Wayland subsurface `OsCompositorBackend` impl.
-//!
-//! Bridges netrender's wgpu Vulkan master texture into a
-//! `wl_subsurface` attached to the embedder's `wl_surface`. Per-frame
-//! flow exports the master as a DMABUF (via the
-//! `VK_EXT_external_memory_dma_buf` Vulkan extension), wraps it in a
-//! `wl_buffer` via the `linux-dmabuf-v1` Wayland protocol, attaches
-//! the buffer to the subsurface, and commits the surface tree.
-//!
-//! ## Construction inputs
-//!
-//! The backend takes raw pointers to `wl_display` and `wl_surface`
-//! (the embedder's window surface). raw-window-handle's
-//! `WaylandDisplayHandle` and `WaylandWindowHandle` are the canonical
-//! source — the pelt embedder pulls them from winit and hands the
-//! `display` / `surface` fields here.
-//!
-//! Release notifications are drained on each presentation attempt. If both
-//! mailbox buffers are still attached, the host gets a retryable pending
-//! outcome and can continue processing window events.
-
 #![allow(unsafe_code)]
 #![allow(dead_code)]
 
@@ -55,50 +30,32 @@ use wayland_protocols::wp::alpha_modifier::v1::client::wp_alpha_modifier_surface
 use wayland_protocols::wp::linux_dmabuf::zv1::client::zwp_linux_buffer_params_v1::ZwpLinuxBufferParamsV1;
 use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
 
-/// Linux Wayland subsurface compositor backend.
 pub struct WaylandSubsurfaceBackend {
-    /// Proxies held by surfaces and master_side must drop BEFORE wayland
-    /// (WaylandState) to send destroy requests through the live connection.
     surfaces: FxHashMap<SurfaceKey, WaylandSurface>,
 
-    /// Side-buffer the master texture is blitted into per frame before
-    /// dmabuf-attaching to the parent surface. Allocated lazily and
-    /// reallocated on master-size change.
     master_side: Option<SurfaceBufferPool>,
 
-    /// Metadata and pipelines (no wayland proxies).
     bake_pipeline: BakePipeline,
     modifier_table: ModifierTable,
     chosen: ChosenModifier,
 
-    /// Monotonic generation for `BufferSlotUserData.surface_id`.
-    /// The master uses id=0; per-`SurfaceKey` surfaces increment.
     next_surface_id: u64,
 
-    /// wgpu context (device) and wayland connection drop LAST to ensure
-    /// all proxies are destroyed before the connection closes.
     host: HostWgpuContext,
     wayland: WaylandState,
 }
 
 struct WaylandSurface {
-    /// Per-surface buffer pools must drop FIRST: their wl_buffers need
-    /// the parent surface alive to send destroy requests.
     swap_pool: SurfaceBufferPool,
-    /// Lazily allocated bake target (rotation / alpha-bake).
     bake: Option<SurfaceBufferPool>,
 
-    /// Per-key wayland protocol proxies.
     viewport: WpViewport,
     alpha_modifier: Option<WpAlphaModifierSurfaceV1>,
     surface_id: u64,
     size: (u32, u32),
 
-    /// Stable wgpu-side destination texture. ServoCompositor blits
-    /// master[rect] → this every dirty frame.
     dest_texture: wgpu::Texture,
 
-    /// Per-key subsurface and parent surface drop LAST.
     wl_subsurface: WlSubsurface,
     wl_surface: WlSurface,
 }
@@ -106,14 +63,6 @@ struct WaylandSurface {
 unsafe impl Send for WaylandSubsurfaceBackend {}
 
 impl WaylandSubsurfaceBackend {
-    /// Construct the backend over the embedder's wayland display +
-    /// surface. Both pointers must be non-null and outlive the backend.
-    ///
-    /// # Safety
-    ///
-    /// `display` must point to a valid `wl_display`; `parent_surface`
-    /// to a valid `wl_surface`. Both ownerships stay with the caller;
-    /// the backend only borrows.
     pub unsafe fn new(
         host: &HostWgpuContext,
         display: *mut c_void,
@@ -181,24 +130,19 @@ impl WaylandSubsurfaceBackend {
             in_flight: in_flight.clone(),
         };
 
-        // Build wl_buffer via zwp_linux_dmabuf_v1.create_params() +
-        // params.add() + params.create_immed().
         let params: ZwpLinuxBufferParamsV1 = self
             .wayland
             .globals
             .dmabuf
             .create_params(&self.wayland.queue_handle, ());
         let plane = image.planes[0];
-        // Dup the fd so the wayland-side close doesn't disturb the
-        // Vulkan-side memory. Pass a BorrowedFd view; wayland-client
-        // will dup it again when serialising the message.
         let dup_fd = image
             .dmabuf_fd
             .try_clone()
             .map_err(|e| BackendError::Dmabuf(format!("dup fd: {e}")))?;
         params.add(
             dup_fd.as_fd(),
-            0, // plane_idx
+            0,
             plane.offset as u32,
             plane.pitch as u32,
             (chosen.drm_modifier >> 32) as u32,
@@ -228,7 +172,6 @@ impl WaylandSubsurfaceBackend {
             return Ok(());
         }
 
-        // Ensure side-buffer pool sized to current master.
         let need_realloc = match &self.master_side {
             Some(p) => p.width != size.width || p.height != size.height,
             None => true,
@@ -241,7 +184,6 @@ impl WaylandSubsurfaceBackend {
         let slot_index = pool.acquire().ok_or(BackendError::BuffersBusy)?;
         let slot = &pool.slots[slot_index];
 
-        // Encode master -> side-buffer blit on wgpu's queue.
         let mut encoder =
             self.host
                 .device
@@ -269,7 +211,6 @@ impl WaylandSubsurfaceBackend {
         );
         self.host.queue.submit([encoder.finish()]);
 
-        // Attach to parent surface; damage; commit; flush.
         self.wayland
             .parent_surface
             .attach(Some(&slot.wl_buffer), 0, 0);
@@ -298,8 +239,6 @@ impl WaylandSubsurfaceBackend {
         self.next_surface_id += 1;
         let surface_id = self.next_surface_id;
 
-        // Stable wgpu dest (not dmabuf-exportable — ServoCompositor's
-        // blit target, copied into the swap_pool slots in present()).
         let dest_texture = self.host.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("WaylandSubsurfaceBackend dest"),
             size: wgpu::Extent3d {
@@ -376,7 +315,6 @@ impl WaylandSubsurfaceBackend {
         let needs_alpha_bake =
             !self.wayland.globals.alpha_modifier.is_some() && (opacity - 1.0).abs() > 1e-6;
 
-        // Bake path lives in 6.5. Fast path:
         if needs_rotation || needs_alpha_bake {
             return self.present_baked_path(key, transform, clip, opacity);
         }
@@ -391,7 +329,6 @@ impl WaylandSubsurfaceBackend {
             .ok_or(BackendError::BuffersBusy)?;
         let slot = &surface.swap_pool.slots[slot_index];
 
-        // Copy dest → slot.image on wgpu's queue.
         let mut encoder =
             self.host
                 .device
@@ -419,26 +356,19 @@ impl WaylandSubsurfaceBackend {
         );
         self.host.queue.submit([encoder.finish()]);
 
-        // Viewport — source rect is full source-dest size; destination
-        // size derived from transform scale.
         let m11 = transform[0];
         let m22 = transform[3];
         let dest_w = (surface.size.0 as f32 * m11).round().max(1.0) as i32;
         let dest_h = (surface.size.1 as f32 * m22).round().max(1.0) as i32;
-        // viewporter takes set_source as wl_fixed_t (24.8 fixed-point);
-        // wayland-protocols's WpViewport::set_source converts from f64
-        // for us.
         surface
             .viewport
             .set_source(0.0, 0.0, surface.size.0 as f64, surface.size.1 as f64);
         surface.viewport.set_destination(dest_w, dest_h);
 
-        // Subsurface position from translation.
         let tx = transform[4].round() as i32;
         let ty = transform[5].round() as i32;
         surface.wl_subsurface.set_position(tx, ty);
 
-        // Clip via input region.
         match clip {
             Some([x0, y0, x1, y1]) => {
                 let region = self
@@ -460,13 +390,11 @@ impl WaylandSubsurfaceBackend {
             },
         }
 
-        // Opacity (via protocol — we're in fast path so it's bound).
         if let Some(am) = &surface.alpha_modifier {
             let multiplier = (opacity.clamp(0.0, 1.0) * (u32::MAX as f32)).round() as u32;
             am.set_multiplier(multiplier);
         }
 
-        // Attach + damage + commit + flush.
         surface.wl_surface.attach(Some(&slot.wl_buffer), 0, 0);
         surface
             .wl_surface
@@ -484,14 +412,12 @@ impl WaylandSubsurfaceBackend {
         clip: Option<[f32; 4]>,
         opacity: f32,
     ) -> Result<(), BackendError> {
-        // --- Check surface exists and grab stable metadata. ---
         let (surface_id, need_realloc, bbox_w, bbox_h, min_x, min_y) = {
             let surface = self.surfaces.get(&key).ok_or_else(|| {
                 BackendError::Wayland(format!("present({key:?}): surface not declared"))
             })?;
             let (src_w, src_h) = surface.size;
 
-            // Compute rotated bbox in pixel-space from the source-rect.
             let corners = [
                 (0.0_f32, 0.0_f32),
                 (src_w as f32, 0.0),
@@ -528,11 +454,9 @@ impl WaylandSubsurfaceBackend {
             )
         };
 
-        // (Re)allocate bake pool on size change.
         if need_realloc {
-            let id = surface_id * 10 + 1; // bake-pool subordinate id
+            let id = surface_id * 10 + 1;
             let new_pool = self.allocate_pool(id, bbox_w, bbox_h)?;
-            // Re-borrow surface after the &mut self call inside allocate_pool.
             let surface = self.surfaces.get_mut(&key).expect("re-borrowed");
             surface.bake = Some(new_pool);
         }
@@ -547,17 +471,12 @@ impl WaylandSubsurfaceBackend {
             .acquire()
             .ok_or(BackendError::BuffersBusy)?;
 
-        // Run bake: dest_texture -> slot.image with the linear affine
-        // + opacity multiplier (1.0 when alpha_modifier handles opacity).
         let opacity_multiplier = if self.wayland.globals.alpha_modifier.is_some() {
             1.0
         } else {
             opacity
         };
         {
-            // Borrow surface shared for the bake call. dest_texture and
-            // bake.slots[i].image are distinct fields; both are read-only
-            // for the duration of this block.
             let surface = self.surfaces.get(&key).expect("re-borrowed");
             let dst = &surface.bake.as_ref().expect("just allocated").slots[slot_index]
                 .image
@@ -572,12 +491,6 @@ impl WaylandSubsurfaceBackend {
             );
         }
 
-        // Viewport identity-scales the bbox.
-        // Clip / opacity-via-alpha_modifier mirror the fast path.
-        // Attach + damage + commit + flush.
-        //
-        // All surface field accesses are on distinct subfields; Rust NLL
-        // splits borrows across struct fields.
         let surface = self.surfaces.get_mut(&key).expect("re-borrowed");
 
         surface
@@ -587,7 +500,6 @@ impl WaylandSubsurfaceBackend {
             .viewport
             .set_destination(bbox_w as i32, bbox_h as i32);
 
-        // Subsurface position = transform translation + bbox offset.
         let tx = (transform[4] + min_x).round() as i32;
         let ty = (transform[5] + min_y).round() as i32;
         surface.wl_subsurface.set_position(tx, ty);
@@ -636,8 +548,6 @@ impl OsCompositorBackend for WaylandSubsurfaceBackend {
     }
 
     fn sync_mechanism(&self) -> SyncMechanism {
-        // Supported callers must render and present on this host queue.
-        // This backend provides no cross-queue synchronization handshake.
         SyncMechanism::None
     }
 
@@ -657,7 +567,7 @@ impl OsCompositorBackend for WaylandSubsurfaceBackend {
         height: u32,
         format: wgpu::TextureFormat,
     ) -> Result<wgpu::Texture, crate::compositor::BoxedBackendError> {
-        let _ = host; // declare uses self.host (set at construction)
+        let _ = host;
         WaylandSubsurfaceBackend::declare_inherent(self, key, width, height, format)
             .map_err(|e| Box::new(e) as crate::compositor::BoxedBackendError)
     }
@@ -677,8 +587,6 @@ impl OsCompositorBackend for WaylandSubsurfaceBackend {
         if let Some(surface) = self.surfaces.remove(&key) {
             surface.wl_subsurface.destroy();
             surface.wl_surface.destroy();
-            // viewport + alpha_modifier proxies destroy on drop.
-            // swap_pool + bake drop via their own Drop impls.
             drop(surface);
         }
     }

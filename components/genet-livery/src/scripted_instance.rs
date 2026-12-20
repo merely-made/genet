@@ -1,27 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! One home for the retained pipeline's `ScriptedDom` instantiation.
-//!
-//! [`LiveryDocument`], `layout`, `emit_paint_list` and the rest are generic
-//! over the DOM backend, and every Genet and Mere crate that drives a
-//! `LiveryDocument<ScriptedDom>` is a sibling of the others: none is upstream
-//! of another, so each one used to monomorphize its own copy of the whole
-//! cascade, box-tree, layout and paint pipeline (the Mere web viewer carried
-//! two copies, about 419 KB of code, and which crates held a copy changed with
-//! the checkout path through the crates' hashes). With shared generics
-//! (rustc's default at `opt-level` `s` and `z`) a crate reuses an instance an
-//! upstream crate already holds, so this crate, upstream of all of them, holds
-//! the instances once and the siblings link to them.
-//!
-//! The function below exists only to make those instances here. It is never
-//! called; the linker drops it, and keeps the instances the siblings use.
-//! `every_public_method_is_anchored` fails when a `pub fn` is added to a
-//! `LiveryDocument` impl without being listed.
-
 use genet_scripted_dom::ScriptedDom as Dom;
 
 use crate::{
@@ -39,8 +15,6 @@ use crate::{
 
 type Doc = LiveryDocument<Dom>;
 
-/// Takes the address of every `LiveryDocument<ScriptedDom>` entry point and of
-/// the generic free functions, so this crate instantiates them. Never call it.
 #[doc(hidden)]
 pub fn scripted_dom_instances() -> usize {
     let entries: &[*const ()] = &[
@@ -138,9 +112,6 @@ pub fn scripted_dom_instances() -> usize {
 
 #[cfg(test)]
 mod tests {
-    /// Every `pub fn` in a `LiveryDocument<D>` impl (closure-generic ones
-    /// aside) is named in the anchor, so a new entry point cannot start a
-    /// second instantiation unnoticed.
     #[test]
     fn every_public_method_is_anchored() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -167,15 +138,10 @@ mod tests {
                 let Some(rest) = line.strip_prefix("    pub fn ") else {
                     continue;
                 };
-                // Behind a cfg this anchor cannot name (`set_text_shaping_pool`,
-                // native-only).
                 if index > 0 && lines[index - 1].starts_with("    #[cfg(") {
                     continue;
                 }
                 let name = rest.split(['(', '<']).next().unwrap();
-                // The signature runs to the line that opens the body. Generic
-                // over a closure or an argument type (`<R>`, `impl Trait`):
-                // instantiated per call site, so there is nothing to anchor.
                 let signature = lines[index..]
                     .iter()
                     .take_while(|line| !line.ends_with('{'))

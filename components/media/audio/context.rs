@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::cell::Cell;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
@@ -16,40 +12,25 @@ use crate::node::{AudioNodeInit, AudioNodeMessage, ChannelInfo};
 use crate::render_thread::{AudioRenderThread, AudioRenderThreadMsg, SinkEosCallback};
 use crate::sink::AudioSinkError;
 
-/// Describes the state of the audio context on the control thread.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ProcessingState {
-    /// The audio context is suspended (context time is not proceeding,
-    /// audio hardware may be powered down/released).
     Suspended,
-    /// Audio is being processed.
     Running,
-    /// The audio context has been released, and can no longer be used
-    /// to process audio.
     Closed,
 }
 
 pub type StateChangeResult = Option<()>;
 
-/// Identify the type of playback, which affects tradeoffs between audio output
-/// and power consumption.
 #[derive(Copy, Clone)]
 pub enum LatencyCategory {
-    /// Balance audio output latency and power consumption.
     Balanced,
-    /// Provide the lowest audio output latency possible without glitching.
     Interactive,
-    /// Prioritize sustained playback without interruption over audio output latency.
-    /// Lowest power consumption.
     Playback,
 }
 
-/// User-specified options for a real time audio context.
 #[derive(Copy, Clone)]
 pub struct RealTimeAudioContextOptions {
-    /// Number of samples that will play in one second, measured in Hz.
     pub sample_rate: f32,
-    /// Type of playback.
     pub latency_hint: LatencyCategory,
 }
 
@@ -62,14 +43,10 @@ impl Default for RealTimeAudioContextOptions {
     }
 }
 
-/// User-specified options for an offline audio context.
 #[derive(Copy, Clone)]
 pub struct OfflineAudioContextOptions {
-    /// The number of channels for this offline audio context.
     pub channels: u8,
-    /// The length of the rendered audio buffer in sample-frames.
     pub length: usize,
-    /// Number of samples that will be rendered in one second, measured in Hz.
     pub sample_rate: f32,
 }
 
@@ -95,7 +72,6 @@ impl From<OfflineAudioContextOptions> for AudioContextOptions {
     }
 }
 
-/// User-specified options for a real time or offline audio context.
 #[derive(Copy, Clone)]
 pub enum AudioContextOptions {
     RealTimeAudioContext(RealTimeAudioContextOptions),
@@ -108,22 +84,13 @@ impl Default for AudioContextOptions {
     }
 }
 
-/// Representation of an audio context on the control thread.
 pub struct AudioContext {
-    /// Media instance ID.
     id: usize,
-    /// Client context ID.
     client_context_id: ClientContextId,
-    /// Owner backend communication channel.
     backend_chan: Arc<Mutex<Sender<BackendMsg>>>,
-    /// Rendering thread communication channel.
     sender: Sender<AudioRenderThreadMsg>,
-    /// State of the audio context on the control thread.
     state: Cell<ProcessingState>,
-    /// Number of samples that will be played in one second.
     sample_rate: f32,
-    /// The identifier of an AudioDestinationNode with a single input
-    /// representing the final destination for all audio.
     dest_node: NodeId,
     listener: NodeId,
     make_decoder: Arc<dyn Fn() -> Box<dyn AudioDecoder> + Sync + Send>,
@@ -141,7 +108,6 @@ impl std::fmt::Display for AudioContextError {
 impl std::error::Error for AudioContextError {}
 
 impl AudioContext {
-    /// Constructs a new audio context.
     pub fn new<B: AudioBackend>(
         id: usize,
         client_context_id: &ClientContextId,
@@ -218,13 +184,10 @@ impl AudioContext {
         rx.recv().ok().flatten()
     }
 
-    // Resume audio processing.
     make_state_change!(resume, Running, Resume);
 
-    // Suspend audio processing.
     make_state_change!(suspend, Suspended, Suspend);
 
-    // Stop audio processing and close render thread.
     make_state_change!(close, Closed, Close);
 
     pub fn message_node(&self, id: NodeId, msg: AudioNodeMessage) {
@@ -243,53 +206,36 @@ impl AudioContext {
             .send(AudioRenderThreadMsg::DisconnectAllFrom(node));
     }
 
-    /// Disconnect all outgoing connections from a node's output
-    ///
-    /// <https://webaudio.github.io/web-audio-api/#dom-audionode-disconnect-output>>
     pub fn disconnect_output(&self, out: PortId<OutputPort>) {
         let _ = self
             .sender
             .send(AudioRenderThreadMsg::DisconnectOutput(out));
     }
 
-    /// Disconnect connections from a node to another node
-    ///
-    /// <https://webaudio.github.io/web-audio-api/#dom-audionode-disconnect-destinationnode>
     pub fn disconnect_between(&self, from: NodeId, to: NodeId) {
         let _ = self
             .sender
             .send(AudioRenderThreadMsg::DisconnectBetween(from, to));
     }
 
-    /// Disconnect connections from a node to another node's input
-    ///
-    /// <https://webaudio.github.io/web-audio-api/#dom-audionode-disconnect-destinationparam>
     pub fn disconnect_to(&self, from: NodeId, to: PortId<InputPort>) {
         let _ = self
             .sender
             .send(AudioRenderThreadMsg::DisconnectTo(from, to));
     }
 
-    /// Disconnect all outgoing connections from a node's output to another node
-    ///
-    /// <https://webaudio.github.io/web-audio-api/#dom-audionode-disconnect-destinationnode-output>
     pub fn disconnect_output_between(&self, out: PortId<OutputPort>, to: NodeId) {
         let _ = self
             .sender
             .send(AudioRenderThreadMsg::DisconnectOutputBetween(out, to));
     }
 
-    /// Disconnect all outgoing connections from a node's output to another node's input
-    ///
-    /// <https://webaudio.github.io/web-audio-api/#dom-audionode-disconnect-destinationnode-output-input>
     pub fn disconnect_output_between_to(&self, out: PortId<OutputPort>, inp: PortId<InputPort>) {
         let _ = self
             .sender
             .send(AudioRenderThreadMsg::DisconnectOutputBetweenTo(out, inp));
     }
 
-    /// Asynchronously decodes the audio file data contained in the given
-    /// buffer.
     pub fn decode_audio_data(&self, data: Vec<u8>, callbacks: AudioDecoderCallbacks) {
         let options = AudioDecoderOptions {
             sample_rate: self.sample_rate,
@@ -321,7 +267,6 @@ impl Drop for AudioContext {
         let (tx, _) = mpsc::channel();
         let _ = self.sender.send(AudioRenderThreadMsg::Close(tx));
 
-        // Ask the backend to unregister this instance and wait for ACK
         let (tx_ack, rx_ack) = mpsc::channel();
         let _ = self
             .backend_chan

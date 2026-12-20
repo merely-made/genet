@@ -1,20 +1,14 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use crate::ast::CoreFunction;
 use crate::context::EvaluationCtx;
 use crate::eval::try_extract_nodeset;
 use crate::value::{NodeSet, parse_number_from_string};
 use crate::{Document, Dom, Element, Error, Node, Value};
 
-/// Returns e.g. "rect" for `<svg:rect>`
 fn local_name<N: Node>(node: &N) -> Option<String> {
     node.as_element()
         .map(|element| element.local_name().to_string())
 }
 
-/// Returns e.g. "svg:rect" for `<svg:rect>`
 fn name<N: Node>(node: &N) -> Option<String> {
     node.as_element().map(|element| {
         if let Some(prefix) = element.prefix().as_ref() {
@@ -25,13 +19,11 @@ fn name<N: Node>(node: &N) -> Option<String> {
     })
 }
 
-/// Returns e.g. the SVG namespace URI for `<svg:rect>`
 fn namespace_uri<N: Node>(node: &N) -> Option<String> {
     node.as_element()
         .map(|element| element.namespace().to_string())
 }
 
-/// If s2 is found inside s1, return everything *before* s2. Return all of s1 otherwise.
 fn substring_before(s1: &str, s2: &str) -> String {
     match s1.find(s2) {
         Some(pos) => s1[..pos].to_string(),
@@ -39,7 +31,6 @@ fn substring_before(s1: &str, s2: &str) -> String {
     }
 }
 
-/// If s2 is found inside s1, return everything *after* s2. Return all of s1 otherwise.
 fn substring_after(s1: &str, s2: &str) -> String {
     match s1.find(s2) {
         Some(pos) => s1[pos + s2.len()..].to_string(),
@@ -47,22 +38,16 @@ fn substring_after(s1: &str, s2: &str) -> String {
     }
 }
 
-/// <https://www.w3.org/TR/xpath-10/#function-substring>
 fn substring(source: &str, start: isize, length: Option<isize>) -> String {
     let start_index = start.max(0) as usize;
     let length = length
         .map(|length| length.max(0) as usize)
         .unwrap_or(usize::MAX);
 
-    // The specification doesn't tell us whether the term "length" refers
-    // to bytes, codepoints, graphemes etc. We choose code points.
-    // Firefox uses bytes and allows slicing at indices that are not char boundaries... Let's not do that.
     source.chars().skip(start_index).take(length).collect()
 }
 
-/// <https://www.w3.org/TR/1999/REC-xpath-19991116/#function-normalize-space>
 pub(crate) fn normalize_space(input: &str) -> String {
-    // Trim leading and trailing whitespace
     let input = input.trim_ascii();
 
     let mut result = String::with_capacity(input.len());
@@ -80,7 +65,6 @@ pub(crate) fn normalize_space(input: &str) -> String {
     result
 }
 
-/// <https://www.w3.org/TR/1999/REC-xpath-19991116/#function-lang>
 fn lang_matches(context_lang: Option<&str>, target_lang: &str) -> bool {
     let Some(context_lang) = context_lang else {
         return false;
@@ -93,10 +77,7 @@ fn lang_matches(context_lang: Option<&str>, target_lang: &str) -> bool {
         return true;
     }
 
-    // Check if context is target with additional suffix
     if context_lower.starts_with(&target_lower) {
-        // Make sure the next character is a hyphen to avoid matching
-        // e.g. "england" when target is "en"
         if let Some(next_char) = context_lower.chars().nth(target_lower.len()) {
             return next_char == '-';
         }
@@ -105,7 +86,6 @@ fn lang_matches(context_lang: Option<&str>, target_lang: &str) -> bool {
     false
 }
 
-/// <https://www.w3.org/TR/1999/REC-xpath-19991116/#function-translate>
 fn translate(input: &str, from: &str, to: &str) -> String {
     let mut result = String::with_capacity(input.len());
 
@@ -162,9 +142,6 @@ impl CoreFunction {
                 let document = context.context_node.owner_document();
                 let mut result = NodeSet::default();
 
-                // https://www.w3.org/TR/1999/REC-xpath-19991116/#function-id
-                // > When the argument to id is of type node-set, then the result is the union of the result
-                // > of applying id to the string-value of each of the nodes in the argument node-set.
                 let mut extend_result_with_matching_nodes = |input: &str| {
                     result.extend(
                         normalize_space(input)

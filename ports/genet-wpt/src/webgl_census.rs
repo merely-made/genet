@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Run the Khronos import through the production GPU host and the WPT harness.
-//! The driver in upstream/webgl_census.py supplies the versioned page list,
-//! owns the watchdog, and resumes from the per-page journal.
-
 use std::fs;
 use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -47,7 +37,6 @@ fn harness_source() -> String {
 fn webgl_gpu() -> &'static (RenderCore, WebGlHost) {
     static GPU: OnceLock<(RenderCore, WebGlHost)> = OnceLock::new();
     GPU.get_or_init(|| {
-        // Match Ortet's boot policy, independent of any surface or window.
         let core = RenderCore::boot(NetrenderOptions {
             tile_cache_size: Some(64),
             enable_vello: true,
@@ -187,7 +176,6 @@ fn webgl_conformance_census() {
         .ok()
         .map(connect_server);
     let testharness = harness_source();
-    // Fail before the first page start if the production host cannot boot.
     drop(webgl_factory());
     let mut sink = fs::OpenOptions::new()
         .create(true)
@@ -268,8 +256,6 @@ fn gl_clear_and_resource_controls_over_wpt_serve() {
             engine,
         );
 
-        // Give fetch and XHR the served page's URL and headers. The asset is
-        // unchanged Khronos input; the missing path must return a real 404.
         page.document.source = r#"<!doctype html>
 <script>
 const shaderUrl = '../ogles/GL2FixedTests/default_shaders/default.frag';

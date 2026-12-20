@@ -1,16 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Reading by position: "iterate a cursor", and the reads built on it
-//! (`get`, `getKey`, `getAll`, `getAllKeys`, `getAllRecords`, `count`) for
-//! object stores and indexes alike.
-//!
-//! A cursor is stateless here: its position is a key (and, over an index, a
-//! primary key), and each step is one ordered seek from that position. Writes
-//! between steps therefore show up or drop out exactly as the spec's
-//! "records which ... are greater than position" wording requires.
-
 use std::ops::Bound;
 
 use crate::backend::Direction;
@@ -41,16 +28,12 @@ impl CursorDirection {
     }
 }
 
-/// A record found by a step: its key in the source and its primary key
-/// (the same bytes for an object store).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     pub key: KeyBytes,
     pub primary: KeyBytes,
 }
 
-/// Where a step starts and what it must pass: the cursor's position and
-/// object-store position, and `continue(key)` / `continuePrimaryKey` targets.
 #[derive(Clone, Debug, Default)]
 pub struct Seek {
     pub position: Option<Found>,
@@ -90,7 +73,6 @@ fn as_slices(bound: &Bound<Vec<u8>>) -> Bound<&[u8]> {
     bound.as_ref().map(Vec::as_slice)
 }
 
-/// Everything that starts with `bytes`, as an exclusive upper bound.
 fn past(bytes: &[u8]) -> Bound<Vec<u8>> {
     successor(bytes).map_or(Bound::Unbounded, Bound::Excluded)
 }
@@ -118,11 +100,6 @@ fn split(entry: &[u8], prefix_len: usize, is_index: bool) -> Result<Found, Error
     })
 }
 
-/// One step of "iterate a cursor".
-///
-/// # Errors
-///
-/// The [`Error`] the binding raises as a DOMException.
 pub fn step(
     db: &Database,
     txn: &Transaction,
@@ -193,7 +170,6 @@ pub fn step(
     };
     let found = split(&entry, pre.len(), is_index)?;
     if direction == CursorDirection::PrevUnique && is_index {
-        // The first record (lowest primary key) with the found key.
         let start = Bound::Included(at(&[&found.key.0]));
         let first = txn.overlay.seek(
             db.backend(),
@@ -208,12 +184,6 @@ pub fn step(
     Ok(Some(found))
 }
 
-/// `count` steps from `seek` (the spec's `advance(count)` is `count` steps;
-/// `continue` is one).
-///
-/// # Errors
-///
-/// The [`Error`] the binding raises as a DOMException.
 pub fn iterate(
     db: &Database,
     txn: &Transaction,
@@ -236,11 +206,6 @@ pub fn iterate(
     Ok(found)
 }
 
-/// The value of the record with this primary key in `store`.
-///
-/// # Errors
-///
-/// The [`Error`] the binding raises as a DOMException.
 pub fn value_of(
     db: &Database,
     txn: &Transaction,
@@ -257,12 +222,6 @@ pub fn value_of(
         .transpose()
 }
 
-/// Up to `count` records in direction order (`0` means all): the basis of
-/// `getAll`, `getAllKeys`, `getAllRecords` and `count`.
-///
-/// # Errors
-///
-/// The [`Error`] the binding raises as a DOMException.
 pub fn collect(
     db: &Database,
     txn: &Transaction,
@@ -287,11 +246,6 @@ pub fn collect(
     Ok(out)
 }
 
-/// The store an index or store source reads values from.
-///
-/// # Errors
-///
-/// The [`Error`] the binding raises as a DOMException.
 pub fn store_of(db: &Database, txn: &Transaction, source: Source) -> Result<StoreId, Error> {
     match source {
         Source::Store(id) => Ok(id),

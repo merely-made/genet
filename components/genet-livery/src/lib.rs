@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Genet's concrete integration path for the clean-room Livery engine.
-//!
-//! The shared boundary is [`layout_dom_api::LayoutDom`]. Livery owns cascade
-//! values and Buckram owns CSS geometry on this side of the document router.
-//! The retired Stylo / `genet-layout` compatibility cone is not in the build.
-
 #![forbid(unsafe_code)]
 
 pub mod authoring;
@@ -24,7 +12,6 @@ mod invalidation;
 mod layout;
 mod legacy_color;
 mod paint;
-/// Engine phase spans behind a host flag (T2's instrument).
 pub mod phase;
 mod placement;
 mod presentational_hints;
@@ -33,62 +20,20 @@ mod presentational_hints;
 pub mod scripted_instance;
 mod scroll_geometry;
 mod style;
-// K4d6b: Buckram lays out live tables' block axis through the phase order it
-// owns; a table it cannot lay out defers under a named gap.
 pub mod table_block;
 mod table_sizing;
-// K4h: Buckram owns live table inline sizing and dispatch on every route;
-// unresolved sizing input remains a named counter, never a backend route.
 pub mod table_shadow;
-// K4e1: the table wrapper box carries the properties CSS 2.1 section 17.4
-// and CSS Tables 3 section 3.6.1 take off the grid.
 mod table_wrapper;
 mod text;
 mod text_fragment;
 mod transform_context;
 mod translated_geometry;
 
-/// Whether table layout is compiled in. `without-table-layout` turns it off
-/// for a consumer that never lays out a table (the Mere web viewer): `display:
-/// table*` then computes to the block or inline-block box an unknown display
-/// would get (`style::flatten_table_display`), and every table entry point
-/// returns at once, so the linker drops the table pipeline.
 pub(crate) const TABLE_LAYOUT: bool = !cfg!(feature = "without-table-layout");
 
-/// Stack the two per-DOM-level descents guarantee themselves before recursing
-/// one level further: the style cascade
-/// (`style::resolve_subtree_with_containers`) and the box-tree projection
-/// (`layout::build_block`/`build_inline` `build_box`).
-///
-/// Measured 2026-09-03 on Windows MSVC, debug: one `layout()` of nested
-/// `<div>`s wants ~450 KiB of baseline plus **~127 KiB per DOM nesting level**
-/// (`design_docs/archive_docs/2026-12-07/2026-08-09_cambium_desktop_host_g1_receipt.md`, Findings 2026-09-03),
-/// and `resolve_styles` ahead of it has an appetite of the same order. A Rust
-/// MSVC binary's main thread gets a 1 MiB `SizeOfStackReserve`, so a document
-/// nested about eight elements deep used to abort the process — no panic to
-/// catch, no consumer code involved, release builds fine. Growing on demand
-/// here covers every consumer without link flags or a thread swap.
-///
-/// **Red zone, 256 KiB.** The check happens *before* a level runs, so the zone
-/// must cover that level's own frame plus the frames the growth path itself
-/// pushes. At the measured debug rate that is two levels of headroom. A tighter
-/// zone — 32 KiB, the figure in `stacker`'s own doc example — is sized for
-/// recursions whose frames are hundreds of bytes, not the ~127 KiB ones here,
-/// and a single level could cross the limit between two checks.
-///
-/// **Growth, 2 MiB.** About sixteen further levels at the debug rate, so a deep
-/// document pays a handful of segment allocations rather than one per level,
-/// while a wide-but-shallow tree never allocates one at all. Sized for the
-/// worst case measured (debug); release frames are far smaller.
-///
-/// `#[inline(always)]` because `stacker::maybe_grow`'s fast path is a
-/// stack-pointer compare and must not cost a call frame on a pass that runs for
-/// every element in every document.
 #[inline(always)]
 pub(crate) fn with_recursion_stack<R>(descend: impl FnOnce() -> R) -> R {
-    /// See [`with_recursion_stack`].
     const RED_ZONE: usize = 256 * 1024;
-    /// See [`with_recursion_stack`].
     const GROWTH: usize = 2 * 1024 * 1024;
     stacker::maybe_grow(RED_ZONE, GROWTH, descend)
 }
@@ -154,10 +99,6 @@ pub use text_fragment::{
 };
 pub use translated_geometry::{TranslatedGeometry, walk_translated_geometry};
 
-/// Clean-room UA defaults for the bounded Cambium structural lane.
-///
-/// This deliberately follows the lane contract rather than importing the
-/// retired Stylo route's larger UA sheet.
 pub const CAMBIUM_UA_DEFAULTS: &str = r#"
 html, body, main, section, article, header, footer, nav, aside,
 div, blockquote, h1, h2, h3, h4, h5, h6, p, ul, ol, pre {
@@ -225,30 +166,15 @@ button, input, select, textarea {
     display: inline-block;
 }
 
-/* HTML's rendering section, "Form controls": a hidden input never
-   participates in layout. */
 input[type=hidden i] {
     display: none;
 }
 
-/* "Form controls": checkbox and radio boxes are a fixed small square. This
-   is a real UA default (unlike the natural sizes below, it is not derived
-   from any attribute or from a natural-content measurement), so it is
-   ordinary CSS rather than a layout-only natural size. */
 input[type=checkbox i], input[type=radio i] {
     width: 13px;
     height: 13px;
 }
 
-/* "Form controls": a button-like control's padding around its label, sized
-   by the border box as Chromium's html.css and Firefox's forms.css both do,
-   so a declared width or height includes the padding. This
-   is a real box-model default; the label's own shrink-to-fit size and the
-   non-zero floor for an empty label are natural sizes, handed to Taffy
-   directly by `apply_form_control_intrinsic_style`
-   (`components/genet-livery/src/layout.rs`) rather than expressed as CSS, so
-   they stay invisible to `getComputedStyle` exactly as `size`/`cols`/`rows`
-   must (see that function's own doc comment). */
 button, input[type=button i], input[type=submit i], input[type=reset i] {
     padding: 1px 6px;
     box-sizing: border-box;
@@ -273,16 +199,10 @@ head, title, meta, link, style, script, template {
     display: none;
 }
 
-/* HTML's rendering section, "Hidden elements": a hidden element generates no
-   box. `until-found` asks for `content-visibility: hidden` instead, which
-   Livery does not carry, so it keeps its box. */
 [hidden]:not([hidden=until-found i]):not(embed) {
     display: none;
 }
 
-/* HTML's rendering section: a slot is a transparent box in the flat tree. Its
-   flat children are its assigned nodes, or its own children as fallback; the
-   slot element itself never generates a box of its own. */
 slot {
     display: contents;
 }

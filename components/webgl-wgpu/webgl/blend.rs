@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::{Profile, WebGlContext, WebGlError, extensions};
 use webgl_api::{BlendCommand, Reply};
 use wgpu::{BlendFactor as NativeFactor, BlendOperation, TextureFormat};
@@ -127,8 +124,6 @@ impl BlendState {
         alpha: [u32; 2],
         profile: Profile,
     ) -> Result<(), WebGlError> {
-        // GLES2 admits SRC_ALPHA_SATURATE only as a source factor; GLES3
-        // admits it in all positions, with the alpha factor equal to one.
         let destination_saturate = profile == Profile::WebGl2;
         let [src_rgb, dst_rgb] = [
             Factor::parse(rgb[0], true)?,
@@ -171,8 +166,6 @@ impl BlendState {
             if !floating {
                 color = color.map(clamp_color);
             }
-            // RGB may use either the constant RGB channels or the constant
-            // alpha scalar. Its two factors cannot require both simultaneously.
             if self.rgb.into_iter().any(Factor::constant_alpha) {
                 color = [color[3]; 4];
             }
@@ -195,8 +188,6 @@ fn component(equation: Equation, [src, dst]: [Factor; 2], alpha: bool) -> wgpu::
         Equation::Min => BlendOperation::Min,
         Equation::Max => BlendOperation::Max,
     };
-    // Native MIN/MAX must use ONE for both factors. GL keeps the factors
-    // (and queries still expose them) for a later return to arithmetic.
     let (src_factor, dst_factor) = match equation {
         Equation::Min | Equation::Max => (NativeFactor::One, NativeFactor::One),
         _ => (src.native(alpha), dst.native(alpha)),

@@ -17,7 +17,6 @@ name = "document_session_api"
 path = "src/lib.rs"
 
 [features]
-# Platform spelling and text lowering, independent of the OS adapter.
 accesskit = ["dep:accesskit", "dep:unicode-segmentation"]
 
 [dependencies]

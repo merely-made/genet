@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::frame::normalize_damage_roots;
 use super::*;
 use genet_scripted_dom::{NodeId, ScriptedDom};
@@ -18,8 +15,6 @@ fn by_id(dom: &ScriptedDom, id: &str) -> NodeId {
     find_id(dom, dom.document(), id).expect("fixture node")
 }
 
-/// A nested chain of formatting contexts (outer > inner > leaf), sibling
-/// contexts, and plain blocks that fall back to their nearest context.
 fn fixture() -> LiveryDocument<ScriptedDom> {
     let mut dom = ScriptedDom::from_serialized_document(
         "<html><body><div id=stage>\
@@ -37,8 +32,6 @@ fn fixture() -> LiveryDocument<ScriptedDom> {
     document
 }
 
-/// The pre-batch algorithm: insert one candidate at a time, scanning every
-/// kept root. Kept as the reference the linear pass must reproduce.
 fn insert_one_at_a_time(dom: &ScriptedDom, roots: &mut Vec<NodeId>, candidate: NodeId) {
     let is_ancestor = |ancestor: NodeId, node: NodeId| {
         std::iter::successors(Some(node), |id| dom.parent(*id)).any(|id| id == ancestor)
@@ -82,7 +75,6 @@ fn normalized_roots_match_one_at_a_time_insertion_in_every_order() {
     let nodes: Vec<_> = names.iter().map(|name| by_id(dom, name)).collect();
     let mut checked = 0;
     for order in permutations(&nodes) {
-        // Repeats and the document root exercise dedup and total absorption.
         for extra in [None, Some(order[0]), Some(dom.document())] {
             let candidates: Vec<_> = order.iter().copied().chain(extra).collect();
             let mut actual = candidates.clone();
@@ -101,8 +93,6 @@ fn batch_damage_keeps_ancestor_and_drops_descendant_roots() {
     let inner = by_id(document.dom(), "inner");
     let s2 = by_id(document.dom(), "s2");
     let s2kid = by_id(document.dom(), "s2kid");
-    // The descendant is touched first, its formatting-context ancestor later,
-    // then a sibling and the sibling's plain child, which share one context.
     document.mutate_dom(|dom| {
         dom.set_attribute(leaf, attr("style"), "left: 1px");
         dom.set_attribute(inner, attr("style"), "left: 2px");
@@ -137,9 +127,6 @@ fn pending_batches_merge_and_removal_damages_the_former_parent() {
         vec![leaf, s1, s3]
     );
 
-    // No frame between the batches. Removing s1 damages its former parent,
-    // the stage, which absorbs the rest. A detached node still counts as live
-    // to the DOM, so its carried-over root stays, as it did before.
     let stage = by_id(document.dom(), "stage");
     document.mutate_dom(|dom| {
         dom.remove_child(s1);
@@ -152,8 +139,6 @@ fn pending_batches_merge_and_removal_damages_the_former_parent() {
     );
 }
 
-/// One container with `count` absolutely positioned children whose inline
-/// style all change in a single batch: N distinct formatting roots.
 fn sibling_batch_millis(count: usize) -> u128 {
     let mut html = String::from("<html><body><div id=stage>");
     for index in 0..count {
@@ -188,9 +173,6 @@ fn sibling_batch_millis(count: usize) -> u128 {
     elapsed
 }
 
-/// Run with `--ignored --nocapture`; prints `mutate_dom` time per size. The
-/// 50k case spends minutes building its document, so it needs
-/// `GENET_PROBE_50K=1`.
 #[test]
 #[ignore = "scaling probe"]
 fn sibling_style_batch_scaling_probe() {

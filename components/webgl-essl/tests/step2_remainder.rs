@@ -1,17 +1,5 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 2 remainder: function definitions with non-empty parameter
-//! lists (the code path exists, this checks it actually works),
-//! ternary `?:` expressions, and struct declarations. Each test is
-//! isolated on one new construct so a regression points at the right
-//! grammar rule.
-
 use webgl_essl::ast::*;
 use webgl_essl::parse_source;
-
-// ---------- function definitions with parameters -----------------------
 
 #[test]
 fn function_def_with_three_params() {
@@ -33,7 +21,6 @@ vec4 lerp(vec4 a, vec4 b, float t) {
     assert_eq!(func.params[1].name, "b");
     assert_eq!(func.params[2].ty.kind, TypeKind::Float);
     assert_eq!(func.params[2].name, "t");
-    // Body should hold one return statement.
     assert_eq!(func.body.stmts.len(), 1);
     assert!(matches!(
         func.body.stmts[0],
@@ -71,8 +58,6 @@ void main() { gl_FragColor = vec4(square(0.5)); }
         _ => panic!("expected main fn"),
     }
 }
-
-// ---------- ternary `?:` -----------------------------------------------
 
 #[test]
 fn ternary_in_assign_rhs() {
@@ -120,7 +105,6 @@ void main() {
         Stmt::Decl(d) => d.init.as_ref().expect("init present"),
         other => panic!("expected decl, got {other:?}"),
     };
-    // Should parse as `true ? 1.0 : (false ? 2.0 : 3.0)` (right-assoc).
     let outer_else = match init {
         Expr::Ternary { else_, .. } => else_.as_ref(),
         other => panic!("expected outer ternary, got {other:?}"),
@@ -147,7 +131,6 @@ void main() {
         Stmt::Decl(d) => d.init.as_ref().expect("init"),
         _ => panic!("expected decl"),
     };
-    // Should parse as `(true || false) ? 1.0 : 0.0` — log-or binds tighter.
     match init {
         Expr::Ternary { cond, .. } => match cond.as_ref() {
             Expr::Binary {
@@ -158,8 +141,6 @@ void main() {
         other => panic!("expected ternary, got {other:?}"),
     }
 }
-
-// ---------- struct declarations ----------------------------------------
 
 #[test]
 fn struct_decl_with_three_typed_fields() {

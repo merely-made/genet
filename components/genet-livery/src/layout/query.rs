@@ -1,17 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The query plane of a finished layout: fragment and rect lookup, caret,
-//! selection and text-range geometry, the table paint queries paint reads,
-//! and the identifier reconciliation and positioned-subtree replacement the
-//! retained document performs between passes.
-
 use super::*;
 
-/// A planned translation of one positioned fragment subtree.
 #[derive(Clone, Copy)]
 pub(in crate::layout) struct Reposition<Id> {
     node: Id,
@@ -44,12 +32,6 @@ where
         }
     }
 
-    /// Text inside an atomic inline box is formatted with the box's own
-    /// subtree, apart from the line that holds the box, so it never reached
-    /// the retained frame: paint shaped it into a frame it then dropped, and
-    /// caret, hit and selection queries found nothing there. Prepare it here,
-    /// with every box at its final position, as paint would; paint then finds
-    /// it prepared and shapes nothing twice.
     pub(in crate::layout) fn prepare_atomic_inline_text<D>(
         &mut self,
         dom: &D,
@@ -61,7 +43,6 @@ where
         self.prepare_atomic_inline_subtree_text(dom, styles, text, dom.document());
     }
 
-    /// Prepare only the formatting subtree being replaced in a retained frame.
     pub(in crate::layout) fn prepare_atomic_inline_subtree_text<D>(
         &mut self,
         dom: &D,
@@ -78,10 +59,6 @@ where
         atomic_inline_elements(dom, styles, root, false, &mut elements);
         for element in elements {
             if let Some(style) = styles.get(element) {
-                // An element's inline boxes are its boxes in the lines that
-                // hold it. Formatting its own content records those lines
-                // under it too, and an inline-block paints its background and
-                // border once per box, so keep what it had.
                 let own = frame.inline_boxes(element);
                 text.prepare_inline_children(&mut frame, dom, styles, self, element, style);
                 frame.restore_inline_boxes(element, own);
@@ -105,8 +82,6 @@ where
             .any(|(_, css_box)| css_box.positioning == PositioningScheme::Sticky)
     }
 
-    /// The principal border box and style of an out-of-flow generated pseudo.
-    /// Inline text with the same origin is not a separate stacking candidate.
     pub(crate) fn positioned_pseudo<'a>(
         &'a self,
         styles: &'a StylePlane<Id>,
@@ -135,8 +110,6 @@ where
         self.buckram.fragments()
     }
 
-    /// Retain stable Buckram identities across a freshly recomputed layout.
-    /// Geometry, text shaping, and paint inputs remain from the new pass.
     pub(crate) fn reconcile_identifiers(&mut self, previous: &Self) {
         let identities = self.buckram.reconcile_identifiers(&previous.buckram);
         self.table_paint.remap_box_ids(&identities);
@@ -144,9 +117,6 @@ where
             .remap_box_ids(|box_id| identities.box_id(box_id));
     }
 
-    /// Every DOM source attached to the selected generated-box subtree. The
-    /// retained text frame needs this old set as well as the final DOM set so
-    /// a removed text node cannot retain a prepared run or selection cluster.
     pub(crate) fn paint_revision(&self) -> u64 {
         self.borrowed_revision
     }
@@ -171,14 +141,6 @@ where
         nodes
     }
 
-    /// Publish one freshly formatted, reconciled flex or grid root into this
-    /// retained layout. Its root box must retain identity, but descendants
-    /// may gain or retire boxes; the fresh box tree replaces node ownership
-    /// only after the fragment splice has accepted that compatible root.
-    ///
-    /// The fragment splice preserves the selected root identity but gives its
-    /// descendants fresh identities. Fresh text and table planes accompany it
-    /// as one publication unit, so paint cannot read a stale side model.
     pub(crate) fn replace_reconciled_formatting_subtree_from(
         &mut self,
         fresh: &Self,
@@ -237,10 +199,6 @@ where
         true
     }
 
-    /// Publish a local formatting result. Unlike the complete publication
-    /// route, `fresh` contains one selected subtree only, so table planes
-    /// outside that subtree stay authoritative while its text frame replaces
-    /// only the selected DOM sources.
     pub(crate) fn replace_reconciled_local_formatting_subtree_from(
         &mut self,
         fresh: &mut Self,
@@ -354,9 +312,6 @@ where
         true
     }
 
-    /// Publish a disjoint K5h damage set as one retained-layout update. A
-    /// failed root leaves `self` untouched, so callers can safely fall back
-    /// to the complete fresh result without exposing a partial publication.
     pub(crate) fn replace_reconciled_formatting_subtrees_from(
         &mut self,
         fresh: &Self,
@@ -375,9 +330,6 @@ where
         true
     }
 
-    /// Apply retained scroll-dependent sticky constraints to an owned copy of
-    /// the normal-flow layout. All placements are scanned before mutation, so
-    /// scrollport lookup can borrow this same pre-translation geometry.
     pub(crate) fn apply_sticky_positioning(
         &mut self,
         styles: &StylePlane<Id>,
@@ -415,11 +367,6 @@ where
                             .is_none_or(|parent| parent.box_id() != box_id)
                     })?;
                 let current = self.buckram.fragments().get(root)?.physical_rect();
-                // A table-internal box's generated parent can be a row or
-                // row group that is only as tall as that part. It would clamp
-                // a sticky translation to zero. Its sticky containing block
-                // is the table wrapper: the nearest block-level table
-                // ancestor that owns the table's full scrollable extent.
                 let table_wrapper = if css_box.display.internal_table.is_some_and(|role| {
                     role != InternalTableRole::Wrapper && supports_retained_sticky_table_part(role)
                 }) {
@@ -514,10 +461,6 @@ where
         self.buckram.fragments_mut().flush_overflow();
     }
 
-    /// Reposition one retained absolute or fixed fragment subtree when its
-    /// computed insets are the only style change and Buckram proves its used
-    /// border-box size is unchanged. General dirty-root formatting still
-    /// rebuilds; this bounded K5h route owns only the final K5d translation.
     pub(crate) fn reposition_stable_positioned_subtree<D>(
         &mut self,
         dom: &D,
@@ -549,9 +492,6 @@ where
         moved
     }
 
-    /// The proof behind [`Self::reposition_stable_positioned_subtree`], with
-    /// no change made: `None` when it fails, `Some(None)` when the subtree is
-    /// already in place, otherwise the translation to apply.
     pub(in crate::layout) fn plan_reposition<D>(
         &self,
         dom: &D,
@@ -579,8 +519,6 @@ where
         {
             return None;
         }
-        // A fixed box below would move with the subtree though its containing
-        // block stays put, so the ordinary layout places it.
         if box_subtree_has_fixed(self.buckram.boxes(), placement.box_id) {
             return None;
         }
@@ -596,8 +534,6 @@ where
         }))
     }
 
-    /// Move a planned subtree and its text. Aggregate overflow is left stale
-    /// for the caller's single `flush_overflow`.
     pub(in crate::layout) fn apply_reposition<D>(&mut self, dom: &D, plan: &Reposition<Id>)
     where
         D: LayoutDom<NodeId = Id>,
@@ -610,10 +546,6 @@ where
         }
     }
 
-    /// Resize and reposition one retained absolute or fixed leaf after its
-    /// declared width or height changed. The leaf-only precondition prevents
-    /// a stale child containing block: any subtree with descendants continues
-    /// through the ordinary full-layout path.
     pub(crate) fn resize_positioned_leaf<D>(
         &mut self,
         dom: &D,
@@ -684,8 +616,6 @@ where
         D: LayoutDom<NodeId = Id>,
         D::NodeId: Copy + Eq + Hash,
     {
-        // The node's own boxes, not every box: the same placements the
-        // document-wide walk would return for it.
         let mut placements = self
             .buckram
             .boxes()
@@ -726,9 +656,6 @@ where
         self.buckram.fragments_for_node(node)
     }
 
-    /// The outer box used by placement, including all of its column
-    /// continuations. Anonymous wrappers and pseudo boxes can share a DOM
-    /// owner, but they are not additional pieces of the same box.
     pub fn outer_box_fragments(&self, node: Id) -> impl Iterator<Item = &TreeFragment> {
         let mut parts = self.fragments_for_node(node);
         let first = parts.next();
@@ -744,28 +671,18 @@ where
         self.buckram.get(node)
     }
 
-    /// Union of formatting-line bounds directly owned by this node's inline
-    /// contexts, in physical layout coordinates (the same space as fragments).
-    /// Includes forced-break lines, independently of font-content rectangles.
-    /// This is neither glyph/selection geometry nor the complete descendant
-    /// scroll area; callers must still include fragments and respect clipping.
     pub fn inline_scroll_bounds(&self, node: Id) -> Option<Fragment> {
         self.text_frame.as_ref()?.line_bounds(node)
     }
 
-    /// The per-line boxes of an inline element, in physical layout
-    /// coordinates: what an inline box paints as and what its client rects are.
     pub fn inline_box_fragments(&self, node: Id) -> Option<&[Fragment]> {
         self.text_frame.as_ref()?.inline_fragments(node)
     }
 
-    /// Compatibility name for callers that only need a node's outermost
-    /// retained fragment.
     pub fn rect_of(&self, node: Id) -> Option<&TreeFragment> {
         self.get(node)
     }
 
-    /// A retained caret rectangle in document coordinates.
     pub fn caret_rect(&self, node: Id, byte: usize) -> Option<crate::TextRect> {
         self.text_frame()?
             .caret_rect(node, byte, |_, fragment| crate::TextRect {
@@ -776,7 +693,6 @@ where
             })
     }
 
-    /// The shaped source position nearest a document point.
     pub fn text_position_at_point(&self, x: f32, y: f32) -> Option<(Id, usize)> {
         self.text_frame()?
             .text_position_at_point(x, y, |_, fragment| crate::TextRect {
@@ -787,7 +703,6 @@ where
             })
     }
 
-    /// Retained geometry and text for a directed source range.
     pub fn text_selection(&self, range: crate::TextRange<Id>) -> Option<crate::TextSelection<Id>> {
         self.text_frame()?
             .text_selection(range, |_, fragment| crate::TextRect {
@@ -798,15 +713,10 @@ where
             })
     }
 
-    /// Resolve the first shaped occurrence of `text` to its source range.
-    ///
-    /// Retained hosts use this to turn find results into ordinary pointer
-    /// selection gestures without reaching into Livery's text-frame storage.
     pub fn text_range_for_text(&self, text: &str) -> Option<crate::TextRange<Id>> {
         self.text_frame()?.find_text_range(text)
     }
 
-    /// Resolve a parsed URL Text Directive against retained logical text.
     pub fn text_range_for_text_directive(
         &self,
         directive: &crate::TextDirective,
@@ -814,10 +724,6 @@ where
         self.text_frame()?.find_text_directive_range(directive)
     }
 
-    /// The node's principal box's fragment: a table element's grid box, which
-    /// owns background, borders, and used `width`/`height` under CSS 2.1
-    /// section 17.4. Rectangle queries and paint-effect anchors use
-    /// [`Self::get`], whose first box is the outermost - the wrapper.
     pub fn principal_fragment(&self, node: Id) -> Option<&TreeFragment> {
         self.buckram.principal_fragment(node)
     }
@@ -834,9 +740,6 @@ where
         self.block_algorithms
     }
 
-    /// K4f's retained table paint model. Structural table boxes are emitted by
-    /// Buckram, but their background phase cannot be reconstructed from DOM
-    /// traversal once row and column boxes have been flattened away.
     pub(crate) fn table_paint_for_node(&self, node: Id) -> Option<&TablePaintModel> {
         self.buckram
             .boxes()
@@ -845,8 +748,6 @@ where
             .find_map(|box_id| self.table_paint.table(*box_id))
     }
 
-    /// Whether a node's own decoration is painted by the separated-table
-    /// phase, rather than the ordinary DOM walk.
     pub(crate) fn table_paint_manages_node(&self, node: Id) -> bool {
         self.buckram
             .boxes()
@@ -856,16 +757,11 @@ where
             .any(|box_id| self.table_paint.manages(box_id))
     }
 
-    /// A collapsed table's grid and cells retain their normal background
-    /// phase, but its generic border command must yield to K4g5's one-winner
-    /// segment model.
     pub(crate) fn table_paint_uses_collapsed_borders(&self, node: Id) -> bool {
         self.table_paint_for_node(node)
             .is_some_and(TablePaintModel::is_collapsed)
     }
 
-    /// Whether the node's descendants must clip at the accepted edge of a
-    /// cell spanning a collapsed track.
     pub(crate) fn table_cell_requires_clip(&self, node: Id) -> bool {
         self.buckram
             .boxes()
@@ -875,8 +771,6 @@ where
             .any(|box_id| self.table_paint.clips_cell(box_id))
     }
 
-    /// K4c5a's shadow comparison of Buckram's fixed sizing against the live
-    /// path. K4c5b may only make Buckram authoritative once this is silent.
     pub fn table_shadow_ledger(&self) -> &TableShadowLedger {
         &self.table_shadow
     }
@@ -886,9 +780,6 @@ where
     }
 }
 
-/// Every element inside an atomic inline box, the box itself included, in
-/// document order: the elements whose inline content the atom's own subtree
-/// formatted.
 fn atomic_inline_elements<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,

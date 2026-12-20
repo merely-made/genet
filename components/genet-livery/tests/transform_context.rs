@@ -1,20 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Positioned descendants use the same transform context in retained layout
-//! and paint. A non-`none` individual property establishes that context even
-//! when its matrix is the identity.
-
 use genet_livery::{Device, LiveryDocument, LiveryPaintList, StyleSet};
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind, QualName};
 use paint_list_api::{ClipKind, ColorF, LayoutTransform, PaintCmd, PaintList};
 
-// Positioned span children opt into block display so their CSS backgrounds
-// produce DrawRect commands. The applicability subject remains the parent.
 const CSS: &str = "html, body { margin: 0; padding: 0; } \
     #stage { padding-left: 100px; padding-top: 80px; } \
     #anchor { width: 120px; height: 90px; transform-origin: 0 0; } \
@@ -61,9 +49,6 @@ fn close(actual: (f32, f32), expected: (f32, f32), label: &str) {
     );
 }
 
-/// Read the top-left of a colored box from the actual paint stream, applying
-/// each enclosing transform. Its untransformed bounds alone cannot show where
-/// the renderer will place a transformed descendant.
 fn painted_origin(list: &LiveryPaintList, color: ColorF) -> (f32, f32) {
     let mut transform = LayoutTransform::identity();
     let mut stack = Vec::new();
@@ -141,9 +126,6 @@ fn assert_descendants(
 
 #[test]
 fn individual_properties_capture_absolute_and_fixed_descendants_in_layout_and_paint() {
-    // The zero/one values deliberately have identity matrices. The CSS value
-    // is nevertheless non-`none`, so both descendants use #anchor as their
-    // containing block. The non-identity values also check painted placement.
     let cases = [
         ("translate: 0px 0px", (110.0, 95.0), (120.0, 105.0)),
         ("rotate: 0deg", (110.0, 95.0), (120.0, 105.0)),
@@ -200,8 +182,6 @@ fn entering_and_leaving_each_individual_transform_repositions_retained_descendan
 
 #[test]
 fn inline_item_through_display_contents_captures_descendants_in_flex_and_grid() {
-    // The span's computed display remains inline. Its effective flex/grid
-    // parent blockifies its generated box through the contents wrapper.
     for display in ["flex", "grid"] {
         let html = "<html><body><div id=stage><div id=contents>\
                     <span id=anchor><span id=absolute></span><span id=fixed></span></span>\
@@ -301,8 +281,6 @@ fn perspective_and_preserve_3d_capture_positioned_descendants_without_an_own_mat
 
 #[test]
 fn non_replaced_inline_transform_values_do_not_capture_positioned_descendants() {
-    // CSS transforms do not apply to a non-replaced inline. Explicit insets
-    // keep both children independent of the inline's line fragment geometry.
     for style in [
         "translate: 20px 30px",
         "rotate: 90deg",
@@ -345,8 +323,6 @@ fn non_replaced_inline_transform_values_do_not_capture_positioned_descendants() 
 
 #[test]
 fn non_replaced_inline_perspective_and_preserve_3d_do_not_change_child_matrix() {
-    // The positioned span is blockified by box generation, while its parent
-    // remains a non-replaced inline for transform applicability.
     let render = |style: &str| {
         let html = format!(
             "<html><body><div id=stage><span id=anchor style=\"{style}\">host\

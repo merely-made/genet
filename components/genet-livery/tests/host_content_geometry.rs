@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Independent CSS-pixel edge oracles for the custom-leaf host boundary.
-//! These inspect actual paint commands; GPU raster acceptance is host-owned.
-
 use genet_livery::{
     ElementGeometry, InteractionStates, LiveryLayout, LiveryPaintList, StylePlane, StyleSet,
     TextSystem, element_geometry, emit_paint_list_with_text_system_scrolled_with_images,
@@ -124,8 +115,6 @@ fn inside(rect: LayoutRect, point: LayoutPoint) -> bool {
     point.x >= rect.min.x && point.x < rect.max.x && point.y >= rect.min.y && point.y < rect.max.y
 }
 
-/// Evaluate the emitted affine scopes through euclid, separately from Genet's
-/// Matrix2D inverse. The fixtures below supply literal CSS edge coordinates.
 fn painted_content(list: &LiveryPaintList, point: (f32, f32)) -> Option<(f32, f32)> {
     let mut transform = LayoutTransform::identity();
     let mut transforms = Vec::new();
@@ -268,8 +257,6 @@ fn nested_transform_with_noncentral_origins_matches_all_four_content_edges() {
          .leaf { position: absolute; left: 10px; top: 20px; width: 40px; height: 20px; padding: 3px; border: 2px solid black; transform-origin: 0 0; transform: rotate(90deg); }");
     let geometry = fixture.geometry();
     let paint = fixture.paint();
-    // Parent: (x,y) -> (2x-110,2y-55); child rotates about (110,70).
-    // Content origin (115,75) therefore maps to (100,95).
     let world = |local: (f32, f32)| (100.0 - 2.0 * local.1, 95.0 + 2.0 * local.0);
     for local in [
         (0.5, 0.5),
@@ -296,8 +283,6 @@ fn rotated_aabb_corner_does_not_steal_a_pointer() {
         "<custom-leaf class=leaf key=7></custom-leaf>",
         ".leaf { position: absolute; left: 60px; top: 80px; width: 80px; height: 40px; transform: rotate(45deg); }",
     );
-    // AABB is approximately [57.57,142.43] in both axes. (60,60) is outside
-    // the actual rotated rectangle, despite being inside that AABB.
     assert_ne!(fixture.hit((60.0, 60.0)), Some(fixture.node("leaf")));
     assert!(fixture.geometry().map_to_content(60.0, 60.0).is_none());
     assert!(painted_content(&fixture.paint(), (60.0, 60.0)).is_none());
@@ -312,9 +297,6 @@ fn flattened_stacking_leaf_keeps_scroll_between_transformed_clip_ancestors() {
          .leaf { position: absolute; left: 25px; top: 20px; width: 80px; height: 50px; z-index: 1; }");
     fixture.scroll.insert(fixture.node("outer"), (4.0, 3.0));
     fixture.scroll.insert(fixture.node("inner"), (8.0, 6.0));
-    // Leaf origin: (55,55)-(4,3)-(8,6), then outer scale about (20,30).
-    // Inner clip: [30,100]x[35,95] minus outer scroll, then outer scale.
-    // Visible image: [66,172)x[62,154), with source origin (66,62).
     let geometry = fixture.geometry();
     let paint = fixture.paint();
     for point in [(66.5, 62.5), (171.5, 62.5), (66.5, 153.5), (171.5, 153.5)] {

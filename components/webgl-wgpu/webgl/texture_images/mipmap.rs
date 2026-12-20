@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl WebGlContext {
@@ -20,8 +17,6 @@ impl WebGlContext {
             base = base.min(immutable - 1);
             max = max.max(base).min(immutable - 1);
         }
-        // Each cube face owns a separate mutable image. In contrast, a
-        // layered texture owns one allocation per level, including all slices.
         let (sources, size) = if layered {
             let image = self.volume_at_level(id, kind, base as i32)?;
             let view = ImageView {
@@ -166,8 +161,6 @@ impl<'a> MipReduction<'a> {
         extent: [u32; 3],
     ) -> Result<(), WebGlError> {
         let volume = previous.texture.dimension() == wgpu::TextureDimension::D3;
-        // Array layers are independent 2D images. A volume instead
-        // filters continuously in z, including when x and y are 1.
         let [width, height, depth] = extent;
         let layers = if volume { 1 } else { depth };
         for layer in 0..layers {

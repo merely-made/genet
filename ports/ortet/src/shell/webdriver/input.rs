@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 use super::*;
 use ::webdriver::command::ActionsParameters;
 use std::collections::VecDeque;
@@ -36,8 +35,6 @@ impl Driver {
         actions: ActionsParameters,
         reply: Reply,
     ) -> ResultOf<()> {
-        // Webdriver has already validated and deserialized the entire sequence.
-        // Transpose per-device sequences into the standard synchronized ticks.
         let sources = serde_json::to_value(actions.actions)
             .map_err(|e| error(Code::InvalidArgument, e.to_string()))?;
         let sources = sources

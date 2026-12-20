@@ -1,13 +1,8 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{HostState, Runtime};
 
 fn child_animation_frames_share_agent_drive<E: ScriptEngine>() {
     let mut runtime = Runtime::<E>::new().expect("runtime");
-    // The top document's realm, which is not the agent's bootstrap realm.
     let top = runtime.top_realm();
     let realm = runtime
         .create_child_realm(HostState::default())

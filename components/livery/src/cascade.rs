@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! DOM-neutral declaration parsing and cascade ordering.
-
 use crate::css_source::split_top_level;
 use std::{cmp::Ordering, fmt};
 
@@ -23,9 +15,6 @@ use crate::values::{
 };
 use crate::{ComputedValues, PropertyId, PropertyValue, ShorthandId};
 
-/// The host facts needed while one element's color-bearing values become
-/// computed values. The media preference remains a host input; an element's
-/// `color-scheme` selects its own used scheme from it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColorComputeContext {
     preferred_scheme: ColorScheme,
@@ -46,14 +35,10 @@ impl ColorComputeContext {
         self.normal_scheme
     }
 
-    /// The host preference remains distinct from every element's used scheme.
-    /// Consumers use this only to select that element's already-cascaded
-    /// `color-scheme` list.
     pub fn preferred_scheme(self) -> ColorScheme {
         self.preferred_scheme
     }
 
-    /// The host-owned palette that contextual color consumers must use.
     pub fn palette(self) -> SystemPalette {
         self.palette
     }
@@ -65,25 +50,18 @@ impl Default for ColorComputeContext {
     }
 }
 
-/// A declaration whose value contains `var()` and therefore cannot parse
-/// until the element's custom properties are known (harvest H1). A pending
-/// shorthand stores one copy per expanded longhand, the fork's
-/// `WithVariables` shape.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PendingSubstitution {
     pub raw: String,
     pub from_shorthand: Option<ShorthandId>,
 }
 
-/// A parsed longhand value, including the CSS-wide keywords supported by the
-/// first lane.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DeclaredValue {
     Value(PropertyValue),
     Initial,
     Inherit,
     Unset,
-    /// Deferred until `var()` substitution at computed-value time.
     Pending(PendingSubstitution),
 }
 
@@ -98,7 +76,6 @@ impl DeclaredValue {
     }
 }
 
-/// One parsed longhand declaration.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Declaration {
     pub property: PropertyId,
@@ -106,20 +83,14 @@ pub struct Declaration {
     pub important: bool,
 }
 
-/// Why an authored declaration was ignored.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DeclarationErrorKind {
     UnknownProperty,
-    /// The name is in the catalog's imported property space (harvest H0)
-    /// but livery does not implement it yet. Distinguishable from a typo
-    /// so diagnostics can say what was ignored and why.
     KnownUnimplemented,
     InvalidValue,
     MalformedDeclaration,
 }
 
-/// A non-fatal declaration parse diagnostic. CSS drops the declaration and
-/// continues parsing the block.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeclarationError {
     pub name: String,
@@ -127,11 +98,9 @@ pub struct DeclarationError {
     pub kind: DeclarationErrorKind,
 }
 
-/// Parsed declarations plus the declarations CSS error recovery discarded.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeclarationBlock {
     pub declarations: Vec<Declaration>,
-    /// `--name` declarations, case-sensitive, in source order.
     pub custom: Vec<CustomDeclaration>,
     pub errors: Vec<DeclarationError>,
     pub authored: Vec<crate::css_source::AuthoredDeclaration>,
@@ -139,8 +108,6 @@ pub struct DeclarationBlock {
     pub custom_occurrences: Vec<usize>,
 }
 
-/// One authored declaration before property-specific value parsing. The list
-/// preserves source order and custom-property case for CSSOM consumers.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ParsedDeclaration {
     pub name: String,
@@ -195,9 +162,6 @@ fn split_components(input: &str) -> Vec<&str> {
     parts
 }
 
-/// Parse one complete declaration list using the cascade parser's comment,
-/// delimiter, identifier, and priority rules. Invalid syntax is skipped; value
-/// validation remains the selected CSS engine's separate responsibility.
 pub fn parse_cssom_declarations(input: &str) -> Vec<ParsedDeclaration> {
     crate::css_source::parse_declarations_with_ranges(input)
         .into_iter()
@@ -358,10 +322,6 @@ fn expand_box_shorthand(
     true
 }
 
-/// Expand `grid-row`, `grid-column`, and `grid-area` into their placement
-/// longhands (css-grid section 3.4). Livery's `<grid-line>` grammar has no
-/// named lines, so the spec's copy-the-custom-ident rule for omitted values
-/// never applies and every omitted position is `auto`.
 fn expand_grid_placement(
     block: &mut DeclarationBlock,
     shorthand: ShorthandId,
@@ -397,10 +357,6 @@ fn expand_grid_placement(
     }
 }
 
-/// Expand `grid-template` and the template form of `grid`:
-/// `none | <'grid-template-rows'> / <'grid-template-columns'>`. The `grid`
-/// shorthand additionally resets `grid-auto-flow` to its initial. The
-/// auto-flow forms of `grid` are outside the bounded grammar and reject.
 fn expand_grid_template(
     block: &mut DeclarationBlock,
     shorthand: ShorthandId,
@@ -453,8 +409,6 @@ fn expand_grid_template(
     }
 }
 
-/// Expand `place-items`: `<align-items> <justify-items>?`, the second
-/// defaulting to the first.
 fn expand_place_items(block: &mut DeclarationBlock, value: &str, important: bool) {
     use crate::values::Alignment;
     let parts = split_components(value);
@@ -466,7 +420,6 @@ fn expand_place_items(block: &mut DeclarationBlock, value: &str, important: bool
             .zip(justify.parse::<Alignment>().ok()),
         _ => None,
     };
-    // `auto` is a self-alignment value; the items properties reject it.
     let Some((align, justify)) =
         parsed.filter(|(a, j)| *a != Alignment::Auto && *j != Alignment::Auto)
     else {
@@ -633,9 +586,6 @@ fn expand_animation(block: &mut DeclarationBlock, value: &str, important: bool) 
     );
 }
 
-/// Expand the bounded `flex` grammar. The omitted values follow CSS
-/// Flexbox's shorthand defaults: a lone factor uses shrink `1` and basis
-/// `0%`, two factors use `0%` for basis, and a basis-only form uses `1 1`.
 fn expand_flex(block: &mut DeclarationBlock, value: &str, important: bool) {
     let parts = split_components(value);
     let parsed = match parts.as_slice() {
@@ -683,10 +633,6 @@ fn parse_flex_components(parts: &[&str]) -> Option<(FlexFactor, FlexFactor, Flex
         };
     }
 
-    // The basis may appear before, between, or after the factor group. Try
-    // the conventional trailing position first. Three entirely numeric tokens
-    // were handled above so an interior zero cannot rescue an invalid unitless
-    // basis such as `flex: 0 1 4`.
     for basis_index in (0..parts.len()).rev() {
         let Some(basis) = parse_flex_basis(parts[basis_index]) else {
             continue;
@@ -719,9 +665,6 @@ fn flex_zero_basis() -> FlexBasis {
         .expect("the flex shorthand's zero basis is valid")
 }
 
-/// Expand `flex-flow`'s order-independent direction and wrapping keywords.
-/// Each component may occur at most once; omitted components use the
-/// longhands' initial values.
 fn expand_flex_flow(block: &mut DeclarationBlock, value: &str, important: bool) {
     if value.trim().is_empty() {
         block.errors.push(DeclarationError {
@@ -771,9 +714,6 @@ fn expand_flex_flow(block: &mut DeclarationBlock, value: &str, important: bool) 
     }
 }
 
-/// Expand the order-independent `columns` shorthand.  A single component
-/// selects its matching longhand and resets the other to its initial `auto`;
-/// the deliberately ambiguous single `auto` form resets both longhands.
 fn expand_columns(block: &mut DeclarationBlock, value: &str, important: bool) {
     let components = split_components(value);
     if components.is_empty() || components.len() > 2 {
@@ -1269,8 +1209,6 @@ fn expand_css_wide_shorthand(
     }
 }
 
-/// Parse a style-rule declaration block. Invalid declarations are retained as
-/// diagnostics while valid declarations continue through CSS error recovery.
 pub fn parse_declaration_block(input: &str) -> DeclarationBlock {
     let mut block = DeclarationBlock::default();
     for parsed in crate::css_source::parse_declaration_syntax(input) {
@@ -1297,8 +1235,6 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
     let value = parsed.value.as_str();
     let important = parsed.important;
     if name.starts_with("--") {
-        // Custom property names stay case-sensitive; CSS-wide keywords
-        // in the value position keep their usual meaning.
         let declared = match value.trim().to_ascii_lowercase().as_str() {
             "initial" => CustomDeclaredValue::Initial,
             "inherit" => CustomDeclaredValue::Inherit,
@@ -1318,9 +1254,6 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
     if let Some(shorthand) = ShorthandId::from_css_name(name)
         && contains_var(value)
     {
-        // The fork's WithVariables shape: every expanded longhand
-        // carries the raw shorthand value and re-expands after
-        // substitution at computed-value time.
         for longhand in shorthand.metadata().longhands {
             block.declarations.push(Declaration {
                 property: *longhand,
@@ -1392,28 +1325,20 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
     }
 }
 
-/// Stylesheet origin.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Origin {
     UserAgent,
     User,
-    /// HTML presentational hints. These are author-adjacent declarations with
-    /// their own Cascade Level 5 origin: normal author declarations override
-    /// them, while hints still override normal user and UA declarations.
     AuthorPresentationalHint,
     Author,
 }
 
-/// Layer position inside one origin. Layer numbers increase in declaration
-/// order. Unlayered normal declarations outrank layered normal declarations;
-/// important declarations reverse that order.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum CascadeLayer {
     Layer(u32),
     Unlayered,
 }
 
-/// Packed selector specificity. The selectors crate supplies this encoding.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct Specificity(pub u32);
 
@@ -1427,7 +1352,6 @@ pub use explanation::{
     explain_cascade,
 };
 
-/// One declaration whose selector and media condition already matched.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MatchedDeclaration {
     pub declaration: Declaration,
@@ -1435,8 +1359,6 @@ pub struct MatchedDeclaration {
     pub layer: CascadeLayer,
     pub specificity: Specificity,
     pub source_order: u64,
-    /// Base of the stylesheet or inline declaration that supplied this value.
-    /// Kept with the declaration through winner selection and var() reparsing.
     pub source_url: Option<String>,
     pub occurrence: Option<DeclarationOccurrence>,
 }
@@ -1472,9 +1394,6 @@ impl Priority {
             (false, Origin::User) => 1,
             (false, Origin::AuthorPresentationalHint) => 2,
             (false, Origin::Author) => 3,
-            // Presentational hints are injected by the host contract without
-            // `!important`; keep this rank defensive if an invalid caller
-            // constructs one directly.
             (true, Origin::AuthorPresentationalHint) => 3,
             (true, Origin::Author) => 4,
             (true, Origin::User) => 5,
@@ -1518,7 +1437,6 @@ impl PartialOrd for Priority {
     }
 }
 
-/// One matched `--name` declaration with its cascade coordinates.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MatchedCustomDeclaration {
     pub declaration: CustomDeclaration,
@@ -1528,9 +1446,6 @@ pub struct MatchedCustomDeclaration {
     pub source_order: u64,
 }
 
-/// Resolve a set of already-matched declarations into one concrete style.
-/// Declarations that used `var()` resolve against an empty custom map here;
-/// use [`cascade_with_custom`] to thread real custom properties.
 pub fn cascade(
     parent: Option<&ComputedValues>,
     declarations: impl IntoIterator<Item = MatchedDeclaration>,
@@ -1538,7 +1453,6 @@ pub fn cascade(
     cascade_with_custom(parent, None, declarations, std::iter::empty()).0
 }
 
-/// Cascade one element using an explicit host preference and system palette.
 pub fn cascade_with_color_context(
     parent: Option<&ComputedValues>,
     declarations: impl IntoIterator<Item = MatchedDeclaration>,
@@ -1554,13 +1468,6 @@ pub fn cascade_with_color_context(
     .0
 }
 
-/// Resolve matched longhand and custom declarations into one concrete
-/// style plus the element's computed custom-property map. The map starts
-/// from the parent's (custom properties inherit wholesale), applies this
-/// element's winners with the same priority rules as longhands, and then
-/// substitutes every pending `var()` declaration; a substitution or
-/// reparse failure is invalid at computed-value time and behaves as
-/// `unset`, per css-variables-1.
 pub fn cascade_with_custom(
     parent: Option<&ComputedValues>,
     parent_custom: Option<&CustomProperties>,
@@ -1576,8 +1483,6 @@ pub fn cascade_with_custom(
     )
 }
 
-/// Cascade one element with the host color facts needed at computed-value
-/// time. Callers that recurse must pass their already-computed parent style.
 pub fn cascade_with_custom_context(
     parent: Option<&ComputedValues>,
     parent_custom: Option<&CustomProperties>,
@@ -1595,10 +1500,6 @@ pub fn cascade_with_custom_context(
     )
 }
 
-/// Resolve a winning image URL after custom-property substitution. The
-/// callback receives the winning declaration's source URL, so an embedding
-/// style engine can apply that rule's stylesheet base without changing CSSOM
-/// authored values or resolving a losing declaration's URL.
 pub fn cascade_with_custom_context_and_image_resolver(
     parent: Option<&ComputedValues>,
     parent_custom: Option<&CustomProperties>,
@@ -1618,14 +1519,6 @@ pub fn cascade_with_custom_context_and_image_resolver(
     (computed, custom)
 }
 
-/// As [`cascade_with_custom_context_and_image_resolver`], also reporting
-/// whether a winning `inherit`, after `var()` substitution, copied a
-/// non-inherited property from `parent`. Only such a winner reads the parent
-/// beyond what [`ComputedValues::for_child`] carries.
-///
-/// # Panics
-///
-/// Panics if the generated property tables disagree on a value type.
 pub fn cascade_reporting_explicit_inheritance(
     parent: Option<&ComputedValues>,
     parent_custom: Option<&CustomProperties>,
@@ -1740,8 +1633,6 @@ fn resolve_computed_colors(
         .unwrap_or(initial_foreground);
     let used = UsedColorContext::with_palette(inherited_foreground, color_context.palette, scheme);
 
-    // `color` is special: its `currentcolor` resolves against the inherited
-    // foreground before this new foreground becomes available to descendants.
     result.color = ComputedColor::Absolute(result.color.resolve_used(used));
 
     for &property in PropertyId::ALL {
@@ -1775,8 +1666,6 @@ fn resolve_property_system_colors(
     }
 }
 
-/// Substitute and parse one pending declaration. Any failure is invalid at
-/// computed-value time, which css-variables-1 defines as `unset`.
 fn resolve_pending(
     pending: &PendingSubstitution,
     property: PropertyId,

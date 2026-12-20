@@ -1,12 +1,5 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Native handoff and mutation of Attr identities.
-
 use super::*;
 
-/// Enumerate names as DOMStrings without sending them through a scalar JSON reader.
 pub(crate) struct AttributeRecords<const COUNT_ONLY: bool>;
 impl<E: ScriptEngine, const COUNT_ONLY: bool> NativeFn<E> for AttributeRecords<COUNT_ONLY> {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -31,7 +24,6 @@ impl<E: ScriptEngine, const COUNT_ONLY: bool> NativeFn<E> for AttributeRecords<C
     }
 }
 
-/// Resolve an attribute's identity, allocating it on the first explicit lookup.
 pub(crate) struct AttributeNode;
 impl<E: ScriptEngine> NativeFn<E> for AttributeNode {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {

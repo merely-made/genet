@@ -1,4 +1,3 @@
-//! Checked multicast destination/interface through the maintained pktinfo wrapper.
 use super::*;
 use socket_pktinfo::PktInfoUdpSocket;
 

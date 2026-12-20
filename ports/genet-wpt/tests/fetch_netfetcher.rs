@@ -1,25 +1,9 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-//! End-to-end proof of the `fetch()` -> netfetcher binding, against an offline
-//! mock server: JS `fetch(url)` -> the runtime's FetchHandler seam -> netfetcher
-//! -> real HTTP (mockito) -> a resolved `Response`. Gated on the `netfetch`
-//! feature so the heavy async net stack only compiles when asked:
-//!   cargo test -p genet-wpt --features netfetch --test fetch_netfetcher
-//!
-//! This is the load-bearing foundation; running the WPT `fetch/` corpus on top
-//! additionally needs the WPT Python server + the `.any.js` wrapping (see
-//! docs/2026-06-02_wpt_dom_sweep_and_binding_globals.md's sibling fetch notes).
 #![cfg(feature = "netfetch")]
 
 use script_engine_api::ScriptEngine;
 use script_engine_boa::BoaEngine;
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, Runtime};
 
-/// The host fetch seam, backed by netfetcher. Bridges the runtime's *sync*
-/// FetchHandler to netfetcher's async engine by `block_on`-ing on a private
-/// current-thread runtime (the reference-host shape; Mere's FetcherPool would
-/// own one runtime off the UI thread).
 struct NetFetchHandler {
     rt: tokio::runtime::Runtime,
 }
@@ -116,7 +100,6 @@ fn js_fetch_through_netfetcher_against_mock_server() {
     let mut rt = Runtime::<BoaEngine>::new().unwrap();
     rt.set_fetch_handler(Box::new(NetFetchHandler::new()));
 
-    // GET: status, a response header, and the body all flow back to JS.
     rt.eval(&format!(
         r#"
         var G = {{}};
@@ -132,7 +115,6 @@ fn js_fetch_through_netfetcher_against_mock_server() {
     assert_eq!(read(&mut rt, "G.ct"), "text/plain");
     assert_eq!(read(&mut rt, "G.body"), "hello from netfetcher");
 
-    // POST with a body: method + body reach netfetcher; the 201 comes back.
     rt.eval(&format!(
         r#"
         var P = {{}};
@@ -146,7 +128,6 @@ fn js_fetch_through_netfetcher_against_mock_server() {
     assert_eq!(read(&mut rt, "String(P.status)"), "201");
     assert_eq!(read(&mut rt, "P.body"), "created");
 
-    // A connection failure surfaces as a rejected promise (network error).
     rt.eval(
         r#"
         var E = { rejected: false };

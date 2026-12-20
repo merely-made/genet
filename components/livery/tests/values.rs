@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::fmt::Debug;
 
 use livery::cascade::{DeclarationErrorKind, parse_declaration_block};
@@ -474,10 +468,6 @@ fn color_values_round_trip() {
     ] {
         assert_round_trip::<Color>(value);
     }
-    // A hex alpha is not exactly representable in the serialized decimal
-    // (0x80 is 0.50196..., printed "0.502"), so it round-trips to a stable
-    // serialization rather than to the identical float. Same trade every
-    // engine makes; tests/color.rs holds the stability half.
     let once = "#33669980".parse::<Color>().unwrap().to_css_string();
     assert_eq!(once, "rgba(51, 102, 153, 0.502)");
     assert_eq!(once.parse::<Color>().unwrap().to_css_string(), once);
@@ -1026,7 +1016,6 @@ fn tree_counting_math_defers_until_an_element_context_supplies_the_counts() {
     let deferred = RelativeLengthEnvironment::uniform_viewport(800.0, 600.0);
     let fourth_of_five = deferred.with_tree_counts(TreeCounts::new(4, 5));
 
-    // The functions take no arguments, and an argument is a parse error.
     for source in [
         "calc(1px * sibling-index(1))",
         "calc(1px * sibling-index(100px))",
@@ -1036,7 +1025,6 @@ fn tree_counting_math_defers_until_an_element_context_supplies_the_counts() {
         assert!(source.parse::<LengthPercentage>().is_err(), "{source}");
     }
 
-    // Whitespace inside the empty argument list normalizes away.
     for source in [
         "calc(1px * sibling-index())",
         "calc(1px * sibling-index( ))",
@@ -1048,8 +1036,6 @@ fn tree_counting_math_defers_until_an_element_context_supplies_the_counts() {
             "4px",
             "{source}"
         );
-        // Without an element context the leaf stays authored rather than
-        // folding to a wrong number.
         assert_eq!(
             value.resolve_relative(deferred).to_string(),
             "calc(1px * sibling-index())"
@@ -1065,7 +1051,6 @@ fn tree_counting_math_defers_until_an_element_context_supplies_the_counts() {
         "5px"
     );
 
-    // The three bounded scalar families retain the program the same way.
     assert!(matches!(
         "sibling-index()".parse::<ZIndex>(),
         Ok(ZIndex::Deferred(_))
@@ -1104,7 +1089,6 @@ fn tree_counting_math_defers_until_an_element_context_supplies_the_counts() {
         "{radians}"
     );
 
-    // A deferred scalar reports no usable value to paint until it resolves.
     assert_eq!(
         "sibling-index()".parse::<Scale>().expect("scale").factor(),
         None
@@ -1142,8 +1126,6 @@ fn stepped_math_preserves_dimensions_and_sign_rules() {
 
 #[test]
 fn time_math_folds_seconds_and_milliseconds_to_a_canonical_duration() {
-    // The math lane canonicalizes to milliseconds, so a mixed-unit expression
-    // and its literal reduce to the same stored value.
     for (source, expected_ms) in [
         ("round(10s, 6s)", 12_000.0),
         ("round(10ms, 6ms)", 12.0),
@@ -1165,11 +1147,9 @@ fn time_math_folds_seconds_and_milliseconds_to_a_canonical_duration() {
         );
     }
 
-    // Atomic durations keep their existing fast path.
     assert_eq!("100ms".parse::<Duration>().unwrap().milliseconds(), 100.0);
     assert_eq!("2s".parse::<Duration>().unwrap().milliseconds(), 2_000.0);
 
-    // A dimensionally invalid or negative-folded time is rejected.
     assert!("round(10px, 6px)".parse::<Duration>().is_err());
     assert!("calc(2s * 3s)".parse::<Duration>().is_err());
     assert!("calc(0s - 5s)".parse::<Duration>().is_err());
@@ -1283,9 +1263,6 @@ fn invalid_seed_values_are_rejected() {
     assert!("-1rem".parse::<Padding>().is_err());
     assert!("1100".parse::<FontWeight>().is_err());
     assert!("calc(100% 1px)".parse::<LengthPercentage>().is_err());
-    // Not here: `rgb(300, 0, 0)` is valid CSS. CSS Color 4 clamps
-    // out-of-range channels rather than rejecting them, so it means
-    // `rgb(255, 0, 0)`. Livery rejected it before the F0 color slice.
     assert_eq!(
         "rgb(300, 0, 0)".parse::<Color>().unwrap().to_srgb8(),
         Some((255, 0, 0, 255))
@@ -1295,7 +1272,6 @@ fn invalid_seed_values_are_rejected() {
     assert!("all, color".parse::<TransitionProperty>().is_err());
     assert!("opacity, opacity".parse::<TransitionProperty>().is_err());
     assert!("NaN".parse::<Opacity>().is_err());
-    // T1 admits the Level 2 functions; these stay invalid.
     assert!("perspective(-20px)".parse::<Transform>().is_err());
     assert!("rotate3d(0, 0, 0, 45deg)".parse::<Transform>().is_err());
     assert!("matrix3d(1, 0, 0, 0)".parse::<Transform>().is_err());
@@ -1308,7 +1284,6 @@ fn invalid_seed_values_are_rejected() {
 #[test]
 fn polygon_clip_path_round_trips_and_refuses_invalid_declarations() {
     let diamond = "polygon(50% 0%, 100% 7px, 50% 100%, 0px 7px)";
-    // Length serialization canonicalizes `0px` to unitless `0`.
     assert_round_trip::<ClipPath>("polygon(50% 0%, 100% 7px, 50% 100%, 0 7px)");
     assert_round_trip::<ClipPath>("none");
     let points = diamond

@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 extern crate servo_media;
 extern crate servo_media_auto;
 
@@ -37,7 +33,6 @@ fn run_example(servo_media: Arc<ServoMedia>) {
         osc,
         AudioNodeMessage::AudioScheduledSourceNode(AudioScheduledSourceNodeMessage::Start(0.)),
     );
-    // 0.5s: Set frequency to 110Hz
     context.message_node(
         osc,
         AudioNodeMessage::SetParam(
@@ -45,7 +40,6 @@ fn run_example(servo_media: Arc<ServoMedia>) {
             UserAutomationEvent::SetValueAtTime(110., 0.5),
         ),
     );
-    // 1s: Set frequency to 220Hz
     context.message_node(
         osc,
         AudioNodeMessage::SetParam(
@@ -53,7 +47,6 @@ fn run_example(servo_media: Arc<ServoMedia>) {
             UserAutomationEvent::SetValueAtTime(220., 1.),
         ),
     );
-    // 0.75s: Set gain to 0.25
     context.message_node(
         gain,
         AudioNodeMessage::SetParam(
@@ -61,7 +54,6 @@ fn run_example(servo_media: Arc<ServoMedia>) {
             UserAutomationEvent::SetValueAtTime(0.25, 0.75),
         ),
     );
-    // 0.75s - 1.5s: Exponentially ramp gain to 1
     context.message_node(
         gain,
         AudioNodeMessage::SetParam(
@@ -69,7 +61,6 @@ fn run_example(servo_media: Arc<ServoMedia>) {
             UserAutomationEvent::RampToValueAtTime(RampKind::Exponential, 1., 1.5),
         ),
     );
-    // 0.75s - 1.75s: Linearly ramp frequency to 880Hz
     context.message_node(
         osc,
         AudioNodeMessage::SetParam(
@@ -77,7 +68,6 @@ fn run_example(servo_media: Arc<ServoMedia>) {
             UserAutomationEvent::RampToValueAtTime(RampKind::Linear, 880., 1.75),
         ),
     );
-    // 1.75s - 2.5s: Exponentially ramp frequency to 110Hz
     context.message_node(
         osc,
         AudioNodeMessage::SetParam(
@@ -86,7 +76,6 @@ fn run_example(servo_media: Arc<ServoMedia>) {
         ),
     );
 
-    // 2.75s: Exponentially approach 110Hz
     context.message_node(
         osc,
         AudioNodeMessage::SetParam(
@@ -94,7 +83,6 @@ fn run_example(servo_media: Arc<ServoMedia>) {
             UserAutomationEvent::SetTargetAtTime(1100., 2.75, 1.1),
         ),
     );
-    // 3.3s: But actually stop at 3.3Hz and hold
     context.message_node(
         osc,
         AudioNodeMessage::SetParam(

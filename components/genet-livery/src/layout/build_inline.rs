@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The inline builder: projects an inline group's boxes and atomics into
-//! the inline algorithm tree, tables included.
-
 use super::*;
 
 pub(in crate::layout) struct InlineBuildState<'a, D: LayoutDom> {
@@ -19,9 +10,6 @@ pub(in crate::layout) struct InlineBuildState<'a, D: LayoutDom> {
     pub(in crate::layout) image_sources: &'a dyn crate::ImageSourceLookup,
     pub(in crate::layout) table_shadow: TableShadowLedger,
     pub(in crate::layout) pending_tables: Vec<PendingTable<D::NodeId>>,
-    /// The grid, in-flow cell nodes, and detached table-part nodes for the
-    /// table `build_children` just processed, consumed by `build_box` when it
-    /// creates the table's algorithm node.
     pub(in crate::layout) pending_table_handoff: Option<(
         TableGrid,
         Vec<Option<AlgorithmNodeId>>,
@@ -34,11 +22,6 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    /// The single entry every nesting level of the inline descent passes
-    /// through, so it is where the descent buys stack. `build_box` ->
-    /// `build_children` -> `build_flow_children` -> `build_box` is the cycle;
-    /// the other two are unreachable except through this one, so guarding here
-    /// covers the whole loop with one check per level.
     pub(in crate::layout) fn build_box(
         &mut self,
         box_id: BoxId,
@@ -65,8 +48,6 @@ where
                     .get(node)
                     .cloned()
                     .unwrap_or_else(|| self.styles.initial_style());
-                // K4e1: the wrapper above this grid took the properties
-                // CSS 2.1 section 17.4 assigns to it; the grid sees them unset.
                 let (computed, table_style) =
                     if self.boxes[box_id].display.internal_table == Some(InternalTableRole::Grid) {
                         (grid_style(&computed, containing_size), Some(computed))
@@ -85,9 +66,6 @@ where
                     computed.position,
                     CssPosition::Absolute | CssPosition::Fixed
                 ) {
-                    // Once positioned, an inline element establishes a block
-                    // container; its own vertical-align does not offset the
-                    // text inside that container.
                     inline_container_style.vertical_align = VerticalAlign::Baseline;
                 }
                 let projected_textarea = self.dom.form_control_state(node).is_some()
@@ -118,7 +96,6 @@ where
                         self.boxes[box_id].display.outside,
                         Some(buckram::DisplayOutside::Block)
                     ) && !stretched_by_ancestor_context(self.boxes, box_id),
-                    // Percentage padding against an indefinite basis is zero.
                     containing_size.0.unwrap_or(0.0),
                 )
                 .or_else(|| {
@@ -131,23 +108,6 @@ where
                         containing_size.0.unwrap_or(0.0),
                     )
                 });
-                // Taffy exempts a compressible replaced element from block
-                // stretch-sizing (CSS 2.1 10.3.4) and from grid `normal`
-                // stretching (css-grid-1 6.2). Two conditions narrow it.
-                //
-                // It is armed only for a box that actually becomes a measured
-                // leaf, where the natural content size is available.
-                //
-                // And only under `content-box`. Arming it for a border-box
-                // replaced element changes which path applies CSS 2.1 10.4's
-                // ratio-preserving min/max clamp, and box-sizing-replaced-001,
-                // -002 and -003 fail when it does. The cost is named: a
-                // border-box replaced element still stretches, in a block
-                // container and as a grid item alike.
-                // Since taffy's block path stopped reading this flag, arming it
-                // reaches only the grid `normal` exemption, so border-box leaves
-                // are safe to include: a border-box replaced grid item no longer
-                // stretches either.
                 taffy_style.item_is_replaced = replaced_size.is_some() && children.is_empty();
                 let block_style =
                     to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
@@ -271,10 +231,6 @@ where
                 .then(|| wrapped_table_grid(self.boxes, box_id))
                 .flatten()
                 {
-                    // K4e1: the wrapper is the box that participates in flow.
-                    // Its children keep the *table's* inherited context, so
-                    // they are built against the parent's font size and
-                    // containing block, not the wrapper's.
                     let table = match legacy_origin_node(self.boxes, grid) {
                         Some(element) => self
                             .styles
@@ -415,9 +371,6 @@ where
         }
     }
 
-    /// Measure one cell's border-box intrinsic pair through the inline
-    /// measure contract. Width sizing is neutralized for the query, because
-    /// Buckram applies those constraints itself, and restored afterwards.
     pub(in crate::layout) fn measure_cell_intrinsics(
         &mut self,
         text: &mut TextSystem,
@@ -450,9 +403,6 @@ where
                         };
                         let (width, intrinsic_kind) = match available.width {
                             AlgorithmAvailableSpace::Definite(width) => (width, None),
-                            // A nearly-zero line breaks at every opportunity; an
-                            // infinite one suppresses wrapping, as in the main
-                            // measure closure.
                             AlgorithmAvailableSpace::MinContent => {
                                 (0.01, Some(IntrinsicSizeKind::MinContent))
                             },
@@ -479,12 +429,6 @@ where
                         )
                     },
                 );
-            // A block child with a definite width contains its own sizing
-            // contribution even when one of its descendants overflows it.
-            // Taffy's intrinsic cell box expands to that overflow here, but
-            // CSS table sizing takes the cell's in-flow child boxes instead.
-            // Read the direct child border boxes so Buckram receives the
-            // cell's actual border-box contribution, not descendant ink.
             self.tree
                 .children(cell_node)
                 .iter()
@@ -503,14 +447,6 @@ where
         IntrinsicSizes::new(min, max.max(min))
     }
 
-    /// The floor a caption puts under the table's inline size.
-    ///
-    /// Its own min-content width plus its horizontal margins, which is what
-    /// C5 and C6 of the K4e1 interop matrix pin. Unlike a cell measurement
-    /// this does *not* neutralize the caption's own `width`: C7 shows a
-    /// specified caption width participating like any other box, so a
-    /// `width: 300px` caption puts a floor of 300 under the table. Several
-    /// captions each put their own floor down and the widest one wins.
     pub(in crate::layout) fn measure_caption_min(
         &mut self,
         text: &mut TextSystem,
@@ -564,11 +500,6 @@ where
             .filter(|minimum| minimum.is_finite() && *minimum >= 0.0)
     }
 
-    /// K4c5b and K4d6b: compute Buckram's columns for every noted table and
-    /// pin them as explicit grid tracks, then lay out the block axis through
-    /// the pipeline Buckram owns. Runs before the main layout pass; the
-    /// formatting queries only scribble on scratch layout state the main pass
-    /// recomputes.
     pub(in crate::layout) fn apply_buckram_table_layout(
         &mut self,
         text: &mut TextSystem,
@@ -662,26 +593,10 @@ where
         Ok(())
     }
 
-    /// Give the wrapper the grid's border-edge width, which is CSS Tables 3
-    /// section 2.2.1: "the width of the table wrapper box is the border-edge
-    /// width of the table grid box inside it."
-    ///
-    /// Buckram's table inline sizing has just produced that width, so the rule
-    /// is an assignment rather than a measurement, and an `auto` table width is
-    /// no harder than a specified one - the shrink-wrapping already happened,
-    /// inside the table algorithm that owns it.
-    ///
-    /// A table Buckram deferred has no such width. Its wrapper falls back to
-    /// the `float: left` shrink-to-fit that stood in for this rule before
-    /// K4e2, whose domain is now exactly the deferral set.
     pub(in crate::layout) fn size_wrapper_from_grid(&mut self, pending: &PendingTable<D::NodeId>) {
         let (Some(wrapper), Some(inline)) = (pending.wrapper, pending.assigned.as_ref()) else {
             return;
         };
-        // The fallback float was applied when the tree was built, before this
-        // width existed. Retire it here rather than leaving both in play - but
-        // only where it was this route that put it there, never where the
-        // author wrote `float` on the table and K4e1 migrated it.
         let authored_float = pending
             .node
             .and_then(|node| self.styles.get(node))
@@ -695,10 +610,6 @@ where
             .set_table_wrapper_inline_size(wrapper, inline.used_grid_inline_size);
     }
 
-    /// Run Buckram's block pipeline for every table whose columns it assigned.
-    ///
-    /// Split from the inline pass so the shared borrows the formatter needs
-    /// begin only after column assignment has released them.
     pub(in crate::layout) fn apply_buckram_table_rows(
         &mut self,
         text: &mut TextSystem,
@@ -795,13 +706,10 @@ where
         table_shadow.block = ledger;
     }
 
-    /// The retained structural paint model for every table Buckram laid out.
     pub(in crate::layout) fn table_paint_plane(&self) -> TablePaintPlane {
         table_paint_plane(&self.pending_tables, self.boxes, self.styles)
     }
 
-    /// Assert the painted fragments honored every assigned column vector, and
-    /// record how far the painted cells sit from Buckram's block rectangles.
     pub(in crate::layout) fn verify_table_layout(
         &mut self,
         live_rect_of: impl Fn(BoxId) -> Option<Fragment>,
@@ -817,10 +725,6 @@ where
         }
     }
 
-    /// Format each detached table part only after K4d has emitted its
-    /// in-flow structural parent. The parent fragment is the zero-track
-    /// static-position source; the local root itself never joins the table
-    /// algorithm tree or changes a row/column measurement.
     pub(in crate::layout) fn collect_out_of_flow_table_parts(
         &mut self,
         text: &mut TextSystem,
@@ -970,8 +874,6 @@ where
         parent_font_size: f32,
         containing_size: (Option<f32>, Option<f32>),
     ) -> Result<Vec<AlgorithmNodeId>, LayoutError> {
-        // A `display: table` box takes its flattened cells directly, matching
-        // the precomputed atomic subtree.
         if crate::TABLE_LAYOUT
             && matches!(
                 parent_style.display,
@@ -1006,9 +908,6 @@ where
                     node,
                 });
             }
-            // K4c5b: hand the grid to build_box, which creates the table's
-            // algorithm node and notes the table for Buckram column
-            // assignment before the main layout pass.
             self.pending_table_handoff = Some((table, cell_nodes, out_of_flow_parts));
             return Ok(children);
         }
@@ -1091,10 +990,6 @@ where
         Ok(children)
     }
 
-    /// Inline formatting omits absolute and fixed descendants entirely. They
-    /// remain structural descendants in the fragment tree, but their local
-    /// block formatting root must sit beside the inline measure leaf so K5d
-    /// can query its intrinsic size and reformat it at the resolved width.
     pub(in crate::layout) fn build_positioned_inline_descendants(
         &mut self,
         children: &mut Vec<AlgorithmNodeId>,
@@ -1116,18 +1011,6 @@ where
         Ok(())
     }
 
-    /// Whether a pending inline run generates no box at all.
-    ///
-    /// css-flexbox section 4 and css-grid section 6 both say a run of
-    /// collapsible white space between two items generates no anonymous item.
-    /// That matters because a flex or grid container turns every in-flow
-    /// child into an item, so the ordinary newline-and-indent between two
-    /// items would otherwise consume a cell and shift every following item by
-    /// one position.
-    ///
-    /// **Deliberately scoped to those two container types.** White-space
-    /// Buckram has already removed whitespace-only anonymous items before
-    /// this lowering step.
     pub(in crate::layout) fn inline_group_is_blank(
         &self,
         roots: &[BoxId],
@@ -1191,9 +1074,6 @@ where
         if vertical_text {
             self.tree.enable_vertical_leaf_intrinsics(node);
         }
-        // The inline formatter owns the distinction between wrapped and
-        // no-wrap lines. Both still need the current float band to choose a
-        // line origin and, when possible, the next wider band.
         self.tree.enable_float_line_constraints(node);
         Ok(node)
     }

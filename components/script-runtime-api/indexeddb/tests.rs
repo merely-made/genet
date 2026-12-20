@@ -1,13 +1,8 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use genet_idb::Key;
 use script_engine_api::ScriptEngine;
 
 use crate::Runtime;
 
-/// A runtime showing a page of a tuple origin: an opaque one has no storage.
 pub(super) fn page<E: ScriptEngine>() -> Runtime<E> {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.set_base_url("https://idb.test/").expect("base URL");
@@ -18,7 +13,6 @@ fn s(text: &str) -> Key {
     Key::String(text.encode_utf16().collect())
 }
 
-/// JS expressions and the keys they convert to.
 fn corpus() -> Vec<(&'static str, Key)> {
     vec![
         ("0", Key::Number(0.0)),
@@ -60,11 +54,8 @@ fn eval_string<E: ScriptEngine>(rt: &mut Runtime<E>, source: &str) -> String {
     rt.value_to_string(&value).expect("string")
 }
 
-/// The JS codec writes the same bytes as `genet-idb`.
 fn codec_matches_rust<E: ScriptEngine>() {
     let mut rt = page::<E>();
-    // The bootstrap's private namespace is deleted at install; evaluate the
-    // keys file again to reach its codec.
     rt.eval(concat!(include_str!("keys.js"), "(new WeakMap());"))
         .expect("keys bootstrap");
     for (source, key) in corpus() {
@@ -80,7 +71,6 @@ fn codec_matches_rust<E: ScriptEngine>() {
     }
 }
 
-/// `indexedDB.cmp` orders the corpus as `genet-idb` does.
 fn cmp_matches_rust<E: ScriptEngine>() {
     let mut rt = page::<E>();
     let keys = corpus();
@@ -93,7 +83,6 @@ fn cmp_matches_rust<E: ScriptEngine>() {
     }
 }
 
-/// Invalid keys throw DataError; author getters rethrow; ranges check bounds.
 fn invalid_keys_and_ranges<E: ScriptEngine>() {
     let mut rt = page::<E>();
     let probe = r#"
@@ -156,7 +145,6 @@ fn invalid_keys_and_ranges_on_nova() {
     invalid_keys_and_ranges::<script_engine_nova::NovaEngine>();
 }
 
-/// Run tasks until `globalThis.log` is final or nothing is left to run.
 fn settle<E: ScriptEngine>(rt: &mut Runtime<E>) -> String {
     rt.run_microtasks();
     let mut now = 0.0;
@@ -169,8 +157,6 @@ fn settle<E: ScriptEngine>(rt: &mut Runtime<E>) -> String {
     eval_string(rt, "globalThis.log.join('|')")
 }
 
-/// Open with an upgrade, write through a key path and an index, read back
-/// through get, count and an index cursor, then autocommit.
 fn open_write_read<E: ScriptEngine>() {
     let mut rt = page::<E>();
     rt.eval(
@@ -222,7 +208,6 @@ fn open_write_read_on_nova() {
     open_write_read::<script_engine_nova::NovaEngine>();
 }
 
-/// Binary values cross the clone record without a per-byte script loop.
 fn binary_round_trip<E: ScriptEngine>() {
     let mut rt = page::<E>();
     rt.eval(
@@ -263,8 +248,6 @@ fn binary_round_trip_on_nova() {
     binary_round_trip::<script_engine_nova::NovaEngine>();
 }
 
-/// A global whose origin is opaque has no storage key: `open` and
-/// `deleteDatabase` throw SecurityError and `databases()` rejects with it.
 fn opaque_origin_is_refused<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.set_base_url("data:text/html,x").expect("base URL");
@@ -294,7 +277,6 @@ fn opaque_origin_is_refused_on_nova() {
     opaque_origin_is_refused::<script_engine_nova::NovaEngine>();
 }
 
-/// Clearing every timer id a page can see leaves IndexedDB's tasks alone.
 fn clearing_timers_keeps_deliveries<E: ScriptEngine>() {
     let mut rt = page::<E>();
     rt.eval(

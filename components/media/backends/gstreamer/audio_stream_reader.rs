@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::sync::mpsc::{Receiver, channel};
 
 use byte_slice_cast::*;
@@ -33,8 +29,6 @@ impl GStreamerAudioStreamReader {
         drop(stream);
         let time_per_block = Fraction::new(FRAMES_PER_BLOCK_USIZE as i32, sample_rate as i32);
 
-        // XXXManishearth this is only necessary because of an upstream
-        // gstreamer bug. https://github.com/servo/media/pull/362#issuecomment-647947034
         let caps = gstreamer_audio::AudioCapsBuilder::new()
             .layout(gstreamer_audio::AudioLayout::Interleaved)
             .build();

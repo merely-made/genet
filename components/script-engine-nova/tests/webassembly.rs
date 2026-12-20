@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! `design_docs/archive_docs/2026-11-25/2026-11-22_webassembly_object_plan.md` on Vano: the shared
-//! tests in `genet-wasm/conformance`, and the snapshot clone, which only Vano
-//! has.
 #![cfg(all(target_pointer_width = "64", feature = "wasm"))]
 
 #[path = "../../genet-wasm/conformance/mod.rs"]

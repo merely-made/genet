@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! CSS box identity, roles, tree position, and source provenance.
-
 use std::{
     collections::{HashMap, HashSet},
     hash::Hash,
@@ -18,21 +10,15 @@ mod order;
 mod splice;
 pub use splice::ChildSpliceRefusal;
 
-/// Stable identity within a retained generated [`CssBoxTree`].
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct BoxId(u32);
 
 impl BoxId {
-    /// Opaque allocation number used by diagnostics and side tables.
-    ///
-    /// A `BoxId` is not a storage index: K5g preserves it through a retained
-    /// relayout even when the tree's dense construction order changes.
     pub fn index(self) -> usize {
         self.0 as usize
     }
 }
 
-/// The CSS-defined source of a generated box.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BoxOrigin<Id> {
     Element(Id),
@@ -48,7 +34,6 @@ pub enum BoxOrigin<Id> {
 }
 
 impl<Id: Copy> BoxOrigin<Id> {
-    /// DOM node whose semantics or content caused this box to be generated.
     pub fn node(self) -> Option<Id> {
         match self {
             Self::Element(node) | Self::Text(node) => Some(node),
@@ -77,7 +62,6 @@ pub enum AnonymousBoxKind {
     TableCell,
 }
 
-/// Whether the computed display value generates a principal box.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BoxGeneration {
     Normal,
@@ -104,9 +88,7 @@ pub enum DisplayInside {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InternalTableRole {
-    /// The anonymous outer box that participates in ordinary flow.
     Wrapper,
-    /// The table grid proper. A source `display: table` box keeps this role.
     Grid,
     RowGroup,
     HeaderGroup,
@@ -118,7 +100,6 @@ pub enum InternalTableRole {
     Caption,
 }
 
-/// Parsed display semantics before algorithm lowering.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DisplayRole {
     pub generation: BoxGeneration,
@@ -171,11 +152,6 @@ pub enum FormattingContextKind {
     Table,
 }
 
-/// The formatting context that generated a floated box.
-///
-/// This survives blockification, inline splitting, and anonymous-box fixup.
-/// It is intentionally distinct from the box's outer and inner display roles
-/// and from the formatting context the generated box itself establishes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FloatContextProvenance {
     Block,
@@ -192,8 +168,6 @@ pub enum PositioningScheme {
 }
 
 impl PositioningScheme {
-    /// Whether this positioning scheme participates in its parent's normal
-    /// formatting flow.
     pub fn is_in_flow(self) -> bool {
         matches!(self, Self::Static | Self::Relative | Self::Sticky)
     }
@@ -205,12 +179,6 @@ pub enum ContainingBlock {
     Box(BoxId),
 }
 
-/// The containing-block triggers a generated box exposes to its descendants.
-///
-/// `absolute` and `fixed` are deliberately separate. A positioned box is an
-/// absolute containing block, but it does not by itself capture fixed
-/// descendants. Transforms and the implemented containment triggers capture
-/// both chains.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ContainingBlockEstablishment {
     pub absolute: bool,
@@ -238,7 +206,6 @@ impl ContainingBlockEstablishment {
     }
 }
 
-/// One generated CSS box.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CssBox<Id> {
     pub origin: BoxOrigin<Id>,
@@ -248,8 +215,6 @@ pub struct CssBox<Id> {
     pub float: FloatSide,
     pub float_context: FloatContextProvenance,
     pub replaced: bool,
-    /// For a materialized text box, whether its input contained only CSS
-    /// whitespace. Anonymous box fixups depend on this classification.
     pub text_is_whitespace_only: bool,
     pub formatting_context: Option<FormattingContextKind>,
     pub containing_block_establishment: ContainingBlockEstablishment,
@@ -312,7 +277,6 @@ impl<Id> CssBox<Id> {
     }
 }
 
-/// CSS-generated boxes plus their source provenance.
 #[derive(Debug)]
 pub struct CssBoxTree<Id> {
     boxes: Vec<CssBox<Id>>,
@@ -344,10 +308,6 @@ impl<Id: Clone> Clone for CssBoxTree<Id> {
     }
 }
 
-/// One source item presented to CSS box generation.
-///
-/// The style integration resolves computed values into these semantics.
-/// Buckram owns the tree transformation after that boundary.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BoxTreeInput<Id> {
     pub origin: BoxOrigin<Id>,
@@ -358,9 +318,6 @@ pub struct BoxTreeInput<Id> {
     pub float: FloatSide,
     pub replaced: bool,
     pub collapsible_whitespace: bool,
-    /// Text that is entirely white space, whether or not it collapses.
-    /// CSS 2.1 17.2.1 drops such a box between two table parts on its
-    /// content alone, so `white-space: pre` does not preserve it there.
     pub whitespace_only: bool,
     pub children: Vec<Self>,
 }
@@ -494,9 +451,6 @@ impl<Id: Copy> ProtoBox<Id> {
                 || matches!(self.origin, BoxOrigin::Text(_)))
     }
 
-    /// White space by content, regardless of whether it would collapse. CSS
-    /// 2.1 17.2.1 removes such a box when it sits between two proper table
-    /// parts, and that rule reads the content, not the `white-space` value.
     fn is_only_whitespace(&self) -> bool {
         self.whitespace_only
             || (!self.children.is_empty() && self.children.iter().all(Self::is_only_whitespace))
@@ -516,7 +470,6 @@ impl<Id: Copy> ProtoBox<Id> {
     }
 }
 
-/// Generate the CSS box tree and run the structural CSS Display fixups.
 pub fn generate_box_tree<Id>(roots: impl IntoIterator<Item = BoxTreeInput<Id>>) -> CssBoxTree<Id>
 where
     Id: Copy + Eq + Hash,
@@ -538,26 +491,6 @@ where
     tree
 }
 
-/// Stack the box-tree descent guarantees itself before it recurses one more
-/// level of the document.
-///
-/// Measured 2026-09-03 on Windows MSVC, debug: one layout of nested `<div>`s
-/// wants roughly 127 KiB per DOM nesting level across the whole pipeline, and a
-/// Rust MSVC binary's main thread gets a 1 MiB `SizeOfStackReserve`. A document
-/// nested about eight elements deep therefore aborted the process — no panic to
-/// catch, no consumer code involved. See
-/// `genet-livery`'s `with_recursion_stack`, which carries the same numbers for
-/// the cascade and the algorithm-tree projection; the two descents are halves
-/// of one pass and share these figures deliberately.
-///
-/// 256 KiB red zone: the check runs *before* a level does, so the zone must
-/// cover that level's frame plus the frames the growth path itself pushes.
-/// 2 MiB growth: ~16 further levels at the measured debug rate, so a deep
-/// document pays a handful of segment allocations instead of one per level and
-/// a shallow one pays none.
-///
-/// `#[inline(always)]`: `stacker::maybe_grow`'s fast path is a stack-pointer
-/// compare and must not cost a frame on a pass that runs for every box.
 #[inline(always)]
 pub(crate) fn with_box_tree_stack<R>(descend: impl FnOnce() -> R) -> R {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, descend)
@@ -615,11 +548,6 @@ where
                 proto.children.insert(0, marker_box(owner, proto.flow));
             }
 
-            // CSS 2.1 section 9.2.1.1 splits an inline box around in-flow
-            // block-level children. That applies only to a non-atomic inline
-            // (`inside: flow`): an atomic inline such as inline-block or
-            // inline-table establishes its own formatting context and keeps
-            // its block children.
             if proto.display.outside == Some(DisplayOutside::Inline)
                 && proto.display.inside == Some(DisplayInside::Flow)
                 && proto.children.iter().any(ProtoBox::is_in_flow_block)
@@ -752,11 +680,6 @@ where
     }
 }
 
-/// CSS Display's missing-parent-wrapper stage. It runs after descendants have
-/// been normalized, but before the surrounding non-table parent chooses its
-/// own formatting context. A consecutive run of table parts receives one
-/// anonymous grid and wrapper; the grid then applies the missing-child stage
-/// below. Out-of-flow descendants never join that run.
 fn repair_missing_table_parents<Id>(
     children: Vec<ProtoBox<Id>>,
     owner: Option<Id>,
@@ -803,9 +726,6 @@ fn is_in_flow_table_part<Id>(child: &ProtoBox<Id>) -> bool {
     child.positioning.is_in_flow() && is_table_part(child.display.internal_table)
 }
 
-/// CSS 2.1 section 17.2.1 rules 1.3 and 1.4. Whitespace whose nearest
-/// non-whitespace siblings are table parts is irrelevant. Inside a tabular
-/// container, the start and end edges count as table parts too.
 fn discard_irrelevant_whitespace<Id>(
     children: Vec<ProtoBox<Id>>,
     edges_count: bool,
@@ -995,8 +915,6 @@ where
     proto.children = fixed;
 }
 
-/// A table wrapper owns captions and ordinary flow; its grid remains a
-/// distinct child with the source table's principal provenance.
 fn fix_table_wrapper_children<Id>(proto: &mut ProtoBox<Id>)
 where
     Id: Copy,
@@ -1183,10 +1101,6 @@ where
     proto
 }
 
-/// Wrap one grid in the anonymous outer box CSS 2.1 assigns to a table root.
-/// Captions are siblings of the grid inside that wrapper. Their eventual
-/// top/bottom placement belongs to K4e; retaining them here prevents later
-/// table topology from inventing a second wrapper identity.
 fn table_wrapper<Id>(mut grid: ProtoBox<Id>, outside: Option<DisplayOutside>) -> ProtoBox<Id>
 where
     Id: Copy,
@@ -1272,10 +1186,6 @@ impl ContainingBlockState {
         replaced: bool,
         establishment: ContainingBlockEstablishment,
     ) -> Self {
-        // CSS 2.2 10.1: ordinary inline boxes do not establish the normal-flow
-        // containing block. Keep their parent links and their independent
-        // absolute/fixed triggers. Atomic inlines and table wrappers retain
-        // their own containing-block role.
         let non_atomic_inline = display.outside == Some(DisplayOutside::Inline)
             && display.inside == Some(DisplayInside::Flow)
             && display.internal_table.is_none()
@@ -1293,7 +1203,6 @@ impl ContainingBlockState {
     }
 }
 
-/// `next` allocates ids from that number on; `None` allocates densely.
 fn materialize<Id>(
     tree: &mut CssBoxTree<Id>,
     proto: ProtoBox<Id>,
@@ -1396,38 +1305,28 @@ where
         self.boxes.is_empty()
     }
 
-    /// The largest live box identifier, independent of storage order.
     pub fn highest_id(&self) -> Option<BoxId> {
         self.highest_id
     }
 
-    /// Whether this tree currently contains `id`.
     pub fn contains_box(&self, id: BoxId) -> bool {
         self.slots.contains_key(&id)
     }
 
-    /// Cumulative insertions, removals, and updates of box-to-slot entries.
-    /// Use the difference between snapshots on the same tree to measure edits.
     pub fn slot_writes(&self) -> usize {
         self.slot_writes
     }
 
-    /// Cumulative boxes copied in constructing this tree and its clone ancestors.
     pub fn copied_boxes(&self) -> usize {
         self.copied_boxes
     }
 
-    /// Iterate in generation order, or in append order for manually pushed boxes.
     pub fn iter(&self) -> impl Iterator<Item = (BoxId, &CssBox<Id>)> {
         self.order
             .iter()
             .map(|slot| (self.ids[slot], &self.boxes[slot]))
     }
 
-    /// Add one generated box.
-    ///
-    /// Box generation is owned by the integrating style engine until Buckram
-    /// owns the complete CSS Display fixup algorithm.
     pub fn push(&mut self, css_box: CssBox<Id>, parent: Option<BoxId>, principal: bool) -> BoxId {
         self.push_allocated(css_box, parent, principal, &mut None)
     }
@@ -1493,9 +1392,6 @@ where
         })
     }
 
-    /// Reuse identifiers whose generated-box provenance and direct generation
-    /// context survived a relayout. Newly generated contexts receive fresh
-    /// identifiers above every identifier in the previous tree.
     pub fn reconcile_identifiers(&mut self, previous: &Self) -> HashMap<BoxId, BoxId> {
         let mut mapping = HashMap::new();
         let mut consumed = HashSet::new();
@@ -1931,7 +1827,6 @@ mod tests {
             list_item: false,
             internal_table: None,
         };
-        // <p>text <span=3 inline-block><div=4 block/></span></p>
         let tree = generate_box_tree([input(
             BoxOrigin::Element(1),
             DisplayRole::BLOCK_FLOW,
@@ -1949,8 +1844,6 @@ mod tests {
             ],
         )]);
 
-        // CSS 2.1 section 9.2.1.1 does not split an atomic inline: it
-        // establishes its own formatting context and keeps block children.
         assert_eq!(
             tree.boxes_for_node(3).len(),
             1,
@@ -1965,7 +1858,6 @@ mod tests {
             "the block child must stay inside the atomic inline, not become its sibling"
         );
 
-        // Contrast: the same structure under a plain inline still splits.
         let tree = generate_box_tree([input(
             BoxOrigin::Element(1),
             DisplayRole::BLOCK_FLOW,

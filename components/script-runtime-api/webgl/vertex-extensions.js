@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-  // OES's LegacyNoInterfaceObject has a distinct Web IDL brand, not
-  // the core WebGL 2 constructor or a script-visible global.
   function WebGLVertexArrayObjectOES() { throw new TypeError('Illegal constructor'); }
   define(WebGLVertexArrayObjectOES.prototype, Symbol.toStringTag, {
     configurable: true, value: 'WebGLVertexArrayObjectOES'

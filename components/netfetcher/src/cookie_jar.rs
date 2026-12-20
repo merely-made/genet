@@ -1,19 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! An in-memory RFC 6265bis cookie jar.
-//!
-//! Parses `Set-Cookie` via the `cookie` crate, then applies the standard
-//! client-side storage + retrieval rules: domain-match (host-only vs `Domain`),
-//! path-match (with the request's default-path), `Secure` (https-only), and
-//! expiry (`Max-Age` over `Expires`). Cookies replace any prior entry with the
-//! same (name, domain, path); `cookies_for` returns matches sorted longest-path
-//! first, then oldest-first (the spec's serialization order).
-//!
-//! The default jar enforces public-suffix, `__Secure-`, and `__Host-` storage
-//! restrictions. Fetch supplies the request's SameSite context at retrieval.
-
 use std::net::IpAddr;
 use std::sync::Mutex;
 
@@ -23,8 +7,6 @@ use url::{Host, Url};
 
 use crate::context::{CookieRecord, CookieStore, SameSiteContext};
 
-/// A cross-site iframe response may only create a Secure SameSite=None cookie.
-/// Fetch applies this admission rule before sending the header to any jar.
 pub(crate) fn accepts_cross_site_iframe_cookie(url: &Url, header: &str) -> bool {
     url.scheme() == "https"
         && Cookie::parse(header).is_ok_and(|cookie| {
@@ -36,19 +18,16 @@ pub(crate) fn accepts_cross_site_iframe_cookie(url: &Url, header: &str) -> bool 
 struct StoredCookie {
     name: String,
     value: String,
-    /// Lowercased; the host for a host-only cookie, else the `Domain` value.
     domain: String,
     host_only: bool,
     path: String,
     secure: bool,
     http_only: bool,
     same_site: Option<SameSite>,
-    /// `None` = session cookie (kept for the jar's lifetime).
     expiry: Option<OffsetDateTime>,
     created: OffsetDateTime,
 }
 
-/// In-memory cookie jar. Cheap to share; all access is behind a `Mutex`.
 #[derive(Default)]
 pub struct InMemoryCookieJar {
     cookies: Mutex<Vec<StoredCookie>>,
@@ -59,7 +38,6 @@ impl InMemoryCookieJar {
         Self::default()
     }
 
-    /// Number of live (unexpired) stored cookies — inspection aid for tests.
     pub fn len(&self) -> usize {
         let now = OffsetDateTime::now_utc();
         self.cookies
@@ -72,10 +50,6 @@ impl InMemoryCookieJar {
         self.len() == 0
     }
 
-    /// Every live (unexpired) stored cookie, as structured records — for persisting
-    /// the whole jar to a durable backing (the native session store). Unlike
-    /// [`records_for`](CookieStore::records_for) this is not URL-scoped; it is the
-    /// full jar snapshot.
     pub fn all_records(&self) -> Vec<CookieRecord> {
         let now = OffsetDateTime::now_utc();
         let Ok(jar) = self.cookies.lock() else {
@@ -97,10 +71,6 @@ impl InMemoryCookieJar {
             .collect()
     }
 
-    /// Restore records into the jar (from a durable backing at startup). Each record
-    /// replaces any existing cookie with the same (name, domain, path) identity, the
-    /// same rule as a fresh `Set-Cookie`; already-expired records are dropped. The
-    /// `created` time is reset to now (it only breaks serialization-order ties).
     pub fn load_records(&self, records: impl IntoIterator<Item = CookieRecord>) {
         let now = OffsetDateTime::now_utc();
         let Ok(mut jar) = self.cookies.lock() else {
@@ -129,11 +99,6 @@ impl InMemoryCookieJar {
         }
     }
 
-    /// The stored cookies that match a request to `url` under `ctx` (domain / path /
-    /// `Secure` / `SameSite` gating), sorted longest-path then oldest-first (the
-    /// spec's serialization order). Expired cookies are pruned as a side effect.
-    /// Shared by [`cookies_for`](CookieStore::cookies_for) (which renders `name=value`)
-    /// and [`records_for`](CookieStore::records_for) (which keeps the attributes).
     fn matching(&self, url: &Url, ctx: SameSiteContext) -> Vec<StoredCookie> {
         let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
         let req_path = url.path();
@@ -153,7 +118,6 @@ impl InMemoryCookieJar {
                 } else {
                     !is_public_suffix(&c.domain) && domain_matches(&host, &c.domain)
                 };
-                // SameSite gating. Unset defaults to Lax (modern browser default).
                 let samesite_ok = match c.same_site.unwrap_or(SameSite::Lax) {
                     SameSite::Strict => ctx.same_site,
                     SameSite::Lax => ctx.same_site || ctx.top_level_navigation,
@@ -168,7 +132,6 @@ impl InMemoryCookieJar {
             .cloned()
             .collect();
 
-        // Longer paths first; ties broken by creation order (oldest first).
         hits.sort_by(|a, b| {
             b.path
                 .len()
@@ -220,9 +183,6 @@ impl CookieStore for InMemoryCookieJar {
 
         let (domain, host_only) = match parsed.domain() {
             Some(d) => {
-                // Cookie Domain is lowercased literal text, not a URL host to
-                // percent-decode or IDNA-convert. `cookie` removes one leading
-                // dot; reject any further host-parser normalization.
                 if !d.is_ascii() {
                     return;
                 }
@@ -233,7 +193,6 @@ impl CookieStore for InMemoryCookieJar {
                 if canonical.to_string() != d {
                     return;
                 }
-                // Reject a Domain the request host doesn't domain-match.
                 if !domain_matches(&host, &d) {
                     return;
                 }
@@ -286,11 +245,9 @@ impl CookieStore for InMemoryCookieJar {
         let Ok(mut jar) = self.cookies.lock() else {
             return;
         };
-        // A new cookie replaces any prior one with the same identity tuple.
         jar.retain(|c| {
             !(c.name == stored.name && c.domain == stored.domain && c.path == stored.path)
         });
-        // An already-expired Set-Cookie is a deletion (replace step above) — don't re-add.
         if expiry.is_some_and(|e| e <= now) {
             return;
         }
@@ -327,7 +284,6 @@ fn valid_stored_prefix(c: &StoredCookie) -> bool {
     true
 }
 
-/// Max-Age takes precedence over Expires (RFC 6265bis §5.3).
 fn compute_expiry(c: &Cookie, now: OffsetDateTime) -> Option<OffsetDateTime> {
     if let Some(max_age) = c.max_age() {
         return Some(now.saturating_add(max_age));
@@ -335,8 +291,6 @@ fn compute_expiry(c: &Cookie, now: OffsetDateTime) -> Option<OffsetDateTime> {
     c.expires_datetime()
 }
 
-/// RFC 6265bis domain-match: equal, or `host` is a sub-domain of `domain` and
-/// `host` is not an IP literal.
 fn domain_matches(host: &str, domain: &str) -> bool {
     if host == domain {
         return true;
@@ -348,7 +302,6 @@ fn domain_matches(host: &str, domain: &str) -> bool {
     host.as_bytes()[boundary] == b'.' && host.parse::<IpAddr>().is_err()
 }
 
-/// RFC 6265bis path-match.
 fn path_matches(req_path: &str, cookie_path: &str) -> bool {
     if req_path == cookie_path {
         return true;
@@ -359,8 +312,6 @@ fn path_matches(req_path: &str, cookie_path: &str) -> bool {
     cookie_path.ends_with('/') || req_path.as_bytes().get(cookie_path.len()) == Some(&b'/')
 }
 
-/// RFC 6265bis default-path: the request path up to (not including) the last `/`,
-/// or `/` if there's no non-leading slash.
 fn default_path(url: &Url) -> String {
     let path = url.path();
     if !path.starts_with('/') {
@@ -380,7 +331,6 @@ mod tests {
         s.parse().unwrap()
     }
 
-    /// Same-site context — the default for these matching tests.
     fn ss() -> SameSiteContext {
         SameSiteContext::same_site()
     }
@@ -393,7 +343,6 @@ mod tests {
             jar.cookies_for(&url("https://example.org/"), ss()),
             vec!["id=abc"]
         );
-        // Host-only must not leak to a sub-domain.
         assert!(
             jar.cookies_for(&url("https://sub.example.org/"), ss())
                 .is_empty()
@@ -423,8 +372,6 @@ mod tests {
         jar.set_cookie(&url("https://example.org/"), "tld=1; Domain=org");
         assert!(jar.is_empty());
 
-        // A public-suffix host can still set a cookie for itself, but only
-        // with host-only scope, even when it supplied a Domain attribute.
         jar.set_cookie(&url("https://github.io/"), "own=1; Domain=github.io");
         assert_eq!(
             jar.cookies_for(&url("https://github.io/"), ss()),
@@ -639,19 +586,18 @@ mod tests {
         let saved = jar.all_records();
         assert_eq!(saved.len(), 2);
 
-        // A fresh jar restored from the snapshot serves the same cookies.
         let restored = InMemoryCookieJar::new();
         restored.load_records(saved);
         assert_eq!(
             restored.cookies_for(&url("https://example.org/app/x"), ss()),
-            vec!["sid=abc", "pref=dark"], // longer path first
+            vec!["sid=abc", "pref=dark"],
         );
         let r = &restored
             .records_for(&url("https://example.org/app/x"), ss())
             .into_iter()
             .find(|r| r.name == "sid")
             .unwrap();
-        assert!(r.secure && r.http_only); // attributes survived the round trip
+        assert!(r.secure && r.http_only);
     }
 
     #[test]
@@ -666,7 +612,7 @@ mod tests {
             secure: false,
             http_only: false,
             same_site: None,
-            expires: Some(1.0), // 1970, long past
+            expires: Some(1.0),
         };
         jar.load_records([expired]);
         assert!(jar.is_empty());
@@ -709,11 +655,8 @@ mod tests {
         );
 
         let u = url("https://example.org/");
-        // Same-site: all three.
         assert_eq!(jar.cookies_for(&u, ss()).len(), 3);
-        // Cross-site, not a navigation: only SameSite=None.
         assert_eq!(jar.cookies_for(&u, cross), vec!["none=1"]);
-        // Cross-site top-level navigation: Lax and None (not Strict).
         let nav = jar.cookies_for(&u, cross_nav);
         assert!(nav.contains(&"lax=1".to_string()) && nav.contains(&"none=1".to_string()));
         assert!(!nav.contains(&"strict=1".to_string()));

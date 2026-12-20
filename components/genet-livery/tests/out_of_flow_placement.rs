@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Out-of-flow boxes against Chromium 152 in a 600x400 viewport: a fixed box
-//! inside absolutely positioned ones keeps the viewport as its containing
-//! block, and an out-of-flow child adds nothing to a shrink-to-fit width
-//! (design_docs/2026-09-26_out_of_flow_placement_plan.md). Each case runs
-//! through both the one-shot `layout` entry and the retained document.
-
 use genet_livery::{Device, InteractionStates, LiveryDocument, StyleSet, layout, resolve_styles};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
@@ -30,7 +18,6 @@ fn find(
         .find_map(|child| find(dom, child, needle))
 }
 
-/// `#a`'s and `#f`'s rectangles through each entry point.
 fn measure(body: &str) -> [(&'static str, [Option<Rect>; 2]); 2] {
     let html = format!("<!DOCTYPE html><html><body style='margin:0'>{body}</body></html>");
     let document = StaticDocument::parse(&html);
@@ -62,7 +49,6 @@ fn measure(body: &str) -> [(&'static str, [Option<Rect>; 2]); 2] {
     [("layout", one_shot), ("document", retained)]
 }
 
-/// A case's markup, then Chromium's `#a` and `#f`.
 type Case<'a> = (&'a str, &'a str, Option<Rect>, Option<Rect>);
 
 fn assert_matches_chromium(cases: &[Case<'_>]) {
@@ -94,9 +80,6 @@ fn assert_matches_chromium(cases: &[Case<'_>]) {
 
 const INSET: &str = "<div id=f style='position:fixed; left:0; top:0; right:0; bottom:0'></div>";
 
-/// A fixed box's containing block is the viewport whatever its absolutely
-/// positioned ancestors; on an axis whose insets are both auto it takes its
-/// static position, which does move with them.
 #[test]
 fn fixed_boxes_inside_absolute_ones_match_chromium() {
     let viewport = [0.0, 0.0, 600.0, 400.0];
@@ -161,8 +144,6 @@ fn fixed_boxes_inside_absolute_ones_match_chromium() {
     ]);
 }
 
-/// An out-of-flow child adds nothing to its parent's shrink-to-fit width, so
-/// a box holding only one is as narrow as an empty box.
 #[test]
 fn out_of_flow_children_leave_shrink_to_fit_widths_alone() {
     assert_matches_chromium(&[
@@ -204,8 +185,6 @@ fn out_of_flow_children_leave_shrink_to_fit_widths_alone() {
     ]);
 }
 
-/// A relative or sticky child is in flow and sizes as a static one would;
-/// its offset moves it without widening its parent.
 #[test]
 fn relative_and_sticky_children_size_their_shrink_to_fit_parent() {
     assert_matches_chromium(&[
@@ -233,10 +212,6 @@ fn relative_and_sticky_children_size_their_shrink_to_fit_parent() {
     ]);
 }
 
-/// An auto-width inline-block takes the shrink-to-fit width (CSS 2.1 10.3.9)
-/// with its percentage padding resolved against its containing block (8.4),
-/// through the one-shot entry as through the retained one, including a box
-/// Buckram's intrinsic lane does not admit.
 #[test]
 fn percentage_padded_inline_blocks_shrink_to_fit_in_both_entries() {
     let padded = "display:inline-block; height:20px; padding-left:10%";

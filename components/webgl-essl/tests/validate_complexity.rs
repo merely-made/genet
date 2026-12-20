@@ -1,14 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 5 third chunk: R6 expression complexity cap and R7 call stack
-//! depth cap, mirroring ANGLE's `limitExpressionComplexity` and
-//! `limitCallStackDepth` `CompileOptions` flags.
-//!
-//! Expression work and nesting are bounded independently; user function
-//! call chains retain their separate depth limit.
-
 use webgl_essl::validate::{
     ShaderStage, StageLocationLimits, UniformVectorLimits, WebGlDiagnosticKind, validate,
 };
@@ -35,8 +24,6 @@ fn call_depth_and_limit(r: &webgl_essl::validate::ValidationResult) -> Option<(u
     })
 }
 
-// ---------- R6: expression complexity ---------------------------------
-
 #[test]
 fn small_expression_under_complexity_cap() {
     let src = r#"
@@ -50,7 +37,6 @@ void main() {
 
 #[test]
 fn moderate_expression_below_cap() {
-    // About 60 operations and values, below the work cap.
     let body = std::iter::repeat("1.0")
         .take(30)
         .collect::<Vec<_>>()
@@ -136,11 +122,6 @@ fn bounded_arithmetic_still_rejects_legacy_modulo() {
 
 #[test]
 fn deeply_nested_constructor_does_not_double_count_children() {
-    // The visitor only checks at top-level expressions (when
-    // expr_depth == 0). Without that gate this test would emit one
-    // diagnostic per subexpression and the result would be unusable.
-    // A vec4 of vec4 of vec4 ... built up from 1.0 ends up under
-    // the cap if children are not double-counted at every level.
     let src = r#"
 void main() {
     gl_FragColor = vec4(
@@ -152,9 +133,6 @@ void main() {
 }
 "#;
     let r = validate_src(src, ShaderStage::Fragment);
-    // Whatever the total node count comes to, the visitor must emit
-    // at most one ExpressionTooComplex per top-level expression, and
-    // this expression should be well under the cap anyway.
     let count = r
         .errors
         .iter()
@@ -162,8 +140,6 @@ void main() {
         .count();
     assert!(count <= 1, "got {count} complexity diagnostics");
 }
-
-// ---------- R7: call stack depth --------------------------------------
 
 #[test]
 fn shallow_call_chain_under_depth_cap() {
@@ -180,7 +156,6 @@ void main() {
 
 #[test]
 fn moderate_call_chain_at_cap_is_clean() {
-    // Build main -> f1 -> f2 -> ... -> f14 (depth 15, within cap 16).
     let mut src = String::new();
     src.push_str("void f14() {}\n");
     for i in (0..14).rev() {
@@ -197,8 +172,6 @@ fn moderate_call_chain_at_cap_is_clean() {
 
 #[test]
 fn call_chain_over_cap_triggers_diagnostic() {
-    // Build main -> f0 -> f1 -> ... -> f19 (longest chain depth 21,
-    // over cap 16).
     let mut src = String::new();
     src.push_str("void f19() {}\n");
     for i in (0..19).rev() {
@@ -213,8 +186,6 @@ fn call_chain_over_cap_triggers_diagnostic() {
 
 #[test]
 fn recursion_suppresses_call_depth_diagnostic() {
-    // R1 already names the cycle; R7 should not also fire (its DAG
-    // analysis would loop). The check guards on cycles being absent.
     let src = r#"
 void f() { f(); }
 void main() { f(); }

@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 @group(0) @binding(0) var source: texture_depth_2d;
 
 @vertex

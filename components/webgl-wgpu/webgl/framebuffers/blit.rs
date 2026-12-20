@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use wgpu::{TextureAspect, TextureDimension, TextureUsages};
 
 use super::targets::DepthStencilImage;
@@ -135,7 +132,6 @@ impl WebGlContext {
             return Ok(());
         }
 
-        // All selected images are validated before recording any writes.
         let device = &self.canvas.device;
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("WebGL framebuffer blit"),
@@ -204,9 +200,6 @@ fn snapshot_slice(
     encoder: &mut wgpu::CommandEncoder,
     source: Image<'_>,
 ) -> Result<allocation::Texture, WebGlError> {
-    // A native sampled 3D view binds the entire mip, not just its selected
-    // layer. Snapshot one slice to a disjoint resource before rendering back
-    // into that mip (the same individual GL slice was rejected earlier).
     let size = wgpu::Extent3d {
         width: source.size.0,
         height: source.size.1,

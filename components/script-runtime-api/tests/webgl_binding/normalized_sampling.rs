@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn signed_normalized_sampling<E: ScriptEngine>() {
@@ -64,8 +61,6 @@ fn signed_normalized_sampling<E: ScriptEngine>() {
           }
         }
 
-        // RGBA-backed RGB must retain one even in storage: blending
-        // against DST_ALPHA and sampling bypass readPixels conversion.
         const src = gl.createTexture();
         gl.bindTexture(t, src);
         gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, gl.NEAREST);

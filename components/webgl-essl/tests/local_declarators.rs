@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use webgl_essl::{compile_artifact, validate::ShaderStage::Fragment};
 
 #[test]
@@ -85,7 +82,6 @@ fn only_essl300_accepts_multiple_loop_initializers() {
     for changed in [leaked, redeclared] {
         assert!(compile_artifact(&changed, Fragment).is_err());
     }
-    // Make all other syntax legal in ESSL 1.00.
     let essl_100 = body
         .replace("out vec4 color;", "")
         .replace("color =", "gl_FragColor =");

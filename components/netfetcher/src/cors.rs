@@ -1,19 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Cross-origin policy: response tainting + CORS gating (WHATWG Fetch).
-//!
-//! Given the request's initiator origin, mode, and credentials, plus the
-//! response headers, decide the [`crate::ResponseType`] (`Basic` / `Cors` /
-//! `Opaque`) — or that the response must be blocked as a network error.
-//!
-//! **Slice 1 (increment 3):** same-origin and the *simple-request* CORS form.
-//! Deferred: preflight (`OPTIONS` for non-simple requests), CORS response-header
-//! *filtering* (the `Cors` tainting type is set, but readable-header restriction
-//! per `Access-Control-Expose-Headers` is not yet applied), and `SameSite`
-//! enforcement.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
@@ -22,16 +6,13 @@ use url::{Origin, Url};
 
 use crate::request::{Credentials, Method, RequestMode};
 
-/// The cross-origin verdict for a response.
 pub(crate) enum Taint {
     Basic,
     Cors,
     Opaque,
-    /// CORS check failed → the fetch is a network error.
     Blocked,
 }
 
-/// Evaluate tainting for a response delivered from `target`.
 pub(crate) fn evaluate(
     origin: Option<&Origin>,
     target: &Url,
@@ -39,7 +20,6 @@ pub(crate) fn evaluate(
     credentials: Credentials,
     response_headers: &[(String, String)],
 ) -> Taint {
-    // No initiator (top-level fetch) is treated as same-origin: no cross-checks.
     let same_origin = match origin {
         None => true,
         Some(o) => *o == target.origin(),
@@ -49,9 +29,7 @@ pub(crate) fn evaluate(
     }
 
     match mode {
-        // A same-origin-mode request that reached a cross-origin URL is a violation.
         RequestMode::SameOrigin => Taint::Blocked,
-        // Top-level navigations may be cross-origin.
         RequestMode::Navigate => Taint::Basic,
         RequestMode::NoCors => Taint::Opaque,
         RequestMode::Cors => {
@@ -64,8 +42,6 @@ pub(crate) fn evaluate(
     }
 }
 
-/// The CORS resource-sharing check (simple-request form): consult
-/// `Access-Control-Allow-Origin` (and, with credentials, `-Allow-Credentials`).
 fn cors_check(
     origin: Option<&Origin>,
     credentials: Credentials,
@@ -76,7 +52,6 @@ fn cors_check(
     };
 
     if matches!(credentials, Credentials::Include) {
-        // With credentials, `*` is forbidden and `Allow-Credentials: true` required.
         if acao == "*" {
             return false;
         }
@@ -99,10 +74,6 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
-// ---------------------------------------------------------------------------
-// Preflight (CORS-preflight fetch) + response-header filtering.
-// ---------------------------------------------------------------------------
-
 const SAFELISTED_CONTENT_TYPES: [&str; 3] = [
     "application/x-www-form-urlencoded",
     "multipart/form-data",
@@ -121,36 +92,28 @@ fn is_safelisted_request_header(name_lc: &str, value: &str) -> bool {
                 .to_ascii_lowercase();
             SAFELISTED_CONTENT_TYPES.contains(&essence.as_str())
         },
-        // A `Range` whose value is a "simple range header value" is safelisted, so a
-        // cross-origin ranged GET (media, resumed downloads) needs no preflight.
         "range" => is_simple_range_header_value(value),
         _ => false,
     }
 }
 
-/// WHATWG "simple range header value": `bytes=` + a non-empty ASCII-digit start, a
-/// `-`, an optional ASCII-digit end, nothing trailing, and (when both are present)
-/// start <= end. Digit runs are unbounded, so the comparison is string-based.
 fn is_simple_range_header_value(value: &str) -> bool {
     let Some(rest) = value.strip_prefix("bytes=") else {
         return false;
     };
     let Some((start, end)) = rest.split_once('-') else {
-        return false; // must contain a single '-'
+        return false;
     };
     if end.contains('-') {
-        return false; // a second '-' (e.g. a multi-range list) is not simple
+        return false;
     }
     let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
     if start.is_empty() || !digits(start) || !digits(end) {
-        return false; // start required; both runs ASCII-digit-only
+        return false;
     }
-    // end optional; when present, start <= end (compared without overflow).
     end.is_empty() || !digits_greater_than(start, end)
 }
 
-/// Whether decimal digit string `a` is numerically greater than `b` (no parsing,
-/// so 60-digit ranges compare correctly). Both are assumed all-ASCII-digit.
 fn digits_greater_than(a: &str, b: &str) -> bool {
     let a = a.trim_start_matches('0');
     let b = b.trim_start_matches('0');
@@ -161,9 +124,6 @@ fn digits_greater_than(a: &str, b: &str) -> bool {
     }
 }
 
-/// Does this cross-origin CORS request need a preflight? (Caller restricts to
-/// cross-origin + cors mode.) Non-simple = a non-`GET`/`HEAD`/`POST` method or any
-/// non-safelisted request header.
 pub(crate) fn needs_preflight(method: &Method, headers: &[(String, String)]) -> bool {
     if !matches!(method, Method::Get | Method::Head | Method::Post) {
         return true;
@@ -173,8 +133,6 @@ pub(crate) fn needs_preflight(method: &Method, headers: &[(String, String)]) -> 
         .any(|(name, value)| !is_safelisted_request_header(&name.to_ascii_lowercase(), value))
 }
 
-/// Non-safelisted request-header names (lowercased, sorted, deduped) — the
-/// `Access-Control-Request-Headers` list for the preflight.
 pub(crate) fn preflight_request_headers(headers: &[(String, String)]) -> Vec<String> {
     let mut names: Vec<String> = headers
         .iter()
@@ -186,8 +144,6 @@ pub(crate) fn preflight_request_headers(headers: &[(String, String)]) -> Vec<Str
     names
 }
 
-/// Verify a preflight response. `Some(max_age)` when the actual request is
-/// allowed (origin + method + every requested header), `None` when denied.
 pub(crate) fn preflight_verdict(
     origin: Option<&Origin>,
     credentials: Credentials,
@@ -198,8 +154,6 @@ pub(crate) fn preflight_verdict(
     if !cors_check(origin, credentials, response_headers) {
         return None;
     }
-    // CORS-safelisted methods (GET/HEAD/POST) need not appear in
-    // Access-Control-Allow-Methods; any other method must be listed (or `*`).
     let method_ok = matches!(method, Method::Get | Method::Head | Method::Post)
         || list_allows(
             header(response_headers, "access-control-allow-methods"),
@@ -223,8 +177,6 @@ pub(crate) fn preflight_verdict(
     )
 }
 
-/// Whether a comma-separated CORS allow-list permits `item`. `*` matches anything
-/// only when the request is not credentialed.
 fn list_allows(list: Option<&str>, item: &str, credentials: Credentials) -> bool {
     let Some(list) = list else {
         return false;
@@ -249,8 +201,6 @@ fn method_name(method: &Method) -> String {
     }
 }
 
-/// Filter a `Cors`-tainted response's headers to the CORS-safelisted response
-/// headers plus any named in `Access-Control-Expose-Headers` (or all on `*`).
 pub(crate) fn filter_cors_response_headers(
     headers: Vec<(String, String)>,
 ) -> Vec<(String, String)> {
@@ -280,8 +230,6 @@ pub(crate) fn filter_cors_response_headers(
         .collect()
 }
 
-/// Cache key for a preflight grant: initiator origin + target origin + method +
-/// the requested non-safelisted headers.
 pub(crate) fn preflight_key(
     origin: Option<&Origin>,
     target: &Url,
@@ -289,9 +237,6 @@ pub(crate) fn preflight_key(
     requested_headers: &[String],
 ) -> String {
     let o = origin.map(Origin::ascii_serialization).unwrap_or_default();
-    // Keyed by the full target URL (not just its origin): two URLs on the same
-    // origin — e.g. a redirect.py that redirects to preflight.py — are distinct
-    // preflight-cache entries, so each is preflighted in its own right.
     format!(
         "{o}|{}|{}|{}",
         target.as_str(),
@@ -300,16 +245,11 @@ pub(crate) fn preflight_key(
     )
 }
 
-/// Storage seam for preflight results (RFC: `Access-Control-Max-Age`). Lets the
-/// engine skip the OPTIONS round-trip while a grant is still valid.
 pub trait PreflightCache: Send + Sync {
-    /// Is there a still-valid cached grant for `key`?
     fn check(&self, key: &str) -> bool;
-    /// Cache a grant for `max_age_secs` (0 = don't cache).
     fn store(&self, key: &str, max_age_secs: u64);
 }
 
-/// Process-local in-memory preflight cache.
 #[derive(Default)]
 pub struct InMemoryPreflightCache {
     entries: Mutex<HashMap<String, SystemTime>>,
@@ -534,22 +474,17 @@ mod tests {
 
     #[test]
     fn simple_range_header_safelist() {
-        // Safelisted (no preflight). Long digit runs (start <= end) are simple
-        // regardless of leading zeros, so the comparison must not overflow.
         assert!(is_simple_range_header_value("bytes=0-10"));
         assert!(is_simple_range_header_value("bytes=0-"));
         let big = "bytes=00000000000000000000000000000000000000000000000000000000011-\
                    00000000000000000000000000000000000000000000000000000000000111";
-        assert!(is_simple_range_header_value(big)); // 11 <= 111
-        // Not safelisted (preflight needed).
-        assert!(!is_simple_range_header_value("bytes=10-9")); // start > end
-        assert!(!is_simple_range_header_value("bytes=-0")); // empty start (suffix range)
-        // Other non-simple shapes.
-        assert!(!is_simple_range_header_value("bytes=0-10,20-30")); // multi-range
-        assert!(!is_simple_range_header_value("foo=0-10")); // wrong unit
-        assert!(!is_simple_range_header_value("bytes=0")); // no '-'
-        assert!(!is_simple_range_header_value("bytes=a-b")); // non-digit
-        // Routed through the safelist check (so a safe range skips preflight).
+        assert!(is_simple_range_header_value(big));
+        assert!(!is_simple_range_header_value("bytes=10-9"));
+        assert!(!is_simple_range_header_value("bytes=-0"));
+        assert!(!is_simple_range_header_value("bytes=0-10,20-30"));
+        assert!(!is_simple_range_header_value("foo=0-10"));
+        assert!(!is_simple_range_header_value("bytes=0"));
+        assert!(!is_simple_range_header_value("bytes=a-b"));
         assert!(!needs_preflight(
             &Method::Get,
             &hdr(&[("range", "bytes=0-10")])
@@ -579,12 +514,10 @@ mod tests {
             ),
             Some(600)
         );
-        // Method not in Allow-Methods.
         assert_eq!(
             preflight_verdict(Some(&o), Credentials::SameOrigin, &Method::Patch, &[], &ok),
             None
         );
-        // Requested header not in Allow-Headers.
         let no_hdr = hdr(&[
             ("access-control-allow-origin", "https://app.example"),
             ("access-control-allow-methods", "PUT"),

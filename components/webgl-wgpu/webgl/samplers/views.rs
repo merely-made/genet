@@ -1,13 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::webgl::framebuffers::FramebufferAttachment;
 use std::cell::RefCell;
 
-// One texture may simultaneously be bound through a mip and a non-mip
-// sampler. Keep both ranges, including depth projections. Base/max-level
-// changes invalidate old ranges so edits cannot build an unbounded history.
 type RangeKey = (wgpu::TextureViewDimension, u32, u32, bool);
 
 #[derive(Default)]

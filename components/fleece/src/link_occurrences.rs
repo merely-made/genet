@@ -1,24 +1,14 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::HashSet;
 
 use super::*;
 
-/// A hyperlink in DOM preorder. Identity is local to the supplied document
-/// representation. Equal hrefs can name different occurrences.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkOccurrence {
-    /// Zero-based order among the anchors with href attributes.
     pub document_order: usize,
     pub link: Link,
-    /// Canonical Fleece text selectors, absent for links without an anchorable
-    /// text range such as image-only links.
     pub anchor: Option<TextAnchor>,
 }
 
-/// Extract every hyperlink occurrence against the same text stream as
-/// [`extract_text`]. URL resolution and source identity belong to the caller.
 pub fn extract_link_occurrences<D: LayoutDom>(dom: &D) -> Vec<LinkOccurrence> {
     let index = FleeceTextIndex::build(dom);
     let mut occurrences = Vec::new();
@@ -36,8 +26,6 @@ pub fn extract_link_occurrences<D: LayoutDom>(dom: &D) -> Vec<LinkOccurrence> {
     occurrences
 }
 
-/// Find the link occurrences that enclose text nodes in a host selection.
-/// The result uses the same document-local order as [`LinkOccurrence`].
 pub fn link_occurrence_orders_for_sources<D: LayoutDom>(
     dom: &D,
     sources: &[D::NodeId],

@@ -1,14 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Key paths over a stored value's clone record.
-//! <https://w3c.github.io/IndexedDB/#key-path-construct>
-//!
-//! The spec evaluates key paths on the clone with HasOwnProperty and Get on
-//! data properties, plus a few special identifiers, so reading the record is
-//! exact and runs no author code.
-
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
@@ -42,7 +31,6 @@ fn valid_string(path: &[u16]) -> bool {
 }
 
 impl KeyPath {
-    /// "Valid key path".
     pub fn is_valid(&self) -> bool {
         match self {
             KeyPath::String(path) => valid_string(path),
@@ -51,8 +39,6 @@ impl KeyPath {
     }
 }
 
-/// An evaluated key path: a slot of the record, or a value the special
-/// identifiers or a sequence path made.
 #[derive(Clone, Debug)]
 enum Eval<'a> {
     Slot(Slot<'a>),
@@ -139,7 +125,6 @@ fn evaluate<'a>(record: &'a CloneRecord, path: &KeyPath) -> Option<Eval<'a>> {
     }
 }
 
-/// Bytes of an `AB` node, or of a `TV` node's window on its buffer.
 fn binary(record: &CloneRecord, index: usize) -> Option<Vec<u8>> {
     let node = record.node(index)?;
     let decode = |node: &Json| {
@@ -181,7 +166,6 @@ fn binary(record: &CloneRecord, index: usize) -> Option<Vec<u8>> {
         .map(<[u8]>::to_vec)
 }
 
-/// "Convert a value to a key" on a record value; `None` is invalid.
 fn to_key(record: &CloneRecord, value: &Eval<'_>, seen: &mut Vec<usize>) -> Option<Key> {
     match value {
         Eval::Number(n) | Eval::Slot(Slot::Number(n)) => (!n.is_nan()).then_some(Key::Number(*n)),
@@ -213,11 +197,8 @@ fn to_key(record: &CloneRecord, value: &Eval<'_>, seen: &mut Vec<usize>) -> Opti
             if seen.len() >= crate::key::MAX_DEPTH {
                 return None;
             }
-            // The spec appends to `seen` and never removes, so an array met
-            // twice anywhere in one key is invalid (as `keys.js` does).
             seen.push(i);
             let elements = record.elements(i, length);
-            // A hole makes the key invalid.
             if elements.len() != length {
                 return None;
             }
@@ -231,13 +212,10 @@ fn to_key(record: &CloneRecord, value: &Eval<'_>, seen: &mut Vec<usize>) -> Opti
     }
 }
 
-/// The result of "extract a key from a value using a key path".
 #[derive(Clone, Debug, PartialEq)]
 pub enum Extracted {
     Key(Key),
-    /// The path evaluated but its value is not a valid key.
     Invalid,
-    /// The path did not evaluate.
     Failure,
 }
 
@@ -250,9 +228,6 @@ pub fn extract(record: &CloneRecord, path: &KeyPath) -> Extracted {
     }
 }
 
-/// Index keys for one record: one key, or for a multiEntry index the
-/// distinct valid members of an array ("convert a value to a multiEntry
-/// key"). Empty when the record has no entry in the index.
 pub fn index_keys(record: &CloneRecord, path: &KeyPath, multi_entry: bool) -> Vec<Key> {
     let Some(value) = evaluate(record, path) else {
         return Vec::new();
@@ -282,8 +257,6 @@ pub fn index_keys(record: &CloneRecord, path: &KeyPath, multi_entry: bool) -> Ve
         .collect()
 }
 
-/// "Check that a key could be injected into a value". Objects that clone
-/// without their own properties (dates, blobs, buffers) cannot take one.
 pub fn can_inject(record: &CloneRecord, path: &[u16]) -> bool {
     let mut identifiers: Vec<&[u16]> = path.split(|&u| u == DOT).collect();
     identifiers.pop();
@@ -300,8 +273,6 @@ pub fn can_inject(record: &CloneRecord, path: &[u16]) -> bool {
     matches!(slot, Slot::Node(i) if record.holds_properties(i))
 }
 
-/// "Inject a key into a value using a key path", for a generated key. The
-/// caller has checked [`can_inject`].
 pub fn inject(record: &mut CloneRecord, path: &[u16], key: f64) -> bool {
     let identifiers: Vec<&[u16]> = path.split(|&u| u == DOT).collect();
     let Some((last, walk)) = identifiers.split_last() else {

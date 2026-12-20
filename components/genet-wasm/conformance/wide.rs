@@ -1,10 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! P6: SIMD and 64-bit addresses. `v128` never crosses the boundary, and an
-//! `address` of `"i64"` makes limits, deltas and sizes BigInts.
-
 use super::Harness;
 
 pub fn v128_throws_a_type_error_at_the_boundary<H: Harness>() {

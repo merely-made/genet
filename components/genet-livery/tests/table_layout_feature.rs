@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! `without-table-layout`: a consumer that never lays out a table compiles the
-//! table pipeline out. Cells then lay out as the blocks an unknown display
-//! would give, and a default build still puts them side by side. The same
-//! document is checked both ways, so one `cargo test` and one
-//! `cargo test --features without-table-layout` cover the pair.
-
 use genet_livery::{Device, LiveryDocument, StyleSet};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};

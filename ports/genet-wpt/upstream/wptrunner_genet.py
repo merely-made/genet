@@ -1,6 +1,3 @@
-# SPDX-License-Identifier: MPL-2.0
-"""Launch an Ortet WebDriver process. WPT supplies the test executors."""
-
 from http.client import HTTPException
 import json
 import time
@@ -27,8 +24,6 @@ class OrtetBrowser(WebDriverBrowser):
 
     def start(self, group_metadata, **kwargs):
         super().start(group_metadata, **kwargs)
-        # A transport may already accept TCP connections while the native
-        # event loop is still booting. Wait for WebDriver session admission.
         while self.is_alive() and time.time() < self.init_deadline:
             try:
                 with urlopen(self.url.rstrip("/") + "/status", timeout=1) as response:
@@ -48,8 +43,6 @@ def check_args(**kwargs):
 def browser_kwargs(logger, test_type, run_info_data, config, subsuite, **kwargs):
     args = [*kwargs.get("webdriver_args", []), *kwargs.get("binary_args", []),
             *subsuite.config.get("binary_args", [])]
-    # wptserve signs its https origins with the corpus's own CA. Ortet trusts
-    # it for this run only, alongside its usual roots.
     ca_cert_path = config.ssl_config.get("ca_cert_path")
     if ca_cert_path:
         args += ["--trust-ca", ca_cert_path]

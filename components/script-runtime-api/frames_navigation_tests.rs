@@ -1,4 +1,3 @@
-//! Test-only native entry drives private request navigation without a page API.
 use super::*;
 use crate::{
     FetchHandler, FetchOutcome, FetchRequest, NoScriptLoader, Runtime, ScriptResourceLoader,

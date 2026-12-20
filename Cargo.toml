@@ -26,13 +26,10 @@ members = [
     "components/genet-scripted",
     "components/genet-webrtc",
     "components/genet-scripted-worker",
-    # Render-free live-document extraction and structured reader shapes.
     "components/fleece",
     "components/genet-text",
     "components/genet-canvas2d",
     "components/genet-fonts",
-    # The content lanes as session engines (2026-07-10 session-engines plan):
-    # static/scripted/smolweb retained documents, promoted out of pelt.
     "components/genet-cue-host",
     "components/genet-documents",
     "components/genet-host-api",
@@ -41,112 +38,38 @@ members = [
     "components/genet-render",
     "components/shared/layout-dom",
     "components/script-engine-api",
-    # The maintained Boa fork incorporates stable v0.22 while retaining its
-    # 1.0.0-dev host identity. Its ICU 2.3 family resolves alongside Vano and
-    # Livery under their compatible requirements. Engine/GC revisions and the
-    # browser host feature live in components/script-engine-boa/Cargo.toml.
-    # See design_docs/archive_docs/2026-12-07/2026-10-08_boa_stable_upstream_refresh.md.
     "components/genet-wasm",
     "components/script-engine-boa",
     "components/script-engine-nova",
     "components/script-engine-piccolo",
     "components/script-runtime-api",
     "components/genet-worker-process",
-    # Livery carries three Parley 0.10 extensions that downstream hosts must
-    # resolve from the same source. Published as `genet-parley` on 2026-09-14
-    # (with its sibling `genet-fontique`, an implicit member through parley's
-    # path dependency), so consumers now name the fork by package identity
-    # instead of a root `[patch.crates-io]` entry, which is not inherited
-    # across Cargo workspaces and cannot be relied on by a registry crate.
     "support/patches/parley",
-    # The Fetch network engine, adopted the same day: genet and mere were its only
-    # consumers, and it must stay genet-side to keep mere's dependency direction
-    # one-way.
     "components/netfetcher",
-    # Subresource Integrity, shared by netfetcher and genet-scripted (2026-11-14:
-    # "sure, new crate."). No transport, so it builds for wasm32.
     "components/genet-sri",
     "components/genet-idb",
-    # The wire engines moved in from Murm on 2026-11-08 (mere cycle-breaks D20): Genet is their
-    # only consumer, so HTTP/1-3 and WebSocket carriage (genet-wire, used by netfetcher) and the
-    # WebRTC protocol leaf (genet-rtc, used by genet-webrtc) are Genet capabilities. History kept.
     "components/genet-wire",
     "components/genet-rtc",
-    # Pelt (pelt, pelt-core, pelt-desktop) and Tabard left for mere on
-    # 2026-09-03, with mere-document-lanes and knot-editor-host, under the
-    # platform boundary plan's consumers-first order (mere
-    # design_docs/mere_docs/implementation_strategy/
-    # 2026-09-02_platform_boundary_and_repository_topology_plan.md). Ortet is
-    # genet's headed host from here on.
-    # The Cambium family (cambium, cambium-rootstock, cambium-winit,
-    # cambium-winit-a11y, cambium-genet-winit-host, cambium-genet-web-host,
-    # cambium-nematic, meristem, sprigging), workbench and mere-surface-api
-    # followed on 2026-09-03, under the same plan: they are application
-    # composition and a reusable UI surface, not web-platform behavior.
-    # Their current home is cambium.git, including the renamed surface-api.
-    # The adapters consume Genet's DOM, host, layout, paint, accessibility
-    # and input contracts. The eleven left together in the original split.
-    # The engine-management layer followed on 2026-09-03, under the same plan
-    # and for the same reason: inker (the application-facing controller),
-    # document-canvas, the scrying/graft/weld engine adapters, verso-tile,
-    # nematic, illume, errand and tinct. Ten packages in one commit; every
-    # reverse dependency of each was itself one of the ten, so the set was a
-    # leaf. inker's engine-facing contract half stays as
-    # components/shared/document-session-api (P1), which is how genet-render
-    # and genet-documents reach the document contracts now. Their three doc
-    # area roots (design_docs/{inker,nematic,verso}_docs) travelled with them.
-    # The raw engine host: one window, one document, no Mere crate in its cone
-    # (design_docs/2026-09-03_ortet_founding_plan.md).
     "ports/ortet",
     "ports/genet-wpt",
-    # Offline generator for the scripted tier's interface table, from WPT's
-    # vendored WebIDL (design_docs/archive_docs/2026-11-20/2026-09-07_idl_interface_table_plan.md).
     "support/idl-interface-table",
 ]
 default-members = ["ports/ortet"]
-# The SpiderMonkey-backed scripting stack (components/script,
-# script_bindings, and the heavy Servo subsystems: layout, net, canvas,
-# constellation, devtools, metrics, storage, timers, webdriver_server,
-# bluetooth, background_hang_monitor) plus its `tests/unit/script`
-# (`script_tests`) were deleted 2026-05-20 — they were already cut from
-# the build graph (not workspace members, not reachable from `pelt`).
-# Git history is the reference for the eventual scripting rebuild. See
-# design_docs/archive_docs/2026-12-07/2026-05-20_stylo_taffy_adoption_plan.md (and the cut commit). The
-# remaining Stylo + genet-layout compatibility cone was deleted 2026-08-21.
-# The Servo constellation cone (servo-paint's message painter, paint-api,
-# embedder/constellation/net/devtools/storage/canvas/profile traits, base,
-# config, url, pixels, geometry, hyper_serde, wakelock, servo_tracing,
-# default-resources, webgpu, webxr, profile, deny_public_fields) left the
-# graph 2026-09-07: its last consumers were the WPT reftest lane, which now
-# renders through genet-render-host like Ortet, and the testdriver input
-# path, which genet-wpt absorbed. The platform compositor half of
-# servo-paint survives as components/genet-compositor. See
-# design_docs/2026-09-07_servo_cone_retirement_plan.md.
 exclude = [".cargo", "support/patches/html5ever", "support/patches/regress-0.11.1", "support/patches/taffy"]
 
 [workspace.package]
 version = "0.2.0"
 authors = ["The Servo Project Developers"]
 repository = "https://github.com/servo/servo"
-# A generic description for packages that don't have a meaningful description yet.
 description = "A component of the servo web-engine."
 license = "MPL-2.0"
 edition = "2024"
 publish = false
-# We have yet to decide on a policy for updating the minimum supported Rust version.
-# Before increasing this, please open a discussion on Zulip explaining the reason
-# why we should consider increasing our minimum supported Rust version.
-# Please also note, that the **default** Rust version in rust-toolchain.toml may be
-# bumped freely.
-# Skip 1.90 which causes mis-compilation: https://github.com/rust-lang/rust/issues/147265
 
 rust-version = "1.97.1"
 
 [workspace.dependencies]
 accesskit = { version = "0.25.1", features = ["serde"] }
-# Platform AccessKit adapters for the winit host bridge (genet-winit-host::a11y),
-# tracking accesskit 0.25. Target-gated in the consuming crate, so a non-native
-# build (wasm) never pulls them.
 accesskit_windows = "0.35.1"
 accesskit_macos = "0.27.1"
 accesskit_unix = "0.24.0"
@@ -156,13 +79,6 @@ argon2 = { version = "0.5", features = ["alloc"] }
 arrayvec = "0.7"
 async-tungstenite = { version = "0.34", features = ["tokio-rustls-webpki-roots"] }
 atomic_refcell = "0.1.14"
-# aws-lc-rs removed 2026-05-15 per Mark's directive: genet should default to
-# pure-Rust crypto, not aws-lc's NASM-required C+asm crypto. The only consumers
-# (components/script, components/net) are now either gated out (script via
-# tests/unit/script exclusion above) or already dead (net). Crypto provider
-# for any future rustls revival should use `ring` (rustls feature `ring`,
-# pre-built asm on Windows since ring 0.17 — no NASM needed) or
-# `rustls-rustcrypto` (fully pure Rust, slower).
 backtrace = "0.3"
 base64 = "0.22.1"
 base64ct = { version = "1.8", features = ["alloc"] }
@@ -249,7 +165,6 @@ objc2-app-kit = "0.3.2"
 objc2-core-foundation = "0.3.2"
 objc2-core-graphics = "0.3.2"
 objc2-core-text = "0.3.2"
-# C4 macOS compositor backend deps. Used by `compositor_calayer.rs`.
 objc2-foundation = "0.3.2"
 objc2-quartz-core = "0.3.2"
 objc2-metal = "0.3.2"
@@ -260,25 +175,14 @@ p384 = { version = "0.13", features = ["ecdh"] }
 p521 = { version = "0.13", features = ["ecdh"] }
 parking_lot = { version = "0.12", features = ["serde"] }
 parley = { package = "genet-parley", version = ">=0.11.1,<0.12.0", path = "support/patches/parley", default-features = true }
-# The engine-management family (inker, nematic, document-canvas, the three
-# engine adapters, errand, illume, tinct, verso-tile) left for mere on
-# 2026-09-03 under the platform boundary plan, with the doc areas that
-# describe it. Its smolweb protocol crates (nex, spartan, guppy, gopher, gemini,
-# scroll, finger) were errand's wire layer and left this table with it.
 document-session-api = { version = ">=0.3.0,<0.4.0", path = "components/shared/document-session-api" }
 genet-documents = { version = ">=0.1.0,<0.2.0", path = "components/genet-documents", default-features = false }
 genet-document-resources = { version = ">=0.4.0,<0.5.0", path = "components/genet-document-resources" }
 genet-host-api = { version = ">=0.3.1,<0.4.0", path = "components/genet-host-api" }
 genet-idb = { version = ">=0.1.0,<0.2.0", path = "components/genet-idb" }
 genet-presenter = { version = ">=0.3.0,<0.4.0", path = "components/genet-render-host" }
-# Members choose their tier: `classic-vello` for page presentation, plain
-# `vello-cpu` for device-free canvas and worker builds.
 netrender = { git = "https://github.com/merely-made/netrender.git", branch = "main", version = ">=0.3.0,<0.4.0", default-features = false }
 netrender_device = { git = "https://github.com/merely-made/netrender.git", branch = "main", version = ">=0.2.0,<0.3.0" }
-# (No xilem git deps remain. The Masonry-era `xilem` / `masonry` /
-# `masonry_winit` git deps left with pelt-viewer's retirement, 2026-06-12. The
-# remaining native UI substrate moved to the sibling Cambium repository in
-# 2026-07, leaving Genet independent of that consumer-facing stack.)
 oxml = { version = "0.0.13", default-features = false }
 pbkdf2 = "0.13"
 peniko = "0.6"
@@ -309,8 +213,6 @@ serde_json = "1.0"
 sha1 = "0.11"
 sha2 = "0.11"
 speexdsp-resampler = "0.1.0"
-# Font enumeration + family resolution, the same stack parley uses (so the
-# cascade's font-metrics provider resolves fonts identically to text layout).
 fontique = { package = "genet-fontique", version = ">=0.11.0", path = "support/patches/fontique" }
 fontsan = { version = "0.7.0", default-features = false, features = ["libz-sys", "wuff"] }
 skrifa = ">=0.50.0,<0.51.0"
@@ -367,31 +269,12 @@ xml5ever = "0.40"
 yuv = { version = "0.8.14", features = ["rayon"] }
 zeroize = "1.8"
 
-############################################################################################
-## Workspace-local dependencies
-############################################################################################
-# All local path dependencies in the servo workspace, that use the workspace version, should
-# be listed here, between the `Begin` and `End` comments, so that we can easily find and
-# update the version requirements when bumping the workspace version.
-# Begin workspace-version dependencies - Don't change this comment, we grep for it in scripts!
 engine_observables_api = { package = "engine-observables-api", version = ">=0.2.1,<0.3.0", path = "components/shared/engine-observables-api" }
 layout_dom_api = { package = "layout-dom-api", version = ">=0.3.0,<0.4.0", path = "components/shared/layout-dom" }
 genet-compositor = { version = ">=0.3.0,<0.4.0", path = "components/genet-compositor" }
-# Moved to the netrender workspace as a neutral, engine-agnostic crate
-# (extraction plan 2026-05-20). genet is now a consumer, not the owner.
 paint_list_api = { git = "https://github.com/merely-made/netrender.git", branch = "main", version = ">=0.2.0,<0.3.0" }
-# The PaintCmd -> netrender::Scene translator; also lives in the netrender
-# workspace so any engine can reuse the lowering.
 paint_list_render = { git = "https://github.com/merely-made/netrender.git", branch = "main", version = ">=0.3.0,<0.4.0" }
 paint_types = { package = "genet-paint-types", version = ">=0.2.0,<0.3.0", path = "components/shared/paint-types" }
-# `servo = "..."` workspace.dep removed 2026-05-15 per Mark's audit:
-# genet used to be servo-the-fork, but the umbrella servo crate is no
-# longer load-bearing. The two examples that depended on it
-# (examples/wgpu-embedder, examples/non-presenting-wgpu-embedder) were
-# removed from workspace.members in the same diff. Other servo-* entries
-# below are kept for now since several still serve as workspace-internal
-# paths for components that may be referenced — separate cleanup pass if
-# they turn out to be vestigial.
 servo-config-macro = { version = ">=0.2.0", path = "components/config/macro" }
 servo-media = { version = ">=0.2.0,<0.3.0", path = "components/media/servo-media" }
 servo-media-audio = { version = ">=0.2.0,<0.3.0", path = "components/media/audio" }
@@ -410,23 +293,17 @@ servo-media-webrtc = { version = ">=0.2.0,<0.3.0", path = "components/media/webr
 webgl_wgpu = { package = "genet-webgl", version = ">=0.2.0,<0.3.0", path = "components/webgl-wgpu" }
 webgl_api = { package = "genet-webgl-api", version = ">=0.2.0,<0.3.0", path = "components/shared/webgl-api" }
 xpath = { package = "genet-xpath", version = ">=0.2.1,<0.3.0", path = "components/xpath" }
-# End workspace-version dependencies - Don't change this comment, we grep for it in scripts!
 
-# An optimized build for CI, to improve test runtime, but with debug assertions turned on.
 [profile.checked-release]
 inherits = "release"
 debug-assertions = true
 overflow-checks = true
 
-# Disk-space is limited in CI, so we disabled features that are not needed for code coverage.
-# Locally using the default `dev` profile is perfectly fine.
 [profile.coverage]
 inherits = "dev"
 incremental = false
 debug = false
 
-# A profile between `dev` and `release` which aims to offer a compromise between
-# fast incremental rebuilds and runtime speed.
 [profile.medium]
 inherits = "dev"
 opt-level = 2
@@ -452,70 +329,18 @@ lto = "thin"
 codegen-units = 1
 
 [patch.crates-io]
-# The workspace's Cambium members carry published registry packages that depend
-# on these published Genet seams. Redirect them to the workspace copies so the
-# host and toolkit share one set of DOM and observable types during Genet work.
-# (Pelt was the original reason; it left for mere on 2026-09-03 and the Cambium
-# members it consumed are still here.)
 document-session-api = { path = "components/shared/document-session-api" }
 engine-observables-api = { path = "components/shared/engine-observables-api" }
 genet-paint-types = { path = "components/shared/paint-types" }
 genet-scripted-dom = { path = "components/genet-scripted-dom" }
 genet-static-dom = { path = "components/genet-static-dom" }
 layout-dom-api = { path = "components/shared/layout-dom" }
-# If you need to temporarily test Servo with a local fork of some upstream
-# crate, add that here. Use the form:
-#
-#     <crate> = { path = "/path/to/local/checkout" }
-#
-# For html5ever:
-#
-# html5ever = { path = "../html5ever/html5ever" }
-# markup5ever = { path = "../html5ever/markup5ever" }
-# web_atoms = { path = "../html5ever/web_atoms" }
-# xml5ever = { path = "../html5ever/xml5ever" }
-# tendril = { path = "../html5ever/tendril" }
 gpu-allocator = { path = "support/patches/gpu-allocator" }
-# arboard 3.7.0 still takes x11rb 0.13; winit 0.31 takes 0.14. The fork's one
-# change is the x11rb row, so it leaves when arboard releases on 0.14.
 arboard = { git = "https://github.com/mark-ik/arboard", branch = "mark-ik/x11rb-0.14" }
-# The parley and fontique forks were published under the `genet-parley` /
-# `genet-fontique` identities on 2026-09-14 and left this table: the workspace
-# dependencies now name them with `package =` plus an explicit path, so the
-# forks travel by identity rather than by redirect. A registry crate cannot
-# depend on a root patch entry, and genet-livery must build from crates.io for
-# taproot. See support/patches/parley/GENET_PATCHES.md.
-# sonic-rs uses ahash with default features, whose `runtime-rng` pulled getrandom
-# 0.3 (hard-codes wasm32) onto the shared ahash. This vendored copy drops
-# runtime-rng on wasm (native keeps it), so the wasm graph carries no getrandom 0.3
-# and needs no getrandom patch. Retire when ahash ships a release on getrandom 0.4.
 sonic-rs = { path = "support/patches/sonic-rs-0.5.8" }
-# The Boa and Vano forks are named by git directly in script-engine-boa and
-# script-engine-nova since 2026-09-07 (they were crates-io names patched to
-# git here, which the local `[patch]` redirect in `.cargo/config.toml` could
-# not layer on). Fork provenance: design_docs/archive_docs/2026-12-07/2026-05-20_genet_script_engine_plan.md
-# and G1 in design_docs/2026-06-11_gc_arena_dom_plan.md.
-# For WebRender / netrender:
-# The netrender/ workspace (formerly the webrender-wgpu fork) dropped
-# webrender, webrender_api, and wr_malloc_size_of as separate crates. Local
-# stubs in support/patches/ restore workspace loadability while consumers
-# are migrated to netrender's surface (post-cut C2-C4 work).
 
-#
-# Or for CSP crate:
-# content-security-policy = { path = "../rust-content-security-policy" }
-#
-# Or for another Git dependency:
-#
-# [patch."https://github.com/servo/<repository>"]
-# <crate> = { path = "/path/to/local/checkout" }
-#
 
 [workspace.lints.rust]
-# `--cfg genet_vano` compiles the genet-vano test rows; genet-vano is a test-only dependency.
-# `--cfg genet_no_form_patterns` treats every `pattern` attribute as satisfied, so
-# a build with no pattern-constrained forms (the read-only Graphshell viewer)
-# links no regex engine.
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(genet_vano)", "cfg(genet_no_form_patterns)"] }
 
 [workspace.lints.clippy]

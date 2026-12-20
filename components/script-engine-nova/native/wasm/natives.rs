@@ -1,15 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The natives for modules, instances and functions that the bootstrap closes
-//! over.
-//!
-//! A failure the bootstrap turns into a WebAssembly error class comes back as
-//! a string, because Vano lets an embedder throw only the built-in error kinds
-//! it makes itself. `TypeError` and `RangeError` are thrown here directly. A
-//! script exception raised inside wasm passes through unchanged.
-
 use genet_wasm::wasmi::FuncType;
 use nova_vm::ecmascript::{Agent, ArgumentsList, ArrayBuffer, JsResult, TypedArray, Value};
 use nova_vm::engine::{Bindable, GcScope};
@@ -40,7 +28,6 @@ fn bytes_arg(agent: &Agent, value: Value) -> Option<Vec<u8>> {
         .map(<[u8]>::to_vec)
 }
 
-/// `compile(bytes: Uint8Array)`: a module handle, or the compile error.
 pub(super) fn compile<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -58,7 +45,6 @@ pub(super) fn compile<'gc>(
     })
 }
 
-/// `describe(module)`: the module's imports and exports with their types.
 pub(super) fn describe<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -73,10 +59,6 @@ pub(super) fn describe<'gc>(
     }
 }
 
-/// `instantiate(module, plan, lookup)`: an instance handle, or `link:` or
-/// `trap:` and the message. `plan` has one comma-separated `kind:handle`
-/// entry per import (`ImportValue::parse_plan`); `lookup` reaches the group's
-/// script functions. Runs a moved start function through the bridge.
 pub(super) fn instantiate<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -123,8 +105,6 @@ pub(super) fn instantiate<'gc>(
     Ok(number(agent, instance as f64, gc.into_nogc()))
 }
 
-/// `exportOf(instance, name, kind)`: the export's handle, the same one each
-/// time, or undefined.
 pub(super) fn export_of<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -146,7 +126,6 @@ pub(super) fn export_of<'gc>(
     })
 }
 
-/// `signature(func)`: its index and types as JSON.
 pub(super) fn signature<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -161,10 +140,6 @@ pub(super) fn signature<'gc>(
     }
 }
 
-/// `call(trapped, lookup, func, ...args)`: the result; for several, their count, read
-/// with `resultAt`. On a trap it returns `trapped`, a sentinel the bootstrap
-/// owns, since any value can be a result, and keeps the message for
-/// `trapMessage`.
 pub(super) fn call<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -211,7 +186,6 @@ pub(super) fn call<'gc>(
     }
 }
 
-/// `trapMessage()`: the message of the last trap `call` returned.
 pub(super) fn trap_message<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -224,7 +198,6 @@ pub(super) fn trap_message<'gc>(
     Ok(string(agent, message, gc))
 }
 
-/// `resultAt(i)`: one result of the last multi-value call.
 pub(super) fn result_at<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -240,8 +213,6 @@ pub(super) fn result_at<'gc>(
     })
 }
 
-/// `stage(...values)`: a script function's multi-value result, converted by
-/// its wrapper, for the bridge to take when the function returns.
 pub(super) fn stage<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -264,10 +235,6 @@ fn type_list(list: &str) -> Option<Vec<genet_wasm::wasmi::ValType>> {
         .collect()
 }
 
-/// `funcNew(params, results, slot)`: a function handle for a wasm function
-/// of that type that calls the script function in keeper slot `slot`, as
-/// `new WebAssembly.Function` makes. The types are comma-separated JS API
-/// names.
 pub(super) fn func_new<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -291,8 +258,6 @@ pub(super) fn func_new<'gc>(
     Ok(number(agent, handle as f64, gc))
 }
 
-/// `customSection(module, name, nth)`: a copy of the `nth` custom section
-/// called `name`, or undefined past the last.
 pub(super) fn custom_section<'gc>(
     agent: &mut Agent,
     _this: Value,
@@ -310,7 +275,6 @@ pub(super) fn custom_section<'gc>(
             gc,
         ));
     };
-    // A name with a lone surrogate matches no section: no UTF-8 name is it.
     let Ok(name) = nova_vm::ecmascript::String::try_from(args.get(1)) else {
         return Err(type_error(agent, "expected a section name", gc));
     };

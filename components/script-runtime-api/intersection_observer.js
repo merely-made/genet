@@ -1,15 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-// IntersectionObserver and IntersectionObserverEntry.
-//
-// Script owns the registry, the init validation and the entry queue; the host
-// owns geometry. `__ioUpdate` is the "run the update intersection observations
-// steps" algorithm: the host calls it after a rendering turn's rAF callbacks
-// and relayout, it asks the host's geometry seam for each target's rects, and
-// it queues an entry where the intersecting state or the threshold index moved.
-// Delivery is a task, never a callback from inside the update.
 (function() {
   var setTimeoutTask = globalThis.setTimeout;
   var reportException = globalThis.__reportListenerException;
@@ -17,11 +5,9 @@
   var geomIntersection = globalThis.__geomIntersection;
   var RectReadOnly = globalThis.DOMRectReadOnly;
   var slots = new WeakMap();
-  var observers = [];           // observers with at least one target
+  var observers = [];
   var deliveryQueued = false;
 
-  // Brand checks that hold for a node from another realm, where `instanceof`
-  // does not: a node reflector has its `nodeType` and its host reference.
   function isNode(value, type) {
     return value !== null && typeof value === 'object' && value.nodeType === type &&
            value.__ref !== undefined;
@@ -32,8 +18,6 @@
     if (!slot || slot.kind !== expected) throw new TypeError('Illegal invocation');
     return slot;
   }
-
-  // ---- margins -------------------------------------------------------------
 
   var NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/;
 
@@ -57,7 +41,6 @@
       }
     }
     if (out.length === 0) out.push({ value: 0, percent: false });
-    // top right bottom left, by CSS margin shorthand
     if (out.length === 1) out = [out[0], out[0], out[0], out[0]];
     else if (out.length === 2) out = [out[0], out[1], out[0], out[1]];
     else if (out.length === 3) out = [out[0], out[1], out[2], out[1]];
@@ -71,8 +54,6 @@
   function encodeMargin(list) {
     return list.map(function(side) { return side.value + ',' + (side.percent ? 1 : 0); }).join(',');
   }
-
-  // ---- the entry ----------------------------------------------------------
 
   function numberOf(value, name) {
     var number = Number(value);
@@ -142,8 +123,6 @@
     });
     return entry;
   }
-
-  // ---- the observer -------------------------------------------------------
 
   function IntersectionObserver(callback) {
     if (!(this instanceof IntersectionObserver)) {
@@ -260,12 +239,9 @@
   Object.defineProperty(IntersectionObserver.prototype, Symbol.toStringTag,
     { configurable: true, value: 'IntersectionObserver' });
 
-  // ---- the update and delivery ---------------------------------------------
-
   function rect(fields) { return new RectReadOnly(fields[0], fields[1], fields[2], fields[3]); }
 
   function readReport(blob) {
-    // target;intersection;rootBounds;isIntersecting
     var parts = String(blob).split(';');
     function numbers(text) { return text === '' ? null : text.split(',').map(Number); }
     var target = numbers(parts[0]) || [0, 0, 0, 0];
@@ -302,7 +278,6 @@
     }
   }
 
-  // Returns how many entries were queued.
   globalThis.__ioUpdate = function() {
     if (!observers.length || typeof geomIntersection !== 'function') return 0;
     var time = now();
@@ -316,7 +291,6 @@
       var scrollMargin = encodeMargin(slot.scrollMargin);
       for (var j = 0; j < slot.observations.length; j++) {
         var observation = slot.observations[j];
-        // A target that never was in the document has nothing to report yet.
         if (observation.previousIndex === -1 && !observation.target.isConnected) continue;
         var blob = geomIntersection(observation.target.__ref, rootRef, margin, scrollMargin);
         if (!blob) continue;
@@ -326,8 +300,6 @@
         if (targetArea === 0) ratio = report.isIntersecting ? 1 : 0;
         else ratio = Math.min(1, report.intersectionNumbers[2] * report.intersectionNumbers[3] / targetArea);
         var index = report.isIntersecting ? thresholdIndex(slot.thresholds, ratio) : 0;
-        // Below the first threshold the target does not count as intersecting,
-        // however its edges touch (w3c/IntersectionObserver#432).
         var intersecting = report.isIntersecting && index > 0;
         if (index !== observation.previousIndex || intersecting !== observation.previousIntersecting) {
           report.isIntersecting = intersecting;

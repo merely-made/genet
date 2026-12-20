@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 use socket2::{Domain, Protocol, Socket, Type};
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, UdpSocket};
@@ -27,7 +26,6 @@ impl Io {
         };
         let socket = UdpSocket::bind(bind)?;
         socket.set_nonblocking(true)?;
-        // Connected UDP restricts replies to the selected recursive server.
         socket.connect(server)?;
         Ok(Self::Udp {
             socket,

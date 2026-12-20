@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! HTML input and textarea current-value state.
 pub mod activation;
 use layout_dom_api::{
     FormControlState, LayoutDom, LayoutDomMut, LocalName, QualName, SelectOptionState,
@@ -13,8 +6,6 @@ use layout_dom_api::{
 
 use crate::{NodeId, ScriptedDom};
 
-/// A short-lived view of one checked radio's association before a DOM
-/// mutation. This is intentionally not stored on the node or serialized.
 #[derive(Clone, Copy)]
 pub(super) struct RadioAssociationSnapshot {
     node: NodeId,
@@ -28,9 +19,6 @@ pub enum FormControlValueError {
 }
 
 impl ScriptedDom {
-    /// Whether HTML's selection APIs apply to this control. Arena selection
-    /// offsets are also retained for other native-editable value-mode inputs,
-    /// but script must observe null/InvalidStateError for those types.
     pub fn form_control_selection_applies(&self, id: NodeId) -> bool {
         if self.is_html_textarea(id) {
             return true;
@@ -42,8 +30,6 @@ impl ScriptedDom {
             )
     }
 
-    /// Form-control values under `root`, keyed by `name` and then `id`.
-    /// Inputs, textareas, and selects use their current arena state.
     pub fn form_values(&self, root: NodeId) -> Vec<(String, String)> {
         let mut out = Vec::new();
         self.collect_form_values(root, &mut out);
@@ -83,12 +69,10 @@ impl ScriptedDom {
         }
     }
 
-    /// HTML-aware option text, with ASCII whitespace stripped and collapsed.
     pub fn option_text(&self, id: NodeId) -> Option<String> {
         (self.html_name(id) == Some("option")).then(|| collect_option_text(self, id))
     }
 
-    /// An explicit value stays exact; otherwise HTML-aware text supplies it.
     pub fn option_value(&self, id: NodeId) -> Option<String> {
         if self.html_name(id) != Some("option") {
             return None;
@@ -341,14 +325,12 @@ impl ScriptedDom {
         }
         self.sync_checked_radio(target);
         self.reset_interaction_state(target);
-        // HTML input cloning steps do not propagate selected files.
         if src_name.local.as_str() == "input" {
             self.node_mut(target).selected_files.clear();
         }
         true
     }
 
-    /// HTML's option cloning steps propagate selectedness and dirtiness.
     pub fn clone_option_state(&mut self, source: NodeId, target: NodeId) -> bool {
         if !self.is_html_option(source) || !self.is_html_option(target) {
             return false;
@@ -363,8 +345,6 @@ impl ScriptedDom {
         true
     }
 
-    /// Raw arena state for HTML's element cloning steps. The public LayoutDom
-    /// projection normalizes textarea API values; cloning needs the raw value.
     pub fn form_control_clone_state(&self, id: NodeId) -> Option<FormControlState> {
         self.node(id).form_control.clone()
     }
@@ -525,9 +505,6 @@ impl ScriptedDom {
                     self.uncheck_radio_group(id);
                 }
                 if old_type != new_type {
-                    // A genuine type-state change replaces the old editing UI.
-                    // Drop any raw, unconvertible draft and its focus baseline,
-                    // while retaining user-validity and custom validity.
                     self.clear_user_edit_state_preserving_provenance(id, value_unchanged);
                 }
             },
@@ -568,9 +545,6 @@ impl ScriptedDom {
         }
     }
 
-    /// Apply the select-list insertion rule to selected options in an inserted
-    /// subtree. Moving within one option list preserves its existing selection;
-    /// joining a different list makes newly added selected options take effect.
     pub(super) fn form_control_option_subtree_inserted(
         &mut self,
         subtree: NodeId,
@@ -602,21 +576,16 @@ impl ScriptedDom {
             })
             .collect::<Vec<_>>();
         for option in inserted_selected_options {
-            // Selectedness changes from adding an option do not dirty it.
             self.set_option_selected(option, true, false);
         }
     }
 
-    /// HTML's select display size. A parsed zero remains zero; only an absent
-    /// or invalid size uses the select type's fallback.
     pub(super) fn select_display_size_is_one(&self, select: NodeId) -> bool {
         self.attribute(select, &markup5ever::ns!(), &LocalName::from("size"))
             .and_then(parse_html_nonnegative_integer_is_one)
             .unwrap_or_else(|| !self.has_input_attribute(select, "multiple"))
     }
 
-    /// Normalize a single-select's selectedness and select the first enabled
-    /// option only for display size 1 when no option is selected.
     pub(super) fn set_select_selectedness(&mut self, select: NodeId) -> bool {
         if self.html_name(select) != Some("select") || self.has_input_attribute(select, "multiple")
         {
@@ -686,7 +655,6 @@ impl ScriptedDom {
         None
     }
 
-    /// Every checkedness or input type change refreshes the live radio index.
     pub(super) fn sync_checked_radio(&mut self, id: NodeId) {
         let checked = self.is_html_input(id)
             && self.input_type(id) == "radio"
@@ -702,8 +670,6 @@ impl ScriptedDom {
         }
     }
 
-    /// Whether `id`'s ordinary tree is one of `roots`, or hangs from one through
-    /// a chain of shadow hosts.
     fn radio_tree_affected(&self, id: NodeId, roots: &[NodeId]) -> bool {
         let mut root = self.radio_tree_root(id);
         loop {
@@ -726,9 +692,6 @@ impl ScriptedDom {
         root
     }
 
-    /// Capture checked radios in the affected ordinary trees, including shadow
-    /// trees hanging from them. Call before topology or `id` changes. Costs
-    /// time in the number of checked radios, not in the size of the document.
     pub(super) fn snapshot_radio_associations(
         &self,
         seeds: &[NodeId],
@@ -769,8 +732,6 @@ impl ScriptedDom {
         out
     }
 
-    /// Child indices from the tree root down to `id`: lexicographic order is
-    /// tree order within one tree.
     fn radio_tree_path(&self, id: NodeId) -> Vec<usize> {
         let mut path = Vec::new();
         let mut node = id;
@@ -786,10 +747,6 @@ impl ScriptedDom {
         path
     }
 
-    /// Reconcile only checked radios whose form owner changed or which became
-    /// connected. Reverse post-tree order gives the last eligible checked radio
-    /// first claim; rechecking live checkedness prevents an earlier candidate
-    /// from undoing that winner after it has already been unchecked.
     pub(super) fn reconcile_radio_associations(
         &mut self,
         before: &[RadioAssociationSnapshot],
@@ -804,8 +761,6 @@ impl ScriptedDom {
             after.sort_by_cached_key(|item| (self.radio_tree_path(item.node), item.node.raw()));
         }
         for current in after.into_iter().rev() {
-            // A remove/release may retire a snapshotted node. The post scan
-            // checks roots, and this guard also protects stale candidate IDs.
             if self.try_index(current.node).is_none() {
                 continue;
             }
@@ -862,9 +817,6 @@ impl ScriptedDom {
         )
     }
 
-    /// The current form owner of an HTML input or textarea. Explicit `form`
-    /// lookup is scoped to the control's ordinary tree; it crosses a shadow
-    /// host only when deciding whether the control is connected.
     pub fn form_control_form_owner(&self, id: NodeId) -> Option<NodeId> {
         if !self.is_listed_control(id) || self.html_name(id) == Some("form") {
             return None;
@@ -875,7 +827,6 @@ impl ScriptedDom {
 
     fn textarea_default_value(&self, id: NodeId) -> String {
         let mut out = String::new();
-        // Only direct Text children contribute to a textarea's value.
         for child in self.dom_children(id) {
             if matches!(
                 self.kind(child),
@@ -1052,9 +1003,6 @@ mod tests {
         static SKIP_ORACLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
 
-    /// The pre-index snapshot: every checked radio in the seeds' trees and the
-    /// shadow trees below them, found by walking the whole tree. Every reconcile
-    /// in a test run is checked against it unless a cost test opts out.
     pub(super) fn assert_snapshot_matches_full_walk(
         dom: &ScriptedDom,
         seeds: &[NodeId],
@@ -1101,8 +1049,6 @@ mod tests {
         radio
     }
 
-    /// Append `rows` rows of four elements under a wrapper, with `build` hooks
-    /// for nesting: `nested` hangs every row under a fresh container level.
     fn build_tree(dom: &mut ScriptedDom, rows: usize, nested: bool) -> NodeId {
         let document = dom.document();
         let list = dom.create_element(tag(local_name!("div")));
@@ -1160,7 +1106,6 @@ mod tests {
                 radios.push(r);
             }
             let before = dom.radio_scan_visits.get();
-            // One more row per mutation batch; each append reconciles.
             let extra = build_tree(&mut dom, rows, true);
             let _ = extra;
             for r in &radios {
@@ -1170,8 +1115,6 @@ mod tests {
         };
         let small = visits(200);
         let large = visits(800);
-        // Four times the mutations over a four times larger document: linear
-        // work is about 4x (plus a small depth term), the old walk was ~16x.
         assert!(small > 0);
         assert!(
             large <= small * 6,
@@ -1879,7 +1822,6 @@ pub(super) fn clamp_selection_for_state(state: &mut FormControlState, kind: &str
     state.selection_end = Some(end);
 }
 impl ScriptedDom {
-    /// Effective HTML input type, shared by native editing and host metadata.
     pub fn input_type_for_state(&self, id: NodeId) -> String {
         self.input_type(id)
     }
@@ -2061,8 +2003,6 @@ fn sanitize_input_value_with_options(
                 if candidate >= low && (high < low || candidate <= high) {
                     n = candidate;
                 } else {
-                    // If rounding points outside the bounds, use the nearest
-                    // admitted step instead of retaining a step mismatch.
                     let bounded = if candidate < low {
                         range_step_value(base, step, ((low - base) / step).ceil())
                     } else {
@@ -2115,9 +2055,6 @@ fn sanitize_input_value_with_options(
     }
 }
 
-/// Form attributes describe decimal steps. Scale their canonical decimal
-/// representations before interpolation so, for example, six tenths produces
-/// 0.6 rather than the binary multiplication tail 0.6000000000000001.
 fn range_step_value(base: f64, step: f64, index: f64) -> f64 {
     let decimal_places = |value: f64| {
         value
@@ -2138,8 +2075,6 @@ fn range_step_value(base: f64, step: f64, index: f64) -> f64 {
     {
         scaled_value / scale
     } else {
-        // Scaling outside f64's exact-integer range can erase a representable
-        // small step. Extreme bases and subnormal steps also take this path.
         base + index * step
     }
 }
@@ -2265,8 +2200,6 @@ pub(super) fn valid_week(s: &str) -> bool {
         && week <= if year_has_53_weeks(year_text) { 53 } else { 52 }
 }
 fn year_has_53_weeks(year: &str) -> bool {
-    // Week-year shape repeats every 400 Gregorian years; parsing the whole
-    // year into a machine integer would reject otherwise-valid long years.
     let year_mod_400 = decimal_modulo(year, 400);
     let prior = if year_mod_400 == 0 {
         399
@@ -2275,7 +2208,7 @@ fn year_has_53_weeks(year: &str) -> bool {
     };
     let weekday = (365 * prior + prior / 4 - prior / 100 + prior / 400) % 7;
     let leap = year_mod_400 % 4 == 0 && year_mod_400 % 100 != 0 || year_mod_400 == 0;
-    weekday == 3 || (weekday == 2 && leap) // Monday=0; Thursday or leap-year Wednesday.
+    weekday == 3 || (weekday == 2 && leap)
 }
 fn decimal_modulo(value: &str, modulus: u32) -> u32 {
     value.bytes().fold(0, |remainder, digit| {

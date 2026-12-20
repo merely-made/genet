@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{NoScriptLoader, Runtime};
 
@@ -60,22 +57,11 @@ fn replace_children_fragment<E: ScriptEngine>() {
     );
 }
 
-/// The element standing in for "host-owned resource state" here used to be an
-/// `iframe`, then an `object`. It is neither now: HTML destroys a container's
-/// nested browsing context when the element leaves a connected tree and creates
-/// a fresh one on insertion, so `iframe`, `object` and `embed` all relocate (see
-/// `cross_arena_adoption_fixtures.rs`). What is left is a `canvas` that has
-/// minted a drawing context, whose registry index and texture producer answer to
-/// one host only - so it carries this test's actual subject, which is the
-/// atomicity of a refusal, not the refusal itself.
 fn unsupported_replacement_is_atomic<E: ScriptEngine>() {
     check::<E>(
         r#"
         var target = child.document.createElement('div'); child.document.body.appendChild(target);
         var old = child.document.createElement('i'); target.appendChild(old);
-        // The subject is the atomicity of a refusal. The one element that still
-        // refuses is a canvas that has minted a drawing context: its registry
-        // index and texture producer answer to this host alone.
         var first = document.createElement('b'), unsupported = document.createElement('canvas');
         document.body.appendChild(first); document.body.appendChild(unsupported);
         if (!unsupported.getContext('webgl')) throw new Error('fixture needs a live context');
@@ -119,7 +105,6 @@ fn invalid_destination_preserves_both_trees<E: ScriptEngine>() {
         document.insertBefore(doctype,document.documentElement);
         rejected('HierarchyRequestError', function(){child.document.appendChild(doctype);});
         if (doctype.parentNode !== document) throw new Error('invalid doctype move detached source');
-        // Replacing the sole element with a sole element remains valid.
         child.document.replaceChild(source,originalRoot);
         if (child.document.documentElement !== source || source.ownerDocument !== child.document)
             throw new Error('valid document replacement was rejected');

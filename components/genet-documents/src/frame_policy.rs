@@ -1,37 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Cross-context policy: what one browsing context may do to another, and the
-//! two isolation headers, parsed and recorded.
-//!
-//! The split from [`crate::browsing_context`] is deliberate. That module holds
-//! origins and sandbox flags as *values*; this one holds the decisions taken
-//! from them, so a caller cannot accidentally re-derive "may I touch this"
-//! three different ways.
-//!
-//! ## What one process can and cannot enforce
-//!
-//! Genet runs every browsing context in one process today. Same-origin
-//! document access, `postMessage` origin checks, the WindowProxy cross-origin
-//! member list and the sandbox flags that gate *our own* behaviour (scripts,
-//! forms, navigation) are all enforceable here, because every one of them is a
-//! check this engine performs before it acts.
-//!
-//! Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy are not. Their
-//! observable effect is that a cross-origin document lands in a **different
-//! agent cluster** — a separate process, with separate memory — so that
-//! `SharedArrayBuffer`, high-resolution timers and Spectre-adjacent reads
-//! cannot cross. Parsing them and recording the resulting
-//! [`CrossOriginIsolation`] is honest; claiming to enforce them in one process
-//! would not be. The residuals are named in the plan and in
-//! [`CrossOriginIsolation::residual`].
-
 use crate::browsing_context::{Origin, SandboxFlags};
 
-/// A parsed `Cross-Origin-Opener-Policy` header value.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum OpenerPolicy {
     #[default]
@@ -41,14 +9,10 @@ pub enum OpenerPolicy {
 }
 
 impl OpenerPolicy {
-    /// Parse the header value. An absent or unrecognised value is
-    /// `unsafe-none`, the header's own default.
     pub fn parse(header: Option<&str>) -> Self {
         let Some(header) = header else {
             return OpenerPolicy::UnsafeNone;
         };
-        // Structured-header token plus optional parameters; only the token
-        // decides the policy here, and the `report-to` parameter is dropped.
         let token = header
             .split(';')
             .next()
@@ -63,7 +27,6 @@ impl OpenerPolicy {
     }
 }
 
-/// A parsed `Cross-Origin-Embedder-Policy` header value.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum EmbedderPolicy {
     #[default]
@@ -91,8 +54,6 @@ impl EmbedderPolicy {
     }
 }
 
-/// The isolation a document's two headers ask for, and what this engine
-/// actually does about it.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CrossOriginIsolation {
     pub opener: OpenerPolicy,
@@ -107,10 +68,6 @@ impl CrossOriginIsolation {
         }
     }
 
-    /// Whether the pair *asks* for cross-origin isolation. This is the
-    /// question `self.crossOriginIsolated` answers in a browser that can
-    /// deliver it; genet records it and does not report it as true, because a
-    /// single process cannot back the guarantee.
     pub fn requests_isolation(self) -> bool {
         self.opener == OpenerPolicy::SameOrigin
             && matches!(
@@ -119,8 +76,6 @@ impl CrossOriginIsolation {
             )
     }
 
-    /// The named residual for this document, or `None` when the headers ask
-    /// for nothing a single process withholds.
     pub fn residual(self) -> Option<&'static str> {
         if self.requests_isolation() {
             return Some(
@@ -146,12 +101,9 @@ impl CrossOriginIsolation {
     }
 }
 
-/// What a context may reach in another context.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DocumentAccess {
-    /// Same origin: the full object graph, including `contentDocument`.
     Full,
-    /// Cross origin: only the WindowProxy members HTML permits.
     CrossOriginOnly,
 }
 
@@ -169,12 +121,6 @@ impl DocumentAccess {
     }
 }
 
-/// The `WindowProxy` members a cross-origin accessor may still touch.
-///
-/// HTML calls these the *cross-origin properties*. Everything else throws a
-/// `SecurityError`, which is why this list is data rather than a set of
-/// `if`s scattered through the bootstrap: one place to read, one place to
-/// test, and the same list on both engines.
 pub const CROSS_ORIGIN_WINDOW_PROPERTIES: &[&str] = &[
     "blur",
     "close",
@@ -191,15 +137,8 @@ pub const CROSS_ORIGIN_WINDOW_PROPERTIES: &[&str] = &[
     "window",
 ];
 
-/// The `Location` members a cross-origin accessor may still touch.
 pub const CROSS_ORIGIN_LOCATION_PROPERTIES: &[&str] = &["href", "replace"];
 
-/// Whether a cross-origin accessor may read `name` off a WindowProxy.
-///
-/// `Symbol.toStringTag`, `Symbol.hasInstance` and `Symbol.isConcatSpreadable`
-/// are also permitted by the specification; they arrive here as their
-/// `"Symbol(...)"` spellings from the bootstrap, which is the only form a
-/// string-marshalled boundary can carry.
 pub fn is_cross_origin_window_property(name: &str) -> bool {
     CROSS_ORIGIN_WINDOW_PROPERTIES.contains(&name)
         || matches!(
@@ -209,15 +148,10 @@ pub fn is_cross_origin_window_property(name: &str) -> bool {
                 | "Symbol(Symbol.isConcatSpreadable)"
         )
         || name.strip_prefix("__index__").is_some_and(|index| {
-            // Indexed access into `frames` is permitted cross-origin.
             index.chars().all(|c| c.is_ascii_digit()) && !index.is_empty()
         })
 }
 
-/// Whether `postMessage`'s `targetOrigin` permits delivery to `target`.
-///
-/// `"*"` always matches, `"/"` means the sender's own origin, and any other
-/// value is compared as a serialized origin.
 pub fn target_origin_matches(target_origin: &str, sender: &Origin, target: &Origin) -> bool {
     match target_origin {
         "*" => true,
@@ -226,17 +160,14 @@ pub fn target_origin_matches(target_origin: &str, sender: &Origin, target: &Orig
     }
 }
 
-/// Whether a sandboxed context may run script.
 pub fn scripts_allowed(sandbox: SandboxFlags) -> bool {
     !sandbox.contains(SandboxFlags::SCRIPTS)
 }
 
-/// Whether a sandboxed context may submit a form.
 pub fn forms_allowed(sandbox: SandboxFlags) -> bool {
     !sandbox.contains(SandboxFlags::FORMS)
 }
 
-/// Whether a sandboxed context may navigate itself.
 pub fn navigation_allowed(sandbox: SandboxFlags) -> bool {
     !sandbox.contains(SandboxFlags::NAVIGATION)
 }
@@ -339,7 +270,6 @@ mod tests {
             &other
         ));
         assert!(!target_origin_matches("https://c.example", &sender, &other));
-        // An opaque target serializes to "null" and matches only "*".
         let opaque = Origin::Opaque(3);
         assert!(target_origin_matches("*", &sender, &opaque));
         assert!(!target_origin_matches(

@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! HTML activation. One token per dispatch, never a pending action on a
-//! document: a listener may synchronously click a different radio or move it.
 use super::{NodeId, ScriptedDom, collect_descendants};
 use layout_dom_api::{LayoutDom, LayoutDomMut, LocalName, QualName};
 
@@ -84,8 +79,6 @@ impl ScriptedDom {
         }
     }
 
-    /// Reverse association in tree order. Resolve duplicate IDs once, not by
-    /// walking the entire tree afresh for each explicit label.
     pub fn control_labels(&self, id: NodeId) -> Vec<NodeId> {
         if !self.is_labelable(id) {
             return Vec::new();
@@ -135,7 +128,6 @@ impl ScriptedDom {
         false
     }
 
-    /// HTML keyboard defaults are for host input, not dispatchEvent(KeyboardEvent).
     pub fn activation_keys(&self, id: NodeId) -> (bool, bool) {
         match self.html_name(id) {
             Some("input") => match self.input_type(id).as_str() {
@@ -150,7 +142,6 @@ impl ScriptedDom {
         }
     }
 
-    /// Invoked on the first activation target on the event path, before capture.
     pub fn begin_activation(&mut self, id: NodeId) -> Option<Activation> {
         match self.html_name(id)? {
             "input" if self.input_type(id) == "hidden" => return None,
@@ -184,7 +175,6 @@ impl ScriptedDom {
         Some(Activation::Other)
     }
 
-    /// Resolve live type, disabled state, owner, link and label *after* listeners.
     pub fn finish_activation(
         &mut self,
         id: NodeId,

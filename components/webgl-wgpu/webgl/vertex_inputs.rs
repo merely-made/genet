@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::formats::half_to_float;
 use super::vertex_arrays::packed_type;
 use super::*;
@@ -145,7 +142,6 @@ impl WebGlContext {
                 PrimitiveMode::Triangles => 3,
                 _ => unreachable!("non-list modes use their native strip restart"),
             };
-            // A list restart discards its incomplete primitive.
             for index in indices {
                 if restart_enabled && index == restart {
                     cursor = 0;

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 use super::io::Io;
 use super::*;
 use hickory_proto::op::Message;

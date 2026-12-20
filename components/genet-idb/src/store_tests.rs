@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use super::*;
 use crate::backend::MemoryBackend;
 use crate::cursor::{CursorDirection, Source, collect, value_of};
@@ -11,7 +7,6 @@ pub(crate) fn u(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
 
-/// A record `{ id: <id>, tag: "<tag>" }`, or `{ tag }` when `id` is `None`.
 pub(crate) fn rec(id: Option<f64>, tag: &str) -> CloneRecord {
     let id = id
         .map(|n| format!(r#"["id",["d",{n}]],"#))
@@ -57,7 +52,6 @@ fn key_generator_and_inline_keys() {
         put(&db, &mut up, store, rec(None, "c"), None, true),
         Ok(Key::Number(11.0))
     );
-    // The generated key was injected into the stored value.
     let stored = value_of(&db, &up, store, &Key::Number(11.0).encode())
         .unwrap()
         .unwrap();
@@ -65,7 +59,6 @@ fn key_generator_and_inline_keys() {
         crate::keypath::extract(&stored, &KeyPath::String(u("id"))),
         crate::keypath::Extracted::Key(Key::Number(11.0))
     );
-    // Inline store with an explicit key, and a duplicate add.
     assert_eq!(
         prepare_put(&db, &up, store, rec(None, "d"), Some(Key::Number(1.0))).err(),
         Some(Error::Data)
@@ -148,7 +141,6 @@ fn unique_index_rejects_without_writing() {
             .unwrap()
             .is_none()
     );
-    // Replacing the record that owns the key is not a collision.
     put(&db, &mut up, store, rec(Some(1.0), "x"), None, false).unwrap();
     put(&db, &mut up, store, rec(Some(1.0), "y"), None, false).unwrap();
     let entries = collect(
@@ -295,7 +287,6 @@ fn delete_and_clear_remove_index_entries_and_abort_discards() {
     );
     drop(rw);
 
-    // Abort is dropping the transaction: the committed state is untouched.
     let ro = db.begin(Mode::ReadOnly, vec![store]);
     assert_eq!(
         collect(
@@ -330,7 +321,6 @@ fn upgrade_abort_restores_schema_and_commit_persists_it() {
     assert_eq!(db.version(), 1);
     assert_eq!(db.schema().store_names(), vec![u("s")]);
 
-    // Delete then recreate: a new id, no old records, a fresh generator.
     let mut up = db.begin_upgrade(2);
     db.delete_store(&mut up, store).unwrap();
     let again = db.create_store(&mut up, u("s"), None, true).unwrap();

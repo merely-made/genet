@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::f32::consts::PI;
 
 use crate::block::{Chunk, FRAMES_PER_BLOCK, Tick};
@@ -67,9 +63,6 @@ impl AudioNodeEngine for StereoPannerNode {
                     pan = self.pan.value();
                 }
 
-                // https://webaudio.github.io/web-audio-api/#stereopanner-algorithm
-
-                // clamp pan to [-1, 1]
                 pan = pan.clamp(-1., 1.);
 
                 let x = if mono {
@@ -83,7 +76,6 @@ impl AudioNodeEngine for StereoPannerNode {
 
                 let mut gain_l = x.cos();
                 let mut gain_r = x.sin();
-                // 9. * PI / 2 is often slightly negative, clamp
                 if gain_l <= 0. {
                     gain_l = 0.
                 }

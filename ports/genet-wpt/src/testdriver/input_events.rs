@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use bitflags::bitflags;
 use keyboard_types::{CompositionEvent, Key, KeyState};
 use serde::{Deserialize, Serialize};
@@ -9,25 +5,14 @@ use serde::{Deserialize, Serialize};
 use super::WebViewPoint;
 
 bitflags! {
-    /// Flags representing the state of an [`InputEvent`] after the engine has handled it.
     #[derive(Clone, Copy, Default, Deserialize, PartialEq, Serialize)]
     pub struct InputEventResult: u8 {
-        /// Whether or not this input event's default behavior was prevented via script.
         const DefaultPrevented = 1 << 0;
-        /// Whether or not the WebView handled this event. Some events have default handlers in
-        /// Servo, such as keyboard events that insert characters in `<input>` areas. When these
-        /// handlers are triggered, this flag is included. This can be used to prevent triggering
-        /// behavior (such as keybindings) when the WebView has already consumed the event for its
-        /// own purpose.
         const Consumed = 1 << 1;
-        /// Whether or not the input event failed to dispatch. This can happen when an event
-        /// is sent while Servo is shutting down or when it is in an intermediate state.
-        /// Typically these events should be considered to be consumed.
         const DispatchFailed = 1 << 2;
     }
 }
 
-/// An input event the testdriver interpreter emits for one tick.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub enum InputEvent {
     EditingAction(EditingActionEvent),
@@ -40,7 +25,6 @@ pub enum InputEvent {
     Wheel(WheelEvent),
 }
 
-/// An editing action that should be performed on a `WebView`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub enum EditingActionEvent {
     Copy,
@@ -86,7 +70,6 @@ impl MouseButtonEvent {
     }
 }
 
-/// The types of mouse buttons.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub enum MouseButton {
     Left,
@@ -124,12 +107,9 @@ impl From<MouseButton> for i16 {
     }
 }
 
-/// The types of mouse events.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub enum MouseButtonAction {
-    /// Mouse button down.
     Down,
-    /// Mouse button up.
     Up,
 }
 
@@ -137,8 +117,6 @@ pub enum MouseButtonAction {
 pub struct MouseMoveEvent {
     pub point: WebViewPoint,
     #[doc(hidden)]
-    // An internal flag used to avoid refreshing the cursor in response to move
-    // events for touch devices since they are simulated in Servo using mouse events.
     pub is_compatibility_event_for_touch: bool,
 }
 
@@ -156,22 +134,14 @@ pub struct MouseLeftViewportEvent {
     pub focus_moving_to_another_iframe: bool,
 }
 
-/// The type of input represented by a multi-touch event.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub enum TouchEventType {
-    /// A new touch point came in contact with the screen.
     Down,
-    /// An existing touch point changed location.
     Move,
-    /// A touch point was removed from the screen.
     Up,
-    /// The system stopped tracking a touch point.
     Cancel,
 }
 
-/// An opaque identifier for a touch point.
-///
-/// <http://w3c.github.io/touch-events/#widl-Touch-identifier>
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 pub struct TouchId(pub i32);
 
@@ -180,7 +150,6 @@ pub struct TouchEvent {
     pub event_type: TouchEventType,
     pub touch_id: TouchId,
     pub point: WebViewPoint,
-    /// cancelable default value is true, once the first move has been processed by script disable it.
     cancelable: bool,
 }
 
@@ -195,30 +164,19 @@ impl TouchEvent {
     }
 }
 
-/// Unit of a [`WheelDelta`].
 #[allow(clippy::enum_variant_names)]
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub enum WheelMode {
-    /// Delta values are specified in pixels.
     DeltaPixel = 0x00,
-    /// Delta values are specified in lines.
     DeltaLine = 0x01,
-    /// Delta values are specified in pages.
     DeltaPage = 0x02,
 }
 
-/// The wheel event deltas for every direction.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct WheelDelta {
-    /// Delta in the left/right direction. A positive value means that the view scrolls left,
-    /// revealing more content to the left of the current viewport.
     pub x: f64,
-    /// Delta in the up/down direction. A positive value means that the view scrolls up, revealing
-    /// more content above the current viewport.
     pub y: f64,
-    /// Delta in the direction going into/out of the screen
     pub z: f64,
-    /// Mode to measure the floats in
     pub mode: WheelMode,
 }
 
@@ -234,7 +192,6 @@ impl WheelEvent {
     }
 }
 
-/// The types of an input method event.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub enum ImeEvent {
     Composition(CompositionEvent),

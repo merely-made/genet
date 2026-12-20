@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Retained-tree publication: partial updates against a whole-tree model and
-//! a real `accesskit_consumer` reader.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -22,7 +15,6 @@ impl TreeChangeHandler for Quiet {
     fn focus_moved(&mut self, _: Option<&NodeRef<'_>>, _: Option<&NodeRef<'_>>) {}
 }
 
-/// The whole-tree caller's view: labels and child order per node.
 #[derive(Clone)]
 struct Model {
     root: NodeId,
@@ -63,7 +55,6 @@ impl Model {
         info.toolkit_name = Some(self.toolkit.clone());
         info
     }
-    /// What a whole-tree caller would install: every node, preorder.
     fn full(&self, focus: NodeId) -> TreeUpdate {
         let mut nodes = Vec::new();
         let mut stack = vec![self.root];
@@ -107,7 +98,6 @@ impl Model {
         ids
     }
 
-    /// One random edit; returns the partial update a minimal caller sends.
     fn edit(&mut self, rng: &mut Lcg) -> TreeUpdate {
         let ids = self.sorted_ids();
         let pick = |rng: &mut Lcg| ids[rng.below(ids.len())];
@@ -262,8 +252,6 @@ fn readers_hold_the_whole_tree_across_skips_and_activations() {
                 state.delivered && !state.replay.load(std::sync::atomic::Ordering::Acquire);
             let update = model.edit(&mut rng);
             state.update_partial(update.clone()).unwrap();
-            // An adapter that has taken its initial tree may still drop updates
-            // before it reports active; those must reach it later, coalesced.
             let dropping = rng.below(4) == 0;
             let mut supplied = Vec::new();
             let delivered = state.flush(|supply| match reader.as_mut() {

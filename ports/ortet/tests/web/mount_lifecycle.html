@@ -1,5 +1,3 @@
-<!-- Copyright 2026 Mark Alan Boykin
-     SPDX-License-Identifier: MPL-2.0 -->
 <!doctype html>
 <meta charset="utf-8">
 <title>Ortet mount and device recovery</title>
@@ -26,8 +24,6 @@
     const address = `data:text/html,${encodeURIComponent(article)}`;
     const mount = await deadline(start(canvas, address), 10000, "Ortet start");
 
-    // Capture actual canvas pixels after the asynchronous checked frame has
-    // completed. The source HTML and scene alone are not a drawing witness.
     async function countRetainedTone() {
       const image = new Image();
       image.src = canvas.toDataURL("image/png");
@@ -85,8 +81,6 @@
     mount.dispose();
     if (sendsWheel(canvas)) throw new Error("disposed mount consumed wheel input");
 
-    // An embedder may discard the handle. Moving the canvas preserves input,
-    // and removing its containing shadow host tears down the second mount.
     const shadowHost = document.body.appendChild(document.createElement("div"));
     const root = shadowHost.attachShadow({mode: "open"});
     await deadline(start(canvas, address), 10000, "remount");

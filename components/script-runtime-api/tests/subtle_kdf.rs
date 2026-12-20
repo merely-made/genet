@@ -1,13 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! `crypto.subtle`, phase 2 of the Web Crypto plan
-//! (design_docs/2026-10-20_webcrypto_subtle_plan.md): HKDF and PBKDF2 base
-//! keys, `deriveBits`, `deriveKey` into HMAC and AES keys, and AES raw
-//! import/export as far as `deriveKey` needs it. Each body runs on both
-//! backends. The registry's own refusals are unit-tested in subtle.rs.
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::Runtime;
 
@@ -16,8 +6,6 @@ fn read<E: ScriptEngine>(rt: &mut Runtime<E>, expr: &str) -> String {
     rt.value_to_string(&v).expect("stringify")
 }
 
-/// Evaluate a promise-valued `expr`, drain the loop, and read its outcome:
-/// the fulfilled value as a string, or `E:<name>` for a rejection.
 fn settle<E: ScriptEngine>(rt: &mut Runtime<E>, expr: &str) -> String {
     rt.eval(&format!(
         "globalThis.__out = 'pending'; Promise.resolve().then(function(){{ return {expr}; }})\
@@ -42,8 +30,6 @@ fn runtime<E: ScriptEngine>() -> Runtime<E> {
     rt
 }
 
-/// RFC 5869 appendix A.1 and A.3 through `deriveBits`, RFC 6070 and a SHA-256
-/// pair for PBKDF2.
 fn derive_bits_vectors<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(
@@ -68,7 +54,6 @@ fn derive_bits_vectors<E: ScriptEngine>() {
         settle(&mut rt, "kdfKey('PBKDF2', bytes('password')).then(function(k){ return crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: bytes('salt'), iterations: 1}, k, 256); }).then(hex)"),
         "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
     );
-    // A zero length derives an empty buffer; views over an offset copy the right bytes.
     assert_eq!(
         settle(&mut rt, "kdfKey('PBKDF2', bytes('password')).then(function(k){ return crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-1', salt: new DataView(bytes('xsaltx').buffer, 1, 4), iterations: 1}, k, 0); }).then(function(b){ return b.byteLength; })"),
         "0"
@@ -79,8 +64,6 @@ fn derive_bits_vectors<E: ScriptEngine>() {
     );
 }
 
-/// `deriveKey` yields the same bytes `deriveBits` does, for every target the
-/// phase supports, and the key reports the shape the spec gives it.
 fn derive_key_targets<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(
@@ -103,7 +86,6 @@ fn derive_key_targets<E: ScriptEngine>() {
         );
         assert_eq!(settle(&mut rt, &expr), "true", "{target}");
     }
-    // An HMAC target without a length takes the hash's block size.
     assert_eq!(
         settle(&mut rt, "kdfKey('PBKDF2', bytes('password')).then(function(k){ return crypto.subtle.deriveKey(pbkdf2, k, {name: 'HMAC', hash: 'SHA-512'}, true, ['sign']); }).then(function(k){ return [k.algorithm.name, k.algorithm.hash.name, k.algorithm.length, k.type, k.extractable, k.usages.join()].join(); })"),
         "HMAC,SHA-512,1024,secret,true,sign"
@@ -112,14 +94,12 @@ fn derive_key_targets<E: ScriptEngine>() {
         settle(&mut rt, "kdfKey('HKDF', bytes('secret')).then(function(k){ return crypto.subtle.deriveKey({name: 'HKDF', hash: 'SHA-384', salt: bytes('s'), info: bytes('i')}, k, {name: 'AES-GCM', length: 256}, false, ['decrypt', 'encrypt', 'decrypt']); }).then(function(k){ return [k.algorithm.name, k.algorithm.length, k.type, k.extractable, k.usages.join()].join(); })"),
         "AES-GCM,256,secret,false,encrypt,decrypt"
     );
-    // The derived key is usable: an HMAC tag from it matches one from the same bytes imported.
     assert_eq!(
         settle(&mut rt, "kdfKey('PBKDF2', bytes('password')).then(function(k){ return crypto.subtle.deriveKey(pbkdf2, k, {name: 'HMAC', hash: 'SHA-256', length: 256}, false, ['sign']); }).then(function(k){ return crypto.subtle.sign('HMAC', k, bytes('m')); }).then(hex).then(function(tag){ return bits.then(function(b){ return crypto.subtle.importKey('raw', unhex(b.slice(0, 64)), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']); }).then(function(k){ return crypto.subtle.sign('HMAC', k, bytes('m')); }).then(hex).then(function(again){ return tag === again; }); })"),
         "true"
     );
 }
 
-/// The error names the spec assigns, in the order it assigns them.
 fn kdf_rules_and_errors<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(
@@ -132,13 +112,11 @@ fn kdf_rules_and_errors<E: ScriptEngine>() {
     )
     .expect("setup");
     for (expr, name) in [
-        // Import rules for a KDF base key.
         ("crypto.subtle.importKey('raw', bytes('p'), {name: 'HKDF'}, true, ['deriveBits'])", "SyntaxError"),
         ("crypto.subtle.importKey('raw', bytes('p'), {name: 'PBKDF2'}, false, ['sign'])", "SyntaxError"),
         ("crypto.subtle.importKey('raw', bytes('p'), {name: 'PBKDF2'}, false, [])", "SyntaxError"),
         ("crypto.subtle.importKey('jwk', {kty: 'oct', k: 'cA'}, {name: 'HKDF'}, false, ['deriveBits'])", "NotSupportedError"),
         ("crypto.subtle.importKey('spki', bytes('p'), {name: 'PBKDF2'}, false, ['deriveBits'])", "NotSupportedError"),
-        // deriveBits.
         ("noBits.then(function(k){ return crypto.subtle.deriveBits(pb, k, 256); })", "InvalidAccessError"),
         ("noKey.then(function(k){ return crypto.subtle.deriveKey(pb, k, {name: 'AES-GCM', length: 128}, true, ['encrypt']); })", "InvalidAccessError"),
         ("hkdfKey.then(function(k){ return crypto.subtle.deriveBits(pb, k, 256); })", "InvalidAccessError"),
@@ -154,7 +132,6 @@ fn kdf_rules_and_errors<E: ScriptEngine>() {
         ("hkdfKey.then(function(k){ return crypto.subtle.deriveBits({name: 'HKDF', hash: 'SHA-2-56', salt: bytes('s'), info: bytes('i')}, k, 8); })", "NotSupportedError"),
         ("hkdfKey.then(function(k){ return crypto.subtle.deriveBits({name: 'HKDF', hash: 'PBKDF2', salt: bytes('s'), info: bytes('i')}, k, 8); })", "NotSupportedError"),
         ("hkdfKey.then(function(k){ return crypto.subtle.deriveBits({name: 'HMAC', hash: 'SHA-256'}, k, 8); })", "NotSupportedError"),
-        // deriveKey.
         ("hkdfKey.then(function(k){ return crypto.subtle.deriveKey(hk, k, {name: 'AES-GCM', length: 100}, true, ['encrypt']); })", "OperationError"),
         ("hkdfKey.then(function(k){ return crypto.subtle.deriveKey(hk, k, {name: 'AES-GCM'}, true, ['encrypt']); })", "TypeError"),
         ("hkdfKey.then(function(k){ return crypto.subtle.deriveKey(hk, k, {name: 'HMAC', hash: 'SHA-1', length: 0}, true, ['sign']); })", "TypeError"),
@@ -163,7 +140,6 @@ fn kdf_rules_and_errors<E: ScriptEngine>() {
         ("hkdfKey.then(function(k){ return crypto.subtle.deriveKey(hk, k, {name: 'AES-GCM', length: 128}, true, []); })", "SyntaxError"),
         ("hkdfKey.then(function(k){ return crypto.subtle.deriveKey(hk, k, {name: 'HKDF'}, false, ['deriveBits']); })", "OperationError"),
         ("hkdfKey.then(function(k){ return crypto.subtle.deriveKey(hk, k, {name: 'RSA-OAEP'}, true, ['encrypt']); })", "NotSupportedError"),
-        // The AES import the derive path relies on.
         ("crypto.subtle.importKey('raw', new Uint8Array(20), {name: 'AES-CBC'}, true, ['encrypt'])", "DataError"),
         ("crypto.subtle.importKey('raw', new Uint8Array(16), {name: 'AES-KW'}, true, ['encrypt'])", "SyntaxError"),
         ("crypto.subtle.importKey('raw', new Uint8Array(16), {name: 'AES-CTR'}, true, [])", "SyntaxError"),
@@ -174,7 +150,6 @@ fn kdf_rules_and_errors<E: ScriptEngine>() {
     ] {
         assert_eq!(settle(&mut rt, expr), format!("E:{name}"), "{expr}");
     }
-    // A KDF key never exports, whatever the format; an AES key exports raw.
     assert_eq!(
         settle(&mut rt, "hkdfKey.then(function(k){ return crypto.subtle.exportKey('raw', k); })"),
         "E:NotSupportedError"
@@ -192,15 +167,12 @@ fn kdf_rules_and_errors<E: ScriptEngine>() {
         "2:false:HKDF:name",
         "an empty secret is a valid base key"
     );
-    // Both usages are filtered into enum order, without repeats.
     assert_eq!(
         settle(&mut rt, "kdfKey('PBKDF2', bytes('p'), ['deriveBits', 'deriveKey', 'deriveBits']).then(function(k){ return k.usages.join(); })"),
         "deriveKey,deriveBits"
     );
 }
 
-/// A derived key is a real `CryptoKey` over native bytes: a non-extractable
-/// one cannot be read back, and the base key's usages still gate it.
 fn derived_keys_stay_native<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(

@@ -90,8 +90,8 @@ cargo run -p genet-wpt -- run <subset> # WPT crash-smoke, e.g. css/CSS2/floats
 
 ## License
 
-genet is a derivative of Servo and is MPL-2.0 throughout: every file Mark
-wrote carries Exhibit A, and Servo's files keep Servo's. Third-party code
+Genet derives from Servo and is MPL-2.0. See [Source notices](SOURCE-NOTICES.md)
+for Genet and Servo notices by file. Third-party code
 retained under its own terms (the vendored patches, `hyper_serde`,
 `malloc_size_of`, the WPT and Blink corpora) are listed in
 [LICENSES.md](LICENSES.md). The one derivative that kept an upstream notice,

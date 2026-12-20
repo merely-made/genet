@@ -1,13 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! `MutationObserver` as the second consumer of the arena's mutation point:
-//! registration and option validation, the record shapes, subtree and
-//! attribute-filter scoping, `takeRecords` / `disconnect`, transient registered
-//! observers for a removed subtree, and delivery as one microtask. Each body
-//! runs against both backends.
-
 use genet_static_dom::StaticDocument;
 use script_engine_api::ScriptEngine;
 use script_runtime_api::Runtime;
@@ -25,7 +15,6 @@ fn runtime<E: ScriptEngine>() -> Runtime<E> {
     rt
 }
 
-/// The interface object, its class strings, and the option validation.
 fn observer_interface_and_options<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     assert_eq!(read(&mut rt, "typeof MutationObserver"), "function");
@@ -42,12 +31,10 @@ fn observer_interface_and_options<E: ScriptEngine>() {
              var o = new MutationObserver(function(){}); var t = document.getElementById('host');",
     )
     .expect("setup");
-    // Callback is required and must be callable.
     assert_eq!(
         read(&mut rt, "thrown(function(){ new MutationObserver(); })"),
         "TypeError"
     );
-    // No qualifier at all, and each qualifier without its flag.
     assert_eq!(
         read(&mut rt, "thrown(function(){ o.observe(t, {}); })"),
         "TypeError"
@@ -73,7 +60,6 @@ fn observer_interface_and_options<E: ScriptEngine>() {
         ),
         "TypeError"
     );
-    // A qualifier alone implies its flag, so these are accepted.
     assert_eq!(
         read(
             &mut rt,
@@ -91,7 +77,6 @@ fn observer_interface_and_options<E: ScriptEngine>() {
     );
 }
 
-/// `childList` records: added, removed, and the siblings either side.
 fn child_list_records<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(
@@ -106,7 +91,6 @@ fn child_list_records<E: ScriptEngine>() {
          host.removeChild(b);",
     )
     .expect("mutate");
-    // Nothing is delivered synchronously.
     assert_eq!(read(&mut rt, "String(seen.length)"), "0");
     rt.run_microtasks();
     assert_eq!(read(&mut rt, "String(seen.length)"), "3");
@@ -137,7 +121,6 @@ fn child_list_records<E: ScriptEngine>() {
     );
 }
 
-/// `attributes` records: old value, the filter, and the namespace field.
 fn attribute_records<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(
@@ -164,7 +147,6 @@ fn attribute_records<E: ScriptEngine>() {
     );
     assert_eq!(read(&mut rt, "String(all[1].oldValue)"), "first");
     assert_eq!(read(&mut rt, "String(all[3].oldValue)"), "second");
-    // The filter drops `title`, and no old value was asked for.
     assert_eq!(
         read(
             &mut rt,
@@ -174,7 +156,6 @@ fn attribute_records<E: ScriptEngine>() {
     );
 }
 
-/// `characterData` records, including through the `textContent` sink.
 fn character_data_records<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(
@@ -196,8 +177,6 @@ fn character_data_records<E: ScriptEngine>() {
     );
 }
 
-/// `subtree` reaches descendants; without it a descendant mutation is not ours.
-/// `innerHTML` and `textContent` arrive as childList records too.
 fn subtree_and_native_sinks<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(
@@ -212,7 +191,6 @@ fn subtree_and_native_sinks<E: ScriptEngine>() {
     )
     .expect("mutate");
     rt.run_microtasks();
-    // One attribute record plus one childList record for the innerHTML replacement.
     assert_eq!(read(&mut rt, "String(deep.length)"), "2");
     assert_eq!(read(&mut rt, "String(shallow.length)"), "0");
     assert_eq!(
@@ -223,7 +201,6 @@ fn subtree_and_native_sinks<E: ScriptEngine>() {
         ),
         "childList,2,1,span"
     );
-    // textContent on a container is a childList replacement as well.
     rt.eval("deep = []; host.textContent = 'flat';")
         .expect("text");
     rt.run_microtasks();
@@ -236,8 +213,6 @@ fn subtree_and_native_sinks<E: ScriptEngine>() {
     );
 }
 
-/// `takeRecords` drains without delivering; `disconnect` empties the queue and
-/// stops further records.
 fn take_records_and_disconnect<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(
@@ -265,15 +240,12 @@ fn take_records_and_disconnect<E: ScriptEngine>() {
         "0,0"
     );
 
-    // Re-observing does not resurrect what happened while disconnected.
     rt.eval("o.observe(host, { childList: true }); host.appendChild(document.createElement('e'));")
         .expect("re-observe");
     rt.run_microtasks();
     assert_eq!(read(&mut rt, "String(delivered)"), "1");
 }
 
-/// A removed subtree keeps its former ancestors' subtree observers until the
-/// next delivery, and loses them after it.
 fn transient_registered_observers<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(
@@ -287,7 +259,6 @@ fn transient_registered_observers<E: ScriptEngine>() {
     )
     .expect("mutate");
     rt.run_microtasks();
-    // The removal and the mutation inside the removed subtree both arrive.
     assert_eq!(
         read(
             &mut rt,
@@ -295,15 +266,12 @@ fn transient_registered_observers<E: ScriptEngine>() {
         ),
         "2,childList,attributes"
     );
-    // Delivery ends the transient registration.
     rt.eval("seen = []; span.setAttribute('later', '1');")
         .expect("later");
     rt.run_microtasks();
     assert_eq!(read(&mut rt, "String(seen.length)"), "0");
 }
 
-/// Delivery is one microtask, batched per observer, observers in the order
-/// their first record was queued.
 fn delivery_is_one_microtask<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(
@@ -321,10 +289,6 @@ fn delivery_is_one_microtask<E: ScriptEngine>() {
     )
     .expect("mutate");
     rt.run_microtasks();
-    // `first` queued a record before `second` did, and both batch into one
-    // callback each. Both run before the unrelated promise job, which was
-    // queued after the mutations: the notify microtask is scheduled at mutation
-    // time, not at the checkpoint.
     assert_eq!(read(&mut rt, "order.join('|')"), "first:2|second:1|promise");
 }
 
@@ -352,8 +316,6 @@ both_engines! {
     delivery_is_one_microtask => (delivery_microtask_on_boa, delivery_microtask_on_nova),
 }
 
-/// Parser-inserted nodes are observed by an observer a script registered while
-/// the parser was still running (MutationObserver-document.html).
 fn parser_insertions_reach_a_document_observer<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.parse_document_interleaved(

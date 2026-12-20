@@ -1,7 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 use genet_static_dom::StaticDocument;
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, Runtime};
@@ -176,8 +172,6 @@ impl FetchHandler for XhtmlSerializationResponse {
     }
 }
 
-/// Run the fixture's original inline script against a fetched XHTML document.
-/// The owning window supplies the testharness callbacks.
 fn xhtml_xml_serialization_fixture<E: ScriptEngine>() {
     let mut runtime = Runtime::<E>::new().expect("runtime");
     runtime.load_dom(&StaticDocument::parse("<!DOCTYPE html><html></html>"));
@@ -231,9 +225,6 @@ fn xhtml_xml_serialization_fixture<E: ScriptEngine>() {
         .count();
     assert_eq!(results.len(), authored_tests + 1, "{results:#?}");
     let failures: Vec<_> = results.iter().filter(|result| !result.passed()).collect();
-    // The bundled fixture quotes every doctype ID with double quotes. The
-    // current DOM Parsing algorithm chooses single quotes if the ID contains a
-    // double quote. If the fixture updates its expectations, those tests pass.
     for result in &failures {
         assert!(
             result.status == 1

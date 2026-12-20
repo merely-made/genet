@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use wgpu::{
     TextureAspect, TextureDimension, TextureFormat, TextureSampleType, TextureViewDimension,
 };
@@ -144,8 +141,6 @@ impl Transfer<'_> {
         let [x, y, w, h] = self.rect.scissor;
         pass.set_scissor_rect(x, y, w, h);
         if self.plane == Plane::Stencil {
-            // Clear and replace the eight bits individually, through real stencil
-            // operations. A stencil-only blit never touches the depth plane.
             for bit in std::iter::once(0).chain((0..8).map(|index| 1 << index)) {
                 let mask = if bit == 0 { 0xff } else { bit };
                 pass.set_stencil_reference(bit);
@@ -236,11 +231,8 @@ impl BlitPipeline {
             (_, false) => (format!("texture_{dim}<{component}>"), format!("vec4<{component}>")),
         };
         let texel = if multisampled && plane == Plane::Float {
-            // The texture view decodes sRGB samples before averaging.
             AVERAGE_SAMPLES.to_owned()
         } else {
-            // A real source sample is valid for stencil and depth resolves
-            // (depth must be within the source samples' range).
             format!("return textureLoad(source, {coordinate}, 0);")
         };
         let shader_source = include_str!("blit.wgsl")

@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! One projection pass: the walk the full projection makes, and the single
-//! node and child-list projections a retained session repeats.
-
 use std::hash::Hash;
 
 use document_session_api::{
@@ -19,7 +12,6 @@ use super::{
 };
 use crate::render::ScrollOffsets;
 
-/// What one pass reads besides the node it is projecting.
 pub(super) struct Pass<'a, D: LayoutDom> {
     pub(super) dom: &'a D,
     pub(super) fragments: &'a LiveryLayout<D::NodeId>,
@@ -28,7 +20,6 @@ pub(super) struct Pass<'a, D: LayoutDom> {
     pub(super) focus: Option<D::NodeId>,
 }
 
-/// A projected node's DOM node and the scroll its ancestors apply.
 pub(super) type Key<Id> = (Id, AncestorScroll);
 
 impl<D> Pass<'_, D>
@@ -36,9 +27,6 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    /// Whether `node` gets its own projected node (when not under `aria-hidden`).
-    /// A CSS-hidden node is skipped like a box-less one, but its children are
-    /// still walked: a `visibility: visible` child of a hidden parent renders.
     pub(super) fn projected(&self, node: D::NodeId) -> bool {
         self.dom.kind(node) == NodeKind::Document
             || (self.fragments.get(node).is_some() && self.names.rendered(node))
@@ -51,8 +39,6 @@ where
             .unwrap_or_default()
     }
 
-    /// Project `node` and its subtree, pushing nodes in post-order to `out`
-    /// and each one's key to `keys`; returns the top projected ids.
     pub(super) fn walk(
         &self,
         node: D::NodeId,
@@ -82,7 +68,6 @@ where
         vec![id]
     }
 
-    /// The projected ids directly below `node`, through unprojected elements.
     pub(super) fn children(&self, node: D::NodeId) -> Vec<DocumentA11yNodeId> {
         let mut out = Vec::new();
         for child in self.dom.flat_children(node) {
@@ -105,8 +90,6 @@ where
         node: D::NodeId,
         inherited: AncestorScroll,
     ) -> Option<DocumentA11yBounds> {
-        // Accessibility exposes one envelope per node. Union the actual
-        // fragments first and subtract inherited scrolling exactly once.
         let mut pieces = self.fragments.outer_box_fragments(node);
         let first = pieces.next()?;
         let (mut x, mut y) = (first.x, first.y);
@@ -126,7 +109,6 @@ where
         })
     }
 
-    /// One projected node, given its place in the tree.
     pub(super) fn node(
         &self,
         node: D::NodeId,

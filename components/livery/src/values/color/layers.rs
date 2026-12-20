@@ -1,15 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! CSS Color 6's `color-layers()` function.
-//!
-//! Layers are listed topmost first. They are blended in sRGB and composited
-//! with the Compositing and Blending Level 1 source-over formula.
-//!
-//! <https://drafts.csswg.org/css-color-6/#color-layers>
-//! <https://drafts.fxtf.org/compositing-1/#blending>
-
 use std::fmt;
 
 use cssparser::{ParseError as CssParseError, Parser};
@@ -131,7 +119,6 @@ fn rgba(color: Color) -> Option<[f32; 4]> {
     ])
 }
 
-/// Blend `source` over `backdrop`; both arrays carry unpremultiplied sRGB.
 fn composite(mode: BlendMode, source: [f32; 4], backdrop: [f32; 4]) -> [f32; 4] {
     let source_alpha = source[3];
     let backdrop_alpha = backdrop[3];
@@ -147,7 +134,6 @@ fn composite(mode: BlendMode, source: [f32; 4], backdrop: [f32; 4]) -> [f32; 4] 
     );
     let mut result = [0.0; 4];
     for index in 0..3 {
-        // Compositing and Blending 1 §10: blend in place, then source-over.
         let source_prime = (1.0 - backdrop_alpha) * source[index] + backdrop_alpha * blended[index];
         let premultiplied =
             source_alpha * source_prime + backdrop_alpha * (1.0 - source_alpha) * backdrop[index];

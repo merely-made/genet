@@ -1,14 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Static SVG image sources. The caller owns fetch, MIME and origin checks.
-
 use super::{Arc, SurfacePixmap, admissible, premultiplied_pixmap};
 use resvg::{tiny_skia, usvg};
 use usvg::roxmltree;
 
 pub(super) fn decode(bytes: &[u8]) -> Option<Arc<SurfacePixmap>> {
-    // Accept SVG 1.1 doctype declarations without an external entity resolver.
     let xml = roxmltree::Document::parse_with_options(
         std::str::from_utf8(bytes).ok()?,
         roxmltree::ParsingOptions {
@@ -23,8 +17,6 @@ pub(super) fn decode(bytes: &[u8]) -> Option<Arc<SurfacePixmap>> {
     {
         return None;
     }
-    // usvg's default resolver can open local files. Image documents must
-    // neither perform additional I/O nor recursively decode nested images.
     let options = usvg::Options {
         image_href_resolver: usvg::ImageHrefResolver {
             resolve_string: Box::new(|_, _| None),
@@ -45,7 +37,6 @@ pub(super) fn decode(bytes: &[u8]) -> Option<Arc<SurfacePixmap>> {
         h as f32 / tree.size().height(),
     );
     resvg::render(&tree, scale, &mut pixmap.as_mut());
-    // tiny-skia already stores premultiplied RGBA.
     premultiplied_pixmap(pixmap.take(), width, height)
         .ok()
         .map(Arc::new)

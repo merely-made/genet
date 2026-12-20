@@ -1,15 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Canvas path construction. The context's default path is built in device
-//! space, each point transformed by the matrix current when it is added;
-//! `Path2D` passes the identity and is transformed when used. Non-finite
-//! arguments make a method do nothing.
-
 use kurbo::{Affine, Arc, BezPath, PathEl, Point, Vec2};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-/// A method threw: `IndexSizeError` or `RangeError` in the bindings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathError {
     IndexSize,
@@ -19,7 +10,6 @@ pub enum PathError {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CanvasPath {
     path: BezPath,
-    /// Device-space last point and subpath start, when a subpath exists.
     current: Option<(Point, Point)>,
 }
 
@@ -27,7 +17,6 @@ fn finite(values: &[f64]) -> bool {
     values.iter().all(|v| v.is_finite())
 }
 
-/// Cubic-approximation tolerance in user units for a transform's scale.
 fn tolerance(t: Affine) -> f64 {
     let scale = t.determinant().abs().sqrt();
     if scale.is_finite() && scale > 1e-9 {
@@ -55,7 +44,6 @@ impl CanvasPath {
         self.current = None;
     }
 
-    /// Append `other` (in its own space) under `t`, as `Path2D.addPath`.
     pub fn add_path(&mut self, other: &Self, t: Affine) {
         if !finite(&t.as_coeffs()) {
             return;
@@ -79,7 +67,6 @@ impl CanvasPath {
         self.current = Some((p, p));
     }
 
-    /// Start a subpath at `p` if there is none.
     fn ensure(&mut self, p: Point) {
         if self.current.is_none() {
             self.move_device(p);
@@ -129,7 +116,6 @@ impl CanvasPath {
     pub fn close(&mut self) {
         if let Some((_, start)) = self.current {
             self.path.close_path();
-            // The next subpath starts where this one did.
             self.move_device(start);
         }
     }
@@ -145,10 +131,6 @@ impl CanvasPath {
         self.close();
     }
 
-    /// `arc`.
-    ///
-    /// # Errors
-    /// `IndexSize` for a negative radius.
     pub fn arc(
         &mut self,
         t: Affine,
@@ -160,10 +142,6 @@ impl CanvasPath {
         self.ellipse(t, center, (radius, radius), 0.0, angles, anticlockwise)
     }
 
-    /// `ellipse`.
-    ///
-    /// # Errors
-    /// `IndexSize` for a negative radius.
     pub fn ellipse(
         &mut self,
         t: Affine,
@@ -194,10 +172,6 @@ impl CanvasPath {
         Ok(())
     }
 
-    /// `arcTo`.
-    ///
-    /// # Errors
-    /// `IndexSize` for a negative radius.
     pub fn arc_to(
         &mut self,
         t: Affine,
@@ -235,7 +209,6 @@ impl CanvasPath {
         let bisector = (ua + ub).normalize();
         let center = p1 + bisector * (radius / half.sin());
         let angle = |p: Point| (p.y - center.y).atan2(p.x - center.x);
-        // Turning left from a to b in y-down space is anticlockwise.
         let anticlockwise = a.cross(b) > 0.0;
         self.line_device(t * t0);
         self.ellipse(
@@ -250,10 +223,6 @@ impl CanvasPath {
 }
 
 impl CanvasPath {
-    /// `roundRect`, with each radius as (x, y); a number radius is (n, n).
-    ///
-    /// # Errors
-    /// `Range` for no radii, more than four, or a negative one.
     pub fn round_rect(
         &mut self,
         t: Affine,
@@ -276,7 +245,6 @@ impl CanvasPath {
             }
             r.push(Vec2::new(rx, ry));
         }
-        // Upper left, upper right, lower right, lower left.
         let [mut ul, mut ur, mut lr, mut ll] = match r[..] {
             [a] => [a; 4],
             [a, b] => [a, b, a, b],
@@ -328,8 +296,6 @@ impl CanvasPath {
     }
 }
 
-/// The signed sweep from `start` to `end`: a whole turn once the requested
-/// direction covers 2π, otherwise the remainder in that direction.
 fn sweep(start: f64, end: f64, anticlockwise: bool) -> f64 {
     if !anticlockwise && end - start >= TAU {
         TAU
@@ -347,8 +313,6 @@ fn arc_point(arc: &Arc, angle: f64) -> Point {
     arc.center + (Affine::rotate(arc.x_rotation) * local.to_point()).to_vec2()
 }
 
-/// Whether `point` (device space) is in the fill of `path`. Subpaths close
-/// implicitly and points on an edge are inside.
 pub fn fill_contains(path: &BezPath, rule: crate::keywords::FillRule, point: Point) -> bool {
     use kurbo::Shape;
     if !finite(&[point.x, point.y]) {
@@ -363,8 +327,6 @@ pub fn fill_contains(path: &BezPath, rule: crate::keywords::FillRule, point: Poi
     inside || on_edge(&closed, point)
 }
 
-/// Whether `point` is in the stroke of a device-space `path` stroked in the
-/// user space of `t`.
 pub fn stroke_contains(path: &BezPath, stroke: &kurbo::Stroke, t: Affine, point: Point) -> bool {
     use kurbo::Shape;
     let det = t.determinant();

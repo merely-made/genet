@@ -1,6 +1,3 @@
-//! Element scrolling and the geometry seam, from script down to the retained
-//! Livery frame, on both engines.
-
 use genet_livery::Device;
 use genet_scripted::LiveryCssom;
 use genet_static_dom::StaticDocument;
@@ -129,7 +126,6 @@ fn input_image_dimensions_follow_content_box<E: ScriptEngine>() {
       image.style.display = 'none'; console.log(image.width + ',' + image.height);
       image.type = 'text'; console.log(image.width + ',' + image.height);
     "#);
-    // The content height excludes the fixture's 10px padding and 6px border.
     assert_eq!(out, vec!["80,true", "90", "30,20", "0,0"]);
 }
 
@@ -152,7 +148,6 @@ fn scroll_containers_report_client_and_scroll_boxes<E: ScriptEngine>() {
          console.log([s.clientTop, s.clientLeft, s.clientWidth, s.clientHeight, \
                       s.scrollWidth, s.scrollHeight, s.scrollTop, s.scrollLeft].join());",
     );
-    // content 100 + padding 3 each side = 106 client box; 3 + 300 + 3 scrollable.
     assert_eq!(out[0], "5,5,106,106,106,306,0,0");
 }
 
@@ -177,8 +172,6 @@ fn element_scroll_clamps_moves_boxes_and_reads_back<E: ScriptEngine>() {
 
 fn scrolled_container_reaches_paint_and_hit_test<E: ScriptEngine>() {
     let (mut runtime, cssom) = setup::<E>();
-    // `tall` starts at viewport y = 10 + 50 + 5 border + 3 padding = 68 and runs
-    // 300 down; the probe sits in the scroller's bottom padding at y = 170.
     let hit_id = |runtime: &Runtime<E>| {
         let node = cssom.hit_test(runtime, 30.0, 170.0)?;
         let host = runtime.host().borrow();
@@ -192,7 +185,6 @@ fn scrolled_container_reaches_paint_and_hit_test<E: ScriptEngine>() {
         "document.getElementById('scroller').scrollTop = 200;",
     );
     cssom.frame(&mut runtime, 400, 300).expect("scrolled frame");
-    // The child ends at 368 - 200 = 168, above the probe in the container's padding.
     assert_eq!(hit_id(&runtime).as_deref(), Some("scroller"));
     let tall = {
         let host = runtime.host().borrow();
@@ -219,7 +211,6 @@ fn viewport_scrolling_reaches_livery<E: ScriptEngine>() {
     );
     assert_eq!(out[0], "200,200");
     assert_eq!(out[1], "220");
-    // 10 + 50 + 116 + 1000 content against a 300 high viewport.
     let max: f32 = out[2].parse().expect("number");
     assert!(max > 800.0 && max < 1200.0, "clamped to the content: {max}");
     assert_eq!(out[3], "0");

@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-// HTMLImageElement image requests: the update-the-image-data steps over the
-// realm's user-agent fetch, decoding into the canvas image registry, load and
-// error events, decode(), the natural size, the document load delay, and the
-// image as a canvas source with its origin-clean flag. Window realms only;
-// runs after canvas2d_context.js.
 (function() {
   'use strict';
   var fetchRaw = globalThis.__fetchRaw;
@@ -22,7 +14,6 @@
   var wmGet = WeakMap.prototype.get, wmSet = WeakMap.prototype.set;
   function get(map, key) { return apply(wmGet, map, [key]); }
   function set(map, key, value) { apply(wmSet, map, [key, value]); return value; }
-  // Opaque bytes and origin-clean flags pass only through captured built-ins.
   var mapGet = Map.prototype.get, mapSet = Map.prototype.set, charCodeAt = String.prototype.charCodeAt;
   var domError = c2d.domError, imageOp = c2d.imageOp, bridge = c2d.bridge;
   var NativePromise = Promise, U8 = Uint8Array, F64 = Float64Array, URLCtor = URL;
@@ -33,10 +24,7 @@
   var DECODE = 3;
   var scratch = new F64(2), scratchBytes = new U8(scratch.buffer);
 
-  // Per element: state is 'unavailable', 'partial', 'complete' or 'broken'
-  // (partial: a fetch is in flight). `token` retires superseded fetches.
   var requests = new WeakMap();
-  // The list of available images: url and CORS mode to a decoded image.
   var available = new Map();
   function request(img) {
     var r = get(requests, img);
@@ -47,8 +35,6 @@
 
   function task(f) { if (queueTask) queueTask(f); else setTimer(f, 0); }
   function fire(img, type) { apply(dispatch, img, [new EventCtor(type)]); }
-  // Each request in flight before the document completes delays its load
-  // event; `held` says whether this one does.
   function hold() {
     if (document.readyState === 'complete' || !delayLoad) return false;
     delayLoad(1);
@@ -98,8 +84,6 @@
     return { id: +id, width: scratch[0], height: scratch[1], clean: o.type !== 'opaque' };
   }
 
-  // HTML "update the image data", without srcset selection or the pending
-  // request split.
   function update(img, href) {
     var r = request(img), token = ++r.token;
     var src = href === undefined ? apply(getAttr, img, ['src']) : href;
@@ -145,9 +129,6 @@
       });
     });
   }
-  // Filter resource documents use anonymous CORS, not the image request's
-  // default no-cors mode. Cache the document by absolute URL (not fragment).
-  // Detached XML stays inert; no script or image requests are activated.
   var documents = new Map(), Parser = globalThis.DOMParser, Decoder = globalThis.TextDecoder;
   var parseDocument = Parser && Parser.prototype.parseFromString, decodeText = Decoder.prototype.decode;
   function filterDocument(url) {
@@ -155,8 +136,6 @@
     if (cached) return cached.document;
     var entry = { document: null }, held = hold();
     apply(mapSet, documents, [url, entry]);
-    // Even an in-memory host can complete synchronously. Expose the new
-    // document from a subsequent task, never partway through a draw.
     fetchRaw(url, { mode: 'cors', credentials: 'same-origin' }, function(o) {
       task(function() { complete(o); });
     });
@@ -178,12 +157,9 @@
         if (!root || root.namespaceURI !== 'http://www.w3.org/2000/svg' || root.localName !== 'svg') return;
         entry.document = { doc: doc, base: o.url || url };
       } catch (_) {
-        // Failed XML decoding is a missing filter, not a script exception.
       } finally { release(held); }
     }
   }
-  // feImage shares the URL/CORS cache, request cancellation, load delay,
-  // user-agent decode and origin-clean check. Keep raw bytes private.
   c2d.installFilterImage(function(node, href) {
     var r = request(node), cors = corsMode(node), base = document.baseURI;
     if (r.svgHref !== href || r.svgCors !== cors || r.svgBase !== base) {
@@ -198,8 +174,6 @@
     if (WATCHED[name] === 1 && element instanceof Img) update(element);
   }
   if (bridge) bridge.imageAttributeChanged = attributeChanged;
-  // `img` elements made natively (parser, clone, markup insertion), by
-  // node id from the host: those with a source start their requests.
   var elementById = globalThis.__frameElementById;
   define(globalThis, '__imgBirths', { configurable: true, value: function(ids) {
     if (!ids || typeof elementById !== 'function') return;
@@ -225,8 +199,6 @@
   getter('naturalWidth', function(img, r) { return r && r.state === 'complete' ? r.width : 0; });
   getter('naturalHeight', function(img, r) { return r && r.state === 'complete' ? r.height : 0; });
   getter('currentSrc', function(img, r) { return r ? r.url : ''; });
-  // width and height reflect their attributes (unsigned long) and fall back
-  // to the natural size without them.
   var setAttr = Element.prototype.setAttribute;
   ['width', 'height'].forEach(function(name) {
     define(Img.prototype, name, { configurable: true, enumerable: true,
@@ -254,8 +226,6 @@
     });
   } });
 
-  // As a canvas source: nothing to draw until complete, and a broken image
-  // throws. Opaque responses make the image non-origin-clean.
   c2d.sourceHooks.push(function(image) {
     if (!(image instanceof Img)) return undefined;
     var r = get(requests, image);

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Reader controls independent of testharness, including IDB storage and
-//! a detached method operating on a live transaction in another realm.
-
 use crate::{NoScriptLoader, Runtime, SharedClock};
 use script_engine_api::ScriptEngine;
 
@@ -42,7 +36,6 @@ fn abort_in_progress<E: ScriptEngine>() {
         r.onabort = () => {
           log.push('abort');
           r.readAsText(text);
-          // A private snapshot, even if the page interposes during the read.
           String.prototype.toLowerCase = () => { throw new Error('interposed'); };
           RegExp.prototype.exec = () => { throw new Error('interposed'); };
         };
@@ -200,8 +193,6 @@ fn storage<E: ScriptEngine>() {
               const v = req.result;
               log.push(v.file === v.again,v.file.name,v.file.lastModified);
               const reader = new FileReader();
-              // Completion from a different task source need not race the
-              // FileReader delivery in any particular order.
               reader.onloadend = () => { log[10] = reader.result; };
               reader.readAsText(v.file);
             };

@@ -1,5 +1,3 @@
-//! Real CLI reporting regression: a passing JavaScript body must produce
-//! subtests through the standard WPT completion callback, on either engine.
 use std::{path::PathBuf, process::Command};
 
 #[test]

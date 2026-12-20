@@ -1,18 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Connections and transactions for one database name in one storage key:
-//! the connection queue ("open a database connection", "delete a
-//! database"), versionchange and blocked delivery, upgrades, and when each
-//! transaction may start.
-//!
-//! Deterministic and clockless. Callers feed it requests and
-//! acknowledgements; it answers with [`Out`] events addressed to agents, and
-//! the binding fires each as a task. Waiting ("wait for all of these events to
-//! be fired", "wait until all connections are closed") is a state it stays
-//! in until the matching acknowledgement or close arrives.
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::backend::Backend;
@@ -25,7 +10,6 @@ pub type ConnId = u64;
 pub type ReqId = u64;
 pub type TxnId = u64;
 
-/// An open or delete request waiting in the connection queue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
     Open {
@@ -53,24 +37,20 @@ impl Ask {
     }
 }
 
-/// What the binding must do, addressed to an agent.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
-    /// Fire `versionchange` at a connection, then [`Schedule::ack_versionchange`].
     VersionChange {
         agent: AgentId,
         conn: ConnId,
         old: u64,
         new: Option<u64>,
     },
-    /// Fire `blocked` at an open or delete request.
     Blocked {
         agent: AgentId,
         req: ReqId,
         old: u64,
         new: Option<u64>,
     },
-    /// Fire `upgradeneeded` at an open request; its upgrade transaction runs.
     Upgrade {
         agent: AgentId,
         req: ReqId,
@@ -79,14 +59,12 @@ pub enum Out {
         old: u64,
         new: u64,
     },
-    /// An open request succeeded with a connection.
     Opened {
         agent: AgentId,
         req: ReqId,
         conn: ConnId,
         version: u64,
     },
-    /// A delete request succeeded; `old` is the deleted database's version.
     Deleted {
         agent: AgentId,
         req: ReqId,
@@ -97,26 +75,12 @@ pub enum Out {
         req: ReqId,
         error: Error,
     },
-    /// A transaction may now process its requests.
     Started { agent: AgentId, txn: TxnId },
 }
 
-/// Opens, creates and deletes the backing store of one database name.
 pub trait Provision {
-    /// The stored database, or `None` if it does not exist.
-    ///
-    /// # Errors
-    /// The backend could not be read.
     fn existing(&mut self) -> Result<Option<Box<dyn Backend>>, Error>;
-    /// A new, empty backing store.
-    ///
-    /// # Errors
-    /// The backend could not be created.
     fn create(&mut self) -> Result<Box<dyn Backend>, Error>;
-    /// Remove the backing store.
-    ///
-    /// # Errors
-    /// The backend could not be removed.
     fn delete(&mut self) -> Result<(), Error>;
 }
 
@@ -137,13 +101,11 @@ struct Txn {
 
 enum Head {
     Idle,
-    /// versionchange sent; waiting for these connections to acknowledge.
     Notifying {
         ask: Ask,
         waiting: BTreeSet<ConnId>,
         new: Option<u64>,
     },
-    /// blocked sent (or not needed); waiting for the others to close.
     Closing {
         ask: Ask,
         new: Option<u64>,
@@ -187,12 +149,10 @@ impl Schedule {
         self.db.as_ref()
     }
 
-    /// Whether anything still holds this entry (for the service to drop it).
     pub fn is_idle(&self) -> bool {
         matches!(self.head, Head::Idle) && self.queue.is_empty() && self.conns.is_empty()
     }
 
-    /// Queue an open or delete request.
     pub fn request(&mut self, ask: Ask, provision: &mut dyn Provision, out: &mut Vec<Out>) {
         self.queue.push_back(ask);
         self.advance(provision, out);
@@ -207,7 +167,6 @@ impl Schedule {
         Ok(())
     }
 
-    /// Process the queue head while it can make progress.
     fn advance(&mut self, provision: &mut dyn Provision, out: &mut Vec<Out>) {
         loop {
             match &self.head {
@@ -238,7 +197,6 @@ impl Schedule {
         }
     }
 
-    /// The connections other than an upgrade's own, all closed.
     fn others_closed(&self, _ask: &Ask) -> bool {
         self.conns.is_empty()
     }
@@ -305,7 +263,6 @@ impl Schedule {
         self.after_notify(provision, out);
     }
 
-    /// The binding fired `versionchange` at `conn`.
     pub fn ack_versionchange(
         &mut self,
         conn: ConnId,
@@ -339,7 +296,6 @@ impl Schedule {
         self.advance(provision, out);
     }
 
-    /// Every other connection has closed: delete, or run the upgrade.
     fn finish(
         &mut self,
         ask: Ask,
@@ -410,9 +366,6 @@ impl Schedule {
         }
     }
 
-    // ---- connections ----
-
-    /// `close()` on a connection, or its agent going away.
     pub fn close(&mut self, conn: ConnId, provision: &mut dyn Provision, out: &mut Vec<Out>) {
         if let Some(c) = self.conns.get_mut(&conn) {
             c.close_pending = true;
@@ -425,7 +378,6 @@ impl Schedule {
         self.advance(provision, out);
     }
 
-    /// Drop a close-pending connection once its transactions have finished.
     fn reap(&mut self, conn: ConnId) {
         let pending = self.conns.get(&conn).is_some_and(|c| c.close_pending);
         if pending && !self.txns.iter().any(|t| t.conn == conn) {
@@ -437,12 +389,6 @@ impl Schedule {
         self.conns.get(&conn).is_none_or(|c| c.close_pending)
     }
 
-    // ---- transactions ----
-
-    /// `IDBDatabase.transaction()`, after the binding's own checks.
-    ///
-    /// # Errors
-    /// `InvalidState` for an unknown or closing connection, or no database.
     pub fn create_transaction(
         &mut self,
         conn: ConnId,
@@ -495,10 +441,6 @@ impl Schedule {
         }
     }
 
-    /// The database and a running transaction's state, for its requests.
-    ///
-    /// # Errors
-    /// `InvalidState` for an unknown or unstarted transaction.
     pub fn transaction(&mut self, txn: TxnId) -> Result<(&Database, &mut Transaction), Error> {
         let db = self.db.as_ref().ok_or(Error::InvalidState)?;
         let t = self
@@ -509,11 +451,6 @@ impl Schedule {
         Ok((db, t.state.as_mut().ok_or(Error::InvalidState)?))
     }
 
-    /// A transaction that may not have started, for checks that only read the
-    /// schema it sees.
-    ///
-    /// # Errors
-    /// `InvalidState` for an unknown transaction.
     pub fn peek(&self, txn: TxnId) -> Result<(&Database, &Transaction), Error> {
         let db = self.db.as_ref().ok_or(Error::InvalidState)?;
         let t = self
@@ -524,12 +461,6 @@ impl Schedule {
         Ok((db, t.state.as_ref().ok_or(Error::InvalidState)?))
     }
 
-    /// Commit or abort a transaction; later transactions may then start, a
-    /// closing connection may close, and a finished upgrade answers its open
-    /// request.
-    ///
-    /// # Errors
-    /// `InvalidState` for an unknown transaction, or the backend's commit error.
     pub fn finish_transaction(
         &mut self,
         txn: TxnId,
@@ -568,7 +499,6 @@ impl Schedule {
                 });
             } else {
                 if !committed && self.db.as_ref().is_some_and(|db| db.version() == 0) {
-                    // A first upgrade that aborts leaves no database behind.
                     self.db = None;
                     let _ = provision.delete();
                 }

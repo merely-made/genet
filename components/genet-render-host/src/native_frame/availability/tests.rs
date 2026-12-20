@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use std::sync::atomic::AtomicUsize;
 
@@ -91,7 +88,7 @@ fn dropping_a_busy_waiter_unregisters_and_never_retains_the_gate() {
 fn retirement_before_registration_and_legacy_retirement_both_signal() {
     let frames = busy();
     let calls = Arc::new(AtomicUsize::new(0));
-    frames.finish(true); // Busy was observed before registration could lock.
+    frames.finish(true);
     let after_retirement = frames.notify_available(count(&calls));
     assert!(after_retirement.ready());
     assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -112,8 +109,6 @@ fn notification_can_reenter_registration_and_one_panicking_wake_does_not_starve_
     let notified = calls.clone();
     let waiter = frames.notify_available(Arc::new(move || {
         let frames = weak.upgrade().unwrap();
-        // Immediate reentrant notification would deadlock if finish retained
-        // its state lock while invoking the first notification.
         let nested = frames.notify_available(count(&notified));
         assert!(nested.ready());
     }));

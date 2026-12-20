@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! A document shaped like Graphshell's windowed table: a labelled grid, a
-//! header row, and a strip of absolutely placed rows of ARIA cells.
-
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{LayoutDom, LayoutDomMut, LocalName, Namespace, QualName};
 
@@ -85,8 +78,6 @@ fn element(dom: &mut ScriptedDom, local: &str) -> NodeId {
     ))
 }
 
-/// Insert row `row` under the strip, attached first and filled in place as
-/// Cambium's keyed rows are, so each node and attribute is its own mutation.
 pub(super) fn insert_row(dom: &mut ScriptedDom, row: usize, before: Option<NodeId>) -> NodeId {
     let strip = by_id(dom, "strip");
     let node = element(dom, "div");
@@ -123,8 +114,6 @@ pub(super) fn insert_row(dom: &mut ScriptedDom, row: usize, before: Option<NodeI
     node
 }
 
-/// One scroll frame down: the strip moves a row, the top row leaves and the
-/// next enters at the bottom.
 pub(super) fn scroll_down(dom: &mut ScriptedDom, first: usize) {
     let strip = by_id(dom, "strip");
     dom.set_attribute(

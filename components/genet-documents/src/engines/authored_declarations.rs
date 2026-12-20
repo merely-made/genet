@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::{HashMap, HashSet};
 
 use genet_events::bindings::{BindingAttribute, BindingKey, Bindings, binding_attribute};
@@ -14,8 +8,6 @@ use layout_dom_api::{LayoutDom, LocalName, Namespace};
 type Declaration = (NodeId, String);
 type Resolver<C> = Box<dyn FnMut(NodeId, &BindingAttribute) -> Option<C>>;
 
-/// Authored syntax supplies a logical name only; a document owner decides
-/// whether to resolve it to a trusted callable.
 pub(super) struct DeclarationSlots<C> {
     live: HashMap<Declaration, (BindingKey, BindingAttribute)>,
     resolver: Option<Resolver<C>>,

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! GLSL ES also permits these geometric operations on scalars, where WGSL
-//! needs their one-component formulas instead of its vector-only built-ins.
-
 use rspirv::dr::Operand;
 use rspirv::spirv::Word;
 
@@ -23,8 +17,6 @@ pub(super) fn lower_scalar(
     name: &str,
     args: &[Expr],
 ) -> Result<Word, LoweringError> {
-    // Lower the operand expressions before expanding the formula, preserving
-    // side effects and sharing the resulting values across all occurrences.
     let values = args
         .iter()
         .map(|arg| lower_expr(ctx, arg))
@@ -32,7 +24,6 @@ pub(super) fn lower_scalar(
     let ty = ctx.type_float;
     match (name, values.as_slice()) {
         ("dot", &[a, b]) => ctx.b.f_mul(ty, None, a, b).map_err(build_error),
-        // A nonzero scalar normalized to unit length is its sign.
         ("normalize", &[value]) => scalar_instruction(ctx, "sign", value),
         ("faceforward", &[normal, incident, reference]) => {
             let dot = ctx
@@ -95,7 +86,6 @@ fn refract(ctx: &mut Ctx, incident: Word, normal: Word, eta: Word) -> Result<Wor
         .f_ord_less_than(ctx.type_bool, None, discriminant, zero)
         .map_err(build_error)?;
 
-    // Total internal reflection returns zero without a negative sqrt.
     logic::lower_selection(
         ctx,
         internal,

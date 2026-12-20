@@ -1,15 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Run the tree's `wasm/jsapi` web platform tests on a backend with
-//! `WebAssembly` installed: a measure of the distance left, not a target.
-//!
-//! The tests run in `testharness.js`'s shell environment (their `jsshell`
-//! global) on a bare engine: no DOM, no timers, no fetch. Each file runs in a
-//! child process with a three-minute limit, since no backend can bound a
-//! runaway script; the slowest file takes about 45 seconds in a debug build.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -63,7 +51,6 @@ fn eval<H: Harness>(engine: &mut H, what: &str, source: &str) -> Result<(), Stri
         .map_err(|e| format!("{what}: {e}"))
 }
 
-/// Run one file in this process and print its result lines.
 fn run_one<H: Harness>(root: &Path, test: &Path) -> Result<(), String> {
     let source = std::fs::read_to_string(test).map_err(|e| e.to_string())?;
     let mut engine = H::new();
@@ -142,8 +129,6 @@ fn run_child(test: &Path, root: &Path) -> (String, bool) {
     }
 }
 
-/// The runner's entry point: with `--one`, one file in this process;
-/// otherwise every file, each in a child process of this binary.
 pub fn main<H: Harness>() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("--one") {

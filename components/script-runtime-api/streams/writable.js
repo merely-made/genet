@@ -1,5 +1,3 @@
-// Writable and transform streams. This file is assembled inside the private
-// Streams bootstrap, after Core and ReadableOps have been initialized.
 var WritableOps = (function (Core, ReadableOps) {
   'use strict';
 
@@ -405,8 +403,6 @@ var WritableOps = (function (Core, ReadableOps) {
   function abortStream(stream, reason) {
     var s = streamSlot(stream);
     if (s.state === 'closed' || s.state === 'errored') return resolved(undefined);
-    // DOM's abort steps synchronously run abort listeners. They may reenter
-    // WritableStreamAbort and reserve the pending request before this call.
     Core.signal.abort(controllerSlot(s.controller).signal, reason);
     s = streamSlot(stream);
     if (s.state === 'closed' || s.state === 'errored') return resolved(undefined);
@@ -548,11 +544,7 @@ var WritableOps = (function (Core, ReadableOps) {
         (typeof sink !== 'object' && typeof sink !== 'function'))) {
       throw typeError('underlying sink must be an object');
     }
-    // Web IDL converts the strategy dictionary before the underlying sink
-    // getters run. Range-checking the HWM is later algorithm extraction.
     var convertedStrategy = Core.convertStrategy(strategyInput);
-    // Convert the full underlying-sink dictionary in Web IDL member order
-    // before checking its reserved type or extracting strategy values.
     var abort = sink === undefined ? undefined : sink.abort;
     if (abort !== undefined && typeof abort !== 'function') throw typeError('underlying sink abort must be callable');
     var close = sink === undefined ? undefined : sink.close;
@@ -647,8 +639,6 @@ var WritableOps = (function (Core, ReadableOps) {
     var writableConverted = Core.convertStrategy(writableStrategyInput);
     var readableConverted = Core.convertStrategy(readableStrategyInput);
     var transformerValue = transformer === undefined ? null : transformer;
-    // Web IDL dictionary conversion observes all transformer getters in
-    // lexicographic member order before constructor type checks/extraction.
     var cancel = transformerValue === null ? undefined : transformerValue.cancel;
     if (cancel !== undefined && typeof cancel !== 'function') throw typeError('cancel must be callable');
     var flush = transformerValue === null ? undefined : transformerValue.flush;
@@ -702,7 +692,6 @@ var WritableOps = (function (Core, ReadableOps) {
   setFunctionName(transformControllerError, 'error');
   setFunctionName(transformControllerTerminate, 'terminate');
 
-  // controller.signal
   getter(writableControllerPrototype, 'signal', controllerSignalGetter);
   method(writableControllerPrototype, 'error', controllerErrorMethod);
   getter(writableStreamPrototype, 'locked', streamLockedGetter);
@@ -737,10 +726,6 @@ var WritableOps = (function (Core, ReadableOps) {
     streamSlot(stream).writer = this;
   }
   function TransformStreamDefaultController() { throw typeError('Illegal constructor'); }
-
-  // Replace the forward references created above with the public constructor
-  // identities before any stream can be instantiated.
-  // (Function declarations are hoisted, so the operations above refer to these.)
 
   function setupInternalWritable(start, write, close, abort, strategy) {
     return createWritable(start, write, close, abort, strategy);
@@ -967,7 +952,6 @@ var WritableOps = (function (Core, ReadableOps) {
     Core.define(globalThis, name, d);
   }
 
-  // Optional operation arguments do not contribute to Web IDL function length.
   Core.define(streamAbort, 'length', { value: 0, configurable: true });
   Core.define(writerWriteMethod, 'length', { value: 0, configurable: true });
   Core.define(writerAbortMethod, 'length', { value: 0, configurable: true });

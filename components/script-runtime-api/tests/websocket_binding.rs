@@ -1,22 +1,9 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The `WebSocket` host object over its own host seam. Proves the constructor's
-//! URL and subprotocol rules, the four ready states, `send` over every data kind,
-//! `close`'s code and reason validation, `bufferedAmount`, `binaryType`, the four
-//! events and the spec's error-then-close ordering. Each body runs against both
-//! backends, in the pattern of `xhr_binding.rs` (which is Boa-only) crossed with
-//! `cheap_globals.rs`'s `both_engines!`.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{Runtime, WebSocketHandler, WebSocketRequest};
 
-/// What the handler was asked to do, in order — the seam's whole observable
-/// surface from the script side.
 #[derive(Debug, PartialEq, Eq)]
 enum Op {
     Connect(String, Vec<String>),
@@ -25,8 +12,6 @@ enum Op {
     Close(Option<u16>, String),
 }
 
-/// A handler that records and never answers: the test drives the completions
-/// itself, so every ordering is deliberate rather than incidental.
 #[derive(Default, Clone)]
 struct Recorder {
     ops: Rc<RefCell<Vec<Op>>>,
@@ -56,8 +41,6 @@ fn read<E: ScriptEngine>(rt: &mut Runtime<E>, expr: &str) -> String {
     rt.value_to_string(&v).expect("stringify")
 }
 
-/// A runtime with a base URL (so relative and scheme-swapped URLs resolve) and a
-/// recording handler.
 fn wired<E: ScriptEngine>() -> (Runtime<E>, Recorder) {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.set_base_url("http://page.example/dir/doc.html")
@@ -67,7 +50,6 @@ fn wired<E: ScriptEngine>() -> (Runtime<E>, Recorder) {
     (rt, rec)
 }
 
-/// The single socket id the recorder saw.
 fn only_id(rec: &Recorder) -> u64 {
     let ids = rec.ids.borrow();
     assert_eq!(ids.len(), 1, "expected exactly one connect");
@@ -137,15 +119,12 @@ mod phase_c_private_blob_fixtures {
     }
 }
 
-// ── the interfaces ───────────────────────────────────────────────────────────
-
 fn interfaces_and_constants<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     assert_eq!(
         read(&mut rt, "[typeof WebSocket, typeof CloseEvent].join(',')"),
         "function,function"
     );
-    // The four ready states, on the constructor and on the prototype.
     assert_eq!(
         read(
             &mut rt,
@@ -156,7 +135,6 @@ fn interfaces_and_constants<E: ScriptEngine>() {
         "0,1,2,3,0,1,2,3"
     );
     assert_eq!(read(&mut rt, "String(WebSocket.length)"), "1");
-    // Interface objects are not enumerable on the global (the XHR lane's F3).
     assert_eq!(
         read(
             &mut rt,
@@ -165,7 +143,6 @@ fn interfaces_and_constants<E: ScriptEngine>() {
         ),
         "true"
     );
-    // CloseEvent is an Event with the three extra attributes.
     assert_eq!(
         read(
             &mut rt,
@@ -174,7 +151,6 @@ fn interfaces_and_constants<E: ScriptEngine>() {
         ),
         "true,close,true,1000,x"
     );
-    // Its defaults.
     assert_eq!(
         read(
             &mut rt,
@@ -185,12 +161,8 @@ fn interfaces_and_constants<E: ScriptEngine>() {
     );
 }
 
-// ── the constructor ──────────────────────────────────────────────────────────
-
 fn constructor_url_rules<E: ScriptEngine>() {
     let (mut rt, rec) = wired::<E>();
-    // http/https are the same URLs spelled differently; relative URLs resolve
-    // against the document base.
     assert_eq!(
         read(&mut rt, "new WebSocket('http://a.example/x').url"),
         "ws://a.example/x"
@@ -212,7 +184,6 @@ fn constructor_url_rules<E: ScriptEngine>() {
         "the host was asked to connect"
     );
 
-    // Every rejected URL is a SyntaxError DOMException.
     for bad in [
         "'ws://foo bar.com/'",
         "'ftp://a.example/'",
@@ -234,7 +205,6 @@ fn constructor_url_rules<E: ScriptEngine>() {
             "for {bad}"
         );
     }
-    // No arguments is a TypeError, not a DOMException.
     assert_eq!(
         read(
             &mut rt,
@@ -243,7 +213,6 @@ fn constructor_url_rules<E: ScriptEngine>() {
         ),
         "TypeError"
     );
-    // Extra arguments are ignored.
     assert_eq!(
         read(
             &mut rt,
@@ -264,7 +233,6 @@ fn constructor_protocol_rules<E: ScriptEngine>() {
             vec!["chat".to_owned(), "superchat".to_owned()]
         )
     );
-    // A bare string is a one-element list.
     rt.eval("var b = new WebSocket('ws://a.example/', 'chat');")
         .expect("construct");
     assert_eq!(
@@ -273,11 +241,11 @@ fn constructor_protocol_rules<E: ScriptEngine>() {
     );
 
     for bad in [
-        "'ec ho'",       // a space is not a token character
-        "'ec\\u0009ho'", // nor is a tab
-        "'\\u00e9cho'",  // nor is non-ASCII
+        "'ec ho'",
+        "'ec\\u0009ho'",
+        "'\\u00e9cho'",
         "['chat', 'chat']",
-        "['chat', 'CHAT']", // duplicates are case-insensitive
+        "['chat', 'CHAT']",
         "''",
     ] {
         assert_eq!(
@@ -293,8 +261,6 @@ fn constructor_protocol_rules<E: ScriptEngine>() {
         );
     }
 }
-
-// ── the connection's life ────────────────────────────────────────────────────
 
 fn open_message_and_close<E: ScriptEngine>() {
     let (mut rt, rec) = wired::<E>();
@@ -320,11 +286,8 @@ fn open_message_and_close<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(ws.readyState)"), "3");
     assert_eq!(
         read(&mut rt, "log.join('|')"),
-        // `origin` is the serialization of the WebSocket *URL*'s origin, so it
-        // carries the ws scheme, not the page's http one.
         "open:open:1:chat:permessage-deflate|msg:hello:ws://a.example|close:true:1000:bye:3"
     );
-    // A message after close is dropped, not delivered.
     rt.ws_message_text(id, "late");
     assert_eq!(read(&mut rt, "String(log.length)"), "3");
 }
@@ -336,13 +299,11 @@ fn binary_messages_follow_binary_type<E: ScriptEngine>() {
     let id = only_id(&rec);
     rt.ws_open(id, "", "");
 
-    // Default: a Blob.
     rt.ws_message_binary(id, &[1, 2, 3]);
     assert_eq!(
         read(&mut rt, "[got instanceof Blob, got.size].join(',')"),
         "true,3"
     );
-    // Switched to arraybuffer: an ArrayBuffer with the same bytes.
     rt.eval("ws.binaryType = 'arraybuffer';").expect("set");
     assert_eq!(read(&mut rt, "ws.binaryType"), "arraybuffer");
     rt.ws_message_binary(id, &[4, 5, 6, 7]);
@@ -353,7 +314,6 @@ fn binary_messages_follow_binary_type<E: ScriptEngine>() {
         ),
         "true,4,4-5-6-7"
     );
-    // An out-of-enum value is ignored, not thrown.
     rt.eval("ws.binaryType = 'notBlobOrArrayBuffer';")
         .expect("set");
     assert_eq!(read(&mut rt, "ws.binaryType"), "arraybuffer");
@@ -363,7 +323,6 @@ fn send_covers_every_data_kind<E: ScriptEngine>() {
     let (mut rt, rec) = wired::<E>();
     rt.eval("var ws = new WebSocket('ws://a.example/');")
         .expect("setup");
-    // CONNECTING: send throws InvalidStateError.
     assert_eq!(
         read(
             &mut rt,
@@ -393,12 +352,10 @@ fn send_covers_every_data_kind<E: ScriptEngine>() {
     assert_eq!(ops[4], Op::Binary(vec![42]));
     drop(ops);
 
-    // bufferedAmount counted the UTF-8 bytes of each payload: 6 + 3 + 3 + 1.
     assert_eq!(read(&mut rt, "String(ws.bufferedAmount)"), "13");
     rt.ws_flushed(id, 13);
     assert_eq!(read(&mut rt, "String(ws.bufferedAmount)"), "0");
 
-    // After close, a send is counted and dropped rather than throwing.
     rt.eval("ws.close();").expect("close");
     assert_eq!(read(&mut rt, "String(ws.readyState)"), "2");
     rt.eval("ws.send('abc');").expect("send while closing");
@@ -412,7 +369,6 @@ fn send_covers_every_data_kind<E: ScriptEngine>() {
         1,
         "nothing is sent once closing"
     );
-    // send with no argument is a TypeError.
     assert_eq!(
         read(
             &mut rt,
@@ -429,7 +385,6 @@ fn close_validates_code_and_reason<E: ScriptEngine>() {
     let id = only_id(&rec);
     rt.ws_open(id, "", "");
 
-    // The invalid codes from `websockets/close-invalid.any.js`.
     for bad in ["0", "500", "NaN", "'string'", "null", "0x10000 + 1000"] {
         assert_eq!(
             read(
@@ -443,7 +398,6 @@ fn close_validates_code_and_reason<E: ScriptEngine>() {
             "for {bad}"
         );
     }
-    // A reason over 123 UTF-8 bytes is a SyntaxError.
     assert_eq!(
         read(
             &mut rt,
@@ -452,7 +406,6 @@ fn close_validates_code_and_reason<E: ScriptEngine>() {
         ),
         "true:SyntaxError"
     );
-    // 123 bytes exactly is fine, and reaches the host with its code.
     rt.eval("ws.close(3000, new Array(124).join('x'));")
         .expect("close");
     let reason = "x".repeat(123);
@@ -461,7 +414,6 @@ fn close_validates_code_and_reason<E: ScriptEngine>() {
         Op::Close(Some(3000), reason)
     );
     assert_eq!(read(&mut rt, "String(ws.readyState)"), "2");
-    // A second close is a no-op.
     rt.eval("ws.close(1000);").expect("close again");
     assert_eq!(
         rec.ops
@@ -479,13 +431,11 @@ fn close_with_no_code_sends_a_bare_frame<E: ScriptEngine>() {
         .expect("setup");
     let id = only_id(&rec);
     rt.ws_open(id, "", "");
-    // `close()` and `close(undefined)` are the same call: no code on the wire.
     rt.eval("ws.close(undefined);").expect("close");
     assert_eq!(
         *rec.ops.borrow().last().unwrap(),
         Op::Close(None, String::new())
     );
-    // The peer answers with "no status received" (1005), still a clean close.
     rt.ws_close(id, 1005, "", true);
     assert_eq!(read(&mut rt, "String(ws.readyState)"), "3");
 }
@@ -500,12 +450,10 @@ fn a_failure_fires_error_then_close<E: ScriptEngine>() {
     .expect("setup");
     let id = only_id(&rec);
     rt.ws_error(id);
-    // The specification's ordering, and the only failure detail script sees.
     assert_eq!(
         read(&mut rt, "log.join('|')"),
         "error:error:0|close:false:1006::3"
     );
-    // An unclean close reported by the host takes the same path.
     let (mut rt2, rec2) = wired::<E>();
     rt2.eval(
         "var log = []; var ws = new WebSocket('ws://a.example/'); \
@@ -520,8 +468,6 @@ fn a_failure_fires_error_then_close<E: ScriptEngine>() {
 }
 
 fn with_no_handler_every_connection_fails<E: ScriptEngine>() {
-    // No `set_websocket_handler`: the runtime has no network, so the connection
-    // fails on the next task rather than hanging.
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.set_base_url("http://page.example/").expect("base url");
     rt.eval(
@@ -574,7 +520,6 @@ fn pending_count_tracks_live_sockets<E: ScriptEngine>() {
     assert_eq!(rt.pending_websockets(), 2, "an open socket is still live");
     rt.ws_close(ids[0], 1000, "", true);
     assert_eq!(rt.pending_websockets(), 1);
-    // The host's deadline sweep fails whatever is left.
     rt.fail_all_websockets();
     assert_eq!(rt.pending_websockets(), 0);
     assert_eq!(read(&mut rt, "String(b.readyState)"), "3");

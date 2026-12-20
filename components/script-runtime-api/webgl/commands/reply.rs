@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use webgl_api::{PowerPreference, Reply, UniformValue};
 
 use super::{CallCx, ScriptEngine};
@@ -41,9 +38,6 @@ pub(super) fn encode<E: ScriptEngine>(
             return cx.make_string(&format!("#{}", bytes.len()));
         }
     }
-    // Dense rows can go straight into the branded JS byte view. Keep the
-    // row protocol for clipped/strided writes and engines without a native
-    // view operation: unrelated destination bytes must not be rewritten.
     if let Reply::PixelRows {
         x: 0,
         y: 0,

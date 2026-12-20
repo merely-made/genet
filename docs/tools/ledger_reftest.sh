@@ -1,14 +1,10 @@
 #!/usr/bin/env bash
-# F3b fidelity ledger, reftest lane: layout and paint, where testharness is blind.
-# Sequential by design (no concurrent test runs). Needs a GPU.
 set -u
 cd "$(dirname "$0")/../.." || exit 1
 SP="${LEDGER_OUT:-./target/ledger-reftest}"
 mkdir -p "$SP"
 BIN=./target/release/genet-wpt
 
-# Priority order: the directories the testharness lane could not measure
-# (high skip rates there) come first, so the gate answers early.
 DIRS="
 css/css-multicol
 css/css-tables

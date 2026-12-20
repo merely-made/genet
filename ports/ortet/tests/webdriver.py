@@ -1,9 +1,3 @@
-"""Run Ortet's native WebDriver acceptance test: python webdriver.py PATH_TO_ORTET bole|vano.
-
-Requires a native display. Uses a private HTTP fixture, a loopback driver port chosen
-by the OS, the actual scripted document, native input routing, and presented PNGs.
-"""
-# SPDX-License-Identifier: MPL-2.0
 import argparse
 import base64
 import http.server
@@ -17,6 +11,12 @@ import threading
 import time
 import urllib.error
 import urllib.request
+
+CLI_DESCRIPTION = """Run Ortet's native WebDriver acceptance test: python webdriver.py PATH_TO_ORTET bole|vano.
+
+Requires a native display. Uses a private HTTP fixture, a loopback driver port chosen
+by the OS, the actual scripted document, native input routing, and presented PNGs.
+"""
 
 
 PAGE = b"""<!doctype html><title>Driver fixture</title>
@@ -106,7 +106,6 @@ def exercise(client, url):
     el = client.script("return document.querySelector('#go')")
     assert client.script("return arguments[0].id", [el]) == "go"
     element_id = el["element-6066-11e4-a52e-4f735466cecf"]
-    # WPT sizes the outer window from its measured chrome to obtain a CSS viewport.
     geometry = client.script("return [innerWidth, innerHeight, outerWidth, outerHeight, devicePixelRatio]")
     assert client.script("return window.initialViewport") == geometry
     rect = client.command("GET", "/window/rect")
@@ -148,12 +147,11 @@ def exercise(client, url):
     assert client.request("GET", "/status")["ready"]
     client.session = client.request("POST", "/session", {"capabilities": {}})["sessionId"]
     assert client.script("return typeof window.beforeSwitch") == "undefined"
-    # Leave the session open for process shutdown, as an interrupted client can.
 
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("binary", type=pathlib.Path)
     parser.add_argument("engine", choices=["bole", "vano"])
     args = parser.parse_args()

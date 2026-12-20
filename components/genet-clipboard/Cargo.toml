@@ -12,9 +12,6 @@ name = "genet_clipboard"
 path = "lib.rs"
 
 [features]
-# The system backend (arboard) is on by default. Turning it off leaves the
-# trait plus the in-memory fake, for headless or wasm builds that still want to
-# name the clipboard seam without an OS dependency.
 default = ["system"]
 system = ["dep:arboard"]
 

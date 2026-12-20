@@ -1,10 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::Filter;
 
 impl Filter {
-    /// Row-major 4 by 5 transforms on straight sRGB (Filter Effects 1).
     pub(crate) fn matrix(name: &str, amount: f32) -> Self {
         let mut m = [0.; 20];
         m[18] = 1.;

@@ -1,17 +1,6 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! DOM host-surface tests. Engine-generic bodies (`*_works<E>`) instantiated
-//! per backend (`*_on_boa` / `*_on_nova`); kept in one file for auditability.
-
 use super::*;
 use crate::{NoScriptLoader, Runtime};
 
-/// JS builds and mutates a tree through `document`, exercised against any backend:
-/// `createElement`/`createTextNode` mint nodes, `appendChild` parents them,
-/// `setAttribute` + `textContent` mutate, and `getElementById` finds by id — all
-/// landing in the host `ScriptedDom`, with the changes recorded as mutations.
 fn dom_construction_works<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
 
@@ -30,37 +19,27 @@ fn dom_construction_works<E: ScriptEngine>() {
         let host = rt.host().borrow();
         let dom = &host.dom;
 
-        // The document root has the one <div> we appended.
         let root = dom.document();
         let kids: Vec<_> = dom.dom_children(root).collect();
         assert_eq!(kids.len(), 1, "div appended under document");
         let div = kids[0];
 
-        // The div: a <div> element, id=main, textContent set to 'world'.
         assert_eq!(dom.element_name(div).unwrap().local, LocalName::from("div"));
         assert_eq!(
             dom.attribute(div, &Namespace::from(""), &LocalName::from("id")),
             Some("main"),
             "getElementById found the div and setAttribute stuck",
         );
-        // `textContent` replaces the parsed text child with its new value, so
-        // script, serialization, and layout observe one document tree.
         let div_kids: Vec<_> = dom.dom_children(div).collect();
         assert_eq!(div_kids.len(), 1);
         assert_eq!(dom.text(div_kids[0]), Some("world"));
     }
 
-    // The structural + attribute changes were recorded for the retained host:
-    // setAttribute, two appendChilds, textContent replacement → 4 mutations.
-    // (createElement / createTextNode record nothing until parented.)
     let mut muts = Vec::new();
     rt.host().borrow_mut().dom.drain_mutations(&mut muts);
     assert_eq!(muts.len(), 4, "one attr + two inserts + one char-data");
 }
 
-/// The read surface, exercised against any backend: `getAttribute` / `tagName` /
-/// `textContent` getter return strings, and a miss returns `null`
-/// (`getAttribute` on an absent attr, `getElementById` with no match).
 fn dom_read_surface_works<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
 
@@ -84,9 +63,6 @@ fn dom_read_surface_works<E: ScriptEngine>() {
     );
 }
 
-/// Reflector identity, exercised against any backend: two lookups of the same
-/// node are `===` (canonical reflector + wrapper cache), distinct nodes are not,
-/// and `document` is stable.
 fn dom_identity_works<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
 
@@ -101,16 +77,12 @@ fn dom_identity_works<E: ScriptEngine>() {
     )
     .expect("identity script");
 
-    // same node: ===; created === found-by-id; two fresh elements: not ===; doc stable.
     assert_eq!(
         rt.host().borrow().console,
         vec!["true", "true", "false", "true"]
     );
 }
 
-/// Prototype dispatch, exercised against any backend: methods live on
-/// `Node.prototype` (shared, not per-object closures), `instanceof` works, the
-/// `Document : Node` chain holds, and `parentNode` walks the real tree.
 fn dom_prototype_dispatch_works<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
 
@@ -126,17 +98,12 @@ fn dom_prototype_dispatch_works<E: ScriptEngine>() {
     )
     .expect("prototype script");
 
-    // element is a Node; document is a Document and a Node; the method is shared
-    // (same prototype function); parentNode walks back to the document.
     assert_eq!(
         rt.host().borrow().console,
         vec!["true", "true", "true", "true", "true"]
     );
 }
 
-/// `load_dom`, against any backend: a parsed source document becomes the live
-/// DOM, so script sees `document.body`, `getElementById`, and tag queries over
-/// the pre-existing tree.
 fn load_dom_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -161,11 +128,6 @@ fn load_dom_works<E: ScriptEngine>() {
     );
 }
 
-/// Regression probe for the dom/events corpus: a self-closing
-/// `<input id=target type=hidden/>` in the loaded body must be queryable by
-/// `getElementById` and usable as an EventTarget (the shape of
-/// `Event-defaultPrevented-after-dispatch`, which failed with "cannot convert
-/// null to object" when the input wasn't found).
 fn load_dom_finds_self_closing_input<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -192,11 +154,6 @@ fn load_dom_finds_self_closing_input<E: ScriptEngine>() {
     );
 }
 
-/// Probe for the Event-dispatch-bubble-canceled shape: the test builds
-/// `[window, document, html, body, table, tbody, tr, td]` and calls
-/// addEventListener on each — failing with "cannot convert null to object"
-/// if any is null. Pins which of window / documentElement / body / a
-/// table-descendant is missing.
 fn event_target_chain_resolves<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -216,8 +173,6 @@ fn event_target_chain_resolves<E: ScriptEngine>() {
          console.log('td:' + tag(document.getElementById('td')));",
     )
     .expect("chain probe");
-    // Whatever resolves vs NULL tells us the gap; assert the ones we expect to
-    // work today and surface the rest.
     let log = rt.host().borrow().console.clone();
     assert_eq!(log[0], "win:ok", "window is an EventTarget");
     assert_eq!(log[1], "doc:ok");
@@ -234,10 +189,6 @@ fn event_target_chain_resolves_on_boa() {
     event_target_chain_resolves::<script_engine_boa::BoaEngine>();
 }
 
-/// Minimal repro of Event-dispatch-bubble-canceled: register a listener on
-/// window + a target via the bool-capture form, set cancelBubble before
-/// dispatch, and confirm propagation is halted (window's listener does not
-/// fire) without throwing.
 fn cancel_bubble_before_dispatch<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -259,10 +210,6 @@ fn cancel_bubble_before_dispatch<E: ScriptEngine>() {
          console.log('fired:' + fired.join(','));",
     )
     .expect("cancel-bubble repro");
-    // cancelBubble=true before dispatch stops propagation: the capture walk
-    // from window down is halted, so at most the target's own listeners run
-    // (the spec stops *after* the current target). Key point: no throw, and
-    // window (an ancestor) is not reached.
     let log = rt.host().borrow().console.clone();
     assert!(
         !log[0].contains("window"),
@@ -288,10 +235,6 @@ fn cancel_bubble_before_dispatch_on_nova() {
     cancel_bubble_before_dispatch::<script_engine_nova::NovaEngine>();
 }
 
-/// The Element surface, against any backend: prototype split (`instanceof
-/// Element`, `nodeType`), attribute methods (`hasAttribute` / `removeAttribute`
-/// / `toggleAttribute`), reflection (`id` / `className`), `classList`, and
-/// `querySelector` / `querySelectorAll` / `matches` over a loaded tree.
 fn dom_element_surface_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -319,16 +262,16 @@ fn dom_element_surface_works<E: ScriptEngine>() {
     assert_eq!(
         rt.host().borrow().console,
         vec![
-            "true",       // div instanceof Element
-            "1",          // nodeType ELEMENT_NODE
-            "a,x y",      // id, className
-            "true,false", // hasAttribute
-            "x z,true,2", // className after add('z')/remove('y'); classList has x; length 2
-            "true",       // toggleAttribute added 'hidden'
-            "2",          // .x matches div + p
-            "hi",         // div > p textContent
-            "1",          // div's span descendants
-            "true",       // p matches .x
+            "true",
+            "1",
+            "a,x y",
+            "true,false",
+            "x z,true,2",
+            "true",
+            "2",
+            "hi",
+            "1",
+            "true",
         ],
     );
 }
@@ -338,9 +281,6 @@ fn dom_construction_on_boa() {
     dom_construction_works::<script_engine_boa::BoaEngine>();
 }
 
-/// Node/Element traversal + mutation, against any backend: child/sibling
-/// navigation (incl. element-filtered), `nodeName`/`nodeValue`, `childNodes`,
-/// `removeChild` / `insertBefore` / `replaceChild`, and the ChildNode mixin.
 fn dom_traversal_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -373,16 +313,16 @@ fn dom_traversal_works<E: ScriptEngine>() {
     assert_eq!(
         rt.host().borrow().console,
         vec![
-            "3",          // childNodes: text + span#a + span#b
-            "#text,text", // firstChild nodeName/nodeValue
-            "2",          // childElementCount (two spans)
-            "a,b",        // first/last element child ids
-            "b,null",     // a.nextElementSibling=b, previousElementSibling=null
-            "a,c,b",      // after insertBefore(c, b)
-            "c,b",        // after removeChild(a)
-            "c,d,b",      // after c.after(d)
-            "c,b",        // after d.remove()
-            "true,false", // contains c (yes), a (removed, no)
+            "3",
+            "#text,text",
+            "2",
+            "a,b",
+            "b,null",
+            "a,c,b",
+            "c,b",
+            "c,d,b",
+            "c,b",
+            "true,false",
         ],
     );
 }
@@ -908,8 +848,6 @@ fn reflected_null_and_signed_zero_on_nova() {
     reflected_null_and_signed_zero::<script_engine_nova::NovaEngine>();
 }
 
-/// Reflected IDL attributes + namespace getters + createElementNS + tree
-/// walker + document.title, against any backend.
 fn dom_reflection_ns_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -938,16 +876,16 @@ fn dom_reflection_ns_works<E: ScriptEngine>() {
     assert_eq!(
         rt.host().borrow().console,
         vec![
-            "string,boolean,number",                        // typeof reflected attrs
-            "T,T",                                          // title set reflects to attribute
-            "true,true",                                    // hidden boolean reflects
-            "false",                                        // hidden cleared
-            "3",                                            // tabIndex long roundtrip
-            "a,http://www.w3.org/1999/xhtml,A", // localName/namespaceURI/tagName (HTML upper)
-            "rect,http://www.w3.org/2000/svg,svg,svg:rect", // createElementNS: localName=rect, tagName=qualified (prefix kept, not upper-cased)
-            "Hi there",                                     // document.title whitespace-collapsed
-            "object,1",                                     // NodeFilter present
-            "a",                                            // tree walker over body finds the <a>
+            "string,boolean,number",
+            "T,T",
+            "true,true",
+            "false",
+            "3",
+            "a,http://www.w3.org/1999/xhtml,A",
+            "rect,http://www.w3.org/2000/svg,svg,svg:rect",
+            "Hi there",
+            "object,1",
+            "a",
         ],
     );
 }
@@ -957,11 +895,6 @@ fn dom_traversal_on_boa() {
     dom_traversal_works::<script_engine_boa::BoaEngine>();
 }
 
-/// `Node.moveBefore` (moveBefore plan S3), against any backend: cross-parent
-/// move, same-parent reorder, in-place no-op, the pre-move validity throws
-/// (bad reference → NotFoundError; disconnected node and would-be cycle →
-/// HierarchyRequestError), the node return value, and a move inside a detached
-/// tree (same root, so allowed — moveBefore never adopts, it never crosses).
 fn dom_move_before_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -999,14 +932,14 @@ fn dom_move_before_works<E: ScriptEngine>() {
     assert_eq!(
         rt.host().borrow().console,
         vec![
-            "b:bk,p:",               // cross-parent append: p under b, a emptied
-            "p,bk",                  // reorder before bk
-            "p,bk",                  // in-place move is a no-op
-            "NotFoundError",         // reference not a child of the target
-            "HierarchyRequestError", // a disconnected node cannot move in
-            "HierarchyRequestError", // moving an ancestor under its descendant
-            "true:bk,p",             // returns the node; p moved to the end
-            "y,x",                   // a move inside one detached tree is legal
+            "b:bk,p:",
+            "p,bk",
+            "p,bk",
+            "NotFoundError",
+            "HierarchyRequestError",
+            "HierarchyRequestError",
+            "true:bk,p",
+            "y,x",
         ],
     );
 }
@@ -1027,8 +960,6 @@ fn dom_reflection_ns_on_nova() {
     dom_reflection_ns_works::<script_engine_nova::NovaEngine>();
 }
 
-/// HTML interface table: per-tag constructors/prototypes and reflected IDL attrs
-/// come from the declarative table, not hand-written element cases.
 fn html_interface_table_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -1095,10 +1026,6 @@ fn html_interface_table_on_nova() {
     html_interface_table_works::<script_engine_nova::NovaEngine>();
 }
 
-/// Focused CustomElementRegistry follow-on slice: tighten custom-element name
-/// validation, keep pending whenDefined promises stable, type-check getName,
-/// and match the constructor/prototype property access order expected by the
-/// WPT registry surface.
 fn custom_elements_registry_contract_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -1177,10 +1104,6 @@ fn custom_elements_registry_contract_on_nova() {
     custom_elements_registry_contract_works::<script_engine_nova::NovaEngine>();
 }
 
-/// HTML constructor follow-on slice: direct `new` / `Reflect.construct`
-/// construction now consults the custom-element definition table instead of
-/// only the upgrade-time construction stack, while still preserving the WPT
-/// sanity-check ordering around `NewTarget.prototype`.
 fn custom_elements_html_constructor_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -1250,11 +1173,6 @@ fn custom_elements_html_constructor_on_nova() {
     custom_elements_html_constructor_works::<script_engine_nova::NovaEngine>();
 }
 
-/// First custom-elements I3 slice: use the HTML interface table for customized
-/// built-ins, upgrade existing matching nodes on define, support `{ is }`
-/// creation, explicit upgrade of detached subtrees, and connected /
-/// disconnected / attribute reactions invoked before the [CEReactions] member
-/// that caused them returns.
 fn custom_elements_customized_builtins_work<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -1344,10 +1262,6 @@ fn custom_elements_customized_builtins_on_nova() {
     custom_elements_customized_builtins_work::<script_engine_nova::NovaEngine>();
 }
 
-/// Minimal adoption slice over the HTML interface table bootstrap: track
-/// ownerDocument across detached documents, enqueue adoptedCallback on
-/// cross-document moves/adoptNode, and keep the callback ordering aligned with
-/// the existing connected/disconnected microtask queue.
 fn custom_elements_adoption_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -1455,9 +1369,6 @@ fn custom_elements_adoption_on_nova() {
     custom_elements_adoption_works::<script_engine_nova::NovaEngine>();
 }
 
-/// Probe: does the backend's `Proxy` support the traps a live HTMLCollection
-/// needs (get for integer index, has, ownKeys)? Determines whether the exotic
-/// collection can be a JS Proxy in the bootstrap vs needing an engine primitive.
 fn proxy_capability<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
@@ -1479,10 +1390,6 @@ fn proxy_capability<E: ScriptEngine>() {
     );
 }
 
-/// Live HTMLCollection / NodeList exotic semantics, against any backend:
-/// liveness, item/namedItem, indexed + named access, Symbol.iterator, the
-/// HTMLCollection-lacks-forEach / NodeList-has-forEach distinction, and
-/// getOwnPropertyNames order (indices then deduped non-empty id/name).
 fn dom_collections_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -1511,14 +1418,14 @@ fn dom_collections_works<E: ScriptEngine>() {
     assert_eq!(
         rt.host().borrow().console,
         vec![
-            "2,x,y",            // length, [0].id, item(1) name
-            "x,null",           // namedItem hit / miss
-            "y",                // named access c['y']
-            "true,false,false", // Symbol.iterator yes; forEach/values no (HTMLCollection)
-            "0,1,x,y",          // getOwnPropertyNames: indices 0,1 then names x,y
-            "3",                // live: after appending a third span
-            "3,function,false", // childNodes NodeList: 3 kids, has forEach, no namedItem
-            "SPAN,SPAN,SPAN",   // forEach over the NodeList
+            "2,x,y",
+            "x,null",
+            "y",
+            "true,false,false",
+            "0,1,x,y",
+            "3",
+            "3,function,false",
+            "SPAN,SPAN,SPAN",
         ],
     );
 }
@@ -1614,9 +1521,6 @@ fn proxy_capability_on_boa() {
     proxy_capability::<script_engine_boa::BoaEngine>();
 }
 
-/// DOMTokenList (classList/relList) + dataset exotics, against any backend:
-/// the iterable surface + brand + value + indexed access + replace, and
-/// dataset camelCase<->kebab get/set/has/keys.
 fn dom_tokenlist_dataset_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -1644,24 +1548,21 @@ fn dom_tokenlist_dataset_works<E: ScriptEngine>() {
     assert_eq!(
         rt.host().borrow().console,
         vec![
-            "[object DOMTokenList]",  // brand
-            "function,function,true", // values, forEach, Symbol.iterator
-            "x y,2,x,y",              // value, length, [0], [1]
-            "true,z y",               // replace('x','z') -> 'z y'
-            "z,y",                    // forEach over tokens
-            "2,true",                 // relList from rel='next prev'
-            "v",                      // dataset.fooBar -> data-foo-bar
-            "w",                      // data-baz -> dataset.baz
-            "true,false",             // 'fooBar' in dataset, 'nope' not
-            "baz,fooBar",             // Object.keys(dataset) (sorted)
-            "false",                  // delete dataset.baz removed the attr
+            "[object DOMTokenList]",
+            "function,function,true",
+            "x y,2,x,y",
+            "true,z y",
+            "z,y",
+            "2,true",
+            "v",
+            "w",
+            "true,false",
+            "baz,fooBar",
+            "false",
         ],
     );
 }
 
-/// URL reflected IDL attributes (`href`, `src`, …): the getter resolves the
-/// content attribute against the document base URL, the setter stores the raw
-/// string, and an absent attribute reflects as the empty string.
 fn dom_url_reflection_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -1681,10 +1582,10 @@ fn dom_url_reflection_works<E: ScriptEngine>() {
     assert_eq!(
         rt.host().borrow().console,
         vec![
-            "http://example.com/dir/sub/x.html", // relative href resolved on get
-            "other.html",                        // setter stored the raw value
-            "http://example.com/dir/other.html", // re-resolved after set
-            "",                                  // absent src reflects as ""
+            "http://example.com/dir/sub/x.html",
+            "other.html",
+            "http://example.com/dir/other.html",
+            "",
         ],
     );
 }
@@ -1733,8 +1634,6 @@ fn hyperlink_url_components_on_nova() {
     hyperlink_url_components_work::<script_engine_nova::NovaEngine>();
 }
 
-/// Form action URL reflection uses the owner document URL for missing and empty
-/// values, and the current document base for nonempty values.
 fn form_action_url_reflection_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -1804,9 +1703,6 @@ fn dom_url_reflection_on_boa() {
     dom_url_reflection_works::<script_engine_boa::BoaEngine>();
 }
 
-/// DOMImplementation + multi-document, against any backend: hasFeature,
-/// createHTMLDocument (with title + body), createDocument with a root element,
-/// and queries scoping to the created document, not the primary one.
 fn dom_implementation_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -1830,20 +1726,16 @@ fn dom_implementation_works<E: ScriptEngine>() {
     assert_eq!(
         rt.host().borrow().console,
         vec![
-            "true",            // hasFeature always true
-            "Hello,HTML,BODY", // createHTMLDocument: title, <html>, <body>
-            "sub",             // getElementById scoped to the created doc
-            "null",            // primary document does NOT see the created doc's #sub
-            "main-here",       // primary document still finds its own #main
-            "root,urn:ns",     // createDocument: root element + namespace
+            "true",
+            "Hello,HTML,BODY",
+            "sub",
+            "null",
+            "main-here",
+            "root,urn:ns",
         ],
     );
 }
 
-/// An iframe owns a stable initial child document/window pair. Fragment
-/// replacement and queries stay scoped to that document, while hosts that do
-/// not specialize nested style contexts inherit the ordinary computed-style
-/// handler behavior.
 fn iframe_initial_document_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
 
@@ -1855,7 +1747,6 @@ fn iframe_initial_document_works<E: ScriptEngine>() {
     }
 
     let mut rt = Runtime::<E>::new().expect("runtime");
-    // Each browsing context has its own document arena and host providers.
     rt.set_child_host_initializer(|_, host| {
         host.borrow_mut().computed_style = Some(std::rc::Rc::new(Stub));
     });
@@ -1896,9 +1787,6 @@ fn iframe_initial_document_on_nova() {
     iframe_initial_document_works::<script_engine_nova::NovaEngine>();
 }
 
-/// `element.style` is a CSSStyleDeclaration over the inline `style` attribute:
-/// getPropertyValue / camelCase get + set / setProperty / removeProperty /
-/// length / item / cssText / `in`, all writing back to the attribute.
 fn element_style_inline_cssom<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -1921,12 +1809,12 @@ fn element_style_inline_cssom<E: ScriptEngine>() {
     assert_eq!(
         rt.host().borrow().console,
         vec![
-            "red,12px,12px",     // .color, .fontSize (camelCase), getPropertyValue
-            "2,color,font-size", // length, item(0), item(1)
+            "red,12px,12px",
+            "2,color,font-size",
             "color: blue; font-size: 12px; margin-top: 4px; font-weight: bold;",
-            "12px,true,false", // removeProperty returns old; 'color' in / 'display' in
-            "padding: 1px; color: green;,green", // cssText set + read; .color
-            "width: 7px;",     // [PutForwards=cssText] assignment
+            "12px,true,false",
+            "padding: 1px; color: green;,green",
+            "width: 7px;",
         ],
     );
 }
@@ -1941,8 +1829,6 @@ fn element_style_inline_cssom_on_nova() {
     element_style_inline_cssom::<script_engine_nova::NovaEngine>();
 }
 
-/// A selected CSS engine can canonicalize supported inline values, reject
-/// values it can prove invalid, and pass unfamiliar syntax through unchanged.
 fn element_style_routes_through_inline_handler<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
 
@@ -1999,8 +1885,6 @@ fn element_style_routes_through_inline_handler_on_nova() {
     element_style_routes_through_inline_handler::<script_engine_nova::NovaEngine>();
 }
 
-/// Shorthand behavior stays generic in Script Runtime: the selected CSS engine
-/// supplies ordered components, canonical expansion, and reconstruction.
 fn element_style_reflects_inline_shorthands<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
 
@@ -2017,8 +1901,6 @@ fn element_style_reflects_inline_shorthands<E: ScriptEngine>() {
                     ("pair-first".to_string(), "next".to_string()),
                     ("pair-second".to_string(), "final".to_string()),
                 ]),
-                // The runtime must reject a malformed native expansion before
-                // it removes any existing components from the declaration map.
                 ("pair", "malformed") => crate::InlineStyleValueResult::Expanded(vec![
                     ("pair-first".to_string(), "wrong".to_string()),
                     ("wrong-second".to_string(), "order".to_string()),
@@ -2126,9 +2008,6 @@ fn element_style_reflects_inline_shorthands_on_nova() {
     element_style_reflects_inline_shorthands::<script_engine_nova::NovaEngine>();
 }
 
-/// `getComputedStyle(el)` reads through the host `ComputedStyleHandler` seam:
-/// supported longhands resolve (camelCase + getPropertyValue), unsupported
-/// ones yield "", and the declaration is read-only.
 fn get_computed_style_reads_handler<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     struct Stub;
@@ -2158,10 +2037,10 @@ fn get_computed_style_reads_handler<E: ScriptEngine>() {
     assert_eq!(
         rt.host().borrow().console,
         vec![
-            "rgb(0, 0, 0),16px,block", // color, fontSize (camelCase), getPropertyValue
-            "||",                      // unsupported longhands -> ""
-            "true|false",              // membership follows supported values
-            "rgb(0, 0, 0)",            // read-only: the set was ignored
+            "rgb(0, 0, 0),16px,block",
+            "||",
+            "true|false",
+            "rgb(0, 0, 0)",
         ],
     );
 }
@@ -2176,8 +2055,6 @@ fn get_computed_style_reads_handler_on_nova() {
     get_computed_style_reads_handler::<script_engine_nova::NovaEngine>();
 }
 
-/// `document.styleSheets` is a stable live list over the host's retained
-/// author sheets, with CSSOM mutation errors surfaced as DOMExceptions.
 fn stylesheet_cssom_routes_to_handler<E: ScriptEngine>() {
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -2282,8 +2159,6 @@ fn stylesheet_cssom_routes_to_handler_on_nova() {
     stylesheet_cssom_routes_to_handler::<script_engine_nova::NovaEngine>();
 }
 
-/// Imported sheets stay out of `document.styleSheets`, but the parent rule and
-/// child sheet retain their CSSOM ownership relationship.
 fn imported_stylesheet_cssom_relationships<E: ScriptEngine>() {
     struct Stub;
 
@@ -2376,8 +2251,6 @@ fn imported_stylesheet_cssom_relationships_on_nova() {
     imported_stylesheet_cssom_relationships::<script_engine_nova::NovaEngine>();
 }
 
-/// `document.cookie` reads the host `CookieProvider` (get) and forwards an
-/// assignment (set), the cookie convergence seam (native session store).
 fn document_cookie_reads_and_writes_provider<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     use std::cell::RefCell;
@@ -2408,7 +2281,6 @@ fn document_cookie_reads_and_writes_provider<E: ScriptEngine>() {
     )
     .expect("document.cookie script");
 
-    // The stub's get is constant, so both reads match; the write was forwarded.
     assert_eq!(
         rt.host().borrow().console,
         vec!["sid=abc; theme=dark", "sid=abc; theme=dark"],
@@ -2431,10 +2303,6 @@ fn dom_tokenlist_dataset_on_boa() {
     dom_tokenlist_dataset_works::<script_engine_boa::BoaEngine>();
 }
 
-/// Repro of the WPT reflection harness's setup (reflection.js getDocument):
-/// `document.implementation.createHTMLDocument("")` then query the created doc.
-/// This path regressed reflection-* files to ERROR; the assertion diff pinpoints
-/// what is non-callable / wrong on the created document.
 fn dom_created_doc_queryable<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -2457,10 +2325,6 @@ fn dom_created_doc_queryable<E: ScriptEngine>() {
     );
 }
 
-/// CharacterData / Text / Comment interface + Node identity, against any
-/// backend: the prototype chain + instanceof, data/length, the substring
-/// mutators with IndexSizeError, constructors, splitText, isEqualNode,
-/// compareDocumentPosition, isConnected, ownerDocument.
 fn dom_characterdata_identity_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -2496,20 +2360,20 @@ fn dom_characterdata_identity_works<E: ScriptEngine>() {
     assert_eq!(
         rt.host().borrow().console,
         vec![
-            "true,true,true", // Text instanceof chain
-            "hello,5,hello",  // data, length, nodeValue
-            "true",           // ownerDocument === document
-            "hello world",    // appendData
-            "hello, world",   // insertData at 5
-            " world",         // deleteData first 6
-            " worl",          // substringData(0,5) — read-only, data stays " world"
-            "WORLDd",         // replaceData(0,5,'WORLD') over " world" keeps the 6th char
-            "IndexSizeError", // substringData out of range
-            "true,true,cm",   // Comment instanceof + data
-            "true",           // isEqualNode: identical
-            "false",          // isEqualNode: differing attr
-            "true,true",      // compareDocumentPosition FOLLOWING / PRECEDING
-            "true,false",     // isConnected: in-tree vs detached
+            "true,true,true",
+            "hello,5,hello",
+            "true",
+            "hello world",
+            "hello, world",
+            " world",
+            " worl",
+            "WORLDd",
+            "IndexSizeError",
+            "true,true,cm",
+            "true",
+            "false",
+            "true,true",
+            "true,false",
         ],
     );
 }
@@ -2530,9 +2394,6 @@ fn dom_characterdata_identity_on_nova() {
     dom_characterdata_identity_works::<script_engine_nova::NovaEngine>();
 }
 
-/// DocumentFragment + cloneNode, against any backend: a fragment is nodeType 11
-/// and an `instanceof DocumentFragment`; it holds children and is queryable;
-/// shallow vs deep cloneNode copy element attributes and (deep) the subtree.
 fn dom_fragment_clone_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -2556,12 +2417,12 @@ fn dom_fragment_clone_works<E: ScriptEngine>() {
     assert_eq!(
         rt.host().borrow().console,
         vec![
-            "11,true,true", // fragment nodeType + instanceof chain
-            "1,found",      // one child; getElementById scoped to the fragment
-            "true",         // querySelector('span') finds the nested element
-            "DIV,x,c,0",    // shallow clone: tag/id/class copied, no children
-            "1,SPAN",       // deep clone: child subtree copied
-            "true",         // new DocumentFragment()
+            "11,true,true",
+            "1,found",
+            "true",
+            "DIV,x,c,0",
+            "1,SPAN",
+            "true",
         ],
     );
 }
@@ -2640,18 +2501,6 @@ fn load_dom_on_nova() {
     load_dom_works::<script_engine_nova::NovaEngine>();
 }
 
-/// Node-level EventTarget with tree propagation, against any backend: a
-/// bubbling event fires on the target then ancestors (with `target` /
-/// `currentTarget` set); a non-bubbling event does not reach ancestors;
-/// `stopPropagation` halts the climb; `stopImmediatePropagation` halts the
-/// current node's remaining listeners and later nodes.
-///
-/// This is the **JS column** of the event-dispatch conformance table shared
-/// with the native dispatcher. Its twin — the same scenarios over
-/// `GenetAppRunner::dispatch_click` — is `xilem-serval`'s
-/// `stop_propagation_halts_the_bubble_walk` / `prevent_default_is_visible_to_the_caller`.
-/// Both must satisfy one contract; see
-/// `design_docs/archive_docs/2026-12-07/2026-06-01_event_model_convergence_plan.md`. Change one, mirror the other.
 fn dom_node_events_work<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
 
@@ -2691,13 +2540,6 @@ fn dom_node_events_work<E: ScriptEngine>() {
     )
     .expect("events script");
 
-    // ping bubbles child→parent; solo does not reach parent (no bubble); stop is
-    // halted at the child; stopImmediatePropagation halts the child's *second*
-    // listener (imm-2) AND the bubble to parent (imm-parent), firing only imm-1;
-    // a `once` listener fires on the first dispatch only (second is a no-op); a
-    // createEvent()+initEvent() event dispatches with the initialized type/bubbles;
-    // a {passive:true} listener's preventDefault() is ignored (dispatchEvent
-    // returns true, defaultPrevented stays false).
     assert_eq!(
         rt.host().borrow().console,
         vec![
@@ -2912,12 +2754,6 @@ fn document_evaluate_xpath_adapter_works<E: ScriptEngine>() {
     ]);
 }
 
-/// The **native dispatch entry** (`Runtime::dispatch_event`): the host hands a
-/// raw NodeId (as a `hit_test` would) and an event type, and the runtime fires
-/// the node's listeners with real propagation — the input → event bridge with no
-/// script-side `dispatchEvent` call. `preventDefault` in a listener surfaces to
-/// the caller as `false` (the host suppresses the default action). Twin of the
-/// JS-column `dom_node_events_work`; same contract, different entry point.
 fn dispatch_event_fires_a_listener<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
@@ -2926,15 +2762,12 @@ fn dispatch_event_fires_a_listener<E: ScriptEngine>() {
     )
     .expect("listener script");
 
-    // The host's target: the document node's raw id (stands in for a hit-test).
     let root = rt.host().borrow().dom.document().raw();
 
-    // A click runs the listener; with no preventDefault the default may proceed.
     let proceed = rt.dispatch_event(root, "click").expect("dispatch click");
     assert!(proceed);
     assert_eq!(rt.host().borrow().console, vec!["clicked"]);
 
-    // A listener calling preventDefault surfaces as `false` to the host.
     let proceed = rt
         .dispatch_event(root, "cancelme")
         .expect("dispatch cancelme");
@@ -3015,10 +2848,6 @@ fn dom_read_surface_on_nova() {
     dom_read_surface_works::<script_engine_nova::NovaEngine>();
 }
 
-/// DOMException-throwing on bad input (Lane C item 2), against any backend:
-/// invalid names on createElement/setAttribute → InvalidCharacterError, NS
-/// validation → NamespaceError, hierarchy cycles → HierarchyRequestError, and
-/// createElement lowercases in an HTML document.
 fn dom_throwing_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -3045,16 +2874,16 @@ fn dom_throwing_works<E: ScriptEngine>() {
     assert_eq!(
         rt.host().borrow().console,
         vec![
-            "InvalidCharacterError", // createElement('1foo')
-            "no-throw",              // createElement('f<oo'): valid element local name (DOM name validation relaxed, WPT Document-createElement)
-            "div",                   // createElement('DIV') lowercases
-            ":foo",                  // ':foo' is a valid Name, not lowercased away
-            "InvalidCharacterError", // setAttribute('a b', ...)
-            "NamespaceError",        // createElementNS(null, 'p:q') — prefix needs ns
-            "no-throw",              // 'a:b:c': prefix 'a', local name 'b:c' (WPT Document-createElementNS 'f::oo')
-            "a:b",                   // valid NS element, tagName not upper (non-HTML ns)
-            "HierarchyRequestError", // c.appendChild(p) — p is ancestor of c
-            "HierarchyRequestError", // p.appendChild(p) — self
+            "InvalidCharacterError",
+            "no-throw",
+            "div",
+            ":foo",
+            "InvalidCharacterError",
+            "NamespaceError",
+            "no-throw",
+            "a:b",
+            "HierarchyRequestError",
+            "HierarchyRequestError",
         ],
     );
 }
@@ -3070,9 +2899,6 @@ fn dom_throwing_on_nova() {
     dom_throwing_works::<script_engine_nova::NovaEngine>();
 }
 
-/// The checked-in interface table must match a fresh run of the generator over
-/// the vendored WPT WebIDL. Regenerate with
-/// `cargo run -p genet-idl-interface-table`.
 #[test]
 fn generated_table_is_current() {
     let wpt = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt/tests");
@@ -3659,9 +3485,6 @@ fn form_control_owner_on_nova() {
     form_control_owner_works::<script_engine_nova::NovaEngine>();
 }
 
-/// Shape facts the generated table must carry: interfaces the hand table never
-/// had, an interface without `[HTMLConstructor]`, a readonly reflected
-/// attribute, a named constructor, and the unknown-element fallback.
 fn generated_interface_shape_works<E: ScriptEngine>() {
     use genet_static_dom::StaticDocument;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -3705,20 +3528,6 @@ fn generated_interface_shape_on_nova() {
     generated_interface_shape_works::<script_engine_nova::NovaEngine>();
 }
 
-// ---------------------------------------------------------------------------
-// Reflector identity: wrapper liveness follows node reachability
-// (design_docs/archive_docs/2026-12-07/2026-09-07_reflector_identity_plan.md).
-//
-// Every wrapper has an opaque root, the root of its node's tree, and is alive
-// while that root is. A document is always alive, so a connected node's wrapper
-// - and every listener, handler, expando and custom-element state hung on it -
-// lives as long as its document. A detached subtree's wrappers live as long as
-// script holds any one of them. Nothing is kept for a node script never touched.
-// ---------------------------------------------------------------------------
-
-/// A listener registered without holding the element still fires after a
-/// collection. The scoping document's harness-free reproducer, verbatim; it
-/// failed on both engines before the opaque-root policy.
 fn listener_survives_gc<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
@@ -3740,8 +3549,6 @@ fn listener_survives_gc<E: ScriptEngine>() {
     assert_eq!(rt.host().borrow().console[0], "hits:1");
 }
 
-/// WebIDL: one JS object per platform object per realm. A connected node held by
-/// nobody must hand back the *same* wrapper across a collection.
 fn connected_wrapper_identity_survives_gc<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
@@ -3753,9 +3560,6 @@ fn connected_wrapper_identity_survives_gc<E: ScriptEngine>() {
     )
     .expect("setup");
     rt.run_microtasks();
-    // `first` is a global, so it is script-reachable; the identity question is
-    // whether a *second* lookup after a collection is the same object. Drop it to
-    // make the question honest, and keep only a marker on the wrapper.
     rt.eval("globalThis.first.__mark = 'a'; globalThis.first = null;")
         .expect("mark");
     let rooted_before = rt.rooted_reflector_count();
@@ -3776,9 +3580,6 @@ fn connected_wrapper_identity_survives_gc<E: ScriptEngine>() {
     );
 }
 
-/// A user `WeakMap` keyed on an element survives a collection: the element the
-/// key was taken from is still the same object afterwards, so the entry is still
-/// found. This is the observable that no amount of re-registration can paper over.
 fn user_weakmap_key_survives_gc<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
@@ -3797,10 +3598,6 @@ fn user_weakmap_key_survives_gc<E: ScriptEngine>() {
     assert_eq!(rt.host().borrow().console[0], "wm:kept");
 }
 
-/// Force the raw reflector's weak cache entry to become stale between turns,
-/// then make the next policy tick observe a registered autonomous custom
-/// element. The constructor is armed only after the legitimate createElement
-/// call: any invocation from GC bookkeeping is author code escaping the policy.
 fn census_p1_create_element_policy_does_not_reenter_constructor<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
@@ -3825,8 +3622,6 @@ fn census_p1_create_element_policy_does_not_reenter_constructor<E: ScriptEngine>
     );
 }
 
-/// Customized built-ins follow the same policy constraint through the
-/// createElement(options) branch used by P2.
 fn census_p2_customized_builtin_policy_does_not_reenter_constructor<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
@@ -3851,8 +3646,6 @@ fn census_p2_customized_builtin_policy_does_not_reenter_constructor<E: ScriptEng
     );
 }
 
-/// Cloning a custom element legitimately invokes its constructor once. A later
-/// policy pass over a stale clone reflector must not try to upgrade it again.
 fn census_p3_clone_node_policy_does_not_reenter_constructor<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
@@ -3878,9 +3671,6 @@ fn census_p3_clone_node_policy_does_not_reenter_constructor<E: ScriptEngine>() {
     );
 }
 
-/// A parser-created candidate whose first upgrade throws is still an author
-/// callback boundary. Rebuilding its released raw wrapper during GC must not
-/// invoke that constructor a second time.
 fn census_p4_parser_upgrade_policy_does_not_reenter_constructor<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.parse_document_interleaved(
@@ -3903,13 +3693,9 @@ fn census_p4_parser_upgrade_policy_does_not_reenter_constructor<E: ScriptEngine>
     .expect("capture expected initial parser-upgrade failure");
     rt.eval("document.body.removeChild(node);")
         .expect("detach parser-created custom element");
-    // Retire the connected-root policy while its legitimate wrapper is still
-    // alive, then make the detached component's next policy description dirty.
     rt.apply_opaque_root_policy();
     rt.eval("node.appendChild(document.createElement('span')); node = null; armed = true;")
         .expect("dirty detached candidate group and release wrapper");
-    // The first engine collection may only clear targets kept alive by recent
-    // WeakRef observations; a second pass ensures the raw cache target is dead.
     rt.engine.force_gc();
     rt.engine.force_gc();
     let _ = rt.collect_garbage();
@@ -3921,8 +3707,6 @@ fn census_p4_parser_upgrade_policy_does_not_reenter_constructor<E: ScriptEngine>
     );
 }
 
-/// GC bookkeeping is private browser work and must not call mutable author
-/// intrinsics while rebuilding a detached component's wrapper ephemeron group.
 fn census_gc_policy_uses_captured_intrinsics<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
@@ -3971,9 +3755,6 @@ fn census_gc_policy_uses_captured_intrinsics<E: ScriptEngine>() {
     );
 }
 
-/// GC policy defines own array entries with a trusted descriptor. That
-/// descriptor must not inherit a user getter for `get` or hit an inherited
-/// numeric setter on Array.prototype.
 fn census_gc_policy_uses_inert_array_descriptors<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
@@ -4002,9 +3783,6 @@ fn census_gc_policy_uses_inert_array_descriptors<E: ScriptEngine>() {
     );
 }
 
-/// A detached subtree lives as long as script holds *any one* of its wrappers.
-/// The sibling and the child here are referenced by nothing but the group, and
-/// their identity and state must survive because the parent is held.
 fn detached_subtree_keeps_sibling_identity<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
@@ -4035,9 +3813,6 @@ fn detached_subtree_keeps_sibling_identity<E: ScriptEngine>() {
     assert_eq!(console[1], "same:true");
 }
 
-/// The other direction, which is what keeps the gc-arena soak meaningful: a
-/// subtree removed from the document and referenced by nothing is reclaimed at
-/// the next tick. Nothing about the policy pins a node script has let go of.
 fn removed_unreferenced_subtree_is_reclaimed<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
@@ -4056,8 +3831,6 @@ fn removed_unreferenced_subtree_is_reclaimed<E: ScriptEngine>() {
     rt.eval("document.removeChild(document.getElementById('gone'));")
         .expect("remove");
     rt.run_microtasks();
-    // Two ticks: the first releases the roots and observes the deaths, the second
-    // sweeps the arena once the pins have been retired.
     let _ = rt.collect_garbage();
     let _ = rt.collect_garbage();
     let live_after = rt.host().borrow().dom.live_node_count();
@@ -4072,10 +3845,6 @@ fn removed_unreferenced_subtree_is_reclaimed<E: ScriptEngine>() {
     );
 }
 
-/// A detached custom element held by nothing is reclaimed, and a fresh wrapper on
-/// re-access is spec-correct because the element itself went with it. One held by
-/// script keeps its identity and its constructor-set state, and is never upgraded
-/// twice.
 fn custom_element_upgrade_is_not_repeated<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
@@ -4105,7 +3874,6 @@ fn custom_element_upgrade_is_not_repeated<E: ScriptEngine>() {
         "a connected custom element was upgraded twice across a collection"
     );
 
-    // Detached and held: identity and state persist.
     rt.eval(
         "globalThis.kept = document.getElementById('c');\
          document.removeChild(globalThis.kept);\
@@ -4186,19 +3954,6 @@ fn custom_element_upgrade_is_not_repeated_on_nova() {
     custom_element_upgrade_is_not_repeated::<script_engine_nova::NovaEngine>();
 }
 
-/// The gc-arena soak, restated for the opaque-root policy and asserted in **both
-/// directions**.
-///
-/// The old target was "bounded live nodes under churn". The policy changes what
-/// the bound is made of, so the target is now **bounded by reachable touched
-/// nodes**: a node script has been handed an object for is kept alive while it is
-/// reachable, and reclaimed once it is not. Both halves are load-bearing, so both
-/// are asserted here — a fix that kept everything would pass a memory bound only
-/// by accident of the run length, and a fix that kept nothing would pass an
-/// identity check only until the first collection.
-///
-/// Frame cadence, driven through `Runtime::collect_garbage` — the same call
-/// `ScriptedDocument::pump` makes at the end of every frame.
 fn gc_soak_bounds_reachable_touched_nodes<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
@@ -4236,10 +3991,6 @@ fn gc_soak_bounds_reachable_touched_nodes<E: ScriptEngine>() {
         peak_rooted = peak_rooted.max(rt.rooted_reflector_count());
     }
 
-    // Direction one — reclamation. 60 turns x 100 nodes is 6,000 touched nodes;
-    // every one of them was connected (so rooted) and then removed (so unrooted
-    // and collected). Nothing about wrapper rooting may hold a node script has let
-    // go of.
     assert!(
         peak_live < 1000,
         "removed unreferenced subtrees are reclaimed; peak live = {peak_live}"
@@ -4249,8 +4000,6 @@ fn gc_soak_bounds_reachable_touched_nodes<E: ScriptEngine>() {
         "engine roots track reachable touched nodes; peak rooted = {peak_rooted}"
     );
 
-    // Direction two — identity. The keeper is connected and held by nobody, and it
-    // has survived 60 collections with its expando and its listener.
     rt.eval(
         "var k = document.getElementById('keep');\
          k.dispatchEvent(new Event('ping'));\
@@ -4264,16 +4013,6 @@ fn gc_soak_bounds_reachable_touched_nodes<E: ScriptEngine>() {
     );
 }
 
-/// What the policy costs per GC tick on a document with thousands of touched
-/// nodes, which is the shape it was asked to be cheap on.
-///
-/// Two regimes are timed because they are the two the policy distinguishes: a
-/// tick after a frame that re-parented nothing (the tree-root cache holds, no
-/// parent links are walked, nothing crosses either boundary) and a tick after a
-/// frame that moved a node (the cache is dropped and every reflector's root is
-/// re-derived). The numbers are printed rather than only asserted, because the
-/// plan records them; the assertion is a loose ceiling that catches a regression
-/// into per-tick quadratic work, not a benchmark gate.
 fn opaque_root_policy_cost_is_bounded<E: ScriptEngine>() {
     use std::time::Instant;
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -4290,7 +4029,6 @@ fn opaque_root_policy_cost_is_bounded<E: ScriptEngine>() {
     )
     .expect("build");
     rt.run_microtasks();
-    // First tick classifies everything; time the steady state after it.
     let _ = rt.collect_garbage();
     let touched = rt.rooted_reflector_count();
     assert!(
@@ -4298,9 +4036,6 @@ fn opaque_root_policy_cost_is_bounded<E: ScriptEngine>() {
         "expected the built nodes to be touched and rooted, got {touched}"
     );
 
-    // The policy alone, not the collection it precedes: `force_gc` is a full heap
-    // mark on both engines and dominates a whole `collect_garbage` call, so timing
-    // the tick would say nothing about what this lane added.
     let quiet = Instant::now();
     for _ in 0..20 {
         rt.apply_opaque_root_policy();
@@ -4315,7 +4050,6 @@ fn opaque_root_policy_cost_is_bounded<E: ScriptEngine>() {
     }
     let churny_us = churny.elapsed().as_micros() as f64 / 20.0;
 
-    // The whole tick once, for scale.
     let full = Instant::now();
     let _ = rt.collect_garbage();
     let full_us = full.elapsed().as_micros() as f64;

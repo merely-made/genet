@@ -1,37 +1,13 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Content introspection: a [`LayoutDom`] → a queryable [`ContentReport`].
-//!
-//! The structural read of a document's addressed content — the engine substrate the
-//! Inspector renders (mere's content-devtools pane; pelt's `inspect tile`), and a stable
-//! test oracle: assert against this semantic report rather than pixels, so a check
-//! survives a theme change or a 1px nudge and doubles as a structure-regression guard.
-//! The twin of [`a11y`](crate::a11y) (the same DOM, surfaced as an accesskit tree for
-//! the OS); this is the same DOM as the *content model* a reader walks.
-//!
-//! Slice 1 (structure): title, an outline of role + name, outgoing links, headings.
-//! Scripts, metadata, and the network slice (headers / cookies / trackers) hang off the
-//! same surface later. See `design_docs/archive_docs/2026-12-07/2026-06-13_content_inspection_scope.md`.
-
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 
-// The report TYPES are the introspection contract and live in inker (so
-// `DocumentSession::inspect` can name them without a render dep); re-exported
-// here so this crate's consumers keep their paths. The LayoutDom -> report
-// builder below is this crate's.
 pub use document_session_api::{ContentReport, OutlineEntry};
 
-/// Produce a [`ContentReport`] for `dom`: a structural read of the addressed content.
 pub fn content_report<D: LayoutDom>(dom: &D) -> ContentReport {
     let mut report = ContentReport::default();
     walk(dom, dom.document(), 0, &mut report);
     report
 }
 
-/// Tags that carry no painted content — kept out of the outline (but still walked, so a
-/// `<title>` inside `<head>` is found).
 fn is_metadata(tag: &str) -> bool {
     matches!(
         tag,
@@ -78,8 +54,6 @@ fn walk<D: LayoutDom>(dom: &D, node: D::NodeId, depth: usize, report: &mut Conte
     }
 }
 
-/// A coarse semantic role per tag — the inspector's element-kind column, richer than
-/// the OS a11y mapping (which need only distinguish focusable/landmark roles).
 fn role_of(tag: &str) -> &'static str {
     match tag {
         "a" => "link",
@@ -100,7 +74,6 @@ fn role_of(tag: &str) -> &'static str {
     }
 }
 
-/// The element's direct text-child content, trimmed (its accessible name).
 fn direct_text<D: LayoutDom>(dom: &D, node: D::NodeId) -> String {
     let mut name = String::new();
     for child in dom.dom_children(node) {
@@ -118,8 +91,6 @@ mod tests {
     use super::*;
     use genet_static_dom::StaticDocument;
 
-    /// The report reads a document's structure: title, headings, links, and an outline
-    /// with semantic roles — the substrate the Inspector renders and the tests assert.
     #[test]
     fn report_reads_structure() {
         let doc = StaticDocument::parse(
@@ -150,7 +121,6 @@ mod tests {
         );
     }
 
-    /// A bare document with no structure reports empties, not panics.
     #[test]
     fn empty_document_reports_empty() {
         let doc = StaticDocument::parse("<div></div>");

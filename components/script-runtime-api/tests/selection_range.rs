@@ -1,12 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! `Range`, `StaticRange` and `Selection` over the scripted arena: boundary
-//! validation and ordering, the content operations, live range updating from
-//! the bootstrap's mutation funnel, the Selection API's single live range, and
-//! the geometry seam. Each body runs against both backends.
-
 use genet_static_dom::StaticDocument;
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{Runtime, SelectionHandler};
@@ -30,7 +21,6 @@ fn runtime<E: ScriptEngine>() -> Runtime<E> {
     rt
 }
 
-/// The interface objects, their class strings and the constructors.
 fn range_interfaces<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     assert_eq!(read(&mut rt, "typeof Range"), "function");
@@ -57,7 +47,6 @@ fn range_interfaces<E: ScriptEngine>() {
         read(&mut rt, "thrown(function(){ new Selection(); })"),
         "TypeError"
     );
-    // A fresh range and `document.createRange()` are both collapsed at (document, 0).
     assert_eq!(
         read(
             &mut rt,
@@ -72,7 +61,6 @@ fn range_interfaces<E: ScriptEngine>() {
         ),
         "0,1,2,3"
     );
-    // StaticRange is inert: it takes an init dictionary and never updates.
     assert_eq!(
         read(
             &mut rt,
@@ -84,8 +72,6 @@ fn range_interfaces<E: ScriptEngine>() {
     );
 }
 
-/// `ProcessingInstruction`, the node type both directories' shared `common.js`
-/// builds before any Range or Selection test runs.
 fn processing_instruction<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     assert_eq!(read(&mut rt, "typeof ProcessingInstruction"), "function");
@@ -110,12 +96,9 @@ fn processing_instruction<E: ScriptEngine>() {
         ),
         "InvalidCharacterError"
     );
-    // A PI carries a node name but is not an element: `documentElement` must
-    // not mistake one for `<html>`.
     rt.eval("document.getElementById('host').appendChild(pi);")
         .expect("append");
     assert_eq!(read(&mut rt, "document.documentElement.nodeName"), "HTML");
-    // A range over a PI's data behaves like any other character data.
     assert_eq!(
         read(
             &mut rt,
@@ -127,7 +110,6 @@ fn processing_instruction<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "pi.data"), "cp");
 }
 
-/// Boundary validation, the collapse-on-cross rule and the comparisons.
 fn boundaries_and_comparison<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(
@@ -141,7 +123,6 @@ fn boundaries_and_comparison<E: ScriptEngine>() {
         read(&mut rt, "thrown(function(){ r.setStart(a, 99); })"),
         "IndexSizeError"
     );
-    // Setting the start past the end drags the end with it.
     rt.eval("r.setStart(a, 1); r.setEnd(a, 2); r.setStart(b, 1);")
         .expect("set");
     assert_eq!(
@@ -154,10 +135,7 @@ fn boundaries_and_comparison<E: ScriptEngine>() {
     rt.eval("r.setStart(a, 0); r.setEnd(b, 3);").expect("set");
     assert_eq!(read(&mut rt, "r.commonAncestorContainer === host"), "true");
     assert_eq!(read(&mut rt, "r.toString()"), "onetwo");
-    // comparePoint / isPointInRange / intersectsNode.
     assert_eq!(read(&mut rt, "r.comparePoint(a, 0)"), "0");
-    // (host, 0) is before span#a, which contains the start: the point is before
-    // the range even though the range's common ancestor is host.
     assert_eq!(read(&mut rt, "r.comparePoint(host, 0)"), "-1");
     assert_eq!(read(&mut rt, "r.comparePoint(host, 2)"), "1");
     assert_eq!(read(&mut rt, "r.isPointInRange(b, 3)"), "true");
@@ -169,7 +147,6 @@ fn boundaries_and_comparison<E: ScriptEngine>() {
         read(&mut rt, "r.intersectsNode(document.createElement('p'))"),
         "false"
     );
-    // compareBoundaryPoints against a strictly inner range.
     rt.eval("var inner = document.createRange(); inner.setStart(a, 1); inner.setEnd(b, 1);")
         .expect("inner");
     assert_eq!(
@@ -190,7 +167,6 @@ fn boundaries_and_comparison<E: ScriptEngine>() {
         ),
         "NotSupportedError"
     );
-    // selectNode / selectNodeContents.
     rt.eval("r.selectNode(document.getElementById('a'));")
         .expect("selectNode");
     assert_eq!(
@@ -206,7 +182,6 @@ fn boundaries_and_comparison<E: ScriptEngine>() {
         read(&mut rt, "[r.startOffset, r.endOffset].join(',')"),
         "0,2"
     );
-    // cloneRange is a separate live object.
     assert_eq!(
         read(
             &mut rt,
@@ -216,8 +191,6 @@ fn boundaries_and_comparison<E: ScriptEngine>() {
     );
 }
 
-/// deleteContents / extractContents / cloneContents / insertNode /
-/// surroundContents over a partially contained text pair.
 fn content_operations<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(
@@ -228,22 +201,18 @@ fn content_operations<E: ScriptEngine>() {
          var f = r.cloneContents();",
     )
     .expect("clone");
-    // The clone carries the partial head, the partial tail, and nothing else.
     assert_eq!(read(&mut rt, "f.childNodes.length"), "2");
     assert_eq!(read(&mut rt, "f.textContent"), "net");
     assert_eq!(read(&mut rt, "host.textContent"), "onetwo");
-    // Extracting takes the same content out of the document.
     assert_eq!(read(&mut rt, "r.extractContents().textContent"), "net");
     assert_eq!(read(&mut rt, "host.textContent"), "owo");
     assert_eq!(read(&mut rt, "r.collapsed"), "true");
-    // deleteContents on a single text node is a replace-data.
     rt.eval(
         "var t = document.createTextNode('abcdef'); host.appendChild(t);\
          var d = document.createRange(); d.setStart(t, 1); d.setEnd(t, 4); d.deleteContents();",
     )
     .expect("delete");
     assert_eq!(read(&mut rt, "t.data"), "aef");
-    // insertNode splits the start text node and lands between the halves.
     rt.eval(
         "var i = document.createRange(); i.setStart(t, 1); i.collapse(true);\
              i.insertNode(document.createElement('br'));",
@@ -251,7 +220,6 @@ fn content_operations<E: ScriptEngine>() {
     .expect("insertNode");
     assert_eq!(read(&mut rt, "t.data"), "a");
     assert_eq!(read(&mut rt, "t.nextSibling.nodeName"), "BR");
-    // surroundContents wraps the selected text.
     rt.eval(
         "var w = document.createElement('div'); w.innerHTML = 'hello';\
          host.appendChild(w);\
@@ -260,7 +228,6 @@ fn content_operations<E: ScriptEngine>() {
     )
     .expect("surround");
     assert_eq!(read(&mut rt, "w.innerHTML"), "h<em>ell</em>o");
-    // A range partially containing an element cannot be surrounded.
     rt.eval(
         "var p = document.createRange(); p.setStart(w.firstChild, 0);\
              p.setEnd(w.childNodes[1].firstChild, 1);",
@@ -273,8 +240,6 @@ fn content_operations<E: ScriptEngine>() {
         ),
         "InvalidStateError"
     );
-    // The partial-containment check is step 1, so a fully contained range is
-    // needed to reach the new-parent type check.
     rt.eval("var q = document.createRange(); q.selectNodeContents(w);")
         .expect("full");
     assert_eq!(
@@ -286,7 +251,6 @@ fn content_operations<E: ScriptEngine>() {
     );
 }
 
-/// The live range steps, driven from the bootstrap's own mutation funnel.
 fn live_range_updating<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(
@@ -294,21 +258,18 @@ fn live_range_updating<E: ScriptEngine>() {
          var r = document.createRange(); r.setStart(host, 1); r.setEnd(host, 2);",
     )
     .expect("setup");
-    // Inserting before the range's start pushes both offsets along.
     rt.eval("host.insertBefore(document.createElement('i'), host.firstChild);")
         .expect("insert");
     assert_eq!(
         read(&mut rt, "[r.startOffset, r.endOffset].join(',')"),
         "2,3"
     );
-    // Removing that node pulls them back.
     rt.eval("host.removeChild(host.firstChild);")
         .expect("remove");
     assert_eq!(
         read(&mut rt, "[r.startOffset, r.endOffset].join(',')"),
         "1,2"
     );
-    // A boundary inside a removed subtree collapses to the removal point.
     rt.eval(
         "var inner = document.createRange();\
          inner.selectNodeContents(document.getElementById('b').firstChild);\
@@ -322,8 +283,6 @@ fn live_range_updating<E: ScriptEngine>() {
         ),
         "true,1,true"
     );
-    // replace-data steps: an offset inside the replaced run clamps to its start,
-    // one after it shifts by the length delta.
     rt.eval(
         "var t = document.getElementById('a').firstChild;\
          t.data = 'abcdef';\
@@ -336,7 +295,6 @@ fn live_range_updating<E: ScriptEngine>() {
         read(&mut rt, "[x.startOffset, x.endOffset].join(',')"),
         "1,7"
     );
-    // splitText moves a boundary past the split onto the new node.
     rt.eval(
         "var y = document.createRange(); y.setStart(t, 6); y.setEnd(t, 7);\
              var tail = t.splitText(4);",
@@ -350,7 +308,6 @@ fn live_range_updating<E: ScriptEngine>() {
         ),
         "true,2,3"
     );
-    // `textContent` is a replace-all: every boundary under it lands at offset 0.
     rt.eval(
         "var z = document.createRange(); z.selectNodeContents(host); host.textContent = 'gone';",
     )
@@ -361,8 +318,6 @@ fn live_range_updating<E: ScriptEngine>() {
     );
 }
 
-/// The Selection API over its single live range, and the `selectionchange`
-/// event on the document.
 fn selection_api<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     rt.eval(
@@ -392,7 +347,6 @@ fn selection_api<E: ScriptEngine>() {
         read(&mut rt, "thrown(function(){ sel.collapseToStart(); })"),
         "InvalidStateError"
     );
-    // setBaseAndExtent forward, then backward.
     rt.eval("sel.setBaseAndExtent(a, 1, b, 2);").expect("sbae");
     assert_eq!(
         read(
@@ -411,13 +365,11 @@ fn selection_api<E: ScriptEngine>() {
         ),
         "backward,true,true"
     );
-    // The range handed out is the selection's own live object.
     assert_eq!(
         read(&mut rt, "sel.getRangeAt(0) === sel.getRangeAt(0)"),
         "true"
     );
     assert_eq!(read(&mut rt, "sel.getRangeAt(0).toString()"), "netw");
-    // extend past the anchor flips the direction.
     rt.eval("sel.setBaseAndExtent(a, 1, a, 2); sel.extend(a, 0);")
         .expect("extend");
     assert_eq!(
@@ -427,7 +379,6 @@ fn selection_api<E: ScriptEngine>() {
         ),
         "backward,1,0"
     );
-    // containsNode, collapse, selectAllChildren, removeAllRanges.
     rt.eval("sel.selectAllChildren(host);")
         .expect("selectAllChildren");
     assert_eq!(
@@ -451,7 +402,6 @@ fn selection_api<E: ScriptEngine>() {
         read(&mut rt, "[sel.rangeCount, sel.type].join(',')"),
         "0,None"
     );
-    // addRange takes an outside range; a second one is ignored per spec.
     rt.eval(
         "var r = document.createRange(); r.setStart(a, 0); r.setEnd(a, 3); sel.addRange(r);\
              var r2 = document.createRange(); r2.selectNodeContents(b); sel.addRange(r2);",
@@ -468,20 +418,16 @@ fn selection_api<E: ScriptEngine>() {
         read(&mut rt, "thrown(function(){ sel.removeRange(r2); })"),
         "NotFoundError"
     );
-    // deleteFromDocument goes through the live range.
     rt.eval("sel.deleteFromDocument();")
         .expect("deleteFromDocument");
     assert_eq!(
         read(&mut rt, "document.getElementById('a').textContent"),
         ""
     );
-    // selectionchange is a task, not synchronous; it has landed by now.
     rt.run_microtasks();
     assert_eq!(read(&mut rt, "fired > 0"), "true");
 }
 
-/// The geometry seam: empty without a handler, and the handler's rectangles
-/// with one.
 struct Rects;
 impl SelectionHandler for Rects {
     fn range_rects(&self, _start: u64, _so: u32, _end: u64, _eo: u32) -> Vec<[f32; 4]> {
@@ -498,8 +444,6 @@ fn range_geometry<E: ScriptEngine>() {
          r.setEnd(document.getElementById('a').firstChild, 3);",
     )
     .expect("setup");
-    // No layout bound: an empty list and a zero rect, per the spec's answer for
-    // a range with no boxes.
     assert_eq!(read(&mut rt, "r.getClientRects().length"), "0");
     assert_eq!(
         read(

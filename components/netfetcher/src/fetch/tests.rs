@@ -1,9 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Fetch integration tests (mockito-backed) for the public `fetch()` entry.
-
 use super::mixed_content::is_same_site;
 use super::*;
 use crate::SameSiteContext;
@@ -15,7 +9,6 @@ use crate::response::ResponseType;
 use std::sync::{Arc, Mutex};
 use url::Url;
 
-/// A context with a real in-memory cache (and jar) wired.
 fn caching_cx() -> FetchContext {
     FetchContext {
         cookies: Box::new(InMemoryCookieJar::new()),
@@ -368,7 +361,7 @@ async fn fresh_response_served_from_cache_without_a_second_request() {
         .with_status(200)
         .with_header("cache-control", "max-age=300")
         .with_body("v1")
-        .expect(1) // one network hit despite two fetches
+        .expect(1)
         .create_async()
         .await;
 
@@ -379,13 +372,12 @@ async fn fresh_response_served_from_cache_without_a_second_request() {
     let r2 = fetch(Request::get(url.parse().unwrap()), &cx).await;
     assert_eq!(r2.bytes().await.unwrap().as_ref(), b"v1");
 
-    m.assert_async().await; // exactly one upstream request
+    m.assert_async().await;
 }
 
 #[tokio::test]
 async fn stale_entry_revalidates_via_304_and_serves_stored_body() {
     let mut server = mockito::Server::new_async().await;
-    // Initial load: immediately stale (max-age=0), carries an ETag.
     let initial = server
         .mock("GET", "/r")
         .match_header("if-none-match", mockito::Matcher::Missing)
@@ -396,7 +388,6 @@ async fn stale_entry_revalidates_via_304_and_serves_stored_body() {
         .expect(1)
         .create_async()
         .await;
-    // Conditional revalidation returns 304.
     let revalidated = server
         .mock("GET", "/r")
         .match_header("if-none-match", "\"v1\"")
@@ -425,7 +416,7 @@ async fn no_store_response_is_not_cached() {
         .with_status(200)
         .with_header("cache-control", "no-store")
         .with_body("v1")
-        .expect(2) // two fetches → two upstream hits
+        .expect(2)
         .create_async()
         .await;
 
@@ -507,7 +498,6 @@ async fn cross_origin_no_cors_is_opaque() {
 
     assert_eq!(res.response_type, ResponseType::Opaque);
     assert!(res.status == 0 && res.headers.is_empty());
-    // The internal body stays for user-agent consumers (image decoding).
     assert_eq!(&res.bytes().await.unwrap()[..], b"data");
 }
 
@@ -516,7 +506,6 @@ fn mixed_content_active_passive_split() {
     use crate::Destination;
     let cx = FetchContext::permissive();
 
-    // Optionally-blockable (image) in a secure context → auto-upgraded, allowed.
     let mut img: Url = "http://example.org/x.png".parse().unwrap();
     assert!(!resolve_mixed_content(
         &mut img,
@@ -527,8 +516,6 @@ fn mixed_content_active_passive_split() {
     ));
     assert_eq!(img.scheme(), "https", "passive mixed content is upgraded");
 
-    // Blockable (script, and the empty fetch() destination) in a secure
-    // context → blocked.
     let mut script: Url = "http://example.org/a.js".parse().unwrap();
     assert!(resolve_mixed_content(
         &mut script,
@@ -546,7 +533,6 @@ fn mixed_content_active_passive_split() {
         &cx
     ));
 
-    // No secure context, no HSTS → plain http left as-is, not blocked.
     let mut insecure: Url = "http://example.org/a.js".parse().unwrap();
     assert!(!resolve_mixed_content(
         &mut insecure,
@@ -563,7 +549,6 @@ fn upgrade_insecure_requests_upgrades_every_http_url_but_loopback() {
     use crate::Destination;
     let cx = FetchContext::permissive();
 
-    // Any destination, secure context or not: upgraded, never blocked, port kept.
     for (dest, secure) in [
         (Destination::None, false),
         (Destination::None, true),
@@ -574,7 +559,6 @@ fn upgrade_insecure_requests_upgrades_every_http_url_but_loopback() {
         assert!(!resolve_mixed_content(&mut url, dest, secure, true, &cx));
         assert_eq!(url.as_str(), "https://example.org:8443/x");
     }
-    // Without the policy the same URL is left alone outside a secure context.
     let mut off: Url = "http://example.org/x".parse().unwrap();
     assert!(!resolve_mixed_content(
         &mut off,
@@ -584,7 +568,6 @@ fn upgrade_insecure_requests_upgrades_every_http_url_but_loopback() {
         &cx
     ));
     assert_eq!(off.scheme(), "http");
-    // Loopback hosts are already potentially trustworthy.
     for host in ["localhost", "a.localhost", "127.0.0.1", "[::1]"] {
         let mut local: Url = format!("http://{host}/x").parse().unwrap();
         assert!(!resolve_mixed_content(
@@ -596,7 +579,6 @@ fn upgrade_insecure_requests_upgrades_every_http_url_but_loopback() {
         ));
         assert_eq!(local.scheme(), "http", "{host}");
     }
-    // https is untouched.
     let mut secure: Url = "https://example.org/x".parse().unwrap();
     assert!(!resolve_mixed_content(
         &mut secure,
@@ -621,8 +603,6 @@ fn same_site_by_public_suffix_list() {
     ));
     assert!(is_same_site(None, &target), "no initiator is same-site");
 
-    // PSL edge the last-two-labels approximation got wrong: github.io is a
-    // public suffix, so two users' subdomains are *different* sites.
     let pages: Url = "https://alice.github.io/x".parse().unwrap();
     assert!(
         !is_same_site(Some(&origin_of("https://bob.github.io/")), &pages),
@@ -671,7 +651,6 @@ async fn preflight_allows_then_sends_actual_request() {
 #[tokio::test]
 async fn preflight_denial_blocks_without_sending_actual() {
     let mut server = mockito::Server::new_async().await;
-    // OPTIONS allows the origin but not the method → denied.
     let options = server
         .mock("OPTIONS", "/x")
         .with_status(204)
@@ -771,12 +750,6 @@ async fn cors_response_headers_are_filtered() {
     );
 }
 
-// The transport seam (platform boundary plan, P1): every hop, the CORS
-// preflight included, crosses `FetchContext::transport`, and a context with no
-// transport can only fail.
-
-/// A transport that records every hop it is asked for and answers each with
-/// the same canned response.
 #[derive(Clone)]
 struct SpyTransport {
     seen: Arc<Mutex<Vec<crate::transport::WireRequest>>>,
@@ -897,7 +870,6 @@ async fn the_cache_body_cap_is_the_contexts_policy() {
     }
 }
 
-/// A transport with a caller-selected wire body and no implicit Content-Length.
 #[derive(Clone)]
 struct FixedBodyTransport {
     headers: Vec<(String, String)>,

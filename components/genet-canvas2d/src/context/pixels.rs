@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Pixel access: `getImageData`, `putImageData`, `drawImage`, snapshots
-//! and frames.
-
 use super::Context2d;
 use crate::lower::{Geometry, Paint, image_quality};
 use kurbo::{Affine, Rect};
@@ -13,14 +7,12 @@ use netrender::vello_backends::surface::{
 use peniko::Extend;
 use std::sync::Arc;
 
-/// The canvas's pixels at one generation, premultiplied RGBA8.
 #[derive(Debug, Clone)]
 pub struct CanvasFrame {
     pub width: u32,
     pub height: u32,
     pub generation: u64,
     pub pixels: Arc<[u8]>,
-    /// The committing context's origin-clean flag.
     pub origin_clean: bool,
 }
 
@@ -46,14 +38,12 @@ pub fn unpremultiply(px: &mut [u8]) {
     }
 }
 
-/// `[x, y, w, h]` with a negative extent flipped.
 fn normalize([x, y, w, h]: [i64; 4]) -> [i64; 4] {
     let (x, w) = if w < 0 { (x + w, -w) } else { (x, w) };
     let (y, h) = if h < 0 { (y + h, -h) } else { (y, h) };
     [x, y, w, h]
 }
 
-/// The overlap of `[x, y, w, h]` with `0..width x 0..height`.
 fn overlap([x, y, w, h]: [i64; 4], width: u32, height: u32) -> Option<[i64; 4]> {
     let (x0, y0) = (x.max(0), y.max(0));
     let (x1, y1) = (
@@ -64,9 +54,6 @@ fn overlap([x, y, w, h]: [i64; 4], width: u32, height: u32) -> Option<[i64; 4]> 
 }
 
 impl Context2d {
-    /// `getImageData`: straight-alpha RGBA8 of `|sw| x |sh|` pixels, zero
-    /// outside the canvas. The caller has rejected zero extents and sizes
-    /// it cannot allocate.
     pub fn get_image_data(&mut self, region: [i64; 4]) -> Vec<u8> {
         self.demote();
         self.flush();
@@ -93,8 +80,6 @@ impl Context2d {
         out
     }
 
-    /// `putImageData` of straight RGBA8 `data` (`width x height`) at
-    /// (dx, dy), limited to `dirty`; replaces pixels without compositing.
     pub fn put_image_data(
         &mut self,
         data: &[u8],
@@ -119,12 +104,10 @@ impl Context2d {
         }
         premultiply(&mut rows);
         if let Some(surface) = &mut self.surface {
-            // The region lies inside the surface and the pixels are premultiplied.
             let _ = surface.write([tx as u32, ty as u32, tw as u32, th as u32], &rows);
         }
     }
 
-    /// The whole bitmap, premultiplied, after pending drawing.
     pub fn frame(&mut self) -> Option<CanvasFrame> {
         self.demote();
         self.flush();
@@ -141,7 +124,6 @@ impl Context2d {
         })
     }
 
-    /// A snapshot usable as an image source (`drawImage`, `createPattern`).
     pub fn snapshot(&mut self) -> Option<Arc<SurfacePixmap>> {
         let frame = self.frame()?;
         premultiplied_pixmap(
@@ -153,7 +135,6 @@ impl Context2d {
         .map(Arc::new)
     }
 
-    /// `drawImage` with an optional source rectangle and a destination.
     pub fn draw_image(&mut self, image: &Arc<SurfacePixmap>, src: Option<[f64; 4]>, dst: [f64; 4]) {
         let (iw, ih) = (f64::from(image.width()), f64::from(image.height()));
         let [sx, sy, sw, sh] = src.unwrap_or([0.0, 0.0, iw, ih]);
@@ -169,7 +150,6 @@ impl Context2d {
         if source.area() == 0.0 || target.area() == 0.0 {
             return;
         }
-        // Clip the source to the image, shrinking the destination with it.
         let clipped = source.intersect(Rect::new(0.0, 0.0, iw, ih));
         if clipped.width() <= 0.0 || clipped.height() <= 0.0 {
             return;

@@ -1,67 +1,25 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! K4g1: every border that can meet at every atomic table grid edge.
-//!
-//! This module deliberately performs no conflict resolution. It answers one
-//! question - *which borders meet here* - and answers it for every atomic
-//! segment of the grid, so that K4g2 can pick a winner per segment without
-//! rediscovering topology and without geometry.
-//!
-//! An **atomic segment** is the span between two adjacent grid intersections
-//! along one grid line. A cell's side may cover several of them: a cell
-//! spanning three columns has three atomic segments along its block-start
-//! side, and CSS 2.1 resolves each against whatever meets it from the other
-//! side. Reducing that side to one edge before K4g3 has chosen a
-//! harmonization would decide the question by accident, so nothing here does.
-//!
-//! Physical computed sides are mapped into the table's logical axes at the
-//! adapter boundary, once, before a candidate reaches this module.
-
 use std::{cmp::Ordering, collections::BTreeMap};
 
 use crate::{BoxId, LogicalSides};
 
 use super::{TableGrid, TableTrackVisibility};
 
-/// Which table role a border candidate came from.
-///
-/// CSS 2.1 section 17.6.2 uses this directly: where style and width tie, the
-/// border of the box *further* from the table wins, and this is that order.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum TableBorderOrigin {
-    /// Nearest the content, and the first to win a tie.
     Cell,
     Row,
     RowGroup,
     Column,
     ColumnGroup,
-    /// Furthest from the content, and the last to win a tie.
     Table,
 }
 
-/// Whether a grid line runs along the inline axis or the block axis.
-///
-/// An inline-running line separates two rows; a block-running line separates
-/// two columns. Named for the direction the border is *drawn*, not the axis it
-/// divides, because that is how CSS 2.1 talks about them.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum GridEdgeOrientation {
-    /// Runs along the inline axis, separating one row from the next.
     InlineRunning,
-    /// Runs along the block axis, separating one column from the next.
     BlockRunning,
 }
 
-/// One atomic segment of one grid line.
-///
-/// `line` counts intersections in the axis the line divides, so an
-/// inline-running line at `line: 0` is the table's block-start edge and at
-/// `line: rows.len()` its block-end edge. `segment` indexes the track the
-/// segment crosses in the other axis.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct TableGridEdge {
     pub orientation: GridEdgeOrientation,
@@ -69,15 +27,8 @@ pub struct TableGridEdge {
     pub segment: usize,
 }
 
-/// Border styles as CSS 2.1 section 17.6.2 orders them for conflict
-/// resolution. The discriminant order *is* the precedence order, strongest
-/// first, so `Hidden` sorting below everything is the rule rather than a
-/// coincidence of naming.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum TableBorderStyle {
-    /// Wins over every other style regardless of width, and suppresses the
-    /// border entirely. Retained rather than dropped: its painted width is
-    /// zero, but "hidden here" is not the same as "nothing here".
     Hidden,
     Double,
     Solid,
@@ -87,24 +38,18 @@ pub enum TableBorderStyle {
     Outset,
     Groove,
     Inset,
-    /// Loses to every other style, and is not the same as an absent candidate.
     None,
 }
 
 impl TableBorderStyle {
-    /// Whether this style suppresses the border rather than drawing one.
     pub fn suppresses(self) -> bool {
         self == Self::Hidden
     }
 
-    /// Whether this style draws nothing but does not suppress.
     pub fn draws_nothing(self) -> bool {
         matches!(self, Self::None | Self::Hidden)
     }
 
-    /// CSS 2.1 resolves `inset` and `outset` as `ridge` and `groove` in the
-    /// collapsed model. Keep the original winner style for diagnostics; the
-    /// paint phase asks for this mapped value instead.
     pub fn collapsed_paint_style(self) -> Self {
         match self {
             Self::Inset => Self::Ridge,
@@ -114,20 +59,9 @@ impl TableBorderStyle {
     }
 }
 
-/// A stable tiebreak for two candidates that agree on style, width, and
-/// origin. CSS 2.1 breaks that tie by document order, taking the leftmost and
-/// topmost in a left-to-right table and the rightmost and topmost in a
-/// right-to-left one, so the adapter supplies a direction-corrected index
-/// rather than a raw DOM position.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct TableBorderOrderKey(pub u32);
 
-/// One border that meets one atomic segment.
-///
-/// The color payload is generic: conflict resolution compares style, width,
-/// origin, and order, and only carries the color of whichever candidate wins.
-/// Buckram never inspects it, which is what keeps Livery's color model out of
-/// the table model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableBorderCandidate<Color> {
     pub edge: TableGridEdge,
@@ -135,18 +69,11 @@ pub struct TableBorderCandidate<Color> {
     pub source_side: TableBorderSide,
     pub origin: TableBorderOrigin,
     pub style: TableBorderStyle,
-    /// The used border width in CSS pixels. Device-pixel snapping is a paint
-    /// decision and does not happen here.
     pub width: f32,
     pub color: Color,
     pub order: TableBorderOrderKey,
 }
 
-/// Which of a box's own four logical sides a candidate came from.
-///
-/// Retained through resolution: K4g5 needs to know that a segment's winner was
-/// some row's block-end rather than the next row's block-start, because the
-/// two are painted from different boxes even where they land on one line.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum TableBorderSide {
     InlineStart,
@@ -155,7 +82,6 @@ pub enum TableBorderSide {
     BlockEnd,
 }
 
-/// One box's four logical border sides, as the adapter lowered them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableBorderSides<Color> {
     pub inline_start: (TableBorderStyle, f32, Color),
@@ -164,9 +90,6 @@ pub struct TableBorderSides<Color> {
     pub block_end: (TableBorderStyle, f32, Color),
 }
 
-/// A source box's borders together with the identity conflict resolution
-/// needs. The adapter builds one of these per participating box; this module
-/// decides which atomic segments each one reaches.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableBorderSource<Color> {
     pub source: BoxId,
@@ -175,10 +98,6 @@ pub struct TableBorderSource<Color> {
     pub order: TableBorderOrderKey,
 }
 
-/// All border-owning table roles lowered from one normalized table grid.
-///
-/// Group, track, and cell vectors are intentionally distinct: borrowing the
-/// table's computed sides for an implicit track would fabricate a CSS source.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableBorderSources<Color> {
     pub table: TableBorderSource<Color>,
@@ -189,21 +108,15 @@ pub struct TableBorderSources<Color> {
     pub cells: Vec<TableBorderSource<Color>>,
 }
 
-/// Why a candidate set could not be built.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableBorderError {
-    /// A width was negative, infinite, or NaN.
     InvalidWidth { source: BoxId },
-    /// A track range named a track the grid does not have.
     TrackOutOfRange {
         source: BoxId,
         start: usize,
         span: usize,
     },
-    /// The visibility mask does not describe this grid.
     TrackVisibilityShape,
-    /// One table-role input did not cover the corresponding K4b topology.
-    /// Silently zipping it would omit candidates before conflict resolution.
     SourceShape {
         origin: TableBorderOrigin,
         expected: usize,
@@ -211,13 +124,6 @@ pub enum TableBorderError {
     },
 }
 
-/// The first CSS2 comparison that distinguished two candidates.
-///
-/// `SourceIdentity` and `SourceSide` are not CSS precedence. They only make
-/// a malformed adapter input with equal order keys deterministic. A valid
-/// lowering supplies direction-corrected order keys, so ordinary CSS ties
-/// end at [`Self::Order`]. `DuplicateIdentity` records a repeated identical
-/// candidate; it is not a CSS comparison and does not select a second winner.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableBorderPrecedence {
     Hidden,
@@ -231,29 +137,22 @@ pub enum TableBorderPrecedence {
     DuplicateIdentity,
 }
 
-/// The resolution status of one candidate in an atomic-segment ledger.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableBorderDisposition {
     Winner,
-    /// `none` was the only style present, so the segment has no winner.
     OmittedNone,
-    /// This candidate lost directly to the selected winner at this step.
     Lost {
         winner: BoxId,
         at: TableBorderPrecedence,
     },
 }
 
-/// One candidate plus the exact outcome it received at an atomic segment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableBorderLedgerEntry<Color> {
     pub candidate: TableBorderCandidate<Color>,
     pub disposition: TableBorderDisposition,
 }
 
-/// One resolved atomic segment. A hidden winner remains present as an
-/// identity and diagnostic, but suppresses its painted output. An all-`none`
-/// or empty segment has no winner.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedTableBorder<Color> {
     pub edge: TableGridEdge,
@@ -262,68 +161,43 @@ pub struct ResolvedTableBorder<Color> {
     pub ledger: Vec<TableBorderLedgerEntry<Color>>,
 }
 
-/// The one resolved winner (or explicit omission) for every atomic table
-/// edge. K4g3 keeps these atomic answers before any spanning-side rule can
-/// harmonize connected segments.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedTableBorderGrid<Color> {
     pub segments: Vec<ResolvedTableBorder<Color>>,
 }
 
-/// One atomic winner as it contributes to a collapsed-border metric. The
-/// winner grid retains its color payload; metrics keep only the provenance and
-/// used CSS-pixel width that later sizing and geometry need to trace.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CollapsedBorderSegmentMetric {
     pub edge: TableGridEdge,
     pub winner: Option<BoxId>,
     pub winner_side: Option<TableBorderSide>,
     pub winner_style: Option<TableBorderStyle>,
-    /// The used width is zero for `hidden` and an all-`none` omission. It is
-    /// never device-pixel snapped here.
     pub used_width: f32,
     pub suppressed_by_hidden: bool,
 }
 
-/// One cell side's ordered atomic winners plus K4g3's accepted scalar
-/// projection. The segments remain the primary model: `projected_half_width`
-/// is the Chrome-observed maximum projection, not a replacement for them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CollapsedBorderSideMetrics {
     pub segments: Vec<CollapsedBorderSegmentMetric>,
     pub projected_half_width: f32,
 }
 
-/// The four side metrics owned by one normalized K4b cell.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CellCollapsedBorderMetrics {
     pub cell: BoxId,
     pub sides: LogicalSides<CollapsedBorderSideMetrics>,
 }
 
-/// The recorded spanning-side rule consumed by K4c and K4d in K4g4.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CollapsedBorderProjection {
-    /// Chrome's measured rule: the scalar offset is half of the largest used
-    /// winner along that one cell side.
     MaximumHalfPerCellSide,
 }
 
-/// A stable engine split that remains visible beside the accepted projection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CollapsedBorderInteropDeferral {
-    /// Firefox 153's order-dependent spanning-side sizing diverges from the
-    /// CSS2 centering-compatible maximum projection, while its paint remains
-    /// segmented on the same grid lines.
     FirefoxOrderDependentSpanningSide,
 }
 
-/// K4g3's explicit bridge from atomic winners to future K4c/K4d inputs.
-///
-/// `table_outer` and `overflow` are both half of the maximum winner on each
-/// outer edge. They are equal at this model boundary because a centered outer
-/// border contributes that half-width to the table edge and to outward spill;
-/// K4g4 owns applying the two facts to used geometry and ancestor overflow.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CollapsedBorderMetrics {
     pub cell_offsets: Vec<CellCollapsedBorderMetrics>,
@@ -334,7 +208,6 @@ pub struct CollapsedBorderMetrics {
     pub interop_deferral: Option<CollapsedBorderInteropDeferral>,
 }
 
-/// A resolved grid could not be projected against its K4b topology.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CollapsedBorderMetricError {
     DuplicateSegment { edge: TableGridEdge },
@@ -343,11 +216,6 @@ pub enum CollapsedBorderMetricError {
     SuppressionWithoutWinner { edge: TableGridEdge },
 }
 
-/// An adapter gave two distinct colors the same complete CSS conflict
-/// identity. Color does not participate in CSS2 ranking, so selecting either
-/// would make the result depend on candidate-vector order. Normal candidate
-/// extraction cannot produce this shape; retain it as a diagnostic instead
-/// of making a silent choice.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableBorderResolutionError {
     IndistinguishableCandidates {
@@ -357,21 +225,14 @@ pub enum TableBorderResolutionError {
     },
 }
 
-/// Every candidate that meets every atomic segment, in a stable order.
-///
-/// The ledger is deliberately the whole of K4g1's output: winners are K4g2's,
-/// and a fixture that wants to know what *could* have won reads this.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableBorderCandidates<Color> {
     pub candidates: Vec<TableBorderCandidate<Color>>,
-    /// Atomic segment counts, so a fixture can assert coverage without
-    /// re-deriving the topology it is checking.
     pub inline_running_lines: usize,
     pub block_running_lines: usize,
 }
 
 impl<Color> TableBorderCandidates<Color> {
-    /// Every candidate meeting one atomic segment, in collection order.
     pub fn at(&self, edge: TableGridEdge) -> impl Iterator<Item = &TableBorderCandidate<Color>> {
         self.candidates
             .iter()
@@ -386,8 +247,6 @@ impl<Color> TableBorderCandidates<Color> {
         self.candidates.is_empty()
     }
 
-    /// Resolve every atomic edge in this candidate grid. Empty edges and
-    /// all-`none` conflicts remain visible as omitted segments.
     pub fn resolve(&self) -> Result<ResolvedTableBorderGrid<Color>, TableBorderResolutionError>
     where
         Color: Clone + PartialEq,
@@ -396,11 +255,6 @@ impl<Color> TableBorderCandidates<Color> {
     }
 }
 
-/// Compare two candidates by CSS 2.1 collapsed-border precedence.
-///
-/// A greater result means `left` wins. The returned step is the first rule
-/// that decided the result. Color is intentionally absent: it travels with
-/// the winner but never ranks it.
 pub fn compare_table_border_candidates<Color>(
     left: &TableBorderCandidate<Color>,
     right: &TableBorderCandidate<Color>,
@@ -424,8 +278,6 @@ pub fn compare_table_border_candidates<Color>(
     if width != Ordering::Equal {
         return (width, Some(TableBorderPrecedence::Width));
     }
-    // The enums intentionally run strongest to weakest, so reverse their
-    // natural order when the larger `Ordering` value means "wins".
     let style = right.style.cmp(&left.style);
     if style != Ordering::Equal {
         return (style, Some(TableBorderPrecedence::Style));
@@ -434,8 +286,6 @@ pub fn compare_table_border_candidates<Color>(
     if origin != Ordering::Equal {
         return (origin, Some(TableBorderPrecedence::Origin));
     }
-    // The adapter supplies a direction-corrected key whose smaller value is
-    // closer to logical block-start and inline-start.
     let order = right.order.cmp(&left.order);
     if order != Ordering::Equal {
         return (order, Some(TableBorderPrecedence::Order));
@@ -451,8 +301,6 @@ pub fn compare_table_border_candidates<Color>(
     (Ordering::Equal, None)
 }
 
-/// Resolve one winner (or omission) for every atomic segment in a candidate
-/// ledger. This is intentionally free of layout geometry and paint order.
 pub fn resolve_table_border_candidates<Color>(
     candidates: &TableBorderCandidates<Color>,
 ) -> Result<ResolvedTableBorderGrid<Color>, TableBorderResolutionError>
@@ -483,13 +331,6 @@ where
     Ok(ResolvedTableBorderGrid { segments })
 }
 
-/// Project K4g2's atomic winners into K4g3's collapsed-border metrics.
-///
-/// The primary result remains each cell side's ordered segments. The scalar
-/// supplied for future K4c/K4d use is the recorded Chrome maximum projection:
-/// the largest used winner on that one side divided by two. No caller may
-/// replace the segment list with this scalar, and no device-pixel rounding
-/// happens at this boundary.
 pub fn project_collapsed_border_metrics<Color>(
     grid: &TableGrid,
     resolved: &ResolvedTableBorderGrid<Color>,
@@ -732,7 +573,6 @@ where
     })
 }
 
-/// A rectangular range of the grid, in tracks.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct TrackRange {
     row: usize,
@@ -769,17 +609,6 @@ impl TrackRange {
     }
 }
 
-/// Collect every border candidate meeting every atomic segment of one grid.
-///
-/// The four sides of each source are projected over the perimeter of its own
-/// track range: a cell over its normalized span, a row over the whole row, a
-/// column over the whole column, a group over its range, and the table over
-/// its whole perimeter. Every candidate lands on at least one atomic segment,
-/// and no candidate is reduced to a single edge on the way.
-///
-/// K4f's collapsed tracks stay in the topology. A collapsed track still has
-/// intersections and still has borders meeting them; removing it here would
-/// delete the model rather than the rendering, which is the wrong layer.
 pub fn collect_table_border_candidates<Color: Clone>(
     grid: &TableGrid,
     visibility: &TableTrackVisibility,
@@ -821,9 +650,6 @@ pub fn collect_table_border_candidates<Color: Clone>(
     }
     let mut candidates = Vec::new();
 
-    // The table's own perimeter, then the groups, then the tracks, then the
-    // cells. Collection order is fixed by role rather than by traversal, which
-    // is what makes the ledger invariant under paint order.
     let whole = TrackRange {
         row: 0,
         row_span: grid.rows.len(),
@@ -898,8 +724,6 @@ pub fn collect_table_border_candidates<Color: Clone>(
     })
 }
 
-/// Spread one source's four sides over the perimeter of its track range, one
-/// candidate per atomic segment.
 fn project<Color: Clone>(
     out: &mut Vec<TableBorderCandidate<Color>>,
     grid: &TableGrid,
@@ -993,7 +817,6 @@ mod tests {
         )
     }
 
-    /// A two-by-two table, with `spans` applied to the cells that carry one.
     fn table_2x2(spans: &[(u8, TableCellInput)]) -> TableGrid {
         let cell = |id| node(id, InternalTableRole::Cell, vec![]);
         let tree: CssBoxTree<u8> = generate_box_tree([BoxTreeInput::new(
@@ -1042,8 +865,6 @@ mod tests {
         }
     }
 
-    /// Every participating box's borders, one per role, so a test can adjust
-    /// exactly the one it is about.
     struct Scene {
         table: TableBorderSource<u8>,
         row_groups: Vec<TableBorderSource<u8>>,
@@ -1142,8 +963,6 @@ mod tests {
         }
     }
 
-    /// A spanning cell's side covers several atomic segments and is not
-    /// reduced to one edge, which is K4g1's stop rule about spanning sides.
     #[test]
     fn a_spanning_cells_side_reaches_one_segment_per_track() {
         let grid = table_2x2(&[(
@@ -1169,9 +988,6 @@ mod tests {
         assert!(along.iter().all(|candidate| candidate.edge.line == 1));
     }
 
-    /// `hidden` and `none` are kept. A resolved `hidden` paints nothing, but
-    /// "suppressed here" and "no candidate here" are different answers and
-    /// K4g2 needs to tell them apart.
     #[test]
     fn hidden_and_none_survive_collection() {
         let grid = table_2x2(&[]);
@@ -1197,8 +1013,6 @@ mod tests {
         assert_eq!(style_of(grid.cells[1].source), Some(TableBorderStyle::None));
     }
 
-    /// A row group projects over exactly its range: its own outer sides land
-    /// on the lines bounding that range, never on an interior line.
     #[test]
     fn a_row_group_projects_over_exactly_its_range() {
         let grid = table_2x2(&[]);
@@ -1220,9 +1034,6 @@ mod tests {
         );
     }
 
-    /// K4f's collapsed tracks keep their topology: the model still has the
-    /// intersections and the borders that meet them, and only rendering
-    /// decides what becomes of them.
     #[test]
     fn a_collapsed_track_keeps_its_edges() {
         let grid = table_2x2(&[]);
@@ -1249,9 +1060,6 @@ mod tests {
         );
     }
 
-    /// CSS 2.1 section 17.6.2 orders origins from the cell outward and styles
-    /// from `hidden` down to `none`. Both are the enums' own order, so a later
-    /// gate compares them directly instead of writing the table out again.
     #[test]
     fn precedence_order_is_the_enum_order() {
         assert!(TableBorderOrigin::Cell < TableBorderOrigin::Table);

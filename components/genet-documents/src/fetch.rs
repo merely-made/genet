@@ -1,42 +1,23 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Host-owned local resource fetching shared by every document engine.
-//!
-//! [`LocalFetcher`] answers the schemes an engine can serve without a network:
-//! `data:` decodes the inline payload, `file://` and a bare filesystem path
-//! read from disk. Every other scheme is a host's to supply: compose one with
-//! [`LocalFetcher::with_fallback`] and a remote fetcher (Mere's
-//! `mere-document-lanes` provides one over netfetcher and errand). Genet's
-//! engine components never link a transport.
-
 pub use genet_host_api::ResourceFetchPolicy;
 use genet_host_api::{
     DocumentFetchKind, DocumentFetchResult, ResourceFetchResponse, ResourceFetcher, ResourceRequest,
     ResourceResponse,
 };
 
-/// The local-scheme [`ResourceFetcher`]: `data:`, `file://`, and bare paths.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LocalFetcher;
 
-/// [`LocalFetcher`] with a host-supplied fetcher for every scheme it does not
-/// serve itself.
 #[derive(Clone, Debug)]
 pub struct LocalFetcherWith<F> {
     fallback: F,
 }
 
 impl LocalFetcher {
-    /// Serve the local schemes here and hand every other scheme to `fallback`.
     pub fn with_fallback<F: ResourceFetcher>(self, fallback: F) -> LocalFetcherWith<F> {
         LocalFetcherWith { fallback }
     }
 }
 
-/// Whether `url` is one of the schemes this crate serves without a network: an
-/// inline `data:` payload, a `file://` URL, or a bare filesystem path.
 fn is_local(url: &str) -> bool {
     if url.starts_with("data:") || url.starts_with("file://") {
         return true;
@@ -45,7 +26,6 @@ fn is_local(url: &str) -> bool {
         return true;
     };
     let bytes = prefix.as_bytes();
-    // A Windows drive is a path even though it has one letter before ':'.
     if bytes.len() == 1
         && bytes[0].is_ascii_alphabetic()
         && (rest.starts_with('/') || rest.starts_with('\\'))
@@ -218,8 +198,6 @@ mod tests {
         fs::remove_file(fixture).expect("remove local form target");
     }
 
-    /// A remote scheme never reaches the filesystem: alone it is a miss, and
-    /// with a fallback it is the fallback's answer.
     #[test]
     fn remote_schemes_are_the_fallbacks_and_never_the_filesystem() {
         struct Canned;

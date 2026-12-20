@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use crate::ast::{ExternalDecl, GlobalDecl, StorageQualifier, StructDecl, TypeKind, TypeSpec};
 use crate::error::{Error, ErrorKind};
 use crate::span::Span;
@@ -42,9 +39,6 @@ impl Parser {
         Ok(())
     }
 
-    /// File-scope structure specifiers may name objects after the body.
-    /// Emit the nominal type followed by each declarator so checking and
-    /// lowering see the same nodes as in separate type and object declarations.
     pub(super) fn file_scope_struct(
         &mut self,
         decls: &mut Vec<ExternalDecl>,
@@ -144,8 +138,6 @@ impl Parser {
         } else {
             (None, None)
         };
-        // Count anonymous declarations too; later type indices must match
-        // the checker and lowerer's source-ordered structure tables.
         self.next_struct_index += 1;
         self.expect_punct(Punct::LBrace, "`{` (struct body)")?;
         let mut fields = Vec::new();
@@ -161,9 +153,6 @@ impl Parser {
                 .filter_map(|field| field.array_length.as_ref())
                 .find(|length| length.integer_literal().is_none())
         {
-            // Local type shapes are registered out of lexical order. A
-            // symbolic member size must not accidentally read a global
-            // constant with the same name as a local binding.
             return Err(Error::new(
                 ErrorKind::Unsupported {
                     what: "symbolic array lengths in local struct members",
@@ -195,6 +184,5 @@ impl Parser {
 }
 
 pub(super) fn local_struct_name(index: u32, name: &str) -> String {
-    // '$' cannot appear in an authored GLSL identifier.
     format!("$struct_{index}_{name}")
 }

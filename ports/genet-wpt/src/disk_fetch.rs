@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Disk mode's static file server: `fetch()` and image requests against
-//! `http://web-platform.test/` read the tests tree. The `www*` hosts stand in
-//! for cross-origin servers: a no-cors request gets an opaque response (its
-//! body kept for the user agent), a cors request needs an
-//! `Access-Control-Allow-Origin` from a `.headers` sidecar or a
-//! `pipe=header(...)`. Server-side handlers (`.py`) stay unreachable.
-
 use std::path::PathBuf;
 
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest};
@@ -49,7 +39,6 @@ fn target(url: &str) -> Option<Target<'_>> {
     })
 }
 
-/// `pipe=header(Name,Value)|header(...)` from the query string.
 fn pipe_headers(query: &str, out: &mut Vec<(String, String)>) {
     for pair in query.split('&') {
         let Some(pipe) = pair.strip_prefix("pipe=") else {
@@ -144,8 +133,6 @@ impl FetchHandler for DiskFetch {
         let response_type = if t.same_origin {
             "basic"
         } else if req.mode == "no-cors" {
-            // Filtered for script by the runtime; the body stays for the
-            // user agent's own consumers (image decoding).
             return FetchOutcome {
                 network_error: false,
                 status: 0,

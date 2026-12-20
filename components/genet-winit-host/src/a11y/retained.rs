@@ -1,29 +1,12 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The bridge's retained host tree, patched by AccessKit partial updates.
-//!
-//! [`RetainedTree::apply`] follows `accesskit_consumer`'s update rules: a
-//! listed node replaces its stored copy whole, unlisted nodes are kept, and a
-//! node dropped from its parent's children (with its subtree) is removed unless
-//! the same update adopts it elsewhere. It refuses, without change, any update
-//! the consumer would panic on or that would leave the store other than one
-//! rooted tree (a listed node that ends unreachable, a second parent, a cycle),
-//! so a fresh reader served [`RetainedTree::snapshot`] and a live reader fed
-//! every accepted update hold the same nodes.
-
 use std::collections::{HashMap, HashSet};
 
 use accesskit::{Node, NodeId, TreeId, TreeInfo, TreeUpdate};
 
 #[cfg(test)]
 thread_local! {
-    /// Delta computations on this thread, for tests that prove none happen.
     pub(super) static DELTAS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// One whole root-host tree with parent links for local validation.
 #[derive(Clone, Debug)]
 pub(super) struct RetainedTree {
     info: TreeInfo,
@@ -32,7 +15,6 @@ pub(super) struct RetainedTree {
     parents: HashMap<NodeId, NodeId>,
 }
 
-/// What an accepted update changed.
 pub(super) struct Applied {
     listed: Vec<NodeId>,
     tree: bool,
@@ -40,7 +22,6 @@ pub(super) struct Applied {
 }
 
 impl RetainedTree {
-    /// Build from a complete host tree (`tree` set, every node listed).
     pub(super) fn from_full(update: TreeUpdate) -> Result<Self, String> {
         let info = update
             .tree
@@ -56,7 +37,6 @@ impl RetainedTree {
         Ok(tree)
     }
 
-    /// Apply one partial update atomically: Err leaves the tree unchanged.
     pub(super) fn apply(&mut self, update: TreeUpdate) -> Result<Applied, String> {
         let plan = self.plan(&update)?;
         for id in &plan.removed {
@@ -84,7 +64,6 @@ impl RetainedTree {
         })
     }
 
-    // Read-only validation; returns the removals and new parent links.
     fn plan(&self, update: &TreeUpdate) -> Result<Plan, String> {
         if update.tree_id != TreeId::ROOT {
             return Err("partial updates cover only the host root tree".into());
@@ -117,7 +96,6 @@ impl RetainedTree {
         if adopter.contains_key(&root) {
             return Err(format!("root {root:?} is listed as a child"));
         }
-        // A listed parent keeps only the children it lists now.
         let parent_of = |id: &NodeId| -> Option<NodeId> {
             if *id == root {
                 return None;
@@ -129,8 +107,6 @@ impl RetainedTree {
                     .filter(|parent| !listed.contains(parent))
             })
         };
-        // The consumer's removal pass can drop an existing child promoted to
-        // root, depending on listing order; a new root must be a new node.
         if self.parents.contains_key(&root) {
             return Err(format!("new root {root:?} is an existing child"));
         }
@@ -180,7 +156,6 @@ impl RetainedTree {
         })
     }
 
-    // Subtrees dropped from listed parents, skipping adopted nodes and the root.
     fn removals(
         &self,
         update: &TreeUpdate,
@@ -216,7 +191,6 @@ impl RetainedTree {
         removed
     }
 
-    /// The whole tree in preorder from the root, with the given focus.
     pub(super) fn snapshot(&self, focus: NodeId) -> TreeUpdate {
         let mut nodes = Vec::with_capacity(self.nodes.len());
         let mut stack = vec![self.info.root];
@@ -240,12 +214,10 @@ impl RetainedTree {
         }
     }
 
-    /// Root identity of the retained tree.
     pub(super) fn root(&self) -> NodeId {
         self.info.root
     }
 
-    /// The changes a reader holding the tree from before `pending` still needs.
     pub(super) fn delta(&self, pending: &Pending) -> TreeUpdate {
         #[cfg(test)]
         DELTAS.with(|count| count.set(count.get() + 1));
@@ -270,11 +242,8 @@ struct Plan {
     root: NodeId,
 }
 
-/// Changes accepted since the reader's last confirmed state. Coalesced, so an
-/// undelivered backlog is bounded by the tree, not by the number of updates.
 #[derive(Debug)]
 pub(super) enum Pending {
-    /// The reader's state is unknown; send the whole tree.
     All,
     Nodes {
         ids: Vec<NodeId>,

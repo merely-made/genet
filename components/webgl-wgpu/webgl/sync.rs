@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::time::Duration;
 use webgl_api::{Command, QueryCommand};
 
@@ -8,8 +5,6 @@ use super::{ObjectId, ObjectKind, WebGlContext, WebGlError};
 
 pub(super) const MAX_CLIENT_WAIT_TIMEOUT_WEBGL: u32 = 0x9247;
 pub(super) const MAX_SERVER_WAIT_TIMEOUT: u32 = 0x9111;
-// Completion is only published between tasks, so a client wait must not
-// block the script thread hoping to observe a change in its current task.
 pub(super) const MAX_CLIENT_WAIT_TIMEOUT: u64 = 0;
 const OBJECT_TYPE: u32 = 0x9112;
 const SYNC_CONDITION: u32 = 0x9113;
@@ -27,8 +22,6 @@ const TIMEOUT_IGNORED: i64 = -1;
 
 impl WebGlContext {
     pub(super) fn note_submission(&mut self, command: &Command) {
-        // Any future command may submit work unless it is known to observe
-        // state only. Keep a completed finish reusable across polling loops.
         if !matches!(
             command,
             Command::Finish
@@ -55,8 +48,6 @@ impl WebGlContext {
         if flags != 0 {
             return Err(WebGlError::InvalidValue);
         }
-        // Submitting even without a command buffer flushes pending writes and
-        // gives this fence its own index on the GPU queue's timeline.
         let marker = self.canvas.queue.submit([]);
         self.pending_uploads = false;
         let id = self.allocate_object(ObjectKind::Sync);
@@ -66,8 +57,6 @@ impl WebGlContext {
 
     pub(super) fn publish_syncs(&mut self) -> bool {
         while let Some((_, marker)) = self.pending_syncs.first_key_value() {
-            // Check the exact submission, not the current end of the shared
-            // queue. The first pending fence covers all earlier submissions.
             let done = self.canvas.device.poll(wgpu::PollType::Wait {
                 submission_index: Some(marker.clone()),
                 timeout: Some(Duration::ZERO),
@@ -109,8 +98,6 @@ impl WebGlContext {
         if flags != 0 || timeout != TIMEOUT_IGNORED {
             return Err(WebGlError::InvalidValue);
         }
-        // Cross-context sync is rejected. Same-context work is already
-        // ordered after the marker by the shared GPU queue.
         Ok(())
     }
 
@@ -138,8 +125,6 @@ impl WebGlContext {
         if self.finished && !self.pending_uploads {
             return Ok(());
         }
-        // Queued uploads need a submit. Otherwise wait on the existing
-        // queue tail without adding a new empty batch to every gl.finish().
         let marker = self.pending_uploads.then(|| self.canvas.queue.submit([]));
         self.pending_uploads = false;
         self.canvas

@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use naga::{AddressSpace, ScalarKind, TypeInner};
 use webgl_essl::ast::TypeKind;
 use webgl_essl::reflect::UniformStorage;
@@ -140,7 +136,6 @@ fn conditional_uniform_branches_keep_their_side_effects_inside_the_selection() {
             .filter(|statement| matches!(statement, naga::Statement::Store { .. }))
             .count()
     };
-    // Each arm writes its own local as well as the lowered phi result.
     assert_eq!((number_of_stores(accept), number_of_stores(reject)), (2, 2));
 }
 

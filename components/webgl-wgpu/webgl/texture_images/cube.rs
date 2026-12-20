@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl WebGlContext {
@@ -14,7 +11,6 @@ impl WebGlContext {
             return Ok(());
         };
         let Some(images) = self.texture_levels.get(&id) else {
-            // Immutable and typed compatibility cubes write their layers directly.
             return Ok(());
         };
         let faces = (0..6)
@@ -31,8 +27,6 @@ impl WebGlContext {
         };
         let first = faces[0];
         if first.row.is_depth() {
-            // Depth faces remain authoritative when rendered through an FBO;
-            // resolve their entire sample view at draw time instead.
             self.textures.remove(&id);
             return Ok(());
         }

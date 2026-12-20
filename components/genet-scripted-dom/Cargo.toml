@@ -18,25 +18,13 @@ path = "lib.rs"
 engine_observables_api = { workspace = true }
 layout-dom-api = { version = ">=0.3.0,<0.4.0", path = "../shared/layout-dom", features = ["capture"] }
 markup5ever = { workspace = true }
-# Upstream 0.12.0 carries the nested UnicodeSets negation fix the vendored 0.11.1 patched.
 regress = { version = ">=0.12.0,<0.13.0", features = ["utf16"] }
-# The HTML serializer (the `serialize` fn + `SerializeOpts` + void-element/escaping
-# logic) lives in html5ever; markup5ever only carries the `Serialize`/`Serializer`
-# traits. Already a genet workspace dep (genet-static-dom uses it for parsing).
 html5ever = { workspace = true }
 source-splice = { path = "../shared/source-splice" }
-# Reused for `set_inner_html` fragment parsing: parse via StaticDocument (a LayoutDom),
-# then walk it into the mutable arena. Avoids a second TreeSink impl.
 genet-static-dom = { version = ">=0.3.0,<0.4.0", path = "../genet-static-dom" }
 genet-text = { version = ">=0.1.0,<0.2.0", path = "../genet-text" }
-# Capture identities travel through a serialized journal. The `capture` feature
-# of layout-dom-api already puts serde in this crate's graph; a captured node
-# identity is this crate's own type, so it derives here rather than being
-# mirrored downstream.
 serde = { workspace = true, features = ["derive"] }
-# Forms URL validity reuses the workspace's already-locked WHATWG URL parser.
 url = { workspace = true }
-# Shared native form encoders use the already-locked workspace codec.
 encoding_rs = { workspace = true }
 
 [dev-dependencies]

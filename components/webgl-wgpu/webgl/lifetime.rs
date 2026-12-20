@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::framebuffers::FramebufferAttachment;
 use super::*;
 
@@ -9,9 +6,6 @@ impl WebGlContext {
         self.lost
     }
 
-    /// At the context cap, can giving up this context make an otherwise
-    /// over-budget request fit? Creation uses one RGBA8 attachment plus
-    /// one four-byte attachment for either or both depth and stencil.
     pub fn replacement_needs_eviction(&self, request: webgl_api::ContextRequest) -> bool {
         let device = &self.canvas.device;
         let (width, height) = dispatch::fit_drawing_buffer(device, request.width, request.height);
@@ -23,8 +17,6 @@ impl WebGlContext {
         device.needs_replacement_credit(u64::from(width) * u64::from(height) * bytes_per_pixel)
     }
 
-    // A JS lookup still creates a fresh wrapper. The numeric handle names
-    // one resolved slot (including its array element) in one link generation.
     pub(super) fn uniform_handle(&mut self, location: WebGlUniformLocation) -> Result<ObjectId, WebGlError> {
         let program = self.programs.get(&location.program).ok_or(WebGlError::InvalidOperation)?;
         if let Some(&id) = program.locations.get(&location.slot) {
@@ -69,9 +61,6 @@ impl WebGlContext {
     }
 
     fn object_name_exists(&self, object: ObjectId, kind: ObjectKind) -> bool {
-        // GL defers deletion of shaders still attached and programs still in use.
-        // Other object kinds can hold storage through a surviving attachment without
-        // keeping their public object name valid.
         match kind {
             ObjectKind::Shader => self.shaders.contains_key(&WebGlShaderId(object.0)),
             ObjectKind::Program => self.programs.contains_key(&WebGlProgramId(object.0)),
@@ -148,8 +137,6 @@ impl WebGlContext {
     }
 
     pub(super) fn collect_retired_objects(&mut self) {
-        // Program and framebuffer retirement can release shaders and attachments.
-        // Recheck retained names until those dependencies have settled.
         let mut retained = std::mem::take(&mut self.retired_objects);
         loop {
             let before = retained.len();

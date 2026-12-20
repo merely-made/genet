@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use genet_livery::{Device, InteractionStates, StyleSet, layout, resolve_styles};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
@@ -66,8 +60,6 @@ fn nested_wrapped_column_uses_the_sum_of_intrinsic_item_heights_for_auto_minimum
 
     assert_eq!(outer.3, 100.0);
     assert_eq!(inner.3, 100.0);
-    // The auto-width body contains this flex tree inside its two default
-    // 8px margins, so its descendants receive 320 - 16 pixels.
     assert_eq!(inner.2, 304.0);
     assert_eq!((first.0 - inner.0, first.1 - inner.1), (0.0, 0.0));
     assert_eq!((second.0 - inner.0, second.1 - inner.1), (0.0, 50.0));

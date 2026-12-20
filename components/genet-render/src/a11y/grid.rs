@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Tables and grids: native cell roles by the HTML table model (HTML-AAM)
-//! and the authored row and column properties (WAI-ARIA 1.2).
-
 use std::collections::HashSet;
 
 #[cfg(feature = "accesskit")]
@@ -15,7 +8,6 @@ use document_session_api::{
 use layout_dom_api::{LayoutDom, LocalName, Namespace};
 
 const HTML: &str = "http://www.w3.org/1999/xhtml";
-/// HTML's clamps for `colspan` and `rowspan`.
 const MAX_COLSPAN: u32 = 1000;
 const MAX_ROWSPAN: u32 = 65534;
 
@@ -23,14 +15,12 @@ fn attr<'a, D: LayoutDom>(dom: &'a D, node: D::NodeId, name: &str) -> Option<&'a
     dom.attribute(node, &Namespace::default(), &LocalName::from(name))
 }
 
-/// The local name of `node` when it is an HTML element.
 pub(super) fn html_tag<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<&str> {
     dom.element_name(node)
         .filter(|name| name.ns.as_str() == HTML)
         .map(|name| name.local.as_str())
 }
 
-/// The `table` that owns row `row` directly or through a row group.
 fn row_table<D: LayoutDom>(dom: &D, row: D::NodeId) -> Option<D::NodeId> {
     let parent = dom.parent(row)?;
     match html_tag(dom, parent)? {
@@ -42,8 +32,6 @@ fn row_table<D: LayoutDom>(dom: &D, row: D::NodeId) -> Option<D::NodeId> {
     }
 }
 
-/// HTML's rules for parsing non-negative integers: leading whitespace, an
-/// optional sign, digits, and anything after them ignored.
 fn html_non_negative(value: &str) -> Option<u64> {
     let rest = value.trim_start_matches(['\t', '\n', '\x0C', '\r', ' ']);
     let (negative, rest) = match rest.as_bytes().first() {
@@ -63,8 +51,6 @@ fn html_non_negative(value: &str) -> Option<u64> {
     (seen && (!negative || out == 0)).then_some(out)
 }
 
-/// A native span: absent or invalid is 1, 0 is 1 (the row-group rule for
-/// `rowspan=0` is not modelled), then HTML's clamp.
 fn native_span(value: Option<&str>, max: u32) -> u32 {
     value
         .and_then(html_non_negative)
@@ -91,7 +77,6 @@ fn aria_index<D: LayoutDom>(dom: &D, node: D::NodeId, name: &str) -> Option<u32>
         .map(|index| u32::try_from(index).unwrap_or(u32::MAX))
 }
 
-/// An ARIA span: below 0 is invalid, 0 is taken as 1.
 fn aria_span<D: LayoutDom>(dom: &D, node: D::NodeId, name: &str) -> Option<u32> {
     aria_integer(dom, node, name)
         .filter(|span| *span >= 0)
@@ -111,8 +96,6 @@ fn aria_sort<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<DocumentA11ySort>
     .map(|(_, sort)| sort)
 }
 
-/// The authored table properties of `node`. On `td`/`th` the native spans
-/// replace `aria-colspan`/`aria-rowspan`, as WAI-ARIA requires.
 pub(super) fn table_properties<D: LayoutDom>(dom: &D, node: D::NodeId) -> DocumentA11yTable {
     let native = matches!(html_tag(dom, node), Some("td" | "th"));
     let span = |native_name, max, aria_name| {
@@ -133,7 +116,6 @@ pub(super) fn table_properties<D: LayoutDom>(dom: &D, node: D::NodeId) -> Docume
     }
 }
 
-/// One cell placed in the HTML table model.
 struct Slotted<Id> {
     node: Id,
     x: usize,
@@ -143,8 +125,6 @@ struct Slotted<Id> {
     data: bool,
 }
 
-/// The HTML table-forming algorithm, reduced to what header cells need:
-/// each cell's slots, with `rowspan=0` taken as 1.
 fn form_table<D: LayoutDom>(dom: &D, table: D::NodeId) -> Vec<Slotted<D::NodeId>> {
     let mut cells = Vec::new();
     let mut taken = HashSet::new();
@@ -201,8 +181,6 @@ fn form_table<D: LayoutDom>(dom: &D, table: D::NodeId) -> Vec<Slotted<D::NodeId>
     cells
 }
 
-/// Whether a `th` is a column header (`Some(true)`), a row header
-/// (`Some(false)`) or neither, by its `scope` and HTML's auto-state rule.
 fn header_axis<D: LayoutDom>(dom: &D, table: D::NodeId, th: D::NodeId) -> Option<bool> {
     let scope = attr(dom, th, "scope").unwrap_or("");
     for (keyword, column) in [
@@ -230,8 +208,6 @@ fn header_axis<D: LayoutDom>(dom: &D, table: D::NodeId, th: D::NodeId) -> Option
     (!data_in_columns).then_some(false)
 }
 
-/// The role of a native `td`/`th` (HTML-AAM): a header by HTML's header-cell
-/// definitions, else a cell, a grid cell when its table is a grid or treegrid.
 pub(super) fn native_cell_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> DocumentA11yRole {
     let Some(table) = dom
         .parent(node)
@@ -253,8 +229,6 @@ pub(super) fn native_cell_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> Docume
     }
 }
 
-/// Lower table properties to AccessKit: an unknown count and `aria-sort=none`
-/// set nothing, and indexes become zero-based.
 #[cfg(feature = "accesskit")]
 pub(super) fn lower_table(access: &mut AccessNode, table: &DocumentA11yTable) {
     let known = |count: Option<DocumentA11yCount>| match count? {

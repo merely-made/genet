@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The browsing context's `WindowProxy` is the realm's global `this`, at every
-//! level, and every name that denotes a window answers with it.
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{NoScriptLoader, Runtime, ScriptResourceLoader};
 
@@ -55,7 +46,6 @@ fn top_level_window_is_the_global_this<E: ScriptEngine>() {
     check(&mut runtime, "top === window");
     check(&mut runtime, "parent === window");
     check(&mut runtime, "(function () { return this; })() === window");
-    // The proxy forwards, so the Window's own surface is intact through it.
     check(&mut runtime, "typeof window.document === 'object'");
     check(&mut runtime, "window.document === document");
     check(
@@ -98,7 +88,6 @@ fn a_child_frames_window_is_one_object_everywhere<E: ScriptEngine>() {
     check(&mut runtime, "frame.contentWindow.parent === window");
     check(&mut runtime, "frame.contentWindow.top === window");
     check(&mut runtime, "frame.contentWindow !== window");
-    // What the child itself saw, from inside its own realm.
     check(
         &mut runtime,
         "frame.contentWindow.__seen.windowIsGlobalThis",
@@ -128,8 +117,6 @@ fn a_child_frames_window_is_one_object_everywhere_on_nova() {
     a_child_frames_window_is_one_object_everywhere::<script_engine_nova::NovaEngine>();
 }
 
-/// The slot the native traps resolve the handler through lives on the global
-/// object, and no operation on the proxy admits it.
 fn the_handler_slot_is_invisible<E: ScriptEngine>() {
     let mut runtime = runtime::<E>();
     check(&mut runtime, "window.__windowProxyHandler === undefined");

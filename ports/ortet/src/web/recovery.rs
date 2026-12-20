@@ -1,12 +1,8 @@
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use genet_render_host::{RecoveryStatus, RecoverySubscription, SharedRenderCore};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-// The supplier's wake is Send + Sync. Only a numeric key crosses that
-// boundary. DOM objects are looked up weakly on a fresh browser microtask.
 thread_local! {
     static HOSTS: RefCell<BTreeMap<u64, Weak<RefCell<WebOrtet>>>> = const { RefCell::new(BTreeMap::new()) };
 }

@@ -1,13 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! A database's schema: its version, object stores and indexes.
-//!
-//! Stores and indexes are named by ids that are never reused within a
-//! database, so a handle held across a rename, a deletion or an aborted
-//! upgrade can never name a successor. Names are DOMStrings, kept as UTF-16.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -37,7 +27,6 @@ pub struct IndexMeta {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Schema {
     pub version: u64,
-    /// The next id for a store or an index; both draw from it.
     pub next_id: u64,
     pub stores: BTreeMap<StoreId, StoreMeta>,
     pub indexes: BTreeMap<IndexId, IndexMeta>,
@@ -58,21 +47,14 @@ impl Schema {
             .map(|(&id, _)| id)
     }
 
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn store(&self, id: StoreId) -> Result<&StoreMeta, Error> {
         self.stores.get(&id).ok_or(Error::InvalidState)
     }
 
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn index(&self, id: IndexId) -> Result<&IndexMeta, Error> {
         self.indexes.get(&id).ok_or(Error::InvalidState)
     }
 
-    /// The store's indexes in id order.
     pub fn indexes_of(&self, store: StoreId) -> impl Iterator<Item = (IndexId, &IndexMeta)> {
         self.indexes
             .iter()
@@ -80,7 +62,6 @@ impl Schema {
             .map(|(&id, i)| (id, i))
     }
 
-    /// Store names sorted by code unit, as `objectStoreNames` lists them.
     pub fn store_names(&self) -> Vec<Vec<u16>> {
         let mut names: Vec<Vec<u16>> = self.stores.values().map(|s| s.name.clone()).collect();
         names.sort();
@@ -101,13 +82,6 @@ impl Schema {
         self.next_id
     }
 
-    /// `createObjectStore`'s schema checks, in the spec's order after the
-    /// transaction checks: the key path's validity, then the name, then an
-    /// auto-incrementing store with an empty or sequence key path.
-    ///
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn create_store(
         &mut self,
         name: Vec<u16>,
@@ -135,18 +109,12 @@ impl Schema {
         Ok(id)
     }
 
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn delete_store(&mut self, id: StoreId) -> Result<StoreMeta, Error> {
         let meta = self.stores.remove(&id).ok_or(Error::NotFound)?;
         self.indexes.retain(|_, index| index.store != id);
         Ok(meta)
     }
 
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn rename_store(&mut self, id: StoreId, name: Vec<u16>) -> Result<(), Error> {
         if self.store(id)?.name == name {
             return Ok(());
@@ -158,12 +126,6 @@ impl Schema {
         Ok(())
     }
 
-    /// `createIndex`'s schema checks: name taken, key path validity, then a
-    /// multiEntry index over a sequence key path.
-    ///
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn create_index(
         &mut self,
         store: StoreId,
@@ -196,16 +158,10 @@ impl Schema {
         Ok(id)
     }
 
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn delete_index(&mut self, id: IndexId) -> Result<IndexMeta, Error> {
         self.indexes.remove(&id).ok_or(Error::NotFound)
     }
 
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn rename_index(&mut self, id: IndexId, name: Vec<u16>) -> Result<(), Error> {
         let store = self.index(id)?.store;
         if self.index(id)?.name == name {

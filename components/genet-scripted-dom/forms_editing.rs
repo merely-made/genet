@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Native user edits of live HTML text controls. Value state, drafts, and
-//! selection remain in the DOM arena; sessions keep only transient input state.
-
 use genet_text::{next_grapheme_boundary, previous_grapheme_boundary};
 use layout_dom_api::{LayoutDom, LocalName, SelectionDirection};
 
@@ -28,7 +19,6 @@ pub enum FormEditOutcome {
     Rejected,
     Unchanged,
     SelectionChanged,
-    /// A user value-write operation, even when replacement leaves the text equal.
     ValueEdited,
 }
 
@@ -38,8 +28,6 @@ impl FormEditOutcome {
     }
 }
 
-/// Map an internal UTF-16 selection offset to the preceding UTF-8 scalar
-/// boundary when it falls inside a surrogate pair.
 pub fn form_edit_byte_offset_from_utf16(value: &str, offset: u32) -> usize {
     let mut units = 0u32;
     for (byte, ch) in value.char_indices() {
@@ -55,7 +43,6 @@ pub fn form_edit_byte_offset_from_utf16(value: &str, offset: u32) -> usize {
     value.len()
 }
 
-/// Map a UTF-8 scalar boundary in a control value to UTF-16 selection units.
 pub fn form_edit_utf16_offset_from_byte(value: &str, byte_offset: usize) -> u32 {
     value
         .char_indices()
@@ -69,9 +56,6 @@ fn control_attribute<'a>(dom: &'a ScriptedDom, id: NodeId, local: &str) -> Optio
 }
 
 impl ScriptedDom {
-    /// Apply the current native text-control eligibility policy to this live
-    /// node. This gate runs for every edit, including a control focused before
-    /// script changed its type, attributes, or connection.
     pub fn can_user_edit_text_control(&self, id: NodeId) -> bool {
         if !self.is_live(id) || !self.is_connected_through_shadow_hosts(id) {
             return false;
@@ -99,7 +83,6 @@ impl ScriptedDom {
         self.form_control_editing_value(id).is_some()
     }
 
-    /// Apply one host text edit against current DOM value and selection.
     pub fn apply_form_control_user_edit(
         &mut self,
         id: NodeId,

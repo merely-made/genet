@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl FormatRow {
@@ -182,7 +179,6 @@ fn quantize(value: u8, bits: u32) -> u32 {
     (u32::from(value) * ((1 << bits) - 1) + 127) / 255
 }
 
-/// A binary float with a five-bit exponent; f16 has a sign, R11/G11/B10 do not.
 fn float_bits(value: f32, mantissa: u32, signed: bool) -> u32 {
     let raw = value.to_bits();
     let sign = if signed {

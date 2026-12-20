@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::cmp;
 use std::f32::consts::PI;
 
@@ -36,39 +32,24 @@ impl AudioNodeEngine for AnalyserNode {
 
         (self.callback)(push);
 
-        // analyser node doesn't modify the inputs
         inputs
     }
 }
 
-/// From <https://webaudio.github.io/web-audio-api/#dom-analysernode-fftsize>
 pub const MAX_FFT_SIZE: usize = 32768;
 pub const MAX_BLOCK_COUNT: usize = MAX_FFT_SIZE / FRAMES_PER_BLOCK_USIZE;
 
-/// The actual analysis is done on the DOM side. We provide
-/// the actual base functionality in this struct, so the DOM
-/// just has to do basic shimming
 pub struct AnalysisEngine {
-    /// The number of past sample-frames to consider in the FFT
     fft_size: usize,
     smoothing_constant: f64,
     min_decibels: f64,
     max_decibels: f64,
-    /// This is a ring buffer containing the last MAX_FFT_SIZE
-    /// sample-frames
     data: Box<[f32; MAX_FFT_SIZE]>,
-    /// The index of the current block
     current_block: usize,
-    /// Have we computed the FFT already?
     fft_computed: bool,
-    /// Cached blackman window data
     blackman_windows: Vec<f32>,
-    /// The smoothed FFT data (in frequency domain)
     smoothed_fft_data: Vec<f32>,
-    /// The computed FFT data, in decibels
     computed_fft_data: Vec<f32>,
-    /// The windowed time domain data
-    /// Used during FFT computation
     windowed: Vec<f32>,
 }
 
@@ -80,7 +61,6 @@ impl AnalysisEngine {
         max_decibels: f64,
     ) -> Self {
         debug_assert!((32..=32768).contains(&fft_size));
-        // must be a power of two
         debug_assert!(fft_size & (fft_size - 1) == 0);
         debug_assert!((0. ..=1.).contains(&smoothing_constant));
         debug_assert!(max_decibels > min_decibels);
@@ -101,7 +81,6 @@ impl AnalysisEngine {
 
     pub fn set_fft_size(&mut self, fft_size: usize) {
         debug_assert!((32..=32768).contains(&fft_size));
-        // must be a power of two
         debug_assert!(fft_size & (fft_size - 1) == 0);
         self.fft_size = fft_size;
         self.fft_computed = false;
@@ -146,14 +125,11 @@ impl AnalysisEngine {
         }
     }
 
-    /// Get the data of the current block
     fn curent_block_mut(&mut self) -> &mut [f32] {
         let index = FRAMES_PER_BLOCK_USIZE * self.current_block;
         &mut self.data[index..(index + FRAMES_PER_BLOCK_USIZE)]
     }
 
-    /// Given an index from 0 to fft_size, convert it into an index into
-    /// the backing array
     fn convert_index(&self, index: usize) -> usize {
         let offset = self.fft_size - index;
         let last_element = (1 + self.current_block) * FRAMES_PER_BLOCK_USIZE - 1;
@@ -164,7 +140,6 @@ impl AnalysisEngine {
         }
     }
 
-    /// Given an index into the backing array, increment it
     fn advance_index(&self, index: &mut usize) {
         *index += 1;
         if *index >= MAX_FFT_SIZE {
@@ -181,7 +156,6 @@ impl AnalysisEngine {
         self.fft_computed = false;
     }
 
-    /// <https://webaudio.github.io/web-audio-api/#blackman-window>
     fn compute_blackman_windows(&mut self) {
         if self.blackman_windows.len() == self.fft_size {
             return;

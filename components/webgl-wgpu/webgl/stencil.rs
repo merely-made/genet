@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use webgl_api::{Command, Reply};
 
@@ -344,8 +341,6 @@ impl Stencil {
 
     pub(super) fn draw_state(&self) -> Result<(wgpu::StencilState, u32), WebGlError> {
         let [front, back] = self.faces;
-        // WebGL checks the effective values at draw time. References are
-        // clamped to the stencil range; masks use their low stencil bits.
         let reference = front.reference();
         let read_mask = front.read_mask & MASK;
         let write_mask = front.write_mask & MASK;

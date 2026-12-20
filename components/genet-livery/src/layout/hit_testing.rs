@@ -1,19 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Pointer candidates follow the same bounded stacking phases and inverse
-//! plane geometry as paint, including flattened descendants of scroll containers.
-
 use super::*;
 use crate::{
     paint::{StackingOrder, sort_preserve_3d_runs, stacking_order},
     placement::PlacementState,
 };
 
-/// Topmost pointer-enabled element at a document-space CSS pixel position.
 pub fn hit_test<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -28,7 +18,6 @@ where
     hit_test_with_scroll(dom, styles, fragments, &HashMap::new(), x, y)
 }
 
-/// Numeric z-index starts a context only on positioned boxes or flex/grid items.
 pub(crate) fn z_index_stacking_level<Id>(
     styles: &StylePlane<Id>,
     id: Id,
@@ -44,7 +33,6 @@ where
     (style.position != CssPosition::Static || flex_grid_item).then_some(level)
 }
 
-/// Stable CSS order-modified children shared with paint.
 pub(crate) fn order_modified_children<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -90,9 +78,6 @@ where
     children
 }
 
-/// Hit-test a retained fragment plane with per-element content scroll offsets.
-/// The caller adds document scroll to viewport pointer coordinates. CSS
-/// transforms are inverted exactly; a rotated AABB never admits a hit by itself.
 pub fn hit_test_with_scroll<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -112,9 +97,6 @@ where
     winner
 }
 
-/// All pointer-enabled elements at a document-space point in front-to-back
-/// paint order. Adjacent boxes for one element contribute one entry. A
-/// different element can be painted between an element and its pseudo box.
 pub fn hit_test_all_with_scroll<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -221,9 +203,6 @@ where
             return;
         }
 
-        // Paint flattens stacking roots out of non-context ancestors. Keep
-        // their inherited placement, but visit them in the owning context's
-        // negative / normal / nonnegative phases, not at their DOM depth.
         let mut items = Vec::new();
         self.collect_stacking(id, &children, &mut items);
         items.sort_by_key(|item| item.order.level());
@@ -265,9 +244,6 @@ where
     ) {
         let children =
             crate::paint::in_flow_children(self.dom, self.styles, self.fragments, parent);
-        // The table paint plane emits all row backgrounds before cells.
-        // Visiting each row's descendants immediately lets the next row's
-        // background steal a pointer hit from a cell spanning both rows.
         if self.styles.get(parent).is_some_and(|s| {
             matches!(
                 s.display,

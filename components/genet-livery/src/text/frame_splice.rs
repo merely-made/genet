@@ -1,23 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Merging one subtree's text into a retained frame in place: the replaced
-//! sources leave, the fresh ones arrive, and nothing else is copied. The
-//! result paints and selects as `TextFrame::replace_subtree_from` does.
-
 use super::*;
 
 impl<Id> TextFrame<Id>
 where
     Id: Copy + Eq + Hash,
 {
-    /// Drop every source in `replaced` and, with `fresh = Some((frame,
-    /// root))`, add that frame's sources, which must all be in `replaced` and
-    /// under `root`. They join the text order before the first kept source
-    /// that follows `root` in document order.
     pub(crate) fn splice_subtree_from<D>(
         &mut self,
         fresh: Option<(&Self, Id)>,
@@ -26,7 +12,6 @@ where
     ) where
         D: LayoutDom<NodeId = Id>,
     {
-        // Paint-time state, which a merged frame also starts without.
         self.painted_decorations.clear();
         self.deferred_decorations.clear();
         self.held_groups.clear();
@@ -46,8 +31,6 @@ where
             self.password_offsets.remove(source);
             self.text_groups.remove(source);
         }
-        // A group shared with a kept source keeps all its commands, as a
-        // merged frame's copy of that group does.
         if !emptied.is_empty() {
             for group in self.source_groups.values() {
                 emptied.remove(group);
@@ -142,8 +125,6 @@ where
         }
     }
 
-    /// The text-order index of the first kept source after `root`'s subtree
-    /// in document order, or the end.
     fn order_position_after<D>(&self, dom: &D, root: Id) -> usize
     where
         D: LayoutDom<NodeId = Id>,

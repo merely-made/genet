@@ -18,7 +18,6 @@ fn changing_the_restart_offerer_preserves_the_existing_dtls_role() {
         assert!(answer.sdp.contains("a=setup:active"));
         right.set_local_description(now, answer.clone()).unwrap();
         left.set_remote_description(now, answer).unwrap();
-        // Swap who offers. ICE credentials change; the established DTLS roles do not.
         right.restart_ice();
         let offer = if changed_identity {
             let mut newcomer = RTCPeerConnectionBuilder::new().build(now).unwrap();

@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Native WebGL contexts backed by a document host's existing render device.
-//!
-//! A [`WebGlHost`] is document-host state, rather than a global GPU helper:
-//! every context it mints uses the exact `wgpu::Device` and `Queue` from the
-//! current `RenderCore`.  The registry retains only live default-framebuffer
-//! contexts.  A handler has a stable key for its lifetime; resize replaces the
-//! backing texture in-place and drop removes the key.
-
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -37,8 +23,6 @@ type Registry = Arc<Mutex<ContextRegistry>>;
 
 struct ContextRegistry {
     live: HashMap<u64, RegisteredContext>,
-    // Oldest first. Only script work changes this order; compositing and
-    // polling for eviction must not keep an idle page alive indefinitely.
     order: VecDeque<u64>,
     limit: usize,
 }
@@ -74,7 +58,6 @@ impl ContextRegistry {
     }
 }
 
-/// Same-device WebGL factory and live default-framebuffer registry.
 #[derive(Clone)]
 pub struct WebGlHost {
     device: webgl_wgpu::WebGlDevice,
@@ -85,8 +68,6 @@ pub struct WebGlHost {
 }
 
 impl WebGlHost {
-    /// Build from the `RenderCore` device before a scripted document is
-    /// spawned.  This must not create a second wgpu device.
     pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
         Self {
             device: device.into(),
@@ -101,7 +82,6 @@ impl WebGlHost {
         }
     }
 
-    /// Use the adapter that actually owns the device, including on recovery.
     pub fn from_core(core: &crate::RenderCore) -> Self {
         let mut host = Self::new(core.device().clone(), core.queue().clone());
         host.downlevel = core
@@ -114,32 +94,26 @@ impl WebGlHost {
         host
     }
 
-    /// Aggregate live WebGL buffer and texture limit across this host's contexts.
     pub fn set_webgl_memory_limit(&self, bytes: u64) {
         self.device.set_limit(bytes);
     }
 
-    /// Shared by clones. Lowering the cap immediately loses least-recently
-    /// used contexts; zero disables admission until the cap is raised.
     pub fn set_webgl_context_limit(&self, limit: usize) {
         let mut registry = self.contexts.lock().expect("WebGL registry lock");
         registry.limit = limit;
         registry.trim();
     }
 
-    /// Opt into revealing the given renderer identity to page scripts.
     pub fn with_unmasked_renderer(mut self, vendor: String, renderer: String) -> Self {
         self.unmasked_renderer = Some((vendor, renderer));
         self
     }
 
-    /// Create a script handler and register its default framebuffer.
     pub fn create_handler(&self, request: ContextRequest) -> Option<Box<dyn WebGlHandler>> {
         self.make_handler(request)
             .map(|handler| Box::new(handler) as Box<dyn WebGlHandler>)
     }
 
-    /// Whether these handles belong to the device that owns the contexts.
     pub fn matches_device(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
         &*self.device == device && &self.queue == queue
     }
@@ -149,9 +123,6 @@ impl WebGlHost {
         if registry.limit == 0 {
             return None;
         }
-        // Prefer creating before eviction: a refused request should not lose
-        // a working context. If the budget holds exactly N, release the LRU
-        // first only when its reclaimable bytes make this request fit.
         if registry.live.len() == registry.limit {
             let oldest = registry.order[0];
             let mut context = registry.live[&oldest]
@@ -171,8 +142,6 @@ impl WebGlHost {
             context = context.with_unmasked_renderer(vendor.clone(), renderer.clone());
         }
         let context = Arc::new(Mutex::new(context));
-        // Scene keys can survive device replacement in retained documents.
-        // Never allocate a previous device's key to a new drawing buffer.
         let key = crate::next_texture_key();
         registry.live.insert(
             key,
@@ -190,7 +159,6 @@ impl WebGlHost {
         })
     }
 
-    /// Context handlers retaining the host device.
     pub fn live_contexts(&self) -> usize {
         self.contexts
             .lock()
@@ -200,32 +168,22 @@ impl WebGlHost {
     }
 }
 
-/// The WebGL images staged into one renderer. Each renderer needs its own
-/// set so two placements of a document cannot retire each other's images.
 #[derive(Default)]
 pub struct WebGlImages {
     staged: HashMap<netrender::ImageKey, webgl_wgpu::StagedCanvasView>,
 }
 
 impl WebGlImages {
-    /// Number of images staged in this renderer for the current document.
     pub fn staged_count(&self) -> usize {
         self.staged.len()
     }
 
-    /// Retire the texture views registered with this renderer before detaching it.
     pub fn clear(&mut self, renderer: &netrender::Renderer) {
         for (key, _view) in self.staged.drain() {
             renderer.unregister_external_image(key);
         }
     }
 
-    /// Refresh the trusted images for this frame and retire absent images.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the renderer and WebGL host use different devices
-    /// or queues. Replace this state when replacing the renderer.
     pub fn sync(
         &mut self,
         host: &WebGlHost,

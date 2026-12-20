@@ -1,26 +1,7 @@
-// Copyright 2026 the taproot authors.
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use document_session_api::{DocumentA11yProjection, DocumentA11yRole};
 
 use super::*;
 
-/// Match role/name selectors against the host's current accessibility projection.
-///
-/// A role selector's `containing` filter searches only the computed accessible
-/// name. Missing and hidden projected nodes are authoritative misses, even when
-/// raw DOM attributes would match. Class selectors keep [`matching_classes`]'s shallow
-/// DOM text/`aria-label` behavior, and attribute filters always inspect the DOM.
-/// [`text_present`] is unchanged.
-///
-/// Results follow flattened DOM order. The host must supply the projection of this same
-/// retained DOM, whose semantic IDs equal [`LayoutDom::opaque_id`], and pair the
-/// result with current host geometry. This function neither computes names nor
-/// creates semantics or geometry for nodes absent from that projection.
 pub fn matching_with_projection(
     dom: &ScriptedDom,
     sel: &Selector,
@@ -35,15 +16,6 @@ pub fn matching_with_projection(
         .collect()
 }
 
-/// Prefer an exact owner-computed name among projected role matches.
-///
-/// This is an opt-in selection policy: [`matching_with_projection`] and the
-/// legacy DOM matcher keep their substring and document-order contracts. For a
-/// role selector with text, return the exact-name subset if it is nonempty;
-/// otherwise retain every original match. Class selectors and roles without
-/// text or with empty text are unchanged. All role, hidden-state and attribute filters are applied
-/// before this preference. Duplicate exact names retain their document order.
-/// The host still supplies geometry and owns click delivery.
 pub fn matching_prefer_exact_with_projection(
     dom: &ScriptedDom,
     sel: &Selector,
@@ -58,9 +30,6 @@ pub fn matching_prefer_exact_with_projection(
         .collect()
 }
 
-// This is a spelling adapter for the neutral role vocabulary, not DOM role
-// inference. In particular Unknown must not resurrect an unprojected ARIA role.
-/// The selector role spelling for a renderer-neutral document semantic role.
 pub fn role_token(role: DocumentA11yRole) -> Option<&'static str> {
     use DocumentA11yRole::*;
     Some(match role {
@@ -453,8 +422,6 @@ mod tests {
             )
             .is_empty()
         );
-        // An empty filter retains the legacy vector even if an owner supplies
-        // an empty computed name for one of the controls.
         let mut nodes = projection.nodes().to_vec();
         nodes
             .iter_mut()
@@ -796,7 +763,6 @@ mod lookup_tests {
         let lookup =
             AccessKitLookup::new(&tree, |id| (id == dom.opaque_id(native)).then_some(native));
         assert!(matching_with_lookup(&dom, &sel, &lookup).is_empty());
-        // Explicit classes remain DOM selectors even with an unavailable tree.
         dom.set_attribute(native, q("class"), "control");
         let empty = accesskit::TreeUpdate {
             nodes: vec![],

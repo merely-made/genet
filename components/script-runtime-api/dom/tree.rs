@@ -1,13 +1,5 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! DOM creation, document-structure, attribute-write, and read command sinks.
-
 use super::*;
 
-/// Report only whether a genuine reflector belongs to another realm's arena.
-/// The bootstrap uses this to refuse adoption before detachment or metadata edits.
 pub(crate) struct NodeRealmState;
 impl<E: ScriptEngine> NativeFn<E> for NodeRealmState {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -19,7 +11,6 @@ impl<E: ScriptEngine> NativeFn<E> for NodeRealmState {
     }
 }
 
-/// `__documentRoot()` → a reflector for the document node.
 pub(crate) struct DocumentRoot;
 impl<E: ScriptEngine> NativeFn<E> for DocumentRoot {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -30,13 +21,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocumentRoot {
     }
 }
 
-/// `__reflectNode(rawId)` → the canonical reflector for an **already-existing**
-/// node identified by its raw id (a host-side `NodeId::raw()`), pinned like any
-/// node handed to script. This is the inbound counterpart to the outbound
-/// node-returning natives: the host (e.g. a hit-test that yields a `NodeId`)
-/// needs a JS handle for a node it found in Rust, with no DOM query to reach it.
-/// `null` if the argument is not a parseable raw id. Paired in the bootstrap with
-/// `wrapNode(...)` and exposed to the host through `__dispatchHostEvent`.
 pub(crate) struct ReflectNode;
 impl<E: ScriptEngine> NativeFn<E> for ReflectNode {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -53,7 +37,6 @@ impl<E: ScriptEngine> NativeFn<E> for ReflectNode {
     }
 }
 
-/// `__createElement(tag)` → a reflector for the new (unparented) element.
 pub(crate) struct CreateElement;
 impl<E: ScriptEngine> NativeFn<E> for CreateElement {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -73,7 +56,6 @@ impl<E: ScriptEngine> NativeFn<E> for CreateElement {
     }
 }
 
-/// `__createTextNode(data)` → a reflector for the new (unparented) text node.
 pub(crate) struct CreateTextNode;
 impl<E: ScriptEngine> NativeFn<E> for CreateTextNode {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -86,7 +68,6 @@ impl<E: ScriptEngine> NativeFn<E> for CreateTextNode {
     }
 }
 
-/// `__appendChild(parent, child)` — both reflectors.
 pub(crate) struct AppendChild;
 impl<E: ScriptEngine> NativeFn<E> for AppendChild {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -101,8 +82,6 @@ impl<E: ScriptEngine> NativeFn<E> for AppendChild {
     }
 }
 
-/// Write by qualified name for `setAttribute()` or by null-namespace local name
-/// for an internal content-attribute setter. Returns the updated namespace.
 pub(crate) struct SetAttribute<const BY_QUALIFIED_NAME: bool>;
 impl<E: ScriptEngine, const BY_QUALIFIED_NAME: bool> NativeFn<E>
     for SetAttribute<BY_QUALIFIED_NAME>
@@ -136,7 +115,6 @@ impl<E: ScriptEngine, const BY_QUALIFIED_NAME: bool> NativeFn<E>
     }
 }
 
-/// `__setTextContent(node, text)` — the `textContent` setter sink.
 pub(crate) struct SetTextContent;
 impl<E: ScriptEngine> NativeFn<E> for SetTextContent {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -151,7 +129,6 @@ impl<E: ScriptEngine> NativeFn<E> for SetTextContent {
     }
 }
 
-/// `__getInnerHtml(node)` serializes the node's child fragment.
 pub(crate) struct GetInnerHtml;
 impl<E: ScriptEngine> NativeFn<E> for GetInnerHtml {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -164,7 +141,6 @@ impl<E: ScriptEngine> NativeFn<E> for GetInnerHtml {
     }
 }
 
-/// Replace all children with an already parsed fragment from the same document.
 pub(crate) struct SetInnerHtml;
 impl<E: ScriptEngine> NativeFn<E> for SetInnerHtml {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -178,8 +154,6 @@ impl<E: ScriptEngine> NativeFn<E> for SetInnerHtml {
     }
 }
 
-/// `__getElementById(scope, id)` → a reflector for the match under `scope`, or
-/// `undefined`.
 pub(crate) struct GetElementById;
 impl<E: ScriptEngine> NativeFn<E> for GetElementById {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -196,7 +170,6 @@ impl<E: ScriptEngine> NativeFn<E> for GetElementById {
     }
 }
 
-/// `__getAttribute(element, name)` → the attribute string, or `null` if absent.
 pub(crate) struct GetAttribute;
 impl<E: ScriptEngine> NativeFn<E> for GetAttribute {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -207,9 +180,6 @@ impl<E: ScriptEngine> NativeFn<E> for GetAttribute {
         let name_v = cx.arg(1);
         let name = cx.key_from_value(&name_v)?;
         let value = id.with_dom(|dom| {
-            // `getAttribute` matches on the **qualified** name (DOM "get an
-            // attribute by name"), which for the common null-namespace case is
-            // just the local name.
             let node = id.id();
             let qual = dom.attribute_qual_name_key(node, &name)?;
             dom.attribute_key(node, &qual.ns, &qual.local)
@@ -222,13 +192,6 @@ impl<E: ScriptEngine> NativeFn<E> for GetAttribute {
     }
 }
 
-/// `__qualifiedName(element)` → the element's **case-preserved** qualified name
-/// (`prefix:local`), or `null` for non-elements.
-///
-/// The HTML uppercasing `tagName` / `nodeName` apply is deliberately *not* done
-/// here: it depends on the node's current node document being an HTML document,
-/// which adoption changes and which only the JS tier tracks. The bootstrap folds
-/// this value; the arena only stores it.
 pub(crate) struct QualifiedName;
 impl<E: ScriptEngine> NativeFn<E> for QualifiedName {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -244,8 +207,6 @@ impl<E: ScriptEngine> NativeFn<E> for QualifiedName {
     }
 }
 
-/// `node.textContent`: for a text/comment node its own data; for an element the
-/// concatenation of all descendant text nodes, in document order (per the DOM).
 fn text_content(dom: &ScriptedDom, node: NodeId) -> Vec<u16> {
     if dom.kind(node) == NodeKind::Attribute {
         return dom.attribute_node_key(node).map_or_else(Vec::new, |s| genet_scripted_dom::fragment_strings::key_units(&s));
@@ -269,7 +230,6 @@ fn text_content(dom: &ScriptedDom, node: NodeId) -> Vec<u16> {
     units
 }
 
-/// `__getTextContent(node)` → the node's text content (empty string if none).
 pub(crate) struct GetTextContent;
 impl<E: ScriptEngine> NativeFn<E> for GetTextContent {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -282,7 +242,6 @@ impl<E: ScriptEngine> NativeFn<E> for GetTextContent {
     }
 }
 
-/// Collect matching light-tree descendants in tree order, excluding the scope.
 fn collect_matching_elements(
     dom: &ScriptedDom,
     root: NodeId,
@@ -302,8 +261,6 @@ fn collect_matching_elements(
     out
 }
 
-/// Lowercase the query for HTML elements in HTML documents. All other
-/// elements use the original query and case-sensitive qualified names.
 fn collect_by_tag(dom: &ScriptedDom, root: NodeId, tag: &str, html: bool) -> Vec<NodeId> {
     let lower = tag.to_ascii_lowercase();
     collect_matching_elements(dom, root, |q| {
@@ -325,8 +282,6 @@ fn collect_by_tag(dom: &ScriptedDom, root: NodeId, tag: &str, html: bool) -> Vec
     })
 }
 
-/// Snapshot the live namespace query in one walk and pass each reflector to
-/// bootstrap's append callback after releasing the arena borrow.
 pub(crate) struct ElementsByTagNameNs;
 impl<E: ScriptEngine> NativeFn<E> for ElementsByTagNameNs {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -357,9 +312,6 @@ impl<E: ScriptEngine> NativeFn<E> for ElementsByTagNameNs {
     }
 }
 
-/// `__elementsByTagNameCount(scope, tag)` → how many descendant elements of `scope`
-/// match. Paired with `__elementsByTagNameItem` so JS `getElementsByTagName` builds
-/// the list without an array-minting primitive (re-walks per item).
 pub(crate) struct ElementsByTagNameCount;
 impl<E: ScriptEngine> NativeFn<E> for ElementsByTagNameCount {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -376,8 +328,6 @@ impl<E: ScriptEngine> NativeFn<E> for ElementsByTagNameCount {
     }
 }
 
-/// `__elementsByTagNameItem(scope, tag, i)` → the i-th matching descendant's
-/// reflector, or `undefined`.
 pub(crate) struct ElementsByTagNameItem;
 impl<E: ScriptEngine> NativeFn<E> for ElementsByTagNameItem {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -404,8 +354,6 @@ impl<E: ScriptEngine> NativeFn<E> for ElementsByTagNameItem {
     }
 }
 
-/// `__parentNode(node)` → a reflector for the parent, or `undefined` if unparented.
-/// Used by the `parentNode` getter and event propagation.
 pub(crate) struct ParentNode;
 impl<E: ScriptEngine> NativeFn<E> for ParentNode {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -420,8 +368,6 @@ impl<E: ScriptEngine> NativeFn<E> for ParentNode {
     }
 }
 
-/// `__documentElement(scope)` → the root element child of `scope` (the document),
-/// or `undefined`.
 pub(crate) struct DocumentElement;
 impl<E: ScriptEngine> NativeFn<E> for DocumentElement {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -436,7 +382,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocumentElement {
     }
 }
 
-// Preserve the existing local-name lookup used by document.head/body.
 fn first_by_local_tag(dom: &ScriptedDom, root: NodeId, tag: &str) -> Option<NodeId> {
     for child in dom.dom_children(root) {
         if dom
@@ -452,7 +397,6 @@ fn first_by_local_tag(dom: &ScriptedDom, root: NodeId, tag: &str) -> Option<Node
     None
 }
 
-/// `__documentBody(scope)` → the HTML root's first body or frameset child.
 pub(crate) struct DocumentBody;
 impl<E: ScriptEngine> NativeFn<E> for DocumentBody {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -467,7 +411,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocumentBody {
     }
 }
 
-/// `__documentHead(scope)` → the first `<head>` under `scope`, or `undefined`.
 pub(crate) struct DocumentHead;
 impl<E: ScriptEngine> NativeFn<E> for DocumentHead {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -486,8 +429,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocumentHead {
     }
 }
 
-/// `__createDocument()` → a reflector for a fresh detached `Document` node (for
-/// `DOMImplementation.createDocument` / `createHTMLDocument`).
 pub(crate) struct CreateDocument;
 impl<E: ScriptEngine> NativeFn<E> for CreateDocument {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -498,7 +439,6 @@ impl<E: ScriptEngine> NativeFn<E> for CreateDocument {
     }
 }
 
-/// `__createComment(data)` → a reflector for a fresh detached `Comment` node.
 pub(crate) struct CreateComment;
 impl<E: ScriptEngine> NativeFn<E> for CreateComment {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -511,8 +451,6 @@ impl<E: ScriptEngine> NativeFn<E> for CreateComment {
     }
 }
 
-/// `__createProcessingInstruction(target, data)` → a reflector for a fresh
-/// detached `ProcessingInstruction` node.
 pub(crate) struct CreateProcessingInstruction;
 impl<E: ScriptEngine> NativeFn<E> for CreateProcessingInstruction {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -530,7 +468,6 @@ impl<E: ScriptEngine> NativeFn<E> for CreateProcessingInstruction {
     }
 }
 
-/// `__createFragment()` → a reflector for a fresh detached `DocumentFragment`.
 pub(crate) struct CreateFragment;
 impl<E: ScriptEngine> NativeFn<E> for CreateFragment {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -541,10 +478,6 @@ impl<E: ScriptEngine> NativeFn<E> for CreateFragment {
     }
 }
 
-/// `__nodeRawId(node)` → the reflector's raw `NodeId` as a decimal string, or
-/// `""` for a non-reflector. The reverse of `__reflectNode`: a host bridge that
-/// hands a node *back* to Rust (the testdriver Actions element origin, for one)
-/// carries this id, since the reflector itself is JS-opaque.
 pub(crate) struct NodeRawId;
 impl<E: ScriptEngine> NativeFn<E> for NodeRawId {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -556,9 +489,6 @@ impl<E: ScriptEngine> NativeFn<E> for NodeRawId {
     }
 }
 
-/// `__nodeType(node)` → the DOM `nodeType` integer (as a string): 1 element,
-/// 3 text, 8 comment, 9 document, 10 doctype, 7 processing-instruction. Drives the
-/// JS `Element` / `Text` prototype split in `wrapNode`.
 pub(crate) struct NodeType;
 impl<E: ScriptEngine> NativeFn<E> for NodeType {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -575,16 +505,12 @@ impl<E: ScriptEngine> NativeFn<E> for NodeType {
             NodeKind::Comment => 8,
             NodeKind::Document => 9,
             NodeKind::Doctype => 10,
-            // A ShadowRoot is a DocumentFragment subtype: nodeType 11.
             NodeKind::DocumentFragment | NodeKind::ShadowRoot => 11,
         });
         cx.make_string(&n.to_string())
     }
 }
 
-/// `__createCDATASection(data)` → a reflector for a fresh detached
-/// `CDATASection`. The HTML-document rejection is the caller's (DOM says
-/// `createCDATASection` throws `NotSupportedError` on an HTML document).
 pub(crate) struct CreateCdataSection;
 impl<E: ScriptEngine> NativeFn<E> for CreateCdataSection {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -597,8 +523,6 @@ impl<E: ScriptEngine> NativeFn<E> for CreateCdataSection {
     }
 }
 
-/// `__createDoctype(name, publicId, systemId)` → a reflector for a fresh detached
-/// `DocumentType`.
 pub(crate) struct CreateDoctype;
 impl<E: ScriptEngine> NativeFn<E> for CreateDoctype {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -615,8 +539,6 @@ impl<E: ScriptEngine> NativeFn<E> for CreateDoctype {
     }
 }
 
-/// `__doctypeField(node, which)` → `"name"` / `"publicId"` / `"systemId"` of a
-/// doctype node, or `null` for anything else.
 pub(crate) struct DoctypeField;
 impl<E: ScriptEngine> NativeFn<E> for DoctypeField {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -640,7 +562,6 @@ impl<E: ScriptEngine> NativeFn<E> for DoctypeField {
     }
 }
 
-/// `__documentDoctype(document)` → the document's doctype child, or `undefined`.
 pub(crate) struct DocumentDoctype;
 impl<E: ScriptEngine> NativeFn<E> for DocumentDoctype {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -660,8 +581,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocumentDoctype {
     }
 }
 
-/// `__documentCompatMode(document)` → `"BackCompat"` for a document in quirks
-/// mode, else `"CSS1Compat"`.
 pub(crate) struct DocumentCompatMode;
 impl<E: ScriptEngine> NativeFn<E> for DocumentCompatMode {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -677,7 +596,6 @@ impl<E: ScriptEngine> NativeFn<E> for DocumentCompatMode {
     }
 }
 
-/// `__getOuterHtml(node)` serializes the node itself and its subtree.
 pub(crate) struct GetOuterHtml;
 impl<E: ScriptEngine> NativeFn<E> for GetOuterHtml {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -690,10 +608,6 @@ impl<E: ScriptEngine> NativeFn<E> for GetOuterHtml {
     }
 }
 
-/// `__parseDocument(source, kind)` → a reflector for a **new** `Document` in the
-/// same arena, built by the HTML parser (`kind == "html"`) or the XML parser
-/// (anything else) — the `DOMParser.parseFromString` sink. Returns `undefined`
-/// for malformed XML. The caller selects the DOMParser or XHR error result.
 pub(crate) struct ParseDocument;
 impl<E: ScriptEngine> NativeFn<E> for ParseDocument {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -712,8 +626,6 @@ impl<E: ScriptEngine> NativeFn<E> for ParseDocument {
         if parsed.document_element().is_none() {
             return Ok(cx.undefined());
         }
-        // A `DOMParser` document has no browsing context, so its scripts are
-        // already started and can never run, here or after being adopted.
         match with_host_state::<E, _>(cx, |host| {
             let doc = host.dom.create_document();
             clone_into(&parsed, parsed.document(), &mut host.dom, doc);

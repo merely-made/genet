@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use crate::keywords::FillRule;
 use crate::state::Style;
 use crate::surface::CanvasBackendPolicy;
@@ -39,7 +36,6 @@ fn rectangles_fill_clear_and_composite() {
     ctx.set_composite("copy");
     ctx.set_style_color(false, "#0f0");
     ctx.fill_rect(40.0, 20.0, 10.0, 10.0);
-    // Copy is unbounded: outside the shape becomes transparent.
     assert_eq!([px(&mut ctx, 45, 25), px(&mut ctx, 80, 25)], [GREEN, NONE]);
 }
 
@@ -56,7 +52,6 @@ fn global_alpha_and_clips_apply() {
     let left = px(&mut ctx, 25, 25);
     assert!(left[0] == 255 && (127..=128).contains(&left[3]), "{left:?}");
     assert_eq!(px(&mut ctx, 75, 25), NONE);
-    // The clip went with restore.
     ctx.fill_rect(0.0, 0.0, 100.0, 50.0);
     assert_eq!(px(&mut ctx, 75, 25), RED);
 }
@@ -154,7 +149,6 @@ fn image_data_round_trips_straight_alpha() {
     assert_eq!(&back[4..8], &[0, 255, 0, 128]);
     assert_eq!(&back[8..12], &[0, 0, 0, 0]);
     assert_eq!(&back[12..], &data[12..]);
-    // Outside the canvas reads as zero; negative extents flip.
     assert_eq!(ctx.get_image_data([-1, -1, 1, 1]), vec![0; 4]);
     assert_eq!(ctx.get_image_data([6, 6, -2, -2])[..4], data[..4]);
 }
@@ -166,7 +160,6 @@ fn text_fills_measures_and_aligns() {
     assert_eq!(ctx.states.current.text.font.serialize(), "20px Ahem");
     let metrics = ctx.measure_text("XX");
     assert!((metrics.width - 40.0).abs() < 1e-3, "{metrics:?}");
-    // Ahem: ascent 0.8em, descent 0.2em.
     assert!(
         (metrics.actual_ascent - 16.0).abs() < 1e-3 && (metrics.actual_descent - 4.0).abs() < 1e-3
     );
@@ -188,7 +181,6 @@ fn text_fills_measures_and_aligns() {
         [px(&mut ctx, 190, 10), px(&mut ctx, 175, 10)],
         [GREEN, NONE]
     );
-    // maxWidth squeezes; zero draws nothing.
     let mut squeezed = context(200, 50);
     squeezed.set_font("20px Ahem");
     squeezed.set_style_color(false, "lime");
@@ -225,7 +217,6 @@ fn command_buffers_decode_in_order() {
     let cmds = [
         o(op::SET_STYLE_COLOR), 0.0, 0.0, 1.0, 0.0, 1.0,
         o(op::FILL_RECT), 0.0, 0.0, 10.0, 10.0,
-        // fill(path) with a Path2D holding one rectangle.
         o(op::FILL), 0.0, 5.0, o(op::RECT), 20.0, 0.0, 10.0, 10.0,
         o(op::SET_FONT), 0.0, 9.0,
         o(op::FILL_TEXT), 9.0, 1.0, 40.0, 20.0, 0.0, 0.0,
@@ -240,7 +231,6 @@ fn command_buffers_decode_in_order() {
         [GREEN, GREEN, GREEN]
     );
     assert_eq!(ctx.states.current.text.font.serialize(), "20px Ahem");
-    // A truncated record stops decoding there.
     let bad = [o(op::SAVE), o(op::FILL_RECT), 1.0];
     assert_eq!(
         run(&mut ctx, &bad, &[], &()),
@@ -384,8 +374,6 @@ fn filter_extreme_radius_is_bounded_before_sparse_decimation() {
     use crate::lower::{Geometry, Paint, lower};
     use netrender::vello_backends::surface::{SurfaceFilter, SurfaceItem};
 
-    // The control would hang the sparse variance loop. Inspect the real
-    // draw command before executing it so a regression fails immediately.
     let mut ctx = context(40, 40);
     let effect = Filter::parse("blur(1e30px)", Default::default()).unwrap();
     let Filter::Blur { x, .. } = effect else {

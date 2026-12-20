@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Constraint-validation facts derived from the scripted DOM's current nodes.
-//!
-//! Pattern matching uses the locked ECMAScript-compatible `regress` engine
-//! with the HTML-required UnicodeSets mode. It does not store a second value.
-
 use layout_dom_api::{
     FormControlInteractionState, FormControlValidity, LayoutDom, LocalName, NodeKind,
     SelectionDirection, ValidityState,
@@ -19,9 +8,6 @@ use std::cmp::Ordering;
 
 use crate::{NodeId, ScriptedDom};
 
-/// Built-in constraint-validation message selected for a control's first
-/// failing validity flag. Embedders can replace the English defaults through
-/// the scripted runtime or native session engine catalog setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValidationMessageKind {
     ValueMissing,
@@ -35,9 +21,6 @@ pub enum ValidationMessageKind {
     BadInput,
 }
 
-/// Replaceable built-in validation wording shared by `validationMessage` and
-/// native `reportValidity()` feedback. Author-provided custom validity text is
-/// returned verbatim and does not use this catalog.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ValidationMessageCatalog {
     pub value_missing: String,
@@ -140,8 +123,6 @@ const INPUT_TYPES: &[&str] = &[
 ];
 
 impl ScriptedDom {
-    /// Current validation text, with custom errors taking precedence over the
-    /// host's replaceable built-in wording. Barred and valid controls are silent.
     pub fn form_control_validation_message(&self, id: NodeId, catalog: &ValidationMessageCatalog) -> Option<String> {
         let validity = self.form_control_validity(id)?;
         if !validity.will_validate || validity.flags.valid() {
@@ -217,9 +198,6 @@ impl ScriptedDom {
             .collect()
     }
 
-    /// An attempted submission marks each associated submittable control before
-    /// interactive validation, even when the submitter bypasses validation.
-    /// This does not commit an editor draft or alter its pending change state.
     pub fn mark_form_submission_user_validity(&mut self, form: NodeId) {
         for field in self.associated_form_controls(form) {
             if !matches!(self.html_name(field), Some("input" | "textarea" | "select" | "button" | "object")) {
@@ -320,8 +298,6 @@ impl ScriptedDom {
         true
     }
 
-    /// Update internal native-editor selection without representing a value
-    /// edit or changing constraint-validation interaction history.
     pub fn set_form_control_editing_selection(
         &mut self,
         id: NodeId,
@@ -372,8 +348,6 @@ impl ScriptedDom {
         true
     }
 
-    /// Start a native user-edit session, establishing the baseline used by
-    /// the HTML user-validity transition at blur/commit time.
     pub fn begin_form_control_user_edit(&mut self, id: NodeId) -> bool {
         let baseline = if self.html_name(id) == Some("select") {
             Some(self.select_selected_index(id).to_string())
@@ -415,8 +389,6 @@ impl ScriptedDom {
         true
     }
 
-    /// Mark a user-driven select selection as having passed through the
-    /// control's user-validity transition.
     pub fn commit_select_user_selection(&mut self, select: NodeId) -> bool {
         if self.html_name(select) != Some("select") {
             return false;
@@ -555,10 +527,6 @@ impl ScriptedDom {
         true
     }
 
-    /// Apply the option `selected` IDL setter: update selectedness and
-    /// dirtiness, then ask the owning select to reset its selectedness.
-    /// SelectedIndex/value setters use the low-level helper directly because
-    /// their explicit `-1` / unmatched-value state must remain unselected.
     pub fn set_option_selected_by_script(&mut self, option: NodeId, selected: bool) -> bool {
         if !self.is_html_option(option) || !self.set_option_selected(option, selected, true) {
             return false;
@@ -881,17 +849,10 @@ impl ScriptedDom {
     }
 
     fn numeric_value(&self, id: NodeId, kind: &str, value: &str) -> Option<f64> {
-        // Constraint range ordering for date/month/week/datetime-local is
-        // handled from validated components below, not by this Number-sized
-        // conversion. Step checks currently retain a finite f64 conversion;
-        // loss of precision or overflow for enormous calendar years remains
-        // a compliance limitation, not a bound on HTML's valid year strings.
         match kind {
             "number" | "range" => parse_html_float(value),
             "date" => date_days(value),
             "month" => parse_month(value),
-            // Normalize to an integer week count anchored at 1970-W01;
-            // HTML's default week step is one week, not one day.
             "week" => week_monday_days(value).map(|d| (d + 3.0) / 7.0),
             "time" => parse_time_millis(value),
             "datetime-local" => parse_datetime_millis(value),
@@ -934,9 +895,6 @@ impl ScriptedDom {
             })
             .unwrap_or(0.0);
         let quotient = (value - base) / step;
-        // Allow only the floating-point error of this computation. A fixed
-        // absolute tolerance would accept small, genuinely nonzero remainders
-        // such as value=1e-10 with step=1.
         let distance = (quotient - quotient.round()).abs();
         distance > f64::EPSILON * quotient.abs() * 4.0
     }
@@ -979,15 +937,10 @@ fn input_type_supports_pattern(kind: &str) -> bool {
 }
 
 fn pattern_mismatch(pattern: &str, value: &str, multiple_email: bool) -> bool {
-    // A build that ships no pattern-constrained forms opts out of the regex
-    // engine (`--cfg genet_no_form_patterns`); the dead branch drops it at link.
     if cfg!(genet_no_form_patterns) {
         return false;
     }
-    // HTML first validates the attribute as a standalone v-mode expression.
-    // Invalid expressions are omitted from constraint validation.
     let flags = Flags {
-        // v mode implies Unicode mode. regress keeps these flags independent.
         unicode: true,
         unicode_sets: true,
         ..Flags::default()
@@ -2039,8 +1992,6 @@ mod tests {
                 .pattern_mismatch
         );
 
-        // These are valid legacy-u character classes but invalid v classes;
-        // HTML ignores the invalid compiled pattern instead of flagging value.
         for invalid_v_pattern in ["[(]", "[[]", "[&&]"] {
             dom.set_attribute(input, attr(local_name!("pattern")), invalid_v_pattern);
             assert!(
@@ -2334,8 +2285,6 @@ mod tests {
         assert!(!dom.option_selected_state(other_peer).unwrap().selected);
         assert!(!dom.option_selected_state(subtree_last).unwrap().dirty);
 
-        // Removing a selected option from its former list restores that list's
-        // fallback before the option joins the destination list.
         let source = dom.create_element(html(local_name!("select")));
         let source_fallback = dom.create_element(html(local_name!("option")));
         let moving = dom.create_element(html(local_name!("option")));
@@ -2347,8 +2296,6 @@ mod tests {
         assert!(dom.option_selected_state(source_fallback).unwrap().selected);
         assert!(dom.option_selected_state(moving).unwrap().selected);
 
-        // A move within one option list changes order but keeps the same
-        // selectedness; it does not treat the option as newly added.
         let same_list_select = dom.create_element(html(local_name!("select")));
         let a = dom.create_element(html(local_name!("option")));
         let b = dom.create_element(html(local_name!("option")));
@@ -2439,8 +2386,6 @@ mod tests {
         let huge = format!("{}-01-01", "9".repeat(400));
         dom.set_form_control_value(date, &huge).unwrap();
         let validity = dom.form_control_validity(date).unwrap();
-        // Calendar range flags compare exact strings, but step mismatch still
-        // uses the native Number-sized conversion and is unavailable here.
         assert!(!validity.flags.step_mismatch);
         assert_eq!(dom.form_control_value(date).as_deref(), Some(huge.as_str()));
     }

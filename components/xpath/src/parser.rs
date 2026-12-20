@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use markup5ever::{LocalName, Namespace, Prefix, QualName};
 
 use crate::NamespaceResolver;
@@ -35,7 +31,6 @@ impl From<TokenizerError> for Error {
     }
 }
 
-/// Parse an XPath expression from a string.
 pub fn parse<N>(
     input: &str,
     namespace_resolver: Option<N>,
@@ -146,7 +141,6 @@ where
                 }
             }
 
-            // If the next token is not an operator then the expression ends here.
             let Some(next_token) = self.peek(0) else {
                 break;
             };
@@ -155,7 +149,6 @@ where
             };
             self.advance(1);
 
-            // Finish all ongoing expressions that have higher precedence
             while let Some((lhs, operator)) = expression_stack
                 .pop_if(|(_, operator)| current_operator.precedence() <= operator.precedence())
             {
@@ -165,7 +158,6 @@ where
             expression_stack.push((result, current_operator));
         }
 
-        // Close any expressions that are still open
         for (lhs, operator) in expression_stack.into_iter().rev() {
             result = create_binary_expression(Box::new(lhs), operator, Box::new(result))
         }
@@ -173,7 +165,6 @@ where
         Ok(result)
     }
 
-    /// <https://www.w3.org/TR/1999/REC-xpath-19991116/#NT-UnionExpr>
     fn parse_union_expression(&mut self) -> Result<Expression, Error> {
         let mut result = self.parse_path_expression()?;
 
@@ -185,7 +176,6 @@ where
         Ok(result)
     }
 
-    /// <https://www.w3.org/TR/1999/REC-xpath-19991116/#NT-PathExpr>
     fn parse_path_expression(&mut self) -> Result<Expression, Error> {
         let current_token = self.expect_current_token()?;
 
@@ -210,7 +200,6 @@ where
         let first_expression = if !is_absolute {
             let expression = self.parse_filter_or_step_expression()?;
 
-            // If there are no further steps in this path expression then return it as-is.
             if !self
                 .peek(0)
                 .is_some_and(|token| matches!(token, Token::Parent | Token::Ancestor))
@@ -234,7 +223,6 @@ where
                 Token::Ancestor => {
                     self.advance(1);
 
-                    // Insert implicit "descendant-or-self" step
                     path_expression
                         .steps
                         .push(Expression::LocationStep(LocationStepExpression {
@@ -249,7 +237,6 @@ where
                     false
                 },
                 _ => {
-                    // The path expression ends here.
                     return Ok(Expression::Path(path_expression));
                 },
             };
@@ -261,9 +248,6 @@ where
         Ok(Expression::Path(path_expression))
     }
 
-    /// <https://www.w3.org/TR/1999/REC-xpath-19991116/#NT-FilterExpr>
-    ///
-    /// <https://www.w3.org/TR/1999/REC-xpath-19991116/#NT-Step>
     fn parse_filter_or_step_expression(&mut self) -> Result<Expression, Error> {
         let mut expression = match self.expect_current_token()? {
             Token::FunctionCall(name) => {
@@ -284,14 +268,11 @@ where
                 Expression::Literal(literal.into())
             },
             Token::VariableReference(_) => {
-                // TODO: Gecko does *something* here. Is it observable?
-                // https://searchfox.org/firefox-main/rev/054e2b072785984455b3b59acad9444ba1eeffb4/dom/xslt/xpath/txExprParser.cpp#349
                 return Err(Error::CannotUseVariables);
             },
             _ => self.parse_step_expression()?,
         };
 
-        // Parse a potential list of predicates
         let predicate_list = self.parse_predicates()?;
         if !predicate_list.predicates.is_empty() {
             expression = Expression::Filter(FilterExpression {
@@ -303,7 +284,6 @@ where
         Ok(expression)
     }
 
-    /// <https://www.w3.org/TR/1999/REC-xpath-19991116/#section-Location-Steps>
     fn parse_step_expression(&mut self) -> Result<Expression, Error> {
         let axis;
         let mut node_test = None;
@@ -332,7 +312,6 @@ where
                 };
             },
             Token::AtSign => {
-                // This is a shorthand for the attribute axis
                 self.advance(1);
                 axis = Axis::Attribute;
             },
@@ -428,7 +407,6 @@ where
         Ok(NodeTest::Kind(kind_test))
     }
 
-    /// <https://www.w3.org/TR/1999/REC-xpath-19991116/#predicates>
     fn parse_predicates(&mut self) -> Result<PredicateListExpression, Error> {
         let mut predicates = vec![];
         while self.advance_if_current_token_equals(Token::OpeningBracket) {
@@ -484,7 +462,6 @@ where
         };
 
         let core_fn = match function_name {
-            // Node Set Functions
             "last" => CoreFunction::Last,
             "position" => CoreFunction::Position,
             "count" => CoreFunction::Count(Box::new(arguments.next()?)),
@@ -493,7 +470,6 @@ where
             "namespace-uri" => CoreFunction::NamespaceUri(arguments.maybe_next()?.map(Box::new)),
             "name" => CoreFunction::Name(arguments.maybe_next()?.map(Box::new)),
 
-            // String Functions
             "string" => CoreFunction::String(arguments.maybe_next()?.map(Box::new)),
             "concat" => {
                 let mut args = vec![];
@@ -531,25 +507,21 @@ where
                 Box::new(arguments.next()?),
             ),
 
-            // Number Functions
             "number" => CoreFunction::Number(arguments.maybe_next()?.map(Box::new)),
             "sum" => CoreFunction::Sum(Box::new(arguments.next()?)),
             "floor" => CoreFunction::Floor(Box::new(arguments.next()?)),
             "ceiling" => CoreFunction::Ceiling(Box::new(arguments.next()?)),
             "round" => CoreFunction::Round(Box::new(arguments.next()?)),
 
-            // Boolean Functions
             "boolean" => CoreFunction::Boolean(Box::new(arguments.next()?)),
             "not" => CoreFunction::Not(Box::new(arguments.next()?)),
             "true" => CoreFunction::True,
             "false" => CoreFunction::False,
             "lang" => CoreFunction::Lang(Box::new(arguments.next()?)),
 
-            // Unknown function
             _ => return Err(Error::UnknownFunction),
         };
 
-        // Ensure that there are no more arguments left
         if !arguments.done {
             return Err(Error::TooManyFunctionArguments);
         }
@@ -592,7 +564,6 @@ impl<'a> From<LiteralToken<'a>> for Literal {
     }
 }
 
-// Test functions to verify the parsers:
 #[cfg(test)]
 mod tests {
     use markup5ever::{LocalName, QualName, local_name, namespace_prefix, ns};

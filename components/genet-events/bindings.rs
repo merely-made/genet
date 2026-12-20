@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Authored listener identity. A host decides which logical module names are
-//! admitted and owns the callables, grants and commands behind these slots.
-
 use std::collections::HashMap;
 use std::fmt;
 
@@ -53,9 +44,6 @@ impl fmt::Display for BindingError {
 
 impl std::error::Error for BindingError {}
 
-/// One mount's registration map. Tokens remain stable across a retarget and
-/// are never issued again after unbind. A historical generation can be used
-/// to refuse lookup rather than opening a replacement definition.
 pub struct Bindings {
     mount: u64,
     next_token: u64,
@@ -81,8 +69,6 @@ impl Bindings {
             .filter(|slot| slot.generation == generation)
     }
 
-    /// Attach source tooling to a script slot already installed in the same
-    /// dispatch registry. JavaScript owns callable identity and weak aliases.
     pub fn record_script(&mut self, target: TargetKey, token: u64, event_type: &str, capture: bool) {
         self.slots.entry((Owner::SCRIPT, token)).or_insert_with(|| BindingSlot {
             target, owner: Owner::SCRIPT, token, event_type: event_type.into(), capture, generation: 1,
@@ -163,8 +149,6 @@ impl Bindings {
         })
     }
 
-    /// Advance one registration's callable generation without removing that
-    /// listener or changing its phase/order in the event registry.
     pub fn retarget(&mut self, key: BindingKey) -> Result<u64, BindingError> {
         if key.mount != self.mount {
             return Err(BindingError::UnknownBinding);
@@ -198,8 +182,6 @@ impl Bindings {
     }
 }
 
-/// The authored attribute and its unresolved logical entry. There is no file
-/// or runtime lookup here; a missing module is inspectable but inert.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BindingAttribute {
     pub action: Box<str>,

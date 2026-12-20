@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The scripted lane as an inker session engine: a page's DOM after
-//! its scripts ran, wrapped for the session registry.
-
 use std::any::Any;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -28,7 +19,6 @@ pub use authored_events::{AuthoredScriptedCallback, DeferredDomWork};
 type ScriptedOptionsFactory =
     dyn Fn(&str) -> Result<genet_scripted::ScriptedDocumentOptions, String> + Send + Sync;
 
-/// Map the host-neutral scroll-key vocabulary onto the owned scripted lane.
 #[cfg(feature = "scripted")]
 pub(crate) fn scripted_scroll_key(key: SessionScrollKey) -> genet_scripted::ScrollKey {
     match key {
@@ -41,12 +31,6 @@ pub(crate) fn scripted_scroll_key(key: SessionScrollKey) -> genet_scripted::Scro
     }
 }
 
-/// Session engine for the scripted lane, generic over the JS engine `E` (the
-/// per-engine monomorphization genet-scripted already uses: the host
-/// registers `ScriptedSessionEngine::<BoaEngine, _>` under `genet.scripted`
-/// and, on 64-bit targets where the host links genet-vano,
-/// `ScriptedSessionEngine::<NovaEngine, _>` under `genet.scripted.nova`).
-/// Holds the shell's fetcher for external `<script src>` resolution.
 #[cfg(feature = "scripted")]
 pub struct ScriptedSessionEngine<E, Fetch> {
     engine_id: String,
@@ -78,9 +62,6 @@ impl<E, Fetch> ScriptedSessionEngine<E, Fetch> {
         }
     }
 
-    /// Build fresh document-local capabilities before every navigation's first
-    /// authored script. Transport and child-realm routing stay with the
-    /// document's retained resource bridge.
     pub fn with_options_factory(
         mut self,
         factory: impl Fn(&str) -> Result<genet_scripted::ScriptedDocumentOptions, String>
@@ -164,9 +145,6 @@ where
     }
 }
 
-/// The scripted document as a session. Public so a host with richer
-/// construction seams (per-spawn fetchers, cookie jars) builds the document
-/// itself and wraps it; the engine above is the simple-seam path.
 #[cfg(feature = "scripted")]
 pub struct ScriptedDocumentSession<E: script_engine_api::ScriptEngine> {
     doc: genet_scripted::LiveryScriptedDocument<E>,
@@ -175,19 +153,11 @@ pub struct ScriptedDocumentSession<E: script_engine_api::ScriptEngine> {
     source_mount: Option<super::source_mount::SourceMount>,
     pressed_target: Option<genet_scripted_dom::NodeId>,
     pointer_active: bool,
-    /// Whether the Text item paired with the last keydown may insert text.
     pending_key_text: Option<bool>,
-    /// Cumulative `(reflectors_unpinned, nodes_collected)` from normal frame
-    /// pumps. Reading this never triggers another collection.
     collection_stats: (usize, usize),
     external_textures: Vec<document_session_api::SessionExternalTextureDraw>,
-    /// Monotonic revision for the published accessibility projection, and the
-    /// last projection published under it. Same discipline as the Livery
-    /// session: the revision advances only when the content actually changed,
-    /// so a host may compare revisions to decide whether to republish.
     a11y_revision: std::cell::Cell<u64>,
     a11y_cache: std::cell::RefCell<Option<document_session_api::DocumentA11yProjection>>,
-    /// Identity belongs to the native notice, independently of arena node IDs.
     validation_alert_id: std::cell::Cell<Option<(u64, document_session_api::DocumentA11yNodeId)>>,
 }
 
@@ -197,23 +167,10 @@ impl<E: script_engine_api::ScriptEngine + 'static> ScriptedDocumentSession<E> {
         Self::new_at(doc, "about:blank")
     }
 
-    /// The latest frame's layout or paint translation failure, if any.
     pub fn last_error(&self) -> Option<&str> {
         self.doc.last_error()
     }
 
-    /// The neutral accessibility projection of the **top** browsing context's
-    /// document, built off the retained layout of the last rendered frame.
-    ///
-    /// `Click` is advertised only for a node whose retained fragment actually
-    /// intersects the presented viewport, which is the same on-screen rule the
-    /// static Livery session reaches through `accessible_pointer_target`. A
-    /// receipt that states its window in physical pixels on a scaled display
-    /// therefore sees exactly the links a person could click.
-    ///
-    /// A composited child frame keeps its own arena and its own retained
-    /// layout; this projection covers the top document alone, so a node that
-    /// has been adopted away into a child is absent here rather than reparented.
     fn unrevisioned_accessibility_projection(
         &self,
     ) -> Option<document_session_api::DocumentA11yProjection> {
@@ -370,8 +327,6 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
         } else if pressed_target.is_some() && self.doc.click_target_at(x, y) == pressed_target {
             self.click_at(x, y)
         } else {
-            // The press was captured; releasing outside consumes it without
-            // activating a different target or leaking the gesture to a host.
             SessionClick::Handled
         }
     }
@@ -511,8 +466,6 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
         self.collection_stats
     }
     fn pending_work(&mut self) -> SessionPendingWork {
-        // The session's deadline field is also the wake for a queued rAF;
-        // `next_wake_delay` returns zero for the next visible rendering turn.
         let wake = self
             .doc
             .next_wake_delay()
@@ -544,10 +497,6 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
         Some(self.doc.with_dom(content_report))
     }
 
-    /// The scripted lane publishes a projection of the top document. Action
-    /// dispatch and click-target revalidation stay unimplemented here: they
-    /// need a live pointer target for a scripted document, which is the
-    /// Livery-session seam (`accessible_pointer_target`) and not this lane's.
     fn accessibility_projection(&self) -> Option<document_session_api::DocumentA11yProjection> {
         self.current_accessibility_projection()
     }
@@ -604,9 +553,6 @@ impl<E: script_engine_api::ScriptEngine + 'static> DocumentSession<Scene>
 
 #[cfg(feature = "scripted")]
 impl<E: script_engine_api::ScriptEngine> ScriptedDocumentSession<E> {
-    /// The concrete document, for observation downcasts (phase 3 rescope:
-    /// extract / dom_snapshot / dispatch_event stay concrete until the
-    /// observation contract lands).
     pub fn document_mut(&mut self) -> &mut genet_scripted::LiveryScriptedDocument<E> {
         &mut self.doc
     }
@@ -701,7 +647,6 @@ mod animation_frame_pending_tests {
 mod webassembly_tests {
     use super::*;
 
-    // (module (func (export "add") (param i32 i32) (result i32) local.get 0 local.get 1 i32.add))
     const ADD_MODULE: &str = "[0,97,115,109,1,0,0,0,1,7,1,96,2,127,127,1,127,3,2,1,0,\
                               7,7,1,3,97,100,100,0,0,10,9,1,7,0,32,0,32,1,106,11]";
 
@@ -735,7 +680,6 @@ mod webassembly_tests {
         page_script_calls_wasm::<script_engine_nova::NovaEngine>();
     }
 
-    /// Runs `body` (script that ends by calling `done(string)`) and returns what it reported.
     fn streaming_result<E: script_engine_api::ScriptEngine + 'static>(body: &str) -> String {
         let doc = genet_scripted::LiveryScriptedDocument::<E>::parse(&format!(
             "<body><script>\

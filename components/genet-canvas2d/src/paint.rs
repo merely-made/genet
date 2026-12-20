@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `CanvasGradient` and `CanvasPattern`.
-
 use crate::color::Rgba;
 use kurbo::{Affine, Point};
 use netrender::vello_backends::surface::SurfacePixmap;
@@ -27,19 +22,15 @@ pub enum GradientKind {
     },
 }
 
-/// `addColorStop` threw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopError {
-    /// The offset is outside 0..=1: `IndexSizeError`.
     IndexSize,
-    /// The colour did not parse: `SyntaxError`.
     Syntax,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CanvasGradient {
     pub kind: GradientKind,
-    /// Sorted by offset; equal offsets keep insertion order.
     stops: Vec<(f64, Rgba)>,
 }
 
@@ -51,10 +42,6 @@ impl CanvasGradient {
         }
     }
 
-    /// `addColorStop`.
-    ///
-    /// # Errors
-    /// `IndexSize` for an offset outside 0..=1, `Syntax` for a bad colour.
     pub fn add_color_stop(&mut self, offset: f64, color: &str) -> Result<(), StopError> {
         if !(0.0..=1.0).contains(&offset) {
             return Err(StopError::IndexSize);
@@ -65,7 +52,6 @@ impl CanvasGradient {
         Ok(())
     }
 
-    /// Add a parsed stop; offsets outside 0..=1 are ignored.
     pub fn push_stop(&mut self, offset: f64, color: Rgba) {
         if (0.0..=1.0).contains(&offset) {
             let at = self.stops.partition_point(|(o, _)| *o <= offset);
@@ -77,8 +63,6 @@ impl CanvasGradient {
         &self.stops
     }
 
-    /// The paint, or `None` when the gradient paints nothing (transparent
-    /// black): no stops, or degenerate geometry.
     pub fn to_peniko(&self) -> Option<peniko::Gradient> {
         if self.stops.is_empty() {
             return None;
@@ -119,7 +103,6 @@ pub enum Repetition {
 }
 
 impl Repetition {
-    /// The `createPattern` repetition argument; the empty string repeats.
     pub fn parse(text: &str) -> Option<Self> {
         match text {
             "" | "repeat" => Some(Self::Repeat),
@@ -142,10 +125,8 @@ impl Repetition {
 
 #[derive(Debug, Clone)]
 pub struct CanvasPattern {
-    /// A snapshot of the source image, premultiplied.
     pub image: Arc<SurfacePixmap>,
     pub repetition: Repetition,
-    /// `setTransform` on the pattern, applied before the context's matrix.
     pub transform: Affine,
 }
 

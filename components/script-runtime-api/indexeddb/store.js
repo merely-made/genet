@@ -1,6 +1,3 @@
-// IDBObjectStore and IDBIndex (https://w3c.github.io/IndexedDB/#object-store-interface,
-// #index-interface). Both are sources: the read operations they share take a
-// source state {kind, handle, txn, store, meta}.
 (function() {
   'use strict';
   var idb = globalThis.__idbPrivate;
@@ -10,10 +7,6 @@
   var WeakMapCtor = WeakMap, weakGet = WeakMap.prototype.get, weakSet = WeakMap.prototype.set;
   var SymbolIterator = typeof Symbol === 'function' ? Symbol.iterator : undefined;
 
-  // A borrowed method may survive the iframe that created it. Route
-  // through the receiver's private implementation, never the page-visible
-  // prototype. Only the dispatch table is agent-shared: the owner's
-  // transactions, requests, task queue and storage authority stay local.
   var Core = globalThis.__streamsFetch.core;
   var owners = Core.sharedMap('idb.sourceOwners');
   var storeOps = { kind: 'store', methods: create(null) };
@@ -46,7 +39,6 @@
   var storeProto = idb.defineInterface('IDBObjectStore', IDBObjectStore, null);
   function IDBIndex() { idb.illegal(); }
   var indexProto = idb.defineInterface('IDBIndex', IDBIndex, null);
-  // Neither is an EventTarget.
   Object.setPrototypeOf(storeProto, Object.prototype);
   Object.setPrototypeOf(indexProto, Object.prototype);
   Object.setPrototypeOf(IDBObjectStore, Function.prototype);
@@ -62,7 +54,6 @@
     return s;
   }
 
-  // [SameObject] per transaction: one handle per store.
   idb.storeFor = function(txn, meta) {
     var t = idb.txnOf(txn), key = '$' + meta.id;
     if (t.stores[key]) return t.stores[key];
@@ -82,7 +73,6 @@
     return handle;
   }
 
-  // "Convert a value to a key path": a DOMString or a sequence of them.
   idb.toKeyPath = function(value) {
     if (isObject(value) && SymbolIterator && typeof value[SymbolIterator] === 'function') return idb.toNames(value);
     return NativeString(value);
@@ -98,7 +88,6 @@
   }
 
   function sourceDeleted(s) { return s.meta.deleted || (s.kind === 'index' && s.store.meta.deleted); }
-  // The checks every request method opens with.
   function usable(s, write) {
     var t = idb.txnOf(s.txn);
     if (sourceDeleted(s)) throw dom('InvalidStateError', 'The object store or index has been deleted.');
@@ -132,7 +121,6 @@
   function key(encoded) { return encoded === null ? undefined : idb.fromKey(encoded); }
   idb.valueOf = value;
 
-  // StructuredSerializeForStorage, with the transaction inactive meanwhile.
   function clone(t, input) {
     t.state = 'inactive';
     try { return idb.serialize(input); } finally { if (!t.finished && t.state === 'inactive') t.state = 'active'; }
@@ -170,7 +158,6 @@
     return request(s, command(s, t, 'clear'));
   });
 
-  // ---- shared reads ----
   function getOne(s, query, op, convert, what) {
     var t = usable(s, false), c = command(s, t, op);
     c.range = wireRange(idb.toRange(query, true));
@@ -186,12 +173,9 @@
   function potentiallyRange(input) {
     return idb.isRange(input) || idb.keyLikeType(input);
   }
-  // getAll / getAllKeys / getAllRecords: a query and count, or an options
-  // dictionary {count, direction, query}.
   function getMany(s, args, kind, what, optionsOnly) {
     var input = args[0], count = 0, direction = 'next', query = input;
     if (!optionsOnly && args.length > 1 && args[1] !== undefined) count = idb.enforceRange(args[1], 4294967295, 'count');
-    // undefined and null are an absent query, so a count argument still counts.
     if (optionsOnly || (input !== undefined && input !== null && !potentiallyRange(input))) {
       if (input !== undefined && input !== null && !isObject(input)) {
         throw new NativeTypeError(what + ': The provided value is not of type IDBGetAllOptions.');
@@ -246,7 +230,6 @@
   readers(storeProto, storeOf, 'IDBObjectStore');
   readers(indexProto, indexOf, 'IDBIndex');
 
-  // ---- IDBObjectStore attributes and schema ----
   function renameCheck(s, what) {
     var t = idb.txnOf(s.txn);
     if (sourceDeleted(s)) throw dom('InvalidStateError', 'The object store or index has been deleted.');
@@ -299,8 +282,6 @@
     var meta = { id: made.id, name: name, keyPath: keyPath, unique: unique, multi: multi, deleted: false };
     s.meta.indexes[s.meta.indexes.length] = meta;
     if (made.failed) {
-      // The upgrade must not commit: it aborts in a task, or sooner if it
-      // would otherwise commit first.
       var txn = s.txn, error = dom('ConstraintError', 'The index cannot be unique over the existing records.');
       t.doomed = error;
       idb.queueTask(function() { idb.abortTransaction(txn, error); });
@@ -322,7 +303,6 @@
     meta.deleted = true;
   });
 
-  // ---- IDBIndex attributes ----
   nameAttribute(indexProto,
     function() { return indexOf(this, 'name').meta.name; },
     function(name) {

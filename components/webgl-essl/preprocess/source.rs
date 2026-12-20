@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::sync::Arc;
 
 use crate::{Error, ErrorKind, Span, lex, token::Token};
@@ -68,9 +65,6 @@ impl Input {
             }
         }
         byte_offsets.push(raw.len());
-        // Comments are replaced by whitespace after splicing. A multiline
-        // block comment does not terminate a directive, but its physical
-        // lines remain counted by the independent location table.
         let mut i = 0;
         while i + 1 < text.len() {
             let end = match &text[i..i + 2] {
@@ -111,8 +105,6 @@ impl Input {
 
     pub(super) fn origin(&self, start: usize, end: usize, lines: LineControl) -> Origin {
         let byte_start = self.byte_offsets[start];
-        // Trailing splices are not part of a token; when a token itself
-        // crosses one, its physical span still encompasses the source.
         let byte_end = if end == start {
             byte_start
         } else {
@@ -240,8 +232,6 @@ pub(super) fn compiler_tokens(
     let mut entries = Vec::with_capacity(expanded.len());
     for lexeme in expanded {
         let mut token = as_token(&lexeme, version)?;
-        // Never key generated syntax by its provenance. Repeated arguments
-        // and adjacent expansions get separate, ordered compiler spans.
         let start = cursor.max(lexeme.origin.span.start);
         let end = start + lexeme.text.len();
         token.span = Span::new(start, end);

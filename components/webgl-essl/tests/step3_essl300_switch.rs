@@ -1,12 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 3 third chunk: ESSL 3.00 `switch` / `case` / `default`. The
-//! parser today is permissive: case values can be any expression (the
-//! spec wants integer constants; that constraint moves to the
-//! validator in a follow-up).
-
 use webgl_essl::ast::*;
 use webgl_essl::parse_source;
 
@@ -24,8 +15,6 @@ fn main_body(src: &str) -> Block {
         })
         .expect("main")
 }
-
-// ---------- basic shapes ---------------------------------------------
 
 #[test]
 fn switch_with_two_cases_and_default_parses() {
@@ -56,7 +45,6 @@ void main() {
         })
         .expect("a switch stmt in main");
     let (_disc, switch_body) = switch_stmt;
-    // Three labels (two case, one default) interleaved with statements.
     let mut case_count = 0;
     let mut default_count = 0;
     for s in &switch_body.stmts {
@@ -175,10 +163,6 @@ void main() {
 
 #[test]
 fn case_label_followed_by_block_lets_the_block_stand_alone() {
-    // ESSL 3.00 allows `case 0: { ... }` where the block is a
-    // separate Stmt::Block following the label. The parser's
-    // statement loop handles this because Stmt::Block is just another
-    // stmt kind.
     let src = r#"
 void main() {
     int x = 0;
@@ -195,7 +179,6 @@ void main() {
         Stmt::Switch { body, .. } => body,
         _ => panic!("expected switch"),
     };
-    // case label, block (with assign + break), no default.
     assert_eq!(switch_body.stmts.len(), 2);
     assert!(matches!(switch_body.stmts[0], Stmt::Case { .. }));
     assert!(matches!(switch_body.stmts[1], Stmt::Block(_)));
@@ -225,7 +208,6 @@ void main() {
         Stmt::Switch { body, .. } => body,
         _ => panic!("expected outer switch"),
     };
-    // Look for a nested Switch inside the outer body.
     let nested_count = outer_switch
         .stmts
         .iter()
@@ -236,8 +218,6 @@ void main() {
 
 #[test]
 fn switch_outside_function_body_at_toplevel_is_not_accepted() {
-    // switch is only valid as a statement inside a function body.
-    // At translation-unit scope, it should fail to parse.
     let src = r#"
 switch (0) {
     case 0:

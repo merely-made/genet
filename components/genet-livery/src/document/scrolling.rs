@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Scroll geometry: the document scrollport and per-element nested
-//! scrollers, their extents, clamping, and the scroll-into-view routes.
-
 use super::*;
 
 impl<D> LiveryDocument<D>
@@ -14,13 +5,10 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    /// Return the current viewport scroll offset.
     pub fn scroll(&self) -> (f32, f32) {
         self.scroll
     }
 
-    /// Scroll the document viewport by device pixels. Wheel deltas that need
-    /// position-aware nested routing go through [`Self::scroll_at`].
     pub fn scroll_by(&mut self, dx: f32, dy: f32) -> bool {
         let before = self.scroll;
         self.scroll.0 += dx;
@@ -35,9 +23,6 @@ where
 
     pub fn scroll_at(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
         let Some(layout) = self.layout.as_ref() else {
-            // Focus, CSSOM, and DOM mutations can invalidate the position-aware
-            // layout between input and the next frame. Viewport scrolling still
-            // has retained extents and must not become a one-frame no-op.
             return self.scroll_by(dx, dy);
         };
         let active = self.sticky_layout(layout);
@@ -60,16 +45,6 @@ where
         self.scroll_by(dx, dy)
     }
 
-    /// Reveal one retained node within every currently active nested
-    /// scrollport that contains it.
-    ///
-    /// This is the document-local half of the narrow accessibility
-    /// `ScrollIntoView` route. It intentionally works only with scrollports
-    /// that already have a nonzero retained offset: the accessibility
-    /// projection advertises the action under that same condition, so no
-    /// style-plane or host-wide scrolling contract is needed. The operation
-    /// uses nearest-edge placement and leaves root viewport scrolling to its
-    /// existing host path.
     pub fn scroll_accessible_node_into_view(&mut self, node: D::NodeId) -> bool {
         let Some(layout) = self.layout.as_ref() else {
             return false;
@@ -78,9 +53,6 @@ where
             return false;
         }
 
-        // Visit the innermost scrollport first. Its new offset changes the
-        // target's position seen by every outer scrollport, which makes the
-        // following outer adjustments use the final retained geometry.
         let mut active_scrollports = Vec::new();
         let mut parent = self.dom.parent(node);
         while let Some(ancestor) = parent {
@@ -142,15 +114,6 @@ where
         last_changed.is_some()
     }
 
-    /// Return a retained CSS-space point that can activate one accessible
-    /// element through ordinary pointer input.
-    ///
-    /// The point is the visible intersection of the element, every clipping
-    /// ancestor, and the viewport. It is accepted only when Livery's current
-    /// scroll-aware hit test resolves inside `node`, so a host cannot turn a
-    /// stale accessibility bound into a pointer action after nested scrolling.
-    /// The result intentionally stays in CSS space; the host applies its
-    /// presentation-scale and content-hole transform at the session boundary.
     pub fn accessible_pointer_target(&self, node: D::NodeId) -> Option<(f32, f32)> {
         let layout = self.layout.as_ref()?;
         let active = self.sticky_layout(layout);
@@ -219,8 +182,6 @@ where
             .map_or(fallback, |layout| layout.content_height.ceil() as u32)
     }
 
-    /// Retained per-element scroll offsets for hosts that draw their own
-    /// scrollbar or accessibility overlay.
     pub fn element_scroll(&self) -> &HashMap<D::NodeId, (f32, f32)> {
         &self.nested_scroll
     }
@@ -451,9 +412,6 @@ fn intersect_viewport_rect(left: [f32; 4], right: [f32; 4]) -> Option<[f32; 4]> 
         .then_some(intersection)
 }
 
-/// Move a retained scroll offset only as far as needed to show one axis of a
-/// target. Oversized targets anchor their leading edge, matching the least
-/// surprising result when neither edge can fit simultaneously.
 fn reveal_scroll_offset(
     current: f32,
     target_start: f32,

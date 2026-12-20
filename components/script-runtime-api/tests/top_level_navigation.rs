@@ -1,27 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The **top-level** browsing context navigates the way a child does.
-//!
-//! The child receipt lives next door in `navigation.rs` and can watch from the
-//! parent. Nothing watches a top-level navigation from inside the agent - every
-//! realm the document can reach is replaced - so both observers here are
-//! outside it:
-//!
-//! - The `WindowProxy` is held in the agent's **bootstrap realm**, which is not
-//!   a browsing context and survives every navigation. Comparing the proxy
-//!   taken before the first navigation against `window` after the third asks
-//!   the child test's identity question from the one realm that outlives the
-//!   answer.
-//! - The event log is a `FetchHandler`, because the fetch route is one of the
-//!   seams a navigation carries from the outgoing document to the incoming one.
-//!   Each document's `load` / `pagehide` / `unload` handlers call `fetch`, and
-//!   the handler records the order on the Rust side, where no navigation can
-//!   clear it.
-
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -30,7 +6,6 @@ use script_runtime_api::{
     FetchHandler, FetchOutcome, FetchRequest, NoScriptLoader, Runtime, ScriptResourceLoader,
 };
 
-/// Records every `fetch` a document makes, across documents.
 #[derive(Clone, Default)]
 struct Journal(Rc<RefCell<Vec<String>>>);
 
@@ -52,8 +27,6 @@ impl FetchHandler for Journal {
     }
 }
 
-/// Four pages differing only in their name, each announcing its own `load`,
-/// `pagehide` and `unload` through the fetch route.
 struct Pages;
 
 impl Pages {
@@ -92,8 +65,6 @@ struct HistoryPages(Rc<Cell<HistoryReply>>);
 
 impl ScriptResourceLoader for HistoryPages {
     fn load(&self, url: &str) -> Option<String> {
-        // The history fixture keeps a fragment on A's entry. Fragments do not
-        // select a different document resource when traversal reloads A.
         Pages.load(url.split('#').next().unwrap_or(url))
     }
 
@@ -155,7 +126,6 @@ fn runtime<E: ScriptEngine>(journal: &Journal) -> Runtime<E> {
     runtime
 }
 
-/// Park the top context's `WindowProxy` in the bootstrap realm under `name`.
 fn park<E: ScriptEngine>(runtime: &mut Runtime<E>, name: &str) {
     let top = runtime.top_realm();
     let window = runtime
@@ -167,7 +137,6 @@ fn park<E: ScriptEngine>(runtime: &mut Runtime<E>, name: &str) {
         .expect("park in the bootstrap realm");
 }
 
-/// Ask the bootstrap realm a yes/no question about what it is holding.
 fn bootstrap_says<E: ScriptEngine>(runtime: &mut Runtime<E>, expression: &str) -> bool {
     let value = runtime
         .engine_mut()
@@ -181,25 +150,15 @@ fn read<E: ScriptEngine>(runtime: &mut Runtime<E>, expression: &str) -> String {
     runtime.value_to_string(&value).expect("stringify")
 }
 
-/// Three top-level navigations: the four assertions the child receipt makes,
-/// asked of the context that used to be the agent's bootstrap realm.
 fn the_top_level_navigates_three_times<E: ScriptEngine>() {
     let journal = Journal::default();
     let mut runtime = runtime::<E>(&journal);
 
-    // What a freshly loaded copy of one of these pages occupies. Every page has
-    // the same shape, so this is what the arena must hold again at the end; a
-    // top-level navigation that leaked its outgoing document would leave more.
     let baseline_nodes = runtime.host().borrow().dom.live_node_count();
     assert_eq!(read(&mut runtime, "window.__page"), "one");
     assert_eq!(journal.read(), "one:load", "the first load fired once");
     journal.clear();
 
-    // The bootstrap realm is not the document's origin - it has no document at
-    // all - so what it may ask of the parked proxy is exactly what any
-    // cross-origin holder may ask: identity, and the short cross-origin
-    // property list. That is the right question here anyway; the document's
-    // contents are read from inside the document's own realm below.
     park(&mut runtime, "held");
     assert!(
         bootstrap_says(&mut runtime, "held.closed === false"),
@@ -225,8 +184,6 @@ fn the_top_level_navigates_three_times<E: ScriptEngine>() {
             .expect("navigate");
         runtime.run_event_loop(100).expect("navigation tasks");
 
-        // 1. One identity across every navigation, reading the new document -
-        //    asked from the realm that has held it since before the first.
         park(&mut runtime, "current");
         assert!(
             bootstrap_says(&mut runtime, "held === current"),
@@ -236,7 +193,6 @@ fn the_top_level_navigates_three_times<E: ScriptEngine>() {
             bootstrap_says(&mut runtime, "held.closed === false"),
             "pass {pass}: the parked proxy stopped answering"
         );
-        // And the new realm agrees it is that same object.
         assert_eq!(read(&mut runtime, "window === globalThis"), "true");
         assert_eq!(read(&mut runtime, "window.__page"), *page);
         assert_eq!(
@@ -248,8 +204,6 @@ fn the_top_level_navigates_three_times<E: ScriptEngine>() {
             format!("https://top.test/{page}.html")
         );
 
-        // 2. The realm behind it is a new one, the outgoing realm is gone, and
-        //    no realm id is reused.
         let incoming = runtime.top_realm();
         assert_ne!(
             incoming, outgoing,
@@ -266,8 +220,6 @@ fn the_top_level_navigates_three_times<E: ScriptEngine>() {
         seen.push(incoming);
     }
 
-    // 3. Unload order, once per navigation, pagehide before unload, and exactly
-    //    one `load` per document.
     assert_eq!(
         journal.read(),
         "one:pagehide,one:unload,two:load,\
@@ -276,8 +228,6 @@ fn the_top_level_navigates_three_times<E: ScriptEngine>() {
         "unload sequence and load count"
     );
 
-    // 4. The arena is back where one document leaves it: three were built and
-    //    three were discarded, and nothing of the first three survives.
     runtime.run_event_loop(100).expect("settle");
     runtime.collect_garbage();
     let live = runtime.host().borrow().dom.live_node_count();
@@ -287,8 +237,6 @@ fn the_top_level_navigates_three_times<E: ScriptEngine>() {
     );
 }
 
-/// The host has the last word, and a refusal changes nothing: no unload, no new
-/// realm, no history entry. A child is never asked.
 fn the_policy_hook_can_refuse<E: ScriptEngine>() {
     let journal = Journal::default();
     let mut runtime = runtime::<E>(&journal);
@@ -304,7 +252,6 @@ fn the_policy_hook_can_refuse<E: ScriptEngine>() {
     assert_eq!(read(&mut runtime, "window.__page"), "one");
     assert_eq!(journal.read(), "", "a refusal unloaded the document");
 
-    // And the same hook lets the next one through.
     runtime
         .eval("location.href = 'https://top.test/three.html';")
         .expect("allowed navigation");
@@ -314,8 +261,6 @@ fn the_policy_hook_can_refuse<E: ScriptEngine>() {
     assert_eq!(journal.read(), "one:pagehide,one:unload,three:load");
 }
 
-/// A top-level fragment navigation keeps the document - same realm, same
-/// `Window`, one `hashchange` - exactly as a child's does.
 fn a_top_level_fragment_keeps_the_document<E: ScriptEngine>() {
     let journal = Journal::default();
     let mut runtime = runtime::<E>(&journal);
@@ -345,8 +290,6 @@ fn a_top_level_fragment_keeps_the_document<E: ScriptEngine>() {
     assert_eq!(journal.read(), "", "a fragment navigation unloaded nothing");
 }
 
-/// Session history at the top level: a navigation joins it, `replace` takes the
-/// current entry's place, and `back` lands on the entry before.
 fn top_level_history_joins_and_traverses<E: ScriptEngine>() {
     let journal = Journal::default();
     let mut runtime = runtime::<E>(&journal);
@@ -361,7 +304,6 @@ fn top_level_history_joins_and_traverses<E: ScriptEngine>() {
     runtime.run_event_loop(100).expect("tasks");
     assert_eq!(read(&mut runtime, "window.__page"), "three");
 
-    // one -> two, replaced by three: two entries, so `back` lands on one.
     runtime.eval("history.back();").expect("back");
     runtime.run_event_loop(100).expect("tasks");
     assert_eq!(
@@ -510,11 +452,6 @@ fn redirected_history_target_keeps_state_and_final_url<E: ScriptEngine>() {
     assert_eq!(read(&mut runtime, "history.state.page"), "A");
 }
 
-/// A top document whose host was never given a base URL still has a document
-/// URL - `about:blank`, which is what `location.href` reports - and a
-/// fragment-only navigation resolves against it. The WPT corpus runs in disk
-/// mode with exactly this shape, and `location.assign('#x')` there is a
-/// same-document navigation, not a navigation to the opaque string `#x`.
 fn a_base_less_top_document_still_resolves_a_fragment<E: ScriptEngine>() {
     let mut runtime = Runtime::<E>::new().expect("runtime");
     runtime.parse_document_interleaved("<body><p>bare</p></body>", &NoScriptLoader);
@@ -543,10 +480,6 @@ fn a_base_less_top_document_still_resolves_a_fragment<E: ScriptEngine>() {
     );
 }
 
-/// A `Location` whose browsing context has been removed navigates nothing -
-/// and, in particular, does not navigate the *top* level. The top-level route
-/// is reached by having no `FrameRecord`, and a discarded frame's realm has
-/// none either; only the top realm itself may take it.
 fn a_context_less_location_navigates_nothing<E: ScriptEngine>() {
     let journal = Journal::default();
     let mut runtime = runtime::<E>(&journal);
@@ -583,13 +516,6 @@ fn a_context_less_location_navigates_nothing<E: ScriptEngine>() {
     }
 }
 
-/// A top-level navigation to a URL that does not parse is abandoned: HTML
-/// stops at "parse a URL", and there is no container to rebuild a top-level
-/// document from anyway. The document, its realm and its history stay.
-///
-/// The shape that matters is the base-less one - the whole WPT disk corpus -
-/// where the document URL is `about:blank`, which cannot be a base, so every
-/// relative input survives resolution unparsed.
 fn an_unparseable_top_level_url_is_abandoned<E: ScriptEngine>() {
     let journal = Journal::default();
     let mut runtime = Runtime::<E>::new().expect("runtime");
@@ -612,8 +538,6 @@ fn an_unparseable_top_level_url_is_abandoned<E: ScriptEngine>() {
         assert_eq!(journal.read(), "", "{input} unloaded the document");
     }
 
-    // The positive control: an absolute URL still navigates from the same
-    // base-less document.
     runtime
         .eval("location.assign('https://top.test/two.html');")
         .expect("parseable");

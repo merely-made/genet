@@ -1,17 +1,6 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Pure type rules consumed by the typecheck visitor: binary-op
-//! result types, unary-op result types, constructor signatures, and
-//! swizzle field rules. Each function is `Option<TypeKind>` returning
-//! so the visitor can route a `None` result into a diagnostic.
-
 use crate::ast::{BinOp, TypeKind, UnaryOp};
 use crate::constructors::{ConstructorShape, matrix_product, numeric_constructor};
 
-/// Result type for a binary operator on already-typed operands.
-/// Returns None when the operand pair does not match any ESSL rule.
 pub(super) fn binary_result(op: BinOp, lhs: TypeKind, rhs: TypeKind) -> Option<TypeKind> {
     use BinOp::*;
     use TypeKind::*;
@@ -26,8 +15,6 @@ pub(super) fn binary_result(op: BinOp, lhs: TypeKind, rhs: TypeKind) -> Option<T
             }
         },
         Eq | Ne => {
-            // Any same-type comparison; result is bool. Void is the
-            // only type that can never participate.
             if lhs == rhs && !matches!(lhs, Void) {
                 Some(Bool)
             } else {
@@ -41,7 +28,6 @@ pub(super) fn binary_result(op: BinOp, lhs: TypeKind, rhs: TypeKind) -> Option<T
                 None
             }
         },
-        // Shifts preserve the left type and do not require equal signedness.
         Shl | Shr => {
             let (_, left_width) = integer_shape(lhs)?;
             let (_, right_width) = integer_shape(rhs)?;
@@ -96,8 +82,6 @@ fn common_integer_kind(lhs: TypeKind, rhs: TypeKind) -> Option<TypeKind> {
     }
 }
 
-/// Result type for a prefix or postfix unary operator. Returns None
-/// when the operator does not accept the operand type.
 pub(super) fn unary_result(op: UnaryOp, operand: TypeKind) -> Option<TypeKind> {
     use TypeKind::*;
     use UnaryOp::*;
@@ -112,13 +96,10 @@ pub(super) fn unary_result(op: UnaryOp, operand: TypeKind) -> Option<TypeKind> {
                 None
             }
         },
-        // ESSL 3.00 only. Operand must be integer family.
         BitNot => integer_shape(operand).map(|_| operand),
     }
 }
 
-/// Result type for `vec_n(args)` / `mat_n(args)` / `float(arg)` etc.
-/// Check scalar conversion and vector/matrix arguments under ESSL §5.4.
 pub(super) fn constructor_result(name: &str, args: &[TypeKind], version: u32) -> Option<TypeKind> {
     let (kind, shape) = numeric_constructor(name, version)?;
     shape.accepts(args).then_some(kind)
@@ -133,9 +114,6 @@ fn vec_size(ty: TypeKind) -> Option<u32> {
     }
 }
 
-/// Swizzle result: `<vec>.field` where field is 1-4 chars from one of
-/// the three swizzle sets (xyzw / rgba / stpq), each indexing within
-/// the base vector's size.
 pub(super) fn swizzle_result(base: TypeKind, field: &str) -> Option<TypeKind> {
     let base_size = vec_size(base)?;
     let chars: Vec<char> = field.chars().collect();

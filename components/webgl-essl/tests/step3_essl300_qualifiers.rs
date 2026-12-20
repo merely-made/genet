@@ -1,21 +1,9 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 3 second chunk: `#version 300 es` directive parsing and
-//! ESSL 3.00 `in` / `out` / `centroid` / `flat` / `smooth` storage
-//! qualifiers. The validator does not yet gate features by version,
-//! so these tests only assert parser behavior + the directive number
-//! making it onto the TranslationUnit.
-
 use webgl_essl::ast::*;
 use webgl_essl::parse_source;
 
 fn parse_or_panic(src: &str) -> TranslationUnit {
     parse_source(src).unwrap_or_else(|e| panic!("parse: {}", e.display(src)))
 }
-
-// ---------- #version directive ----------------------------------------
 
 #[test]
 fn version_directive_300_es_is_captured() {
@@ -60,9 +48,6 @@ fn blank_lines_before_version_directive_still_captured() {
 
 #[test]
 fn directive_after_code_is_rejected_by_lexer() {
-    // ESSL allows `#version` only as the very first non-blank line.
-    // A stray `#version` after code is not extracted upstream and
-    // reaches the lexer, which has no rule for `#` and errors.
     let src = "void helper() {}\n#version 300 es\nvoid main() {}\n";
     let result = parse_source(src);
     assert!(
@@ -73,17 +58,12 @@ fn directive_after_code_is_rejected_by_lexer() {
 
 #[test]
 fn version_directive_does_not_corrupt_line_numbers() {
-    // The directive line is blanked out, so the diagnostic at line 4
-    // should still report line 4, not line 3.
     let src = "#version 300 es\n\n\nvoid f() { float x = unknown_var; }\n";
     let r = webgl_essl::check::check(&parse_or_panic(src));
     assert_eq!(r.diagnostics.len(), 1);
     let rendered = format!("{}", r.diagnostics[0].display(src));
-    // Line 4 reporting (1-based).
     assert!(rendered.starts_with("4:"), "got: {rendered}");
 }
-
-// ---------- in / out qualifiers ---------------------------------------
 
 #[test]
 fn in_qualifier_parses_as_storage_in() {
@@ -128,12 +108,6 @@ void main() {
     gl_FragColor = vec4(0.0);
 }
 "#;
-    // The current parser accepts a single storage qualifier per global
-    // declaration; `flat in` is two qualifiers in source order, so
-    // today's parser sees `flat` as the storage. The `in` after is a
-    // type-position keyword which the parser would have to consume next.
-    // For first-cut completeness, just assert that the `flat` parses
-    // without a top-level error.
     let _ = parse_source(src);
 }
 
@@ -169,8 +143,6 @@ void main() {
     assert_eq!(global.storage, StorageQualifier::Smooth);
 }
 
-// ---------- ESSL 1.00 qualifiers still parse as before ----------------
-
 #[test]
 fn attribute_still_parses_for_1_00() {
     let src = r#"
@@ -202,8 +174,6 @@ void main() {
     };
     assert_eq!(global.storage, StorageQualifier::Varying);
 }
-
-// ---------- 3.00 shader full round-trip --------------------------------
 
 #[test]
 fn full_es_300_vertex_shader_parses_with_version_captured() {

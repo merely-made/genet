@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 use super::*;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -16,32 +15,19 @@ mod service;
 mod tests;
 mod wire;
 
-/// Caller-configurable lookup and allocation limits.
 #[derive(Clone, Copy, Debug)]
 pub struct DnsLimits {
-    /// Maximum concurrent owned requests across resolver clones.
     pub max_queries: usize,
-    /// Maximum addresses returned by a request.
     pub max_addresses: usize,
-    /// Maximum DNS records accepted before parsing a response.
     pub max_records: usize,
-    /// Maximum DNS response bytes, also enforced on TCP framing.
     pub max_response_bytes: usize,
-    /// Maximum alias depth, including aliases in one answer.
     pub max_aliases: usize,
-    /// Maximum untried service targets/branches and yielded endpoints per context.
     pub max_targets: usize,
-    /// Maximum logical service queries; each keeps its own alias/retry limits.
     pub max_service_queries: usize,
-    /// Maximum nonterminal NAPTR path depth, including the original domain.
     pub max_delegations: usize,
-    /// Maximum lookup duration, further bounded by the gathering deadline.
     pub timeout: Duration,
-    /// Name-server retry interval; configured servers are tried in order.
     pub retry_interval: Duration,
-    /// Polling interval for socket readiness; no background task is created.
     pub poll_interval: Duration,
-    /// Maximum socket reads per host turn.
     pub packets_per_poll: usize,
 }
 impl Default for DnsLimits {
@@ -63,17 +49,12 @@ impl Default for DnsLimits {
     }
 }
 
-/// Explicit name-server placement. No public fallback resolver is invented.
 #[derive(Clone, Debug)]
 pub struct DnsConfig {
-    /// Recursive name servers in caller preference order (up to 32).
     pub servers: Vec<SocketAddr>,
-    /// Resource and timing policy.
     pub limits: DnsLimits,
 }
 impl DnsConfig {
-    /// Read local OS name-server configuration. Performs no DNS query or bind.
-    /// Missing configuration leaves an empty list; numeric RTC routes still work.
     pub fn system(limits: DnsLimits) -> Self {
         #[cfg(windows)]
         let addresses: Vec<IpAddr> = ipconfig::get_adapters()
@@ -104,8 +85,6 @@ impl DnsConfig {
     }
 }
 
-/// Native recursive DNS client with owned nonblocking UDP/TCP requests.
-/// TCP is used for truncated DNS responses, independently of TURN transport.
 #[derive(Clone)]
 pub struct DnsResolver {
     config: DnsConfig,
@@ -114,10 +93,6 @@ pub struct DnsResolver {
     mdns_counters: Arc<mdns::Counters>,
 }
 impl DnsResolver {
-    /// Validate caller policy. Creates no thread, task, lookup or socket.
-    ///
-    /// # Errors
-    /// Returns `Limit` for invalid limits or name-server endpoints.
     pub fn new(config: DnsConfig) -> Result<Self, ResolveError> {
         let l = config.limits;
         if config.servers.len() > 32
@@ -147,22 +122,16 @@ impl DnsResolver {
             mdns_counters: Arc::default(),
         })
     }
-    /// Number of owned pending lookup contexts, including idle service cursors.
     pub fn pending(&self) -> usize {
         self.active.load(Ordering::Relaxed)
     }
 
-    /// Enable one-shot peer mDNS on exactly one selected IPv4 interface.
-    ///
-    /// # Errors
-    /// Returns `Limit` for invalid placement or timing policy.
     pub fn with_mdns(mut self, config: mdns::MdnsConfig) -> Result<Self, ResolveError> {
         config.validate()?;
         self.mdns = Some(config);
         Ok(self)
     }
 
-    /// Host-only monotonic query/resolution counters, never exposed to scripts.
     pub fn mdns_counts(&self) -> (usize, usize) {
         (
             self.mdns_counters.started.load(Ordering::Relaxed),
@@ -170,7 +139,6 @@ impl DnsResolver {
         )
     }
 
-    /// Aggregate host diagnostics; never contains names, addresses or packet data.
     pub fn mdns_diagnostics(&self) -> mdns::MdnsDiagnostics {
         self.mdns_counters.snapshot()
     }

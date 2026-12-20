@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use webgl_api::ColorBufferCommand;
 
@@ -25,8 +22,6 @@ impl Default for BufferSelection {
 
 pub(in crate::webgl) fn draw_buffer_limit(device: &wgpu::Device) -> usize {
     let limits = device.limits();
-    // Budget a full set of RGBA8 targets, including wgpu's per-pixel
-    // attachment cost rather than just the number of color slots.
     let cost = wgpu::TextureFormat::Rgba8Unorm
         .target_pixel_byte_cost()
         .unwrap();
@@ -105,7 +100,7 @@ impl WebGlContext {
         let limit = COLOR_ATTACHMENT0 + self.color_slot_limit() as u32;
         for &attachment in attachments {
             match attachment {
-                0x1800..=0x1802 if !user => (), // COLOR, DEPTH, STENCIL
+                0x1800..=0x1802 if !user => (),
                 DEPTH_ATTACHMENT | STENCIL_ATTACHMENT | DEPTH_STENCIL_ATTACHMENT if user => (),
                 COLOR_ATTACHMENT0..=0x8cff if user => {
                     if attachment >= limit {
@@ -115,8 +110,6 @@ impl WebGlContext {
                 _ => return Err(WebGlError::InvalidEnum),
             }
         }
-        // WebGL 2 permits ignoring discard hints. Even incomplete or absent
-        // attachments are legal here; retain both storage and sampling views.
         Ok(())
     }
 

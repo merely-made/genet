@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -24,16 +20,10 @@ use super::BACKEND_BASE_TIME;
 use crate::datachannel::GStreamerWebRtcDataChannel;
 use crate::media_stream::GStreamerMediaStream;
 
-// TODO:
-// - figure out purpose of glib loop
-
 #[derive(Debug, Clone)]
 pub struct MLineInfo {
-    /// The caps for the given m-line
     caps: gstreamer::Caps,
-    /// Whether or not this sink pad has already been connected
     is_used: bool,
-    /// The payload value of the given m-line
     payload: i32,
 }
 
@@ -45,44 +35,15 @@ enum DataChannelEventTarget {
 pub struct GStreamerWebRtcController {
     webrtc: gstreamer::Element,
     pipeline: gstreamer::Pipeline,
-    /// We can't trigger a negotiation-needed event until we have streams, or otherwise
-    /// a createOffer() call will lead to bad SDP. Instead, we delay negotiation.
     delayed_negotiation: bool,
-    /// A handle to the event loop abstraction surrounding the webrtc implementations,
-    /// which lets gstreamer callbacks send events back to the event loop to run on this object
     thread: WebRtcThread,
     signaller: Box<dyn WebRtcSignaller>,
-    /// All the streams that are actually connected to the webrtcbin (i.e., their presence has already
-    /// been negotiated)
     streams: Vec<MediaStreamId>,
-    /// Disconnected streams that are waiting to be linked. Streams are
-    /// only linked when:
-    ///
-    /// - An offer is made (all pending streams are flushed)
-    /// - An offer is received (all matching pending streams are flushed)
-    /// - A stream is added when there is a so-far-disconnected remote-m-line
-    ///
-    /// In other words, these are all yet to be negotiated
-    ///
-    /// See link_stream
     pending_streams: Vec<MediaStreamId>,
-    /// Each new webrtc stream should have a new payload/pt value, starting at 96
-    ///
-    /// This is maintained as a known yet-unused payload number, being incremented whenever
-    /// we use it, and set to (remote_pt + 1) if the remote sends us a stream with a higher pt
     pt_counter: i32,
-    /// We keep track of how many request pads have been created on webrtcbin
-    /// so that we can request more to fill in the gaps and acquire a specific pad if necessary
     request_pad_counter: usize,
-    /// Streams need to be connected to the relevant sink pad, and we figure this out
-    /// by keeping track of the caps of each m-line in the SDP.
     remote_mline_info: Vec<MLineInfo>,
-    /// Temporary storage for remote_mline_info until the remote description is applied
-    ///
-    /// Without this, a unluckily timed call to link_stream() may happen before the webrtcbin
-    /// knows the remote description, but while we _think_ it does
     pending_remote_mline_info: Vec<MLineInfo>,
-    /// In case we get multiple remote offers, this lets us keep track of which is the newest
     remote_offer_generation: u32,
     _main_loop: glib::MainLoop,
     data_channels: Arc<Mutex<HashMap<DataChannelId, DataChannelEventTarget>>>,
@@ -169,8 +130,6 @@ impl WebRtcControllerBackend for GStreamerWebRtcController {
     }
 
     fn close_data_channel(&mut self, id: &DataChannelId) -> WebRtcResult {
-        // There is no need to unregister the channel here. It will be unregistered
-        // when the data channel backend triggers the on closed event.
         let mut data_channels = self.data_channels.lock().unwrap();
         match data_channels.get(id) {
             Some(ref channel) => match channel {
@@ -216,10 +175,7 @@ impl WebRtcControllerBackend for GStreamerWebRtcController {
         match e {
             InternalEvent::OnNegotiationNeeded => {
                 if self.streams.is_empty() && self.pending_streams.is_empty() {
-                    // we have no streams
 
-                    // If the pipeline starts playing and on-negotiation-needed is present before there are any
-                    // media streams, an invalid SDP offer will be created. Therefore, delay emitting the signal
                     self.delayed_negotiation = true;
                 } else {
                     self.signaller.on_negotiation_needed(&self.thread);
@@ -369,8 +325,6 @@ impl GStreamerWebRtcController {
         let thread = self.thread.clone();
         let remote_offer_generation = self.remote_offer_generation;
         let promise = gstreamer::Promise::with_change_func(move |_promise| {
-            // remote_offer_generation here ensures that DescriptionAdded doesn't
-            // flush pending_remote_mline_info for stale remote offer callbacks
             thread.internal_event(InternalEvent::DescriptionAdded(
                 cb,
                 description_type,
@@ -402,23 +356,11 @@ impl GStreamerWebRtcController {
                 self.pt_counter = cmp::max(self.pt_counter, pt + 1);
             }
             for s in caps_mut.iter_mut() {
-                // the caps are application/x-unknown by default, which will fail
-                // to intersect
-                //
-                // see https://gitlab.freedesktop.org/gstreamer/gst-plugins-bad/blob/ba62917fbfd98ea76d4e066a6f18b4a14b847362/ext/webrtc/gstwebrtcbin.c#L2521
                 s.set_name("application/x-rtp")
             }
-            // This info is not current until the promise from set-remote-description is resolved,
-            // to avoid any races where we attempt to link streams before the promise resolves we
-            // queue this up in a pending buffer
             self.pending_remote_mline_info.push(MLineInfo {
                 caps,
-                // XXXManishearth in the (yet unsupported) case of dynamic stream addition and renegotiation
-                // this will need to be checked against the current set of streams
                 is_used: false,
-                // XXXManishearth ideally, we keep track of all payloads and have the capability of picking
-                // the appropriate decoder. For this, a bunch of the streams code will have to be moved into
-                // a webrtc-specific abstraction.
                 payload: media
                     .format(0)
                     .expect("Gstreamer reported incorrect formats_len()")
@@ -428,18 +370,6 @@ impl GStreamerWebRtcController {
         }
     }
 
-    /// Streams need to be linked to the correct pads, so we buffer them up until we know enough
-    /// to do this.
-    ///
-    /// When we get a remote offer, we store the relevant m-line information so that we can
-    /// pick the correct sink pad and payload. Shortly after we look for any pending streams
-    /// and connect them to available compatible m-lines using link_stream.
-    ///
-    /// When we create an offer, we're controlling the pad order, so we set request_new_pads
-    /// to true and forcefully link all pending streams before generating the offer.
-    ///
-    /// When request_new_pads is false, we may still request new pads, however we only do this for
-    /// streams that have already been negotiated by the remote.
     fn link_stream(
         &mut self,
         stream_id: &MediaStreamId,
@@ -457,14 +387,6 @@ impl GStreamerWebRtcController {
         if let Some(idx) = idx {
             if idx >= self.request_pad_counter {
                 for i in self.request_pad_counter..=idx {
-                    // webrtcbin needs you to request pads (or use element.link(webrtcbin))
-                    // however, it also wants them to be connected in the correct order.
-                    //
-                    // Here, we make sure all the numbered sink pads have been created beforehand, up to
-                    // and including the one we need here.
-                    //
-                    // An alternate fix is to sort pending_streams according to the m-line index
-                    // and just do it in order. This also seems brittle.
                     self.webrtc
                         .request_pad_simple(&format!("sink_{}", i))
                         .ok_or("Cannot request sink pad")?;
@@ -507,7 +429,6 @@ impl GStreamerWebRtcController {
         Ok(())
     }
 
-    /// link_stream, but for all pending streams
     fn flush_pending_streams(&mut self, request_new_pads: bool) -> WebRtcResult {
         let pending_streams = std::mem::take(&mut self.pending_streams);
         for stream_id in pending_streams {
@@ -526,8 +447,6 @@ impl GStreamerWebRtcController {
     fn start_pipeline(&mut self) -> WebRtcResult {
         self.pipeline.add(&self.webrtc)?;
 
-        // gstreamer needs Sync on these callbacks for some reason
-        // https://github.com/sdroege/gstreamer-rs/issues/154
         let thread = Mutex::new(self.thread.clone());
         self.webrtc
             .connect("on-ice-candidate", false, move |values| {
@@ -550,8 +469,6 @@ impl GStreamerWebRtcController {
             }
         });
 
-        // gstreamer needs Sync on these callbacks for some reason
-        // https://github.com/sdroege/gstreamer-rs/issues/154
         let thread = Mutex::new(self.thread.clone());
         self.webrtc
             .connect("on-negotiation-needed", false, move |_values| {
@@ -785,7 +702,6 @@ fn process_new_stream(
     thread: Arc<Mutex<WebRtcThread>>,
 ) {
     if pad.direction() != gstreamer::PadDirection::Src {
-        // Ignore outgoing pad notifications.
         return;
     }
     on_incoming_stream(pipe, thread, pad)

@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Retained Livery document ownership.
-
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
@@ -58,7 +50,6 @@ use selection::find_id;
 #[cfg(test)]
 mod tests;
 
-/// What a Livery click resolved to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClickOutcome {
     None,
@@ -67,14 +58,12 @@ pub enum ClickOutcome {
     Navigate(String),
 }
 
-/// A link rectangle retained from the last layout pass.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LinkTarget {
     pub url: String,
     pub rect: [f32; 4],
 }
 
-/// The event class that invalidated retained layout geometry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LayoutDamageKind {
     Dom,
@@ -85,9 +74,6 @@ pub enum LayoutDamageKind {
     Viewport,
 }
 
-/// Conservative formatting-context candidates for the next retained-layout
-/// replacement. K5h records this separately from style invalidation so a
-/// caller can inspect exactly why a frame was rebuilt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayoutDamage<Id> {
     pub kind: LayoutDamageKind,
@@ -103,9 +89,6 @@ struct LayoutState<Id> {
     content_height: f32,
 }
 
-/// One retained transition on the generic clock (harvest H2): any
-/// transitionable longhand, sampled through the generated
-/// `PropertyValue::interpolate` dispatch.
 #[derive(Clone)]
 struct PropertyTransition<Id> {
     node: Id,
@@ -125,23 +108,10 @@ struct KeyframeAnimation<Id> {
     duration_ms: f64,
     delay_ms: f64,
     timing: TimingFunction,
-    /// Whether `animation-play-state: paused` was in effect when this
-    /// animation was (re)scheduled. While true, sampling uses
-    /// `scheduled_at_ms` instead of the live document clock, so the
-    /// negative-`animation-delay` + `paused` pattern WPT uses for a
-    /// deterministic mid-progress capture freezes at that progress rather
-    /// than drifting as the harness advances its virtual clock.
     paused: bool,
-    /// The document clock's value at the moment this animation was
-    /// scheduled — the frozen "now" a paused animation samples against.
     scheduled_at_ms: f64,
 }
 
-/// A retained DOM plus the Livery state that should survive between frames.
-///
-/// Equal-size frames reuse the complete paint list. Resizes recascade media
-/// queries, relayout, and repaint while retaining Parley's font database,
-/// shaping scratch space, and shared font-resource allocations.
 pub struct LiveryDocument<D>
 where
     D: LayoutDom,
@@ -162,8 +132,6 @@ where
     identity_source: Option<LayoutState<D::NodeId>>,
     last_layout_damage: Option<LayoutDamage<D::NodeId>>,
     layout_dirty: bool,
-    // Cumulative across mutation batches until a frame completes. A final
-    // style comparison cannot detect intervening text or structural changes.
     style_only_damage: bool,
     viewport: (u32, u32),
     scroll: (f32, f32),
@@ -180,9 +148,6 @@ where
     opaque_canvas: bool,
 }
 
-/// Whether `node` is rendered and visible under an owner's style plane: no
-/// `display: none` on it or an ancestor, and computed `visibility: visible`.
-/// A text node answers for its parent element; the document is visible.
 pub fn rendered_visible<D: LayoutDom>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -217,16 +182,11 @@ pub fn rendered_visible<D: LayoutDom>(
     true
 }
 
-/// Rendered inline before/after text from an owner's retained style plane.
-/// Consumers supply the style plane used for their published layout. Suppressed,
-/// replaced and invisible pseudo content contributes no name text. This creates
-/// no DOM nodes or source-text offsets.
 pub fn rendered_generated_text<D: LayoutDom>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
     node: D::NodeId,
 ) -> (String, String) {
-    // A suppressed/replaced owner has no generated text in the box tree.
     if crate::box_tree::is_replaced_element(dom, node) {
         return (String::new(), String::new());
     }
@@ -244,9 +204,6 @@ pub fn rendered_generated_text<D: LayoutDom>(
     (before.to_owned(), after.to_owned())
 }
 
-/// Borrow the pseudo-content visibility decision shared by single-node and
-/// batched queries. The caller has already checked display suppression and
-/// whether the owner is replaced.
 pub(crate) fn visible_generated_text<Id: Copy + Eq + Hash>(
     styles: &StylePlane<Id>,
     node: Id,
@@ -273,7 +230,6 @@ where
     D::NodeId: Copy + Eq + Hash,
 {
     pub fn new(dom: D, mut style_set: StyleSet, device: Device) -> Self {
-        // A cloned sheet set is not authority to opt another document in.
         style_set.page_defaults = None;
         let viewport = (
             device.viewport_width.max(0.0) as u32,
@@ -316,8 +272,6 @@ where
         &self.dom
     }
 
-    /// Append the shared host validation overlay using this document's retained
-    /// font system. Bounds are in CSS viewport coordinates.
     pub fn push_validation_notice(
         &mut self,
         list: &mut LiveryPaintList,
@@ -340,14 +294,11 @@ where
         &self.text
     }
 
-    /// Current viewport paint with root scroll applied.
     pub fn frame(&mut self, width: u32, height: u32) -> Result<LiveryPaintList, LayoutError> {
         let (list, (x, y)) = self.canonical_paint(width, height)?;
         Ok(list.clone().scrolled(-x, -y))
     }
 
-    /// Borrow the current paint and its root scroll offset after clamping.
-    /// Nested scroll and other damage are already reflected in the paint.
     pub fn canonical_paint(
         &mut self,
         width: u32,
@@ -363,15 +314,10 @@ where
         self.generation
     }
 
-    /// Whether spatial observations still describe a completed current frame.
-    /// Style or layout damage retires that frame. Admitted scroll placement
-    /// can reuse its completed layout with the latest scroll offset.
     pub fn has_current_frame(&self) -> bool {
         self.cached.is_some() && self.layout.is_some() && !self.layout_dirty
     }
 
-    /// The number of completed geometry passes. Paint-only and scroll-only
-    /// frames advance [`Self::generation`] but not this counter.
     pub fn layout_generation(&self) -> u64 {
         self.layout_generation
     }
@@ -382,16 +328,6 @@ where
         &mut self.interactions
     }
 
-    /// Apply one exact DOM-mutation batch before the next frame.
-    ///
-    /// A retained frame is otherwise eligible for paint-list reuse. A table
-    /// mutation must not reuse its old candidates, winner grid, metrics, or
-    /// collapsed-border paint, so any nonempty batch discards every derived
-    /// paint artifact and updates the retained style plane first. The next
-    /// [`Self::frame`] checks bounded style-delta admissions before deciding
-    /// whether geometry can be reused. Stable positioned motion can repaint
-    /// retained boxes; geometry, text and structure changes still reformat.
-    /// Callers must not infer incremental table geometry from `RestyleStats`.
     pub fn apply_dom_mutations(&mut self, mutations: &[DomMutation<D::NodeId>]) -> RestyleStats {
         if mutations.is_empty() {
             return self.style_session.last_stats();
@@ -416,10 +352,6 @@ where
         stats
     }
 
-    /// Mutate the owned DOM and atomically hand its exact recorded batch to
-    /// [`Self::apply_dom_mutations`]. This is the retained-document entry point
-    /// for script-hosted tables: a caller cannot accidentally paint a cached
-    /// frame after changing table structure or a participating border style.
     pub fn mutate_dom<R>(&mut self, mutate: impl FnOnce(&mut D) -> R) -> (R, RestyleStats)
     where
         D: LayoutDomMut,
@@ -435,43 +367,24 @@ where
         self.style_session.last_stats()
     }
 
-    /// The table dispatch record from the most recent completed layout.
-    ///
-    /// A retained document has no layout before its first frame, and an
-    /// invalidation deliberately clears the prior record with the rest of its
-    /// derived state. Hosts can therefore observe a ledger only for the exact
-    /// frame they rendered.
     pub fn table_shadow_ledger(&self) -> Option<&crate::table_shadow::TableShadowLedger> {
         self.layout
             .as_ref()
             .map(|layout| layout.fragments.table_shadow_ledger())
     }
 
-    /// The retained style set, for CSSOM reads (rule counts, object model).
     pub fn style_set(&self) -> &StyleSet {
         &self.style_set
     }
 
-    /// getComputedStyle backing (harvest H3): serialize one longhand or
-    /// custom property of one element from the retained style plane. With
-    /// no retained layout yet, styles resolve on demand at the current
-    /// device. Unknown names and unstyled nodes return None.
     pub fn computed_style(&self, node: D::NodeId, property: &str) -> Option<String> {
         self.with_current_styles(|plane| plane.computed_style(node, property))
     }
 
-    /// The last completed retained layout in document coordinates.
-    ///
-    /// This only borrows geometry published by a successful [`Self::frame`]
-    /// call. It never computes a frame and does not apply viewport or nested
-    /// scroll offsets, so consumers which publish screen-space bounds retain
-    /// ownership of those transforms.
     pub fn retained_layout(&self) -> Option<&LiveryLayout<D::NodeId>> {
         self.layout.as_ref().map(|layout| &layout.fragments)
     }
 
-    /// Before/after text from the last rendered inline pseudo-content plane.
-    /// No DOM nodes or source-text offsets are synthesized for this content.
     pub fn generated_text(&self, node: D::NodeId) -> (String, String) {
         let Some(layout) = &self.layout else {
             return (String::new(), String::new());
@@ -479,7 +392,6 @@ where
         rendered_generated_text(&self.dom, &layout.styles, node)
     }
 
-    /// See [`rendered_visible`]; false before the first layout.
     pub fn rendered_visible(&self, node: D::NodeId) -> bool {
         self.layout
             .as_ref()
@@ -499,7 +411,6 @@ where
         )
     }
 
-    /// The outermost retained fragment for a node in viewport coordinates.
     pub fn fragment_rect(&self, node: D::NodeId) -> Option<[f32; 4]> {
         let fragment = self.layout.as_ref()?.fragments.get(node)?;
         let (nested_x, nested_y) = self.ancestor_scroll(node);
@@ -511,12 +422,6 @@ where
         ])
     }
 
-    /// A replaced element's retained **content box** in viewport coordinates.
-    ///
-    /// [`Self::fragment_rect`] is the border box. A child browsing context
-    /// lives in the content box, so hit testing into a frame needs this and
-    /// not that: the difference is the frame's own border and padding, which
-    /// the user-agent sheet makes non-zero by default.
     pub fn content_rect(&self, node: D::NodeId) -> Option<[f32; 4]> {
         let layout = self.layout.as_ref()?;
         let fragment = layout.fragments.get(node)?;

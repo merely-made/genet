@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 #![cfg(target_os = "linux")]
 
 use genet_fonts::{FontSet, GlyphOutlines, RunShaper, RunStyle, ShapedRun};
@@ -13,9 +10,6 @@ const ALIAS: &str = "Configured Alias";
 
 #[test]
 fn fontconfig_aliases_and_implicit_text_fallback() {
-    // Fontconfig configuration is process-wide. Give just this test its own
-    // two bundled faces, one alias and an unsuitable first fallback. Avoid
-    // requiring particular fonts, locales or distro rules on the host.
     if std::env::var_os("GENET_FONTCONFIG_CHILD").is_some() {
         check_collection();
         return;
@@ -85,7 +79,6 @@ fn check_collection() {
     let later = shape(&mut fonts, "Absent, CanvasTest", "DDD");
     assert!(later.fonts[0].data.data.data() == CANVAS);
 
-    // Neither a cached alias nor a cached miss can shadow a web face.
     for family in [ALIAS, "Absent"] {
         assert!(fonts.register_face(CANVAS.to_vec(), family, &[]));
         assert!(shape(&mut fonts, family, "DDD").fonts[0].data.data.data() == CANVAS);

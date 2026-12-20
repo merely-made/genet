@@ -1,10 +1,5 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use super::*;
 
-/// xorshift64*: deterministic keys without a test dependency.
 struct Gen(u64);
 
 impl Gen {
@@ -39,7 +34,6 @@ impl Gen {
     }
 
     fn key(&mut self, depth: u32) -> Key {
-        // Units drawn from the edges: the escapes, surrogates and the top.
         const UNITS: [u16; 9] = [0, 1, 2, 0x61, 0xFF, 0x100, 0xD800, 0xDFFF, 0xFFFF];
         let kinds = if depth >= 3 { 4 } else { 5 };
         match self.below(kinds) {
@@ -140,7 +134,6 @@ fn spec_type_order() {
 fn spec_value_orders() {
     assert!(s("a").encode() < s("a\0").encode());
     assert!(s("a").encode() < s("b").encode());
-    // UTF-16 code-unit order, not code-point order.
     assert!(s("\u{FFFF}").encode() > s("\u{10000}").encode());
     assert!(
         Key::Array(vec![s("a")]).encode() < Key::Array(vec![s("a"), Key::Number(0.0)]).encode()

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn source(bytes: &[u8]) -> Source<'_> {
@@ -30,7 +24,6 @@ fn splice(bytes: Range<usize>, expect: &[u8], replace: &[u8]) -> Splice {
     }
 }
 
-// A fixed seed per case enables reproduction without an external dependency.
 fn next(seed: &mut u64, bound: usize) -> usize {
     *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
     ((*seed >> 32) as usize) % bound

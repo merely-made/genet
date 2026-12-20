@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl Job {
@@ -16,16 +13,12 @@ impl Job {
 
     fn observe(&mut self) -> Result<(), RasterizeFailure> {
         let core = self.qualification.check()?;
-        // This interval actually touches GPU resources. Loss can cancel the
-        // idle/publication lease, but must await this interval's retirement.
         let operation = core
             .loss
             .begin_operation()
             .map_err(RasterizeFailure::DeviceLost)?;
         let device = core.device().clone();
         drop(core);
-        // Native scopes are thread-local, including download unmapping. UI
-        // submission scopes cannot cover these completion-time operations.
         let mut scopes = [
             wgpu::ErrorFilter::OutOfMemory,
             wgpu::ErrorFilter::Internal,
@@ -41,8 +34,6 @@ impl Job {
             self.qualification.scopes.push(Box::pin(scope.pop()));
         }
         self.qualification.progress.worker_scope_pop = Some(started.elapsed());
-        // Scope futures on native wgpu-core are observed without issuing
-        // another GPU operation after their worker-local scopes have closed.
         let started = Instant::now();
         self.qualification.observe_scopes();
         self.qualification.progress.worker_scope_observe = Some(started.elapsed());
@@ -75,8 +66,6 @@ impl Job {
             reusable,
             batch_id,
             attribution,
-            // Preserve the original worker-ready endpoint after diagnostic
-            // finalization, rather than moving it to the CPU sample boundary.
             timing: self.timing.ready_at(Instant::now()),
         };
         if let Some(sender) = self.completed {
@@ -84,7 +73,6 @@ impl Job {
         } else {
             drop(completion);
         }
-        // Optional host code runs outside every owner lock and GPU scope.
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (self.wake)()));
     }
 }

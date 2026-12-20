@@ -1,18 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Whitespace between block siblings must generate no box.
-//!
-//! White-space processing removes a collapsible whitespace run that sits
-//! between two block boxes. In block flow an extra empty box is invisible, so
-//! this went unnoticed; a grid or flex container turns every in-flow child
-//! into an item, where a stray whitespace box consumes a cell and shifts
-//! every following item by one. Found 2026-07-26 as the cause of the
-//! css-grid abspos cluster's residual paint delta.
-
 use genet_livery::{
     BoxOrigin, Device, InteractionStates, PseudoElement, StyleSet, layout, resolve_styles,
 };
@@ -33,7 +18,6 @@ fn find(
         .find_map(|child| find(dom, child, needle))
 }
 
-/// Lay out `html` with `css` and return each id's fragment origin.
 fn origins(html: &str, css: &str, ids: &[&str]) -> Vec<(f32, f32)> {
     let document = StaticDocument::parse(html);
     let styles = resolve_styles(
@@ -166,8 +150,6 @@ fn inline_split_around_block_produces_continuation_boxes_and_fragments() {
     );
 }
 
-/// Newlines and indentation between grid items are how every real document is
-/// written, so this is the common case rather than an edge one.
 const SPACED: &str = r#"<html><body><div id="box">
         <div id="a">A</div>
         <div id="b">B</div>
@@ -175,7 +157,6 @@ const SPACED: &str = r#"<html><body><div id="box">
         <div id="d">D</div>
       </div></body></html>"#;
 
-/// The same markup with the whitespace removed.
 const TIGHT: &str = r#"<html><body><div id="box"><div id="a">A</div><div id="b">B</div><div id="c">C</div><div id="d">D</div></div></body></html>"#;
 
 const IDS: [&str; 4] = ["a", "b", "c", "d"];
@@ -192,7 +173,6 @@ fn whitespace_between_grid_items_generates_no_item() {
         origins(TIGHT, css, &IDS),
         "indentation changed grid placement",
     );
-    // Four items in a 2x2 at the container origin (body margin 8).
     assert_eq!(
         spaced,
         vec![(8.0, 8.0), (108.0, 8.0), (8.0, 58.0), (108.0, 58.0)],
@@ -208,7 +188,6 @@ fn whitespace_between_flex_items_generates_no_item() {
         origins(TIGHT, css, &IDS),
         "indentation changed flex placement",
     );
-    // Four 100px items packed from the container's content origin.
     assert_eq!(
         spaced,
         vec![(8.0, 8.0), (108.0, 8.0), (208.0, 8.0), (308.0, 8.0)],
@@ -217,8 +196,6 @@ fn whitespace_between_flex_items_generates_no_item() {
 
 #[test]
 fn preserved_whitespace_still_generates_its_box() {
-    // `white-space: pre` makes the run meaningful, so it is a real item and
-    // the blank-run rule must not swallow it.
     let css = "#box { display: grid; grid-template-columns: 50px 50px; \
                white-space: pre; width: 100px; }";
     let spaced = origins(SPACED, css, &IDS);
@@ -229,12 +206,6 @@ fn preserved_whitespace_still_generates_its_box() {
     );
 }
 
-/// `&nbsp;` is not collapsible white space, so it generates a line box.
-///
-/// Rust's `str::trim` treats U+00A0 as whitespace; CSS does not. Trimming it
-/// away deletes the line a test built with `&nbsp;` was relying on, which is
-/// how 143 CSS2 reftests broke on 2026-07-26 before the rule was narrowed to
-/// css-text-3's actual set.
 #[test]
 fn a_no_break_space_still_generates_a_line_box() {
     let css = "#box { display: grid; grid-template-columns: 100px; } \
@@ -281,14 +252,8 @@ fn block_flow_whitespace_does_not_change_sibling_placement() {
     );
 }
 
-/// A `display: table` box places its cells from Buckram's normalized tracks.
-///
-/// Buckram's `TableGrid` retains row and column structure and supplies the
-/// cell rectangles directly, so a two-by-two table preserves both axes.
 #[test]
 fn table_grid_places_cells_from_buckram_tracks() {
-    // The UA sheet supplies the table display values; author CSS only sizes
-    // the cells so the assertions can be exact.
     let html = "<html><body><table id=\"t\">        <tr><td id=\"a\">a</td><td id=\"b\">b</td></tr>        <tr><td id=\"c\">c</td><td id=\"d\">d</td></tr>        </table></body></html>";
     let css = "td { width: 40px; height: 20px; padding: 0; }";
     let cells = origins(html, css, &["a", "b", "c", "d"]);
@@ -301,15 +266,6 @@ fn table_grid_places_cells_from_buckram_tracks() {
     assert!(cy > ay, "the second row sits below the first");
 }
 
-/// CSS 2.1 section 17.5.2.1: fixed table layout sizes columns from the first
-/// row, not from content.
-///
-/// The case is WPT's `CSS2/tables/fixed-table-layout-003a01`: a 400px table
-/// of three columns whose middle first-row cell asks for `width: 80px` with
-/// `padding: 0 60px`. `width` is a content-box width, so that cell
-/// establishes a 200px column, and the two auto columns split the remaining
-/// 200px. Content never enters the calculation, which is what makes the
-/// fixed algorithm computable before layout.
 #[test]
 fn fixed_table_layout_sizes_columns_from_the_first_row() {
     let html = "<html><body><table id=\"t\">        <tr><td id=\"a\"></td><td id=\"b\">A01</td><td id=\"c\"></td></tr>        </table></body></html>";
@@ -318,13 +274,10 @@ fn fixed_table_layout_sizes_columns_from_the_first_row() {
     let (ax, _) = cells[0];
     let (bx, _) = cells[1];
     let (cx, _) = cells[2];
-    // Columns are 100 / 200 / 100 across the table's 400px content box.
     assert_eq!(bx - ax, 100.0, "the first auto column takes half the slack");
     assert_eq!(cx - bx, 200.0, "the sized cell establishes a 200px column");
 }
 
-/// `table-layout: auto` leaves the columns content-sized, so the same markup
-/// must not pick up the fixed algorithm's widths.
 #[test]
 fn auto_table_layout_does_not_use_the_fixed_algorithm() {
     let html = "<html><body><table id=\"t\">        <tr><td id=\"a\"></td><td id=\"b\">A01</td><td id=\"c\"></td></tr>        </table></body></html>";

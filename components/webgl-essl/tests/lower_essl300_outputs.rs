@@ -1,15 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! ESSL 3.00 (`#version 300 es`) shaders declare their own
-//! fragment outputs with `out vec4 ...;` rather than writing to
-//! the implicit `gl_FragColor` builtin. The lowering registers
-//! each user `out` as an Output variable at sequential
-//! `@location(N)`, and skips allocating the `gl_FragColor`
-//! primary when the shader has user outputs so the two don't
-//! collide on Location 0.
-
 use webgl_essl::compile;
 use webgl_essl::validate::ShaderStage;
 
@@ -58,9 +46,6 @@ void main() {
 
 #[test]
 fn essl300_vertex_with_in_and_out_lowers() {
-    // The Vertex stage already accepted ESSL 3.00 `in` decls as
-    // inputs and `out` decls as outputs; this pin confirms the
-    // round-trip stays clean alongside the Fragment changes.
     let src = r#"#version 300 es
 in vec3 a_position;
 in vec3 a_color;
@@ -78,8 +63,6 @@ void main() {
 
 #[test]
 fn essl100_fragment_with_gl_fragcolor_still_lowers() {
-    // ESSL 1.00 shaders that write to gl_FragColor must keep
-    // working — the refactor only changes ESSL 3.00 behaviour.
     let src = r#"
 precision mediump float;
 void main() {

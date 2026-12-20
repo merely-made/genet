@@ -1,19 +1,9 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Statements: control flow (`if` / `while` / `for` / `do`), jumps,
-//! local declarations, and the block body each function definition
-//! consumes.
-
 use crate::ast::{Block, ExternalDecl, ForInit, LocalDecl, Param, Stmt, TypeKind, TypeSpec};
 use crate::error::{Error, ErrorKind};
 use crate::token::{Keyword, Punct, TokenKind};
 
 use super::Parser;
 
-/// Discriminator shared by the three single-keyword jumps so they go
-/// through one handler.
 #[derive(Clone, Copy)]
 enum JumpKind {
     Break,
@@ -223,7 +213,6 @@ impl Parser {
             Some(self.expr()?)
         };
         self.expect_punct(Punct::RParen, "`)`")?;
-        // A braced for-body shares the initializer's scope.
         let body = if matches!(self.peek_kind(), Some(TokenKind::Punct(Punct::LBrace))) {
             Box::new(Stmt::Block(self.block_scoped()?))
         } else {
@@ -270,9 +259,6 @@ impl Parser {
                 }
                 false
             },
-            // User-defined struct types: an Ident that names a
-            // known struct followed by an Ident (the variable
-            // name) starts a local decl.
             Some(TokenKind::Ident(name)) if self.struct_index(name).is_some() => {
                 let next = self.peek_at(1);
                 matches!(next, Some(TokenKind::Ident(_)))
@@ -325,8 +311,6 @@ impl Parser {
                 kind,
                 span: structure.span,
             };
-            // A standalone named type specifier creates no object, even if
-            // the fully specified type carries a qualifier such as const.
             let type_only = structure.name.is_some();
             self.local_structs.push(ExternalDecl::Struct(structure));
             if type_only && let Some(end) = self.eat_punct(Punct::Semi) {

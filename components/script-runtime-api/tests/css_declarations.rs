@@ -1,9 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Complete CSS declaration lists cross the native CSS owner boundary.
-
 use genet_static_dom::StaticDocument;
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{
@@ -130,9 +124,6 @@ fn malformed_records_are_atomic<E: ScriptEngine>() {
     rt.load_dom(&StaticDocument::parse("<html><body><div id='d' style='color: red'></div></body></html>"));
     rt.set_inline_style_handler(Box::new(PairStyle));
 
-    // Reinstall only the production declaration section inside lexical native
-    // hook parameters. Nova's installed global functions are non-writable; this
-    // gives both backends the same actual decoder without altering either VM.
     let bootstrap = include_str!("../dom/bootstrap.js");
     let start = bootstrap.find("  function cssKebab(s)").expect("style section start");
     let end = bootstrap[start..].find("  // window.getComputedStyle(el)").expect("style section end") + start;

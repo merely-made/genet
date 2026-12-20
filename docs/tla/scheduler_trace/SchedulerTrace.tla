@@ -1,8 +1,6 @@
 ---- MODULE SchedulerTrace ----
 EXTENDS Naturals, Sequences, SchedulerTraceData
 
-\* Trace is supplied by SchedulerTraceData.tla, generated from runtime NDJSON.
-
 VARIABLE pc
 
 BoundarySet ==

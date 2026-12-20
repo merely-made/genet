@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, you can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use livery::{
     ComputedValues,
     values::{BackdropFilter, Display, Visibility},
@@ -16,8 +10,6 @@ pub(super) fn is_backdrop_blur(command: &PaintCmd) -> bool {
     matches!(command, PaintCmd::DrawBackdropBlur(_))
 }
 
-/// Admit one pane in the document root's coordinate space. Inspect each
-/// preceding command at most once, and only when we find a candidate pane.
 #[derive(Default)]
 pub(super) struct BackdropPaint {
     scanned: usize,
@@ -42,8 +34,6 @@ impl BackdropPaint {
         for command in &list.commands[self.scanned..] {
             match command {
                 PaintCmd::PushLayer(layer) if !layer.filters.is_empty() => {
-                    // Classic processes backdrops ahead of element filters.
-                    // An earlier such layer would contribute the wrong pixels.
                     self.has_unresolved_prefix_filter = true;
                     return;
                 },
@@ -72,7 +62,6 @@ fn backdrop_blur(
     let BackdropFilter::Blur(sigma) = style.backdrop_filter else {
         return None;
     };
-    // The renderer uses a radius parameter of two standard deviations.
     let radius_px = 2.0 * sigma;
     if !radius_px.is_finite()
         || radius_px <= 0.0

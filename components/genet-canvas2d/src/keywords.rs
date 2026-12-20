@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The enumerated canvas attributes: exact, case-sensitive keyword parsing
-//! (invalid values are ignored by the setter) and their serialization.
-
 macro_rules! keywords {
     ($(#[$meta:meta])* $name:ident { $($variant:ident = $text:literal),+ $(,)? } default $default:ident) => {
         $(#[$meta])*
@@ -34,7 +28,6 @@ macro_rules! keywords {
 }
 
 keywords! {
-    /// `globalCompositeOperation`: Porter-Duff operators and blend modes.
     CompositeOp {
         SourceOver = "source-over", SourceIn = "source-in", SourceOut = "source-out",
         SourceAtop = "source-atop", DestinationOver = "destination-over",
@@ -122,8 +115,6 @@ impl CompositeOp {
         }
     }
 
-    /// Whether the operator changes pixels outside the source shape (inside
-    /// the clip): the shape is drawn as a layer covering the clip.
     pub fn is_unbounded(self) -> bool {
         matches!(
             self,
@@ -138,7 +129,6 @@ impl CompositeOp {
 }
 
 impl FontStretch {
-    /// The `font-stretch` percentage as a ratio.
     pub fn ratio(self) -> f32 {
         match self {
             Self::UltraCondensed => 0.5,

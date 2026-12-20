@@ -1,4 +1,3 @@
-// ICE URL placement and unsupported-attempt reporting belong to Genet.
 use super::{Settings, failure, protocol_error};
 use genet_rtc::resolve::Resolver;
 use genet_rtc::rtc::crypto::RTCCryptoProvider;
@@ -9,8 +8,6 @@ use serde_json::Value;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
-// The core parser supplies defaults, so preserve omission before handing a
-// hostname to the resolver. Only a validated, accepted query selects UDP.
 fn explicit_port(raw: &str) -> bool {
     raw.split_once(':')
         .and_then(|(_, rest)| rest.split('?').next())
@@ -78,8 +75,6 @@ pub(super) fn configuration(
                     .iter()
                     .any(|s| s.url.scheme == SchemeType::Turn && s.address == address)
             {
-                // One allocation per physical socket/server five-tuple. Preserve
-                // getConfiguration, and report the extra unsupported attempt.
                 refused.push(url.to_string());
                 continue;
             }

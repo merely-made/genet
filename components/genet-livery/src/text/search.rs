@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Search retained text in logical order, independently of line wrapping and paint order.
-
 use std::borrow::Cow;
 use std::hash::Hash;
 use std::ops::{ControlFlow, Range};
@@ -42,8 +34,6 @@ impl<Id: Copy + Eq + Hash> TextFrame<Id> {
         })
     }
 
-    // A start at an inline boundary belongs to the next source, an end to the
-    // previous one. A separator inserted between groups has no source.
     fn source_range(&self, index: &LogicalText<Id>, bytes: Range<usize>) -> Option<TextRange<Id>> {
         let segments = &index.segments;
         let &(a, _, anchor_node) =
@@ -75,8 +65,6 @@ impl<Id: Copy + Eq + Hash> TextFrame<Id> {
             .break_value()
     }
 
-    /// A phrase may cross inline elements, but never an unrelated block.
-    /// Text-target queries stop after the first hit, while Find collects them all.
     fn visit_matches<B>(
         &self,
         needle: &str,
@@ -107,8 +95,6 @@ impl<Id: Copy + Eq + Hash> TextFrame<Id> {
             if !match_case && index.text.is_ascii() {
                 index.text.make_ascii_lowercase();
             } else if !match_case {
-                // Lowercasing may change UTF-8 width or expand one character.
-                // Only accept matches whose two ends are original boundaries.
                 let mut lower = String::with_capacity(index.text.len());
                 for (byte, ch) in index.text.char_indices() {
                     boundaries.push((lower.len(), byte));
@@ -137,12 +123,6 @@ impl<Id: Copy + Eq + Hash> TextFrame<Id> {
         ControlFlow::Continue(())
     }
 
-    /// Resolve a parsed URL Text Directive against the retained logical text.
-    ///
-    /// Text sources in one retained inline group stay contiguous. A group
-    /// boundary contributes a newline, which lets range ends and context cross
-    /// blocks through whitespace without allowing one directive term to bridge
-    /// non-whitespace content that Livery never shaped together.
     pub(crate) fn find_text_directive_range(
         &self,
         directive: &TextDirective,

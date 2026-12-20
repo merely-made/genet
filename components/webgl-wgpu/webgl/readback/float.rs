@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::webgl::formats::{FloatPrecision, half_to_float};
 use crate::webgl::framebuffers::ColorAttachment;
@@ -42,7 +39,6 @@ pub(super) fn read_rgba_float(
     for pixel in packed.chunks_exact(stride) {
         let mut rgba = [0., 0., 0., 1.];
         if format == TextureFormat::Rg11b10Ufloat {
-            // Same five exponent bits and bias as binary16, without sign.
             let word = u32::from_ne_bytes(pixel.try_into().unwrap());
             rgba[0] = half_to_float(((word & 0x7ff) << 4) as u16);
             rgba[1] = half_to_float((((word >> 11) & 0x7ff) << 4) as u16);

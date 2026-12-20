@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-
-/// Convert the DOM WheelEvent deltaMode to the logical units used by scroll_at.
 pub(crate) fn css_wheel_delta(
     mode: u32,
     dx: f32,

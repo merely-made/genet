@@ -1,25 +1,3 @@
-# Historical Genet consumed-longhand baseline: 129 names from the F0 audit
-# and later bounded additions. This is not a current runtime-reader census.
-#
-# Source: design_docs/archive_docs/2026-12-07/2026-07-13_genet_consumed_css_property_audit.md (landed
-# against Genet 6b955ff96ed, Stylo eec60c2464). This file is the
-# machine-readable form of that audit's overlap table, checked in so the
-# historical F0 catalog-resolution ratchet can be asserted by
-# `tests/consumed_set.rs` with no stylo fork checkout. That
-# matters: the fork archives at F5 of the cutover plan, and a receipt
-# that needs it would die with it.
-#
-# `consumers` records the surfaces assigned at the time of the audit and its
-# bounded additions; it does not enumerate current readers:
-#   L = taffy layout adapter
-#   R = direct render/text/box read
-#   C = getComputedStyle
-#   A = animation or transition control
-#
-# The 2026-08-22 font-feature-resolution slice added two live text consumers
-# beyond the original 126-name audit: `font-feature-settings` and
-# `font-variant-ligatures`.
-
 [meta]
 status = "historical-baseline"
 audit = "2026-07-13_genet_consumed_css_property_audit.md"

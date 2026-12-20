@@ -1,4 +1,3 @@
-//! Host-owned remote candidate resolution and success-independent observations.
 use super::*;
 use genet_rtc::resolve::{Lookup, is_mdns_candidate_name};
 use genet_rtc::rtc::ice::candidate::unmarshal_candidate;
@@ -44,8 +43,6 @@ impl Candidates {
             self.cursor = 0;
             self.generation = generation;
         }
-        // SDP candidates belong to their actual media section, not a synthetic
-        // global mid. The core retains the original description unchanged.
         let mut section = Vec::new();
         let mut mid = None;
         let mut index: Option<u16> = None;
@@ -122,8 +119,6 @@ impl Candidates {
             ));
         }
         let candidate = RTCIceCandidate::from(&parsed);
-        // Only direct UDP host candidates use this capability. Keep a stable
-        // observation even when policy/capacity/lookup failure prevents routing.
         let eligible = candidate.typ
             == genet_rtc::rtc::peer_connection::transport::RTCIceCandidateType::Host
             && candidate.protocol.to_string() == "udp"
@@ -165,8 +160,6 @@ impl Candidates {
                     && ips.len() == 1
                     && ips[0].is_ipv4() == self.interface.is_ipv4()
                 {
-                    // Family filtering is the resolver's contract; the core also
-                    // checks compatibility with each actual local candidate.
                     let _ = core.add_resolved_remote_candidate(entry.candidate.clone(), ips[0]);
                 }
             }

@@ -1,12 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Scalar keys for DOMString identity and the scalar-only HTML fragment parser.
-//! Each literal marker is escaped, and no Unicode scalar aliases a surrogate.
-//! Markup also guards numeric references to the marker, which HTML can decode
-//! inside values but must preserve literally in raw text, comments and names.
-
 use crate::CharacterData;
 use markup5ever::{LocalName, Namespace, Prefix, QualName};
 use std::borrow::Cow;
@@ -16,7 +7,6 @@ const LITERAL: char = '\u{e001}';
 const REFERENCE: char = '\u{e002}';
 const UNIT_BASE: u32 = 0xe100;
 
-/// Encode a scalar string for exact DOM identity without allocating its common form.
 pub fn scalar_key(value: &str) -> Cow<'_, str> {
     if value.contains(MARK) {
         Cow::Owned(value.replace(MARK, "\u{e000}\u{e001}"))
@@ -25,7 +15,6 @@ pub fn scalar_key(value: &str) -> Cow<'_, str> {
     }
 }
 
-/// Encode any Web IDL DOMString, including lone UTF-16 surrogate code units.
 pub fn units_key(units: &[u16]) -> String {
     let mut out = String::new();
     for item in char::decode_utf16(units.iter().copied()) {
@@ -46,7 +35,6 @@ pub fn units_key(units: &[u16]) -> String {
     out
 }
 
-/// Recover the original units of a key produced by this module.
 pub fn key_units(key: &str) -> Vec<u16> {
     let mut units = Vec::new();
     let mut chars = key.chars();
@@ -66,7 +54,6 @@ pub fn key_units(key: &str) -> Vec<u16> {
     units
 }
 
-/// Convert an exact key to scalar text for Rust-only layout and text consumers.
 pub fn key_projection(key: &str) -> Cow<'_, str> {
     if key.contains(MARK) {
         Cow::Owned(String::from_utf16_lossy(&key_units(key)))
@@ -101,7 +88,6 @@ pub(crate) fn name_projection(name: &QualName) -> Option<Box<QualName>> {
 }
 
 impl CharacterData {
-    /// Return the unambiguous scalar encoding used by the HTML writer.
     pub fn key(&self) -> Cow<'_, str> {
         match self.non_scalar_units() {
             Some(units) => Cow::Owned(units_key(units)),
@@ -109,7 +95,6 @@ impl CharacterData {
         }
     }
 
-    /// Construct character data from an exact DOMString key.
     pub fn from_key(key: &str) -> Self {
         if key.contains(MARK) {
             Self::from_units(key_units(key))
@@ -119,8 +104,6 @@ impl CharacterData {
     }
 }
 
-/// HTML has no named character reference for the private-use marker. Guard
-/// numeric forms, including semicolonless, padded, decimal and hexadecimal.
 fn marker_reference(input: &str) -> Option<usize> {
     let digits = input.strip_prefix("&#")?;
     let hex = digits.starts_with(['x', 'X']);
@@ -161,9 +144,6 @@ pub(crate) fn fragment_source(units: &[u16]) -> String {
     out
 }
 
-/// Return the canonical key after tokenization. A consumed reference emits a
-/// marker before its guard. An unconsumed reference still contains its original
-/// ASCII spelling, so only its guard is removed.
 pub(crate) fn fragment_key(parsed: &str) -> String {
     let mut out = String::with_capacity(parsed.len());
     let mut it = parsed.chars();

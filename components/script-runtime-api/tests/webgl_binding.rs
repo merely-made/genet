@@ -1,14 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! End-to-end smoke for the JS `WebGLRenderingContext` surface against a real
-//! `webgl-wgpu` context. The test handler is a thin GLenum-decoding wrapper
-//! over `WebGlContext`; the smoke draws a uniform-colored triangle through the
-//! JS WebGL API and reads pixels back through `gl.readPixels`. Proves that
-//! every sink in `webgl::install_webgl_surface` rounds-trips id / data /
-//! pixel values correctly.
-
 use script_engine_api::ScriptEngine;
 use script_engine_boa::BoaEngine;
 use script_engine_nova::NovaEngine;
@@ -22,12 +11,6 @@ const TEST_EXTERNAL_TEXTURE_KEY: u64 = 9001;
 struct WgpuWebGl {
     context: WebGlContext,
 }
-/// One shared wgpu device/queue for every test context. Creating a fresh
-/// adapter+device per `WgpuWebGl` raced the driver under the default
-/// multi-threaded `cargo test` (a STATUS_ACCESS_VIOLATION on Windows); wgpu's
-/// `Device`/`Queue` are `Send + Sync + Clone`, so caching one pair and cloning
-/// it per context removes the device-creation storm while keeping each context
-/// an independent `WebGlCanvas` framebuffer.
 fn shared_device() -> (wgpu::Device, wgpu::Queue) {
     static DEVICE: std::sync::OnceLock<(wgpu::Device, wgpu::Queue)> = std::sync::OnceLock::new();
     DEVICE
@@ -159,8 +142,6 @@ fn webgl_js_surface_draws_uniform_color_triangle_end_to_end() {
     let mut rt = Runtime::<BoaEngine>::new().expect("runtime");
     rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
 
-    // The bare-context helper mints a context at the given size through
-    // the factory (the getContext path is exercised separately below).
     let setup = r#"
         var gl = __createWebGLContext(32, 32);
         gl.viewport(0, 0, 32, 32);
@@ -249,28 +230,19 @@ fn webgl_js_surface_draws_uniform_color_triangle_end_to_end() {
 
 #[test]
 fn html_canvas_get_context_webgl_returns_a_rendering_context() {
-    // The standard Web API path: createElement('canvas') ->
-    // HTMLCanvasElement, .getContext('webgl') -> WebGLRenderingContext.
-    // Same draw shape as the bare-helper smoke above, but the JS now
-    // matches what a conformance test will write verbatim.
     let mut rt = Runtime::<BoaEngine>::new().expect("runtime");
     rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
 
     let setup = r#"
         var c = document.createElement('canvas');
-        // Size the canvas so the factory mints a 32x32 drawing buffer and
-        // the center pixel (16,16) lands inside the clip-space triangle.
         c.setAttribute('width', '32');
         c.setAttribute('height', '32');
         var isCanvas = (c instanceof HTMLCanvasElement);
         var ctx = c.getContext('webgl');
         var isCtx = (ctx instanceof WebGLRenderingContext);
-        // Per spec: getContext returns the same instance on repeat calls.
         var sameTwice = (ctx === c.getContext('webgl'));
-        // experimental-webgl alias resolves to the same constructor too.
         var alias = c.getContext('experimental-webgl');
         var aliasMatches = (alias === ctx);
-        // Unknown contextType returns null.
         var unknown = c.getContext('webgl2');
         var secondCanvas = document.createElement('canvas');
         var profile2 = secondCanvas.getContext('webgl2', {depth: false, antialias: false});
@@ -329,7 +301,6 @@ fn html_canvas_get_context_webgl_returns_a_rendering_context() {
         TEST_EXTERNAL_TEXTURE_KEY.to_string()
     );
     assert_eq!(read(&mut rt, "String(bag.r)"), "255");
-    // 0.5 → u8 round-trip lands at 128 under wgpu's UNORM conversion.
     assert_eq!(read(&mut rt, "String(bag.g)"), "128");
     assert_eq!(read(&mut rt, "String(bag.b)"), "0");
     assert_eq!(read(&mut rt, "String(bag.a)"), "255");
@@ -379,8 +350,6 @@ fn canvas_dimensions_resize_the_same_webgl_context_and_clear_its_buffer() {
 
 #[test]
 fn html_canvas_get_context_returns_null_without_webgl_factory() {
-    // The WebGL JS bootstrap exists in the standard runtime, but an unwired
-    // graphics host must not appear to support WebGL.
     let mut rt = Runtime::<BoaEngine>::new().expect("runtime");
     rt.eval(
         r#"
@@ -406,7 +375,6 @@ fn html_canvas_get_context_returns_null_without_webgl_factory() {
     assert_eq!(read(&mut rt, "String(bag.alias)"), "null");
     assert_eq!(read(&mut rt, "String(bag.bare)"), "null");
     assert_eq!(read(&mut rt, "String(bag.webgpu)"), "null");
-    // A refused WebGL context sets no context mode, so 2D is still free.
     assert_eq!(
         read(&mut rt, "String(bag.twod)"),
         "[object CanvasRenderingContext2D]"
@@ -418,10 +386,6 @@ fn html_canvas_get_context_returns_null_without_webgl_factory() {
 
 #[test]
 fn two_canvases_get_independent_contexts() {
-    // Each getContext('webgl') invokes the factory afresh, so two canvases
-    // hold distinct contexts and distinct
-    // underlying wgpu framebuffers. Drawing a different color into each and
-    // reading both back proves they don't alias.
     let mut rt = Runtime::<BoaEngine>::new().expect("runtime");
     rt.set_webgl_factory(Box::new(|request| Some(Box::new(WgpuWebGl::new(request)))));
 
@@ -454,9 +418,8 @@ fn two_canvases_get_independent_contexts() {
         var a = makeCanvas();
         var b = makeCanvas();
         var distinct = (a !== b);
-        // Big covering triangle so the center pixel is always inside.
-        drawColor(a, 1.0, 0.0, 0.0);  // red into context A
-        drawColor(b, 0.0, 0.0, 1.0);  // blue into context B
+        drawColor(a, 1.0, 0.0, 0.0);
+        drawColor(b, 0.0, 0.0, 1.0);
         var pa = (p => (a.readPixels(8, 8, 1, 1, a.RGBA, a.UNSIGNED_BYTE, p), p))(new Uint8Array(4));
         var pb = (p => (b.readPixels(8, 8, 1, 1, b.RGBA, b.UNSIGNED_BYTE, p), p))(new Uint8Array(4));
         var bag = {
@@ -468,7 +431,6 @@ fn two_canvases_get_independent_contexts() {
     rt.eval(setup).expect("setup");
 
     assert_eq!(read(&mut rt, "String(bag.distinct)"), "true");
-    // Context A is red, context B is blue — no aliasing.
     assert_eq!(read(&mut rt, "String(bag.ar)"), "255");
     assert_eq!(read(&mut rt, "String(bag.ab)"), "0");
     assert_eq!(read(&mut rt, "String(bag.br)"), "0");

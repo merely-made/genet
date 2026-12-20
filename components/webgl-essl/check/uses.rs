@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::FunctionDef;
@@ -89,8 +85,6 @@ impl ShaderUses {
         }
     }
 
-    /// GLSL static use follows the overload that was actually resolved,
-    /// excluding a declaration mentioned only in an unreachable function.
     pub(super) fn reachable_globals(self) -> ReachableGlobals {
         let mut stack: Vec<_> = self.main.into_iter().collect();
         let mut reached = HashSet::new();

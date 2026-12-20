@@ -1,13 +1,6 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use super::*;
 
 pub(super) fn make_device() -> (wgpu::Device, wgpu::Queue) {
-    // Match the shared render host. Creating and dropping a Vulkan device
-    // per test races the Windows driver under the default parallel harness.
-    // Contexts remain independent; non-default feature/limit tests opt out.
     static DEVICE: std::sync::OnceLock<(wgpu::Device, wgpu::Queue)> = std::sync::OnceLock::new();
     DEVICE
         .get_or_init(|| make_device_with_features(wgpu::Features::empty()))
@@ -27,8 +20,6 @@ pub(super) fn make_device_with_limits(
         power_preference: wgpu::PowerPreference::LowPower,
         force_fallback_adapter: false,
         compatible_surface: None,
-        // Test device: report the adapter's real limits, not wgpu 30's
-        // privacy buckets.
         apply_limit_buckets: false,
     }))
     .expect("wgpu adapter");

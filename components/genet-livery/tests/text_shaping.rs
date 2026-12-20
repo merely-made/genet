@@ -193,7 +193,6 @@ fn font_generation_invalidates_shapes() {
     doc.set_font_resource("fixture.ttf", ahem.clone());
     let original = font_output(&mut doc);
     assert!(original.1.contains(&ahem));
-    // Populate and hit the cache before replacing the very same ledger key.
     doc.frame(300, 200).unwrap();
     assert!(doc.text_system().shaping_stats().cache_hits > 0);
     doc.set_font_resource("fixture.ttf", lato.clone());

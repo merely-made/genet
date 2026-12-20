@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Intrinsic-size queries and their box-keyed cache.
-
 use std::collections::{HashMap, HashSet};
 
 use crate::{BoxId, LogicalAxis};
@@ -29,10 +21,6 @@ impl IntrinsicSizeQuery {
     }
 }
 
-/// A standards-visible reason an intrinsic query has no answer in this lane.
-///
-/// Callers must preserve these outcomes instead of replacing them with an
-/// automatic size, zero, or a completed used size.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IntrinsicQueryError {
     Cycle(IntrinsicSizeQuery),
@@ -41,18 +29,12 @@ pub enum IntrinsicQueryError {
     UnsupportedAxis(IntrinsicSizeQuery),
 }
 
-/// Whether an intrinsic query was already cached or now owns the right to
-/// compute its pair of min/max values.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum IntrinsicQueryState {
     Cached(f32),
     Pending,
 }
 
-/// Both intrinsic sizes for one box and logical axis.
-///
-/// Computing the pair together lets an inline formatting context shape its
-/// minimum and maximum content cases once, then answer either CSS query.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IntrinsicSizes {
     pub min_content: f32,
@@ -79,7 +61,6 @@ impl IntrinsicSizes {
     }
 }
 
-/// Results cached by standards-owned box identity rather than backend nodes.
 #[derive(Clone, Debug, Default)]
 pub struct IntrinsicSizeCache {
     entries: HashMap<(BoxId, LogicalAxis), IntrinsicSizes>,
@@ -98,9 +79,6 @@ impl IntrinsicSizeCache {
         self.entries.insert((box_id, axis), sizes);
     }
 
-    /// Begin a query without conflating a re-entrant request with a usable
-    /// value. A provider that needs another intrinsic answer can reserve it
-    /// first and report a cycle explicitly.
     pub fn begin_query(
         &mut self,
         query: IntrinsicSizeQuery,
@@ -115,9 +93,6 @@ impl IntrinsicSizeCache {
         Ok(IntrinsicQueryState::Pending)
     }
 
-    /// Finish a query reserved with [`Self::begin_query`]. Deferred outcomes
-    /// are intentionally not cached, so a later layout pass can provide a
-    /// newly definite basis without inheriting a stale failure.
     pub fn finish_query(
         &mut self,
         query: IntrinsicSizeQuery,
@@ -163,11 +138,6 @@ impl IntrinsicSizeCache {
     }
 }
 
-/// Compute a block-axis intrinsic pair only when an unfragmented formatting
-/// context has a definite inline basis. Under that condition both CSS
-/// min-content and max-content block queries describe the same formatting
-/// result; wrapping-dependent or fragmentainer-dependent answers stay out of
-/// this lane.
 pub fn block_intrinsic_sizes_for_definite_inline(
     query: IntrinsicSizeQuery,
     containing_inline_size: Option<f32>,

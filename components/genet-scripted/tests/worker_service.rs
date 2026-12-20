@@ -54,7 +54,6 @@ fn document_pump_forwards_worker_service_and_waits_for_acknowledged_idle() {
         shutdown_grace: Duration::from_millis(500),
     });
     doc.set_script_resource_loader(Box::new(Scripts));
-    // Evaluated separately, so script marker text cannot contaminate the DOM.
     doc.evaluate("var w = new Worker('https://probe.test/wake.js'); w.onmessage = function(e) { document.body.textContent = e.data; Promise.resolve().then(function(){ document.body.setAttribute('data-reaction','done'); }); }; w.onerror = function(e) { document.body.textContent = 'worker-error:' + e.message; }; w.postMessage('one');").unwrap();
     assert_eq!(
         doc.dom_snapshot(),

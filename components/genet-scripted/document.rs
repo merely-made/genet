@@ -1,45 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The scripted document profile (V4): a live, script-mutated document.
-//!
-//! The host-neutral content half of a scripted browser surface: a
-//! [`ScriptedDocument`] that
-//! parses HTML into a live [`ScriptedDom`], runs its `<script>`s — inline *and*
-//! external `<script src>` (fetched through the same [`ResourceFetcher`] the page
-//! loaded over, in document order) — through [`script_runtime_api::Runtime`] on a
-//! chosen JS engine (the host picks genet-bole or genet-vano). This type is
-//! deliberately headless: no layout, no paint, no viewport. It runs script,
-//! mutates the DOM, and exposes render-free extraction ([`ScriptedDocument::extract`]) —
-//! GPU-free and testable here. A host that needs to paint the mutated DOM uses
-//! [`LiveryScriptedDocument`], which owns the same script/runtime machinery plus a
-//! live Livery CSSOM session (layout, paint, scroll, click hit-testing, text
-//! selection). The two types do not wrap one another; they are parallel routes
-//! over the same `Runtime` contract.
-//!
-//! Script timing follows the classic-script model: parser-blocking scripts (inline,
-//! and external with neither `async` nor `defer`) run in document order; `defer` and
-//! `async` external scripts run after that pass (`defer` in document order — the
-//! guaranteed contract; `async` is unordered, and since the fetcher is synchronous,
-//! document order is a faithful realization). `async`/`defer` are ignored on inline
-//! scripts, per spec. A `type` that is neither empty nor a JavaScript MIME type nor
-//! `module` is a data block and is not executed. `type=module` scripts (inline or
-//! `src`) are **deferred** (run after the parser-blocking pass, in document order)
-//! and evaluated with module scope via the engine's module path (`eval_module`); a
-//! backend without module support logs and skips. Cross-module `import` works on a
-//! module-capable backend: the engine's loader resolves each specifier against the
-//! importing module's URL and pulls its source through this document's fetcher (the
-//! `resolve` closure below), caching by URL so a diamond / cycle loads once. An
-//! unresolvable or throwing import rejects the module, which is reported and skipped.
-//! A failed/missing/integrity-rejected external script is likewise reported and
-//! skipped, like an inline error, and the document keeps running.
-//!
-//! The GC tick (`Runtime::collect_garbage`) runs at frame cadence in
-//! [`ScriptedDocument::pump`] — the first real frame-cadence caller the gc-arena
-//! plan was waiting on. `LiveryScriptedDocument` drives the analogous
-//! script/layout split against its own retained viewport scroll.
-
 use layout_dom_api::{LayoutDom, LayoutDomMut, LocalName, Namespace};
 
 use engine_observables_api::DomArenaStats;
@@ -70,10 +28,6 @@ fn report_runtime_task_error<E: ScriptEngine>(rt: &mut Runtime<E>, task: &str, e
     rt.report_script_exception(&format!("{task}: {message}"), None);
 }
 
-/// One scheduler state for both the headless and rendered document. Visibility
-/// throttles task delivery; freezing suspends it altogether. The hidden wake
-/// deadline is the same one that admits a pump, so a short interval cannot
-/// repeatedly wake the host while every pump is skipped.
 #[derive(Default)]
 struct DocumentLifecycle {
     hidden: bool,
@@ -88,8 +42,6 @@ impl DocumentLifecycle {
             return false;
         }
         self.hidden = hidden;
-        // The first hidden pump establishes the host's clock origin. An
-        // immediate wake is needed only if a timer is pending.
         self.hidden_deadline_ms = None;
         true
     }
@@ -137,7 +89,6 @@ impl DocumentLifecycle {
     fn hidden_wake_delay(&self, source_delay: f64) -> f64 {
         match (self.hidden_deadline_ms, self.last_pump_ms) {
             (Some(deadline), Some(now)) => source_delay.max((deadline - now).max(0.0)),
-            // Establish the first hidden deadline without delivering tasks.
             _ => 0.0,
         }
     }
@@ -163,8 +114,6 @@ fn next_document_wake_delay<E: ScriptEngine>(
         None => timer,
     };
     if lifecycle.hidden {
-        // Timer and external work independently request an admitted turn.
-        // A distant timer must not postpone an already queued completion.
         let timer_wake = timer.map(|delay| lifecycle.hidden_wake_delay(delay));
         let external_wake = external_pending.then(|| lifecycle.hidden_wake_delay(0.0));
         return match (timer_wake, external_wake) {
@@ -183,7 +132,6 @@ fn next_document_wake_delay<E: ScriptEngine>(
     }
 }
 
-/// Host-neutral keyboard scrolling for either scripted layout engine.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScrollKey {
     Up,
@@ -240,9 +188,6 @@ mod extraction_tests {
         ));
     }
 
-    /// A `ScriptedDocument` parses and runs interleaved: a script sees the tree
-    /// only as far as its own position, and `document.write` re-enters the
-    /// token stream rather than being appended after everything.
     #[test]
     fn the_document_parses_and_runs_interleaved() {
         let source = "<body><p id=before>b</p>            <script>window.probe = [!!document.getElementById('before'),                                     !!document.getElementById('after')];                    document.write('<b id=written>w</b>');</script>            <p id=after>a</p></body>";
@@ -259,7 +204,6 @@ mod extraction_tests {
             ),
             "after"
         );
-        // The load sequence ran: readiness reached complete.
         assert_eq!(read(&mut scripted, "document.readyState"), "complete");
     }
 
@@ -269,43 +213,25 @@ mod extraction_tests {
     }
 }
 
-/// A headless document driven by script: a [`Runtime`] holding the mutable DOM.
-/// No layout, no paint, no viewport — a host that needs those uses
-/// [`LiveryScriptedDocument`] instead. Generic over the JS engine `E` (the
-/// monomorphization the `--engine` selection picks, exactly as genet-wpt's
-/// harness does); the bin instantiates `ScriptedDocument<BoaEngine>` or
-/// `ScriptedDocument<NovaEngine>`.
 pub struct ScriptedDocument<E: ScriptEngine> {
-    /// The engine + browser host surface; owner of the live [`ScriptedDom`] that
-    /// the page's script mutates.
     rt: Runtime<E>,
     capture: Option<DomCaptureRecorder>,
     lifecycle: DocumentLifecycle,
 }
 
 impl<E: ScriptEngine> ScriptedDocument<E> {
-    /// The document's listener registry, shared with script. A host registers
-    /// its own listeners here under a non-script owner and runs them with
-    /// [`set_foreign_invoker`](Self::set_foreign_invoker).
     pub fn events(&self) -> std::rc::Rc<std::cell::RefCell<genet_events::Registry>> {
         self.rt.events()
     }
 
-    /// Install the invoker for non-script owners' listeners; see
-    /// [`Runtime::set_foreign_invoker`].
     pub fn set_foreign_invoker(&mut self, invoker: Option<Box<dyn genet_events::Invoker>>) {
         self.rt.set_foreign_invoker(invoker);
     }
 
-    /// Fetch `url` through `fetcher`, parse it, and run its scripts — inline and
-    /// external `<script src>` (each resolved against `url` and fetched through the
-    /// same `fetcher`). `Err` on a failed fetch of the document, or a runtime that
-    /// would not initialize.
     pub fn load(fetcher: &impl ResourceFetcher, url: &str) -> Result<Self, String> {
         Self::load_inner(fetcher, url, ScriptedDocumentOptions::default(), Default::default())
     }
 
-    /// Load with host capabilities installed before parser scripts run.
     pub fn load_with_options(
         fetcher: &impl ResourceFetcher,
         url: &str,
@@ -314,10 +240,6 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         Self::load_inner(fetcher, url, options, Default::default())
     }
 
-    /// Load a document with a host-owned WebGL factory installed before any
-    /// parser-blocking script runs. A browser host uses this when the page can
-    /// call `canvas.getContext('webgl')` during document load; installing the
-    /// factory after [`load`](Self::load) is too late for that script timing.
     pub fn load_with_webgl_factory(
         fetcher: &impl ResourceFetcher,
         url: &str,
@@ -341,8 +263,6 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         options: ScriptedDocumentOptions,
         decode_options: script_runtime_api::HtmlDecodeOptions,
     ) -> Result<Self, String> {
-        // Split a `url#id` fragment off before fetching (the fetcher takes the
-        // resource, not the fragment).
         let (resource, fragment) = match url.split_once('#') {
             Some((res, frag)) => (res, (!frag.is_empty()).then(|| frag.to_string())),
             None => (url, None),
@@ -355,8 +275,6 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
             response.content_type.as_deref(),
             decode_options,
         );
-        // External scripts resolve against the document URL and fetch through the
-        // same fetcher; pass both into the builder.
         let me = Self::build_encoded(
             &decoded.source,
             Some((fetcher, &response.final_url)),
@@ -365,43 +283,24 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
             decoded.encoding,
             decode_options,
         )?;
-        // This headless route carries no layout to scroll a fragment into;
-        // `LiveryScriptedDocument::load` (via `NavigationFragment`) is the
-        // fragment-navigation-aware path.
         let _ = fragment;
         Ok(me)
     }
 
-    /// Parse already-loaded HTML into a live DOM, then run its **inline** `<script>`s
-    /// against it (settling microtasks). The fetch-free half, for tests and inline
-    /// `data:` content — with no fetcher, external `<script src>` is reported and
-    /// skipped. `Err` if the runtime fails to initialize.
     pub fn parse(html: &str) -> Result<Self, String> {
         Self::build(html, None, None, ScriptedDocumentOptions::default())
     }
 
-    /// Parse with host capabilities installed before inline scripts run.
     pub fn parse_with_options(html: &str, options: ScriptedDocumentOptions) -> Result<Self, String> {
         Self::build(html, None, None, options)
     }
 
-    /// Parse a document with a host-owned WebGL factory installed before its
-    /// inline scripts run. This is the fetch-free companion to
-    /// [`load_with_webgl_factory`](Self::load_with_webgl_factory).
     pub fn parse_with_webgl_factory(html: &str, webgl: WebGlFactory) -> Result<Self, String> {
         Self::build(html, None, None, ScriptedDocumentOptions {
             webgl: Some(webgl), ..ScriptedDocumentOptions::default()
         })
     }
 
-    /// Parse an already-fetched `html` body and run its scripts, fetching external
-    /// `<script src>` through `fetcher` (each resolved against `base_url`). Like
-    /// [`parse`](Self::parse) but with external scripts; unlike [`load`](Self::load)
-    /// it does **not** re-fetch the document — the caller supplies the body it already
-    /// has (e.g. a host that fetched the page itself, then runs it on the scripted
-    /// rung). `Err` only if the runtime fails to initialize.
-    /// `cookies` installs the host's cookie store (e.g. meerkat's session jar) so
-    /// `document.cookie` reads / writes it; `None` leaves the document cookieless.
     pub fn from_body(
         html: &str,
         fetcher: &dyn ResourceFetcher,
@@ -411,7 +310,6 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         Self::build(html, Some((fetcher, base_url)), cookies, ScriptedDocumentOptions::default())
     }
 
-    /// Parse an already-fetched body with host capabilities set before scripts.
     pub fn from_body_with_options(
         html: &str,
         fetcher: &dyn ResourceFetcher,
@@ -422,8 +320,6 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         Self::build(html, Some((fetcher, base_url)), cookies, options)
     }
 
-    /// Parse an already-fetched body with a host-owned WebGL factory installed
-    /// before parser-blocking scripts run.
     pub fn from_body_with_webgl_factory(
         html: &str,
         fetcher: &dyn ResourceFetcher,
@@ -436,12 +332,6 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         })
     }
 
-    /// Parse `html` into a live DOM and run its scripts in document order. With a
-    /// `loader` (`(fetcher, base_url)`), external `<script src>` is resolved against
-    /// `base_url` and fetched; without one (the [`parse`](Self::parse) path), an
-    /// external script is reported and skipped. A script that errors (or whose fetch
-    /// fails) is reported but does not abort the load — a browser keeps running the
-    /// document's remaining scripts. `Err` only if the runtime fails to initialize.
     fn build(
         html: &str,
         loader: Option<(&dyn ResourceFetcher, &str)>,
@@ -465,10 +355,6 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         encoding: script_runtime_api::DocumentEncoding,
         decode_options: script_runtime_api::HtmlDecodeOptions,
     ) -> Result<Self, String> {
-        // This headless route carries no layout, so it resolves no stylesheets
-        // and installs no `getComputedStyle` / `matchMedia` bridge — those are
-        // `LiveryScriptedDocument`'s (its CSSOM owns both seams). The capture
-        // recorder below still wants a stylesheet list; it gets none here.
         let sheets: Vec<String> = Vec::new();
 
         let mut rt = Runtime::<E>::new().map_err(|e| format!("script runtime init: {e:?}"))?;
@@ -484,20 +370,12 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         rt.set_validation_message_catalog(options.validation_message_catalog);
         rt.set_document_encoding(encoding);
         rt.set_html_decode_options(decode_options);
-        // The document URL is the base for reflected URL attributes (`a.href`,
-        // `img.src`, …) and for resolving fetches; set it from the loader when present
-        // (the `parse()` path has no URL, so those reflect their raw values).
         if let Some((_, base)) = loader {
             let _ = rt.set_base_url(base);
         }
-        // Install the host's cookie store (the session jar) before any script runs, so
-        // a page reading / writing `document.cookie` on load sees the live session.
         if let Some(cookies) = cookies {
             rt.set_cookie_provider(cookies);
         }
-        // Install the graphics seam before the parsed body enters the runtime
-        // and before any parser-blocking script executes. Vano's nova_vm backend
-        // and Boa receive the same engine-neutral factory contract here.
         if let Some(webgl) = options.webgl {
             rt.set_webgl_factory(webgl);
         }
@@ -516,12 +394,6 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
                 .map_err(|e| format!("dom capture init: {e}"))?
         };
 
-        // HTML's parsing model: the document is parsed and its scripts are run
-        // *interleaved*, so each script sees the tree as far as its own
-        // position and can change what the parser does next. The static
-        // `doc` above is still parsed, but only to resolve the document's
-        // stylesheets before the runtime exists; the live tree comes from
-        // this parse.
         rt.parse_document_interleaved(html, &DocumentScriptLoader { loader });
         rt.run_microtasks();
         if let Some(recorder) = capture.as_mut() {
@@ -530,8 +402,6 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
                 .record_pending(&host.dom)
                 .map_err(|e| format!("dom capture write: {e}"))?;
         }
-        // This route has no renderer to compact the journal. The parse result
-        // is a baseline snapshot, whether capture is enabled or not.
         rt.host().borrow_mut().dom.drain_mutations(&mut Vec::new());
 
         Ok(Self {
@@ -541,9 +411,6 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         })
     }
 
-    /// Install the host-owned route retained for worker scripts and imports.
-    /// The borrowed parser ResourceFetcher is not retained after construction.
-    /// Install this before the first pump that services worker resource requests.
     pub fn set_script_resource_loader(
         &mut self,
         loader: Box<dyn script_runtime_api::ScriptResourceLoader>,
@@ -551,22 +418,11 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         self.rt.set_script_resource_loader(loader);
     }
 
-    /// Select the worker lifetime contract before evaluating Worker scripts.
     pub fn set_worker_policy(&mut self, policy: script_runtime_api::WorkerPolicy) {
         self.rt.set_worker_policy(policy);
     }
 
-    /// Drive the runtime one frame's worth: fire due timers against the `now_ms`
-    /// virtual clock, settle microtasks, then take the GC tick. Returns
-    /// `(reflectors_unpinned, nodes_collected)` from the collection. This is the
-    /// frame-cadence caller of [`Runtime::collect_garbage`] (gc-arena carve-out #1):
-    /// a long-lived document churning nodes under `setInterval` is collected here,
-    /// not at an explicit one-off call.
     pub fn pump(&mut self, now_ms: f64) -> (usize, usize) {
-        // Page Lifecycle: a frozen document runs no tasks at all. Page
-        // Visibility: a hidden one pumps timers at most once per second (the
-        // HTML-spec-licensed clamp for hidden documents), so a background
-        // page's interval loop stops driving per-frame work.
         if !self.lifecycle.allows_pump(now_ms) {
             return (0, 0);
         }
@@ -581,8 +437,6 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
             if let Err(error) = self.rt.run_animation_frame_callbacks(now_ms) {
                 report_runtime_task_error(&mut self.rt, "animation frame", error);
             }
-            // After the frame callbacks, against geometry that has caught up
-            // with them: the observers' update step, delivered later as a task.
             if let Err(error) = self.rt.update_intersection_observations() {
                 report_runtime_task_error(&mut self.rt, "intersection observations", error);
             }
@@ -591,8 +445,6 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         self.rt.collect_garbage()
     }
 
-    /// Evaluate a classic script against the live document and settle its
-    /// microtasks. This is the engine-neutral operation used by worker hosts.
     pub fn evaluate(&mut self, source: &str) -> Result<(), String> {
         let result = self.rt.eval(source);
         if result.is_ok() {
@@ -604,8 +456,6 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
             .map_err(|e| format!("script evaluation: {e:?}"))
     }
 
-    /// Evaluate a module without an external import loader. Imported modules are
-    /// rejected until a host supplies the worker's fetch/resolve capability.
     pub fn evaluate_module(&mut self, source: &str, base_url: &str) -> Result<(), String> {
         let mut unavailable = |_referrer: &str, _specifier: &str| None;
         match self.rt.eval_module(source, base_url, &mut unavailable) {
@@ -622,45 +472,31 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         }
     }
 
-    /// Dispatch an event at a raw DOM node id and settle listener microtasks.
     pub fn dispatch_event(&mut self, raw_node_id: u64, event_type: &str) -> Result<bool, String> {
         let result = self.rt.dispatch_event(raw_node_id, event_type);
         self.flush_dom_capture();
         result.map_err(|e| format!("event dispatch: {e:?}"))
     }
 
-    /// Serialize the live document root's children for backend-neutral comparison.
     pub fn dom_snapshot(&self) -> String {
         let host = self.rt.host().borrow();
         host.dom.inner_html(host.dom.document())
     }
 
-    /// Force the engine/reflector collection cadence used by worker idle ticks.
     pub fn collect_garbage(&mut self) -> (usize, usize) {
         self.flush_dom_capture();
         self.rt.collect_garbage()
     }
 
-    /// Whether an unfrozen runtime has a timer, animation frame, or worker work.
-    /// Worker liveness keeps a polling host driving until acknowledged idle;
-    /// it does not mean a message is ready now or provide a wake callback.
     pub fn has_pending_work(&mut self) -> bool {
         !self.lifecycle.frozen && (self.next_wake_delay().is_some() || self.rt.has_worker_work())
     }
 
-    /// Milliseconds until the next timer or visible animation frame. A pending
-    /// animation frame asks the host for the next rendering opportunity.
     pub fn next_wake_delay(&mut self) -> Option<f64> {
         let worker_pending = self.rt.has_worker_work();
         next_document_wake_delay(&mut self.rt, &self.lifecycle, worker_pending)
     }
 
-    /// Set Page Visibility (W3C adoption plan P1). The host calls this as a
-    /// card gains/loses presentation (focused card visible, preview hidden);
-    /// each flip dispatches `visibilitychange` at the document per spec. The
-    /// JS-visible `document.visibilityState`/`document.hidden` properties are
-    /// an engine-side follow-up; the observable contract here is the event
-    /// plus the hidden timer clamp in [`pump`](Self::pump).
     pub fn set_hidden(&mut self, hidden: bool) {
         if !self.lifecycle.set_hidden(hidden) {
             return;
@@ -669,19 +505,14 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         let _ = self.dispatch_event(doc, "visibilitychange");
     }
 
-    /// Whether the document is currently hidden (Page Visibility).
     pub fn is_hidden(&self) -> bool {
         self.lifecycle.hidden
     }
 
-    /// Whether the document is currently frozen (Page Lifecycle).
     pub fn is_frozen(&self) -> bool {
         self.lifecycle.frozen
     }
 
-    /// Page Lifecycle freeze: dispatch `freeze` (listeners get a last turn to
-    /// persist state, per spec), then stop running tasks until
-    /// [`resume`](Self::resume). Idempotent.
     pub fn freeze(&mut self) {
         if self.lifecycle.frozen {
             return;
@@ -691,8 +522,6 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         self.lifecycle.freeze();
     }
 
-    /// Page Lifecycle resume: leave the frozen state and dispatch `resume`.
-    /// Idempotent.
     pub fn resume(&mut self) {
         if !self.lifecycle.resume() {
             return;
@@ -701,44 +530,28 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         let _ = self.dispatch_event(doc, "resume");
     }
 
-    /// The number of live nodes in the document — the soak's bounded-memory readout
-    /// (after churn + GC it must not grow without bound).
     pub fn live_node_count(&self) -> usize {
         self.rt.host().borrow().dom.live_node_count()
     }
 
-    /// Cheap live counts plus a rough byte estimate for the current DOM arena.
     pub fn dom_stats(&self) -> DomArenaStats {
         self.rt.host().borrow().dom.stats()
     }
 
-    /// The `console.log` / `console.error` output the page's script produced, in call
-    /// order (for tests and a future devtools surface).
     pub fn console(&self) -> Vec<String> {
         self.rt.host().borrow().console.clone()
     }
 
-    /// The post-script document title used by a native host window. This is
-    /// read from the same live DOM Livery lays out and paints.
     pub fn title(&self) -> Option<String> {
         let host = self.rt.host().borrow();
         fleece::extract_title(&host.dom)
     }
 
-    /// Render-free extraction of the **post-JS** document: a
-    /// [`PageExtract`](fleece::PageExtract) over the live `ScriptedDom` as the
-    /// page's scripts have left it. This is the **headless-scripted-DOM scrape**: an
-    /// SPA whose content is injected by JavaScript yields its real content here, where
-    /// a static parse of the served HTML would find an empty shell. Same `extract()`
-    /// the static lane runs, just over the mutated DOM — extraction is orthogonal to
-    /// rendering, so no layout/paint is involved. Run after [`build`](Self::build) (and
-    /// any [`pump`](Self::pump)s) so deferred / timer-driven mutations are in.
     pub fn extract(&self) -> fleece::PageExtract {
         let host = self.rt.host().borrow();
         fleece::extract(&host.dom)
     }
 
-    /// Render-free article extraction over the post-JS DOM.
     pub fn extract_article(&self) -> Option<fleece::Article> {
         let host = self.rt.host().borrow();
         fleece::extract_article(&host.dom)
@@ -752,8 +565,6 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
                 Err(err) => eprintln!("[pelt-scripted] dom capture disabled: {err}"),
             }
         }
-        // Headless documents own journal compaction. Bound it on every script
-        // turn, including when capture is disabled or a write failed.
         host.dom.drain_mutations(&mut Vec::new());
     }
 }
@@ -777,17 +588,8 @@ impl ResourceFetcher for EmptyResourceFetcher {
 
 #[cfg(feature = "livery")]
 mod authoring;
-/// A live script runtime rendered entirely by its Livery CSSOM session.
-///
-/// The mutable `ScriptedDom` remains inside `Runtime`; this type deliberately
-/// keeps no mirror DOM. Livery observes that runtime's exact mutation suffix,
-/// resolves the same host-owned resource graph, then supplies shaped layout and
-/// paint to the product shell.
 #[cfg(feature = "livery")]
 pub struct LiveryScriptedDocument<E: ScriptEngine> {
-    // These retained engines are sizeable in a native UI event loop. Heap-own
-    // them so the route does not consume the Windows main-thread stack merely
-    // by carrying one live document through `ViewerApp`.
     rt: Box<Runtime<E>>,
     host_edit_node: Option<NodeId>,
     host_preedit: Option<String>,
@@ -804,8 +606,6 @@ pub struct LiveryScriptedDocument<E: ScriptEngine> {
     last_error: Option<String>,
 }
 
-/// A native, inert presentation of an uncanceled constraint-validation
-/// report. It is not inserted into the authored DOM or its accessibility tree.
 #[cfg(feature = "livery")]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScriptedValidationNotice {
@@ -813,29 +613,19 @@ pub struct ScriptedValidationNotice {
     pub realm: RealmId,
     pub node: NodeId,
     pub message: String,
-    /// `[x, y, width, height]` for the painted background rectangle in the
-    /// top session viewport, independent of document scroll and child-frame
-    /// coordinates. This is `None` until a frame paints the notice.
     pub bounds: Option<[f32; 4]>,
 }
 
 #[cfg(feature = "livery")]
 impl<E: ScriptEngine> LiveryScriptedDocument<E> {
-    /// The document's listener registry, shared with script. A host registers
-    /// its own listeners here under a non-script owner and runs them with
-    /// [`set_foreign_invoker`](Self::set_foreign_invoker).
     pub fn events(&self) -> std::rc::Rc<std::cell::RefCell<genet_events::Registry>> {
         self.rt.events()
     }
 
-    /// Install the invoker for non-script owners' listeners; see
-    /// [`Runtime::set_foreign_invoker`].
     pub fn set_foreign_invoker(&mut self, invoker: Option<Box<dyn genet_events::Invoker>>) {
         self.rt.set_foreign_invoker(invoker);
     }
 
-    /// Fetch a document and build the Livery CSSOM session before its first
-    /// parser-blocking script executes.
     pub fn load<Fetch>(fetcher: Fetch, url: &str) -> Result<Self, String>
     where
         Fetch: ResourceFetcher + Send + Sync + 'static,
@@ -872,8 +662,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         )
     }
 
-    /// Fetch a live document with host capabilities installed before its first
-    /// parser-blocking script runs.
     pub fn load_with_options<Fetch>(
         fetcher: Fetch,
         url: &str,
@@ -885,9 +673,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         Self::load_with_options_and_wake_generation(fetcher, url, ScriptWake::new(), 0, options)
     }
 
-    /// Construct with explicit bridge wake/generation ownership and fresh host
-    /// capabilities. Session hosts use this to keep replacement navigation
-    /// cancellation/generation routing intact.
     pub fn load_with_options_and_wake_generation<Fetch>(
         fetcher: Fetch,
         url: &str,
@@ -991,9 +776,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         Ok(document)
     }
 
-    /// Build a Livery-scripted document from already-fetched HTML. The fetcher
-    /// remains retained for external scripts and later live stylesheet, image,
-    /// and font reconciliation.
     pub fn from_body<Fetch>(html: &str, fetcher: Fetch, base_url: &str) -> Result<Self, String>
     where
         Fetch: ResourceFetcher + Send + Sync + 'static,
@@ -1033,8 +815,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         )
     }
 
-    /// Build a live document from fetched HTML with host capabilities installed
-    /// before parser-blocking scripts run.
     pub fn from_body_with_options<Fetch>(
         html: &str,
         fetcher: Fetch,
@@ -1054,8 +834,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         )
     }
 
-    /// Construct fetched HTML with explicit bridge wake/generation ownership
-    /// and fresh host capabilities.
     pub fn from_body_with_options_and_wake_generation<Fetch>(
         html: &str,
         fetcher: Fetch,
@@ -1078,7 +856,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         )
     }
 
-    /// Install the policy of an already acquired response before parsing its body.
     pub fn from_body_with_response_headers<Fetch>(
         html: &str,
         fetcher: Fetch,
@@ -1107,14 +884,10 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         Ok(document)
     }
 
-    /// Parse an inline fixture with an explicit empty host transport. Inline
-    /// styles and scripts still use the same Livery CSSOM ownership path.
     pub fn parse(html: &str) -> Result<Self, String> {
         Self::parse_with_options(html, ScriptedDocumentOptions::default())
     }
 
-    /// Parse an inline fixture with host capabilities installed before its
-    /// authored scripts run.
     pub fn parse_with_options(
         html: &str,
         options: ScriptedDocumentOptions,
@@ -1191,12 +964,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         if let Some(factory) = options.webrtc {
             rt.set_webrtc_factory(factory);
         }
-        // The CSSOM is installed over the *empty* arena, before the parse, and
-        // re-resolves its author sheets from the live DOM at every read. That
-        // is what lets this constructor use the interleaved parse: a sheet
-        // enters the cascade when the parser inserts it, so a script reading
-        // computed style mid-parse sees the sheets parsed so far, and nothing
-        // has to be resolved from a finished tree first.
         let (width, height) = rt.host().borrow().viewport_size;
         let cssom = LiveryCssom::install_live(
             &mut rt,
@@ -1224,10 +991,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             );
             child_cssom_registry.borrow_mut().insert(realm, cssom);
         });
-        // HTML's parsing model: the tree is built and its scripts run
-        // interleaved, so each script sees the document as far as its own
-        // position — including the stylesheets parsed so far, through the live
-        // CSSOM installed above.
         let loader: Option<(&dyn ResourceFetcher, &str)> = Some((&fetcher, base_url));
         let loader = DocumentScriptLoader { loader };
         if let Some(capture) = options.source_capture {
@@ -1238,8 +1001,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         }
         rt.run_microtasks();
 
-        // The capture recorder is opened after the parse, over the built tree,
-        // which is the tree the parse-then-run route handed it too.
         let capture_sheets = cssom
             .resource_set()
             .map(|resources| {
@@ -1297,8 +1058,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             .is_some_and(|validity| validity.will_validate && !validity.flags.valid())
     }
 
-    /// Drain host-private reports after script work and keep the newest report
-    /// whose control remains live, connected, and eligible for validation.
     fn drain_validation_reports(&mut self) {
         let reports = self.rt.take_validation_reports();
         if self
@@ -1326,31 +1085,22 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         }
     }
 
-    /// The latest native validation notice, if its target is still connected
-    /// and invalid. Bounds are populated after the next painted frame.
     pub fn validation_notice(&self) -> Option<&ScriptedValidationNotice> {
         self.validation_notice.as_ref()
     }
 
-    /// The last frame's layout or paint translation failure, if any.
     pub fn last_error(&self) -> Option<&str> {
         self.last_error.as_deref()
     }
 
-    /// Dismiss the current native notice. A later uncanceled report creates a
-    /// new notice with a new sequence number.
     pub fn dismiss_validation_notice(&mut self) -> bool {
         self.validation_notice.take().is_some()
     }
 
-    /// Render the exact live runtime DOM through Livery and lower the resulting
-    /// paint list into the existing host-neutral scene.
     pub fn frame(&mut self, width: u32, height: u32) -> netrender::Scene {
         self.frame_with_external_textures(width, height).scene
     }
 
-    /// Render with ordered same-device producer-texture draws for the host
-    /// compositor, preserving each WebGL context's texture key.
     pub fn frame_with_external_textures(
         &mut self,
         width: u32,
@@ -1366,9 +1116,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         } else {
             self.cssom.scroll_to(requested_scroll.0, requested_scroll.1);
         }
-        // Livery compacts the journal after painting. Publish every unseen
-        // mutation, including script work performed since the last host turn,
-        // before that compaction boundary.
         self.flush_dom_capture();
         let mut list = match self.cssom.frame(&mut self.rt, width, height) {
             Ok(list) => list,
@@ -1388,8 +1135,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             if !text_activated && let Some(fragment) = navigation.element_fragment.as_deref() {
                 self.scroll_to_fragment(fragment);
             }
-            // Reframe retained geometry only. The source bytes were fetched and
-            // the live DOM built before this navigation-time activation.
             self.flush_dom_capture();
             list = match self.cssom.frame(&mut self.rt, width, height) {
                 Ok(list) => list,
@@ -1404,10 +1149,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             };
         }
         self.rt.host().borrow_mut().viewport_scroll = self.cssom.scroll();
-        // A viewport change moves the device every live `MediaQueryList` was
-        // evaluated against, so re-evaluate them and fire `change` where the
-        // match state flipped. Only the owner of the `Runtime` can: the
-        // handler itself runs inside a native and cannot re-enter the engine.
         if self.cssom.take_device_changed() {
             let _ = self.rt.notify_media_features_changed();
         }
@@ -1425,8 +1166,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             .retain(|realm, _| reachable.contains(realm));
         self.composite_child_realms(self.rt.top_realm(), &mut list);
         self.drain_validation_reports();
-        // Media-query and frame callbacks can mutate after the paint drain.
-        // Record them now; Livery will consume them on the next frame.
         self.flush_dom_capture();
         if let Some(notice) = &mut self.validation_notice {
             let message = notice.message.clone();
@@ -1448,8 +1187,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         }
     }
 
-    /// Child paint is inserted at the parent's replaced-content slot, inheriting
-    /// its transform, clip and stacking order. The child retains its own cascade.
     fn composite_child_realms(
         &mut self,
         parent: script_engine_api::RealmId,
@@ -1536,7 +1273,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         moved
     }
 
-    /// The current Livery viewport offset after host or fragment navigation.
     pub fn scroll(&self) -> (f32, f32) {
         self.cssom.scroll()
     }
@@ -1562,7 +1298,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         moved
     }
 
-    /// Visible top-context identity from the retained host, with text directives hidden.
     pub fn current_document_address(&self) -> String {
         let host = self.rt.host().borrow();
         NavigationFragment::parse(host.base_url.as_deref().unwrap_or("about:blank")).script_visible_url
@@ -1618,7 +1353,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         self.rt.focused_node().is_some_and(|node| self.host_focus_is_current(node)
             && self.with_dom(|dom| dom.can_user_edit_text_control(node)))
     }
-    /// Focused native editor metadata and current retained caret geometry.
     pub fn host_text_input_state(&self) -> Option<genet_render::text_input::SessionTextInputState> {
         let node = self.rt.focused_node().filter(|node| self.host_focus_is_current(*node))?;
         self.with_dom(|dom| {
@@ -1632,8 +1366,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             genet_render::text_input::text_input_state(dom, node, caret)
         })
     }
-    /// Selected text for host Copy and Cut: the focused control's range, else
-    /// the retained document range.
     pub fn host_selected_text(&self) -> Option<String> {
         self.rt.focused_node()
             .filter(|node| self.host_focus_is_current(*node))
@@ -1726,8 +1458,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         if !self.host_focus_is_current(node) {
             self.clear_host_focus();
         }
-        // The caller applies any text and Tab defaults before this checkpoint.
-        // A canceled event is consumed so the shell cannot scroll it.
         self.drain_validation_reports();
         self.flush_dom_capture();
         !allowed
@@ -1736,15 +1466,10 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         !matches!(self.click_at_result(x, y), ScriptedClick::Miss)
     }
 
-    /// Resolve the live pointer target without dispatching its click default.
-    /// Session adapters retain the nearest link activation owner, or the
-    /// ordinary pointer target, from press to release.
     pub fn click_target_at(&self, x: f32, y: f32) -> Option<NodeId> {
         self.cssom.activation_target_at(&self.rt, x, y)
     }
 
-    /// Dispatch a live-DOM click and preserve its typed external-navigation
-    /// default for the embedding document session.
     pub fn click_at_result(&mut self, x: f32, y: f32) -> ScriptedClick {
         if let Some(node) = self.click_target_at(x, y) {
             let target = self.with_dom(|dom| {
@@ -1802,28 +1527,15 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         self.cssom.text_target(text)
     }
 
-    /// Read the runtime-owned live DOM without exposing the runtime handle or
-    /// allowing a borrow to escape the callback.
     pub fn with_dom<R>(&self, inspect: impl FnOnce(&ScriptedDom) -> R) -> R {
         let host = self.rt.host().borrow();
         inspect(&host.dom)
     }
 
-    /// Live nodes in the **top** browsing context's arena. A child frame keeps
-    /// its own arena and is not counted here; after a top-level navigation this
-    /// answers for the incoming document, because the runtime writes the new
-    /// `HostState` into the cell the embedder already holds.
     pub fn live_node_count(&self) -> usize {
         self.rt.host().borrow().dom.live_node_count()
     }
 
-    /// Read the top document's live DOM together with the retained layout of
-    /// the last rendered frame, the scroll offset, and the viewport. `None`
-    /// before the first frame.
-    ///
-    /// The DOM is the **top** browsing context's: a composited child frame
-    /// keeps its own arena and its own retained layout, so a caller that wants
-    /// a child's geometry asks that child's realm, not this.
     pub fn with_retained_frame_and_dom<R>(
         &self,
         read: impl FnOnce(
@@ -1867,8 +1579,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             if let Err(error) = self.rt.run_animation_frame_callbacks(now_ms) {
                 report_runtime_task_error(&mut self.rt, "animation frame", error);
             }
-            // After the frame callbacks, against geometry that has caught up
-            // with them: the observers' update step, delivered later as a task.
             if let Err(error) = self.rt.update_intersection_observations() {
                 report_runtime_task_error(&mut self.rt, "intersection observations", error);
             }
@@ -1886,8 +1596,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
                 || self.rt.has_worker_work())
     }
 
-    /// Milliseconds until the next timer or visible animation frame. The
-    /// document adapter hands this deadline to the host's pending-work report.
     pub fn next_wake_delay(&mut self) -> Option<f64> {
         let external_pending = self.bridge.has_pending()
             || self.rt.has_worker_work()
@@ -1902,7 +1610,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
                 || self.rt.pending_webrtc() != 0)
     }
 
-    /// Select the worker lifetime contract for workers created after this call.
     pub fn set_worker_policy(&mut self, policy: script_runtime_api::WorkerPolicy) {
         self.rt.set_worker_policy(policy);
     }
@@ -1923,8 +1630,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         self.lifecycle.frozen
     }
 
-    /// Dispatch the last lifecycle event before suspending timer, worker,
-    /// resource, and animation-frame delivery. Idempotent.
     pub fn freeze(&mut self) {
         if self.lifecycle.frozen {
             return;
@@ -1934,7 +1639,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         self.lifecycle.freeze();
     }
 
-    /// Resume the document and notify authored lifecycle listeners.
     pub fn resume(&mut self) {
         if !self.lifecycle.resume() {
             return;
@@ -1959,8 +1663,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         Ok(())
     }
 
-    /// Evaluate in this document's live realm and return the script's string
-    /// result to an attached host. Jobs and DOM capture follow normal evaluation.
     pub fn evaluate_to_string(&mut self, source: &str) -> Result<String, String> {
         let result = self.rt.eval(source)
             .and_then(|value| self.rt.value_to_string(&value));
@@ -2021,9 +1723,6 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         }
     }
 
-    /// Install the host-owned route retained for worker scripts and imports.
-    /// The borrowed parser ResourceFetcher is not retained after construction.
-    /// Install this before the first pump that services worker resource requests.
     pub fn set_script_resource_loader(
         &mut self,
         loader: Box<dyn script_runtime_api::ScriptResourceLoader>,
@@ -2069,10 +1768,6 @@ mod livery_text_fragment_tests {
         }
     }
 
-    /// The two-phase CSSOM install, stated positionally: a sheet is in the
-    /// cascade for a script *after* it and absent for a script *before* it,
-    /// which is what "stylesheets attach at the point they are parsed" means
-    /// and what a one-shot install over a finished tree cannot express.
     #[test]
     fn livery_stylesheets_attach_where_they_are_parsed_on_boa() {
         let html = r#"<!doctype html><html><body>
@@ -2201,11 +1896,6 @@ fn collect_livery_links(
     }
 }
 
-/// Which JS engine the scripted profile runs on. Boa is pure Rust (all targets, the
-/// default conformance oracle); Nova is 64-bit-target-only. The host links the
-/// engine crate it selects (genet-bole or genet-vano); this crate depends on neither
-/// (bole + vano + wgpu together exceed the Windows image-size link limit). Selected at the call site,
-/// exactly as genet-wpt's `--engine` picks the monomorphization.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ScriptedEngine {
     #[default]
@@ -2214,7 +1904,6 @@ pub enum ScriptedEngine {
 }
 
 impl ScriptedEngine {
-    /// Parse a `--js` value (`boa` / `nova`), case-insensitively.
     pub fn parse(s: &str) -> Option<Self> {
         match s.to_ascii_lowercase().as_str() {
             "boa" => Some(Self::Boa),
@@ -2231,15 +1920,6 @@ impl ScriptedEngine {
     }
 }
 
-/// Fetch an external script's source through the `loader` (`(fetcher, base_url)`),
-/// resolving `src` against `base_url`, verifying any `integrity` (SRI) metadata, and
-/// decoding the bytes per `charset` (default UTF-8). `None` (with a log) when there
-/// is no loader (the fetch-free [`ScriptedDocument::parse`] path), the fetch fails,
-/// or the integrity check rejects the bytes.
-/// The document's resource route, as the parser driver's script loader. The
-/// route is the same `ResourceFetcher` every other subresource travels, and it
-/// is synchronous, which is what lets a parser-blocking script actually block
-/// the parser.
 struct DocumentScriptLoader<'a> {
     loader: Option<(&'a dyn ResourceFetcher, &'a str)>,
 }
@@ -2313,9 +1993,6 @@ pub(crate) fn fetch_external(
     Some(decode_script_bytes(&bytes, charset))
 }
 
-/// Decode fetched script bytes into source text using the `<script charset>`
-/// encoding (resolved through `encoding_rs`), defaulting to UTF-8. An unknown label
-/// also falls back to UTF-8.
 fn decode_script_bytes(bytes: &[u8], charset: Option<&str>) -> String {
     let encoding = charset
         .and_then(|label| encoding_rs::Encoding::for_label(label.trim().as_bytes()))
@@ -2323,17 +2000,6 @@ fn decode_script_bytes(bytes: &[u8], charset: Option<&str>) -> String {
     encoding.decode(bytes).0.into_owned()
 }
 
-/// Script-timing, module-loading, GC, extraction and Livery-render receipts.
-///
-/// Most of these exercise [`ScriptedDocument`] headlessly (script execution,
-/// DOM mutation, extraction — no layout needed at all). The handful that need
-/// to see something painted (`mutation_renders`, `click_dispatches_to_script`,
-/// …) run against [`LiveryScriptedDocument`] instead, in the nested
-/// `livery_render_tests` module: Livery is the crate's one live render route
-/// now that the old genet-layout route (`#[cfg(feature = "render")]`, a
-/// feature this crate never declared) is gone. See
-/// `design_docs/archive_docs/2026-11-03/2026-09-08_parser_script_interleaving_plan.md`'s Findings
-/// entry for what was ported, deleted, or left `#[ignore]`d and why.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2363,9 +2029,6 @@ mod tests {
         }
     }
 
-    /// The WebGL factory installs before any parser-blocking inline script runs
-    /// — a headless `ScriptedDocument` capability (`Runtime::set_webgl_factory`
-    /// is called unconditionally in `build`, not gated on rendering).
     fn webgl_factory_is_installed_before_inline_script<E: ScriptEngine>() {
         let created = std::rc::Rc::new(std::cell::Cell::new(false));
         let marker = created.clone();
@@ -2386,8 +2049,6 @@ mod tests {
         );
     }
 
-    /// The rendered route installs the same per-document capability before
-    /// parsing. An authored texture-key attribute alone cannot mint a draw.
     #[cfg(feature = "livery")]
     fn livery_webgl_factory_is_installed_before_inline_script<E: ScriptEngine>() {
         let created = std::rc::Rc::new(std::cell::Cell::new(false));
@@ -2487,10 +2148,6 @@ mod tests {
         canvas_2d_repaints_and_keeps_readback_in_sync::<script_engine_nova::NovaEngine>();
     }
 
-    /// Node identity survives the WeakMap wrapper cache: the same node yields the same
-    /// JS wrapper (`getElementById('x') === getElementById('x')`) and a created node's
-    /// `parentNode` round-trips. Guards the strong-Map → WeakMap change (a broken cache
-    /// would mint a fresh wrapper per call and `===` would be false).
     fn node_identity_is_stable<E: ScriptEngine>() {
         let html = "<body><div id=\"x\"></div><script>\
             var same = document.getElementById('x') === document.getElementById('x');\
@@ -2507,8 +2164,6 @@ mod tests {
         );
     }
 
-    /// The GC tick reaps a node the script orphaned and dropped its only reference to:
-    /// after building then detaching + dereferencing a subtree, [`pump`] collects it.
     fn pump_collects_orphans<E: ScriptEngine>() {
         let html = "<body><script>\
             var keep = document.createElement('div');\
@@ -2520,10 +2175,6 @@ mod tests {
             </script></body>";
         let mut doc = ScriptedDocument::<E>::parse(html).expect("runtime inits");
         let before = doc.live_node_count();
-        // Drive a frame's worth: forcing the engine GC drops the dropped <span>
-        // wrapper, the weak reflector cache reports it dead, the pin retires, and the
-        // orphan is reaped — the live set actually shrinks (the WeakMap-cache contract;
-        // a strong cache would leave it flat).
         let (unpinned, collected) = doc.pump(16.0);
         let after = doc.live_node_count();
         assert!(
@@ -2589,16 +2240,9 @@ mod tests {
         assert!(!doc.has_pending_work());
     }
 
-    /// Page Visibility + Page Lifecycle (W3C adoption plan P1): a hidden
-    /// document's interval loop clamps to at most one pump per second, a frozen
-    /// one runs nothing, resume + visible restores frame cadence, and each
-    /// visibility flip fires `visibilitychange` at the document (observed here
-    /// by a page listener counting into an attribute).
     fn hidden_clamps_timers_frozen_stops_them<E: ScriptEngine>() {
         let html = "<body><div id='c' data-ticks='0' data-vis='0'></div><script>            var c = document.getElementById('c');            var ticks = 0;            setInterval(function(){ ticks++; c.setAttribute('data-ticks', String(ticks)); }, 16);            var vis = 0;            document.addEventListener('visibilitychange', function(){                vis++; c.setAttribute('data-vis', String(vis));            });            </script></body>";
         let mut doc = ScriptedDocument::<E>::parse(html).expect("runtime inits");
-        // Read the counters back through the serialized snapshot (no direct
-        // attribute query surface on ScriptedDom; the snapshot is exact).
         fn attr_u32<E: ScriptEngine>(doc: &ScriptedDocument<E>, name: &str) -> u32 {
             let snap = doc.dom_snapshot();
             let pat = format!("{name}=\"");
@@ -2625,7 +2269,7 @@ mod tests {
         let hidden_start = ticks(&doc);
         for _ in 0..30 {
             now += 16.0;
-            doc.pump(now); // 480ms of hidden pumps, all inside the 1s clamp
+            doc.pump(now);
         }
         assert_eq!(
             ticks(&doc),
@@ -2700,14 +2344,7 @@ mod tests {
         assert_eq!(doc.console().last().map(String::as_str), Some("tick"));
     }
 
-    /// The gc-arena soak (carve-out #2): a page that churns nodes under `setInterval`
-    /// is driven through [`pump`](ScriptedDocument::pump) at frame cadence; the GC tick
-    /// keeps the live set bounded rather than growing one batch per frame. Without a
-    /// working frame-cadence collector this peaks in the thousands; with it, a handful.
     fn gc_soak_bounds_memory<E: ScriptEngine>() {
-        // Each tick: append a batch of fresh nodes to a host, then remove them all.
-        // The removed nodes are orphaned + unreachable from script (the locals fall out
-        // of scope), so the collector should reap them.
         let html = "<body><script>\
             var host = document.createElement('div');\
             document.body.appendChild(host);\
@@ -2729,17 +2366,12 @@ mod tests {
             doc.pump(now);
             peak = peak.max(doc.live_node_count());
         }
-        // Bounded: a few structural nodes + at most a batch or two in flight — not the
-        // ~6000 (50 × 120) an uncollected churn would accumulate.
         assert!(
             peak < 1000,
             "frame-cadence GC bounds the churned DOM; peak live = {peak}"
         );
     }
 
-    /// In-memory [`ResourceFetcher`] for the external-script tests: a fixed
-    /// URL→bytes map, so a `load` resolves the page and its `<script src>`s without
-    /// touching the network or disk.
     #[derive(Clone)]
     struct MapFetcher(std::collections::HashMap<String, Vec<u8>>);
     impl ResourceFetcher for MapFetcher {
@@ -2762,15 +2394,10 @@ mod tests {
                 .collect(),
         )
     }
-    /// Build a fetcher from owned `(url, bytes)` pairs — for fixtures whose script
-    /// bytes are not valid UTF-8 (charset) or are hashed (integrity).
     fn map_of(files: Vec<(&str, Vec<u8>)>) -> MapFetcher {
         MapFetcher(files.into_iter().map(|(u, b)| (u.to_string(), b)).collect())
     }
 
-    /// A cookie provider passed to `from_body` is installed before scripts run: a page
-    /// reads `document.cookie` on load and a write reaches the host store. (Render
-    /// ladder 2c — `document.cookie` over the host's session jar.)
     fn from_body_wires_document_cookie<E: ScriptEngine>() {
         use std::cell::RefCell;
         use std::rc::Rc;
@@ -2807,10 +2434,6 @@ mod tests {
         );
     }
 
-    /// Inline and external scripts run in document order: three scripts (inline,
-    /// external, inline) each log a letter, and the console shows `A`, `B`, `C` in
-    /// order — proving inline and external interleave in authored order (the ordering
-    /// the old inline-only path explicitly could not guarantee).
     fn scripts_run_in_document_order<E: ScriptEngine>() {
         let files = map_fetcher(&[
             (
@@ -2831,9 +2454,6 @@ mod tests {
         );
     }
 
-    /// A relative `src` resolves against the document URL's directory, not the host
-    /// root: `sub/app.js` on `http://x/dir/index.html` fetches
-    /// `http://x/dir/sub/app.js`.
     fn relative_src_resolves_against_page_url<E: ScriptEngine>() {
         let files = map_fetcher(&[
             (
@@ -2850,8 +2470,6 @@ mod tests {
         );
     }
 
-    /// A missing external script is reported and skipped, not fatal: the page still
-    /// loads and its inline siblings still run (browser resilience).
     fn missing_external_script_is_skipped<E: ScriptEngine>() {
         let files = map_fetcher(&[(
             "http://x/index.html",
@@ -2865,9 +2483,6 @@ mod tests {
         );
     }
 
-    /// `defer` runs the external script *after* the parser-blocking pass: a deferred
-    /// script that appears *before* a later inline script nonetheless runs *after* it.
-    /// Document-order execution would log `defer` first; deferral logs `inline` first.
     fn defer_runs_after_parser_blocking<E: ScriptEngine>() {
         let files = map_fetcher(&[
             (
@@ -2887,7 +2502,6 @@ mod tests {
         );
     }
 
-    /// `defer` scripts run in document order among themselves (the deferral guarantee).
     fn defer_scripts_run_in_document_order<E: ScriptEngine>() {
         let files = map_fetcher(&[
             (
@@ -2908,16 +2522,6 @@ mod tests {
         );
     }
 
-    /// `async` does not block the parser: an async script positioned before a later
-    /// inline script runs after it (the async script is deferred past the blocking pass).
-    ///
-    /// This was `#[ignore]`d until 2026-09-08, when the assertion was read as
-    /// wrong because `ScriptTiming::Async` documented running at the pause. The
-    /// spec is the authority and it says otherwise: an async classic script is
-    /// executed by a *queued task*, so it never blocks the parser and a later
-    /// parser-blocking inline script runs first. The driver now collects async
-    /// scripts and runs them when the token stream stops, so the order this
-    /// test always asserted is the order genet produces.
     fn async_runs_after_parser_blocking<E: ScriptEngine>() {
         let files = map_fetcher(&[
             (
@@ -2937,9 +2541,6 @@ mod tests {
         );
     }
 
-    /// A non-JavaScript `type` (here `application/json`) is a data block: its content
-    /// is never executed, even though it is syntactically runnable JS. A classic
-    /// sibling still runs.
     fn script_type_data_block_is_not_executed<E: ScriptEngine>() {
         let html = "<body>\
             <script type=\"application/json\">console.log('json-ran');</script>\
@@ -2953,10 +2554,6 @@ mod tests {
         );
     }
 
-    /// A `type=module` script never breaks the page: its classic siblings run
-    /// regardless of whether this backend supports modules. (Engine-agnostic: a
-    /// module-capable backend also runs the module — after the parser-blocking pass —
-    /// but that is asserted in the Boa-only module tests below.)
     fn module_keeps_classic_siblings_running<E: ScriptEngine>() {
         let html = "<body>\
             <script type=\"module\">globalThis.__m = 1;</script>\
@@ -2970,9 +2567,6 @@ mod tests {
         );
     }
 
-    /// A `type=module` script executes with **module scope**: its top-level
-    /// `var` is module-local and does not leak to `globalThis` (a classic script's
-    /// `var` would). Proves modules run with real module semantics, not script eval.
     fn module_executes_with_module_scope<E: ScriptEngine>() {
         let html = "<body><script type=\"module\">\
             var moduleLocal = 7;\
@@ -2986,8 +2580,6 @@ mod tests {
         );
     }
 
-    /// Modules are deferred: an inline classic script runs before a module that
-    /// precedes it in document order.
     fn module_runs_after_parser_blocking<E: ScriptEngine>() {
         let html = "<body>\
             <script type=\"module\">console.log('module');</script>\
@@ -3001,9 +2593,6 @@ mod tests {
         );
     }
 
-    /// A module that `import`s another but cannot fetch it (the fetch-free
-    /// `parse` path has no loader) fails gracefully: the import rejects, the module is
-    /// reported and skipped, and a classic sibling still runs (the page is not broken).
     fn module_import_fails_gracefully<E: ScriptEngine>() {
         let html = "<body>\
             <script type=\"module\">import x from './dep.js'; console.log('after-import');</script>\
@@ -3022,8 +2611,6 @@ mod tests {
         );
     }
 
-    /// An external `<script type=module src=…>` is fetched (like a classic
-    /// external) and evaluated as a module.
     fn external_module_runs<E: ScriptEngine>() {
         let files = map_fetcher(&[
             (
@@ -3043,14 +2630,6 @@ mod tests {
         );
     }
 
-    /// Cross-module `import` works: an entry module imports a named export from
-    /// a relative dependency (resolved against the entry's URL and fetched through the
-    /// host loader) and uses it.
-    ///
-    /// This was `#[ignore]`d until 2026-09-08: `crate::resolve_href` was plain
-    /// prefix concatenation, so `./dep.js` resolved to `http://x/./dep.js` and
-    /// never matched the route's key. `resolve_href` now runs the URL
-    /// standard's relative resolution and the test passes as authored.
     fn module_imports_dependency<E: ScriptEngine>() {
         let files = map_fetcher(&[
             (
@@ -3074,11 +2653,6 @@ mod tests {
         );
     }
 
-    /// A diamond import (`main` → `b`, `c` → `shared`) loads `shared` exactly
-    /// once: its top-level side effect fires a single time (the loader caches by URL).
-    ///
-    /// Also `#[ignore]`d until 2026-09-08 for the same `resolve_href` reason
-    /// (`b.js`/`c.js` importing `./shared.js` failed to resolve).
     fn module_import_diamond_loads_shared_once<E: ScriptEngine>() {
         let files = map_fetcher(&[
             (
@@ -3115,8 +2689,6 @@ mod tests {
         );
     }
 
-    /// Redirected entries and dependencies use their final URL as the next
-    /// import base and as the cache key. Inline modules use the live <base>.
     fn module_graph_uses_importer_final_urls_and_inline_base<E: ScriptEngine>() {
         use genet_host_api::ResourceResponse;
         use std::collections::HashMap;
@@ -3243,12 +2815,9 @@ mod tests {
         }
     }
 
-    /// `<script charset>` decodes the fetched bytes with the named encoding, not
-    /// UTF-8: an ISO-8859-1 script with a `0xE9` byte ('é') decodes to `café`. As
-    /// UTF-8 the lone `0xE9` is invalid and would become a replacement char.
     fn external_script_charset_decodes<E: ScriptEngine>() {
         let mut script = b"console.log('caf".to_vec();
-        script.push(0xE9); // 'é' in ISO-8859-1; invalid as UTF-8
+        script.push(0xE9);
         script.extend_from_slice(b"');");
         let files = map_of(vec![
             (
@@ -3265,7 +2834,6 @@ mod tests {
         );
     }
 
-    /// A matching `integrity` (SRI) hash lets the external script run.
     fn integrity_match_runs<E: ScriptEngine>() {
         use base64::Engine as _;
         use sha2::Digest as _;
@@ -3289,12 +2857,9 @@ mod tests {
         );
     }
 
-    /// A mismatched `integrity` hash blocks the external script (it never runs), but a
-    /// classic sibling still runs — the block is per-script, not fatal.
     fn integrity_mismatch_blocks<E: ScriptEngine>() {
         use base64::Engine as _;
         use sha2::Digest as _;
-        // A hash of *different* content: the fetched script will not match it.
         let wrong =
             base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(b"other bytes"));
         let files = map_of(vec![
@@ -3326,8 +2891,6 @@ mod tests {
         );
     }
 
-    /// `ScriptedDocument::load` sets the runtime base URL from the page URL, so a
-    /// reflected URL attribute (`a.href`) resolves to an absolute URL against it.
     fn url_attributes_resolve_against_page_url<E: ScriptEngine>() {
         let files = map_fetcher(&[(
             "http://x/dir/index.html",
@@ -3342,10 +2905,6 @@ mod tests {
         );
     }
 
-    /// The headless-scripted-DOM scrape: `extract()` reads the **post-JS** DOM, so a
-    /// page whose heading + link are injected by JavaScript yields them — where a
-    /// static parse of the served HTML sees only the empty shell. Proves the
-    /// extraction lane reaches JS-rendered (SPA) content.
     fn extract_sees_post_js_dom<E: ScriptEngine>() {
         let html = "<body><script>\
             var h = document.createElement('h1');\
@@ -3357,7 +2916,6 @@ mod tests {
             document.body.appendChild(a);\
             </script></body>";
 
-        // Control: a static parse of the same HTML sees the shell — no heading, no link.
         let static_extract = fleece::extract(&StaticDocument::parse(html));
         assert!(
             static_extract.headings.is_empty(),
@@ -3368,7 +2926,6 @@ mod tests {
             "static parse sees no JS-injected link"
         );
 
-        // Post-JS: the scripted document's extract has the injected content.
         let doc = ScriptedDocument::<E>::parse(html).expect("runtime inits");
         let page = doc.extract();
         assert_eq!(
@@ -3613,10 +3170,6 @@ mod tests {
         }
     }
 
-    /// The render-needing receipts: ported onto [`LiveryScriptedDocument`], the
-    /// crate's one live paint route. Everything here that used to run through
-    /// the retired genet-layout `ScriptedDocument::frame`/`click_at`/`scroll_by`
-    /// etc. now runs through Livery's equivalents.
     #[cfg(feature = "livery")]
     mod livery_render_tests {
         use super::*;
@@ -3667,8 +3220,6 @@ mod tests {
             let mut doc = LiveryScriptedDocument::<E>::parse(
                 r#"<body><iframe id="f" style="width:180px;height:90px;border:2px solid" srcdoc='<body><p id="target" style="margin:0;width:20px;height:10px;background:red">child</p><script>globalThis.initialWidth=getComputedStyle(document.getElementById("target")).width;</script></body>'></iframe></body>"#,
             ).expect("hosted document");
-            // The child's load is an agent task. Pump it before inspecting the
-            // first child script, while retaining the before-first-paint gate.
             doc.pump(0.0);
             let value = doc
                 .rt
@@ -3710,7 +3261,6 @@ mod tests {
             let after = doc.child_cssoms.borrow()[&realm]
                 .fragment_rect(node)
                 .expect("mutated child layout");
-            // fragment_rect returns [x, y, width, height] in viewport coordinates.
             assert!(
                 (before[2] - 20.0).abs() < 0.5,
                 "initial child width: {before:?}"
@@ -3729,10 +3279,6 @@ mod tests {
             assert_eq!(doc.rt.value_to_string(&value).unwrap(), "75px");
         }
 
-        /// A node created in the child realm, adopted into the parent document
-        /// and then mutated there: its identity still carries the child arena,
-        /// so the capture record must name that origin and replay must
-        /// translate it back to the same live node rather than remint a serial.
         fn adopted_node_capture_replays_to_the_same_live_node<E: ScriptEngine>() {
             use crate::capture::{
                 DomCaptureRecord, DomCaptureRecorder, RecordedMutation, read_capture_records,
@@ -3840,9 +3386,6 @@ mod tests {
             child_realm_mutations_render::<script_engine_nova::NovaEngine>();
         }
 
-        /// A page whose inline script injects a `<p>` with text: the rendered scene gains
-        /// glyph runs that an empty body would not have — the load → run-script → mutate →
-        /// render path end to end.
         fn mutation_renders<E: ScriptEngine>() {
             let html = "<body><script>\
                 var p = document.createElement('p');\
@@ -3860,8 +3403,6 @@ mod tests {
             );
         }
 
-        /// rAF mutation lands before the next retained Livery frame consumes
-        /// the DOM journal; a frame painted before the pump stays unchanged.
         fn animation_frame_mutation_renders<E: ScriptEngine>() {
             let mut doc = LiveryScriptedDocument::<E>::parse(
                 "<body><script>requestAnimationFrame(function() {\
@@ -3930,8 +3471,6 @@ mod tests {
             assert_eq!(doc.console().last().map(String::as_str), Some("tick"));
         }
 
-        /// Control: with no script, the same empty body paints no text — so the glyphs in
-        /// [`mutation_renders`] came from the script, not the markup.
         fn empty_body_has_no_text<E: ScriptEngine>() {
             let mut doc =
                 LiveryScriptedDocument::<E>::parse("<body></body>").expect("runtime inits");
@@ -3945,8 +3484,6 @@ mod tests {
             );
         }
 
-        /// Script that builds tall content makes the document scrollable: the offset
-        /// advances on a wheel delta and clamps at the bottom.
         fn scripted_content_scrolls<E: ScriptEngine>() {
             let html = "<body><script>\
                 var d = document.createElement('div');\
@@ -3966,10 +3503,6 @@ mod tests {
             assert!(!doc.scroll_by(0.0, 100.0), "clamped at the bottom edge");
         }
 
-        /// `links()` is empty before the first frame; after a frame it reports the href +
-        /// a positive-area rect for a script-injected link, from the retained Livery
-        /// geometry — the same table a host resolves a click against, no per-click query
-        /// into the live DOM needed.
         fn scripted_links_report_after_a_frame<E: ScriptEngine>() {
             let html = "<body><script>\
                 var a = document.createElement('a');\
@@ -3994,9 +3527,6 @@ mod tests {
             }
         }
 
-        /// An external `<script src>` is fetched and executed: the script injects a `<p>`,
-        /// so the rendered scene gains glyph runs an empty body would not have — the
-        /// load → fetch-script → run → mutate → render path end to end.
         fn external_script_runs<E: ScriptEngine>() {
             let files = map_fetcher(&[
                 (
@@ -4022,9 +3552,6 @@ mod tests {
             );
         }
 
-        /// `from_body` runs an external `<script src>` against an already-fetched body,
-        /// without re-fetching the document: the caller supplies the page HTML, the fetcher
-        /// supplies only the script, and the injected text renders.
         fn from_body_runs_external_script<E: ScriptEngine>() {
             let files = map_fetcher(&[(
                 "http://x/app.js",
@@ -4046,10 +3573,6 @@ mod tests {
             );
         }
 
-        /// End-to-end: `getComputedStyle` reads the rendered frame's cascade through
-        /// Livery's `LiveryComputedStyle` bridge. The page schedules the read in a
-        /// timer; `frame()` lays out (populating the bridge), then `pump()` fires the
-        /// timer so the read sees real computed values.
         fn get_computed_style_reads_cascade<E: ScriptEngine>() {
             let mut doc = LiveryScriptedDocument::<E>::parse(
                 "<html><body><div id='d' style='color: red; display: inline'></div>\
@@ -4059,8 +3582,8 @@ mod tests {
                  }, 0);</script></body></html>",
             )
             .expect("doc");
-            let _ = doc.frame(400, 300); // lay out -> populate the bridge
-            doc.pump(16.0); // fire the timer -> getComputedStyle reads the cascade
+            let _ = doc.frame(400, 300);
+            doc.pump(16.0);
             assert!(
                 doc.console().iter().any(|l| l == "rgb(255, 0, 0)|inline"),
                 "getComputedStyle read the cascade: {:?}",
@@ -4068,8 +3591,6 @@ mod tests {
             );
         }
 
-        /// The input → event bridge end to end: a `click_at` over a laid-out element
-        /// hit-tests it and dispatches a `click` that runs the page's listener.
         fn click_dispatches_to_script<E: ScriptEngine>() {
             let html = "<body>\
                 <div id='hit' style='width:300px;height:200px'></div>\
@@ -4077,8 +3598,8 @@ mod tests {
                     .addEventListener('click', function(){ console.log('clicked-div'); });</script>\
                 </body>";
             let mut doc = LiveryScriptedDocument::<E>::parse(html).expect("runtime inits");
-            let _ = doc.frame(400, 300); // lay out so hit-testing resolves the div
-            let _ = doc.click_at(50.0, 50.0); // inside the 300×200 div
+            let _ = doc.frame(400, 300);
+            let _ = doc.click_at(50.0, 50.0);
             assert!(
                 doc.console().iter().any(|l| l == "clicked-div"),
                 "the click dispatched to the div's listener: {:?}",
@@ -4086,16 +3607,6 @@ mod tests {
             );
         }
 
-        /// A click listener calling `preventDefault` suppresses the default action: the
-        /// control (no listener) scrolls to the anchor's `#bot` target, while the same
-        /// page with a `preventDefault` listener does not.
-        ///
-        /// Unlike the retired `ScriptedDocument::click_at` (whose bool return was
-        /// "did the default action move the scroll"), Livery's `click_at` returns "did
-        /// the click hit anything at all" (`ScriptedClick::Miss` vs not) — a listener
-        /// calling `preventDefault` still counts as a hit. So this port asserts
-        /// directly on `scroll()` rather than reusing the return value as a stand-in
-        /// for "scrolled".
         fn prevent_default_blocks_anchor_nav<E: ScriptEngine>() {
             let page = |listener: &str| {
                 format!(
@@ -4107,7 +3618,6 @@ mod tests {
                      </body>"
                 )
             };
-            // Control: no preventDefault — clicking the anchor scrolls to #bot.
             let mut nav = LiveryScriptedDocument::<E>::parse(&page("")).expect("doc");
             let _ = nav.frame(400, 300);
             assert!(
@@ -4119,7 +3629,6 @@ mod tests {
                 "anchor nav scrolls without preventDefault: scroll={:?}",
                 nav.scroll(),
             );
-            // preventDefault on the anchor's click suppresses that scroll.
             let mut blocked = LiveryScriptedDocument::<E>::parse(&page(
                 "document.getElementById('lnk')\
                  .addEventListener('click', function(e){ e.preventDefault(); });",
@@ -4334,13 +3843,6 @@ mod tests {
             );
         }
 
-        /// `matchMedia` evaluates against the device the frame was laid out
-        /// with. `LiveryCssom` now installs a `MediaQueryHandler`
-        /// (`LiveryMediaQueries`) beside its `ComputedStyleHandler`, over
-        /// `livery::media::MediaQueryList` and the same retained `Device`; a
-        /// viewport change reports through `take_device_changed`, so
-        /// `LiveryScriptedDocument::frame` fires the `change` events too. This
-        /// was `#[ignore]`d until 2026-09-08 for want of exactly that handler.
         #[test]
         fn match_media_evaluates_against_the_frame_on_boa() {
             let mut doc = LiveryScriptedDocument::<BoaEngine>::parse(
@@ -4352,8 +3854,8 @@ mod tests {
                  }, 0);</script></body></html>",
             )
             .expect("doc");
-            let _ = doc.frame(400, 300); // populate the retained frame/device
-            doc.pump(16.0); // fire the timer -> matchMedia evaluates
+            let _ = doc.frame(400, 300);
+            doc.pump(16.0);
             assert!(
                 doc.console().iter().any(|l| l == "true|false|true|true"),
                 "matchMedia evaluated against the frame: {:?}",
@@ -4534,13 +4036,6 @@ mod tests {
             }
         }
 
-        /// F4's core receipt: scripts see Livery CSSOM before parser-blocking
-        /// execution, then the one runtime DOM drives a resource-backed Livery
-        /// frame after both image and font source replacements.
-        ///
-        /// Relocated: this test already targeted `LiveryScriptedDocument`, but
-        /// was trapped inside the crate's dead `#[cfg(feature = "render")]` test
-        /// module and so never ran. It moves here unchanged.
         #[test]
         fn livery_scripted_document_owns_live_cssom_resources_and_frame_on_boa() {
             let html = r#"<!doctype html><html><head>
@@ -4600,11 +4095,6 @@ mod tests {
             assert!(!urls.contains(&"https://f4.test/route/font-a.woff2"));
         }
 
-        /// A real F4 control is an inline/block layout target, not merely the body
-        /// fallback used by the resource receipt above. Its listener must therefore
-        /// receive the Livery hit-test target itself.
-        ///
-        /// Relocated alongside the receipt above — same dead-module trap.
         #[test]
         fn livery_scripted_button_hit_dispatches_to_its_listener_on_boa() {
             let html = r#"<style>
@@ -4711,7 +4201,6 @@ mod phase_c_document_encoding_fixtures {
             "https://encoding.test/final-sj#part"
         );
     }
-    // Test-local adapter configures the actual initial byte-load API.
     fn configured_headless_load<E: ScriptEngine>() -> ScriptedDocument<E> {
         ScriptedDocument::<E>::load_with_decode_options(
             &Pages,

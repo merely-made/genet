@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 use serde_json::{Map, Value};
 use webdriver::capabilities::{BrowserCapabilities, Capabilities};
 use webdriver::error::WebDriverResult;

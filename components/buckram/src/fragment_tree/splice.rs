@@ -1,30 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Inserting and removing one unfragmented structural subtree. These are the
-//! siblings of [`FragmentTree::replace_subtree`]: the same edge checks, with
-//! the indices repaired in place rather than rebuilt.
-
 use std::collections::{HashMap, HashSet};
 
 use super::{FragmentId, FragmentTree, StaticPositionSource};
 use crate::{BoxId, FragmentationContextId};
 
 impl FragmentTree {
-    /// Copy the subtree at `source_root` of `source` into this tree as a new
-    /// child of `parent`, placed after `after`'s subtree, or first when
-    /// `after` is `None`. Its root takes `containing_fragment`; descendants get
-    /// fresh identities and keep their static positions. Indices are repaired
-    /// in place; aggregate overflow is left for [`Self::flush_overflow`].
-    ///
-    /// Declined, leaving the tree unchanged: an anchor that is not live or not
-    /// a child of `parent`; an incoming box that already has fragments or a
-    /// static position here; a fragmented box; a descendant whose parent,
-    /// containing fragment or static-position source lies outside the
-    /// subtree; a fragment outside the initial fragmentation context.
     pub fn insert_subtree(
         &mut self,
         parent: Option<FragmentId>,
@@ -82,7 +61,6 @@ impl FragmentTree {
         self.ids.extend(incoming.iter().map(|id| identifiers[id]));
         self.ids.extend(tail);
 
-        // Repair the indices in place: only slots at and after `at` moved.
         self.reslot_from(at);
         for fragment in &self.fragments[at..at + incoming.len()] {
             self.by_box
@@ -105,19 +83,12 @@ impl FragmentTree {
                 self.static_positions.insert(position.box_id, position);
             }
         }
-        // Aggregate overflow waits for `flush_overflow`, as after a translation.
         self.overflow_dirty = true;
         #[cfg(any(debug_assertions, test))]
         self.assert_invariants();
         Some(identifiers[&source_root])
     }
 
-    /// Remove the fragment `root` and every structural descendant, with their
-    /// static positions, repairing the indices in place and leaving aggregate
-    /// overflow for [`Self::flush_overflow`]. Declined, leaving the tree
-    /// unchanged, when `root` is
-    /// not live, a removed box keeps a fragment outside the subtree, or a
-    /// fragment or static position outside it still names a fragment inside.
     pub fn remove_subtree(&mut self, root: FragmentId) -> bool {
         let Some((retired, retired_boxes)) = self.removable(root) else {
             return false;
@@ -150,19 +121,14 @@ impl FragmentTree {
 }
 
 impl FragmentTree {
-    /// Whether [`Self::remove_subtree`] would accept `root`, without removing
-    /// it, so a caller can check every step of a batch before changing any.
     pub fn can_remove_subtree(&self, root: FragmentId) -> bool {
         self.removable(root).is_some()
     }
 
-    /// Whether the subtree at `root` depends on nothing outside it, the
-    /// source-side half of what [`Self::insert_subtree`] checks.
     pub fn is_self_contained_subtree(&self, root: FragmentId) -> bool {
         self.self_contained(root).is_some()
     }
 
-    /// The fragments and boxes `remove_subtree(root)` would retire.
     fn removable(&self, root: FragmentId) -> Option<(HashSet<FragmentId>, HashSet<BoxId>)> {
         self.get(root)?;
         let retired = self
@@ -189,8 +155,6 @@ impl FragmentTree {
         (!crosses_edge).then_some((retired, retired_boxes))
     }
 
-    /// The subtree at `root` in slot order, and its boxes, when it is
-    /// unfragmented, in the initial context, and self-contained.
     fn self_contained(&self, root: FragmentId) -> Option<(Vec<FragmentId>, HashSet<BoxId>)> {
         self.get(root)?;
         let incoming = self.subtree_ids(root);
@@ -216,7 +180,6 @@ impl FragmentTree {
         contained.then_some((incoming, incoming_boxes))
     }
 
-    /// Point every id from `start` on at its current slot.
     fn reslot_from(&mut self, start: usize) {
         for (slot, id) in self.ids.iter().enumerate().skip(start) {
             self.slots.insert(*id, slot);
@@ -224,8 +187,6 @@ impl FragmentTree {
     }
 }
 
-/// Whether every static position touching the incoming subtree is wholly
-/// inside it: an incoming box's source, and any box sourced from inside.
 fn static_sources_stay_inside(
     source: &FragmentTree,
     incoming_boxes: &HashSet<BoxId>,

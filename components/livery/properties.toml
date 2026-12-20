@@ -1974,16 +1974,6 @@ seed_values = ["auto", "integer"]
 animation = "by-computed-value"
 source = "css_position_3"
 
-# ==== BEGIN GENERATED property-space import (stylo harvest H0) ====
-# Generated once by the since-deleted import tool from the stylo fork's servo-lane
-# longhands.toml + shorthands.toml (mark-ik/stylo, branch genet-rename,
-# rev b157d925267fdd37b03f43e3387ab2f0909e57b0). Known to the catalog, rejected by the parser with a
-# known-unimplemented diagnostic, and generated into the unimplemented
-# metadata tables. `group` is the fork's style struct: the future
-# ComputedValues grouping seam. The section is owned data now;
-# entries leave this section by being implemented as [[property]] rows.
-
-# group: background
 [[unimplemented]]
 name = "background-blend-mode"
 group = "background"
@@ -2005,7 +1995,6 @@ inherited = false
 animation = "by-computed-value"
 spec = "https://drafts.csswg.org/css-backgrounds-4/#propdef-background-position-y"
 
-# group: border
 [[unimplemented]]
 name = "border-end-end-radius"
 group = "border"
@@ -2133,7 +2122,6 @@ inherited = false
 animation = "by-computed-value"
 spec = "https://drafts.csswg.org/css-borders-4/#propdef-corner-top-right-shape"
 
-# group: box
 [[unimplemented]]
 name = "-servo-top-layer"
 group = "box"
@@ -2206,7 +2194,6 @@ inherited = false
 animation = "by-computed-value"
 spec = "Non-standard (https://github.com/atanassov/css-zoom/ is the closest)"
 
-# group: column
 [[property]]
 name = "column-count"
 value_type = "column-count"
@@ -2362,7 +2349,6 @@ seed_values = ["2", "3"]
 animation = "by-computed-value"
 source = "css_break_3"
 
-# group: counters
 [[property]]
 name = "content"
 value_type = "content"
@@ -2408,7 +2394,6 @@ seed_values = ["none", "chapter", "chapter -2"]
 animation = "discrete"
 source = "css_lists_3"
 
-# group: effects
 [[property]]
 name = "backdrop-filter"
 value_type = "backdrop-filter"
@@ -2449,7 +2434,6 @@ inherited = false
 animation = "discrete"
 spec = "https://drafts.fxtf.org/compositing/#propdef-mix-blend-mode"
 
-# group: font
 [[unimplemented]]
 name = "-x-lang"
 group = "font"
@@ -2527,7 +2511,6 @@ inherited = true
 animation = "by-computed-value"
 spec = "https://drafts.csswg.org/css-fonts-4/#propdef-font-variation-settings"
 
-# group: inherited_box
 [[property]]
 name = "direction"
 value_type = "direction"
@@ -2546,7 +2529,6 @@ inherited = true
 animation = "discrete"
 spec = "https://drafts.csswg.org/css-images/#propdef-image-rendering"
 
-# group: inherited_text
 [[unimplemented]]
 name = "-webkit-text-security"
 group = "inherited_text"
@@ -2568,7 +2550,6 @@ inherited = true
 animation = "by-computed-value"
 spec = "https://drafts.csswg.org/css-text-decor-3/#text-shadow-property"
 
-# group: inherited_ui
 [[unimplemented]]
 name = "caret-color"
 group = "inherited_ui"
@@ -2593,7 +2574,6 @@ inherited = true
 animation = "discrete"
 spec = "https://drafts.csswg.org/css-ui/#cursor"
 
-# group: list
 [[unimplemented]]
 name = "list-style-image"
 group = "list"
@@ -2608,7 +2588,6 @@ inherited = true
 animation = "discrete"
 spec = "https://drafts.csswg.org/css-content/#propdef-quotes"
 
-# group: margin
 [[unimplemented]]
 name = "overflow-clip-margin"
 group = "margin"
@@ -2616,7 +2595,6 @@ inherited = false
 animation = "by-computed-value"
 spec = "https://drafts.csswg.org/css-overflow/#propdef-overflow-clip-margin"
 
-# group: outline
 [[unimplemented]]
 name = "outline-color"
 group = "outline"
@@ -2645,7 +2623,6 @@ inherited = false
 animation = "by-computed-value"
 spec = "https://drafts.csswg.org/css-ui/#propdef-outline-width"
 
-# group: padding
 [[unimplemented]]
 name = "padding-block-end"
 group = "padding"
@@ -2678,7 +2655,6 @@ animation = "by-computed-value"
 logical = true
 spec = "https://drafts.csswg.org/css-logical-props/#propdef-padding-inline-start"
 
-# group: position
 [[unimplemented]]
 name = "grid-auto-columns"
 group = "position"
@@ -2830,8 +2806,6 @@ inherited = false
 animation = "discrete"
 spec = "https://drafts.fxtf.org/css-masking-1/#propdef-mask-type"
 
-# group: table
-# group: text
 [[unimplemented]]
 name = "text-decoration-style"
 group = "text"
@@ -2853,7 +2827,6 @@ inherited = false
 animation = "none"
 spec = "https://drafts.csswg.org/css-writing-modes/#propdef-unicode-bidi"
 
-# group: ui
 [[unimplemented]]
 name = "animation-composition"
 group = "ui"
@@ -3127,5 +3100,3 @@ spec = "https://drafts.csswg.org/css-align/#place-self-property"
 name = "text-decoration"
 sub_properties = ["text-decoration-color", "text-decoration-line", "text-decoration-style"]
 spec = "https://drafts.csswg.org/css-text-decor/#propdef-text-decoration"
-
-# ==== END GENERATED property-space import ====

@@ -1,8 +1,3 @@
-# Offline, deterministic generator for the scripted tier's interface table.
-# Reads WPT's vendored WebIDL (tests/wpt/tests/interfaces/*.idl) plus WPT's
-# tag -> interface map (html/semantics/interfaces.js) and emits
-# components/script-runtime-api/dom/html_interfaces_generated.rs.
-# No dependencies: the IDL subset genet needs is parsed by hand (src/idl.rs).
 [package]
 rust-version = "1.97.1"
 name = "genet-idl"

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{LayoutDomMut, QualName};
@@ -205,8 +199,6 @@ fn retained_root_img_src_changes_retire_prior_data_urls() {
     for (revision, color) in [[0, 255, 0, 255], [0, 0, 255, 255]].into_iter().enumerate() {
         let url = data_url(color);
         let previous_relayout = document.retained_root_relayout_generation;
-        // The empty image's own Inline context cannot be a retained root.
-        // A same-batch inert ancestor change selects the supported Flex root.
         document.mutate_dom(|dom| {
             dom.set_attribute(target, attr("src"), &url);
             dom.set_attribute(scope, attr("data-revision"), &revision.to_string());
@@ -244,9 +236,6 @@ fn by_id(dom: &ScriptedDom, id: &str) -> NodeId {
     find_id(dom, dom.document(), id).expect("fixture node")
 }
 
-/// Resolve every CSS generic family to Ahem, so geometry that depends on a
-/// document's default or generic text does not vary with the host platform's
-/// font mapping. Ahem's content area is exactly one em.
 fn bind_ahem_generics(document: &mut LiveryDocument<ScriptedDom>) {
     let ahem = include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf");
     document
@@ -2120,9 +2109,6 @@ fn positioned_inset_mutation_reuses_a_stable_fragment_subtree() {
     assert_eq!(retained.content_height(0), fresh.content_height(0));
 }
 
-/// An inset change on an absolute box holding a fixed box does not take the
-/// retained translation: the fixed box's containing block, the viewport,
-/// stays put, so the ordinary layout places the subtree.
 #[test]
 fn positioned_inset_mutation_over_a_fixed_box_keeps_it_on_the_viewport() {
     let initial = "<html><body><div id=positioned><div id=fixed></div></div></body></html>";
@@ -2782,8 +2768,6 @@ fn transferred_subtree_pending_mutations_damage_both_retained_documents() {
     assert!(!generated_ids(&destination, node).is_empty());
 }
 
-/// A document with `inside text` in a span of the given display, between
-/// plain text, framed at 400 x 120.
 fn inline_atom_document(display: &str) -> (LiveryDocument<ScriptedDom>, NodeId, NodeId) {
     let mut dom = ScriptedDom::from_serialized_document(
         "<html><body><div>before <span id=atom>inside text</span> after</div></body></html>",
@@ -2806,7 +2790,6 @@ fn inline_atom_document(display: &str) -> (LiveryDocument<ScriptedDom>, NodeId, 
     (document, atom, source)
 }
 
-/// The glyph count of each text run the frame paints.
 fn painted_runs(document: &mut LiveryDocument<ScriptedDom>) -> Vec<usize> {
     document
         .frame(400, 120)
@@ -2820,8 +2803,6 @@ fn painted_runs(document: &mut LiveryDocument<ScriptedDom>) -> Vec<usize> {
         .collect()
 }
 
-/// A known local font keeps control glyph assertions independent of system
-/// fallback. No text node or button is added to seed the control's projection.
 fn form_control_paint_document(
     dom: ScriptedDom,
     sheet: &str,
@@ -3603,8 +3584,6 @@ fn radio_group_membership_restyles_peer_without_form_or_fieldset() {
     };
     assert_eq!(width(&document), Some("80px".to_owned()));
 
-    // ScriptedDom retires nodes on remove(), so move the same checked node to
-    // a detached tree to model leaving and rejoining this radio group's tree.
     document.mutate_dom(|dom| dom.append_child(detached_section, first));
     assert_eq!(
         width(&document),
@@ -3661,8 +3640,6 @@ fn shared_mutation_dependencies_match_fresh_selectors_and_geometry() {
 
         let mut fresh_dom = ScriptedDom::from_serialized_document(initial);
         fresh_dom.drain_mutations(&mut Vec::new());
-        // The mutation may create an earlier duplicate ID (the form blocker
-        // case), so keep the identity of the same target from the initial DOM.
         let fresh_target = by_id(&fresh_dom, target_id);
         mutate(&mut fresh_dom);
         let mut fresh = LiveryDocument::new(
@@ -3884,7 +3861,6 @@ fn text_inside_an_inline_block_has_caret_hit_and_selection_geometry() {
         atom_x,
         atom_x + atom_width,
     );
-    // Mid-word, clear of the boundary the atom shares with `before `.
     let inside = document
         .caret_rect(source, 3)
         .expect("a caret inside the word");
@@ -3953,8 +3929,6 @@ fn an_inline_block_paints_its_border_once_around_its_box() {
     assert_eq!(borders[0].height(), fragment.height, "around the whole box");
 }
 
-/// A popover's anchor in a wrapping toolbar: an absolute panel and a fixed
-/// dismiss layer inside it must not widen it, or it takes a line of its own.
 #[test]
 fn positioned_children_do_not_widen_a_flex_item() {
     let anchor_width = |inner: &str| {
@@ -3987,9 +3961,6 @@ fn positioned_children_do_not_widen_a_flex_item() {
     assert_eq!(y, 0.0, "and it stays on the toolbar's first line");
 }
 
-/// Buttons size by their border box, as in Chromium's html.css and Firefox's
-/// forms.css: a declared size includes the UA padding, and an auto-sized
-/// button still pads its label.
 #[test]
 fn a_buttons_declared_size_includes_its_padding() {
     let mut dom = ScriptedDom::from_serialized_document(
@@ -4053,8 +4024,6 @@ fn a_percentage_top_inset_takes_the_containing_blocks_height() {
     assert_eq!(panel.x, anchor.x);
 }
 
-/// Lay `body` out under `sheet` in a `width` x 400 viewport and return the
-/// border box of each element named in `ids`, as (x, y, width, height).
 fn atomic_rects(body: &str, sheet: &str, width: f32, ids: &[&str]) -> Vec<(f32, f32, f32, f32)> {
     let mut dom =
         ScriptedDom::from_serialized_document(&format!("<html><body>{body}</body></html>"));
@@ -4087,7 +4056,6 @@ fn assert_near(actual: f32, expected: f32, what: &str) {
     );
 }
 
-/// Ordinary inline ancestors are not sizing containers for an atomic child.
 #[test]
 fn a_margined_atom_inside_a_plain_inline_uses_the_enclosing_block() {
     for wrapper in ["span", "a href='#'"] {
@@ -4142,8 +4110,6 @@ fn a_percentage_atom_looks_through_nested_positioned_inlines() {
     assert_near(rects[0].2, 100.0, "half the block's 200px content width");
 }
 
-/// Buckram K7: an atomic inline box's percentage width resolves against its
-/// containing block, not the viewport the atomic pre-pass starts from.
 #[test]
 fn a_percentage_width_on_an_atomic_inline_takes_its_containing_block() {
     for (what, child) in [
@@ -4171,8 +4137,6 @@ fn a_percentage_width_on_an_atomic_inline_takes_its_containing_block() {
     }
 }
 
-/// Percentage padding resolves against the containing block's inline size on
-/// all four sides.
 #[test]
 fn percentage_padding_on_an_inline_block_takes_the_containing_width() {
     let rects = atomic_rects(
@@ -4189,7 +4153,6 @@ fn percentage_padding_on_an_inline_block_takes_the_containing_width() {
     assert_near(atom.3, 120.0, "height with top and bottom padding");
 }
 
-/// A shrink-to-fit inline-block wraps at its column, not the viewport.
 #[test]
 fn an_auto_inline_block_wraps_within_its_column() {
     let rects = atomic_rects(
@@ -4208,8 +4171,6 @@ fn an_auto_inline_block_wraps_within_its_column() {
     assert!(rects[0].3 > 40.0, "and wraps: {} tall", rects[0].3);
 }
 
-/// A containing block wider than the viewport lets a shrink-to-fit
-/// inline-block reach its max-content width.
 #[test]
 fn an_inline_block_in_a_block_wider_than_the_viewport_reaches_its_max_content() {
     let words = "wide ".repeat(60);
@@ -4229,9 +4190,6 @@ fn an_inline_block_in_a_block_wider_than_the_viewport_reaches_its_max_content() 
     );
 }
 
-/// CSS Sizing 3 section 5.2.1: a float sized from a `width:50%` inline-block
-/// takes the inline-block's contribution with the percentage as `auto`; the
-/// percentage then resolves against the float, which is not re-resolved.
 #[test]
 fn a_float_keeps_the_contribution_of_its_percentage_inline_block() {
     let rects = atomic_rects(
@@ -4245,8 +4203,6 @@ fn a_float_keeps_the_contribution_of_its_percentage_inline_block() {
     assert_near(rects[1].2, 150.0, "the inline-block, half the float");
 }
 
-/// An auto inline-block holding a 200px line and a `width:50%` child settles
-/// at 200 with a 100px child, and needs no basis pass.
 #[test]
 fn a_percentage_child_of_an_auto_inline_block_settles_in_one_pass() {
     let before = crate::layout::basis_passes();
@@ -4263,8 +4219,6 @@ fn a_percentage_child_of_an_auto_inline_block_settles_in_one_pass() {
     assert_eq!(crate::layout::basis_passes(), before, "one settle");
 }
 
-/// An atom inside a flex item and one inside a table cell resolve against
-/// that item and that cell.
 #[test]
 fn atoms_in_a_flex_item_and_a_table_cell_take_their_own_block() {
     let rects = atomic_rects(
@@ -4280,8 +4234,6 @@ fn atoms_in_a_flex_item_and_a_table_cell_take_their_own_block() {
     assert_near(rects[3].2, rects[2].2, "the table cell's atom");
 }
 
-/// Atoms that fit their block already stand after the contribution pass: a row
-/// of short buttons takes no basis pass.
 #[test]
 fn a_row_of_fitting_buttons_needs_no_basis_pass() {
     let before = crate::layout::basis_passes();
@@ -4295,9 +4247,6 @@ fn a_row_of_fitting_buttons_needs_no_basis_pass() {
     assert_eq!(crate::layout::basis_passes(), before);
 }
 
-/// CSS 2.1 section 10.5: an atom's percentage height resolves against a
-/// definite containing height and computes to `auto` against an auto one, so
-/// the basis wrapper must not make an auto height definite.
 #[test]
 fn a_percentage_height_on_an_atom_needs_a_definite_containing_height() {
     let atom = "<div id=atom style=\"display:inline-block; height:50%\">text</div>";
@@ -4321,7 +4270,6 @@ fn a_percentage_height_on_an_atom_needs_a_definite_containing_height() {
     assert_near(definite[0].3, 100.0, "half of a 200px block");
 }
 
-/// How many glyphs the frame paints for `body` under `sheet`.
 fn painted_glyph_count(body: &str, sheet: &str) -> usize {
     let mut dom =
         ScriptedDom::from_serialized_document(&format!("<html><body>{body}</body></html>"));
@@ -4345,10 +4293,6 @@ fn painted_glyph_count(body: &str, sheet: &str) -> usize {
         .sum()
 }
 
-/// A span blockified as a flex or grid item, a float or an absolutely
-/// positioned box roots its own inline formatting context, so it is not the
-/// inline owner of its text. Its text paints when it also starts a stacking
-/// context, as it does without one.
 #[test]
 fn a_blockified_span_that_starts_a_stacking_context_paints_its_text() {
     let body = "<div id=row><span>one</span><span id=item>two <b>three</b></span>\
@@ -4363,7 +4307,6 @@ fn a_blockified_span_that_starts_a_stacking_context_paints_its_text() {
         let sheet = |stacking: &str| format!("#row {{ {row} }} #item {{ {item}; {stacking} }}");
         let plain = painted_glyph_count(body, &sheet(""));
         for stacking in ["opacity: 0.6", "position: relative; z-index: 1"] {
-            // An absolutely positioned item keeps its own position.
             let stacking = if item.contains("absolute") {
                 stacking.replace("position: relative;", "")
             } else {
@@ -4378,9 +4321,6 @@ fn a_blockified_span_that_starts_a_stacking_context_paints_its_text() {
     }
 }
 
-/// CSS 2.1 section 9.4.2: a line box that ends in a preserved newline or a
-/// forced break has height even when it holds nothing else, and the empty
-/// line after a trailing break has none.
 #[test]
 fn a_line_ending_in_a_break_has_height_even_when_empty() {
     let pre = |text: &str| format!("<div id=block style=\"white-space:pre-wrap\">{text}</div>");
@@ -4433,7 +4373,7 @@ fn generic_font_ledger_survives_rebuild_and_invalid_batch_is_atomic() {
         );
     };
     glyph_fonts(&document.frame(300, 100).unwrap());
-    document.set_font_resource("unrelated-face", bytes.clone()); // actual text-context rebuild
+    document.set_font_resource("unrelated-face", bytes.clone());
     glyph_fonts(&document.frame(280, 120).unwrap());
     let accepted = document.font_ledger.clone();
     assert_eq!(
@@ -4451,9 +4391,6 @@ fn generic_font_ledger_survives_rebuild_and_invalid_batch_is_atomic() {
     glyph_fonts(&document.frame(300, 100).unwrap());
 }
 
-/// A keyed list of flex rows, each leading with text beside a span. Row 50 is at y=1000, so a
-/// retained text frame left at the local origin paints elsewhere than a fresh
-/// layout of the same final document.
 fn flex_row_list(rows: usize, changed: Option<usize>) -> String {
     let mut html = String::from("<html><body><div id=list>");
     for row in 0..rows {
@@ -4529,8 +4466,6 @@ fn retained_text_edit_in_a_thousand_flex_rows_paints_like_fresh_layout() {
     assert_retained_text_edit_paints_like_fresh(1000, 500);
 }
 
-/// Text under a block container is not itself a formatting root, so the
-/// selected-root formatter promotes it to the nearest admitted ancestor.
 #[test]
 fn retained_text_edit_under_a_block_cell_promotes_and_paints_like_fresh_layout() {
     let html = |changed: bool| {

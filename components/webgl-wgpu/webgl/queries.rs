@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use super::*;
@@ -261,8 +258,6 @@ impl WebGlContext {
         }
     }
 
-    // Called only once capture's GPU submission succeeds, independently of
-    // raster visibility, discard, or depth/scissor tests.
     pub(super) fn record_transform_feedback_primitives(&mut self, count: u32) {
         if let Some(active) = self.queries.active_feedback.as_mut() {
             active.written = active.written.saturating_add(count);
@@ -364,8 +359,6 @@ impl OcclusionDraw<'_> {
     }
 
     pub(super) fn resolve(self, encoder: &mut wgpu::CommandEncoder) {
-        // Passes (and framebuffer switches) share only the accumulator,
-        // never WebGPU query slots whose lifetime is specific to the draw.
         encoder.resolve_query_set(&self.gpu.query_set, 0..1, &self.gpu.resolved, 0);
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("WebGL combine draw-local occlusion result"),

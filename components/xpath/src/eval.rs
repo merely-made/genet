@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::iter;
 
 use markup5ever::{QualName, local_name, ns};
@@ -28,8 +24,6 @@ impl Expression {
         context: &EvaluationCtx<D>,
     ) -> Result<Value<D::Node>, Error> {
         match self {
-            // And/Or expression are separated because they can sometimes be evaluated
-            // without evaluating both operands.
             Expression::Binary(left, BinaryOperator::And, right) => {
                 let left_bool = left.evaluate(context)?.convert_to_boolean();
                 let v = left_bool && right.evaluate(context)?.convert_to_boolean();
@@ -112,14 +106,12 @@ impl Expression {
 
 impl PathExpression {
     fn evaluate<D: Dom>(&self, context: &EvaluationCtx<D>) -> Result<Value<D::Node>, Error> {
-        // Use root node for absolute paths, context_node otherwise
         let starting_node = if self.is_absolute {
             context.context_node.get_root_node()
         } else {
             context.context_node.clone()
         };
 
-        // If path starts with '//', add an implicit descendant-or-self::node() step
         let mut current_nodes = NodeSet::default();
         if self.has_implicit_descendant_or_self_step {
             for node in starting_node.traverse_preorder() {
@@ -139,7 +131,6 @@ impl PathExpression {
                 let step_result = step_expression.evaluate(&step_context)?;
                 match (have_multiple_steps, step_result) {
                     (_, Value::NodeSet(nodes)) => {
-                        // as long as we evaluate to nodesets, keep going
                         next_nodes.extend(nodes);
                     },
                     (false, value) => {
@@ -165,9 +156,7 @@ impl PathExpression {
 
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum NameTestComparisonMode {
-    /// Namespaces must match exactly
     XHtml,
-    /// Missing namespace information is treated as the HTML namespace
     Html,
 }
 
@@ -211,7 +200,6 @@ fn apply_node_test<D: Dom>(test: &NodeTest, axis: &Axis, node: &D::Node) -> Resu
                     attribute.namespace(),
                     attribute.local_name(),
                 );
-                // attributes are always compared with strict namespace matching
                 let comparison_mode = NameTestComparisonMode::XHtml;
                 element_name_test(expected_name, actual_name, comparison_mode)
             } else {
@@ -273,12 +261,9 @@ impl LocationStepExpression {
             Axis::Self_ => iter::once(context.context_node.clone()).collect(),
             Axis::DescendantOrSelf => context.context_node.traverse_preorder().collect(),
             Axis::AncestorOrSelf => context.context_node.inclusive_ancestors().collect(),
-            Axis::Namespace => Default::default(), // Namespace axis is not commonly implemented
+            Axis::Namespace => Default::default(),
         };
 
-        // Filter nodes according to the step's node_test. Will error out if any NodeTest
-        // application errors out.
-        // FIXME: Invent something like try_retain and use it here
         let filtered_nodes: NodeSet<D::Node> = nodes
             .into_iter()
             .filter_map(
@@ -293,11 +278,9 @@ impl LocationStepExpression {
         let mut filtered_nodes = if self.predicate_list.predicates.is_empty() {
             filtered_nodes
         } else {
-            // Apply predicates
             self.predicate_list.apply::<D>(filtered_nodes)
         };
 
-        // Enforce tree order between nodes in the list
         if matches!(
             self.axis,
             Axis::Child
@@ -309,10 +292,8 @@ impl LocationStepExpression {
                 | Axis::Self_
                 | Axis::DescendantOrSelf
         ) {
-            // The elements on these axis values are already in tree order
             filtered_nodes.assume_sorted();
         } else {
-            // The elements on these axis values are in inverse tree order
             filtered_nodes.reverse();
             filtered_nodes.assume_sorted();
         };
@@ -326,7 +307,6 @@ impl PredicateListExpression {
         for predicate_expr in &self.predicates {
             let size = matched_nodes.len();
 
-            // 1-based position, per XPath spec
             let mut position = 1;
             matched_nodes.retain(|node| {
                 let predicate_ctx: EvaluationCtx<D> = EvaluationCtx {
@@ -359,7 +339,6 @@ impl FilterExpression {
         debug_assert!(!self.predicates.predicates.is_empty());
 
         let Value::NodeSet(node_set) = self.expression.evaluate(context)? else {
-            // You can't use filtering expressions `[]` on other than node-sets
             return Err(Error::NotANodeset);
         };
         Ok(Value::NodeSet(self.predicates.apply::<D>(node_set)))

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 pub use app_units::Au;
 
 pub enum DevicePixel {}
@@ -14,11 +8,6 @@ pub enum RasterPixel {}
 pub enum TexelPixel {}
 pub enum WorldPixel {}
 
-/// A CSS pixel at the paint and embedder boundary.
-///
-/// CSS pixels and layout pixels have the same coordinate space. Keeping the
-/// CSS name here lets boundary APIs describe their domain without importing a
-/// styling engine's marker type.
 pub type CSSPixel = LayoutPixel;
 
 pub type DeviceIntPoint = euclid::Point2D<i32, DevicePixel>;
@@ -78,10 +67,6 @@ where
     }
 }
 
-/// Corner accessors for `euclid::Box2D`. Box2D stores `min` (top-left) and
-/// `max` (bottom-right) corners directly; the cross corners need to be
-/// constructed from those. Mirrors webrender's `LayoutRect` ergonomics
-/// without pulling webrender_api back in.
 pub trait BoxCorners<T, U> {
     fn top_left(&self) -> euclid::Point2D<T, U>;
     fn top_right(&self) -> euclid::Point2D<T, U>;

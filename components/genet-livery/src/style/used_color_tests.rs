@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use std::sync::{
     Arc,
@@ -103,8 +97,6 @@ fn used_view_preserves_contextual_source_and_shared_clones_refresh_independently
 fn removal_and_retention_drop_cached_elements_and_generated_content() {
     let mut plane = colored_plane();
     plane.with_used_colors();
-    // Keep the old allocation alive: an address-only check could accidentally
-    // pass if a discarded view was rebuilt at the allocator's same address.
     let view = plane.used_colors.get().unwrap().clone();
     plane.retain(|_| true);
     plane.with_used_colors();

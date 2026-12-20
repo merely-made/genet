@@ -1,32 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-// The G5 realms headed sequence, driven by one native click.
-//
-// A parent document and a same-origin child iframe. The parent's script builds
-// associated state on the child's subtree (an open shadow root holding a nested
-// closed one, plus a parser-created template whose contents live in the child's
-// inert template-contents owner), adopts that subtree into the parent, sends
-// the parent's own link the other way, navigates the child twice, brings the
-// subtree back into the child, keeps one link in the parent, and finally
-// navigates the top level.
-//
-// Every stage is a JS-observable assertion. A failed assertion sets its own
-// distinct, non-matching heading rather than approximating success, so the host
-// fails on its bounded deadline with the failure written into the page. The
-// three things the host correlates with this sequence — the presented frame,
-// the published accessibility projection, and the live-node census — are all
-// read outside the script, which cannot see any of them.
-
 var state = document.getElementById("state");
 var frame = document.getElementById("frame");
 var activate = document.getElementById("activate");
 
-// Everything the sequence holds across its timer turns. Cleared wholesale at
-// the release stage so the arena has nothing of ours left to keep.
 var held = {};
 
 function fail(where) {
@@ -34,11 +9,6 @@ function fail(where) {
   return false;
 }
 
-// Every stage runs inside its own timer turn, so the host's frame-cadence GC
-// tick runs between stages instead of coalescing them into one batch. An
-// exception thrown inside a timer callback would otherwise end the sequence
-// silently — there is no further timer to notice the absence — so each stage
-// reports its own throw as a failure heading.
 function step(fn) {
   setTimeout(function () {
     try {
@@ -49,10 +19,6 @@ function step(fn) {
   }, 40);
 }
 
-/// Wait a fixed, generous span and then hand over. A child navigation is
-/// asynchronous and the host owns the fetch; the stage that follows asserts
-/// that the new document actually arrived, so a wait that was too short fails
-/// loudly instead of being retried into silence.
 function after(delay, fn) {
   setTimeout(function () {
     try {
@@ -82,9 +48,6 @@ activate.addEventListener("click", function () {
   after(400, buildAssociatedState);
 });
 
-// 1. Build associated state on the child's subtree, from the parent's realm.
-//    Same-origin: the parent may reach into the child's arena, and an
-//    `attachShadow` from here must attach in the child's document.
 function buildAssociatedState() {
   if (childMark() !== "Child A") {
     fail("the first child document did not arrive");
@@ -122,8 +85,6 @@ function buildAssociatedState() {
   if (closedRoot.textContent !== "closed shadow content") return fail("the closed root lost its contents");
   if (slot.ownerDocument !== childDoc) return fail("shadow content was not homed in the child document");
 
-  // A parser-created template's contents belong to the *child's* inert
-  // template-contents owner document, which is neither document.
   var contents = outer.content;
   if (!contents) return fail("the template exposed no contents fragment");
   var sourceInert = contents.ownerDocument;
@@ -136,9 +97,6 @@ function buildAssociatedState() {
     return fail("the nested template lost its contents");
   }
 
-  // A detached adopted component survives the source registration and is later
-  // released while its destination document is still live. Its collection must
-  // come from GC, independently of the documents destroyed by navigation.
   var retiredTree = childDoc.createElement("div");
   var retiredLeaf = childDoc.createElement("span");
   retiredLeaf.textContent = "detached adoption collection";
@@ -170,7 +128,6 @@ function buildAssociatedState() {
   step(adoptIntoParent);
 }
 
-// 2. Adopt the whole subtree from the child into the parent.
 function adoptIntoParent() {
   var landing = document.getElementById("landing");
   try {
@@ -204,8 +161,6 @@ function adoptIntoParent() {
   step(adoptAwayIntoChild);
 }
 
-// 3. Send the parent's own link the other way, into the child document that is
-//    about to be navigated away from.
 function adoptAwayIntoChild() {
   var childDoc = held.childDoc;
   try {
@@ -220,8 +175,6 @@ function adoptAwayIntoChild() {
   step(navigateChildOnce);
 }
 
-// 4. First child navigation. The document holding the away link is discarded
-//    with it.
 function navigateChildOnce() {
   try {
     frame.src = "child-b.html";
@@ -230,9 +183,6 @@ function navigateChildOnce() {
   }
   after(600, function () {
     if (childMark() !== "Child B") return fail("the second child document did not arrive");
-    // The away link went down with the document it was adopted into. Reading
-    // it is allowed to throw — its arena is gone — but it must never answer
-    // that it is back in the parent, and the parent's tree must not hold it.
     var stillHere = false;
     try {
       stillHere = held.away.ownerDocument === document;
@@ -251,8 +201,6 @@ function navigateChildOnce() {
   });
 }
 
-// 5. Adopt the subtree back into the child — the return half of the round trip,
-//    into a document that did not exist when the subtree left.
 function adoptBackIntoChild() {
   var childDoc = childDocument();
   var dock = childDoc.getElementById("dock");
@@ -284,8 +232,6 @@ function adoptBackIntoChild() {
   step(keepOneLinkInTheParent);
 }
 
-// 6. One link leaves the subtree and stays in the parent. It is the node the
-//    accessibility receipt looks for; everything else goes down with the child.
 function keepOneLinkInTheParent() {
   var landing = document.getElementById("landing");
   try {
@@ -303,8 +249,6 @@ function keepOneLinkInTheParent() {
   step(navigateChildTwice);
 }
 
-// 7. Second child navigation, discarding the subtree with the document that
-//    held it. Only the kept link survives, in the parent.
 function navigateChildTwice() {
   try {
     frame.src = "child-c.html";
@@ -322,8 +266,6 @@ function navigateChildTwice() {
   });
 }
 
-// 8. Release everything the sequence held and let several frame-cadence GC
-//    ticks run before anything is read back.
 function release() {
   if (held.retiredTree.firstChild !== held.retiredLeaf || held.retiredTree.isConnected) return fail("the retained detached component changed before release");
   var kept = held.kept;
@@ -332,9 +274,6 @@ function release() {
   step(function () {
     step(function () {
       setTimeout(function () {
-        // The heading under which the host publishes the projection this
-        // receipt reads: the kept link present with its Click action, the away
-        // link gone with the child document it was adopted into.
         state.textContent = "Ortet G5 realms adoption settled";
         setTimeout(navigateTopLevel, 260);
       }, 240);
@@ -342,8 +281,6 @@ function release() {
   });
 }
 
-// 9. The top-level navigation. Reaching parent2.js at all is the proof; the
-//    completion heading this host waits for is set there, not here.
 function navigateTopLevel() {
   location.href = location.href.replace("parent.html", "parent2.html");
 }

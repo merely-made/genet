@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! One-to-many CSS layout fragments and their tree relationships.
-
 use std::{
     collections::{HashMap, HashSet},
     hash::Hash,
@@ -25,60 +17,33 @@ mod retained_geometry;
 pub struct FragmentId(u32);
 
 impl FragmentId {
-    /// Opaque allocation number. Fragment identifiers are retained across a
-    /// K5g relayout and do not name a dense storage position.
     pub fn index(self) -> usize {
         self.0 as usize
     }
 }
 
-/// The formatting-coordinate source that produced an out-of-flow box's
-/// static-position rectangle.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StaticPositionSource {
-    /// The box was generated at the initial formatting root.
     InitialContainingBlock,
-    /// One emitted fragment supplied the local formatting coordinates.
     Fragment(FragmentId),
 }
 
-/// A static-position rectangle captured while its source formatting context
-/// emits geometry.
-///
-/// This is deliberately separate from a final fragment: an absolute or fixed
-/// box can use a containing block other than the formatting context that
-/// supplied its static position. A grid source can additionally supply the
-/// selected grid area that replaces the ordinary padding rectangle only when
-/// that grid is the K5a-selected containing block.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StaticPosition {
     pub box_id: BoxId,
     pub source: StaticPositionSource,
     pub containing_block: ContainingBlock,
     pub logical_rect: LogicalRect,
-    /// An optional grid-area replacement for the selected containing block,
-    /// expressed in the source fragment's logical coordinates.
     pub containing_block_area: Option<LogicalRect>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Baselines {
-    /// Distance from this fragment's logical block-start edge to its first
-    /// baseline.
     pub first: Option<f32>,
-    /// Distance from this fragment's logical block-start edge to its last
-    /// baseline.
     pub last: Option<f32>,
 }
 
 impl Baselines {
-    /// Construct finite baseline offsets in the fragment's own logical flow.
-    ///
-    /// A baseline offset may be negative: a negative margin or offset can
-    /// place a child's baseline above this fragment's block-start edge
-    /// (WPT `css/CSS2/css21-errata/s-11-1-1b-005.html` does exactly this with
-    /// a `margin-top: -15px` table cell). Only a non-finite offset is
-    /// invalid.
     pub fn new(first: Option<f32>, last: Option<f32>) -> Option<Self> {
         [first, last]
             .into_iter()
@@ -87,16 +52,12 @@ impl Baselines {
             .then_some(Self { first, last })
     }
 
-    /// The synthesized baseline for a formatting context with no line-box
-    /// baseline. CSS uses the block-end edge for that fallback in this
-    /// unfragmented lane.
     pub fn synthesized_from_block_end(block_size: f32) -> Self {
         Self::new(Some(block_size.max(0.0)), Some(block_size.max(0.0)))
             .expect("a finite non-negative block size has a valid synthesized baseline")
     }
 }
 
-/// One fragment produced by one CSS box.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fragment {
     id: FragmentId,
@@ -111,9 +72,6 @@ pub struct Fragment {
     pub logical_rect: LogicalRect,
     pub continuation: Option<BreakToken>,
     pub baselines: Baselines,
-    /// The fragment's own logical ink/scrollable extent before structural
-    /// descendants contribute theirs. K5h needs this source value to shrink
-    /// an ancestor's aggregate overflow after it replaces one subtree.
     own_overflow: LogicalRect,
     pub overflow: LogicalRect,
     flow: FlowAxes,
@@ -122,7 +80,6 @@ pub struct Fragment {
 }
 
 impl Fragment {
-    /// Construct a K0 fragment from the lane's current horizontal geometry.
     pub fn from_horizontal_physical(box_id: BoxId, rect: PhysicalRect) -> Self {
         let logical_rect = LogicalRect::from_horizontal_physical(rect);
         Self {
@@ -146,7 +103,6 @@ impl Fragment {
         }
     }
 
-    /// Construct a fragment from standards-owned logical geometry.
     pub fn from_logical(
         box_id: BoxId,
         logical_rect: LogicalRect,
@@ -174,9 +130,6 @@ impl Fragment {
         }
     }
 
-    /// Preserve a physical consumer rectangle while attaching the logical
-    /// geometry that produced it. This is used when a host has already
-    /// accumulated ancestor origins at its physical fragment edge.
     pub fn from_physical_with_logical(
         box_id: BoxId,
         physical_rect: PhysicalRect,
@@ -241,8 +194,6 @@ impl Fragment {
         self
     }
 
-    /// Whether each physical decoration edge survives fragmentation, in
-    /// top, right, bottom, left order.
     pub fn decoration_edges(&self) -> [bool; 4] {
         let [start, end] = self.sliced_block_edges;
         let sides = self.flow.physical_sides(crate::LogicalSides {
@@ -260,8 +211,6 @@ impl Fragment {
 
 }
 
-/// K0 compatibility for physical consumers. The fragment tree still owns the
-/// fragment and its logical geometry.
 impl Deref for Fragment {
     type Target = PhysicalRect;
 
@@ -270,20 +219,13 @@ impl Deref for Fragment {
     }
 }
 
-/// Fragments in tree order, indexed independently by box identity.
 #[derive(Clone, Debug)]
 pub struct FragmentTree {
     roots: Vec<FragmentId>,
     fragments: Vec<Fragment>,
     ids: Vec<FragmentId>,
     slots: HashMap<FragmentId, usize>,
-    /// Structural children, in slot order, for every fragment that has any.
-    /// Without it a subtree walk or a leaf test costs a whole-document scan,
-    /// which is one document pass per positioned box (T2).
     children: HashMap<FragmentId, Vec<FragmentId>>,
-    /// Aggregate overflow is stale and must be rebuilt before it is read.
-    /// Deferring the rebuild turns one whole-document pass per mutation into
-    /// one per layout pass; [`Self::flush_overflow`] is the barrier.
     overflow_dirty: bool,
     next_id: u32,
     by_box: HashMap<BoxId, Vec<FragmentId>>,
@@ -325,8 +267,6 @@ impl Default for FragmentTree {
 }
 
 impl FragmentTree {
-    /// Register a formatting context while retaining its parent context and
-    /// fragmentainer order in the same layout result.
     pub fn create_fragmentation_context(
         &mut self,
         parent: Option<FragmentationContextId>,
@@ -377,7 +317,6 @@ impl FragmentTree {
         context
     }
 
-    /// Register one ordered fragmentainer in an existing context.
     pub fn create_fragmentainer(
         &mut self,
         context: FragmentationContextId,
@@ -458,16 +397,10 @@ impl FragmentTree {
         self.by_box.get(&box_id).map(Vec::as_slice).unwrap_or(&[])
     }
 
-    /// The static position captured for an absolute or fixed box.
     pub fn static_position_for_box(&self, box_id: BoxId) -> Option<&StaticPosition> {
         self.static_positions.get(&box_id)
     }
 
-    /// Attach the unique unfragmented static-position record for one box.
-    ///
-    /// K6 will generalize this to a one-to-many fragmentainer index. Until
-    /// then, conflicting duplicate records indicate a formatting integration
-    /// error rather than silently choosing one backend result.
     pub fn record_static_position(&mut self, position: StaticPosition) {
         match self.static_positions.entry(position.box_id) {
             std::collections::hash_map::Entry::Vacant(entry) => {
@@ -483,10 +416,6 @@ impl FragmentTree {
         }
     }
 
-    /// Replace an earlier provisional record when a retained formatting
-    /// handoff publishes the authoritative source rectangle for the same box.
-    /// The caller must have already emitted both the box and its first record;
-    /// a missing entry is a broken handoff rather than an insertion route.
     pub fn reconcile_static_position(&mut self, position: StaticPosition) {
         let entry = self
             .static_positions
@@ -527,18 +456,12 @@ impl FragmentTree {
             self.by_box.entry(box_id).or_default().push(id);
         }
         match parent {
-            // A push always takes the highest slot, so appending keeps the
-            // child list in slot order.
             Some(parent) => self.children.entry(parent).or_default().push(id),
             None => self.roots.push(id),
         }
-        // A push deliberately does not mark overflow dirty: construction has
-        // always left aggregate overflow to an explicit recompute.
         id
     }
 
-    /// Push a fragment into a registered fragmentainer. This is the only
-    /// insertion route that can attach a non-initial fragmentation context.
     pub fn push_in_fragmentainer(
         &mut self,
         mut fragment: Fragment,
@@ -556,8 +479,6 @@ impl FragmentTree {
         self.push(fragment, parent, containing_fragment)
     }
 
-    /// A column is a structural containing fragment, without another CSS
-    /// box identity or another painted rectangle for the multicol element.
     pub fn push_column_container(
         &mut self,
         mut fragment: Fragment,
@@ -577,10 +498,6 @@ impl FragmentTree {
         id
     }
 
-    /// Rebuild aggregate overflow from each fragment's own extent and its
-    /// current structural children. This is intentionally tree-owned rather
-    /// than a paint-side union so a later K5h subtree replacement can shrink
-    /// as well as extend an ancestor's scrollable overflow.
     pub(crate) fn recompute_overflow(&mut self) {
         self.overflow_dirty = false;
         for fragment in &mut self.fragments {
@@ -600,27 +517,16 @@ impl FragmentTree {
         }
     }
 
-    /// Rebuild aggregate overflow if a geometry mutation deferred it.
-    ///
-    /// Every mutation that changes a fragment's own extent used to rebuild the
-    /// whole document immediately, so a pass over k positioned boxes paid k
-    /// document passes. The mutations now mark instead, and a layout pass
-    /// calls this once at its end. The result is identical; only the number of
-    /// rebuilds changes.
     pub fn flush_overflow(&mut self) {
         if self.overflow_dirty {
             self.recompute_overflow();
         }
     }
 
-    /// Whether a geometry mutation is still waiting on [`Self::flush_overflow`].
     pub fn overflow_is_stale(&self) -> bool {
         self.overflow_dirty
     }
 
-    /// Attach a positioned fragment to the fragment selected by the K5a
-    /// containing-block graph. A `None` value names the initial containing
-    /// block, which has no ordinary generated fragment.
     pub fn set_containing_fragment(
         &mut self,
         id: FragmentId,
@@ -633,9 +539,6 @@ impl FragmentTree {
         }
     }
 
-    /// Reattach a provisional fragment after its retained formatting context
-    /// has materialized the structural parent. This preserves the fragment's
-    /// identity while restoring tree order for paint and overflow propagation.
     pub fn reconcile_parent(&mut self, id: FragmentId, parent: Option<FragmentId>) {
         if let Some(parent) = parent {
             assert!(
@@ -655,7 +558,6 @@ impl FragmentTree {
         self.overflow_dirty = true;
     }
 
-    /// Drop `id` from its former parent's child list, or from the root list.
     fn detach_child(&mut self, parent: Option<FragmentId>, id: FragmentId) {
         match parent {
             Some(parent) => {
@@ -670,8 +572,6 @@ impl FragmentTree {
         }
     }
 
-    /// Insert `id` into its new parent's child list at its slot position, so
-    /// child order keeps matching document order.
     fn attach_child(&mut self, parent: Option<FragmentId>, id: FragmentId) {
         let slot = self.slots[&id];
         let slots = &self.slots;
@@ -685,10 +585,6 @@ impl FragmentTree {
         children.insert(at, id);
     }
 
-    /// Replace one fragment's overflow and union it into every structural
-    /// ancestor. Layout phases that add a real out-of-border-box extent use
-    /// this after their fragment exists; the fragment tree, not a paint
-    /// consumer, remains the owner of the propagated geometry.
     pub fn set_overflow(&mut self, id: FragmentId, overflow: LogicalRect) {
         let Some(slot) = self.slots.get(&id).copied() else {
             return;
@@ -697,19 +593,9 @@ impl FragmentTree {
             return;
         };
         fragment.own_overflow = overflow;
-        // Deliberately eager. This is the table grid's route, called once per
-        // grid rather than once per positioned box, and its result is read
-        // immediately by callers; T2's quadratic term is not here.
         self.recompute_overflow();
     }
 
-    /// Translate one emitted fragment and every structural descendant.
-    ///
-    /// Relative positioning runs after normal-flow geometry exists. The
-    /// fragment tree therefore owns the translation: descendants, baselines,
-    /// paint, hit testing, and containing-fragment lookup continue to name
-    /// the same fragment identities while their physical and logical geometry
-    /// move together.
     pub fn translate_subtree(&mut self, root: FragmentId, offset: PhysicalOffset) {
         if self.get(root).is_none() || (offset.x == 0.0 && offset.y == 0.0) {
             return;
@@ -728,13 +614,9 @@ impl FragmentTree {
             fragment.physical_rect.y += offset.y;
         }
 
-        // Every fragment in the subtree moved by the same offset, so their own
-        // overflow already followed. Only ancestors need the rebuild, and the
-        // layout pass takes it once at the end.
         self.overflow_dirty = true;
     }
 
-    /// `root` and its structural descendants, in no particular order.
     fn descendants_of(&self, root: FragmentId) -> Vec<FragmentId> {
         let mut collected = Vec::new();
         if !self.slots.contains_key(&root) {
@@ -750,10 +632,6 @@ impl FragmentTree {
         collected
     }
 
-    /// Replace a leaf fragment's border-box size while preserving its retained
-    /// identity and origin. Positioned leaves use this after their
-    /// standards-owned used-size calculation; a non-leaf must be reformatted
-    /// instead so descendants can receive the new containing size.
     pub fn resize_leaf(&mut self, id: FragmentId, size: PhysicalSize) -> bool {
         let Some(slot) = self.slots.get(&id).copied() else {
             return false;
@@ -775,15 +653,6 @@ impl FragmentTree {
         true
     }
 
-    /// Replace one unfragmented structural subtree with fragments produced by
-    /// a newly formatted compatible root. The caller reconciles box identity
-    /// before this boundary; this operation preserves every fragment outside
-    /// `root`, assigns fresh identities to replacement descendants, repairs
-    /// the fragment indices, and replaces static-position records atomically.
-    ///
-    /// An incoming descendant may not refer to a source or containing
-    /// fragment outside its replacement subtree. Such a cross-root dependency
-    /// needs a wider dirty root, so this bounded K5h primitive declines it.
     pub fn replace_subtree(
         &mut self,
         root: FragmentId,
@@ -809,8 +678,6 @@ impl FragmentTree {
         let fragmented = |fragment: &Fragment| {
             fragment.fragmentainer().is_some() || fragment.owned_fragmentation_context().is_some()
         };
-        // The splice imports fragment IDs only. Reformat the full tree when
-        // membership or ownership would also need a context-ID remap.
         if retired.iter().any(|id| self.get(*id).is_some_and(fragmented))
             || incoming.iter().any(|id| replacement.get(*id).is_some_and(fragmented))
         {
@@ -827,10 +694,6 @@ impl FragmentTree {
             })
             .collect::<HashSet<_>>();
 
-        // Fragmentation can give one box several structural fragments. A
-        // bounded replacement cannot discard only some of those fragments:
-        // their shared box and static-position records would become
-        // ambiguous. K6 may widen this to a fragmentation-aware splice.
         if retired_boxes.iter().any(|box_id| {
             self.by_box
                 .get(box_id)
@@ -964,8 +827,6 @@ impl FragmentTree {
         Some(root)
     }
 
-    /// Rekey dense construction identifiers against retained fragments after
-    /// the owning box tree has already reconciled its own identities.
     pub fn reconcile_identifiers(&mut self, previous: &Self, box_ids: &HashMap<BoxId, BoxId>) {
         self.remap_box_identifiers(box_ids);
 
@@ -1050,7 +911,6 @@ impl FragmentTree {
 
     fn subtree_ids(&self, root: FragmentId) -> Vec<FragmentId> {
         let mut ids = self.descendants_of(root);
-        // Callers read this in document order; the child index is a walk.
         ids.sort_by_key(|id| self.slots[id]);
         ids
     }
@@ -1260,16 +1120,12 @@ fn union_logical_rects(one: LogicalRect, other: LogicalRect) -> LogicalRect {
     }
 }
 
-/// The standards-owned result of one layout pass.
 #[derive(Clone, Debug)]
 pub struct LayoutResult<Id> {
     boxes: CssBoxTree<Id>,
     fragments: FragmentTree,
 }
 
-/// The identifier translation produced while reconciling one newly computed
-/// layout against its retained predecessor. Consumers that retain side data
-/// keyed by generated boxes use this to repair those keys before publication.
 #[derive(Clone, Debug)]
 pub struct LayoutIdentityMap {
     box_ids: HashMap<BoxId, BoxId>,
@@ -1293,8 +1149,6 @@ where
         &self.boxes
     }
 
-    /// Move out the box tree for a retained edit. Restore it with
-    /// `replace_box_tree` before exposing this layout again.
     pub fn take_box_tree(&mut self) -> CssBoxTree<Id> {
         std::mem::take(&mut self.boxes)
     }
@@ -1307,18 +1161,10 @@ where
         &mut self.fragments
     }
 
-    /// Replace generated-box ownership after a retained fragment operation
-    /// has admitted the compatible root. Callers use this when a selected
-    /// subtree gained or retired boxes: the fragment tree already contains
-    /// the reconciled identities, while node-to-box lookup must come from the
-    /// newly generated tree.
     pub fn replace_box_tree(&mut self, boxes: CssBoxTree<Id>) {
         self.boxes = boxes;
     }
 
-    /// Reconcile this freshly constructed layout against the previous
-    /// continuous-media generation. The geometry is new; only identities with
-    /// unchanged generated-box and fragment context are retained.
     pub fn reconcile_identifiers(&mut self, previous: &Self) -> LayoutIdentityMap {
         let box_ids = self.boxes.reconcile_identifiers(&previous.boxes);
         self.fragments
@@ -1342,27 +1188,10 @@ where
             .flat_map(|box_id| self.fragments.fragments_for_box(*box_id))
     }
 
-    /// Compatibility lookup for current single-rectangle consumers.
-    ///
-    /// New fragment-aware consumers use [`Self::fragments_for_node`].
-    ///
-    /// K4e4 makes the choice this makes explicit: boxes are registered in
-    /// materialization order, outermost first, so a node that generates an
-    /// anonymous box around its principal box answers with the outer one. For
-    /// a table element that is the table wrapper box, which is the box that
-    /// participates in flow, carries `transform` and `opacity` under CSS
-    /// Tables 3 section 3.6.1, and contains the captions - the right box for
-    /// rectangle queries, hit targets, and paint-effect anchors.
     pub fn get(&self, node: Id) -> Option<&Fragment> {
         self.fragments_for_node(node).next()
     }
 
-    /// The fragment of the node's principal box: the element's own box rather
-    /// than an anonymous box generated around it.
-    ///
-    /// A table element's principal box is the table grid box, which owns its
-    /// background, borders, and the `width` and `height` properties under
-    /// CSS 2.1 section 17.4. Everything else answers with [`Self::get`].
     pub fn principal_fragment(&self, node: Id) -> Option<&Fragment> {
         self.boxes
             .principal_box(node)
@@ -2186,10 +2015,6 @@ mod tests {
         assert_eq!(fragment.logical_rect.block_size, 25.0);
     }
 
-    /// A negative margin can place a child's baseline above its parent's
-    /// block-start edge, so a negative offset is a valid baseline. Rejecting
-    /// it crashed baseline propagation on
-    /// WPT `css/CSS2/css21-errata/s-11-1-1b-005.html`.
     #[test]
     fn baselines_accept_negative_offsets_and_reject_non_finite_ones() {
         assert!(Baselines::new(Some(-15.0), Some(-15.0)).is_some());
@@ -2235,10 +2060,6 @@ mod tests {
         );
     }
 
-    // -- T2: the child index and the deferred overflow rebuild --------------
-
-    /// A three-generation tree with a sibling branch, so a subtree walk that
-    /// silently widened to the whole document would be visible.
     fn nested_tree() -> (FragmentTree, [FragmentId; 5]) {
         let mut boxes = CssBoxTree::default();
         let root_box = push_block_box(&mut boxes, 1, None, ContainingBlock::Initial);
@@ -2288,8 +2109,6 @@ mod tests {
             .collect()
     }
 
-    /// Translating a nested positioned root moves that root and everything
-    /// below it, exactly once each, and leaves the sibling branch alone.
     #[test]
     fn translate_subtree_moves_the_subtree_and_nothing_else() {
         let (mut fragments, [root, branch, leaf, deep, sibling]) = nested_tree();
@@ -2307,8 +2126,6 @@ mod tests {
                 (100.0, 100.0),
             ]
         );
-        // A nested positioned box inside a translated subtree keeps its own
-        // additional offset when it is translated in turn.
         fragments.translate_subtree(leaf, PhysicalOffset { x: 1.0, y: 0.0 });
         fragments.flush_overflow();
         assert_eq!(
@@ -2317,8 +2134,6 @@ mod tests {
         );
     }
 
-    /// A translated subtree's own overflow follows it, and its ancestors'
-    /// aggregate overflow grows to contain it.
     #[test]
     fn translate_subtree_propagates_overflow_to_ancestors() {
         let (mut fragments, [root, branch, ..]) = nested_tree();
@@ -2335,9 +2150,6 @@ mod tests {
         assert!(root_overflow.block_size >= 460.0, "{root_overflow:?}");
     }
 
-    /// The deferred rebuild is an optimisation, not a different answer: the
-    /// same mutation sequence flushed once agrees fragment-for-fragment with
-    /// the old whole-tree recompute after every single mutation.
     #[test]
     fn deferred_overflow_equals_the_per_mutation_recompute() {
         let (mut deferred, ids) = nested_tree();
@@ -2360,8 +2172,6 @@ mod tests {
             eager.translate_subtree(eager_target, offset);
             eager.recompute_overflow();
         }
-        // A leaf resize that shrinks: only a rebuild that can shrink an
-        // ancestor as well as grow it matches the eager answer.
         deferred.resize_leaf(deep, PhysicalSize { width: 1.0, height: 1.0 });
         eager.resize_leaf(e_deep, PhysicalSize { width: 1.0, height: 1.0 });
         eager.recompute_overflow();
@@ -2390,8 +2200,6 @@ mod tests {
         }
     }
 
-    /// The leaf test is now a child-index lookup rather than a document scan.
-    /// It must still decline every fragment that has structural children.
     #[test]
     fn resize_leaf_accepts_only_a_childless_fragment() {
         let (mut fragments, [root, branch, leaf, deep, _sibling]) = nested_tree();
@@ -2404,11 +2212,9 @@ mod tests {
 
         let rect = fragments.get(deep).expect("a live leaf").physical_rect();
         assert_eq!((rect.width, rect.height), (9.0, 9.0));
-        // Origin and identity are preserved; only the border-box size changes.
         assert_eq!((rect.x, rect.y), (22.0, 22.0));
     }
 
-    /// Reattaching a fragment keeps the child index and the leaf test honest.
     #[test]
     fn reconcile_parent_moves_the_fragment_between_child_lists() {
         let (mut fragments, [root, branch, leaf, deep, sibling]) = nested_tree();
@@ -2422,7 +2228,6 @@ mod tests {
         assert!(fragments.structural_children(leaf).is_empty());
         assert_eq!(fragments.structural_children(root), vec![branch, sibling]);
 
-        // Detaching to the root list keeps document order in `roots`.
         fragments.reconcile_parent(branch, None);
         assert_eq!(fragments.roots, vec![root, branch]);
         fragments.flush_overflow();

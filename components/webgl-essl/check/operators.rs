@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::{Expr, Span, TypeChecker, TypeDiagnostic, TypeDiagnosticKind, TypeKind};
 
 impl TypeChecker {
@@ -8,8 +5,6 @@ impl TypeChecker {
         matches!(kind, TypeKind::Struct(id) if self.array_structs.contains(&id))
     }
 
-    // Array extents are stored separately from element types. Test the
-    // operand itself, so indexing an array or selecting a field remains legal.
     fn invalid_operand(&self, span: Span) -> bool {
         self.arrays.contains_key(&span)
             || self.types.get(&span).is_some_and(|&kind| {
@@ -25,8 +20,6 @@ impl TypeChecker {
     }
 
     pub(super) fn sequence(&mut self, operands: &[Expr], span: Span) {
-        // WebGL 2 disallows these values on either side of a comma. The
-        // parser flattens a chain, including discarded intermediate values.
         if self.version == 300
             && let Some(operand) = operands
                 .iter()

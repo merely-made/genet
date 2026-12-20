@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! An empty inline, or one whose white space collapses away, keeps a
-//! zero-width box at its place in the line (CSS 2.1 10.8), and adding it moves
-//! no line.
-
 use std::collections::HashMap;
 
 use genet_livery::{
@@ -68,7 +58,6 @@ impl Fixture {
     }
 }
 
-/// Every generic family resolves to Ahem, one em per glyph.
 fn ahem_text_system() -> TextSystem {
     let ahem = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
     let mut text = TextSystem::new();
@@ -79,8 +68,6 @@ fn ahem_text_system() -> TextSystem {
     text
 }
 
-/// The target's one box: zero wide, at the reference's start and on the
-/// reference's content area.
 fn assert_at_start_of_ref(html: &str) {
     let fixture = Fixture::new(html);
     let reference = fixture.boxes("r").unwrap()[0];
@@ -138,9 +125,6 @@ fn empty_inline_at_paragraph_end_follows_the_last_glyph() {
     );
 }
 
-/// Placed after line breaking, the box adds no line height of its own; CSS 2.1
-/// 10.8 would give it one, which the post-break marker forgoes so that paint
-/// cannot move.
 #[test]
 fn empty_inline_adds_no_line_height() {
     let plain = Fixture::new(r#"<div class="c">a</div>"#).div_height();
@@ -152,9 +136,6 @@ fn empty_inline_adds_no_line_height() {
     assert_eq!(phantom.div_height(), 0.0);
 }
 
-/// A line holding only an empty inline stays phantom, so a new formatting
-/// context that cannot fit beside a float still clears it (WPT
-/// css/CSS2/floats/new-fc-separates-from-float-4).
 #[test]
 fn a_line_of_one_empty_inline_stays_phantom() {
     let fixture = Fixture::new(

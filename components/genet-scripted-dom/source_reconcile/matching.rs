@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -261,8 +255,6 @@ fn compare_fields(
     }
 }
 
-// Length prefixes keep structural predictions unambiguous without depending
-// on the scratch arena's ids or on a source serializer's spelling.
 fn fingerprint(dom: &ScriptedDom, node: NodeId) -> String {
     let mut fields = vec![format!("{:?}", dom.kind(node))];
     if let Some(name) = dom.element_name(node) {

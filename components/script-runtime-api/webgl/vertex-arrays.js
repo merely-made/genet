@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
   function installVertexArrays(P) {
     var divisorName = 'VERTEX_ATTRIB_ARRAY_DIVISOR';
     define(WebGL2RenderingContext, divisorName, { value: 0x88FE, enumerable: true });
@@ -77,8 +74,6 @@
       var ctx = vertexArrayContext(this);
       if (arguments.length < 6) throw new TypeError('Indexed range draw requires six arguments');
       var drawMode = u32(mode);
-      // WebGL permits ignoring the range hints; actual indices still receive
-      // the same bounds and state checks as drawElements.
       u32(start);
       u32(end);
       var drawCount = i32(count), indexType = u32(type), byteOffset = number(offset);

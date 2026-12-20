@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Automatic table column measures over K4b's normalized grid.
-//!
-//! This module computes intrinsic column facts only. It deliberately does not
-//! select a table width or turn a percentage into pixels: K4c4 owns that
-//! second decision. The only ordering here is K4b's logical column order.
-
 use crate::BoxId;
 
 use super::{
@@ -17,11 +5,8 @@ use super::{
     TableInlineConstraints, TableInlineProperty, TableInlineSizingError, TableInlineSizingInput,
 };
 
-/// CSS constraints for one normalized K4b column in automatic layout.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableAutomaticColumnInput {
-    /// The `<col>` box for an explicit K4b column, or `None` for a column
-    /// created by cell placement.
     pub source: Option<BoxId>,
     pub constraints: TableInlineConstraints,
 }
@@ -35,7 +20,6 @@ impl TableAutomaticColumnInput {
     }
 }
 
-/// CSS constraints for one normalized K4b column-group range.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableAutomaticColumnGroupInput {
     pub source: BoxId,
@@ -51,22 +35,15 @@ impl TableAutomaticColumnGroupInput {
     }
 }
 
-/// Complete input to K4c3's automatic column-measure algorithm.
-///
-/// The vectors retain K4b order and box identity. This keeps style lowering
-/// separate from placement and makes any future adapter unable to aggregate
-/// intrinsic columns outside Buckram.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableAutomaticColumnMeasureInput<'a> {
     pub sizing: TableInlineSizingInput<'a>,
     pub columns: Vec<TableAutomaticColumnInput>,
     pub column_groups: Vec<TableAutomaticColumnGroupInput>,
-    /// One K4c1 measurement for every K4b cell, in K4b topology order.
     pub cells: Vec<TableCellInlineMeasure>,
 }
 
 impl<'a> TableAutomaticColumnMeasureInput<'a> {
-    /// Construct automatic constraints directly from K4b's normalized tracks.
     pub fn new(sizing: TableInlineSizingInput<'a>) -> Self {
         Self {
             columns: sizing
@@ -156,11 +133,6 @@ impl<'a> TableAutomaticColumnMeasureInput<'a> {
     }
 }
 
-/// One column's basis-free automatic-layout measure.
-///
-/// `percentage` is a bounded fraction in K4b logical column order. It is not
-/// a resolved length. A constrained column has an explicit non-percentage
-/// `width` contribution; a pure percentage does not make it constrained.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableColumnMeasure {
     pub min_content: f32,
@@ -193,7 +165,6 @@ impl TableColumnMeasure {
     }
 }
 
-/// The exact increase made for one spanning cell, in logical column order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableSpanMeasureDistribution {
     pub source: BoxId,
@@ -204,7 +175,6 @@ pub struct TableSpanMeasureDistribution {
     pub max_content_increase: Vec<f32>,
 }
 
-/// K4c3's complete basis-free automatic column result.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableAutomaticColumnMeasures {
     pub columns: Vec<TableColumnMeasure>,
@@ -234,13 +204,6 @@ struct CellContribution {
     constrained: bool,
 }
 
-/// Compute automatic column measures without choosing a table width.
-///
-/// The selected rules are the local Chrome 150 / Firefox 153 interop rule:
-/// a span distributes excess over non-constrained, non-percentage columns in
-/// proportion to their existing corresponding measure, falling back to equal
-/// shares when every eligible measure is zero. Percentage demands consume the
-/// remaining aggregate in logical K4b column order.
 pub fn measure_automatic_columns(
     input: &TableAutomaticColumnMeasureInput<'_>,
 ) -> Result<TableAutomaticColumnMeasures, TableInlineSizingError> {
@@ -250,8 +213,6 @@ pub fn measure_automatic_columns(
     let grid = input.sizing.grid;
     let mut columns = vec![TableColumnMeasure::automatic(); grid.columns.len()];
 
-    // A single-column cell is a direct column contribution. Process it before
-    // column and group ranges, then reserve spanning work for lower-span order.
     for (cell, measure) in grid.cells.iter().zip(&input.cells) {
         if cell.column_span == 1 {
             apply_cell_to_column(&mut columns[cell.column], cell_contribution(*measure)?);
@@ -338,8 +299,6 @@ pub fn measure_automatic_columns(
 fn ensure_automatic_prerequisites(
     sizing: &TableInlineSizingInput<'_>,
 ) -> Result<(), TableInlineSizingError> {
-    // Cell offsets include declared borders. Their use is only sound in the
-    // separated model until K4g supplies collapsed-border winners.
     sizing.undistributable_inline_size()?;
     Ok(())
 }
@@ -352,14 +311,9 @@ fn cell_contribution(
     let minimum = cell_constraint(measure, measure.minimum, TableInlineProperty::MinWidth)?;
     let maximum = cell_constraint(measure, measure.maximum, TableInlineProperty::MaxWidth)?;
 
-    // A maximum applies before minimum floors. This is the explicit CSS
-    // min-width precedence, not a repair by swapping min and max values.
     let mut min_content = outer.min_content;
     let mut max_content = outer.max_content;
     if let Some(maximum) = maximum.absolute {
-        // A content contribution cannot have a maximum below its own
-        // min-content contribution. This preserves the intrinsic invariant;
-        // it is not a swap of the two values.
         max_content = max_content.min(maximum).max(min_content);
     }
     for minimum in [preferred.absolute, minimum.absolute].into_iter().flatten() {
@@ -405,10 +359,6 @@ fn cell_constraint(
     if let Some(absolute) = contribution.absolute {
         contribution.absolute = Some(match measure.box_sizing {
             TableBoxSizing::ContentBox => {
-                // Automatic measures run before a table width exists, so a
-                // padding percentage has no basis and must not be sampled at
-                // zero. K4h retains the named K7 cycle without a backend
-                // table route.
                 if measure.offsets.needs_percentage_basis() {
                     return Err(TableInlineSizingError::Deferral(
                         TableDeferral::PercentagePaddingPendingBasis,
@@ -443,9 +393,6 @@ fn intrinsic_constraint(
         InlineSizeConstraint::Value(value) => {
             affine_intrinsic_constraint(value, true, box_id, property)
         },
-        // `fit-content()` preserves its percentage threshold for K4c4. A pure
-        // absolute threshold remains an intrinsic bound, never a resolved
-        // used width.
         InlineSizeConstraint::FitContent(value) => {
             affine_intrinsic_constraint(value, false, box_id, property)
         },
@@ -1113,8 +1060,6 @@ mod tests {
         let mut reversed = cells;
         reversed.reverse();
         let mut reversed_input = TableAutomaticColumnMeasureInput::new(sizing(&grid));
-        // The input contract is topology ordered; restore it by BoxId after an
-        // unrelated collection order change before passing the boundary.
         reversed.sort_by_key(|measure| {
             grid.cells
                 .iter()
@@ -1146,12 +1091,6 @@ mod tests {
         assert_eq!(measures_for(&ltr).columns, measures_for(&rtl).columns);
     }
 
-    /// K4f: a collapsed column still measures.
-    ///
-    /// K4f's stop rule is that `visibility: collapse` must not delete sizing
-    /// inputs. The measurement pass is exactly where deleting one would show,
-    /// so a collapsed track measures like any other and the collapse is
-    /// applied afterwards, when the distribution is already decided.
     #[test]
     fn a_collapsed_column_still_contributes_its_measure() {
         let grid = grid(vec![node(4, InternalTableRole::Cell, vec![])], &[]);

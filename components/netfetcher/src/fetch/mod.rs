@@ -1,19 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The Fetch entry point.
-//!
-//! [`fetch`] is the WHATWG Fetch algorithm's outer loop. Each hop is composed
-//! from phase modules:
-//!
-//! - [`cache_phase`] — the up-front HTTP-cache probe and the tee-into-cache body.
-//! - [`request_headers`] — per-hop request-header assembly.
-//! - [`crate::transport`] — the send, through the context's injected seam.
-//! - [`redirect`] — redirect-mode gating and following.
-//! - [`finalize`] — response-state recording and the terminal response.
-//! - [`mixed_content`] / [`preflight`] — HSTS/mixed-content and CORS preflight.
-
 mod cache_phase;
 mod finalize;
 mod mixed_content;
@@ -39,14 +23,8 @@ use mixed_content::{is_iframe_same_site, is_same_site, resolve_mixed_content};
 use redirect::{RedirectStep, process_redirect};
 use request_headers::assemble_request_headers;
 
-/// Default `User-Agent` sent when the request carries none.
 pub(super) const USER_AGENT: &str = "Mozilla/5.0 (compatible; serval netfetcher)";
 
-/// WHATWG [`fetch`]: runs [`fetch_inner`] and emits one per-fetch diagnostic on
-/// the `netfetcher` target — `debug` on completion (status + elapsed) and `warn`
-/// on a network error. This is the browsing pipeline's first leg, so every load's
-/// fetches and their faults reach the host's diagnostics ring (the app installs
-/// the subscriber; this crate only emits).
 pub async fn fetch(request: Request, cx: &FetchContext) -> Response {
     let url = request.url.clone();
     let method = request.method.clone();
@@ -61,34 +39,11 @@ pub async fn fetch(request: Request, cx: &FetchContext) -> Response {
     response
 }
 
-/// Run the Fetch algorithm for `request` against `cx`.
-///
-/// Returns a [`Response`] in all cases — a network error is a `Response` with
-/// `type` = error (there is no `Result`).
-///
-/// Real h1/h2 GET/POST over hyper + rustls; redirect handling (follow / error /
-/// manual); streaming bodies with on-the-fly `Content-Encoding` decode; an RFC
-/// 6265bis cookie jar (attach + record); an RFC 9111 cache (fresh hits served
-/// without a round-trip, stale/`no-cache` entries revalidated via
-/// `ETag`/`Last-Modified`); cross-origin response tainting + simple-request CORS
-/// gating (`Basic`/`Cors`/`Opaque`, cross-origin CORS failures → network error);
-/// HSTS + mixed-content auto-upgrade (a http target is rewritten to https when the
-/// host is HSTS-known or the request runs in an https-origin context;
-/// `Strict-Transport-Security` recorded over https); SameSite cookie gating
-/// (Strict/Lax, same-site approximated by registrable domain); CORS preflight
-/// (OPTIONS, Max-Age-cached) + `Cors` response-header filtering; the CSP
-/// `connect-src` hook; and **HTTP/3** via Alt-Svc (a transport-abstracted h3 lane
-/// over quinn, with h1/h2 fallback). Deferred: the active/passive mixed-content
-/// split, public-suffix-accurate same-site, and h3 for requests with bodies.
 async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
-    // A `data:` URL is decoded in place (no network): the body and media type come
-    // straight from the URL. Always a basic response.
     if request.url.scheme() == "data" {
         return crate::data_url::process(&request.url, vec![request.url.clone()]);
     }
     let mut current_url = request.url.clone();
-    // A secure (https-origin) context drives mixed-content auto-upgrade; together
-    // with HSTS this rewrites a http target to https before anything keys on it.
     let secure_context = request
         .origin
         .as_ref()
@@ -107,24 +62,13 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
     let mut base_headers = request.headers.clone();
     let mut url_list = vec![current_url.clone()];
     let mut redirects_remaining = cx.redirect_limit;
-    // Once a cross-origin redirect leaves an already-foreign URL, the request's
-    // origin becomes opaque, so the `Origin` header flips to "null".
     let mut origin_tainted = false;
-    // The active referrer policy; a redirect's `Referrer-Policy` can override it.
     let mut referrer_policy = request.referrer_policy;
-    // The request's referrer, reduced to whatever a hop's policy permits (sticky).
     let mut referrer = request.referrer.clone();
-    // Whether response tainting is "cors" — set once any hop is cross-origin in
-    // cors mode, and sticky thereafter (so an unsafe request that redirects back
-    // to the origin is still preflighted).
     let mut tainting_cors = false;
     let iframe = request.destination == Destination::Iframe;
     let mut cross_site_iframe = false;
 
-    // HTTP cache (RFC 9111 + request cache mode): only for GET, only when a real
-    // cache is wired, and never for `no-store`. Iframe navigation bypasses
-    // shared cache storage and lookup until cached responses can reevaluate
-    // request credentials, CORS and integrity.
     let now = SystemTime::now();
     let mode = request.cache;
     let cache_key = (!iframe
@@ -138,14 +82,10 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
     };
 
     loop {
-        // CSP connect-src consultation (host-supplied policy).
         if !cx.csp.allows_connect(&current_url) {
             return Response::network_error();
         }
 
-        // CORS preflight (per hop): a cors-tainted, non-simple request gets an
-        // OPTIONS round-trip first (cached per Access-Control-Max-Age). Tainting is
-        // sticky: once a hop is cross-origin in cors mode it stays "cors".
         let cross_origin = request
             .origin
             .as_ref()
@@ -176,9 +116,6 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
             }
         }
 
-        // Whether this hop uses credentials (cookies/auth): always for `include`,
-        // never for `omit`, and only same-origin for `same-origin`. Recomputed
-        // per hop.
         let same_origin = request
             .origin
             .as_ref()
@@ -188,8 +125,6 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
             Credentials::Omit => false,
             Credentials::SameOrigin => same_origin,
         };
-        // Once an iframe crosses sites, returning to the initiating site in
-        // the same redirect chain does not restore SameSite cookie access.
         cross_site_iframe |= iframe && !is_iframe_same_site(request.origin.as_ref(), &current_url);
         let cookie_context = use_credentials.then(|| SameSiteContext {
             same_site: if iframe {
@@ -200,8 +135,6 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
             top_level_navigation: !iframe && matches!(request.mode, RequestMode::Navigate),
         });
 
-        // Assemble the hop's request headers (also reduces `referrer` in place
-        // under the active policy, so the reduction carries to later hops).
         let req_headers = assemble_request_headers(
             &request,
             cx,
@@ -218,8 +151,6 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
             referrer_policy,
         );
 
-        // Transport: one hop through the context's seam; prefer h3 when this
-        // https origin advertised it (Alt-Svc).
         let prefer_h3 = current_url.scheme() == "https"
             && current_url
                 .host_str()
@@ -241,7 +172,6 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
         };
         let status = raw.status;
 
-        // Record the response-derived state this hop leaves behind.
         record_response_metadata(
             cx,
             &current_url,
@@ -250,7 +180,6 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
             &raw.headers,
         );
 
-        // Redirect handling (advances the per-hop state in place when followed).
         match process_redirect(
             &request,
             &raw.headers,
@@ -271,7 +200,6 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
             RedirectStep::Fallthrough => {},
         }
 
-        // 304 Not Modified → serve (and refresh) the stored entry.
         if status == 304 {
             if let (Some(key), Some(entry)) = (cache_key.as_deref(), revalidate.take()) {
                 let refreshed = cache::refresh(entry, &raw.headers, now);
@@ -280,7 +208,6 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
             }
         }
 
-        // Terminal: tainting/filtering, then decode the transport-agnostic body.
         return finalize_response(
             &request,
             cx,

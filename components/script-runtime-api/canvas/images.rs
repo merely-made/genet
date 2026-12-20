@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Image sources outside a context: ImageBitmap crops and resizes, ImageData
-//! uploads, and the codecs behind `convertToBlob` and Blob decoding.
-
 use super::{CanvasRegistry, admissible};
 use genet_canvas2d::context::pixels::{premultiply, unpremultiply};
 use genet_canvas2d::keywords::SmoothingQuality;
@@ -11,7 +5,6 @@ use genet_canvas2d::{CanvasBackendPolicy, Context2d, make_surface};
 use netrender::vello_backends::surface::{SurfacePixmap, premultiplied_pixmap};
 use std::sync::Arc;
 
-/// Straight RGBA8 as a premultiplied image.
 pub(crate) fn from_straight(mut data: Vec<u8>, (width, height): (u32, u32)) -> Option<Arc<SurfacePixmap>> {
     premultiply(&mut data);
     premultiplied_pixmap(data, u16::try_from(width).ok()?, u16::try_from(height).ok()?)
@@ -19,15 +12,12 @@ pub(crate) fn from_straight(mut data: Vec<u8>, (width, height): (u32, u32)) -> O
         .map(Arc::new)
 }
 
-/// An image's pixels as straight RGBA8.
 pub(crate) fn to_straight(image: &SurfacePixmap) -> Vec<u8> {
     let mut data = image.data_as_u8_slice().to_vec();
     unpremultiply(&mut data);
     data
 }
 
-/// Canvas composites from premultiplied pixels. A straight-alpha bitmap
-/// additionally owns its actual bytes, including RGB under zero alpha.
 #[derive(Clone)]
 pub(super) struct ImagePixels {
     pub(super) canvas: Arc<SurfacePixmap>,
@@ -99,9 +89,6 @@ impl CanvasRegistry {
         pixels: &[u8],
         crop: Crop,
     ) -> Option<Vec<u8>> {
-        // Reuse the Canvas resampler with an opaque projection for RGB so
-        // filtering cannot discard unassociated color; resample alpha from
-        // the original image using precisely the same transform.
         let mut opaque = pixels.to_vec();
         for pixel in opaque.chunks_exact_mut(4) {
             pixel[3] = 255;
@@ -136,7 +123,6 @@ impl CanvasRegistry {
         context.snapshot()
     }
 
-    /// Clear a context's bitmap, keeping its state (`transferToImageBitmap`).
     pub(crate) fn clear_bitmap(&mut self, id: u32) {
         if let Some(entry) = self.entry_mut(id) {
             entry.context.clear_bitmap();
@@ -168,8 +154,6 @@ fn crop_straight_rows(bytes: &[u8], size: (u32, u32), crop: Crop) -> Vec<u8> {
     out
 }
 
-/// Encode an image as `mime` (PNG unless JPEG or WebP is asked for and
-/// available); the chosen type and the bytes.
 #[cfg(feature = "canvas-codecs")]
 pub(crate) fn encode(image: &SurfacePixmap, mime: &str, quality: Option<f64>) -> Option<(&'static str, Vec<u8>)> {
     use image::{ExtendedColorType, ImageEncoder};
@@ -183,7 +167,6 @@ pub(crate) fn encode(image: &SurfacePixmap, mime: &str, quality: Option<f64>) ->
                 .0
                 .iter()
                 .flat_map(|px| {
-                    // JPEG has no alpha: composite onto opaque black.
                     let a = u16::from(px[3]);
                     [0, 1, 2].map(|i| ((u16::from(px[i]) * a + 127) / 255) as u8)
                 })
@@ -214,7 +197,6 @@ pub(crate) fn encode(_: &SurfacePixmap, _: &str, _: Option<f64>) -> Option<(&'st
     None
 }
 
-/// Decode an encoded image to a premultiplied pixmap.
 #[cfg(feature = "canvas-codecs")]
 fn decode(bytes: &[u8], mime: &str) -> Option<Arc<SurfacePixmap>> {
     if mime
@@ -262,7 +244,6 @@ fn dimension(value: f64) -> u32 {
     if value.is_finite() { value.clamp(0.0, f64::from(u32::MAX)) as u32 } else { 0 }
 }
 
-/// `__canvas2dImage(op, ...)`: image registry work outside a context.
 pub(crate) struct ImageOp;
 
 impl<E: ScriptEngine> NativeFn<E> for ImageOp {
@@ -279,8 +260,6 @@ impl<E: ScriptEngine> NativeFn<E> for ImageOp {
                 if Some(bytes.len() as u64) != u64::from(size.0).checked_mul(u64::from(size.1) * 4) {
                     return Ok(cx.make_null());
                 }
-                // Mode 1 imports premultiplied bytes, mode 2 also retains the
-                // exact straight pixels needed by ImageBitmap.
                 let mode = number(cx, 4)?;
                 let image = if mode == 1.0 {
                     let (w, h) = (u16::try_from(size.0).ok(), u16::try_from(size.1).ok());
@@ -359,7 +338,6 @@ impl<E: ScriptEngine> NativeFn<E> for ImageOp {
                 id_value(cx, Some(id))
             },
             image_op::READ => {
-                // Pixel data for moving an image to another realm.
                 let id = dimension(number(cx, 1)?);
                 let straight = number(cx, 3)? == 2.0;
                 let target = cx.arg(2);
@@ -377,9 +355,6 @@ impl<E: ScriptEngine> NativeFn<E> for ImageOp {
                 Ok(cx.undefined())
             },
             image_op::PLACEHOLDER => {
-                // A placeholder canvas's latest committed frame, as an image;
-                // its size and origin-clean flag are written to the scratch
-                // as three f64.
                 let placeholder = number(cx, 1)?;
                 let image = (placeholder.is_finite() && placeholder >= 1.0)
                     .then(|| host.borrow().canvas.placeholder_image(placeholder as u64))

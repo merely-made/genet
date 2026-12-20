@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The retained route for a scroll batch: one absolute element translated,
-//! absolutely positioned subtrees entering and leaving one parent, attribute
-//! writes that leave layout alone. Everything else is refused, and a refusal
-//! leaves the published layout untouched.
-
 use layout_dom_api::DomMutation;
 
 use super::query::Reposition;
@@ -18,7 +7,6 @@ use super::scroll_batch_format::format_positioned_root;
 use super::scroll_batch_shape::scroll_batch_shape;
 use super::*;
 
-/// Time one phase of a batch for the breakdown receipt; free outside tests.
 macro_rules! phase {
     ($name:literal, $body:expr) => {{
         #[cfg(test)]
@@ -32,21 +20,14 @@ macro_rules! phase {
 
 pub(super) use phase;
 
-/// The structural half of a scroll batch.
 pub(in crate::layout) struct ScrollBatch<Id> {
-    /// The element every entering and leaving root is a child of.
     pub(in crate::layout) parent: Option<Id>,
-    /// Entering roots, in document order.
     pub(in crate::layout) inserted: Vec<Id>,
     pub(in crate::layout) removed: Vec<Id>,
-    /// Every node under an entering root, roots included.
     pub(in crate::layout) entered: HashSet<Id>,
-    /// Every node under a leaving root that the previous layout or the DOM
-    /// still knows, roots included.
     pub(in crate::layout) left: HashSet<Id>,
 }
 
-/// An entering root formatted on its own, ready to insert.
 struct EnteringRoot<Id> {
     node: Id,
     root_box: BoxId,
@@ -56,9 +37,7 @@ struct EnteringRoot<Id> {
     static_position: StaticPosition,
 }
 
-/// Every change a batch makes, worked out before the first one is made.
 struct BatchPlan<Id> {
-    /// The final box tree, when structure changed.
     boxes: Option<GeneratedBoxTree<Id>>,
     fragments: FragmentPlan<Id>,
 }
@@ -70,10 +49,6 @@ struct FragmentPlan<Id> {
 }
 
 impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
-    /// Apply an admitted scroll batch in place. Every check that can refuse
-    /// runs first; after the first change none can. On success
-    /// `previous_styles` holds the resolved plane for `cascade`, patched only
-    /// where `restyled` says the cascade changed.
     #[expect(
         clippy::too_many_arguments,
         reason = "borrowed layout and its caller-owned inputs"
@@ -99,8 +74,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         };
         work.entering_roots = batch.inserted.len();
         work.leaving_roots = batch.removed.len();
-        // A leaving root was absolute with a definite size; only the plane
-        // before the patch still says so.
         if !batch.removed.iter().all(|root| {
             previous_styles
                 .get(*root)
@@ -126,7 +99,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         let mut committed = delta
             .as_ref()
             .map(|_| ScrollBatchDelta::new(self, patch.clone(), &batch));
-        // The layout checks read the final plane; swapping back undoes it.
         phase!("style swap", previous_styles.swap_patch(&mut patch));
         let BatchPlan { boxes, fragments } = match self.plan_scroll_batch(
             dom,
@@ -144,7 +116,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
                 return other.map(|_| false);
             },
         };
-        // Regeneration can renumber boxes outside the splice.
         if work.splice_refusal.is_some() {
             committed = None;
         }
@@ -175,7 +146,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         Ok(true)
     }
 
-    /// Stage the box edits and roll them back on any refusal or formatting error.
     #[expect(clippy::too_many_arguments, reason = "batch inputs and work receipt")]
     fn plan_scroll_batch<D: LayoutDom<NodeId = Id>>(
         &mut self,
@@ -189,8 +159,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         entries: Option<&mut Vec<BoxInsertion<Id>>>,
     ) -> Result<Option<BatchPlan<Id>>, LayoutError> {
         let (width, height) = self.viewport;
-        // Leaving rows are not the moved element's ancestors or containing
-        // block, so removing them first cannot change this plan.
         let reposition = match moved {
             None => None,
             Some(node) => match phase!(
@@ -202,7 +170,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             },
         };
         let Some(parent) = batch.parent else {
-            // No structure changed, so the box tree stands.
             return Ok(Some(BatchPlan {
                 boxes: None,
                 fragments: FragmentPlan {
@@ -283,8 +250,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         }))
     }
 
-    /// Format one entering root against its parent's content box and check
-    /// everything its insertion and placement need.
     #[expect(
         clippy::too_many_arguments,
         reason = "one formatting pass borrows the batch's layout inputs"
@@ -305,7 +270,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         else {
             return Ok(None);
         };
-        // The parent's size is final: only a size-stable move is admitted.
         let (_, _, content_width, content_height) = content_box_rect(
             parent_style,
             fragments
@@ -331,7 +295,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         let Some(static_position) = local.static_position_for_box(root_box).copied() else {
             return Ok(None);
         };
-        // Placement reads the containing block's fragment, an ancestor's.
         let containing_laid_out = match boxes[root_box].containing_block {
             ContainingBlock::Initial => true,
             ContainingBlock::Box(containing) => {
@@ -351,7 +314,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         }))
     }
 
-    /// The entering root's parent fragment, which must be unique, and style.
     fn entering_parent<'a>(
         &self,
         styles: &'a StylePlane<Id>,
@@ -365,8 +327,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         Some((parent_fragment, styles.get(boxes.origin_node(parent_box)?)?))
     }
 
-    /// Make the planned changes. Each was checked by `plan_scroll_batch`, so
-    /// a failure here is a broken invariant, reported as an error.
     fn apply_scroll_batch<D: LayoutDom<NodeId = Id>>(
         &mut self,
         dom: &D,
@@ -419,9 +379,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         Ok(())
     }
 
-    /// Insert one prepared root under its parent's fragment and place it as
-    /// complete layout's positioned pass would. Returns its text, already in
-    /// document coordinates.
     fn insert_entering_root<D: LayoutDom<NodeId = Id>>(
         &mut self,
         dom: &D,
@@ -447,7 +404,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             .fragments()
             .get(parent_fragment)
             .expect("a found parent fragment");
-        // The parent may have moved since the root was formatted.
         let (content_x, content_y, _, _) = content_box_rect(parent_style, parent_rect);
         let border_box = parent_rect.physical_rect();
         local.translate_subtree(
@@ -489,8 +445,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             )
         )
         .ok_or_else(|| checked_step_failed("inserting an entering root"))?;
-        // Complete layout records the static position against the parent's
-        // border box; the local one was taken against its content box.
         static_position.source = StaticPositionSource::Fragment(parent_fragment);
         static_position.logical_rect.inline_start += content_x - border_box.x;
         static_position.logical_rect.block_start += content_y - border_box.y;
@@ -541,8 +495,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
     }
 }
 
-/// A step its checks made infallible failed anyway: the layout may already
-/// be partly changed, so this is an error rather than a refusal.
 fn checked_step_failed(step: &str) -> LayoutError {
     debug_assert!(false, "{step} was checked before the first change");
     LayoutError::retained_state(format!("scroll batch: {step} failed after its check"))
@@ -567,8 +519,6 @@ thread_local! {
     static SCROLL_BATCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Scroll batches this thread has published, for receipts that must prove
-/// the route ran rather than fell back.
 #[cfg(test)]
 pub(crate) fn scroll_batches() -> usize {
     SCROLL_BATCHES.with(std::cell::Cell::get)
@@ -585,7 +535,6 @@ pub(super) fn record_phase(name: &'static str, elapsed: std::time::Duration) {
     PHASES.with(|phases| phases.borrow_mut().push((name, elapsed)));
 }
 
-/// The phases timed since the last call, in the order they ran.
 #[cfg(test)]
 pub(crate) fn take_phases() -> Vec<(&'static str, std::time::Duration)> {
     PHASES.with(|phases| std::mem::take(&mut *phases.borrow_mut()))

@@ -1,21 +1,6 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! `MutationObserver`'s two native sinks: the observing switch and the drain of
-//! the arena's observer record.
-//!
-//! The registry, the option validation, the interested-observer walk and the
-//! "notify mutation observers" microtask all live in the JS bootstrap; Rust only
-//! carries facts the arena knows and JS cannot re-derive after the fact (the
-//! sibling either side of a removal, an attribute's or text node's old value,
-//! and the target's ancestor chain at mutation time).
-
 use super::*;
 use genet_scripted_dom::{CharacterData, ObservedMutation};
 
-/// Escape a field for the tab/newline-delimited record protocol. Same shape as
-/// the inline-style protocol next door: text values may contain either.
 pub(super) fn escape_key(key: &str) -> String {
     escape_units(genet_scripted_dom::fragment_strings::key_units(key))
 }
@@ -73,11 +58,6 @@ pub(super) fn old_field(old: Option<&String>) -> String {
     }
 }
 
-/// Encode the drained batch. One record per line, fields tab-separated:
-///
-/// - `C` target prev next added removed ancestors
-/// - `A` target localName namespace hasOld old ancestors
-/// - `D` target hasOld old ancestors
 pub(super) fn encode(records: &[ObservedMutation], dom: &ScriptedDom) -> String {
     let mut out = String::new();
     for record in records {
@@ -145,9 +125,6 @@ pub(super) fn encode(records: &[ObservedMutation], dom: &ScriptedDom) -> String 
     out
 }
 
-/// `__moObserving(flag)` — turn the arena's observer record on or off. The
-/// bootstrap flips it on with the first registration and off when the last one
-/// goes, so a document nobody observes keeps its old cost exactly.
 pub(crate) struct SetObserving;
 impl<E: ScriptEngine> NativeFn<E> for SetObserving {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -158,9 +135,6 @@ impl<E: ScriptEngine> NativeFn<E> for SetObserving {
     }
 }
 
-/// `__moGroup(flag)` — open or close a coalescing group, so a compound DOM
-/// operation built from several arena mutations (`replaceChild`) reaches script
-/// as the one record the spec specifies.
 pub(crate) struct SetGroup;
 impl<E: ScriptEngine> NativeFn<E> for SetGroup {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -171,8 +145,6 @@ impl<E: ScriptEngine> NativeFn<E> for SetGroup {
     }
 }
 
-/// `__moTake()` — drain the arena's observer record into the line protocol
-/// above. Empty string when nothing is pending.
 pub(crate) struct TakeRecords;
 impl<E: ScriptEngine> NativeFn<E> for TakeRecords {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {

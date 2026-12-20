@@ -1,6 +1,3 @@
-// A connected peer can publish its selected-pair statistics asynchronously.
-// Resample within a deadline; route, certificate and privacy assertions remain
-// the caller's acceptance checks after both peers report success.
 export async function settledStats(native,browser,{timeoutMs=15000,pollMs=25}={}) {
   const deadline=Date.now()+timeoutMs,states=[];
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));

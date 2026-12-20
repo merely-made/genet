@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::QualName;
@@ -135,7 +132,6 @@ fn retained_motion_reuses_labelled_boxes_and_reorders_paint_and_input() {
     let caption = id(&document, "caption");
     let initial_box = document.fragment_rect(a);
     let initial_caption = document.fragment_rect(caption);
-    // Separate mutation batches exercise cumulative eligibility.
     set_style(&mut document, "a", MOVED_A);
     set_style(&mut document, "b", MOVED_B);
     let moved = paint(&mut document);
@@ -168,7 +164,6 @@ fn retained_motion_reuses_labelled_boxes_and_reorders_paint_and_input() {
     .unwrap();
     assert_eq!(caption_geometry.map_to_local(102.5, 40.0), Some((0.0, 0.0)));
     assert_fresh(&mut document, &mut fixture(MOVED_A, MOVED_B, ""));
-    // A second motion frame stays eligible; z-only changes update the winner.
     let behind = "transform: translate(50px, 30px) scale(1.25); z-index: -1";
     set_style(&mut document, "a", behind);
     paint(&mut document);
@@ -259,8 +254,6 @@ fn retained_motion_rejects_resources_viewport_and_active_animation() {
     }
 }
 
-// This combines the retained-motion admission with ruling 379's font-content
-// bounds. Explicit negative leading and wrapped edges must survive reuse.
 #[cfg(target_os = "windows")]
 #[test]
 fn retained_motion_preserves_wrapped_edges_with_negative_leading() {

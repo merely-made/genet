@@ -1,16 +1,4 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The RGB-family spaces: transfer functions, primaries, HSL, and HWB.
-//!
-//! Split out of `space.rs` to keep each file under the repo's size
-//! ceiling. Provenance is the parent module's: CSS Color 4's conversion
-//! code by way of the stylo fork's `style/color/convert.rs`.
-
 use super::{Components, Matrix, normalize_hue, transform};
-
-// ── RGB-family transfer functions ────────────────────────────────────────
 
 pub(super) fn srgb_to_linear(from: Components) -> Components {
     from.map(|value| {
@@ -98,8 +86,6 @@ pub(super) fn rgb_to_xyz(linear: Components, matrix: &Matrix) -> Components {
 pub(super) fn rgb_from_xyz(xyz: Components, matrix: &Matrix) -> Components {
     transform(xyz, matrix)
 }
-
-// ── RGB primaries ────────────────────────────────────────────────────────
 
 pub(super) const SRGB_TO_XYZ: Matrix = [
     [0.4123907992659595, 0.35758433938387796, 0.1804807884018343],
@@ -193,8 +179,6 @@ pub(super) const XYZ_TO_REC2020: Matrix = [
     ],
 ];
 
-// ── HSL and HWB ──────────────────────────────────────────────────────────
-
 fn rgb_to_hue_min_max(red: f32, green: f32, blue: f32) -> (f32, f32, f32) {
     let max = red.max(green).max(blue);
     let min = red.min(green).min(blue);
@@ -213,7 +197,6 @@ fn rgb_to_hue_min_max(red: f32, green: f32, blue: f32) -> (f32, f32, f32) {
     (hue, min, max)
 }
 
-/// <https://drafts.csswg.org/css-color-4/#hsl-to-rgb>
 pub(super) fn hsl_to_rgb(from: Components) -> Components {
     fn hue_to_rgb(t1: f32, t2: f32, hue: f32) -> f32 {
         let hue = normalize_hue(hue);
@@ -244,7 +227,6 @@ pub(super) fn hsl_to_rgb(from: Components) -> Components {
     )
 }
 
-/// <https://drafts.csswg.org/css-color-4/#rgb-to-hsl>
 pub(super) fn rgb_to_hsl(from: Components) -> Components {
     let Components(red, green, blue) = from;
     let (hue, min, max) = rgb_to_hue_min_max(red, green, blue);
@@ -262,7 +244,6 @@ pub(super) fn rgb_to_hsl(from: Components) -> Components {
     Components(hue, saturation * 100.0, lightness * 100.0)
 }
 
-/// <https://drafts.csswg.org/css-color-4/#hwb-to-rgb>
 pub(super) fn hwb_to_rgb(from: Components) -> Components {
     let Components(hue, whiteness, blackness) = from.resolve_missing();
     let whiteness = whiteness / 100.0;
@@ -275,7 +256,6 @@ pub(super) fn hwb_to_rgb(from: Components) -> Components {
     hsl_to_rgb(Components(hue, 100.0, 50.0)).map(|v| v * x + whiteness)
 }
 
-/// <https://drafts.csswg.org/css-color-4/#rgb-to-hwb>
 pub(super) fn rgb_to_hwb(from: Components) -> Components {
     let Components(red, green, blue) = from;
     let (hue, min, max) = rgb_to_hue_min_max(red, green, blue);

@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Visual transform values: opacity, clip paths, rotate and scale, the
-//! transform list and its functions, and box shadows.
-
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,7 +38,6 @@ impl fmt::Display for Opacity {
     }
 }
 
-/// The supported element filter functions, in CSS evaluation order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Filter {
     None,
@@ -161,7 +151,6 @@ impl fmt::Display for Filter {
     }
 }
 
-/// The first backdrop filter lane supports one pixel-valued blur.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BackdropFilter {
     None,
@@ -197,16 +186,11 @@ impl fmt::Display for BackdropFilter {
     }
 }
 
-/// The bounded 2D individual `rotate` property.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Rotate {
     None,
     Angle(f32),
-    /// An angle expression whose bases are not all constant, retained until
-    /// cascade supplies the element's tree context.
     Deferred(MathLengthPercentage),
-    /// `rotate: <axis> <angle>`. An axis parallel to +Z normalizes to
-    /// [`Rotate::Angle`] at parse time, which is also how CSS serializes it.
     Axis(f32, f32, f32, f32),
 }
 
@@ -218,7 +202,6 @@ impl Rotate {
         }
     }
 
-    /// The individual property's own 4x4, or `None` for `none`.
     pub fn to_matrix_3d(self) -> Option<Matrix3D> {
         match self {
             Self::None | Self::Deferred(_) => None,
@@ -280,7 +263,6 @@ impl fmt::Display for Rotate {
     }
 }
 
-/// `[ x | y | z | <number>{3} ] && <angle>`, in either order.
 fn parse_rotate_axis(input: &str) -> Option<Result<Rotate, ParseError>> {
     let parts = shadow_components(input);
     let (axis, angle) = match parts.as_slice() {
@@ -302,7 +284,6 @@ fn parse_rotate_axis(input: &str) -> Option<Result<Rotate, ParseError>> {
     if axis == (0.0, 0.0, 0.0) {
         return Some(Err(ParseError::expected("a non-zero rotation axis")));
     }
-    // An axis along +Z is plain 2D rotation, and CSS serializes it that way.
     Some(Ok(if axis.0 == 0.0 && axis.1 == 0.0 && axis.2 > 0.0 {
         Rotate::Angle(angle)
     } else {
@@ -324,15 +305,11 @@ fn parse_axis_numbers(x: &str, y: &str, z: &str) -> Option<(f32, f32, f32)> {
     Some((number(x)?, number(y)?, number(z)?))
 }
 
-/// The bounded uniform individual `scale` property.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Scale {
     None,
     Uniform(f32),
-    /// The [`Rotate::Deferred`] twin for number-valued expressions.
     Deferred(MathLengthPercentage),
-    /// `scale: <x> <y> <z>`. A list equal to `x x 1` normalizes to
-    /// [`Scale::Uniform`] at parse time, which is also how CSS serializes it.
     Values(f32, f32, f32),
 }
 
@@ -344,7 +321,6 @@ impl Scale {
         }
     }
 
-    /// The individual property's own 4x4, or `None` for `none`.
     pub fn to_matrix_3d(self) -> Option<Matrix3D> {
         match self {
             Self::None | Self::Deferred(_) => None,
@@ -411,7 +387,6 @@ impl fmt::Display for Scale {
     }
 }
 
-/// The two- and three-component forms of the individual `scale` property.
 fn parse_scale_values(input: &str) -> Option<Result<Scale, ParseError>> {
     let parts = shadow_components(input);
     if parts.len() < 2 || parts.len() > 3 {
@@ -440,7 +415,6 @@ fn scale_number(value: &str) -> Option<f32> {
         .filter(|value| value.is_finite())
 }
 
-/// The individual `translate` property: `none | <length-percentage>{1,2} <length>?`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Translate {
     None,
@@ -448,7 +422,6 @@ pub enum Translate {
 }
 
 impl Translate {
-    /// The used 4x4 against the transformed box, or `None` for `none`.
     pub fn to_matrix_3d(self, em: f32, reference_box: (f32, f32)) -> Option<Matrix3D> {
         let Self::Values(x, y, z) = self else {
             return None;
@@ -460,8 +433,6 @@ impl Translate {
         ))
     }
 
-    /// CSS Transforms 2 interpolates `none` as the identity translation, but
-    /// only when the other endpoint is not `none` too.
     const IDENTITY: Self =
         Self::Values(LengthPercentage::ZERO, LengthPercentage::ZERO, Length::ZERO);
 
@@ -514,8 +485,6 @@ impl fmt::Display for Translate {
         let Self::Values(x, y, z) = self else {
             return formatter.write_str("none");
         };
-        // A trailing zero component is dropped; one that is kept serializes
-        // with its authored unit.
         formatter.write_str(&x.to_css_with_unit())?;
         if z.value != 0.0 {
             return write!(
@@ -538,8 +507,6 @@ impl fmt::Display for Translate {
     }
 }
 
-/// The `perspective` property: the depth of the 3D rendering context this
-/// element establishes for its children.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Perspective {
     None,
@@ -583,8 +550,6 @@ impl fmt::Display for Perspective {
     }
 }
 
-/// The `perspective-origin` property: the vanishing point of the perspective
-/// this element establishes, relative to its own border box.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PerspectiveOrigin {
     pub x: LengthPercentage,
@@ -633,8 +598,6 @@ impl fmt::Display for PerspectiveOrigin {
     }
 }
 
-/// `transform-style`: whether this element flattens its children into its own
-/// plane or extends its 3D rendering context to them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TransformStyle {
     Flat,
@@ -662,8 +625,6 @@ impl fmt::Display for TransformStyle {
     }
 }
 
-/// `backface-visibility`: whether a box whose transformed normal points away
-/// from the viewer is painted at all.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BackfaceVisibility {
     Visible,
@@ -691,9 +652,6 @@ impl fmt::Display for BackfaceVisibility {
     }
 }
 
-/// The CSS `transform-origin` point. The Z length is retained so valid 2D
-/// declarations keep their CSS meaning; the current renderer has only a 2D
-/// transform matrix, where that coordinate has no effect.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TransformOrigin {
     pub x: LengthPercentage,
@@ -708,8 +666,6 @@ impl TransformOrigin {
         z: Length::ZERO,
     };
 
-    /// Resolve the two in-plane coordinates against the transformed element's
-    /// border box, as CSS Transforms defines for the default view box.
     pub fn used_2d(self, em: f32, width: f32, height: f32) -> (f32, f32) {
         (self.x.to_px(em, em, width), self.y.to_px(em, em, height))
     }
@@ -794,9 +750,6 @@ fn parse_transform_origin_xy(
     match second {
         None if first_is_vertical => Ok((center, vertical(first)?)),
         None => Ok((horizontal(first)?, center)),
-        // CSS permits a reversed pair only when both components are
-        // keywords. `top 10px` and `10px left` are therefore invalid rather
-        // than a swapped two-axis position.
         Some(second)
             if keyword(first) && keyword(second) && (first_is_vertical || second_is_horizontal) =>
         {
@@ -822,11 +775,6 @@ pub enum Transform {
     Functions(Vec<TransformFunction>),
 }
 
-/// The bounded `clip-path` subset used by Cambium's tile geometry.
-///
-/// A polygon coordinate is a regular Livery length-percentage. The cascade
-/// resolves its environment-relative terms before paint supplies the element
-/// box as the percentage basis.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClipPath {
     None,
@@ -838,8 +786,6 @@ impl ClipPath {
         matches!(self, Self::None)
     }
 
-    /// Resolve the polygon against its border-box dimensions for the shared
-    /// paint and hit-testing paths. `None` deliberately has no geometry.
     pub fn polygon_points(&self, width: f32, height: f32) -> Option<Vec<(f32, f32)>> {
         let Self::Polygon(points) = self else {
             return None;
@@ -932,7 +878,6 @@ impl fmt::Display for ClipPath {
     }
 }
 
-/// A bounded single-layer CSS box shadow.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BoxShadow {
     None,
@@ -950,9 +895,6 @@ pub struct BoxShadowValue {
 }
 
 impl BoxShadow {
-    /// Interpolate the bounded single-shadow form used by the retained paint
-    /// lane. Matching length units and inset mode are required; `none`, mixed
-    /// units, and mode changes stay discrete until the shadow-list ratchet.
     pub fn interpolate(&self, other: &Self, progress: f32) -> Self {
         let progress = progress.clamp(0.0, 1.0);
         let value = match (self, other) {
@@ -970,8 +912,6 @@ impl BoxShadow {
         })
     }
 
-    /// Interpolate a matching shadow after resolving the two color endpoints
-    /// under their respective used-value contexts.
     pub fn interpolate_used(
         &self,
         other: &Self,
@@ -1119,8 +1059,6 @@ impl Transform {
         matches!(self, Self::None)
     }
 
-    /// Interpolate matching transform primitives directly, then normalize any
-    /// mismatched suffix (including `none`) through a decomposed 2D matrix.
     pub fn interpolate(&self, other: &Self, progress: f32) -> Self {
         let progress = progress.clamp(0.0, 1.0);
         if matches!((self, other), (Self::None, Self::None)) {
@@ -1161,8 +1099,6 @@ impl Transform {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TransformFunction {
     Translate(LengthPercentage, LengthPercentage),
-    /// `translate3d()`. `translateZ()` is this with zero in-plane terms; the
-    /// two keep distinct variants because their computed serializations differ.
     Translate3D(LengthPercentage, LengthPercentage, Length),
     TranslateZ(Length),
     Scale(f32, f32),
@@ -1172,18 +1108,14 @@ pub enum TransformFunction {
     RotateX(f32),
     RotateY(f32),
     RotateZ(f32),
-    /// `rotate3d(x, y, z, angle)`. The axis is kept as authored so the
-    /// computed value serializes the authored numbers, not a normalized axis.
     Rotate3D(f32, f32, f32, f32),
     Skew(f32, f32),
-    /// `perspective(<length> | none)`. `none` is the identity.
     Perspective(Option<Length>),
     Matrix(Matrix2D),
     Matrix3D(Matrix3D),
 }
 
 impl TransformFunction {
-    /// Whether this function needs a Z axis the affine lowering cannot carry.
     pub const fn is_3d(&self) -> bool {
         !matches!(
             self,
@@ -1249,8 +1181,6 @@ fn interpolate_transform_function(
         (TransformFunction::RotateZ(from), TransformFunction::RotateZ(to)) => {
             TransformFunction::RotateZ(scalar(from, to))
         },
-        // Same-axis rotate3d interpolates its angle; a differing axis has no
-        // primitive interpolation and falls to the list's matrix path.
         (
             TransformFunction::Rotate3D(fx, fy, fz, from),
             TransformFunction::Rotate3D(tx, ty, tz, to),
@@ -1258,7 +1188,6 @@ fn interpolate_transform_function(
             TransformFunction::Rotate3D(fx, fy, fz, scalar(from, to))
         },
         (TransformFunction::Perspective(from), TransformFunction::Perspective(to)) => {
-            // `none` is an infinite depth, which has no finite midpoint.
             let (Some(from), Some(to)) = (from, to) else {
                 return None;
             };
@@ -1380,8 +1309,6 @@ fn parse_transform_function(
         ("rotate3d", [x, y, z, angle]) => {
             let (x, y, z) = (number(x)?, number(y)?, number(z)?);
             if x == 0.0 && y == 0.0 && z == 0.0 {
-                // A zero axis leaves the rotation undefined, which makes the
-                // whole declaration invalid rather than an identity.
                 return Err(ParseError::expected("a non-zero rotate3d axis"));
             }
             Ok(TransformFunction::Rotate3D(x, y, z, angle_value(angle)?))
@@ -1409,7 +1336,6 @@ fn parse_transform_function(
     }
 }
 
-/// `parse_angle` plus the `calc()` fallback the individual properties use.
 fn angle_value(input: &str) -> Result<f32, ParseError> {
     parse_angle(input).or_else(|error| crate::values::calc::parse_angle(input).map_err(|_| error))
 }

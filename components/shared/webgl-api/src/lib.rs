@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The WebGL dispatch boundary. These are WebIDL-converted values, not a
-//! renderer API: enumerants are raw and validation belongs to the context.
-
 mod blend;
 mod color_buffers;
 mod compressed;
@@ -29,7 +23,6 @@ pub use renderbuffer::RenderbufferCommand;
 pub use reply::{Reply, UniformValue};
 pub use uniform_blocks::UniformBlockCommand;
 
-/// Plain declarations used by the host's separately versioned worker codec.
 #[doc(hidden)]
 pub const WIRE_DECLARATIONS: &[&str] = &[
     include_str!("lib.rs"),
@@ -49,9 +42,7 @@ pub const WIRE_DECLARATIONS: &[&str] = &[
 #[derive(Debug, PartialEq)]
 pub enum Command {
     DrawingBufferInfo,
-    /// The default drawing buffer in DOM row order, independent of FBO bindings.
     SnapshotCanvas,
-    /// Host-only: hand the drawing buffer to a transferred canvas placeholder.
     PresentCanvas,
     Resize { width: u32, height: u32 },
     GetContextAttributes,
@@ -94,8 +85,6 @@ pub enum Command {
         sync: ObjectId,
         pname: u32,
     },
-    /// Publish native fence and query completions between tasks (host only).
-    /// Replies with whether more completions are still pending.
     PublishCompletions,
     Query(QueryCommand),
     UniformBlock(UniformBlockCommand),
@@ -589,8 +578,6 @@ pub enum Command {
     },
     Hint([u32; 2]),
     PolygonOffset([f32; 2]),
-    /// Final command for this backing context. The host retires its slot;
-    /// restoration uses a fresh handler with the original creation attributes.
     LoseContext,
     Sampler(SamplerCommand),
     ValidateProgram(ObjectId),

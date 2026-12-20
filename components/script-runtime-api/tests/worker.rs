@@ -1,11 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The dedicated-worker lane: the transportable clone record, a second agent of
-//! the same engine on its own thread, `Worker` on the page, and `MessagePort`
-//! across the thread boundary. Each body runs against both backends.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -13,7 +5,6 @@ use script_engine_api::ScriptEngine;
 use script_runtime_api::{FetchOutcome, FetchRequest, Runtime, ScriptResourceLoader, WorkerPolicy};
 #[path = "worker/import_scripts.rs"]
 mod import_scripts;
-/// A fixed script route: the disk loader's shape, without a disk.
 struct Scripts(Vec<(String, String)>);
 
 impl ScriptResourceLoader for Scripts {
@@ -73,16 +64,12 @@ fn trusted_runtime<E: ScriptEngine>() -> Runtime<E> {
     rt
 }
 
-/// Evaluate `expr` and read its value back as a string.
 fn read<E: ScriptEngine>(rt: &mut Runtime<E>, expr: &str) -> String {
     let v = rt.eval(expr).expect("eval");
     rt.value_to_string(&v).expect("stringify")
 }
 
-/// Drive the page's event loop until `done` reads `"true"`, or give up. The
-/// shape genet-wpt's disk drive loop uses, minus the rendering session.
 fn drive_until<E: ScriptEngine>(rt: &mut Runtime<E>, done: &str) -> bool {
-    // A debug build under load needs seconds to start each worker runtime.
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut now_ms = 0.0f64;
     while Instant::now() < deadline {
@@ -97,7 +84,6 @@ fn drive_until<E: ScriptEngine>(rt: &mut Runtime<E>, done: &str) -> bool {
         }
         if fired == 0 && worked == 0 {
             if !rt.has_worker_work() && rt.next_timer_delay().expect("timer delay").is_none() {
-                // Quiescent: nothing can change without new input.
                 return read(rt, done) == "true";
             }
             std::thread::sleep(Duration::from_millis(1));
@@ -106,12 +92,8 @@ fn drive_until<E: ScriptEngine>(rt: &mut Runtime<E>, done: &str) -> bool {
     false
 }
 
-// ── the transportable record ─────────────────────────────────────────────────
-
 fn wire_record_round_trips<E: ScriptEngine>() {
     let mut rt = trusted_runtime::<E>();
-    // Cycles, shared subgraphs, holes, Map/Set, Date/RegExp, boxed primitives,
-    // typed-array aliasing over one buffer, and an Error.
     rt.eval(
         "var shared = { k: 1 }; \
          var v = { a: shared, b: shared, d: new Date(1234567), r: /ab+c/gi, \
@@ -124,7 +106,6 @@ fn wire_record_round_trips<E: ScriptEngine>() {
     )
     .expect("round trip");
     assert_eq!(read(&mut rt, "typeof wire"), "string");
-    // Identity inside the graph survives, and the cycle comes back a cycle.
     assert_eq!(read(&mut rt, "String(out.a === out.b)"), "true");
     assert_eq!(read(&mut rt, "String(out.self === out)"), "true");
     assert_eq!(read(&mut rt, "String(out.a !== shared)"), "true");
@@ -135,7 +116,7 @@ fn wire_record_round_trips<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(out.n.valueOf())"), "7");
     assert_eq!(read(&mut rt, "String(out.bo.valueOf())"), "true");
     assert_eq!(read(&mut rt, "out.st.valueOf()"), "s");
-    assert_eq!(read(&mut rt, "String(1 in out.arr)"), "false"); // the hole is a hole
+    assert_eq!(read(&mut rt, "String(1 in out.arr)"), "false");
     assert_eq!(read(&mut rt, "out.arr.extra"), "x");
     assert_eq!(read(&mut rt, "String(out.buf[2])"), "3");
     assert_eq!(
@@ -145,7 +126,6 @@ fn wire_record_round_trips<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(1 / out.neg)"), "-Infinity");
     assert_eq!(read(&mut rt, "String(out.inf)"), "Infinity");
     assert_eq!(read(&mut rt, "String(out.nan !== out.nan)"), "true");
-    // Two views over one buffer stay two views over one buffer.
     rt.eval(
         "var b = new ArrayBuffer(8); var u = new Uint8Array(b); var f = new Float64Array(b); \
          u[0] = 9; var two = __scDeserialize(__scSerialize({ u: u, f: f }));",
@@ -156,7 +136,6 @@ fn wire_record_round_trips<E: ScriptEngine>() {
         "true"
     );
     assert_eq!(read(&mut rt, "String(two.u[0])"), "9");
-    // Uncloneable values are rejected on the wire exactly as in-agent.
     assert_eq!(
         read(
             &mut rt,
@@ -166,8 +145,6 @@ fn wire_record_round_trips<E: ScriptEngine>() {
         "DataCloneError"
     );
 }
-
-// ── a second agent ───────────────────────────────────────────────────────────
 
 fn worker_round_trip_works<E: ScriptEngine>() {
     let mut rt = trusted_runtime::<E>();
@@ -329,11 +306,8 @@ fn worker_error_reaches_the_page<E: ScriptEngine>() {
         "{}",
         read(&mut rt, "err")
     );
-    // Not canceled on the Worker, so it is reported at the window too — which is
-    // where testharness.js is listening.
     assert!(read(&mut rt, "String(windowErr)").contains("worker boom"));
 
-    // A script that cannot be fetched is an error event, not a hang.
     let mut rt2 = trusted_runtime::<E>();
     rt2.set_script_resource_loader(scripts(&[]));
     rt2.eval(
@@ -364,7 +338,6 @@ fn worker_terminate_and_close_work<E: ScriptEngine>() {
     .expect("start");
     assert!(drive_until(&mut rt, "String(got !== null)"), "no reply");
     assert_eq!(read(&mut rt, "got"), "echo:one");
-    // After terminate the handle is inert and the page quiesces.
     rt.eval("w.terminate(); got = null; w.postMessage('two');")
         .expect("terminate");
     assert!(
@@ -373,8 +346,6 @@ fn worker_terminate_and_close_work<E: ScriptEngine>() {
     );
 
     rt.eval(
-        // Not `closed`: that is a readonly `Window` attribute, so a global
-        // `var closed = ...` silently keeps the attribute's value.
         "var closeReply = null; var c = new Worker('selfclose.js'); \
          c.onmessage = function(e) { closeReply = e.data; };",
     )
@@ -469,8 +440,6 @@ fn transferred_buffer_reaches_the_worker<E: ScriptEngine>() {
     .expect("start");
     assert!(drive_until(&mut rt, "String(got !== null)"), "no reply");
     assert_eq!(read(&mut rt, "got"), "7,4");
-    // The sender's handle reads detached (the cheap-globals emulation; real
-    // detachment still needs the VM primitive).
     assert_eq!(read(&mut rt, "String(senderLength)"), "0");
 }
 

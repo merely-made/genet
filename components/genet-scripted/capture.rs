@@ -1,9 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Env-gated DOM mutation capture for the scripted tier.
-
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -105,21 +99,16 @@ pub(crate) enum RecordedMutation {
         node: CapturedNodeId,
         new_inner_html: String,
     },
-    /// An atomic in-tree move (`move_before`): the subtree survives, so no
-    /// serialized HTML rides along — replay re-parents the live node.
     Moved {
         node: CapturedNodeId,
         from_parent: CapturedNodeId,
         to_parent: CapturedNodeId,
         next_sibling: Option<CapturedNodeId>,
     },
-    // Appended so historical postcard mutation discriminants stay unchanged.
     FormControlStateChanged {
         node: CapturedNodeId,
         new_state: FormControlState,
     },
-    // New state has its own appended payload; old control records keep their
-    // exact field layout and enum tag.
     FormControlInteractionStateChanged {
         node: CapturedNodeId,
         new_state: FormControlInteractionState,
@@ -164,9 +153,6 @@ impl RecordedMutation {
             dom.try_capture_node_identity(id)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
         };
-        // Retained source journals may name an exported node. Its birth-arena
-        // serial is valid, but current-value readback from this store is not.
-        // Removed needs only historical identities and its current liveness.
         let readback_node = match mutation {
             DomMutation::Inserted { node, .. }
             | DomMutation::AttributeChanged { node, .. }
@@ -276,15 +262,9 @@ impl RecordedMutation {
     }
 }
 
-/// Why a captured identity could not be translated into the replaying arena.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ReplayError {
-    /// The record names an arena this document never imported from, so no
-    /// serial in it can be resolved here. Reminting the bare serial would pick
-    /// whichever node this arena happens to have allocated at that index.
     UnknownOrigin(CapturedNodeId),
-    /// The origin is known but the identity is not usable here (never
-    /// allocated, retired, or out of range).
     Unresolvable(CapturedNodeId, NodeIdentityError),
 }
 
@@ -305,9 +285,6 @@ impl std::fmt::Display for ReplayError {
 impl std::error::Error for ReplayError {}
 
 impl RecordedMutation {
-    /// Translate one captured identity through the replaying arena's import
-    /// registry. Local origins resolve by serial; an imported origin resolves
-    /// only when this arena actually recorded the adoption that brought it in.
     fn translate(dom: &ScriptedDom, captured: CapturedNodeId) -> Result<NodeId, ReplayError> {
         dom.try_remint_node_identity(captured)
             .map_err(|error| match error {
@@ -316,7 +293,6 @@ impl RecordedMutation {
             })
     }
 
-    /// The node this record is about, in the replaying arena's identity space.
     pub(crate) fn replay_node(&self, dom: &ScriptedDom) -> Result<NodeId, ReplayError> {
         let node = match self {
             Self::Inserted { node, .. }
@@ -333,9 +309,6 @@ impl RecordedMutation {
         Self::translate(dom, node)
     }
 
-    /// Every identity this record names, in record order. A replayer needs all
-    /// of them resolved before it touches the document, so one unknown origin
-    /// refuses the record rather than half-applying it.
     pub(crate) fn replay_ids(&self, dom: &ScriptedDom) -> Result<Vec<NodeId>, ReplayError> {
         let captured: Vec<CapturedNodeId> = match self {
             Self::Inserted {
@@ -407,7 +380,6 @@ impl DomCaptureRecorder {
             layout_width,
             layout_height,
             arena_id: dom.arena_id(),
-            // The snapshot already contains every mutation through this point.
             mutation_cursor: base.saturating_add(pending.len() as u64),
         };
         recorder.write_record(&DomCaptureRecord::SessionStart {
@@ -420,9 +392,6 @@ impl DomCaptureRecorder {
     }
 
     pub(crate) fn record_pending(&mut self, dom: &ScriptedDom) -> io::Result<usize> {
-        // Livery owns compaction for rendered documents; the headless document
-        // owns its own. A missing suffix cannot be reconstructed from the
-        // current DOM, so disable capture rather than write a gap.
         let (base, pending) = dom.pending_mutations();
         let end = base.saturating_add(pending.len() as u64);
         if dom.arena_id() != self.arena_id
@@ -438,20 +407,10 @@ impl DomCaptureRecorder {
         if unseen.is_empty() {
             return Ok(0);
         }
-        // Validate the entire batch before writing any record. Imported
-        // identities require capture translation through their origin arena.
         let mutations = unseen
             .iter()
             .map(|m| RecordedMutation::capture(dom, m))
             .collect::<io::Result<Vec<_>>>()?;
-        // Layout parity capture (a shadow `genet_layout::IncrementalLayout` kept
-        // beside the recorder, applying each batch to record fragment-digest +
-        // viewport alongside the DOM mutations) was retired with the
-        // genet-layout route: this crate never declared the `render` feature
-        // that code was gated on, so it neither compiled nor ran. Rather than
-        // resurrect a shadow layout for a route that no longer exists, this
-        // recorder now records DOM mutations only; `layout` stays in the wire
-        // format for backward-compatible deserialization of old captures.
         let layout = None;
         self.write_record(&DomCaptureRecord::MutationBatch { mutations, layout })?;
         self.mutation_cursor = end;
@@ -549,7 +508,6 @@ mod tests {
             dom.attribute(input, &Namespace::default(), &LocalName::from("value")),
             Some("default")
         );
-        // Historical node mutations retain their previous enum discriminants.
         let historical = RecordedMutation::CharacterDataChanged {
             node: dom.try_capture_node_identity(input).unwrap(),
             new_data: "text".to_owned(),
@@ -559,7 +517,6 @@ mod tests {
 
     #[test]
     fn historical_control_payload_still_decodes_byte_for_byte() {
-        // Frozen pre-Phase-B tag 6, node 1:2 and the old control field order.
         let bytes = [
             6, 1, 2, 3, b'o', b'l', b'd', 0, 1, 0, 0, 1, 3, 2, 5, b'e', b'r', b'r', b'o', b'r',
         ];
@@ -624,9 +581,6 @@ mod tests {
 
     #[test]
     fn recorder_records_an_adopted_node_and_replay_resolves_the_same_live_node() {
-        // An imported node's serial belongs to the arena that minted it, so the
-        // record names that arena and replay translates through the importing
-        // store's registry. This case used to be refused outright.
         let mut source = ScriptedDom::new();
         let source_arena = source.arena_id();
         let imported = source.create_element(qual("p"));
@@ -675,9 +629,6 @@ mod tests {
 
     #[test]
     fn replay_refuses_a_serial_from_an_unregistered_arena() {
-        // Both stores independently allocate the same low serials, which is the
-        // silent-corruption case: reminting the bare serial here would resolve
-        // to this arena's own unrelated node.
         let mut source = ScriptedDom::new();
         let node = source.create_element(qual("p"));
         source.append_child(source.document(), node);
@@ -699,7 +650,6 @@ mod tests {
             record.replay_ids(&elsewhere),
             Err(ReplayError::UnknownOrigin(_))
         ));
-        // The same record replays correctly in the arena that minted it.
         assert_eq!(record.replay_node(&source).unwrap(), node);
     }
 
@@ -734,7 +684,6 @@ mod tests {
                 .inner_html(destination.document())
                 .contains("still-usable")
         );
-        // Historical removal remains representable even after physical export.
         let removal = RecordedMutation::capture(
             &source,
             &DomMutation::Removed {
@@ -790,10 +739,6 @@ mod tests {
                         new_value: Some("main".to_string()),
                     }]
                 );
-                // Layout-parity capture (the shadow `IncrementalLayout` this
-                // recorder used to keep alongside the DOM mutation stream) was
-                // retired with the genet-layout route; `layout` is always
-                // `None` now. See `record_pending`.
                 assert!(layout.is_none(), "layout parity capture is retired");
             },
             other => panic!("unexpected record: {other:?}"),

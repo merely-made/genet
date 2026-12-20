@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! External declarations: precision, globals, functions, and the helpers
-//! that recognize types / storage qualifiers / precision qualifiers.
-
 use crate::ast::{
     ExternalDecl, FunctionDef, FunctionPrototype, GlobalDecl, Param, ParamDirection, PrecisionDecl,
     PrecisionQualifier, StorageQualifier, StructField, TypeKind, TypeSpec,
@@ -45,7 +38,6 @@ impl Parser {
     }
 
     pub(super) fn struct_field_line(&mut self, fields: &mut Vec<StructField>) -> Result<(), Error> {
-        // `<type> <name> [, <name>]* ;` — multiple fields can share one type.
         let precision = self.maybe_precision_qualifier();
         let ty = self.type_spec()?;
         loop {
@@ -374,8 +366,6 @@ impl Parser {
         if matches!(self.peek_kind(), Some(TokenKind::Punct(Punct::RParen))) {
             return Ok(Vec::new());
         }
-        // `(void)` is the explicit-empty form; one-token lookahead picks
-        // it without consuming `void` if it's actually a first-param type.
         if matches!(self.peek_kind(), Some(TokenKind::Keyword(Keyword::Void))) {
             if matches!(self.peek_at(1), Some(TokenKind::Punct(Punct::RParen))) {
                 self.bump();
@@ -500,8 +490,6 @@ impl Parser {
                 }
             },
             Some(TokenKind::Ident(name)) => {
-                // Accept identifiers that name a previously-declared
-                // struct as user types.
                 if let Some(idx) = self.struct_index(name) {
                     let span = self.peek_span();
                     self.bump();

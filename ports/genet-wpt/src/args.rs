@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Command-line surface: the parsed argument record, its parser, and the
-//! usage text.
-
 use super::*;
 
 pub(crate) struct Args {
@@ -17,76 +8,30 @@ pub(crate) struct Args {
     pub(crate) verbose: bool,
     pub(crate) engine: harness::Engine,
     pub(crate) renderer: ReftestRenderer,
-    /// Device pixels per CSS pixel for reftest and dump rasterization.
     pub(crate) device_scale: f32,
-    /// Connect to an already-running `wpt serve` at this origin (server mode).
     pub(crate) server_base: Option<String>,
-    /// Origin serving `.https.` tests in server mode (default: the `--server-base`
-    /// host on port 8443).
     pub(crate) server_https_base: Option<String>,
-    /// Origin serving `.h2.` tests in server mode (default: none, so `.h2.` tests
-    /// stay on the plain origin, as before).
     pub(crate) server_h2_base: Option<String>,
-    /// Spawn (and tear down) a `wpt serve` for the run (server mode).
     pub(crate) spawn_server: bool,
-    /// Per-test wall-clock timeout (seconds) for `test262` worker subprocesses: a test
-    /// running longer is killed and recorded as a timeout. Generous enough for slow
-    /// (but finite) tests; bounds true infinite hangs.
     pub(crate) timeout_secs: u64,
-    /// Per-test wall-clock ceiling for the testharness drive loop (seconds). Server
-    /// mode spends this on any test awaiting something that never settles, so a run
-    /// over a network-shaped directory wants it short.
     pub(crate) drive_deadline_secs: u64,
-    /// Run a GC tick at a fixed cadence inside each `testharness` test's drive
-    /// loop. **On by default**: without it Nova never collects during a test (its
-    /// heap is collected only when the host asks) while Boa's allocation-threshold
-    /// collector fires anyway, so the two engines were not being asked the same
-    /// question. `--no-harness-gc` restores the old asymmetry for a measurement.
     pub(crate) harness_gc: bool,
-    /// Put element canvases on GPU surfaces (`--canvas-gpu`), so readbacks
-    /// measure the GPU raster.
     pub(crate) canvas_gpu: bool,
-    /// Run every `testharness` test in the parent process, the pre-isolation path. A
-    /// test that blocks inside the engine then hangs the whole run.
     pub(crate) in_process: bool,
-    /// Worker subprocesses `testharness` and `test262` run concurrently. Each
-    /// test is isolated, so the result map does not depend on this.
     pub(crate) jobs: usize,
-    /// The backing file for the single test a `testharness-one` worker runs.
     pub(crate) test_path: Option<String>,
-    /// Write the full `test262` worklist (every Nova gap + every timeout, not just the
-    /// printed sample) to this path. Essential for a full-corpus run, whose lists run to
-    /// thousands.
     pub(crate) worklist_out: Option<String>,
-    /// Use the legacy directory walk instead of MANIFEST.json. This is retained as a
-    /// diagnostic fallback for custom partial trees; normal WPT commands are
-    /// manifest-backed.
     pub(crate) walk_discovery: bool,
-    /// Check current per-test statuses against a JSON expectations file.
     pub(crate) expectations: Option<String>,
-    /// Write current per-test statuses to a JSON expectations file.
     pub(crate) write_expectations: Option<String>,
-    /// Policy written into a new expectations file. Exact baselines cover every
-    /// discovered test; opt-in baselines use their `tests` map as the include
-    /// list and skip newly discovered tests until they are explicitly added.
     pub(crate) expectation_policy: ExpectationPolicy,
-    /// Write aggregate Buckram table-dispatch counters for the documents the
-    /// Livery reftest renderer actually laid out.
     pub(crate) write_table_ledger: Option<PathBuf>,
-    /// Override the checked-in list of reftests whose visual pass is known not
-    /// to verify the capability named by the test/reference pair.
     pub(crate) reference_verification: Option<PathBuf>,
-    /// Exact reftest result files joined by the absolute conformance command.
     pub(crate) reftest_results: Vec<PathBuf>,
-    /// Exact testharness result files joined by the absolute conformance command.
     pub(crate) testharness_results: Vec<PathBuf>,
-    /// Write deterministic absolute conformance JSON.
     pub(crate) write_conformance: Option<PathBuf>,
-    /// Compare against a prior absolute conformance report.
     pub(crate) conformance_baseline: Option<PathBuf>,
-    /// Permit a diagnostic report with hostable tests absent from its inputs.
     pub(crate) allow_incomplete_conformance: bool,
-    /// Permit legacy result maps without pinned manifest and runner identities.
     pub(crate) allow_unpinned_conformance_inputs: bool,
 }
 

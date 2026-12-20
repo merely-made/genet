@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The window and its event loop.
-//!
-//! One `winit` window, one `SurfaceHost`, one `DocumentSession<Scene>`. The
-//! shell owns exactly three things a session cannot: the window, the fetch
-//! seam, and navigation. Following a link is spawning a new session for the
-//! resolved address — there is no history, no registry, and no controller
-//! between the winit event and the session's own input vocabulary.
-
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -73,8 +59,6 @@ pub fn native_webgl_recovery_fixture(engine: &str) {
 
 #[cfg(feature = "scripted")]
 fn worker_helper(backend: script_runtime_api::WorkerBackend) -> Option<script_runtime_api::WorkerProcessLauncher> {
-    // `GENET_WORKER_HELPER` when it names an absolute path, else the helper
-    // installed beside this executable, as genet-wpt resolves it.
     let executable = std::env::var_os("GENET_WORKER_HELPER")
         .map(std::path::PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -86,13 +70,10 @@ fn worker_helper(backend: script_runtime_api::WorkerBackend) -> Option<script_ru
             sibling.is_file().then_some(sibling)
         })?;
     let mut launcher = script_runtime_api::WorkerProcessLauncher::new(executable, backend);
-    // A worker running a testharness file sends a few messages per subtest;
-    // the default queue of 32 kills workers with more than a dozen subtests.
     launcher.max_queued_messages = 1024;
     Some(launcher)
 }
 
-/// The actual session-transition owner, borrowed by window and headless hosts.
 struct SessionDriver<'a> {
     engine: &'a dyn SessionEngine<Scene>,
     session: &'a mut Box<dyn DocumentSession<Scene>>,
@@ -136,7 +117,6 @@ impl SessionDriver<'_> {
     }
     fn input(&mut self, input: SessionInput) -> DriverOutcome {
         let result = self.session.input(input);
-        // Consuming here pairs the exact request with this Submit, before another input.
         let mut outcome = match &result.effect {
             SessionEffect::Submit(_) => {
                 match self.session.take_encoded_form_submission() {
@@ -180,12 +160,9 @@ impl SessionDriver<'_> {
     }
 }
 
-/// What a completed run has to say for itself.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outcome {
-    /// The id claimed by the concrete engine that hosted this run.
     pub engine_id: String,
-    /// The canonical command-line backend name, distinct from the session ID.
     pub backend: String,
     pub metadata: BuildMetadata,
     pub address: String,
@@ -193,37 +170,15 @@ pub struct Outcome {
     pub size: (u32, u32),
     pub artifact: Option<std::path::PathBuf>,
     pub digest: Option<u64>,
-    /// The semantic completion condition proven at the same final frame as a
-    /// scripted receipt artifact, when the caller requested one.
     pub matched_heading: Option<String>,
-    /// Cumulative `(reflectors_unpinned, nodes_collected)` the session's own
-    /// frame-cadence GC ticks reported since it spawned (`0, 0` for lanes
-    /// without a scripted engine). This is the same production
-    /// `Runtime::collect_garbage` accounting the S1/S2/S5 arena receipts use
-    /// as their collection proof, surfaced here so a G5 host receipt can
-    /// correlate it with the captured frame instead of approximating
-    /// collection from script-visible behavior alone.
     pub collection_stats: (usize, usize),
-    /// Live nodes in the **top** document's arena at the first laid-out frame
-    /// and at the last frame presented. `None` for a lane with no scripted
-    /// arena to count. A sequence that adopts a subtree out and back, and then
-    /// navigates the top level, must not end above where it began: a leaked
-    /// outgoing document would leave the last count higher.
     pub live_nodes: (Option<usize>, Option<usize>),
-    /// The T3 mutation instrument's per-frame attribution over the measured
-    /// frames: actual work apart from presentation wait.
     pub timing: TimingSummary,
-    /// One line per `--mutate` stream, saying how many elements it resolved to.
     pub mutation_streams: Vec<String>,
-    /// Host mutations the engine reported as applied, and as missed.
     pub host_mutations: (u64, u64),
-    /// Why host mutation did not run, when it was asked for and refused.
     pub mutation_unsupported: Option<String>,
 }
 
-/// Build facts that a host receipt can report without guessing a source
-/// revision. `GENET_SOURCE_REVISION` is supplied by a release build when it
-/// has one; local builds honestly report it as unknown.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BuildMetadata {
     pub target: String,
@@ -254,8 +209,6 @@ const fn enabled_features() -> &'static str {
     "none"
 }
 
-/// Open the window and run the document until the frame budget or the user
-/// closes it.
 pub fn run(config: Config, fetcher: OrtetFetcher) -> Result<Outcome, String> {
     let render_options = NetrenderOptions {
         tile_cache_size: Some(64),
@@ -306,9 +259,6 @@ pub fn run(config: Config, fetcher: OrtetFetcher) -> Result<Outcome, String> {
         .ok_or("this platform's winit cannot return from its event loop")?
         .run_app_on_demand(&mut app)
         .map_err(|error| format!("the ortet event loop failed: {error}"))?;
-    // The timing receipt is written even for a failed run: a run that died
-    // part-way still measured the frames it presented, and hiding them would
-    // make a partial sweep cell unreportable.
     app.write_timing_receipt()?;
     match app.failure {
         Some(failure) => Err(failure),
@@ -320,8 +270,6 @@ fn initial_session(
     engine: &dyn SessionEngine<Scene>,
     config: &Config,
 ) -> Result<Box<dyn DocumentSession<Scene>>, String> {
-    // Authored scripts can read chrome and scale while parsing. The hidden
-    // native window supplies them before the first scripted document opens.
     #[cfg(feature = "scripted")]
     if config.engine != crate::args::EngineChoice::Livery {
         return spawn(&LiverySessionEngine::new(OrtetFetcher::local_only()), "about:blank", config.size);
@@ -343,9 +291,6 @@ fn spawn(
         .map_err(|error| format!("could not open {address}: {error}"))
 }
 
-/// Build the selected engine behind the common host contract. This is the O5a
-/// seam: engine choice is explicit host policy, while session construction,
-/// input, pumping, and frames remain the one `SessionEngine<Scene>` path.
 #[cfg(test)]
 fn make_engine(
     choice: crate::args::EngineChoice,
@@ -508,19 +453,12 @@ struct Ortet {
     a11y: Accessibility,
     width: u32,
     height: u32,
-    /// Physical device pixels per logical layout pixel.
     scale_factor: f32,
     frames: u32,
     modifiers: SessionModifiers,
-    /// Last cursor position in logical pixels; updated on mouse movement.
     cursor: (f32, f32),
     pointer_captured: bool,
-    /// Driving steps still to apply. They run once, after the first frame has
-    /// established geometry, so a `click` has a laid-out box to hit.
     pending_actions: Vec<Action>,
-    /// The resolved `--mutate` streams. Resolved once at construction: the
-    /// document's element ids exist from the parse, and a plan that re-resolved
-    /// every frame would charge its own walk to the measurement.
     mutations: MutationPlan,
     mutations_applied: u64,
     mutations_missed: u64,
@@ -528,12 +466,8 @@ struct Ortet {
     timing: TimingLog,
     start: Instant,
     capture: Option<(std::path::PathBuf, u64)>,
-    /// Top-document arena census at the first laid-out frame and at the most
-    /// recent one. Sampled through the session's own observation downcast.
     live_nodes_first: Option<usize>,
     live_nodes_last: Option<usize>,
-    /// The last projection revision appended to `--a11y-dump`, so a steady
-    /// document does not write the same block on every frame.
     a11y_dumped_revision: Option<u64>,
     wake_deadline: Option<Instant>,
     receipt_deadline: Option<Instant>,
@@ -630,9 +564,6 @@ impl Ortet {
         }
     }
 
-    /// Apply this frame's host mutation batch. Frame zero is left alone: it is
-    /// the document's cold parse/style/layout, and a mutation folded into it
-    /// would be measuring lane T2 instead.
     fn drive_mutations(&mut self, timing: &mut FrameTiming) {
         if self.frames == 0 || self.mutations.is_empty() {
             return;
@@ -649,16 +580,12 @@ impl Ortet {
                 timing.restyled = report.restyled_elements as u32;
             },
             Err(error) => {
-                // Recorded once, not per frame: an engine without the seam is
-                // a fact about the run, and the receipt must not claim a
-                // mutation measurement it never made.
                 self.mutation_unsupported
                     .get_or_insert_with(|| error.to_string());
             },
         }
     }
 
-    /// Write `--timing-json`, when one was asked for.
     fn write_timing_receipt(&self) -> Result<(), String> {
         let Some(path) = self.config.timing_json.as_deref() else {
             return Ok(());
@@ -848,8 +775,6 @@ impl Ortet {
         }
     }
 
-    /// Follow a link: resolve it against the current address and replace the
-    /// session. Ortet keeps no history, so this is the whole of navigation.
     fn session_driver(&mut self) -> SessionDriver<'_> {
         let viewport = self.logical_size();
         SessionDriver { engine: self.engine.as_ref(), session: &mut self.session,
@@ -926,10 +851,6 @@ impl Ortet {
         }
     }
 
-    /// Append one projection block to the `--a11y-dump` file, once per
-    /// revision. The format is deliberately flat text: a receipt greps for the
-    /// node it cares about and reads its role, name, actions and bounds, so the
-    /// dump proves what the host advertised rather than what the pixels imply.
     fn append_accessibility_dump(
         &mut self,
         path: &std::path::Path,
@@ -997,9 +918,6 @@ impl Ortet {
         }
     }
 
-    /// Live nodes in the top document's arena, through the session's own
-    /// observation downcast. `None` for the script-free lane, which has no
-    /// arena to count — reported honestly rather than as zero.
     #[cfg(feature = "scripted")]
     fn sample_live_nodes(&mut self) -> Option<usize> {
         if let Some(session) = self
@@ -1035,12 +953,6 @@ impl Ortet {
         for request in requests {
             match self.a11y.route(&mut *self.session, &request) {
                 RoutedAction::Rejected => {
-                    // The fresh-ID publication policy (a11y.rs) refuses any
-                    // request whose host id, generation, revision, or
-                    // advertised action no longer matches the currently
-                    // published tree. Logging it lets a native receipt
-                    // observe the refusal the platform bridge just delivered,
-                    // not merely a unit test's simulated request.
                     eprintln!(
                         "ortet: receipt bridge-action rejected target={:?} action={:?}",
                         request.target_node, request.action
@@ -1054,8 +966,6 @@ impl Ortet {
         }
     }
 
-    /// Run the `--actions` list once, against a document that has already been
-    /// laid out at the current viewport.
     fn drive_pending_actions(&mut self) {
         let actions = std::mem::take(&mut self.pending_actions);
         let (width, height) = self.logical_size();
@@ -1066,16 +976,12 @@ impl Ortet {
                     self.session.scroll_at(centre.0, centre.1, dx, dy);
                 },
                 Action::Click { x, y } => {
-                    // Press and release, the same pair a mouse produces: the
-                    // Livery lane activates a link on the matching release.
                     self.driver_click(x, y);
                 },
             }
         }
     }
 
-    /// Dispatch one neutral input and apply everything the session asked the
-    /// host for. Returns whether the keyboard scroll default still applies.
     fn apply_input(&mut self, input: SessionInput) -> bool {
         let outcome = self.session_driver().input(input);
         let editable = if outcome.installed { self.session.editable_focus() }
@@ -1127,13 +1033,6 @@ impl Ortet {
         }
     }
 
-    /// The per-frame shape the host crates document: apply the host mutation
-    /// batch, rasterize the scene into a texture, acquire the backbuffer,
-    /// composite, present.
-    ///
-    /// Each phase is timed into one [`FrameTiming`], with the two blocking
-    /// phases — acquire and present — kept out of the work total. See
-    /// `crate::timing`.
     fn render(&mut self, event_loop: &dyn ActiveEventLoop) {
         let frame_started = Instant::now();
         let mut timing = FrameTiming {
@@ -1150,20 +1049,14 @@ impl Ortet {
         let mut phase = Phase::start();
         self.drive_mutations(&mut timing);
         timing.mutate_us = phase.lap();
-        // The scene is produced before the host is borrowed: driving the
-        // pending actions can replace the session, which needs `&mut self`.
         let (width, height) = self.logical_size();
         let mut scene = self.driver_frame(width, height);
         if !self.pending_actions.is_empty() {
             self.drive_pending_actions();
-            // The actions changed retained state (and may have replaced the
-            // session). Present that, not the geometry probe above.
             scene = self.driver_frame(width, height);
         }
         self.add_authoring_guides(&mut scene);
         timing.frame_us = phase.lap();
-        // Drain the engine's phase spans for this frame. On the first frame
-        // the parse span, recorded during document spawn, comes with them.
         if self.config.phase_timing {
             let [parse, style, layout, paint] = genet_documents::phase::take();
             timing.parse_us = parse;
@@ -1172,9 +1065,6 @@ impl Ortet {
             timing.paint_us = paint;
         }
         self.publish_accessibility();
-        // Sampled after the frame that laid the document out, so the first
-        // reading is a real arena rather than a pre-layout one, and before the
-        // surface is borrowed for presentation.
         let live = self.sample_live_nodes();
         if self.live_nodes_first.is_none() {
             self.live_nodes_first = live;
@@ -1190,9 +1080,6 @@ impl Ortet {
                 return;
             },
         };
-        // Stage/retire sources before ordinary scene rasterization. The canvas
-        // is an in-order SceneImage now, so it inherits Livery's transform,
-        // clip, and opacity stack instead of a flat post-scene overlay.
         #[cfg(feature = "scripted")]
         if let Err(error) = self.presenter.stage_webgl(
             self.session
@@ -1204,8 +1091,6 @@ impl Ortet {
             event_loop.exit();
             return;
         }
-        // The residual so far — accessibility, arena census, receipt
-        // conditions — belongs to neither work nor wait.
         let _ = phase.lap();
         if let Err(error) = self.presenter.rasterize(
             &scene,
@@ -1253,12 +1138,7 @@ impl Ortet {
             None
         };
 
-        // The capture read-back is a receipt cost, not a per-frame one.
         let _ = phase.lap();
-        // Presentation wait: the thread blocks on the swapchain here and again
-        // at present. The compose encode between them is work, and is timed as
-        // work — the two totals are about what the thread was doing, not about
-        // where in the frame it happened.
         let frame = match host.acquire_status() {
             SurfaceAcquire::Frame(frame) => frame,
             SurfaceAcquire::SurfaceLost => {
@@ -1330,9 +1210,6 @@ impl Ortet {
                 event_loop.exit();
                 return;
             }
-            // A bounded run owns its redraws until its frame budget and, when
-            // requested, semantic receipt completion are both satisfied. The
-            // pending-work scheduler supplies timer wakeups between frames.
             if self.frames < limit {
                 self.request_redraw();
             }
@@ -1435,9 +1312,6 @@ impl ApplicationHandler for Ortet {
                 }
             }
         });
-        // The bridge must be installed while the native window is hidden on
-        // Windows. Frame once to obtain the session's first real projection;
-        // an honest empty document is used only if that engine has none.
         let (logical_width, logical_height) = self.logical_size();
         let _ = self.driver_frame(logical_width, logical_height);
         let initial = self
@@ -1510,9 +1384,6 @@ impl ApplicationHandler for Ortet {
                 }
             },
             WindowEvent::MouseWheel { delta, .. } => {
-                // The shared wheel default action: `genet-winit-host` owns the
-                // translation, and the nested scroller under the pointer takes
-                // it before the document viewport does.
                 let (dx, dy) = wheel_delta_from_winit(delta);
                 let scale = if self.scale_factor > 0.0 {
                     self.scale_factor
@@ -1632,7 +1503,6 @@ fn session_key_from_winit(key: &Key) -> SessionKey {
     }
 }
 
-/// The keyboard scroll defaults, for keys the session did not consume.
 fn scroll_key_from_winit(key: &Key, shift: bool) -> Option<SessionScrollKey> {
     Some(match key {
         Key::Named(NamedKey::ArrowUp) => SessionScrollKey::LineUp,
@@ -1735,7 +1605,6 @@ mod tests {
         assert!(error.contains("--features scripted-nova"), "{error}");
     }
 
-    // TASK5 DRAFT SHELL FIXTURES BEGIN. Driver adapter is absence only.
     #[derive(Clone)]
     struct T5ShellReply { final_address: String, fail: bool }
     struct T5ShellSession {
@@ -1817,8 +1686,6 @@ mod tests {
     enum T5ShellCommand { Click(f32,f32),Input(SessionInput),Link(String),Initial,Pump(f64),Frame(u32,u32) }
     #[derive(Debug)]
     struct T5ShellResult { installed:bool,declined:bool,address_changed:bool }
-    // GREEN must replace this body with actual production SessionDriver calls only.
-    // Never put input/resolve/cache/status/installation algorithms in this adapter.
     fn t5_shell_driver_absent(_state:&mut T5ShellState,_command:T5ShellCommand)->Option<T5ShellResult> {
         let mut driver=SessionDriver {engine:_state.engine.as_ref(),session:&mut _state.session,address:&mut _state.address,
             a11y:&mut _state.a11y,captured:&mut _state.captured,viewport:(320,240)};
@@ -1926,7 +1793,6 @@ mod tests {
     }
     #[test]
     fn phase_c_t5_ortet_status_before_install() {
-        // Classification belongs to the real factory fixtures. Driver sees Ok/Err only.
         for (label,fail) in [("404-readable",false),("204",true),("205",true),("opaque",true),("network",true)] {
             let mut s=t5_shell_state(vec![t5_shell_submit()],Some(t5_shell_request("POST")),fail);
             let r=t5_shell_run(&mut s,T5ShellCommand::Input(t5_shell_key()));
@@ -1964,10 +1830,8 @@ mod tests {
         assert_eq!(s.address,"https://forms.test/same");
         assert_eq!(t5_shell_marker(&s),"OLD");
     }
-    // TASK5 DRAFT SHELL FIXTURES END.
 }
 
-// TASK5 F2 INDEPENDENT REAL NATIVE DRIVER FIXTURES BEGIN.
 #[cfg(test)]
 mod f2_native_decline_tests {
     use super::*;
@@ -1987,8 +1851,6 @@ mod f2_native_decline_tests {
         }
     }
 
-    // This only selects a real painted node and its published geometry.
-    // Production SessionDriver owns all input, decline, transport and replacement.
     fn point(session: &mut Box<dyn DocumentSession<Scene>>, name: &str) -> (f32, f32) {
         session.frame(320, 240);
         let projection = session.accessibility_projection().expect("real Livery projection");
@@ -2014,8 +1876,6 @@ mod f2_native_decline_tests {
         let mut a11y = Accessibility::default();
         let mut captured = false;
 
-        // Control 1 runs before the target-decline assertion: invalid form is
-        // not a navigation intent, even when its submitter has this target.
         let (x, y) = point(&mut session, "Attempt");
         let invalid = SessionDriver { engine: &engine, session: &mut session, address: &mut address,
             a11y: &mut a11y, captured: &mut captured, viewport: (320, 240) }.click(x, y);
@@ -2025,7 +1885,6 @@ mod f2_native_decline_tests {
         assert!(fetch.0.lock().unwrap().is_empty());
         assert_eq!(address, original_address);
 
-        // Control 2 uses actual ordinary host input to make the form valid.
         let (x, y) = point(&mut session, "Value");
         let focus = SessionDriver { engine: &engine, session: &mut session, address: &mut address,
             a11y: &mut a11y, captured: &mut captured, viewport: (320, 240) }.click(x, y);
@@ -2039,7 +1898,6 @@ mod f2_native_decline_tests {
         assert!(fetch.0.lock().unwrap().is_empty());
         assert_eq!(address, original_address);
 
-        // A canceled composition is also a non-navigation outcome.
         let preedit = SessionDriver { engine: &engine, session: &mut session, address: &mut address,
             a11y: &mut a11y, captured: &mut captured, viewport: (320, 240) }
             .input(SessionInput::Ime(SessionIme::Preedit { text: "draft".into(), selection: None }));
@@ -2059,7 +1917,6 @@ mod f2_native_decline_tests {
         captured = true;
         let outcome = SessionDriver { engine: &engine, session: &mut session, address: &mut address,
             a11y: &mut a11y, captured: &mut captured, viewport: (320, 240) }.click(x, y);
-        // These retention/transport observations run before the expected RED.
         assert!(!outcome.installed);
         assert!(!outcome.address_changed);
         assert!(fetch.0.lock().unwrap().is_empty(), "unsupported target must not call either transport seam");
@@ -2069,7 +1926,6 @@ mod f2_native_decline_tests {
         assert_eq!(format!("{a11y:?}"), original_custody, "no replacement of actual accessibility custody");
         assert!(session.clip().unwrap().text.contains("OLD"));
         assert!(outcome.declined, "valid unsupported target must be an explicit actual driver decline: {target}");
-        // These carrier assertions only run after the decline assertion passes.
         assert!(matches!(&outcome.input.as_ref().unwrap().effect, SessionEffect::Submit(_)));
         assert_eq!(outcome.error.as_deref(), Some("encoded submission or supported top target unavailable"));
         assert!(session.take_encoded_form_submission().is_none());
@@ -2086,4 +1942,3 @@ mod f2_native_decline_tests {
         check_target("_blank");
     }
 }
-// TASK5 F2 INDEPENDENT REAL NATIVE DRIVER FIXTURES END.

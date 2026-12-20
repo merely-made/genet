@@ -1,39 +1,18 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 use crate::interop::InteropBackend;
-/// Errors raised by [`MacosCALayerBackend::new`] /
-/// [`MacosCALayerBackend::present_master`] / `declare`.
 #[derive(Debug)]
 pub enum BackendError {
-    /// The supplied host wgpu context is not running on Metal.
     WrongBackend(InteropBackend),
-    /// Failed to obtain the wgpu-hal Metal device.
     NoHalDevice,
-    /// The provided root-layer pointer was null.
     NullLayer,
-    /// Failed to allocate an MTLCommandQueue.
     QueueAlloc,
-    /// Failed to allocate an MTLSharedEvent.
     SharedEventAlloc,
-    /// `wgpu::Device::poll` returned an error during the per-frame
-    /// CPU-side wait for netrender's submit.
     Poll(String),
-    /// `CAMetalLayer::nextDrawable` returned `nil` — the layer's
-    /// drawable pool is exhausted or the layer is misconfigured.
     NoDrawable,
-    /// `MTLCommandQueue::commandBuffer` returned `nil`.
     CommandBufferAlloc,
-    /// `MTLCommandBuffer::blitCommandEncoder` returned `nil`.
     BlitEncoderAlloc,
-    /// `declare` was called with an unsupported `wgpu::TextureFormat`.
     UnsupportedFormat(String),
-    /// IOSurface creation failed (CFDictionary construction or
-    /// `IOSurfaceCreate` itself).
     IOSurface(String),
-    /// `MTLDevice::newTextureWithDescriptor:iosurface:plane:` failed.
     MtlTextureFromIOSurface(String),
-    /// A path that hasn't been wired yet — see the named area.
     Unwired(&'static str),
 }
 

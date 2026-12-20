@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The shared Canvas filter binding, command buffer and real CPU surface.
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, NoScriptLoader, Runtime};
 
@@ -82,7 +77,7 @@ fn filters<E: ScriptEngine>() {
             ctx.reset();
           });
           a.filter = 'url(#sensitive)';
-          a.getImageData(0, 0, 1, 1); // Setting a filter is not a draw.
+          a.getImageData(0, 0, 1, 1);
           a.fillRect(0, 0, 10, 10);
           var blocked = false;
           try { a.getImageData(0, 0, 1, 1); } catch(e) { blocked = e.name === 'SecurityError'; }
@@ -196,7 +191,6 @@ fn graphs<E: ScriptEngine>() {
         assertPixel(3, red, 'morphology and implicit input');
         assertPixel(1, clear, 'morphology radius');
         ctx.clearRect(0, 0, 80, 40);
-        // The filter reference box is the 80x40 canvas, not the 10x10 source.
         ctx.filter = 'url(#box)';
         draw();
         assertPixel(8, clear, 'object bounding box offset');

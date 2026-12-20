@@ -1,15 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The script binding for `genet-events`: the natives behind
-//! `addEventListener`, `removeEventListener`, `dispatchEvent` and
-//! `composedPath`. The listener registry and the dispatch algorithm live in
-//! Rust; a JS callback stays on its target's wrapper (so a detached node and its
-//! listeners are collected together) and is reached through the realm's private
-//! `evHook` that the dispatching realm hands in. A listener's token is the
-//! callback's agent-wide id.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -32,8 +20,6 @@ pub type DeferredForeignWork = Box<dyn FnOnce(&mut ScriptedDom)>;
 pub(crate) type ForeignWork = Box<dyn FnMut(u64) -> Vec<DeferredForeignWork>>;
 
 impl<E: ScriptEngine> Runtime<E> {
-    /// The agent's listener registry, shared with every realm. Host-owned
-    /// registrations interleave with page JS listeners on the same node.
     pub fn events(&self) -> Rc<RefCell<Registry>> {
         self.agent.borrow().events.clone()
     }
@@ -83,7 +69,6 @@ fn parse_key_string(text: &str) -> Option<TargetKey> {
     }
 }
 
-/// A target argument: a node reflector, or a `w<id>` / `o<id>` key string.
 fn target_arg<C: CallCx + ?Sized>(cx: &mut C, index: usize) -> Result<Option<TargetKey>, C::Error> {
     let value = cx.arg(index);
     if let Some(raw) = cx.reflector_data(&value) {
@@ -102,8 +87,6 @@ fn token_arg<C: CallCx + ?Sized>(cx: &mut C, index: usize) -> Result<u64, C::Err
     Ok(string_arg(cx, index)?.parse().unwrap_or(0))
 }
 
-/// `__evAdd(target, type, callbackId, flags)` → `"1"` if a new listener was
-/// recorded, `"0"` for a duplicate. Flags: `c` capture, `o` once, `p` passive.
 pub(crate) struct EvAdd;
 impl<E: ScriptEngine> NativeFn<E> for EvAdd {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -138,9 +121,6 @@ impl<E: ScriptEngine> NativeFn<E> for EvAdd {
     }
 }
 
-/// `__evRemove(target, type, callbackId, capture)` → `"0"` nothing removed,
-/// `"1"` removed, `"2"` removed and no listener of that callback remains on the
-/// target (the wrapper may drop its reference).
 pub(crate) struct EvRemove;
 impl<E: ScriptEngine> NativeFn<E> for EvRemove {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -170,7 +150,6 @@ impl<E: ScriptEngine> NativeFn<E> for EvRemove {
     }
 }
 
-/// `__evHasListeners(target)` → `"1"` if the target carries any listener.
 pub(crate) struct EvHasListeners;
 impl<E: ScriptEngine> NativeFn<E> for EvHasListeners {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -182,7 +161,6 @@ impl<E: ScriptEngine> NativeFn<E> for EvHasListeners {
     }
 }
 
-/// `__evNewId()` → a fresh decimal id for a window or `EventTarget` object.
 pub(crate) struct EvNewId;
 impl<E: ScriptEngine> NativeFn<E> for EvNewId {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -197,7 +175,6 @@ impl<E: ScriptEngine> NativeFn<E> for EvNewId {
     }
 }
 
-/// `__evDropObject(id)`: the object died; forget its listeners.
 pub(crate) struct EvDropObject;
 impl<E: ScriptEngine> NativeFn<E> for EvDropObject {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -217,7 +194,6 @@ impl<E: ScriptEngine> NativeFn<E> for EvDropObject {
     }
 }
 
-/// `__evComposedPath(dispatchId)` → comma-separated target keys, outermost last.
 pub(crate) struct EvComposedPath;
 impl<E: ScriptEngine> NativeFn<E> for EvComposedPath {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -234,7 +210,6 @@ impl<E: ScriptEngine> NativeFn<E> for EvComposedPath {
     }
 }
 
-/// Build the path for `target`, resolving a node's owning arena first.
 fn path_for<C: CallCx + ?Sized>(
     cx: &mut C,
     target: TargetKey,
@@ -270,8 +245,6 @@ fn window_arg<C: CallCx + ?Sized>(cx: &mut C, index: usize) -> Result<Option<u64
     Ok(string_arg(cx, index)?.parse().ok())
 }
 
-/// `__evHasNonPassive(target, type, windowKey)` → `"1"` if any listener of
-/// `type` on the target's path is non-passive (the UA touch/wheel rule).
 pub(crate) struct EvHasNonPassive;
 impl<E: ScriptEngine> NativeFn<E> for EvHasNonPassive {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -289,21 +262,13 @@ impl<E: ScriptEngine> NativeFn<E> for EvHasNonPassive {
     }
 }
 
-/// Runs listeners and activation behaviour through the realm hooks.
 struct ScriptInvoker<'a, 'cx, E: ScriptEngine + 'cx> {
     related: std::collections::HashMap<TargetKey, TargetKey>,
     cx: &'a mut E::CallCx<'cx>,
-    /// The dispatching realm's own `__evHook`, passed in by its binding: a
-    /// wrapper whose realm was discarded still runs its listeners through the
-    /// code it was bound with.
     hook: E::Value,
     failure: Option<E::Error>,
-    /// Runs the listeners of owners other than script.
     foreign: Option<Rc<RefCell<Box<dyn Invoker>>>>,
     agent: Rc<RefCell<AgentState>>,
-    /// The event is dispatched from a task and the engine can drain its job
-    /// queue here: HTML's "clean up after running script" performs a microtask
-    /// checkpoint as each listener returns to an otherwise empty stack.
     from_task: bool,
     activation: Option<genet_scripted_dom::activation::Activation>,
     dispatch_id: Option<u64>,
@@ -323,7 +288,6 @@ impl<'cx, E: ScriptEngine + 'cx> ScriptInvoker<'_, 'cx, E> {
     fn string(&mut self, text: &str) -> Option<E::Value> {
         self.cx.make_string(text).ok()
     }
-    /// Count a script listener in or out.
     fn listener_depth(&self, delta: i32) {
         let depth = &self.agent.borrow().listener_depth;
         depth.set(depth.get().saturating_add_signed(delta));
@@ -334,8 +298,6 @@ impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
     fn invoke(&mut self, call: Invocation<'_>) -> InvokeResult {
         self.dispatch_id = Some(call.dispatch);
         if call.listener.owner != Owner::SCRIPT {
-            // Another owner's listener on the same node: its invoker runs it in
-            // this walk. A re-entrant dispatch finds it busy and skips it.
             let passive = call.in_passive;
             let mut result = self
                 .foreign
@@ -350,8 +312,6 @@ impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
             }
             return result;
         }
-        // The listener returns to an empty stack only from the outermost
-        // invocation of a task's dispatch; then its cleanup checkpoints.
         let checkpoint = self.from_task && self.agent.borrow().listener_depth.get() == 0;
         if call.listener.once {
             rebind::forget(&mut self.agent.borrow_mut(), call.listener.token);
@@ -399,9 +359,6 @@ impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
             if self.failure.is_none() {
                 perform_from_call::<E>(self.cx, &self.agent);
             }
-            // The callback's cleanup is over: "report the exception" follows
-            // it, and the passive flag clears only now. Microtasks may have
-            // changed the event's flags, so read them again.
             if let (Some(op), Some(threw)) = (
                 self.string("finish"),
                 self.string(if bits & 8 != 0 { "1" } else { "" }),
@@ -450,10 +407,6 @@ impl<'cx, E: ScriptEngine + 'cx> Invoker for ScriptInvoker<'_, 'cx, E> {
     }
 }
 
-/// `__evDispatch(target, event, targetObject, windowKey, type, flags, hook)` runs the
-/// DOM dispatch algorithm and returns `canceled` and `clearTargets` as two
-/// digits followed by any post-dispatch action and node key. Flags: `b` bubbles,
-/// `c` composed, `s`/`i` stop flags, `x` canceled, `a` activation, `h` host link, `j` script.
 pub(crate) struct EvDispatch;
 impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -476,11 +429,9 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
             return cx.make_string("00");
         };
         let registry = agent.borrow().events.clone();
-        // Nobody listens to this type and nothing can activate: no path needed.
         if !event.activation_event && !registry.borrow().has_type(&event_type) {
             return cx.make_string(if event.canceled { "10" } else { "00" });
         }
-        // Arg 7: the object keys a non-node target's event propagates to.
         let parents: Vec<TargetKey> = string_arg(cx, 7)?
             .split(',')
             .filter_map(parse_key_string)
@@ -565,8 +516,6 @@ impl<E: ScriptEngine> NativeFn<E> for EvDispatch {
     }
 }
 
-/// `__evTask(fn, checkpoint?)` runs `fn` as a task that fires events (see [`EventTask`]):
-/// the bootstrap's own queued tasks (message delivery, history) open one.
 pub(crate) struct EvTask;
 impl<E: ScriptEngine> NativeFn<E> for EvTask {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {

@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Paint retained table pieces using the original K4d track winners.
-
 use super::*;
 
 pub(super) fn emit_table_backgrounds<D>(
@@ -60,10 +55,6 @@ pub(super) fn emit_table_backgrounds<D>(
                 if is_grid {
                     emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
                 }
-                // In the separated model `empty-cells: hide` hides the complete
-                // cell box. Structural tracks have background layers but no
-                // independently painted borders; the table and cell boxes own
-                // their borders.
                 if table.is_separated() && matches!(table_fragment.role, TableFragmentRole::Cell) {
                     emit_border(list, style, fragment);
                 }
@@ -72,10 +63,6 @@ pub(super) fn emit_table_backgrounds<D>(
     }
 }
 
-/// Emit K4g5's already-resolved atomic border winners. Logical strip geometry
-/// reaches this boundary unchanged; `FlowAxes` performs the one physical
-/// conversion against the table fragment, and the paint list keeps fractional
-/// CSS pixels rather than device-rounding them.
 pub(super) fn emit_collapsed_table_borders<Id>(
     styles: &StylePlane<Id>,
     fragments: &LiveryLayout<Id>,

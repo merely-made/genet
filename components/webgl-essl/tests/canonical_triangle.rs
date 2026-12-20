@@ -1,12 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Parse receipt for the canonical-triangle shader pair plus the
-//! extended-corpus shapes (uniform / varying / binary `*`). Asserts the
-//! AST shape, not byte-for-byte equality — the spike's job is to prove the
-//! parser produces a faithful tree, not to round-trip source.
-
 use webgl_essl::ast::*;
 use webgl_essl::parse_source;
 
@@ -178,7 +169,6 @@ fn tinted_vertex_threads_varying_and_binary_mul_arg() {
     let main = expect_function(&tu.decls[3], "main");
     assert_eq!(main.body.stmts.len(), 2);
 
-    // First stmt: v_color = a_color;
     let (lhs0, rhs0) = expect_assign(match &main.body.stmts[0] {
         Stmt::Expr(e) => e,
         _ => panic!(),
@@ -186,7 +176,6 @@ fn tinted_vertex_threads_varying_and_binary_mul_arg() {
     assert_eq!(expect_ident(lhs0), "v_color");
     assert_eq!(expect_ident(rhs0), "a_color");
 
-    // Second stmt: gl_Position = vec4(a_position * 2.0, 0.0, 1.0);
     let (lhs1, rhs1) = expect_assign(match &main.body.stmts[1] {
         Stmt::Expr(e) => e,
         _ => panic!(),

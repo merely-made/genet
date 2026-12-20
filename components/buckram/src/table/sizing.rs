@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Logical-axis table inline-sizing contracts.
-//!
-//! This module deliberately owns inputs and intrinsic cell measurements only.
-//! K4c2 and later select fixed and automatic column algorithms; no completed
-//! fragment, Taffy track, DOM node, or HTML attribute enters this boundary.
-
 use crate::{
     BoxId, IntrinsicQueryError, IntrinsicQueryState, IntrinsicSizeCache, IntrinsicSizeKind,
     IntrinsicSizeQuery, IntrinsicSizes, LogicalAxis,
@@ -17,8 +5,6 @@ use crate::{
 
 use super::TableGrid;
 
-/// A finite affine CSS length-percentage retained until its percentage basis is
-/// known. `percentage: 1.0` means `100%`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AffineLengthPercentage {
     pub absolute: f32,
@@ -31,7 +17,6 @@ impl AffineLengthPercentage {
         percentage: 0.0,
     };
 
-    /// An absolute length with no percentage component.
     pub const fn px(absolute: f32) -> Self {
         Self {
             absolute,
@@ -57,7 +42,6 @@ impl AffineLengthPercentage {
     }
 }
 
-/// A CSS inline-size value before table sizing has an applicable basis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum InlineSizeConstraint {
     Auto,
@@ -66,8 +50,6 @@ pub enum InlineSizeConstraint {
     MaxContent,
     FitContent(AffineLengthPercentage),
     Value(AffineLengthPercentage),
-    /// A computed expression which cannot yet reduce to an affine
-    /// length-percentage without losing CSS semantics.
     Unreduced,
 }
 
@@ -111,15 +93,12 @@ impl InlineSizeConstraint {
     }
 }
 
-/// The box edge selected by `box-sizing` while retaining the logical offsets
-/// that convert between a cell content and border box.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableBoxSizing {
     ContentBox,
     BorderBox,
 }
 
-/// A table or cell's logical inline-size constraints.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableInlineConstraints {
     pub preferred: InlineSizeConstraint,
@@ -139,15 +118,6 @@ impl Default for TableInlineConstraints {
     }
 }
 
-/// The logical inline padding and border between one cell's content and border
-/// edges. They remain separate from content contributions so K4g can replace
-/// the border portion with collapsed-border winners.
-///
-/// Padding retains its percentage. CSS resolves a padding percentage against
-/// the containing block's inline size, which is the used grid width for a cell
-/// and the table's own containing block for the table box. Neither basis exists
-/// when Livery lowers computed style, so the adapter must not choose one.
-/// A border cannot be a percentage, so it stays absolute.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CellInlineOffsets {
     pub padding_start: AffineLengthPercentage,
@@ -181,7 +151,6 @@ impl CellInlineOffsets {
         .all(|value| value.is_finite() && value >= 0.0)
     }
 
-    /// The total inline offset against a known padding percentage basis.
     pub fn total(self, percentage_basis: f32) -> Option<f32> {
         if !self.is_valid() {
             return None;
@@ -193,9 +162,6 @@ impl CellInlineOffsets {
         total.is_finite().then_some(total)
     }
 
-    /// The total inline offset where no basis exists yet. `None` when a padding
-    /// percentage is present, so a caller must defer rather than silently
-    /// sample the percentage at zero.
     pub fn absolute_total(self) -> Option<f32> {
         (!self.needs_percentage_basis())
             .then(|| self.total(0.0))
@@ -203,21 +169,12 @@ impl CellInlineOffsets {
     }
 }
 
-/// Separated-model table geometry that does not belong to a distributable
-/// column width.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TableSeparatedBorderMetrics {
     pub table_offsets: CellInlineOffsets,
     pub inline_spacing: f32,
 }
 
-/// Collapsed-model table geometry outside distributable column tracks.
-///
-/// K4g3 projects the resolved winner grid into half-width outer edges. The
-/// table's declared borders do not participate here: the accepted winner is
-/// the only border at a collapsed outer edge. Padding remains the table's own
-/// property and resolves against its containing block just as it does in the
-/// separated model.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TableCollapsedBorderMetrics {
     pub table_padding: CellInlineOffsets,
@@ -226,9 +183,6 @@ pub struct TableCollapsedBorderMetrics {
 }
 
 impl TableCollapsedBorderMetrics {
-    /// Table padding plus the accepted half-width outer winners. Collapsed
-    /// borders have neither `border-spacing` nor a second declared table
-    /// border contribution.
     pub fn undistributable_inline_size(self, percentage_basis: f32) -> Option<f32> {
         let padding = self.table_padding.total(percentage_basis)?;
         [padding, self.outer_start, self.outer_end]
@@ -240,9 +194,6 @@ impl TableCollapsedBorderMetrics {
 }
 
 impl TableSeparatedBorderMetrics {
-    /// The two table edges plus one spacing interval before, after, and between
-    /// every K4b column. The basis resolves a table padding percentage and is
-    /// the table's own containing block, never its used width.
     pub fn undistributable_inline_size(
         self,
         column_count: usize,
@@ -259,16 +210,12 @@ impl TableSeparatedBorderMetrics {
     }
 }
 
-/// Border-model geometry supplied to K4c. Declared cell borders are not an
-/// acceptable stand-in for collapsed-border winners.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TableInlineBorderMetrics {
     Separated(TableSeparatedBorderMetrics),
     Collapsed(TableCollapsedBorderMetrics),
 }
 
-/// Caption minimum information deliberately held apart from table-grid
-/// topology and column arithmetic.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CaptionMinContribution {
     NoCaption,
@@ -285,16 +232,12 @@ impl CaptionMinContribution {
     }
 }
 
-/// K4f visibility marks tracks collapsed without dropping the constraints
-/// which established their pre-collapse measures.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableTrackVisibilityState {
     Visible,
     Collapsed,
 }
 
-/// Visibility is shaped like K4b's rows and columns, not like rendered
-/// fragments.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TableTrackVisibility {
     pub rows: Vec<TableTrackVisibilityState>,
@@ -328,12 +271,6 @@ impl TableTrackVisibility {
         self.rows.get(index) == Some(&TableTrackVisibilityState::Collapsed)
     }
 
-    /// Whether any cell spans across a collapsed track boundary.
-    ///
-    /// CSS Tables 3 does not merely narrow such a cell: B5 clips its content
-    /// at the accepted collapsed-track edge. A cell wholly inside collapsed
-    /// tracks, or wholly outside them, needs no clip - only one that straddles
-    /// the boundary does.
     pub fn spans_a_collapsed_boundary(&self, grid: &TableGrid) -> bool {
         grid.cells.iter().any(|cell| {
             let straddles = |collapsed: &dyn Fn(usize) -> bool, start: usize, span: usize| {
@@ -353,15 +290,6 @@ impl TableTrackVisibility {
     }
 }
 
-/// Remove collapsed columns from a distribution that was computed as if every
-/// track were visible.
-///
-/// CSS 2.1 section 17.5.5: a collapsed column is not rendered and the table's
-/// width is reduced by exactly what that column occupied, while the other
-/// columns keep the widths they were given. So the collapse is a subtraction
-/// after the distribution rather than an input to it, which is also what keeps
-/// K4f's stop rule - the constraints that produced the widths are still the
-/// constraints, and nothing was deleted before they were consulted.
 pub fn collapse_columns(
     visibility: &TableTrackVisibility,
     column_sizes: &mut [f32],
@@ -379,17 +307,11 @@ pub fn collapse_columns(
     *used_table_inline_size = (*used_table_inline_size - removed).max(0.0);
 }
 
-/// The one foundational table-sizing cycle not closed by K4. Its basis is
-/// owned by K7; it never re-enters a backend table algorithm.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableDeferral {
-    /// A padding percentage whose containing-block basis is not yet available.
-    /// Automatic sizing measures cells before the table width exists, so the
-    /// dependency is genuinely circular there and stays explicit.
     PercentagePaddingPendingBasis,
 }
 
-/// One complete table-sizing input, all in the table's logical inline axis.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableInlineSizingInput<'a> {
     pub grid: &'a TableGrid,
@@ -410,8 +332,6 @@ impl<'a> TableInlineSizingInput<'a> {
         }
     }
 
-    /// The basis for the table box's own padding percentage. CSS resolves it
-    /// against the table's containing block, never against its used width.
     pub fn table_padding_basis(&self) -> Result<f32, TableInlineSizingError> {
         let offsets = match self.border_metrics {
             TableInlineBorderMetrics::Separated(metrics) => metrics.table_offsets,
@@ -426,8 +346,6 @@ impl<'a> TableInlineSizingInput<'a> {
         }
     }
 
-    /// The table geometry outside distributable column tracks under the
-    /// selected border model.
     pub fn undistributable_inline_size(&self) -> Result<f32, TableInlineSizingError> {
         if !self.track_visibility.matches_grid(self.grid) {
             return Err(TableInlineSizingError::TrackVisibilityShape);
@@ -444,15 +362,12 @@ impl<'a> TableInlineSizingInput<'a> {
     }
 }
 
-/// Style-lowered cell constraints supplied by the Livery adapter. The adapter
-/// maps physical edges to these logical fields before Buckram sees them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableCellInlineStyle {
     pub constraints: TableInlineConstraints,
     pub offsets: CellInlineOffsets,
 }
 
-/// One cell's intrinsic content pair and the CSS constraints that apply to it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableCellInlineMeasure {
     pub box_id: BoxId,
@@ -466,7 +381,6 @@ pub struct TableCellInlineMeasure {
 
 impl TableCellInlineMeasure {
     pub fn outer_content_sizes(self) -> Result<IntrinsicSizes, TableInlineSizingError> {
-        // An intrinsic contribution is measured before any table width exists.
         if self.offsets.needs_percentage_basis() {
             return Err(TableInlineSizingError::Deferral(
                 TableDeferral::PercentagePaddingPendingBasis,
@@ -486,9 +400,6 @@ impl TableCellInlineMeasure {
         })
     }
 
-    /// Apply the currently-definite min/max constraints without resolving a
-    /// percentage against a guessed table width. K4c3 decides how intrinsic
-    /// keywords and `fit-content()` affect column measures.
     pub fn clamp_content_contribution(
         self,
         content: f32,
@@ -515,25 +426,14 @@ impl TableCellInlineMeasure {
     }
 }
 
-/// A later K4c gate supplies one result per K4b column. This constructor keeps
-/// the aggregate invariant observable before the algorithms arrive.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableInlineSizingResult {
     pub intrinsic_sizes: IntrinsicSizes,
-    /// The auto-layout table's min/max border-edge contributions to a parent
-    /// formatting context, after its own min/max-width constraints. Fixed
-    /// layout results leave this absent.
     pub wrapper_intrinsic_sizes: Option<IntrinsicSizes>,
     pub used_table_inline_size: f32,
     pub used_grid_inline_size: f32,
-    /// The portion of the used grid width assigned to K4b column tracks.
-    /// This is intentionally distinct from table borders, padding, and
-    /// separated border spacing.
     pub assignable_column_inline_size: f32,
-    /// Table border, padding, and separated spacing outside the column tracks.
     pub undistributable_inline_size: f32,
-    /// K4g3's accepted outer inline winners spill half their width outside
-    /// the grid border box. Separated tables have zero spill.
     pub overflow_inline_start: f32,
     pub overflow_inline_end: f32,
     pub column_sizes: Vec<f32>,
@@ -577,11 +477,6 @@ impl TableInlineSizingResult {
         let assignable_column_inline_size = column_sizes.iter().sum::<f32>();
         let undistributable_inline_size = input.undistributable_inline_size()?;
         let expected_grid = assignable_column_inline_size + undistributable_inline_size;
-        // The columns and the undistributable remainder account for the whole
-        // used grid width only when the grid has tracks. A table with no
-        // columns still has whatever width its own `width` asked for, and
-        // there is no track that could have absorbed the difference, so
-        // requiring the two to agree would reject an empty table outright.
         if !input.grid.columns.is_empty()
             && (expected_grid - used_grid_inline_size).abs() > Self::SUBPIXEL_TOLERANCE
         {
@@ -604,8 +499,6 @@ impl TableInlineSizingResult {
     }
 }
 
-/// An adapter measures one complete intrinsic pair for a Buckram box identity.
-/// It cannot receive a DOM node, Taffy node, table track, or completed fragment.
 pub trait TableIntrinsicMeasureProvider {
     fn measure_intrinsic_inline(
         &mut self,
@@ -613,8 +506,6 @@ pub trait TableIntrinsicMeasureProvider {
     ) -> Result<IntrinsicSizes, IntrinsicQueryError>;
 }
 
-/// Fetch both intrinsic inline sizes through the shared box-keyed cache. A
-/// failure always clears the pending reservation without entering the cache.
 pub fn query_table_cell_inline_sizes(
     cache: &mut IntrinsicSizeCache,
     box_id: BoxId,
@@ -652,9 +543,6 @@ pub fn query_table_cell_inline_sizes(
     }
 }
 
-/// Collect K4b cells in topology order. The style callback is intentionally
-/// keyed only by `BoxId`, which makes the adapter boundary testable without
-/// backend layout state.
 pub fn collect_table_cell_inline_measures(
     input: &TableInlineSizingInput<'_>,
     cache: &mut IntrinsicSizeCache,
@@ -687,7 +575,6 @@ pub fn collect_table_cell_inline_measures(
     Ok(measures)
 }
 
-/// The property which made a table-sizing outcome unresolved.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableInlineProperty {
     Width,
@@ -697,7 +584,6 @@ pub enum TableInlineProperty {
     PaddingInlineEnd,
 }
 
-/// K4c errors name the missing CSS information instead of fabricating a width.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TableInlineSizingError {
     Intrinsic(IntrinsicQueryError),
@@ -986,7 +872,6 @@ mod tests {
                 TableDeferral::PercentagePaddingPendingBasis
             ))
         );
-        // The same offsets resolve once a basis exists.
         assert_eq!(measure.offsets.total(200.0), Some(20.0));
     }
 

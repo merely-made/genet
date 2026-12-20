@@ -18,9 +18,6 @@ serde = { version = "1", features = ["derive"] }
 toml = "1"
 
 [dev-dependencies]
-# Reads the checked-in historical consumed-longhand baseline in tests/consumed_set.rs.
-# Same crate the build script uses, so the data file cannot drift into a shape
-# the generator would reject.
 toml = "1"
 
 [lints]

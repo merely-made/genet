@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::cell::Cell;
 
 use genet_scripted_dom::{NodeId, ScriptedDom};
@@ -206,8 +202,6 @@ fn bounds_join_continued_columns_but_not_the_spanner() {
     let cols = dom.first_with_class(root, "cols").unwrap();
     let part = dom.first_with_class(root, "part").unwrap();
     let span = dom.first_with_class(root, "span").unwrap();
-    // The stateless layout helper uses estimated text and does not emit
-    // column continuations. Project the retained layout used by the host.
     let mut session = genet_livery::LiveryDocument::new(
         dom,
         genet_livery::StyleSet::cambium(&[

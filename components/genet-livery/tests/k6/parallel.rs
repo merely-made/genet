@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn pieces(f: &Fixture, id: &str) -> Vec<(f32, f32, f32, f32)> {

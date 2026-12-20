@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The recorded command buffer. Script appends `[opcode, args...]` records
-//! to a `Float64Array`; strings live in one UTF-16 table and records name
-//! them by (start, length). Script validates and throws before recording,
-//! so a record never throws: a malformed record stops decoding and is
-//! reported, and invalid values are ignored as the setters would.
-
 use crate::color::Rgba;
 use crate::context::Context2d;
 use crate::filter::Filter;
@@ -25,7 +16,6 @@ mod filters;
 mod svg;
 pub use filters::encode_filter;
 
-/// Opcodes. Path opcodes also encode `Path2D` contents inline.
 pub mod op {
     pub const SAVE: u16 = 1;
     pub const RESTORE: u16 = 2;
@@ -74,7 +64,6 @@ pub mod op {
     pub const DRAW_IMAGE: u16 = 58;
 }
 
-/// Which `SET_TEXT_ENUM` attribute; the value is the keyword's index.
 pub mod text_attr {
     pub const ALIGN: u16 = 0;
     pub const BASELINE: u16 = 1;
@@ -85,13 +74,11 @@ pub mod text_attr {
     pub const RENDERING: u16 = 6;
 }
 
-/// A record could not be decoded; drawing stopped before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DecodeError {
     pub offset: usize,
 }
 
-/// Resolves image ids recorded by `drawImage` and `createPattern`.
 pub trait ImageSource {
     fn image(&self, id: u32) -> Option<Arc<SurfacePixmap>>;
 }
@@ -121,7 +108,6 @@ impl Reader<'_> {
         slice.try_into().ok()
     }
 
-    /// A non-negative integer argument.
     fn u(&mut self) -> Option<usize> {
         let v = self.f()?;
         (v >= 0.0 && v.fract() == 0.0 && v <= u32::MAX as f64).then_some(v as usize)
@@ -180,10 +166,6 @@ pub(crate) const COMPOSITE_OPS: [CompositeOp; 27] = {
     ]
 };
 
-/// Apply `values` to `ctx`, in order.
-///
-/// # Errors
-/// The offset of the first record that is malformed; earlier records applied.
 pub fn run(
     ctx: &mut Context2d,
     values: &[f64],
@@ -453,8 +435,6 @@ fn text_enum(ctx: &mut Context2d, r: &mut Reader<'_>) -> Option<()> {
     Some(())
 }
 
-/// A path argument: a count of path values (a `Path2D`, possibly empty),
-/// or -1 for the default path.
 fn path_argument(r: &mut Reader<'_>) -> Option<Option<CanvasPath>> {
     if r.values.get(r.at) == Some(&-1.0) {
         r.at += 1;
@@ -473,8 +453,6 @@ fn path_argument(r: &mut Reader<'_>) -> Option<Option<CanvasPath>> {
     (r.at == end).then_some(Some(path))
 }
 
-/// One path-building record under `t`. Errors were thrown in script, so a
-/// rejected argument here is ignored.
 fn path_op(path: &mut CanvasPath, t: Affine, code: u16, r: &mut Reader<'_>) -> Option<()> {
     match code {
         op::MOVE_TO => {
@@ -529,8 +507,6 @@ fn path_op(path: &mut CanvasPath, t: Affine, code: u16, r: &mut Reader<'_>) -> O
     Some(())
 }
 
-/// A `Path2D`'s recorded contents (path records only), for queries that
-/// take a path outside the command stream.
 pub fn decode_path(values: &[f64]) -> Option<CanvasPath> {
     let mut r = Reader {
         values,

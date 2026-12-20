@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use document_session_api::authoring_reads::{
     AuthoringQuad, AuthoringReads, BoxQuads, DomTextPosition,
 };
@@ -93,7 +87,6 @@ impl LiveryDocumentSession {
         Ok(report)
     }
 
-    /// Resolve the direct text children used by the host's mutation instrument.
     pub fn first_text_children_with_id_prefix(&self, prefix: &str) -> Vec<u64> {
         let dom = self.doc.dom();
         let mut nodes = vec![dom.document()];

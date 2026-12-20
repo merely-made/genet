@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
   function WebGLShaderPrecisionFormat() { throw new TypeError('Illegal constructor'); }
   var precisionFormats = new W();
   ['rangeMin', 'rangeMax', 'precision'].forEach(function(name, index) {

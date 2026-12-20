@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::{
     collections::{HashMap, HashSet},
     error::Error,
@@ -116,8 +110,6 @@ use retained::*;
 use tables::*;
 use taffy_style::*;
 use transaction::*;
-// The transaction and retained-root entries keep their crate and public
-// paths: lib.rs, the document and its frame reach them as `layout::<name>`.
 pub use retained_session::{BorrowedLayoutRoute, BorrowedLayoutWork};
 pub(crate) use retained_session::{formatting_damage_root, reformat_retained_root};
 pub use scroll_batch_boxes::BoxSpliceRefusal;
@@ -126,24 +118,15 @@ pub use transaction::{
     estimated_used_value_context, layout, layout_with_text_system,
     used_value_context_with_text_system,
 };
-// These four converters are crate vocabulary: text, paint, table sizing and
-// the retained document all call them as `layout::<name>`. Re-exporting keeps
-// those call sites exactly as they were.
 pub(crate) use taffy_style::{
     border_width_px, length_percentage_px, line_height_px, signed_length_percentage_px,
 };
-// Crate and public surface the seams carried out with them: paint reads the
-// table paint model and stacking order, and lib.rs re-exports both hit tests.
 pub use hit_testing::{hit_test, hit_test_all_with_scroll, hit_test_with_scroll};
 pub(crate) use hit_testing::{order_modified_children, z_index_stacking_level};
 pub(crate) use tables::TablePaintModel;
 
-/// Physical geometry used at the DOM compatibility edge and by inline atoms.
 pub(crate) type Fragment = PhysicalRect;
 
-/// An already sized auto-width table inside a cell being measured for another
-/// table. Its wrapper uses the selected width for layout, but contributes the
-/// table's intrinsic pair to the outer cell's min/max-content queries.
 #[derive(Clone, Copy)]
 struct IntrinsicTableWrapper {
     node: AlgorithmNodeId,
@@ -176,9 +159,6 @@ fn nested_table_wrappers_in_cell<Context, Source>(
     nested
 }
 
-/// The static physical rectangle and content-scroll offset of one sticky
-/// scrollport. The offset is added in layout space before ordinary scroll
-/// painting translates its descendants back toward the viewport.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StickyScrollport {
     pub rect: PhysicalRect,
@@ -198,9 +178,6 @@ fn supports_retained_sticky_table_part(role: InternalTableRole) -> bool {
     )
 }
 
-/// Table parts whose absolute/fixed fragments and static-position sources are
-/// emitted outside K4d track sizing. Row groups, rows, and cells arrive from
-/// the post-track zero-anchor formatter rather than from the table grid.
 fn supports_shared_positioned_table_part(role: InternalTableRole) -> bool {
     matches!(
         role,
@@ -243,17 +220,9 @@ struct AtomicFragment {
 #[derive(Clone, Debug, Default)]
 struct AtomicLayoutPlane {
     fragments: HashMap<BoxId, Fragment>,
-    // An inline table participates in an ancestor intrinsic query with the
-    // table grid's intrinsic pair, not the viewport-sized atomic fragment
-    // produced for ordinary placement.
     intrinsic_inline: HashMap<BoxId, IntrinsicSizes>,
-    // Each atom's baseline from its border-box block-start: an inline table's
-    // first row's (K4d5), an inline-block's or button's last line box's, a
-    // single-line text control's centred line's. An atom not here keeps its
-    // bottom margin edge.
     inline_baselines: HashMap<BoxId, f32>,
     subtrees: Vec<AtomicSubtree>,
-    // Accumulated K4c5a shadow ledgers from each atomic root's BuildState.
     table_shadow: TableShadowLedger,
     table_paint: TablePaintPlane,
 }
@@ -289,7 +258,6 @@ where
     }
 }
 
-/// Livery's retained wrapper around Buckram's standards-owned layout result.
 #[derive(Clone, Debug)]
 pub struct LiveryLayout<Id> {
     borrowed_revision: u64,
@@ -301,9 +269,6 @@ pub struct LiveryLayout<Id> {
     table_shadow: TableShadowLedger,
 }
 
-/// The outcome of attempting one bounded retained-root formatting pass.
-/// `PromoteParent` is deliberately distinct from an unsupported root: only a
-/// changed outer size can make the caller widen the retained replacement.
 pub(crate) enum RetainedRootFormatting<Id> {
     Formatted(Box<LiveryLayout<Id>>),
     PromoteParent,
@@ -314,13 +279,10 @@ pub(crate) enum RetainedRootFormatting<Id> {
 pub struct BlockAlgorithmCounts {
     pub buckram: usize,
     pub taffy: usize,
-    /// Taffy block runs used only for intrinsic/backend scratch sizing.
     pub backend_sizing: usize,
 }
 
 impl BlockAlgorithmCounts {
-    /// Taffy block runs caused by a CSS-facing deferral rather than scratch
-    /// measurement. This is the admission metric for ancestor fallback.
     pub fn css_facing_taffy(self) -> usize {
         self.taffy.saturating_sub(self.backend_sizing)
     }
@@ -347,10 +309,7 @@ struct TextMeasure {
     min_width: f32,
     max_width: f32,
     height: f32,
-    /// The run's first and last line baselines at its max-content width.
     baselines: Option<(f32, f32)>,
-    /// A run the text system formatted, which the atomic pre-pass formats
-    /// again at a narrower width than its max-content, since it wraps there.
     wrap: Option<Box<TextWrap>>,
 }
 
@@ -362,13 +321,9 @@ struct TextWrap {
     generation: u64,
     group: crate::text::InlineGroupId,
     results: Vec<crate::text::ShapeResult>,
-    /// Widths already formatted, with the height and line baselines at each.
     formatted: Vec<(f32, f32, Option<(f32, f32)>)>,
 }
 
-/// `context`'s height at `width`. A run narrower than its max-content wraps,
-/// so the text system formats it again there; otherwise it keeps its
-/// one-line height.
 fn wrapped_text_height<D>(
     context: &mut TextMeasure,
     width: f32,
@@ -431,9 +386,6 @@ where
     Ok(height)
 }
 
-/// `context`'s first and last line baselines at `width`: as it was formatted
-/// there, or on its one line where nothing reformatted it, which is the
-/// height its measure used.
 fn text_baselines(context: &TextMeasure, width: f32) -> Option<(f32, f32)> {
     context
         .wrap
@@ -447,14 +399,6 @@ fn text_baselines(context: &TextMeasure, width: f32) -> Option<(f32, f32)> {
         .map_or(context.baselines, |(_, _, baselines)| *baselines)
 }
 
-/// Feed the line formatting contexts below `root` their first and last line
-/// baselines and carry them up to `root` (CSS 2.1 10.8.1, 17.5.3). Every other
-/// box first drops the block-end baseline layout synthesized for it, so only
-/// real line boxes reach `root`. A nested table's rows count where
-/// `table_rows` says so, as a cell's do (17.5.3); an inline-block's baseline
-/// is its last line box's alone, as Chromium's skips a table. A table's
-/// captions count for nothing either way. Whether any line or counted row
-/// did.
 fn feed_line_baselines<Context, Source>(
     tree: &mut AlgorithmTree<Context, Source>,
     root: AlgorithmNodeId,
@@ -463,7 +407,6 @@ fn feed_line_baselines<Context, Source>(
 ) -> bool {
     let mut found = false;
     let mut hidden = Vec::new();
-    // Each node with whether it sits in a caption.
     let mut stack = vec![(root, false)];
     while let Some((id, muted)) = stack.pop() {
         if id != root && tree.kind(id) == AlgorithmKind::Table {
@@ -471,13 +414,11 @@ fn feed_line_baselines<Context, Source>(
             if table_rows && !muted {
                 found |= rows.first.is_some();
             } else {
-                // Put back below: an inline table's export reads it later.
                 hidden.push((id, rows));
                 tree.set_baselines(id, Baselines::default());
             }
             continue;
         }
-        // A table wrapper's other children are its captions.
         let wrapper = tree
             .children(id)
             .iter()
@@ -527,14 +468,11 @@ fn measure_text_algorithm_node(
 
 struct InlineMeasure {
     owner: Option<BoxId>,
-    /// Formatting ownership survives splitting into partial inline groups;
-    /// `owner` above is only the optional intrinsic-cache identity.
     formatting_owner: BoxId,
     roots: Vec<BoxId>,
     style: Box<ComputedValues>,
     width: f32,
     height: f32,
-    /// Natural content-box dimensions for a directly measured replaced leaf.
     replaced_size: Option<(f32, f32)>,
     measured_column_tracks: Option<buckram::ColumnTracks>,
     layouts: Vec<InlineLayoutEntry>,
@@ -545,8 +483,6 @@ struct InlineMeasure {
 
 struct InlineLayoutEntry {
     width: f32,
-    /// Formatted for an intrinsic query, where an atomic box takes its
-    /// contribution width rather than its used one.
     intrinsic: Option<IntrinsicSizeKind>,
     constraints: Option<FloatLineConstraints>,
     layout: InlineLayout<BoxId>,
@@ -623,8 +559,6 @@ impl InlineMeasure {
         size
     }
 
-    /// The layout placed at `width`: the nearest width, and at an equal one
-    /// the layout formatted with used atomic widths over an intrinsic query's.
     fn layout_for_width(&self, width: f32) -> Option<&InlineLayout<BoxId>> {
         self.layouts
             .iter()
@@ -751,10 +685,7 @@ where
     };
     let (query_width, definite_cap, intrinsic_kind) = match available_inline {
         AlgorithmAvailableSpace::Definite(width) => (width, Some(width), None),
-        // A nearly-zero line asks Parley to break at every legal
-        // opportunity while retaining each unbreakable item's width.
         AlgorithmAvailableSpace::MinContent => (0.01, None, Some(IntrinsicSizeKind::MinContent)),
-        // An infinite line suppresses wrapping and yields max-content.
         AlgorithmAvailableSpace::MaxContent => {
             (f32::INFINITY, None, Some(IntrinsicSizeKind::MaxContent))
         },
@@ -845,13 +776,6 @@ where
     }
 }
 
-/// Compare one table's Buckram result against its painted fragments, in both
-/// axes.
-///
-/// Buckram's rectangles are relative to the table grid's own origin, so the
-/// block-axis comparison subtracts the grid's painted position. Without that
-/// the table's place in the page would be reported as a table-layout
-/// disagreement on every cell.
 fn verify_one_table<Id>(
     pending: &PendingTable<Id>,
     live_rect_of: &impl Fn(BoxId) -> Option<Fragment>,
@@ -886,14 +810,6 @@ fn verify_one_table<Id>(
     );
 }
 
-/// Format one table cell for Buckram's block pipeline.
-///
-/// The cell is laid out at exactly the content inline size K4c assigned, with
-/// its own inline and block constraints neutralized: Buckram applies those
-/// itself, and a floor applied here would come back as measured content. The
-/// cell's specified block size reaches Buckram as a row constraint, never as
-/// a taller content box, which is why the measurement pass leaves the height
-/// automatic.
 fn format_table_cell<Context, Source>(
     tree: &mut AlgorithmTree<Context, Source>,
     node: AlgorithmNodeId,
@@ -913,8 +829,6 @@ fn format_table_cell<Context, Source>(
     style.max_size.height = LengthPercentageAuto::auto();
     style.size.height = match request.pass {
         TableCellLayoutPass::Measure => Dimension::auto(),
-        // The percentage pass supplies a used border-box block size; the
-        // cell's content box is that minus the offsets Buckram already knows.
         TableCellLayoutPass::ResolvePercentages { cell_block_size } => {
             Dimension::length(cell_content_block_size(cell_block_size, offsets))
         },
@@ -950,11 +864,6 @@ fn format_table_cell<Context, Source>(
             )
         },
     );
-    // A cell's baseline is its first line box's or table row's (CSS 2.1
-    // 17.5.3), which Buckram reads from the content box's block-start. A cell
-    // with neither reports none and takes no part in its row's baseline, as
-    // in Chromium; K4d5 synthesizes a row with no part from its cells'
-    // content edges.
     let lines = feed_line_baselines(tree, node, true, line_baselines);
     let border_box = tree.unrounded_layout(node).height;
     let content = cell_content_block_size(border_box, offsets);
@@ -970,24 +879,13 @@ fn format_table_cell<Context, Source>(
     (style.size, style.min_size, style.max_size, style.box_sizing) = saved;
     TableCellLayoutOutput {
         content_block_size: content,
-        // CSS 2.1 section 10.7 leaves min-height and max-height undefined on
-        // a table cell, and the K4d4c matrix measured both engines ignoring
-        // them outright, so a cell carries no border-box floor of its own.
         border_box_min_block_size: 0.0,
-        // Live descendants stay in the backend tree, which fragment
-        // collection already walks. K4d6a's drafts exist for adapters with no
-        // such tree, and a zero rectangle unions into the cell's own without
-        // changing it.
         baselines,
         overflow: LogicalRect::default(),
         fragments: FragmentDraftTree::default(),
     }
 }
 
-/// Feed retained IFC line baselines into Buckram before fragment collection.
-/// Parent block, flex, and grid contexts consume these declared outputs
-/// through `AlgorithmTree::propagate_declared_baselines`; no post-layout
-/// traversal of backend children is involved.
 fn populate_inline_baselines(tree: &mut AlgorithmTree<InlineMeasure, Vec<BoxId>>) {
     let direct = tree
         .node_ids()
@@ -1008,9 +906,6 @@ fn populate_inline_baselines(tree: &mut AlgorithmTree<InlineMeasure, Vec<BoxId>>
     tree.propagate_declared_baselines();
 }
 
-/// Ask the formatter for the admitted intrinsic pair of each positioned
-/// root. The map is keyed by Buckram box identity, never a backend node or a
-/// completed normal-flow rectangle.
 fn positioned_intrinsic_sizes<Context, Source>(
     tree: &mut AlgorithmTree<Context, Source>,
     candidates: &[(BoxId, AlgorithmNodeId)],
@@ -1046,9 +941,6 @@ struct ContainerBases {
     block: Option<f32>,
 }
 
-/// Resolve deferred container-relative units from the nearest eligible
-/// ancestor content boxes. A fallback pass supplies small-viewport values so
-/// Taffy can establish those boxes without consuming unresolved units.
 pub fn resolve_container_relative_styles<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -1061,9 +953,6 @@ where
     resolve_container_relative_styles_with_images(dom, styles, viewport, &HashMap::new())
 }
 
-/// Iterate size-query cascade and container-unit resolution until the style
-/// plane stabilizes. The pass is bounded so cyclic queries cannot hang a
-/// frame; the final bounded state is laid out normally.
 pub fn resolve_container_query_styles<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -1085,8 +974,6 @@ where
     )
 }
 
-/// Resolve container-query styles while retaining the caller-owned image
-/// ledger for intrinsic-size resolution.
 pub fn resolve_container_query_styles_with_images<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -1218,10 +1105,6 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    // The descent reports whether it moved anything, so the common document —
-    // one with no container-relative length anywhere — costs a single clone
-    // instead of a clone, a whole-plane structural comparison, and a second
-    // clone (T2).
     let mut fallback = styles.clone();
     if let Some(text) = text.as_deref_mut() {
         fallback.resolve_ch_lengths(text, viewport);
@@ -1258,8 +1141,6 @@ where
     Ok(resolved)
 }
 
-/// Resolve a subtree's container-fallback lengths, reporting whether any
-/// element's computed values actually moved.
 fn resolve_relative_subtree<D>(
     dom: &D,
     id: D::NodeId,
@@ -1342,18 +1223,10 @@ fn resolve_container_subtree<D>(
     }
 }
 
-/// Return a fragment's physical content-box size after its computed padding
-/// and borders are removed.
 pub fn content_box_size(style: &ComputedValues, fragment: &TreeFragment) -> (f32, f32) {
     content_size_with_edges(fragment, fragment_edges(style, fragment))
 }
 
-/// A fragment's physical content box: its border-box rectangle inset by the
-/// computed borders and padding.
-///
-/// The size half is [`content_box_size`]; this adds the origin, which the
-/// iframe composite needs because a child browsing context is laid out and
-/// painted in the *content* box, not the border box the fragment records.
 pub fn content_box_rect(style: &ComputedValues, fragment: &TreeFragment) -> (f32, f32, f32, f32) {
     let edges = fragment_edges(style, fragment);
     let (width, height) = content_size_with_edges(fragment, edges);
@@ -1365,7 +1238,6 @@ pub fn content_box_rect(style: &ComputedValues, fragment: &TreeFragment) -> (f32
     )
 }
 
-/// A fragment's resolved border and padding widths, `[top, right, bottom, left]`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FragmentEdges {
     pub border: [f32; 4],
@@ -1381,8 +1253,6 @@ fn content_size_with_edges(fragment: &TreeFragment, edges: FragmentEdges) -> (f3
     )
 }
 
-/// Resolve a fragment's border and padding widths with the same em and
-/// percentage-basis approximations as [`content_box_size`].
 pub fn fragment_edges(style: &ComputedValues, fragment: &TreeFragment) -> FragmentEdges {
     let em = match style.font_size {
         FontSize::Value(CssLengthPercentage::Length(Length {
@@ -1455,10 +1325,6 @@ where
     Id: Copy + Eq + Hash,
 {
     let css_box = &boxes[box_id];
-    // K4e4 deleted K4a's wrapper/grid exclusion here: an inline-table's
-    // wrapper is inline-level and rides the atomic-inline lane. The grid
-    // never reaches this test, because a wrapper's children are built
-    // directly rather than through flow-children grouping.
     css_box.display.outside == Some(DisplayOutside::Inline)
         && css_box.float == FloatSide::None
         && matches!(
@@ -1467,12 +1333,6 @@ where
         )
 }
 
-/// Return each outermost absolute or fixed descendant of an inline run.
-///
-/// The run itself remains with the inline formatter, which supplies the line
-/// fragment used as the positioned root's static-position source. The root
-/// must be built separately, because out-of-flow contents neither occupy that
-/// line nor inherit its measured width.
 fn positioned_roots_in_inline_group<Id>(boxes: &GeneratedBoxTree<Id>, roots: &[BoxId]) -> Vec<BoxId>
 where
     Id: Copy + Eq + Hash,
@@ -1515,8 +1375,6 @@ where
     BlockStyle::anonymous(flow, containing_flow)
 }
 
-/// Styles for a generated principal box; its text child shares the origin
-/// but is formatted as inline content.
 fn positioned_pseudo_style<'a, Id: Copy + Eq + Hash>(
     css_box: &buckram::CssBox<Id>,
     styles: &'a StylePlane<Id>,
@@ -1532,9 +1390,6 @@ fn positioned_pseudo_style<'a, Id: Copy + Eq + Hash>(
     None
 }
 
-/// Generated boxes without specified style use anonymous sizing. A
-/// positioned pseudo instead contributes its own CSS sizes and insets on
-/// both the block and the inline formatting routes.
 fn generated_box_styles<Id: Copy + Eq + Hash>(
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
@@ -1824,8 +1679,6 @@ fn supports_nested_float_state<Id>(
     block_style: BlockStyle,
     kind: AlgorithmKind,
 ) -> bool {
-    // A relative block remains in normal flow. Livery translates its retained
-    // fragment subtree only after Buckram has resolved the shared float state.
     kind == AlgorithmKind::Block
         && css_box.display.outside == Some(DisplayOutside::Block)
         && css_box.display.internal_table.is_none()
@@ -1836,8 +1689,6 @@ fn supports_nested_float_state<Id>(
         )
         && block_style.float == FloatSide::None
         && !block_style.replaced
-        // Buckram mirrors exclusions across horizontal direction changes.
-        // Vertical writing modes still need a full axis transform.
         && (block_style.flow == block_style.containing_flow
             || block_style.flow.is_horizontal() && block_style.containing_flow.is_horizontal())
 }
@@ -1884,9 +1735,6 @@ fn supports_intrinsic_shrink_to_fit<Id, Context, Source>(
         && block_style.float != FloatSide::None;
     let atomic_inline_root = css_box.display.outside == Some(DisplayOutside::Inline)
         && block_style.float == FloatSide::None;
-    // A flex item is blockified before its contents are formatted. It must
-    // not enter the atomic inline shrink-to-fit lane merely because its
-    // authored outside display was inline (for example, a canvas flex item).
     let direct_flex_item = css_box
         .parent()
         .is_some_and(|parent| boxes[parent].display.inside == Some(DisplayInside::Flex));
@@ -1923,7 +1771,6 @@ fn algorithm_kind<Id>(css_box: &CssBox<Id>, leaf: bool) -> AlgorithmKind {
     }
 }
 
-/// The grid box a table wrapper splits its computed values with.
 fn wrapped_table_grid<Id>(boxes: &GeneratedBoxTree<Id>, wrapper: BoxId) -> Option<BoxId>
 where
     Id: Copy + Eq + Hash,
@@ -1935,8 +1782,6 @@ where
         .find(|child| boxes[*child].display.internal_table == Some(InternalTableRole::Grid))
 }
 
-/// Anonymous tables inherit inheritable values from their parent and take
-/// initial values for everything else.
 fn anonymous_table_style(
     inherited: Option<&ComputedValues>,
     initial: impl FnOnce() -> ComputedValues,
@@ -1946,16 +1791,6 @@ fn anonymous_table_style(
     style
 }
 
-/// The wrapper's width under CSS Tables 3 section 2.2.1: "the width of the
-/// table wrapper box is the border-edge width of the table grid box inside
-/// it."
-///
-/// A definite table width makes that computable before layout, which is what
-/// stops a wrapper from stretching when it is a flex or grid item - it is
-/// never `auto` in the sense stretching means, because the grid decides it.
-/// K4e2 resolves the `auto` case from Buckram's own table sizing instead of
-/// guessing at it, but that runs after the tree is built, and a flex item's
-/// style has to be right before it.
 fn wrapper_width_from_grid(grid: &Style) -> Option<Dimension> {
     let width = grid.size.width.into_option()?;
     if grid.box_sizing == BoxSizing::BorderBox {
@@ -1973,13 +1808,6 @@ fn wrapper_width_from_grid(grid: &Style) -> Option<Dimension> {
     Some(Dimension::length(width + outside))
 }
 
-/// The wrapper's children in the order they are laid out.
-///
-/// CSS 2.1 section 17.4.1 puts a caption above or below the table grid inside
-/// the wrapper's margins, according to `caption-side`. Buckram's box tree
-/// keeps every caption before the grid, which is the order the source implies;
-/// this is the order the page shows. Within a side, source order is kept, so
-/// two top captions stack in the order they were written.
 fn wrapper_children_in_caption_order<Id>(
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
@@ -2004,11 +1832,6 @@ where
         .collect()
 }
 
-/// Taffy's block algorithm stacks physical top to bottom. A table wrapper is
-/// responsible for caption order, so a vertical writing mode must select the
-/// matching physical main axis before the generic backend sees its children.
-/// The grid remains a distinct child and still owns table tracks; this is not
-/// a table-row projection or a fragmentation rule.
 fn wrapper_uses_logical_block_axis(style: &mut Style, flow: FlowAxes) -> bool {
     style.flex_direction = match flow.block_start() {
         PhysicalSide::Top => return false,
@@ -2020,15 +1843,8 @@ fn wrapper_uses_logical_block_axis(style: &mut Style, flow: FlowAxes) -> bool {
     true
 }
 
-/// The horizontal margins a caption carries into its contribution.
-///
-/// C5 of the K4e1 interop matrix pins that both engines include them: a
-/// 176-wide caption with `margin-left: 30px` puts a floor of 206 under the
-/// table, not 176.
 fn caption_horizontal_margins(computed: &ComputedValues, em: f32, basis: Option<f32>) -> f32 {
     let resolve = |margin: Margin| match margin {
-        // An auto margin on a caption resolves against a width the table does
-        // not have yet, and neither engine lets it widen the table.
         Margin::Auto => 0.0,
         Margin::Value(value) => {
             absolute_length_percentage(value, em, LIVE_ROOT_FONT_SIZE, basis.unwrap_or(0.0))
@@ -2037,13 +1853,6 @@ fn caption_horizontal_margins(computed: &ComputedValues, em: f32, basis: Option<
     resolve(computed.margin_left) + resolve(computed.margin_right)
 }
 
-/// Whether a wrapper needs the `float: left` shrink-to-fit compatibility route.
-///
-/// Only a block-level in-flow wrapper does. The wrapper of an inline-table is
-/// an atomic inline, an absolutely positioned wrapper is shrink-to-fit under
-/// CSS 2.1 section 10.3.7, and a flex or grid item is sized by its container -
-/// all three already shrink-wrap, and floating them instead would take them
-/// out of the formatting context they belong to.
 fn wrapper_needs_float_fallback<Id>(
     boxes: &GeneratedBoxTree<Id>,
     wrapper: BoxId,
@@ -2089,8 +1898,6 @@ where
 
 use retained_geometry::fragment_for_box;
 
-/// The structural fragments Buckram emitted for each live table, keyed by the
-/// grid box that owns them.
 type TableFragmentPlane = HashMap<BoxId, TableFragments>;
 
 fn collect_fragments<Id>(
@@ -2559,9 +2366,6 @@ fn last_fragment_in_column(
     }
 }
 
-/// Normalize HTML table attributes at the Livery boundary, then ask Buckram
-/// to derive one topology from the generated CSS boxes. CSS-display tables
-/// receive the same model with the default one-by-one spans.
 fn build_table_grid<D>(boxes: &GeneratedBoxTree<D::NodeId>, dom: &D, grid: BoxId) -> TableGrid
 where
     D: LayoutDom,
@@ -2654,14 +2458,6 @@ where
     }
 }
 
-/// Whether every character is CSS collapsible white space.
-///
-/// CSS collapsible white space is exactly space, tab, line feed, carriage
-/// return, and form feed (css-text-3 section 3). It is deliberately *not*
-/// Rust's `char::is_whitespace`, which also matches U+00A0 no-break space
-/// and the other Unicode spaces. Those generate content: `&nbsp;` is the
-/// standard way a test forces a line box to exist, so trimming it away
-/// silently deletes the line.
 fn is_collapsible_whitespace(text: &str) -> bool {
     text.chars()
         .all(|ch| matches!(ch, ' ' | '\t' | '\n' | '\r' | '\u{c}'))
@@ -2674,14 +2470,8 @@ where
 {
     styles.get(id).is_some_and(|style| {
         matches!(style.display, CssDisplay::InlineBlock | CssDisplay::InlineGrid)
-            // K4e4: an inline-table is an atomic inline like an inline-block;
-            // its wrapper occupies line space as a unit.
             || style.display == CssDisplay::InlineTable
             || (style.display == CssDisplay::Inline && is_replaced_element(dom, id))
-            // CSS 2.1 17.2.1: a replaced element given an internal table
-            // display is demoted to inline by box generation, so it is an
-            // atomic inline here too. Reading the computed value alone would
-            // leave it laid out as an inline container and stretched.
             || (is_replaced_element(dom, id)
                 && crate::box_tree::is_internal_table_display(style.display))
     })
@@ -2724,12 +2514,6 @@ where
         })
 }
 
-/// An `<iframe>` is a replaced element with a *default object size* and no
-/// natural size or ratio at all (CSS Images 3 section 5.1, HTML rendering
-/// section 14.4). That distinction is the whole reason it cannot go through
-/// the natural-size path: with a ratio, `width: 600px; height: auto` would be
-/// 600x300; with only a default object size it is 600x150, because the two
-/// axes never speak to each other.
 fn has_default_object_size_only<D>(dom: &D, id: D::NodeId) -> bool
 where
     D: LayoutDom,
@@ -2741,65 +2525,8 @@ where
             .is_some_and(|name| name.local.as_str().eq_ignore_ascii_case("iframe"))
 }
 
-/// The CSS default object size, used when a replaced element has no natural
-/// size and the used value would otherwise be indefinite.
 const DEFAULT_OBJECT_SIZE: (f32, f32) = (300.0, 150.0);
 
-/// The HTML rendering section's form-control intrinsic sizes: a natural
-/// width/height fed straight to Taffy, parallel to
-/// `apply_replaced_intrinsic_style` but without that function's aspect-ratio
-/// machinery (CSS 2.1 10.3.4/10.4's ratio-preserving transfer between axes),
-/// which no form control has a use for -- this is a sibling function rather
-/// than a branch inside that one so the image/canvas ratio path is untouched.
-///
-/// This mutates only `style`, the Taffy input. `computed.width`/`height`
-/// stay whatever the cascade produced (`auto`, absent an author value): a
-/// `size`/`cols`/`rows` attribute is a used-value-only quirk the HTML
-/// rendering section is explicit is not expressible in CSS, so it must never
-/// reach `getComputedStyle`. It especially must not reach it through a
-/// `display: none` control, where CSSOM's resolved-value algorithm has no
-/// used value to report and falls back to the *computed* value -- which
-/// still has to be `auto` there, per
-/// `html/rendering/widgets/input-text-size.html`'s
-/// "Size attribute value is not a presentational hint" and
-/// `.../textarea-cols-rows.html`'s equivalent. A presentational-hint version
-/// of this function, tried first, could not satisfy that: a hint is cascade
-/// input, so it is exactly a `computed.width` value, present or not. Author
-/// `width`/`height`/`min-width`/`min-height` still win, by construction: this
-/// only writes a Taffy field when the corresponding `computed` field is
-/// still `auto`.
-///
-/// A character (`size`, `cols`) is approximated as `0.5em`. The atomic
-/// inline path (`build_inline.rs`, where every one of these controls is laid
-/// out by default under the UA `display: inline-block` rule) has no shaped
-/// text system to measure a real glyph advance from, unlike the block path's
-/// `TextSystem::ch_advance`; `0.5em` is the same fallback CSS's own `ch` unit
-/// specifies when a font's `0` glyph is unavailable, so both paths give the
-/// same, spec-sanctioned approximation rather than two different ones. A
-/// row's height is the resolved `line-height` (`line_height_px`), so an
-/// authored `line-height` changes it like any other line box.
-///
-/// Two controls get a floor (`min_size`) rather than a forced size
-/// (`size`): `button` and the button-like input types render their actual
-/// children as ordinary content when they have any (`<button>text</button>`
-/// shrink-to-fits over `text`, per `apply_replaced_intrinsic_style`'s own
-/// shrink-to-fit path for an inline-block with content), and `select`
-/// generates real boxes for its `<option>` children
-/// (`form_control_hit.rs`'s regression table hits the `OPTION` inside a
-/// `<select>`, not the `<select>` itself). Forcing `size` there would
-/// override that real content sizing instead of only flooring it. A
-/// text-entry `input` and a `textarea` never render `value` as content at
-/// all, so their natural size is the whole box, not a floor under one.
-///
-/// The floor reaches `min_size` only for a control with no content of its
-/// own (no element child, no text beyond white space). A control with content
-/// keeps `min-width`/`min-height: auto`, so a flex or grid container gives it
-/// the content-based automatic minimum (css-flexbox-1 4.5); as a definite
-/// floor it displaced that minimum, and a padded button in a shrinking flex
-/// column fell below its own label. The floor and the forced size are
-/// content-box lengths, and Taffy reads `min_size` and `size` in the style's
-/// box-sizing, so under `border-box` the control's padding and border are
-/// added.
 fn apply_form_control_intrinsic_style<D>(
     style: &mut Style,
     dom: &D,
@@ -2830,8 +2557,6 @@ where
     let line_height = line_height_px(&computed.line_height, font_size);
     let local = name.local.as_str().to_ascii_lowercase();
 
-    // (natural width, natural height, whether the pair is a floor rather
-    // than the box's whole natural size).
     let sizing: Option<(f32, f32, bool)> = match local.as_str() {
         "input" => {
             let type_value = attribute("type").map(|value| value.to_ascii_lowercase());
@@ -2881,9 +2606,6 @@ where
     } else {
         (0.0, 0.0)
     };
-    // A control with children stays off the caller's leaf path, so a floor
-    // reaches Taffy only here, and only while the control has no content of
-    // its own; one with content keeps `auto` for the automatic minimum.
     if is_floor {
         if !has_own_content(dom, id) {
             if matches!(computed.min_width, CssSize::Auto) {
@@ -2894,19 +2616,6 @@ where
             }
         }
     } else {
-        // A definite Taffy dimension on one axis, alongside an author
-        // intrinsic-sizing keyword (`max-content`/`min-content`/
-        // `fit-content()`) left standing on the other, perturbs this
-        // engine's own intrinsic measurement of that keyword axis by a few
-        // pixels -- found by bisection on
-        // `css/css-sizing/max-content-input-001.html` (a `<textarea rows=3
-        // cols=12 style="width: max-content">`; disabling only the height
-        // write below made it pass again, byte-identical to its base-commit
-        // capture). This is evidently an existing sensitivity in Buckram's
-        // own shrink-to-fit measurement to a fixed cross-axis dimension, not
-        // specific to form controls, so the guard is narrow: skip writing a
-        // natural dimension only on the specific axis pairing that showed
-        // the sensitivity, rather than reaching into that measurement path.
         let width_is_intrinsic_keyword = matches!(
             computed.width,
             CssSize::MaxContent | CssSize::MinContent | CssSize::FitContent(_)
@@ -2922,18 +2631,9 @@ where
             style.size.height = Dimension::length(height.max(0.0) + edge_y);
         }
     }
-    // Returned unconditionally, like `has_default_object_size_only`'s own
-    // natural-size return above: this is the natural size for the caller's
-    // leaf/replaced-measurement path, gated by `children.is_empty()` there.
-    // With real children the gate discards it and only the `min_size` above
-    // (already set) reaches Taffy.
     Some((width, height))
 }
 
-/// Whether the nearest non-anonymous ancestor establishes a flex or grid
-/// formatting context, in which `auto` sizing may stretch. Anonymous boxes
-/// are skipped: an inline-level image in a grid container sits inside an
-/// anonymous grid item, and it is the container's context that governs.
 fn stretched_by_ancestor_context<Id>(boxes: &GeneratedBoxTree<Id>, box_id: BoxId) -> bool
 where
     Id: Copy + Eq + Hash,
@@ -2953,16 +2653,6 @@ where
     false
 }
 
-// CSS 2.1 10.4: the used size of a replaced element with an intrinsic size
-// and ratio whose width and height are both `auto`, once min/max constraints
-// apply. Inputs and outputs are CONTENT-BOX lengths; the caller converts a
-// border-box constraint by subtracting the box's edges first and adds them
-// back to the result.
-//
-// The table is the spec's, row for row. Verified against all sixty images of
-// css-sizing/box-sizing-replaced-001..003 (border-box with padding,
-// border-box with padding and border, content-box), every one resolving to
-// the 75x75 content its reference expects, before this was ported.
 pub(in crate::layout) fn replaced_min_max(
     natural: (f32, f32),
     min_width: Option<f32>,
@@ -2973,7 +2663,6 @@ pub(in crate::layout) fn replaced_min_max(
     let (w, h) = natural;
     let min_w = min_width.unwrap_or(0.0);
     let min_h = min_height.unwrap_or(0.0);
-    // A max below its min is treated as that min.
     let max_w = max_width.unwrap_or(f32::INFINITY).max(min_w);
     let max_h = max_height.unwrap_or(f32::INFINITY).max(min_h);
     if w <= 0.0 || h <= 0.0 {
@@ -3019,12 +2708,6 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    // A frame has only a default object size, so it leaves this function
-    // before every rule below: none of them applies without a natural size,
-    // and `style.aspect_ratio` must stay unset so the two axes stay
-    // independent. An `auto` axis takes the default; a specified one already
-    // reached `taffy_style` (including through the `width`/`height` content
-    // attributes, which are presentational hints).
     if has_default_object_size_only(dom, id) {
         let (default_width, default_height) = DEFAULT_OBJECT_SIZE;
         if matches!(computed.width, CssSize::Auto) {
@@ -3046,8 +2729,6 @@ where
     )
 }
 
-/// The sizing rules shared by every replaced box once its natural size is
-/// known: an `<img>`, a canvas, or a generated `content: url()` image.
 fn apply_natural_replaced_size(
     style: &mut Style,
     intrinsic: Option<(f32, f32)>,
@@ -3060,51 +2741,15 @@ fn apply_natural_replaced_size(
         .filter(|(width, height)| *width > 0.0 && *height > 0.0)
         .map(|(width, height)| width / height);
 
-    // Attribute-derived dimensions already reached `computed` through the
-    // presentational-hint origin. Layout owns only natural-size resolution.
     let width = definite_size(computed.width, font_size);
     let height = definite_size(computed.height, font_size);
     if computed.aspect_ratio.uses_natural_ratio()
         && natural_ratio.is_some()
         && !(width.is_some() && height.is_some())
     {
-        // Taffy's aspect-ratio input participates in sizing even when both
-        // axes are definite. CSS's natural ratio does not, so only expose it
-        // while at least one axis still needs intrinsic resolution.
         style.aspect_ratio = natural_ratio;
     }
 
-    // CSS 2.1 10.3.4: a block-level replaced element in normal flow resolves
-    // `width: auto` to its intrinsic width instead of stretching to its
-    // containing block, so the natural size has to reach Taffy as a definite
-    // length. Without it a `display: block` canvas fills the
-    // container and the natural ratio then stretches its height to match,
-    // which is how a 100x100 canvas laid out at 200x200 inside a 200px parent.
-    //
-    // The rule is narrow on purpose; each exclusion below is a reftest that
-    // failed when it was wider.
-    //
-    // - It is 10.3.4, block-level only. An inline replaced element already
-    //   contributes its natural box through the inline atomic-root path
-    //   (10.3.2), and both halves of a reftest render through this engine,
-    //   so touching inline sizing moved the *references*.
-    // - A flex or grid item is the other way round: `auto` there means the
-    //   item may stretch or grow, and Taffy already feeds the measured
-    //   intrinsic size in as the content size.
-    // - An author `aspect-ratio` owns the transfer between the axes.
-    // - `min-content`, `max-content` and `fit-content` are keywords, not
-    //   `auto`; their replaced contribution is the ratio-transferred size.
-    // - Any non-auto height with a natural ratio transfers to the width
-    //   (10.3.2), so the intrinsic width only stands when nothing else can
-    //   decide it. This is `!height_auto`, not "definite": a percentage
-    //   height is indefinite to `definite_size` but Taffy still resolves it
-    //   against a definite container, and the width must follow that.
-    // - Under `box-sizing: border-box` a replaced element with min/max
-    //   constraints needs CSS 2.1 10.4's ratio-preserving clamp run in
-    //   border-box space. Taffy's leaf measure already does that; a forced
-    //   `size` bypasses it (box-sizing-replaced-001..003), so border-box
-    //   stays on the measure path. A block-level border-box replaced element
-    //   therefore still stretches; that gap is narrower and is left named.
     let width_auto = matches!(computed.width, CssSize::Auto);
     let height_auto = matches!(computed.height, CssSize::Auto);
     let author_ratio = !computed.aspect_ratio.uses_natural_ratio();
@@ -3120,15 +2765,6 @@ fn apply_natural_replaced_size(
         }
     }
 
-    // Under `box-sizing: border-box` the box takes the full CSS 2.1 10.4 route
-    // here, with both axes resolved and handed to Taffy as definite border-box
-    // lengths. Taffy's leaf path is not 10.4: it clamps, then transfers height
-    // from width, and forcing only the width bypassed even that -- which is how
-    // box-sizing-replaced-001..003 failed twice. Resolving the whole table in
-    // content space and adding the edges back keeps every min/max interaction
-    // ratio-preserving. The natural ratio is cleared so leaf.rs cannot re-derive
-    // a height over a resolved one. Percentage min/max stay with Taffy, as
-    // `definite_size` leaves them indefinite; the three reftests use px only.
     if let Some(natural) = intrinsic.filter(|(w, h)| {
         block_level_flow
             && !author_ratio
@@ -3154,24 +2790,12 @@ fn apply_natural_replaced_size(
     intrinsic
 }
 
-/// How a form control aligns in a line where it differs from an
-/// inline-block, which aligns on its last line box.
 pub(in crate::layout) enum ControlBaseline {
-    /// A single-line input, an input button, or a dropdown `select`: one line
-    /// box of its own text, centred in the content box as both engines draw
-    /// it. The value is the baseline from the border-box block-start.
     Line(f32),
-    /// A textarea or listbox `select`, scroll containers in both engines, and
-    /// the controls with no text of their own: the bottom margin edge.
     BottomEdge,
-    /// A `button`: its content's last line box, as an inline-block's, but
-    /// even when it scrolls (Chromium; WPT's
-    /// `button-layout/scrollable-button-centering.html`).
     Content,
 }
 
-/// `id`'s alignment as a form control, or None when it is not one. `line` is
-/// the `(above, height)` of one line box of the control's own text.
 fn form_control_baseline<D>(
     dom: &D,
     id: D::NodeId,
@@ -3224,8 +2848,6 @@ where
     ))
 }
 
-/// A box's horizontal and vertical padding plus border, in px, with
-/// percentage padding resolved against `containing_width`.
 fn box_edges(computed: &ComputedValues, font_size: f32, containing_width: f32) -> (f32, f32) {
     let px = |value: CssLengthPercentage| {
         absolute_length_percentage(value, font_size, 16.0, containing_width)
@@ -3257,9 +2879,6 @@ fn box_edges(computed: &ComputedValues, font_size: f32, containing_width: f32) -
     (edge_x, edge_y)
 }
 
-/// Whether a control has content of its own to size by: an element child, or
-/// text beyond CSS white space. An element hidden with `display: none` still
-/// counts, so such a control gives up the floor for its empty content.
 fn has_own_content<D>(dom: &D, id: D::NodeId) -> bool
 where
     D: LayoutDom,
@@ -3274,9 +2893,6 @@ where
     })
 }
 
-/// Pass natural replaced dimensions across the browser-facing K5d edge.
-/// Attribute-derived dimensions already live in the computed style through
-/// presentational hints, so this path does not reread DOM width or height.
 fn positioned_replaced_input<D>(
     dom: &D,
     id: D::NodeId,

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Live logical WebGL allocations. The renderer also uses the device; driver
-//! heaps, internal staging and unrelated consumers are not WebGL stores.
-
 use super::WebGlError;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -20,14 +14,9 @@ struct Bytes {
     live: u64,
 }
 
-/// One render host's WebGL allocation domain. Pass clones to its contexts.
-/// Native device IDs are instance-local, so equality is not a safe key for
-/// a global registry. Retired stores retain only their own host's budget.
 #[derive(Clone, Debug)]
 pub struct WebGlDevice {
     host: Arc<DeviceBudget>,
-    // Updated under the host bytes lock. A context may reclaim only its
-    // own stores, excluding images still staged in any renderer.
     reclaimable: Arc<AtomicU64>,
 }
 
@@ -40,9 +29,6 @@ impl std::ops::Deref for WebGlDevice {
 
 impl From<wgpu::Device> for WebGlDevice {
     fn from(device: wgpu::Device) -> Self {
-        // Default to room for color, depth/stencil, presentation and other
-        // stores even at the enabled 2D limit. max_buffer_size still applies
-        // to each individual buffer in allocation.rs.
         let side = u64::from(device.limits().max_texture_dimension_2d);
         let bytes = Bytes {
             limit: (side * side).saturating_mul(16).max(2 << 30),
@@ -73,7 +59,6 @@ impl WebGlDevice {
             && keeping_others.saturating_add(required) <= bytes.limit
     }
 
-    /// Existing stores survive a reduction. Further growth requires headroom.
     pub fn set_limit(&self, limit: u64) {
         self.host.bytes.lock().unwrap().limit = limit;
     }
@@ -152,8 +137,6 @@ pub(crate) type Buffer = Store<wgpu::Buffer>;
 pub(crate) type Texture = Store<wgpu::Texture>;
 pub(crate) type View = Store<wgpu::TextureView>;
 
-/// Keep a staged view charged even when its canvas is resized or evicted.
-/// Multiple placements share the same lease, not separate charges.
 pub struct StagedCanvasView(View);
 
 impl StagedCanvasView {

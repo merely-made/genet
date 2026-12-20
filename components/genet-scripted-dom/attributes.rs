@@ -1,10 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Attribute nodes retain their arena identity when detached. While attached,
-//! the element's ordered attribute list holds the value read by layout and script.
-
 use layout_dom_api::{DomMutation, LayoutDom};
 use markup5ever::{LocalName, Namespace, QualName};
 
@@ -105,8 +98,6 @@ impl ScriptedDom {
         }
     }
 
-    /// Install a detached Attr, returning the old Attr if this replaces one.
-    /// The caller handles cross-arena and in-use checks before entering here.
     pub fn set_attribute_node(&mut self, element: NodeId, attribute: NodeId) -> Option<NodeId> {
         let node = self.node(attribute);
         if self.kind(element) != NodeKind::Element || node.kind != NodeKind::Attribute {

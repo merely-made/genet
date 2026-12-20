@@ -1,19 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! URL Fragment Text Directive parsing for retained-document navigation.
-//!
-//! This is deliberately a host navigation primitive, not an extractor feature.
-//! It keeps the `:~:` directive separate from the script-visible URL while the
-//! retained document later resolves a parsed directive against shaped text.
-
-/// One successfully parsed `text=` URL Fragment Text Directive.
-///
-/// The terms have already been percent-decoded as UTF-8. `start` is required;
-/// the context terms and range end are optional.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TextDirective {
     pub prefix: Option<String>,
@@ -22,23 +6,15 @@ pub struct TextDirective {
     pub suffix: Option<String>,
 }
 
-/// The navigation-time split between an ordinary element fragment and an
-/// opaque-to-script fragment directive.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NavigationFragment {
-    /// URL passed to document/script state after the `:~:` suffix is removed.
     pub script_visible_url: String,
-    /// Resource address without any `#` fragment, suitable for fetching.
     pub resource_url: String,
-    /// The ordinary element fragment, if one preceded `:~:`.
     pub element_fragment: Option<String>,
-    /// Valid text directives in source order. Unknown and malformed directives
-    /// are intentionally ignored.
     pub text_directives: Vec<TextDirective>,
 }
 
 impl NavigationFragment {
-    /// Carry the requested fragment through a response URL without one.
     pub fn response_address(request_url: &str, response_url: &str) -> String {
         if !response_url.contains('#')
             && let Some((_, fragment)) = request_url.split_once('#')
@@ -48,9 +24,6 @@ impl NavigationFragment {
         response_url.to_owned()
     }
 
-    /// Separate an initial navigation URL into fetch, script, and retained
-    /// directive state. The first `:~:` in the fragment is the delimiter, as
-    /// required by the WICG extraction algorithm.
     pub fn parse(url: &str) -> Self {
         let Some((resource_url, raw_fragment)) = url.split_once('#') else {
             return Self {
@@ -69,9 +42,6 @@ impl NavigationFragment {
             };
         };
         Self {
-            // An empty ordinary fragment remains an explicitly present `#`, the
-            // same URL shape produced by setting a URL fragment to the empty
-            // string in the Text Fragment specification.
             script_visible_url: format!("{resource_url}#{element}"),
             resource_url: resource_url.to_owned(),
             element_fragment: (!element.is_empty()).then(|| element.to_owned()),
@@ -80,7 +50,6 @@ impl NavigationFragment {
     }
 }
 
-/// Parse the `:~:` suffix into valid `text=` directives in source order.
 pub fn parse_fragment_directive(fragment_directive: &str) -> Vec<TextDirective> {
     fragment_directive
         .split('&')
@@ -89,7 +58,6 @@ pub fn parse_fragment_directive(fragment_directive: &str) -> Vec<TextDirective> 
         .collect()
 }
 
-/// Parse the value after `text=` according to the WICG Text Directive grammar.
 pub fn parse_text_directive(value: &str) -> Option<TextDirective> {
     let mut terms = value.split(',').collect::<Vec<_>>();
     if terms.is_empty() || terms.len() > 4 {

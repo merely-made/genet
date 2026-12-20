@@ -1,6 +1,3 @@
-//! Test-only JSONL host for the headed browser interoperability runner.
-//! Uses the real per-document runtime/factory, with no signaling network service.
-
 use genet_rtc::resolve::{DnsConfig, DnsLimits, DnsResolver, MdnsConfig};
 use std::io::{self, BufRead, Read, Write};
 use std::net::{IpAddr, SocketAddr};
@@ -87,7 +84,6 @@ fn run<E: ScriptEngine>(bind: IpAddr, dns_server: Option<SocketAddr>) -> Result<
         let mut input = stdin.lock();
         loop {
             let mut line = Vec::new();
-            // Bound the control channel before allocating a full input line.
             match input.by_ref().take(262_145).read_until(b'\n', &mut line) {
                 Ok(0) | Err(_) => break,
                 Ok(_) if line.len() > 262_144 => break,
@@ -162,7 +158,6 @@ fn run<E: ScriptEngine>(bind: IpAddr, dns_server: Option<SocketAddr>) -> Result<
         };
         let response = match result {
             Ok(value) => json!({"id":command["id"],"ok":true,"value":value}),
-            // Fixed fixture scripts only; never include source/SDP in diagnostics.
             Err(_) => {
                 json!({"id":command["id"],"ok":false,"error":"native script operation failed"})
             },
@@ -175,8 +170,6 @@ fn run<E: ScriptEngine>(bind: IpAddr, dns_server: Option<SocketAddr>) -> Result<
 
 fn main() {
     trace::install();
-    // Match the substantial stack available to the engine's integration-test
-    // threads rather than Windows' small executable-entry stack.
     let result = std::thread::Builder::new()
         .name("rtc-interop-runtime".into())
         .stack_size(8 * 1024 * 1024)

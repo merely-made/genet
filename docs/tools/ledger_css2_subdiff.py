@@ -1,42 +1,10 @@
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
-"""F3b: slice a reftest directory's S-only files into workable buckets.
-
-The reftest ledger reports each directory as one number (CSS2: 449 files
-Stylo renders and Livery does not). That is a cluster, not a work item, and
-its parts fail for unrelated reasons. This groups those files so the cluster
-can be sliced.
-
-Written for F3b cluster 2 (CSS2) and general since: point `LEDGER_DIR` at any
-directory in the ledger. Nested corpora (CSS2) bucket by subdirectory; flat
-ones (css-flexbox, css-grid) bucket by test-name family, which is how WPT
-names variants of one feature.
-
-Reads the same expectation JSON `ledger_reftest_diff.py` does, so it needs no
-new run once `css_CSS2_stylo.json` and `css_CSS2_livery.json` exist:
-
-    LEDGER_OUT=<ledger dir> python docs/tools/ledger_css2_subdiff.py
-    LEDGER_OUT=<ledger dir> LEDGER_DIR=css_css-flexbox python ...
-
-Reports L-only alongside S-only on purpose. A bucket where both are large is
-churn (the engines disagree about the same feature in both directions) and is
-usually one fidelity bug; a bucket where S-only is large and L-only is ~0 is
-a straight capability gap. Those want different work, and the net delta the
-F3b table leads with hides the difference.
-"""
 import json, os, glob, collections
 
 SP = os.environ.get("LEDGER_OUT", "./target/ledger-reftest")
 DIR = os.environ.get("LEDGER_DIR", "css_CSS2")
-# Where the WPT corpus lives, for the weighting column. Optional.
 TESTS_ROOT = os.environ.get("WPT_TESTS_ROOT", "tests/wpt/tests")
 
 def status(v):
-    # reftest expectations store a bare status string; testharness stores a dict
     return v if isinstance(v, str) else v.get("status")
 
 
@@ -50,17 +18,10 @@ def load(p):
         return None
 
 
-# The directory name inside the ledger slug, e.g. css_css-flexbox -> css-flexbox.
 CORPUS = DIR.split("_", 1)[1] if "_" in DIR else DIR
 
 
 def stem_family(name):
-    """`flex-basis-011.html` -> `flex-basis`.
-
-    WPT names variants of one feature by suffixing an index, sometimes with a
-    trailing letter (`fixed-table-layout-003b`). Stripping that suffix groups
-    a feature's variants, which is the unit worth slicing in a flat corpus.
-    """
     stem = name.rsplit(".", 1)[0]
     parts = stem.split("-")
     while len(parts) > 1 and parts[-1].rstrip("abcdefghijklmnopqrstuvwxyz").isdigit():
@@ -69,7 +30,6 @@ def stem_family(name):
 
 
 def bucket(url):
-    """Map a test URL to a bucket: its subdirectory, else its name family."""
     parts = [p for p in url.split("/") if p]
     if CORPUS in parts:
         parts = parts[parts.index(CORPUS) + 1:]
@@ -81,7 +41,6 @@ def bucket(url):
 
 
 def corpus_sizes():
-    """File counts per bucket, for weighting. Empty if the corpus is absent."""
     root = os.path.join(TESTS_ROOT, "css", CORPUS)
     if not os.path.isdir(root):
         return {}
@@ -140,8 +99,6 @@ def main():
     print("-" * len(head))
     print(f"{'TOTAL':<26}{total_s:>8}")
 
-    # The slicing hint. A bucket with S-only high and L-only near zero is a
-    # capability gap; one with both high is bidirectional churn.
     print("\n=== READING ===")
     for b, n in s_only.most_common():
         if n < max(5, total_s // 50):

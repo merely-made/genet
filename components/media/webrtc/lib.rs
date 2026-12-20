@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 extern crate log;
 extern crate servo_media_streams;
 extern crate uuid;
@@ -34,8 +30,6 @@ impl<T: Display> From<T> for WebRtcError {
     }
 }
 
-/// This trait is implemented by backends and should never be used directly by
-/// the client. Use WebRtcController instead
 pub trait WebRtcControllerBackend: Send {
     fn configure(&mut self, stun_server: &str, policy: BundlePolicy) -> WebRtcResult;
     fn set_remote_description(
@@ -93,7 +87,6 @@ pub trait WebRtcBackend {
     ) -> Self::Controller;
 }
 
-/// <https://www.w3.org/TR/webrtc/#rtcsdptype>
 #[derive(Copy, Clone, Hash, Debug, PartialEq, Eq)]
 pub enum SdpType {
     Answer,
@@ -132,26 +125,18 @@ impl FromStr for SdpType {
     }
 }
 
-/// <https://www.w3.org/TR/webrtc/#rtcsessiondescription-class>
-///
-/// <https://developer.mozilla.org/en-US/docs/Web/API/RTCSessionDescription>
 #[derive(Clone, Hash, Debug, PartialEq, Eq)]
 pub struct SessionDescription {
     pub type_: SdpType,
     pub sdp: String,
 }
 
-/// <https://www.w3.org/TR/webrtc/#rtcicecandidate-interface>
-///
-/// <https://developer.mozilla.org/en-US/docs/Web/API/RTCIceCandidate>
 #[derive(Clone, Hash, Debug, PartialEq, Eq)]
 pub struct IceCandidate {
     pub sdp_mline_index: u32,
     pub candidate: String,
-    // XXXManishearth this is missing a bunch
 }
 
-/// <https://developer.mozilla.org/en-US/docs/Web/API/RTCPeerConnection#RTCBundlePolicy_enum>
 #[derive(Clone, Copy, Hash, Debug, PartialEq, Eq)]
 pub enum BundlePolicy {
     Balanced,
@@ -169,7 +154,6 @@ impl BundlePolicy {
     }
 }
 
-/// <https://www.w3.org/TR/webrtc/#rtcsignalingstate-enum>
 #[derive(Clone, Copy, Hash, Debug, PartialEq, Eq)]
 pub enum SignalingState {
     Stable,
@@ -180,7 +164,6 @@ pub enum SignalingState {
     Closed,
 }
 
-/// <https://www.w3.org/TR/webrtc/#rtcicegatheringstate-enum>
 #[derive(Clone, Copy, Hash, Debug, PartialEq, Eq)]
 pub enum GatheringState {
     New,
@@ -188,7 +171,6 @@ pub enum GatheringState {
     Complete,
 }
 
-/// <https://www.w3.org/TR/webrtc/#rtciceconnectionstate-enum>
 #[derive(Clone, Copy, Hash, Debug, PartialEq, Eq)]
 pub enum IceConnectionState {
     New,

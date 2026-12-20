@@ -1,16 +1,3 @@
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
-# Standalone diagnostic: a synthetic OS-level pointer click at the "Field
-# notes" hyperlink's ClientToScreen-space bounding-rect center, to check
-# whether Ortet's pointer pipeline still navigates article.html ->
-# notes.html even though AccessKit advertises no UIA patterns (and so no
-# InvokePattern) for that link. This is evidence for the O2 bridge-action
-# Invoke residual, not a pass/fail gate case.
-
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
@@ -104,10 +91,6 @@ try {
     $driver.Add("SetForegroundWindow returned $fgOk")
     Start-Sleep -Milliseconds 300
 
-    # First click activates the window (Windows commonly swallows the first
-    # click on an inactive window as pure activation rather than delivering
-    # it to the control under the cursor), so an initial neutral click inside
-    # the window establishes foreground/input focus before the real click.
     $winRect = $win.Current.BoundingRectangle
     $neutralX = [int]($winRect.X + 10)
     $neutralY = [int]($winRect.Y + 10)

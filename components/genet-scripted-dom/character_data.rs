@@ -1,10 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-/// A DOMString preserves every UTF-16 code unit. Scalar-only readers borrow
-/// UTF-8 with U+FFFD for each unpaired surrogate. Ordinary text needs one
-/// allocation; only a value with an unpaired surrogate retains both forms.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CharacterData(Repr);
 

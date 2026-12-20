@@ -1,6 +1,3 @@
-# SPDX-License-Identifier: MPL-2.0
-"""Controls for the WebGL runner and comparison ledger."""
-
 import io
 import json
 import os
@@ -67,8 +64,6 @@ class CoverageTests(unittest.TestCase):
                 self.assertEqual(missing[engine], "reference-unscored")
 
 
-# A real child writes the same start/terminal wire records as the ignored test.
-# These synthetic controls do not require a device, browser or a WPT server.
 CHILD = r"""
 import json, os, signal, sys, time
 from pathlib import Path
@@ -80,7 +75,6 @@ with out.open('a') as journal:
         profile, name = line.split('\t')
         print(json.dumps(dict(profile=profile, start=name)), file=journal, flush=True)
         if name == 'stall':
-            # A heartbeat thread can keep writing while JS is stalled.
             with out.with_suffix('.pulse').open('a') as pulse:
                 for i in range(150):
                     print(i, file=pulse, flush=True)
@@ -123,8 +117,6 @@ class WorkerTests(unittest.TestCase):
         spawn = subprocess.Popen
 
         def launch(argv, **kwargs):
-            # A Windows venv launcher spawns another process. Sample and
-            # terminate the actual child, not a waiting launcher.
             exe = getattr(sys, "_base_executable", sys.executable)
             return spawn([exe, '-c', CHILD], **kwargs)
 

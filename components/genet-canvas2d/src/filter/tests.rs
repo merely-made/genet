@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::{
     CanvasBackendPolicy, Context2d,
@@ -126,7 +123,6 @@ fn transfer_functions_round_trip_and_operate_on_straight_channels() {
     let mut px = [32, 64, 64, 128];
     apply(&filter, &mut px, (1, 1));
     assert_eq!(px, [32, 64, 16, 64]);
-    // The command is rejected before a partial chain can become current.
     for bad in [
         &[22., 10., 1., 10., 1.][..],
         &[22., 7., 1., 1e15],
@@ -223,7 +219,6 @@ fn malformed_svg_edges_and_resources_do_not_replace_state() {
     let mut ctx = context();
     let old = Filter::parse("invert()", FontBase::default()).unwrap();
     ctx.states.current.filter = old.clone();
-    // One node, default regions. Only SourceGraphic and SourceAlpha exist.
     for (input, body) in [
         (2., &[12., 0., 0.][..]),
         (0., &[15., 2., 0., 2.]),
@@ -298,8 +293,6 @@ fn clipping_an_image_to_the_scratch_surface_does_not_rescale_it() {
     use super::svg::{Node, Op, Region};
     use netrender::vello_backends::surface::premultiplied_pixmap;
 
-    // The left half of the image is outside the canvas, not the left
-    // half of the visible bitmap. Only blue should reach the destination.
     let pixels = [[255u8, 0, 0, 255].repeat(12), [0, 0, 255, 255].repeat(12)].concat();
     let image = premultiplied_pixmap(pixels, 24, 1).unwrap();
     let filter = Svg {

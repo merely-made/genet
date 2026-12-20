@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use webgl_essl::validate::{ShaderStage, StageLocationLimits};
 use webgl_essl::{
     compile, compile_artifact, compile_artifact_with_location_limits, compile_linked, link_compiled,

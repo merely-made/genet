@@ -1,14 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The computed-value form of a CSS color.
-//!
-//! [`SpecifiedColor`] retains authored syntax. This type is the sole form
-//! stored by color-bearing computed properties: it preserves a contextual
-//! expression until the consumer supplies the foreground and system-color
-//! context needed to turn it into a numeric [`Color`].
-
 use std::{fmt, str::FromStr};
 
 use super::{Color, SpecifiedColor, SystemColor};
@@ -16,11 +5,6 @@ use crate::media::SystemPalette;
 use crate::values::ColorScheme;
 use crate::values::ParseError;
 
-/// A color after the specified-to-computed boundary.
-///
-/// `Expression` deliberately owns the retained syntax instead of keeping a
-/// numeric `Color` beside it. That makes one value authoritative through
-/// declarations, substitution, inheritance, and generated field copies.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComputedColor {
     Absolute(Color),
@@ -29,10 +13,6 @@ pub enum ComputedColor {
     Expression(Box<SpecifiedColor>),
 }
 
-/// The information a color consumer supplies at used-value time.
-///
-/// C1 keeps system lookup out of parsing and value construction. C2 gives the
-/// lookup an explicit element scheme and host-owned palette.
 #[derive(Clone, Copy)]
 pub struct UsedColorContext {
     current_color: Color,
@@ -49,9 +29,6 @@ impl UsedColorContext {
         }
     }
 
-    /// Compatibility context for consumers not yet migrated to the retained
-    /// element style context. It lowers through the host default light palette
-    /// and remains a C3 replacement target, never a parser shortcut.
     pub fn legacy(current_color: Color) -> Self {
         Self::with_palette(current_color, SystemPalette::default(), ColorScheme::Light)
     }
@@ -75,8 +52,6 @@ impl ComputedColor {
         }
     }
 
-    /// Resolve system-color leaves under this element's palette while keeping
-    /// non-foreground `currentcolor` leaves contextual for descendants.
     pub fn resolve_system_colors(&self, context: UsedColorContext) -> Self {
         match self {
             Self::Absolute(_) | Self::CurrentColor => self.clone(),
@@ -97,9 +72,6 @@ impl ComputedColor {
         }
     }
 
-    /// Numeric access for a color that was already absolute at computed-value
-    /// time. Contextual values intentionally return `None`; callers that have
-    /// a foreground and palette must use [`Self::resolve_used`].
     pub fn to_srgb(&self) -> Option<(f32, f32, f32, f32)> {
         match self {
             Self::Absolute(color) => color.to_srgb(),
@@ -114,10 +86,6 @@ impl ComputedColor {
         }
     }
 
-    /// CSS Color interpolation requires used endpoints. C3 supplies that
-    /// context to animation. Until then, only already absolute endpoints can
-    /// interpolate; contextual values retain their expression and switch at
-    /// the midpoint rather than being flattened or painted as black.
     pub fn interpolate(&self, other: &Self, progress: f32) -> Self {
         match (self, other) {
             (Self::Absolute(from), Self::Absolute(to)) => {
@@ -128,10 +96,6 @@ impl ComputedColor {
         }
     }
 
-    /// Interpolate two color endpoints after each has been resolved in the
-    /// used-value context that produced it. This is intentionally separate
-    /// from [`Self::interpolate`]: retaining a contextual expression is right
-    /// for generated values, while animation needs numeric endpoints.
     pub fn interpolate_used(
         &self,
         other: &Self,

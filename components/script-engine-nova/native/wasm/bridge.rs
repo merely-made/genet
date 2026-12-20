@@ -1,21 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Values across the boundary, and the call bridge.
-//!
-//! The bridge calls wasm resumably. A function made from script suspends the
-//! call and ends the store borrow, so the script it runs can call back into
-//! wasm on the same store before the outer call resumes. The bootstrap keeps
-//! buffers over memory that moved up to date (`memory.rs`) whenever control
-//! passes between script and wasm.
-//!
-//! Values cross already converted by the bootstrap. A `funcref` crosses as its
-//! function handle and the bootstrap gives it its script function; an
-//! `externref` crosses as its keeper slot, a number. A function made from
-//! script is reached through the `lookup` function the caller passes, which
-//! finds it in the caller's keeper: the host holds no script value for it.
-
 use std::rc::Rc;
 
 use genet_wasm::wasmi::{F32, F64, Func, Nullable, ResumableCall, TrapCode, Val, ValType};
@@ -107,7 +89,6 @@ pub(super) fn string<'gc>(agent: &mut Agent, s: String, gc: NoGcScope<'gc, '_>) 
     JsString::from_string(agent, s, gc).into()
 }
 
-/// A wasm value as the bootstrap receives it.
 pub(super) fn to_js<'gc>(
     agent: &mut Agent,
     host: &WasmHost,
@@ -131,7 +112,6 @@ pub(super) fn to_js<'gc>(
     }
 }
 
-/// A script value the bootstrap has already converted for `ty`.
 pub(super) fn to_val(
     agent: &mut Agent,
     host: &WasmHost,
@@ -155,7 +135,6 @@ pub(super) fn to_val(
     })
 }
 
-/// Arguments `first..` converted for `types`, or `None` if one does not fit.
 pub(super) fn args_for(
     agent: &mut Agent,
     host: &WasmHost,
@@ -171,8 +150,6 @@ pub(super) fn args_for(
     Some(out)
 }
 
-/// The keeper's `lookup` function: `args[at]` of the native that started the
-/// call. Read afresh each time, since collection moves what is on the stack.
 pub(super) struct Lookup<'a, 'b> {
     pub args: &'a ArgumentsList<'b, 'b>,
     pub at: usize,
@@ -200,8 +177,6 @@ fn call_script(
         .map_err(|e| e.unbind())
 }
 
-/// What a script function returned, as the values its wasm type wants. A
-/// multi-value result arrives staged by the wrapper (`stage`).
 fn script_results(
     agent: &mut Agent,
     host: &WasmHost,
@@ -232,7 +207,6 @@ fn script_results(
     }
 }
 
-/// Run `func` to completion, calling script for every import on the way.
 pub(super) fn drive(
     agent: &mut Agent,
     host: &WasmHost,
@@ -257,15 +231,11 @@ pub(super) fn drive(
                     return Ok(Outcome::Trap(pending.host_error().to_string()));
                 };
                 let types = host.func_type(&pending.host_func()).results().to_vec();
-                // Dropping `pending` on an error unwinds the wasm frames.
                 let value = call_script(agent, host, lookup, call, gc.reborrow())?;
                 let resumed = script_results(agent, host, value, &types, gc.nogc())?;
                 step = pending.resume(&mut *host.store.borrow_mut(), &resumed, &mut results);
             },
             Err(error) => {
-                // A function made from script reached with no wasm frame to
-                // suspend, as when it is called directly or tail-called from
-                // the root frame: its result is the call's.
                 if let Some(call) = error.downcast_ref::<ImportCall>() {
                     let value = call_script(agent, host, lookup, call, gc.reborrow())?;
                     return script_results(agent, host, value, ty.results(), gc.nogc())

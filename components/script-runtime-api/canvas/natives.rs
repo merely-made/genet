@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The natives `canvas2d.js` captures. Each reads every argument before it
-//! borrows the host, and never calls back into script while it holds it.
-
 use super::admissible;
 use crate::dom::XHTML_NS;
 use crate::dom::adoption::{current_host, resolve_owner};
@@ -32,7 +26,6 @@ pub(crate) fn install<E: ScriptEngine>(
     Ok(())
 }
 
-/// Query codes `__canvas2dRun` answers after applying the commands.
 mod query {
     pub const NONE: u32 = 0;
     pub const GET_IMAGE_DATA: u32 = 1;
@@ -47,7 +40,6 @@ mod query {
     pub const TAINT: u32 = 10;
 }
 
-/// The bitmap size a canvas element's attributes ask for.
 pub(crate) fn dimensions(dom: &ScriptedDom, node: NodeId) -> (u32, u32) {
     let dimension = |name, default| {
         dom.attribute(node, &Namespace::default(), &LocalName::from(name))
@@ -67,7 +59,6 @@ pub(super) fn is_canvas(dom: &ScriptedDom, node: NodeId) -> bool {
         .is_some_and(|name| name.ns.as_str() == XHTML_NS && name.local.as_str() == "canvas")
 }
 
-/// A non-negative integer argument clamped to `u32`.
 fn u32_arg<C: CallCx + ?Sized>(cx: &mut C, index: usize) -> Result<u32, C::Error> {
     let value = cx.arg(index);
     let number = cx.value_to_number(&value)?;
@@ -79,8 +70,6 @@ fn number_arg<C: CallCx + ?Sized>(cx: &mut C, index: usize) -> Result<f64, C::Er
     cx.value_to_number(&value)
 }
 
-/// The host holding the context: the canvas element's, or the caller's for
-/// an `OffscreenCanvas` (a null first argument).
 fn context_host<C: CallCx + ?Sized>(cx: &mut C) -> Result<(SharedHost, Option<NodeId>), C::Error> {
     let canvas = cx.arg(0);
     match cx.reflector_data(&canvas) {
@@ -120,7 +109,6 @@ impl<E: ScriptEngine> NativeFn<E> for Create {
                     } else if let Some(id) = host.canvas.by_node(node) {
                         Some(id)
                     } else if host.canvas_contexts.contains(&node.raw()) {
-                        // Another kind of context owns this canvas.
                         None
                     } else {
                         let size = dimensions(&host.dom, node);
@@ -142,7 +130,6 @@ impl<E: ScriptEngine> NativeFn<E> for Create {
     }
 }
 
-/// Arguments a query reads before the host is borrowed.
 enum Query {
     None,
     GetImageData([i64; 4]),
@@ -222,7 +209,6 @@ fn read_query<C: CallCx + ?Sized>(cx: &mut C, code: u32) -> Result<Query, C::Err
     })
 }
 
-/// What a query answers, produced under the host borrow.
 enum Answer {
     Nothing,
     Bool(bool),
@@ -347,8 +333,6 @@ fn answer(
     }
 }
 
-/// `__canvas2dColor(text, scratch)`: the serialized colour, with straight
-/// RGBA written as four f64 into `scratch`, or null.
 pub(crate) struct ParseColor;
 
 impl<E: ScriptEngine> NativeFn<E> for ParseColor {
@@ -368,8 +352,6 @@ impl<E: ScriptEngine> NativeFn<E> for ParseColor {
     }
 }
 
-/// `__canvas2dFilter(text, scratch, fontPx, capacity, width, height)`: validate immediately, writing
-/// the command payload to scratch and returning its length, or null.
 struct ParseFilter;
 
 impl<E: ScriptEngine> NativeFn<E> for ParseFilter {
@@ -386,8 +368,6 @@ impl<E: ScriptEngine> NativeFn<E> for ParseFilter {
         let Some(steps) = Filter::css_steps(&text, font, viewport) else {
             return Ok(cx.make_null());
         };
-        // Each step is length-delimited. A negative length tags a UTF-16
-        // fragment reference for resolution in the calling document.
         let mut payload = Vec::new();
         for step in steps {
             match step {
@@ -412,7 +392,6 @@ impl<E: ScriptEngine> NativeFn<E> for ParseFilter {
     }
 }
 
-/// `__canvas2dFont(text)`: the serialized font, or null when it does not parse.
 pub(crate) struct ParseFont;
 
 impl<E: ScriptEngine> NativeFn<E> for ParseFont {

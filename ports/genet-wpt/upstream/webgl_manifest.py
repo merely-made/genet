@@ -1,6 +1,3 @@
-# SPDX-License-Identifier: MPL-2.0
-"""Enumerate the Khronos import using its inherited version rules."""
-
 from dataclasses import dataclass
 import hashlib
 import json
@@ -9,7 +6,6 @@ import posixpath
 
 IMPORT = Path(__file__).resolve().parents[3] / "tests" / "wpt" / "webgl"
 SUITE_ROOT = IMPORT / "tests"
-# The pinned import includes later WebGL 2.0.1 pages as well as shared 1.x pages.
 VERSIONS = {"1": (1, 0, 4), "2": (2, 0, 1)}
 
 
@@ -45,7 +41,7 @@ def read_pages(root, path="00_test_list.txt", minimum=(1, 0, 0), maximum=None, a
                 case "--max-version":
                     upper = version(next(words))
                 case "--slow":
-                    pass  # Release runs include slow pages.
+                    pass
                 case option if option.startswith("-"):
                     raise ValueError(f"{path}:{number}: unknown option {option}")
                 case _:

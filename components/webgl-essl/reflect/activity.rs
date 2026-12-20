@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::collections::HashSet;
 
 use crate::PreparedShader;
@@ -82,8 +78,6 @@ impl LinkedProgramReflection {
                 activity.record(&uniform.shape, layout, &uniform.name, 0, &mut Vec::new())?;
                 continue;
             }
-            // The query identity comes from the linked emitted block or
-            // linked sampler binding, never a parallel location allocator.
             let storage = if uniform.member_index.is_some() {
                 let layout = self
                     .uniforms
@@ -108,8 +102,6 @@ impl LinkedProgramReflection {
                     sampler_index: index as u32,
                 }
             };
-            // Keep one GL array in reflection even though WGSL binds one
-            // texture/sampler pair for each constant-indexed element.
             if let UniformStorage::Sampler { sampler_index } = storage
                 && uniform.name.ends_with(']')
                 && let Some((base, element)) = uniform.name.rsplit_once('[')

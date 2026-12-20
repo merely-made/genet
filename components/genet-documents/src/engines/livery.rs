@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The Livery lane as an inker session engine: the clean-room static
-//! HTML route, including its retained editable controls.
-
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 
@@ -55,7 +46,6 @@ mod root_scroll;
 pub use nested_scroll::NestedScrollPaint;
 pub use root_scroll::RootScrollPaint;
 
-/// Session engine for the owned Livery CSS and Buckram layout path.
 #[cfg(feature = "livery")]
 pub struct LiverySessionEngine<Fetch> {
     fetcher: Fetch,
@@ -66,10 +56,6 @@ pub struct LiverySessionEngine<Fetch> {
     host_layer: Option<LiveryHostLayerFn>,
 }
 
-/// What a host adds to one document at spawn, outside the guest's DOM: sheets
-/// cascaded after the engine's own host sheets and before the document's, and
-/// vector images under the URLs those sheets name. The guest's scripts and
-/// selectors never see either.
 #[cfg(feature = "livery")]
 #[derive(Default)]
 pub struct LiveryHostLayer {
@@ -77,16 +63,11 @@ pub struct LiveryHostLayer {
     pub vectors: Vec<(String, std::sync::Arc<dyn genet_livery::VectorImage>)>,
 }
 
-/// Builds a document's [`LiveryHostLayer`] from its parsed DOM and resolved
-/// document URL, once per spawn (a reload or navigation spawns again).
 #[cfg(feature = "livery")]
 pub type LiveryHostLayerFn = std::sync::Arc<
     dyn Fn(&genet_scripted_dom::ScriptedDom, Option<&str>) -> LiveryHostLayer + Send + Sync,
 >;
 
-/// One browser-host preparation for a Livery session.  It owns the exact DOM
-/// which will become the session, so URL discovery and layout cannot diverge
-/// through separate HTML parsers.
 #[cfg(feature = "livery")]
 pub struct LiveryResourcePreparation {
     requested_address: String,
@@ -193,8 +174,6 @@ impl<Fetch> LiverySessionEngine<Fetch> {
         }
     }
 
-    /// Add host-supplied author sheets before the document's own inline
-    /// sheets. This keeps lane policy configurable at registration time.
     pub fn with_author_css(
         fetcher: Fetch,
         sheets: impl IntoIterator<Item = impl Into<String>>,
@@ -209,7 +188,6 @@ impl<Fetch> LiverySessionEngine<Fetch> {
         }
     }
 
-    /// Ask `layer` for each top-level document's host layer at spawn.
     pub fn with_host_layer(mut self, layer: LiveryHostLayerFn) -> Self {
         self.host_layer = Some(layer);
         self
@@ -219,7 +197,6 @@ impl<Fetch> LiverySessionEngine<Fetch> {
         self.decode_options = options;
         self
     }
-    /// Replace the built-in wording used for interactive validation feedback.
     pub fn with_validation_message_catalog(
         mut self,
         catalog: genet_scripted_dom::ValidationMessageCatalog,
@@ -227,8 +204,6 @@ impl<Fetch> LiverySessionEngine<Fetch> {
         self.validation_message_catalog = catalog;
         self
     }
-    /// Select bounded recursive stylesheet resolution for sessions made by
-    /// this host engine.
     pub fn with_resource_limits(mut self, resource_limits: ResourceLimits) -> Self {
         self.resource_limits = resource_limits;
         self
@@ -282,9 +257,6 @@ impl<Fetch: ResourceFetcher + Send + Sync> SessionEngine<Scene> for LiverySessio
                 self.decode_options,
             ),
         };
-        // Script-free HTML still uses the mutable DOM backing. Form controls
-        // need one retained value plane even when JavaScript is disabled;
-        // ScriptedDom supplies LayoutDomMut without constructing a JS runtime.
         let mut dom = {
             let _parse = genet_livery::phase::span(genet_livery::phase::Phase::Parse);
             genet_scripted_dom::ScriptedDom::from_serialized_document(&decoded.source)
@@ -303,9 +275,6 @@ impl<Fetch: ResourceFetcher + Send + Sync> SessionEngine<Scene> for LiverySessio
 
 }
 
-/// The first element whose `id` attribute is exactly `id`, in document order.
-/// Livery keeps no id index, so the host mutation seam pays one pre-order walk
-/// per batch rather than per mutation.
 #[cfg(feature = "livery")]
 pub(crate) fn element_with_id<D: LayoutDom>(dom: &D, id: &str) -> Option<D::NodeId> {
     fn walk<D: LayoutDom>(dom: &D, node: D::NodeId, id: &str) -> Option<D::NodeId> {
@@ -323,8 +292,6 @@ pub(crate) fn element_with_id<D: LayoutDom>(dom: &D, id: &str) -> Option<D::Node
     walk(dom, dom.document(), id)
 }
 
-/// One detached element with an optional class and one optional text child.
-/// Every element `id` beginning with `prefix`, in document order.
 #[cfg(feature = "livery")]
 fn collect_ids_with_prefix<D: LayoutDom>(
     dom: &D,
@@ -342,9 +309,6 @@ fn collect_ids_with_prefix<D: LayoutDom>(
     }
 }
 
-/// A trait object over the engine's own fetcher, so the frame builder can take
-/// `Option<&dyn ResourceFetcher>` without the whole child-frame path becoming
-/// generic over the engine's `Fetch` parameter.
 #[cfg(feature = "livery")]
 fn as_dyn_fetcher<F: ResourceFetcher>(fetcher: &F) -> &dyn ResourceFetcher {
     fetcher
@@ -414,9 +378,6 @@ impl<Fetch: ResourceFetcher> LiverySessionEngine<Fetch> {
 
 #[cfg(feature = "livery")]
 impl<Fetch> LiverySessionEngine<Fetch> {
-    /// Complete a browser-host preparation.  The opaque preparation owns both
-    /// the source snapshot and the DOM which produced its ledger, making a
-    /// source/ledger mismatch unrepresentable at this boundary.
     pub fn spawn_prepared(
         &self,
         request: &SessionSpawnRequest,
@@ -437,10 +398,6 @@ impl<Fetch> LiverySessionEngine<Fetch> {
             &request.address,
             &source_response.final_url,
         ));
-        // An asynchronous prepared spawn has no fetcher here: the staged
-        // resolution already fetched every frame's *source*, so the children
-        // render, but their own linked stylesheets and images stay
-        // undiscovered. Named residual, not a silent difference.
         self.spawn_livery_document_with_resources(
             request,
             dom,
@@ -482,8 +439,6 @@ impl<Fetch> LiverySessionEngine<Fetch> {
             .chain(&layer.css)
             .enumerate()
             .map(|(document_order, text)| ResolvedStylesheet {
-                // Resource-resolved sheet ids begin at zero. Keep injected
-                // host sheets in a disjoint range when the vectors join.
                 sheet_id: u64::MAX.saturating_sub(document_order as u64),
                 owner: StylesheetOwner::Inline,
                 owner_node: None,
@@ -506,7 +461,6 @@ impl<Fetch> LiverySessionEngine<Fetch> {
             styles,
             genet_livery::Device::screen(width as f32, height as f32),
         );
-        // A top-level page owns its canvas; child frames stay transparent.
         doc.set_opaque_canvas(true);
         for (url, image) in layer.vectors {
             doc.set_vector_image(url, Some(image));
@@ -586,28 +540,6 @@ fn redirected_navigation_address(requested: &str, final_url: &str) -> String {
         |(_, fragment)| format!("{final_url}#{fragment}"))
 }
 
-/// Render each child browsing context at its used content size and splice its
-/// paint commands into the parent's replaced box.
-///
-/// Why a paint-list splice rather than the producer-texture path
-/// (`ExternalTextureDraw` / `compose_external_texture`), which `paint_list_api`
-/// itself names as an iframe candidate:
-///
-/// - A child browsing context produces a *paint list*, not a GPU texture.
-///   Taking the texture route means rasterizing every child to an offscreen
-///   target every frame, which needs a device — so the reftest lane's software
-///   comparison and Ortet's capture would see an empty box.
-/// - External-texture draws are composited by the host after the scene, which
-///   puts them outside the scene's clip and transform stack. The parent's
-///   `overflow`, `border-radius`, ancestor transforms and stacking order would
-///   not apply to the child.
-/// - The slot mechanism already records the frame's place *while* the parent's
-///   clips and stacking context are live, so a spliced child inherits all of
-///   them with no primitive rewritten on either side.
-///
-/// The texture route stays the right one for a child that must be produced on
-/// another thread or device. Nothing here forecloses it: `FrameSlot` carries
-/// the destination rectangle either way.
 #[cfg(feature = "livery")]
 fn composite_child_frames(
     list: &mut genet_livery::LiveryPaintList,
@@ -640,8 +572,6 @@ fn composite_child_frames(
     });
 }
 
-/// Render one child at `width` x `height`, recursing into its own frames
-/// first so a grandchild is already composited into the child's list.
 #[cfg(feature = "livery")]
 fn render_child(
     frame: &mut super::frames::ChildFrame,
@@ -667,8 +597,6 @@ fn find_frame_mut(
         .find(|frame| frame.owner_node == owner_node)
 }
 
-/// Retained Livery document session. The document owns the resolved style and
-/// fragment planes, so this adapter only translates the session contract.
 #[cfg(feature = "livery")]
 pub struct LiveryDocumentSession {
     pub(crate) doc: genet_livery::LiveryDocument<genet_scripted_dom::ScriptedDom>,
@@ -698,12 +626,7 @@ pub struct LiveryDocumentSession {
     a11y_revision: Cell<u64>,
     a11y_cache: RefCell<Option<DocumentA11yProjection>>,
     text_input_zoom: Option<f32>,
-    /// This session's browsing-context tree, rooted at the top-level context
-    /// the session's own document holds.
     contexts: crate::browsing_context::BrowsingContextTree,
-    /// The child browsing contexts of *this* document, each carrying its own
-    /// children. The tree above is the identity and policy plane; this is the
-    /// retained-document plane, joined by container `opaque_id`.
     pub(super) frames: Vec<super::frames::ChildFrame>,
 }
 
@@ -715,9 +638,6 @@ struct NativeValidationNotice {
     bounds: Option<[f32; 4]>,
 }
 
-/// Livery's page-zoom bounds — engine policy, matching the range a Chromium
-/// user agent enforces. The requested factor stays the caller's, and this lane
-/// quantizes nothing further: the host's ladder is the only stepping.
 #[cfg(feature = "livery")]
 const LIVERY_PAGE_ZOOM_MIN: f32 = 0.25;
 #[cfg(feature = "livery")]
@@ -750,33 +670,20 @@ impl LiveryDocumentSession {
         &self.doc
     }
 
-    /// Redirect-final document identity, retaining an explicitly requested
-    /// fragment when this session was prepared by an asynchronous host.
     pub fn address(&self) -> &str {
         &self.address
     }
 
-    /// This session's browsing-context tree: the top-level context plus every
-    /// nested one, with each context's active document, origin, sandbox flags
-    /// and session history.
     pub fn browsing_contexts(&self) -> &crate::browsing_context::BrowsingContextTree {
         &self.contexts
     }
 
-    /// What each `<iframe>` in this session settled to, parent before child.
     pub fn frame_load_reports(&self) -> Vec<super::frames::FrameLoadReport> {
         let mut reports = Vec::new();
         super::frames::ChildFrame::reports(&self.frames, &self.contexts, &mut reports);
         reports
     }
 
-    /// Hit-test a point in this document, descending into a child browsing
-    /// context when the point lands inside one.
-    ///
-    /// Returns the innermost context the point is in and the node within
-    /// *that* context's document, so a caller never has to guess which
-    /// document a returned node belongs to — which is the whole reason this
-    /// exists beside `LiveryDocument::hit_test` rather than inside it.
     pub fn hit_test_frames(
         &self,
         x: f32,
@@ -799,9 +706,6 @@ impl LiveryDocumentSession {
             if !is_frame {
                 return Some((context, node));
             }
-            // Descend: the child's coordinates are the parent's minus the
-            // frame's content-box origin. A frame with no loaded document is
-            // the answer itself.
             let owner =
                 <genet_scripted_dom::ScriptedDom as LayoutDom>::opaque_id(document.dom(), node);
             let Some(child) = super::frames::ChildFrame::find(frames, owner) else {
@@ -821,15 +725,6 @@ impl LiveryDocumentSession {
         }
     }
 
-    /// Replace one native text control from its document-local accessibility
-    /// identity.
-    ///
-    /// `local_node_id` is the un-namespaced AccessKit node id emitted by
-    /// this session's retained Livery tree. It is deliberately not a general
-    /// DOM mutation surface: only live, enabled, writable text-like inputs and
-    /// textareas accept a replacement. Pelt owns namespacing that local id into
-    /// its composite tree and must reject stale session identities before
-    /// calling here.
     pub fn replace_accessible_text_value(&mut self, local_node_id: u64, value: &str) -> bool {
         let node = genet_scripted_dom::NodeId::from_raw(local_node_id);
         if !self.doc.dom().is_live(node) {
@@ -839,8 +734,6 @@ impl LiveryDocumentSession {
             return false;
         };
 
-        // The arena record is shared by script, accessibility, layout and the
-        // native editor. Keep only composition mechanics in the host editor.
         self.activate_editable(node, kind);
         let replaced = self.replace_control_value(node, value);
         if let Some(editor) = self.editor.as_mut() {
@@ -849,20 +742,11 @@ impl LiveryDocumentSession {
         replaced
     }
 
-    /// Reveal a retained Livery node through its active nested scrollports.
     pub fn scroll_accessible_node_into_view(&mut self, local_node_id: u64) -> bool {
         let node = genet_scripted_dom::NodeId::from_raw(local_node_id);
         self.doc.dom().is_live(node) && self.doc.scroll_accessible_node_into_view(node)
     }
 
-    /// Resolve an accessible node to a visible retained pointer target in CSS
-    /// space.
-    ///
-    /// Pelt owns its composite-tree identity and session-generation checks.
-    /// Livery owns clipping and hit testing, so a failed query is inert rather
-    /// than a request for the host to guess coordinates from accessibility
-    /// bounds. The host owns the CSS-to-presentation transform before it sends
-    /// ordinary press and release input back through this session.
     pub fn accessible_pointer_target(&self, local_node_id: u64) -> Option<(f32, f32)> {
         let node = genet_scripted_dom::NodeId::from_raw(local_node_id);
         self.doc
@@ -872,45 +756,27 @@ impl LiveryDocumentSession {
             .and_then(|node| self.doc.accessible_pointer_target(node))
     }
 
-    /// The applied page-zoom factor in presentation pixels per CSS pixel.
-    ///
-    /// A host composing Livery's retained semantics into a larger tree uses
-    /// this with its own content-hole transform. The session continues to own
-    /// zoom bounds and all document-local coordinate conversion.
     pub fn page_zoom(&self) -> f32 {
         self.zoom()
     }
 
-    /// The effective page zoom: presentation pixels per CSS pixel.
-    ///
-    /// The retained [`genet_livery::LiveryDocument`] works only in CSS pixels.
-    /// Everything crossing the session boundary — pointer coordinates in,
-    /// link rects, text targets, find reveals, and content heights out — is in
-    /// the host's presentation space, so this factor converts between them and
-    /// nothing below this type ever sees it.
     fn zoom(&self) -> f32 {
         self.zoom.applied
     }
 
-    /// Presentation-space point → CSS space.
     fn to_css_point(&self, x: f32, y: f32) -> (f32, f32) {
         let zoom = self.zoom();
         (x / zoom, y / zoom)
     }
 
-    /// Presentation-space length or offset → CSS space.
     fn to_css_length(&self, length: f32) -> f32 {
         length / self.zoom()
     }
 
-    /// CSS-space length or offset → presentation space.
     fn to_presentation_length(&self, length: f32) -> f32 {
         length * self.zoom()
     }
 
-    /// The CSS viewport this presentation viewport covers. Layout and media
-    /// queries run against this shrunk box, which is what makes zoom a
-    /// user-agent document scale rather than a CSS `zoom` on the root.
     fn css_viewport(&self, width: u32, height: u32) -> (u32, u32) {
         let zoom = self.zoom();
         (
@@ -919,10 +785,6 @@ impl LiveryDocumentSession {
         )
     }
 
-    /// Build the neutral projection from the last completed Livery layout,
-    /// then move its CSS geometry into this session's presentation viewport.
-    /// The projection helper owns semantic traversal; this adapter owns page
-    /// scroll and page-zoom transforms at the session boundary.
     fn unrevisioned_accessibility_projection(&self) -> Option<DocumentA11yProjection> {
         let fragments = self.doc.retained_layout()?;
         let projection = genet_render::document_a11y_projection_with_style(
@@ -964,10 +826,6 @@ impl LiveryDocumentSession {
                 } else if node.actions.contains(&DocumentA11yAction::ScrollIntoView)
                     && !node.actions.contains(&DocumentA11yAction::Click)
                 {
-                    // The canonical DOM walk stays conservative below an
-                    // active scrollport. Once Livery can supply a current,
-                    // clip-aware pointer target, the session may advertise
-                    // Click without making Pelt understand Livery geometry.
                     node.actions.push(DocumentA11yAction::Click);
                 }
                 if let Some(bounds) = node.bounds.as_mut() {
@@ -1092,10 +950,6 @@ impl LiveryDocumentSession {
         }
     }
 
-    /// The small native-control set on which an accessibility `SetValue` is
-    /// meaningful in this script-free lane. Other input kinds either have a
-    /// different value model or need type-specific validation that this
-    /// session does not own yet.
     fn accessible_text_kind(&self, node: genet_scripted_dom::NodeId) -> Option<EditableKind> {
         if !self.editable_is_writable(node) {
             return None;
@@ -1353,8 +1207,6 @@ impl LiveryDocumentSession {
         )
     }
 
-    /// The click path in CSS space, shared by the boundary's `click_at` and the
-    /// collapsed-gesture tail of `pointer_up`, which has already converted.
     fn click_at_css(&mut self, x: f32, y: f32) -> SessionClick {
         let hit = self.doc.hit_test(x, y);
         let submit = hit.and_then(|node| self.submit_ancestor(node))
@@ -1537,8 +1389,6 @@ impl LiveryDocumentSession {
         SessionClick::Submit(action)
     }
 
-    // Capture CSS-local coordinates while the hit-test layout is retained;
-    // focusing the control can discard it before submission runs.
     fn submit_position(&self, submit: genet_scripted_dom::NodeId, x: f32, y: f32) -> (u32, u32) {
         self.doc.fragment_rect(submit).map_or((0, 0), |[left, top, _, _]|
             ((x - left).max(0.0).floor() as u32, (y - top).max(0.0).floor() as u32))
@@ -1604,9 +1454,6 @@ impl LiveryDocumentSession {
         }
     }
 
-    /// The immutable host-owned inputs used to construct this Livery session.
-    /// Hosts can inspect this ledger for a product receipt without gaining a
-    /// path to mutate resources or fetch behind the host boundary.
     pub fn resource_set(&self) -> &ResolvedDocumentResources {
         &self.resources
     }
@@ -1615,10 +1462,6 @@ impl LiveryDocumentSession {
         self.last_error.as_deref()
     }
 
-    /// Replace only the host-fetched image and font ledger. The retained
-    /// stylesheet graph must be unchanged; a stylesheet change belongs to the
-    /// CSSOM/live-style reconciliation path, not an asset update hidden under
-    /// a static document session.
     pub fn replace_resource_bytes(
         &mut self,
         next: ResolvedDocumentResources,
@@ -1647,8 +1490,6 @@ impl LiveryDocumentSession {
         Ok(delta)
     }
 
-    /// Missing or deferred dependencies observed while assembling this
-    /// document. This is the Livery ledger for the selected product route.
     pub fn resource_diagnostics(&self) -> &[genet_document_resources::ResourceDiagnostic] {
         &self.resources.diagnostics
     }
@@ -1660,7 +1501,6 @@ impl LiveryDocumentSession {
     ) -> (Option<String>, String) {
         let dom = self.doc.dom();
         let mut node = dom.parent(range.anchor_node);
-        // A link containing only the start of a phrase is not its context.
         if range.anchor_node != range.focus_node {
             let ancestors: Vec<_> =
                 std::iter::successors(dom.parent(range.focus_node), |&n| dom.parent(n)).collect();
@@ -1792,8 +1632,6 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
             if !text_activated && let Some(fragment) = navigation.element_fragment.as_deref() {
                 self.doc.scroll_to_element_fragment(fragment);
             }
-            // The activation only changes retained selection/scroll state. It
-            // deliberately reuses this session's already-loaded source.
             list = match self.doc.frame(css_width, css_height) {
                 Ok(list) => list,
                 Err(error) => {
@@ -1813,8 +1651,6 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
         };
         if let Some(selection) = self.doc.text_selection() {
             for rect in selection.rects {
-                // The overlay is host-side paint, so it is placed in the
-                // presentation viewport the scaled document now fills.
                 let x0 = self.to_presentation_length(rect.x).max(0.0);
                 let y0 = self.to_presentation_length(rect.y).max(0.0);
                 let x1 = self
@@ -1828,8 +1664,6 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
                 }
             }
         }
-        // Host mutations may remove or disable the retained editor between
-        // frames. Revoke it before querying its value or publishing geometry.
         if self.editor.as_ref().is_some_and(|editor| !self.editable_is_writable(editor.node)) {
             self.editor = None;
             self.editor_drag = None;
@@ -2012,9 +1846,6 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
             let _ = self.doc.click_at(x, y);
             SessionClick::Handled
         } else if self.pressed_submit.is_some() || self.focused_node.is_some() {
-            // Links and buttons activate on the matching release. Keeping the
-            // press handled starts the host's logical pointer capture without
-            // replacing the session before its release arrives.
             SessionClick::Handled
         } else {
             SessionClick::Miss
@@ -2325,8 +2156,6 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
 
     fn text_target(&self, text: &str) -> Option<SessionTextTarget> {
         let (anchor, focus) = self.doc.text_target(text)?;
-        // These are pointer endpoints callers drive back through `pointer_*`,
-        // so they leave in the same presentation space those methods take.
         Some(SessionTextTarget {
             anchor: anchor.map(|value| self.to_presentation_length(value)),
             focus: focus.map(|value| self.to_presentation_length(value)),
@@ -2381,9 +2210,6 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
 
     fn set_page_zoom(&mut self, factor: f32) -> Result<DocumentZoomState, SessionError> {
         self.zoom = DocumentZoomState::clamped(factor, LIVERY_PAGE_ZOOM_MIN, LIVERY_PAGE_ZOOM_MAX);
-        // The retained scroll offset stays a CSS-space value, so the document
-        // keeps the same content near the top of the viewport across the
-        // reflow the next frame performs at the new CSS viewport.
         Ok(self.zoom)
     }
 
@@ -2404,10 +2230,6 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
         self.to_presentation_length(content).ceil() as u32
     }
 
-    /// The host mutation seam: resolve every target against the pre-mutation
-    /// tree, then apply the whole batch inside one `mutate_dom` turn so the
-    /// recorded `DomMutation` stream reaches the retained style plane exactly
-    /// once. The next `frame` observes the result.
     fn apply_host_mutations(
         &mut self,
         mutations: &[document_session_api::session_engine::HostMutation],
@@ -2437,10 +2259,6 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
         self.doc.settled()
     }
 
-    /// The structural report through the trait, off the Livery document's own
-    /// DOM — the same read the static lane serves, so a viewer-pinned livery
-    /// session inspects (and a11y-projects) instead of answering "none for
-    /// this lane".
     fn inspect(&self) -> Option<document_session_api::ContentReport> {
         Some(content_report(self.doc.dom()))
     }
@@ -2636,7 +2454,6 @@ mod phase_c_document_encoding_fixtures {
             })
         }
     }
-    // Test-local adapter reads metadata on the actual retained Document.
     fn document_encoding_adapter(dom: &genet_scripted_dom::ScriptedDom) -> Option<&'static str> {
         dom.document_encoding(dom.document())
             .map(|e| e.encoding.name())
@@ -2648,7 +2465,6 @@ mod phase_c_document_encoding_fixtures {
             .value
             .clone()
     }
-    // Test-local adapter configures the public additive engine policy.
     fn configured_native_engine() -> LiverySessionEngine<Pages> {
         LiverySessionEngine::new(Pages::default()).with_html_decode_options(HtmlDecodeOptions {
             fallback: genet_scripted_dom::form_encoding::Encoding::for_label(b"windows-1252")
@@ -2995,7 +2811,6 @@ mod phase_c_t5_editor_clip_fix2_controls {
 
     use std::sync::{Arc, Mutex};
 
-    /// A vector image that counts the boxes it is asked to fill.
     #[derive(Debug, Default)]
     struct Counted(Mutex<usize>);
 

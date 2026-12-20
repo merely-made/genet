@@ -1,15 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The Window's view of child browsing contexts, and `postMessage`'s origin
-//! check (the iframes plan, phase four).
-//!
-//! Every body runs against both backends. That matters more here than usual:
-//! `window.length` and `window[i]` are properties **of the global object**, and
-//! Boa's globals are writable while Nova's are not, so a shape that installs
-//! cleanly on one can silently do nothing on the other.
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::Runtime;
 
@@ -18,16 +6,12 @@ fn read<E: ScriptEngine>(rt: &mut Runtime<E>, expr: &str) -> String {
     rt.value_to_string(&value).expect("stringify")
 }
 
-/// Load a document and refresh the window's document-derived properties, the
-/// way the host does after a parse.
 fn load<E: ScriptEngine>(rt: &mut Runtime<E>, html: &str) {
     let dom = genet_scripted_dom::ScriptedDom::from_serialized_document(html);
     rt.load_dom(&dom);
     rt.eval("__refreshNamedProperties();").expect("refresh");
 }
 
-/// `window.frames` is the window itself, and `window.length` counts the child
-/// browsing contexts rather than reading `undefined`.
 fn frames_is_the_window_and_length_counts_children<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     assert_eq!(read(&mut rt, "String(frames === window)"), "true");
@@ -37,8 +21,6 @@ fn frames_is_the_window_and_length_counts_children<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(frames.length)"), "2");
 }
 
-/// A frame nested inside another element still counts: the tree is walked, not
-/// the body's direct children.
 fn a_nested_frame_still_counts<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     load(
@@ -48,10 +30,6 @@ fn a_nested_frame_still_counts<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(window.length)"), "1");
 }
 
-/// A `<template>`'s contents are unreachable from the document by
-/// construction, so a frame inside one has no browsing context and must not be
-/// counted. This is the encapsulation-by-shape rule paying off: nothing here
-/// checks for a template.
 fn a_frame_inside_a_template_has_no_browsing_context<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     load(
@@ -61,8 +39,6 @@ fn a_frame_inside_a_template_has_no_browsing_context<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(window.length)"), "1");
 }
 
-/// `window[i]` reaches the i-th child, and an index past the end is
-/// `undefined` rather than an error.
 fn indexed_access_reaches_the_child_contexts<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     load(
@@ -82,9 +58,6 @@ fn indexed_access_reaches_the_child_contexts<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(window[0] === window[1])"), "false");
 }
 
-/// A frame removed from the document stops answering at its old index. The
-/// refresh has to *take back* what it installed, or a detached frame outlives
-/// its browsing context.
 fn a_removed_frame_stops_answering_at_its_index<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     load(
@@ -101,9 +74,6 @@ fn a_removed_frame_stops_answering_at_its_index<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "typeof window[1]"), "undefined");
 }
 
-/// `window.length` is `[Replaceable]`: assigning to it shadows rather than
-/// failing silently on a getter-only accessor, which is the shape both
-/// backends have to accept.
 fn window_length_is_replaceable<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     load(&mut rt, "<body><iframe></iframe></body>");
@@ -112,15 +82,12 @@ fn window_length_is_replaceable<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(window.length)"), "replaced");
 }
 
-/// A top-level browsing context has no container element.
 fn a_top_level_context_has_no_frame_element<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     assert_eq!(read(&mut rt, "String(window.frameElement)"), "null");
     assert_eq!(read(&mut rt, "String('frameElement' in window)"), "true");
 }
 
-/// `postMessage`'s `targetOrigin` is enforced: a mismatched explicit origin
-/// discards the message silently, and `'*'` and `'/'` always deliver.
 fn post_message_enforces_its_target_origin<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.set_base_url("https://example.com/page.html")
@@ -144,9 +111,6 @@ fn post_message_enforces_its_target_origin<E: ScriptEngine>() {
     );
 }
 
-/// A syntactically invalid `targetOrigin` still throws, and a payload that
-/// cannot be cloned still throws even when the origin would discard it: the
-/// clone happens before the origin check.
 fn post_message_still_validates_before_it_discards<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.set_base_url("https://example.com/page.html")
@@ -169,8 +133,6 @@ fn post_message_still_validates_before_it_discards<E: ScriptEngine>() {
     );
 }
 
-/// A document with an opaque origin never matches an explicit target origin,
-/// which is the specification's behaviour rather than a gap.
 fn an_opaque_origin_matches_no_explicit_target<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval("var seen = []; addEventListener('message', function(e){ seen.push(e.data); });")

@@ -1,10 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! W4: globals, tables, reference values, multi-value, linking, type
-//! reflection and resizable buffers.
-
 use super::Harness;
 
 pub fn globals_cross_both_ways<H: Harness>() {

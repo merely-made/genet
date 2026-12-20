@@ -1,5 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
 use script_engine_api::{RealmId, ScriptEngine};
 use script_runtime_api::{NoScriptLoader, Runtime, ScriptResourceLoader};
 struct Documents;

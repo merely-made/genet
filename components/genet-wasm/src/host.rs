@@ -1,14 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The wasmi side of the bridge: one store per engine and the handle tables
-//! script reaches it through. Nothing here touches the JavaScript heap: import
-//! functions and `externref` values live in script's keepers and cross as
-//! numbers (D6), and the only script values the host holds are the `V`s a
-//! script function stages for a multi-value return. A handle lives until its
-//! last owner releases it (`handles.rs`).
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt;
@@ -24,8 +13,6 @@ use crate::memory::MemoryEntry;
 use crate::sections::{self, FUNC_KIND, GLOBAL_KIND, MEMORY_KIND, START_EXPORT, TABLE_KIND};
 use crate::slab::Slab;
 
-/// Raised by every function made from script. The call suspends at it and
-/// the bridge runs the script function for `slot`, then resumes.
 #[derive(Debug)]
 pub struct ImportCall {
     pub slot: usize,
@@ -40,20 +27,14 @@ impl fmt::Display for ImportCall {
 
 impl HostError for ImportCall {}
 
-/// Import plan entries of this kind name a script function's keeper slot.
 const SCRIPT_KIND: u8 = 4;
 
-/// What script supplies for one import, in the module's import order.
 pub enum ImportValue {
-    /// A script function, by its slot in the group's keeper.
     Script(usize),
-    /// An entity that already lives in the store, by kind and handle.
     Entity(u8, usize),
 }
 
 impl ImportValue {
-    /// Read the bootstrap's plan: comma-separated `kind:handle` entries, kind
-    /// 4 being a script function's slot.
     pub fn parse_plan(plan: &str) -> Option<Vec<Self>> {
         plan.split(',')
             .filter(|entry| !entry.is_empty())
@@ -70,67 +51,48 @@ impl ImportValue {
     }
 }
 
-/// `(name, kind, index)` for every export of a module.
 pub type Exports = Rc<Vec<(String, u8, u32)>>;
 
 pub struct ModuleEntry {
     pub module: Module,
     has_start: bool,
-    /// For each import in the module's order, its place in wasmi's.
     import_order: Vec<usize>,
     pub exports: Exports,
 }
 
-/// An instance matters only while its exports are being read, so script
-/// releases it as soon as they are.
 pub struct InstanceEntry {
     pub instance: Instance,
     exports: Exports,
-    /// Handles of what it imported, by kind and then by index.
     pub imported: [Vec<usize>; 4],
 }
 
 pub(crate) struct FuncEntry {
     func: Func,
-    /// Index in its module's function space, which names the script function.
     index: Option<u32>,
-    /// Its place in `func_handles`.
     pub(crate) key: String,
 }
 
-/// Fuel a store holds when the host has set no budget.
 pub(crate) const UNBOUNDED_FUEL: u64 = u64::MAX;
 
-/// One engine's WebAssembly state. A handle is an index that stays put until
-/// its last owner releases it.
 pub struct WasmHost<V> {
     pub(crate) engine: RefCell<Engine>,
     pub store: RefCell<Store<()>>,
     pub(crate) modules: RefCell<Slab<ModuleEntry>>,
     pub(crate) instances: RefCell<Slab<InstanceEntry>>,
     pub(crate) funcs: RefCell<Slab<FuncEntry>>,
-    /// Handles by function identity, so a function has one handle however it
-    /// reaches script.
     pub(crate) func_handles: RefCell<HashMap<String, usize>>,
-    /// The wasmi `externref` for each keeper slot script holds a value in.
     pub(crate) externs: RefCell<HashMap<usize, ExternRef>>,
     pub(crate) next_extern: Cell<usize>,
     pub(crate) memories: RefCell<Slab<MemoryEntry>>,
     pub(crate) globals: RefCell<Slab<Global>>,
     pub(crate) tables: RefCell<Slab<Table>>,
-    /// Live wrappers and attached buffers, and the resets so far
-    /// (`handles.rs`).
     pub(crate) wrappers: Cell<usize>,
     pub(crate) buffers: Cell<usize>,
     pub(crate) resets: Cell<usize>,
     pub(crate) record_seq: Cell<u64>,
-    /// Handles of what an instance defines, by `(instance, kind, index)`.
     pub(crate) defined: RefCell<HashMap<(usize, u8, u32), usize>>,
-    /// Results of the last multi-value call, read one by one.
     pub results: RefCell<Vec<Val>>,
-    /// Values a script function returned for a multi-value import.
     pub staged: RefCell<Vec<V>>,
-    /// The message of the last trap `call` reported.
     pub trap: RefCell<String>,
 }
 
@@ -143,9 +105,6 @@ fn kind_of(ty: &ExternType) -> u8 {
     }
 }
 
-/// wasmi yields imports grouped by kind. Match each import in the module's
-/// order to wasmi's by module, name and kind, or keep wasmi's order if the
-/// two lists do not line up.
 fn import_order(module: &Module, original: &[(String, String, u8)]) -> Vec<usize> {
     let wasmi: Vec<(String, String, u8)> = module
         .imports()
@@ -175,7 +134,6 @@ fn import_order(module: &Module, original: &[(String, String, u8)]) -> Vec<usize
     }
 }
 
-/// An engine with fuel metering and the store that goes with it, holding `fuel`.
 pub(crate) fn fresh_store(fuel: u64) -> (Engine, Store<()>) {
     let mut config = Config::default();
     config
@@ -189,7 +147,6 @@ pub(crate) fn fresh_store(fuel: u64) -> (Engine, Store<()>) {
     (engine, store)
 }
 
-/// wasmi gives `Func` no equality; its debug form names the store and index.
 fn func_key(func: &Func) -> String {
     format!("{func:?}")
 }
@@ -201,11 +158,6 @@ impl<V> Default for WasmHost<V> {
 }
 
 impl<V> WasmHost<V> {
-    /// A store with fuel metering on and unbounded.
-    ///
-    /// # Panics
-    ///
-    /// Never: fuel is enabled just before it is set.
     pub fn new() -> Self {
         let (engine, store) = fresh_store(UNBOUNDED_FUEL);
         Self {
@@ -231,23 +183,12 @@ impl<V> WasmHost<V> {
         }
     }
 
-    /// Set the fuel every wasm call on this engine draws from. `None` is
-    /// unbounded. Exhausted fuel stays exhausted until the host sets it again.
-    ///
-    /// # Panics
-    ///
-    /// Never: the store meters fuel.
     pub fn set_budget(&self, fuel: Option<u64>) {
         let fuel = fuel.unwrap_or(UNBOUNDED_FUEL);
         let mut store = self.store.borrow_mut();
         store.set_fuel(fuel).expect("fuel is enabled");
     }
 
-    /// Compile a module, moving its start function out (`sections`).
-    ///
-    /// # Errors
-    ///
-    /// wasmi's message, for the native to throw.
     pub fn compile(&self, bytes: Vec<u8>) -> Result<usize, String> {
         let prepared = sections::prepare(bytes);
         let module =
@@ -261,7 +202,6 @@ impl<V> WasmHost<V> {
         }))
     }
 
-    /// The module's imports and exports with their types, as JSON.
     pub fn describe(&self, handle: usize) -> Option<String> {
         let modules = self.modules.borrow();
         let entry = modules.get(handle)?;
@@ -299,7 +239,6 @@ impl<V> WasmHost<V> {
         Some(out)
     }
 
-    /// The bytes of the `nth` custom section called `name`.
     pub fn custom_section(&self, module: usize, name: &str, nth: usize) -> Option<Vec<u8>> {
         let modules = self.modules.borrow();
         let module = &modules.get(module)?.module;
@@ -310,8 +249,6 @@ impl<V> WasmHost<V> {
         Some(section.data().to_vec())
     }
 
-    /// A host function of type `ty` that calls the script function in keeper
-    /// slot `slot`.
     pub fn script_func(&self, store: &mut Store<()>, ty: FuncType, slot: usize) -> Func {
         Func::new(store, ty, move |_, params, _| {
             Err(Error::host(ImportCall {
@@ -331,13 +268,6 @@ impl<V> WasmHost<V> {
         })
     }
 
-    /// Link a module against what script supplied, one value per import in
-    /// order; wasmi checks every type. Returns the instance and the start
-    /// function still to be run.
-    ///
-    /// # Errors
-    ///
-    /// The message, prefixed `link:` or `trap:` for the bootstrap.
     pub fn instantiate(
         &self,
         module: usize,
@@ -399,9 +329,6 @@ impl<V> WasmHost<V> {
         Ok((handle, start))
     }
 
-    /// The handle of an instance's export of `kind`. An import passed through
-    /// keeps its handle, and a defined entity gets one handle however often
-    /// it is exported, so script sees one object for it.
     pub fn export_of(&self, instance: usize, name: &str, kind: u8) -> Option<usize> {
         let (exports, inst) = {
             let instances = self.instances.borrow();
@@ -446,7 +373,6 @@ impl<V> WasmHost<V> {
         Some(handle)
     }
 
-    /// The one handle for `func`, minted the first time it reaches script.
     pub fn func_handle(&self, func: Func, index: Option<u32>) -> usize {
         let key = func_key(&func);
         if let Some(handle) = self.func_handles.borrow().get(&key) {
@@ -465,7 +391,6 @@ impl<V> WasmHost<V> {
         self.funcs.borrow().get(handle).map(|e| e.func)
     }
 
-    /// `{"index":…,"parameters":[…],"results":[…]}` for a function.
     pub fn signature(&self, handle: usize) -> Option<String> {
         let funcs = self.funcs.borrow();
         let entry = funcs.get(handle)?;

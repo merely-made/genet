@@ -1,21 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Parser entry point + shared token-stream helpers. Grammar handlers
-//! live in three submodules so each stays inspectable in one screen:
-//!
-//! - [`decl`] — external declarations (precision, globals, functions).
-//! - [`stmt`] — statements (control flow, jumps, locals, blocks).
-//! - [`expr`] — Pratt-driven expressions and primary atoms.
-//!
-//! Each submodule adds methods to [`Parser`] via `impl Parser { ... }`
-//! blocks, so the call graph stays a single state machine despite the
-//! split. The token-stream helpers ([`Parser::peek`] / [`Parser::bump`]
-//! / [`Parser::expect_punct`] / [`Parser::expect_ident`] /
-//! [`Parser::eat_keyword`]) live here; submodules read them through
-//! private-but-child-visible Rust scoping rules.
-
 use crate::ast::{
     DEPTH_RANGE, DEPTH_RANGE_DECL, DEPTH_RANGE_FIELDS, DEPTH_RANGE_TYPE, ExternalDecl, MatrixOrder,
     PrecisionQualifier, StructDecl, StructField, TranslationUnit, TypeKind, TypeSpec,
@@ -41,8 +23,6 @@ pub fn parse(tokens: Vec<Token>, src_len: usize) -> Result<TranslationUnit, Erro
     parse_unit(tokens, src_len, false, None)
 }
 
-/// A legacy fragment exposes either the single indexed alias or the real
-/// output array. Both forms allow invariant declarations of the built-ins.
 pub(crate) fn parse_fragment(
     tokens: Vec<Token>,
     src_len: usize,
@@ -74,8 +54,6 @@ fn parse_unit(
     if p.tokens.iter().any(|token| {
         matches!(&token.kind, TokenKind::Ident(name) if name == DEPTH_RANGE || name == DEPTH_RANGE_TYPE)
     }) {
-        // Intern the implicit type before authored structures. It participates
-        // in ordinary member access and aggregate copies, not user reflection.
         let span = DEPTH_RANGE_DECL;
         p.struct_indices.insert(DEPTH_RANGE_TYPE.into(), 0);
         p.next_struct_index = 1;
@@ -104,16 +82,11 @@ fn parse_unit(
         if !p.file_scope_struct(&mut decls)? {
             p.external_decl(&mut decls)?;
         }
-        // Only the declarations' nominal shapes are hoisted. Their names
-        // were resolved under lexical scope while parsing the function.
         decls.append(&mut p.local_structs);
     }
     Ok(TranslationUnit {
         decls,
         span: Span::new(start, src_len),
-        // Filled by the upper-layer [`crate::parse_source`] when the
-        // raw text carried a `#version` directive; the byte-level
-        // parser itself does not see that directive.
         version: None,
         source_map: Default::default(),
         ext_frag_depth_builtin: false,
@@ -134,10 +107,6 @@ struct Parser {
     fragment_output_alias: bool,
     expression_recursion: usize,
     uniform_matrix_order: MatrixOrder,
-    /// User-defined struct names seen so far at file scope,
-    /// mapped to their index in the translation unit's struct
-    /// registry (assigned in source order). `type_spec` accepts
-    /// any identifier in this map as a user-named struct type.
     struct_indices: std::collections::HashMap<String, u32>,
     struct_scopes: Vec<std::collections::HashMap<String, ScopedName>>,
     local_structs: Vec<ExternalDecl>,
@@ -230,9 +199,6 @@ impl Parser {
         }
     }
 
-    /// Peek the token at `idx + offset`, or `None` if past the end. Used
-    /// by the two-token lookaheads in [`stmt::peek_starts_local_decl`]
-    /// and [`decl::parse_params`].
     fn peek_at(&self, offset: usize) -> Option<&TokenKind> {
         self.tokens.get(self.idx + offset).map(|t| &t.kind)
     }

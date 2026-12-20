@@ -1,4 +1,3 @@
-"""Observe owned IPv4 mDNS names on Npcap adapters without opening UDP sockets."""
 import ctypes as c
 import ipaddress
 import json
@@ -280,6 +279,5 @@ if __name__ == "__main__":
     try:
         run(*sys.argv[1:3])
     except (ValueError, OSError, RuntimeError) as error:
-        # Only the controller sees a failure status. Packet bytes never leave this process.
         print(json.dumps({"error": str(error) if isinstance(error, RuntimeError) else "capture setup failed"}), flush=True)
         sys.exit(1)

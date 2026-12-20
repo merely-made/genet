@@ -12,12 +12,8 @@ publish = true
 [lib]
 path = "src/lib.rs"
 
-# The authority split (platform boundary plan, 2026-09-02): the Fetch semantics
-# Genet owns are unconditional; the wire is behind features so a
-# `default-features = false` build proves the semantics link no transport.
 [features]
 default = ["hyper-transport", "h3", "websocket"]
-# The default transport: hyper 1 (h1/h2) over rustls, one process-wide pool.
 hyper-transport = ["dep:genet-wire", "genet-wire/http"]
 h3 = ["hyper-transport", "genet-wire/h3"]
 websocket = ["dep:genet-wire", "genet-wire/websocket"]
@@ -28,36 +24,26 @@ genet-wire = { path = "../genet-wire", version = "0.1.0", default-features = fal
 url = "2.5"
 bytes = "1"
 
-# Host-neutral diagnostics facade: emit spans/events here; the consuming app
-# (meerkat) installs the subscriber. The library never depends on the app.
 tracing = "0.1"
 
-# Subresource Integrity: the one routine fetch and `<script integrity>` share.
 genet-sri = { path = "../genet-sri", version = "0.1.0" }
-# Forgiving-base64 for `data:` URLs.
 base64 = "0.22"
 
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "time", "macros"] }
 
-# Streaming bodies + on-the-fly Content-Encoding decode.
 futures-util = "0.3"
 tokio-util = { version = "0.7", features = ["io"] }
 async-compression = { version = "0.4", features = ["tokio", "gzip", "zlib", "brotli", "zstd"] }
 
-# Cookies (RFC 6265bis) + HTTP-date parsing for the cache (RFC 9111).
 cookie = "0.18"
 time = "0.3"
 httpdate = "1"
 
-# Public Suffix List (embedded) for accurate registrable-domain / SameSite tests
-# at eTLD edges (e.g. *.github.io), replacing the last-two-labels approximation.
 psl = "2"
 
 [dev-dependencies]
-# Independent loopback peer; production types come from genet-wire's connector.
 tokio-tungstenite = "0.30"
 mockito = "1"
-# Used only to build gzip fixtures in tests; decode itself is async-compression.
 flate2 = "1"
 
 [lints]

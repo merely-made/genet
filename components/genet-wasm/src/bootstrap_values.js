@@ -1,10 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-// The bootstrap continues: conversions, functions and the entity classes.
-  // Script values to wasm values, and back; each takes the keeper of the group
-  // it crosses in. A wasm function's wrapper is known by its handle and group.
   const funcInfo = new WeakMap();
   const toWasm = {
     i32: (v) => v | 0,
@@ -40,9 +33,6 @@
     return type;
   };
   const defaultValue = (type) => ({ i32: 0, i64: 0n, f32: 0, f64: 0, anyfunc: null, funcref: null })[type];
-  // The memory64 additions: an `address` of "i32" or "i64" makes limits, deltas,
-  // indices and sizes numbers or BigInts. An i64 value is a BigInt in 0..2^64-1,
-  // or a number standing for one.
   const addressType = (value) => {
     if (value === undefined) return 'i32';
     const type = String(value);
@@ -60,20 +50,15 @@
     if (n < 0n || n > MAX_U64) throw new TypeError(`${what} is out of range`);
     return n;
   };
-  // What a native takes for a count: a decimal string for i64 limits, which may
-  // not fit a double, and a number, saturated, for deltas and indices.
   const limitArg = (n) => (n === undefined ? undefined : String(n));
   const countArg = (n) => (typeof n === 'bigint' ? Number(n < 2n ** 53n ? n : 2n ** 53n - 1n) : n);
   const sizeResult = (n, is64) => (is64 ? BigInt(n) : n);
-  // A reflected type's limits are BigInts for an i64 address.
   const reflect = (type) => {
     if (type.address !== 'i64') return type;
     const out = { ...type, minimum: BigInt(type.minimum) };
     if ('maximum' in type) out.maximum = BigInt(type.maximum);
     return out;
   };
-  // A descriptor's limits, each member read once and in WebIDL's order; type
-  // reflection's `minimum` stands in for `initial`.
   const limits = (descriptor, is64) => {
     const read = (name) => {
       const value = descriptor[name];
@@ -88,8 +73,6 @@
     return { initial: min, maximum };
   };
 
-  // A wasm function crossing into script, one script function per handle
-  // while it lives.
   const callWasm = (handle, results, args, group) => {
     let r;
     try {
@@ -111,7 +94,6 @@
     const sig = parse(N.Signature(handle));
     const params = sig.parameters.map(to);
     const results = sig.results.map(from);
-    // A v128 anywhere in the signature refuses the call before it runs.
     const crossing = [...sig.parameters, ...sig.results].includes('v128');
     const f = (...args) => {
       if (crossing) throw new TypeError('v128 values cannot cross to or from script');
@@ -124,8 +106,6 @@
     identity[FUNC].set(handle, new WeakRef(f));
     return own(FUNC, handle, f);
   };
-  // A script function wasm calls: arguments from wasm, results to wasm. Several
-  // results are staged for the bridge, which reads them as the wrapper returns.
   const scriptWrapper = (fn, type, group) => {
     const params = type.parameters.map(from);
     const results = type.results.map(to);
@@ -141,8 +121,6 @@
     };
   };
 
-  // Each entity class keeps its handle in a WeakMap, and one object per handle
-  // while it lives.
   const entityClass = (name, kind) => {
     const handles = new WeakMap();
     const objects = identity[kind];
@@ -173,8 +151,6 @@
   const globals = entityClass('Global', GLOBAL);
   const tables = entityClass('Table', TABLE);
 
-  // The memory's current buffer, or a new one: fixed-length or resizable as
-  // asked, or whichever is current if not. A new one detaches the old.
   const bufferOf = (memory, resizable) => {
     const handle = memories.handle(memory);
     sync();
@@ -307,7 +283,6 @@
     }
   }
 
-  // Type reflection: exported functions are instances of WebAssembly.Function.
   function WasmFunction(type, fn) {
     if (new.target === undefined) throw new TypeError('WebAssembly.Function must be called with new');
     if (!isObject(type)) throw new TypeError('the function type must be an object');

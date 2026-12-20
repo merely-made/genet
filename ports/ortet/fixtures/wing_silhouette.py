@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-"""T1's wing fixture: a rigid-part voxel body rendered as CSS 3D boxes.
+import json
+import sys
+
+USAGE_TEXT = """T1's wing fixture: a rigid-part voxel body rendered as CSS 3D boxes.
 
 Emits an HTML document whose faces are `preserve-3d` boxes placed with
 `translate3d`/`rotate3d` under an orthographic `matrix3d` camera, then
@@ -29,22 +27,14 @@ which is linear in (xp, y, zp) and therefore an orthographic 4x4. The model
 unit below is the CSS size of one voxel cube; the camera carries the scale.
 """
 
-import json
-import sys
-
-# CSS px per voxel in model space. The camera scales this down to the bake's
-# half_w, so the face boxes stay large enough to be authored in whole pixels.
 UNIT = 64.0
 
 
 def camera_matrix3d(body):
-    """The bake's orthographic projection as a CSS matrix3d()."""
     s = float(body["half_w"])
     e = float(body["cube_h"])
     ox = float(body["sheet"]["ox"])
     oy = float(body["sheet"]["oy"])
-    # Columns are the screen images of the model's unit axes. CSS Y points
-    # down, and the bake's y points up, so the model Y column is +cube_h.
     col_x = (s / UNIT, (s / 2.0) / UNIT, 1.0 / UNIT, 0.0)
     col_y = (0.0, e / UNIT, -1.0 / UNIT, 0.0)
     col_z = (-s / UNIT, (s / 2.0) / UNIT, 1.0 / UNIT, 0.0)
@@ -58,8 +48,6 @@ def fmt(value):
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
-# One cube's six faces: (class, transform). Each face box is UNIT square with
-# its origin at the cube's own corner, so the cube fills [0, UNIT]^3.
 def faces():
     u = fmt(UNIT)
     return [
@@ -74,8 +62,6 @@ def faces():
 
 PALETTE = ["#c84646", "#46a0c8", "#5abe6e"]
 
-# Where the rotated unit box has to move so it covers its own grid cell again,
-# in voxel units of the rotated frame, indexed by facing.
 FACING_BOX_ORIGIN = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
 
 
@@ -105,13 +91,6 @@ def emit(body, path):
     out.append("</style></head><body>")
     out.append('<div id="camera" style="transform: %s">' % camera_matrix3d(body))
     for name, cells in by_part.items():
-        # Each rigid part carries the facing rotation and the model centring.
-        # `rotate3d` here is the body's facing; a part's own yaw would be the
-        # individual `rotate` property on this same element.
-        # The bake rotates voxel *positions* and stamps an axis-aligned cube,
-        # so a real rotation of the unit box lands one cell off for every
-        # quarter turn. FACING_BOX_ORIGIN puts the rotated box back on its
-        # grid cell; at facing 0 it is the identity.
         box_x, box_z = FACING_BOX_ORIGIN[facing & 3]
         transform = (
             "translate3d(%spx, 0, %spx) rotate3d(0, 1, 0, %sdeg) "
@@ -169,9 +148,6 @@ def compare(body, bake_path, render_path, mask_path=None):
     bake = read_pgm(bake_path)
     height, width = bake.shape
     image = numpy.asarray(Image.open(render_path).convert("RGB"))
-    # Ortet presents at the display scale, so the readback is an integer
-    # multiple of the CSS sheet. Sample one device pixel per CSS pixel rather
-    # than averaging, which would blur the edges the comparison is measuring.
     scale = max(1, image.shape[1] // width)
     if image.shape[1] < width * scale or image.shape[0] < height * scale:
         raise SystemExit(
@@ -179,7 +155,6 @@ def compare(body, bake_path, render_path, mask_path=None):
             % (image.shape[1], image.shape[0], width, height, scale)
         )
     sampled = image[: height * scale : scale, : width * scale : scale]
-    # The document paints on white; anything the body drew is darker.
     render = sampled.max(axis=2) < 250
 
     both = int(numpy.count_nonzero(bake & render))
@@ -187,10 +162,6 @@ def compare(body, bake_path, render_path, mask_path=None):
     only_render = int(numpy.count_nonzero(~bake & render))
     union = both + only_bake + only_render
 
-    # A one-pixel tolerance: the bake stamps hard-edged integer triangles whose
-    # grid is a pixel wider than the quad, while the CSS rasterizer antialiases
-    # the same quads. Anything further apart than one pixel is a real
-    # disagreement about geometry.
     outside_render = int(numpy.count_nonzero(bake & ~dilate(render)))
     outside_bake = int(numpy.count_nonzero(render & ~dilate(bake)))
 
@@ -226,7 +197,7 @@ def dilate(mask):
 
 def main(argv):
     if len(argv) < 2:
-        raise SystemExit(__doc__)
+        raise SystemExit(USAGE_TEXT)
     command = argv[1]
     if command == "emit":
         body = json.load(open(argv[2], encoding="utf-8"))
@@ -235,7 +206,7 @@ def main(argv):
         body = json.load(open(argv[2], encoding="utf-8"))
         compare(body, argv[3], argv[4], argv[5] if len(argv) > 5 else None)
     else:
-        raise SystemExit(__doc__)
+        raise SystemExit(USAGE_TEXT)
 
 
 if __name__ == "__main__":

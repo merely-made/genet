@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use framebuffers::ColorTarget;
 use webgl_api::{ClearBufferValue, UniformList};
@@ -149,12 +146,6 @@ impl WebGlContext {
         if target.implicit_alpha {
             color.a = 1.0;
         }
-        // A partial color mask can't go through `LoadOp::Clear` (wgpu clears
-        // all channels regardless of mask). Emulate it with a full-viewport
-        // quad that writes the clear color through the masked channels only,
-        // preserving the rest.
-        // A 3D load-clear can mark the entire mip initialized despite
-        // touching only one slice. Load first to preserve zeroed neighbours.
         if self.color_mask != [true; 4] || self.scissor_test_enabled || target.depth_slice.is_some()
         {
             let scissor = self.draw_scissor(target.size);
@@ -196,9 +187,6 @@ impl WebGlContext {
         self.mark_canvas_drawn();
     }
 
-    /// Emulate a color-masked `clear` by drawing a full-viewport solid-color
-    /// quad with the pipeline `write_mask` set to the enabled channels and
-    /// `LoadOp::Load` (preserve). The clear color rides in a uniform buffer.
     fn masked_clear(
         &mut self,
         target: &ColorTarget,
@@ -347,10 +335,6 @@ fn integer_format(format: wgpu::TextureFormat) -> bool {
     )
 }
 
-/// Full-viewport solid-color shader for masked clears. The vertex stage emits
-/// a single oversized triangle covering the viewport; the fragment stage
-/// outputs the uniform clear color (the pipeline's `write_mask` restricts it
-/// to the enabled channels).
 const MASKED_CLEAR_WGSL: &str = r#"
 @group(0) @binding(0) var<uniform> clear_color: vec4<u32>;
 

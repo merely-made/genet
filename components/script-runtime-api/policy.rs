@@ -1,27 +1,7 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The document policy container: what a document's requests carry.
-//!
-//! The runtime owns it because only the runtime sees the document's `<meta>`
-//! elements and its frames; the host that loaded the document supplies the
-//! initial response headers (`Runtime::set_document_response_headers`) because
-//! only it saw them. It holds the referrer policy (a request whose own policy is
-//! empty takes the document's) and the two Content Security Policy directives
-//! that govern mixed content, `upgrade-insecure-requests` and
-//! `block-all-mixed-content`. The rest of CSP is its own lane and adds to this
-//! container.
-//!
-//! Residual: the policy is read from the tree when a request starts, so a
-//! `<meta>` removed after it applied no longer applies (the specification keeps
-//! the policy it set).
-
 use layout_dom_api::{LayoutDom, LocalName, Namespace};
 
 use crate::HostState;
 
-/// The eight Referrer Policy keywords.
 const POLICIES: [&str; 8] = [
     "no-referrer",
     "no-referrer-when-downgrade",
@@ -37,7 +17,6 @@ fn keyword(token: &str) -> Option<&'static str> {
     parse_attribute(token.trim())
 }
 
-/// A referrerpolicy attribute accepts one enumerated keyword.
 pub(crate) fn parse_attribute(value: &str) -> Option<&'static str> {
     POLICIES
         .iter()
@@ -45,15 +24,10 @@ pub(crate) fn parse_attribute(value: &str) -> Option<&'static str> {
         .find(|policy| value.eq_ignore_ascii_case(policy))
 }
 
-/// `Referrer-Policy` header value: a comma-separated list, the last token that is a
-/// known policy wins; none known means no policy.
 pub(crate) fn parse_header(value: &str) -> Option<&'static str> {
     value.split(',').rev().find_map(keyword)
 }
 
-/// `<meta name=referrer content=…>`: one keyword, plus the legacy spellings the
-/// HTML Standard still maps (`never`, `always`, `origin-when-crossorigin`,
-/// `default`). `default` is the empty (default) policy; anything else is ignored.
 pub(crate) fn parse_meta(content: &str) -> Option<&'static str> {
     let token = content.trim().to_ascii_lowercase();
     match token.as_str() {
@@ -65,8 +39,6 @@ pub(crate) fn parse_meta(content: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether a serialized Content Security Policy (a header or `<meta>` value: policies
-/// separated by commas, directives by semicolons) names `directive`.
 pub(crate) fn csp_names(value: &str, directive: &str) -> bool {
     value.split(',').any(|policy| {
         policy.split(';').any(|d| {
@@ -77,18 +49,13 @@ pub(crate) fn csp_names(value: &str, directive: &str) -> bool {
     })
 }
 
-/// What a document's requests carry.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct DocumentPolicy {
-    /// The referrer policy; empty is the default policy.
     pub referrer_policy: String,
     pub upgrade_insecure_requests: bool,
     pub block_all_mixed_content: bool,
 }
 
-/// The policy of `host`'s document: the initial response headers, then the
-/// `<meta>` elements in tree order. For the referrer policy the last valid value
-/// wins; each CSP directive, once named by any enforced policy, stays on.
 pub(crate) fn document_policy(host: &HostState) -> DocumentPolicy {
     let mut found = DocumentPolicy::default();
     let mut csp: Vec<&str> = Vec::new();
@@ -99,7 +66,6 @@ pub(crate) fn document_policy(host: &HostState) -> DocumentPolicy {
         .find(|(name, _)| name.eq_ignore_ascii_case("referrer-policy"))
         .and_then(|(_, value)| parse_header(value))
         .unwrap_or("");
-    // The report-only header never enforces anything.
     csp.extend(
         host.document_response_headers
             .iter()
@@ -180,7 +146,6 @@ mod tests {
             "default-src 'self'",
             "upgrade-insecure-requests"
         ));
-        // A source expression that merely contains the words is not the directive.
         assert!(!csp_names(
             "script-src upgrade-insecure-requests.example",
             "upgrade-insecure-requests"

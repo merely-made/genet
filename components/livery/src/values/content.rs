@@ -3,8 +3,6 @@ use std::{fmt, str::FromStr};
 use super::ParseError;
 use cssparser::{Parser, ToCss, Token};
 
-/// Bounded text-only CSS content grammar. Unsupported items invalidate the
-/// declaration instead of silently producing a different string.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Content {
     Normal,
@@ -16,25 +14,18 @@ pub enum Content {
 pub enum ContentItem {
     Text(String),
     Attribute(String),
-    /// Decimal `counter()` or `counters()`; the latter carries its separator.
     Counter {
         name: String,
         separator: Option<String>,
     },
-    /// `url(...)`: an image. Alone, it makes the generated box a replaced
-    /// element (css-content-3 section 1.2); beside other items it generates
-    /// no text, and `Content::resolve` skips it.
     Image(String),
 }
 
 impl Content {
-    /// Resolve without a counter environment (every absent counter starts at
-    /// zero). A document with counter state uses `resolve_with_counters`.
     pub fn resolve(&self, attribute: impl FnMut(&str) -> Option<String>) -> Option<String> {
         self.resolve_with_counters(attribute, |_, _| "0".into())
     }
 
-    /// The URL when the whole value is one `url(...)` image.
     pub fn single_image(&self) -> Option<&str> {
         match self {
             Self::Items(items) => match items.as_slice() {
@@ -45,7 +36,6 @@ impl Content {
         }
     }
 
-    /// Resolve each image URL through `resolve` (the declaring sheet's base).
     pub fn map_image_urls(&mut self, mut resolve: impl FnMut(&str) -> String) {
         if let Self::Items(items) = self {
             for item in items {

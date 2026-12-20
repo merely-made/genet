@@ -1,13 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! `IdbService`: every database of a profile, keyed by storage key and name,
-//! behind one lock that every agent shares. Agents speak to it in commands
-//! (JSON, UTF-16) and get a reply plus the events addressed to them; events
-//! for other agents wait in their outboxes. The same commands are what a
-//! worker sends over its link.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -17,39 +7,20 @@ use crate::json::Json;
 use crate::schedule::{AgentId, Ask, Names, Out, Provision, Schedule};
 use crate::wire::{self, Args, number, object, text};
 
-/// Where databases live, per storage key and name.
 pub trait Provider: Send {
-    /// The stored database, or `None` if it does not exist.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the store does.
     fn existing(&mut self, key: &str, name: &[u16]) -> Result<Option<Box<dyn Backend>>, Error>;
-    /// # Errors
-    ///
-    /// Fails when the store does.
     fn create(&mut self, key: &str, name: &[u16]) -> Result<Box<dyn Backend>, Error>;
-    /// # Errors
-    ///
-    /// Fails when the store does.
     fn delete(&mut self, key: &str, name: &[u16]) -> Result<(), Error>;
-    /// The names of the databases stored under `key`.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the store does.
     fn names(&mut self, _key: &str) -> Result<Vec<Vec<u16>>, Error> {
         Ok(Vec::new())
     }
 }
 
-/// Databases that last as long as the service.
 #[derive(Debug, Default)]
 pub struct MemoryProvider;
 
 impl Provider for MemoryProvider {
     fn existing(&mut self, _: &str, _: &[u16]) -> Result<Option<Box<dyn Backend>>, Error> {
-        // An open database stays in its schedule; nothing else holds one.
         Ok(None)
     }
 
@@ -88,13 +59,8 @@ struct Entry {
     schedule: Schedule,
 }
 
-/// A storage key ending in this mark never reaches the provider: its
-/// databases live in memory for the service's life. The runtime marks a
-/// partition no later document can name again (one under an opaque top-level
-/// page), so nothing of it is written to disk.
 pub const TRANSIENT_MARK: &str = "^transient";
 
-/// The provider that keeps databases under `key`.
 fn provider_for<'a>(
     durable: &'a mut Box<dyn Provider>,
     transient: &'a mut MemoryProvider,
@@ -107,23 +73,19 @@ fn provider_for<'a>(
     }
 }
 
-/// Tells an agent's event loop that events wait for it.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 struct Registry {
     provider: Box<dyn Provider>,
     transient: MemoryProvider,
-    /// Databases by handle, the id a command names its database by.
     entries: BTreeMap<u64, Entry>,
     next_handle: u64,
     outboxes: BTreeMap<AgentId, Vec<Json>>,
     wakes: BTreeMap<AgentId, Wake>,
-    /// Agents given events since the last command finished.
     touched: BTreeSet<AgentId>,
     next_agent: AgentId,
 }
 
-/// The shared database service; clones share it.
 #[derive(Clone)]
 pub struct IdbService(Arc<Mutex<Registry>>);
 
@@ -147,14 +109,10 @@ impl IdbService {
         })))
     }
 
-    /// A new agent (a window or worker global) that will send commands.
     pub fn attach(&self) -> AgentId {
         self.attach_with(None)
     }
 
-    /// A new agent whose event loop `wake` rouses when events wait for it
-    /// that another agent's command produced. The agent then sends any
-    /// command (`{"op":"poll"}` does nothing else) to take them.
     pub fn attach_with(&self, wake: Option<Wake>) -> AgentId {
         let mut r = self.lock();
         r.next_agent += 1;
@@ -166,13 +124,10 @@ impl IdbService {
         agent
     }
 
-    /// Whether events wait for `agent`.
     pub fn pending(&self, agent: AgentId) -> bool {
         self.lock().outboxes.get(&agent).is_some_and(|o| !o.is_empty())
     }
 
-    /// `agent` is gone: its requests are dropped, its transactions abort and
-    /// its connections close. Events it was owed are discarded.
     pub fn detach(&self, agent: AgentId) {
         let mut r = self.lock();
         let handles: Vec<u64> = r.entries.keys().copied().collect();
@@ -189,8 +144,6 @@ impl IdbService {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Rouse the agents other than `caller` that were given events, after
-    /// letting go of the lock.
     fn wake(mut r: std::sync::MutexGuard<'_, Registry>, caller: Option<AgentId>) {
         let touched = std::mem::take(&mut r.touched);
         let wakes: Vec<Wake> = touched
@@ -204,9 +157,6 @@ impl IdbService {
         }
     }
 
-    /// Run one command for `agent` in `storage_key`. The reply is
-    /// `{ok: result}` or `{err: DOMException name, msg}`, with `ev`: the
-    /// events now waiting for this agent, oldest first.
     pub fn call(&self, agent: AgentId, storage_key: &str, command: &[u16]) -> Vec<u16> {
         let mut r = self.lock();
         let result = Json::parse(command)
@@ -291,8 +241,6 @@ impl Registry {
         }
     }
 
-    /// The command's database is in the caller's storage key, and its
-    /// connection, transaction, store and index are the caller's to use.
     fn permitted(&self, agent: AgentId, key: &str, a: &Args) -> Result<bool, Error> {
         let names = Names {
             conn: a.opt_id("conn")?,
@@ -300,8 +248,6 @@ impl Registry {
             store: a.opt_id("store")?,
             index: a.opt_id("index")?,
         };
-        // A database already gone has nothing to protect; the command
-        // itself answers (a late ack is a no-op).
         let Some(entry) = self.entries.get(&a.id("db")?) else {
             return Ok(true);
         };
@@ -312,7 +258,6 @@ impl Registry {
         self.entries.get_mut(&handle).ok_or(Error::InvalidState)
     }
 
-    /// The handle for `name` in `key`, making the entry on first use.
     fn handle(&mut self, key: &str, name: &[u16]) -> u64 {
         if let Some((&h, _)) = self
             .entries
@@ -334,9 +279,6 @@ impl Registry {
         h
     }
 
-    /// Run a schedule operation and route the events it made. An unknown
-    /// handle is `InvalidStateError` for operations that return a result and
-    /// nothing for those that do not.
     fn drive<T: IntoResult>(
         &mut self,
         handle: u64,
@@ -359,7 +301,6 @@ impl Registry {
         for event in &out {
             let with_schema = matches!(event, Out::Opened { .. } | Out::Upgrade { .. });
             let json = wire::event(event, handle, schema.clone().filter(|_| with_schema));
-            // A detached agent has no outbox; its events go nowhere.
             if let Some(outbox) = self.outboxes.get_mut(&wire::agent_of(event)) {
                 outbox.push(json);
                 self.touched.insert(wire::agent_of(event));
@@ -371,8 +312,6 @@ impl Registry {
         result
     }
 
-    /// `databases()`: name and version of each database in `key`, open or
-    /// only stored.
     fn databases(&mut self, key: &str) -> Result<Json, Error> {
         let mut found: BTreeMap<Vec<u16>, u64> = self
             .entries
@@ -395,8 +334,6 @@ impl Registry {
         Ok(Json::Array(
             found
                 .into_iter()
-                // Committed versions only: a first upgrade still running has
-                // not created the database yet.
                 .filter(|&(_, version)| version > 0)
                 .map(|(name, version)| {
                     object(vec![("name", Json::String(name)), ("version", number(version))])
@@ -405,13 +342,11 @@ impl Registry {
         ))
     }
 
-    /// An entry for `name` exists, so its schedule is the authority.
     fn loaded(&self, key: &str, name: &[u16]) -> bool {
         self.entries.values().any(|e| e.key == key && e.name == name)
     }
 }
 
-/// What [`Registry::drive`] returns for a handle it does not know.
 trait IntoResult {
     fn missing() -> Self;
 }

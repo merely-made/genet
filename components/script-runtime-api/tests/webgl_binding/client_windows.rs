@@ -1,10 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
-/// Check the wire size as well as the GL result. Slicing in the backend alone
-/// gives correct pixels but can duplicate an entire WebAssembly.Memory first.
 struct WindowHandler(WgpuWebGl);
 
 impl WebGlHandler for WindowHandler {
@@ -38,8 +33,6 @@ fn check_client_windows<E: ScriptEngine>() {
         function check(ok, label) { if (!ok) throw new Error(label); }
         const gl = __createWebGLContext(2, 2, 2), t = gl.ARRAY_BUFFER, usage = gl.STATIC_DRAW;
         gl.bindBuffer(t, gl.createBuffer());
-        // The standalone runtime has no Wasm installer. Mirror the two-page
-        // backing buffer here; the served Wasm cases use real linear memory.
         const heap = new ArrayBuffer(2 * 65536);
         const view = new Uint8Array(heap, 16, heap.byteLength - 32);
         const tail = view.length - 4;

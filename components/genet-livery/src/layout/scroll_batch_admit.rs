@@ -1,24 +1,11 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The structural admission of a scroll batch: which parent, which entering
-//! and leaving roots, and what may sit inside an entering root.
-
 use super::scroll_batch::ScrollBatch;
 use super::*;
 
-/// Entering and leaving roots resolved to the boxes and fragments they own.
 pub(in crate::layout) struct AdmittedRoots {
-    /// Principal boxes of the entering roots, in batch order.
     pub(in crate::layout) inserted: Vec<BoxId>,
-    /// Retained fragments of the leaving roots.
     pub(in crate::layout) removed: Vec<FragmentId>,
 }
 
-/// Facts about the published tree needed after its storage is moved into the splice.
 pub(in crate::layout) struct PreviousStructure {
     parent: BoxId,
     highest: BoxId,
@@ -68,8 +55,6 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
 }
 
 impl PreviousStructure {
-    /// A staged splice keeps the leaving absolute siblings attached until local
-    /// formatting succeeds. A regenerated candidate already excludes them.
     pub(in crate::layout) fn admit<D: LayoutDom>(
         self,
         dom: &D,
@@ -117,9 +102,6 @@ impl PreviousStructure {
             }
             inserted.push(root_box);
         }
-        // Both splice and reconciliation allocate fresh IDs above the old maximum.
-        // The distinct entering subtrees must fill that entire range. With every
-        // leaving box accounted for, the size check covers every kept ID.
         let fresh_range = boxes
             .highest_id()?
             .index()
@@ -138,9 +120,6 @@ impl PreviousStructure {
     }
 }
 
-/// The parent keeps its size whatever its absolute children do, and its
-/// content box is exact: a block container in horizontal flow with no
-/// percentage padding.
 fn admits_parent<Id>(css_box: &buckram::CssBox<Id>, style: &ComputedValues) -> bool {
     css_box.display.outside == Some(DisplayOutside::Block)
         && matches!(
@@ -163,10 +142,6 @@ fn admits_parent<Id>(css_box: &buckram::CssBox<Id>, style: &ComputedValues) -> b
         .all(|padding| !padding.has_percentage())
 }
 
-/// Condition 4: what the local formatter reproduces exactly. Fixed, relative
-/// and sticky boxes, floats, table parts, atomic inlines, replaced elements,
-/// form controls, generated content, and positioned boxes sized by content
-/// stay with complete layout.
 fn admits_inserted_box<D: LayoutDom>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -201,15 +176,12 @@ where
         })
 }
 
-/// A definite pixel width and height: the box's border box is known before
-/// its containing block is.
 pub(in crate::layout) fn definite_px_size(style: &ComputedValues) -> bool {
     [style.width, style.height]
         .iter()
         .all(|size| matches!(size, CssSize::Value(value) if !value.has_percentage()))
 }
 
-/// `root` and every generated descendant.
 pub(in crate::layout) fn box_subtree<Id>(
     boxes: &buckram::CssBoxTree<Id>,
     root: BoxId,

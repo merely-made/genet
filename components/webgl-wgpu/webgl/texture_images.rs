@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::formats::{self, FormatRow};
 use super::framebuffers::{ColorAttachment, TextureAttachment};
 use super::*;
@@ -216,7 +213,6 @@ impl WebGlContext {
         Ok(size.map(|value| value as u32))
     }
 
-    // Applies to image definitions, not subimage rectangles or lookups.
     fn validate_image_definition(
         &self,
         kind: TextureKind,
@@ -455,8 +451,6 @@ impl WebGlContext {
         }
         let gpu = object.gpu.as_ref().filter(|_| object.renderable)?;
         Some(ColorAttachment {
-            // RGB and RGB_INTEGER can use RGBA backing. The spare channel
-            // stays one across clears, draws, blits and readback.
             implicit_alpha: matches!(object.row.external_format(), 0x1907 | 0x8d98),
             texture: &gpu.texture,
             size: (size[0], size[1]),
@@ -499,7 +493,6 @@ impl WebGlContext {
             TextureKind::Texture2D => (levels.and_then(|levels| levels.get(&address)), 0),
             TextureKind::TextureCube => match levels {
                 Some(levels) => (levels.get(&address), 0),
-                // The typed compatibility entry point allocates all six faces together.
                 None if level == 0 => (base.filter(|object| object.kind == kind), layer),
                 _ => (None, 0),
             },
@@ -551,8 +544,6 @@ impl WebGlContext {
                     view_formats: &[],
                 },
             )?;
-            // Wgpu zeroes every native component. Expanded RGB needs opaque
-            // alpha instead, including storage which has never been uploaded.
             if initialize {
                 for level in 0..immutable_levels.max(1) {
                     let level_size = [(width >> level).max(1), (height >> level).max(1)];

@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use rspirv::dr::{Builder, Operand};
 use rspirv::spirv::{Decoration, FunctionControl, ImageOperands, StorageClass, Word};
 
@@ -43,7 +39,6 @@ fn mip_size(
     let zero = ctx.b.constant_bit32(int, 0);
     let limit = ctx.b.constant_bit32(int, MipSizeTable::LEVELS);
     let start = ctx.b.constant_bit32(int, first);
-    // Unsigned comparison excludes negative (high-bit-set) signed LODs as well.
     let level_in_range = ctx
         .b
         .u_less_than(ctx.type_bool, None, level, limit)
@@ -101,10 +96,6 @@ pub(super) fn emit_array_size_helper(
     Ok(function)
 }
 
-// SPIR-V OpImageQuerySizeLod returns all three array dimensions.
-// Naga currently imports only width and height, matching WGSL
-// textureDimensions. Complete our private wrapper with textureNumLayers;
-// keep the emitted SPIR-V and the final WGSL independently well typed.
 pub(in crate::lower) fn complete_array_size_helpers(module: &mut naga::Module) {
     use naga::{Expression, ImageQuery, ScalarKind, Span, Statement};
     for (_, function) in module.functions.iter_mut() {
@@ -231,8 +222,6 @@ pub(super) fn fetch(ctx: &mut Ctx, args: &[Expr]) -> Result<Word, LoweringError>
             .map_err(build_error)?;
     }
 
-    // WGSL permits an implementation to return an in-bounds texel for
-    // an out-of-range load. WebGL requires zero instead.
     let result = spv_type_for_kind(ctx, sampler.ty.result_kind()).expect("texel result");
     let zero = ctx.b.constant_null(result);
     let int = ctx.type_int;

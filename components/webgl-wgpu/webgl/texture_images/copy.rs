@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::super::framebuffers::{FramebufferAttachment, physical_y};
 use super::super::readback::{flip_rows, read_texture_bytes, read_texture_rgba8};
 use super::*;

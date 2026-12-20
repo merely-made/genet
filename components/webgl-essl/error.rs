@@ -1,11 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Diagnostic types. Spike-grade: one error kind per failure shape, carrying
-//! a span. ANGLE-shaped error codes (`getError()` discipline) are a later
-//! layer above this.
-
 use std::fmt;
 
 use crate::span::{Span, line_column};
@@ -18,20 +10,12 @@ pub struct Error {
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum ErrorKind {
-    /// Lexer hit a byte it has no token for.
     UnexpectedByte(u8),
-    /// Lexer found a number that doesn't fit ESSL int / float shape.
     MalformedNumber,
-    /// Parser wanted a specific token and got something else.
     Expected { wanted: &'static str, got: String },
-    /// Parser reached end of input where more was required.
     UnexpectedEof { wanted: &'static str },
-    /// Parser saw a syntactically-valid construct that isn't yet
-    /// recognized by this spike's grammar coverage.
     Unsupported { what: &'static str },
-    /// A token exceeds the owning WebGL profile's limit.
     TokenTooLong { limit: usize },
-    /// A syntactically valid expression exceeds a compilation bound.
     ExpressionLimit {
         resource: &'static str,
         limit: usize,

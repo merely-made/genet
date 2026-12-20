@@ -1,8 +1,3 @@
-<!-- Copyright 2026 Mark Alan Boykin
-     This Source Code Form is subject to the terms of the Mozilla Public
-     License, v. 2.0. If a copy of the MPL was not distributed with this
-     file, You can obtain one at https://mozilla.org/MPL/2.0/.
-     SPDX-License-Identifier: MPL-2.0 -->
 <!doctype html>
 <meta charset="utf-8">
 <title>Ortet stale completion replacement</title>
@@ -16,8 +11,6 @@
   <p>The late result from the replaced session must never arrive here.</p>
 </main>
 <script>
-  // The server releases the former document's delayed fetch after five seconds. This
-  // legitimate new-document timer completes later, leaving time to reject it.
   setTimeout(function () {
     document.documentElement.className = "complete";
     document.getElementById("state").textContent = "Ortet O5 stale completion rejected";

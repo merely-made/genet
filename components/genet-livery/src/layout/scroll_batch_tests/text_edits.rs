@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A borrowed text batch shares the box-generation and text-order proofs
-//! only when its edited sources still meet their preconditions.
-
 use super::*;
 
 const HTML: &str = "<div id=body><div id=rows><div id=first>First</div>    <div id=edit style='width:50px;height:20px;overflow:hidden'>One</div>    <div id=last>Last</div></div></div>";
@@ -152,8 +143,6 @@ fn retained_text_paint_matches_wrapping_glyphs_and_preserves_held_snapshots() {
     assert_eq!(wrapped.commands(), expected.commands());
     assert_ne!(wrapped.commands(), baseline);
 
-    // A retained snapshot stays readable after another edit. Rebuilding here
-    // prevents its backing storage from being overwritten by the new glyphs.
     assert!(live.batch(|dom| dom.set_text(source, "One")));
     let shrunk = paint_edited(&mut live, &mut cache);
     assert!(!cache.work().reused);

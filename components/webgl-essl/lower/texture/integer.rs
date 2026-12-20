@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use rspirv::dr::{Builder, Operand};
 use rspirv::spirv::{Decoration, GlslStd450Op as GLOp, ImageOperands, StorageClass, Word};
 
@@ -10,8 +7,6 @@ use super::{
     unsupported,
 };
 
-// One uniform binding for the entire linked program, independent of the
-// number of integer samplers. Each companion occupies two std140 slots.
 pub(super) fn state_pointer(b: &mut Builder, types: StageTypes, count: usize) -> Word {
     let fields = (0..count).flat_map(|_| [types.int_types[3], types.float_types[1]]);
     let block = b.type_struct(fields);
@@ -149,7 +144,6 @@ pub(super) fn sample(
     let mut address = Vec::with_capacity(if wide { 3 } else { 2 });
     for (index, coordinate) in normalized.into_iter().take(axes).enumerate() {
         let size = ir!(ctx, composite_extract, ctx.type_int, texels, [index as u32]);
-        // GL cube maps always clamp for nearest filtering, regardless of wrap state.
         let wrap = if dimension == Cube {
             None
         } else {
@@ -166,7 +160,6 @@ pub(super) fn sample(
     if let Some(face) = layer {
         address.push(face);
     } else if dimension == D2Array {
-        // sample_coordinates already rounded the layer, but layers do not wrap.
         let size = ir!(ctx, composite_extract, ctx.type_int, texels, [2]);
         let one = int(ctx, 1);
         let last = ir!(ctx, i_sub, ctx.type_int, size, one);
@@ -234,9 +227,6 @@ fn nearest_texel(
     let repeat = ir!(ctx, convert_f_to_s, int_ty, repeat);
     let repeat = ext(ctx, int_ty, GLOp::SMin, [repeat, last])?;
 
-    // Reduce the floating coordinate before converting to an integer, but
-    // mirror the *texel index*. Reflecting the fraction before flooring picks
-    // the wrong side at exact texel boundaries in odd repeat periods.
     let two = float(ctx, 2.0);
     let period = ir!(ctx, f_div, ty, coordinate, two);
     let period = ext(ctx, ty, GLOp::Fract, [period])?;
@@ -371,7 +361,6 @@ impl CubeFace {
         })
     }
 
-    // Project a direction or its gradient onto the selected GL cube face.
     fn project(self, ctx: &mut Ctx, [x, y, z]: [Word; 3]) -> Result<[Word; 3], LoweringError> {
         let ty = ctx.type_float;
         let axis_s = ir!(ctx, f_mul, ty, x, self.orientation);

@@ -1,14 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! `RenderAndroid` is a `Render` implementation for Android
-//! platform. It only implements an OpenGLES mechanism.
-//!
-//! Internally it uses GStreamer's *glsinkbin* element as *videosink*
-//! wrapping the *appsink* from the Player. And the shared frames are
-//! mapped as texture IDs.
-
 use std::sync::{Arc, Mutex};
 
 use gstreamer::prelude::*;
@@ -25,7 +14,6 @@ struct GStreamerBuffer {
 
 impl Buffer for GStreamerBuffer {
     fn to_vec(&self) -> Option<VideoFrameData> {
-        // packed formats are guaranteed to be in a single plane
         if self.frame.format() == gstreamer_video::VideoFormat::Rgba {
             let tex_id = self.frame.texture_id(0).ok()?;
             Some(if self.is_external_oes {
@@ -47,15 +35,7 @@ pub struct RenderAndroid {
 }
 
 impl RenderAndroid {
-    /// Tries to create a new intance of the `RenderAndroid`
-    ///
-    /// # Arguments
-    ///
-    /// * `context` - is the PlayerContext trait object from
-    /// application.
     pub fn new(app_gl_context: Box<dyn PlayerGLContext>) -> Option<RenderAndroid> {
-        // Check that we actually have the elements that we
-        // need to make this work.
         if gstreamer::ElementFactory::find("glsinkbin").is_none() {
             return None;
         }
@@ -152,12 +132,6 @@ impl Render for RenderAndroid {
 
         if self.gst_context.lock().unwrap().is_some() {
             if let Some(sync_meta) = frame.buffer().meta::<gstreamer_gl::GLSyncMeta>() {
-                // This should possibly be
-                // sync_meta.wait(&self.app_context);
-                // since we want the main app thread to sync it's GPU pipeline too,
-                // but the main thread and the app context aren't managed by gstreamer,
-                // so we can't do that directly.
-                // https://github.com/servo/media/issues/309
                 sync_meta.wait(self.gst_context.lock().unwrap().as_ref().unwrap());
             }
         }

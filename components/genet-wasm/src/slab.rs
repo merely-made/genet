@@ -1,10 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! A handle table with a free list. A handle is an index that stays put until
-//! the entry's last owner releases it; only then can it be handed out again.
-
 struct Slot<T> {
     item: Option<T>,
     refs: usize,
@@ -27,7 +20,6 @@ impl<T> Default for Slab<T> {
 }
 
 impl<T> Slab<T> {
-    /// Store `item` with no owner yet and return its handle.
     pub fn insert(&mut self, item: T) -> usize {
         self.live += 1;
         let slot = Slot {
@@ -54,7 +46,6 @@ impl<T> Slab<T> {
         self.slots.get_mut(handle)?.item.as_mut()
     }
 
-    /// Add an owner; `false` if there is no such entry.
     pub fn retain(&mut self, handle: usize) -> bool {
         match self.slots.get_mut(handle) {
             Some(slot) if slot.item.is_some() => {
@@ -65,8 +56,6 @@ impl<T> Slab<T> {
         }
     }
 
-    /// Drop an owner. `None` if there is no such entry; otherwise the entry
-    /// itself when this was the last owner, now freed for reuse.
     pub fn release(&mut self, handle: usize) -> Option<Option<T>> {
         let slot = self.slots.get_mut(handle)?;
         slot.item.as_ref()?;
@@ -79,7 +68,6 @@ impl<T> Slab<T> {
         Some(slot.item.take())
     }
 
-    /// Free an entry whatever its owners.
     pub fn remove(&mut self, handle: usize) -> Option<T> {
         let item = self.slots.get_mut(handle)?.item.take()?;
         self.slots[handle].refs = 0;
@@ -95,7 +83,6 @@ impl<T> Slab<T> {
             .filter_map(|(handle, slot)| Some((handle, slot.item.as_mut()?)))
     }
 
-    /// Entries held now.
     pub fn len(&self) -> usize {
         self.live
     }

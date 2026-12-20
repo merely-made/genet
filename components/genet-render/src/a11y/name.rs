@@ -1,43 +1,21 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Bounded DOM text alternatives, following AccName 1.2 (2026-09-23).
-//! CSS rendering counts as hidden only when the style owner supplies it
-//! (`with_rendered`). Name from content follows the flat tree (AccName's
-//! "rendered child nodes"); ID references resolve only within the referring
-//! node's own tree. Embedded controls contribute current values during labels.
-//! A node that is neither referenced nor part of a content traversal takes a
-//! name from content when its role allows it ([`NAME_FROM_CONTENTS`]) or, as
-//! an interim until text nodes are projected, when it has direct text (D65).
-
 use std::collections::{HashMap, HashSet};
 
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 
 pub(super) struct Names<'a, D: LayoutDom> {
     dom: &'a D,
-    /// IDs per node tree, keyed by the tree's root (the document or a shadow
-    /// root). A reference never crosses a shadow boundary.
     ids: HashMap<D::NodeId, HashMap<String, D::NodeId>>,
-    /// Every `<label>` in tree order within its own tree, with that tree's root.
     labels: Vec<(D::NodeId, D::NodeId)>,
-    /// Every node carrying an ARIA reference attribute, with its tree's root.
     referrers: Vec<(D::NodeId, D::NodeId)>,
     generated: Option<&'a dyn Fn(D::NodeId) -> (String, String)>,
     rendered: Option<&'a dyn Fn(D::NodeId) -> bool>,
 }
 
-/// Attributes by which one node's name or description reads another node.
 pub(super) const LABELLEDBY: &str = "aria-labelledby";
 pub(super) const DESCRIBEDBY: &str = "aria-describedby";
-/// `for` counts only on a `<label>`.
 pub(super) const LABEL_FOR: &str = "for";
 pub(super) const REFERENCE_ATTRIBUTES: [&str; 3] = [LABELLEDBY, DESCRIBEDBY, LABEL_FOR];
 
-/// Roles whose name may come from their contents: WAI-ARIA 1.2, each role's
-/// "Name From: contents" (AccName 1.2 step 2F). A generic container is named
-/// from content only through its direct text ([`Names::has_direct_text`]).
 pub(super) const NAME_FROM_CONTENTS: &[&str] = &[
     "button",
     "cell",
@@ -63,8 +41,6 @@ fn attr<'a, D: LayoutDom>(dom: &'a D, node: D::NodeId, name: &str) -> Option<&'a
     dom.attribute(node, &Namespace::default(), &LocalName::from(name))
 }
 
-/// Name of a button input with no `value`, `alt` or `title`. English only:
-/// localizing these strings is unfinished (Mark, 2026-10-15).
 fn default_button_name(kind: &str) -> &'static str {
     match kind {
         "submit" => "Submit",
@@ -88,9 +64,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             generated: None,
             rendered: None,
         };
-        // Each tree is walked in its own DOM order; a host's shadow root starts
-        // a new tree, walked after the host's light-DOM subtree. Each tree is
-        // still visited contiguously, so tree order holds within every tree.
         let no_ns = Namespace::default();
         let [id_name, labelledby, describedby] =
             ["id", LABELLEDBY, DESCRIBEDBY].map(LocalName::from);
@@ -133,8 +106,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         self
     }
 
-    /// CSS rendering from the style owner: a node it reports not rendered
-    /// visible is hidden content, as `hidden` and `aria-hidden` are.
     pub(super) fn with_rendered(mut self, rendered: &'a dyn Fn(D::NodeId) -> bool) -> Self {
         self.rendered = Some(rendered);
         self
@@ -144,7 +115,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         self.dom.element_name(node).map(|name| name.local.as_str())
     }
 
-    /// The lowercased `type` of an `input` that is a push button or image button.
     fn button_input(&self, node: D::NodeId) -> Option<&'static str> {
         if self.tag(node) != Some("input") {
             return None;
@@ -155,9 +125,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             .find(|k| kind.eq_ignore_ascii_case(k))
     }
 
-    /// Whether `node`'s role forbids name from content, with whether it takes
-    /// the first heading instead. `alertdialog` is read from the `role`
-    /// attribute here: the neutral role enum does not model it.
     fn content_barred(&self, node: D::NodeId) -> Option<bool> {
         use document_session_api::DocumentA11yRole as Role;
         if super::roles::explicit_role(self.dom, node).as_deref() == Some("alertdialog") {
@@ -170,8 +137,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         }
     }
 
-    /// The first heading below `node` in flat-tree document order (depth
-    /// first, any depth), skipping hidden subtrees.
     fn first_heading(&self, node: D::NodeId) -> Option<D::NodeId> {
         for child in self.dom.flat_children(node) {
             if self.dom.kind(child) != NodeKind::Element || self.hidden(child) {
@@ -190,11 +155,7 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         None
     }
 
-    /// Whether `node`'s own role allows a name from its contents: an explicit
-    /// `role` token first, then the role the element maps to.
     fn content_allowed(&self, node: D::NodeId) -> bool {
-        // An unmodelled winner outside the list (e.g. `presentation`) is
-        // treated as a lone one is: the native role decides.
         let explicit = super::roles::explicit_role(self.dom, node)
             .filter(|r| NAME_FROM_CONTENTS.contains(&r.as_str()) || super::roles::modelled(r));
         let token = explicit
@@ -203,9 +164,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         token.is_some_and(|token| NAME_FROM_CONTENTS.contains(&token))
     }
 
-    /// Whether `node` holds text of its own: a non-whitespace text child in the
-    /// flat tree, or generated `::before`/`::after` text. Genet projects no
-    /// text nodes, so this keeps such text reachable (D65, interim).
     fn has_direct_text(&self, node: D::NodeId) -> bool {
         let text = |s: &str| !flat(s).is_empty();
         self.dom.flat_children(node).any(|child| {
@@ -216,7 +174,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             .is_some_and(|(before, after)| text(&before) || text(&after))
     }
 
-    /// A table's first `caption` child.
     fn caption(&self, table: D::NodeId) -> Option<D::NodeId> {
         self.dom
             .dom_children(table)
@@ -245,7 +202,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         None
     }
 
-    /// The root of `node`'s own tree, the scope its ID references resolve in.
     fn tree(&self, node: D::NodeId) -> D::NodeId {
         if self.dom.has_shadow_trees() {
             self.dom.node_tree_root(node)
@@ -269,8 +225,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             .collect()
     }
 
-    /// Every reference in the document: each referrer with what its
-    /// [`REFERENCE_ATTRIBUTES`] resolve to, `None` for a dangling token.
     pub(super) fn resolved_references(&self) -> HashMap<D::NodeId, Vec<Option<D::NodeId>>> {
         let mut out: HashMap<_, Vec<_>> = HashMap::new();
         for (node, tree) in &self.referrers {
@@ -323,16 +277,11 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         if let Some(description) = attr(self.dom, node, "aria-description") {
             return Some(flat(description));
         }
-        // Title is available for description only when a higher-priority name
-        // source was used. Suppress title during that independent calculation,
-        // which is skipped when there is no title to offer.
         let title = attr(self.dom, node, "title")?;
         self.compute(node, false, true, false, false, &mut HashSet::new())
             .map(|_| flat(title))
     }
 
-    /// Whether the style owner reports `node` rendered and visible; true when
-    /// no owner was supplied, which keeps the DOM-only entry points as they were.
     pub(super) fn rendered(&self, node: D::NodeId) -> bool {
         self.rendered.is_none_or(|rendered| rendered(node))
     }
@@ -343,8 +292,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             || (self.dom.kind(node) == NodeKind::Element && !self.rendered(node))
     }
 
-    /// Chosen options belong to this control, not to a nested independent
-    /// control. Native selectedness comes from the DOM owner when available.
     fn chosen_options(
         &self,
         node: D::NodeId,
@@ -399,8 +346,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             .element_name(node)
             .is_some_and(|name| name.ns.as_str() == "http://www.w3.org/1999/xhtml");
         let mut role = super::document_role(self.dom, node);
-        // Native select/range roles are not yet represented by document_role.
-        // Respect effective overrides, not empty or unrecognized role text.
         if native {
             match self.tag(node) {
                 Some("select") if role == Role::Unknown => role = Role::ListBox,
@@ -423,8 +368,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
                     return Some(value);
                 }
                 if role == Role::TextField {
-                    // Other native input types are not textboxes, despite the
-                    // coarse neutral role. An ARIA textbox uses its text value.
                     return (self.tag(node) != Some("input"))
                         .then(|| super::descendant_text(self.dom, node));
                 }
@@ -468,8 +411,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         descendant: bool,
         visited: &mut HashSet<D::NodeId>,
     ) -> Option<String> {
-        // A directly referenced hidden subtree may contribute. In the normal
-        // content traversal, hidden DOM subtrees cannot name their ancestors.
         if !include_hidden && self.hidden(node) {
             return None;
         }
@@ -509,9 +450,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
                     references
                         .into_iter()
                         .map(|target| {
-                            // AccName does not recursively follow labelledby while
-                            // already traversing that relation. Self references still
-                            // contribute the node's aria-label/native/content source.
                             if target == node {
                                 self.compute_inner(
                                     target,
@@ -573,9 +511,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
                 );
             }
         }
-        // The role-gated sources apply to the node whose name is being asked
-        // for. A node reached through a reference or inside a content
-        // traversal contributes its text whatever its role (AccName 2F).
         let root = !referenced && !descendant;
         let barred = root.then(|| self.content_barred(node)).flatten();
         if root && self.tag(node) == Some("table") {
@@ -619,13 +554,11 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             }
             return Some(default_button_name(kind).to_owned());
         }
-        // An abbreviation's `title` is its name; its content is the fallback.
         if root && self.tag(node) == Some("abbr") {
             if let Some(title) = attr(self.dom, node, "title").filter(|s| !flat(s).is_empty()) {
                 return (!suppress_title).then(|| title.to_owned());
             }
         }
-        // Native text fields get names from labels, never their editable value.
         let content = if barred.is_some()
             || (root && !self.content_allowed(node) && !self.has_direct_text(node))
             || matches!(self.tag(node), Some("input" | "textarea" | "select"))
@@ -640,8 +573,6 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             String::new()
         } else {
             let (before, after) = self.generated.map(|f| f(node)).unwrap_or_default();
-            // AccName 2F's rendered child nodes: a host's shadow root, a
-            // slot's assigned nodes, otherwise the node's own children.
             let children = self
                 .dom
                 .flat_children(node)
@@ -650,15 +581,8 @@ impl<'a, D: LayoutDom> Names<'a, D> {
                         .unwrap_or_default()
                 })
                 .collect::<String>();
-            // The provider supplies admitted rendered inline text. Block
-            // pseudo-elements require separate spacing rules and are not part
-            // of this provider's contract.
             format!("{before}{children}{after}")
         };
-        // A whitespace-only descendant may separate its parent's words.
-        // Keep that raw content through recursion; the public name and
-        // description entry points flatten it. Root tooltip fallback stays
-        // available when the complete content is only whitespace.
         if (descendant && !content.is_empty()) || !flat(&content).is_empty() {
             return Some(content);
         }
@@ -1038,7 +962,6 @@ mod tests {
     #[test]
     fn button_inputs_are_named_by_value_alt_title_then_a_default() {
         let name = |html: &str| alternatives(html).0;
-        // Control: a native button already names itself from content.
         assert_eq!(
             name("<button id=target>Save</button>").as_deref(),
             Some("Save")
@@ -1053,7 +976,6 @@ mod tests {
             name("<input id=target type=IMAGE alt='image label' value=Wrong>").as_deref(),
             Some("image label")
         );
-        // Fallbacks: image alt, then value, then title, then the default.
         assert_eq!(
             name("<input id=target type=image alt='' value=Value title=Tip>").as_deref(),
             Some("Value")
@@ -1078,7 +1000,6 @@ mod tests {
             name("<input id=target type=reset title=Tip>").as_deref(),
             Some("Tip")
         );
-        // A plain button input has no default.
         assert_eq!(name("<input id=target type=button>").as_deref(), Some(""));
     }
 
@@ -1103,15 +1024,12 @@ mod tests {
             (name.as_deref(), description.as_deref()),
             (Some("V"), Some("Tip"))
         );
-        // Title that names the control is not repeated as its description.
         assert_eq!(both("<input id=target type=reset title=Tip>").1, None);
     }
 
     #[test]
     fn roles_that_forbid_content_take_no_name_from_it() {
         let name = |html: &str| alternatives(html).0;
-        // Controls: roles that allow name from content still take it, and a
-        // barred role inside a content traversal still contributes its text.
         assert_eq!(
             name("<button id=target>Save <b>it</b></button>").as_deref(),
             Some("Save it")
@@ -1133,7 +1051,6 @@ mod tests {
             name("<div role=group id=target aria-label=Own>Text</div>").as_deref(),
             Some("Own")
         );
-        // A misspelled labelledby is no labelledby.
         assert_eq!(
             name(
                 "<h2 id=h>first</h2><div role=group id=target aria-labeledby=h><p>inside</p></div>"
@@ -1141,9 +1058,7 @@ mod tests {
             .as_deref(),
             None
         );
-        // Referenced, the barred node's content does count (AccName 2F).
         assert_eq!(name("<div role=group id=g>Referred text</div><button id=target aria-labelledby=g></button>").as_deref(), Some("Referred text"));
-        // Layout-independent roles that stay text carriers are unchanged.
         assert_eq!(name("<p id=target>Para</p>").as_deref(), Some("Para"));
         assert_eq!(name("<div id=target>Plain</div>").as_deref(), Some("Plain"));
         assert_eq!(
@@ -1160,15 +1075,12 @@ mod tests {
                 format!("<div role={role} id=target><h2>{role} heading</h2><p>More</p></div>");
             assert_eq!(name(&html), Some(format!("{role} heading")), "{role}");
         }
-        // Depth first in document order: the h3 inside the group precedes the h2.
         assert_eq!(name("<div role=article id=target><div role=group><h3>deep first</h3></div><h2>later</h2></div>").as_deref(), Some("deep first"));
-        // Hidden headings are skipped; role=heading counts.
         assert_eq!(
             name("<div role=dialog id=target><h2 hidden>No</h2><div role=heading>Yes</div></div>")
                 .as_deref(),
             Some("Yes")
         );
-        // Native article and dialog take the heading too.
         assert_eq!(
             name("<article id=target><h2>Native article</h2><p>text</p></article>").as_deref(),
             Some("Native article")
@@ -1177,7 +1089,6 @@ mod tests {
             name("<dialog open id=target><h2>Native dialog</h2><p>text</p></dialog>").as_deref(),
             Some("Native dialog")
         );
-        // Order: aria-label first; no heading falls back to title, then to nothing.
         assert_eq!(
             name("<div role=dialog id=target aria-label=Own><h2>H</h2></div>").as_deref(),
             Some("Own")
@@ -1190,12 +1101,10 @@ mod tests {
             name("<div role=dialog id=target><p>no heading</p></div>").as_deref(),
             None
         );
-        // A group never takes a heading.
         assert_eq!(
             name("<div role=group id=target><h2>H</h2></div>").as_deref(),
             None
         );
-        // A heading name that names the dialog is not repeated as a description.
         assert_eq!(
             alternatives("<div role=dialog id=target title=Tip><h2>H</h2></div>"),
             (Some("H".into()), Some("Tip".into()))
@@ -1227,7 +1136,6 @@ mod tests {
                 .as_deref(),
             None
         );
-        // Control: a cell is still named from its content.
         assert_eq!(
             name("<table><tr><td id=target>cell</td></tr></table>").as_deref(),
             Some("cell")
@@ -1245,14 +1153,11 @@ mod tests {
             name("<abbr id=target aria-label=Own title=Tip>WPT</abbr>").as_deref(),
             Some("Own")
         );
-        // Inside a content traversal the abbr contributes its content.
         assert_eq!(
             name("<button id=target><abbr title='Long form'>WPT</abbr> run</button>").as_deref(),
             Some("WPT run")
         );
-        // The title that names an abbr is not repeated as its description.
         assert_eq!(alternatives("<abbr id=target title=Tip>WPT</abbr>").1, None);
-        // Other generics are unchanged: content first, title only as fallback.
         assert_eq!(
             name("<span id=target title=Tip>Text</span>").as_deref(),
             Some("Text")
@@ -1284,14 +1189,11 @@ mod tests {
     #[test]
     fn name_rules_read_the_first_recognised_role_token() {
         let name = |html: &str| alternatives(html).0;
-        // A name-from-content role after an unknown token still names.
         assert_eq!(
             name("<div id=target role='foo BUTTON'>Save</div>").as_deref(),
             Some("Save")
         );
-        // Grid first: barred from content, so the direct text is not used.
         assert_eq!(name("<div id=target role='grid button'>Save</div>"), None);
-        // alertdialog, alone or after an unknown token, takes its first heading.
         let dialog = |role| {
             name(&format!(
                 "<div id=target role='{role}'><h2>Title</h2><p>Body</p></div>"

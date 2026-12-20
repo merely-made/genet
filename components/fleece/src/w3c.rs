@@ -1,29 +1,11 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! W3C Web Annotation JSON for Fleece's selector values (feature `wire`).
-//!
-//! Fleece owns the selector values and this typed projection; the Annotation,
-//! SpecificResource and JSON-LD envelope stay with the caller (the 2026-09-05
-//! preservation contract). These types carry the `type` member, the RFC 5147
-//! `char=a,b` fragment value and `conformsTo`. Mere's eidetic bridge stores
-//! them through `serde_json::Value`, so the stored form has alphabetical keys
-//! (`tests/w3c_selectors.rs` pins it); serializing a struct directly yields
-//! declaration order instead, with different bytes and a different hash.
-
 use serde::{Deserialize, Serialize};
 
 use crate::{RFC5147_CONFORMS_TO, TextAnchor};
 
-/// The `type` of a [`TextPositionSelector`].
 pub const TEXT_POSITION_SELECTOR: &str = "TextPositionSelector";
-/// The `type` of a [`TextQuoteSelector`].
 pub const TEXT_QUOTE_SELECTOR: &str = "TextQuoteSelector";
-/// The `type` of a [`FragmentSelector`].
 pub const FRAGMENT_SELECTOR: &str = "FragmentSelector";
 
-/// W3C `TextPositionSelector`: a half-open code-point range.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextPositionSelector {
     #[serde(rename = "type")]
@@ -32,7 +14,6 @@ pub struct TextPositionSelector {
     pub end: u64,
 }
 
-/// W3C `TextQuoteSelector`: the exact text with adjacent context.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextQuoteSelector {
     #[serde(rename = "type")]
@@ -42,7 +23,6 @@ pub struct TextQuoteSelector {
     pub suffix: String,
 }
 
-/// W3C `FragmentSelector` holding an RFC 5147 character range.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FragmentSelector {
     #[serde(rename = "type")]
@@ -52,22 +32,15 @@ pub struct FragmentSelector {
     pub conforms_to: String,
 }
 
-/// Why a W3C selector does not lower to Fleece's values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SelectorError {
-    /// The `type` member names a different selector.
     WrongType {
-        /// The `type` this conversion accepts.
         expected: &'static str,
-        /// The `type` the selector carried.
         found: String,
     },
-    /// The fragment conforms to something other than RFC 5147.
     NotRfc5147(String),
-    /// The fragment value is not an RFC 5147 `char=a,b` range.
     BadFragment(String),
-    /// The fragment and position selectors name different ranges.
     RangesDisagree,
 }
 
@@ -164,8 +137,6 @@ impl TryFrom<FragmentSelector> for crate::FragmentSelector {
     }
 }
 
-/// The sibling position, quote and fragment selectors for one anchor, in the
-/// order Fleece's `text/plain` profile writes them.
 pub fn anchor_selectors(
     anchor: &TextAnchor,
 ) -> (TextPositionSelector, TextQuoteSelector, FragmentSelector) {
@@ -177,13 +148,6 @@ pub fn anchor_selectors(
     )
 }
 
-/// Lower sibling selectors back to an anchor, refusing a fragment whose range
-/// differs from the position selector's.
-///
-/// # Errors
-///
-/// A [`SelectorError`] for a wrong `type`, a non-RFC 5147 or malformed
-/// fragment, or ranges that disagree.
 pub fn anchor_from_selectors(
     position: TextPositionSelector,
     quote: TextQuoteSelector,

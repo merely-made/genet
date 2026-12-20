@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use livery::{
     PropertyValue,
     cascade::{DeclaredValue, Origin, parse_declaration_block},
@@ -158,7 +152,6 @@ fn statement_at_rules_do_not_take_later_rules_with_them() {
     );
 
     assert_eq!(sheet.rules().len(), 2);
-    // `@charset` is an encoding declaration and is skipped without comment.
     assert_eq!(sheet.diagnostics().len(), 1);
     assert_eq!(sheet.diagnostics()[0].message, "unsupported at-rule");
     assert_eq!(sheet.diagnostics()[0].prelude, "@layer base, theme");
@@ -215,7 +208,6 @@ fn object_model_retains_top_level_rule_identity() {
     assert_eq!(media.condition(), "(min-width: 700px)");
     assert_eq!(media.rules().len(), 2);
     assert!(matches!(sheet.items()[2], CssRule::Keyframes(_)));
-    // Flattened cascade view: three top-level + two nested style rules.
     assert_eq!(sheet.rules().len(), 4);
     assert_eq!(sheet.keyframes().len(), 1);
 }
@@ -270,8 +262,6 @@ fn insert_rule_reindexes_the_cascade_view() {
     assert!(sheet.generation() > generation);
     assert_eq!(sheet.rules().len(), 2);
 
-    // Inserting ahead of an existing rule shifts source order: the original
-    // rule now cascades later and wins the tie.
     sheet
         .insert_rule("main { color: #333333; }", 0)
         .expect("insert at front");

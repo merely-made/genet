@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use rspirv::spirv::{SelectionControl, Word};
 
 use crate::ast::Expr;
@@ -64,8 +60,6 @@ pub(super) fn lower_selection(
 
     ctx.b.begin_block(Some(accept)).map_err(error)?;
     let when_true = lower_accept(ctx)?;
-    // A nested expression may have emitted additional blocks. Phi must
-    // name the actual predecessor, not the branch's original entry label.
     let accept_end = active_label(ctx)?;
     ctx.b.branch(merge).map_err(error)?;
 

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! A dedicated worker borrows its owner's graphics service, not its device
-//! handles. The worker-scoped native contexts stay on the owner's thread.
-
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
@@ -83,7 +77,6 @@ impl OwnedContexts {
                 if retire {
                     self.entries.remove(&id);
                 }
-                // A remote runtime owns no keys in the parent's compositor.
                 if let Reply::DrawingBuffer {
                     external_texture_key,
                     ..
@@ -116,8 +109,6 @@ fn decode<T: DeserializeOwned>(packet: &Attachments) -> Option<T> {
     tail.is_empty().then_some(value)
 }
 
-/// Runs on the page's runtime thread, so the same WebGlHost factory owns
-/// window and worker contexts. A worker can only address its own entries.
 pub(super) fn serve(host: &SharedHost, requests: Vec<(usize, u64, Attachments)>) -> usize {
     let work = requests.len();
     let mut host = host.borrow_mut();
@@ -235,8 +226,6 @@ fn call(link: &Rc<RefCell<WorkerLink>>, operation: Operation) -> Option<Answer> 
         return None;
     }
     link.notify();
-    // Like IndexedDB, the command may already have taken effect. Only
-    // termination, not a wall-time retry, can cancel a synchronous wait.
     loop {
         let message = match link.rx.recv() {
             Ok(message) => message,

@@ -1,20 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! HTML's parsing model with scripts interleaved: a script sees the tree only
-//! as far as its own position, `document.write` re-enters the token stream at
-//! the insertion point, `document.currentScript` names the running script, the
-//! readiness transitions and their events fire at HTML's points, and everything
-//! that observes the partially built tree during a script — custom element
-//! upgrades, declarative shadow roots consulting the registry, and
-//! `MutationObserver` records for parser insertions — sees what a browser
-//! would.
-//!
-//! Each body runs against both backends: interleaving is a host-side loop, but
-//! every question in it is answered by a script, so a backend difference in
-//! evaluation order or microtask timing would show up here.
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{NoScriptLoader, ParserScriptLoader, Runtime};
 
@@ -29,7 +12,6 @@ fn parse<E: ScriptEngine>(html: &str) -> Runtime<E> {
     rt
 }
 
-/// A loader over a fixed table, standing in for the document's resource route.
 struct TableLoader(Vec<(&'static str, &'static str)>);
 
 impl ParserScriptLoader for TableLoader {
@@ -41,8 +23,6 @@ impl ParserScriptLoader for TableLoader {
     }
 }
 
-/// An inline module uses the document URL to resolve imports, but is a
-/// distinct module from a fetched dependency at that same URL.
 fn inline_entry_does_not_alias_fetched_document_url<E: ScriptEngine>() {
     let loader = TableLoader(vec![(
         "https://identity.test/page/entry.js",
@@ -60,8 +40,6 @@ fn inline_entry_does_not_alias_fetched_document_url<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "inlineValue"), "fetched");
 }
 
-/// The defining difference from parse-then-run: a script sees the tree only as
-/// far as its own position in the source.
 fn a_script_sees_the_tree_only_as_far_as_itself<E: ScriptEngine>() {
     let mut rt = parse::<E>(
         "<body><p id=before>b</p>\
@@ -70,12 +48,9 @@ fn a_script_sees_the_tree_only_as_far_as_itself<E: ScriptEngine>() {
          <p id=after>a</p></body>",
     );
     assert_eq!(read(&mut rt, "String(seen)"), "true,false");
-    // And by the end of the parse both are there.
     assert_eq!(read(&mut rt, "!!document.getElementById('after')"), "true");
 }
 
-/// Document order across inline and external classic scripts, and the two
-/// deferred families running after the parse.
 fn script_order_is_document_order<E: ScriptEngine>() {
     let loader = TableLoader(vec![
         ("ext.js", "log.push('ext')"),
@@ -94,15 +69,9 @@ fn script_order_is_document_order<E: ScriptEngine>() {
          </body>",
         &loader,
     );
-    // Parser-blocking scripts ran during the parse; `defer` and the module ran
-    // after it. The data block never ran at all.
     assert_eq!(report.scripts_run, 4, "blocking + async");
     assert_eq!(report.deferred_run, 2, "defer + module");
     let log = read(&mut rt, "log.join(',')");
-    // `async` does not block the parser, so the later inline script runs first
-    // even though this route's fetch had already completed. This assertion read
-    // `inline-1,ext,async-ext,inline-2` until 2026-09-08, when the async script
-    // stopped running at the pause — see `ScriptTiming::Async`.
     assert!(
         log.starts_with("inline-1,ext,inline-2,async-ext"),
         "parser-blocking scripts run in document order and async does not block them, got {log}"
@@ -120,8 +89,6 @@ fn script_order_is_document_order<E: ScriptEngine>() {
     );
 }
 
-/// A failed fetch reports an error at its script element, even though parsing
-/// and the deferred list continue. Scheduling a script is not a successful run.
 fn missing_external_scripts_report_and_continue<E: ScriptEngine>() {
     let loader = TableLoader(vec![("ok.js", "log.push('external ok')")]);
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -160,9 +127,6 @@ fn missing_external_scripts_report_and_continue<E: ScriptEngine>() {
     );
 }
 
-/// A dependency that cannot be fetched fails the declaring module's load,
-/// while a later module still evaluates. The element receives one error event
-/// and the console receives one record naming the missing import.
 fn missing_module_import_reports_load_failure_once<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     let report = rt.parse_document_interleaved(
@@ -194,9 +158,6 @@ fn missing_module_import_reports_load_failure_once<E: ScriptEngine>() {
     );
 }
 
-/// Thrown parser scripts reach the shared window error listener and console.
-/// Later blocking, deferred, and module scripts still run, with currentScript
-/// restored after a failed classic evaluation.
 fn thrown_parser_scripts_report_and_continue<E: ScriptEngine>() {
     let loader = TableLoader(vec![(
         "throws-deferred.js",
@@ -246,8 +207,6 @@ fn thrown_parser_scripts_report_and_continue<E: ScriptEngine>() {
     assert_eq!(report.script_fetch_failures, 0);
 }
 
-/// `document.write` during parsing inserts at the insertion point — before the
-/// source that follows the script, not appended at the end.
 fn document_write_lands_at_the_insertion_point<E: ScriptEngine>() {
     let mut rt = parse::<E>(
         "<body><script>document.write('<b id=written>w</b>')</script>\
@@ -265,8 +224,6 @@ fn document_write_lands_at_the_insertion_point<E: ScriptEngine>() {
         "after",
         "written markup must precede the source after the script"
     );
-    // A tag left open by one write is closed by the next: the two are one
-    // source stream, which is only true if they reach the tokenizer.
     let mut rt = parse::<E>(
         "<body><script>document.write('<i id=split>');document.write('x</i>')</script></body>",
     );
@@ -339,8 +296,6 @@ fn written_blocking_scripts_preserve_each_insertion_point<E: ScriptEngine>() {
     }
 }
 
-/// `document.currentScript` names the classic script now running, and is null
-/// outside one.
 fn current_script_names_the_running_script<E: ScriptEngine>() {
     let mut rt = parse::<E>(
         "<body><script id=one>window.a = document.currentScript && document.currentScript.id;\
@@ -361,8 +316,6 @@ fn current_script_names_the_running_script<E: ScriptEngine>() {
     );
 }
 
-/// The readiness transitions and their events, at HTML's points relative to
-/// deferred scripts.
 fn readiness_transitions_fire_in_order<E: ScriptEngine>() {
     let mut rt = parse::<E>(
         "<body><script>\
@@ -383,9 +336,6 @@ fn readiness_transitions_fire_in_order<E: ScriptEngine>() {
     );
 }
 
-/// User-agent readiness events must not depend on the page keeping the public
-/// Event constructor installed. Page code can delete that global, while event
-/// listeners and ordinary author-created events continue to work.
 fn readiness_events_survive_deleting_the_event_global<E: ScriptEngine>() {
     let mut rt = parse::<E>(
         "<body><script>\
@@ -410,8 +360,6 @@ fn readiness_events_survive_deleting_the_event_global<E: ScriptEngine>() {
     );
 }
 
-/// A private user-agent Event constructor must survive later host parses in the
-/// same realm after the page deleted the public global during an earlier parse.
 fn readiness_events_survive_a_repeat_parse_after_event_deletion<E: ScriptEngine>() {
     let mut rt =
         parse::<E>("<body><script>window.eventDeleted = delete window.Event;</script></body>");
@@ -438,8 +386,6 @@ fn readiness_events_survive_a_repeat_parse_after_event_deletion<E: ScriptEngine>
     );
 }
 
-/// A custom element defined by one script is upgraded for a tag parsed after
-/// it, before the next script sees the tree.
 fn a_definition_upgrades_elements_parsed_after_it<E: ScriptEngine>() {
     let mut rt = parse::<E>(
         "<body><script>\
@@ -456,9 +402,6 @@ fn a_definition_upgrades_elements_parsed_after_it<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(constructed.length > 0)"), "true");
 }
 
-/// The Shadow DOM lane's first regression: a declarative shadow root must
-/// consult the custom-element registry, which is only populated because an
-/// earlier script in this same parse ran.
 fn a_disabled_definition_refuses_a_declarative_root<E: ScriptEngine>() {
     let mut rt = parse::<E>(
         "<body><script>\
@@ -480,8 +423,6 @@ fn a_disabled_definition_refuses_a_declarative_root<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(hasRoot)"), "false");
 }
 
-/// A definition with no `disabledFeatures` still gets its declarative root, so
-/// the refusal above is the registry talking and not a blanket regression.
 fn an_ordinary_custom_element_still_gets_its_declarative_root<E: ScriptEngine>() {
     let mut rt = parse::<E>(
         "<body><script>\
@@ -494,9 +435,6 @@ fn an_ordinary_custom_element_still_gets_its_declarative_root<E: ScriptEngine>()
     assert_eq!(read(&mut rt, "String(hasRoot)"), "true");
 }
 
-/// The Shadow DOM lane's second regression: a `MutationObserver` registered by
-/// an early script sees the parser's insertions, and a root it attaches from
-/// that callback leaves the following `<template shadowrootmode>` ordinary.
 fn a_mutation_observer_sees_parser_insertions<E: ScriptEngine>() {
     let mut rt = parse::<E>(
         "<body><script>\
@@ -534,9 +472,6 @@ fn a_mutation_observer_sees_parser_insertions<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(oldGone)"), "true");
 }
 
-/// A node the parser created and an earlier script touched keeps its wrapper
-/// across the rest of the parse and a collection — the reflector-identity
-/// policy's root-on-insertion path, exercised through the parser.
 fn parser_created_nodes_keep_their_wrapper<E: ScriptEngine>() {
     let mut rt = parse::<E>(
         "<body><p id=kept>x</p>\
@@ -553,8 +488,6 @@ fn parser_created_nodes_keep_their_wrapper<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(first.marked)"), "7");
 }
 
-/// `document.open` / `write` / `close` outside a parse: the implied
-/// `document.open` replaces the document.
 fn document_write_after_parsing_implies_open<E: ScriptEngine>() {
     let mut rt = parse::<E>("<body><p id=original>o</p></body>");
     assert_eq!(read(&mut rt, "document.readyState"), "complete");
@@ -570,9 +503,6 @@ fn document_write_after_parsing_implies_open<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "typeof document.writeln"), "function");
 }
 
-/// A `<script>` in source written after parsing runs, per the script element's
-/// insertion steps — and runs *synchronously*, inside the `document.write` call
-/// that wrote it, so the next statement of the calling script sees what it did.
 fn a_written_script_runs<E: ScriptEngine>() {
     let mut rt = parse::<E>("<body><p>o</p></body>");
     rt.eval(
@@ -600,9 +530,6 @@ fn a_written_script_runs<E: ScriptEngine>() {
     );
 }
 
-/// The post-parse open stream **appends**: a node from an earlier write keeps
-/// its identity across a later one, and a tag split across two writes is one
-/// element. Re-materializing the accumulated source could do neither.
 fn the_open_stream_appends<E: ScriptEngine>() {
     let mut rt = parse::<E>("<body><p>o</p></body>");
     rt.eval(
@@ -630,9 +557,6 @@ fn the_open_stream_appends<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(window.held.textContent)"), "1");
 }
 
-/// A parse-time custom element is upgraded at its **creation**, not at the next
-/// script pause: a constructor that looks at the element after it sees an
-/// element the parser has not reached yet, exactly as in a browser.
 fn a_parsed_element_upgrades_at_creation<E: ScriptEngine>() {
     let mut rt = parse::<E>(
         "<body>
@@ -648,8 +572,6 @@ fn a_parsed_element_upgrades_at_creation<E: ScriptEngine>() {
          <x-at id=one></x-at><x-at id=two></x-at><x-at id=three></x-at>
          </body>",
     );
-    // One constructor per element, each running while only the elements up to
-    // and including its own have been parsed.
     assert_eq!(read(&mut rt, "String(window.seen.length)"), "3");
     assert_eq!(
         read(&mut rt, "window.seen.join(',')"),
@@ -658,14 +580,8 @@ fn a_parsed_element_upgrades_at_creation<E: ScriptEngine>() {
     );
 }
 
-/// HTML has the parser process written characters *during* the
-/// `document.write` call, so the markup is in the DOM before the next statement
-/// of the writing script runs. A whole WPT battery is written in exactly this
-/// shape, and queueing the source until the script returns fails all of it.
 fn a_write_during_parsing_is_visible_to_its_own_script<E: ScriptEngine>() {
     let mut rt = parse::<E>(
-        // The script sits in `head`, as WPT's document-write battery has it,
-        // so `document.body.textContent` is the written text and nothing else.
         "<head><script>\
            document.write('PASS');\
            window.sameStatement = document.body.textContent;\
@@ -675,7 +591,6 @@ fn a_write_during_parsing_is_visible_to_its_own_script<E: ScriptEngine>() {
     );
     assert_eq!(read(&mut rt, "window.sameStatement"), "PASS");
     assert_eq!(read(&mut rt, "String(window.sawElement)"), "true");
-    // And it still landed at the insertion point, before the following source.
     assert_eq!(
         read(
             &mut rt,
@@ -685,9 +600,6 @@ fn a_write_during_parsing_is_visible_to_its_own_script<E: ScriptEngine>() {
     );
 }
 
-/// A `<script>` in a foreign namespace does not pause html5ever's tokenizer, so
-/// it has to be collected at creation and run at the next pause — before the
-/// HTML script that may name what it defined.
 fn an_svg_script_runs_before_the_next_html_script<E: ScriptEngine>() {
     let mut rt = parse::<E>(
         "<body><svg><script>window.fromSvg = 'svg';</script></svg>         <script>window.seenBySecond = window.fromSvg;</script></body>",
@@ -700,7 +612,6 @@ fn an_svg_script_runs_before_the_next_html_script<E: ScriptEngine>() {
     );
 }
 
-/// HTML never executes a `<script>` found in a template's contents.
 fn a_script_in_template_contents_does_not_run<E: ScriptEngine>() {
     let mut rt = parse::<E>(
         "<body><template><script>window.ranInTemplate = true;</script></template>         <script>window.after = true;</script></body>",
@@ -709,12 +620,6 @@ fn a_script_in_template_contents_does_not_run<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(window.after)"), "true");
 }
 
-/// HTML re-prepares a `<script>` that is not parser-inserted when a node is
-/// inserted into it while it is connected. `svg/scripted/script-invalid-script-type.html`
-/// is the receipt: an SVG script with `type="text/plain"` is a data block, so
-/// preparing it during the parse returns *before* the already-started flag is
-/// set; giving it a valid `type` and appending a text node prepares it again,
-/// and this time it runs.
 fn a_script_with_an_invalid_type_reruns_when_its_type_becomes_valid<E: ScriptEngine>() {
     let mut rt = parse::<E>(
         "<body><svg><script type=\"text/plain\">window.scriptRan = true;</script></svg></body>",
@@ -736,8 +641,6 @@ fn a_script_with_an_invalid_type_reruns_when_its_type_becomes_valid<E: ScriptEng
     );
 }
 
-/// A script element created and appended by script runs when it becomes
-/// connected — the ordinary `createElement('script')` idiom.
 fn a_created_script_runs_when_it_becomes_connected<E: ScriptEngine>() {
     let mut rt = parse::<E>("<body></body>");
     let _ = rt.eval(
@@ -746,7 +649,6 @@ fn a_created_script_runs_when_it_becomes_connected<E: ScriptEngine>() {
          document.body.appendChild(s);",
     );
     assert_eq!(read(&mut rt, "String(window.dynamic)"), "1");
-    // And exactly once: the already-started flag survives a move.
     let _ = rt.eval("window.dynamic = 2; document.head.appendChild(s);");
     assert_eq!(
         read(&mut rt, "String(window.dynamic)"),
@@ -755,17 +657,12 @@ fn a_created_script_runs_when_it_becomes_connected<E: ScriptEngine>() {
     );
 }
 
-/// A `<script>` an `innerHTML` write produced must never run. The mechanism is
-/// the spec's, not a special case: the fragment parser prepares it in a
-/// document with no browsing context, which sets already-started at step 10 and
-/// then returns at step 13.
 fn an_inner_html_script_never_runs<E: ScriptEngine>() {
     let mut rt = parse::<E>("<body><div id=host></div></body>");
     let _ = rt.eval(
         "document.getElementById('host').innerHTML = '<script>window.injected = 1;<\\/script>';",
     );
     assert_eq!(read(&mut rt, "String(window.injected)"), "undefined");
-    // Moving it into the document afterwards does not revive it either.
     let _ = rt.eval("document.body.appendChild(document.querySelector('#host script'));");
     assert_eq!(
         read(&mut rt, "String(window.injected)"),
@@ -774,10 +671,6 @@ fn an_inner_html_script_never_runs<E: ScriptEngine>() {
     );
 }
 
-/// `execution-timing/120`: a script created in a document with no browsing
-/// context must not run, in that document or after being appended to this one.
-/// The write must also leave the active document alone — it used to imply
-/// `document.open` on *this* page and wipe it.
 fn a_script_created_without_a_browsing_context_never_runs<E: ScriptEngine>() {
     let mut rt = parse::<E>("<body><p id=keep>kept</p></body>");
     let _ = rt.eval(

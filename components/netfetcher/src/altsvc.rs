@@ -1,30 +1,13 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Alt-Svc discovery (RFC 7838) — learning which origins speak HTTP/3.
-//!
-//! A server advertises h3 via an `Alt-Svc` response header on an h1/h2 response;
-//! the engine records it so *subsequent* requests to that origin can use h3. This
-//! module is the parser + the storage seam; the actual h3 routing wiring is the
-//! next step. The seam is portable (host strings + ports + expiry — no quinn
-//! types), so it lives on `FetchContext` regardless of target.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-/// Storage seam for learned Alt-Svc (h3) advertisements.
 pub trait AltSvcStore: Send + Sync {
-    /// The advertised h3 port for `host`, if a non-expired advertisement exists.
     fn h3_port(&self, host: &str) -> Option<u16>;
-    /// Record an h3 advertisement for `host` (`max_age_secs` 0 clears it).
     fn record_h3(&self, host: &str, port: u16, max_age_secs: u64);
-    /// Clear advertisements for `host` (`Alt-Svc: clear`).
     fn clear(&self, host: &str);
 }
 
-/// Process-local in-memory Alt-Svc store.
 #[derive(Default)]
 pub struct InMemoryAltSvc {
     entries: Mutex<HashMap<String, (u16, SystemTime)>>,
@@ -61,20 +44,13 @@ impl AltSvcStore for InMemoryAltSvc {
     }
 }
 
-/// The parsed meaning of an `Alt-Svc` header value (for our purposes).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum AltSvc {
-    /// `Alt-Svc: clear` — drop all advertisements for the origin.
     Clear,
-    /// The first `h3` alternative: its port and `ma` (max-age, default 86400).
     H3 { port: u16, max_age: u64 },
-    /// No usable h3 advertisement.
     None,
 }
 
-/// Parse an `Alt-Svc` header value. v1 takes the first `h3` alternative and its
-/// port; alt-host routing (`h3="other:443"`) is recorded as the port only — the
-/// engine routes to the same host on that port.
 pub(crate) fn parse_alt_svc(value: &str) -> AltSvc {
     let value = value.trim();
     if value.eq_ignore_ascii_case("clear") {
@@ -87,7 +63,7 @@ pub(crate) fn parse_alt_svc(value: &str) -> AltSvc {
             continue;
         };
         if proto.trim() != "h3" {
-            continue; // v1: only "h3" (not h3-29 and other drafts)
+            continue;
         }
         let authority = authority.trim().trim_matches('"');
         let Some(port) = authority
@@ -97,7 +73,7 @@ pub(crate) fn parse_alt_svc(value: &str) -> AltSvc {
         else {
             continue;
         };
-        let mut max_age = 86400; // RFC 7838 default
+        let mut max_age = 86400;
         for param in params {
             if let Some(ma) = param.trim().strip_prefix("ma=") {
                 if let Ok(n) = ma.trim().parse() {
@@ -123,7 +99,6 @@ mod tests {
                 max_age: 3600
             }
         );
-        // No ma → default 86400; alt-host authority → port only.
         assert_eq!(
             parse_alt_svc("h3=\"alt.example:8443\""),
             AltSvc::H3 {
@@ -131,7 +106,6 @@ mod tests {
                 max_age: 86400
             }
         );
-        // First alternative wins; h2 ignored.
         assert_eq!(
             parse_alt_svc("h2=\":443\", h3=\":443\"; ma=60"),
             AltSvc::H3 {
@@ -148,10 +122,10 @@ mod tests {
         let store = InMemoryAltSvc::new();
         store.record_h3("example.org", 443, 3600);
         assert_eq!(store.h3_port("example.org"), Some(443));
-        assert_eq!(store.h3_port("EXAMPLE.ORG"), Some(443)); // case-insensitive
+        assert_eq!(store.h3_port("EXAMPLE.ORG"), Some(443));
         assert_eq!(store.h3_port("other.example"), None);
 
-        store.record_h3("example.org", 443, 0); // ma=0 clears
+        store.record_h3("example.org", 443, 0);
         assert_eq!(store.h3_port("example.org"), None);
     }
 }

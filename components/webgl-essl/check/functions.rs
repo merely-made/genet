@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
@@ -187,7 +184,6 @@ pub(super) fn collect(
                     "return type or parameter qualifiers do not match the earlier declaration",
                 ));
             } else if is_definition {
-                // The validator reports redefinitions, including those for non-first overloads.
                 prior.definition.get_or_insert(site);
             } else if version == 100 && prior.prototype {
                 diagnostics.push(reason("repeated ESSL 100 function prototype"));

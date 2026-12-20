@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use crate::shader::{
     ProgramCacheKey, ProgramReflection, TranslatedProgram, UniformKind, VertexAttributeKind,
     canonical_essl_cache_key, compile_canonical_source, translate_compiled_essl_pair,
@@ -40,9 +36,7 @@ pub struct WebGlUniformLocation {
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 enum UniformSlot {
-    /// `program.reflection.uniforms[index]`.
     BlockMember { index: u32, element: u32 },
-    /// `program.reflection.samplers[index]`.
     Sampler { index: u32, remaining: Option<u32> },
 }
 
@@ -109,10 +103,6 @@ pub enum WebGlFramebufferStatus {
     Unsupported,
 }
 
-/// One face of a cube-map texture. Matches the WebGL
-/// `TEXTURE_CUBE_MAP_POSITIVE_X` / ... `NEGATIVE_Z` set; the
-/// numeric mapping is the wgpu layer index (0..6) the face
-/// occupies inside a cube `wgpu::Texture`.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub enum CubeFace {
     PositiveX,
@@ -136,9 +126,6 @@ impl CubeFace {
     }
 }
 
-/// WebGL `gl.depthFunc` comparison. Determines which incoming
-/// fragments survive the depth test against the existing depth
-/// buffer value.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 #[repr(u32)]
 pub enum DepthFunc {
@@ -194,7 +181,6 @@ struct BufferObject {
     buffer: allocation::Buffer,
     byte_len: u64,
     usage: u32,
-    /// Coherent client contents until a GPU writer takes ownership. A size-only allocation reads as zero without a CPU copy.
     bytes: Option<Vec<u8>>,
     gpu_written: bool,
 }
@@ -238,7 +224,6 @@ struct ShaderObject {
 
 struct PipelineObject {
     pipeline: wgpu::RenderPipeline,
-    /// Group zero covers default uniforms, samplers and uniform blocks.
     group_zero_layout: Option<wgpu::BindGroupLayout>,
 }
 
@@ -262,8 +247,6 @@ struct VertexPipelineKey {
     polygon_mode: wgpu::PolygonMode,
     topology: wgpu::PrimitiveTopology,
     strip_index_format: Option<wgpu::IndexFormat>,
-    /// Physical slots, including the location and byte offset of every
-    /// column. Buffer identities and current attribute values are draw data.
     attribute_layouts: Vec<AttributeBufferLayout>,
     depth_stencil: Option<wgpu::DepthStencilState>,
     fragment_depth_attached: bool,
@@ -276,7 +259,6 @@ struct ProgramObject {
     attached_vertex_shader: Option<WebGlShaderId>,
     attached_fragment_shader: Option<WebGlShaderId>,
     requested_attribute_locations: HashMap<String, u32>,
-    /// API locations in the same order as the translated shader inputs.
     attribute_locations: Vec<Option<u32>>,
     translated: Option<Arc<TranslatedProgram>>,
     reflection: Option<Arc<ProgramReflection>>,
@@ -285,9 +267,6 @@ struct ProgramObject {
     bindings: pipeline::Bindings,
     uniform_block_bytes: Vec<u8>,
     uniform_block_bindings: Vec<u32>,
-    /// Per-sampler texture-unit assignments set via
-    /// `uniform1i` on the sampler's location. Indexed by
-    /// sampler member index.
     sampler_texture_units: Vec<Option<u32>>,
     link_status: bool,
     validate_status: bool,
@@ -312,7 +291,6 @@ pub struct WebGlContext {
     textures: HashMap<WebGlTextureId, TextureObject>,
     texture_targets: HashMap<WebGlTextureId, TextureKind>,
     texture_sampling: HashMap<WebGlTextureId, samplers::TextureSampling>,
-    /// Additional mutable 2D levels and all mutable cube faces are independent GL images.
     texture_levels: HashMap<WebGlTextureId, HashMap<texture_images::ImageAddress, TextureObject>>,
     incomplete_textures: HashMap<webgl_essl::ast::SamplerType, allocation::View>,
     framebuffers: HashMap<WebGlFramebufferId, FramebufferObject>,
@@ -323,8 +301,6 @@ pub struct WebGlContext {
     translated_programs: HashMap<ProgramCacheKey, Arc<TranslatedProgram>>,
     default_vertex_array: vertex_arrays::VertexArrayState,
     vertex_arrays: HashMap<ObjectId, vertex_arrays::VertexArrayState>,
-    // Handle IDs follow submission order. An existing sync missing from
-    // this map has already published completion.
     pending_syncs: BTreeMap<u64, wgpu::SubmissionIndex>,
     pending_uploads: bool,
     finished: bool,
@@ -372,14 +348,11 @@ pub struct WebGlContext {
     depth: depth::DepthState,
     stencil: stencil::Stencil,
     sample_coverage: multisample::SampleCoverage,
-    /// Masked clears use a pipeline because native load-clear ignores the mask.
     color_mask: [bool; 4],
     pending_error: WebGlError,
     lost: bool,
 }
 
-/// Translate a `gl.colorMask` (R, G, B, A) into wgpu's per-channel
-/// `ColorWrites` for a pipeline's color target.
 pub(super) fn color_writes_from_mask(mask: [bool; 4]) -> wgpu::ColorWrites {
     let mut writes = wgpu::ColorWrites::empty();
     if mask[0] {
@@ -579,7 +552,6 @@ impl WebGlContext {
         }
     }
 
-    /// For known-live contexts. Use `live_texture` if loss is possible.
     pub fn texture(&self) -> &crate::WebGlCanvasTexture {
         self.canvas.texture()
     }

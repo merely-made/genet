@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use taffy::{
     geometry::Rect,
     prelude::{Dimension, Display, Position, Style, fr, length, line},
@@ -233,9 +227,6 @@ fn positioned_empty_leaf_has_zero_intrinsic_inline_contributions() {
     );
 }
 
-/// An absolute or fixed child adds nothing to a positioned root's intrinsic
-/// inline sizes and does not refuse the query; a relative child counts as a
-/// static one does.
 #[test]
 fn positioned_intrinsic_sizes_skip_out_of_flow_children_and_count_relative_ones() {
     let mut tree = AlgorithmTree::<(), u8>::new();
@@ -444,9 +435,6 @@ fn grid_static_layout_uses_the_grid_area_when_the_grid_is_the_containing_block()
 
     tree.compute_layout_with_measure(root, available(200.0, 100.0), zero_measure);
 
-    // Column 2 starts at padding 10 + 80 and row 2 at padding 5 + 40: the
-    // static location is the start of the placed area, not the content
-    // origin (10, 5) the unselected provider would report.
     assert_eq!(
         (
             tree.static_layout(positioned).x,
@@ -510,9 +498,6 @@ fn grid_static_layout_auto_lines_align_in_the_padding_box_when_selected() {
 
     tree.compute_layout_with_measure(root, available(200.0, 100.0), zero_measure);
 
-    // `auto` lines bound the area at the padding edges, so centering uses
-    // the 200 x 100 padding box: (85, 40). Centering in the asymmetric
-    // 160 x 70 content box would give (75, 30).
     assert_eq!(
         (
             tree.static_layout(positioned).x,
@@ -847,8 +832,6 @@ fn buckram_kind_selects_the_algorithm_independently_of_backend_display() {
     let root = tree.new_with_children(
         AlgorithmKind::Flex,
         Style {
-            // Deliberately contradictory. Dispatch must follow Buckram's
-            // formatting role, not this private backend field.
             display: Display::Block,
             size: taffy::Size {
                 width: Dimension::length(200.0),
@@ -873,7 +856,6 @@ fn buckram_block_flow_uses_css_inputs_instead_of_backend_sizes() {
     let mut tree = AlgorithmTree::<(), u8>::new();
     let backend_child_style = Style {
         size: taffy::Size {
-            // Deliberately contradictory: Buckram's CSS input says 80px.
             width: Dimension::length(10.0),
             height: Dimension::length(20.0),
         },
@@ -1441,8 +1423,6 @@ fn buckram_queries_atomic_inline_intrinsics_without_float_placement() {
 
 #[test]
 fn an_out_of_flow_child_adds_nothing_to_its_parents_intrinsic_width() {
-    /// The used width of a row flex item whose text measures 120 at
-    /// max-content, with an optional 300px-wide positioned child.
     fn flex_item_width(position: Option<crate::BlockPosition>) -> f32 {
         let mut tree = AlgorithmTree::<Vec<AlgorithmAvailableSpace>, u8>::new();
         let lines = tree.new_leaf_with_context_and_block_style(
@@ -2704,9 +2684,6 @@ fn adapter_propagates_declared_bfc_baselines_without_backend_child_walks() {
     );
 }
 
-/// A formatter that finishes one subtree, as a table cell does, propagates
-/// declared baselines through that subtree alone: its nodes take their
-/// in-flow children's, and nothing outside it moves.
 #[test]
 fn declared_baselines_propagate_within_one_subtree() {
     let mut tree = AlgorithmTree::<(), u8>::new();
@@ -2769,11 +2746,6 @@ fn declared_baselines_propagate_within_one_subtree() {
     assert_eq!(tree.baselines(root), root_before);
 }
 
-/// K4d6b's seam: a formatting context Buckram owns writes its own and its
-/// children's rectangles before the backend walk, and the walk must not
-/// overwrite them. A `Table` node reports the size it was given and never
-/// lays out a child; its K4d5 baselines survive the walk the same way and
-/// reach its parent.
 #[test]
 fn an_owned_table_context_keeps_the_geometry_it_was_given() {
     let mut tree: AlgorithmTree<(), u8> = AlgorithmTree::new();
@@ -2816,7 +2788,6 @@ fn an_owned_table_context_keeps_the_geometry_it_was_given() {
         10,
     );
 
-    // The table algorithm's decisions, written before the walk.
     let decided = [
         AlgorithmLayout {
             x: 0.0,
@@ -2848,8 +2819,6 @@ fn an_owned_table_context_keeps_the_geometry_it_was_given() {
 
     tree.compute_layout_with_measure(root, available(200.0, 200.0), zero_measure);
 
-    // The table reported Buckram's size and baselines, and every cell
-    // rectangle survived the walk untouched.
     let table_layout = tree.layout(table);
     assert_eq!((table_layout.width, table_layout.height), (100.0, 25.0));
     assert_eq!(tree.baselines(table), declared);
@@ -3632,11 +3601,6 @@ fn bfc_root_with_children(
     )
 }
 
-/// Lane 8 (2026-08-21): a table wrapper box is an opaque block child of
-/// the owned block formatter. Its `auto` inline size is the grid's
-/// border-edge inline size (CSS Tables 3 section 2.2.1), so `margin: auto`
-/// centers it by that width, and neither it nor its parent falls back to
-/// Taffy because the grid establishes its own formatting context.
 #[test]
 fn buckram_admits_a_table_wrapper_as_an_opaque_block_sized_by_its_grid() {
     let mut tree: AlgorithmTree<(), u8> = AlgorithmTree::new();
@@ -3661,7 +3625,6 @@ fn buckram_admits_a_table_wrapper_as_an_opaque_block_sized_by_its_grid() {
         &cells,
         9,
     );
-    // The wrapper carries the table's margins (CSS 2.1 section 17.4).
     let wrapper = tree.new_with_children_and_block_style(
         AlgorithmKind::Block,
         BlockStyle {
@@ -3747,9 +3710,6 @@ fn buckram_admits_a_table_wrapper_as_an_opaque_block_sized_by_its_grid() {
     assert_eq!(tree.layout(root).height, 35.0);
 }
 
-/// A flow-root whose own subtree defers (a replaced child) is laid out by
-/// Taffy on its own, and its parent places it with margins modeled from
-/// its style: 30px below the previous sibling's margin, not deferred.
 #[test]
 fn a_deferred_flow_root_child_does_not_defer_its_buckram_parent() {
     let mut tree = AlgorithmTree::<(), u8>::new();
@@ -3854,9 +3814,6 @@ fn a_deferred_flow_root_child_does_not_defer_its_buckram_parent() {
     assert_eq!(tree.layout(root).height, 130.0);
 }
 
-/// CSS 2.1 section 9.5 still applies: beside an active float, a BFC child
-/// without the avoidance opt-in defers with the float deferral, not with a
-/// formatting-context deferral, and the parent falls back as before.
 #[test]
 fn a_table_beside_an_active_float_still_defers_to_float_avoidance() {
     let mut tree = AlgorithmTree::<(), u8>::new();
@@ -3911,9 +3868,6 @@ fn a_table_beside_an_active_float_still_defers_to_float_avoidance() {
     );
 }
 
-/// A relatively positioned scroll container establishes a BFC but is not
-/// a float-avoidance candidate in Livery; without an active float it is an
-/// ordinary opaque block child.
 #[test]
 fn a_relatively_positioned_scroll_container_is_an_opaque_block_child() {
     let mut tree = AlgorithmTree::<(), u8>::new();

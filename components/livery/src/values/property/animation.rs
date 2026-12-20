@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Animation and transition values: durations and delays, animation
-//! names, the transition property list, and timing functions.
-
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,10 +35,6 @@ impl FromStr for Duration {
                     .filter(|value| value.is_finite() && *value >= 0.0)
                     .map(|value| value * multiplier)
             })
-            // A `calc()`/comparison time expression (e.g. `round(10s, 6s)`)
-            // folds to milliseconds through the shared math lane. The bound is
-            // non-negative, matching the animation/transition duration lane; a
-            // negative computed delay stays out of scope.
             .or_else(|| {
                 crate::values::calc::parse_time(trimmed)
                     .ok()
@@ -64,7 +51,6 @@ impl fmt::Display for Duration {
     }
 }
 
-/// A single signed `animation-delay`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AnimationDelay(f32);
 
@@ -113,21 +99,12 @@ impl fmt::Display for AnimationDelay {
 }
 
 keyword_value! {
-    /// `animation-play-state`: whether the retained keyframe clock advances
-    /// this element's animation. `Paused` freezes the sample at whatever
-    /// elapsed time was in effect when the animation was scheduled — the
-    /// WPT convention for a deterministic mid-progress reftest capture is
-    /// a negative `animation-delay` paired with this keyword, so the two
-    /// properties are read together in `document/animation.rs`.
     pub enum AnimationPlayState {
         Running => "running",
         Paused => "paused",
     }
 }
 
-/// A bounded CSS animation name. The first animation gate accepts one custom
-/// identifier or `none`; comma-separated animation lists remain outside the
-/// lane.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AnimationName {
     None,
@@ -176,9 +153,6 @@ impl fmt::Display for AnimationName {
     }
 }
 
-/// The supported transition-property set consumed by the retained paint clock.
-/// Explicit lists retain their property bitset so new combinations do not
-/// silently widen to `all`.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum TransitionProperty {
     All,
@@ -451,8 +425,6 @@ impl TransitionProperty {
         self.includes_flag(524288)
     }
 
-    /// Every longhand the retained transition clock may drive (harvest H2).
-    /// The `border-radius` flag covers its four corner longhands.
     pub const TRANSITIONABLE: &'static [crate::PropertyId] = &[
         crate::PropertyId::Opacity,
         crate::PropertyId::BackgroundColor,
@@ -480,8 +452,6 @@ impl TransitionProperty {
         crate::PropertyId::BackgroundRepeat,
     ];
 
-    /// Whether this transition-property value accepts one longhand
-    /// (harvest H2: the generic form of the `includes_*` family).
     pub fn includes_property(self, property: crate::PropertyId) -> bool {
         use crate::PropertyId as P;
         match property {
@@ -559,7 +529,6 @@ impl TransitionProperty {
     }
 }
 
-/// Timing functions used by the retained single-animation lane.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TimingFunction {
     Linear,
@@ -676,7 +645,6 @@ fn bezier_axis(t: f32, first: f32, second: f32) -> f32 {
 }
 
 keyword_value! {
-    /// CSS border line style.
     pub enum BorderStyle {
         None => "none",
         Hidden => "hidden",
@@ -692,8 +660,6 @@ keyword_value! {
 }
 
 impl BorderStyle {
-    /// Border styles are discrete in CSS. The bounded retained transition
-    /// switches to the target at the midpoint of the clock.
     pub fn interpolate(self, other: Self, progress: f32) -> Self {
         if progress.clamp(0.0, 1.0) < 0.5 {
             self
@@ -704,7 +670,6 @@ impl BorderStyle {
 }
 
 keyword_value! {
-    /// Display keywords required by the Cambium lane and baseline UA sheet.
     pub enum Display {
         None => "none",
         Contents => "contents",
@@ -730,7 +695,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// Physical floating directions lowered into Buckram's block input.
     pub enum Float {
         None => "none",
         Left => "left",
@@ -739,11 +703,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// The box-valued `shape-outside` forms admitted by row 12.
-    /// Horizontal layout honors linear circular corner radii. Nonlinear radius
-    /// math uses the default margin-box float area; basic shapes, images,
-    /// elliptical corner pairs, multi-contour curved line retry, and vertical
-    /// float-area transforms remain deferred.
     pub enum ShapeOutside {
         None => "none",
         MarginBox => "margin-box",
@@ -754,7 +713,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// CSS box sizing mode used by the layout adapter.
     pub enum BoxSizing {
         ContentBox => "content-box",
         BorderBox => "border-box",
@@ -762,7 +720,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// Physical sides which an in-flow block must clear.
     pub enum Clear {
         None => "none",
         Left => "left",
@@ -772,8 +729,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// `table-layout`: which of CSS 2.1 section 17.5.2's two column-width
-    /// algorithms a table uses.
     pub enum TableLayout {
         Auto => "auto",
         Fixed => "fixed",
@@ -781,7 +736,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// CSS 2.1's separate and collapsed table border models.
     pub enum BorderCollapse {
         Separate => "separate",
         Collapse => "collapse",
@@ -789,7 +743,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// Caption placement relative to its table grid.
     pub enum CaptionSide {
         Top => "top",
         Bottom => "bottom",
@@ -797,7 +750,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// Whether an empty table cell retains its background and border.
     pub enum EmptyCells {
         Show => "show",
         Hide => "hide",
@@ -805,7 +757,6 @@ keyword_value! {
 }
 
 keyword_value! {
-    /// Axes exposed as query-container size bases.
     pub enum ContainerType {
         Normal => "normal",
         Size => "size",

@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Paint-list emission for Livery's bounded structural lane.
-
 use std::{
     collections::{HashMap, HashSet},
     hash::Hash,
@@ -64,7 +56,6 @@ pub use retained_text::{RetainedPaintWork, RetainedTextPaint, RetainedTextPaintE
 pub use nested_scroll::NestedScrollSlot;
 use backdrop::{BackdropPaint, is_backdrop_blur};
 
-/// Genet paint output produced by the Livery CSS/layout path.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct LiveryPaintList {
     viewport: DeviceIntSize,
@@ -74,9 +65,6 @@ pub struct LiveryPaintList {
     walked_nodes: usize,
     #[serde(skip)]
     queried_images: bool,
-    /// The first command fills the CSS canvas, rather than a document box.
-    /// Keep that colour in the viewport during document scroll. General
-    /// placement and page zoom still transform the whole surface.
     #[serde(skip)]
     has_canvas_color: bool,
     #[serde(skip)]
@@ -95,30 +83,23 @@ pub struct LiveryPaintList {
     canvas_slots: Vec<CanvasSlot>,
     #[serde(skip)]
     next_slot_order: u64,
-    /// Deliberate losses of meaning in the current lowering.
     #[serde(skip)]
     transform_gaps: Vec<TransformGap>,
 }
 
-/// A transform this lane lowered with a stated loss of meaning.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TransformGap {
     pub kind: TransformGapKind,
-    /// The border box of the element whose transform could not be expressed.
     pub border_rect: LayoutRect,
-    /// The offending fourth-row cells, in `matrix3d()` naming: m14, m24, m34.
     pub projection: [f32; 3],
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TransformGapKind {
-    /// Legacy report from the affine-only lowering, which used the
-    /// orthographic projection in place of the perspective divide.
     PerspectiveDivide,
 }
 
 impl TransformGap {
-    /// The single-line diagnostic a host prints for this gap.
     pub fn message(&self) -> String {
         match self.kind {
             TransformGapKind::PerspectiveDivide => format!(
@@ -135,39 +116,16 @@ impl TransformGap {
     }
 }
 
-/// A child browsing context's place in the parent document's paint order.
-///
-/// Recorded while the parent's clips, transforms and stacking context are
-/// still live, exactly as [`HostLeafSlot`] is, so a spliced child scene is
-/// clipped by the parent's `overflow` and travels under the parent's
-/// transforms without either side rewriting a primitive.
-///
-/// It is a separate list from [`HostLeafSlot`] rather than another
-/// `custom-leaf` key because the two key spaces are unrelated: a custom leaf's
-/// key is an author attribute, and a frame's is the DOM node's `opaque_id`.
-/// Sharing one `u64` space would let a page collide with a frame by writing an
-/// integer into an attribute.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FrameSlot {
-    /// The embedding element's used scheme is the child's media preference.
     pub preferred_scheme: crate::ColorScheme,
-    /// Configured fallback, excluding the parent's top-level paper override.
     pub normal_scheme: crate::NormalScheme,
-    /// `LayoutDom::opaque_id` of the `<iframe>` element.
     pub owner_node: u64,
-    /// The element's content box, in the parent document's coordinates. This
-    /// is the child's viewport: its origin is where the child's `(0, 0)` goes
-    /// and its size is what the child lays out at.
     pub content_rect: LayoutRect,
     command_index: usize,
     order: u64,
 }
 
-/// A custom leaf's content position in the CSS paint order.
-///
-/// Livery records this while the DOM paint stack is live. The retained host
-/// later replaces the slot with its command stream or fragment, so CSS clips,
-/// transforms, and stacking contexts apply to host-painted content too.
 #[derive(Clone, Copy, Debug)]
 struct HostLeafSlot {
     key: u64,
@@ -176,13 +134,9 @@ struct HostLeafSlot {
     order: u64,
 }
 
-/// The two paint phases available inside an element's CSS paint context.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TextPaintPhase {
-    /// Host paint after the element's own decoration and before normal content.
     BeforeContent,
-    /// Host paint after normal content and before positioned foreground items.
-    /// It remains inside the element's clip, scroll, transform and layer scopes.
     AfterContent,
 }
 
@@ -199,15 +153,10 @@ impl LiveryPaintList {
         Self::empty(viewport, generation)
     }
 
-    /// The named transform-lowering gaps this paint list carries.
     pub fn transform_gaps(&self) -> &[TransformGap] {
         &self.transform_gaps
     }
 
-    /// Append a viewport-level inspection overlay after document content.
-    ///
-    /// Field selection and carets use [`Self::splice_text_paint_slots`] so they
-    /// retain the field's CSS clipping, transforms, scroll and paint order.
     pub fn push_overlay_rect(&mut self, rect: LayoutRect, color: ColorF) {
         self.commands.edit().push(PaintCmd::DrawRect(RectItem {
             placement: CommonPlacement::new(rect),
@@ -215,9 +164,6 @@ impl LiveryPaintList {
         }));
     }
 
-    /// Append a bounded host-owned validation notice after document paint.
-    /// Text is shaped by this Livery session's retained font system and has no
-    /// DOM source, selector state, hit target, or text-selection owner.
     pub fn push_native_text_overlay(
         &mut self,
         text_system: &mut TextSystem,
@@ -311,11 +257,6 @@ impl LiveryPaintList {
         Some(bounds)
     }
 
-    /// Fill custom-leaf paint slots recorded during the CSS paint walk.
-    ///
-    /// A leaf's commands are inserted while its ancestors' clips, transforms,
-    /// and stacking context remain active. `fragment` takes precedence because
-    /// a renderer-owned lowering is the retained form of that same leaf.
     pub fn splice_host_leaf_slots<F, G>(&mut self, mut commands: F, mut fragment: G)
     where
         F: FnMut(u64) -> Option<Vec<PaintCmd>>,
@@ -355,12 +296,6 @@ impl LiveryPaintList {
         }
     }
 
-    /// Insert selection and caret commands in an element's CSS paint context.
-    ///
-    /// The caller supplies rectangles in unscrolled document layout coordinates.
-    /// The recorded slots inherit the element's ancestor transforms, clips,
-    /// scroll and stacking order; callers must not subtract viewport scroll.
-    /// `owner_node` is [`LayoutDom::opaque_id`] of the field element.
     pub fn splice_text_paint_slots<F>(&mut self, mut commands: F)
     where
         F: FnMut(u64, TextPaintPhase) -> Option<Vec<PaintCmd>>,
@@ -382,29 +317,10 @@ impl LiveryPaintList {
         }
     }
 
-    /// Every child browsing context this frame painted, in paint order.
-    ///
-    /// A caller reads this *after* the parent frame is laid out and before it
-    /// calls [`Self::splice_frame_slots`]: the child's viewport is the
-    /// parent's used content box, so the parent must be laid out first.
     pub fn frame_slots(&self) -> &[FrameSlot] {
         &self.frame_slots
     }
 
-    /// Take a child browsing context's commands into this list's resource
-    /// tables, returning them with every resource key rewritten to this
-    /// list's.
-    ///
-    /// The two resource kinds behave differently and both had to be checked:
-    ///
-    /// - **Font keys are content-hashed** (`text::content_key`), so the same
-    ///   face has the same key in every list. Merging is a dedupe by key, and
-    ///   a face the parent already uses costs nothing.
-    /// - **Image keys are per-list ordinals** (`image_key_for` allocates
-    ///   `images.len() + 1`), so the child's key 1 and the parent's key 1 are
-    ///   different pictures. Every child image is re-keyed here, and every
-    ///   command that names one is rewritten. Splicing without this does not
-    ///   fail loudly: it draws the *parent's* image inside the frame.
     pub fn absorb_frame_commands(&mut self, child: &LiveryPaintList) -> Vec<PaintCmd> {
         for font in child.fonts.iter() {
             if !self.fonts.iter().any(|existing| existing.key == font.key) {
@@ -431,14 +347,6 @@ impl LiveryPaintList {
         commands
     }
 
-    /// Fill child-browsing-context slots with each child's own paint commands.
-    ///
-    /// The child's commands are in *its* document coordinates, so they are
-    /// wrapped in a clip to the content box and a translation to its origin.
-    /// The clip is what makes the child a viewport rather than a hole: a child
-    /// document taller than the frame is cut off at the frame's edge, and its
-    /// own scroll offset is a translation the child's paint list already
-    /// carries.
     pub fn splice_frame_slots<F>(&mut self, mut child: F)
     where
         F: FnMut(u64) -> Option<Vec<PaintCmd>>,
@@ -461,8 +369,6 @@ impl LiveryPaintList {
                 transform: LayoutTransform::identity(),
                 kind: TransformKind::Standard,
             }));
-            // A flattened child cannot sample its own document backdrop
-            // independently of the parent and its preceding paint.
             replacement.extend(commands.into_iter().filter(|cmd| !is_backdrop_blur(cmd)));
             replacement.push(PaintCmd::PopTransform);
             replacement.push(PaintCmd::PopClip);
@@ -474,12 +380,6 @@ impl LiveryPaintList {
         }
     }
 
-    /// Shift recorded slot positions after a command insertion at `index`.
-    ///
-    /// Every recorded position is an index into `commands`, so any insertion
-    /// before it invalidates it. The three splice methods and the two whole-list
-    /// wrappers ([`Self::translated`], [`Self::scaled_to`]) are the only
-    /// insertions that can happen while a slot is still outstanding.
     fn shift_slots_after(&mut self, index: usize, by: usize, inserted_after: Option<u64>) {
         let should_shift = |slot_index: usize, order: u64| {
             slot_index > index
@@ -502,11 +402,6 @@ impl LiveryPaintList {
         }
     }
 
-    /// Splice host-painted commands at a retained document position.
-    ///
-    /// Custom widget interiors are host content rather than CSS paint. Their
-    /// command stream stays local to the leaf and is translated as one stack
-    /// frame so neither the host nor Livery rewrites individual primitives.
     pub fn push_host_commands_at(&mut self, origin: LayoutPoint, commands: &[PaintCmd]) {
         if commands.is_empty() {
             return;
@@ -520,7 +415,6 @@ impl LiveryPaintList {
         self.commands.edit().push(PaintCmd::PopTransform);
     }
 
-    /// Place one renderer-retained host fragment at a document position.
     pub fn push_host_fragment_at(&mut self, origin: LayoutPoint, id: u64) {
         self.commands.edit().push(PaintCmd::PlaceRetainedFragment(
             paint_list_api::RetainedFragmentRef { id, origin },
@@ -555,8 +449,6 @@ impl LiveryPaintList {
             .map(|image| (image.width as f32, image.height as f32))
     }
 
-    /// Fill a canvas the document left transparent. The fill becomes the
-    /// canvas colour command, so it stays in the viewport during scroll.
     pub(crate) fn fill_transparent_canvas(&mut self, color: livery::values::Color) {
         let color = resolve_color(&ComputedColor::Absolute(color));
         if self.has_canvas_color || color.a <= 0.0 {
@@ -583,20 +475,15 @@ impl LiveryPaintList {
         self.has_canvas_color = true;
     }
 
-    /// Whether the first command is a viewport-local canvas fill.
     pub fn has_canvas_color(&self) -> bool {
         self.has_canvas_color
     }
 
-    /// Scroll the canonical document paint without moving its canvas colour.
-    /// The cached list remains unmodified; ordinary element backgrounds and
-    /// the retained frame/text/host slots stay inside the scroll transform.
     pub fn scrolled(self, x: f32, y: f32) -> Self {
         let start = usize::from(self.has_canvas_color);
         self.translated_from(start, x, y)
     }
 
-    /// Place the complete surface, including its canvas, at another origin.
     pub fn translated(self, x: f32, y: f32) -> Self {
         self.translated_from(0, x, y)
     }
@@ -618,15 +505,6 @@ impl LiveryPaintList {
         self
     }
 
-    /// Scale an already-emitted frame out of the CSS viewport it was laid out
-    /// at and into the larger presentation viewport the host asked for.
-    ///
-    /// This is the render half of user-agent page zoom: layout ran at
-    /// `width / factor` by `height / factor`, so every painted primitive —
-    /// including document scroll already applied by [`Self::scrolled`] —
-    /// is composed under one root scale rather than rewritten. The presentation
-    /// size is taken rather than derived so the frame keeps the host's exact
-    /// pixel size across the rounding that CSS division introduced.
     pub fn scaled_to(mut self, factor: f32, width: u32, height: u32) -> Self {
         self.viewport = DeviceIntSize::new(width as i32, height as i32);
         if factor == 1.0 {
@@ -644,9 +522,6 @@ impl LiveryPaintList {
         self
     }
 
-    // The current rectangle pass reads the untransformed, top-level prefix.
-    // Removing its one paint atom keeps all subsequent document content and
-    // outstanding splice slots valid under a host or viewport transform.
     fn omit_backdrop_blur(&mut self) {
         let Some(index) = self.commands.iter().position(is_backdrop_blur) else {
             return;
@@ -674,8 +549,6 @@ impl LiveryPaintList {
     }
 }
 
-/// The source lookup is borrowed only while emitting. The finished list owns
-/// shared decoded pixels, never a copy of the document's encoded byte ledger.
 pub(crate) struct PaintBuilder<'a> {
     list: LiveryPaintList,
     image_keys: HashMap<String, ImageKey>,
@@ -716,8 +589,6 @@ impl PaintBuilder<'_> {
         Some(key)
     }
 
-    /// What an `<img>` naming `authored` paints: a registered vector image,
-    /// else its decoded raster.
     fn document_replaced_for(&mut self, authored: &str) -> Option<ReplacedSource> {
         let key = crate::image_resources::document_image_key(self.document_base_url, authored);
         self.queried_images = true;
@@ -727,9 +598,6 @@ impl PaintBuilder<'_> {
         self.image_key_for(&key).map(ReplacedSource::Raster)
     }
 
-    /// What a CSS-declared image URL paints (no document base: computed CSS
-    /// URLs already carry their sheet's): a registered vector image, else
-    /// its decoded raster.
     pub(crate) fn replaced_for(&mut self, url: &str) -> Option<ReplacedSource> {
         self.queried_images = true;
         if let Some(vector) = self.image_sources.vector(url) {
@@ -738,7 +606,6 @@ impl PaintBuilder<'_> {
         self.image_key_for(url).map(ReplacedSource::Raster)
     }
 
-    /// Paint `source` filling `rect`.
     pub(crate) fn push_replaced(&mut self, source: &ReplacedSource, rect: LayoutRect) {
         match source {
             ReplacedSource::Vector(vector) => self.commands.edit().extend(vector.paint(rect)),
@@ -755,7 +622,6 @@ impl PaintBuilder<'_> {
     }
 }
 
-/// A replaced `<img>`'s content: the embedder's paths or decoded pixels.
 pub(crate) enum ReplacedSource {
     Vector(std::sync::Arc<dyn crate::VectorImage>),
     Raster(ImageKey),
@@ -787,9 +653,6 @@ impl PaintList for LiveryPaintList {
     }
 }
 
-/// One-shot convenience path. Retained sessions should use
-/// [`emit_paint_list_with_text_system`] so font discovery, shaping scratch
-/// space, and font resources survive between frames.
 pub fn emit_paint_list<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -811,8 +674,6 @@ where
     )
 }
 
-/// Emit structural boxes and shared inline formatting through a retained text
-/// system. `generation` is supplied by the document/session owner.
 pub fn emit_paint_list_with_text_system<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -836,9 +697,6 @@ where
     )
 }
 
-/// Emit a retained frame with per-element scroll offsets applied to descendant
-/// paint. The public convenience path keeps this map empty; retained sessions
-/// supply their wheel-owned offsets here.
 pub(crate) fn emit_paint_list_with_text_system_scrolled<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -865,9 +723,6 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
-/// Emit a retained Livery frame with caller-owned shaped text, nested scroll
-/// offsets, and image bytes. This is public for a live runtime that owns the
-/// DOM outside `LiveryDocument`.
 pub fn emit_paint_list_with_text_system_scrolled_with_images<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -895,7 +750,6 @@ where
     )
 }
 
-/// Emit with a document base for replaced `<img>` sources.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_paint_list_with_text_system_scrolled_with_images_and_document_base<D>(
     dom: &D,
@@ -926,9 +780,6 @@ where
     )
 }
 
-/// Emit a retained Livery frame and trusted WebGL canvas draws. The map is
-/// supplied by the runtime owner, keyed by the canvas DOM node; authored DOM
-/// attributes alone never authorize a compositor texture import.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_paint_list_with_text_system_scrolled_with_images_and_external_textures<D>(
     dom: &D,
@@ -959,8 +810,6 @@ where
     )
 }
 
-/// Emit with the document base used by `<img src>`. CSS backgrounds already
-/// have source-resolved keys in their computed values.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_paint_list_with_text_system_scrolled_with_images_and_external_textures_with_document_base<
     D,
@@ -980,9 +829,6 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    // C3: consumers receive a numeric view made with the exact retained
-    // element scheme and host palette. Keep `styles` contextual for cascade
-    // and CSSOM, but never let paint reach the old light-palette fallback.
     let styles = styles.with_used_colors();
     let mut list = PaintBuilder {
         list: LiveryPaintList::empty(viewport, generation),
@@ -1037,12 +883,6 @@ fn emit_node<D>(
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    // K4e4: `transform` and `opacity` anchor to `get`, the node's outermost
-    // box. For a table element that is the wrapper, which carries both under
-    // CSS Tables 3 section 3.6.1, so the layer and the coordinate space wrap
-    // the captions along with the grid.
-    // A box whose transformed normal faces away is not painted at all, so the
-    // cull runs before any command is pushed for it.
     if culled_by_backface(dom, styles, fragments, id) {
         return;
     }
@@ -1073,8 +913,6 @@ fn emit_node<D>(
         .filter(|style| style.display != Display::None && style.visibility == Visibility::Visible)
         .map(paint_filters)
         .unwrap_or_default();
-    // The element's clip-path clips the filtered result, while overflow and
-    // descendant clips remain in the filter input. Opacity composites last.
     let own_clip = styles
         .get(id)
         .filter(|style| style.display != Display::None && style.visibility == Visibility::Visible)
@@ -1211,12 +1049,6 @@ where
         .ok()
 }
 
-/// Mark this replaced leaf's place in the current CSS paint phase.
-///
-/// A positioned leaf arrives through [`emit_node`], while an ordinary block
-/// leaf arrives through [`emit_normal_node`]. Both paths must record the same
-/// marker: leaving it only in the stacking-context path silently drops the
-/// normal-flow leaves used by graph canvases and grid cells.
 fn record_host_leaf_slot<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -1271,7 +1103,6 @@ fn record_text_paint_slot<D>(
     }
 }
 
-/// Point every image key in one command at its absorbed replacement.
 fn rewrite_image_keys(command: &mut PaintCmd, remap: &HashMap<ImageKey, ImageKey>) {
     let swap = |key: &mut ImageKey| {
         if let Some(replacement) = remap.get(key) {
@@ -1299,10 +1130,6 @@ fn rewrite_image_keys(command: &mut PaintCmd, remap: &HashMap<ImageKey, ImageKey
     }
 }
 
-/// Flex and grid items are blockified for layout and paint even when their
-/// computed outside display was inline. Keep decoration selection aligned with
-/// the generated box tree, rather than treating a canvas flex item as an IFC
-/// fragment that has no line-owned decoration record.
 pub(crate) fn is_blockified_item<Id>(fragments: &LiveryLayout<Id>, id: Id) -> bool
 where
     Id: Copy + Eq + Hash,
@@ -1319,9 +1146,6 @@ where
         })
 }
 
-/// The generated box decides whether an inline element owns line decorations.
-/// Positioned, floated, and flex/grid item boxes have already been blockified
-/// here, even when their computed `display` is still `inline`.
 pub(crate) fn paints_as_inline_box<Id>(
     fragments: &LiveryLayout<Id>,
     id: Id,
@@ -1342,10 +1166,6 @@ where
         .is_some_and(|box_id| boxes[box_id].display.outside == Some(DisplayOutside::Inline))
 }
 
-/// Nearest ancestor element in the generated flat box tree. Most anonymous
-/// fixup boxes carry no style; the owned table wrapper carries its table's
-/// transform context around both the grid and captions. `display: contents`
-/// contributes no box at all.
 pub(crate) fn generated_parent_node<Id>(fragments: &LiveryLayout<Id>, id: Id) -> Option<Id>
 where
     Id: Copy + Eq + Hash,
@@ -1371,10 +1191,6 @@ where
     None
 }
 
-/// Whether `id`'s principal box is an inline box, which owns the text under
-/// it in its parent's inline formatting context. A span that a flex or grid
-/// container, a float or absolute positioning blockifies roots its own
-/// formatting context instead, so its text has no inline owner.
 fn generates_inline_box<Id>(fragments: &LiveryLayout<Id>, id: Id) -> bool
 where
     Id: Copy + Eq + Hash,
@@ -1421,15 +1237,11 @@ where
             } else if !fragments.table_paint_manages_node(id)
                 && let Some(first) = fragments.principal_fragment(id)
             {
-                // The principal CSS box can have several structural pieces.
-                // Table decorations still use the grid rather than its wrapper.
                 let tree = fragments.fragments();
                 let in_column = |piece: &buckram::Fragment| {
                     piece.fragmentainer().and_then(|id| tree.fragmentainer(id))
                         .is_some_and(|fragmentainer| fragmentainer.kind() == buckram::FragmentainerKind::Column)
                 };
-                // Each outer piece of a nested multicol owns a distinct inner
-                // context, even when the CSS box continues across those sets.
                 let continued = in_column(first)
                     .then(|| tree.fragments_for_box(first.box_id()).skip(1))
                     .into_iter()
@@ -1451,9 +1263,6 @@ where
                 }
             }
             emit_canvas_contents(dom, fragments, id, style, scope.external_textures, list);
-            // The overflow clip stays on the outer box: CSS Tables 3 section
-            // 3.6.1 puts `overflow` on the table wrapper box, so a clipping
-            // table clips at the box that contains its captions.
             if !paints_as_inline
                 && let Some(fragment) = fragments.get(id)
                 && let Some(clip) = descendant_clip(style, fragment, list.viewport)
@@ -1461,9 +1270,6 @@ where
                 list.commands.edit().push(PaintCmd::PushClip(clip));
                 clips_descendants += 1;
             }
-            // CSS Tables 3 clips a cell that crosses a collapsed track at the
-            // accepted, post-collapse cell edge. The table layout model marks
-            // precisely those cells; a generic overflow rule cannot infer it.
             if fragments.table_cell_requires_clip(id)
                 && let Some(fragment) = fragments.principal_fragment(id)
                 && paintable_fragment(fragment)
@@ -1499,11 +1305,6 @@ where
                     .generated_text(id, buckram::PseudoElement::After)
                     .is_some()
             {
-                // A generated marker is shaped against its Buckram pseudo box,
-                // then attributed to the owning list-item DOM node. Normal text
-                // drains at its text node, but a marker has no DOM text node of
-                // its own. Drain this prepared group before child content so an
-                // inside marker keeps the pseudo's inline-before-item order.
                 text.frame.drain(
                     id,
                     scope.inline_owner,
@@ -1576,7 +1377,6 @@ fn emit_canvas_contents<D>(
         .and_then(|value| value.parse::<u64>().ok()) == Some(key)
     });
     list.queried_images = true;
-    // A GPU-backed 2D bitmap binds by its canvas, never by a DOM attribute.
     let node = dom.opaque_id(id);
     let gpu = list.image_sources.canvas_texture(node);
     let bitmap = gpu
@@ -1618,23 +1418,14 @@ fn emit_canvas_contents<D>(
         list.push_replaced(&ReplacedSource::Raster(key), rect);
     } else if let Some(texture_key) = texture_key {
         list.commands.edit().push(PaintCmd::DrawExternalTexture(ExternalTextureItem {
-            // Canvas pixels paint in the replaced element's content box.
-            // Border and padding remain ordinary Livery commands around it.
             placement: CommonPlacement::new(rect),
             texture_key,
-            // `emit_node` already brackets this element in the matching
-            // `PushLayer`; adding the same opacity to the source would apply
-            // element opacity twice.
             opacity: 1.0,
-            // The host stages the texture with its own generation.
             content_generation: None,
         }));
     }
 }
 
-/// One final paint-owned segment. Its `winner` and `table_fragment` make the
-/// command's source explicit without teaching the neutral command stream CSS
-/// table ownership.
 #[derive(Clone, Debug)]
 struct FinalCollapsedBorderPaintSegment {
     winner: BoxId,
@@ -1649,7 +1440,6 @@ fn emit_collapsed_border_style(
     list: &mut LiveryPaintList,
     segment: &FinalCollapsedBorderPaintSegment,
 ) {
-    // Retain the source pair through the exact lowerer that emits commands.
     let _provenance = (segment.winner, segment.table_fragment);
     emit_collapsed_border_style_at(
         list,
@@ -1699,8 +1489,6 @@ fn emit_collapsed_border_style_at(
                 color,
                 StrokeCap::Round,
                 Some(DashPattern {
-                    // A near-zero dash plus a round cap makes each dash a
-                    // circle without requiring a new neutral primitive.
                     intervals: vec![f32::EPSILON, (width * 2.0).max(f32::EPSILON)],
                     offset: 0.0,
                 }),
@@ -1890,9 +1678,6 @@ mod collapsed_border_paint_tests {
         )
     }
 
-    /// Reproduce the retained route used by the WPT renderer. The stateless
-    /// helper above is still useful for small paint units, but WPT documents
-    /// arrive as full HTML trees and shape their preceding text first.
     fn render_wpt(html: &str) -> LiveryPaintList {
         let document = StaticDocument::parse(html);
         let mut session = LiveryDocument::new(
@@ -1903,8 +1688,6 @@ mod collapsed_border_paint_tests {
         session.frame(800, 600).expect("collapsed table WPT layout")
     }
 
-    /// The winning cell's `currentcolor` proves that paint resolves the
-    /// retained C3 context from the winner source, rather than table color.
     #[test]
     fn collapsed_table_paints_atomic_winners_once_without_generic_cell_borders() {
         let list = render(
@@ -1970,9 +1753,6 @@ mod collapsed_border_paint_tests {
         );
     }
 
-    /// The inner foreground overflows its 50px parent in
-    /// `collapsed-border-paint-phase-001`. The right collapsed edge remains
-    /// beneath that foreground instead of escaping as a visible strip.
     #[test]
     fn collapsed_outer_edge_stays_inside_the_cell_foreground_coverage() {
         let list = render_wpt(
@@ -2024,9 +1804,6 @@ mod collapsed_border_paint_tests {
         );
     }
 
-    /// `collapsed-border-paint-phase-002` has block foreground content. Its
-    /// collapsed outer edge paints after that content, so the winning border
-    /// covers the whole overflowing red rectangle.
     #[test]
     fn collapsed_outer_edge_covers_block_foreground_in_the_later_table_phase() {
         let list = render_wpt(
@@ -2135,10 +1912,6 @@ mod frame_slot_tests {
         session.frame(800, 600).expect("frame layout")
     }
 
-    /// The user-agent default: 300x150 content, inside the 2px inset border
-    /// the user-agent sheet gives an `<iframe>`. That the *content* box is
-    /// recorded (not the 304x154 border box) is the whole point — the child's
-    /// viewport is its content box.
     #[test]
     fn a_default_frame_records_a_three_hundred_by_one_fifty_content_box() {
         let list = render(r#"<!DOCTYPE html><iframe></iframe>"#);
@@ -2151,8 +1924,6 @@ mod frame_slot_tests {
         );
     }
 
-    /// The two axes are independent because a frame has no natural ratio: a
-    /// specified width does not transfer to the height.
     #[test]
     fn a_specified_width_does_not_transfer_to_the_frames_height() {
         let list = render(
@@ -2166,8 +1937,6 @@ mod frame_slot_tests {
         );
     }
 
-    /// Borders and padding are removed, and the recorded origin is the content
-    /// box's, not the fragment's.
     #[test]
     fn the_slot_is_inset_by_the_frames_own_border_and_padding() {
         let list = render(
@@ -2190,15 +1959,12 @@ mod frame_slot_tests {
         );
     }
 
-    /// A `display: none` frame has no fragment, so it records no slot and the
-    /// composite costs nothing.
     #[test]
     fn a_display_none_frame_records_no_slot() {
         let list = render(r#"<!DOCTYPE html><iframe style="display: none"></iframe>"#);
         assert!(list.frame_slots().is_empty());
     }
 
-    /// Fallback children never become boxes, so nothing of them paints.
     #[test]
     fn frame_fallback_content_generates_no_boxes() {
         let list = render(
@@ -2215,9 +1981,6 @@ mod frame_slot_tests {
         );
     }
 
-    /// The splice puts the child's commands inside a clip to the content box
-    /// and under a translation to its origin, and leaves the parent's own
-    /// commands in order around them.
     #[test]
     fn splicing_a_child_clips_and_translates_it_into_the_content_box() {
         let mut list = render(
@@ -2271,14 +2034,11 @@ mod frame_slot_tests {
             PaintCmd::PopTransform
         ));
         assert!(matches!(&list.commands()[index + 2], PaintCmd::PopClip));
-        // A second splice finds no slots left, so nothing doubles.
         let after = list.commands().len();
         list.splice_frame_slots(|_| Some(vec![PaintCmd::PopClip]));
         assert_eq!(list.commands().len(), after);
     }
 
-    /// A frame with no child scene leaves the parent's command stream
-    /// untouched, so an unfetched or lazy frame is a hole, not a panic.
     #[test]
     fn a_frame_with_no_child_scene_splices_nothing() {
         let mut list = render(r#"<!DOCTYPE html><iframe></iframe>"#);
@@ -2287,9 +2047,6 @@ mod frame_slot_tests {
         assert_eq!(list.commands().len(), before);
     }
 
-    /// `translated` and `scaled_to` each insert one command at the head, so a
-    /// slot recorded before them must move with it or the child lands in the
-    /// wrong place.
     #[test]
     fn wrapping_the_list_keeps_the_slot_pointing_at_the_same_command() {
         let list = render(r#"<!DOCTYPE html><p>x</p><iframe></iframe>"#);
@@ -2311,8 +2068,6 @@ mod frame_slot_tests {
             .iter()
             .position(|command| matches!(command, PaintCmd::DrawRect(rect) if rect.color == marker))
             .expect("the child still splices in");
-        // The two wrappers' `PushTransform`s are commands 0 and 1; the child
-        // must land after both of them, inside the scroll and zoom frames.
         assert!(index > 2, "the child stays inside both wrappers: {index}");
     }
 }
@@ -2586,14 +2341,6 @@ mod positioned_paint_tests {
         assert!(push < overlay && overlay < pop);
     }
 
-    /// A pane of absolutely positioned children under one `overflow: hidden`
-    /// ancestor opens a fixed number of clip scopes, not one per child.
-    ///
-    /// The regression: every flattened stacking item re-pushed its whole
-    /// ancestor clip stack, so a 24x24 isometric board emitted ~700 clip
-    /// scopes for a single `overflow: hidden` pane. A clip scope is a
-    /// compositing layer downstream and the frame came back empty. The
-    /// sibling panel painted before the pane must stay outside them.
     #[test]
     fn one_overflow_scope_wraps_a_run_of_flattened_items() {
         fn pane_of(tiles: usize) -> LiveryPaintList {
@@ -2637,7 +2384,6 @@ mod positioned_paint_tests {
             "clip scopes count runs of flattened items, not the items in them"
         );
 
-        // The run's scope is the pane's padding box, and it holds every tile.
         let push = many
             .commands()
             .iter()
@@ -2672,9 +2418,6 @@ mod positioned_paint_tests {
     }
 }
 
-/// A blank `<td>` is not inferred from its rectangle. Text, replacement
-/// content, and visible descendant decoration make it non-empty; whitespace
-/// and empty inline wrappers do not.
 fn table_cell_has_visible_content<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -2686,7 +2429,6 @@ where
     D::NodeId: Copy + Eq + Hash,
 {
     match dom.kind(id) {
-        // A CDATA section is character data like a text node.
         NodeKind::Text | NodeKind::CdataSection => {
             dom.text(id).is_some_and(|text| !text.trim().is_empty())
         },
@@ -2746,12 +2488,8 @@ struct StackingItem<Id> {
     id: Id,
     pseudo: Option<buckram::PseudoElement>,
     level: i32,
-    // A positioned box with z-index: auto paints its own in-flow content
-    // here. These descendants have their own entries in the enclosing phase.
     positioned_descendants: Option<HashSet<Id>>,
     covered_inline: bool,
-    // Flattening moves the subtree outside these ancestors' normal paint
-    // walk, so overflow clips and content scroll must travel together.
     ancestor_scopes: Vec<StackingScope>,
 }
 
@@ -2786,10 +2524,6 @@ struct PaintScope<'a, Id> {
     external_textures: &'a HashMap<Id, u64>,
 }
 
-/// A collapsed table's border phase sits between block descendant backgrounds
-/// and inline foreground. The structural table fragments have no DOM walk of
-/// their own, so the phase stays explicit instead of becoming an incidental
-/// child traversal order.
 struct DeferredCollapsedBorders<'a> {
     table: &'a TablePaintModel,
     emitted: bool,
@@ -2818,14 +2552,6 @@ impl<'a> DeferredCollapsedBorders<'a> {
     }
 }
 
-/// A 3D rendering context paints its participating boxes by transformed
-/// depth, farthest first. Depth replaces the z-order key inside the context
-/// rather than refining it, which is what CSS Transforms 2 asks for.
-///
-/// Items reach this list already flattened out of their DOM parents, so the
-/// context is keyed off each item's own `preserve-3d` parent rather than off
-/// the walk's parent: a context whose own box establishes no stacking context
-/// still owns its children's depth order.
 pub(crate) fn sort_preserve_3d_runs<D, Item>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -3005,7 +2731,6 @@ fn collect_stacking_items<D>(
                 ancestor_scopes: ancestor_scopes.clone(),
             });
             if !positioned {
-                // A real context collects its descendants when it paints.
                 continue;
             }
             positioned_parent = Some(item_index);
@@ -3053,17 +2778,6 @@ fn collect_stacking_items<D>(
     add_pseudo(items, buckram::PseudoElement::After, ancestor_scopes);
 }
 
-/// Emit one z-order phase of flattened stacking items, holding each run of
-/// items that flattened out of the same ancestors inside a single clip scope.
-///
-/// A clip scope is a compositing group in every renderer this list reaches, so
-/// re-pushing an identical stack per item is not free bookkeeping: a board of a
-/// few hundred `position: absolute` children under one `overflow: hidden`
-/// ancestor emitted one clip layer each, and a compositor whose per-frame
-/// allocation is sized against the layer count drew nothing at all. Coalescing
-/// is sound because nothing paints between two adjacent items of a phase, and
-/// a clip is an intersection: one scope around the run means what a scope
-/// around each member meant.
 #[allow(clippy::too_many_arguments)]
 fn emit_stacking_items<'items, D>(
     dom: &D,
@@ -3107,8 +2821,6 @@ fn emit_stacking_items<'items, D>(
                 );
             }
         } else if let Some(descendants) = &item.positioned_descendants {
-            // A positioned box outside a stacking context of its own still
-            // honours legacy `clip`; `clip-path` would have made it a context.
             let clip = legacy_clip::positioned_clip(styles, fragments, item.id);
             if let Some(clip) = &clip {
                 list.commands.edit().push(PaintCmd::PushClip(clip.clone()));
@@ -3230,10 +2942,6 @@ fn emit_positioned_pseudo<Id: Copy + Eq + Hash>(
     }
 }
 
-/// Whether two flattened items carry the same ancestor clip stack, and may
-/// therefore share one scope. Deliberately conservative: only rectangular
-/// clips compare, so a rounded or path clip simply opens its own scope rather
-/// than risking a wrong match on geometry this does not compare.
 fn scope_stacks_match(left: &[StackingScope], right: &[StackingScope]) -> bool {
     left.len() == right.len()
         && left
@@ -3263,8 +2971,6 @@ fn emit_normal_node<'a, D>(
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    // The backface cull applies to a box that paints in its ancestor's walk
-    // as well as to one that starts its own stacking context.
     if culled_by_backface(dom, styles, fragments, id) {
         return;
     }
@@ -3423,19 +3129,12 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    // The retained text backend blends glyph edges.  When a later positioned
-    // inline occupies the same rectangle, keeping the earlier text underneath
-    // leaks its color through those anti-aliased edge pixels.  CSS paints the
-    // later overlay as the visible result, so drop the covered earlier run.
     let Some(style) = styles.get(child) else {
         return false;
     };
     if !matches!(style.position, Position::Absolute | Position::Fixed) {
         return false;
     }
-    // This shortcut exists only for overlapping positioned inline text runs.
-    // A table is a structural paint root: its text and column backgrounds must
-    // remain available for normal stacking and glyph-edge compositing.
     if fragments.table_paint_for_node(child).is_some() {
         return false;
     }
@@ -3553,8 +3252,6 @@ where
     }
 }
 
-/// The perspective an element establishes for its children, in the document
-/// coordinates every fragment already uses.
 fn perspective_matrix(
     style: &ComputedValues,
     fragment: &Fragment,
@@ -3577,19 +3274,10 @@ fn perspective_matrix(
     )
 }
 
-/// Whether a parent extends its 3D rendering context to its children.
 fn extends_3d_context(parent: Option<TransformParent<'_>>) -> bool {
     parent.is_some_and(|(_, _, context)| context.preserves_3d())
 }
 
-/// Whether this element's own matrix is projected into its parent's plane
-/// before the renderer composes it.
-///
-/// Flattening is defined on the *accumulated* matrix at a `flat` boundary,
-/// not per element. The renderer composes the pushed 4x4s and projects the
-/// product, so projecting here reproduces that: a box that neither extends a
-/// 3D context nor sits inside one is the boundary, and everything above and
-/// below it keeps composing in 3D.
 fn flattens_own_matrix(
     context: TransformContextFacts,
     parent: Option<TransformParent<'_>>,
@@ -3597,12 +3285,6 @@ fn flattens_own_matrix(
     !context.preserves_3d() && !extends_3d_context(parent)
 }
 
-/// The element's own accumulated 4x4 in document coordinates: the parent's
-/// perspective over `transform-origin` over the spec's individual-property
-/// order — translate, rotate, scale, then the `transform` list.
-///
-/// The result is unflattened. `transform_spec` flattens it when the element is
-/// outside a 3D rendering context.
 pub(crate) fn element_matrix(
     style: &ComputedValues,
     fragment: &Fragment,
@@ -3665,12 +3347,6 @@ fn scroll_spec(offset: (f32, f32)) -> Option<TransformSpec> {
     })
 }
 
-/// The element's transform as the shared paint and hit-test command.
-///
-/// `TransformSpec` applies its matrix and then its placement origin, so the
-/// origin translation is factored back out of the accumulated matrix here.
-/// Both consumers read the same cells, which is what keeps paint and input
-/// agreeing about where a transformed box is.
 pub(crate) fn transform_spec(
     style: &ComputedValues,
     fragment: &Fragment,
@@ -3678,17 +3354,11 @@ pub(crate) fn transform_spec(
     context: TransformContextFacts,
 ) -> Option<TransformSpec> {
     let (origin, matrix) = element_matrix(style, fragment, parent, context)?;
-    // CSS Transforms 2: a box that is not part of a 3D rendering context has
-    // its transform flattened. The renderer composes the pushed 4x4s, so the
-    // flattening has to happen here rather than at rasterization.
     let matrix = if flattens_own_matrix(context, parent) {
         flatten_onto_plane(matrix)
     } else {
         matrix
     };
-    // Affine consumers can factor the origin into a separate translation.
-    // A projective origin acts on the whole homogeneous row, so keep that
-    // translation in the resolved matrix instead of adding it to two cells.
     let (origin, transform) = if matrix.is_affine() {
         (origin, Matrix3D::translation(-origin.x, -origin.y, 0.0).multiply(&matrix))
     } else {
@@ -3701,9 +3371,6 @@ pub(crate) fn transform_spec(
     })
 }
 
-/// The product of every transform-establishing ancestor's matrix down to and
-/// including `id`, in document coordinates. Depth sorting and backface culling
-/// both need the accumulated space rather than the element's own.
 pub(crate) fn accumulated_matrix<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -3722,8 +3389,6 @@ where
         let parent = generated_parent_node(fragments, node);
         cursor = match scope {
             MatrixScope::Document => parent,
-            // Only the transforms inside the element's own 3D rendering
-            // context count; the walk stops at the flat boundary above it.
             MatrixScope::RenderingContext => parent.filter(|parent| {
                 transform_context_for_node(dom, styles, fragments, *parent)
                     .is_some_and(TransformContextFacts::preserves_3d)
@@ -3731,7 +3396,6 @@ where
         };
     }
     let mut accumulated = Matrix3D::IDENTITY;
-    // Outermost first, so an ancestor's matrix wraps its descendants'.
     for node in chain.into_iter().rev() {
         let Some(style) = styles.get(node) else {
             continue;
@@ -3756,17 +3420,12 @@ where
     accumulated
 }
 
-/// How far up the tree an accumulated matrix reaches.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MatrixScope {
-    /// Every ancestor, which is what the renderer composes.
     Document,
-    /// Only the element's own 3D rendering context, which is what CSS
-    /// Transforms 2 defines `backface-visibility` against.
     RenderingContext,
 }
 
-/// Supported transform facts for the node's normalized generated box.
 pub(crate) fn transform_context_for_node<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -3785,7 +3444,6 @@ where
     ))
 }
 
-/// The parent style and fragment a transform needs for its perspective.
 type TransformParent<'a> = (&'a ComputedValues, &'a Fragment, TransformContextFacts);
 
 pub(crate) fn transform_parent<'a, D>(
@@ -3799,19 +3457,12 @@ where
     D::NodeId: Copy + Eq + Hash,
 {
     let parent = generated_parent_node(fragments, id)?;
-    // `fragments.get` yields a tree fragment; the deref is the physical rect
-    // every transform helper here reads.
     let fragment: &Fragment = fragments.get(parent)?;
     let style = styles.get(parent)?;
     let context = transform_context_for_node(dom, styles, fragments, parent)?;
     Some((style, fragment, context))
 }
 
-/// Whether `backface-visibility: hidden` culls this box.
-///
-/// The test is the Z of the cross product of the accumulated X and Y axes,
-/// which is the determinant of the projected affine part: negative means the
-/// box's front face has turned away from the viewer.
 pub(crate) fn culled_by_backface<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -3832,8 +3483,6 @@ where
         < 0.0
 }
 
-/// The depth of a box's transform origin in its 3D rendering context. A
-/// `preserve-3d` parent paints its participating boxes in this order.
 fn transformed_depth<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -3857,8 +3506,6 @@ where
     if depth.is_finite() { depth } else { 0.0 }
 }
 
-/// Flatten depth at a flat rendering-context boundary, while keeping the
-/// projective mapping of both planes (the fourth row is not an affine row).
 fn flatten_onto_plane(matrix: Matrix3D) -> Matrix3D {
     let m = matrix.0;
     Matrix3D([
@@ -3967,11 +3614,6 @@ fn emit_inline_group<'a, D>(
             );
         }
     }
-    // A decoration that begins on a later line paints at its source-order walk
-    // (so its border can bleed over the preceding line box). The group's text
-    // stream drains at the first text node, so it must hold back the runs on
-    // and after that line until the walk reaches the decoration; otherwise the
-    // later background would paint over its own line's text.
     let mut deferred_scope = false;
     if let Some(first_line) = roots
         .iter()
@@ -4018,9 +3660,6 @@ fn emit_inline_group<'a, D>(
     }
 }
 
-/// Collect the inline elements whose decoration the prepass skips because it
-/// begins after `first_line`, and the text nodes in the same inline run.
-/// Mirrors the traversal of [`emit_inline_descendant_decorations`].
 #[allow(clippy::too_many_arguments)]
 fn collect_deferred_inline_decorations<D>(
     dom: &D,
@@ -4073,11 +3712,6 @@ fn collect_deferred_inline_decorations<D>(
     }
 }
 
-/// Table fixup retains row and cell boxes in the structural paint model, even
-/// where the DOM-side cascade has not supplied their table display keyword.
-/// They can therefore arrive in an inline group. Those structural nodes and
-/// their formatting whitespace must not advance the collapsed-border phase;
-/// the first real inline foreground descendant does.
 fn inline_group_enters_foreground<D>(
     dom: &D,
     fragments: &LiveryLayout<D::NodeId>,
@@ -4275,8 +3909,6 @@ where
     })
 }
 
-/// Appendix E phases for split floats. Keep stacking-root collection
-/// untouched: equal-z descendants retain document order.
 pub(crate) fn in_flow_children<D: LayoutDom>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -4401,13 +4033,6 @@ pub(crate) fn bounds(fragment: &Fragment) -> LayoutRect {
     )
 }
 
-/// Paint the CSS canvas background before the document tree and return the
-/// element whose used background becomes transparent.
-///
-/// CSS Backgrounds 3 section 2.11 selects the document element, except that
-/// an HTML document with a transparent, image-free `html` background takes the
-/// first `body` child's background instead. The painting area is the viewport;
-/// image sizing and positioning still use the root element's box.
 fn emit_canvas_background<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
@@ -4429,10 +4054,6 @@ where
     let root_style = styles.get(root)?;
     list.root_canvas = styles.frame_schemes(root).zip(styles.used_canvas_color(root))
         .map(|((scheme, _), color)| (scheme, resolve_color(&ComputedColor::Absolute(color))));
-    // CSS Backgrounds 3 section 2.11: if the element selected as the
-    // canvas-background source has `display: none`, the canvas background is
-    // transparent. There is no generated box whose absence may be replaced by
-    // the viewport here.
     if root_style.display == Display::None {
         return None;
     }
@@ -4937,8 +4558,6 @@ fn emit_column_rules<Id>(
     if width <= 0.0 {
         return;
     }
-    // Rules snap like border widths. A positive subpixel width remains
-    // visible, while wider rules round down in the CSS-pixel paint space.
     let width = width.floor().max(1.0);
     let tree = layout.fragments();
     let Some(first) = layout.principal_fragment(id) else {
@@ -4975,8 +4594,6 @@ fn emit_fragment_column_rules(
         };
         let first = first.logical_rect();
         let second = second.logical_rect();
-        // Inline offsets restart after each spanner, including empty ones.
-        // A rule separates adjacent tracks in one set, never two sets.
         if second.inline_start <= first.inline_start {
             continue;
         }

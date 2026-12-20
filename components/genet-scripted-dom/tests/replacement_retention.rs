@@ -1,8 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! G5 replacement retention: semantic reads, reattachment and bounded reclamation.
 use genet_scripted_dom::{ObservedMutation, Pins, ScriptedDom};
 use layout_dom_api::{DomMutation, LayoutDom, LayoutDomMut, LocalName, Namespace, QualName};
 
@@ -40,7 +35,7 @@ fn retained_descendant(replacement: Replacement, observing: bool) {
         dom.append_child(host, removed);
         dom.append_child(removed, text);
         let mut pins = Pins::new();
-        pins.pin(text); // Only the descendant is retained, not its parent.
+        pins.pin(text);
         let mut mutations = Vec::new();
         dom.drain_mutations(&mut mutations);
         mutations.clear();
@@ -84,7 +79,7 @@ fn retained_descendant(replacement: Replacement, observing: bool) {
         assert!(dom.inner_html(host).ends_with("<section>changed</section>"));
 
         dom.remove_child(removed);
-        dom.take_observed(); // Delivery finished; this test supplies only reflector pins.
+        dom.take_observed();
         pins.unpin(text);
         dom.collect(pins.iter());
         assert!(!dom.is_live(removed) && !dom.is_live(text));

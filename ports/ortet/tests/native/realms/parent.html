@@ -1,8 +1,3 @@
-<!-- Copyright 2026 Mark Alan Boykin
-     This Source Code Form is subject to the terms of the Mozilla Public
-     License, v. 2.0. If a copy of the MPL was not distributed with this
-     file, You can obtain one at https://mozilla.org/MPL/2.0/.
-     SPDX-License-Identifier: MPL-2.0 -->
 <!doctype html>
 <meta charset="utf-8">
 <title>Ortet G5 realms receipt</title>
@@ -13,9 +8,6 @@
 <div id="landing"></div>
 <iframe id="frame" src="child-a.html"></iframe>
 <script>
-  // The external script must observe this parser-time mutation before it may
-  // schedule the sequence: the same inline-readiness contract the O5 and G5
-  // arena native fixtures use.
   document.body.dataset.inlineReady = "yes";
 </script>
 <script src="parent.js"></script>

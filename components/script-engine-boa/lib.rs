@@ -1,11 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Boa fork backend for [`script_engine_api`]. Pure Rust → the wasm32 scripting
-//! backend, and the native conformance oracle. Engine-native types (`JsValue`,
-//! `Context`, the reflector `Class`) stay confined to this crate.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::future::Future;
@@ -44,12 +36,6 @@ use script_engine_api::{
     WINDOW_PROXY_HANDLER_SLOT, WINDOW_PROXY_TARGET_SLOT, WINDOW_PROXY_TRAPS,
 };
 
-/// One `WindowProxy` handler trap, as a native accessor.
-///
-/// Monomorphized per trap index so each trap gets its own fn pointer, which is
-/// what lets a captureless native function know which trap it is. `this` is the
-/// handler object the proxy machinery just did a `[[Get]]` on; from there the
-/// target global object, and from that the runtime's installed handler.
 fn window_proxy_trap<const INDEX: usize>(
     this: &JsValue,
     _args: &[JsValue],
@@ -62,11 +48,6 @@ fn window_proxy_trap<const INDEX: usize>(
     let Some(target) = target.as_object() else {
         return Ok(JsValue::undefined());
     };
-    // Who is asking. A Proxy's internal methods do not switch realms, but
-    // *calling a native function does*: this getter is a builtin of the realm
-    // the proxy was built in, so the accessing script's realm is the native
-    // caller's, not the current one. That is what the handler's cross-origin
-    // branch decides against.
     let accessing = ctx
         .native_caller_realm()
         .and_then(|realm| realm.host_defined().get::<RealmSlot>().map(|slot| slot.id))
@@ -84,13 +65,8 @@ fn window_proxy_trap<const INDEX: usize>(
     installed.get(JsString::from(WINDOW_PROXY_TRAPS[INDEX]), ctx)
 }
 
-/// Build a `WindowProxy` over a fresh shadow object, in `ctx`'s current realm.
-/// See [`ScriptEngine::new_window_proxy_in_realm`] for what the shape is for.
 fn build_window_proxy(ctx: &mut Context) -> JsResult<JsValue> {
     let shadow = JsObject::with_null_proto();
-    // The runtime's window-proxy bootstrap is the only code that can run
-    // before this proxy has a handler, and the proxy is transparent to the
-    // shadow until then, so this is the one way it can reach it.
     ctx.global_object().create_data_property_or_throw(
         JsString::from(WINDOW_PROXY_TARGET_SLOT),
         JsValue::from(shadow.clone()),
@@ -123,7 +99,6 @@ fn build_window_proxy(ctx: &mut Context) -> JsResult<JsValue> {
     Ok(JsValue::from(JsObject::from(proxy)))
 }
 
-/// The eleven `window_proxy_trap` instantiations, in [`WINDOW_PROXY_TRAPS`] order.
 const WINDOW_PROXY_TRAP_FNS: [fn(&JsValue, &[JsValue], &mut Context) -> JsResult<JsValue>; 11] = [
     window_proxy_trap::<0>,
     window_proxy_trap::<1>,
@@ -138,8 +113,6 @@ const WINDOW_PROXY_TRAP_FNS: [fn(&JsValue, &[JsValue], &mut Context) -> JsResult
     window_proxy_trap::<10>,
 ];
 
-/// Native-data reflector (Appendix A Finding 2): a JS object carrying only the host
-/// [`ReflectorData`]. The DOM node's data lives in the host arena, never the JS heap.
 #[derive(Debug, Trace, Finalize, JsData)]
 struct Reflector {
     #[unsafe_ignore_trace]
@@ -163,9 +136,6 @@ impl Class for Reflector {
     }
 }
 
-/// The resolve/reject functions of a pending host promise, held until the host
-/// settles it. Traced: the `JsFunction`s are live JS objects that must survive
-/// collection while the promise is pending.
 #[derive(Trace, Finalize)]
 struct PendingPromise {
     resolve: JsFunction,
@@ -179,17 +149,6 @@ struct RealmRegistry {
     next_realm: Cell<RealmId>,
 }
 
-/// Host-data slot stored in Boa's `Context` host-defined data. Holds the
-/// engine-neutral [`HostData`] (the `Rc<dyn Any>` is not traced — it holds host
-/// state, never JS values) plus the canonical-reflector cache (`NodeId →
-/// reflector`). The cache holds each reflector **weakly** (a [`WeakJsObject`]):
-/// it pins canonical identity (`document.body === document.body`) only while
-/// script still references the reflector, and reports the death once script
-/// drops it (G1 reflector liveness — see
-/// [`drain_dead_reflectors`](ScriptEngine::drain_dead_reflectors)). The `pending`
-/// table is traced: live resolving functions for host promises awaiting
-/// settlement, keyed by [`PromiseToken`]. All engine-side, never in neutral host
-/// state.
 #[derive(Trace, Finalize, JsData)]
 struct HostCell {
     registry: Gc<RealmRegistry>,
@@ -211,14 +170,6 @@ impl HostCell {
     }
 }
 
-/// Per-realm host slot, stored in Boa's `Realm::host_defined()`.
-///
-/// Each slot owns its document's reflector identity and strong-root policy.
-/// Raw reflector IDs may repeat in different host arenas. A platform object's
-/// associated realm stays fixed when script in another realm references it.
-///
-/// `HostData` is `Rc<dyn Any>` and holds host state, never JS values, so it is
-/// not traced — the same reasoning as [`HostCell::data`].
 #[derive(Trace, Finalize, JsData)]
 struct RealmSlot {
     #[unsafe_ignore_trace]
@@ -226,15 +177,9 @@ struct RealmSlot {
     #[unsafe_ignore_trace]
     data: RefCell<Option<HostData>>,
     reflectors: GcRefCell<HashMap<u64, WeakJsObject>>,
-    /// Strong roots on reflectors the opaque-root policy holds. Traced, so a
-    /// rooted reflector — and through the bootstrap's wrapper `WeakMap`, its
-    /// wrapper and every expando on it — survives collection for as long as its
-    /// node is reachable.
     roots: GcRefCell<HashMap<u64, JsObject>>,
 }
 
-/// Read the current realm's id, or [`MAIN_REALM`] if the realm carries no slot
-/// (which cannot happen for a realm this crate created, but keeps the read total).
 fn realm_id_of(ctx: &Context) -> RealmId {
     ctx.realm()
         .host_defined()
@@ -242,9 +187,6 @@ fn realm_id_of(ctx: &Context) -> RealmId {
         .map_or(MAIN_REALM, |slot| slot.id)
 }
 
-/// Mint a pending promise and register its resolving functions in the host cell.
-/// Shared by the engine-level and in-callback `new_host_promise`, both of which hold
-/// a `&mut Context`.
 fn make_pending(ctx: &mut Context) -> JsResult<(JsValue, PromiseToken)> {
     let (promise, resolvers) = JsPromise::new_pending(ctx);
     let Some(cell) = ctx.get_data::<HostCell>() else {
@@ -264,43 +206,22 @@ fn make_pending(ctx: &mut Context) -> JsResult<(JsValue, PromiseToken)> {
     Ok((promise.into(), token))
 }
 
-/// The host module resolver for one `eval_module` call: maps an import
-/// `(specifier, referrer_url)` to the imported module's `(resolved_url, source)`,
-/// or `None` when it cannot be resolved/fetched.
 type ModuleResolver<'a> = dyn FnMut(&str, &str) -> Option<(String, String)> + 'a;
 
-/// Boa [`ModuleLoader`] backed by a host resolver. The loader lives on the
-/// `Context` for the engine's whole life, but the resolver borrows host state (the
-/// page fetcher) and lives only for one `eval_module` call — so it is injected as a
-/// scoped raw pointer, set for the duration of the call and cleared after.
-/// `load_imported_module` reads it to fetch + parse each dependency on demand,
-/// caching by resolved URL so a diamond / cycle loads each module once.
 #[derive(Default)]
 struct HostModuleLoader {
-    /// Parsed modules by resolved URL — the per-call cache, cleared each call.
     cache: RefCell<HashMap<String, Module>>,
-    /// Raw pointer to the active resolver, set for one `eval_module` call (`None`
-    /// otherwise). The pointee outlives the call (it is an `eval_module` argument),
-    /// so the deref in `load_imported_module` is sound; single-threaded, no reentrancy.
     resolver: Cell<Option<*mut ModuleResolver<'static>>>,
-    /// Imports evaluated by later promise jobs outlive the borrowed resolver.
     owned_resolver: RefCell<Option<Box<ModuleResolver<'static>>>>,
-    /// A host callback panic is resumed after Boa has unwound its own module
-    /// evaluation normally; unwinding through the VM could leave it unusable.
     resolver_panic: RefCell<Option<Box<dyn std::any::Any + Send>>>,
 }
 
-/// Restores the long-lived loader even when parsing, a host resolver, or
-/// evaluation unwinds. The borrowed callback remains installed only while
-/// this guard and its caller's resolver argument are alive.
 struct ResolverScope<'a> {
     loader: &'a HostModuleLoader,
 }
 
 impl Drop for ResolverScope<'_> {
     fn drop(&mut self) {
-        // The borrowed callback is gone after this call. A retained resolver
-        // keeps this graph alive for imports evaluated by later jobs.
         self.loader.resolver.set(None);
         if self.loader.owned_resolver.borrow().is_none() {
             self.loader.cache.borrow_mut().clear();
@@ -310,9 +231,6 @@ impl Drop for ResolverScope<'_> {
 }
 
 impl HostModuleLoader {
-    /// Install `resolver` for the duration of `f`. Boa's long-lived loader has
-    /// no scoped resolver registration API, so the borrowed pointer's lifetime
-    /// is still erased here; the guard bounds that unsafe interval on all exits.
     fn with_resolver<R>(&self, resolver: &mut ModuleResolver<'_>, f: impl FnOnce() -> R) -> R {
         assert!(
             self.resolver.get().is_none(),
@@ -320,8 +238,6 @@ impl HostModuleLoader {
         );
         assert!(self.resolver_panic.borrow().is_none());
         let raw: *mut ModuleResolver<'_> = resolver;
-        // SAFETY: erases only the callback's captured-data lifetime. The guard
-        // clears the pointer before `resolver` can be dropped, including unwind.
         let erased: *mut ModuleResolver<'static> = unsafe { std::mem::transmute(raw) };
         self.resolver.set(Some(erased));
         let scope = ResolverScope { loader: self };
@@ -349,8 +265,6 @@ impl ModuleLoader for HostModuleLoader {
                     .with_message("module resolver panicked")
                     .into());
             }
-            // The importing module's URL (its `path`, set when we parsed it) is the
-            // base its relative imports resolve against; empty for the entry's realm.
             let referrer_url = referrer
                 .path()
                 .and_then(Path::to_str)
@@ -359,8 +273,6 @@ impl ModuleLoader for HostModuleLoader {
 
             let resolved = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 if let Some(ptr) = self.resolver.get() {
-                    // SAFETY: the borrowed callback is installed only within
-                    // `with_resolver`, which clears this pointer on every exit.
                     let resolve = unsafe { &mut *ptr };
                     resolve(&specifier, &referrer_url)
                 } else {
@@ -411,9 +323,6 @@ impl ModuleLoader for HostModuleLoader {
     }
 }
 
-/// A Boa-backed scripting engine.
-/// `Date`'s clock: the host's shared clock once `set_date_source` names one,
-/// Boa's standard clock until then. The monotonic half stays Boa's own.
 #[derive(Default)]
 struct HostDateClock {
     source: RefCell<Option<Rc<dyn Fn() -> f64>>>,
@@ -436,27 +345,16 @@ impl boa_engine::context::Clock for HostDateClock {
 pub struct BoaEngine {
     ctx: Context,
     date_clock: Rc<HostDateClock>,
-    /// The module loader installed on `ctx`; `eval_module` sets its resolver per call.
     loader: Rc<HostModuleLoader>,
-    /// Live realms of this engine (this is one **agent**), including
-    /// [`MAIN_REALM`], which is the realm `Context::default()` built. Boa's
-    /// `Realm` is a `Gc` handle, so holding one here roots it; `discard_realm`
-    /// drops the handle and the realm becomes collectable.
     registry: Gc<RealmRegistry>,
-    /// The first uncatchable error a job raised since [`ScriptEngine::take_pump_error`].
     job_error: Option<String>,
 }
 
-/// One line for an error `run_jobs` hands back. `JsError`'s `Display` appends a
-/// frame per stack entry, which for a recursion limit is a page of identical lines.
 fn job_error_line(error: &JsError) -> String {
     error.to_string().lines().next().unwrap_or_default().to_string()
 }
 
 impl BoaEngine {
-    /// Run the job queue, keeping any error for the host instead of dropping it.
-    /// The context's executor carries on past a failing job (see `new`), so the
-    /// error costs only that job; `run_jobs` returns the first one at quiescence.
     fn run_queued_jobs(&mut self) {
         if let Err(error) = self.ctx.run_jobs() {
             self.job_error.get_or_insert_with(|| job_error_line(&error));
@@ -496,10 +394,6 @@ impl BoaEngine {
         }
     }
 
-    /// Enter `realm`, run `f`, and restore the previous realm — including on the
-    /// error path, which is why this is a helper rather than three lines at each
-    /// call site. Boa's `enter_realm` swaps the *current call frame's* realm, so
-    /// the restore has to happen before the frame is used again.
     fn with_realm<R>(
         &mut self,
         realm: RealmId,
@@ -516,8 +410,6 @@ impl BoaEngine {
 }
 
 fn describe_js_error(ctx: &mut Context, error: &JsError) -> String {
-    // RealmError cannot retain a Boa value. Convert the thrown value while its
-    // realm is still entered, before reducing the failure to a host string.
     if let Ok(thrown) = error.clone().into_opaque(ctx) {
         if let Ok(s) = thrown.to_string(ctx) {
             return s.to_std_string_escaped();
@@ -558,8 +450,6 @@ fn observed_error_with_value(
     }
 }
 
-/// The call context handed to a native callback. Boa's callback gives
-/// `(this, &[JsValue], &mut Context)`, so one lifetime suffices.
 pub struct BoaCallCx<'a> {
     this: JsValue,
     ctx: &'a mut Context,
@@ -567,7 +457,6 @@ pub struct BoaCallCx<'a> {
 }
 
 impl BoaCallCx<'_> {
-    /// The array buffer and byte range a typed array of one of `kinds` views.
     fn typed_view(
         &mut self,
         value: &JsValue,
@@ -710,8 +599,6 @@ impl CallCx for BoaCallCx<'_> {
     }
 
     fn reflector_for(&mut self, data: ReflectorData) -> Result<JsValue, JsError> {
-        // Cache hit *and still alive*: return the same object so reflectors compare
-        // `===`. A dead weak (script dropped it) falls through to a fresh mint.
         if let Some(cell) = self.ctx.realm().host_defined().get::<RealmSlot>() {
             if let Some(obj) = cell
                 .reflectors
@@ -920,9 +807,6 @@ impl CallCx for BoaCallCx<'_> {
     }
 
     fn make_reflector(&mut self, data: ReflectorData) -> Result<JsValue, JsError> {
-        // The `Reflector` class is registered at engine construction, so building one
-        // from the held `Context` is the in-callback mirror of the engine-level
-        // `ScriptEngineLive::make_reflector`.
         let obj: JsObject = Reflector::from_data(
             Reflector {
                 data,
@@ -968,7 +852,6 @@ impl CallCx for BoaCallCx<'_> {
 }
 
 impl ScriptEngine for BoaEngine {
-    // Every registration path uses Context::register_global_builtin_callable.
     const NATIVE_FUNCTIONS_USE_BUILTIN_DESCRIPTOR: bool = true;
 
     fn native_worker_backend() -> Option<&'static str> { Some("boa") }
@@ -1000,14 +883,11 @@ impl ScriptEngine for BoaEngine {
     fn new() -> Result<Self, Self::Error> {
         let loader = Rc::new(HostModuleLoader::default());
         let date_clock = Rc::new(HostDateClock::default());
-        // Boa's default executor clears every queued job when one fails, so an
-        // uncatchable error (a stack limit) in one job silently kills all the others.
         let executor = Rc::new(SimpleJobExecutor::new().with_continue_on_error(true));
         let builder = Context::builder()
             .module_loader(loader.clone())
             .clock(date_clock.clone())
             .job_executor(executor);
-        // With wasm, Bole's hooks answer HostResizeArrayBuffer for memories.
         #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
         let builder = builder.host_hooks(Rc::new(wasm::WasmHooks));
         let mut ctx = builder.build()?;
@@ -1160,18 +1040,11 @@ impl ScriptEngine for BoaEngine {
         &mut self,
         resolve: Option<Box<dyn FnMut(&str, &str) -> Option<(String, String)>>>,
     ) -> bool {
-        // Replacing the owned resolver starts a new graph; a later call must
-        // not observe cached source or module instances from another realm.
         self.loader.cache.borrow_mut().clear();
         *self.loader.owned_resolver.borrow_mut() = resolve;
         true
     }
 
-    /// A module in a named realm: enter it, then run exactly the entry above.
-    /// Boa's module cache is per-`Context` and keyed on the resolved URL, so the
-    /// realm a module is first evaluated in is the one its instance belongs to -
-    /// which is why the realm has to be entered around `parse` and not just
-    /// around the evaluation.
     fn eval_module_in_realm(
         &mut self,
         realm: RealmId,
@@ -1220,8 +1093,6 @@ impl ScriptEngine for BoaEngine {
         name: &str,
         length: usize,
     ) -> Result<(), Self::Error> {
-        // A captures-free trampoline, monomorphized per `F` to a distinct fn
-        // pointer — Boa's cheap native-function path, matching Nova's.
         fn trampoline<F: NativeFn<BoaEngine>>(
             this: &JsValue,
             args: &[JsValue],
@@ -1249,8 +1120,6 @@ impl ScriptEngine for BoaEngine {
     }
 
     fn pump(&mut self, budget: Budget) -> PumpOutcome {
-        // SimpleJobExecutor has no sub-drain. Refuse a required count before
-        // entering the VM; an unbounded checkpoint remains an explicit choice.
         if matches!(budget, Budget::Steps(_)) {
             return PumpOutcome::UnsupportedBound;
         }
@@ -1271,9 +1140,6 @@ impl ScriptEngine for BoaEngine {
         token: PromiseToken,
         outcome: Result<&Self::Value, &Self::Value>,
     ) -> Result<(), Self::Error> {
-        // Take the resolving functions out of the table (consume the token), then call
-        // the matching one. Calling enqueues the reaction jobs; the host drains them
-        // with `pump_microtasks`. An unknown/already-settled token is a no-op.
         let pending = self
             .ctx
             .get_data::<HostCell>()
@@ -1298,20 +1164,7 @@ impl ScriptEngine for BoaEngine {
     }
 
     fn force_gc(&mut self) {
-        // Drive Boa's collector so the weak canonical-cache entries for reflectors
-        // script no longer references become dead before `drain_dead_reflectors`
-        // sweeps them — the engine half of the frame-cadence GC tick.
         boa_gc::force_collect();
-        // ClearKeptObjects (ECMA-262 9.10): every `WeakRef.prototype.deref()`
-        // call adds its target to the realm's kept-alive list for "the
-        // current synchronous execution", cleared only when the host runs
-        // this operation between jobs/ticks. Boa exposes the hook but does
-        // not call it on its own. Without this, a page that polls a
-        // `WeakRef` (the natural way script observes collection at all)
-        // keeps re-arming its own keep-alive on every poll and the target
-        // can never be reported collected, independent of whether the
-        // underlying object is actually reachable. This is the frame-cadence
-        // tick, so it is also the natural per-turn boundary for this host.
         self.ctx.clear_kept_objects();
     }
 
@@ -1370,9 +1223,6 @@ impl ScriptEngine for BoaEngine {
         let previous = self.ctx.enter_realm(target);
         let out = (|| {
             for &d in data {
-                // Through the canonical cache, so a root and a `reflector_for` hit are
-                // the same object; an id whose weak has already died is re-minted here,
-                // which is the correct outcome (the node is reachable again).
                 let obj = match self.ctx.realm().host_defined().get::<RealmSlot>() {
                     Some(cell) => cell
                         .reflectors
@@ -1458,15 +1308,6 @@ impl ScriptEngine for BoaEngine {
         self.ctx.enter_realm(previous);
         Ok(out)
     }
-
-    // ---- Realms ------------------------------------------------------------
-    //
-    // Boa gives an embedder everything this needs: `Context::create_realm`
-    // builds a realm with its own global and intrinsics on the *same* heap and
-    // job queue, `enter_realm` swaps the active one, and `Realm::host_defined`
-    // is a per-realm slot map. One `BoaEngine` is therefore one agent with as
-    // many realms as the host asks for, and a value from one is an ordinary
-    // `JsValue` in another — no marshalling anywhere.
 
     fn create_realm_from_call(
         cx: &mut Self::CallCx<'_>,
@@ -1588,8 +1429,6 @@ impl ScriptEngine for BoaEngine {
             .expect("host cell")
             .registry
             .clone();
-        // The registry handle is the only strong root this engine keeps on a
-        // child realm; dropping it is the whole discard.
         let removed = registry.realms.borrow_mut().remove(&realm);
         match removed {
             Some(_) => Ok(()),
@@ -1610,8 +1449,6 @@ impl ScriptEngine for BoaEngine {
     }
 
     fn pump_microtasks_from_call(cx: &mut Self::CallCx<'_>) -> Result<Option<String>, RealmError> {
-        // The executor runs each job with its own borrow of the context, so a
-        // drain nested in a native call is an ordinary run.
         Ok(cx.ctx.run_jobs().err().map(|error| job_error_line(&error)))
     }
 
@@ -1687,10 +1524,6 @@ impl ScriptEngine for BoaEngine {
             reflectors: GcRefCell::new(HashMap::new()),
             roots: GcRefCell::new(HashMap::new()),
         });
-        // The reflector class is per-realm in Boa (`host_classes` lives on the
-        // `Realm`), so a realm that will be handed reflectors needs its own
-        // registration; without it `Reflector::from_data` in this realm cannot
-        // find its prototype.
         self.registry.realms.borrow_mut().insert(id, realm);
         if let Err(e) = self
             .with_realm(id, |ctx| ctx.register_global_class::<Reflector>())
@@ -1723,11 +1556,6 @@ impl ScriptEngine for BoaEngine {
     }
 
     fn realm_global(&mut self, realm: RealmId) -> Result<Self::Value, RealmError> {
-        // `Realm::global_object` is `pub(crate)` in Boa, so the global is only
-        // reachable by *entering* the realm and asking the `Context` — which
-        // reads the active call frame's realm and so answers for the realm we
-        // just entered. Recorded rather than patched: the fork under
-        // `Code/crates/boa` is outside this lane.
         self.with_realm(realm, |ctx| JsValue::from(ctx.global_object()))
     }
 
@@ -1839,11 +1667,6 @@ impl ScriptEngine for BoaEngine {
             .ok_or(RealmError::NoSuchRealm(realm))?;
         let previous = self.ctx.enter_realm(target);
         let out = (|| {
-            // Real death-reporting: sweep the weak canonical cache and report (and
-            // forget) the reflectors whose JS objects have been collected since the
-            // last call. A rooted reflector (`root_reflectors`) cannot appear here:
-            // its strong root keeps the weak handle upgradeable. The host unpins
-            // each returned id, freeing the detached node for collection (G3).
             let mut dead = Vec::new();
             if let Some(cell) = self.ctx.realm().host_defined().get::<RealmSlot>() {
                 cell.reflectors.borrow_mut().retain(|&data, weak| {
@@ -1934,11 +1757,6 @@ mod tests {
         assert_eq!(engine.value_to_string(&value).unwrap(), "42");
     }
 
-    /// The teardown half of the realm contract. The host discards a browsing
-    /// context from inside a native callback, so the release has to happen
-    /// without unwinding to the engine-level entry - and must refuse the two
-    /// realms it can never be right to free: the agent's initial realm, and the
-    /// one it is standing in.
     #[test]
     fn discard_realm_from_call_refuses_main_and_self_and_releases_the_target() {
         use std::{cell::RefCell, rc::Rc};
@@ -1991,7 +1809,6 @@ mod tests {
             engine.eval_in_realm(id, "marker"),
             Err(RealmError::NoSuchRealm(_))
         ));
-        // The agent it was discarded from is untouched.
         let value = engine.eval("typeof spawn").unwrap();
         assert_eq!(engine.value_to_string(&value).unwrap(), "function");
     }
@@ -2001,7 +1818,6 @@ mod tests {
         let mut engine = BoaEngine::new().unwrap();
         let v = engine.make_reflector(0xDEAD_BEEF).unwrap();
         assert_eq!(engine.reflector_data(&v), Some(0xDEAD_BEEF));
-        // A non-reflector value yields None.
         let other = engine.eval("({})").unwrap();
         assert_eq!(engine.reflector_data(&other), None);
     }
@@ -2028,15 +1844,12 @@ mod tests {
         use std::cell::RefCell;
         use std::rc::Rc;
 
-        // The host sink a `setText`-style callback writes to (stands in for the DOM).
         type Sink = RefCell<Vec<(ReflectorData, String)>>;
         let sink: Rc<Sink> = Rc::new(RefCell::new(Vec::new()));
 
         let mut engine = BoaEngine::new().unwrap();
         engine.set_host_data(sink.clone());
 
-        // setText(node, text): recover the node id off the reflector arg, read the
-        // text, and record both into host data — the JS→host write path.
         struct SetText;
         impl NativeFn<BoaEngine> for SetText {
             fn call(cx: &mut BoaCallCx<'_>) -> JsResult<JsValue> {
@@ -2065,27 +1878,21 @@ mod tests {
     fn host_promise_bridges_js_await() {
         let mut engine = BoaEngine::new().unwrap();
 
-        // Resolve path: a parked `await` resumes when the host settles the promise.
         let (promise, token) = engine.new_host_promise().unwrap();
         engine.set_global("p", &promise).unwrap();
         engine
             .eval("globalThis.out = 'pending'; (async () => { globalThis.out = await p; })();")
             .unwrap();
-        // Drain the script's own microtasks so the async fn reaches its parked `await`.
         engine.pump_microtasks();
-        // The await is parked until the host settles; the post-await line has not run.
         let parked = engine.eval("out").unwrap();
         assert_eq!(engine.value_to_string(&parked).unwrap(), "pending");
 
-        // Parenthesized so the literal is an expression, not a directive prologue
-        // (a bare string statement has no completion value, per spec).
         let resolution = engine.eval("('resolved!')").unwrap();
         engine.settle_host_promise(token, Ok(&resolution)).unwrap();
         engine.pump_microtasks();
         let resumed = engine.eval("out").unwrap();
         assert_eq!(engine.value_to_string(&resumed).unwrap(), "resolved!");
 
-        // Reject path: the awaiting `catch` sees the host's error value.
         let (promise2, token2) = engine.new_host_promise().unwrap();
         engine.set_global("q", &promise2).unwrap();
         engine
@@ -2100,7 +1907,6 @@ mod tests {
         let caught = engine.eval("err").unwrap();
         assert_eq!(engine.value_to_string(&caught).unwrap(), "boom");
 
-        // Double-settle is a silent no-op (the token was consumed), not an error.
         engine.settle_host_promise(token, Ok(&resolution)).unwrap();
     }
 
@@ -2108,7 +1914,6 @@ mod tests {
     fn reflector_for_reports_death_after_gc() {
         let mut engine = BoaEngine::new().unwrap();
 
-        // A callback handing JS the *canonical* reflector for node 0x42.
         struct Canonical;
         impl NativeFn<BoaEngine> for Canonical {
             fn call(cx: &mut BoaCallCx<'_>) -> JsResult<JsValue> {
@@ -2117,15 +1922,12 @@ mod tests {
         }
         engine.set_function::<Canonical>("canonical", 0).unwrap();
 
-        // Hold the reflector from JS: while reachable, no death is reported, and
-        // the canonical identity holds (=== the same object).
         let same = engine
             .eval("globalThis.x = canonical(); globalThis.x === canonical()")
             .unwrap();
         assert_eq!(engine.value_to_string(&same).unwrap(), "true");
         assert!(engine.drain_dead_reflectors().is_empty());
 
-        // Drop the last JS reference and collect: the weak cache reports the death.
         engine.eval("globalThis.x = null;").unwrap();
         boa_gc::force_collect();
         assert!(
@@ -2134,19 +1936,9 @@ mod tests {
         );
         assert_eq!(engine.drain_dead_reflectors(), vec![0x42]);
 
-        // The dead entry was swept, so a second drain is empty.
         assert!(engine.drain_dead_reflectors().is_empty());
     }
 
-    /// `force_gc` must clear ECMAScript's kept-alive list (ClearKeptObjects,
-    /// ECMA-262 9.10), or a page that repeatedly polls a script-visible
-    /// `WeakRef` — the only way script can ever observe collection — keeps
-    /// re-arming its own keep-alive on every poll's `deref()` and the target
-    /// is never reported collected, forever, regardless of real reachability.
-    /// Reproduces the G5 arena-receipt failure (`design_docs/receipts/`
-    /// `2026-09-09_g5_ortet/`): a page-level `new WeakRef(obj)` polled once
-    /// per simulated frame tick never saw `deref() === undefined` before this
-    /// fix, on a plain object with no DOM/genet-scripted-dom involvement.
     #[test]
     fn weak_ref_deref_polling_does_not_defeat_clear_kept_objects() {
         let mut engine = BoaEngine::new().unwrap();
@@ -2157,28 +1949,18 @@ mod tests {
             )
             .unwrap();
 
-        // Simulate a poller: deref the WeakRef once per tick (this is exactly
-        // what re-arms the keep-alive list if it is never cleared), then take
-        // the frame-cadence GC tick, several times over.
         for _ in 0..5 {
             let alive = engine.eval("weak.deref() !== undefined").unwrap();
             assert_eq!(engine.value_to_string(&alive).unwrap(), "true");
             engine.force_gc();
         }
 
-        // Drop the only strong reference and collect again: without
-        // `clear_kept_objects`, the preceding derefs would still be holding
-        // it alive here even though nothing reachable points to it any more.
         engine.eval("globalThis.target = null;").unwrap();
         engine.force_gc();
         let alive = engine.eval("weak.deref() !== undefined").unwrap();
         assert_eq!(engine.value_to_string(&alive).unwrap(), "false");
     }
 
-    /// Four queued jobs, the second of which recurses without bound and so trips a
-    /// limit no script can catch. Boa's default executor answers that by clearing
-    /// the queue (`ran` would be just `a`) and `run_jobs` hands back an `Err`; the
-    /// engine must keep the rest and keep the error for the host.
     #[test]
     fn uncatchable_job_error_keeps_the_other_jobs_and_is_kept_for_the_host() {
         let mut engine = BoaEngine::new().unwrap();
@@ -2195,12 +1977,10 @@ mod tests {
         assert!(error.to_lowercase().contains("stack"), "{error}");
         assert!(!error.contains('\n'), "one line, not a backtrace: {error}");
         assert_eq!(engine.take_pump_error(), None, "taken once");
-        // The engine is usable afterwards.
         let sum = engine.eval("1 + 1").unwrap();
         assert_eq!(engine.value_to_string(&sum).unwrap(), "2");
     }
 
-    /// The module path drains jobs too, and used to drop the same error.
     #[test]
     fn module_job_error_is_kept_for_the_host() {
         let mut engine = BoaEngine::new().unwrap();
@@ -2235,15 +2015,6 @@ mod tests {
         assert_eq!(engine.pump(Budget::Unbounded), PumpOutcome::Quiescent);
     }
 
-    // ---- Realms ------------------------------------------------------------
-    //
-    // The named regression set for the realm contract. Every case here has a
-    // Nova twin in `script-engine-nova`; the pair is the both-engine gate,
-    // because the contract's whole point is that a child browsing context works
-    // the same on either backend.
-
-    /// A realm has its own global object: a binding made in one is invisible in
-    /// the other, in both directions.
     #[test]
     fn realms_have_separate_globals() {
         let mut engine = BoaEngine::new().unwrap();
@@ -2264,9 +2035,6 @@ mod tests {
         assert_eq!(engine.value_to_string(&missing).unwrap(), "undefined");
     }
 
-    /// A realm has its own intrinsics: its `Object` is not the parent's, which
-    /// is what makes `instanceof` cross-realm-false and is the reason a realm is
-    /// the right unit for a browsing context rather than a fresh global alone.
     #[test]
     fn realms_have_separate_intrinsics() {
         let mut engine = BoaEngine::new().unwrap();
@@ -2277,9 +2045,6 @@ mod tests {
         assert_eq!(engine.value_to_string(&same).unwrap(), "false");
     }
 
-    /// The whole point of one agent: a value made in the child realm is an
-    /// **ordinary reference** in the parent, with identity preserved across the
-    /// boundary in both directions. No clone, no wire, no marshalling.
     #[test]
     fn objects_cross_realms_with_identity() {
         let mut engine = BoaEngine::new().unwrap();
@@ -2289,23 +2054,17 @@ mod tests {
             .unwrap();
         let handle = engine.eval_in_realm(child, "thing").unwrap();
 
-        // Parent sees the child's actual object...
         engine.set_global("fromChild", &handle).unwrap();
         let tag = engine.eval("fromChild.tag").unwrap();
         assert_eq!(engine.value_to_string(&tag).unwrap(), "child-object");
-        // ...and mutating it in the parent is visible to the child, which is
-        // only true of a shared reference.
         engine.eval("fromChild.tag = 'touched-by-parent'").unwrap();
         let seen = engine.eval_in_realm(child, "thing.tag").unwrap();
         assert_eq!(engine.value_to_string(&seen).unwrap(), "touched-by-parent");
-        // Identity, stated as the engine sees it.
         engine.set_global_in_realm(child, "back", &handle).unwrap();
         let identical = engine.eval_in_realm(child, "back === thing").unwrap();
         assert_eq!(engine.value_to_string(&identical).unwrap(), "true");
     }
 
-    /// `realm_global` hands back the child's actual global — the primitive
-    /// `contentWindow` is built from.
     #[test]
     fn realm_global_is_the_childs_own_global() {
         let mut engine = BoaEngine::new().unwrap();
@@ -2324,10 +2083,6 @@ mod tests {
         assert_eq!(engine.value_to_string(&same).unwrap(), "true");
     }
 
-    /// A native function installed per realm reports that realm from inside the
-    /// call, and reaches that realm's own host data. This is the per-realm host
-    /// surface in miniature: the same `NativeFn` impl, two realms, two answers,
-    /// and the callback never learns that realms exist.
     #[test]
     fn native_fn_sees_its_own_realm_and_host_data() {
         use std::cell::RefCell;
@@ -2372,14 +2127,10 @@ mod tests {
             engine.value_to_string(&b).unwrap(),
             format!("realm={child} hits=1")
         );
-        // Two host states, one per realm; neither saw the other's call.
         assert_eq!(*parent_state.borrow(), vec![MAIN_REALM]);
         assert_eq!(*child_state.borrow(), vec![child]);
     }
 
-    /// A reflector handed into the child realm is recoverable there: the
-    /// reflector bridge is agent-wide, so a node crossing realms is still the
-    /// same node to the host.
     #[test]
     fn reflectors_cross_realms() {
         let mut engine = BoaEngine::new().unwrap();
@@ -2392,8 +2143,6 @@ mod tests {
         assert_eq!(engine.reflector_data(&back), Some(0x99));
     }
 
-    /// Refusals are stated, not approximated: an unknown id and the main realm
-    /// both say exactly what is wrong.
     #[test]
     fn realm_refusals_are_exact() {
         let mut engine = BoaEngine::new().unwrap();

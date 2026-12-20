@@ -441,9 +441,6 @@ fn replacing_redirected_root_reacquires_nested_imports_at_the_same_final_urls() 
         .expect("initial redirected import cascade");
     assert_eq!(runtime.host().borrow().console, vec!["rgb(0, 0, 255)"]);
 
-    // Replace the stylesheet owner within one JS turn, before CSSOM can resolve
-    // an intermediate DOM. Every requested and final URL remains the same, but
-    // the host now has fresh bytes for both imported sheets.
     runtime
         .eval(
             "var head = document.head;\

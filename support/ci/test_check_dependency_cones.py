@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Focused synthetic controls for the static DOM dependency boundary."""
 
 import importlib.util
 import pathlib
@@ -63,8 +62,6 @@ class StaticDomConeTests(unittest.TestCase):
             gate.cargo_tree_resolved_cone("ortet", "wasm32-unknown-unknown")
 
     def test_main_rejects_forbidden_static_dom_dependency(self):
-        # Exercise the actual CI entrypoint. Other witnesses have separate
-        # controls and would require Cargo; only the static assertion stays real.
         other_witnesses = (
             "assert_fleece_cone", "self_test_fleece_dependency_shape",
             "assert_fleece_resolved_cones", "self_test_resolved_cone",

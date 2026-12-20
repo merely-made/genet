@@ -1,5 +1,3 @@
-// File API: immutable, memory-backed Blob/File snapshots. A reader belongs to
-// its construction realm, including the queue and event hooks it must use.
 (function () {
   'use strict';
   var Core = globalThis.__streamsFetch.core, forms = globalThis.__formsPrivate;
@@ -23,8 +21,6 @@
     return encoding === undefined ? '' : Core.String(encoding);
   }
   function packageData(blob, mode, label) {
-    // The private extractor already copies the bytes. An ArrayBuffer result
-    // may be mutated or transferred by the caller without changing the Blob.
     var snapshot = forms.blob(blob), bytes = snapshot.bytes;
     if (mode === 'buffer') return Core.viewInfo(bytes).buffer;
     if (mode === 'data') {
@@ -51,9 +47,6 @@
         if (data.token === token) eventTask(step);
       });
     }
-    // A memory-backed Blob produces one chunk (none if empty). The tasks
-    // retain the Blob, not an eager copy. An abort invalidates pending steps
-    // even if the same reader starts another read before they run.
     task(function () { fire(reader, 'loadstart', 0, total); });
     if (total) task(function () { fire(reader, 'progress', total, total); });
     task(function () {
@@ -66,7 +59,6 @@
       data.error = error;
       var count = error ? 0 : total;
       fire(reader, error ? 'error' : 'load', count, total);
-      // A read begun by a handler (or its microtasks) owns the next loadend.
       if (data.token === token) fire(reader, 'loadend', count, total);
     });
   }
@@ -75,7 +67,6 @@
     if (data.readyState !== 1) return;
     data.readyState = 2;
     data.token = null;
-    // This dispatch is synchronous, on the caller's stack, not a host task.
     fire(reader, 'abort', 0, 0);
     if (data.token === null) fire(reader, 'loadend', 0, 0);
   }

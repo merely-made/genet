@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use html5ever::tree_builder::{ElementOrigin, ElementSourceEvent};
@@ -105,9 +99,6 @@ pub struct ScriptFreeHtml {
 }
 
 impl ScriptFreeHtml {
-    /// A lossless file ledger, including the delimiters and encoding bytes
-    /// between useful token fields. Unmappable observations remain diagnostic
-    /// entries; a trivia gap never claims provenance for a live DOM value.
     pub fn piece_ledger(
         &self,
         file: SourceFileKey,
@@ -195,7 +186,6 @@ impl ScriptFreeHtml {
         }
     }
 
-    /// Resolve through the tree builder's actual text append operations.
     pub fn text_map(&self, decoded: &MappedHtmlDocument, text: NodeId) -> Option<HtmlTextMap> {
         if !self.dom.is_live(text) || self.dom.kind(text) != NodeKind::Text {
             return None;
@@ -203,8 +193,6 @@ impl ScriptFreeHtml {
         self.text_sources.map(decoded, text, self.dom.text(text)?)
     }
 
-    /// The lexical index admits spelling, quotes and reference provenance;
-    /// the caller supplies the expected current DOM value to enforce custody.
     pub fn attribute_text_map(
         &self,
         decoded: &MappedHtmlDocument,
@@ -216,8 +204,6 @@ impl ScriptFreeHtml {
         HtmlTextMap::attribute(decoded, token, lexical_index, live_value)
     }
 
-    /// Children of the attribute value piece. They are kept beside that
-    /// parent rather than duplicated into the nonoverlapping file ledger.
     pub fn attribute_character_references(
         &self,
         file: SourceFileKey,
@@ -285,8 +271,6 @@ impl DomAccess for Scratch {
     }
 }
 
-/// Build a second tree with identical parser options, but without running
-/// scripts, dispatching upgrades, or inserting script-provided input.
 pub fn parse_script_free_html(decoded: Rc<MappedHtmlDocument>) -> ScriptFreeHtml {
     let mut dom = ScriptedDom::new();
     dom.set_parsing(true);

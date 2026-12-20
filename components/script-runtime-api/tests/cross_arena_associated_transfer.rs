@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Adoption of subtrees that carry associated state: shadow trees, template
-//! contents, and a subtree leaving a document the parser is still working in.
-//!
-//! DOM's adopt steps move a node's **shadow-including** inclusive descendants,
-//! so a host's shadow root, that root's nodes and its nested hosts travel with
-//! it, closed roots included. HTML's "adopt the template's contents" re-homes a
-//! template's contents fragment onto the destination's inert template-contents
-//! owner document. And HTML forbids moving only what the tree builder still
-//! holds a handle on - a completed sibling subtree may leave mid-parse.
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{NoScriptLoader, Runtime};
 
@@ -24,9 +11,6 @@ fn in_two_documents<E: ScriptEngine>(source: &str) {
     rt.eval(source).expect(source);
 }
 
-/// As above, but `after` runs once the event loop has drained - custom element
-/// reactions are queued, not synchronous, so an `adoptedCallback` is only
-/// observable on the far side of a turn.
 fn in_two_documents_then<E: ScriptEngine>(source: &str, after: &str) {
     let mut rt = Runtime::<E>::new().unwrap();
     rt.set_base_url("https://parent.test/").unwrap();
@@ -39,9 +23,6 @@ fn in_two_documents_then<E: ScriptEngine>(source: &str, after: &str) {
     rt.eval(after).expect(after);
 }
 
-/// A host carries its whole shadow tree: the root, its nodes, its nested hosts
-/// (open or closed), the slot assignment table, and the adopted-callback fan-out
-/// for custom elements living inside it. Every reflector survives the move.
 fn a_shadow_tree_travels_with_its_host<E: ScriptEngine>() {
     in_two_documents_then::<E>(
         r#"
@@ -65,8 +46,6 @@ fn a_shadow_tree_travels_with_its_host<E: ScriptEngine>() {
 
         if (child.document.body.appendChild(host) !== host)
             throw new Error('a shadow host must adopt');
-        // The host and every node of its shadow tree, nested roots included,
-        // now belong to the destination - as the same reflectors.
         if (host.ownerDocument !== child.document || host.parentNode !== child.document.body)
             throw new Error('the host did not follow the destination document');
         if (host.shadowRoot !== root || root.ownerDocument !== child.document)
@@ -75,19 +54,14 @@ fn a_shadow_tree_travels_with_its_host<E: ScriptEngine>() {
             throw new Error('the shadow tree lost its structure or its reflectors');
         if (innerHost.ownerDocument !== child.document || deep.ownerDocument !== child.document)
             throw new Error('a nested shadow tree did not travel');
-        // A closed root stays closed on the far side.
         if (innerHost.shadowRoot !== null) throw new Error('a closed root was revealed by adoption');
         if (innerRoot.host !== innerHost || innerRoot.firstChild !== deep)
             throw new Error('the closed root lost its contents');
-        // The slot assignment table came across intact.
         if (slot.assignedNodes().length !== 1 || slot.assignedNodes()[0] !== light ||
             light.assignedSlot !== slot)
             throw new Error('slot assignment did not survive adoption');
         globalThis.deep = deep;
     "#,
-        // The adopted callback is owed to a custom element inside the shadow
-        // tree exactly as to one in the light tree. Reactions are queued, so
-        // this reads on the far side of a turn.
         r#"
         if (adopted.length !== 1 || adopted[0][0] !== deep ||
             adopted[0][1] !== document || adopted[0][2] !== child.document)
@@ -96,8 +70,6 @@ fn a_shadow_tree_travels_with_its_host<E: ScriptEngine>() {
     );
 }
 
-/// `adoptNode` reaches the same place as an insertion, and a second hop back
-/// returns everything to where it started.
 fn a_shadow_tree_round_trips_through_adopt_node<E: ScriptEngine>() {
     in_two_documents::<E>(
         r#"
@@ -121,9 +93,6 @@ fn a_shadow_tree_round_trips_through_adopt_node<E: ScriptEngine>() {
     );
 }
 
-/// A template's contents fragment is re-homed onto the destination's inert
-/// template-contents owner document, recursively for nested templates, and the
-/// fragment and its nodes keep their reflectors.
 fn template_contents_are_rehomed_recursively<E: ScriptEngine>() {
     in_two_documents::<E>(
         r#"
@@ -155,10 +124,6 @@ fn template_contents_are_rehomed_recursively<E: ScriptEngine>() {
     );
 }
 
-/// HTML refuses a move only for what the tree builder still holds: the stack of
-/// open elements and the form element pointer. A script running during the parse
-/// may adopt a *completed* sibling subtree into another document - which is what
-/// `dom/nodes/Node-isConnected.html: Test with iframes` does.
 fn a_completed_sibling_subtree_may_leave_a_parsing_document<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
     rt.set_base_url("https://parent.test/").unwrap();
@@ -182,20 +147,16 @@ fn a_completed_sibling_subtree_may_leave_a_parsing_document<E: ScriptEngine>() {
         r#"
         if (log.parsing !== 'loading')
             throw new Error('fixture did not run the script during the parse: ' + log.parsing);
-        // The completed sibling left the parsing document.
         if (log.moved !== 'yes') throw new Error('a completed subtree was refused: ' + log.moved);
         if (done.ownerDocument !== frame.contentDocument ||
             done.parentNode !== frame.contentDocument.body ||
             done.firstChild.textContent !== 'inner')
             throw new Error('the adopted subtree did not arrive intact');
         if (done.isConnected !== true) throw new Error('the adopted subtree is not connected');
-        // `document.body` was on the stack of open elements, so it was refused,
-        // and the refusal moved nothing.
         if (log.openMove === 'admitted')
             throw new Error("the parser's stack of open elements was robbed");
         if (document.body.ownerDocument !== document || document.body.parentNode !== document.documentElement)
             throw new Error('a refused transfer moved the open element anyway');
-        // The parse finished normally on the far side of both.
         if (!document.getElementById('after') || document.getElementById('done'))
             throw new Error('the parse did not complete over the transferred subtree');
     "#,
@@ -203,17 +164,6 @@ fn a_completed_sibling_subtree_may_leave_a_parsing_document<E: ScriptEngine>() {
     .unwrap();
 }
 
-/// A node adopted **out of** a child browsing context keeps its *birth* arena
-/// tag. If the birth realm is then discarded - the child navigates - re-reflecting
-/// that node must not go looking for the realm it was born in: the realm is gone
-/// from the engine, and asking it for a reflector fails the whole call with
-/// `NoSuchRealm`. The node's current owner answers instead, which is the
-/// owner-resolved rule the rest of this lane already follows.
-///
-/// Found by the headed G5 realms acceptance
-/// (`support/ci/run_ortet_g5_realms_receipt.ps1`), whose sequence adopts a
-/// subtree carrying associated state out of a child and then navigates that
-/// child away before touching the subtree again.
 fn a_node_outlives_the_realm_it_was_born_in<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
     rt.set_base_url("https://parent.test/").unwrap();
@@ -237,10 +187,7 @@ fn a_node_outlives_the_realm_it_was_born_in<E: ScriptEngine>() {
         "#,
     )
     .unwrap();
-    // Drain the navigation: the birth realm is discarded here.
     rt.run_event_loop(40).unwrap();
-    // Every one of these re-reflects a node whose birth realm is gone. Before
-    // the fix each threw `NoSuchRealm`, taking the whole call with it.
     let read = rt
         .eval(
             r#"

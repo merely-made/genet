@@ -1,77 +1,32 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! CSS positioned-layout used geometry.
-//!
-//! This module consumes Buckram style inputs, a selected containing block,
-//! and the K5b static rectangle. It deliberately has no dependency on the
-//! scratch layout adapter: browser positioning is not a backend-node query.
-
 use crate::{
     BlockBoxSizing, BlockDimensions, BlockSizeValue, BlockStyle, IntrinsicSizes, LogicalRect,
     LogicalSides, LogicalSize, PhysicalSides,
 };
 
-/// Inputs that remain after a formatting context has supplied a static
-/// rectangle and the positioned box has measured its own contents.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PositionedBoxInput {
-    /// The selected K5a containing block in the positioned box's logical
-    /// coordinate system.
     pub containing_size: LogicalSize,
-    /// The K5b static rectangle, expressed in that same coordinate system.
     pub static_rect: LogicalRect,
-    /// The measured border-box fallback for automatic dimensions.
     pub measured_size: LogicalSize,
-    /// The positioned box's admitted content-based inline contributions.
-    ///
-    /// A caller supplies this only when it has a formatting-context query
-    /// rather than a completed normal-flow rectangle. The measured fallback
-    /// stays available for unsupported descendants and the block axis.
     pub intrinsic_inline: Option<IntrinsicSizes>,
-    /// An orthogonal root's inline contributions lie on the containing
-    /// block's block axis.
     pub orthogonal_intrinsic: Option<IntrinsicSizes>,
-    /// Replaced-content contributions for the positioned leaf subset.
-    ///
-    /// The physical element metadata has already been converted into the
-    /// positioned box's logical axes. Missing intrinsic metadata is valid:
-    /// a definite CSS dimension or `aspect-ratio` may still determine one
-    /// axis, while the other continues to use the measured fallback.
     pub replaced: Option<ReplacedSize>,
 }
 
-/// Intrinsic replaced-content inputs kept separate from CSS style.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ReplacedSize {
-    /// The intrinsic content-box size when the replaced source supplied one.
     pub intrinsic_size: Option<LogicalSize>,
 }
 
-/// The resolved border-box rectangle and margins for a positioned box.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PositionedBoxGeometry {
     pub logical_rect: LogicalRect,
     pub margin: LogicalSides<f32>,
-    /// A CSS rule, rather than the formatter's measured fallback, determined
-    /// the used block size and the formatter must receive it before reflow.
     pub block_size_solved: bool,
 }
 
-/// Resolve the implemented absolute/fixed block box subset.
-///
-/// The caller selects the absolute or fixed containing block before calling
-/// this function. Automatic dimensions use admitted intrinsic or replaced
-/// contributions where available, with the formatter's measured border box
-/// retained as the unsupported fallback.
 pub fn solve_positioned_box(style: BlockStyle, input: PositionedBoxInput) -> PositionedBoxGeometry {
     let containing_inline = input.containing_size.inline;
-    // CSS Position 3 §3.1: a percentage inset refers to the containing block
-    // in its own physical axis, top and bottom to its height, left and right
-    // to its width.
     let containing = style.containing_flow.physical_size(input.containing_size);
     let insets = style.containing_flow.logical_sides(PhysicalSides {
         top: style.inset.top.resolve(containing.height),
@@ -243,8 +198,6 @@ pub fn solve_positioned_box(style: BlockStyle, input: PositionedBoxInput) -> Pos
     }
 }
 
-/// The preferred ratio expressed as logical inline size over logical block
-/// size in the containing flow.
 fn logical_aspect_ratio(style: BlockStyle) -> Option<f32> {
     style.aspect_ratio.and_then(|ratio| {
         (ratio.is_finite() && ratio > 0.0).then_some(if style.containing_flow.is_horizontal() {
@@ -327,8 +280,6 @@ fn solve_axis(
                         - padding_border)
                         .max(0.0);
                     if resolved_start.is_some() && resolved_end.is_some() {
-                        // CSS2 10.3.7 gives the auto inline size the remaining
-                        // space when both inline insets are definite.
                         available + padding_border
                     } else {
                         intrinsic
@@ -341,11 +292,6 @@ fn solve_axis(
                     && resolved_start.is_some()
                     && resolved_end.is_some()
                 {
-                    // CSS2 10.6.4 gives a non-replaced absolutely positioned
-                    // box with an automatic block size and two definite block
-                    // insets the remaining containing-block space. The inline
-                    // axis reaches the same equation through its intrinsic
-                    // branch; the block axis has no intrinsic contribution.
                     (containing
                         - resolved_start.unwrap_or(0.0)
                         - resolved_end.unwrap_or(0.0)
@@ -374,8 +320,6 @@ fn solve_axis(
         - size
         - margin_start
         - margin_end;
-    // Auto margins are zero while the width itself is auto, then consume
-    // positive remaining space once the used border box is known.
     if remaining > 0.0 && !matches!(preferred, BlockSizeValue::Auto) {
         match (start_auto, end_auto) {
             (true, true) => {
@@ -407,10 +351,6 @@ struct ReplacedAxisSize {
     block: Option<f32>,
 }
 
-/// Resolve the small replaced-content subset K5d owns: a replaced leaf with
-/// definite CSS dimensions, an intrinsic size, or one usable aspect ratio.
-/// It returns border-box dimensions, leaving min/max clamping and the inset
-/// equation to `solve_axis`.
 fn resolve_replaced_size(
     style: BlockStyle,
     input: ReplacedSize,
@@ -436,8 +376,6 @@ fn resolve_replaced_size(
     let intrinsic_ratio = intrinsic.and_then(|size| {
         (size.inline > 0.0 && size.block > 0.0).then_some(size.inline / size.block)
     });
-    // CSS `aspect-ratio` is physical width/height. Flip it into the logical
-    // axes when the containing flow is vertical.
     let style_ratio = style.aspect_ratio.and_then(|ratio| {
         (ratio.is_finite() && ratio > 0.0).then_some(if style.containing_flow.is_horizontal() {
             ratio
@@ -640,7 +578,6 @@ mod tests {
 
     #[test]
     fn percentage_insets_resolve_against_their_own_axis() {
-        // The containing block is 200 wide and 100 tall.
         let mut style = positioned();
         style.inset.top = FlowLengthAuto::Value(FlowLength::percent(1.0));
         style.inset.left = FlowLengthAuto::Value(FlowLength::percent(0.5));

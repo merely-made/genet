@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 use super::*;
 use hickory_proto::rr::{RData, rdata::SRV};
 
@@ -65,7 +64,6 @@ pub(super) fn srv(records: &[Record]) -> Result<Vec<Task>, ResolveError> {
     let mut rows = Vec::new();
     for record in records {
         if let RData::SRV(row) = &record.data {
-            // A positive unavailable (or malformed mixed) set is not absence.
             if row.target.is_root() {
                 return Ok(Vec::new());
             }

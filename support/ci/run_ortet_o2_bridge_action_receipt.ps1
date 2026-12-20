@@ -1,20 +1,3 @@
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
-# Native, headed, real-UIAutomation acceptance of the O2 bridge-action gate's
-# rejection conditions. The 2026-09-05 receipt drove the accepted positive
-# path (find, focus, re-acquire, invoke) natively; the fresh-ID publication
-# policy's *rejections* (a queued action against a retired publication, or an
-# action no longer advertised) had only ever been exercised by a11y.rs's
-# in-process unit tests. This runner reuses the accepted host and fixture and
-# adds a native negative case: a real Windows UIAutomation client that caches
-# a bridge element, forces a republish (which retires that element's node
-# id, since a fresh id is allocated on every publication), and then invokes
-# the stale cached element through the real OS accessibility stack.
-
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
@@ -46,12 +29,6 @@ function ToFileUri {
 }
 
 function Wait-OrtetWindow {
-    # `Process.MainWindowHandle` is unreliable for this binary: under this
-    # machine's build/GPU contention, ortet.exe's console pseudo-window (an
-    # empty, nameless Pane) is what .NET reports as the "main" window for
-    # several seconds before the real winit surface finishes booting (wgpu
-    # adapter negotiation and first paint), so the desktop's own top-level
-    # children are searched directly by process id and title instead.
     param([System.Diagnostics.Process]$Proc, [int]$TimeoutMs = 60000)
     $desktop = [System.Windows.Automation.AutomationElement]::RootElement
     $deadline = (Get-Date).AddMilliseconds($TimeoutMs)
@@ -97,9 +74,6 @@ function Invoke-Element {
 
 function Quote-Arg {
     param([string]$Value)
-    # Start-Process -ArgumentList does not reliably quote array elements
-    # containing spaces across PowerShell hosts, so the full command line is
-    # built as one pre-quoted string instead.
     if ($Value -match '[\s"]') {
         return '"' + ($Value -replace '"', '\"') + '"'
     }
@@ -138,7 +112,6 @@ try {
     $articleUri = ToFileUri $fixture
     $notesUri = ToFileUri $notesFixture
 
-    # --- Case A: invoke (reconfirms the accepted positive O2 native gate) ---
     $caseA = Join-Path $artifact 'invoke'
     New-Item -ItemType Directory -Path $caseA -Force | Out-Null
     $logA = Join-Path $caseA 'receipt.log'
@@ -168,9 +141,6 @@ try {
         Log-Driver 'issued native SetFocus on Field notes (Action::Focus over the installed bridge)'
         Start-Sleep -Milliseconds 400
 
-        # Re-acquire: the fresh-ID policy retires every node id on republish,
-        # so the accepted path re-finds the element after the focus-driven
-        # republish rather than reusing the one found above.
         $linkFresh = Find-ByName -Root $winElem -Name 'Field notes'
         Log-Driver 're-acquired Field notes after the focus republish'
         Invoke-Element -Element $linkFresh
@@ -196,7 +166,6 @@ try {
     if (-not (Test-Path $pngA)) { throw 'invoke case: no receipt PNG was written.' }
     (Get-FileHash -Algorithm SHA256 $pngA).Hash.ToLowerInvariant() + '  receipt.png' | Set-Content (Join-Path $caseA 'receipt.sha256')
 
-    # --- Case B: stale-reject (the deliberate failing control) ---
     $caseB = Join-Path $artifact 'stale-reject'
     New-Item -ItemType Directory -Path $caseB -Force | Out-Null
     $logB = Join-Path $caseB 'receipt.log'

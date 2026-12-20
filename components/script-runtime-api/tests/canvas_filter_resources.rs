@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! End-to-end document loading and pixels. Use the real queued command
-//! protocol: no callbacks install a prepared graph for a test.
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, NoScriptLoader, Runtime};
 use std::sync::{Arc, Mutex};

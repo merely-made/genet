@@ -1,24 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Ortet's command line.
-//!
-//! A deliberately small command surface: an address, an engine, a window size,
-//! a frame budget, a bounded receipt, and a small action list that lets a run
-//! drive the document the way a person's hands would. Anything larger than this
-//! is a product decision, and product decisions are Mere's.
-
 use std::path::{Path, PathBuf};
 
 use crate::mutate::MutationSpec;
 
-/// The window ortet opens when `--size` is absent.
 pub const DEFAULT_SIZE: (u32, u32) = (960, 640);
 pub const DEFAULT_RECEIPT_TIMEOUT_MS: u64 = 10_000;
-/// Frames the timing summary skips by default: the cold first frame.
 pub const DEFAULT_WARMUP_FRAMES: u32 = 1;
 
 pub const USAGE: &str = "\
@@ -72,20 +57,12 @@ usage: ortet --url <address> [options]
   --help               Print this and exit.
 ";
 
-/// One driving step for a bounded run. Ortet has no scripting language and
-/// wants none: these are the two gestures a receipt needs to show that scroll
-/// and link activation reach the session.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     Scroll { dx: f32, dy: f32 },
     Click { x: f32, y: f32 },
 }
 
-/// The concrete session engine selected for a native run.
-///
-/// This is host policy. The selected engine still enters the shell through the
-/// shared `SessionEngine<Scene>` contract, and the shell reports the engine's
-/// own id in its outcome.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EngineChoice {
     #[default]
@@ -106,13 +83,10 @@ impl EngineChoice {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
-    /// The address as the session engine will see it: an absolute `file://`
-    /// URL for anything that named the filesystem, otherwise as given.
     pub address: String,
     pub engine: EngineChoice,
     pub webdriver: Option<u16>,
     pub rtc_bind: std::net::IpAddr,
-    /// Element canvases draw on the GPU (R1: the CPU is the default).
     pub canvas_gpu: bool,
     pub size: (u32, u32),
     pub retain_root_paint: bool,
@@ -120,40 +94,23 @@ pub struct Config {
     pub frames: Option<u32>,
     pub artifact: Option<PathBuf>,
     pub authoring_guide: Option<[f32; 2]>,
-    /// Where to append the accessibility projections this run publishes. This
-    /// is a receipt seam beside `--artifact`, not a live API: it lets a headed
-    /// receipt read the projection the host actually advertised at the frame
-    /// it captured, instead of inferring semantics from pixels.
     pub a11y_dump: Option<PathBuf>,
-    /// A bounded receipt completion condition over the engine-owned semantic
-    /// session report. This keeps scripted acceptance out of screenshot-only
-    /// territory without adding a page-automation language to Ortet.
     pub expect_heading: Option<String>,
-    /// Bound for completion-driven receipt conditions.
     pub receipt_timeout: std::time::Duration,
     pub actions: Vec<Action>,
-    /// The host mutation streams driven once per presented frame. Empty means
-    /// the run measures an unmutated document, which is still a useful
-    /// baseline for the same fixture.
     pub mutations: Vec<MutationSpec>,
-    /// Where to write the per-frame phase receipt.
     pub timing_json: Option<PathBuf>,
-    /// Extra https roots, read from a PEM file, for a test server's own CA.
     pub trust_ca: Option<PathBuf>,
-    /// Frames excluded from the timing summary.
     pub warmup_frames: u32,
-    /// Whether to turn on the engine's phase spans for this run.
     pub phase_timing: bool,
 }
 
-/// What `parse` produced: a run, or a request for the usage text.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Invocation {
     Run(Box<Config>),
     Help,
 }
 
-/// Parse ortet's arguments, excluding `argv[0]`.
 pub fn parse<I>(arguments: I) -> Result<Invocation, String>
 where
     I: IntoIterator<Item = String>,
@@ -339,12 +296,6 @@ fn parse_guide_point(raw: &str) -> Result<[f32; 2], String> {
     (x.is_finite() && y.is_finite()).then_some([x, y]).ok_or_else(invalid)
 }
 
-/// Turn what the user typed into an address the fetch lanes and `resolve_href`
-/// both understand.
-///
-/// A filesystem path becomes an absolute `file://` URL rather than staying a
-/// bare path, because only the URL form makes `resolve_href` join an in-page
-/// `#fragment` onto the document instead of onto its directory.
 pub fn address_from_argument(raw: &str) -> Result<String, String> {
     if url_scheme(raw).is_some() {
         return Ok(raw.to_owned());
@@ -360,10 +311,6 @@ pub fn address_from_argument(raw: &str) -> Result<String, String> {
     Ok(file_url_from_path(&absolute))
 }
 
-/// The URL scheme of `raw`, if it has one.
-///
-/// A scheme is at least **two** characters, which is what keeps a Windows drive
-/// path (`C:\pages\a.html`) a path rather than a `c:` URL.
 pub fn url_scheme(raw: &str) -> Option<&str> {
     let index = raw.find(':')?;
     let scheme = &raw[..index];
@@ -379,9 +326,6 @@ pub fn url_scheme(raw: &str) -> Option<&str> {
     .then_some(scheme)
 }
 
-/// An absolute path as a `file://` URL. Backslashes become forward slashes so
-/// a Windows path is a URL path; the drive letter keeps its colon, which is
-/// what `LocalFetcher` reverses when it reads the file.
 pub fn file_url_from_path(path: &Path) -> String {
     let text = path.to_string_lossy().replace('\\', "/");
     if text.starts_with('/') {

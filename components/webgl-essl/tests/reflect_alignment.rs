@@ -1,12 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Cross-check receipts: [`reflect::reflect`]'s layout
-//! decisions must match the `@location(N)` / `@binding(N)` /
-//! `@group(N)` decorations the lowering's WGSL output carries.
-//! A future refactor that drifts the two will fail this file.
-
 use webgl_essl::ast::TypeKind;
 use webgl_essl::reflect::{
     InputBinding, OutputBinding, ProgramReflection, SamplerBinding, UniformBinding, reflect,
@@ -18,10 +9,6 @@ fn reflect_from(src: &str, stage: ShaderStage) -> ProgramReflection {
     let tu = parse_source(src).unwrap_or_else(|e| panic!("parse: {}", e.display(src)));
     reflect(&tu, stage)
 }
-
-// =====================================================================
-// vertex: inputs / outputs / gl_Position
-// =====================================================================
 
 #[test]
 fn reflect_vertex_canonical_triangle() {
@@ -45,8 +32,6 @@ void main() {
     assert!(r.outputs.is_empty());
     assert!(r.uniforms.is_empty());
     assert!(r.samplers.is_empty());
-    // Cross-check with lowering: @location(0) appears for the
-    // attribute, @builtin(position) for gl_Position.
     let wgsl = compile(src, ShaderStage::Vertex).expect("compile").wgsl;
     assert!(wgsl.contains("@location(0)"));
     assert!(wgsl.contains("@builtin(position)"));
@@ -90,16 +75,9 @@ void main() {
     assert_eq!(r.outputs.len(), 1);
     assert_eq!(r.outputs[0].kind, TypeKind::Mat4);
     assert_eq!(r.outputs[0].location, 0);
-    // The next attribute (had there been one) would land at
-    // @location(4) since mat4 consumes 4 slots — confirm via
-    // the lowering by checking @location(3) is present.
     let wgsl = compile(src, ShaderStage::Vertex).expect("compile").wgsl;
     assert!(wgsl.contains("location(3)"), "wgsl: {wgsl}");
 }
-
-// =====================================================================
-// fragment outputs: gl_FragColor vs user `out`
-// =====================================================================
 
 #[test]
 fn reflect_essl100_fragment_implicit_gl_fragcolor() {
@@ -143,10 +121,6 @@ void main() {
     assert!(wgsl.contains("@location(1)"));
 }
 
-// =====================================================================
-// uniforms + samplers
-// =====================================================================
-
 #[test]
 fn reflect_uniforms_then_sampler_match_lowering_bindings() {
     let src = r#"
@@ -186,8 +160,6 @@ void main() {
         }]
     );
     let wgsl = compile(src, ShaderStage::Fragment).expect("compile").wgsl;
-    // Uniform block at @group(0) @binding(0); samplers start
-    // at @binding(1).
     assert!(wgsl.contains("@binding(0)"));
     assert!(wgsl.contains("@binding(1)"));
     assert!(wgsl.contains("@binding(2)"));
@@ -211,10 +183,6 @@ void main() {
     assert_eq!(r.samplers[1].image_binding, 3);
     assert_eq!(r.samplers[1].sampler_binding, 4);
 }
-
-// =====================================================================
-// ESSL 3.00 fragment + uniforms + sampler — production-shape pin
-// =====================================================================
 
 #[test]
 fn reflect_essl300_fragment_full_shape() {

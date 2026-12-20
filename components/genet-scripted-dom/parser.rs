@@ -1,32 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The HTML parser **over the live arena**, driven one pause at a time.
-//!
-//! The static tier parses a whole document and hands the finished tree over.
-//! A scripted document cannot: HTML's parsing model runs a `<script>` at the
-//! point the tree builder pops it, against the tree *as far as it has been
-//! built*, and the script may then change that tree — or push more source into
-//! the token stream with `document.write`. So the scripted tier drives
-//! html5ever itself instead of calling `parse_document(...).one(src)`.
-//!
-//! The seam is html5ever's own: [`Tokenizer::feed`] returns
-//! `TokenizerResult::Script(handle)` when the tree builder pops a `</script>`,
-//! having already inserted the element and its text. The caller runs it and
-//! calls `feed` again. `document.write` feeds text at the insertion point
-//! immediately after the executing script's position. If that input hits
-//! another script, subsequent writes queue behind the unread written text.
-//!
-//! Two things this file deliberately does **not** own: which scripts run and in
-//! what order (that is the host's script-timing model, in `script-runtime-api`),
-//! and any engine call. The tree builder asks two questions that only the script
-//! tier can answer — whether an intended parent's custom element definition
-//! disables shadow, and whether a host already has an imperative shadow root —
-//! and both are answered from [`ParserPolicy`], a plain table the host refreshes
-//! at each pause. That keeps the engine out of a `&self` tree-sink call, which
-//! is re-entrant into a live tokenizer.
-
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -43,23 +14,10 @@ use layout_dom_api::{
 
 use crate::{NodeId, ScriptedDom};
 
-/// Borrowed mutable access to the arena the parser builds into.
-///
-/// The arena lives inside the host's state, behind its own `RefCell`; the tree
-/// sink only ever needs it for the duration of one call, and never across a
-/// script run. A trait rather than an `Rc<RefCell<ScriptedDom>>` because the
-/// arena is a *field* of the host state, not a separately shared cell.
 pub trait DomAccess {
-    /// Run `f` with mutable access to the arena.
     fn with<R>(&self, f: impl FnOnce(&mut ScriptedDom) -> R) -> R;
 }
 
-/// The questions the tree builder asks that only the script tier can answer,
-/// as a table the host refreshes at every pause. The tokenizer is live inside
-/// the tree-sink call, so calling the engine there would re-enter it; the
-/// registry can only change while a script runs, and scripts only run at
-/// pauses, so a table refreshed at each pause is exactly current at every
-/// point in between.
 #[derive(Default)]
 pub struct ParserPolicy {
     inner: RefCell<PolicyState>,
@@ -67,80 +25,46 @@ pub struct ParserPolicy {
 
 #[derive(Default)]
 struct PolicyState {
-    /// Local names whose custom element definition lists `shadow` in
-    /// `disabledFeatures`. HTML refuses a declarative shadow root on those.
     shadow_disabled: HashSet<String>,
-    /// Elements the parser created whose local name could name a custom
-    /// element, in creation order. The host drains this to run parse-time
-    /// upgrades before the next script sees the tree.
     custom_candidates: Vec<NodeId>,
-    /// `<script>` elements the parser created in a **foreign** namespace (SVG,
-    /// MathML), in creation order. html5ever only pauses for HTML-namespace
-    /// scripts, so these never reach the driver as a `Script` pause; it drains
-    /// this list at the end of the parse and runs them.
     foreign_scripts: Vec<NodeId>,
-    /// `<script>` elements this parser created and has not yet prepared — the
-    /// spec's **parser document** being non-null, expressed as a set.
-    ///
-    /// It decides one thing: whether a DOM mutation re-prepares the element.
-    /// HTML's re-preparation triggers apply only to a script that is *not*
-    /// parser-inserted, and `execution-timing/026.html` turns on exactly that —
-    /// it writes an empty `<script>`, sets its `src`, and expects the **parser**
-    /// to fetch and run it when it pops it, not the `src` assignment to.
     parser_created_scripts: HashSet<NodeId>,
-    /// Whether the registry holds any custom element definition at all. While
-    /// it does, the driver feeds the tokenizer a tag at a time so an upgrade
-    /// runs at the element's *creation* rather than at the next script pause.
-    /// A document that never defines one pays nothing for this.
     upgrade_at_creation: bool,
 }
 
 impl ParserPolicy {
-    /// A fresh policy with nothing disabled.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Replace the set of local names whose definition disables shadow.
     pub fn set_shadow_disabled(&self, names: impl IntoIterator<Item = String>) {
         self.inner.borrow_mut().shadow_disabled = names.into_iter().collect();
     }
 
-    /// Take the elements the parser created that could name a custom element.
     pub fn take_custom_candidates(&self) -> Vec<NodeId> {
         std::mem::take(&mut self.inner.borrow_mut().custom_candidates)
     }
 
-    /// Whether any custom element is defined. Set by the host at each policy
-    /// refresh; see [`PolicyState::upgrade_at_creation`].
     pub fn set_upgrade_at_creation(&self, on: bool) {
         self.inner.borrow_mut().upgrade_at_creation = on;
     }
 
-    /// Whether the driver should hand control back at element creation.
     pub fn upgrade_at_creation(&self) -> bool {
         self.inner.borrow().upgrade_at_creation
     }
 
-    /// Whether any parser-created element is waiting to be upgraded.
     pub fn has_custom_candidates(&self) -> bool {
         !self.inner.borrow().custom_candidates.is_empty()
     }
 
-    /// Take the foreign-namespace `<script>` elements the parser created.
     pub fn take_foreign_scripts(&self) -> Vec<NodeId> {
         std::mem::take(&mut self.inner.borrow_mut().foreign_scripts)
     }
 
-    /// Whether this parser created `id` and has not prepared it yet — HTML's
-    /// "parser document is non-null". See [`PolicyState::parser_created_scripts`].
     pub fn is_parser_created_script(&self, id: NodeId) -> bool {
         self.inner.borrow().parser_created_scripts.contains(&id)
     }
 
-    /// Prepare's step 3, "set el's parser document to null": the driver calls
-    /// this as it prepares each script it pauses at, after which a DOM mutation
-    /// may re-prepare the element like any other.
     pub fn clear_parser_created_script(&self, id: NodeId) {
         self.inner.borrow_mut().parser_created_scripts.remove(&id);
     }
@@ -162,9 +86,6 @@ impl ParserPolicy {
     }
 }
 
-/// html5ever's borrowed element-name view over the arena's stored `QualName`.
-/// Owned rather than borrowed for the same reason the static sink's is: the
-/// name lives behind a `RefCell` borrow that ends with the call.
 #[derive(Clone)]
 pub struct ScriptedElemName(QualName);
 
@@ -184,42 +105,14 @@ impl ElemName for ScriptedElemName {
     }
 }
 
-/// The tree sink that builds directly into a live [`ScriptedDom`].
-///
-/// Every insertion goes through the arena's own `LayoutDomMut` mutators, so a
-/// `MutationObserver` registered by an earlier script sees parser insertions as
-/// records, slot assignment stays maintained, and the structural epoch the
-/// reflector-identity policy caches against advances — none of which a
-/// bulk tree copy after the fact can produce.
 pub struct ScriptedTreeSink<A: DomAccess> {
     access: A,
     policy: Rc<ParserPolicy>,
-    /// Template element -> where its content goes. Normally the template's own
-    /// contents fragment; for a template the tree builder turned into a
-    /// declarative shadow root, the shadow root itself, so everything parsed
-    /// inside lands there directly.
     content_target: RefCell<HashMap<NodeId, NodeId>>,
-    /// `<script>` elements the tokenizer marked "already started" (EOF inside
-    /// the element). Those must never run.
     already_started: RefCell<HashSet<NodeId>>,
-    /// MathML `<annotation-xml>` elements the tree builder created as HTML
-    /// integration points. This is a parse-time fact with nowhere to live in
-    /// the arena, so the sink keeps it for the length of the parse — which is
-    /// exactly as long as the tree builder asks about it.
     mathml_integration_points: RefCell<HashSet<NodeId>>,
-    /// Elements the tree builder created and has not popped off its stack of
-    /// open elements. html5ever calls [`TreeSink::pop`] for every element it
-    /// pushed, but nothing at all for one it inserted without pushing (a void
-    /// element, a self-closing foreign element), so this set is a superset of
-    /// the real stack and is narrowed by `anchor` at query time.
     created_unpopped: RefCell<HashSet<NodeId>>,
-    /// The tree builder's *current node*: the element insertions are landing
-    /// in. Intersecting `created_unpopped` with this node's inclusive ancestors
-    /// recovers the stack of open elements exactly — every genuinely open
-    /// element is an inclusive ancestor of the current node, and every stale
-    /// never-pushed entry is not.
     anchor: RefCell<Option<NodeId>>,
-    /// The tree builder's *form element pointer*.
     form_element: RefCell<Option<NodeId>>,
     text_source: Option<document_parser::TextSourceCapture>,
 }
@@ -239,9 +132,6 @@ impl<A: DomAccess> ScriptedTreeSink<A> {
         }
     }
 
-    /// Move the current-node anchor for an insertion under `parent`. An element
-    /// the sink has only just created stays the anchor: html5ever appends it
-    /// into its parent *before* pushing it, so the parent is not yet current.
     fn note_insertion(&self, parent: NodeId, child: Option<NodeId>) {
         let mut anchor = self.anchor.borrow_mut();
         if child.is_some() && *anchor == child {
@@ -250,8 +140,6 @@ impl<A: DomAccess> ScriptedTreeSink<A> {
         *anchor = Some(parent);
     }
 
-    /// Append `child` (a node or a run of text) under `parent`, merging text
-    /// into a trailing text sibling as html5ever's contract requires.
     fn append_node_or_text(&self, parent: NodeId, child: NodeOrText<NodeId>) {
         match child {
             NodeOrText::AppendNode(node) => self.access.with(|dom| dom.append_child(parent, node)),
@@ -387,8 +275,6 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
             NodeOrText::AppendText(text) => {
                 let node = self.access.with(|dom| {
                 let parent = dom.parent(sibling)?;
-                // The sibling itself is never a text node here, but its old
-                // previous sibling may be; merge into that one if so.
                 let kids: Vec<NodeId> = dom.dom_children(parent).collect();
                 if let Some(pos) = kids.iter().position(|&c| c == sibling) {
                     if pos > 0 && dom.kind(kids[pos - 1]) == NodeKind::Text {
@@ -484,11 +370,6 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
         self.mathml_integration_points.borrow().contains(handle)
     }
 
-    /// HTML: a declarative shadow root is refused when the intended parent's
-    /// custom element definition disables the `shadow` feature. That definition
-    /// lives in the script tier's registry, which is why this is the whole
-    /// point of interleaving: the registry is populated by a script that ran
-    /// earlier in *this* parse.
     fn allow_declarative_shadow_roots(&self, intended_parent: &NodeId) -> bool {
         let local = self.access.with(|dom| {
             dom.element_name(*intended_parent)
@@ -531,10 +412,6 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
         };
         let root = self.access.with(|dom| {
             let local = dom.element_name(host).map(|n| n.local.to_string());
-            // Not a shadow host at all, or one that already has a root (an
-            // imperative `attachShadow` from a script or a mutation-observer
-            // callback earlier in this parse): the template stays ordinary,
-            // which is what html5ever's `false` return means.
             if !local.as_deref().is_some_and(may_host_shadow_tree)
                 || dom.shadow_root_of(host).is_some()
             {
@@ -552,24 +429,13 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
     }
 }
 
-/// Why [`DocumentParser::resume`] stopped.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ParsePause {
-    /// The tree builder popped this `<script>` element. It and its text child
-    /// are already in the tree; the caller runs it (or not) and resumes.
     Script(NodeId),
-    /// The parser created one or more elements that could name a custom
-    /// element, and a definition exists. Returned only while
-    /// [`ParserPolicy::upgrade_at_creation`] is set: the caller runs the
-    /// upgrade and resumes, so the constructor runs at creation rather than at
-    /// the next script pause.
     Created,
-    /// The input stream is exhausted. More input may still be pushed (the
-    /// caller's own deferred sources); [`DocumentParser::end`] ends the parse.
     Done,
 }
 
-/// Cut `source` just past each `>`, so the tokenizer sees one tag at a time.
 mod document_parser;
 pub use document_parser::DocumentParser;
 
@@ -590,8 +456,6 @@ mod tests {
         }
     }
 
-    /// What the host driver does at a `Created` pause: take the candidates so
-    /// the parser can go on.
     fn policy_drain<A: DomAccess>(parser: &DocumentParser<A>) {
         parser.policy().take_custom_candidates();
     }
@@ -605,9 +469,6 @@ mod tests {
         loop {
             match parser.resume() {
                 ParsePause::Done => break,
-                // No definition is registered in these unit tests, so the
-                // driver never asks for a creation-time upgrade; drain it the
-                // way the real driver does if one ever appears.
                 ParsePause::Created => {
                     policy_drain(&parser);
                 },
@@ -641,8 +502,6 @@ mod tests {
         let parser = DocumentParser::new(CellAccess(Rc::clone(&dom)), policy);
         parser.push_source("<body><script>s</script><p id=later>x</p></body>");
         assert!(matches!(parser.resume(), ParsePause::Script(_)));
-        // The `<p>` after the script has not been parsed yet: this is the whole
-        // difference between interleaving and parse-then-run.
         let count = {
             let dom = dom.borrow();
             let mut n = 0;
@@ -671,8 +530,6 @@ mod tests {
         parser.write_at_insertion_point("<b id=written></b>");
         assert!(matches!(parser.resume(), ParsePause::Done));
         parser.end();
-        // The written element must land *before* the source that followed the
-        // script, not appended at the end.
         let dom = dom.borrow();
         let mut order = Vec::new();
         let mut stack = vec![dom.document()];
@@ -697,7 +554,6 @@ mod tests {
         let host = find_local(&dom, "div").expect("host");
         let root = dom.shadow_root_of(host).expect("declarative shadow root");
         assert_eq!(dom.dom_children(root).count(), 1);
-        // The template itself never entered the tree.
         assert!(find_local(&dom, "template").is_none());
     }
 
@@ -726,7 +582,6 @@ mod tests {
         let parser = DocumentParser::new(CellAccess(Rc::clone(&dom)), policy);
         parser.push_source("<body><div id=host><script>s</script>");
         assert!(matches!(parser.resume(), ParsePause::Script(_)));
-        // Stand in for the mutation-observer callback the WPT case uses.
         {
             let mut dom = dom.borrow_mut();
             let host = find_local(&dom, "div").expect("host");

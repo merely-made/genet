@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use super::*;
 
 #[test]
@@ -28,8 +24,6 @@ void main() {
         translate_canonical_essl_pair(vertex, fragment).expect("texture sampler pair translates");
     assert!(translated.vertex_wgsl.contains("@location(1)"));
     assert!(translated.fragment_wgsl.contains("@group(0)"));
-    // Uniform Block reserves @binding(0); image binds at (1),
-    // sampler at (2).
     assert!(translated.fragment_wgsl.contains("@binding(1)"));
     assert!(translated.fragment_wgsl.contains("@binding(2)"));
     assert_eq!(

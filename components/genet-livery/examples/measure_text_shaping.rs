@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-//! Deterministic document-frame shaping control. Run with `--help` for options.
-//! Pass the full source commit used to build the executable as `--source-revision`.
-//! This caller-supplied label is not verified; hash the executable externally.
-//! Example: `measure_text_shaping --source-revision <full-commit> --font <font-file>`.
 #[path = "support/shaping_fixture.rs"]
 mod shaping_fixture;
 
@@ -167,8 +161,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let html = shaping_fixture::html(&case, paragraphs, para);
     let css = shaping_fixture::css(&family);
     genet_livery::phase::enable();
-    // Cold samples create a fresh document. Warm samples keep document and pool
-    // scratch alive for all warmups and measurements of a single protocol.
     let create = || {
         let dom = ScriptedDom::from_serialized_document(&html);
         let edit = find(&dom, dom.document()).expect("fixture edit node");
@@ -205,10 +197,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let (doc, edit) = retained.as_mut().expect("document exists");
         if protocol == "edit" || protocol == "churn" {
-            // A new key each time prevents two alternating edits becoming cache hits.
             let text = if case == "single-long" || case == "long-short" {
-                // Preserve the entire long paragraph and insert a short unique
-                // change near its middle instead of replacing it with a label.
                 format!(
                     "{} revision-{iteration} {} unique-0",
                     para.repeat(paragraphs / 2),
@@ -237,7 +226,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if protocol == "cold" || protocol == "churn" {
             retained = None;
         }
-        // Churn covers creation, initial frame, edit frame, and document drop.
         let cycle_ns = cycle_start.elapsed().as_nanos();
         let selected_fonts: Vec<_> = list
             .fonts()

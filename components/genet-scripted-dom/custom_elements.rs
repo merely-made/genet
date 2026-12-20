@@ -1,25 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Custom elements at the arena's mutation point.
-//!
-//! HTML gives every element a custom element state. It lives here, on the node,
-//! so selector matching and the Forms model can read it without asking script.
-//! While any definition exists, the tree and attribute mutators also append
-//! [`ReactionCandidate`]s: the connected, disconnected and attribute-changed
-//! facts the bootstrap's custom element reactions stack turns into callbacks.
-//! Every caller that mutates the arena — script, parser, native host edits —
-//! produces them, because they are written by the same statements that write the
-//! tree. Adoption is the one exception: the owning document is not an arena
-//! relation yet, so the bootstrap's adoption step records `adopted` through
-//! [`ScriptedDom::record_adopted`].
-
 use crate::{NodeId, NodeKind, QualName, ScriptedDom};
 
-/// HTML's custom element state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CustomElementState {
     Undefined,
@@ -53,8 +33,6 @@ impl CustomElementState {
     }
 }
 
-/// A fact the custom element reactions stack may owe a callback for. Only
-/// elements whose state is `custom` produce one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReactionCandidate {
     Connected(NodeId),
@@ -95,8 +73,6 @@ impl ScriptedDom {
             .unwrap_or_default()
     }
 
-    /// Set `id`'s custom element state. False for a node this arena does not
-    /// hold or that is not an element.
     pub fn set_custom_element_state(&mut self, id: NodeId, state: CustomElementState) -> bool {
         match self.nodes.get_mut(&id.raw()) {
             Some(node) if node.kind == NodeKind::Element => {
@@ -107,9 +83,6 @@ impl ScriptedDom {
         }
     }
 
-    /// Start or stop recording reaction candidates. The bootstrap turns this on
-    /// with the first definition, so a document without custom elements keeps
-    /// its old cost exactly.
     pub fn set_reaction_recording(&mut self, on: bool) {
         self.reaction_recording = on;
         if !on {
@@ -125,12 +98,10 @@ impl ScriptedDom {
         !self.reaction_candidates.is_empty()
     }
 
-    /// Drain the pending candidates in the order they were recorded.
     pub fn take_reaction_candidates(&mut self) -> Vec<ReactionCandidate> {
         std::mem::take(&mut self.reaction_candidates)
     }
 
-    /// DOM's *connected*: the shadow-including root is a document.
     pub fn is_connected(&self, id: NodeId) -> bool {
         let mut cursor = id;
         loop {
@@ -147,9 +118,6 @@ impl ScriptedDom {
         }
     }
 
-    /// Record `adopted` for every custom element in `root`'s shadow-including
-    /// inclusive descendants. The bootstrap's adoption step calls this: it is
-    /// the one holder of the owning-document relation today.
     pub fn record_adopted(&mut self, root: NodeId, old_document: NodeId, new_document: NodeId) {
         if !self.reaction_recording || old_document == new_document {
             return;
@@ -201,8 +169,6 @@ impl ScriptedDom {
         });
     }
 
-    /// Custom elements among `root`'s shadow-including inclusive descendants, in
-    /// shadow-including tree order: a host's shadow tree before its children.
     fn custom_inclusive_descendants(&self, root: NodeId) -> Vec<NodeId> {
         let mut out = Vec::new();
         let mut stack = vec![root];
@@ -221,7 +187,6 @@ impl ScriptedDom {
         out
     }
 
-    /// Hand the candidates naming `members` to `destination` with the nodes.
     pub(crate) fn move_reaction_candidates_to(
         &mut self,
         destination: &mut Self,
@@ -363,9 +328,6 @@ mod tests {
         );
     }
 
-    /// G5 lifetime: a removal that leaves a disconnectedCallback pending must
-    /// not free the element, and collection must spare it until the candidate
-    /// is drained.
     #[test]
     fn a_pending_candidate_keeps_its_removed_element_alive() {
         let mut dom = ScriptedDom::new();

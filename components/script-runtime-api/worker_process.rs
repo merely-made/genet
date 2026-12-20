@@ -1,13 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! A killable native boundary around one top-level dedicated-worker tree.
-//! Descendant Workers use the ordinary in-process thread transport inside the
-//! helper. The supplied helper starts no OS subprocesses, so reaping this one
-//! process reclaims every nested worker too. Hosts must choose a trusted helper
-//! executable rather than a wrapper that forks its own process tree.
-
 use std::io;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -24,10 +14,8 @@ use crate::canvas::FrameSlots;
 use crate::worker::{FromWorker, ToWorker, WorkerBoot, WorkerPolicy, worker_main};
 use crate::worker_wire::{Frame, read_frame, read_json, write_canvas, write_json, write_message};
 
-/// 11: the WebGL schema includes indexed uniform buffers and block reflection.
 const PROTOCOL_VERSION: u32 = 22;
 
-/// Concrete engine built into the selected helper executable.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WorkerBackend {
@@ -44,8 +32,6 @@ impl WorkerBackend {
     }
 }
 
-/// Host-provided native worker helper. The executable path is explicit; the
-/// runtime never searches the current directory or guesses a sibling binary.
 #[derive(Clone, Debug)]
 pub struct WorkerProcessLauncher {
     pub executable: PathBuf,
@@ -55,8 +41,6 @@ pub struct WorkerProcessLauncher {
     pub shutdown_grace: Duration,
     pub max_frame_bytes: usize,
     pub max_queued_messages: usize,
-    /// Committed OffscreenCanvas frame bytes the helper sends per second;
-    /// `0` is no cap. Over the cap, newer frames replace waiting ones.
     pub max_canvas_frame_bytes_per_sec: u64,
 }
 
@@ -88,14 +72,11 @@ struct Hello {
     backend: WorkerBackend,
     url: String,
     name: String,
-    /// The owner's secure context; absent from an older peer's hello.
     #[serde(default = "secure_by_default")]
     secure_context: bool,
     resource_timeout_ms: u64,
     max_frame_bytes: usize,
     max_queued_messages: usize,
-    /// The parent's shared-clock anchor: the system monotonic source is
-    /// system-wide, so the child's readings line up with the parent's.
     clock_epoch_offset_ms: f64,
     clock_skipped_ms: f64,
     #[serde(default)]
@@ -112,8 +93,6 @@ struct HelloAck {
     backend: WorkerBackend,
 }
 
-/// The parent retains this until terminate or runtime teardown. Bridge threads
-/// own only pipes and channels; after a kill they cannot keep the child alive.
 pub(crate) struct WorkerProcessHandle {
     child: Child,
     writer: Option<JoinHandle<()>>,
@@ -339,8 +318,6 @@ impl WorkerProcessHandle {
             },
         };
         if outcome == ProcessExit::Failed {
-            // A failed kill/reap may leave a live child holding both pipe ends.
-            // Never block teardown by joining bridge threads in that case.
             self.writer.take();
             self.reader.take();
         } else {
@@ -368,8 +345,6 @@ impl Drop for WorkerProcessHandle {
     }
 }
 
-/// Called by the concrete helper executable. The pipe reader is also the
-/// parent's lifetime signal: EOF exits the process even if the VM is spinning.
 pub fn run_worker_process<E: ScriptEngine>(backend: WorkerBackend) -> io::Result<()> {
     let mut stdin = io::stdin();
     let hello: Hello = read_json(&mut stdin, 64 * 1024)?
@@ -428,7 +403,6 @@ pub fn run_worker_process<E: ScriptEngine>(backend: WorkerBackend) -> io::Result
             child_side: true,
         },
         wake: None,
-        // The process is the kill boundary. Nested workers must stay in it.
         policy: WorkerPolicy::TrustedCooperative {
             resource_timeout: Duration::from_millis(hello.resource_timeout_ms),
             shutdown_grace: Duration::ZERO,
@@ -438,14 +412,10 @@ pub fn run_worker_process<E: ScriptEngine>(backend: WorkerBackend) -> io::Result
         blob_urls: None,
     });
     let _ = writer.join();
-    // stdin may still be open while the worker voluntarily closes. The process
-    // is exiting, so do not block waiting for the reader.
     drop(reader);
     Ok(())
 }
 
-/// The helper's stdout: messages in order, and committed canvas frames from
-/// their latest-frame slots, within the per-second byte budget.
 fn write_child(from_rx: std::sync::mpsc::Receiver<FromWorker>, frames: FrameSlots, max: usize, rate: u64) {
     let mut stdout = io::stdout();
     let mut window = Instant::now();

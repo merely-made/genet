@@ -1,12 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Step 5 first chunk: WebGL validator restrictions plus the
-//! `getShaderInfoLog`-shaped diagnostic rendering. Each test isolates
-//! one restriction (R1 recursion, R2 discard-in-vertex, R3 main
-//! signature) so a regression points at the right ANGLE-borrowed rule.
-
 use webgl_essl::ast::TypeKind;
 use webgl_essl::parse_source;
 use webgl_essl::validate::{Severity, ShaderStage, WebGlDiagnosticKind, validate};
@@ -15,8 +6,6 @@ fn validate_src(src: &str, stage: ShaderStage) -> webgl_essl::validate::Validati
     let tu = parse_source(src).unwrap_or_else(|e| panic!("parse: {}", e.display(src)));
     validate(&tu, src, stage)
 }
-
-// ---------- R1: no recursion -------------------------------------------
 
 #[test]
 fn direct_self_recursion_emits_error() {
@@ -123,8 +112,6 @@ void main() {
     );
 }
 
-// ---------- R2: discard only in fragment ------------------------------
-
 #[test]
 fn discard_in_fragment_main_is_clean() {
     let src = r#"
@@ -169,8 +156,6 @@ void main() {
 
 #[test]
 fn discard_in_helper_called_from_vertex_emits_error_with_helper_function_name() {
-    // discard usage is rejected wherever it appears in a vertex shader,
-    // not just in `main`.
     let src = r#"
 void abort_path() { discard; }
 void main() {
@@ -195,8 +180,6 @@ void main() {
         _ => unreachable!(),
     }
 }
-
-// ---------- R3: main signature ----------------------------------------
 
 #[test]
 fn missing_main_emits_error() {
@@ -275,8 +258,6 @@ fn void_main_void_is_accepted() {
     );
 }
 
-// ---------- info_log shape --------------------------------------------
-
 #[test]
 fn info_log_renders_errors_as_angle_shaped_lines() {
     let src = r#"
@@ -286,7 +267,6 @@ void main() {
 "#;
     let r = validate_src(src, ShaderStage::Vertex);
     assert!(r.num_errors() >= 1);
-    // ANGLE / Chrome shape: each line begins with `ERROR: 0:LINE:`.
     let lines: Vec<&str> = r.info_log.lines().collect();
     let first = lines[0];
     assert!(first.starts_with("ERROR: 0:"), "got: {first}");
@@ -312,7 +292,7 @@ void main() {
 
 #[test]
 fn num_errors_and_num_warnings_accessors() {
-    let src = "void helper() {}"; // missing main
+    let src = "void helper() {}";
     let r = validate_src(src, ShaderStage::Fragment);
     assert_eq!(r.num_errors(), 1);
     assert_eq!(r.num_warnings(), 0);
@@ -320,7 +300,6 @@ fn num_errors_and_num_warnings_accessors() {
 
 #[test]
 fn severity_is_error_for_r1_r2_r3() {
-    // None of these are spec-warnings; all are spec errors.
     let src = r#"
 void f() { f(); }
 "#;
@@ -330,14 +309,11 @@ void f() { f(); }
     }
 }
 
-// ---------- multi-error rendering -------------------------------------
-
 #[test]
 fn multi_error_log_has_one_line_per_diagnostic() {
     let src = r#"
 void f() { f(); }
 "#;
-    // No main + recursion in f. Two errors expected.
     let r = validate_src(src, ShaderStage::Fragment);
     assert!(r.num_errors() >= 2);
     let non_empty_lines: Vec<&str> = r.info_log.lines().filter(|l| !l.is_empty()).collect();

@@ -134,7 +134,6 @@ fn value(key: &ShapeKey) -> Arc<UnbrokenText> {
     Arc::new(super::super::shaping::ShapeWorker::new().shape(key.input()))
 }
 
-// Recompute from retained values, independently of the maintained gauges.
 fn assert_cache_invariants(cache: &ShapeCache) {
     let layout_bytes: usize = cache
         .entries
@@ -165,7 +164,6 @@ fn layout_budget_evicts_least_recently_used_entry_after_touch() {
     let cb = vb.layout.vector_storage_bytes();
     let cc = vc.layout.vector_storage_bytes();
     assert!(ca > 0 && cb > 0 && cc > 0);
-    // All three do not fit, but either survivor pair does.
     let limit = (ca + cc).max(cb + cc).max(ca + cb);
     assert!(ca + cb + cc > limit);
     let mut cache = ShapeCache::default();
@@ -278,7 +276,6 @@ fn layout_budget_admits_evicts_and_rejects_replacements() {
     cache.insert(b.clone(), vb.clone(), 2, 100, cb - 1);
     assert_cache_invariants(&cache);
     assert_eq!((cache.len(), cache.layout_bytes()), (0, 0));
-    // Active references remain usable after eviction and rejection.
     assert_eq!(vb.layout.vector_storage_bytes(), cb);
     for _ in 0..3 {
         cache.insert(a.clone(), va.clone(), 2, 100, usize::MAX);

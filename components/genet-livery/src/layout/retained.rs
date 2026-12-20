@@ -1,22 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Retained-root formatting: one bounded pass over a changed subtree when
-//! the surrounding layout can be kept, and the predicates that decide
-//! whether it can.
-
 use super::*;
 
-/// Reformat exactly one retained block, flex, or grid root against its
-/// existing parent content box. This is intentionally narrower than complete
-/// layout:
-/// tables, inline atoms, floats, and positioned descendants retain the
-/// full-document path until their side planes have an equivalent replacement
-/// primitive. Its local text frame is shaped with the document's retained
-/// text system, then merged into the outside frame at publication.
 #[expect(
     clippy::too_many_arguments,
     reason = "one formatting attempt borrows the current and previous layout inputs"
@@ -43,15 +26,11 @@ where
 
     let boxes = box_tree.get_or_insert_with(|| GeneratedBoxTree::from_dom(dom, styles));
     let Some(root_box) = retained_root_box(boxes, node) else {
-        // An inline-formatting node (text under a block container) cannot be
-        // a root; its nearest admitted ancestor can.
         return Ok(RetainedRootFormatting::PromoteParent);
     };
     if boxes[root_box].formatting_context == Some(FormattingContextKind::Inline)
         && ((!std::ptr::eq(styles, previous_styles) && styles != previous_styles)
             || !styles.get(node).is_some_and(|style| {
-                // Only isolated line formatting can reuse the parent's box
-                // without replaying floats from preceding siblings.
                 boxes[root_box].display.inside == Some(DisplayInside::FlowRoot)
                     || [style.overflow_x, style.overflow_y].iter().any(|overflow| {
                         matches!(
@@ -242,7 +221,6 @@ where
         y: retained_rect.y - local_rect.y,
     };
     fragments.translate_subtree(*local_root, offset);
-    // Shaped text was placed against the local origin; keep it in lockstep.
     text_frame.translate_subtree(dom, node, (offset.x, offset.y));
     fragments.flush_overflow();
     drop(state);
@@ -262,8 +240,6 @@ where
         table_paint,
         table_shadow,
     );
-    // Match the complete-layout text preparation before replacing this root.
-    // Native control values use virtual element sources, not author text nodes.
     fresh.prepare_atomic_inline_subtree_text(dom, styles, text, node);
     Ok(RetainedRootFormatting::Formatted(Box::new(fresh)))
 }
@@ -353,17 +329,12 @@ where
             boxes[parent].formatting_context == Some(FormattingContextKind::Block)
         })
     {
-        // A block in ordinary block flow can own its inline lines, including
-        // a list marker. Flex/grid item baselines belong to their parent.
         Some(principal)
     } else {
         None
     }
 }
 
-/// A table row, group, or cell mutation is owned by the element whose grid is
-/// wrapped into the formatting root. The damaged part cannot be spliced on its
-/// own because the table paint plane and wrapper width belong to that owner.
 pub(crate) fn retained_table_owner<Id>(boxes: &buckram::CssBoxTree<Id>, node: Id) -> Option<Id>
 where
     Id: Copy + Eq + Hash,
@@ -400,7 +371,6 @@ where
     false
 }
 
-/// Whether a fixed box sits strictly below `root` in the generated tree.
 pub(in crate::layout) fn box_subtree_has_fixed<Id>(
     boxes: &buckram::CssBoxTree<Id>,
     root: BoxId,

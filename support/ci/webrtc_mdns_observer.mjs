@@ -1,4 +1,3 @@
-// Read-only bounded DNS observation. It never produces a response or a name.
 export function observeNames(packet,watched,bind) {
   const result={queries:0,answers:0};
   if(packet.length<12||packet.length>1500)return result;

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! CSS Lists 3 counter sets and values, resolved after the ordinary cascade.
-//! The pass touches generated strings only; source nodes/offsets stay intact.
-
 use std::hash::Hash;
 
 use buckram::PseudoElement;
@@ -79,8 +73,6 @@ fn apply<Id: Copy + Eq>(
 }
 
 pub(crate) fn resolve<D: LayoutDom>(dom: &D, plane: &mut StylePlane<D::NodeId>) {
-    // Counter properties have no observable output until content uses them.
-    // Keep documents without such output off the tree-walk path.
     if !plane.uses_counters() {
         return;
     }
@@ -108,10 +100,6 @@ impl<D: LayoutDom> Resolver<'_, D>
 where
     D::NodeId: Copy + Eq + Hash,
 {
-    /// CSS Lists editor's draft, 2026-09-29, section 4.4.1: identities come
-    /// from the preceding sibling, or the parent when no sibling exists.
-    /// Retain only matching name+creator instances in the previous tree-order
-    /// value source. The 2020 TR's parent-name-first rule is superseded here.
     fn inherit(
         &self,
         parent: &[Counter<D::NodeId>],
@@ -159,7 +147,6 @@ where
             apply(style, &mut set, key, parent_key);
         }
         self.previous = set.clone();
-        // Replaced-owner descendants have no admitted generated box here.
         if !crate::box_tree::is_replaced_element(self.dom, node) {
             let mut child_sibling = None;
             if let Some(before) =

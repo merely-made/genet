@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
   function installDepth(prototype) {
     prototype.clearDepth = function(value) { send(contextState(this), 'clearDepth', number(value)); };
     prototype.depthFunc = function(value) {

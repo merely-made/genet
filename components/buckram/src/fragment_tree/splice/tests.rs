@@ -1,16 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use crate::{
     BoxId, BoxOrigin, ContainingBlock, CssBox, CssBoxTree, DisplayRole, FlowAxes, Fragment,
     FragmentId, FragmentTree, LogicalRect, PhysicalRect, PositioningScheme, StaticPosition,
     StaticPositionSource,
 };
 
-/// `count` unrelated box identities; fragments do not consult the box tree.
 fn box_ids(count: u8) -> Vec<BoxId> {
     let mut boxes = CssBoxTree::default();
     (0..count)
@@ -64,7 +57,6 @@ fn static_at(box_id: BoxId, source: StaticPositionSource) -> StaticPosition {
     }
 }
 
-/// A strip holding two rows, each with one cell.
 struct Strip {
     tree: FragmentTree,
     strip: FragmentId,
@@ -105,7 +97,6 @@ fn strip_tree() -> Strip {
     }
 }
 
-/// A detached row (box `row`) with one cell (box `cell`) at `y`.
 fn row(boxes: &[BoxId], row: usize, cell: usize, y: f32) -> (FragmentTree, FragmentId) {
     let mut source = FragmentTree::default();
     let root = push(&mut source, boxes[row], rect(0.0, y, 100.0, 10.0), None);
@@ -119,8 +110,6 @@ fn row(boxes: &[BoxId], row: usize, cell: usize, y: f32) -> (FragmentTree, Fragm
     (source, root)
 }
 
-/// The in-place index repair must leave exactly what a whole rebuild would,
-/// and deferred overflow must flush to a whole recompute's result.
 fn assert_indices_match_rebuild(tree: &mut FragmentTree) {
     let mut rebuilt = tree.clone();
     rebuilt.rebuild_indices();
@@ -208,19 +197,16 @@ fn insert_declines_crossing_dependencies_and_leaves_the_tree_unchanged() {
     } = strip_tree();
     let before = order(&tree);
 
-    // The anchor must be a child of the parent.
     let (source, root) = row(&boxes, 5, 6, 20.0);
     assert!(
         tree.insert_subtree(Some(rows[0]), Some(rows[1]), None, &source, root)
             .is_none()
     );
-    // An incoming box may not already have fragments here.
     let (source, root) = row(&boxes, 1, 6, 20.0);
     assert!(
         tree.insert_subtree(Some(strip), None, None, &source, root)
             .is_none()
     );
-    // A descendant's containing fragment must be inside the subtree.
     let mut source = FragmentTree::default();
     let outside = push(&mut source, boxes[7], rect(0.0, 0.0, 1.0, 1.0), None);
     let root = push(&mut source, boxes[8], rect(0.0, 0.0, 1.0, 1.0), None);
@@ -234,7 +220,6 @@ fn insert_declines_crossing_dependencies_and_leaves_the_tree_unchanged() {
         tree.insert_subtree(Some(strip), None, None, &source, root)
             .is_none()
     );
-    // A static position must not be sourced from outside the subtree.
     let (mut source, root) = row(&boxes, 10, 11, 20.0);
     let outside = push(&mut source, boxes[7], rect(0.0, 0.0, 1.0, 1.0), None);
     source.static_positions.insert(
@@ -246,7 +231,6 @@ fn insert_declines_crossing_dependencies_and_leaves_the_tree_unchanged() {
         tree.insert_subtree(Some(strip), None, None, &source, root)
             .is_none()
     );
-    // Nor may a box outside it be sourced from inside.
     let (mut source, root) = row(&boxes, 10, 11, 20.0);
     push(&mut source, boxes[7], rect(0.0, 0.0, 1.0, 1.0), None);
     source.record_static_position(static_at(boxes[7], StaticPositionSource::Fragment(root)));
@@ -284,7 +268,6 @@ fn remove_declines_a_subtree_named_from_outside() {
         "a dead root is declined"
     );
 
-    // A static position outside the subtree is sourced from inside it.
     let Strip {
         mut tree,
         rows,
@@ -297,7 +280,6 @@ fn remove_declines_a_subtree_named_from_outside() {
     assert!(!tree.remove_subtree(rows[0]));
     assert_eq!(order(&tree), before);
 
-    // A fragment outside the subtree uses it as its containing block.
     let Strip {
         mut tree,
         strip,
@@ -314,7 +296,6 @@ fn remove_declines_a_subtree_named_from_outside() {
     assert!(!tree.remove_subtree(rows[1]));
     assert_eq!(order(&tree), before);
 
-    // A box that keeps a fragment outside the subtree.
     let Strip {
         mut tree,
         strip,
@@ -351,8 +332,6 @@ fn remove_then_insert_round_trips_order_and_geometry() {
     assert_eq!(geometry(&tree), before);
 }
 
-/// Removing a subtree from the middle shifts every later slot; inserting
-/// a root-level subtree goes through the root list.
 #[test]
 fn middle_and_root_level_splices_repair_indices_like_a_rebuild() {
     let Strip {

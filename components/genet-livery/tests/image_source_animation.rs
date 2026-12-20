@@ -59,8 +59,6 @@ fn painted_pixel(frame: &LiveryPaintList) -> [u8; 4] {
 
 #[test]
 fn source_less_keyframe_url_follows_document_base_set_after_parse() {
-    // Host-supplied CSS starts without a source URL. Its keyframes must gain
-    // the document base when the host assigns one after parsing the sheet.
     let mut styles = StyleSet::cambium(&[CSS]);
     assert_eq!(styles.document_base_url(), None);
     styles.set_document_base_url(Some("https://site.test/one/page.html"));
@@ -73,8 +71,6 @@ fn source_less_keyframe_url_follows_document_base_set_after_parse() {
     let frame = first.frame(100, 50).expect("first retained paint frame");
     assert_eq!(painted_pixel(&frame), [255, 0, 0, 255]);
 
-    // The same parsed source can be used for a later navigation with a new
-    // document base. A stale keyframe source would paint the old image.
     styles.set_document_base_url(Some("https://site.test/two/page.html"));
     let mut second = LiveryDocument::new(
         StaticDocument::parse(HTML),

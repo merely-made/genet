@@ -1,6 +1,5 @@
 [package]
 rust-version = "1.97.1"
-# Named genet-probe until 2026-09-14.
 name = "taproot"
 version = "0.2.0"
 edition = "2024"
@@ -15,13 +14,8 @@ path = "lib.rs"
 
 [features]
 default = ["image-decode"]
-# Forwards genet-livery's image decoding; see its `image-decode` feature.
 image-decode = ["genet-livery/image-decode"]
-# Synthetic DOM/layout probes for compatibility tests only. Production
-# selectors must use the host's retained projection and painted geometry.
-# The fixtures read role tokens through genet-render.
 estimated-probe-fixtures = ["dep:genet-render"]
-# Read-only access to an already composed host tree, without a platform adapter.
 accesskit = ["dep:accesskit", "document-session-api/accesskit"]
 
 [dependencies]

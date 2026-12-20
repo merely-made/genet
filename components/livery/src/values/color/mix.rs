@@ -1,13 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! `color-mix()` and the interpolation it rides on.
-//!
-//! Harvest lift (cutover plan F0), shaped after the stylo fork's
-//! `style/color/mix.rs` at `b157d925267fdd37b03f43e3387ab2f0909e57b0`.
-//! Implements CSS Color 5 <https://drafts.csswg.org/css-color-5/#color-mix>.
-
 use cssparser::{ParseError as CssParseError, Parser};
 
 use super::Color;
@@ -15,7 +5,6 @@ use super::space::{ColorSpace, Components, normalize_hue};
 
 type Failure = CssParseError<()>;
 
-/// How a hue channel takes the short or long way round.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HueInterpolation {
     Shorter,
@@ -35,8 +24,6 @@ impl HueInterpolation {
         })
     }
 
-    /// Adjust a hue pair before linear interpolation.
-    /// <https://drafts.csswg.org/css-color-4/#hue-interpolation>
     fn adjust(self, mut left: f32, mut right: f32) -> (f32, f32) {
         left = normalize_hue(left);
         right = normalize_hue(right);
@@ -71,7 +58,6 @@ impl HueInterpolation {
     }
 }
 
-/// `color-mix([in <space> [<hue> hue]?,]? [<color> && <percentage>?]#)`
 pub fn parse_color_mix<'i>(input: &mut Parser<'i>) -> Result<Color, Failure> {
     let interpolation = input
         .try_parse(|nested| {
@@ -80,7 +66,6 @@ pub fn parse_color_mix<'i>(input: &mut Parser<'i>) -> Result<Color, Failure> {
             let space = ColorSpace::from_interpolation_name(&space_name)
                 .ok_or_else(|| cssparser::ParseError::custom(()))?;
 
-            // The hue interpolation method is only allowed for polar spaces.
             let hue_method = if space.hue_index().is_some() {
                 nested
                     .try_parse(|i| {
@@ -108,7 +93,6 @@ pub fn parse_color_mix<'i>(input: &mut Parser<'i>) -> Result<Color, Failure> {
     mix_many(space, hue_method, &items).ok_or_else(|| cssparser::ParseError::custom(()))
 }
 
-/// A color with an optional percentage, in either order.
 fn parse_mix_operand<'i>(input: &mut Parser<'i>) -> Result<(Color, Option<f32>), Failure> {
     let leading = input.try_parse(parse_mix_percentage).ok();
     let color = super::parse::parse_from(input)?;
@@ -141,7 +125,6 @@ fn parse_mix_percentage<'i>(input: &mut Parser<'i>) -> Result<f32, Failure> {
         .map_err(|_| cssparser::ParseError::custom(()))
 }
 
-/// Mix two colors in `space`.
 pub fn mix(
     space: ColorSpace,
     hue_method: HueInterpolation,
@@ -157,7 +140,6 @@ pub fn mix(
     )
 }
 
-/// Resolve the current one-or-more-item CSS Color 5 mixing algorithm.
 pub(super) fn mix_many(
     space: ColorSpace,
     hue_method: HueInterpolation,
@@ -262,7 +244,6 @@ fn mix_pair(
         .to_space(space)
         .expect("pair was converted to mixing space");
 
-    // Premultiply by alpha before interpolating, except for missing channels.
     let left_alpha_resolved = if left_alpha.is_nan() { 1.0 } else { left_alpha };
     let right_alpha_resolved = if right_alpha.is_nan() {
         1.0
@@ -276,7 +257,6 @@ fn mix_pair(
         let left_value = component(left_components, index);
         let right_value = component(right_components, index);
 
-        // A channel missing on one side takes the other side's value.
         let (left_value, right_value) = match (left_value.is_nan(), right_value.is_nan()) {
             (true, true) => {
                 *output = f32::NAN;
@@ -291,7 +271,6 @@ fn mix_pair(
             let (left_hue, right_hue) = hue_method.adjust(left_value, right_value);
             *output = normalize_hue(left_hue * left_weight + right_hue * right_weight);
         } else {
-            // Premultiplied interpolation: scale by alpha, mix, then unscale.
             let mixed_alpha =
                 left_alpha_resolved * left_weight + right_alpha_resolved * right_weight;
             let premultiplied = left_value * left_alpha_resolved * left_weight
@@ -318,8 +297,6 @@ fn mix_pair(
         } else {
             alpha.clamp(0.0, 1.0)
         },
-        // A mix result is a modern value: `color-mix()` serializes in the
-        // interpolation space, never as legacy rgb().
         legacy: false,
     }
 }

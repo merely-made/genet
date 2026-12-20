@@ -1,53 +1,25 @@
 [graph]
 all-features = false
 no-default-features = false
-#features = []
 
-# The output table provides options for how/if diagnostics are outputted
 [output]
 feature-depth = 1
 
-# This section is considered when running `cargo deny check advisories`
-# More documentation for the advisories section can be found here:
-# https://embarkstudios.github.io/cargo-deny/checks/advisories/cfg.html
 [advisories]
 ignore = [
-    # The crate `paste` is no longer maintained.
     "RUSTSEC-2024-0436",
-    # The crate `unic-char-range` is unmaintained.
     "RUSTSEC-2025-0075",
-    # The crate `unic-common` is unmaintained.
     "RUSTSEC-2025-0080",
-    # The crate `unic-char-property` is unmaintained.
     "RUSTSEC-2025-0081",
-    # The crate `unic-ucd-version` is unmaintained.
     "RUSTSEC-2025-0098",
-    # The crate `unic-ucd-ident` is unmaintained.
     "RUSTSEC-2025-0100",
-    # The crate `rsa` is vulnerable to Marvin Attack that leaks
-    # cryptographic secret via side channel. Wait for a patch in stable
-    # release version from upstream.
     "RUSTSEC-2023-0071",
-    # The crate `bincode` is unmaintained. This crate is now pinned in Servo.
-    # See the comment above `bincode` entry in Cargo.toml.
     "RUSTSEC-2025-0141",
-    # The crate `ml-dsa 0.0.4` is the latest stable release.
-    # The attack complexity of this vulnerability is high,
-    # and no exploit is known yet.
     "RUSTSEC-2025-0144",
-    # The crate `time` has DOS stack exhaustion vulnerability, which is fixed in version 0.3.47.
-    # We can't upgrade yet due to MSRV. However, we do not use the vulnerable API at all.
-    # As per <https://github.com/advisories/GHSA-r6v5-fh4h-64xc> this can be verified with clippy.
     "RUSTSEC-2026-0009",
 ]
 
-# This section is considered when running `cargo deny check licenses`
-# More documentation for the licenses section can be found here:
-# https://embarkstudios.github.io/cargo-deny/checks/licenses/cfg.html
 [licenses]
-# List of explicitly allowed licenses
-# See https://spdx.org/licenses/ for list of possible licenses
-# [possible values: any SPDX 3.11 short identifier (+ optional exception)].
 allow = [
     "Apache-2.0 WITH LLVM-exception",
     "Apache-2.0",
@@ -64,23 +36,12 @@ allow = [
     "Unicode-3.0",
     "Zlib",
 ]
-# The confidence threshold for detecting a license from license text.
-# The higher the value, the more closely the license text must be to the
-# canonical license text of a valid SPDX license file.
-# [possible values: any between 0.0 and 1.0].
 confidence-threshold = 0.8
-# Allow 1 or more licenses on a per-crate basis, so that particular licenses
-# aren't accepted for every possible crate as with the normal allow list
 exceptions = [
-    # rav1e depends on libfuzzer-sys when cfg(fuzzing) is true, which it isn't for servo builds.
-    # cargo-deny is being run with --all-features, so we need to explicitly make an exception here.
     { allow = ["NCSA"], crate = "libfuzzer-sys" },
 ]
 
 
-# This section is considered when running `cargo deny check bans`.
-# More documentation about the 'bans' section can be found here:
-# https://embarkstudios.github.io/cargo-deny/checks/bans/cfg.html
 [bans]
 external-default-features = "allow"
 highlight = "all"
@@ -88,19 +49,12 @@ multiple-versions = "allow"
 wildcards = "allow"
 workspace-default-features = "allow"
 
-# List of crates that are allowed. Use with care!
 allow = []
 
-# List of crates to deny:
 deny = [
     "num",
 ]
 
-# Duplicates are `house convergence`'s (Eidetic's convergence plan, D1 and
-# D4): the hook runs this file's other bans with duplicates allowed, and the
-# watch list is duplicates.toml.
-
-# github.com organizations to allow git sources for
 [sources.allow-org]
 github = [
     "servo",

@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Cross-realm constraint-validation regressions. These deliberately exercise
-//! public wrappers and state across same-origin iframe arenas.
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{NoScriptLoader, Runtime};
 
@@ -152,8 +143,6 @@ fn redispatching_child_invalid_events_clears_trust_for_all_public_paths<E: Scrip
         if (initialNodeTrust !== true || initialWindowTrust !== true || initialPrototypeTrust !== true)
           throw new Error('UA invalid event was not initially trusted');
 
-        // Use the parent Node method on a child-owned target, then the parent
-        // Window method, then the child's EventTarget prototype on parent window.
         Node.prototype.dispatchEvent.call(childInput, savedByNode);
         if (savedByNode.isTrusted !== false) throw new Error('Node redispatch retained trust');
         window.dispatchEvent(savedByWindow);

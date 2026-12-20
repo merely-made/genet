@@ -1,4 +1,3 @@
-# Socket-free regression checks. Never adds a rule to a firewall policy store.
 [CmdletBinding()]
 param([Parameter(Mandatory)][ValidateSet('Scope', 'Failure')][string]$Case)
 $ErrorActionPreference = 'Stop'
@@ -21,8 +20,6 @@ $selectedProfile = 'Public'
 . ([scriptblock]::Create($assignment[0].Extent.Text))
 
 if ($Case -eq 'Scope') {
-    # An unattached INetFwRule validates the actual scope without adding a rule.
-    # A WhatIf preview alone does not reach this Windows API validation.
     $rule = New-Object -ComObject HNetCfg.FWRule
     try {
         $rule.RemoteAddresses = $params.RemoteAddress -join ','
@@ -37,8 +34,6 @@ if ($Case -eq 'Scope') {
     exit 0
 }
 
-# Exercise the actual installation pipeline against a nonterminating rejection.
-# The mock takes precedence over NetSecurity and never calls the real cmdlet.
 function New-NetFirewallRule {
     [CmdletBinding()]
     param(

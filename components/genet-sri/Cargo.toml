@@ -8,8 +8,6 @@ repository = "https://github.com/merely-made/genet"
 description = "Subresource Integrity metadata parsing and matching for Genet's fetch and script loading"
 
 [dependencies]
-# Digests and base64 come from maintained crates already in the workspace graph;
-# sha2 is pure Rust, so this crate builds for wasm32-unknown-unknown.
 base64 = { workspace = true }
 sha2 = { workspace = true }
 

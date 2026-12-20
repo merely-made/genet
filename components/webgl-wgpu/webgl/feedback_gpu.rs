@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use std::cell::RefCell;
 use webgl_essl::lower::{CAPTURE_WORKGROUP_SIZE, CaptureShader};
@@ -218,8 +215,6 @@ fn storage_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-// Commands in a single encoder consume each batch before the next overwrites
-// it. Only the per-dispatch parameters need distinct slots until submission.
 fn scratch_buffer(
     device: &crate::WebGlDevice,
     slot: &mut Option<allocation::Buffer>,

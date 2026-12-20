@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 mod lifetime;
@@ -249,7 +243,6 @@ fn staged_canvas_retains_top_first_color_and_discards_only_visible_drawing_buffe
     assert_eq!(&snapshot(&mut preserved)[..4], &blue);
     assert_eq!(&snapshot(&mut preserved)[48..52], &red);
 
-    // Rasterize the real staged scene image, after GL already read it as blank.
     let (texture, _) = core.rasterize(
         &scene,
         4,
@@ -260,7 +253,6 @@ fn staged_canvas_retains_top_first_color_and_discards_only_visible_drawing_buffe
     assert_eq!(&frame.rgba[..4], &blue);
     assert_eq!(&frame.rgba[48..52], &red);
 
-    // Initialization did not consult or mutate scissor state for the next clear.
     transient.dispatch(Command::ClearColor([1.0, 0.0, 0.0, 1.0]));
     transient.dispatch(Command::Clear(0x4000));
     assert_eq!(&snapshot(&mut transient)[..4], &red);
@@ -487,7 +479,6 @@ fn production_handler_draws_a_triangle() {
     };
     assert_eq!(gl.dispatch(read()), green);
 
-    // Neither test can pass against the explicitly poisoned attachments.
     gl.dispatch(Command::Enable(0x0b71));
     gl.dispatch(Command::Enable(0x0b90));
     gl.dispatch(Command::StencilFunc {

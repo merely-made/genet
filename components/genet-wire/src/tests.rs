@@ -140,8 +140,6 @@ async fn explicit_tls_pools_are_separate_and_http2_exchange_has_no_cookie_author
         .unwrap()
         .unwrap();
 }
-// A server that closes TLS without `close_notify` ends a close-delimited body
-// cleanly, but cannot truncate a body that declared its length.
 #[tokio::test]
 async fn tls_close_without_close_notify_ends_only_a_close_delimited_body() {
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -182,7 +180,6 @@ short"
                 };
                 tls.write_all(response).await.unwrap();
                 tls.flush().await.unwrap();
-                // Drop the stream without `shutdown()`: no `close_notify`.
                 drop(tls);
             });
         }
@@ -216,7 +213,6 @@ short"
     assert!(failed, "a body shorter than its Content-Length is still an error");
     task.abort();
 }
-// Tungstenite fixes the callback error type to its complete HTTP response.
 #[allow(clippy::result_large_err)]
 #[tokio::test]
 async fn raw_websocket_carries_caller_handshake_and_echoes_without_browser_policy() {
@@ -278,7 +274,6 @@ async fn default_wss_connector_runs_webpki_tls_and_rejects_an_unknown_issuer() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = tokio::spawn(async move {
-        // Serve two connections: the default one fails its handshake, the trusting one echoes.
         for _ in 0..2 {
             let (tcp, _) = listener.accept().await.unwrap();
             let Ok(tls) = acceptor.accept(tcp).await else {
@@ -290,7 +285,6 @@ async fn default_wss_connector_runs_webpki_tls_and_rejects_an_unknown_issuer() {
         }
     });
     let url = format!("wss://localhost:{port}/");
-    // The default connector trusts webpki roots only, so a self-signed leaf is refused.
     let refused = websocket::connect(url.as_str().into_client_request().unwrap())
         .await
         .unwrap_err();
@@ -307,7 +301,6 @@ async fn default_wss_connector_runs_webpki_tls_and_rejects_an_unknown_issuer() {
         ),
         "unexpected refusal: {io:?}"
     );
-    // Positive control: the same server accepts a host-selected connector that trusts its cert.
     let mut roots = rustls::RootCertStore::empty();
     roots.add(certificate).unwrap();
     let tls = rustls::ClientConfig::builder_with_provider(provider)

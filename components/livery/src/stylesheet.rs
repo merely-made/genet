@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Style rules joining selectors, media conditions, declarations, and cascade.
-
 use std::{error::Error, fmt};
 
 use crate::css_comments::CommentMap;
@@ -22,19 +14,12 @@ use crate::values::{
     ContainerType, FontFeatureSettings, LengthPercentage, RelativeLengthEnvironment, WritingMode,
 };
 
-/// A recoverable stylesheet parse diagnostic. Invalid rules are dropped while
-/// later rules continue parsing, matching CSS's rule-level recovery model.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StylesheetDiagnostic {
     pub prelude: String,
     pub message: String,
 }
 
-/// One top-level rule in a sheet's CSSOM-shaped object model (harvest H3,
-/// the fork's `stylesheets/` CssRule shape sized to the lane). The
-/// flattened style-rule and keyframes views are derived caches; mutation
-/// goes through [`Stylesheet::insert_rule`] / [`Stylesheet::delete_rule`]
-/// and reindexes them.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CssRule {
     Style(StyleRule),
@@ -44,9 +29,6 @@ pub enum CssRule {
     Keyframes(Keyframes),
 }
 
-/// The rule kinds Livery can project through a CSSOM consumer. Import rules
-/// are added by the document-resource graph above this parser, because their
-/// child ownership and loading are not stylesheet-parser concerns.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CssomRuleKind {
     Style,
@@ -59,8 +41,6 @@ pub enum CssomRuleKind {
 }
 
 impl CssomRule {
-    /// Construct the resource-graph-owned import entry which precedes parsed
-    /// rules in a document stylesheet's CSSOM list.
     pub fn import(href: &str, media: Option<&str>) -> Self {
         let escaped_href = href.replace('"', "\\\"");
         let media = media.filter(|media| !media.trim().is_empty());
@@ -80,9 +60,6 @@ impl CssomRule {
     }
 }
 
-/// A serializable CSSOM-facing view of one parsed Livery rule. It carries
-/// authored source slices for the supported rule types, while the parsed rule
-/// objects remain the cascade authority.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CssomRule {
     pub kind: CssomRuleKind,
@@ -157,8 +134,6 @@ impl CssRule {
     }
 }
 
-/// The bounded `@font-face` descriptors consumed by Genet-Livery's host font
-/// bridge. Source fetching remains outside the stylesheet parser.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FontFaceRule {
     family: Box<str>,
@@ -176,10 +151,6 @@ impl FontFaceRule {
         &self.sources
     }
 
-    /// Return this descriptor with each source URL rewritten for a
-    /// consuming document. The family, feature settings, and loadability
-    /// contract remain unchanged, so callers can keep raw CSSOM text while
-    /// using source-relative resource identities for font registration.
     pub fn remap_source_urls(mut self, mut remap: impl FnMut(&str) -> String) -> Self {
         self.sources = self
             .sources
@@ -193,8 +164,6 @@ impl FontFaceRule {
         &self.feature_settings
     }
 
-    /// Whether Genet-Livery can register this face without ignoring a
-    /// descriptor that changes face selection or metrics.
     pub fn is_host_loadable(&self) -> bool {
         self.host_loadable
     }
@@ -230,9 +199,6 @@ impl FontFaceRule {
     }
 }
 
-/// A top-level `@media` group holding its nested style rules. Each nested
-/// rule also carries the condition itself, so the flattened cascade view
-/// stays self-contained.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MediaRule {
     condition: String,
@@ -249,8 +215,6 @@ impl MediaRule {
     }
 }
 
-/// A top-level `@container` group with a parsed boolean size query and nested
-/// style rules.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContainerRule {
     query: ContainerQuery,
@@ -299,7 +263,6 @@ enum ContainerCondition {
     Or(Vec<ContainerCondition>),
 }
 
-/// Parsed name and boolean size condition for one `@container` group.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContainerQuery {
     name: Option<String>,
@@ -312,7 +275,6 @@ impl ContainerQuery {
         self.name.as_deref()
     }
 
-    /// The accepted `@container` prelude, retained for CSSOM projection.
     pub fn css_text(&self) -> &str {
         &self.css_text
     }
@@ -331,8 +293,6 @@ impl ContainerQuery {
     }
 }
 
-/// One laid-out query-container ancestor, ordered nearest first for a
-/// descendant rule match.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContainerSnapshot {
     pub names: Vec<String>,
@@ -416,12 +376,9 @@ impl ContainerFeature {
     }
 }
 
-/// Why a CSSOM mutation was rejected.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RuleMutationError {
-    /// The index is past the end (insert) or out of range (delete).
     IndexSize,
-    /// The rule text did not parse to exactly one supported top-level rule.
     Syntax(String),
 }
 
@@ -436,7 +393,6 @@ impl fmt::Display for RuleMutationError {
 
 impl Error for RuleMutationError {}
 
-/// A parsed rule sheet for the bounded Livery lane.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stylesheet {
     items: Vec<CssRule>,
@@ -467,15 +423,10 @@ impl Default for Stylesheet {
 }
 
 impl Stylesheet {
-    /// Parse style rules and top-level `@media` groups. Other at-rules are
-    /// skipped as unsupported lane input and retained as diagnostics.
     pub fn parse(input: &str, origin: Origin) -> Self {
         Self::parse_with_offset(input, origin, 0)
     }
 
-    /// Apply the `media` attribute carried by an HTML stylesheet link without
-    /// rewriting the stylesheet text into a synthetic `@media` block. Nested
-    /// CSS media conditions remain independent and both gates must match.
     pub fn with_document_media(mut self, media: Option<&str>) -> Self {
         let Some(media) = media.filter(|media| !media.trim().is_empty()) else {
             return self;
@@ -491,8 +442,6 @@ impl Stylesheet {
         self
     }
 
-    /// Parse a sheet whose first rule follows `source_order` rules already
-    /// loaded at the same origin.
     pub fn parse_with_offset(input: &str, origin: Origin, source_order: u64) -> Self {
         let source = crate::css_comments::strip_comments(input);
         let mut sheet = Self {
@@ -506,26 +455,18 @@ impl Stylesheet {
         sheet
     }
 
-    /// The ordered top-level object model.
     pub fn items(&self) -> &[CssRule] {
         &self.items
     }
 
-    /// Ranges in the original parsed sheet. CSSOM edits are live-only and
-    /// do not rewrite or move these source coordinates.
     pub fn source_ranges(&self) -> &[RuleRanges] {
         &self.source_ranges
     }
 
-    /// A monotonic mutation stamp: consumers holding derived state compare
-    /// it to know when to rebuild (the StylesheetSet dirty-tracking shape).
     pub fn generation(&self) -> u64 {
         self.generation
     }
 
-    /// Insert one parsed top-level rule at `index`, CSSOM `insertRule`
-    /// semantics: later rules shift, the flattened cascade view reindexes,
-    /// and the returned value is the index. Rejects malformed input whole.
     pub fn insert_rule(&mut self, rule: &str, index: usize) -> Result<usize, RuleMutationError> {
         if index > self.items.len() {
             return Err(RuleMutationError::IndexSize);
@@ -549,7 +490,6 @@ impl Stylesheet {
         Ok(index)
     }
 
-    /// Remove the top-level rule at `index`, CSSOM `deleteRule` semantics.
     pub fn delete_rule(&mut self, index: usize) -> Result<(), RuleMutationError> {
         if index >= self.items.len() {
             return Err(RuleMutationError::IndexSize);
@@ -559,8 +499,6 @@ impl Stylesheet {
         Ok(())
     }
 
-    /// Rebuild the flattened caches from the object model, renumbering
-    /// source order exactly as a fresh parse would.
     fn reindex(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         self.rules.clear();
@@ -599,8 +537,6 @@ impl Stylesheet {
         }
     }
 
-    /// The flattened style rules with source order rebased at `offset`, for
-    /// consumers composing several sheets into one cascade list.
     pub fn reindexed_rules(&self, offset: u64) -> Vec<StyleRule> {
         self.rules
             .iter()
@@ -658,8 +594,6 @@ fn apply_document_media(items: &mut [CssRule], media: &MediaQueryList) {
     }
 }
 
-/// One named keyframe block. The retained animation clock samples direct
-/// longhand values from these frames through generated property dispatch.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Keyframes {
     name: Box<str>,
@@ -702,7 +636,6 @@ impl Keyframes {
     }
 }
 
-/// A keyframe declaration block at a normalized offset in the animation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Keyframe {
     offset: f32,
@@ -751,8 +684,6 @@ impl fmt::Display for StyleRuleError {
 
 impl Error for StyleRuleError {}
 
-/// One style rule in source order. Declaration parse errors remain attached to
-/// the rule as diagnostics; valid declarations still participate in cascade.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StyleRule {
     selectors: SelectorList,
@@ -761,8 +692,6 @@ pub struct StyleRule {
     selector_text: String,
     declaration_text: String,
     media: Option<MediaQueryList>,
-    /// A media condition carried by the owning HTML stylesheet link rather
-    /// than synthesized into that sheet's source text.
     document_media: Option<MediaQueryList>,
     container: Option<ContainerQuery>,
     origin: Origin,
@@ -771,9 +700,6 @@ pub struct StyleRule {
     tree_counting: bool,
 }
 
-/// Whether any declared value calls a tree-counting function. Their results
-/// change for every sibling when a child list changes, and a selector-text
-/// scan cannot see them, so this is read off the declaration source.
 fn declares_tree_counting(declarations: &str) -> bool {
     let lowered = declarations.to_ascii_lowercase();
     lowered.contains("sibling-index(") || lowered.contains("sibling-count(")
@@ -819,8 +745,6 @@ impl StyleRule {
         &self.declaration_text
     }
 
-    /// Original byte position of the declaration that expanded to `index`.
-    /// A CSSOM-created rule has no authored file occurrence.
     pub fn authored_occurrence(&self, index: usize) -> Option<usize> {
         self.authored_ranges.then_some(())?;
         let occurrence = *self.declarations.declaration_occurrences.get(index)?;
@@ -850,15 +774,10 @@ impl StyleRule {
         }
     }
 
-    /// Whether changing this rule's candidate element can affect a following
-    /// sibling. Used only to widen invalidation scope.
     pub fn has_sibling_dependency(&self) -> bool {
         self.selectors.has_sibling_dependency()
     }
 
-    /// Whether child-list changes can alter this rule's result — either
-    /// through a structural selector, or through a tree-counting function in
-    /// a declared value.
     pub fn has_structural_dependency(&self) -> bool {
         self.selectors.has_structural_dependency() || self.tree_counting
     }
@@ -875,28 +794,18 @@ impl StyleRule {
         self.container.is_some()
     }
 
-    /// The rule's flattened cascade position, renumbered by the owning
-    /// sheet after every parse or mutation.
     pub fn source_order(&self) -> u64 {
         self.source_order
     }
 
-    /// The cascade origin this rule came from. The shadow tree-scope boundary
-    /// applies to author rules only: UA rules style every tree.
     pub fn origin(&self) -> Origin {
         self.origin
     }
 
-    /// Whether any selector in this rule can reach out of its own tree scope
-    /// (`:host`, `::slotted()`, `::part()`).
     pub fn crosses_tree_scope(&self) -> bool {
         self.selectors.crosses_tree_scope()
     }
 
-    /// The rightmost-compound key of each of this rule's selectors, for a
-    /// cascade that buckets rules instead of testing every rule against every
-    /// element. See [`SelectorList::rightmost_keys`](crate::selector::SelectorList::rightmost_keys).
-    /// Purely descriptive: it reads the parsed selectors and decides nothing.
     pub fn selector_keys(&self) -> Vec<crate::selector::SelectorKey> {
         self.selectors.rightmost_keys()
     }
@@ -924,9 +833,6 @@ impl StyleRule {
         self.matched_declarations_scoped(element, device, containers, true, None)
     }
 
-    /// [`matched_declarations_with_containers`](Self::matched_declarations_with_containers)
-    /// with the shadow tree-scope boundary applied. See
-    /// [`SelectorList::matching_specificity_scoped`](crate::selector::SelectorList::matching_specificity_scoped).
     pub fn matched_declarations_scoped<E>(
         &self,
         element: &E,
@@ -1005,8 +911,6 @@ impl StyleRule {
             .collect()
     }
 
-    /// The rule's matched `--name` declarations, with the same media and
-    /// selector gate as [`Self::matched_declarations`].
     pub fn matched_custom_declarations<E>(
         &self,
         element: &E,
@@ -1030,8 +934,6 @@ impl StyleRule {
         self.matched_custom_declarations_scoped(element, device, containers, true, None)
     }
 
-    /// Scoped twin of
-    /// [`matched_custom_declarations_with_containers`](Self::matched_custom_declarations_with_containers).
     pub fn matched_custom_declarations_scoped<E>(
         &self,
         element: &E,
@@ -1109,7 +1011,6 @@ impl StyleRule {
     }
 }
 
-/// Match and cascade a hand-built rule corpus for one element.
 pub fn cascade_rules<E>(
     parent: Option<&ComputedValues>,
     element: &E,
@@ -1122,8 +1023,6 @@ where
     cascade_rules_with_custom(parent, None, element, device, rules).0
 }
 
-/// [`cascade_rules`] with custom properties threaded from the parent and
-/// returned alongside the computed style.
 pub fn cascade_rules_with_custom<E>(
     parent: Option<&ComputedValues>,
     parent_custom: Option<&CustomProperties>,
@@ -1146,7 +1045,6 @@ where
     )
 }
 
-/// `@charset` is an encoding declaration, not a rule: CSS Syntax ignores it.
 fn is_charset_statement(statement: &str) -> bool {
     statement
         .get(..8)
@@ -1501,9 +1399,6 @@ fn parse_query_length(source: &str) -> Result<LengthPercentage, String> {
     Ok(value)
 }
 
-/// Parse a top-level rule list into the sheet's object model. Source order
-/// is provisional here; [`Stylesheet::reindex`] renumbers the flattened
-/// view after every parse or mutation.
 fn parse_rule_list(
     input: &str, origin: Origin, source_order_offset: u64, sheet: &mut Stylesheet,
     source: Option<&CommentMap>,
@@ -1520,9 +1415,6 @@ fn parse_rule_list(
         cursor = non_space;
 
         let Some(open) = find_open_brace(input, cursor) else {
-            // A statement at-rule ends at its semicolon and has no block.
-            // Skip it and keep parsing: a leading `@charset` used to take
-            // every later rule in the sheet down with it.
             if input[cursor..].starts_with('@')
                 && let Some(end) = find_statement_end(input, cursor)
             {
@@ -1749,9 +1641,6 @@ fn split_descriptor_list(input: &str, delimiter: char) -> Vec<&str> {
     parts
 }
 
-/// Parse the style rules nested in one `@media` group. Each nested rule
-/// carries the condition itself, so the flattened cascade view needs no
-/// group context. Nested groups and keyframes stay outside the lane.
 fn parse_media_style_rules(
     input: &str,
     origin: Origin,

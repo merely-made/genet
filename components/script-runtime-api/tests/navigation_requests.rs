@@ -1,4 +1,3 @@
-//! Network document navigation uses the host fetch seam when a source loader misses.
 use layout_dom_api::LayoutDom;
 use script_engine_api::{MAIN_REALM, ScriptEngine};
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, NoScriptLoader, Runtime};
@@ -91,7 +90,6 @@ fn nova_network_redirect_navigation() {
     network_redirect_navigation::<script_engine_nova::NovaEngine>();
 }
 
-// TASK5 DRAFT RUNTIME FIXTURES BEGIN. Actual form request; supplied response contract.
 #[derive(Clone)]
 struct T5RedirectReply {
     final_url: String,
@@ -111,7 +109,6 @@ impl FetchHandler for T5RedirectReply {
     }
 }
 fn t5_form_redirect_fragment_identity<E: ScriptEngine>() {
-    // Explicit controls first; absence case must fail after real request/source controls.
     for (supplied, want) in [
         ("https://nav.test/final.html#other", "https://nav.test/final.html#other"),
         ("https://nav.test/final.html#", "https://nav.test/final.html#"),
@@ -173,4 +170,3 @@ fn boa_phase_c_t5_runtime_form_redirect_fragment_identity() {
 fn nova_phase_c_t5_runtime_form_redirect_fragment_identity() {
     t5_form_redirect_fragment_identity::<script_engine_nova::NovaEngine>();
 }
-// TASK5 DRAFT RUNTIME FIXTURES END.

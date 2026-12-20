@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Nova's half of the realm contract's named regression set. Every case here is
-//! a twin of one in `script-engine-boa`'s `tests` module, asserted through the
-//! engine-neutral trait rather than through Nova types, so the pair is a real
-//! both-engine gate: the contract's point is that a child browsing context
-//! behaves the same on either backend.
-//!
-//! See `design_docs/2026-09-08_realms_plan.md`.
 #![cfg(target_pointer_width = "64")]
 
 use std::cell::RefCell;
@@ -25,8 +12,6 @@ fn text(engine: &mut NovaEngine, value: &NovaValue) -> String {
     engine.value_to_string(value).expect("value_to_string")
 }
 
-/// A realm has its own global object: a binding made in one is invisible in the
-/// other, in both directions.
 #[test]
 fn realms_have_separate_globals() {
     let mut engine = NovaEngine::new().unwrap();
@@ -47,9 +32,6 @@ fn realms_have_separate_globals() {
     assert_eq!(text(&mut engine, &missing), "undefined");
 }
 
-/// A realm has its own intrinsics: its `Object` is not the parent's, which is
-/// what makes `instanceof` cross-realm-false and is the reason a realm — not
-/// merely a fresh global — is the right unit for a browsing context.
 #[test]
 fn realms_have_separate_intrinsics() {
     let mut engine = NovaEngine::new().unwrap();
@@ -60,9 +42,6 @@ fn realms_have_separate_intrinsics() {
     assert_eq!(text(&mut engine, &same), "false");
 }
 
-/// The whole point of one agent: a value made in the child realm is an
-/// **ordinary reference** in the parent, with identity preserved across the
-/// boundary in both directions. No clone, no wire, no marshalling.
 #[test]
 fn objects_cross_realms_with_identity() {
     let mut engine = NovaEngine::new().unwrap();
@@ -75,8 +54,6 @@ fn objects_cross_realms_with_identity() {
     engine.set_global("fromChild", &handle).unwrap();
     let tag = engine.eval("fromChild.tag").unwrap();
     assert_eq!(text(&mut engine, &tag), "child-object");
-    // Mutating in the parent is visible in the child, which is only true of a
-    // shared reference.
     engine.eval("fromChild.tag = 'touched-by-parent'").unwrap();
     let seen = engine.eval_in_realm(child, "thing.tag").unwrap();
     assert_eq!(text(&mut engine, &seen), "touched-by-parent");
@@ -85,8 +62,6 @@ fn objects_cross_realms_with_identity() {
     assert_eq!(text(&mut engine, &identical), "true");
 }
 
-/// `realm_global` hands back the child's actual global — the primitive
-/// `contentWindow` is built from.
 #[test]
 fn realm_global_is_the_childs_own_global() {
     let mut engine = NovaEngine::new().unwrap();
@@ -125,10 +100,6 @@ impl NativeFn<NovaEngine> for WhereAmI {
     }
 }
 
-/// A native function installed per realm reports that realm from inside the
-/// call, and reaches that realm's own host data. This is the per-realm host
-/// surface in miniature: one `NativeFn` impl, two realms, two answers, and the
-/// callback never learns that realms exist.
 #[test]
 fn native_fn_sees_its_own_realm_and_host_data() {
     let mut engine = NovaEngine::new().unwrap();
@@ -168,9 +139,6 @@ fn realm_function_name_survives_registration_input() {
     assert_eq!(text(&mut engine, &reflected), "temporaryRealmFunction");
 }
 
-/// A reflector handed into the child realm is recoverable there: the reflector
-/// bridge is agent-wide, so a node crossing realms is still the same node to the
-/// host.
 #[test]
 fn reflectors_cross_realms() {
     let mut engine = NovaEngine::new().unwrap();
@@ -183,12 +151,9 @@ fn reflectors_cross_realms() {
     assert_eq!(engine.reflector_data(&back), Some(0x99));
 }
 
-/// Refusals are stated, not approximated.
 #[test]
 fn realm_refusals_are_exact() {
     let mut engine = NovaEngine::new().unwrap();
-    // `NovaValue` is not `Debug` (it is a rooted heap handle), so the Ok side
-    // cannot be unwrapped for a message; match on the error instead.
     match engine.eval_in_realm(4242, "1") {
         Err(e) => assert_eq!(e, RealmError::NoSuchRealm(4242)),
         Ok(_) => panic!("eval_in_realm on an unknown id must refuse"),
@@ -346,13 +311,6 @@ fn discarding_realm_does_not_revoke_retained_functions() {
     assert_eq!(engine.value_to_string(&value).unwrap(), child.to_string());
 }
 
-/// A multi-realm agent clones, and every realm arrives in the clone: rooted,
-/// carrying its own host slot, and holding the JS state the donor left in it.
-///
-/// This is what a separated top-level realm needs. The top document's realm is
-/// an ordinary realm from the realm API, so a runtime that has one has two
-/// realms before the embedder has run a line of script - and the WPT harness
-/// template's whole method is to clone such a runtime once per test.
 #[test]
 fn snapshot_carries_every_realm() {
     let mut engine = NovaEngine::new().unwrap();
@@ -364,23 +322,16 @@ fn snapshot_carries_every_realm() {
 
     let mut clone = engine.snapshot_clone().expect("multi-realm clone");
 
-    // The realm is present under the same id, its global is intact, and it is
-    // rooted - an unrooted realm would not survive the collection a fresh
-    // evaluation triggers.
     let value = clone.eval_in_realm(child, "globalThis.mark").unwrap();
     assert_eq!(clone.value_to_string(&value).unwrap(), "child");
     let value = clone.eval("globalThis.mark").unwrap();
     assert_eq!(clone.value_to_string(&value).unwrap(), "root");
 
-    // The clone's host slots are its own: discarding the carried realm in the
-    // clone leaves the donor's untouched.
     clone.discard_realm(child).expect("discard in clone");
     assert!(clone.eval_in_realm(child, "1").is_err());
     let value = engine.eval_in_realm(child, "globalThis.mark").unwrap();
     assert_eq!(engine.value_to_string(&value).unwrap(), "child");
 
-    // And the counter does not rewind, so a realm minted in the clone cannot
-    // collide with one it inherited.
     let minted = clone.create_realm().unwrap();
     assert!(minted > child, "{minted} must not reuse {child}");
 }
@@ -658,7 +609,6 @@ fn host_calls_retained_child_function_without_global_lookup() {
         "globalThis.label = 'child'; (function (value) { return label + ':' + this.tag + ':' + value; })"
     ).unwrap();
     let receiver = engine.eval("({tag: 'receiver'})").unwrap();
-    // Parentheses make this an expression rather than a directive prologue.
     let argument = engine.eval("('argument')").unwrap();
     assert_eq!(engine.value_to_string(&argument).unwrap(), "argument");
     engine.eval("globalThis.label = 'parent'").unwrap();
@@ -728,11 +678,6 @@ fn cross_realm_ephemeron_chains_keep_values_until_the_last_key_dies() {
     assert_eq!(engine.value_to_string(&value).unwrap(), "true");
 }
 
-/// The teardown half of the realm contract. The host discards a browsing
-/// context from inside a native callback, so the release has to happen without
-/// unwinding to the engine-level entry - and must refuse the two realms it can
-/// never be right to free: the agent's initial realm, and the one it is
-/// standing in.
 #[test]
 fn discard_realm_from_call_refuses_main_and_self_and_releases_the_target() {
     use std::{cell::RefCell, rc::Rc};
@@ -785,7 +730,6 @@ fn discard_realm_from_call_refuses_main_and_self_and_releases_the_target() {
         engine.eval_in_realm(id, "marker"),
         Err(RealmError::NoSuchRealm(_))
     ));
-    // The agent it was discarded from is untouched.
     let value = engine.eval("typeof spawn").unwrap();
     assert_eq!(engine.value_to_string(&value).unwrap(), "function");
 }

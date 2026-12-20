@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A `style` attribute change stops at its element unless a descendant could
-//! read something it changed. Every case is checked against a full restyle.
-
 use genet_livery::{
     Device, IncrementalStyle, InteractionStates, RestyleStats, StyleSet, resolve_styles,
 };
@@ -82,7 +73,6 @@ impl Fixture {
         )
     }
 
-    /// The incremental plane equals a fresh full restyle of the final DOM.
     fn assert_matches_full(&self) {
         let full = resolve_styles(&self.dom, &self.styles, &self.device, &self.states);
         assert!(*self.session.styles() == full, "incremental plane differs");
@@ -167,8 +157,6 @@ fn inline_inherit_of_a_reset_property_descends() {
     assert_eq!(fixture.computed("reader", "top"), Some("10px".to_string()));
 }
 
-/// `--t: inherit` inherits the custom value, not the keyword: `top` reads the
-/// root's `--t`, which did not change, so the restyle may stop.
 #[test]
 fn custom_property_keyword_inherit_reads_only_custom_values() {
     let mut fixture = Fixture::new(TREE, "section.a { --t: inherit; top: var(--t); }");
@@ -220,7 +208,6 @@ fn class_change_in_the_same_batch_descends() {
     );
 }
 
-/// The leaf's class change is its own root below the stopped root.
 #[test]
 fn descendant_hint_restyles_below_a_stopped_root() {
     let mut fixture = Fixture::new(TREE, ".on { color: #0000ff; }");
@@ -270,7 +257,6 @@ fn removing_the_inheriting_child_restores_the_stop() {
     }
 }
 
-/// A grandchild's `inherit` reads the child, which the stop leaves unchanged.
 #[test]
 fn grandchild_inherit_stops() {
     for (markup, sheet) in [
@@ -314,7 +300,6 @@ fn table_levels_below_the_root_stops() {
     assert_eq!(stats.restyled_elements, 1);
 }
 
-/// UA `td { vertical-align: inherit }` and `tr { border-*-color: inherit }`.
 #[test]
 fn table_part_children_descend() {
     let rows = "<tr><td>a</td><td>b</td></tr>".repeat(3);
@@ -356,8 +341,6 @@ fn child_pseudo_inherit_descends() {
     assert_eq!(stats.restyled_elements, fixture.subtree_elements("root"));
 }
 
-/// A strip of rows scrolled by whole rows: `top` moves, one row enters, one
-/// row leaves, all in one batch. 12 rows of 4 cells plus a 6-deep chain.
 fn strip_markup() -> String {
     let rows =
         "<div class='row'><span></span><span></span><span></span><span></span></div>".repeat(12);
@@ -366,7 +349,6 @@ fn strip_markup() -> String {
     )
 }
 
-/// Append a row of `cells` spans under `root`; returns the row.
 fn append_row(fixture: &mut Fixture, class: &str, style: Option<&str>, cells: usize) -> NodeId {
     let html = |local: &str| {
         QualName::new(
@@ -428,8 +410,6 @@ fn scroll_step_stops_at_the_strip() {
     assert_eq!(stats.restyled_elements, 1 + row);
 }
 
-/// The inserted row is its own root and reads the strip's new values, so
-/// the strip may still stop: the row has no stale entry to protect.
 #[test]
 fn scroll_step_with_an_inheriting_inserted_row() {
     let mut fixture = Fixture::new(&strip_markup(), "");
@@ -441,8 +421,6 @@ fn scroll_step_with_an_inheriting_inserted_row() {
     assert_eq!(stats.restyled_elements, 1 + row);
 }
 
-/// A retained child that inherits `top` forces the strip to descend, and the
-/// inserted row below it is not cascaded a second time.
 #[test]
 fn scroll_step_with_an_inheriting_retained_row_descends_once() {
     let markup = strip_markup().replacen(
@@ -496,7 +474,5 @@ fn scroll_step_under_a_sibling_combinator_sheet() {
         ".row + .row { color: #008000; } .row + .row > span { width: 3px; }",
     );
     let (stats, _) = scroll_step(&mut fixture, MOVE_TOP, None);
-    // Removing the first row changes `+` matching among the strip's
-    // children, so the structural hint restyles the strip's whole subtree.
     assert!(stats.restyled_elements >= fixture.subtree_elements("root"));
 }

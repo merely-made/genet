@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use webgl_essl::validate::ShaderStage::Fragment;
 use webgl_essl::{CompileError, compile};
 

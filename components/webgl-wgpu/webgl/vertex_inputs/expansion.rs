@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl PrimitiveMode {
@@ -10,9 +7,6 @@ impl PrimitiveMode {
 }
 
 impl WebGlContext {
-    /// WebGPU has neither GL_LINE_LOOP nor GL_TRIANGLE_FAN. Expand each
-    /// uninterrupted run into native list primitives, preserving the
-    /// original vertex indices (including gl_VertexID on the array path).
     pub(in crate::webgl) fn expand_indices(
         &self,
         mode: PrimitiveMode,

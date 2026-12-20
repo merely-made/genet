@@ -1,8 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! Observable algorithm controls, shared by both script backends.
 use script_engine_api::ScriptEngine;
 use script_runtime_api::Runtime;
 
@@ -227,7 +222,6 @@ const TRANSFORM_PRESSURE_AND_PIPE_CLOSING: &str = r#"
     let sourceCancelled;const closeGate=deferred();
     const source=new ReadableStream({cancel(reason){sourceCancelled=reason;}});
     const dest=new WritableStream({close(){return closeGate.promise;}});
-    // Closing before pipeTo must reject/cancel even while its sink close is pending.
     const closing=dest.close();let error;
     try{await source.pipeTo(dest);}catch(e){error=e;}
     check(error instanceof TypeError && sourceCancelled===error,'closing destination cancels source with exact pipe error');

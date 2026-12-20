@@ -1,18 +1,8 @@
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
 [CmdletBinding()]
 param(
     [switch]$NoBuild,
     [string]$RunnerPath
 )
-
-# Reftest baselines are a LOCAL guard, not default CI: reftests render through
-# the GPU (`Renderer::boot`), which the headless CI runner does not have. Run
-# this locally to confirm `unexpected=0` on the checked reftest slices.
 
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)

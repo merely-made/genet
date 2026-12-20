@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Placeholder canvases: `transferControlToOffscreen` gives the element a
-//! placeholder id, and the OffscreenCanvas it returns commits frames to it
-//! from whichever agent ends up holding it. Committed frames never queue:
-//! each placeholder has one latest-frame slot beside the message channel, so
-//! a slow page drops frames instead of backing up the worker (plan R6).
-
 use super::{CanvasRegistry, natives::is_canvas};
 use crate::dom::adoption::resolve_owner;
 use genet_canvas2d::CanvasFrame;
@@ -17,8 +8,6 @@ use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-/// Latest committed frame per placeholder, shared between the agent that
-/// commits and the transport (or, for thread workers, the page itself).
 #[derive(Clone, Default)]
 pub(crate) struct FrameSlots(Arc<Mutex<BTreeMap<u64, CanvasFrame>>>);
 
@@ -36,9 +25,6 @@ impl FrameSlots {
             .unwrap_or_default()
     }
 
-    /// Take frames while they fit in `budget` bytes; the rest stay for later.
-    /// The first frame is always taken, so one frame larger than the budget
-    /// still moves.
     pub(crate) fn take_within(&self, mut budget: u64) -> Vec<(u64, CanvasFrame)> {
         let Ok(mut slots) = self.0.lock() else {
             return Vec::new();
@@ -56,16 +42,13 @@ impl FrameSlots {
     }
 }
 
-/// The element side of a transferred canvas.
 pub(super) struct Placeholder {
     node: NodeId,
     frame: Option<CanvasFrame>,
-    /// Straight-alpha pixels for paint, with the frame generation they show.
     bitmap: Option<(u64, Arc<Vec<u8>>)>,
 }
 
 impl CanvasRegistry {
-    /// Mint a placeholder for a canvas element.
     pub(crate) fn placeholder(&mut self, node: NodeId) -> u64 {
         self.next_placeholder += 1;
         let id = self.next_placeholder;
@@ -81,8 +64,6 @@ impl CanvasRegistry {
         id
     }
 
-    /// Store a committed frame, or give it back when this host has no such
-    /// placeholder (a worker forwards it to its own parent).
     pub(crate) fn receive_frame(
         &mut self,
         placeholder: u64,
@@ -95,8 +76,6 @@ impl CanvasRegistry {
         Ok(())
     }
 
-    /// Frames of offscreen contexts bound to a placeholder whose pixels
-    /// changed since their last commit.
     pub(crate) fn commit_frames(&mut self) -> Vec<(u64, CanvasFrame)> {
         let mut out = Vec::new();
         for entry in self.entries.values_mut() {
@@ -116,8 +95,6 @@ impl CanvasRegistry {
         out
     }
 
-    /// Commit this host's own placeholder-bound contexts locally, then bring
-    /// every placeholder's paint bitmap up to its latest frame.
     pub(super) fn refresh_placeholders(&mut self) {
         for (placeholder, frame) in self.commit_frames() {
             let _ = self.receive_frame(placeholder, frame);
@@ -139,8 +116,6 @@ impl CanvasRegistry {
         }
     }
 
-    /// The latest frame of a placeholder, as a premultiplied image, and
-    /// whether it is origin-clean.
     pub(super) fn placeholder_image(&self, placeholder: u64) -> Option<(Arc<SurfacePixmap>, bool)> {
         let frame = self.placeholders.get(&placeholder)?.frame.as_ref()?;
         let (w, h) = (
@@ -174,8 +149,6 @@ impl CanvasRegistry {
     }
 }
 
-/// `__canvas2dPlaceholder(canvas)`: the placeholder id for a canvas element
-/// that has no rendering context yet, or `null`.
 pub(crate) struct MakePlaceholder;
 
 impl<E: ScriptEngine> NativeFn<E> for MakePlaceholder {

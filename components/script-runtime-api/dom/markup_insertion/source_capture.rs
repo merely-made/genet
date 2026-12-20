@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 pub(crate) fn open_stream_begin(host: &mut HostState) {
@@ -12,10 +6,6 @@ pub(crate) fn open_stream_begin(host: &mut HostState) {
     for child in children {
         host.dom.remove_child(child);
     }
-    // The tree builder caches a handle to the document node at construction, so
-    // the *real* arena is parked before `DocumentParser::new`; a handle minted
-    // from a placeholder carries the placeholder's document tag and trips the
-    // arena's cross-document fence on the first append.
     let cell = Rc::new(RefCell::new(std::mem::replace(
         &mut host.dom,
         ScriptedDom::new(),

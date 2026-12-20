@@ -1,39 +1,25 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Borrowed views of owner-computed semantics. No retained catalogue or geometry.
 use super::*;
 use document_session_api::DocumentA11yProjection;
 
-/// A generated semantic identity is never a fabricated DOM node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SemanticTarget {
     Dom(NodeId),
     Contributed(u64),
 }
 
-/// Borrowed selector facts from one current observation, in publication order.
 pub struct SemanticNode<'a> {
     pub target: SemanticTarget,
     pub role: Option<&'static str>,
     pub name: Option<&'a str>,
     pub hidden: bool,
-    /// Key authored in the host's semantic source, when available.
     pub authored_key: Option<&'a str>,
-    /// An opaque address supplied by the host for this observation.
-    /// Taproot does not parse it or use it as permission to act.
     pub opaque_address: Option<&'a str>,
 }
 
-/// A read of the owner's complete observation, including composed descendants.
-/// Implementations must preserve tree order and inherited hidden state.
 pub trait SemanticLookup {
     fn nodes(&self) -> Vec<SemanticNode<'_>>;
 }
 
-/// Selector matching shared by DOM and contributed observations. Class filters
-/// retain their shallow DOM meaning. Attribute filters require a real DOM node;
-/// generated children do not inherit arbitrary attributes from a producer slot.
 pub fn matching_with_lookup(
     dom: &ScriptedDom,
     sel: &Selector,
@@ -42,7 +28,6 @@ pub fn matching_with_lookup(
     matching_nodes(dom, sel, lookup, false)
 }
 
-/// Apply exact-name preference after every role/hidden/attribute filter.
 pub fn matching_prefer_exact_with_lookup(
     dom: &ScriptedDom,
     sel: &Selector,
@@ -135,9 +120,6 @@ impl SemanticLookup for DocumentLookup<'_> {
     }
 }
 
-/// View of a complete composed tree, not an AccessKit incremental update.
-/// The owner supplies the DOM map explicitly; numeric ID shape is not evidence
-/// that a semantic object belongs to the DOM. No action route is manufactured.
 #[cfg(feature = "accesskit")]
 pub struct AccessKitLookup<'a, F> {
     tree: &'a accesskit::TreeUpdate,
@@ -154,7 +136,6 @@ impl<'a, F: Fn(u64) -> Option<NodeId>> AccessKitLookup<'a, F> {
         }
     }
 
-    /// Borrow keys from the envelope table for this exact tree observation.
     pub fn with_authored_keys(mut self, keys: &'a dyn Fn(u64) -> Option<&'a str>) -> Self {
         self.authored_key = Some(keys);
         self

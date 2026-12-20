@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn lost(gl: &mut NativeWebGl) {
@@ -29,7 +26,6 @@ fn oldest_script_use_loses_before_an_active_canvas_across_profiles_and_clones() 
             ..request(4, 4)
         })
         .unwrap();
-    // Runtime loss and completion pumps poll B without using it.
     a.dispatch(Command::Clear(0x4000));
     b.dispatch(Command::PublishCompletions);
     assert_eq!(b.dispatch(Command::IsContextLost), Reply::Bool(false));
@@ -121,8 +117,6 @@ fn staged_view_survives_eviction_is_charged_once_and_cannot_be_reclaimed_early()
     images.sync(&host, core.renderer(), [key]).unwrap();
     assert_eq!(host.device.live_bytes(), 192);
     host.set_webgl_memory_limit(128);
-    // The visible copy is still staged, so losing this context cannot
-    // reclaim all 192 bytes. The request must not evict it.
     assert!(host.make_handler(request(4, 4)).is_none());
     assert_eq!(gl.dispatch(Command::IsContextLost), Reply::Bool(false));
     host.set_webgl_memory_limit(192);

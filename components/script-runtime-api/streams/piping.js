@@ -1,7 +1,3 @@
-// Private piping, async-iteration, and queuing-strategy algorithms for Streams.
-// This source is evaluated after Core, ReadableOps, and WritableOps exist and
-// before author script runs. It deliberately uses only their captured/private
-// surfaces while manipulating stream state.
 var PipingOps = (function (Core, ReadableOps, WritableOps) {
     "use strict";
 
@@ -86,7 +82,6 @@ var PipingOps = (function (Core, ReadableOps, WritableOps) {
     }
 
     function convertPipeOptions(value) {
-        // Web IDL dictionary members are converted in lexicographic order.
         var preventAbort = !!dictionaryValue(value, "preventAbort");
         var preventCancel = !!dictionaryValue(value, "preventCancel");
         var preventClose = !!dictionaryValue(value, "preventClose");
@@ -174,7 +169,7 @@ var PipingOps = (function (Core, ReadableOps, WritableOps) {
             writer = WritableOps.acquireDefaultWriter(destination);
         } catch (error) {
             if (reader !== undefined) {
-                try { ReadableOps.readerRelease(reader); } catch (_) { /* best effort */ }
+                try { ReadableOps.readerRelease(reader); } catch (_) { }
             }
             return rejected(error);
         }
@@ -197,8 +192,6 @@ var PipingOps = (function (Core, ReadableOps, WritableOps) {
         state.hasWriteFailure = false;
         state.abortAlgorithm = undefined;
 
-        // This is deliberately synchronous, including at HWM 0. It is visible
-        // to bodyUsed and other consumers before the first ready reaction.
         ReadableOps.disturb(source);
 
         function finalize(error, hasError) {
@@ -207,10 +200,10 @@ var PipingOps = (function (Core, ReadableOps, WritableOps) {
             }
             state.finalized = true;
             if (state.signal !== undefined && state.abortAlgorithm !== undefined) {
-                try { signalOps.removeAbortAlgorithm(state.signal, state.abortAlgorithm); } catch (_) { /* finalization must continue */ }
+                try { signalOps.removeAbortAlgorithm(state.signal, state.abortAlgorithm); } catch (_) { }
             }
-            try { WritableOps.releaseDefaultWriter(writer); } catch (_) { /* release once */ }
-            try { ReadableOps.readerRelease(reader); } catch (_) { /* release once */ }
+            try { WritableOps.releaseDefaultWriter(writer); } catch (_) { }
+            try { ReadableOps.readerRelease(reader); } catch (_) { }
             if (hasError) {
                 completion.reject(error);
             } else {
@@ -250,7 +243,6 @@ var PipingOps = (function (Core, ReadableOps, WritableOps) {
                 });
                 return undefined;
             }, function (pendingError) {
-                // allSettled normally fulfills only after observing all writes.
                 finalize(pendingError, true);
                 return undefined;
             });
@@ -354,9 +346,6 @@ var PipingOps = (function (Core, ReadableOps, WritableOps) {
             }
             node.started = true;
 
-            // A read may complete just as the destination begins closing or
-            // erroring. The pipe loop writes an already-read chunk only while
-            // the destination is still writable and no close is queued.
             if (WritableOps.state(destination) !== "writable" ||
                 WritableOps.isClosing(destination)) {
                 completePendingWrite(node, undefined, false);
@@ -393,8 +382,6 @@ var PipingOps = (function (Core, ReadableOps, WritableOps) {
                 removeWrite(node);
                 return undefined;
             });
-            // Queueing the write can itself create backpressure. Start another
-            // read only when the current writer.ready allows it.
             pump();
         }
 
@@ -413,10 +400,6 @@ var PipingOps = (function (Core, ReadableOps, WritableOps) {
                 state.pendingWritesTail = node;
             }
 
-            // ReadableOps.readRequest delivers synchronously when enqueue()
-            // satisfies an outstanding read. Pipe-to's read/write loop runs
-            // as a promise reaction, so the sink's write algorithm must not
-            // run inside the source's enqueue() call.
             Core.react(Core.resolve(undefined), function () {
                 startWrite(node, chunk);
                 return undefined;
@@ -492,9 +475,6 @@ var PipingOps = (function (Core, ReadableOps, WritableOps) {
             });
         }
 
-        // Attach both watches before the first pump. Their reactions only
-        // classify a state change; the read/write callbacks remain authoritative
-        // for normal completion and exact stored errors.
         try {
             Core.react(ReadableOps.readerClosed(reader), function () {
                 if (ReadableOps.state(source) === "closed") {
@@ -641,7 +621,7 @@ var PipingOps = (function (Core, ReadableOps, WritableOps) {
         }
         slot.released = true;
         slot.done = true;
-        try { ReadableOps.readerRelease(slot.reader); } catch (_) { /* release exactly once */ }
+        try { ReadableOps.readerRelease(slot.reader); } catch (_) { }
     }
 
     function processIterator(slot) {
@@ -790,8 +770,6 @@ var PipingOps = (function (Core, ReadableOps, WritableOps) {
             }
             return completion.promise;
         }
-        // Cancellation closes the readable side synchronously, so release the
-        // lock now; the returned promise still waits for the cancel algorithm.
         releaseIteratorReader(slot);
         Core.react(cancelPromise, function () {
             completion.resolve(result);
@@ -1015,7 +993,6 @@ var PipingOps = (function (Core, ReadableOps, WritableOps) {
         if (value === undefined) {
             throw typeError("Queuing strategy init requires highWaterMark");
         }
-        // Unary plus follows Web IDL's ToNumber and rejects BigInt.
         return +value;
     }
 

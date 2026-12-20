@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 use super::*;
 use hickory_proto::op::{Message, MessageType, OpCode, Query, ResponseCode};
 use hickory_proto::rr::{DNSClass, Name, RData, Record, RecordType};
@@ -15,8 +14,6 @@ pub(super) fn name(host: &str) -> Result<Name, ResolveError> {
         return Err(ResolveError::Invalid);
     }
     let mut name = Name::from_utf8(host).map_err(|_| ResolveError::Invalid)?;
-    // ICE URLs name an absolute DNS host. Wire-decoded questions carry the
-    // root label too; preserve that identity when validating the reply.
     name.set_fqdn(true);
     Ok(name)
 }

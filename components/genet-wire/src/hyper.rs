@@ -1,15 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! The default transport: hyper 1 (h1/h2) over rustls with one process-wide
-//! connection pool, plus the HTTP/3 lane (feature `h3`) tried first when the
-//! origin advertised it and falling back to h1/h2 on any failure.
-//!
-//! One pool per process, lazily built. Per-context TLS configuration is a later
-//! refinement; a host that needs per-session trust or partitioned pools supplies
-//! its own [`Transport`].
-
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
@@ -26,18 +14,10 @@ use hyper_util::rt::TokioExecutor;
 
 use super::{RawResponse, Transport, TransportFuture, WireRequest};
 
-/// Request body type for the client: a fully-buffered `Bytes` (empty for GET).
-/// Streaming request bodies are a later increment.
 type ReqBody = Full<Bytes>;
 
-/// The connection-pooled, TLS-capable client type.
 type HttpClient = Client<LenientConnector<HttpsConnector<HttpConnector>>, ReqBody>;
 
-/// Reads that end in `UnexpectedEof` (a TLS peer that closed without a
-/// `close_notify`) are reported as a clean end of stream. hyper still fails a
-/// body whose declared `Content-Length` or chunked framing is not complete, so
-/// only a close-delimited HTTP/1 body is affected, which is what browsers and
-/// curl accept from servers that close this way.
 struct LenientEof<T>(T);
 
 impl<T: hyper::rt::Read + Unpin> hyper::rt::Read for LenientEof<T> {
@@ -85,7 +65,6 @@ impl<T: Connection> Connection for LenientEof<T> {
     }
 }
 
-/// Wraps a connector so every connection it makes reads leniently.
 #[derive(Clone)]
 struct LenientConnector<C>(C);
 
@@ -111,14 +90,11 @@ where
 static CLIENT: OnceLock<HttpClient> = OnceLock::new();
 static SHARED: OnceLock<Arc<DefaultTransport>> = OnceLock::new();
 
-/// The default [`Transport`]. Obtain it through [`DefaultTransport::shared`];
-/// hosts may choose this compatibility default or an isolated `HttpTransport`.
 pub struct DefaultTransport {
     _private: (),
 }
 
 impl DefaultTransport {
-    /// The process-wide default transport.
     pub fn shared() -> Arc<dyn Transport> {
         let shared: Arc<DefaultTransport> = SHARED
             .get_or_init(|| Arc::new(DefaultTransport { _private: () }))
@@ -133,9 +109,6 @@ impl Transport for DefaultTransport {
     }
 }
 
-/// A host-owned connection pool with explicit trust and retry policy.
-/// Create one per host-selected partition; cloning the host's Arc shares only
-/// that partition. Response/body policy remains with the caller.
 pub struct HttpTransport {
     client: HttpClient,
     response_timeout: Option<std::time::Duration>,
@@ -152,7 +125,6 @@ impl HttpTransport {
             .build();
         Self::from_connector(connector, retry_canceled_requests)
     }
-    /// Mozilla roots and an explicit ring provider, independent of global trust.
     pub fn webpki(retry_canceled_requests: bool) -> Result<Self, rustls::Error> {
         let connector = hyper_rustls::HttpsConnectorBuilder::new()
             .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())?
@@ -162,9 +134,6 @@ impl HttpTransport {
             .build();
         Ok(Self::from_connector(connector, retry_canceled_requests))
     }
-    /// Mozilla roots plus every certificate in `ca_pem`, for a host that must
-    /// reach a test server signed by its own CA (WPT's `tools/certs/cacert.pem`).
-    /// Certificates are still verified; the extra roots live only in this pool.
     pub fn webpki_with_extra_roots(
         ca_pem: &std::path::Path,
         retry_canceled_requests: bool,
@@ -207,13 +176,10 @@ impl HttpTransport {
             h3: None,
         }
     }
-    /// Bounds connection and response-header wait; the host bounds body reading.
     pub fn with_response_timeout(mut self, timeout: std::time::Duration) -> Self {
         self.response_timeout = Some(timeout);
         self
     }
-    /// HTTP/3 trust is explicit too; a custom HTTP pool never falls back to the
-    /// process default's QUIC trust configuration.
     #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
     pub fn with_h3(mut self, config: quinn::ClientConfig) -> Self {
         self.h3 = Some(config);
@@ -255,7 +221,6 @@ impl Transport for HttpTransport {
     }
 }
 
-/// Send one request over h3 (if preferred and available) or h1/h2.
 async fn send(request: WireRequest) -> Option<RawResponse> {
     #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
     if request.prefer_h3
@@ -269,7 +234,6 @@ async fn send(request: WireRequest) -> Option<RawResponse> {
     {
         return Some(RawResponse::once(h3.status, h3.headers, h3.body));
     }
-    // A failed preferred h3 attempt falls back to the same configured h1/h2 pool.
 
     send_h1(request, shared_client()).await
 }
@@ -299,21 +263,17 @@ async fn send_h1(request: WireRequest, client: &HttpClient) -> Option<RawRespons
     })
 }
 
-/// The process-wide client, built on first use.
 fn shared_client() -> &'static HttpClient {
     CLIENT.get_or_init(build_client)
 }
 
 fn build_client() -> HttpClient {
-    // rustls 0.23 needs a process-default CryptoProvider for the high-level
-    // config builders hyper-rustls uses. Installing is idempotent-ish; it errors
-    // if one is already installed, which we ignore.
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let connector = hyper_rustls::HttpsConnectorBuilder::new().with_webpki_roots();
 
     let https = connector
-        .https_or_http() // allow plaintext http:// too (local/dev, smolweb)
+        .https_or_http()
         .enable_http1()
         .enable_http2()
         .build();

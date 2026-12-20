@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::hash::Hash;
 
 #[cfg(feature = "accesskit")]
@@ -150,23 +146,16 @@ fn descendant_text<D: LayoutDom>(dom: &D, node: D::NodeId) -> String {
         .collect()
 }
 
-/// One ARIA numeric attribute, when it parses. A malformed value is left unset
-/// rather than projected as zero: a reader is better told nothing than told a
-/// wrong position.
 fn aria_number<D: LayoutDom>(dom: &D, node: D::NodeId, name: &str) -> Option<f64> {
     dom.attribute(node, &Namespace::default(), &LocalName::from(name))
         .and_then(|value| value.trim().parse::<f64>().ok())
 }
 
-/// One ARIA boolean attribute, when it is explicitly true. An absent or
-/// malformed value is left unset rather than inferring an interaction state.
 fn aria_true<D: LayoutDom>(dom: &D, node: D::NodeId, name: &str) -> bool {
     dom.attribute(node, &Namespace::default(), &LocalName::from(name))
         .is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
 }
 
-/// An ARIA boolean, including an explicit false. Invalid and absent values
-/// are left unset so the tree does not claim a state the DOM did not express.
 fn aria_bool<D: LayoutDom>(dom: &D, node: D::NodeId, name: &str) -> Option<bool> {
     dom.attribute(node, &Namespace::default(), &LocalName::from(name))
         .and_then(|value| match value.trim().to_ascii_lowercase().as_str() {
@@ -252,8 +241,6 @@ fn has_tabindex<D: LayoutDom>(dom: &D, node: D::NodeId) -> bool {
         .is_some_and(|value| value.trim().parse::<i32>().is_ok())
 }
 
-/// State carried down the flat-tree descent. Keep action blocking separate
-/// from the sum: opposite nonzero scroll offsets can cancel geometrically.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct AncestorScroll {
     offset: (f32, f32),
@@ -279,7 +266,6 @@ fn is_native_control<D: LayoutDom>(dom: &D, node: D::NodeId) -> bool {
             .is_some())
 }
 
-/// Project a Livery/Buckram document into an AccessKit tree.
 #[cfg(feature = "accesskit")]
 pub fn accesskit_tree<D>(
     dom: &D,
@@ -293,11 +279,6 @@ where
     accesskit_tree_with_optional_scroll(dom, fragments, focus, None)
 }
 
-/// Project a retained document after Livery has applied nested element scroll.
-///
-/// Bounds move with each scrolled ancestor. Enabled descendants of an active
-/// nested scrollport advertise `ScrollIntoView`, while Click remains withheld
-/// until Pelt owns the matching refreshed pointer-routing semantics.
 #[cfg(feature = "accesskit")]
 pub fn accesskit_tree_with_scroll<D>(
     dom: &D,
@@ -312,8 +293,6 @@ where
     accesskit_tree_with_optional_scroll(dom, fragments, focus, Some(scroll_offsets))
 }
 
-/// Lower the full style-aware projection; see
-/// [`document_a11y_projection_with_style`].
 #[cfg(feature = "accesskit")]
 pub fn accesskit_tree_with_style<D>(
     dom: &D,
@@ -330,8 +309,6 @@ where
     ))
 }
 
-/// Lower the same style-aware names used by neutral document consumers.
-/// CSS visibility is not filtered; see [`accesskit_tree_with_style`].
 #[cfg(feature = "accesskit")]
 pub fn accesskit_tree_with_generated_text<D>(
     dom: &D,
@@ -376,7 +353,6 @@ fn accesskit_role(role: DocumentA11yRole) -> Role {
         DocumentA11yRole::Main => Role::Main,
         DocumentA11yRole::Heading { .. } => Role::Heading,
         DocumentA11yRole::Paragraph => Role::Paragraph,
-        // AccessKit represents ordinary text through its parent's label and
         DocumentA11yRole::StaticText => Role::TextRun,
         DocumentA11yRole::Link => Role::Link,
         DocumentA11yRole::Button => Role::Button,
@@ -425,9 +401,6 @@ fn accesskit_role(role: DocumentA11yRole) -> Role {
     }
 }
 
-/// Lower an owner-computed neutral projection without recomputing DOM semantics
-/// or geometry. Hosts may attach retained paint bounds before this conversion;
-/// the platform tree and automation then consume the same observation.
 #[cfg(feature = "accesskit")]
 pub fn accesskit_tree_from_projection(projection: DocumentA11yProjection) -> TreeUpdate {
     let root_id = AccessNodeId(projection.root().get());
@@ -439,7 +412,6 @@ pub fn accesskit_tree_from_projection(projection: DocumentA11yProjection) -> Tre
             if let DocumentA11yRole::Heading { level } = node.role
                 && level > 0
             {
-                // AccessKit levels are zero-based; ARIA's are one-based.
                 access.set_level(usize::from(level) - 1);
             }
             document_session_api::a11y::lower_accesskit_text(&mut access, node);
@@ -641,9 +613,6 @@ fn neutral_actions<D: LayoutDom>(
     actions
 }
 
-/// Project the retained Livery/Buckram document into the renderer-neutral
-/// accessibility contract. `revision` scopes local identities and action
-/// requests; compatibility AccessKit wrappers use zero.
 pub fn document_a11y_projection<D>(
     dom: &D,
     fragments: &LiveryLayout<D::NodeId>,
@@ -657,7 +626,6 @@ where
     document_a11y_projection_with_optional_scroll(dom, fragments, focus, revision, None)
 }
 
-/// Project a retained document after Livery has applied nested element scroll.
 pub fn document_a11y_projection_with_scroll<D>(
     dom: &D,
     fragments: &LiveryLayout<D::NodeId>,
@@ -699,22 +667,11 @@ where
     )
 }
 
-/// What the projection asks the document's style owner. Both answers come from
-/// current styles, so a restyle that skips relayout cannot leave them stale.
 pub struct A11yStyleQueries<'a, Id> {
-    /// Rendered inline `::before`/`::after` text, as for
-    /// [`document_a11y_projection_with_generated_text`].
     pub generated: &'a dyn Fn(Id) -> (String, String),
-    /// Whether a node is rendered and visible (`genet_livery::rendered_visible`).
-    /// A node that is not is left out of the projection and of names, while
-    /// its children are still walked.
     pub rendered: &'a dyn Fn(Id) -> bool,
 }
 
-/// Project with everything the style owner supplies: generated text and CSS
-/// rendering, so `visibility: hidden` and `collapse` content is left out as
-/// HTML-AAM and AccName require. The other projection entry points do not
-/// filter CSS visibility.
 pub fn document_a11y_projection_with_style<D>(
     dom: &D,
     fragments: &LiveryLayout<D::NodeId>,
@@ -739,9 +696,6 @@ where
     )
 }
 
-/// Project names with rendered inline `::before`/`::after` text from the style
-/// owner. The provider must return only admitted rendered text, in that order.
-/// CSS visibility is not filtered; see [`document_a11y_projection_with_style`].
 pub fn document_a11y_projection_with_generated_text<D>(
     dom: &D,
     fragments: &LiveryLayout<D::NodeId>,
@@ -794,7 +748,6 @@ where
     projection_from(revision, neutral_node_id(dom, root), nodes)
 }
 
-/// The contract's projection of `nodes`, rooted at `root`.
 fn projection_from(
     revision: u64,
     root: DocumentA11yNodeId,
@@ -847,8 +800,6 @@ mod tests {
         document_a11y_projection(&dom, &fragments, None, 7)
     }
 
-    /// `projection_for` after the declarative shadow pass a parsed page gets,
-    /// so `<template shadowrootmode>` becomes a real shadow root.
     fn shadow_projection_for(html: &str) -> document_session_api::DocumentA11yProjection {
         let mut dom = ScriptedDom::new();
         let root = dom.document();
@@ -888,8 +839,6 @@ mod tests {
 
     #[test]
     fn slotted_children_project_once_at_their_slot_in_flat_tree_order() {
-        // DOM order is Second, First; the slots put First before Second. A
-        // filled slot's fallback is not rendered; an empty slot's is.
         let projection = shadow_projection_for(
             "<div><template shadowrootmode=\"open\">\
              <slot name=\"a\"><button>Unused fallback</button></slot>\
@@ -922,8 +871,6 @@ mod tests {
 
     #[test]
     fn id_references_resolve_within_their_own_tree() {
-        // Each tree has its own `lbl` and `f`. The shadow references must
-        // find the shadow targets, and the light ones the light targets.
         let projection = shadow_projection_for(
             "<span id=\"lbl\">Light label</span>\
              <div><template shadowrootmode=\"open\">\
@@ -946,10 +893,6 @@ mod tests {
 
     #[test]
     fn shadow_and_slotted_content_follow_their_flat_tree_scroll_container() {
-        // `outer` is a light-DOM scroller around a shadow host; `inner` is a
-        // scroller inside the shadow tree around the slot. Shadow content
-        // climbs through its host to `outer`; slotted content climbs through
-        // its slot to `inner`.
         let mut dom = ScriptedDom::new();
         let root = dom.document();
         dom.set_inner_html(
@@ -1246,10 +1189,7 @@ mod tests {
                 rendered: &|node| document.rendered_visible(node),
             },
         );
-        // The hidden button is gone; a visible child of a hidden parent stays;
-        // hidden text no longer names its ancestor.
         assert_eq!(button_names(&styled), vec!["Shown", "Plain"]);
-        // Control: the DOM-only entry point still exposes both.
         let unstyled = super::document_a11y_projection_with_generated_text(
             document.dom(),
             layout,
@@ -1293,9 +1233,6 @@ mod tests {
         assert_eq!(names, vec![Some("1. Save"), Some("Author")]);
     }
 
-    /// Native input children do not replace the arena's live value. App-owned
-    /// fields use ordinary textbox elements and project their committed value
-    /// through their host adapter. Both retain labels rather than content names.
     #[test]
     fn native_input_children_do_not_replace_live_value_or_label() {
         let html = |local: &str| {
@@ -1719,7 +1656,6 @@ mod tests {
         assert!(after_link.supports_action(Action::ScrollIntoView));
     }
 
-    /// AccessKit's level is zero-based: an `h1` lowers to 0, `aria-level=3` to 2.
     #[test]
     fn heading_levels_lower_zero_based() {
         assert_eq!(with_role("<h1>Top</h1>", Role::Heading).level(), Some(0));

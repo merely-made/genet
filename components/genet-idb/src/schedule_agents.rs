@@ -1,16 +1,7 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! An agent going away (a worker terminated, a document unloaded): its
-//! requests leave the queue, its transactions abort and its connections
-//! close, so the agents left behind can proceed.
-
 use super::{Head, Out, Provision, Schedule};
 use crate::schedule::{AgentId, ConnId, TxnId};
 use crate::schema::{IndexId, StoreId};
 
-/// The handles one command names, as far as it names them.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Names {
     pub conn: Option<ConnId>,
@@ -20,12 +11,6 @@ pub struct Names {
 }
 
 impl Schedule {
-    /// Whether `agent` may use what a command names: its own connection and
-    /// transaction, and only stores (and stores' indexes) in that
-    /// transaction's scope. Ids are small integers, so a global must not reach
-    /// another's by guessing. A connection or transaction that is already
-    /// gone is left to the command itself (a late versionchange ack after
-    /// `close()` is ordinary).
     pub fn permits(&self, agent: AgentId, names: Names) -> bool {
         if let Some(conn) = names.conn
             && self.conns.get(&conn).is_some_and(|c| c.agent != agent)
@@ -57,20 +42,14 @@ impl Schedule {
             && index_store.is_none_or(|store| store.is_some_and(in_scope))
     }
 
-    /// Forget `agent`. Events for it may still be produced; the caller drops
-    /// them.
     pub fn detach(&mut self, agent: AgentId, provision: &mut dyn Provision, out: &mut Vec<Out>) {
         self.queue.retain(|ask| ask.agent() != agent);
         match self.head {
-            // An abandoned request stops waiting; versionchange already sent
-            // stays sent.
             Head::Notifying { ask, .. } | Head::Closing { ask, .. } if ask.agent() == agent => {
                 self.head = Head::Idle;
             },
             _ => {},
         }
-        // Aborting the upgrade transaction answers its open request and
-        // clears the head.
         let txns: Vec<_> = self
             .txns
             .iter()

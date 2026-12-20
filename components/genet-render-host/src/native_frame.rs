@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! One demand-started completion worker per shared Core. UI collection never
-//! polls or waits on the device; only accepted staging can reach publication.
-
 use crate::recovery::{LossCancellation, LossOperation};
 use crate::{DeviceLossNotice, RasterizeFailure, RenderCore};
 use std::{
@@ -186,8 +180,6 @@ impl Qualification {
             if let Some(result) = self.poll() {
                 return result;
             }
-            // Only the shared completion worker enters this bounded wait. Do
-            // not retain the Core while waiting or introduce a UI-side poll.
             let device = self.check()?.device().clone();
             self.wait_device(&device);
             self.yield_worker();
@@ -215,7 +207,6 @@ impl Drop for Completion {
             if let Some(core) = qualification.core.upgrade() {
                 core.native_frames.finish(self.reusable);
             }
-            // Admission destruction may invoke host wakes; no gate lock held.
             drop(qualification);
         }
     }
@@ -229,8 +220,6 @@ struct Job {
 #[path = "native_frame_worker.rs"]
 mod worker;
 
-/// Error scopes are thread-local. Seal/drop on the submitting thread. Batch
-/// targets are private staging until AcceptedNativeFrame::publish succeeds.
 #[must_use]
 pub struct NativeFrameSubmission {
     core: Arc<RenderCore>,
@@ -245,17 +234,9 @@ impl RenderCore {
     pub(crate) fn native_frame_shutdown_handle(&self) -> NativeFrameShutdown {
         self.native_frames.shutdown_handle()
     }
-    /// Permanently stop native frame admission and join its completion worker.
-    /// Drop all active submissions first. Call for every shared Core before
-    /// releasing host GPU resources or exiting the process. This may wait for
-    /// an already admitted qualification or active publication to finish; it
-    /// does not poll on the caller. Reentrant closure returns an error.
     pub fn close_native_frames(&self) -> Result<(), String> {
         self.native_frames.close()
     }
-    /// Status-only scheduling hint for other hosts on this Core. Raster
-    /// admission remains authoritative; this does not acquire a drawing lease.
-    /// A terminal attribution refusal is reported by the checked draw itself.
     pub fn native_frame_busy(&self) -> bool {
         !matches!(
             self.native_frames
@@ -301,9 +282,6 @@ impl RenderCore {
         }
         result
     }
-    /// Begin one exclusive native batch, with error scopes and loss admission.
-    /// Use the batch's explicit rasterize method; legacy checked drawing refuses
-    /// while the batch is active/pending. Raw drawing must not interleave.
     pub fn try_begin_native_frame(
         self: &Arc<Self>,
     ) -> Result<NativeFrameSubmission, NativeFrameStartError> {
@@ -473,7 +451,6 @@ impl Drop for NativeFrameSubmission {
         }
     }
 }
-/// Collection only reads a channel; device polling and waits run off-thread.
 #[must_use]
 pub struct PendingNativeFrame<T> {
     admission: Weak<Mutex<Admission>>,
@@ -547,7 +524,6 @@ impl<T> Drop for PendingNativeFrame<T> {
         drop(self.value.take());
     }
 }
-/// Original admission remains alive through final publication, rechecking loss.
 #[must_use]
 pub struct AcceptedNativeFrame<T> {
     qualification: Option<Qualification>,
@@ -557,7 +533,6 @@ pub struct AcceptedNativeFrame<T> {
     attribution: Option<NativeWorkerAttribution>,
 }
 impl<T> AcceptedNativeFrame<T> {
-    /// Timing follows the original submission, independent of UI poll count.
     pub fn timing(&self) -> NativeFrameTiming {
         self.timing
     }
@@ -569,8 +544,6 @@ impl<T> AcceptedNativeFrame<T> {
             .expect("native frame already published")
             .check_live()?;
         let _publication = core.native_frames.begin_publication()?;
-        // Publication may access GPU resources. Cancellation may release an
-        // idle lease, but recovery must await this active callback interval.
         let _publishing = core
             .loss
             .begin_operation()

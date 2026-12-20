@@ -1,12 +1,7 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-//! Netfetcher's adapter to the literal, policy-free `genet-wire` engine.
 use super::{RawResponse, Transport, TransportFuture, WireRequest};
 use crate::request::Method;
 use std::sync::{Arc, OnceLock};
 
-/// Preserve the public process-wide Netfetcher default and its trait identity.
 pub struct DefaultTransport {
     engine: WireTransport,
 }
@@ -27,8 +22,6 @@ impl Transport for DefaultTransport {
         self.engine.send(request)
     }
 }
-/// Adapt an explicit host-selected genet-wire engine without changing Fetch policy.
-/// The engine owns its trust, pool partition, connection limits and retry policy.
 pub struct WireTransport {
     engine: Arc<dyn genet_wire::Transport>,
 }

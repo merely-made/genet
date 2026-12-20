@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 #![recursion_limit = "128"]
 
 extern crate proc_macro;
@@ -70,8 +66,6 @@ fn impl_audio_scheduled_source_node(ast: &syn::DeriveInput) -> proc_macro2::Toke
             }
 
             fn start(&mut self, tick: Tick) -> bool {
-                // We can only allow a single call to `start` and always before
-                // any `stop` calls.
                 if self.start_at.is_some() || self.stop_at.is_some() {
                     return false;
                 }
@@ -80,18 +74,14 @@ fn impl_audio_scheduled_source_node(ast: &syn::DeriveInput) -> proc_macro2::Toke
             }
 
             fn stop(&mut self, tick: Tick) -> bool {
-                // We can only allow calls to `stop` after `start` is called.
                 if self.start_at.is_none() {
                     return false;
                 }
-                // If `stop` is called again after already having been called,
-                // the last invocation will be the only one applied.
                 self.stop_at = Some(tick);
                 true
             }
 
             fn maybe_trigger_onended_callback(&mut self) {
-                // We cannot have an end without a start.
                 if self.start_at.is_none() {
                     return;
                 }

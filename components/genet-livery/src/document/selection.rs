@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Text selection, caret geometry, links, and pointer activation.
-
 use super::*;
 
 impl<D> LiveryDocument<D>
@@ -13,7 +5,6 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    /// A retained caret rectangle in viewport coordinates.
     pub fn caret_rect(&self, node: D::NodeId, byte: usize) -> Option<TextRect> {
         if !self.dom.is_live(node) {
             return None;
@@ -27,9 +18,6 @@ where
         })
     }
 
-    /// Resolve a viewport CSS point to a retained shaped-text source and byte
-    /// offset from the last frame. This is a read-only query: it does not
-    /// create or replace the document selection.
     pub fn text_position_at_point(&self, x: f32, y: f32) -> Option<(D::NodeId, usize)> {
         let frame = self
             .layout
@@ -41,7 +29,6 @@ where
         self.dom.is_live(position.0).then_some(position)
     }
 
-    /// Retained viewport rectangles for a directed source range.
     pub fn selection_for_range(
         &self,
         range: TextRange<D::NodeId>,
@@ -67,8 +54,6 @@ where
         links
     }
 
-    /// Begin a primary-pointer text selection against the retained shaped
-    /// clusters from the last frame.
     pub fn begin_text_selection(&mut self, x: f32, y: f32) -> bool {
         self.selection_range = None;
         self.selection_anchor = {
@@ -86,7 +71,6 @@ where
         self.selection_anchor.is_some()
     }
 
-    /// Extend the current primary-pointer selection.
     pub fn extend_text_selection(&mut self, x: f32, y: f32) -> bool {
         let Some(anchor) = self.selection_anchor else {
             return false;
@@ -119,8 +103,6 @@ where
         true
     }
 
-    /// Finish the current selection. A collapsed gesture clears the range and
-    /// lets the session perform the ordinary click action.
     pub fn finish_text_selection(&mut self, x: f32, y: f32) -> bool {
         self.extend_text_selection(x, y);
         self.selection_anchor = None;
@@ -132,8 +114,6 @@ where
         }
     }
 
-    /// Recompute the selected text and viewport geometry from the retained
-    /// source range.
     pub fn text_selection(&self) -> Option<TextSelection<D::NodeId>> {
         let range = self.selection_range?;
         if !self.dom.is_live(range.anchor_node) || !self.dom.is_live(range.focus_node) {
@@ -148,18 +128,11 @@ where
         })
     }
 
-    /// Replace the visible retained text range without synthesizing pointer
-    /// input. Document-session capabilities such as find own this selection;
-    /// ordinary gesture selection continues through `begin`/`extend`/`finish`.
     pub fn select_text_range(&mut self, range: Option<TextRange<D::NodeId>>) {
         self.selection_anchor = None;
         self.selection_range = range;
     }
 
-    /// Resolve the first matching pending URL Text Directive, select its retained
-    /// range, and reveal its first shaped rectangle. A successful match that is
-    /// already visible still returns `true`; callers use that to avoid falling
-    /// through to an ordinary element fragment.
     pub fn activate_text_directives(&mut self, directives: &[TextDirective]) -> bool {
         let Some(range) = self
             .layout
@@ -185,15 +158,10 @@ where
         true
     }
 
-    /// Reveal an ordinary element-id fragment. This remains the fallback when
-    /// no pending Text Directive resolves against the retained document.
     pub fn scroll_to_element_fragment(&mut self, fragment: &str) -> bool {
         let Some(target) = find_id(&self.dom, self.dom.document(), fragment) else {
             return false;
         };
-        // Link activation may focus the anchor first, which moves the live
-        // layout into K5g's identity source before this fragment lookup.
-        // That retained geometry is still the current hit-test frame.
         let Some(y) = self
             .layout
             .as_ref()
@@ -206,7 +174,6 @@ where
         true
     }
 
-    /// Link URLs whose descendant text contributes to this selection.
     pub fn links_for_selection(&self, selection: &TextSelection<D::NodeId>) -> Vec<String> {
         let mut links = Vec::new();
         for source in &selection.source_nodes {
@@ -219,8 +186,6 @@ where
         links
     }
 
-    /// All matches in retained logical text, with source endpoints suitable
-    /// for the same selection and copy path as a pointer drag.
     pub fn find_text_ranges(&self, text: &str, match_case: bool) -> Vec<TextRange<D::NodeId>> {
         self.layout
             .as_ref()
@@ -228,8 +193,6 @@ where
             .map_or_else(Vec::new, |frame| frame.find_text_ranges(text, match_case))
     }
 
-    /// Resolve the first retained occurrence of `text` to viewport pointer
-    /// endpoints for Genet Probe and find-to-select consumers.
     pub fn text_target(&self, text: &str) -> Option<([f32; 2], [f32; 2])> {
         let frame = self
             .layout
@@ -258,8 +221,6 @@ where
         self.click_on_node(target)
     }
 
-    /// Apply the click behavior to a node selected before a cancelable walk.
-    /// A handler may have invalidated the old layout or removed this node.
     pub fn click_on_node(&mut self, target: D::NodeId) -> ClickOutcome {
         if !self.dom.is_live(target) {
             return ClickOutcome::None;
@@ -290,9 +251,6 @@ where
         fragment: crate::layout::Fragment,
     ) -> TextRect {
         if !self.dom.is_live(source) {
-            // A retained frame may briefly contain a source removed by a DOM
-            // mutation. Public text queries remain read-only and must treat
-            // that stale source as outside every viewport hit.
             return TextRect {
                 x: f32::MAX * 0.25,
                 y: f32::MAX * 0.25,

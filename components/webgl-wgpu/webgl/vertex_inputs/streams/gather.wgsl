@@ -1,17 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 struct Params {
-    // first vertex, vertices per instance (0 for raster), initial vertex and instance
     draw: vec4u,
-    // record count, stride in words, field offset, field width
     output: vec4u,
-    // byte offset relative to the bound window, byte stride, divisor, scalar bytes
     source: vec4u,
-    // GL type (0 for generic), size, integer input, normalized
     format: vec4u,
     generic: vec4u,
-    // first element, exclusive end, destination offset, copies << 1 | header
     window: vec4u,
 }
 

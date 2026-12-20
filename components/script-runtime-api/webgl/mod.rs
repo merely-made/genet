@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! One context factory and one plain-data dispatch boundary for WebGL.
-
 use std::cell::RefCell;
 
 use crate::HostState;
@@ -12,7 +7,6 @@ use webgl_api::{ColorBufferCommand, Command, ContextRequest, Reply};
 mod commands;
 mod offscreen;
 
-/// Mints a fresh context. A refusal leaves no entry in the runtime registry.
 pub type WebGlFactory = Box<dyn FnMut(ContextRequest) -> Option<Box<dyn WebGlHandler>>>;
 
 pub trait WebGlHandler {
@@ -73,9 +67,6 @@ impl ContextSlot {
 }
 
 impl HostState {
-    /// A host LRU eviction can originate in another document. Retire just
-    /// the affected handlers before invoking any page listeners. A simulated
-    /// loss has already taken its slot; device loss clears the whole registry.
     pub(crate) fn take_lost_webgl_contexts(&mut self) -> Vec<usize> {
         let mut lost = Vec::new();
         for (index, slot) in self.webgl_contexts.iter_mut().enumerate() {
@@ -89,7 +80,6 @@ impl HostState {
         lost
     }
 
-    /// Trusted compositor keys in this runtime's live context registry.
     pub fn webgl_texture_keys(&self) -> impl Iterator<Item = u64> + '_ {
         self.webgl_contexts
             .iter()
@@ -146,8 +136,6 @@ fn with_webgl_ctx<E: ScriptEngine>(
     let Some(slot) = index.and_then(|index| host.webgl_contexts.get_mut(index)) else {
         return Reply::Null;
     };
-    // A simulated loss retires only this drawing buffer and its resources.
-    // Keep the index reserved for the same JS context on restoration.
     if matches!(command, Command::LoseContext) {
         return slot.take().map_or(Reply::Null, |mut context| context.dispatch(command));
     }
@@ -212,8 +200,6 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         }) {
             return;
         }
-        // If the embedder hasn't drained the previous task yet, its jobs
-        // must still see that task's fence and query status.
         self.perform_microtask_checkpoint();
         for host in hosts {
             let mut host = host.borrow_mut();
@@ -233,8 +219,6 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         }
     }
 
-    /// Release every backing handler before the host acknowledges device loss.
-    /// Give every live realm its lost state before calling the first listener.
     pub fn webgl_device_lost(&mut self) -> Result<(), script_engine_api::RealmError> {
         let realms: Vec<_> = self.agent.borrow().hosts.keys().copied().collect();
         let hosts = self.agent.borrow().host_lifetimes.clone();
@@ -259,7 +243,6 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         Ok(())
     }
 
-    /// The host has installed its replacement device in the shared factory.
     pub fn webgl_device_restored(&mut self) -> Result<(), script_engine_api::RealmError> {
         let realms: Vec<_> = self.agent.borrow().hosts.keys().copied().collect();
         for realm in realms {

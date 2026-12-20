@@ -1,25 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The OS clipboard backend, over arboard.
-//!
-//! [`SystemClipboard`] holds a live arboard handle for its whole lifetime, so on
-//! X11 and Wayland the selection ownership a write establishes stays alive as
-//! long as the service does, rather than being dropped after a single set. The
-//! Linux persistence story (content surviving the window's close) is the
-//! capability plan's P4 and is not solved here.
-//!
-//! arboard reads text, html, image, and file lists, and each is enumerated on
-//! [`read`](Clipboard::read). A write picks one primary representation, because
-//! arboard empties the clipboard on each set and cannot hold text and image at
-//! once; html carries a plain-text alternative in the same set, so text and html
-//! do travel together. Arbitrary [`Mime::Custom`](crate::Mime::Custom)
-//! representations are not written; [`read_format`](Clipboard::read_format)
-//! reports them as [`ClipboardError::Unsupported`].
-
 use std::borrow::Cow;
 use std::path::PathBuf;
 
@@ -27,14 +5,11 @@ use arboard::{Clipboard as Arboard, ImageData};
 
 use crate::{Clipboard, ClipboardError, ClipboardItem, Image};
 
-/// The OS clipboard, backed by arboard.
 pub struct SystemClipboard {
     inner: Arboard,
 }
 
 impl SystemClipboard {
-    /// Open the OS clipboard, or report why it is unreachable (a headless host
-    /// or missing display server, typically).
     pub fn new() -> Result<Self, ClipboardError> {
         Arboard::new()
             .map(|inner| Self { inner })
@@ -44,9 +19,6 @@ impl SystemClipboard {
 
 impl Clipboard for SystemClipboard {
     fn read(&mut self) -> Result<ClipboardItem, ClipboardError> {
-        // Each representation is probed independently; one absent (or an
-        // unreadable) format leaves the others intact rather than failing the
-        // whole read.
         let mut item = ClipboardItem::new();
         if let Ok(text) = self.inner.get_text() {
             item = item.with_text(text);
@@ -78,9 +50,6 @@ impl Clipboard for SystemClipboard {
     }
 
     fn write(&mut self, item: &ClipboardItem) -> Result<(), ClipboardError> {
-        // One primary representation, richest first. html carries the text as
-        // its alternative, so text+html is a single two-format set. Custom
-        // representations are not carried; an item of nothing else is refused.
         if let Some(image) = item.image() {
             self.inner
                 .set_image(ImageData {
@@ -114,8 +83,6 @@ impl Clipboard for SystemClipboard {
     }
 }
 
-/// Fold an arboard error into the service's vocabulary. arboard's error type is
-/// `#[non_exhaustive]`, so unrecognized variants land in `Backend`.
 fn map_error(error: arboard::Error) -> ClipboardError {
     match error {
         arboard::Error::ContentNotAvailable => ClipboardError::Empty,
@@ -129,18 +96,12 @@ mod tests {
     use super::*;
     use crate::TextClipboard;
 
-    /// Round-trips text with html, and then an image, through the real OS
-    /// clipboard on the host running the test. Ignored by default because it
-    /// touches shared machine state and needs a display; it restores whatever
-    /// text was on the clipboard first, so a local `--ignored` run does not
-    /// clobber the user's copy buffer.
     #[test]
     #[ignore = "touches the real OS clipboard; run locally with --ignored"]
     fn system_clipboard_round_trips_its_primary_representation() {
         let mut clipboard = SystemClipboard::new().expect("a clipboard on this host");
         let restore = clipboard.get_text().ok();
 
-        // text + html travel together (html's plain-text alternative is the text).
         clipboard
             .write(
                 &ClipboardItem::new()

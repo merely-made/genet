@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::shader::VertexScalar;
 use webgl_api::{Command, Reply, UniformValue, VertexAttribIntegerCommand};
@@ -287,7 +284,6 @@ impl WebGlContext {
                 values.map(|value| value as u32)
             },
             (Some(GenericVertexAttrib::Uint(values)), VertexScalar::Uint) => values,
-            // Unused shader inputs have no authored location or setter to validate.
             (None, VertexScalar::Float) => [0, 0, 0, 1.0f32.to_bits()],
             (None, _) => [0, 0, 0, 1],
             _ => return Err(WebGlError::InvalidOperation),

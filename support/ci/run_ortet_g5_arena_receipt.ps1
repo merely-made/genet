@@ -1,17 +1,3 @@
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
-# The G5 arena semantic-contract headed receipt: retain a node from JS,
-# detach it, force collection pressure, adopt/reattach it, mutate it, render
-# it, then release it and confirm the engine's own JS wrapper for it is
-# collected. Reuses the exact-source Bole/Vano build and the receipt
-# conventions of run_ortet_scripted_native_receipt.ps1 (log/PNG/SHA-256/
-# completion-pixel), against the dedicated fixture
-# ports/ortet/tests/native/g5_arena_receipt.html instead of a new harness.
-
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
@@ -34,9 +20,6 @@ $completion = 'Ortet G5 arena sequence complete'
 $impossible = 'Ortet impossible G5 heading'
 New-Item -ItemType Directory -Path $artifact -Force | Out-Null
 
-# The original G5 run reported HEAD while building an uncommitted tree and
-# a dirty Bole checkout. Require clean source repositories and record local path
-# dependency revisions as well as Cargo's resolved graph for every replay.
 function Get-SourceIdentity {
     $metadataText = cargo metadata --format-version 1 --locked --offline
     if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the locked receipt dependency graph.' }
@@ -135,17 +118,12 @@ try {
         $engineArtifact = Join-Path $artifact $engine
         New-Item -ItemType Directory -Path $engineArtifact -Force | Out-Null
 
-        # Positive case: the full retain/detach/collect/adopt/mutate/render/
-        # release/confirm sequence, driven by one native click.
         $png = Join-Path $engineArtifact 'receipt.png'
         $log = Join-Path $engineArtifact 'receipt.log'
         & $exe --url $fixture --engine $engine --size 640x400 --artifact $png --actions 'click:160,74' --expect-heading $completion --timeout-ms $ReceiptTimeoutMs 2>&1 | Tee-Object -FilePath $log
         $exitCode = $LASTEXITCODE
         $output = Get-Content $log -Raw
         if ($exitCode -ne 0) {
-            # A per-engine refusal is a legitimate, recorded outcome for that
-            # engine rather than a harness bug. It still fails the receipt for
-            # that engine; it is not papered over.
             "exit $exitCode" | Set-Content (Join-Path $engineArtifact 'receipt.refused')
             Write-Warning "Ortet $engine G5 sequence did not complete; see $log and $(Join-Path $engineArtifact 'receipt.refused')."
             $anyRefused = $true
@@ -156,11 +134,6 @@ try {
         (Get-FileHash -Algorithm SHA256 $png).Hash.ToLowerInvariant() + '  receipt.png' | Set-Content (Join-Path $engineArtifact 'receipt.sha256')
         Assert-CompletionPixels -Png $png -ExpectedColor '#2f6b3c' -RecordPath (Join-Path $engineArtifact 'receipt-pixels.json')
 
-        # Confirm collected: the production `Runtime::collect_garbage`
-        # accounting (the same mechanism the S1/S2/S5 arena receipts already
-        # treat as authoritative) must show the released subtree actually
-        # reaped, not merely detached. `victim` and `victim-child` are the
-        # floor; text nodes usually bring the true count higher.
         $stats = [regex]::Match($output, 'ortet: receipt collection unpinned=(?<unpinned>\d+) collected=(?<collected>\d+)')
         if (-not $stats.Success) { throw "Ortet $engine G5 receipt did not report collection stats." }
         $unpinned = [int]$stats.Groups['unpinned'].Value
@@ -171,8 +144,6 @@ try {
             throw "Ortet $engine G5 receipt did not confirm collection: unpinned=$unpinned collected=$collected (expected >= 2 each)."
         }
 
-        # Deliberate failing control: an unmet completion condition under a
-        # short deadline must fail the run rather than silently succeed.
         $failArtifact = Join-Path $engineArtifact 'timeout'
         New-Item -ItemType Directory -Path $failArtifact -Force | Out-Null
         $failLog = Join-Path $failArtifact 'receipt.log'
@@ -183,8 +154,6 @@ try {
         if ($failOutput -notmatch [regex]::Escape("was absent before the ${FailureTimeoutMs}ms deadline")) {
             throw "Ortet $engine G5 failure control did not report its bounded deadline."
         }
-        # The deliberate control's expected nonzero $LASTEXITCODE must not
-        # leak out as this script's own exit code once it has been checked.
         $global:LASTEXITCODE = 0
     }
     if ($anyRefused) { throw 'At least one engine did not complete the G5 sequence; see its receipt.refused.' }

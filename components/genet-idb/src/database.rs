@@ -1,23 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! One database over one backend, and the transactions that read and write
-//! it.
-//!
-//! Keyspace (every number big-endian):
-//!
-//! | key | value |
-//! |---|---|
-//! | `0x01` | the schema, a version byte and postcard |
-//! | `0x02 ‖ store id ‖ key` | the record's value ([`CloneRecord::to_bytes`]) |
-//! | `0x03 ‖ index id ‖ index key ‖ primary key` | empty |
-//! | `0x04 ‖ store id` | the key generator's current number, `u64` |
-//!
-//! Key generators sit outside the schema record so that two readwrite
-//! transactions on different stores never write the same key; only an
-//! upgrade transaction writes the schema, and it runs alone.
-
 use std::ops::Bound;
 
 use crate::backend::{Backend, Direction, Overlay};
@@ -32,7 +12,6 @@ pub(crate) const RECORD: u8 = 0x02;
 pub(crate) const INDEX: u8 = 0x03;
 pub(crate) const GENERATOR: u8 = 0x04;
 
-/// The prefix of a store's records or an index's entries.
 pub(crate) fn prefix(space: u8, id: u64) -> Vec<u8> {
     let mut out = Vec::with_capacity(9);
     out.push(space);
@@ -57,10 +36,8 @@ pub enum Mode {
 
 pub struct Transaction {
     pub mode: Mode,
-    /// Stores in scope; an upgrade transaction's scope is every store.
     pub scope: Vec<StoreId>,
     pub(crate) overlay: Overlay,
-    /// An upgrade transaction's working schema. Others read the database's.
     pub(crate) schema: Option<Schema>,
 }
 
@@ -71,12 +48,6 @@ pub struct Database {
 }
 
 impl Database {
-    /// Open a database over its backend, reading the stored schema (version 0
-    /// when the backend is empty).
-    ///
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn open(name: Vec<u16>, backend: Box<dyn Backend>) -> Result<Database, Error> {
         let schema = match backend.get(&[META])? {
             None => Schema::default(),
@@ -116,8 +87,6 @@ impl Database {
         }
     }
 
-    /// An upgrade transaction to `version`. Its schema changes stay in the
-    /// transaction until commit.
     pub fn begin_upgrade(&self, version: u64) -> Transaction {
         let mut schema = self.schema.clone();
         schema.version = version;
@@ -129,11 +98,6 @@ impl Database {
         }
     }
 
-    /// Commit atomically: the overlay, and an upgrade's schema with it.
-    ///
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn commit(&mut self, mut txn: Transaction) -> Result<(), Error> {
         if let Some(schema) = &txn.schema {
             let mut bytes = vec![SCHEMA_VERSION];
@@ -147,12 +111,10 @@ impl Database {
         Ok(())
     }
 
-    /// The schema as `txn` sees it.
     pub fn schema_for<'a>(&'a self, txn: &'a Transaction) -> &'a Schema {
         txn.schema.as_ref().unwrap_or(&self.schema)
     }
 
-    /// Delete every key with this prefix, through the overlay.
     pub(crate) fn delete_prefix(&self, txn: &mut Transaction, prefix: &[u8]) -> Result<(), Error> {
         let end = crate::range::successor(prefix);
         let mut low = Bound::Included(prefix.to_vec());
@@ -170,15 +132,10 @@ impl Database {
         }
     }
 
-    // ---- schema changes, upgrade transactions only ----
-
     fn upgrade_schema<'a>(&self, txn: &'a mut Transaction) -> Result<&'a mut Schema, Error> {
         txn.schema.as_mut().ok_or(Error::InvalidState)
     }
 
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn create_store(
         &self,
         txn: &mut Transaction,
@@ -193,9 +150,6 @@ impl Database {
         Ok(id)
     }
 
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn delete_store(&self, txn: &mut Transaction, store: StoreId) -> Result<(), Error> {
         let indexes: Vec<IndexId> = self
             .upgrade_schema(txn)?
@@ -212,9 +166,6 @@ impl Database {
         Ok(())
     }
 
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn rename_store(
         &self,
         txn: &mut Transaction,
@@ -224,12 +175,6 @@ impl Database {
         self.upgrade_schema(txn)?.rename_store(store, name)
     }
 
-    /// Create an index and fill it from the store's records. A unique index
-    /// over duplicate keys reports `Constraint`, which aborts the upgrade.
-    ///
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn create_index(
         &self,
         txn: &mut Transaction,
@@ -245,13 +190,6 @@ impl Database {
         Ok(id)
     }
 
-    /// Fill a new index from its store. Separate from [`create_index`] so the
-    /// binding can throw the synchronous errors now and report a constraint
-    /// failure later, as the spec orders them.
-    ///
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn populate_index(&self, txn: &mut Transaction, index: IndexId) -> Result<(), Error> {
         let meta = self.schema_for(txn).index(index)?.clone();
         let records = prefix(RECORD, meta.store);
@@ -276,17 +214,11 @@ impl Database {
         }
     }
 
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn delete_index(&self, txn: &mut Transaction, index: IndexId) -> Result<(), Error> {
         self.upgrade_schema(txn)?.delete_index(index)?;
         self.delete_prefix(txn, &prefix(INDEX, index))
     }
 
-    /// # Errors
-    ///
-    /// The [`Error`] the binding raises as a DOMException.
     pub fn rename_index(
         &self,
         txn: &mut Transaction,

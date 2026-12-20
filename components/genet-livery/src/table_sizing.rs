@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Livery's non-live lowering into Buckram's table inline-sizing contracts.
-//!
-//! Keeping the lowering separate makes its CSS inputs reviewable and proves
-//! that Buckram receives logical edges and box identity rather than backend
-//! layout state.
-
 use buckram::{
     AffineLengthPercentage, CellBlockOffsets, CellInlineOffsets, CollapsedBorderMetricError,
     CollapsedBorderMetrics, FlowAxes, InlineSizeConstraint, PhysicalSide, ResolvedTableBorderGrid,
@@ -30,10 +18,6 @@ use livery::{
 
 use crate::{box_tree::GeneratedBoxTree, layout::border_width_px, style::StylePlane};
 
-/// Lower a computed cell style into logical table sizing data. The caller must
-/// supply the already-computed local and root font sizes. A percentage padding
-/// or a non-affine size remains explicit until the sizing algorithm knows its
-/// basis.
 pub(crate) fn table_cell_inline_style(
     computed: &ComputedValues,
     axes: FlowAxes,
@@ -63,17 +47,12 @@ pub(crate) fn table_cell_inline_style(
     })
 }
 
-/// The retained B1 winner grid together with B2's metric projection. Neither
-/// is sizing or paint input yet: K4g4 consumes metrics and K4g5 owns geometry.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CollapsedTableBorders {
     pub winners: ResolvedTableBorderGrid<ComputedColor>,
     pub metrics: CollapsedBorderMetrics,
 }
 
-/// Lower the table box's own collapsed-model inline geometry. Its padding is
-/// still authored by the table, while K4g3's outer winners replace its
-/// declared borders and `border-spacing` entirely.
 pub(crate) fn collapsed_table_inline_metrics(
     computed: &ComputedValues,
     axes: FlowAxes,
@@ -97,8 +76,6 @@ pub(crate) fn collapsed_table_inline_metrics(
     })
 }
 
-/// Replace a cell's declared inline borders with the B2 winners that meet its
-/// four grid sides. Padding and CSS size constraints remain authored values.
 pub(crate) fn collapsed_cell_inline_style(
     computed: &ComputedValues,
     axes: FlowAxes,
@@ -119,7 +96,6 @@ pub(crate) fn collapsed_cell_inline_style(
     Ok(style)
 }
 
-/// The block-axis counterpart of [`collapsed_cell_inline_style`].
 pub(crate) fn collapsed_cell_block_style(
     computed: &ComputedValues,
     axes: FlowAxes,
@@ -140,9 +116,6 @@ pub(crate) fn collapsed_cell_block_style(
     Ok(style)
 }
 
-/// Lower every physical computed border side into the table's logical axes,
-/// collect K4g1's candidates, resolve K4g2's winners, then project K4g3's
-/// metric seam.
 pub(crate) fn collapsed_table_borders<Id>(
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
@@ -255,8 +228,6 @@ where
     Ok(CollapsedTableBorders { winners, metrics })
 }
 
-/// A lowering failure remains distinct from the normal K4g sizing deferral.
-/// B2 retains the metric model while K4g4 remains its first sizing consumer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CollapsedBorderLoweringError {
     Candidates(TableBorderError),
@@ -344,10 +315,6 @@ fn table_border_style(style: BorderStyle) -> TableBorderStyle {
     }
 }
 
-/// CSS2's positional tie is defined in table-flow coordinates, not raw
-/// physical left and top. Writing mode maps physical sides above; this key
-/// then compares logical block-start first and reverses logical inline order
-/// for RTL tables.
 fn table_border_order_key(
     grid: &TableGrid,
     axes: FlowAxes,
@@ -397,16 +364,6 @@ fn table_border_order_for_position(
     TableBorderOrderKey(u32::try_from(order).unwrap_or(u32::MAX))
 }
 
-/// Lower a computed cell style into Buckram's block-axis contract.
-///
-/// Buckram's block-axis offsets are plain lengths, so a percentage padding has
-/// to resolve here or not at all. A table cell's containing block for that
-/// percentage is the table box, whose content width Livery cannot name from
-/// K4c's result alone: the undistributable remainder folds the table's own
-/// padding and border together with separated spacing. So a percentage defers
-/// under the same named gap the inline axis uses, and the ledger counts it.
-/// Picking one of the two plausible bases here would be exactly the invented
-/// geometry this boundary exists to prevent.
 pub(crate) fn table_cell_block_style(
     computed: &ComputedValues,
     axes: FlowAxes,
@@ -438,25 +395,17 @@ pub(crate) fn table_cell_block_style(
             BoxSizing::ContentBox => TableBoxSizing::ContentBox,
             BoxSizing::BorderBox => TableBoxSizing::BorderBox,
         },
-        // Filled in by the caller, which can see the cell's descendants.
         percentage_dependent_contents: false,
     })
 }
 
-/// Lower a computed block-axis size into Buckram's constraint. A percentage
-/// travels unresolved: only the table's own specified block size is a valid
-/// basis for it, and K4d4 owns that decision.
 pub(crate) fn block_size_constraint(
     value: Size,
     font_size: f32,
     root_font_size: f32,
 ) -> TableBlockConstraint {
     match value {
-        // `none` is `max-height`'s initial value and is not a constraint.
         Size::Auto | Size::None => TableBlockConstraint::Auto,
-        // No intrinsic keyword gives a table row or cell a definite block
-        // size, and CSS 2.1 defines no behavior for them here. Treating one
-        // as automatic would silently drop an author's declaration.
         Size::MinContent | Size::MaxContent | Size::FitContent(_) => {
             TableBlockConstraint::Unreduced
         },
@@ -465,8 +414,6 @@ pub(crate) fn block_size_constraint(
     }
 }
 
-/// One padding edge as a plain length. A percentage has no basis Livery can
-/// name, so it defers rather than sampling at zero.
 fn absolute_padding(
     computed: &ComputedValues,
     side: PhysicalSide,
@@ -489,12 +436,6 @@ fn absolute_padding(
         })
 }
 
-/// Lower `vertical-align` to a table cell's block-axis alignment.
-///
-/// CSS 2.1 section 17.5.3 gives table cells only `baseline`, `top`,
-/// `middle`, and `bottom`. The remaining values do not apply to a table cell
-/// and behave as `baseline`, so they collapse here rather than reaching
-/// Buckram as distinctions the table algorithm would have to ignore.
 pub(crate) fn table_cell_alignment(computed: &ComputedValues) -> TableCellAlignment {
     match computed.vertical_align {
         VerticalAlign::Top => TableCellAlignment::Top,
@@ -510,9 +451,6 @@ pub(crate) fn table_cell_alignment(computed: &ComputedValues) -> TableCellAlignm
     }
 }
 
-/// Lower the width, min-width, max-width, and box-sizing values shared by a
-/// table grid and a cell. A table adapter will consume the same contract in
-/// K4c5, without moving this CSS interpretation into Buckram.
 pub(crate) fn table_inline_constraints(
     computed: &ComputedValues,
     font_size: f32,
@@ -529,10 +467,6 @@ pub(crate) fn table_inline_constraints(
     }
 }
 
-/// Lower explicit K4b column and column-group boxes in their normalized table
-/// order. Implicit columns deliberately retain automatic constraints. This is
-/// a non-live adapter seam for K4c2: neither DOM traversal nor backend grid
-/// tracks can influence the Buckram fixed-sizing input.
 pub(crate) fn fixed_table_track_inputs(
     grid: &TableGrid,
     mut constraints_for: impl FnMut(buckram::BoxId) -> TableInlineConstraints,
@@ -556,9 +490,6 @@ pub(crate) fn fixed_table_track_inputs(
     (columns, column_groups)
 }
 
-/// Lower explicit K4b column and column-group boxes for K4c3's automatic
-/// measures. This is a model-only seam: intrinsic aggregation remains in
-/// Buckram, and no backend layout state enters the result.
 pub(crate) fn automatic_table_track_inputs(
     grid: &TableGrid,
     mut constraints_for: impl FnMut(buckram::BoxId) -> TableInlineConstraints,
@@ -614,8 +545,6 @@ fn affine_length_percentage(
         ),
         LengthPercentage::Percentage(percentage) => AffineLengthPercentage::new(0.0, percentage),
         LengthPercentage::Calc(calc) => AffineLengthPercentage::new(calc.px, calc.percentage),
-        // Non-linear math remains a first-class unresolved constraint. K4c
-        // must not sample it at zero merely because no table basis exists.
         LengthPercentage::Math(_) => None,
     }
 }
@@ -639,8 +568,6 @@ fn logical_padding(
             property,
         });
     };
-    // The percentage travels to Buckram unresolved. Livery does not own the
-    // containing-block basis and must not invent one here.
     (value.absolute >= 0.0 && value.percentage >= 0.0)
         .then_some(value)
         .ok_or(TableInlineSizingError::InvalidConstraint {
@@ -787,8 +714,6 @@ mod tests {
         };
         let style = table_cell_inline_style(&computed, FlowAxes::HORIZONTAL_LTR, 16.0, 16.0)
             .expect("a padding percentage reaches Buckram unresolved");
-        // Livery does not own the containing-block basis, so it neither
-        // resolves the percentage nor samples it at zero.
         assert!(style.offsets.needs_percentage_basis());
         assert_eq!(style.offsets.padding_start.absolute, 0.0);
         assert_eq!(style.offsets.padding_start.resolve(200.0), Some(20.0));
@@ -845,7 +770,6 @@ mod tests {
         assert!(rtl_second < rtl_first, "RTL reverses only inline position");
     }
 
-    /// K4d5 lowering: only four `vertical-align` values reach a table cell.
     #[test]
     fn vertical_align_collapses_to_the_four_table_cell_behaviors() {
         let mut computed = ComputedValues::default();
@@ -854,7 +778,6 @@ mod tests {
             ("middle", TableCellAlignment::Middle),
             ("bottom", TableCellAlignment::Bottom),
             ("baseline", TableCellAlignment::Baseline),
-            // CSS 2.1 section 17.5.3: these do not apply to a table cell.
             ("sub", TableCellAlignment::Baseline),
             ("super", TableCellAlignment::Baseline),
             ("text-top", TableCellAlignment::Baseline),

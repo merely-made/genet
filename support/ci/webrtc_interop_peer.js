@@ -1,5 +1,3 @@
-// Shared application fixture, executed by real Genet and browser WebRTC APIs.
-// Test state is deliberately bounded and never reports SDP/ICE credentials.
 (function () {
   globalThis.rtcRemoteHostEvidence = function (values, name, address, port) {
     if(typeof name!=='string'||!Number.isInteger(port)||port<1||port>65535)throw Error('invalid remote host evidence target');
@@ -19,15 +17,11 @@
     const changed = (d,before) => before!==null&&credentials(d).every((value,i)=>value!==before[i]);
     const generation = d => d?.sdp.match(/a=ice-ufrag:([^\r\n]+)/)?.[1];
     const fail = (operation, e) => {
-      // Whitelisted diagnostic words identify protocol failures without copying
-      // browser SDP diagnostics or generated ICE credentials into receipts.
       const words=String(e?.message||'').match(/\b(?:DTLS|SSL|role|setup|fingerprint|m-line|mid|media|ICE|ufrag|password|application|active|passive)\b/ig)||[];
       errors.push(operation + ':' + (e?.name || 'Error') + ':' + [...new Set(words)].join(','));
     };
     function candidate(c) {
       pc.addIceCandidate(c).catch(e => {
-        // mDNS resolution is a named open gate. Keep this refusal visible;
-        // connectivity must independently succeed using an observed IP pair.
         if (c && /\s[^ ]+\.local\s/.test(c.candidate)) refused.push('mdns:' + e.name);
         else fail('candidate', e);
       });

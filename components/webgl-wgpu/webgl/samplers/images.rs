@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::webgl::texture_images::ImageAddress;
 
@@ -12,8 +9,6 @@ impl WebGlContext {
         sampler: SamplerType,
         sampling: TextureSampling,
     ) -> Result<(Option<allocation::View>, bool), WebGlError> {
-        // Mutable textures need not define level zero. Resolve the effective
-        // base before deciding format compatibility, filtering or completeness.
         let image = self
             .textures
             .get(&id)
@@ -50,9 +45,6 @@ impl WebGlContext {
     ) -> Result<Option<allocation::View>, WebGlError> {
         let dimension = view_dimension(sampler);
         let only_base = sampler.class == SamplerClass::Float && !sampling.uses_mipmaps();
-        // Immutable storage and compressed chains assembled at upload
-        // already have a native view spanning their levels. The typed cube
-        // entry point also stores all six faces together.
         if let Some(image) = self.textures.get(&id).filter(|image| {
             image.immutable_levels != 0
                 || image.row.storage.block_dimensions() != (1, 1)
@@ -64,9 +56,6 @@ impl WebGlContext {
             let last = gpu.texture.mip_level_count() - 1;
             let base = sampling.base_level.min(last);
             if image.immutable_levels == 0 {
-                // The preassembled mutable texture ends at the first gap.
-                // Unlike immutable storage, its allocation cannot clamp away
-                // a missing tail that the minification filter requires.
                 let largest = image.size.0.max(image.size.1);
                 if sampling.base_level > last
                     || sampling.max_level < base
@@ -123,8 +112,6 @@ impl WebGlContext {
                 if level == base || mipmaps_required {
                     return Ok(None);
                 }
-                // The non-mipmap filter only needs the base image. Keep
-                // the contiguous levels that can still serve texelFetch.
                 break;
             };
             levels.push(images);
@@ -136,7 +123,6 @@ impl WebGlContext {
             return Ok(Some(gpu.texture.retain(gpu.view.clone())));
         }
 
-        // Validate completeness and feedback above even on hits.
         self.sampling_views.resolve(
             id,
             (dimension, base, base + levels.len() as u32 - 1, false),
@@ -188,9 +174,6 @@ impl WebGlContext {
         )
     }
 
-    // GLES 3.0 section 4.4.4.1: an immutable attachment only needs a defined
-    // image. A non-base mutable attachment needs the entire mip chain,
-    // regardless of the minification filter selected for sampling.
     pub(in crate::webgl) fn attachment_mip_complete(
         &self,
         id: WebGlTextureId,
@@ -210,8 +193,6 @@ impl WebGlContext {
             return false;
         }
         if self.profile == Profile::WebGl1 {
-            // OES_fbo_render_mipmap lifts the level restriction. WebGL 1
-            // still requires the cube to have all six matching base faces.
             return kind != TextureKind::TextureCube
                 || self
                     .textures

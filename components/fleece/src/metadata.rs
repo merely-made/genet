@@ -1,15 +1,9 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use layout_dom_api::LayoutDom;
 
 use crate::{attr, local_name};
 
 const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
 
-/// One grouped Open Graph root property and the structured properties that
-/// immediately follow it in the observed DOM order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenGraphGroup {
     pub property: String,
@@ -17,26 +11,18 @@ pub struct OpenGraphGroup {
     pub structured: Vec<(String, String)>,
 }
 
-/// A DOM `<link>` observed by Fleece. Values remain raw and unresolved;
-/// HTTP `Link` headers are outside this extraction contract.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentLink {
-    /// HTML-space-tokenized relations. Registered names are ASCII-folded;
-    /// extension relation IRIs retain their identity.
     pub rel: Vec<String>,
     pub href: Option<String>,
     pub type_: Option<String>,
     pub hreflang: Option<String>,
     pub title: Option<String>,
     pub media: Option<String>,
-    /// Other observable attributes in DOM attribute order.
     pub other: Vec<(String, String)>,
 }
 
 impl DocumentLink {
-    /// Compare a relation token without changing the spelling retained in
-    /// [`Self::rel`]. Registered names and extension relation IRIs are both
-    /// compared ASCII-case-insensitively.
     pub fn has_relation(&self, relation: &str) -> bool {
         self.rel
             .iter()
@@ -44,21 +30,15 @@ impl DocumentLink {
     }
 }
 
-/// The document's self-description. Fleece observes DOM metadata only and
-/// resolves no URLs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Metadata {
     pub description: Option<String>,
-    /// First qualifying DOM link's raw canonical href.
     pub canonical: Option<String>,
-    /// Ordered raw Open Graph pairs with `og:` stripped.
     pub open_graph: Vec<(String, String)>,
     pub open_graph_groups: Vec<OpenGraphGroup>,
-    /// HTML `<link>` elements in document order. HTTP `Link` headers are absent.
     pub links: Vec<DocumentLink>,
 }
 
-/// Extract page metadata, Open Graph pairs/groups, and HTML DOM links.
 pub fn extract_metadata<D: LayoutDom>(dom: &D) -> Metadata {
     let mut md = Metadata::default();
     walk_metadata(dom, dom.document(), &mut md);
@@ -120,8 +100,6 @@ fn document_link<D: LayoutDom>(dom: &D, id: D::NodeId) -> DocumentLink {
     }
 }
 
-/// HTML space-separated tokens use exactly U+0009, U+000A, U+000C, U+000D,
-/// and U+0020, rather than every Unicode whitespace character.
 fn html_space_tokens(value: &str) -> impl Iterator<Item = &str> {
     value
         .split(|character| {
@@ -150,8 +128,6 @@ fn group_open_graph(pairs: &[(String, String)]) -> Vec<OpenGraphGroup> {
                     group.structured.push((suffix.to_owned(), value.clone()));
                 }
             }
-            // Keep malformed/orphan structured properties in raw evidence,
-            // without fabricating a grouped root for them.
             continue;
         }
         groups.push(OpenGraphGroup {

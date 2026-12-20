@@ -1,15 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::ops::Range;
 
 pub use source_splice::{Patch, PatchError, Source, SourceFileKey, SourceRevision, Splice};
 
-/// The host offers source custody when it opens the document. The exact
-/// file bytes are `SessionSpawnRequest::body_bytes` (or the UTF-8 body).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SourceDocumentRevision {
     pub file: SourceFileKey,
@@ -17,8 +9,6 @@ pub struct SourceDocumentRevision {
 }
 
 impl crate::SessionSpawnRequest {
-    /// Carry the exact fetched bytes beside the decoded body. Call after
-    /// `with_body`, which clears them so the two views stay coherent.
     pub fn with_body_bytes(mut self, bytes: Vec<u8>) -> Self {
         self.body_bytes = Some(bytes);
         self
@@ -29,7 +19,6 @@ impl crate::SessionSpawnRequest {
         self
     }
 
-    /// The exact bytes when carried, else the UTF-8 bytes of `body`, else none.
     pub fn body_bytes(&self) -> Option<&[u8]> {
         self.body_bytes
             .as_deref()
@@ -41,13 +30,9 @@ impl crate::SessionSpawnRequest {
 pub struct MountedSourceRevision {
     pub mount: u64,
     pub source: SourceDocumentRevision,
-    /// A mount-local lease. Revisiting an older owner revision (for example
-    /// undo) does not make an earlier edit's lease current again.
     pub sequence: u64,
 }
 
-/// Identity transported by the source owner, from the full opening-tag
-/// extent in base coordinates to the same occurrence in candidate bytes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CarriedSourcePiece {
     pub base: Range<usize>,
@@ -127,8 +112,6 @@ pub struct SourceTextPosition {
     pub editable: bool,
 }
 
-/// Restricted access to move a live region out of a source-owned ancestor
-/// immediately before removal. Both handles must belong to this mount.
 pub trait SourceRemoval {
     fn park(&mut self, region: u64, destination: u64) -> bool;
 }

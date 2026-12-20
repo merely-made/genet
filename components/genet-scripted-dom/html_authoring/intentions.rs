@@ -1,17 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use source_splice::{Patch, Source, Splice};
 
 use super::{HtmlElementOrigin, HtmlElementSource, MappedHtmlDocument};
 
 impl HtmlElementSource {
-    /// A formal source edit pins the implied element in the owner file. A
-    /// normal attribute editor must still refuse the implied element until
-    /// this patch is reparsed and the proposed operation is confirmed.
     pub fn write_tag(
         &self,
         base: Source<'_>,
@@ -33,8 +24,6 @@ impl HtmlElementSource {
         })
     }
 
-    /// An omitted end tag needs an explicit boundary before new bytes can
-    /// be placed beside the element rather than parsed inside it.
     pub fn insert_after(
         &self,
         base: Source<'_>,

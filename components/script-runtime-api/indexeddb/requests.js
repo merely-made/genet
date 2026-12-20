@@ -1,7 +1,3 @@
-// IndexedDB plumbing shared by the interfaces: the service wire, the task
-// queue, event construction and firing, event handler attributes, and
-// IDBRequest / IDBOpenDBRequest / IDBVersionChangeEvent
-// (https://w3c.github.io/IndexedDB/#request-api).
 (function() {
   'use strict';
   var idb = globalThis.__idbPrivate;
@@ -23,10 +19,6 @@
   var eventTask = globalThis.__agentTimers.eventTask;
   var SymbolToStringTag = typeof Symbol === 'function' ? Symbol.toStringTag : undefined;
 
-  // ---- the wire ----
-  // A command is an object; the reply is {ok} or {err, msg}, plus `ev`: the
-  // service's events for this global. `sendRaw` leaves the events to the
-  // caller, who must register what they refer to first.
   function sendRaw(command) {
     return jsonParse(nativeCall(jsonStringify(command)));
   }
@@ -34,8 +26,6 @@
     var list = reply.ev;
     for (var i = 0; i < list.length; i++) idb.onServiceEvent(list[i]);
   }
-  // A task for events another agent's command left here (the runtime calls
-  // it when the service says they wait).
   globalThis.__idbPoll = function() { events(sendRaw({ op: 'poll' })); };
   function failure(reply) {
     return dom(reply.err, reply.err === 'UnknownError' ? reply.msg : reply.err);
@@ -47,7 +37,6 @@
     return reply.ok;
   }
 
-  // Steps for the end of the current task's microtask checkpoint.
   idb.checkpointSteps = [];
   idb.markCheckpoint = function() { nativeCall(''); };
   idb.atCheckpoint = function(step) {
@@ -55,10 +44,8 @@
     idb.markCheckpoint();
   };
 
-  // Each IndexedDB task runs alone, with a microtask checkpoint after it.
   function queueTask(steps) { hostTask(steps); }
 
-  // ---- interfaces ----
   function defineInterface(name, ctor, parent) {
     var proto = ctor.prototype = create(parent ? parent.prototype : targetProto);
     if (parent) setPrototypeOf(ctor, parent);
@@ -78,9 +65,6 @@
     };
   }
 
-  // ---- event handler attributes ----
-  // The forwarding listener is added at the first assignment, so its place in
-  // the listener list stays put when the handler changes.
   var handlerMaps = new WeakMapCtor();
   function handlerAttribute(proto, type, brand) {
     var get = function() {
@@ -106,7 +90,6 @@
     defineProperty(proto, 'on' + type, { get: get, set: set, enumerable: true, configurable: true });
   }
 
-  // ---- events ----
   function makeEvent(type, bubbles, cancelable, proto) {
     var event = create(null);
     call(NativeEvent, event, type, { bubbles: bubbles, cancelable: cancelable });
@@ -115,12 +98,7 @@
     defineProperty(event, '__listenerThrew', { value: false, writable: true, configurable: true });
     return event;
   }
-  // Dispatch to `target` with `parents` on the path. Reports whether a
-  // listener threw and whether the event was canceled.
   function fire(target, event, parents) {
-    // IDB delivery is a host event, even though its queue shares the timer
-    // driver. Let the dispatch walk checkpoint after each outer listener.
-    // A listener's own dispatchEvent still runs on that listener's stack.
     var notCanceled = eventTask(function() {
       return dispatch(target, undefined, event, '', false, parents || []);
     });
@@ -129,7 +107,6 @@
 
   var versionData = new WeakMapCtor();
   var versionState = brandCheck(versionData, 'IDBVersionChangeEvent');
-  // [EnforceRange]-free unsigned long long, as the dictionary converts it.
   function toUnsignedLongLong(value) {
     var n = +value;
     if (n !== n || n === Infinity || n === -Infinity) return 0;
@@ -170,7 +147,6 @@
     return event;
   }
 
-  // ---- IDBRequest / IDBOpenDBRequest ----
   var requests = new WeakMapCtor();
   var requestState = brandCheck(requests, 'IDBRequest');
   function IDBRequest() { illegal(); }
@@ -211,7 +187,6 @@
   }
   function stateOf(request) { return call(weakGet, requests, request); }
 
-  // [EnforceRange] unsigned long / unsigned long long.
   function enforceRange(value, max, what) {
     var n = +value;
     if (n !== n || n === Infinity || n === -Infinity) throw new NativeTypeError(what + ' is not a finite number.');

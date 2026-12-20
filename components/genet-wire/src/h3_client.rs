@@ -1,32 +1,14 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! HTTP/3 transport over QUIC (quinn + h3).
-//!
-//! A *separate* transport from the hyper h1/h2 client: it establishes a QUIC
-//! connection, drives the h3 connection concurrently with the request, and
-//! collects the response. Native-only (UDP sockets) — the module is excluded from
-//! wasm builds.
-//!
-//! The default HTTP engine attempts this lane only when the host sets its
-//! `prefer_h3` hint. Alt-Svc discovery remains with the caller.
-
 use bytes::{Buf, Bytes, BytesMut};
 use std::net::ToSocketAddrs;
 use std::sync::Arc;
 use url::Url;
 
-/// An HTTP/3 response: status, headers, and the fully-collected body.
 pub struct H3Response {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Bytes,
 }
 
-/// Perform an HTTP/3 request over QUIC. `client_config` carries the QUIC/TLS
-/// config (ALPN `h3`, trust roots). Returns `None` on any transport or protocol
-/// failure — the caller treats that as "fall back to h1/h2" (4b).
 pub async fn fetch_h3(
     client_config: quinn::ClientConfig,
     url: &Url,
@@ -89,16 +71,12 @@ pub async fn fetch_h3(
         })
     };
 
-    // The connection driver must be polled for the request to make progress; run
-    // both and take whichever finishes — a request result, or a driver close
-    // (connection died first → treated as a network failure).
     tokio::select! {
         result = request => result,
         _ = std::future::poll_fn(|cx| driver.poll_close(cx)) => None,
     }
 }
 
-/// Production QUIC client config: webpki trust roots + ALPN `h3`.
 fn webpki_quic_config() -> Option<quinn::ClientConfig> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut roots = rustls::RootCertStore::empty();
@@ -112,7 +90,6 @@ fn webpki_quic_config() -> Option<quinn::ClientConfig> {
     )))
 }
 
-/// [`fetch_h3`] using the production (webpki) QUIC config.
 pub(crate) async fn fetch_h3_default(
     url: &Url,
     method: http::Method,
@@ -133,7 +110,6 @@ mod tests {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
 
-    /// Test-only: accept any server certificate.
     #[derive(Debug)]
     struct NoVerify;
 
@@ -180,8 +156,6 @@ mod tests {
         quinn::ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls).unwrap()))
     }
 
-    /// Start an in-process h3 server (127.0.0.1, ephemeral port) that answers every
-    /// request with `200` + `body`. Returns the bound port.
     async fn start_server(body: &'static [u8]) -> u16 {
         let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string()]).unwrap();
         let cert_der = CertificateDer::from(cert.cert.der().to_vec());
@@ -211,8 +185,6 @@ mod tests {
                     let Ok((_req, mut stream)) = resolver.resolve_request().await else {
                         break;
                     };
-                    // Drain any request body; echo it back when present, else the
-                    // fixed `body`. This lets a POST test verify the h3 body lane.
                     let mut req_body = BytesMut::new();
                     while let Ok(Some(mut chunk)) = stream.recv_data().await {
                         req_body.extend_from_slice(&chunk.copy_to_bytes(chunk.remaining()));

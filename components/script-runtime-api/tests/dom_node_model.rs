@@ -1,12 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The DOM node model lane: `DocumentFragment` insertion, `CDATASection` and
-//! real `DocumentType` nodes, the `ParentNode` / `ChildNode` mixins,
-//! `normalize`, `outerHTML`, namespaced attributes as `Attr` nodes, and
-//! `DOMParser` / `XMLSerializer`. Engine-generic bodies instantiated per backend.
-
 use genet_static_dom::StaticDocument;
 use script_engine_api::ScriptEngine;
 use script_runtime_api::Runtime;
@@ -15,8 +6,6 @@ fn console<E: ScriptEngine>(source: &str) -> Vec<String> {
     run::<E>(source, false)
 }
 
-/// `pump` runs the microtask checkpoint, which is where observer records are
-/// delivered.
 fn run<E: ScriptEngine>(source: &str, pump: bool) -> Vec<String> {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.load_dom(&StaticDocument::parse(
@@ -30,9 +19,6 @@ fn run<E: ScriptEngine>(source: &str, pump: bool) -> Vec<String> {
     out
 }
 
-/// Inserting a fragment moves its children (the DOM's insertion steps), for
-/// `appendChild`, `insertBefore` and `replaceChild` alike, and leaves the
-/// fragment empty.
 fn fragment_insertion_works<E: ScriptEngine>() {
     assert_eq!(
         console::<E>(
@@ -59,8 +45,6 @@ fn fragment_insertion_works<E: ScriptEngine>() {
     );
 }
 
-/// A fragment insertion is one `childList` record on the fragment (all children
-/// removed) and one on the parent (all children added) — the spec's shape.
 fn fragment_insertion_records_two_groups_works<E: ScriptEngine>() {
     assert_eq!(
         run::<E>(
@@ -84,8 +68,6 @@ fn fragment_insertion_records_two_groups_works<E: ScriptEngine>() {
     );
 }
 
-/// `document.doctype` names a real `DocumentType`, `createDocumentType` mints
-/// one, and `createCDATASection` is XML-only.
 fn doctype_and_cdata_works<E: ScriptEngine>() {
     assert_eq!(
         console::<E>(
@@ -111,8 +93,6 @@ fn doctype_and_cdata_works<E: ScriptEngine>() {
     );
 }
 
-/// The `ParentNode` and `ChildNode` mixins, with the spec's node-or-string
-/// conversion.
 fn mixins_work<E: ScriptEngine>() {
     assert_eq!(
         console::<E>(
@@ -142,8 +122,6 @@ fn mixins_work<E: ScriptEngine>() {
     );
 }
 
-/// `normalize` merges contiguous text and drops empty text nodes; `outerHTML`
-/// reads and replaces the element itself.
 fn normalize_and_outer_html_work<E: ScriptEngine>() {
     assert_eq!(
         console::<E>(
@@ -169,8 +147,6 @@ fn normalize_and_outer_html_work<E: ScriptEngine>() {
     );
 }
 
-/// Attributes carry a real namespace and surface as live `Attr` nodes through
-/// `Element.attributes`, `getAttributeNode*` and `setAttributeNode*`.
 fn attributes_are_attr_nodes_works<E: ScriptEngine>() {
     assert_eq!(
         console::<E>(
@@ -350,8 +326,6 @@ fn html_collection_live_keys_and_expandos<E: ScriptEngine>() {
     );
 }
 
-/// Cloning preserves comments, processing instructions and doctypes, and the
-/// static-to-scripted clone carries them into the live document.
 fn clone_preserves_every_kind_works<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.load_dom(&StaticDocument::parse(
@@ -377,8 +351,6 @@ fn clone_preserves_every_kind_works<E: ScriptEngine>() {
     );
 }
 
-/// `DOMParser.parseFromString` builds a fresh document from both parsers, and
-/// `baseURI` is the document URL.
 fn dom_parser_and_base_uri_work<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.load_dom(&StaticDocument::parse("<html><body></body></html>"));
@@ -482,8 +454,6 @@ fn document_content_type_follows_the_document<E: ScriptEngine>() {
     );
 }
 
-/// `compatMode` reads each document's own mode: the parse's for a loaded page
-/// and a `DOMParser` result, no-quirks for a document no parser decided.
 fn compat_mode_follows_the_document_works<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.load_dom(&StaticDocument::parse("<html><body></body></html>"));

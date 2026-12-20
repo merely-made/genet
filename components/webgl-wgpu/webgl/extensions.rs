@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::BTreeSet;
 
 use super::formats::{FloatPrecision, HALF_FLOAT_OES};
@@ -126,9 +123,6 @@ impl Entry {
     }
 }
 
-// The pinned extension pages include promoted WebGL 1 names. A backend
-// feature is only a prerequisite: entries without complete Genet semantics
-// stay in this catalog without becoming capabilities.
 const CATALOG: &[Entry] = &[
     Entry::webgl1_core(ANGLE_INSTANCING, &[("VERTEX_ATTRIB_ARRAY_DIVISOR_ANGLE", 0x88fe)]),
     Entry::webgl1_core(BLEND_MINMAX, &[("MIN_EXT", 0x8007), ("MAX_EXT", 0x8008)]),
@@ -136,7 +130,6 @@ const CATALOG: &[Entry] = &[
     Entry {
         name: FLOAT_COLOR,
         profile: Two,
-        // R/RG/RGBA float attachments are core. The packed target is not.
         requires: Features(F::RG11B10UFLOAT_RENDERABLE),
         semantics: Semantics::Constants(&[]),
     },
@@ -171,7 +164,6 @@ const CATALOG: &[Entry] = &[
         Features(F::TIMESTAMP_QUERY),
     ),
     Entry::both(FLOAT_BLEND, Features(F::FLOAT32_BLENDABLE), &[]),
-    // WGSL fragment depth is native on the same device as WebGL 2 core.
     Entry::webgl1_core(FRAG_DEPTH, &[]),
     Entry::both(
         OFFSET_CLAMP,
@@ -270,7 +262,6 @@ const CATALOG: &[Entry] = &[
         Both,
         Features(F::TEXTURE_COMPRESSION_ETC2),
     ),
-    // In WebGL 2 ETC1 must be withheld when ETC2 is unavailable.
     Entry::missing(
         "WEBGL_compressed_texture_etc1",
         Both,
@@ -289,8 +280,6 @@ const CATALOG: &[Entry] = &[
     Entry {
         name: DEPTH_TEXTURE,
         profile: One,
-        // Ordinary samplers read the current native depth through an R32Float
-        // view, which must support both NEAREST and LINEAR on the live device.
         requires: Features(F::FLOAT32_FILTERABLE),
         semantics: Semantics::DepthTexture,
     },
@@ -333,8 +322,6 @@ const CATALOG: &[Entry] = &[
     Entry::missing("WEBGL_stencil_texturing", Two, Core),
 ];
 
-/// Optional features to request from a host-owned adapter. Enumeration still
-/// checks which features were actually enabled on the resulting device.
 pub fn extension_device_features() -> F {
     CATALOG.iter().fold(F::empty(), |enabled, entry| {
         match (entry.semantics, entry.requires) {
@@ -444,15 +431,11 @@ impl ExtensionState {
 }
 
 impl WebGlContext {
-    /// Supply the flags of the adapter which created this context's device.
-    /// A device-only caller cannot assume optional downlevel capabilities.
     pub fn with_adapter_flags(mut self, flags: wgpu::DownlevelFlags) -> Self {
         self.extensions.downlevel = Some(flags);
         self
     }
 
-    /// The host may opt into reporting its renderer strings. By default these
-    /// identifying strings are not exposed to page content.
     pub fn with_unmasked_renderer(mut self, vendor: String, renderer: String) -> Self {
         self.extensions.unmasked_renderer = Some((vendor, renderer));
         self
@@ -494,8 +477,6 @@ impl WebGlContext {
             return Reply::Null;
         };
         self.extensions.enabled.insert(entry.name);
-        // Enabling an OES texture extension implicitly enables its color
-        // counterpart when supported. Float32 color enables float blending.
         let implied = match entry.name {
             FLOAT_TEXTURE => Some(LEGACY_FLOAT_COLOR),
             HALF_FLOAT_TEXTURE => Some(HALF_COLOR),

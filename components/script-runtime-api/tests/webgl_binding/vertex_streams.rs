@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn vertex_streams<E: ScriptEngine>() {
@@ -90,8 +87,6 @@ fn vertex_streams<E: ScriptEngine>() {
           gl.vertexAttrib1f(15,1);
           gl.drawArrays(gl.TRIANGLES,0,3);
           pixel('fifteen generic values','0,255,0,255');
-          // Two free runs of four and three slots: a greedy assignment
-          // of the mat3 at zero would strand the second mat2.
           let scalars='', terms='0.0';
           for(let i=0;i<9;i++) {
             scalars+='attribute float s'+i+';';
@@ -164,8 +159,6 @@ fn vertex_streams<E: ScriptEngine>() {
             const row=data.slice(i*4,i*4+4);
             check(String(row)===(i<6?'27,34,7,55':'27,34,9,55'),'capture '+i+': '+row);
           }
-          // Feed a GPU-written column back into a packed draw. The CPU
-          // mirror was allocated with zeros and cannot supply this value.
           gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER,0,null);
           gl.bindBuffer(gl.ARRAY_BUFFER,capture);
           gl.vertexAttribPointer(12,2,gl.FLOAT,false,16,0);
@@ -178,7 +171,6 @@ fn vertex_streams<E: ScriptEngine>() {
           gl.getBufferSubData(gl.TRANSFORM_FEEDBACK_BUFFER,0,replay);
           check(String(replay)==='53,66,7,55,53,66,7,55,53,66,7,55','GPU-written column: '+replay);
           pixel('GPU-written column in raster','255,0,0,255');
-          // A short final column must reject before raster or capture.
           array(14,[5,6],2);
           gl.clear(gl.COLOR_BUFFER_BIT);
           gl.drawArrays(gl.TRIANGLES,1,3);

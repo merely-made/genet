@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use std::collections::HashMap;
 
 use rspirv::dr::{Builder, Operand};
@@ -83,8 +79,6 @@ pub(super) fn register(
         let integer = is_integer(ty.class);
         let (dim, arrayed) = match ty.dimension {
             SamplerDimension::D2 => (Dim::Dim2D, 0),
-            // WGSL textureLoad has no cube overload. Use the six original
-            // layers directly, in GL face order, without converting texels.
             SamplerDimension::Cube if integer => (Dim::Dim2D, 1),
             SamplerDimension::Cube => (Dim::DimCube, 0),
             SamplerDimension::D3 => (Dim::Dim3D, 0),
@@ -386,8 +380,6 @@ fn sample_coordinates(
         None
     };
     if array {
-        // ESSL rounds the layer before clamping. Naga's SPIR-V importer
-        // converts the appended layer to i32, so round explicitly first.
         let half = ctx.b.constant_bit32(float, 0.5_f32.to_bits());
         let shifted = ctx
             .b

@@ -1,14 +1,7 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Key ranges over encoded keys. <https://w3c.github.io/IndexedDB/#range-construct>
-
 use std::ops::Bound;
 
 use crate::key::KeyBytes;
 
-/// One end of a range: absent (unbounded), or a key and whether it is open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Edge {
     pub key: KeyBytes,
@@ -21,7 +14,6 @@ pub struct KeyRange {
     pub upper: Option<Edge>,
 }
 
-/// Why a range cannot be built (`DataError` in the binding).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RangeError {
     LowerAboveUpper,
@@ -41,12 +33,6 @@ impl KeyRange {
         }
     }
 
-    /// `IDBKeyRange.bound`'s checks: lower must not exceed upper, and equal
-    /// ends must both be closed.
-    ///
-    /// # Errors
-    ///
-    /// [`RangeError`] for the bounds `IDBKeyRange.bound` rejects.
     pub fn new(lower: Option<Edge>, upper: Option<Edge>) -> Result<Self, RangeError> {
         if let (Some(low), Some(high)) = (&lower, &upper) {
             if low.key > high.key {
@@ -59,7 +45,6 @@ impl KeyRange {
         Ok(Self { lower, upper })
     }
 
-    /// "Key in range".
     pub fn contains(&self, key: &KeyBytes) -> bool {
         let above = match &self.lower {
             None => true,
@@ -74,11 +59,6 @@ impl KeyRange {
         above && below
     }
 
-    /// Byte bounds for an ordered store whose keys are `prefix ‖ key`.
-    ///
-    /// The upper bound of a closed edge must also admit `prefix ‖ key ‖ more`
-    /// for index entries (`index key ‖ primary key`), so it becomes "everything
-    /// that starts with `prefix ‖ key`" via the successor of that byte string.
     pub fn byte_bounds(&self, prefix: &[u8], suffixed: bool) -> (Bound<Vec<u8>>, Bound<Vec<u8>>) {
         let join = |key: &KeyBytes| {
             let mut out = prefix.to_vec();
@@ -106,8 +86,6 @@ impl KeyRange {
     }
 }
 
-/// The least byte string greater than every string that starts with `bytes`,
-/// or `None` if there is none (all `0xFF`).
 pub fn successor(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut out = bytes.to_vec();
     while let Some(last) = out.pop() {

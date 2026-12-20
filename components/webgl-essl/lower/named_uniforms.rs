@@ -1,11 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Decode application-owned std140 values from GPU uniform bytes. A
-//! uniform array of four-word lanes preserves the external layout even
-//! where WGSL's native matrix or array representation differs from std140.
-
 use std::collections::HashMap;
 
 use rspirv::dr::{Builder, Operand};
@@ -173,8 +165,6 @@ fn resolve<'a>(ctx: &Ctx, expr: &'a Expr) -> Result<Option<Access<'a>>, Lowering
                 }
                 layout = element;
             },
-            // A swizzle or matrix column uses the regular typed expression
-            // lowerer, which will load the block value for its base.
             _ => return Ok(None),
         }
     }

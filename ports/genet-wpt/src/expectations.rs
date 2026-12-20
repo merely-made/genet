@@ -1,17 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The expectation ledger: recorded and actual results, their subtest
-//! normalisation, and the compare/check/write cycle that keeps a run
-//! honest against what was previously accepted.
-
 use super::*;
 
-/// The cross-engine pass predicate: a caught run that did not panic or throw,
-/// produced results, and every subtest passed.
 pub(crate) fn outcome_passes(
     result: &Result<harness::HarnessOutcome, Box<dyn std::any::Any + Send>>,
 ) -> bool {
@@ -32,8 +20,6 @@ pub(crate) struct ActualSubtest {
 pub(crate) struct ExpectedSubtest {
     pub(crate) name: String,
     pub(crate) status: String,
-    /// Human policy metadata. Unlike the file-level `reason`, this does not
-    /// mirror a runner outcome; it records why a non-pass remains opted in.
     pub(crate) reason: Option<String>,
 }
 
@@ -53,12 +39,7 @@ pub(crate) struct ActualRecord {
     pub(crate) test: String,
     pub(crate) status: &'static str,
     pub(crate) reason: Option<String>,
-    /// `(passed, total)` subtest counts for a testharness file that produced
-    /// results. `None` for reftests, skips, errors, and no-results files.
     pub(crate) subtests: Option<(usize, usize)>,
-    /// Named testharness results. Kept separately from the count pair so old
-    /// count-only expectation files stay valid while opted-in files can pin the
-    /// exact assertion that moved.
     pub(crate) subtest_results: Option<Vec<ActualSubtest>>,
 }
 
@@ -119,13 +100,7 @@ impl ActualRecord {
 pub(crate) struct ExpectedRecord {
     pub(crate) status: String,
     pub(crate) reason: Option<String>,
-    /// Pinned `(passed, total)` subtest counts. When present, the actual run
-    /// must report exactly these counts, so a regression *inside* a still-
-    /// failing file is caught, not just a status flip. Absent in files written
-    /// before the counts existed, which then pin status only.
     pub(crate) subtests: Option<(usize, usize)>,
-    /// Named expected results. `None` preserves the status/count-only behavior
-    /// of older version-1 JSON files.
     pub(crate) subtest_results: Option<Vec<ExpectedSubtest>>,
 }
 
@@ -431,9 +406,6 @@ pub(crate) fn write_expectations(
 }
 
 pub(crate) struct Expectations {
-    /// The renderer the file was written under. Absent in files written before
-    /// the field existed; those cannot be attributed to a
-    /// renderer by content.
     pub(crate) renderer: Option<String>,
     pub(crate) policy: ExpectationPolicy,
     pub(crate) tests: BTreeMap<String, ExpectedRecord>,
@@ -713,10 +685,6 @@ pub(crate) fn check_expectations(
     Err(msg)
 }
 
-/// Phase 3 / harness-exactness H2b: run each testharness test on **both** engines
-/// (Boa + Nova) and diff. A test that passes on Boa but fails on Nova is a **Nova
-/// JS-engine gap** (Nova's worklist, the fork-improvement signal); a test that
-/// fails on both is a **genet-platform gap** (layout / DOM). Disk mode only.
 pub(crate) fn compare(tests: &[TestCase], args: &Args) {
     crate::worker_helper::announce_if_missing();
     let tests_root = Path::new(&args.tests_root);
@@ -727,7 +695,6 @@ pub(crate) fn compare(tests: &[TestCase], args: &Args) {
             std::process::exit(2);
         },
     };
-    // Boa / Nova can panic on unimplemented paths; swallow the hooks like `testharness`.
     let prev = panic::take_hook();
     panic::set_hook(Box::new(|_| {}));
 

@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use document_session_api::session_engine::{HostMutation, HostMutationOp, HostTarget};
 use netrender::{ColorLoad, SceneOp};
@@ -160,7 +157,6 @@ fn nested_scroll_reuses_one_clipped_fragment_and_refreshes_paint() {
         );
     }
 
-    // An ordinary frame after placement-only input must flush deferred flat paint.
     for lane in [&mut flat, &mut retained] {
         assert!(lane.scroll_at(180.0, 115.0, 0.0, 18.25));
     }
@@ -169,7 +165,6 @@ fn nested_scroll_reuses_one_clipped_fragment_and_refreshes_paint() {
     assert!(fresh_flat.rgba == fallback.rgba);
     assert_eq!(renderer.fragment_lower_count(), Some(2));
 
-    // An extra layer inside the same scrollport must use ordinary painting.
     let add_layer = HostMutation {
         target: HostTarget::Id("nested-row-5".into()),
         op: HostMutationOp::SetAttribute {

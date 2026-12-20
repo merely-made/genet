@@ -1,24 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! HTTP cache (RFC 9111 core).
-//!
-//! The split: [`HttpCache`] is a dumb **storage** seam (`get`/`put` of a
-//! [`StoredResponse`]) so Mere can back durable storage; the RFC 9111 **policy**
-//! (cacheability, freshness, conditional revalidation) lives here in netfetcher
-//! and is driven from `fetch`. `enabled()` lets the default [`NoHttpCache`] tell
-//! `fetch` to skip the work entirely (caching forces body buffering, which is
-//! pointless if the store discards it).
-//!
-//! **Increment-2 scope:** caches `GET` `200` responses with an explicit freshness
-//! signal (`Cache-Control: max-age` / `Expires`); serves fresh hits without a
-//! network round-trip; revalidates stale-or-`no-cache` entries via
-//! `ETag`/`Last-Modified` → `If-None-Match`/`If-Modified-Since` → `304`. Honors
-//! `no-store`. **Deferred:** heuristic freshness, `Vary` (responses carrying it
-//! are conservatively *not* cached), the wider cacheable-status set,
-//! stale-while-revalidate.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
@@ -29,21 +8,15 @@ use url::Url;
 use crate::Response;
 use crate::response::{ResponseBody, ResponseType};
 
-/// A cached response: enough to reconstruct a [`Response`] and to revalidate.
 #[derive(Clone)]
 pub struct StoredResponse {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Bytes,
-    /// When the entry was stored (or last revalidated) — the freshness baseline.
     pub stored_at: SystemTime,
 }
 
-/// Storage seam for the HTTP cache. Policy lives in this module; an implementor
-/// only stores and retrieves by key.
 pub trait HttpCache: Send + Sync {
-    /// Whether caching is active. Default `true`; [`NoHttpCache`] returns `false`
-    /// so `fetch` skips buffering responses purely to discard them.
     fn enabled(&self) -> bool {
         true
     }
@@ -51,7 +24,6 @@ pub trait HttpCache: Send + Sync {
     fn put(&self, key: &str, entry: StoredResponse);
 }
 
-/// The default cache: stores nothing.
 pub struct NoHttpCache;
 
 impl HttpCache for NoHttpCache {
@@ -64,7 +36,6 @@ impl HttpCache for NoHttpCache {
     fn put(&self, _key: &str, _entry: StoredResponse) {}
 }
 
-/// A simple process-local in-memory cache.
 #[derive(Default)]
 pub struct InMemoryHttpCache {
     entries: Mutex<HashMap<String, StoredResponse>>,
@@ -87,31 +58,23 @@ impl HttpCache for InMemoryHttpCache {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Policy (RFC 9111 core) — used by `fetch`, kept here so storage stays dumb.
-// ---------------------------------------------------------------------------
-
 pub(crate) fn cache_key(method: &str, url: &Url) -> String {
     format!("{method} {url}")
 }
 
-/// May this response be *stored*? (Caller already restricts to `GET`.)
 pub(crate) fn is_cacheable(status: u16, headers: &[(String, String)]) -> bool {
     status == 200
         && !cache_control_has(headers, "no-store")
-        // Conservative v1: never cache a varying response (avoids wrong-variant hits).
         && header(headers, "vary").is_none()
 }
 
-/// Is a stored entry usable without revalidation right now?
 pub(crate) fn is_fresh(entry: &StoredResponse, now: SystemTime) -> bool {
     match freshness_lifetime(&entry.headers, entry.stored_at) {
         Some(lifetime) => now.duration_since(entry.stored_at).unwrap_or_default() < lifetime,
-        None => false, // no explicit signal → must revalidate (no heuristic freshness in v1)
+        None => false,
     }
 }
 
-/// `Cache-Control: no-cache` → may be stored, but must revalidate before use.
 pub(crate) fn must_revalidate(entry: &StoredResponse) -> bool {
     cache_control_has(&entry.headers, "no-cache")
 }
@@ -131,8 +94,6 @@ pub(crate) fn conditional_headers(entry: &StoredResponse) -> Vec<(String, String
     out
 }
 
-/// Update a stored entry from a `304` response: overlay its headers and reset the
-/// freshness baseline.
 pub(crate) fn refresh(
     mut entry: StoredResponse,
     new_headers: &[(String, String)],
@@ -153,7 +114,6 @@ pub(crate) fn refresh(
     entry
 }
 
-/// Build a [`Response`] to hand back from a cached entry.
 pub(crate) fn to_response(entry: StoredResponse, url_list: Vec<Url>) -> Response {
     Response {
         status: entry.status,
@@ -168,7 +128,6 @@ fn freshness_lifetime(headers: &[(String, String)], stored_at: SystemTime) -> Op
     if let Some(max_age) = parse_max_age(headers) {
         return Some(Duration::from_secs(max_age));
     }
-    // Expires − Date (fall back to stored_at when there's no Date header).
     let expires = httpdate::parse_http_date(header(headers, "expires")?).ok()?;
     let base = header(headers, "date")
         .and_then(|d| httpdate::parse_http_date(d).ok())

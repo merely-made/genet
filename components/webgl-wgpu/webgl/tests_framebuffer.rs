@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use super::test_support::make_context;
 use super::*;
 use crate::{CANONICAL_TRIANGLE_FRAGMENT_SHADER, CANONICAL_TRIANGLE_VERTEX_SHADER};
@@ -128,14 +124,13 @@ fn framebuffer_rows_follow_gl_without_reversing_the_screen() {
     context.use_program(Some(program));
     context.enable_vertex_attrib_array(0);
     context.vertex_attrib_pointer_f32(0, 2, false, 0, 0);
-    context.dispatch(Command::Enable(0x0b44)); // CULL_FACE, GL CCW front
+    context.dispatch(Command::Enable(0x0b44));
     context.viewport(0, 0, 4, 4);
     context.draw_arrays(PrimitiveMode::Triangles, 0, 6);
     let rendered = [GREEN.repeat(8), BLUE.repeat(8)].concat();
     assert_eq!(gl_rows(&mut context), rendered);
     assert_eq!(physical_rows(&context, texture), rendered);
 
-    // The read binding stays on the FBO while raster commands target the screen.
     context.dispatch(Command::BindFramebuffer {
         target: 0x8ca9,
         framebuffer: ObjectId::NULL,
@@ -174,7 +169,7 @@ fn framebuffer_renders_to_selected_mip_and_slice() {
 
     let mut context = make_context(4, 4);
     context.profile = Profile::WebGl2;
-    let target = 0x806f; // TEXTURE_3D
+    let target = 0x806f;
     let texture = context.create_texture();
     context.dispatch(Command::BindTexture {
         target,
@@ -204,7 +199,7 @@ fn framebuffer_renders_to_selected_mip_and_slice() {
     );
     context.clear(wgpu::Color::BLUE);
     context.scissor(0, 0, 2, 1);
-    context.dispatch(Command::Enable(0x0c11)); // SCISSOR_TEST
+    context.dispatch(Command::Enable(0x0c11));
     context.clear(wgpu::Color::RED);
     let pixels = |context: &mut WebGlContext| {
         let Reply::PixelRows { bytes, .. } = context

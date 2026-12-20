@@ -1,17 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Patching a resolved style plane for one scroll batch: only the elements
-//! the style session restyled, plus those entering and leaving, are resolved
-//! and compared. Every other entry is taken as unchanged, which is sound only
-//! when the restyled set is complete.
-
 use super::*;
 
-/// One element's entries in a plane. Every plane map is keyed by element.
 #[derive(Clone)]
 struct Entry {
     values: ComputedValues,
@@ -25,32 +13,20 @@ struct Entry {
 
 type GeneratedKey<Id> = (Id, buckram::PseudoElement);
 
-/// How a kept element's entries changed.
 enum Change {
     None,
-    /// Only `background-color`, which paint reads from the plane.
     Paint,
-    /// Only the insets of an absolute or fixed element.
     Insets,
 }
 
-/// The resolved entries a batch puts into a plane. Swapping it in leaves the
-/// replaced entries behind in it, so swapping again restores the plane.
 #[derive(Clone)]
 pub(crate) struct StylePatch<Id> {
     entries: Vec<(Id, Option<Entry>)>,
     generated: Vec<(GeneratedKey<Id>, Option<(ComputedValues, String)>)>,
-    /// The sole absolute or fixed element whose insets changed.
     pub(crate) moved: Option<Id>,
 }
 
 impl<Id: Copy + Eq + Hash> StylePlane<Id> {
-    /// Resolve `cascade`'s entries for `restyled`, `entered` and `left` as a
-    /// whole-plane resolve would, and classify them against this resolved
-    /// plane. A kept element may change only `background-color`, or only its
-    /// insets if it is the one absolute or fixed element doing so; anything
-    /// else refuses, as does a container-relative length on a resolved
-    /// element (its value would depend on container layout).
     #[expect(
         clippy::too_many_arguments,
         reason = "both planes, the batch's node sets and the resolve inputs"
@@ -86,10 +62,8 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             match (old, &new) {
                 (None, None) => continue,
                 _ if !kept(id) => {},
-                // A dead descendant of a leaving root.
                 (Some(_), None) if !dom.is_live(*id) => {},
                 (Some(old), Some(new)) => match self.classify(*id, old, new)? {
-                    // Nothing changed: no entry to swap.
                     Change::None => continue,
                     Change::Paint => {},
                     Change::Insets => {
@@ -138,8 +112,6 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         })
     }
 
-    /// Swap `patch`'s entries with this plane's. Swapping the same patch a
-    /// second time puts the plane back as it was.
     pub(crate) fn swap_patch(&mut self, patch: &mut StylePatch<Id>) {
         self.invalidate_used_colors();
         for (id, entry) in &mut patch.entries {
@@ -158,7 +130,6 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         }
     }
 
-    /// What changed for a kept element, or `None` when layout could read it.
     fn classify(&self, id: Id, old: &ComputedValues, new: &Entry) -> Option<Change> {
         if self.custom.get(&id) != new.custom.as_ref()
             || self.inline_diagnostics.get(&id) != new.inline_diagnostics.as_ref()
@@ -186,9 +157,6 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             .then_some(Change::Insets)
     }
 
-    /// This cascade plane's entries for `id`, with `ch`, `cap` and container
-    /// fallback lengths resolved as `resolve_container_relative_styles_with_text`
-    /// resolves them. Both depend on the element's own values only.
     fn resolved_entry(
         &self,
         id: Id,
@@ -251,7 +219,6 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
     }
 }
 
-/// The `ch` and `cap` pass of `StylePlane::resolve_ch_lengths`, for one value.
 pub(super) fn resolve_ch(
     values: &mut ComputedValues,
     text: &mut crate::TextSystem,

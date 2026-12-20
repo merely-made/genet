@@ -1,24 +1,16 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use genet_livery::LiveryPaintList;
 use netrender::{Scene, SceneFragment, SceneOp, SceneRect};
 use paint_list_api::PaintList;
 
 use super::LiveryDocumentSession;
 
-/// Canonical Livery paint for a native host that owns a fragment registry.
 pub struct RootScrollPaint<'a>(&'a LiveryPaintList);
 
 impl RootScrollPaint<'_> {
-    /// Paint generation within the current document session.
     pub fn generation(&self) -> u64 {
         self.0.generation_id()
     }
 
-    /// Translate the document into a viewport fill and a scrollable fragment.
-    /// This first slice admits ordinary draws with local transforms. Layers
-    /// and image resources use the standard flat frame path.
     pub fn lower(self) -> Option<(Option<SceneRect>, SceneFragment)> {
         if !self.0.images().is_empty() {
             return None;
@@ -52,8 +44,6 @@ impl RootScrollPaint<'_> {
 }
 
 impl LiveryDocumentSession {
-    /// Try a root-scroll frame through the host's fragment registry. The
-    /// offset is in CSS pixels. A refused placement uses the ordinary frame.
     pub fn retained_root_frame(
         &mut self,
         width: u32,

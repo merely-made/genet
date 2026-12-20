@@ -1,14 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! ESSL → WGSL via the standalone `webgl-essl` frontend.
-//!
-//! The pair-interface check uses `webgl-essl::reflect` so a
-//! vertex-output / fragment-input mismatch surfaces as
-//! `UnsupportedCanonicalPair`. Program reflection carries all
-//! attributes, uniforms, and samplers with their WGSL bindings.
-
 use super::*;
 use webgl_essl::CompileError;
 use webgl_essl::ast::{PrecisionQualifier, TypeKind as EsslTypeKind};
@@ -106,15 +95,11 @@ fn map_linked_compile_error(error: webgl_essl::LinkedCompileError) -> ShaderTran
     }
 }
 
-/// Derive [`ProgramReflection`] from `webgl-essl`'s reflection,
-/// including every vertex attribute, Block uniform, and sampler.
 fn build_program_reflection(
     linked: &webgl_essl::reflect::LinkedProgramReflection,
 ) -> Result<ProgramReflection, ShaderTranslationError> {
     let mut attributes = Vec::with_capacity(linked.attributes.len());
     for input in &linked.attributes {
-        // ESSL lowering emits one vector per matrix column. Keep these
-        // shader locations distinct from the VAO indices assigned at link.
         let (columns, kind) = match input.kind.matrix_dimensions() {
             Some((columns, rows)) => {
                 let vector = match rows {
@@ -197,7 +182,6 @@ fn build_program_reflection(
     }
     let uniform_block_size = linked.uniform_block_size;
 
-    // Both stages use the same linked descriptor numbers.
     let mut samplers = Vec::with_capacity(linked.samplers.len());
     for (s, &stages) in linked.samplers.iter().zip(&linked.sampler_stages) {
         let kind = s

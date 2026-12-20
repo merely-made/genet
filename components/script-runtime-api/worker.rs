@@ -1,31 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Dedicated workers: a second agent of the same engine in a supervised
-//! process on native hosts, or a thread under the explicit trusted policy.
-//!
-//! Both engines are `!Send`, so nothing engine-shaped crosses the boundary. The
-//! worker thread constructs its own [`Runtime`] and owns it for its whole life;
-//! the only things on the channel are strings (the serialized clone record from
-//! [`crate::structured_clone`]) and plain request/response data.
-//!
-//! Placement: `Worker` and `__workerPump` live on the page runtime; the worker
-//! runtime additionally converts its global into a `DedicatedWorkerGlobalScope`
-//! (no `document`, no `window`) and gets `importScripts`, `close`, and a
-//! `postMessage` that emits onto the link.
-//!
-//! Resource loads (the worker script, `importScripts`, `fetch`) are **synchronous
-//! requests back to the page**: the worker blocks on the channel and the page
-//! answers from its own resource route ([`ScriptResourceLoader`], else the page's
-//! [`FetchHandler`]). That is what "the same resource route as the page" means
-//! here, and it keeps the network stack on the thread that owns it.
-//!
-//! Residuals, named rather than faked: module workers throw `NotSupportedError`;
-//! `SharedWorker` does not exist; `BroadcastChannel` stays per-agent; a
-//! transferred `ArrayBuffer` copies its bytes onto the wire and leaves the
-//! sender's handle in the cheap-globals detachment emulation.
-
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -52,9 +24,6 @@ mod webgl;
 
 pub(crate) use webgl::device_transition as webgl_device_transition;
 
-/// A host must explicitly accept cooperative shutdown for trusted scripts.
-/// The default requires an explicitly configured native helper process so
-/// running VM work and its nested worker tree can be killed and reaped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkerPolicy {
     RequireCancellation,
@@ -70,46 +39,24 @@ impl Default for WorkerPolicy {
     }
 }
 
-/// Results for directly owned worker threads and root helper processes.
-/// Descendants inside a helper are reclaimed with its process; trusted thread
-/// descendants are untracked and may still execute after the root is joined.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct WorkerShutdownReport {
     pub direct_joined: usize,
     pub direct_detached: usize,
-    /// Root worker processes that exited and were reaped without a kill.
     pub processes_joined: usize,
-    /// Root worker processes killed and reaped, immediately or after grace.
     pub processes_killed: usize,
-    /// Root worker processes that exited nonzero and were reaped.
     pub processes_crashed: usize,
-    /// A process could not be reaped; ownership must not be claimed.
     pub processes_failed: usize,
-    /// True when trusted worker threads might have spawned untracked descendants.
     pub descendants_untracked: bool,
 }
 
-/// Where a worker's classic script, `importScripts` target or `fetch()` is read
-/// from when the page has no network seam. Disk-mode WPT installs one; a hosted
-/// page leaves it unset and everything goes through the [`FetchHandler`].
 pub trait ScriptResourceLoader {
-    /// The text of `url` on the page's resource route, or `None` to fall through
-    /// to the network seam.
     fn load(&self, url: &str) -> Option<String>;
 
-    /// Optional metadata for the existing plain-GET document source route.
-    /// None leaves the source-only `load` route authoritative. Some claims the
-    /// load even on failure, so network errors and 204/205 cannot fall through
-    /// to a different fetcher. Policies are those of this legacy loader, not
-    /// the fields of a rich navigation request; rich requests bypass this seam.
     fn load_document(&self, _url: &str) -> Option<FetchOutcome> {
         None
     }
 
-    /// Load a classic script on the same resource route. Text-only loaders
-    /// already return decoded source, but cannot verify integrity against the
-    /// original response bytes, so they decline nonempty integrity metadata.
-    /// Byte-backed hosts override this with their parser's decoding/SRI path.
     fn load_classic_script(
         &self,
         url: &str,
@@ -122,10 +69,6 @@ pub trait ScriptResourceLoader {
         self.load(url)
     }
 
-    /// Start a worker resource request. Returning `Some(request)` declines
-    /// deferred service and hands the request back to the page fetch route;
-    /// returning `None` means the loader accepted it and will invoke
-    /// `complete` later.
     fn start(
         &self,
         _id: u64,
@@ -136,29 +79,23 @@ pub trait ScriptResourceLoader {
     }
 }
 
-/// Page -> worker.
 #[derive(Serialize, Deserialize)]
 pub(crate) enum ToWorker {
     Message(String, Attachments),
     PortMessage(String, String, Attachments),
     Resource(u64, Box<FetchOutcome>),
-    /// The reply to a worker's IndexedDB command.
     Idb(u64, Vec<u16>),
-    /// IndexedDB events wait for the worker; it polls for them.
     IdbEvents,
     WebGl(u64, Attachments),
     WebGlDevice(webgl::DeviceTransition),
     Terminate,
 }
 
-/// Worker -> page.
 #[derive(Serialize, Deserialize)]
 pub(crate) enum FromWorker {
     Message(String, Attachments),
     PortMessage(String, String, Attachments),
     Error(String),
-    /// An unhandled exception the worker's own `error` listeners left
-    /// uncanceled: the owner fires `error` at the `Worker` object.
     ErrorEvent {
         message: String,
         filename: String,
@@ -166,19 +103,12 @@ pub(crate) enum FromWorker {
         colno: u32,
     },
     Resource(u64, Box<FetchRequest>),
-    /// An IndexedDB command, run by the owner (`indexeddb::serve_worker`).
     Idb(u64, Vec<u16>),
     WebGl(u64, Attachments),
-    /// "I have consumed n messages and have nothing left to do." The count is
-    /// what makes it safe: the page only believes it if `n` matches everything
-    /// it has sent, so a report that crossed a later message in flight is
-    /// ignored rather than quiescing the page over live work.
     Idle(u64),
     Closed,
 }
 
-/// Native process IPC uses bounded nonblocking queues. A full queue marks the
-/// bridge failed, so the owner kills the process instead of losing a message.
 pub(crate) enum WorkerSender<T> {
     Thread(Sender<T>),
     Process {
@@ -234,8 +164,6 @@ impl<T> WorkerSender<T> {
     }
 }
 
-/// What the spawning thread hands the worker thread. Every field is `Send`; no
-/// engine type appears, which is why the spawn compiles without an engine bound.
 pub(crate) struct WorkerBoot {
     pub(crate) url: String,
     pub(crate) name: String,
@@ -243,63 +171,43 @@ pub(crate) struct WorkerBoot {
     pub(crate) tx: WorkerSender<FromWorker>,
     pub(crate) wake: Option<Arc<dyn Fn() + Send + Sync>>,
     pub(crate) policy: WorkerPolicy,
-    /// The owner's secure context, which a worker inherits.
     pub(crate) secure_context: bool,
-    /// The page's shared clock: the worker's time origin is a reading of it.
     pub(crate) clock: crate::SharedClock,
-    /// Where the worker's placeholder-bound canvases commit frames.
     pub(crate) frames: FrameSlots,
-    /// The owner's blob URL store, for a thread worker; a helper process
-    /// starts its own.
     pub(crate) blob_urls: Option<crate::blob_url::BlobUrlStore>,
 }
 
-/// The page's handle on one live worker.
 pub(crate) struct WorkerHandle {
     tx: WorkerSender<ToWorker>,
     rx: Receiver<FromWorker>,
     webgl: webgl::OwnedContexts,
-    /// Frames the worker committed to placeholders, latest per placeholder.
     frames: FrameSlots,
     join: Option<std::thread::JoinHandle<()>>,
     #[cfg(not(target_arch = "wasm32"))]
     process: Option<WorkerProcessHandle>,
     #[cfg(not(target_arch = "wasm32"))]
     bridge_failed: Option<Arc<AtomicBool>>,
-    /// The worker reported it had nothing left to do. The page's drive loop may
-    /// quiesce only when every worker is idle: the worker cannot wake itself.
     idle: bool,
     alive: bool,
-    /// Messages sent to this worker; compared against the count in `Idle`.
     sent: Arc<AtomicU64>,
     shutdown_grace: Duration,
-    /// Maximum envelopes admitted to the page event queue per pump turn.
     pump_limit: usize,
 }
 
-/// Process-unique ids for cross-agent message ports.
 static NEXT_PORT_ID: AtomicU64 = AtomicU64::new(1);
 
-/// The worker thread's end of the link, shared by its fetch handler and its loop.
 pub(crate) struct WorkerLink {
     tx: WorkerSender<FromWorker>,
     frames: FrameSlots,
     rx: Receiver<ToWorker>,
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
-    /// Envelopes waiting for `__ws_take`, still open for the attachment
-    /// token `__ws_take` adds.
     inbox: VecDeque<(String, Attachments)>,
     next_req: u64,
-    /// Messages taken off the channel, echoed back in `Idle`.
     consumed: u64,
-    /// `close()` was called in the worker.
     closed: bool,
-    /// `terminate()` was called on the page, or the link died.
     terminated: bool,
     resource_timeout: Duration,
-    /// The worker's script URL: the filename of an error with no better one.
     script_url: String,
-    /// The owner said IndexedDB events wait (`ToWorker::IdbEvents`).
     idb_wanted: bool,
     webgl_transitions: VecDeque<webgl::DeviceTransition>,
     webgl_generation: u64,
@@ -312,8 +220,6 @@ impl WorkerLink {
         }
     }
 
-    /// Take one non-reply message off the channel: events for script go to
-    /// the inbox.
     fn receive(&mut self, msg: ToWorker) {
         if matches!(msg, ToWorker::IdbEvents) {
             self.idb_wanted = true;
@@ -332,8 +238,6 @@ impl WorkerLink {
         std::mem::take(&mut self.idb_wanted)
     }
 
-    /// Send an IndexedDB command to the owner and block for its reply, like a
-    /// resource request. `None` when the link is gone.
     pub(crate) fn idb_call(&mut self, command: Vec<u16>) -> Option<Vec<u16>> {
         let id = self.next_req;
         self.next_req += 1;
@@ -342,9 +246,6 @@ impl WorkerLink {
             return None;
         }
         self.notify();
-        // The page may already have run the command, so a slow page is waited
-        // out rather than answered with a failure the database never saw;
-        // termination still ends the wait.
         loop {
             match self.rx.recv() {
                 Ok(ToWorker::Idb(rid, reply)) if rid == id => {
@@ -379,8 +280,6 @@ impl WorkerLink {
         }
     }
 
-    /// Drain the channel into the inbox. `block` waits that long for the first
-    /// message. Returns whether anything arrived.
     fn pump(&mut self, block: Option<Duration>) -> bool {
         let mut got = false;
         if let Some(d) = block {
@@ -424,10 +323,7 @@ impl WorkerLink {
         got
     }
 
-    /// Ask the page for a resource and block until it answers. Messages that
-    /// arrive meanwhile are buffered, not dropped.
     fn request(&mut self, req: FetchRequest) -> FetchOutcome {
-        // A `data:` URL carries its own bytes; the page has nothing to add.
         if req.url.len() > 5 && req.url[..5].eq_ignore_ascii_case("data:") {
             return data_url_outcome(&req.url);
         }
@@ -471,7 +367,6 @@ impl WorkerLink {
     }
 }
 
-/// The worker's `fetch()` seam: every request is answered by the page.
 struct WorkerFetch(Rc<RefCell<WorkerLink>>);
 
 impl FetchHandler for WorkerFetch {
@@ -480,9 +375,6 @@ impl FetchHandler for WorkerFetch {
     }
 }
 
-/// Resolve a `data:` URL as the fetch scheme does: the media type defaults to
-/// `text/plain;charset=US-ASCII`, `;base64` selects base64, and the payload is
-/// percent-decoded first. A malformed URL is a network error.
 fn data_url_outcome(url: &str) -> FetchOutcome {
     let Some((meta, payload)) = url[5..].split_once(',') else {
         return FetchOutcome::network_error();
@@ -538,7 +430,6 @@ fn percent_decode(text: &str) -> Vec<u8> {
     out
 }
 
-/// Forgiving base64 (ASCII whitespace ignored, padding optional).
 fn base64_decode(input: &[u8]) -> Option<Vec<u8>> {
     let mut chars: Vec<u8> = input
         .iter()
@@ -577,8 +468,6 @@ fn base64_decode(input: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Whether a `content-type` names a JavaScript MIME type (HTML: "JavaScript
-/// MIME type"), which `importScripts()` requires of every response.
 fn is_javascript_mime(content_type: &str) -> bool {
     let essence = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
     matches!(
@@ -602,8 +491,6 @@ fn is_javascript_mime(content_type: &str) -> bool {
     )
 }
 
-/// A response with no `content-type` (the disk route) is accepted; one that
-/// names another type is a network error for a classic script import.
 fn script_mime_ok(out: &FetchOutcome) -> bool {
     out.headers
         .iter()
@@ -634,10 +521,6 @@ fn ok_status(out: &FetchOutcome) -> bool {
     !out.network_error && (out.status == 0 || (200..300).contains(&out.status))
 }
 
-// ── the worker thread ────────────────────────────────────────────────────────
-
-/// The worker thread's whole life. Reached as a `fn(WorkerBoot)` pointer, so the
-/// spawning side needs no engine bound and no engine value crosses the boundary.
 pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
     let WorkerBoot {
         url,
@@ -690,7 +573,6 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
     }
     rt.set_fetch_handler(Box::new(WorkerFetch(link.clone())));
     let _ = rt.set_base_url(&url);
-    // The owner decides, not the worker script's URL.
     let _ = rt.set_secure_context(secure_context);
     if install_worker_scope(rt.engine_mut()).is_err() {
         let _ = tx.send(FromWorker::Error(
@@ -701,7 +583,6 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
     }
     let _ = rt.eval(&format!("__wsInit({});", js_str(&name)));
 
-    // The classic script, over the page's resource route.
     let out = link.borrow_mut().request(get_request(&url));
     if !ok_status(&out) {
         let _ = tx.send(FromWorker::Error(format!(
@@ -711,8 +592,6 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
         return;
     }
     let src = String::from_utf8_lossy(&out.body).into_owned();
-    // Timers installed by the startup script are measured from its entry,
-    // including time that synchronous script itself spends running.
     let clock_start = Instant::now();
     if let Err(error) = rt.run_timers(0, 0.0) {
         let _ = tx.send(FromWorker::Error(rt.describe_error(&error)));
@@ -720,8 +599,6 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
         return;
     }
     if let Err(e) = rt.eval(&src) {
-        // "Report the exception": the worker's own `error` listeners see it
-        // first; the scope's sink forwards it to the owner when uncanceled.
         let msg = rt.describe_error(&e);
         rt.report_script_exception(&msg, Some(&url));
     }
@@ -729,8 +606,6 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
     let _ = tx.send(FromWorker::Closed);
 }
 
-/// The worker's event loop: deliver messages, run microtasks and due timers on
-/// elapsed host time, then wait for the next message or timer deadline.
 fn run_worker_loop<E: ScriptEngine>(
     rt: &mut Runtime<E>,
     link: &Rc<RefCell<WorkerLink>>,
@@ -746,9 +621,6 @@ fn run_worker_loop<E: ScriptEngine>(
                 break;
             }
         }
-        // A message callback may schedule a timer. Bring the shared timer
-        // queue up to the current host instant before running that callback,
-        // rather than giving its new timer the previous turn's stale base.
         let turn_start_ms = clock_start.elapsed().as_secs_f64() * 1_000.0;
         if let Err(error) = rt.run_timers(0, turn_start_ms) {
             let _ = tx.send(FromWorker::Error(rt.describe_error(&error)));
@@ -789,12 +661,7 @@ fn run_worker_loop<E: ScriptEngine>(
             idle_sent = false;
         }
         if work == 0 {
-            // A nested worker that has not gone idle can still send this one a
-            // message, so this worker is not idle either: the page quiesces on
-            // the whole tree, not on its first link.
             let busy_children = has_work(rt.host());
-            // A future timer still keeps the worker active. The page must not
-            // observe idle before that timer's callback has run.
             if next_delay.is_none() && !busy_children && !idle_sent {
                 let _ = tx.send(FromWorker::Idle(link.borrow().consumed));
                 if let Some(wake) = wake {
@@ -802,8 +669,6 @@ fn run_worker_loop<E: ScriptEngine>(
                 }
                 idle_sent = true;
             }
-            // `next_timer_delay` is relative to the clock sample passed to
-            // `run_timers`; callback work since then has already used time.
             let spent_ms = clock_start.elapsed().as_secs_f64() * 1_000.0 - elapsed_ms;
             let wait_ms = next_delay
                 .filter(|delay| delay.is_finite())
@@ -816,7 +681,6 @@ fn run_worker_loop<E: ScriptEngine>(
     }
 }
 
-/// Send this worker's placeholder-bound canvases that changed this turn.
 fn commit_canvas_frames(host: &SharedHost, link: &Rc<RefCell<WorkerLink>>) {
     let frames = {
         let mut host = host.borrow_mut();
@@ -834,7 +698,6 @@ fn commit_canvas_frames(host: &SharedHost, link: &Rc<RefCell<WorkerLink>>) {
     l.notify();
 }
 
-/// Install the `DedicatedWorkerGlobalScope` conversion and its sinks.
 fn install_worker_scope<E: ScriptEngine>(engine: &mut E) -> Result<(), E::Error> {
     engine.set_function::<WsEmit>("__ws_emit", 2)?;
     engine.set_function::<WsPortForward>("__ws_port_forward", 4)?;
@@ -847,9 +710,6 @@ fn install_worker_scope<E: ScriptEngine>(engine: &mut E) -> Result<(), E::Error>
     Ok(())
 }
 
-// ── the page side ────────────────────────────────────────────────────────────
-
-/// Install `Worker` and its sinks on a page runtime.
 pub(crate) fn install_worker_surface<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
@@ -868,7 +728,6 @@ fn host_state<E: ScriptEngine>(cx: &E::CallCx<'_>) -> Option<Rc<dyn std::any::An
     cx.host_data()
 }
 
-/// Run `f` with the host state, or return undefined.
 fn with_host<E: ScriptEngine, R>(
     cx: &mut E::CallCx<'_>,
     f: impl FnOnce(&mut HostState) -> R,
@@ -898,8 +757,6 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
         .unwrap_or(url);
         let name = arg_string::<E>(cx, 1)?;
         let policy = with_host::<E, _>(cx, |h| h.worker_policy).unwrap_or_default();
-        // Required cancellation admits only a configured killable process.
-        // VM fuel or completed-job counts do not interrupt arbitrary callbacks.
         #[cfg(not(target_arch = "wasm32"))]
         let launcher = with_host::<E, _>(cx, |h| h.worker_process_launcher.clone()).flatten();
         #[cfg(target_arch = "wasm32")]
@@ -1078,9 +935,6 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerPost {
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 if w.process.is_some() {
-                    // Serialization has already committed transfers. A full or
-                    // broken process link is a terminal worker error, reported
-                    // asynchronously, rather than a synchronous refused send.
                     w.idle = false;
                     return true;
                 }
@@ -1102,7 +956,6 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerTerminate {
                 w.webgl.clear();
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Some(process) = w.process.as_mut() {
-                    // Process termination bypasses a full data queue.
                     w.alive = false;
                     w.idle = true;
                     let _ = process.shutdown(true);
@@ -1150,9 +1003,6 @@ impl<E: ScriptEngine> NativeFn<E> for PortAllocId {
     }
 }
 
-/// `__portForward(portId, payload, newPortIdsCsv)` on the page: route to the
-/// worker the port belongs to, binding any ports the record itself carries to
-/// the same link.
 struct PortForward;
 impl<E: ScriptEngine> NativeFn<E> for PortForward {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1191,8 +1041,6 @@ impl<E: ScriptEngine> NativeFn<E> for PortForward {
     }
 }
 
-// ── worker-side sinks ────────────────────────────────────────────────────────
-
 fn with_link<E: ScriptEngine, R>(
     cx: &mut E::CallCx<'_>,
     f: impl FnOnce(&mut WorkerLink) -> R,
@@ -1229,7 +1077,6 @@ impl<E: ScriptEngine> NativeFn<E> for WsPortForward {
         let minted = arg_string::<E>(cx, 2)?;
         let token = arg_string::<E>(cx, 3)?.parse::<u32>().ok();
         let attachments = with_host::<E, _>(cx, |h| h.attachments.outgoing(token)).unwrap_or_default();
-        // A nested worker owns this port; otherwise it belongs to the page.
         let route = with_host::<E, _>(cx, |h| {
             let Some(worker) = h.port_route(&port) else {
                 return 0;
@@ -1270,7 +1117,6 @@ impl<E: ScriptEngine> NativeFn<E> for WsPortForward {
 struct WsTake;
 impl<E: ScriptEngine> NativeFn<E> for WsTake {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        // A closing worker discards its queued tasks (HTML "closing" flag).
         let next = with_link::<E, _>(cx, |l| {
             if l.closed {
                 l.inbox.clear();
@@ -1296,8 +1142,6 @@ impl<E: ScriptEngine> NativeFn<E> for WsClose {
     }
 }
 
-/// `__ws_error(message, filename, lineno, colno)`: report an uncanceled
-/// unhandled exception to the owner of this worker.
 struct WsError;
 impl<E: ScriptEngine> NativeFn<E> for WsError {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1325,13 +1169,10 @@ impl<E: ScriptEngine> NativeFn<E> for WsError {
     }
 }
 
-/// `__ws_import(url)` -> `{"ok":true,"src":"…"}` — a blocking load over the
-/// page's resource route, which is what `importScripts` is.
 struct WsImport;
 impl<E: ScriptEngine> NativeFn<E> for WsImport {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let url = arg_string::<E>(cx, 0)?;
-        // Relative to the worker's script URL, which is its base.
         let url = with_host::<E, _>(cx, |h| {
             h.document_base_url()
                 .and_then(|base| url::Url::parse(&base).ok())
@@ -1352,8 +1193,6 @@ impl<E: ScriptEngine> NativeFn<E> for WsImport {
     }
 }
 
-/// Execute the loaded classic script in the worker's global environment.
-/// Keep the engine's thrown value intact across the native callback.
 struct WsEvalClassic;
 impl<E: ScriptEngine> NativeFn<E> for WsEvalClassic {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1364,10 +1203,6 @@ impl<E: ScriptEngine> NativeFn<E> for WsEvalClassic {
     }
 }
 
-// ── driving from the page ────────────────────────────────────────────────────
-
-/// One turn of worker service: drain the channels, answer resource requests,
-/// then dispatch the queued events into JS. Returns how much work happened.
 pub(crate) fn pump<E: ScriptEngine>(rt: &mut Runtime<E>) -> usize {
     pump_in_realm(rt, rt.top_realm())
 }
@@ -1399,8 +1234,6 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                 }
                 h.worker_events.push_back(format!("{{\"k\":\"e\",\"w\":{i},\"d\":\"Worker process transport failed or exceeded its configured bound.\"}}"));
             }
-            // Committed canvas frames: this host's placeholders keep them; a
-            // worker forwards the rest toward the page that owns them.
             let frames = h.workers[i].frames.take();
             if !frames.is_empty() {
                 work += 1;
@@ -1434,7 +1267,6 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                 };
                 drained += 1;
                 match msg {
-                    // Only quiesce on a report that has seen everything sent.
                     FromWorker::Idle(seen) => {
                         h.workers[i].idle = seen == h.workers[i].sent.load(Ordering::Acquire)
                     },
@@ -1532,7 +1364,6 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
                     .send(ToWorker::Resource(id, Box::new(out)))
                     .is_ok()
                 {
-                    // Delivery owns the reserved count.
                 } else {
                     deferred_sent.fetch_sub(1, Ordering::Release);
                 }
@@ -1550,7 +1381,6 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
             let out = load_resource(loader, fetch, req);
             sent.fetch_add(1, Ordering::Release);
             if tx.send(ToWorker::Resource(id, Box::new(out))).is_ok() {
-                // Delivery owns the reserved count.
             } else {
                 sent.fetch_sub(1, Ordering::Release);
             }
@@ -1577,8 +1407,6 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
     work
 }
 
-/// Answer the workers' IndexedDB commands, and tell the workers that events
-/// wait for them. Returns the messages sent.
 fn serve_indexeddb(host: &SharedHost, commands: Vec<(usize, u64, Vec<u16>)>) -> usize {
     let send = |i: usize, message: ToWorker| {
         let h = host.borrow();
@@ -1602,7 +1430,6 @@ fn serve_indexeddb(host: &SharedHost, commands: Vec<(usize, u64, Vec<u16>)>) -> 
     sent
 }
 
-/// Answer a worker resource request from the page's own route.
 fn load_resource(
     loader: Option<Rc<dyn ScriptResourceLoader>>,
     fetch: Option<Rc<dyn FetchHandler>>,
@@ -1628,15 +1455,11 @@ fn load_resource(
     }
 }
 
-/// Whether the page must keep driving: a worker that is not idle can still
-/// produce a message, and queued events have not been dispatched yet.
 pub(crate) fn has_work(host: &SharedHost) -> bool {
     let h = host.borrow();
     !h.worker_events.is_empty() || h.workers.iter().any(|w| w.alive && !w.idle)
 }
 
-/// Request termination and join completed workers. A spinning trusted worker
-/// remains detached and is counted as such; there is no VM interrupt seam.
 pub(crate) fn shutdown(host: &SharedHost) -> WorkerShutdownReport {
     let handles: Vec<_> = {
         let mut h = host.borrow_mut();
@@ -1645,7 +1468,6 @@ pub(crate) fn shutdown(host: &SharedHost) -> WorkerShutdownReport {
             .map(|w| {
                 w.sent.fetch_add(1, Ordering::Release);
                 if w.tx.send(ToWorker::Terminate).is_ok() {
-                    // Delivery owns the reserved count.
                 } else {
                     w.sent.fetch_sub(1, Ordering::Release);
                 }
@@ -1665,8 +1487,6 @@ pub(crate) fn shutdown(host: &SharedHost) -> WorkerShutdownReport {
             })
             .collect()
     };
-    // A worker spinning inside script cannot observe the cooperative signal.
-    // The grace only bounds the caller's wait; it does not reclaim that thread.
     let mut report = WorkerShutdownReport {
         ..WorkerShutdownReport::default()
     };
@@ -1702,14 +1522,12 @@ pub(crate) fn shutdown(host: &SharedHost) -> WorkerShutdownReport {
     report
 }
 
-/// `Worker`, the page's handle on another agent.
 const WORKER_HOST_BOOTSTRAP: &str = r#"
 (function() {
   var workers = [];
   var reportWorkerException = globalThis.__reportListenerException;
 
 
-  // `ErrorEvent`: what a worker's unhandled exception is delivered as.
   function ErrorEvent(type, init) {
     Event.call(this, type, init);
     init = init || {};
@@ -1730,14 +1548,10 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
     if (arguments.length === 0) throw new TypeError("Worker requires a script URL");
     EventTarget.call(this);
     options = options || {};
-    // Module workers need a module loader on the worker agent; named as a
-    // residual rather than silently run as a classic script.
     if (options.type !== undefined && String(options.type) !== 'classic') {
       throw new DOMException("Module workers are not supported.", "NotSupportedError");
     }
     var url = String(scriptURL);
-    // The URL must parse against the document base; a bad one is a SyntaxError
-    // before anything is fetched.
     if (globalThis.URL && globalThis.URL.parse && globalThis.location) {
       if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) && !globalThis.URL.parse(url)) {
         throw new DOMException("Invalid worker script URL.", "SyntaxError");
@@ -1748,7 +1562,6 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
     var created = String(__worker_create(url, this._name));
     var split = created.indexOf('\n');
     var id = Number(split < 0 ? created : created.slice(0, split));
-    // Error events carry the script's resolved URL, not the authored string.
     if (split >= 0) this._url = created.slice(split + 1);
     if (id === -2) throw new DOMException("Worker cancellation is unsupported by this script engine.", "NotSupportedError");
     if (!(id >= 0)) throw new DOMException("Worker could not be started.", "NotSupportedError");
@@ -1781,14 +1594,10 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
   }
   globalThis.Worker = Worker;
 
-  // Routed by the host, so `MessagePort` needs no knowledge of the link. The
-  // worker scope reassigns this to its own sink.
   globalThis.__portForward = function(id, payload, minted, token) {
     return __port_forward_page(id, payload, minted, token);
   };
 
-  // Dispatch everything the host drained off the worker links. One task per
-  // event, in arrival order, which is the port message queue's ordering.
   globalThis.__workerPump = function() {
     var n = 0, s;
     while ((s = __worker_take()) !== '') {
@@ -1796,8 +1605,6 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
       var e = JSON.parse(s);
       if (e.k === 'p') { globalThis.__portDeliver(e.i, e.d, e.a); continue; }
       var w = workers[e.w];
-      // "Terminate a worker" empties the port message queue: nothing already
-      // in flight is delivered after `terminate()`.
       if (!w || w._terminated) continue;
       if (e.k === 'm') {
         var event;
@@ -1812,8 +1619,6 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
           cancelable: true, message: e.d, filename: e.f || w._url,
           lineno: e.l >>> 0, colno: e.c >>> 0
         });
-        // Not handled on the Worker object: the error reaches the window, which
-        // is where an unhandled worker exception is observable.
         if (w.dispatchEvent(err)) reportWorkerException({ message: e.d });
       }
     }
@@ -1822,23 +1627,12 @@ const WORKER_HOST_BOOTSTRAP: &str = r#"
 })();
 "#;
 
-/// The worker agent's global: `DedicatedWorkerGlobalScope`, with no document.
 const WORKER_SCOPE_BOOTSTRAP: &str = r#"
 (function() {
-  // A worker global has no document and no window; testharness.js selects its
-  // environment on exactly `'document' in global_scope`. `window` is never
-  // defined in this scope (see `SELF_WORKER_BOOTSTRAP`), and `document` is a
-  // plain property here precisely so it can be deleted.
   function drop(name) {
     try { delete globalThis[name]; } catch (e) {}
     if (name in globalThis) { try { globalThis[name] = undefined; } catch (e) {} }
   }
-  // The window-only names, as WPT's own
-  // `constructors/Worker/unexpected-self-properties.worker.js` enumerates them.
-  // Dropping a name this surface never defined is a no-op.
-  // The window-only names, as WPT's own
-  // `constructors/Worker/unexpected-self-properties.worker.js` enumerates them.
-  // Dropping a name this surface never defined is a no-op.
   var WINDOW_ONLY = ['open', 'print', 'stop', 'getComputedStyle', 'getSelection',
     'releaseEvents', 'captureEvents', 'alert', 'confirm', 'prompt', 'back', 'forward',
     'navigate', 'DOMParser', 'XMLSerializer', 'XPathEvaluator', 'XSLTProcessor',
@@ -1854,8 +1648,6 @@ const WORKER_SCOPE_BOOTSTRAP: &str = r#"
   function WorkerGlobalScope() {}
   function DedicatedWorkerGlobalScope() {}
   DedicatedWorkerGlobalScope.prototype = Object.create(WorkerGlobalScope.prototype);
-  // The engine owns the global's real prototype, so `globalThis instanceof
-  // DedicatedWorkerGlobalScope` is answered by the constructor instead.
   function answersForSelf(C) {
     try {
       Object.defineProperty(C, Symbol.hasInstance, {
@@ -1878,14 +1670,12 @@ const WORKER_SCOPE_BOOTSTRAP: &str = r#"
     globalThis.name = String(name);
   };
 
-  // Synchronous classic-script import over the page's resource route.
   globalThis.importScripts = function() {
     for (var i = 0; i < arguments.length; i++) {
       var url = String(arguments[i]);
       var r;
       try { r = JSON.parse(__ws_import(url)); } catch (e) { r = { ok: false }; }
       if (!r.ok) throw new DOMException("Failed to import '" + url + "'.", "NetworkError");
-      // Classic scripts share the worker's global lexical environment.
       __ws_eval_classic(r.src);
     }
   };
@@ -1903,8 +1693,6 @@ const WORKER_SCOPE_BOOTSTRAP: &str = r#"
   };
   globalThis.close = function() { __ws_close(); };
 
-  // An unhandled exception that the worker's own listeners left uncanceled
-  // also fires `error` at the owner's `Worker` object.
   globalThis.__setWorkerErrorSink(function(message, filename, lineno, colno) {
     __ws_error(String(message), String(filename || ''), String(lineno >>> 0), String(colno >>> 0));
   });
@@ -1953,7 +1741,6 @@ mod shutdown_tests {
 
     impl Drop for FiniteThreadCleanup {
         fn drop(&mut self) {
-            // Also releases the finite helper if shutdown or an assertion panics.
             if self.finished.is_some() {
                 self.release();
             }

@@ -1,22 +1,3 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The `fetch()` host seam.
-//!
-//! `fetch()` is the one host capability that needs the network, which Mere owns
-//! (the layering: genet/the runtime never link a network stack). So the runtime
-//! exposes a *sync* [`FetchHandler`] trait — a host (e.g. the WPT runner, or
-//! Mere) implements it over an async engine like netfetcher, doing the async work
-//! inside (`block_on`) — and the JS `fetch()` / `Request` / `Response` / `Headers`
-//! surface is a bootstrap over a single native sink (`__fetch`). No network
-//! dependency enters this crate; only the trait does.
-//!
-//! Request bodies are validated and collected through Streams readers before
-//! the whole-body host call. A synchronous handler answers inline; a deferred
-//! handler retains the existing abort and demand-driven incremental response
-//! hooks. The runtime still owns no network transport.
-
 use std::cell::RefCell;
 use std::time::UNIX_EPOCH;
 
@@ -24,22 +5,15 @@ use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
 use crate::HostState;
 
-/// The host-owned request contract, re-exported for script callers. This crate
-/// still owns JS execution and completion; the host owns request policy fields.
 pub use genet_host_api::ResourceRequest as FetchRequest;
 
-/// The result handed back to script. A Fetch *network error* is
-/// `network_error == true` (script sees a rejected promise / `TypeError`).
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct FetchOutcome {
     pub network_error: bool,
     pub status: u16,
     pub status_text: String,
-    /// `basic` | `cors` | `opaque` | `opaqueredirect` | `error`.
     pub response_type: String,
-    /// Final URL after redirects.
     pub url: String,
-    /// At least one redirect was followed (drives `Response.redirected`).
     pub redirected: bool,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
@@ -60,57 +34,23 @@ impl FetchOutcome {
     }
 }
 
-/// The host seam: a host (the WPT runner, or Mere's content actor) implements it
-/// over a real network engine. Install with `Runtime::set_fetch_handler`.
-///
-/// Two shapes. A **synchronous** host implements only [`FetchHandler::fetch`] and
-/// answers in place (the runner's offline mock, a `block_on` over netfetcher); the
-/// JS `fetch()` Promise resolves in the same tick. An **async / deferred** host
-/// overrides [`FetchHandler::start`], spawns the work off-thread, returns `None`,
-/// and later drives [`Runtime::settle_fetch`] / [`Runtime::fail_fetch`] when the
-/// reply arrives. The deferred handler owns its own delivery channel (it is the
-/// actor-mailbox seam: a send into the script actor's inbox), so the runtime stays
-/// network-free and the engine stays `!Send`. Deferred delivery is what makes
-/// mid-flight abort and streaming response bodies possible.
 pub trait FetchHandler {
-    /// Begin a fetch. The default bridges to [`fetch`](FetchHandler::fetch) and
-    /// answers **inline**: returning `Some(outcome)` resolves the JS Promise in the
-    /// same tick (no Rust-to-JS re-entry, no pump). A deferred host spawns the work,
-    /// returns `None` (Promise left pending), and settles later by `id`.
     fn start(&self, _id: u64, request: FetchRequest) -> Option<FetchOutcome> {
         Some(self.fetch(request))
     }
-    /// Synchronous convenience: a host with the answer in hand implements only this.
     fn fetch(&self, _request: FetchRequest) -> FetchOutcome {
         FetchOutcome::network_error()
     }
-    /// Cancel an in-flight deferred request (from `AbortController.abort()`). The
-    /// default is a no-op (synchronous hosts have nothing in flight).
     fn cancel(&self, _id: u64) {}
-    /// Answer a request **blocking**, for synchronous `XMLHttpRequest`. A sync XHR
-    /// must have the whole response before `send()` returns, so a deferred host
-    /// cannot use its mailbox here: it drives its own transport to completion and
-    /// returns the outcome. The default bridges to [`fetch`](FetchHandler::fetch),
-    /// which is right for a synchronous host and yields a network error for a
-    /// deferred one that does not override this.
     fn fetch_blocking(&self, request: FetchRequest) -> FetchOutcome {
         self.fetch(request)
     }
-    /// Opt in to loading an eager iframe in the top document. Hosts that accept
-    /// must treat it as a nested navigation and return an outcome even on failure.
-    /// Declining leaves the existing document loader in charge.
     fn fetch_iframe(&self, _request: FetchRequest) -> Option<FetchOutcome> {
         None
     }
-    /// Demand the next body chunk for a streaming response `id` (the response's
-    /// `ReadableStream` was read and its buffer is empty). A deferred host streams
-    /// the body lazily: one chunk per request, so a body the script never reads is
-    /// never fetched. The default is a no-op (inline hosts deliver the whole body).
     fn request_chunk(&self, _id: u64) {}
 }
 
-/// The policy container of the document whose script is running, from its response
-/// headers and `<meta>` elements.
 fn document_policy<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> crate::policy::DocumentPolicy {
     let Some(data) = cx.host_data() else {
         return Default::default();
@@ -122,9 +62,6 @@ fn document_policy<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> crate::policy::Do
     policy
 }
 
-/// Clone the installed handler out from under the `HostState` borrow, so the
-/// handler call holds no borrow (it must not be live if the handler re-enters a
-/// native sink). `None` = no handler installed.
 fn host_handler<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<std::rc::Rc<dyn FetchHandler>> {
     let data = cx.host_data()?;
     let cell = data.downcast_ref::<RefCell<HostState>>()?;
@@ -132,18 +69,8 @@ fn host_handler<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<std::rc::Rc<d
     h
 }
 
-/// `__fetch_start(id, method, url, headers, body)` — start a fetch for Promise
-/// `id`. `headers` is a newline-delimited `k,v,k,v` list; `body` is the binary
-/// string and a separate presence flag (an empty body remains present). Returns the JSON outcome string when the host
-/// answered inline (sync), or `""` when the fetch is deferred (the JS bootstrap
-/// leaves the Promise pending for a later `__fetchSettle` / `__fetchFail`). With no
-/// handler installed, every fetch is an inline network error.
 pub(crate) struct FetchStart;
 
-/// Decode the twelve request arguments starting at `base` (method, url, flat
-/// headers, body, cache, redirect, mode, referrer, referrer policy, credentials,
-/// integrity, body presence). Shared by `__fetch_start` (which carries a leading id) and
-/// `__fetch_sync` (which does not).
 fn read_request<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     base: usize,
@@ -164,16 +91,12 @@ fn read_request<E: ScriptEngine>(
     let credentials = s(9, cx)?;
     let integrity = s(10, cx)?;
     let body_present = s(11, cx)? == "1";
-    // The document's policy container: a request that names no referrer policy takes
-    // the document's, and the two mixed-content directives ride along.
     let policy = document_policy::<E>(cx);
     let referrer_policy = if referrer_policy.is_empty() {
         policy.referrer_policy
     } else {
         referrer_policy
     };
-    // The body crosses as a lossless "binary string": each JS char code (0-255)
-    // is one byte. `char as u8` recovers the byte (every char is <= 0xFF).
     let body = body_present.then(|| body_str.chars().map(|c| c as u8).collect::<Vec<u8>>());
     Ok(FetchRequest {
         method,
@@ -192,7 +115,6 @@ fn read_request<E: ScriptEngine>(
     })
 }
 
-/// A `blob:` request answered from this host's blob URL store.
 fn blob_url<C: CallCx + ?Sized>(cx: &C, request: &FetchRequest) -> Option<FetchOutcome> {
     let host = cx.host_data()?.downcast::<RefCell<HostState>>().ok()?;
     let store = host.borrow().blob_urls.clone();
@@ -205,7 +127,6 @@ impl<E: ScriptEngine> NativeFn<E> for FetchStart {
         let id = cx.value_to_string(&a0)?.parse::<u64>().unwrap_or(0);
         let request = read_request::<E>(cx, 1)?;
 
-        // Clone the handler before calling it (no borrow held across `start`).
         let outcome = match (blob_url(cx, &request), host_handler::<E>(cx)) {
             (Some(outcome), _) => Some(outcome),
             (None, Some(handler)) => handler.start(id, request),
@@ -224,16 +145,12 @@ impl<E: ScriptEngine> NativeFn<E> for FetchStart {
             }
         }
         match outcome {
-            Some(o) => cx.make_string(&encode_outcome(&o)), // inline (sync) answer
-            None => cx.make_string(""),                     // deferred: settle later
+            Some(o) => cx.make_string(&encode_outcome(&o)),
+            None => cx.make_string(""),
         }
     }
 }
 
-/// `__fetch_sync(method, url, headers, body, …)` — perform a fetch **blocking**
-/// and return the JSON outcome. Backs synchronous `XMLHttpRequest`, which must
-/// have the whole response before `send()` returns and so cannot use the deferred
-/// path. With no handler installed the outcome is a network error.
 pub(crate) struct FetchSync;
 
 impl<E: ScriptEngine> NativeFn<E> for FetchSync {
@@ -248,8 +165,6 @@ impl<E: ScriptEngine> NativeFn<E> for FetchSync {
     }
 }
 
-/// `__fetch_abort(id)` — relay `AbortController.abort()` to the host so it can
-/// cancel the in-flight deferred request. Tolerant of unknown / already-settled ids.
 pub(crate) struct FetchAbort;
 
 impl<E: ScriptEngine> NativeFn<E> for FetchAbort {
@@ -270,9 +185,6 @@ impl<E: ScriptEngine> NativeFn<E> for FetchAbort {
     }
 }
 
-/// `__fetch_pull(id)` — demand the next body chunk for streaming response `id`
-/// (the body's `ReadableStream` was read with an empty buffer). Relays to the host
-/// so it streams one chunk; a body the script never reads is never fetched.
 pub(crate) struct FetchPull;
 
 impl<E: ScriptEngine> NativeFn<E> for FetchPull {
@@ -286,11 +198,6 @@ impl<E: ScriptEngine> NativeFn<E> for FetchPull {
     }
 }
 
-/// `__resolve_url(url)` — resolve `url` against the document base URL (WHATWG URL
-/// resolution via the `url` crate). An already-absolute `url` is returned
-/// unchanged; a relative one with no base set is returned as-is (so a network
-/// fetch of it fails, the disk-mode default). Backs relative `Request` / `fetch()`
-/// URLs in server-mode WPT runs.
 pub(crate) struct ResolveUrl;
 
 impl<E: ScriptEngine> NativeFn<E> for ResolveUrl {
@@ -302,9 +209,6 @@ impl<E: ScriptEngine> NativeFn<E> for ResolveUrl {
     }
 }
 
-/// `__url_parse(input, base)` — parse `input` (optionally against a non-empty
-/// `base`) and return its WHATWG components as JSON, or `""` on failure. Backs the
-/// JS `URL` constructor.
 pub(crate) struct UrlParse;
 
 impl<E: ScriptEngine> NativeFn<E> for UrlParse {
@@ -322,9 +226,6 @@ impl<E: ScriptEngine> NativeFn<E> for UrlParse {
     }
 }
 
-/// `__url_with(href, part, value)` — parse `href`, apply the WHATWG setter for
-/// `part`, and return the new components as JSON (or `""` on failure). Backs the JS
-/// `URL` component setters via the `url` crate.
 pub(crate) struct UrlWith;
 
 impl<E: ScriptEngine> NativeFn<E> for UrlWith {
@@ -378,10 +279,6 @@ impl<E: ScriptEngine> NativeFn<E> for UrlWith {
     }
 }
 
-/// The WHATWG URL components of `u` as a JSON object (the shape the JS `URL`
-/// reads): `href`, `protocol` (scheme + `:`), `username`, `password`, `host`
-/// (host + `:port`), `hostname`, `port`, `origin`, `pathname`, `search` (with a
-/// leading `?`), `hash` (with a leading `#`).
 pub(crate) fn url_components_json(u: &url::Url) -> String {
     let host = match (u.host_str(), u.port()) {
         (Some(h), Some(p)) => format!("{h}:{p}"),
@@ -416,7 +313,6 @@ pub(crate) fn url_components_json(u: &url::Url) -> String {
     s
 }
 
-/// Read the document base URL out of host state, if any.
 fn host_base_url<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<String> {
     let data = cx.host_data()?;
     let cell = data.downcast_ref::<RefCell<HostState>>()?;
@@ -424,8 +320,6 @@ fn host_base_url<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<String> {
     base
 }
 
-/// WHATWG-resolve `input` against `base`. Absolute `input` wins; with no base, a
-/// relative `input` is returned unchanged.
 pub(crate) fn resolve_against(base: Option<&str>, input: &str) -> String {
     match base.and_then(|b| url::Url::parse(b).ok()) {
         Some(b) => b
@@ -436,8 +330,6 @@ pub(crate) fn resolve_against(base: Option<&str>, input: &str) -> String {
     }
 }
 
-/// Split a newline-delimited `k,v,k,v` header list into pairs (a trailing odd
-/// element, if any, is dropped). A header name/value never contains a raw newline.
 fn parse_flat_headers(flat: &str) -> Vec<(String, String)> {
     if flat.is_empty() {
         return Vec::new();
@@ -449,10 +341,6 @@ fn parse_flat_headers(flat: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Encode the outcome as a JSON object the bootstrap parses. Hand-rolled (no JSON
-/// dep). The body crosses losslessly as a "binary string": each byte becomes a
-/// char (code point 0-255), which `push_json_str` escapes safely and the bootstrap
-/// maps back to bytes — so binary bodies survive intact.
 pub(crate) fn encode_outcome(o: &FetchOutcome) -> String {
     let mut s = String::new();
     s.push('{');
@@ -483,7 +371,6 @@ pub(crate) fn encode_outcome(o: &FetchOutcome) -> String {
     s
 }
 
-/// Append `s` as a JSON string literal (quotes + minimal escaping).
 fn push_json_str(out: &mut String, s: &str) {
     out.push('"');
     for c in s.chars() {
@@ -500,9 +387,6 @@ fn push_json_str(out: &mut String, s: &str) {
     out.push('"');
 }
 
-/// Install the deferred fetch sinks (`__fetch_start` / `__fetch_sync` /
-/// `__fetch_abort`) and the `fetch()` / `Request` / `Response` / `Headers` /
-/// `XMLHttpRequest` bootstrap.
 pub(crate) fn install_fetch_surface<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
@@ -520,7 +404,6 @@ pub(crate) fn install_fetch_surface<E: ScriptEngine>(
     Ok(())
 }
 
-/// Parse HTTP's date formats independently of the script engine's Date.parse.
 pub(crate) fn parse_http_date_millis(header: &str) -> Option<i64> {
     fn parse(header: &str) -> Option<i64> {
         let time = httpdate::parse_http_date(header).ok()?;
@@ -530,14 +413,10 @@ pub(crate) fn parse_http_date_millis(header: &str) -> Option<i64> {
         return Some(millis);
     }
 
-    // httpdate rejects years before 1970. Moving a four-digit year by whole
-    // Gregorian cycles preserves both the leap day and the weekday, so the
-    // same parser still validates the entire header. RFC 850 uses two digits
-    // and httpdate already resolves those to 1970..=2069.
     let header = header.trim_ascii();
     let year_range = match header.len() {
-        29 => 12..16, // IMF-fixdate
-        24 => 20..24, // asctime
+        29 => 12..16,
+        24 => 20..24,
         _ => return None,
     };
     let digits = header.get(year_range.clone())?;
@@ -567,28 +446,9 @@ impl<E: ScriptEngine> NativeFn<E> for ParseHttpDate {
     }
 }
 
-/// The Fetch API JS surface: `Headers` (with validation + sorted iteration +
-/// getSetCookie), `TextEncoder` / `TextDecoder`, `URLSearchParams`, `Blob` /
-/// `File`, `FormData`, a buffered `ReadableStream` (+ default reader), `Request`,
-/// `Response` (+ `error`/`redirect`/`json` statics, `body` as a stream), a shared
-/// body mixin (`text`/`json`/`arrayBuffer`/`blob`/`formData`) with WHATWG body
-/// extraction (string / URLSearchParams / Blob / FormData / buffers / stream set
-/// the right Content-Type), and `fetch()` over the `__fetch` sink. Bodies cross
-/// that sink as a lossless binary string, so binary request / response bodies are
-/// exact. `formData()` parses both urlencoded and multipart bodies. The separate
-/// Streams bootstrap provides private reader/controller operations for bodies;
-/// malformed multipart validation remains a separate Fetch limitation.
-///
-/// It also carries `ProgressEvent` and the `XMLHttpRequest` family
-/// (`XMLHttpRequestEventTarget` / `XMLHttpRequestUpload`), which is a state
-/// machine over the same seam. An async send runs through `fetch()` and a sync
-/// one through `__fetch_sync`. `responseXML` and document-typed `response`
-/// share the document built with the same host parsers as `DOMParser`.
 const FETCH_BOOTSTRAP: &str = concat!(
     r#"
 (function() {
-  // This bridge exists only during synchronous host installation. Shared weak
-  // brands preserve body identity across realms; author code never sees slots.
   var streamsBridge = globalThis.__streamsFetch;
   var parseResponseDocument = globalThis.__domParseDocumentForFetch;
   delete globalThis.__domParseDocumentForFetch;
@@ -617,7 +477,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
   var nativeDeref = NativeWeakRef === undefined ? undefined : NativeWeakRef.prototype.deref;
   var hasSym = (typeof Symbol !== 'undefined' && Symbol.iterator);
 
-  // RFC 7230 token for header names; values reject CR/LF/NUL and trim OWS.
   var TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
   function checkName(n) {
     n = String(n);
@@ -625,14 +484,11 @@ const FETCH_BOOTSTRAP: &str = concat!(
     return n.toLowerCase();
   }
   function checkValue(v) {
-    // Normalize: strip leading/trailing HTTP whitespace (tab/LF/CR/space), then a
-    // valid value has no interior NUL/CR/LF.
     v = String(v).replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
     if (/[\r\n\0]/.test(v)) throw new TypeError("Invalid header value");
     return v;
   }
 
-  // ---- Header guards (WHATWG): request / request-no-cors / response / immutable. ----
   var FORBIDDEN_REQUEST = {
     'accept-charset': 1, 'accept-encoding': 1, 'access-control-request-headers': 1,
     'access-control-request-method': 1, 'connection': 1, 'content-length': 1,
@@ -641,7 +497,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     'set-cookie': 1, 'te': 1, 'trailer': 1, 'transfer-encoding': 1, 'upgrade': 1, 'via': 1
   };
   var METHOD_OVERRIDE = { 'x-http-method': 1, 'x-http-method-override': 1, 'x-method-override': 1 };
-  // name + value are already lower-cased name / normalized value.
   function isForbiddenRequestHeader(name, value) {
     if (FORBIDDEN_REQUEST[name] || /^proxy-/.test(name) || /^sec-/.test(name)) return true;
     if (METHOD_OVERRIDE[name]) {
@@ -656,7 +511,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
   function isForbiddenResponseHeader(name) {
     return name === 'set-cookie' || name === 'set-cookie2';
   }
-  // A CORS-unsafe request-header byte: < 0x20 (except HT), or one of "():<>?@[\]{} or 0x7F.
   var CORS_UNSAFE_RE = /[\x00-\x08\x0a-\x1f"():<>?@\[\\\]{}\x7f]/;
   function isNoCorsSafelisted(name, value) {
     if (name === 'accept' || name === 'accept-language' || name === 'content-language') {
@@ -669,8 +523,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     }
     return false;
   }
-  // Whether `guard` permits writing (name, value). `immutable` throws; the others
-  // silently drop a disallowed header (the WHATWG "fill"/append behaviour).
   function guardAllows(guard, name, value) {
     switch (guard) {
       case 'immutable': throw new TypeError("Headers are immutable");
@@ -681,29 +533,21 @@ const FETCH_BOOTSTRAP: &str = concat!(
     }
   }
 
-  // %IteratorPrototype% (two protos up from an array iterator), so our iterators
-  // sit on the right chain for `checkIteratorProperties`-style WPT assertions.
   var IteratorProto = (hasSym && [][Symbol.iterator])
     ? Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()))
     : Object.prototype;
-  // Build an iterator whose own prototype carries `next` (configurable/enumerable/
-  // writable) and chains to %IteratorPrototype%.
   function makeIter(nextFn) {
     var proto = Object.create(IteratorProto);
     proto.next = nextFn;
     if (hasSym) proto[Symbol.iterator] = function() { return this; };
     return Object.create(proto);
   }
-  // Snapshot iterator over a fixed array (URLSearchParams / FormData).
   function makeIterator(arr) {
     var i = 0;
     return makeIter(function() {
       return i < arr.length ? { value: arr[i++], done: false } : { value: undefined, done: true };
     });
   }
-  // Live iterator over a Headers object: re-reads the sorted list each step, so
-  // appends/deletes during iteration are observed (per the Headers iteration tests).
-  // kind 0 = key, 1 = value, 2 = entry.
   function headersIter(headers, kind) {
     var i = 0;
     return makeIter(function() {
@@ -717,27 +561,23 @@ const FETCH_BOOTSTRAP: &str = concat!(
 
   function Headers(init) {
     this._h = [];
-    if (init === undefined) return; // new Headers() / new Headers(undefined): empty
+    if (init === undefined) return;
     if (init === null || typeof init !== 'object') throw new TypeError("Invalid HeadersInit");
     if (init instanceof Headers) {
       for (var i = 0; i < init._h.length; i++) this._h.push([init._h[i][0], init._h[i][1]]);
     } else if (Array.isArray(init) || (hasSym && typeof init[Symbol.iterator] === 'function')) {
-      // sequence<sequence<ByteString>>: each entry is a [name, value] pair.
       var seq = Array.isArray(init) ? init : Array.from(init);
       for (var j = 0; j < seq.length; j++) {
         if (seq[j] == null || seq[j].length !== 2) throw new TypeError("Invalid header entry");
         this.append(seq[j][0], seq[j][1]);
       }
     } else {
-      // record<ByteString, ByteString>: own enumerable keys, in order (the
-      // Symbol.iterator probe above + Object.keys here match WebIDL trap ordering).
       var keys = Object.keys(init);
       for (var k = 0; k < keys.length; k++) this.append(keys[k], init[keys[k]]);
     }
   }
   Headers.prototype.append = function(n, v) {
     n = checkName(n); v = checkValue(v);
-    // For request-no-cors the safelist check runs against the *combined* value.
     var check = v;
     if (this._guard === 'request-no-cors') { var cur = this.get(n); if (cur !== null) check = cur + ", " + v; }
     if (!guardAllows(this._guard || 'none', n, check)) return;
@@ -770,7 +610,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     for (var i = 0; i < this._h.length; i++) if (this._h[i][0] === 'set-cookie') out.push(this._h[i][1]);
     return out;
   };
-  // Sorted, combined view for iteration (set-cookie kept un-combined).
   Headers.prototype._sorted = function() {
     var names = {}, order = [];
     for (var i = 0; i < this._h.length; i++) {
@@ -797,7 +636,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
   if (hasSym) Headers.prototype[Symbol.iterator] = Headers.prototype.entries;
   globalThis.Headers = Headers;
 
-  // ---- Body mixin: privately branded streams, single-use readers. ----
   function bodyRecord(self) {
     var b = Core.get(bodySlots, self);
     if (b === undefined) throw new Core.TypeError('Illegal body receiver');
@@ -837,8 +675,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     }
     Core.set(bodySlots, dst, copy);
   }
-  // Private callbacks avoid adopting intermediate byte arrays/read-result
-  // objects as promises. Object.prototype.then must not intercept read-all-bytes.
   function collectBody(self, success, failure, onReader) {
     var b, reader;
     try {
@@ -906,9 +742,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     }
     return new Uint8Array(b);
   }
-  // WHATWG "UTF-8 decode": strip a leading UTF-8 BOM, then run the UTF-8 decoder
-  // replacing every ill-formed sequence with U+FFFD (overlong, out-of-range, lone
-  // continuation, and truncated sequences all collapse to the replacement char).
   function utf8Decode(bytes) {
     var out = '', i = 0, n = bytes.length;
     if (n >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) i = 3;
@@ -935,8 +768,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     return out;
   }
 
-  // Body bytes cross the native __fetch sink as a lossless "binary string": each
-  // char code (0-255) is one byte. These convert a Uint8Array to/from that form.
   function bytesToBinaryString(bytes) { return FormOps.binary(bytes); }
   function binaryStringToBytes(s) {
     var b = new Uint8Array(s.length);
@@ -944,10 +775,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     return b;
   }
 
-  // ---- TextEncoder / TextDecoder ----
-  // The WPT-facing wrappers keep only opaque native IDs. Decoder state and
-  // encoding tables live in the host; shared weak brands let a method from one
-  // same-agent realm accept an instance created in another realm.
   var encObject = Object, encDefine = encObject.defineProperty;
   var encGetDesc = encObject.getOwnPropertyDescriptor, encGetProto = encObject.getPrototypeOf;
   var encApply = Reflect.apply;
@@ -990,7 +817,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
   if (typeof nativeDecoderCreate !== 'function' || typeof nativeDecoderDecode !== 'function' || typeof nativeDecoderRelease !== 'function')
     throw new TypeError('TextDecoder host is unavailable');
 
-  // Capture the registry and registration operation before author scripts run.
   var EncFinalizationRegistry = globalThis.FinalizationRegistry;
   var encRegistry = typeof EncFinalizationRegistry === 'function'
     ? new EncFinalizationRegistry(function(id) { encApply(nativeDecoderRelease, undefined, [id]); }) : null;
@@ -1027,8 +853,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
   function encByteSource(input, optional) {
     if (optional && input === undefined) return { kind: 'empty' };
     if (encIsView(input)) return { kind: 'view', value: input };
-    // Vano has distinct shared-view variants which its isView currently omits.
-    // These captured getters test intrinsic brands without author properties.
     if (encApply(encTypedArrayTag, input, []) !== undefined) return { kind: 'view', value: input };
     try { encApply(encDataBuffer, input, []); return { kind: 'view', value: input }; } catch (encNotDataView) {}
     try { encApply(encArrayBufferLength, input, []); return { kind: 'buffer', value: input }; } catch (encArrayBufferError) {}
@@ -1240,10 +1064,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
   defineInterface('TextDecoder', TextDecoder, 0);
 "#,
     include_str!("text_encoding_streams.js"),
-    r#"
-
-  // ---- URLSearchParams ----
-  function uspEnc(s) {
+    r#"  function uspEnc(s) {
     return encodeURIComponent(String(s)).replace(/%20/g, '+')
       .replace(/[!'()~]/g, function(c) { return '%' + c.charCodeAt(0).toString(16).toUpperCase(); });
   }
@@ -1294,9 +1115,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
   URLSearchParams.prototype.toString = function() { var o = []; for (var i = 0; i < this._l.length; i++) o.push(uspEnc(this._l[i][0]) + '=' + uspEnc(this._l[i][1])); return o.join('&'); };
   Object.defineProperty(URLSearchParams.prototype, 'size', { configurable: true, get: function() { return this._l.length; } });
   if (hasSym) URLSearchParams.prototype[Symbol.iterator] = URLSearchParams.prototype.entries;
-  // Replace the pair list from a query string (URL.search setter feeding back in).
   URLSearchParams.prototype._reload = function(search) { this._l = new URLSearchParams(search)._l; };
-  // Mutators notify an owning URL (if any) so url.href reflects the change.
   ['append', 'set', 'delete', 'sort'].forEach(function(m) {
     var orig = URLSearchParams.prototype[m];
     URLSearchParams.prototype[m] = function() {
@@ -1307,7 +1126,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
   });
   globalThis.URLSearchParams = URLSearchParams;
 
-  // ---- URL (WHATWG, backed by the Rust url crate via __url_parse / __url_with) ----
   function URL(url, base) {
     var j = __url_parse(String(url), (base === undefined || base === null) ? "" : String(base));
     if (!j) throw new TypeError("Failed to construct 'URL': Invalid URL");
@@ -1353,24 +1171,17 @@ const FETCH_BOOTSTRAP: &str = concat!(
   URL.canParse = function(url, base) { return !!__url_parse(String(url), (base === undefined || base === null) ? "" : String(base)); };
   globalThis.URL = URL;
 
-  // Blob/File/FormData brands and bytes come from the retained private bootstrap.
   var FormOps = globalThis.__formsPrivate;
   var Blob = FormOps.Blob, File = FormOps.File, FormData = FormOps.FormData;
   function serializeFormData(fd) { return FormOps.encode(fd, 'UTF-8', 'multipart/form-data'); }
 
-  // WHATWG "extract a body": returns { bytes: Uint8Array|null, type: string|null }.
-  // Blob / ArrayBuffer / typed-array bodies carry their bytes directly, so binary
-  // is exact end-to-end (the body crosses __fetch as a lossless binary string).
   function extractBody(v) {
     if (v == null) return { bytes: null, stream: null, type: null };
     if (typeof v === 'string') return { bytes: utf8Encode(v), stream: null, type: 'text/plain;charset=UTF-8' };
     if (v instanceof URLSearchParams) return { bytes: utf8Encode(v.toString()), stream: null, type: 'application/x-www-form-urlencoded;charset=UTF-8' };
-    // Blob / buffers carry their bytes directly: no text round-trip, so binary is exact.
     if (FormOps.isBlob(v)) { var blob = FormOps.blob(v); return { bytes: blob.bytes, stream: null, type: blob.type || null }; }
     if (FormOps.isData(v)) { var r = serializeFormData(v); return { bytes: r.bytes, stream: null, type: r.type }; }
     if (ReadableOps.isReadable(v)) {
-      // A stream body stays a live stream (consumed lazily): a stream already
-      // locked or disturbed is not a usable body (the from-stream tests).
       if (ReadableOps.isLocked(v) || ReadableOps.isDisturbed(v)) throw new TypeError("Body stream is already locked or disturbed");
       return { bytes: null, stream: v, type: null };
     }
@@ -1379,8 +1190,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     return { bytes: utf8Encode(String(v)), stream: null, type: 'text/plain;charset=UTF-8' };
   }
 
-  // Locate delimiters in a byte-preserving one-byte projection. Only headers
-  // and text fields are decoded; file payloads keep their original octets.
   function parseMultipart(bytes, boundary) {
     var text = ''; for (var bi = 0; bi < Core.viewInfo(bytes).byteLength; bi++) text += Core.call(encStringFromCharCode, undefined, [bytes[bi]]);
     var fd = new FormData(), marker = '--' + boundary;
@@ -1423,8 +1232,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     throw new TypeError('Unsupported content-type for formData(): ' + ct);
   }
 
-  // Convert only the final public result into a promise. Intermediate reads
-  // use trusted callbacks; null bodies stay undisturbed and can be read again.
   var bodyMixin = Core.record();
   bodyMixin.text = function text() {
     return consumeBody(this, utf8Decode);
@@ -1462,7 +1269,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     });
   }
 
-  // ---- AbortController / AbortSignal ----
   function AbortSignal() { throw new TypeError("Illegal constructor"); }
   AbortSignal.prototype = Core.create(NativeEventTarget.prototype);
   var signalPrototype = AbortSignal.prototype;
@@ -1523,7 +1329,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     if (initial.aborted) return;
     var pending = Core.queue(), all = Core.queue(), actualReason = abortReason(reason);
     Core.push(pending, signal);
-    // All dependent states change before the source's author listeners run.
     while (Core.length(pending)) {
       var current = Core.shift(pending), state = signalRecord(current);
       if (state.aborted) continue;
@@ -1543,17 +1348,12 @@ const FETCH_BOOTSTRAP: &str = concat!(
           Core.call(algorithm, undefined, []);
         }
       }
-      // Initialize without an author prototype; the existing Event constructor
-      // assigns type and would otherwise hit the C3 inherited setter.
       var event = Core.record(); Core.call(NativeEvent, event, ['abort', Core.record()]);
       Core.set(eventTrust, event, true);
       Core.setPrototypeOf(event, nativeEventPrototype);
       dispatchEventInternally(target, undefined, event, '', false);
     }
   }
-  // A fresh signal that follows its source signals: aborts (with the source's
-  // reason) when any source aborts. A Request's signal and a clone's signal are
-  // new dependent signals (WHATWG), never the same object as the input's.
   function dependentSignal(sources) {
     var s = makeSignal();
     for (var i = 0; i < sources.length; i++) {
@@ -1610,7 +1410,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
   Core.signal.reason = signalReason; Core.signal.addAbortAlgorithm = addAbortAlgorithm;
   Core.signal.removeAbortAlgorithm = removeAbortAlgorithm;
 
-  // ---- Request init validation (WHATWG) ----
   var NORMALIZE_METHODS = { DELETE: 1, GET: 1, HEAD: 1, OPTIONS: 1, POST: 1, PUT: 1 };
   var FORBIDDEN_METHODS = { CONNECT: 1, TRACE: 1, TRACK: 1 };
   var SIMPLE_METHODS = { GET: 1, HEAD: 1, POST: 1 };
@@ -1637,7 +1436,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     return s;
   }
 
-  // ---- Request ----
   function Request(input, init) {
     if (!new.target) throw new TypeError("Failed to construct 'Request': use 'new'");
     init = init || {};
@@ -1652,10 +1450,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
       this.referrer = input.referrer; this.referrerPolicy = input.referrerPolicy; this.integrity = input.integrity;
       this.keepalive = input.keepalive;
     } else {
-      // Resolve leniently (relative URLs resolve at fetch when there is no base),
-      // then validate: a resolved absolute URL must not carry credentials; an
-      // unresolvable URL is an error only when a real document base exists (with no
-      // base, a relative URL legitimately stays unresolved).
       this.url = __resolve_url(String(input));
       var pj = __url_parse(this.url, "");
       if (pj) {
@@ -1667,13 +1461,9 @@ const FETCH_BOOTSTRAP: &str = concat!(
       }
       this.method = 'GET'; this.headers = new Headers();
       this.mode = 'cors'; this.credentials = 'same-origin'; this.redirect = 'follow'; this.cache = 'default'; this.destination = '';
-      // Default referrer is the client (the document URL, resolved at fetch).
       this.referrer = 'about:client'; this.referrerPolicy = ''; this.integrity = '';
       this.keepalive = false;
     }
-    // The request's signal is a fresh dependent signal following a single source
-    // (WHATWG): init.signal if present (even null removes it), else the input
-    // request's signal — never a shared reference.
     var __sigSource = (init.signal !== undefined) ? init.signal
                     : inputBody !== undefined ? inputBody.signal : null;
     requestSignal = dependentSignal(__sigSource !== null ? [__sigSource] : []);
@@ -1687,16 +1477,12 @@ const FETCH_BOOTSTRAP: &str = concat!(
     if (init.keepalive !== undefined) this.keepalive = !!init.keepalive;
     var duplex = init.duplex;
     if (duplex !== undefined && String(duplex) !== 'half') throw new TypeError('Invalid duplex');
-    // referrer: "" = no referrer; "about:client" = default (the document); else a URL.
     if (init.referrer !== undefined) this.referrer = String(init.referrer);
-    // no-cors restricts the method to GET/HEAD/POST.
     if (this.mode === 'no-cors' && !SIMPLE_METHODS[this.method]) throw new TypeError("Method '" + this.method + "' not allowed in no-cors mode");
-    // only-if-cached requires same-origin mode.
     if (this.cache === 'only-if-cached' && this.mode !== 'same-origin') throw new TypeError("only-if-cached requires same-origin mode");
     if (init.headers !== undefined) this.headers = new Headers(init.headers);
     var bodyInput = init.body;
     if (bodyInput !== undefined && bodyInput !== null) {
-      // A ReadableStream body is an upload stream; it requires duplex: "half".
       if (ReadableOps.isReadable(bodyInput) && duplex === undefined)
         throw new TypeError("Request with a ReadableStream body requires 'duplex: \"half\"'");
       var eb = extractBody(bodyInput);
@@ -1709,8 +1495,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
       if (this.keepalive) throw new TypeError('A stream upload cannot use keepalive');
       if (this.mode !== 'same-origin' && this.mode !== 'cors') throw new TypeError('A stream upload requires same-origin or cors mode');
     }
-    // The request header guard (from the mode) drops forbidden / non-safelisted
-    // headers and governs later append/set/delete.
     this.headers._guard = (this.mode === 'no-cors') ? 'request-no-cors' : 'request';
     var __g = this.headers._guard, __hs = this.headers;
     __hs._h = __hs._h.filter(function(p) {
@@ -1748,7 +1532,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
   }, enumerable: true, configurable: true });
   globalThis.Request = Request;
 
-  // ---- Response ----
   function Response(body, init) {
     if (!new.target) throw new TypeError('Response requires new');
     init = init || {};
@@ -1760,9 +1543,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     Core.define(this, 'type', { value: 'default', writable: true, enumerable: true, configurable: true });
     this.url = ""; this.redirected = false;
     this.headers = new Headers(init.headers);
-    // Response guard: a script-built Response cannot carry set-cookie / set-cookie2
-    // (a network Response sets its headers with the guard bypassed; see
-    // responseFromOutcome). Filter the init headers, then govern later writes.
     this.headers._h = this.headers._h.filter(function(p) { return !isForbiddenResponseHeader(p[0]); });
     this.headers._guard = 'response';
     var bytes = null, stream = null;
@@ -1800,20 +1580,11 @@ const FETCH_BOOTSTRAP: &str = concat!(
   Response.json = function(data, init) {
     init = init || {};
     var r = new Response(JSON.stringify(data), init);
-    // application/json wins unless the caller's init explicitly set a type (the
-    // string-body extraction defaults to text/plain, which must not stick here).
     if (!new Headers(init.headers).has("content-type")) r.headers.set("content-type", "application/json");
     return r;
   };
   globalThis.Response = Response;
 
-  // Build a Response from the native __fetch outcome. The body crossed as a binary
-  // string; decode it straight to bytes (bypassing extractBody, which would treat
-  // it as text) so binary responses are exact.
-  // A status-0 (opaqueredirect / opaque) filtered response cannot go through the
-  // Response ctor, which rejects < 200. Build a 200 placeholder then override —
-  // the same trick as Response.error. `o.status || 200` would also mis-map 0 to
-  // 200 (0 is falsy), so route every outcome through here.
   function makeFilteredShell(o) {
     var st = (o.status == null) ? 200 : (o.status | 0);
     if (st >= 200 && st <= 599) {
@@ -1823,16 +1594,10 @@ const FETCH_BOOTSTRAP: &str = concat!(
     r.status = st; r.statusText = o.statusText || ""; r.ok = st >= 200 && st < 300;
     return r;
   }
-  // A null-body status (WHATWG): the response's body is null regardless of any
-  // bytes on the wire, so Response.body reads as null.
   function isNullBodyStatus(s) { return s === 204 || s === 205 || s === 304; }
   function isOpaque(o) { return o.type === 'opaque' || o.type === 'opaqueredirect'; }
   function responseFromOutcome(o) {
     var r = makeFilteredShell(o);
-    // Network headers are set with the guard bypassed (a real response keeps
-    // set-cookie, readable via getSetCookie); the guard only blocks later writes.
-    // An opaque filtered response exposes no headers and a null body; a
-    // host may still carry the internal body for user-agent consumers.
     var hidden = isOpaque(o);
     r.headers = new Headers(hidden ? [] : o.headers); r.headers._guard = 'response';
     setBody(r, 'response', isNullBodyStatus(r.status) || hidden ? null : binaryStringToBytes(o.body != null ? o.body : ""), null);
@@ -1844,16 +1609,8 @@ const FETCH_BOOTSTRAP: &str = concat!(
     return flat.join("\n");
   }
 
-  // ---- Deferred fetch registry ----
-  // Each in-flight fetch() owns an entry keyed by a monotonic id. A synchronous
-  // host answers inline (__fetch_start returns the outcome JSON, resolved in this
-  // tick). A deferred host returns "" and the entry stays pending until Rust drives
-  // __fetchSettle / __fetchFail (or __fetchPushChunk / __fetchClose for streams).
-  // Single authority, delete-once: every terminal removes the entry exactly once.
   var __pending = Object.create(null);
-  globalThis.__pending = __pending;          // Object.keys count drives the host's quiescence probe
-  // User-agent fetches (image requests) live only here: their outcomes are
-  // unfiltered, so nothing a page can reach may hold or redirect them.
+  globalThis.__pending = __pending;
   var rawPending = Object.create(null);
   function entryAt(id) { var r = rawPending[id]; return r ? r.entry : __pending[id]; }
   function rawDone(id, e) { var r = rawPending[id]; return r && r.entry === e ? r.done : null; }
@@ -1973,16 +1730,10 @@ const FETCH_BOOTSTRAP: &str = concat!(
       if (!entry.settled) { entry.settled = true; entry.reject(reason); }
       if (entry.uploadReader !== undefined) Core.handled(ReadableOps.readerCancel(entry.uploadReader, reason));
     });
-    // Scheme fetch for data: does not consume the request body. Send known
-    // buffered bytes as usual, but never drain a stream just to reach the
-    // native URL handler; an opaque stream body is represented as present and
-    // empty at that seam because the data-URL branch ignores it.
     if (isDataUrl(req.url)) {
       startNativeFetch(req, body, id, entry,
         body.bytes !== null ? body.bytes : new Core.Uint8Array(0));
     } else {
-      // The native HTTP seam still accepts one complete upload. Drain the body
-      // through private readers before registering work with that seam.
       collectBody(req, function (bytes) {
         startNativeFetch(req, body, id, entry, bytes);
       }, function (reason) {
@@ -1992,9 +1743,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     return result.promise;
   };
 
-  // A user-agent fetch (an image request): `done` gets the unfiltered outcome
-  // record, body included even when the response is opaque, or null for a
-  // network error. Streamed bodies are pulled to the end first.
   Object.defineProperty(globalThis, '__fetchRaw', { configurable: true, value: function(url, init, done) {
     var req;
     try { req = new Request(url, init); } catch (_) { done(null); return; }
@@ -2011,8 +1759,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     startNativeFetch(req, body, id, entry, new Core.Uint8Array(0));
   } });
 
-  // Rust invokes these existing hooks. Response delivery remains headers-first
-  // and demand-driven; Streams changes the private controller implementation.
   globalThis.__fetchSettle = function(id, ojson) {
     var e = entryAt(id); if (!e || e.settled) return;
     e.settled = true;
@@ -2037,7 +1783,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     r.headers = new Headers(isOpaque(o) ? [] : o.headers); r.headers._guard = 'response';
     r.type = o.type || 'default'; r.url = o.url || ''; r.redirected = !!o.redirected;
     if (isNullBodyStatus(r.status) || e.method === 'HEAD' || isOpaque(o)) {
-      // Nothing will read the host's stream: release it and the entry.
       setBody(r, 'response', null, null);
       removeEntry(id, e);
       try { Core.call(nativeFetchAbort, undefined, [id]); } catch (_) {}
@@ -2062,8 +1807,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
         return Core.resolve(undefined);
       };
       e.stream = ReadableOps.createByte(algorithms, byteStrategy());
-      // Keep the producer bound to its source stream. Cloning only replaces
-      // the exposed body's stream with a branch of the tee.
       setBody(r, 'response', null, e.stream);
     }
     e.resolve(r);
@@ -2098,7 +1841,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     finishPull(e);
   };
 
-  // ---- ProgressEvent ----
   var progressSlots = Core.sharedMap('xhr.progressEvents');
   var isFiniteNumber = Number.isFinite;
   function progressDouble(value) {
@@ -2132,9 +1874,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
   };
   Core.define(ProgressEvent.prototype, 'constructor', { configurable: true, writable: true, value: ProgressEvent });
   Core.define(ProgressEvent.prototype, Core.Symbol.toStringTag, { configurable: true, value: 'ProgressEvent' });
-  // WebIDL shape: an interface object is a non-enumerable global property (a
-  // `for (p in window)` must not see it), its `prototype` is non-writable, and
-  // its `length` counts only the required arguments.
   function defineInterface(name, ctor, len) {
     Object.defineProperty(ctor, 'prototype', { writable: false });
     Object.defineProperty(ctor, 'length', { value: len, configurable: true });
@@ -2144,15 +1883,8 @@ const FETCH_BOOTSTRAP: &str = concat!(
   }
   defineInterface('ProgressEvent', ProgressEvent, 1);
 
-  // ---- XMLHttpRequest ----
   var xhrWindow = globalThis.window === globalThis;
-  // A state machine over the same fetch seam, not a second network path: an async
-  // send runs through globalThis.fetch (so abort, streaming and the host mailbox
-  // come free) and a sync send through the blocking __fetch_sync sink.
 
-  // An `on<type>` IDL attribute. The forwarding listener is registered once, at
-  // first assignment, so reassigning the handler keeps its position in the
-  // listener list (the event-order tests depend on that).
   function defineHandler(proto, type) {
     var slot = '__on_' + type;
     Object.defineProperty(proto, 'on' + type, {
@@ -2183,7 +1915,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
   XMLHttpRequestUpload.prototype.constructor = XMLHttpRequestUpload;
   defineInterface('XMLHttpRequestUpload', XMLHttpRequestUpload, 0);
 
-  var XU = 0, XO = 1, XH = 2, XL = 3, XD = 4;   // UNSENT / OPENED / HEADERS_RECEIVED / LOADING / DONE
+  var XU = 0, XO = 1, XH = 2, XL = 3, XD = 4;
   var XHR_UPPER = { DELETE: 1, GET: 1, HEAD: 1, OPTIONS: 1, POST: 1, PUT: 1 };
   var XHR_BAD_METHOD = { CONNECT: 1, TRACE: 1, TRACK: 1 };
   var XHR_TYPES = { '': 1, 'arraybuffer': 1, 'blob': 1, 'document': 1, 'json': 1, 'text': 1 };
@@ -2197,8 +1929,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
   function xhrDocHref() {
     return (typeof location !== 'undefined' && location && location.href) ? location.href : '';
   }
-  // Resolve against the document base. `null` = a genuinely invalid URL; with no
-  // real base (disk mode) a relative URL legitimately stays unresolved.
   function xhrResolve(input) {
     var href = __resolve_url(input);
     var pj = __url_parse(href, "");
@@ -2229,8 +1959,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
       xhrRequestError(x, 'timeout', false);
     }, rem);
   }
-  // The spec's request error steps. `allowThrow` is set only on the synchronous
-  // send path, where an error throws instead of firing events.
   function xhrRequestError(x, type, allowThrow) {
     x._state = XD;
     x._sendFlag = false;
@@ -2290,7 +2018,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     this._sendFlag = false; this._uploadListener = false; this._uploadComplete = false;
     this._resp = null; this._bytes = null; this._respObj = undefined; this._respDoc = undefined;
     this._timedOut = false;
-    // Only a state that was not already OPENED fires readystatechange.
     if (this._state !== XO) { this._state = XO; xhrFire(this, 'readystatechange'); }
   };
 
@@ -2348,7 +2075,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
     var self = this;
     xhrProgress(this, 'loadstart', 0, 0, false);
     if (!this._uploadComplete && this._uploadListener) xhrProgress(this.upload, 'loadstart', 0, total, true);
-    if (!this._sendFlag) return;   // a loadstart listener aborted us
+    if (!this._sendFlag) return;
 
     var ctl = new AbortController();
     this._ctl = ctl;
@@ -2396,13 +2123,11 @@ const FETCH_BOOTSTRAP: &str = concat!(
         xhrProgress(self, 'loadend', bytes.length, len, computable);
       });
     }).then(null, function() {
-      if (!self._sendFlag) return;   // abort / timeout already ran the error steps
+      if (!self._sendFlag) return;
       xhrRequestError(self, 'error', false);
     });
   };
 
-  // The synchronous path: the host answers in place (a sync FetchHandler, or the
-  // no-handler network error), so send() returns with the response in hand.
   function xhrSendSync(x, headers, bodyBytes) {
     var flat = [];
     if (!headers.has('accept')) { flat.push('accept'); flat.push('*/*'); }
@@ -2439,8 +2164,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     return out;
   };
 
-  // Fetch combines Content-Type headers. Commas inside quoted values belong
-  // to that MIME type, including when a quoted pair escapes a quote.
   function splitHeaderValues(value) {
     var parts = [], start = 0, quoted = false;
     for (var i = 0; i < value.length; i++) {
@@ -2455,8 +2178,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     parts.push(value.slice(start));
     return parts;
   }
-  // Fetch's MIME extraction keeps the last usable value. Within a run of
-  // matching essences, a missing charset inherits the first value's charset.
   function xhrMime(x) {
     var header = x._resp && x._resp.headers.get('content-type');
     var mime = null, charset = null;
@@ -2496,8 +2217,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     if (this._state !== XL && this._state !== XD) return '';
     return xhrText(this);
   });
-  // XHR "response document": parse HTML and XML essences through the host
-  // parsers. Cache the document or null after the first read.
   function xhrResponseDocument(x) {
     if (x._state !== XD || !x._resp) return null;
     if (x._respDoc !== undefined) return x._respDoc;
@@ -2547,7 +2266,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
     set: function(v) {
       var s = String(v);
       if (s === 'document' && !xhrWindow) return;
-      if (!XHR_TYPES[s] && s !== '') return;   // an invalid enum value is ignored
+      if (!XHR_TYPES[s] && s !== '') return;
       if (this._state === XL || this._state === XD)
         throw xhrErr('InvalidStateError', 'responseType cannot be set while LOADING or DONE');
       if (xhrWindow && this._sync) throw xhrErr('InvalidAccessError', 'responseType on a synchronous request');

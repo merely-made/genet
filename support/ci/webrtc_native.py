@@ -1,5 +1,3 @@
-"""Run the real RTC integration-test artifact from a stable Windows firewall path."""
-
 import argparse
 import contextlib
 import hashlib
@@ -10,6 +8,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+
+CLI_DESCRIPTION = """Run the real RTC integration-test artifact from a stable Windows firewall path."""
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = Path("C:/t/cargo-targets/genet")
@@ -25,7 +25,6 @@ def digest(path):
 
 
 def artifact(message):
-    """Select Cargo's exact browser test harness, never a dependency or example."""
     target = message.get("target", {})
     if (message.get("reason") == "compiler-artifact"
             and target.get("name") == "browser"
@@ -71,8 +70,6 @@ def prepare(env):
     partial = CACHE / "native-browser-tests.partial"
     if partial.exists():
         raise RuntimeError("an incomplete previous copy needs review")
-    # Windows refuses replacing a running executable. The lock additionally
-    # serializes preparation and execution through this runner.
     with partial.open("xb") as stream, original.open("rb") as source:
         shutil.copyfileobj(source, stream)
     if digest(partial) != sha:
@@ -116,7 +113,7 @@ def preflight():
 
 
 def main():
-    parser = argparse.ArgumentParser(__doc__)
+    parser = argparse.ArgumentParser(CLI_DESCRIPTION)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--prepare", action="store_true", help="build/copy only; opens no listeners")
     mode.add_argument("--list", action="store_true", help="enumerate tests only; opens no listeners")
@@ -152,7 +149,6 @@ def main():
             return 0
         if not args.list:
             preflight()
-        # Match Cargo's DLL search placement for a standalone test invocation.
         env["PATH"] = os.pathsep.join([str(TARGET / "build/debug/deps"),
                                        str(TARGET / "debug/deps"), env.get("PATH", "")])
         command = [str(EXECUTABLE)]

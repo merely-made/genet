@@ -1,23 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
-//! Web Crypto's `crypto.subtle`: native key storage plus the operations,
-//! each delegated to a maintained RustCrypto crate.
-//!
-//! The split follows the Encoding surface. The JS bootstrap owns the WebIDL
-//! conversions, algorithm normalisation, the error names and the promises. This
-//! file owns everything that touches key material: a per-realm registry
-//! of keys behind opaque ids, digests, and MACs. The registry is the authority
-//! on a key's extractability and usages, so a forged JS-side brand can't export
-//! a non-extractable key or sign with a verify-only one. Key bytes are zeroised
-//! when released. No algorithm is implemented here; every primitive comes from
-//! `sha1`, `sha2`, `hmac`, `hkdf` and `pbkdf2`. A derived key (`deriveKey`) is
-//! made and stored without its bytes ever reaching script.
-//!
-//! Bytes cross as Latin-1 binary strings (one char per byte), the convention
-//! `__crypto_random` and `TextDecoder` already use.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -34,15 +14,12 @@ use crate::HostState;
 
 static NEXT_KEY_ID: AtomicU64 = AtomicU64::new(1);
 
-/// Process-wide and never recycled, so a stale wrapper (a snapshot clone's, or
-/// a late finalizer) can never name a later key.
 fn allocate_key_id() -> Option<u64> {
     NEXT_KEY_ID
         .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
         .ok()
 }
 
-/// The SHA family Web Crypto registers for `digest` and as HMAC's hash.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HashAlg {
     Sha1,
@@ -52,7 +29,6 @@ pub(crate) enum HashAlg {
 }
 
 impl HashAlg {
-    /// The registered (already normalised) name.
     fn from_name(name: &str) -> Option<Self> {
         match name {
             "SHA-1" => Some(Self::Sha1),
@@ -73,8 +49,6 @@ impl HashAlg {
     }
 }
 
-/// Run `$body` with `$mac` keyed by `$key` and fed `$data`, for the hash named.
-/// HMAC accepts a key of any length, so `new_from_slice` cannot fail for it.
 macro_rules! with_hmac {
     ($hash:expr, $key:expr, $data:expr, |$mac:ident| $body:expr) => {
         match $hash {
@@ -95,12 +69,10 @@ fn hmac_sign(hash: HashAlg, key: &[u8], data: &[u8]) -> Vec<u8> {
     with_hmac!(hash, key, data, |mac| mac.finalize().into_bytes().to_vec())
 }
 
-/// Constant-time comparison, through the crate's own `verify_slice`.
 fn hmac_verify(hash: HashAlg, key: &[u8], data: &[u8], signature: &[u8]) -> bool {
     with_hmac!(hash, key, data, |mac| mac.verify_slice(signature).is_ok())
 }
 
-/// The key usages, as Web Crypto's `KeyUsage` enum spells them.
 const USAGES: [&str; 12] = [
     "encrypt",
     "decrypt",
@@ -120,15 +92,12 @@ fn usage_bit(name: &str) -> Option<u16> {
     USAGES.iter().position(|u| *u == name).map(|i| 1 << i)
 }
 
-/// A comma-separated usage list to a bit set; `None` if any entry is unknown.
 fn parse_usages(list: &str) -> Option<u16> {
     list.split(',')
         .filter(|u| !u.is_empty())
         .try_fold(0u16, |bits, u| usage_bit(u).map(|b| bits | b))
 }
 
-/// HKDF-Expand over the HKDF-Extract of `ikm` and `salt` (RFC 5869). `false`
-/// when `out` is longer than 255 hash lengths.
 fn hkdf_derive(hash: HashAlg, ikm: &[u8], salt: &[u8], info: &[u8], out: &mut [u8]) -> bool {
     macro_rules! go {
         ($digest:ty) => {
@@ -143,7 +112,6 @@ fn hkdf_derive(hash: HashAlg, ikm: &[u8], salt: &[u8], info: &[u8], out: &mut [u
     }
 }
 
-/// PBKDF2 with HMAC as the PRF (RFC 8018). `false` for zero iterations.
 fn pbkdf2_derive(hash: HashAlg, password: &[u8], salt: &[u8], iterations: u32, out: &mut [u8]) -> bool {
     if iterations == 0 {
         return false;
@@ -157,8 +125,6 @@ fn pbkdf2_derive(hash: HashAlg, password: &[u8], salt: &[u8], iterations: u32, o
     true
 }
 
-/// What a key is for. HKDF and PBKDF2 keys only derive; an AES key is stored
-/// here for `deriveKey` and holds no cipher state (the ciphers are a later phase).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum KeyAlgorithm {
     Hmac(HashAlg),
@@ -167,13 +133,11 @@ enum KeyAlgorithm {
     Aes,
 }
 
-/// The KDF a derive request names, with its algorithm-specific input.
 enum Kdf {
     Hkdf { info: Zeroizing<Vec<u8>> },
     Pbkdf2 { iterations: u32 },
 }
 
-/// One `deriveBits` or `deriveKey` request, already decoded.
 struct DeriveRequest {
     id: u64,
     usage: String,
@@ -183,7 +147,6 @@ struct DeriveRequest {
     bytes: usize,
 }
 
-/// The key a `deriveKey` stores: HMAC with its hash, or AES.
 struct DerivedKey {
     algorithm: KeyAlgorithm,
     extractable: bool,
@@ -203,8 +166,6 @@ impl KeyEntry {
     }
 }
 
-/// Native key material keyed by wrapper id. Entries hold no script references;
-/// finalization or runtime teardown removes them, zeroising the bytes.
 #[derive(Default)]
 pub(crate) struct KeyRegistry {
     entries: HashMap<u64, KeyEntry>,
@@ -221,7 +182,6 @@ impl KeyRegistry {
         self.entries.get(&id)
     }
 
-    /// The key's bytes, only for a known, extractable key.
     fn export(&self, id: u64) -> Option<Zeroizing<Vec<u8>>> {
         let entry = self.get(id)?;
         entry
@@ -229,7 +189,6 @@ impl KeyRegistry {
             .then(|| Zeroizing::new(entry.material.to_vec()))
     }
 
-    /// A MAC over `data`, only for a known key holding the `sign` usage.
     fn sign(&self, id: u64, data: &[u8]) -> Option<Vec<u8>> {
         let entry = self.get(id).filter(|entry| entry.allows("sign"))?;
         match entry.algorithm {
@@ -238,8 +197,6 @@ impl KeyRegistry {
         }
     }
 
-    /// Whether `signature` is `data`'s MAC, only for a known key holding the
-    /// `verify` usage.
     fn verify(&self, id: u64, data: &[u8], signature: &[u8]) -> Option<bool> {
         let entry = self.get(id).filter(|entry| entry.allows("verify"))?;
         match entry.algorithm {
@@ -248,10 +205,6 @@ impl KeyRegistry {
         }
     }
 
-    /// The derived bytes, only for a known key of the named KDF holding the
-    /// usage the operation needs. `None` also covers a refusal by the KDF
-    /// (zero iterations, an HKDF output past 255 hash lengths) and an
-    /// allocation that fails.
     fn derive(&self, request: &DeriveRequest) -> Option<Zeroizing<Vec<u8>>> {
         if !matches!(request.usage.as_str(), "deriveBits" | "deriveKey") {
             return None;
@@ -272,8 +225,6 @@ impl KeyRegistry {
         derived.then_some(out)
     }
 
-    /// Derive and store in one step, so the new key's bytes stay native. An
-    /// HMAC key needs a non-empty secret and an AES key 128, 192 or 256 bits.
     fn derive_key(&mut self, request: &DeriveRequest, key: DerivedKey) -> Option<u64> {
         let lengths_fit = match key.algorithm {
             KeyAlgorithm::Hmac(_) => request.bytes > 0,
@@ -327,8 +278,6 @@ fn with_keys<E: ScriptEngine, R>(
     f(&mut host.crypto_keys)
 }
 
-/// `__subtle_digest(hash, data)` → the digest as a binary string, or `null`
-/// for an unregistered hash name.
 struct SubtleDigest;
 impl<E: ScriptEngine> NativeFn<E> for SubtleDigest {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -341,8 +290,6 @@ impl<E: ScriptEngine> NativeFn<E> for SubtleDigest {
     }
 }
 
-/// `__subtle_hmac_store(hash, extractable, usages, bytes)` → the new key's id,
-/// or `null`. Imports supply `bytes`; validation already ran in the bootstrap.
 struct SubtleHmacStore;
 impl<E: ScriptEngine> NativeFn<E> for SubtleHmacStore {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -366,9 +313,6 @@ impl<E: ScriptEngine> NativeFn<E> for SubtleHmacStore {
     }
 }
 
-/// `__subtle_hmac_generate(hash, extractable, usages, byteLength)` → the new
-/// key's id; `"!R"` when this host has no random source; `null` otherwise.
-/// The bytes come from the same source as `crypto.getRandomValues`.
 struct SubtleHmacGenerate;
 impl<E: ScriptEngine> NativeFn<E> for SubtleHmacGenerate {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -379,8 +323,6 @@ impl<E: ScriptEngine> NativeFn<E> for SubtleHmacGenerate {
         let (Some(hash), Some(usages), Some(length)) = (hash, usages, length) else {
             return Ok(cx.make_null());
         };
-        // A refused length or a failed allocation is the spec's failed key
-        // generation: `null`, which the bootstrap throws as OperationError.
         let Some(mut material) = hmac_key_buffer(length) else {
             return Ok(cx.make_null());
         };
@@ -400,13 +342,8 @@ impl<E: ScriptEngine> NativeFn<E> for SubtleHmacGenerate {
     }
 }
 
-/// The most bytes an HMAC key can need: `HmacKeyGenParams.length` is an
-/// `[EnforceRange] unsigned long` in bits, so 2^32 - 1 bits round up to 2^29
-/// bytes. The bootstrap enforces the WebIDL range; this repeats it natively.
 const MAX_HMAC_KEY_BYTES: usize = (u32::MAX as usize).div_ceil(8);
 
-/// A zeroed buffer for a generated HMAC key, or `None` when `length` is past
-/// the WebIDL bound or the allocation fails (no abort on exhaustion).
 fn hmac_key_buffer(length: usize) -> Option<Zeroizing<Vec<u8>>> {
     if length > MAX_HMAC_KEY_BYTES {
         return None;
@@ -421,8 +358,6 @@ fn key_id<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Option<u64>, E::Err
     Ok(arg_string::<E>(cx, 0)?.parse::<u64>().ok())
 }
 
-/// `__subtle_export(id)` → the key bytes, or `null` for an unknown or
-/// non-extractable key.
 struct SubtleExport;
 impl<E: ScriptEngine> NativeFn<E> for SubtleExport {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -435,8 +370,6 @@ impl<E: ScriptEngine> NativeFn<E> for SubtleExport {
     }
 }
 
-/// `__subtle_sign(id, data)` → the MAC, or `null` when the key is unknown or
-/// lacks the `sign` usage.
 struct SubtleSign;
 impl<E: ScriptEngine> NativeFn<E> for SubtleSign {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -450,8 +383,6 @@ impl<E: ScriptEngine> NativeFn<E> for SubtleSign {
     }
 }
 
-/// `__subtle_verify(id, data, signature)` → `"1"` or `"0"`, or `null` when the
-/// key is unknown or lacks the `verify` usage.
 struct SubtleVerify;
 impl<E: ScriptEngine> NativeFn<E> for SubtleVerify {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -466,9 +397,6 @@ impl<E: ScriptEngine> NativeFn<E> for SubtleVerify {
     }
 }
 
-/// `__subtle_secret_store(kind, extractable, usages, bytes)` → the new key's
-/// id, or `null`. `kind` is `HKDF`, `PBKDF2` or `AES`. A KDF base key is never
-/// extractable: the registry refuses to store one that is.
 struct SubtleSecretStore;
 impl<E: ScriptEngine> NativeFn<E> for SubtleSecretStore {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -501,8 +429,6 @@ impl<E: ScriptEngine> NativeFn<E> for SubtleSecretStore {
     }
 }
 
-/// Decode a derive call's first seven arguments:
-/// `(id, usage, algorithm, hash, salt, info | iterations, bits)`.
 fn derive_request<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Option<DeriveRequest>, E::Error> {
     let id = key_id::<E>(cx)?;
     let usage = arg_string::<E>(cx, 1)?;
@@ -521,7 +447,6 @@ fn derive_request<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Option<Deri
     let (Some(id), Some(hash), Some(kdf), Some(bits)) = (id, hash, kdf, bits) else {
         return Ok(None);
     };
-    // Whole bytes only; the bootstrap has already refused anything else.
     Ok((bits % 8 == 0).then_some(DeriveRequest {
         id,
         usage,
@@ -532,8 +457,6 @@ fn derive_request<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Option<Deri
     }))
 }
 
-/// `__subtle_derive(id, usage, algorithm, hash, salt, info | iterations, bits)`
-/// → the derived bytes, or `null` on any refusal.
 struct SubtleDerive;
 impl<E: ScriptEngine> NativeFn<E> for SubtleDerive {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -547,9 +470,6 @@ impl<E: ScriptEngine> NativeFn<E> for SubtleDerive {
     }
 }
 
-/// `__subtle_derive_key(…the derive arguments…, kind, hash, extractable,
-/// usages)` → the new key's id, or `null`. The derived bytes go straight into
-/// the registry; script sees only the id.
 struct SubtleDeriveKey;
 impl<E: ScriptEngine> NativeFn<E> for SubtleDeriveKey {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -578,8 +498,6 @@ impl<E: ScriptEngine> NativeFn<E> for SubtleDeriveKey {
     }
 }
 
-/// `__subtle_secure()` → `"1"` when the calling realm is a secure context, so
-/// the bootstrap installs its `[SecureContext]` members only where they exist.
 struct SubtleSecure;
 impl<E: ScriptEngine> NativeFn<E> for SubtleSecure {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -603,7 +521,6 @@ impl<E: ScriptEngine> NativeFn<E> for SubtleRelease {
     }
 }
 
-/// Every native sink the bootstrap captures and then deletes.
 const SINKS: [&str; 11] = [
     "__subtle_digest",
     "__subtle_hmac_store",
@@ -621,9 +538,6 @@ const SINKS: [&str; 11] = [
 pub(crate) fn install_subtle_surface<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
-    // A configurable slot first, as Streams does: Nova's set_function keeps an
-    // existing property's attributes, so the bootstrap can then capture and
-    // delete every sink on both engines before author code runs.
     for name in SINKS {
         engine.eval(&format!(
             "Object.defineProperty(globalThis, '{name}', {{ value: undefined, writable: true, configurable: true }});"
@@ -654,10 +568,6 @@ mod tests {
         bytes.iter().map(|b| format!("{b:02x}")).collect()
     }
 
-    /// Web Crypto HMAC "generate key": a key generation that fails throws
-    /// OperationError, which `null` from the sink becomes. Lengths up to the
-    /// WebIDL `unsigned long` bit bound are allowed; past it, refused before any
-    /// allocation. WPT `generateKey/successes_HMAC` uses at most 1024 bits.
     #[test]
     fn hmac_key_buffer_is_bounded_and_fallible() {
         assert_eq!(MAX_HMAC_KEY_BYTES, 1 << 29);
@@ -667,7 +577,6 @@ mod tests {
         assert!(hmac_key_buffer(usize::MAX).is_none());
     }
 
-    /// RFC 2202 test case 2 (SHA-1) and RFC 4231 test case 2 (SHA-2).
     #[test]
     fn hmac_matches_the_rfc_vectors() {
         let (key, data) = (b"Jefe".as_slice(), b"what do ya want for nothing?".as_slice());
@@ -688,7 +597,6 @@ mod tests {
         }
     }
 
-    /// RFC 5869 appendix A.1 and A.3 (SHA-256), A.4 (SHA-1).
     #[test]
     fn hkdf_matches_the_rfc_vectors() {
         let unhex = |text: &str| -> Vec<u8> {
@@ -706,13 +614,11 @@ mod tests {
             hex(&okm),
             "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
         );
-        // A.3: empty salt and info.
         assert!(hkdf_derive(HashAlg::Sha256, &unhex("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"), b"", b"", &mut okm));
         assert_eq!(
             hex(&okm),
             "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
         );
-        // A.4, SHA-1.
         let mut okm = vec![0u8; 42];
         assert!(hkdf_derive(
             HashAlg::Sha1,
@@ -725,13 +631,11 @@ mod tests {
             hex(&okm),
             "085a01ea1b10f36933068b56efa5ad81a4f14b822f5b091568a9cdd4f155fda2c22e422478d305f3f896"
         );
-        // 255 hash lengths is the ceiling; one byte more is refused.
         assert!(hkdf_derive(HashAlg::Sha256, b"k", b"", b"", &mut vec![0u8; 255 * 32]));
         assert!(!hkdf_derive(HashAlg::Sha256, b"k", b"", b"", &mut vec![0u8; 255 * 32 + 1]));
         assert!(hkdf_derive(HashAlg::Sha256, b"k", b"", b"", &mut []), "zero length derives nothing");
     }
 
-    /// RFC 6070 test vectors (SHA-1) and the widely published SHA-256 pair.
     #[test]
     fn pbkdf2_matches_the_published_vectors() {
         let mut out = [0u8; 20];
@@ -773,8 +677,6 @@ mod tests {
         assert!(kept.allows("sign") && !kept.allows("verify"));
     }
 
-    /// The registry is the authority: whatever the JS side believes, bytes
-    /// leave only an extractable key and each operation needs its usage.
     #[test]
     fn registry_enforces_extractability_and_usages() {
         let mut registry = KeyRegistry::default();
@@ -813,8 +715,6 @@ mod tests {
         }
     }
 
-    /// The registry decides who may derive: the key's algorithm must be the
-    /// KDF named, and it must hold the usage the operation needs.
     #[test]
     fn registry_enforces_kdf_algorithm_and_usages() {
         let mut registry = KeyRegistry::default();
@@ -846,7 +746,6 @@ mod tests {
             "an allocation that cannot be made is a refusal"
         );
 
-        // deriveKey stores natively: AES takes 16, 24 or 32 bytes, HMAC any non-empty.
         let aes = || DerivedKey { algorithm: KeyAlgorithm::Aes, extractable: true, usages: usage_bit("encrypt").unwrap() };
         let hmac = || DerivedKey { algorithm: KeyAlgorithm::Hmac(HashAlg::Sha1), extractable: false, usages: usage_bit("sign").unwrap() };
         let derived = registry.derive_key(&kdf_request(pbkdf2_key, "deriveKey", iterations(), 32), aes()).unwrap();
@@ -897,8 +796,6 @@ mod tests {
         );
     }
 
-    /// A key made by `deriveKey` is registered natively and released with its
-    /// wrapper, like any other; the base key's wrapper is independent.
     fn runtime_derived_key_lifecycle<E: ScriptEngine>() {
         let mut runtime = crate::Runtime::<E>::new().expect("runtime");
         runtime

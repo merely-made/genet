@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! HTMLImageElement image requests: the load-event delay, load and error
-//! events, the natural size, `decode()`, drawing into a canvas, and
-//! origin-clean taint from opaque responses. Backends: Boa and Vano.
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, NoScriptLoader, Runtime};
 
@@ -159,7 +152,6 @@ fn errors_decode_and_taint<E: ScriptEngine>() {
          });
          names.join() === 'SecurityError,SecurityError,SecurityError'",
     );
-    // A pattern taints when it is drawn, and a canvas carries its taint as a source.
     check(
         &mut rt,
         "var p = document.createElement('canvas').getContext('2d'), pattern = p.createPattern(opaque, 'repeat');
@@ -180,7 +172,6 @@ fn review_fixes<E: ScriptEngine>() {
          var i = new Image();
          i.onload = function() { log.push('first'); };
          i.src = 'red.png';
-         // A page sweeping its timers must not cancel the image's tasks.
          for (var t = 0; t < 2000; t++) clearTimeout(t);
          var opaque = new Image(); opaque.src = 'https://b.test/red.png';
          var seen = 'pending';
@@ -191,9 +182,7 @@ fn review_fixes<E: ScriptEngine>() {
     .unwrap();
     rt.run_event_loop(100).unwrap();
     check(&mut rt, "log.join() === 'first'");
-    // Script sees an opaque response with no body or headers.
     check(&mut rt, "seen === 'opaque:true:0'");
-    // Natively made images get requests: clones, markup, detached subtrees.
     rt.eval(
         "var births = [];
          function watch(img, name) { img.onload = function() { births.push(name); }; }
@@ -208,7 +197,6 @@ fn review_fixes<E: ScriptEngine>() {
     rt.run_event_loop(100).unwrap();
     check(&mut rt, "births.sort().join() === 'clone,detached,markup'");
     check(&mut rt, "clone.complete && clone.naturalWidth === 2");
-    // A non-origin-clean bitmap is neither cloneable nor transferable.
     rt.eval(
         "var cloned = 'pending';
          createImageBitmap(opaque).then(function(b) {

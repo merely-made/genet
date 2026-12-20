@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use script_engine_api::ScriptEngineLive;
 use script_runtime_api::{FormKeyModifiers, NoScriptLoader, Runtime};
 

@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! `background-*` values: image, position, repeat, origin/clip box, and
-//! the size components, plus the shorthand that assembles them.
-
 use super::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -20,9 +11,6 @@ pub enum BackgroundImage {
 }
 
 impl BackgroundImage {
-    /// Interpolate the bounded single-image forms consumed by the retained
-    /// paint lane. Two-stop linear gradients interpolate each stop; URLs and
-    /// mixed image shapes remain discrete until the image-list ratchet.
     pub fn interpolate(&self, other: &Self, progress: f32) -> Self {
         let progress = progress.clamp(0.0, 1.0);
         let value = match (self, other) {
@@ -47,9 +35,6 @@ impl BackgroundImage {
         })
     }
 
-    /// Interpolate gradient stops after resolving each endpoint under its
-    /// element context. URL and mixed image shapes remain discrete, as in the
-    /// ordinary bounded interpolation path.
     pub fn interpolate_used(
         &self,
         other: &Self,
@@ -81,9 +66,6 @@ impl BackgroundImage {
     }
 }
 
-/// The bounded background-position pair consumed by the paint lane. Lengths,
-/// percentages, and the five physical position keywords are accepted; the
-/// full four-value grammar remains outside this ratchet.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BackgroundPosition {
     pub x: LengthPercentage,
@@ -96,9 +78,6 @@ impl BackgroundPosition {
         y: LengthPercentage::ZERO,
     };
 
-    /// Interpolate the bounded two-component position used by the retained
-    /// background image lane. Each component keeps the shared
-    /// length/percentage unit boundary.
     pub fn interpolate(self, other: Self, progress: f32) -> Self {
         Self {
             x: self.x.interpolate(other.x, progress),
@@ -266,7 +245,6 @@ impl fmt::Display for BackgroundPosition {
 }
 
 keyword_value! {
-    /// One axis of `background-repeat`.
     pub enum RepeatStyle {
         Repeat => "repeat",
         NoRepeat => "no-repeat",
@@ -289,8 +267,6 @@ impl BackgroundRepeat {
         Self { x, y }
     }
 
-    /// Repeat modes are discrete in CSS. The retained transition switches to
-    /// the target mode at the midpoint of the clock.
     pub fn interpolate(self, other: Self, progress: f32) -> Self {
         if progress.clamp(0.0, 1.0) < 0.5 {
             self
@@ -335,9 +311,6 @@ impl fmt::Display for BackgroundRepeat {
     }
 }
 
-/// A retained background positioning or painting box. `Text` is carried so
-/// paint can conservatively suppress an unsupported glyph clip instead of
-/// leaking the background through the full element box.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum BackgroundBox {
     BorderBox,
@@ -366,10 +339,6 @@ impl FromStr for BackgroundBox {
         if values.is_empty() {
             return Err(ParseError::expected("a background box"));
         }
-        // Image-layer lists remain outside the retained single-image model.
-        // Choosing the innermost authored clip is conservative for the canvas
-        // color: it cannot leak through a border merely because extra layers
-        // were collapsed by this bounded value representation.
         Ok(values
             .iter()
             .copied()
@@ -390,7 +359,6 @@ impl fmt::Display for BackgroundBox {
 }
 
 keyword_value! {
-    /// `background-attachment`.
     pub enum BackgroundAttachment {
         Scroll => "scroll",
         Fixed => "fixed",
@@ -608,13 +576,6 @@ impl FromStr for BackgroundImage {
     }
 }
 
-/// Split on commas that are not inside parentheses.
-///
-/// A gradient stop list cannot be split with `str::split(',')`: a functional
-/// color carries its own commas, so `linear-gradient(rgb(255, 0, 0), blue)`
-/// would read as four stops. This surfaced when colors started serializing in
-/// the `rgb()` form CSS Color 4 requires, but the bug predates that: an
-/// authored comma-form color inside a gradient never parsed.
 pub(crate) fn split_top_level_commas(input: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut depth = 0usize;

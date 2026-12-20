@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Scroll-dependent sticky-position constraints.
-
-/// One physical-axis sticky constraint. The normal and containing coordinates
-/// are in layout space; the scrollport offset is the amount its content has
-/// moved away from that space before paint.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StickyAxisInput {
     pub normal_start: f32,
@@ -22,11 +11,6 @@ pub struct StickyAxisInput {
     pub end_inset: Option<f32>,
 }
 
-/// The physical translation from a sticky box's normal-flow position.
-///
-/// The scrollport threshold is expressed in layout space by adding its
-/// content scroll offset. A paint consumer can then apply ordinary scroll
-/// translation after this result without rebuilding normal-flow geometry.
 pub fn solve_sticky_axis(input: StickyAxisInput) -> f32 {
     let containing_end = input.containing_start + input.containing_size;
     let containing_max = containing_end - input.box_size;
@@ -53,9 +37,6 @@ pub fn solve_sticky_axis(input: StickyAxisInput) -> f32 {
             if start_limit <= end_limit {
                 input.normal_start.clamp(start_limit, end_limit)
             } else {
-                // An over-constrained sticky view rectangle has no span. The
-                // start-side constraint wins in the same physical direction
-                // as the ordinary positioned inset solver.
                 start_limit
             }
         },

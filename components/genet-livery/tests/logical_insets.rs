@@ -1,24 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Logical inset, size, and margin longhands reach used geometry.
-//!
-//! Found 2026-08-22 while measuring the K5 residual matrix: the 32
-//! `css-shapes/shape-outside` files that turned red when the 2026-08-21
-//! repairs landed are false passes exposed, not regressions. Their
-//! *references* place marker boxes with `inset-block-start`,
-//! `inset-inline-start`, `block-size`, and `margin-block-end`, all of which
-//! sat in Livery's `[[unimplemented]]` catalog table. Every such box resolved
-//! `auto` insets, stacked at its static position, and painted as one solid
-//! block, which happened to match an equally wrong test side.
-//!
-//! These fixtures assert the projection end to end — cascade, computed style,
-//! and used geometry — rather than only `PropertyId::to_physical`, because the
-//! catalog entry alone would not have caught a cascade that never applied it.
-
 use genet_livery::{Device, LiveryDocument, StyleSet};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
@@ -37,8 +16,6 @@ fn find(
         .find_map(|child| find(dom, child, needle))
 }
 
-/// Lay out `body` through the retained document session and return the
-/// `(x, y, width, height)` of each id.
 fn rects(body: &str, ids: &[&str]) -> Vec<(f32, f32, f32, f32)> {
     let html = format!("<html><body style=\"margin:0\">{body}</body></html>");
     let mut session = LiveryDocument::new(
@@ -58,8 +35,6 @@ fn rects(body: &str, ids: &[&str]) -> Vec<(f32, f32, f32, f32)> {
         .collect()
 }
 
-/// One absolutely positioned box in a 200x200 containing block, styled by
-/// `decl`, reported relative to that containing block.
 fn positioned(writing_mode: &str, decl: &str) -> (f32, f32, f32, f32) {
     let body = format!(
         "<div id=\"cb\" style=\"position:relative; width:200px; height:200px; {writing_mode}\">\
@@ -88,15 +63,11 @@ fn inset_inline_start_follows_direction() {
     assert_eq!(ltr.0, 60.0, "ltr inline-start is the left edge {ltr:?}");
 
     let rtl = positioned("direction:rtl", "inset-inline-start: 60px");
-    // Inline-start is the right edge, so the box's left edge sits
-    // 200 - 60 - 40 = 100 from the containing block's left.
     assert_eq!(rtl.0, 100.0, "rtl inline-start is the right edge {rtl:?}");
 }
 
 #[test]
 fn inset_block_start_follows_writing_mode() {
-    // vertical-rl stacks blocks right to left, so block-start is the right
-    // edge: 200 - 50 - 40 = 110.
     let vertical = positioned("writing-mode:vertical-rl", "inset-block-start: 50px");
     assert_eq!(
         vertical.0, 110.0,
@@ -131,7 +102,6 @@ fn block_size_maps_to_the_block_axis() {
 
 #[test]
 fn margin_block_end_maps_to_the_block_end_side() {
-    // An in-flow box whose block-end margin pushes the following sibling.
     let body = "<div id=\"first\" style=\"height:20px; margin-block-end:30px\"></div>\
                 <div id=\"second\" style=\"height:20px\"></div>";
     let got = rects(body, &["first", "second"]);
@@ -143,8 +113,6 @@ fn margin_block_end_maps_to_the_block_end_side() {
 
 #[test]
 fn a_later_physical_declaration_wins_over_an_earlier_logical_one() {
-    // CSS Logical Properties resolves same-group declarations in cascade
-    // order, so the physical longhand written second must win.
     let both = positioned("", "inset-block-start: 50px; top: 10px");
     assert_eq!(both.1, 10.0, "the later physical declaration wins {both:?}");
 
@@ -155,10 +123,6 @@ fn a_later_physical_declaration_wins_over_an_earlier_logical_one() {
     );
 }
 
-/// The exact shape the 32 `shape-outside` references are built from: boxes
-/// positioned by logical insets inside an absolutely positioned vertical-rl
-/// container. Before the catalog entries landed, every box collapsed onto the
-/// same static position.
 #[test]
 fn shape_reference_shape_places_each_box_distinctly() {
     let body = "<div id=\"container\" style=\"writing-mode:vertical-rl; position:absolute; inline-size:200px\">\
@@ -169,24 +133,12 @@ fn shape_reference_shape_places_each_box_distinctly() {
     let got = rects(body, &["a", "b", "c"]);
     assert_ne!(got[0], got[1], "a and b must not coincide: {got:?}");
     assert_ne!(got[1], got[2], "b and c must not coincide: {got:?}");
-    // vertical-rl: the inline axis is vertical, so inset-inline-start is a y
-    // offset and block-size is a width.
     assert_eq!(got[0].1, 0.0, "a at inline-start 0 {:?}", got[0]);
     assert_eq!(got[1].1, 96.0, "b at inline-start 96 {:?}", got[1]);
     assert_eq!(got[2].1, 120.0, "c at inline-start 120 {:?}", got[2]);
     assert_eq!(got[1].2, 12.0, "b's block-size is its width {:?}", got[1]);
 }
 
-/// `inset: 0` with `margin: auto` centres a definite-inline-size box, whatever
-/// resolves its block size.
-///
-/// Recorded 2026-08-22 from `css-sizing/div-*-auto-margin*.tentative.html`.
-/// The first diagnosis blamed the positioned solver, wrongly:
-/// `solve_positioned_box` centres identically for `Length` and `MaxContent`
-/// when the insets are definite. The real cause was that the `inset`
-/// shorthand was unimplemented, so `inset: 0` never reached the longhands and
-/// every box fell back to its static position, which *does* differ between
-/// the definite and intrinsic block-size paths.
 #[test]
 fn auto_margins_centre_under_inset_zero_for_every_block_size() {
     for decl in [
@@ -215,8 +167,6 @@ fn auto_margins_centre_under_inset_zero_for_every_block_size() {
     }
 }
 
-/// The `inset` shorthand expands to all four physical longhands, in the
-/// one-to-four value pattern the box shorthands share.
 #[test]
 fn inset_shorthand_expands_to_four_sides() {
     let one = positioned("", "inset: 10px");
@@ -226,8 +176,6 @@ fn inset_shorthand_expands_to_four_sides() {
         "one value sets every side {one:?}"
     );
 
-    // Two values are block then inline: `inset: 10px 40px` puts the box 10
-    // from the top and 40 from the left.
     let two = positioned("", "inset: 10px 40px");
     assert_eq!(
         (two.0, two.1),
@@ -235,7 +183,6 @@ fn inset_shorthand_expands_to_four_sides() {
         "two values are block/inline {two:?}"
     );
 
-    // Four values run top, right, bottom, left.
     let four = positioned("", "inset: 5px 0 0 25px");
     assert_eq!(
         (four.0, four.1),
@@ -243,8 +190,6 @@ fn inset_shorthand_expands_to_four_sides() {
         "four values are TRBL {four:?}"
     );
 
-    // An invalid component leaves the whole declaration out rather than
-    // applying a partial expansion.
     let invalid = positioned("", "inset: 10px nonsense");
     let untouched = positioned("", "");
     assert_eq!(

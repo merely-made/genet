@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Canvas 2D semantics for Genet, shared by window and worker realms. It
-//! links neither a script engine nor wgpu: drawing lowers to netrender
-//! surface batches applied to a `CanvasSurface`.
-
-/// Largest canvas bitmap, including isolated filter scratch, in pixels.
 pub const MAX_PIXELS: u64 = 16 * 1024 * 1024;
 
 pub mod cmd;

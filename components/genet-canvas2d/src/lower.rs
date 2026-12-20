@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Lowering a drawing operation to surface items, following the canvas
-//! drawing model: the shadow composites first, then the shape, each with
-//! the composite operator inside the clip and globalAlpha as the layer's
-//! opacity. Shapes are isolated in a layer, so unbounded operators treat
-//! everything outside the shape (inside the clip) as transparent source.
-
 use crate::color::Rgba;
 use crate::filter::Filter;
 use crate::keywords::{CompositeOp, SmoothingQuality};
@@ -19,28 +10,19 @@ use netrender::vello_backends::surface::{
 };
 use peniko::{BlendMode, Extend, ImageQuality};
 
-/// Far enough past any canvas to stand for an unbounded pattern axis.
 const UNBOUNDED: f64 = 1.0e6;
 
-/// What to draw, before paint and compositing.
 #[derive(Debug, Clone)]
 pub enum Geometry {
-    /// A device-space fill.
     Fill(BezPath, peniko::Fill),
-    /// A device-space path stroked in the state's user space.
     Stroke(BezPath),
-    /// A user-space rectangle under the state's transform.
     Rect(Rect),
 }
 
-/// A paint resolved from a style or an image.
 #[derive(Debug, Clone)]
 pub struct Paint {
     pub paint: SurfacePaint,
-    /// Paint space to user space.
     pub transform: Affine,
-    /// A pattern tile rectangle in paint space bounding the paint, for
-    /// axes that do not repeat.
     pub bounds: Option<Rect>,
 }
 
@@ -62,7 +44,6 @@ pub fn image_quality(state: &DrawingState) -> ImageQuality {
     }
 }
 
-/// The paint for a fill or stroke style.
 pub fn style_paint(style: &Style, state: &DrawingState) -> Paint {
     match style {
         Style::Color(color) => Paint::solid(*color),
@@ -105,9 +86,6 @@ pub fn style_paint(style: &Style, state: &DrawingState) -> Paint {
     }
 }
 
-// Sparse surfaces have u16 dimensions. Bound parameters at the raster
-// boundary only: extreme but finite sigma can overflow sigma² to infinity
-// in the sparse decimator, and extreme offsets can overflow pixel indices.
 const SURFACE_LIMIT: f32 = u16::MAX as f32;
 
 fn blur(x: f32, y: f32) -> SurfaceFilter {
@@ -132,9 +110,6 @@ fn push_filter(items: &mut Vec<SurfaceItem>, effect: SurfaceFilter) {
     items.push(SurfaceItem::PushLayer(layer));
 }
 
-/// For a solid shape displaced by whole pixels, coverage is unchanged.
-/// Paint the translated silhouette directly: converting it to an 8-bit
-/// mask before tinting would round its premultiplied channels twice.
 fn solid_shadow(draw: &SurfaceDraw, filter: SurfaceFilter, alpha: f32) -> Option<[SurfaceDraw; 2]> {
     let SurfaceFilter::DropShadowOnly {
         dx,
@@ -166,8 +141,6 @@ fn solid_shadow(draw: &SurfaceDraw, filter: SurfaceFilter, alpha: f32) -> Option
     Some([shadow, foreground])
 }
 
-/// The surface items for one drawing operation, or none when nothing can
-/// be drawn (a stroke under a singular matrix).
 pub fn lower(state: &DrawingState, geometry: Geometry, paint: Paint) -> Vec<SurfaceItem> {
     let ctm = state.transform;
     let (shape, transform) = match geometry {
@@ -187,8 +160,6 @@ pub fn lower(state: &DrawingState, geometry: Geometry, paint: Paint) -> Vec<Surf
             )
         },
     };
-    // Paint lives in user space: the geometry transform already carries
-    // the matrix for strokes and rectangles, device fills need it added.
     let paint_transform = if transform == Affine::IDENTITY {
         ctm * paint.transform
     } else {
@@ -227,10 +198,6 @@ pub fn lower(state: &DrawingState, geometry: Geometry, paint: Paint) -> Vec<Surf
         .collect();
     let op = state.composite;
     let alpha = state.global_alpha as f32;
-    // CSS filters see the alpha-adjusted shape. A drop shadow composites
-    // its source over its own shadow, so scaling the combined result would
-    // give the wrong alpha where the two overlap. Both passes are inside
-    // the ordinary canvas shadow and the final clip/composite.
     let (filter, extra_blur) = match state.filter {
         Filter::None | Filter::Blur { x: 0.0, y: 0.0 } => (None, None),
         Filter::Blur { x, y } => (Some(blur(x, y)), None),
@@ -240,16 +207,12 @@ pub fn lower(state: &DrawingState, geometry: Geometry, paint: Paint) -> Vec<Surf
             deviation: [x, y],
             color,
         } => {
-            // DropShadowOnly takes one sigma. An asymmetric shadow needs
-            // a separate two-axis blur on just the tinted, offset pass.
             if x == y {
                 (Some(drop_shadow(dx, dy, x, color)), None)
             } else {
                 (Some(drop_shadow(dx, dy, 0.0, color)), Some(blur(x, y)))
             }
         },
-        // A source raster extent is required: only the sized context
-        // entry point can evaluate a pixel graph.
         _ => return Vec::new(),
     };
     let source = |items: &mut Vec<SurfaceItem>| {
@@ -322,7 +285,6 @@ pub fn lower(state: &DrawingState, geometry: Geometry, paint: Paint) -> Vec<Surf
     items
 }
 
-/// A device-space path for a user-space rectangle.
 pub fn rect_path(t: Affine, rect: Rect) -> BezPath {
     t * rect.to_path(0.1)
 }

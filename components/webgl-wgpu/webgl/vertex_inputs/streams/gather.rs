@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Gather GL columns on the GPU. Each dispatch binds one source and one
-//! destination, independent of the number of enabled vertex attributes.
-
 use super::*;
 use std::cell::RefCell;
 
@@ -119,8 +113,6 @@ impl Batch<'_> {
                     }
                 },
             };
-            // A GL store can exceed max_storage_buffer_binding_size. Bind
-            // aligned windows of complete elements, including interleaved data.
             while element < end {
                 let (source_buffer, next) = match source {
                     Source::Constant(_) => (None, end),
@@ -178,8 +170,6 @@ fn window(binding: u32, buffer: &wgpu::Buffer, offset: u64, size: u64) -> wgpu::
     }
 }
 
-// Each column needs a distinct slot within one encoder. Between encoders
-// the draw queue orders updates against earlier uses of the same slot.
 fn parameters<'a>(
     canvas: &WebGlCanvas,
     slots: &'a mut Vec<(allocation::Buffer, [u32; 24])>,
@@ -214,8 +204,6 @@ mod tests {
     use super::*;
     use crate::webgl::test_support::make_device_with_limits;
 
-    // The source spans several storage windows. Start mid-instance, wrap
-    // gl_VertexID, and dispatch across both workgroup and destination limits.
     #[test]
     fn gather_reads_gpu_store_across_binding_windows_and_preserves_exact_words() {
         let limits = wgpu::Limits {

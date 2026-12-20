@@ -1,7 +1,4 @@
-// WebAssembly.compileStreaming and instantiateStreaming (WebAssembly Web
-// API). Evaluated in a realm right after its `WebAssembly` object exists.
 (function () {
-  // A scope without fetch's Response has no streaming to offer.
   if (typeof Response !== 'function' || typeof ReadableStream !== 'function') return;
   var W = WebAssembly, Res = Response, Stream = ReadableStream;
   var compile = W.compile, instantiate = W.instantiate;
@@ -10,13 +7,10 @@
   var getter = function (proto, name) {
     return Object.getOwnPropertyDescriptor(proto, name).get;
   };
-  // Response keeps ok, type and headers as own data properties; the body
-  // getters throw on anything that is not a Response.
   var usedOf = getter(Res.prototype, 'bodyUsed'), bodyOf = getter(Res.prototype, 'body');
   var lockedOf = getter(Stream.prototype, 'locked');
   var headerGet = Headers.prototype.get, readBytes = Res.prototype.arrayBuffer;
 
-  // The body's bytes, once the response passes the spec's checks.
   function bytesOf(source) {
     return resolve(source).then(function (response) {
       var body, mime;

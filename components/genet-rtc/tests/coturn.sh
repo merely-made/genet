@@ -1,6 +1,4 @@
 #!/bin/sh
-# Controlled local fixture only. No user credentials. Run in WSL and pass the
-# printed numeric endpoint as MURM_RTC_TEST_SERVER to the Windows test command.
 set -eu
 addr=$(hostname -I | cut -d ' ' -f 1)
 printf 'MURM_RTC_TEST_SERVER=%s:34790\n' "$addr"

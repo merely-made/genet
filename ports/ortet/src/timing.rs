@@ -1,35 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Per-frame phase attribution, with **actual work kept apart from
-//! presentation wait**.
-//!
-//! The T3 mutation instrument's whole point is that "12 ms per frame" says
-//! nothing until you know whether the thread spent it laying the document out
-//! or blocked on the compositor. So every frame records disjoint spans and the
-//! two totals are derived, never measured separately:
-//!
-//! - **work** — host mutation, `session.frame` (style, layout, paint list),
-//!   rasterization, and the compose encode. The thread is doing something.
-//! - **wait** — swapchain acquire and present. The thread is blocked on the
-//!   display, and a present-mode change moves this number without any engine
-//!   change at all.
-//!
-//! Everything else the frame did (pump, accessibility, receipt checks) is the
-//! residual `other`, reported rather than hidden inside either total.
-
 use std::time::{Duration, Instant};
 
-/// Microseconds, saturating. Phase spans are small; a `u64` of microseconds is
-/// the same unit Cambium's `FrameProfile` reports, so receipts compare.
 pub fn elapsed_us(span: Duration) -> u64 {
     u64::try_from(span.as_micros()).unwrap_or(u64::MAX)
 }
 
-/// A restartable stopwatch for one phase.
 pub struct Phase(Instant);
 
 impl Phase {
@@ -37,7 +11,6 @@ impl Phase {
         Self(Instant::now())
     }
 
-    /// Microseconds since [`Self::start`], and rearm for the next phase.
     pub fn lap(&mut self) -> u64 {
         let now = Instant::now();
         let span = elapsed_us(now.duration_since(self.0));
@@ -45,82 +18,51 @@ impl Phase {
         span
     }
 
-    /// Microseconds since the last lap, without rearming.
     pub fn read(&self) -> u64 {
         elapsed_us(self.0.elapsed())
     }
 }
 
-/// One presented frame's attribution.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrameTiming {
-    /// Zero-based index among presented frames.
     pub index: u32,
-    // ── work ───────────────────────────────────────────────────────────────
-    /// Applying the host mutation batch: DOM change, drain, restyle.
     pub mutate_us: u64,
-    /// `DocumentSession::frame` — style, layout and paint list.
     pub frame_us: u64,
-    /// Scene rasterization into the owned target.
     pub raster_us: u64,
-    /// Encoding the composite of that target onto the backbuffer.
     pub compose_us: u64,
-    // ── presentation wait ──────────────────────────────────────────────────
-    /// Blocking on a swapchain image.
     pub acquire_us: u64,
-    /// Handing the frame to the presentation engine.
     pub present_us: u64,
-    // ── envelope ───────────────────────────────────────────────────────────
-    /// The whole render call, wall clock.
     pub total_us: u64,
-    /// Host mutations applied this frame.
     pub mutations: u32,
-    /// Elements the engine restyled for them.
     pub restyled: u32,
-    // -- engine phase spans -------------------------------------------------
-    /// HTML parse and DOM construction. It happens once, before the first
-    /// frame, and is drained onto whichever frame first reads the recorder.
     pub parse_us: u64,
-    /// Cascade and computed-value resolution inside `frame_us`.
     pub style_us: u64,
-    /// Box generation, formatting and the fragment tree, inside `frame_us`.
     pub layout_us: u64,
-    /// Paint-list production, inside `frame_us`.
     pub paint_us: u64,
 }
 
 impl FrameTiming {
-    /// Actual work: everything the thread computed.
     pub const fn work_us(&self) -> u64 {
         self.mutate_us + self.frame_us + self.raster_us + self.compose_us
     }
 
-    /// Presentation wait: everything the thread blocked on.
     pub const fn wait_us(&self) -> u64 {
         self.acquire_us + self.present_us
     }
 
-    /// The part of the frame neither total claims (pump, accessibility,
-    /// receipt conditions). Reported, not absorbed.
     pub const fn other_us(&self) -> u64 {
         self.total_us
             .saturating_sub(self.work_us() + self.wait_us())
     }
 
-    /// The engine phases that live inside `frame_us`. Parse is excluded: it
-    /// runs before the frame loop, so it is not part of any frame's span.
     pub const fn engine_phases_us(&self) -> u64 {
         self.style_us + self.layout_us + self.paint_us
     }
 
-    /// What `session.frame` spent outside the three instrumented phases:
-    /// child-frame composition, scene translation, overlays. Reported so the
-    /// attribution never quietly absorbs it.
     pub const fn frame_other_us(&self) -> u64 {
         self.frame_us.saturating_sub(self.engine_phases_us())
     }
 
-    /// Whether the engine phase instrument contributed anything to this frame.
     pub const fn has_phases(&self) -> bool {
         self.parse_us + self.engine_phases_us() > 0
     }
@@ -154,14 +96,12 @@ impl FrameTiming {
     }
 }
 
-/// Median and 95th percentile of one measure across the recorded frames.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Percentiles {
     pub median_us: u64,
     pub p95_us: u64,
 }
 
-/// What a run has to say about its frames.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TimingSummary {
     pub frames: u32,
@@ -173,23 +113,15 @@ pub struct TimingSummary {
     pub mutate: Percentiles,
     pub mutations: u64,
     pub restyled: u64,
-    /// Engine phase spans, summed over the measured frames. Sums rather than
-    /// percentiles: on a one-frame first-frame run there is nothing to take a
-    /// percentile of, and parse lands on exactly one frame.
     pub parse_us: u64,
     pub style_us: u64,
     pub layout_us: u64,
     pub paint_us: u64,
 }
 
-/// Every presented frame's attribution, and the summary over them.
 #[derive(Clone, Debug, Default)]
 pub struct TimingLog {
     frames: Vec<FrameTiming>,
-    /// Frames excluded from the summary. The first frame of a Genet document is
-    /// a parse/style/layout cold start measured by lane T2, not a steady
-    /// mutation cost, so a mutation summary that averaged it in would be
-    /// reporting T2's number.
     warmup: u32,
 }
 
@@ -209,9 +141,6 @@ impl TimingLog {
         &self.frames
     }
 
-    /// The frames the summary is taken over: everything past the warm-up, or
-    /// — for a run too short to have any — every frame, so a short run reports
-    /// honestly instead of reporting nothing.
     pub fn measured(&self) -> &[FrameTiming] {
         let skip = self.warmup as usize;
         if self.frames.len() > skip {
@@ -243,8 +172,6 @@ impl TimingLog {
         }
     }
 
-    /// The receipt: every frame plus the summary, as JSON with no serializer
-    /// dependency (Ortet writes RGBA8 and this; it reads nothing back).
     pub fn to_json(&self, header: &[(&str, String)]) -> String {
         let summary = self.summary();
         let mut out = String::from("{\n");
@@ -289,7 +216,6 @@ impl TimingLog {
     }
 }
 
-/// A JSON string literal with the four escapes a path or a URL can contain.
 pub fn json_string(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len() + 2);
     out.push('"');
@@ -308,8 +234,6 @@ pub fn json_string(raw: &str) -> String {
     out
 }
 
-/// Nearest-rank percentiles over a measure. Small frame counts, so sorting a
-/// copy is cheaper than any streaming estimator and is exact.
 fn percentiles(frames: &[FrameTiming], measure: impl Fn(&FrameTiming) -> u64) -> Percentiles {
     if frames.is_empty() {
         return Percentiles::default();
@@ -322,7 +246,6 @@ fn percentiles(frames: &[FrameTiming], measure: impl Fn(&FrameTiming) -> u64) ->
         let high = values.len() / 2;
         values[high - 1].midpoint(values[high])
     };
-    // Nearest-rank: the smallest value at or above 95 % of the sample.
     let rank = (values.len() * 95).div_ceil(100).max(1);
     Percentiles {
         median_us,
@@ -351,9 +274,6 @@ mod tests {
         }
     }
 
-    /// The engine phase spans are a breakdown inside `frame_us`, never an
-    /// addition to it: work stays what the thread computed, and whatever the
-    /// frame did outside the three instrumented phases is named.
     #[test]
     fn engine_phases_partition_the_frame_span_without_changing_work() {
         let mut timing = frame(0, [10, 4_000, 900, 60], [15_800, 120], 45);
@@ -368,14 +288,10 @@ mod tests {
         assert!(timing.has_phases());
         assert_eq!(timing.engine_phases_us(), 3_900);
         assert_eq!(timing.frame_other_us(), 100);
-        // Parse happens before the frame loop, so it never enters work.
         assert_eq!(timing.work_us(), 4_970);
         assert_eq!(timing.other_us(), 45);
     }
 
-    /// The accounting contract: work and wait name disjoint spans, neither
-    /// claims a microsecond of the other, and the three parts reconstruct the
-    /// measured frame exactly.
     #[test]
     fn work_and_wait_are_disjoint_and_sum_to_the_frame() {
         let timing = frame(0, [10, 4_000, 900, 60], [15_800, 120], 45);
@@ -393,8 +309,6 @@ mod tests {
         );
     }
 
-    /// A total smaller than its parts (clock granularity on a very fast frame)
-    /// must not produce a negative residual.
     #[test]
     fn the_residual_never_goes_negative() {
         let mut timing = frame(0, [1, 1, 1, 1], [1, 1], 0);
@@ -405,7 +319,6 @@ mod tests {
     #[test]
     fn percentiles_are_nearest_rank_over_the_measured_frames() {
         let mut log = TimingLog::new(1);
-        // Frame 0 is the cold first frame and is excluded by the warm-up.
         log.push(frame(0, [0, 900_000, 1_000, 50], [200, 100], 0));
         for (index, work) in [1_000u64, 2_000, 3_000, 4_000, 100_000]
             .into_iter()
@@ -422,8 +335,6 @@ mod tests {
         assert_eq!(summary.restyled, 15);
     }
 
-    /// A run shorter than its warm-up reports the frames it has rather than an
-    /// empty summary.
     #[test]
     fn a_short_run_still_summarizes_what_it_measured() {
         let mut log = TimingLog::new(4);

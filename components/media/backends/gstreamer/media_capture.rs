@@ -1,7 +1,3 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-
 use gstreamer;
 use gstreamer::caps::NoFeature;
 use gstreamer::prelude::*;
@@ -38,8 +34,6 @@ impl AddToCaps for Constrain<u32> {
                 let max = into_i32(r.max.unwrap_or(max));
                 let range = gstreamer::IntRange::<i32>::new(min, max);
 
-                // TODO: Include the ideal caps value in the caps, needs a refactor
-                //       of the AddToCaps trait
                 Some(builder.field(name, range))
             },
         }
@@ -77,15 +71,12 @@ impl AddToCaps for Constrain<f64> {
                     .and_then(gstreamer::Fraction::approximate_f64)
                     .unwrap_or(gstreamer::Fraction::new(max, 1));
                 let range = gstreamer::FractionRange::new(min, max);
-                // TODO: Include the ideal caps value in the caps, needs a refactor
-                //       of the AddToCaps trait
                 Some(builder.field(name, range))
             },
         }
     }
 }
 
-// TODO(Manishearth): Should support a set of constraints
 fn into_caps(set: MediaTrackConstraintSet, format: &str) -> Option<gstreamer::Caps> {
     let mut builder = gstreamer::Caps::builder(format);
     if let Some(w) = set.width {

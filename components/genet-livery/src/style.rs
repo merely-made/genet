@@ -7,8 +7,8 @@ use std::{
 
 mod batch_patch;
 mod page;
-pub use page::{PageColors, PageDefaults};
 pub(crate) use batch_patch::StylePatch;
+pub use page::{PageColors, PageDefaults};
 mod counters;
 #[cfg(test)]
 mod used_color_tests;
@@ -793,13 +793,15 @@ where
         only_background && changed
     }
 
-    pub(crate) fn differs_only_in_positioned_motion(&self, previous: &Self) -> bool {
-        use livery::values::{Transform, TransformStyle, ZIndex};
+    pub(crate) fn differs_only_in_motion_or_visibility(&self, previous: &Self) -> bool {
+        use livery::values::{Transform, TransformStyle, Visibility, ZIndex};
 
         let two_dimensional = |transform: &Transform| {
             matches!(transform, Transform::Functions(functions)
                 if !functions.is_empty() && functions.iter().all(|function| !function.is_3d()))
         };
+        let keeps_boxes =
+            |visibility: Visibility| matches!(visibility, Visibility::Visible | Visibility::Hidden);
         let mut changed = false;
         let only_motion = self.values.len() == previous.values.len()
             && self.generated == previous.generated
@@ -815,6 +817,13 @@ where
                     return true;
                 }
                 changed = true;
+                let mut normalized = previous.clone();
+                if keeps_boxes(current.visibility) && keeps_boxes(previous.visibility) {
+                    normalized.visibility = current.visibility;
+                }
+                if normalized == *current {
+                    return true;
+                }
                 if !matches!(current.position, Position::Absolute | Position::Fixed)
                     || current.transform_style != TransformStyle::Flat
                     || !two_dimensional(&current.transform)
@@ -824,7 +833,6 @@ where
                 {
                     return false;
                 }
-                let mut normalized = previous.clone();
                 normalized.transform = current.transform.clone();
                 normalized.z_index = current.z_index;
                 normalized == *current
@@ -1205,9 +1213,10 @@ where
     }
 
     fn used_color_context_for(&self, values: &ComputedValues) -> UsedColorContext {
-        let scheme = values
-            .color_scheme
-            .used_scheme(self.color_context.preferred_scheme(), self.color_context.normal_scheme());
+        let scheme = values.color_scheme.used_scheme(
+            self.color_context.preferred_scheme(),
+            self.color_context.normal_scheme(),
+        );
         let palette = self.color_context.palette();
         let inherited_foreground = palette.get(scheme, SystemColor::CanvasText);
         let foreground = values.color.resolve_used(UsedColorContext::with_palette(
@@ -1316,7 +1325,14 @@ where
 {
     let selector_tree = SelectorTree::new(dom, states);
     let scopes = tree_scopes(dom, style_set);
-    let mut plane = page::prepare(&selector_tree, style_set, device, hints, Some(containers), &scopes);
+    let mut plane = page::prepare(
+        &selector_tree,
+        style_set,
+        device,
+        hints,
+        Some(containers),
+        &scopes,
+    );
     resolve_subtree_with_containers(
         &selector_tree,
         style_set,
@@ -1768,13 +1784,30 @@ where
         plane.legacy_descendant_alignment.remove(&id);
     }
     let element = selector_tree.element(id).expect("element kind has adapter");
-    let candidates = containers.and_then(|map| map.get(&id)).map_or(&[][..], Vec::as_slice);
-    let page::Matches { matched, matched_custom, rule_candidates } =
-        page::collect(selector_tree, style_set, device, id, plane, hints, containers, scopes);
+    let candidates = containers
+        .and_then(|map| map.get(&id))
+        .map_or(&[][..], Vec::as_slice);
+    let page::Matches {
+        matched,
+        matched_custom,
+        rule_candidates,
+    } = page::collect(
+        selector_tree,
+        style_set,
+        device,
+        id,
+        plane,
+        hints,
+        containers,
+        scopes,
+    );
     if let Some(page) = &mut plane.page {
         page.observe(id, &matched);
     }
-    let explained = plane.explanation_probe.as_ref().filter(|probe| probe.node == id)
+    let explained = plane
+        .explanation_probe
+        .as_ref()
+        .filter(|probe| probe.node == id)
         .map(|_| matched.clone());
     let (mut computed, custom, mut explicit_inheritance) = cascade_reporting_logical_properties(
         parent,
@@ -1830,7 +1863,8 @@ where
                     host,
                     Some(*selector_pseudo),
                 ),
-                style_set, position as usize,
+                style_set,
+                position as usize,
             ));
             pseudo_custom.extend(rule.matched_custom_declarations_scoped_for_pseudo(
                 &element,

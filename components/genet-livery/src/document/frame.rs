@@ -49,7 +49,8 @@ where
     ) {
         self.style_only_damage &= mutations.iter().all(|mutation| {
             matches!(mutation, DomMutation::AttributeChanged { name, .. }
-                if name.ns == Namespace::from("") && name.local == LocalName::from("style"))
+                if name.ns == Namespace::from("")
+                    && matches!(&*name.local, "style" | "class"))
         });
         let mut roots = Vec::new();
         if self.layout_dirty
@@ -164,7 +165,7 @@ where
             && self
                 .layout
                 .as_ref()
-                .is_some_and(|layout| styles.differs_only_in_positioned_motion(&layout.styles))
+                .is_some_and(|layout| styles.differs_only_in_motion_or_visibility(&layout.styles))
         {
             self.layout
                 .as_mut()

@@ -326,3 +326,34 @@ fn retained_motion_preserves_wrapped_edges_with_negative_leading() {
         edges.len()
     );
 }
+
+#[test]
+fn hiding_a_label_by_class_keeps_every_box() {
+    let sheet = ".quiet .caption { visibility: hidden; } .gone .caption { display: none; }";
+    let set_class = |document: &mut LiveryDocument<ScriptedDom>, value: &str| {
+        let target = id(document, "a");
+        document.mutate_dom(|dom| dom.set_attribute(target, attr("class"), value));
+    };
+    let mut document = fixture(INITIAL_A, INITIAL_B, sheet);
+    paint(&mut document);
+    let generation = document.layout_generation();
+    let caption = id(&document, "caption");
+    for (class, style, visible) in [
+        ("node quiet", INITIAL_A, false),
+        ("node", MOVED_A, true),
+        ("node quiet", MOVED_A, false),
+    ] {
+        set_class(&mut document, class);
+        set_style(&mut document, "a", style);
+        let mut fresh = fixture(style, INITIAL_B, sheet);
+        set_class(&mut fresh, class);
+        assert_fresh(&mut document, &mut fresh);
+        assert_eq!(document.rendered_visible(caption), visible);
+        assert_eq!(document.layout_generation(), generation);
+    }
+    set_class(&mut document, "node gone");
+    let mut fresh = fixture(MOVED_A, INITIAL_B, sheet);
+    set_class(&mut fresh, "node gone");
+    assert_fresh(&mut document, &mut fresh);
+    assert_ne!(document.layout_generation(), generation);
+}

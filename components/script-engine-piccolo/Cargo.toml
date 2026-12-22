@@ -13,7 +13,7 @@ path = "lib.rs"
 [dependencies]
 script-engine-api = { path = "../script-engine-api" }
 didgeridoo = { git = "https://github.com/merely-made/didgeridoo", branch = "main" }
-gc-arena = { git = "https://github.com/mark-ik/gc-arena", branch = "main" }
+gc-arena = "0.7"
 
 [lints]
 workspace = true

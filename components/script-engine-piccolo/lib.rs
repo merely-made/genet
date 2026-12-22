@@ -23,7 +23,7 @@ struct ReflectorCache<'gc> {
 impl<'gc> Singleton<'gc> for ReflectorCache<'gc> {
     fn create(ctx: Context<'gc>) -> Self {
         ReflectorCache {
-            map: Gc::new(&ctx, RefLock::new(HashMap::new())),
+            map: ctx.alloc(RefLock::new(HashMap::new())),
         }
     }
 }

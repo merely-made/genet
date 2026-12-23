@@ -31,14 +31,15 @@ use crate::{
 };
 
 mod animation;
+mod author_sheets;
 mod authoring;
+mod colors;
+mod damage;
 #[cfg(test)]
 mod damage_tests;
-mod colors;
 mod frame;
 #[cfg(all(test, windows))]
 mod line_scroll_tests;
-mod author_sheets;
 mod nested_scroll;
 mod resources;
 #[cfg(test)]
@@ -131,6 +132,10 @@ where
     layout: Option<LayoutState<D::NodeId>>,
     identity_source: Option<LayoutState<D::NodeId>>,
     last_layout_damage: Option<LayoutDamage<D::NodeId>>,
+    /// The formatting roots of changes other than a `style` or `class` attribute.
+    content_roots: Vec<D::NodeId>,
+    /// Those changes, while every one of them only edits an existing text node.
+    text_edits: Option<Vec<DomMutation<D::NodeId>>>,
     layout_dirty: bool,
     style_only_damage: bool,
     viewport: (u32, u32),
@@ -250,6 +255,8 @@ where
             layout: None,
             identity_source: None,
             last_layout_damage: None,
+            content_roots: Vec::new(),
+            text_edits: None,
             layout_dirty: true,
             style_only_damage: false,
             viewport,

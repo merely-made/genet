@@ -806,6 +806,7 @@ impl FragmentTree {
         self.fragments = fragments;
         self.ids = ids;
 
+        let root_position = self.static_positions.get(&previous_root.box_id).copied();
         self.static_positions.retain(|box_id, position| {
             !replacement_boxes.contains(box_id)
                 && !matches!(position.source, StaticPositionSource::Fragment(source) if retired_set.contains(&source))
@@ -818,6 +819,9 @@ impl FragmentTree {
             if let StaticPositionSource::Fragment(source) = position.source {
                 position.source = StaticPositionSource::Fragment(identifiers[&source]);
             }
+            self.static_positions.insert(position.box_id, position);
+        }
+        if let Some(position) = root_position {
             self.static_positions.insert(position.box_id, position);
         }
         self.rebuild_indices();

@@ -31,7 +31,8 @@ where
     if boxes[root_box].formatting_context == Some(FormattingContextKind::Inline)
         && ((!std::ptr::eq(styles, previous_styles) && styles != previous_styles)
             || !styles.get(node).is_some_and(|style| {
-                boxes[root_box].display.inside == Some(DisplayInside::FlowRoot)
+                boxes[root_box].positioning == PositioningScheme::Absolute
+                    || boxes[root_box].display.inside == Some(DisplayInside::FlowRoot)
                     || [style.overflow_x, style.overflow_y].iter().any(|overflow| {
                         matches!(
                             overflow,
@@ -44,7 +45,10 @@ where
     }
     let table_root = boxes[root_box].display.internal_table == Some(InternalTableRole::Wrapper);
     if !(table_root && supports_retained_table_root_formatting(boxes, root_box)
-        || !table_root && supports_retained_root_formatting(boxes, root_box))
+        || !table_root
+            && supports_retained_root_formatting(boxes, root_box)
+            && (boxes[root_box].positioning == PositioningScheme::Static
+                || positioned_root_sizes_itself(boxes, styles, node, root_box)))
         || !retained_ancestor_styles_unchanged(boxes, styles, previous_styles, root_box)
     {
         return Ok(RetainedRootFormatting::Unsupported);
@@ -251,7 +255,12 @@ pub(in crate::layout) fn supports_retained_root_formatting<Id>(
 where
     Id: Copy + Eq + Hash,
 {
-    fn visit<Id>(boxes: &GeneratedBoxTree<Id>, box_id: BoxId, marker_owner: Option<Id>) -> bool
+    fn visit<Id>(
+        boxes: &GeneratedBoxTree<Id>,
+        root: BoxId,
+        box_id: BoxId,
+        marker_owner: Option<Id>,
+    ) -> bool
     where
         Id: Copy + Eq + Hash,
     {
@@ -268,7 +277,7 @@ where
         {
             return false;
         }
-        if css_box.positioning != PositioningScheme::Static {
+        if css_box.positioning != PositioningScheme::Static && box_id != root {
             return false;
         }
         if css_box.float != FloatSide::None {
@@ -287,7 +296,7 @@ where
             .children()
             .iter()
             .copied()
-            .all(|child| visit(boxes, child, marker_owner))
+            .all(|child| visit(boxes, root, child, marker_owner))
     }
 
     let marker_owner = if boxes[root].display.list_item {
@@ -295,7 +304,51 @@ where
     } else {
         None
     };
-    visit(boxes, root, marker_owner)
+    visit(boxes, root, root, marker_owner)
+}
+
+/// Whether an absolutely positioned root's size depends only on its own lengths and content.
+fn positioned_root_sizes_itself<Id>(
+    boxes: &GeneratedBoxTree<Id>,
+    styles: &StylePlane<Id>,
+    node: Id,
+    root: BoxId,
+) -> bool
+where
+    Id: Copy + Eq + Hash,
+{
+    let fixed = |value: &CssLengthPercentage| {
+        matches!(
+            value,
+            CssLengthPercentage::Zero | CssLengthPercentage::Length(_)
+        )
+    };
+    let sized = |size: &CssSize| matches!(size, CssSize::Value(value) if fixed(value));
+    let limit = |size: &CssSize| matches!(size, CssSize::Auto | CssSize::None) || sized(size);
+    boxes[root].positioning == PositioningScheme::Absolute
+        && styles.get(node).is_some_and(|style| {
+            sized(&style.width)
+                && (sized(&style.height)
+                    || matches!(style.height, CssSize::Auto)
+                        && (matches!(style.top, Inset::Auto)
+                            || matches!(style.bottom, Inset::Auto)))
+                && [
+                    &style.min_width,
+                    &style.max_width,
+                    &style.min_height,
+                    &style.max_height,
+                ]
+                .into_iter()
+                .all(limit)
+                && [
+                    &style.padding_top.0,
+                    &style.padding_right.0,
+                    &style.padding_bottom.0,
+                    &style.padding_left.0,
+                ]
+                .into_iter()
+                .all(fixed)
+        })
 }
 
 pub(in crate::layout) fn retained_root_box<Id>(
@@ -325,9 +378,10 @@ where
             boxes[principal].display.inside,
             Some(DisplayInside::Flow | DisplayInside::FlowRoot)
         )
-        && boxes[principal].parent().is_some_and(|parent| {
-            boxes[parent].formatting_context == Some(FormattingContextKind::Block)
-        })
+        && (boxes[principal].positioning == PositioningScheme::Absolute
+            || boxes[principal].parent().is_some_and(|parent| {
+                boxes[parent].formatting_context == Some(FormattingContextKind::Block)
+            }))
     {
         Some(principal)
     } else {

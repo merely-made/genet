@@ -858,7 +858,12 @@ where
         only_background && changed
     }
 
-    pub(crate) fn differs_only_in_motion_or_visibility(&self, previous: &Self) -> bool {
+    pub(crate) fn differs_only_in_paint(&self, previous: &Self) -> bool {
+        self.keeps_layout(previous) && self.values != previous.values
+    }
+
+    /// Whether boxes laid out with `previous` are also right for these styles.
+    pub(crate) fn keeps_layout(&self, previous: &Self) -> bool {
         use livery::values::{Transform, TransformStyle, Visibility, ZIndex};
 
         let two_dimensional = |transform: &Transform| {
@@ -867,8 +872,7 @@ where
         };
         let keeps_boxes =
             |visibility: Visibility| matches!(visibility, Visibility::Visible | Visibility::Hidden);
-        let mut changed = false;
-        let only_motion = self.values.len() == previous.values.len()
+        self.values.len() == previous.values.len()
             && self.same_generated_text(previous)
             && self.first_letter == previous.first_letter
             && self.custom == previous.custom
@@ -881,16 +885,25 @@ where
                 if current == previous {
                     return true;
                 }
-                changed = true;
                 let mut normalized = previous.clone();
+                normalized.background_color = current.background_color.clone();
                 if keeps_boxes(current.visibility) && keeps_boxes(previous.visibility) {
                     normalized.visibility = current.visibility;
                 }
                 if normalized == *current {
                     return true;
                 }
-                if !matches!(current.position, Position::Absolute | Position::Fixed)
-                    || current.transform_style != TransformStyle::Flat
+                if !matches!(current.position, Position::Absolute | Position::Fixed) {
+                    return false;
+                }
+                normalized.border_top_left_radius = current.border_top_left_radius;
+                normalized.border_top_right_radius = current.border_top_right_radius;
+                normalized.border_bottom_right_radius = current.border_bottom_right_radius;
+                normalized.border_bottom_left_radius = current.border_bottom_left_radius;
+                if normalized == *current {
+                    return true;
+                }
+                if current.transform_style != TransformStyle::Flat
                     || !two_dimensional(&current.transform)
                     || !two_dimensional(&previous.transform)
                     || !matches!(current.z_index, ZIndex::Integer(_))
@@ -901,8 +914,7 @@ where
                 normalized.transform = current.transform.clone();
                 normalized.z_index = current.z_index;
                 normalized == *current
-            });
-        only_motion && changed
+            })
     }
 
     pub(crate) fn only_positioned_insets_changed(&self, previous: &Self) -> Option<Id>

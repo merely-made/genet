@@ -846,6 +846,22 @@ impl RenderCore {
         clear: ColorLoad,
         scale: f32,
     ) -> Result<(wgpu::Texture, wgpu::TextureView), RasterizeFailure> {
+        self.try_rasterize_scaled_for_reusing(surface, scene, w, h, clear, scale, None)
+    }
+
+    /// Like [`Self::try_rasterize_scaled_for`], but paints over `spare` when it fits. `spare`
+    /// must come from an earlier call on this core, and nothing else may still show it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn try_rasterize_scaled_for_reusing(
+        &self,
+        surface: u64,
+        scene: &Scene,
+        w: u32,
+        h: u32,
+        clear: ColorLoad,
+        scale: f32,
+        spare: Option<(wgpu::Texture, wgpu::TextureView)>,
+    ) -> Result<(wgpu::Texture, wgpu::TextureView), RasterizeFailure> {
         #[cfg(not(feature = "classic-vello"))]
         self.unavailable();
         #[cfg(not(target_arch = "wasm32"))]
@@ -858,7 +874,7 @@ impl RenderCore {
                 .map(RasterizeFailure::DeviceLost)
                 .unwrap_or(error)
         })?;
-        self.rasterize_scaled_for_admitted(surface, scene, w, h, clear, scale, || {})
+        self.rasterize_scaled_for_admitted(surface, scene, w, h, clear, scale, spare, || {})
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -870,6 +886,7 @@ impl RenderCore {
         h: u32,
         clear: ColorLoad,
         scale: f32,
+        spare: Option<(wgpu::Texture, wgpu::TextureView)>,
         after_admission: impl FnOnce(),
     ) -> Result<(wgpu::Texture, wgpu::TextureView), RasterizeFailure> {
         #[cfg(not(feature = "classic-vello"))]
@@ -883,6 +900,7 @@ impl RenderCore {
                 h,
                 clear,
                 scale,
+                spare,
                 after_admission,
                 || {},
             )
@@ -895,7 +913,7 @@ impl RenderCore {
                 .loss
                 .begin_operation()
                 .map_err(RasterizeFailure::DeviceLost)?;
-            let (texture, view) = self.scene_target(w, h);
+            let (texture, view) = self.frame_target(spare, w, h, &clear);
             after_admission();
             if let Some(loss) = self.device_failure() {
                 return Err(RasterizeFailure::DeviceLost(loss));
@@ -922,6 +940,7 @@ impl RenderCore {
         h: u32,
         clear: ColorLoad,
         scale: f32,
+        spare: Option<(wgpu::Texture, wgpu::TextureView)>,
         after_admission: impl FnOnce(),
         before_renderer: impl FnOnce(),
     ) -> ScopedRasterResult {
@@ -948,7 +967,7 @@ impl RenderCore {
             .device()
             .push_error_scope(wgpu::ErrorFilter::Validation);
         let rendered = (|| {
-            let (texture, view) = self.scene_target(w, h);
+            let (texture, view) = self.frame_target(spare, w, h, &clear);
             after_admission();
             if let Some(loss) = self.device_failure() {
                 return Err(RasterizeFailure::DeviceLost(loss));
@@ -1160,6 +1179,23 @@ impl RenderCore {
         (texture, view)
     }
 
+    fn frame_target(
+        &self,
+        spare: Option<(wgpu::Texture, wgpu::TextureView)>,
+        w: u32,
+        h: u32,
+        clear: &ColorLoad,
+    ) -> (wgpu::Texture, wgpu::TextureView) {
+        let fits = |texture: &wgpu::Texture| {
+            (texture.width(), texture.height()) == (w, h)
+                && texture.format() == wgpu::TextureFormat::Rgba8Unorm
+                && matches!(clear, ColorLoad::Clear(_))
+        };
+        spare
+            .filter(|(texture, _)| fits(texture))
+            .unwrap_or_else(|| self.scene_target(w, h))
+    }
+
     pub fn scene_target(&self, w: u32, h: u32) -> (wgpu::Texture, wgpu::TextureView) {
         #[cfg(not(feature = "classic-vello"))]
         self.unavailable();
@@ -1317,6 +1353,7 @@ mod admitted_raster_tests {
             24,
             ColorLoad::Clear(wgpu::Color::TRANSPARENT),
             1.0,
+            None,
             || {
                 core.device().destroy();
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -1506,6 +1543,7 @@ mod admitted_raster_tests {
             24,
             ColorLoad::Clear(wgpu::Color::TRANSPARENT),
             1.0,
+            None,
             || {},
             || {
                 core.device().destroy();

@@ -1,4 +1,4 @@
-use super::frame::normalize_damage_roots;
+use super::damage::normalize_damage_roots;
 use super::*;
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{LayoutDomMut, QualName};
@@ -137,6 +137,65 @@ fn pending_batches_merge_and_removal_damages_the_former_parent() {
         document.last_layout_damage().unwrap().roots,
         vec![s1, stage]
     );
+}
+
+/// Moves every box, retitles the first `named`, and compares with a fresh document.
+fn labels_changed_while_boxes_move(named: usize, edit_text: bool) -> u64 {
+    const LABELS: &str = "html, body { margin: 0; } \
+        #stage { position: relative; width: 200px; height: 200px; } \
+        .box { position: absolute; left: 0; top: 0; width: 20px; height: 20px; background-color: rgb(1, 2, 3); } \
+        .round { position: absolute; left: 0; top: 0; width: 20px; height: 20px; background-color: rgb(4, 5, 6); border-radius: 10px; } \
+        .label { position: absolute; left: 0; top: 100%; width: 60px; height: 12px; overflow: hidden; }";
+    let style = |x: usize| format!("transform: translate({x}px, 0px) scale(1); z-index: {x};");
+    let page = |shift: usize, renamed: usize| {
+        let boxes = (0..6).map(|index| {
+            let class = if index < renamed { "round" } else { "box" };
+            let label = if index < renamed { "New name" } else { "Old" };
+            let style = style(index * 25 + shift);
+            format!("<div class={class} style=\"{style}\"><div class=label>{label}</div></div>")
+        });
+        let boxes: String = boxes.collect();
+        let page = format!("<html><body><div id=stage>{boxes}</div></body></html>");
+        let mut dom = ScriptedDom::from_serialized_document(&page);
+        dom.drain_mutations(&mut Vec::new());
+        let sheet = StyleSet::cambium(&[LABELS]);
+        LiveryDocument::new(dom, sheet, Device::screen(200.0, 200.0))
+    };
+    let mut document = page(0, 0);
+    document.frame(200, 200).expect("initial frame");
+    let before = document.retained_root_relayout_generation;
+    let boxes: Vec<_> = {
+        let dom = document.dom();
+        dom.flat_children(by_id(dom, "stage")).collect()
+    };
+    document.mutate_dom(|dom| {
+        for (index, node) in boxes.iter().enumerate() {
+            dom.set_attribute(*node, attr("style"), &style(index * 25 + 3));
+            if index < named {
+                let label = dom.dom_children(*node).next().expect("a label");
+                dom.set_attribute(*node, attr("class"), "round");
+                let text = dom.dom_children(label).next().expect("its text");
+                dom.set_text_content(if edit_text { text } else { label }, "New name");
+            }
+        }
+    });
+    let paint = document.frame(200, 200).expect("moved frame");
+    let fresh = page(3, named).frame(200, 200).expect("fresh frame");
+    assert_eq!(
+        format!("{:?}", paint_list_api::PaintList::commands(&paint)),
+        format!("{:?}", paint_list_api::PaintList::commands(&fresh)),
+        "{named} new labels paint like a fresh document",
+    );
+    document.retained_root_relayout_generation - before
+}
+
+#[test]
+fn changed_labels_are_laid_out_alone_while_every_box_moves() {
+    for edit_text in [false, true] {
+        for named in [1, 3, 6] {
+            assert_eq!(labels_changed_while_boxes_move(named, edit_text), 1);
+        }
+    }
 }
 
 fn sibling_batch_millis(count: usize) -> u128 {

@@ -746,6 +746,24 @@ mod webassembly_tests {
             ),
             "TypeError"
         );
+        assert_eq!(
+            streaming_result::<E>(
+                "WebAssembly.compileStreaming(new Response(bytes, wasm), 1)\
+                 .then(() => done('resolved'), e => done(name(e)));"
+            ),
+            "TypeError"
+        );
+        assert_eq!(
+            streaming_result::<E>(
+                "var read = [];\
+                 WebAssembly.instantiateStreaming(new Response(bytes, wasm), {}, {\
+                   get builtins() { read.push('builtins'); return ['js-string']; },\
+                   get importedStringConstants() { read.push('constants'); return 'text'; },\
+                 }).then(() => done(read.join()), e => done(name(e)));\
+                 read.push('called');"
+            ),
+            "builtins,constants,called"
+        );
     }
 
     #[test]

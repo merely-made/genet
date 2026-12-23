@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use browsing_context_api::{
     ActiveDocument, BrowsingContextId, BrowsingContextTree, FrameAttributes, HistoryEntry,
-    SandboxFlags, SessionHistory,
+    Origin, SandboxFlags, SessionHistory,
 };
 use genet_scripted_dom::document_format::DocumentFormat;
 use genet_scripted_dom::html_encoding::{
@@ -337,11 +337,21 @@ impl FrameState {
         if self.tree.is_none() && !self.document_is_detached(realm) {
             return None;
         }
-        self.contexts
-            .get(&realm)
-            .and_then(|id| self.tree.as_ref()?.get(*id))
-            .map(|context| context.document().origin.serialize())
+        self.origin_in_tree(realm)
+            .map(Origin::serialize)
             .or_else(|| self.last_origins.get(&realm).cloned())
+    }
+
+    fn origin_in_tree(&self, realm: RealmId) -> Option<&Origin> {
+        let context = self.tree.as_ref()?.get(self.context_of(realm)?)?;
+        Some(&context.document().origin)
+    }
+
+    pub(crate) fn document_origin(&mut self, realm: RealmId, url: &str) -> Option<Origin> {
+        if realm == self.top_realm {
+            self.initialize(url);
+        }
+        self.origin_in_tree(realm).cloned()
     }
 
     pub(crate) fn context_of(&self, realm: RealmId) -> Option<BrowsingContextId> {

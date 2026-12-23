@@ -176,6 +176,7 @@ pub(crate) struct WorkerBoot {
     pub(crate) wake: Option<Arc<dyn Fn() + Send + Sync>>,
     pub(crate) policy: WorkerPolicy,
     pub(crate) secure_context: bool,
+    pub(crate) agent_cluster: String,
     pub(crate) clock: crate::SharedClock,
     pub(crate) frames: FrameSlots,
     pub(crate) blob_urls: Option<crate::blob_url::BlobUrlStore>,
@@ -514,6 +515,7 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
         wake,
         policy,
         secure_context,
+        agent_cluster,
         clock,
         frames,
         blob_urls,
@@ -552,6 +554,7 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
     rt.set_worker_policy(policy);
     rt.set_webgl_factory(webgl::proxy_factory(link.clone()));
     rt.host().borrow_mut().worker_link = Some(link.clone());
+    rt.host().borrow_mut().agent_cluster = Some(agent_cluster);
     if let Some(store) = blob_urls {
         rt.host().borrow_mut().blob_urls = store;
     }
@@ -754,6 +757,7 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
         let spawn = with_host::<E, _>(cx, |h| h.worker_spawn).flatten();
         let wake = with_host::<E, _>(cx, |h| h.worker_wake.clone()).flatten();
         let secure_context = with_host::<E, _>(cx, |h| h.secure_context.0).unwrap_or(true);
+        let agent_cluster = crate::agent_cluster::current::<E>(cx);
         let clock = with_host::<E, _>(cx, |h| h.agent.upgrade().map(|a| a.borrow().clock.clone()))
             .flatten()
             .unwrap_or_default();
@@ -823,6 +827,7 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
             wake,
             policy,
             secure_context,
+            agent_cluster,
             clock,
             frames: frames.clone(),
             blob_urls: Some(with_host::<E, _>(cx, |h| h.blob_urls.clone()).unwrap_or_default()),

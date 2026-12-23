@@ -36,10 +36,14 @@
   }, Symbol.toStringTag);
   defineProperty(AbstractModuleSource.prototype, Symbol.toStringTag, { ...sourceTag, enumerable: false });
 
+  const registerModule = (module, handle, options) => {
+    state.options.set(module, options);
+    return modules.register(module, handle);
+  };
   const compileInto = (module, args) => {
     const handle = N.Compile(...args);
     if (typeof handle === 'string') throw new CompileError(handle);
-    return modules.register(module, handle);
+    return registerModule(module, handle, args.slice(1));
   };
   class Module {
     constructor(bytes, options = undefined) {

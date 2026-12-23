@@ -76,6 +76,8 @@ struct Hello {
     name: String,
     #[serde(default = "secure_by_default")]
     secure_context: bool,
+    #[serde(default)]
+    agent_cluster: String,
     resource_timeout_ms: u64,
     max_frame_bytes: usize,
     max_queued_messages: usize,
@@ -140,6 +142,7 @@ impl WorkerProcessHandle {
             url: boot.url,
             name: boot.name,
             secure_context: boot.secure_context,
+            agent_cluster: boot.agent_cluster,
             resource_timeout_ms: launcher.resource_timeout.as_millis().min(u64::MAX as u128) as u64,
             max_frame_bytes: launcher.max_frame_bytes,
             max_queued_messages: launcher.max_queued_messages,
@@ -399,6 +402,7 @@ pub fn run_worker_process<E: ScriptEngine>(backend: WorkerBackend) -> io::Result
         url: hello.url,
         name: hello.name,
         secure_context: hello.secure_context,
+        agent_cluster: hello.agent_cluster,
         rx: to_rx,
         tx: crate::worker::WorkerSender::Process {
             tx: from_tx,

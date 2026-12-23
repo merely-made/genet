@@ -9,7 +9,7 @@ use crate::SharedHost;
 #[path = "indexeddb/storage_key.rs"]
 mod storage_key;
 pub use storage_key::{FileStorage, StoragePartitioning};
-pub(crate) use storage_key::PartitionNonce;
+pub(crate) use storage_key::{PartitionNonce, site};
 use storage_key::storage_key_of;
 use crate::dom::adoption::current_host;
 

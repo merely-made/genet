@@ -31,6 +31,7 @@ trait OwnerResolvedCx: script_engine_api::CallCx {
 }
 impl<T: script_engine_api::CallCx + ?Sized> OwnerResolvedCx for T {}
 
+mod agent_cluster;
 mod autofocus;
 mod checkpoint;
 mod source_capture;
@@ -239,6 +240,7 @@ pub struct HostState {
     pub(crate) text_decoders: text_encoding::DecoderRegistry,
     pub(crate) crypto_keys: subtle::KeyRegistry,
     pub(crate) secure_context: secure_context::SecureContext,
+    pub(crate) agent_cluster: Option<String>,
     pub script_loader: Option<std::rc::Rc<dyn ScriptResourceLoader>>,
     workers: Vec<worker::WorkerHandle>,
     worker_policy: WorkerPolicy,
@@ -547,6 +549,7 @@ pub(crate) const BOOTSTRAP_HANDOFFS: &str = concat!(
     "delete globalThis.__agentTimers.geometry;",
     "delete globalThis.__agentTimers.makeStringList;",
     "delete globalThis.__moduleAcceptWasm;",
+    "delete globalThis.__moduleCluster;",
 );
 
 fn restored_task_hooks<E: ScriptEngine>(

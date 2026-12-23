@@ -240,6 +240,10 @@ impl<R: Runtime> Host<R> {
         ))
     }
 
+    pub(crate) fn module_bytes(&self, module: usize) -> Option<Vec<u8>> {
+        Some(self.modules.borrow().cloned(module)?.bytes.clone())
+    }
+
     pub(crate) fn custom_section(&self, module: usize, name: &str, nth: usize) -> Option<Vec<u8>> {
         let module = self.modules.borrow().cloned(module)?;
         let section = module.sections.custom(&module.bytes, name, nth)?;

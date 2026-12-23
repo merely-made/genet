@@ -811,7 +811,8 @@ const PLATFORM_BOOTSTRAP: &str = r#"
     },
   });
 
-  var serializeHistoryState = globalThis.__scSerialize;
+  var storedHistoryRecord = globalThis.__scSerializeForStorage, historyText = JSON.stringify;
+  function serializeHistoryState(state) { return historyText(storedHistoryRecord(state)); }
   var deserializeHistoryState = globalThis.__scDeserialize;
   var pushHistory = __historyPush, replaceHistory = __historyReplace;
   var readHistory = __historyState, lengthHistory = __historyLength, goHistory = __historyGo;

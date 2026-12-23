@@ -69,7 +69,17 @@
     state.unnamed.add(held);
     return { script, source: module, text: moduleText(external, exports), meta: { run, follow, hide: page.hide } };
   };
-  defineProperty(g, '__wasmModuleScript', { value: moduleScript, configurable: true });
+  const pageModules = {
+    script: moduleScript,
+    is: (value) => modules.handles.has(value),
+    copy: (module) => registerModule(create(Module.prototype), modules.handle(module), state.options.get(module)),
+    pack: (module) => ({ bytes: N.ModuleBytes(modules.handle(module)), options: state.options.get(module) }),
+    unpack: (bytes, options) => {
+      const [constants, ...sets] = Array.from(options);
+      return compileInto(create(Module.prototype), [bytes, constants ?? undefined, ...sets]);
+    },
+  };
+  defineProperty(g, '__wasmModules', { value: pageModules, configurable: true });
 
   const scriptOf = (namespace) => {
     for (const held of state.unnamed) {

@@ -29,6 +29,7 @@
     tokens: new WeakMap(),
     groups: new WeakMap(),
     exports: new WeakMap(),
+    options: new WeakMap(),
     stacks: new WeakMap(),
     realms: new WeakMap(),
     suspending: new WeakMap(),

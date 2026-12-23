@@ -391,6 +391,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/subtle_crypto.rs`
 - `components/script-runtime-api/tests/subtle_kdf.rs`
 - `components/script-runtime-api/tests/tagname_window_globals.rs`
+- `components/script-runtime-api/tests/wasm_module_sharing.rs`
 - `components/script-runtime-api/tests/wasm_modules.rs`
 - `components/script-runtime-api/tests/webgl_binding.rs`
 - `components/script-runtime-api/tests/webgl_binding/stage_locations.rs`
@@ -1124,6 +1125,7 @@ SPDX-License-Identifier: MPL-2.0
 - `components/genet-scripted-dom/unicode/generate_directionality.py`
 - `components/livery/src/values/counters.rs`
 - `components/livery/tests/used_colors_in_place.rs`
+- `components/script-runtime-api/agent_cluster.rs`
 - `components/script-runtime-api/attachments.rs`
 - `components/script-runtime-api/autofocus.rs`
 - `components/script-runtime-api/blob_url.rs`

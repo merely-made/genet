@@ -23,6 +23,12 @@ pub enum FileStorage {
 #[derive(Debug)]
 pub(crate) struct PartitionNonce(u64);
 
+impl PartitionNonce {
+    pub(crate) fn number(&self) -> u64 {
+        self.0
+    }
+}
+
 impl Default for PartitionNonce {
     fn default() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -61,7 +67,7 @@ fn file_spelling(url: &str, files: FileStorage) -> Option<String> {
     }
 }
 
-fn site(origin: &str) -> String {
+pub(crate) fn site(origin: &str) -> String {
     let Ok(url) = url::Url::parse(origin) else {
         return origin.to_owned();
     };
@@ -120,7 +126,7 @@ pub(super) fn storage_key_of(host: &SharedHost, realm: RealmId) -> Option<String
     let policy = Policy {
         partitioning: agent.storage_partitioning,
         files: agent.file_storage,
-        nonce: agent.partition_nonce.0,
+        nonce: agent.partition_nonce.number(),
     };
     let frames = &agent.frames;
     let (Some(tree), Some(id)) = (frames.tree.as_ref(), frames.context_of(realm)) else {

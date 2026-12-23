@@ -3,6 +3,7 @@ use script_engine_api::{
 };
 
 use super::{Dependency, Held, Loader, ModuleState, ModuleType, Page, ScriptIndex};
+use crate::agent_cluster::AgentCluster;
 use crate::{Surface, SurfaceError, mime};
 
 const PLACES: usize = 1 << 20;
@@ -226,5 +227,6 @@ pub(super) fn install<E: ScriptEngine>(
     engine.set_function::<ModuleBytes>("__moduleBytes", 1)?;
     engine.set_function::<FindExport>("__moduleFindExport", 3)?;
     engine.set_function::<HideExport>("__moduleHideExport", 2)?;
-    engine.set_function::<ModuleNamespace>("__moduleNamespace", 1)
+    engine.set_function::<ModuleNamespace>("__moduleNamespace", 1)?;
+    engine.set_function::<AgentCluster>("__moduleCluster", 0)
 }

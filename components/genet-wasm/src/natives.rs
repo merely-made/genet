@@ -63,6 +63,7 @@ natives! {
     "HasGc" 0 has_gc;
     "HasExceptions" 0 has_exceptions;
     "HasPauses" 0 has_pauses;
+    "ModuleBytes" 1 module_bytes;
 }
 
 fn handle(args: &[Arg], at: usize, what: &str) -> Result<usize, Fault> {
@@ -143,6 +144,11 @@ fn custom_section<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault
         .and_then(Arg::text)
         .and_then(|name| host.custom_section(module, name, nth));
     Ok(section.map_or(Ret::Undefined, Ret::Bytes))
+}
+
+fn module_bytes<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
+    let module = handle(args, 0, "module")?;
+    known(host.module_bytes(module), "module").map(Ret::Bytes)
 }
 
 fn export_of<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {

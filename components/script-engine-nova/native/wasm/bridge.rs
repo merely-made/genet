@@ -5,7 +5,7 @@ use nova_vm::ecmascript::{
     Agent, ArgumentsList, ArrayBuffer, BigInt, ExceptionType, Function, JsError, JsResult, Number,
     String as JsString, TypedArray, Value,
 };
-use nova_vm::engine::{Bindable, GcScope, NoGcScope};
+use nova_vm::engine::{Bindable, GcScope, NoGcScope, Scopable, Scoped};
 
 use super::WasmSlot;
 
@@ -111,17 +111,16 @@ pub(super) fn output<'gc>(
     })
 }
 
-struct Script<'a, 'b, 'gc, 'scope> {
+struct Script<'a, 'gc, 'scope> {
     agent: &'a mut Agent,
-    args: &'a ArgumentsList<'b, 'b>,
-    at: usize,
+    function: Scoped<'scope, Value<'static>>,
     gc: GcScope<'gc, 'scope>,
     error: Option<JsError<'static>>,
 }
 
-impl Script<'_, '_, '_, '_> {
+impl Script<'_, '_, '_> {
     fn ask(&mut self, slot: usize, params: &[Val]) -> Result<Arg, JsError<'static>> {
-        let Ok(function) = Function::try_from(self.args.get(self.at)) else {
+        let Ok(function) = Function::try_from(self.function.get(self.agent)) else {
             let gc = self.gc.nogc();
             return Err(type_error(self.agent, "import is not callable", gc).unbind());
         };
@@ -138,7 +137,7 @@ impl Script<'_, '_, '_, '_> {
     }
 }
 
-impl Imports for Script<'_, '_, '_, '_> {
+impl Imports for Script<'_, '_, '_> {
     fn call(&mut self, slot: usize, params: &[Val]) -> Result<Arg, Thrown> {
         self.ask(slot, params).map_err(|error| {
             self.error = Some(error);
@@ -161,10 +160,11 @@ pub(super) fn run<'gc>(
         let gc = gc.into_nogc();
         return Err(type_error(agent, "WebAssembly is not available", gc));
     };
+    let trapped = args.get(0).scope(agent, gc.nogc());
+    let function = args.get(at).scope(agent, gc.nogc());
     let mut script = Script {
         agent,
-        args,
-        at,
+        function,
         gc: gc.reborrow(),
         error: None,
     };
@@ -173,7 +173,7 @@ pub(super) fn run<'gc>(
     let gc = gc.into_nogc();
     match done {
         Ok(ret) => output(agent, ret, gc),
-        Err(Refusal::Stopped) => Ok(args.get(0).bind(gc)),
+        Err(Refusal::Stopped) => Ok(trapped.get(agent).bind(gc)),
         Err(Refusal::Fault(fault)) => Err(throw(agent, fault, gc)),
         Err(Refusal::Thrown) => Err(match error {
             Some(error) => error.bind(gc),

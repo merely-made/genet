@@ -43,12 +43,16 @@ pub fn on_each_runtime(test: fn()) {
 }
 
 pub trait Harness: Sized {
-    fn new() -> Self;
+    fn after(source: &str) -> Self;
     fn try_eval(&mut self, source: &str) -> Result<String, String>;
     fn pump(&mut self);
     fn set_fuel(&mut self, fuel: Option<u64>);
     fn collect(&mut self);
     fn stats(&mut self) -> genet_wasm::Stats;
+
+    fn new() -> Self {
+        Self::after("")
+    }
 
     fn with_module(wat: &str) -> Self {
         let mut engine = Self::new();
@@ -193,6 +197,10 @@ macro_rules! conformance_tests {
         #[test]
         fn externrefs_in_a_loop_stay_bounded() {
             conformance::on_each_runtime(conformance::freeing::externrefs_in_a_loop_stay_bounded::<$harness>);
+        }
+        #[test]
+        fn a_collection_during_a_call_leaves_the_call_alone() {
+            conformance::on_each_runtime(conformance::freeing::a_collection_during_a_call_leaves_the_call_alone::<$harness>);
         }
         #[test]
         fn an_object_crossing_again_reuses_its_slot() {

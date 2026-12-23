@@ -250,6 +250,7 @@ pub(crate) fn same_box_tree<Id: Copy + Eq + Hash>(
     right: &CssBoxTree<Id>,
 ) -> bool {
     left.roots() == right.roots()
+        && left.initial_flow() == right.initial_flow()
         && left.iter().eq(right.iter())
         && left
             .iter()

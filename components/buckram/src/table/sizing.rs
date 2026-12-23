@@ -346,6 +346,24 @@ impl<'a> TableInlineSizingInput<'a> {
         }
     }
 
+    pub fn inline_offset_start(&self) -> Result<f32, TableInlineSizingError> {
+        let basis = self.table_padding_basis()?;
+        let (offsets, border) = match self.border_metrics {
+            TableInlineBorderMetrics::Separated(metrics) => {
+                (metrics.table_offsets, metrics.table_offsets.border_start)
+            },
+            TableInlineBorderMetrics::Collapsed(metrics) => {
+                (metrics.table_padding, metrics.outer_start)
+            },
+        };
+        offsets
+            .padding_start
+            .resolve(basis)
+            .map(|padding| padding + border)
+            .filter(|start| start.is_finite() && *start >= 0.0)
+            .ok_or(TableInlineSizingError::InvalidBorderMetrics)
+    }
+
     pub fn undistributable_inline_size(&self) -> Result<f32, TableInlineSizingError> {
         if !self.track_visibility.matches_grid(self.grid) {
             return Err(TableInlineSizingError::TrackVisibilityShape);
@@ -436,6 +454,7 @@ pub struct TableInlineSizingResult {
     pub undistributable_inline_size: f32,
     pub overflow_inline_start: f32,
     pub overflow_inline_end: f32,
+    pub inline_offset_start: f32,
     pub column_sizes: Vec<f32>,
 }
 
@@ -476,6 +495,7 @@ impl TableInlineSizingResult {
         }
         let assignable_column_inline_size = column_sizes.iter().sum::<f32>();
         let undistributable_inline_size = input.undistributable_inline_size()?;
+        let inline_offset_start = input.inline_offset_start()?;
         let expected_grid = assignable_column_inline_size + undistributable_inline_size;
         if !input.grid.columns.is_empty()
             && (expected_grid - used_grid_inline_size).abs() > Self::SUBPIXEL_TOLERANCE
@@ -494,6 +514,7 @@ impl TableInlineSizingResult {
             undistributable_inline_size,
             overflow_inline_start,
             overflow_inline_end,
+            inline_offset_start,
             column_sizes,
         })
     }

@@ -23,7 +23,7 @@ where
         let source = source_fragment?;
         let fragment = fragments.get(source)?;
         let rect = fragment.physical_rect();
-        Some(fragment.flow().logical_rect(
+        Some(boxes[fragment.box_id()].flow.logical_rect(
             area,
             PhysicalSize {
                 width: rect.width,
@@ -263,6 +263,21 @@ impl PositionedPlacement {
         )
     }
 
+    pub(in crate::layout) fn inline_size_from_insets(self) -> bool {
+        if self.style.flow.is_horizontal() != self.containing_flow.is_horizontal() {
+            return false;
+        }
+        let inline_size = if self.style.flow.is_horizontal() {
+            self.style.size.width
+        } else {
+            self.style.size.height
+        };
+        let insets = self.containing_flow.logical_sides(self.style.inset);
+        matches!(inline_size, BlockSizeValue::Auto)
+            && !matches!(insets.inline_start, buckram::FlowLengthAuto::Auto)
+            && !matches!(insets.inline_end, buckram::FlowLengthAuto::Auto)
+    }
+
     pub(in crate::layout) fn formatter_inline_size(self) -> Option<f32> {
         let orthogonal = self.style.flow.is_horizontal() != self.containing_flow.is_horizontal();
         if orthogonal && !self.has_orthogonal_intrinsic {
@@ -496,7 +511,7 @@ where
                 width: viewport_width,
                 height: viewport_height,
             },
-            FlowAxes::HORIZONTAL_LTR,
+            boxes.initial_flow(),
         ),
         ContainingBlock::Box(containing_box) => {
             let fragment_id = fragments
@@ -838,7 +853,9 @@ pub(in crate::layout) fn apply_admitted_positioned_inline_sizes<Context, Source>
         };
         let contained_root_is_admitted = placement.has_contained_intrinsic_inline
             && matches!(tree.kind(*node), AlgorithmKind::Block | AlgorithmKind::Leaf);
-        if (intrinsic_sizes.contains_key(box_id) || contained_root_is_admitted)
+        if (intrinsic_sizes.contains_key(box_id)
+            || contained_root_is_admitted
+            || placement.inline_size_from_insets())
             && let Some(size) = placement.formatter_inline_size()
         {
             if placement.style.flow.is_horizontal() {

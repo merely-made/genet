@@ -1,12 +1,11 @@
 use std::slice;
 
 use taffy::{
-    BlockContext, Cache, CacheTree, DetailedGridInfo, DetailedLayoutInfo, Layout,
-    LayoutBlockContainer, LayoutContainingBlock, LayoutFlexboxContainer, LayoutGridContainer,
-    LayoutInput, LayoutOutput, LayoutPartialTree, NodeId, RoundTree, RunMode, SizingMode, Style,
-    TraversePartialTree, TraverseTree, compute_block_layout, compute_cached_layout,
-    compute_flexbox_layout, compute_grid_layout, compute_hidden_layout, compute_leaf_layout,
-    compute_oof_layout, compute_root_layout, round_layout,
+    BlockContext, Cache, CacheTree, DetailedLayoutInfo, Layout, LayoutBlockContainer,
+    LayoutContainingBlock, LayoutFlexboxContainer, LayoutInput, LayoutOutput, LayoutPartialTree,
+    NodeId, RoundTree, RunMode, SizingMode, Style, TraversePartialTree, TraverseTree,
+    compute_block_layout, compute_cached_layout, compute_flexbox_layout, compute_hidden_layout,
+    compute_leaf_layout, compute_oof_layout, compute_root_layout, round_layout,
 };
 
 use crate::block::FloatContextState;
@@ -20,6 +19,13 @@ use crate::{
     solve_float_inline_size, solve_in_flow_inline_size, solve_shrink_to_fit_inline_size,
 };
 
+mod grid_geometry;
+mod grid_items;
+mod grid_run;
+#[cfg(test)]
+mod grid_block_tests;
+#[cfg(test)]
+mod grid_tests;
 mod promotion;
 mod table_rows;
 mod retained_geometry;
@@ -125,6 +131,7 @@ struct AlgorithmNode {
     intrinsic_shrink_to_fit_enabled: bool,
     flex_content_base_query: bool,
     flex_content_base_probe_active: bool,
+    layout_is_stale: bool,
     intrinsic_inline_sizes: Option<IntrinsicSizes>,
     table_wrapper_inline_size: Option<f32>,
     table_rows: Option<Box<crate::multicol::TableRows>>,
@@ -139,6 +146,9 @@ struct AlgorithmNode {
     detailed_info: DetailedLayoutInfo,
     hoisted_children: Vec<NodeId>,
     grid_static_position_uses_grid_area: bool,
+    grid_container: Option<Box<crate::GridContainerInput>>,
+    grid_item: Option<Box<crate::GridItemInput>>,
+    grid_layout: Option<Box<crate::GridLayout>>,
     baselines: Baselines,
     sequential_multicol: Option<SequentialMulticolInput>,
     columns: Option<crate::BlockColumnInput>,
@@ -259,6 +269,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             intrinsic_shrink_to_fit_enabled: false,
             flex_content_base_query: false,
             flex_content_base_probe_active: false,
+            layout_is_stale: false,
             intrinsic_inline_sizes: None,
             table_wrapper_inline_size: None,
             table_rows: None,
@@ -273,6 +284,9 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             detailed_info: DetailedLayoutInfo::None,
             hoisted_children: Vec::new(),
             grid_static_position_uses_grid_area: false,
+            grid_container: None,
+            grid_item: None,
+            grid_layout: None,
             baselines: Baselines::default(),
             sequential_multicol: None,
             columns: None,
@@ -662,25 +676,61 @@ impl AlgorithmCore {
     }
 
     fn intrinsic_inline_subtree_is_admitted(&self, id: AlgorithmNodeId, is_root: bool) -> bool {
+        self.intrinsic_subtree_admitted(id, is_root, false)
+    }
+
+    pub(in crate::taffy_adapter) fn orthogonal_intrinsic_subtree_is_admitted(
+        &self,
+        id: AlgorithmNodeId,
+    ) -> bool {
+        self.intrinsic_subtree_admitted(id, true, true)
+    }
+
+    fn intrinsic_subtree_admitted(
+        &self,
+        id: AlgorithmNodeId,
+        is_root: bool,
+        cross_flow: bool,
+    ) -> bool {
         let node = &self.nodes[id.index()];
         if !is_root && node.block_style.is_out_of_flow() {
             return true;
         }
-        let measured_replaced_leaf =
-            node.kind == AlgorithmKind::Leaf && node.has_context && node.block_style.replaced;
-        if (node.block_style.replaced || node.block_style.aspect_ratio.is_some())
-            && !measured_replaced_leaf
+        let mut style = node.block_style;
+        if cross_flow
+            && !is_root
+            && style.flow.is_horizontal() != style.containing_flow.is_horizontal()
         {
+            return matches!(node.kind, AlgorithmKind::Block | AlgorithmKind::Leaf)
+                && style.position == crate::BlockPosition::Static
+                && style.float == FloatSide::None
+                && !style.replaced
+                && style.aspect_ratio.is_none()
+                && !style.size_containment.width
+                && !style.size_containment.height
+                && !style.has_nonlinear_lengths
+                && self.intrinsic_subtree_admitted(id, true, true);
+        }
+        if cross_flow && is_root {
+            style.containing_flow = style.flow;
+        }
+        let measured_replaced_leaf = node.kind == AlgorithmKind::Leaf
+            && style.replaced
+            && (node.has_context
+                || matches!(intrinsic_definite_inline_content_size(style), Ok(Some(_))));
+        if (style.replaced || style.aspect_ratio.is_some()) && !measured_replaced_leaf {
             return false;
         }
-        if !intrinsic_inline_style_is_admitted(node.block_style, is_root) {
+        if !intrinsic_inline_style_is_admitted(style, is_root) {
             return false;
         }
         if !node.block_style.flow.is_horizontal()
             && (matches!(node.kind, AlgorithmKind::Flex | AlgorithmKind::Grid)
                 || (node.kind == AlgorithmKind::Leaf
                     && node.has_context
-                    && !node.vertical_leaf_intrinsics))
+                    && !node.vertical_leaf_intrinsics
+                    && !(cross_flow
+                        && matches!(intrinsic_definite_inline_content_size(style), Ok(Some(_))))))
         {
             return false;
         }
@@ -691,7 +741,7 @@ impl AlgorithmCore {
                 .children
                 .iter()
                 .copied()
-                .all(|child| self.intrinsic_inline_subtree_is_admitted(child, false)),
+                .all(|child| self.intrinsic_subtree_admitted(child, false, cross_flow)),
             AlgorithmKind::Table => false,
         };
         admitted
@@ -709,35 +759,6 @@ impl AlgorithmCore {
             width: layout.size.width,
             height: layout.size.height,
         }
-    }
-
-    pub fn grid_positioned_area(&self, id: AlgorithmNodeId) -> Option<PhysicalRect> {
-        let parent = self.nodes[id.index()].parent?;
-        if self.nodes[parent.index()].kind != AlgorithmKind::Grid {
-            return None;
-        }
-        let DetailedLayoutInfo::Grid(info) = &self.nodes[parent.index()].detailed_info else {
-            return None;
-        };
-        let area = info
-            .positioned_items
-            .iter()
-            .find(|item| item.node == id.into_taffy())?
-            .grid_area;
-        let track_area = LogicalRect::from_horizontal_physical(PhysicalRect {
-            x: area.left,
-            y: area.top,
-            width: (area.right - area.left).max(0.0),
-            height: (area.bottom - area.top).max(0.0),
-        });
-        let container = &self.nodes[parent.index()];
-        Some(container.block_style.flow.physical_rect(
-            track_area,
-            PhysicalSize {
-                width: container.final_layout.size.width,
-                height: container.final_layout.size.height,
-            },
-        ))
     }
 
     pub fn unrounded_layout(&self, id: AlgorithmNodeId) -> AlgorithmLayout {
@@ -941,7 +962,9 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             let lines = if record {
                 read_lines
                     .zip(context.as_ref())
-                    .map_or_else(crate::ColumnLineMeasure::default, |(read, ctx)| read(ctx, size))
+                    .map_or_else(crate::ColumnLineMeasure::default, |(read, ctx)| {
+                        read(ctx, size)
+                    })
             } else {
                 crate::ColumnLineMeasure::default()
             };

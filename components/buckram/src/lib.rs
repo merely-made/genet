@@ -5,6 +5,8 @@ mod box_tree;
 mod flow;
 mod fragment_tree;
 mod fragmentation;
+mod grid;
+mod grid_geometry;
 mod multicol;
 mod intrinsic;
 mod positioning;
@@ -31,6 +33,15 @@ pub use flow::{
     Direction, FlowAxes, LogicalAxis, LogicalOffset, LogicalRect, LogicalSides, LogicalSize,
     PhysicalOffset, PhysicalRect, PhysicalSide, PhysicalSides, PhysicalSize, WritingMode,
 };
+pub use grid::{
+    Available, CalcSlot, ContainerFrame, ContentAlignment, ContentPosition, GridAreas,
+    GridAutoFlow, GridAxis, GridChild, GridContainerInput, GridItemInput, GridLayout, GridLength,
+    GridName, GridOutcome, GridPlacement, GridRequest, GridTemplate, ItemBox, ItemMeasure,
+    ItemOutput, LinePair, MAX_GRID_TRACKS, MaxTrackBreadth, MinTrackBreadth, NamedArea, PerAxis,
+    PlacedItem, PositionedArea, RepeatCount, Repetition, SelfAlignment, SelfPosition, SizeQuery,
+    TemplateEntry, TrackSize, layout_grid,
+};
+pub use grid_geometry::{GridAxisGeometry, GridGeometry};
 pub use fragment_tree::{
     Baselines, Fragment, FragmentId, FragmentTree, LayoutIdentityMap, LayoutResult, StaticPosition,
     StaticPositionSource,

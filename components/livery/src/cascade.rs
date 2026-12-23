@@ -329,29 +329,13 @@ fn expand_grid_placement(
     important: bool,
 ) {
     let longhands = shorthand.metadata().longhands;
-    let parts = split_top_level(value, '/');
-    let parsed = if parts.is_empty() || parts.len() > longhands.len() {
-        None
-    } else {
-        parts
-            .iter()
-            .map(|part| part.trim().parse::<crate::values::GridPlacement>())
-            .collect::<Result<Vec<_>, _>>()
-            .ok()
+    let Some(lines) = crate::values::parse_placement(value, longhands.len()) else {
+        return invalid_shorthand(block, shorthand, value);
     };
-    let Some(mut placements) = parsed else {
-        block.errors.push(DeclarationError {
-            name: shorthand.metadata().name.to_owned(),
-            value: value.to_owned(),
-            kind: DeclarationErrorKind::InvalidValue,
-        });
-        return;
-    };
-    placements.resize(longhands.len(), crate::values::GridPlacement::Auto);
-    for (&property, placement) in longhands.iter().zip(placements) {
+    for (&property, line) in longhands.iter().zip(lines) {
         block.declarations.push(Declaration {
             property,
-            value: DeclaredValue::Value(PropertyValue::GridPlacement(placement)),
+            value: DeclaredValue::Value(PropertyValue::GridLine(line)),
             important,
         });
     }
@@ -363,50 +347,45 @@ fn expand_grid_template(
     value: &str,
     important: bool,
 ) {
-    use crate::values::{GridAutoFlow, GridTemplate};
-    let parts = split_top_level(value, '/');
-    let templates = match parts.as_slice() {
-        [only] if only.trim().eq_ignore_ascii_case("none") => {
-            Some((GridTemplate::None, GridTemplate::None))
-        },
-        [rows, columns] => rows
-            .trim()
-            .parse::<GridTemplate>()
-            .ok()
-            .zip(columns.trim().parse::<GridTemplate>().ok()),
-        _ => None,
+    use crate::values::{GridParts, GridTemplateParts};
+    let values = if shorthand == ShorthandId::Grid {
+        GridParts::parse(value).map(|grid| {
+            vec![
+                PropertyValue::GridTemplate(grid.template.rows),
+                PropertyValue::GridTemplate(grid.template.columns),
+                PropertyValue::GridTemplateAreas(grid.template.areas),
+                PropertyValue::GridAutoTracks(grid.auto_rows),
+                PropertyValue::GridAutoTracks(grid.auto_columns),
+                PropertyValue::GridAutoFlow(grid.auto_flow),
+            ]
+        })
+    } else {
+        GridTemplateParts::parse(value).map(|template| {
+            vec![
+                PropertyValue::GridTemplate(template.rows),
+                PropertyValue::GridTemplate(template.columns),
+                PropertyValue::GridTemplateAreas(template.areas),
+            ]
+        })
     };
-    let Some((rows, columns)) = templates else {
-        block.errors.push(DeclarationError {
-            name: shorthand.metadata().name.to_owned(),
-            value: value.to_owned(),
-            kind: DeclarationErrorKind::InvalidValue,
-        });
-        return;
+    let Some(values) = values else {
+        return invalid_shorthand(block, shorthand, value);
     };
-    let mut values = vec![
-        (
-            PropertyId::GridTemplateRows,
-            PropertyValue::GridTemplate(rows),
-        ),
-        (
-            PropertyId::GridTemplateColumns,
-            PropertyValue::GridTemplate(columns),
-        ),
-    ];
-    if shorthand == ShorthandId::Grid {
-        values.push((
-            PropertyId::GridAutoFlow,
-            PropertyValue::GridAutoFlow(GridAutoFlow::Row),
-        ));
-    }
-    for (property, value) in values {
+    for (&property, value) in shorthand.metadata().longhands.iter().zip(values) {
         block.declarations.push(Declaration {
             property,
             value: DeclaredValue::Value(value),
             important,
         });
     }
+}
+
+fn invalid_shorthand(block: &mut DeclarationBlock, shorthand: ShorthandId, value: &str) {
+    block.errors.push(DeclarationError {
+        name: shorthand.metadata().name.to_owned(),
+        value: value.to_owned(),
+        kind: DeclarationErrorKind::InvalidValue,
+    });
 }
 
 fn expand_place_items(block: &mut DeclarationBlock, value: &str, important: bool) {

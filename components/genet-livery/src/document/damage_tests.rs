@@ -198,6 +198,97 @@ fn changed_labels_are_laid_out_alone_while_every_box_moves() {
     }
 }
 
+fn labelled_roots(css: &str, text: &str) -> LiveryDocument<ScriptedDom> {
+    let root = format!(
+        "<div class=parent><div class=root><div class=label>{text}</div><div>x</div></div></div>"
+    );
+    let page = format!("<html><body><div id=stage>{root}{root}</div></body></html>");
+    let mut dom = ScriptedDom::from_serialized_document(&page);
+    dom.drain_mutations(&mut Vec::new());
+    let stage = "html, body { margin: 0; } \
+        #stage { position: relative; width: 200px; height: 200px; } \
+        .root { background-color: rgb(1, 2, 3); } .label { background-color: rgb(4, 5, 6); }";
+    let sheet = StyleSet::cambium(&[stage, css]);
+    LiveryDocument::new(dom, sheet, Device::screen(200.0, 200.0))
+}
+
+fn edited_labels_match_a_fresh_document(css: &str) -> u64 {
+    let roots = |document: &LiveryDocument<ScriptedDom>| -> Vec<NodeId> {
+        let dom = document.dom();
+        dom.dom_children(by_id(dom, "stage"))
+            .filter_map(|parent| dom.dom_children(parent).next())
+            .collect()
+    };
+    let drawn = |document: &mut LiveryDocument<ScriptedDom>| {
+        let paint = document.frame(200, 200).expect("a frame");
+        let layout = &document.layout.as_ref().expect("a layout").fragments;
+        let tracks: Vec<_> = roots(document)
+            .into_iter()
+            .map(|root| layout.grid_geometry(root))
+            .collect();
+        (
+            format!("{:?}", paint_list_api::PaintList::commands(&paint)),
+            format!("{tracks:?}"),
+        )
+    };
+    let mut document = labelled_roots(css, "word");
+    drawn(&mut document);
+    let before = document.retained_root_relayout_generation;
+    let texts: Vec<_> = roots(&document)
+        .into_iter()
+        .map(|root| {
+            let dom = document.dom();
+            let label = dom.dom_children(root).next().expect("a label");
+            dom.dom_children(label).next().expect("its text")
+        })
+        .collect();
+    document.mutate_dom(|dom| {
+        for text in texts {
+            dom.set_text_content(text, "word word");
+        }
+    });
+    let edited = drawn(&mut document);
+    let fresh = drawn(&mut labelled_roots(css, "word word"));
+    assert_eq!(edited, fresh, "{css}");
+    document.retained_root_relayout_generation - before
+}
+
+#[test]
+fn roots_holding_vertical_text_are_laid_out_alone_only_at_a_fixed_size() {
+    let vertical = "writing-mode: vertical-rl;";
+    let placed = "position: absolute; width: 60px;";
+    for (css, laid_out_alone) in [
+        (format!(".root {{ {placed} height: 60px; }}"), 1),
+        (format!(".root {{ {placed} height: 60px; {vertical} }}"), 1),
+        (
+            format!(".parent {{ height: 0; }} .root {{ {placed} {vertical} }}"),
+            0,
+        ),
+        (
+            format!(".parent {{ height: 0; }} .root {{ {placed} }} .label {{ {vertical} }}"),
+            0,
+        ),
+        (format!(".root {{ width: 60px; {vertical} }}"), 0),
+        (
+            format!(".root {{ width: 60px; height: 60px; {vertical} }}"),
+            1,
+        ),
+    ] {
+        assert_eq!(
+            edited_labels_match_a_fresh_document(&css),
+            laid_out_alone,
+            "{css}"
+        );
+    }
+}
+
+#[test]
+fn a_positioned_grid_laid_out_alone_reports_its_new_tracks() {
+    let css = ".root { position: absolute; width: 90px; height: 60px; display: grid; \
+        grid-template-columns: auto 1fr; }";
+    assert_eq!(edited_labels_match_a_fresh_document(css), 1);
+}
+
 fn sibling_batch_millis(count: usize) -> u128 {
     let mut html = String::from("<html><body><div id=stage>");
     for index in 0..count {

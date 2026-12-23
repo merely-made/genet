@@ -53,6 +53,10 @@ pub struct WorkerShutdownReport {
 pub trait ScriptResourceLoader {
     fn load(&self, url: &str) -> Option<String>;
 
+    fn load_bytes(&self, _url: &str) -> Option<Vec<u8>> {
+        None
+    }
+
     fn load_document(&self, _url: &str) -> Option<FetchOutcome> {
         None
     }

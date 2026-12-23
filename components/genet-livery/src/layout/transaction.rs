@@ -35,14 +35,7 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let mut measuring = styles.clone();
-    if let Some(style) = measuring.get_mut(node) {
-        let zero = Margin::Value(CssLengthPercentage::ZERO);
-        style.margin_top = zero;
-        style.margin_right = zero;
-        style.margin_bottom = zero;
-        style.margin_left = zero;
-    }
+    let measuring = measuring_styles(styles, node);
     let fragments = layout(dom, &measuring, viewport_width, viewport_height)?;
     Ok(used_context_from_layout(dom, &measuring, &fragments, node))
 }
@@ -61,14 +54,7 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let mut measuring = styles.clone();
-    if let Some(style) = measuring.get_mut(node) {
-        let zero = Margin::Value(CssLengthPercentage::ZERO);
-        style.margin_top = zero;
-        style.margin_right = zero;
-        style.margin_bottom = zero;
-        style.margin_left = zero;
-    }
+    let measuring = measuring_styles(styles, node);
     let (resolved, fragments) = layout_with_text_system(
         dom,
         &measuring,
@@ -79,6 +65,23 @@ where
         image_sources,
     )?;
     Ok(used_context_from_layout(dom, &resolved, &fragments, node))
+}
+
+fn measuring_styles<Id>(styles: &StylePlane<Id>, node: Id) -> StylePlane<Id>
+where
+    Id: Copy + Eq + Hash,
+{
+    let mut measuring = styles.clone();
+    if let Some(style) = measuring.get_mut(node)
+        && !matches!(style.display, CssDisplay::Grid | CssDisplay::InlineGrid)
+    {
+        let zero = Margin::Value(CssLengthPercentage::ZERO);
+        style.margin_top = zero;
+        style.margin_right = zero;
+        style.margin_bottom = zero;
+        style.margin_left = zero;
+    }
+    measuring
 }
 
 fn used_context_from_layout<D>(
@@ -102,6 +105,7 @@ where
     Some(crate::UsedValueContext {
         border_box: (fragment.width, fragment.height),
         containing_inline_size,
+        grid: fragments.grid_geometry(node).cloned(),
     })
 }
 
@@ -149,11 +153,20 @@ where
     )?;
     let bases = basis_sensitive_roots(&styles, &fragments, &atomic, viewport_size);
     if !bases.is_empty() {
+        let boxes = GeneratedBoxTree::from_dom(dom, &styles);
         let contributions = bases
             .keys()
-            .filter_map(|root| atomic.get(*root).map(|fragment| (*root, fragment.width)))
+            .filter_map(|root| {
+                atomic.get(*root).map(|fragment| {
+                    let inline = if boxes.containing_flow(*root).is_horizontal() {
+                        fragment.width
+                    } else {
+                        fragment.height
+                    };
+                    (*root, inline)
+                })
+            })
             .collect();
-        let boxes = GeneratedBoxTree::from_dom(dom, &styles);
         let atomic = layout_atomic_subtrees(
             dom,
             &styles,
@@ -233,6 +246,8 @@ where
             BlockSizeValue::Length(FlowLength::px(viewport_width)),
             BlockSizeValue::Length(FlowLength::px(viewport_height)),
         ),
+        flow: boxes.initial_flow(),
+        containing_flow: boxes.initial_flow(),
         ..BlockStyle::default()
     };
     let root = state.tree.new_with_children_and_block_style(
@@ -455,8 +470,7 @@ where
         .iter()
         .filter_map(|(box_id, css_box)| {
             if generated_image::is_generated_image(css_box) {
-                return (css_box.display.outside == Some(DisplayOutside::Inline))
-                    .then_some(box_id);
+                return (css_box.display.outside == Some(DisplayOutside::Inline)).then_some(box_id);
             }
             let BoxOrigin::Element(node) = css_box.origin else {
                 return None;
@@ -549,6 +563,8 @@ where
                             BlockSizeValue::Length(FlowLength::px(height))
                         }),
                     ),
+                    flow: state.tree.block_style(atomic_root).containing_flow,
+                    containing_flow: state.tree.block_style(atomic_root).containing_flow,
                     ..BlockStyle::default()
                 },
                 Style {
@@ -602,24 +618,15 @@ where
                 let Some(context) = context else {
                     return AlgorithmSize::new(0.0, 0.0);
                 };
-                let available_width = match available.width {
-                    AlgorithmAvailableSpace::Definite(width) => width,
-                    AlgorithmAvailableSpace::MinContent => context.min_width,
-                    AlgorithmAvailableSpace::MaxContent => context.max_width,
-                };
-                let width = known
-                    .width
-                    .unwrap_or(context.max_width.min(available_width.max(0.0)));
-                let height = known.height.unwrap_or_else(|| {
-                    match wrapped_text_height(context, width, text_system.as_deref_mut(), dom) {
+                measure_text_leaf(known, available, context, |context, inline| {
+                    match wrapped_text_height(context, inline, text_system.as_deref_mut(), dom) {
                         Ok(height) => height,
                         Err(error) => {
                             text_error = Some(error);
                             context.height
                         },
                     }
-                });
-                AlgorithmSize::new(width, height)
+                })
             },
         );
         state.text = text_system;
@@ -660,7 +667,10 @@ where
                     font_size,
                     basis_width,
                     root_rect.height,
-                    text.line_box(computed),
+                    text.line_box(&ComputedValues {
+                        writing_mode: livery::values::WritingMode::HorizontalTb,
+                        ..computed.clone()
+                    }),
                 )
             });
             let baseline = match control {
@@ -718,6 +728,7 @@ where
             root: box_id,
             fragments,
             tables,
+            grids: super::grid_geometry::collect(&state.tree, root),
         });
     }
     Ok(plane)
@@ -766,6 +777,9 @@ pub(in crate::layout) fn merge_atomic_subtrees<Id>(
     Id: Copy + Eq + Hash,
 {
     for subtree in &atomic.subtrees {
+        for (box_id, geometry) in &subtree.grids {
+            fragments.record_grid_geometry(*box_id, geometry.clone());
+        }
         let Some(root_id) = fragments
             .fragment_ids_for_box(subtree.root)
             .first()
@@ -946,6 +960,8 @@ where
                 BlockSizeValue::Length(FlowLength::px(viewport_width)),
                 BlockSizeValue::Length(FlowLength::px(viewport_height)),
             ),
+            flow: boxes.initial_flow(),
+            containing_flow: boxes.initial_flow(),
             ..BlockStyle::default()
         },
         Style {

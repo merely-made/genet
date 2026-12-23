@@ -20,5 +20,4 @@ pub(crate) fn open_stream_begin(host: &mut HostState) {
     host.dom.set_parsing(true);
     host.markup.open_stream = Some(OpenStream { cell, parser });
     host.markup.ready_state = ReadyState::Loading;
-    host.markup.parsed_body_load = None;
 }

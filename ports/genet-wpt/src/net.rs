@@ -777,6 +777,11 @@ impl ScriptSrcLoader for ServerLoader {
         http_get(abs.as_str())
     }
 
+    fn stylesheet_route(&self) -> Option<Box<dyn script_runtime_api::ScriptResourceLoader>> {
+        let route = crate::sheet_fetch::ServerSheets(self.doc_url.clone());
+        Some(Box::new(route))
+    }
+
     fn resource_route(&self) -> Option<Box<dyn ScriptResourceLoader>> {
         Some(Box::new(ServerClassicScripts))
     }

@@ -92,6 +92,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/genet-scripted-dom/adoption.rs`
 - `components/genet-scripted-dom/attributes.rs`
 - `components/genet-scripted-dom/character_data.rs`
+- `components/genet-scripted-dom/event_handler_attributes.rs`
 - `components/genet-scripted-dom/fragment_strings.rs`
 - `components/genet-scripted-dom/lib.rs`
 - `components/genet-scripted-dom/parser.rs`
@@ -295,6 +296,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/dom/xpath_eval.rs`
 - `components/script-runtime-api/events.rs`
 - `components/script-runtime-api/fetch.rs`
+- `components/script-runtime-api/font_loading.js`
 - `components/script-runtime-api/harness.rs`
 - `components/script-runtime-api/indexeddb.rs`
 - `components/script-runtime-api/indexeddb/agent_tests.rs`
@@ -517,6 +519,11 @@ SPDX-License-Identifier: MPL-2.0
 - `components/buckram/src/fragment_tree/splice.rs`
 - `components/buckram/src/fragment_tree/splice/tests.rs`
 - `components/buckram/src/fragmentation.rs`
+- `components/buckram/src/grid.rs`
+- `components/buckram/src/grid/input.rs`
+- `components/buckram/src/grid/measure.rs`
+- `components/buckram/src/grid/tests.rs`
+- `components/buckram/src/grid_geometry.rs`
 - `components/buckram/src/intrinsic.rs`
 - `components/buckram/src/lib.rs`
 - `components/buckram/src/positioning.rs`
@@ -532,8 +539,14 @@ SPDX-License-Identifier: MPL-2.0
 - `components/buckram/src/table/rows.rs`
 - `components/buckram/src/table/sizing.rs`
 - `components/buckram/src/taffy_adapter.rs`
+- `components/buckram/src/taffy_adapter/grid_block_tests.rs`
+- `components/buckram/src/taffy_adapter/grid_geometry.rs`
+- `components/buckram/src/taffy_adapter/grid_items.rs`
+- `components/buckram/src/taffy_adapter/grid_run.rs`
+- `components/buckram/src/taffy_adapter/grid_tests.rs`
 - `components/buckram/src/taffy_adapter/retained_geometry.rs`
 - `components/buckram/src/taffy_adapter/run.rs`
+- `components/buckram/src/taffy_adapter/run/grid_item.rs`
 - `components/buckram/src/taffy_adapter/tests.rs`
 - `components/cadency/src/ast.rs`
 - `components/cadency/src/attr.rs`
@@ -603,6 +616,9 @@ SPDX-License-Identifier: MPL-2.0
 - `components/genet-livery/src/layout/build_block.rs`
 - `components/genet-livery/src/layout/build_inline.rs`
 - `components/genet-livery/src/layout/generated_image.rs`
+- `components/genet-livery/src/layout/grid_geometry.rs`
+- `components/genet-livery/src/layout/grid_input.rs`
+- `components/genet-livery/src/layout/grid_tests.rs`
 - `components/genet-livery/src/layout/hit_testing.rs`
 - `components/genet-livery/src/layout/positioned.rs`
 - `components/genet-livery/src/layout/query.rs`
@@ -633,6 +649,7 @@ SPDX-License-Identifier: MPL-2.0
 - `components/genet-livery/src/phase.rs`
 - `components/genet-livery/src/placement.rs`
 - `components/genet-livery/src/presentational_hints.rs`
+- `components/genet-livery/src/principal_flow.rs`
 - `components/genet-livery/src/scripted_instance.rs`
 - `components/genet-livery/src/scroll_geometry.rs`
 - `components/genet-livery/src/style.rs`
@@ -640,6 +657,7 @@ SPDX-License-Identifier: MPL-2.0
 - `components/genet-livery/src/style/batch_patch.rs`
 - `components/genet-livery/src/style/explanation.rs`
 - `components/genet-livery/src/style/page.rs`
+- `components/genet-livery/src/style/resolved_grid.rs`
 - `components/genet-livery/src/style/used_color_tests.rs`
 - `components/genet-livery/src/table_block.rs`
 - `components/genet-livery/src/table_shadow.rs`
@@ -695,18 +713,22 @@ SPDX-License-Identifier: MPL-2.0
 - `components/genet-livery/tests/page_defaults.rs`
 - `components/genet-livery/tests/paint.rs`
 - `components/genet-livery/tests/positioned_block_children.rs`
+- `components/genet-livery/tests/principal_writing_mode.rs`
 - `components/genet-livery/tests/reftest.rs`
 - `components/genet-livery/tests/replaced_image.rs`
 - `components/genet-livery/tests/retained_cpu_raster.rs`
 - `components/genet-livery/tests/rtl_root_body_geometry.rs`
 - `components/genet-livery/tests/selector_index.rs`
 - `components/genet-livery/tests/shadow_flat_tree.rs`
+- `components/genet-livery/tests/table_edges.rs`
 - `components/genet-livery/tests/table_layout_feature.rs`
 - `components/genet-livery/tests/table_sibling_blocks.rs`
 - `components/genet-livery/tests/text_fragment_line_box.rs`
 - `components/genet-livery/tests/transform_context.rs`
 - `components/genet-livery/tests/transforms_3d.rs`
 - `components/genet-livery/tests/tree_counting.rs`
+- `components/genet-livery/tests/vertical_atom_sides.rs`
+- `components/genet-livery/tests/vertical_block_flow.rs`
 - `components/genet-render-host/src/canvas2d.rs`
 - `components/genet-render-host/src/readback.rs`
 - `components/genet-render-host/src/recovery.rs`
@@ -760,10 +782,16 @@ SPDX-License-Identifier: MPL-2.0
 - `components/livery/src/values/property/clip.rs`
 - `components/livery/src/values/property/columns.rs`
 - `components/livery/src/values/property/containment.rs`
-- `components/livery/src/values/property/grid.rs`
+- `components/livery/src/values/property/grid/areas.rs`
+- `components/livery/src/values/property/grid/line.rs`
+- `components/livery/src/values/property/grid/mod.rs`
+- `components/livery/src/values/property/grid/shorthand.rs`
+- `components/livery/src/values/property/grid/track.rs`
+- `components/livery/src/values/property/grid/track_tests.rs`
 - `components/livery/src/values/property/layout.rs`
 - `components/livery/src/values/property/transforms.rs`
 - `components/livery/src/values/property/typography.rs`
+- `components/livery/src/values/property/writing.rs`
 - `components/livery/tests/cascade.rs`
 - `components/livery/tests/catalog_contract.rs`
 - `components/livery/tests/clip.rs`
@@ -772,6 +800,7 @@ SPDX-License-Identifier: MPL-2.0
 - `components/livery/tests/consumed_set.rs`
 - `components/livery/tests/contextual_color.rs`
 - `components/livery/tests/custom_properties.rs`
+- `components/livery/tests/font_relative_units.rs`
 - `components/livery/tests/media.rs`
 - `components/livery/tests/property_space.rs`
 - `components/livery/tests/selectors.rs`
@@ -785,9 +814,11 @@ SPDX-License-Identifier: MPL-2.0
 - `components/script-engine-nova/tests/wtf8_indexing_regression.rs`
 - `components/script-runtime-api/dom/bootstrap.js`
 - `components/script-runtime-api/dom/custom_elements.rs`
+- `components/script-runtime-api/dom/event_handlers.rs`
 - `components/script-runtime-api/dom/html_interfaces.rs`
 - `components/script-runtime-api/dom/html_interfaces_generated.rs`
 - `components/script-runtime-api/dom/markup_insertion/source_capture.rs`
+- `components/script-runtime-api/event_exceptions.js`
 - `components/script-runtime-api/event_target.js`
 - `components/script-runtime-api/events/rebind.rs`
 - `components/script-runtime-api/frames.rs`
@@ -846,6 +877,7 @@ SPDX-License-Identifier: MPL-2.0
 - `ports/genet-wpt/src/net.rs`
 - `ports/genet-wpt/src/reftest.rs`
 - `ports/genet-wpt/src/render/frame_composite_tests/page_defaults.rs`
+- `ports/genet-wpt/src/sheet_fetch.rs`
 - `ports/genet-wpt/src/test262.rs`
 - `ports/genet-wpt/src/test262_cmd.rs`
 - `ports/genet-wpt/src/test262_completion.js`
@@ -1007,6 +1039,7 @@ SPDX-License-Identifier: MPL-2.0
 - `components/genet-livery/src/text/first_letter.rs`
 - `components/genet-livery/src/text/parallel.rs`
 - `components/genet-livery/src/text/prepared.rs`
+- `components/genet-livery/src/text/prepared/parley_style.rs`
 - `components/genet-livery/src/text/shaping.rs`
 - `components/genet-livery/src/text/stats.rs`
 - `components/genet-livery/src/translated_geometry.rs`
@@ -1091,8 +1124,10 @@ SPDX-License-Identifier: MPL-2.0
 - `components/script-runtime-api/tests/discarded_wrapper_identity.rs`
 - `components/script-runtime-api/tests/document_clone_structure.rs`
 - `components/script-runtime-api/tests/document_encoding.rs`
+- `components/script-runtime-api/tests/event_handler_attributes.rs`
 - `components/script-runtime-api/tests/event_realms.rs`
 - `components/script-runtime-api/tests/focus_keyboard.rs`
+- `components/script-runtime-api/tests/font_loading.rs`
 - `components/script-runtime-api/tests/form_data_bindings.rs`
 - `components/script-runtime-api/tests/forms_submission.rs`
 - `components/script-runtime-api/tests/global_origin.rs`
@@ -1472,3 +1507,42 @@ Audited snapshot of Cambium's component_catalog.css at a7c4603c.
 ```
 
 - `components/livery/tests/fixtures/cambium-component-catalog.css`
+
+## Notice 12
+
+```text
+Copyright 2026 Mark Alan Boykin
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+Ported from Taffy's grid module (MIT, Copyright (c) 2018 Visly Inc.,
+Copyright (c) 2026 Taffy Authors); see LICENSE-TAFFY.
+SPDX-License-Identifier: MPL-2.0 AND MIT
+```
+
+- `components/buckram/src/grid/align.rs`
+- `components/buckram/src/grid/distribute.rs`
+- `components/buckram/src/grid/explicit.rs`
+- `components/buckram/src/grid/frame.rs`
+- `components/buckram/src/grid/intrinsic.rs`
+- `components/buckram/src/grid/item.rs`
+- `components/buckram/src/grid/item_box.rs`
+- `components/buckram/src/grid/layout.rs`
+- `components/buckram/src/grid/lines.rs`
+- `components/buckram/src/grid/names.rs`
+- `components/buckram/src/grid/occupancy.rs`
+- `components/buckram/src/grid/placement.rs`
+- `components/buckram/src/grid/positioned.rs`
+- `components/buckram/src/grid/sizing.rs`
+- `components/buckram/src/grid/tracks.rs`
+
+[Taffy license](components/buckram/LICENSE-TAFFY)
+
+## Notice 13
+
+```text
+Copyright 2026 Mark Alan Boykin
+SPDX-License-Identifier: Apache-2.0 OR MIT
+```
+
+- `support/patches/parley/src/orientation.rs`

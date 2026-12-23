@@ -289,6 +289,7 @@ pub struct CssBoxTree<Id> {
     roots: Vec<BoxId>,
     principal_boxes: HashMap<Id, BoxId>,
     boxes_by_node: HashMap<Id, Vec<BoxId>>,
+    initial_flow: FlowAxes,
 }
 
 impl<Id: Clone> Clone for CssBoxTree<Id> {
@@ -304,6 +305,7 @@ impl<Id: Clone> Clone for CssBoxTree<Id> {
             roots: self.roots.clone(),
             principal_boxes: self.principal_boxes.clone(),
             boxes_by_node: self.boxes_by_node.clone(),
+            initial_flow: self.initial_flow,
         }
     }
 }
@@ -1270,6 +1272,7 @@ impl<Id> Default for CssBoxTree<Id> {
             roots: Vec::new(),
             principal_boxes: HashMap::new(),
             boxes_by_node: HashMap::new(),
+            initial_flow: FlowAxes::HORIZONTAL_LTR,
         }
     }
 }
@@ -1280,6 +1283,20 @@ where
 {
     pub fn roots(&self) -> &[BoxId] {
         &self.roots
+    }
+
+    pub fn initial_flow(&self) -> FlowAxes {
+        self.initial_flow
+    }
+
+    pub fn set_initial_flow(&mut self, flow: FlowAxes) {
+        self.initial_flow = flow;
+    }
+
+    pub fn containing_flow(&self, box_id: BoxId) -> FlowAxes {
+        self[box_id]
+            .parent()
+            .map_or(self.initial_flow, |parent| self[parent].flow)
     }
 
     pub fn principal_box(&self, node: Id) -> Option<BoxId> {

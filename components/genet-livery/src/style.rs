@@ -10,6 +10,8 @@ mod page;
 pub(crate) use batch_patch::StylePatch;
 pub use page::{PageColors, PageDefaults};
 mod counters;
+mod resolved_grid;
+pub(crate) use resolved_grid::resolved_track_list;
 #[cfg(test)]
 mod used_color_tests;
 pub(crate) use counters::resolve as resolve_counters;
@@ -45,10 +47,11 @@ use crate::{
     PresentationalHintDiagnostic, PresentationalHintProvider, PresentationalHints, SelectorTree,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UsedValueContext {
     pub border_box: (f32, f32),
     pub containing_inline_size: Option<f32>,
+    pub grid: Option<buckram::GridGeometry>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1066,6 +1069,7 @@ where
             used_size.map(|border_box| UsedValueContext {
                 border_box,
                 containing_inline_size: None,
+                grid: None,
             }),
         )
     }
@@ -1086,7 +1090,14 @@ where
         }
         let property = PropertyId::from_css_name(&property_name)?;
         let property = property.to_physical(values.writing_mode, values.direction);
-        if let Some(used) = used
+        if let Some(grid) = used.as_ref().and_then(|used| used.grid.as_ref()) {
+            match property {
+                PropertyId::GridTemplateColumns => return Some(resolved_track_list(&grid.columns)),
+                PropertyId::GridTemplateRows => return Some(resolved_track_list(&grid.rows)),
+                _ => {},
+            }
+        }
+        if let Some(used) = &used
             && box_is_unadorned(values)
         {
             let value = match property {
@@ -1150,6 +1161,9 @@ where
                 (_, "nowrap") => direction,
                 _ => format!("{direction} {wrap}"),
             });
+        }
+        if let Some(grid) = livery::values::computed_grid_shorthand(values, shorthand) {
+            return Some(grid);
         }
         if !matches!(
             shorthand,
@@ -2168,6 +2182,18 @@ fn resolve_font_metrics(computed: &mut ComputedValues, parent: Option<&ComputedV
         .flex_basis
         .resolve_font_relative(font_size, 16.0)
         .computed_value();
+    for template in [
+        &mut computed.grid_template_rows,
+        &mut computed.grid_template_columns,
+    ] {
+        *template = template.resolve_font_relative(font_size, 16.0);
+    }
+    for tracks in [
+        &mut computed.grid_auto_rows,
+        &mut computed.grid_auto_columns,
+    ] {
+        *tracks = tracks.resolve_font_relative(font_size, 16.0);
+    }
 }
 
 fn resolve_length_percentage(value: LengthPercentage, em: f32, percentage_basis: f32) -> f32 {
@@ -2213,7 +2239,7 @@ fn box_is_unadorned(values: &ComputedValues) -> bool {
         .any(|style| style != BorderStyle::None)
 }
 
-fn used_px(value: f32) -> String {
+pub(super) fn used_px(value: f32) -> String {
     let value = (value * 10_000.0).round() / 10_000.0;
     if value == 0.0 {
         "0px".to_string()
@@ -2257,7 +2283,7 @@ fn serialize_four_sides(sides: &[String]) -> String {
     sides[..count].join(" ")
 }
 
-fn used_margin(margin: Margin, values: &ComputedValues, context: UsedValueContext) -> Option<f32> {
+fn used_margin(margin: Margin, values: &ComputedValues, context: &UsedValueContext) -> Option<f32> {
     let Margin::Value(value) = margin else {
         return None;
     };

@@ -31,9 +31,7 @@ use livery::{
         BoxSizing as CssBoxSizing, CaptionSide, Clear as CssClear, ColumnCount, ColumnFill,
         ColumnWidth, ComputedColor, ContainerType, Direction as CssDirection,
         Display as CssDisplay, FlexBasis as CssFlexBasis, FlexDirection as CssFlexDirection,
-        FlexWrap as CssFlexWrap, Float as CssFloat, FontSize, Gap as CssGap,
-        GridAutoFlow as CssGridAutoFlow, GridPlacement as CssGridPlacement,
-        GridTemplate as CssGridTemplate, GridTrack as CssGridTrack, Inset, Length,
+        FlexWrap as CssFlexWrap, Float as CssFloat, FontSize, Gap as CssGap, Inset, Length,
         LengthPercentage as CssLengthPercentage, LineHeight, Margin, Overflow as CssOverflow,
         Position as CssPosition, Radius, RelativeLengthEnvironment,
         ShapeOutside as CssShapeOutside, Size as CssSize, VerticalAlign, WhiteSpaceCollapse,
@@ -41,16 +39,12 @@ use livery::{
     },
 };
 use taffy::{
-    geometry::{Line, Point, Rect, Size},
-    prelude::{
-        Dimension, LengthPercentage, LengthPercentageAuto, auto, fr, length, line, max_content,
-        min_content, percent, span,
-    },
+    geometry::{Point, Rect, Size},
+    prelude::{Dimension, LengthPercentage, LengthPercentageAuto},
     style::{
         AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, BoxSizing,
         Direction as TaffyDirection, Display, FlexBasis as TaffyFlexBasis, FlexDirection, FlexWrap,
-        Float as TaffyFloat, GridAutoFlow, GridPlacement, GridTemplateComponent, JustifyContent,
-        Overflow, Position, Style,
+        Float as TaffyFloat, JustifyContent, Overflow, Position, Style,
     },
 };
 
@@ -76,6 +70,8 @@ mod atomic_basis;
 mod build_block;
 mod build_inline;
 mod generated_image;
+mod grid_geometry;
+mod grid_input;
 mod hit_testing;
 mod multicol;
 mod positioned;
@@ -95,6 +91,9 @@ mod tables;
 mod taffy_style;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod grid_tests;
 mod text_batch;
 #[cfg(test)]
 pub(crate) use text_batch::{FIXTURE_FAULT, FIXTURE_GATE, FIXTURE_UPDATES, INPUT_OWNERSHIP};
@@ -207,6 +206,7 @@ struct AtomicSubtree {
     root: BoxId,
     fragments: Vec<AtomicFragment>,
     tables: TableFragmentPlane,
+    grids: Vec<(BoxId, buckram::GridGeometry)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -311,6 +311,7 @@ struct TextMeasure {
     height: f32,
     baselines: Option<(f32, f32)>,
     wrap: Option<Box<TextWrap>>,
+    vertical: bool,
 }
 
 #[derive(Clone)]
@@ -453,17 +454,32 @@ fn measure_text_algorithm_node(
     let Some(context) = context else {
         return AlgorithmSize::new(0.0, 0.0);
     };
-    let available_width = match available.width {
-        AlgorithmAvailableSpace::Definite(width) => width,
+    measure_text_leaf(known, available, context, |context, _| context.height)
+}
+
+fn measure_text_leaf(
+    known: AlgorithmSize<Option<f32>>,
+    available: AlgorithmSize<AlgorithmAvailableSpace>,
+    context: &mut TextMeasure,
+    block_at: impl FnOnce(&mut TextMeasure, f32) -> f32,
+) -> AlgorithmSize<f32> {
+    let (known_inline, known_block, available_inline) = if context.vertical {
+        (known.height, known.width, available.height)
+    } else {
+        (known.width, known.height, available.width)
+    };
+    let available_inline = match available_inline {
+        AlgorithmAvailableSpace::Definite(size) => size,
         AlgorithmAvailableSpace::MinContent => context.min_width,
         AlgorithmAvailableSpace::MaxContent => context.max_width,
     };
-    AlgorithmSize::new(
-        known
-            .width
-            .unwrap_or(context.max_width.min(available_width.max(0.0))),
-        known.height.unwrap_or(context.height),
-    )
+    let inline = known_inline.unwrap_or(context.max_width.min(available_inline.max(0.0)));
+    let block = known_block.unwrap_or_else(|| block_at(context, inline));
+    if context.vertical {
+        AlgorithmSize::new(block, inline)
+    } else {
+        AlgorithmSize::new(inline, block)
+    }
 }
 
 struct InlineMeasure {
@@ -763,7 +779,10 @@ where
         && let Some(columns) = multicol::line_columns(context, layout, tracks)
     {
         context.measured_column_tracks = column_tracks.filter(|_| {
-            context.roots.iter().all(|&root| boxes[root].positioning.is_in_flow())
+            context
+                .roots
+                .iter()
+                .all(|&root| boxes[root].positioning.is_in_flow())
         });
         let block = known_block.unwrap_or(columns.block_size);
         return if vertical {
@@ -1131,6 +1150,7 @@ where
         &mut fallback,
         RelativeLengthEnvironment::container_fallback(viewport),
     );
+    crate::principal_flow::propagate_viewport_overflow(dom, &mut fallback);
     if !changed {
         return Ok(fallback);
     }
@@ -1154,6 +1174,7 @@ where
         viewport,
         ContainerBases::default(),
     );
+    crate::principal_flow::propagate_viewport_overflow(dom, &mut resolved);
     Ok(resolved)
 }
 
@@ -1384,11 +1405,7 @@ fn anonymous_block_style<Id>(boxes: &GeneratedBoxTree<Id>, box_id: BoxId) -> Blo
 where
     Id: Copy + Eq + Hash,
 {
-    let flow = boxes[box_id].flow;
-    let containing_flow = boxes[box_id]
-        .parent()
-        .map_or(flow, |parent| boxes[parent].flow);
-    BlockStyle::anonymous(flow, containing_flow)
+    BlockStyle::anonymous(boxes[box_id].flow, boxes.containing_flow(box_id))
 }
 
 fn positioned_pseudo_style<'a, Id: Copy + Eq + Hash>(
@@ -1438,9 +1455,7 @@ where
     Id: Copy + Eq + Hash,
 {
     let css_box = &boxes[box_id];
-    let containing_flow = css_box
-        .parent()
-        .map_or(FlowAxes::HORIZONTAL_LTR, |parent| boxes[parent].flow);
+    let containing_flow = boxes.containing_flow(box_id);
     let mut size_containment = match computed.container_type {
         ContainerType::Normal => BlockDimensions::new(false, false),
         ContainerType::InlineSize if computed.writing_mode.is_vertical() => {
@@ -1565,8 +1580,15 @@ where
             CssClear::Both => ClearSide::Both,
         },
         establishes_bfc,
-        shrink_to_fit: matches!(computed.width, CssSize::Auto)
-            && (computed.display == CssDisplay::InlineBlock || computed.float != CssFloat::None),
+        shrink_to_fit: matches!(
+            if computed.writing_mode.is_vertical() {
+                computed.height
+            } else {
+                computed.width
+            },
+            CssSize::Auto
+        ) && (computed.display == CssDisplay::InlineBlock
+            || computed.float != CssFloat::None),
         replaced: css_box.replaced,
         aspect_ratio: computed.aspect_ratio.preferred_ratio(),
         size_containment,
@@ -1705,8 +1727,8 @@ fn supports_nested_float_state<Id>(
         )
         && block_style.float == FloatSide::None
         && !block_style.replaced
-        && (block_style.flow == block_style.containing_flow
-            || block_style.flow.is_horizontal() && block_style.containing_flow.is_horizontal())
+        && block_style.flow.is_horizontal()
+        && block_style.containing_flow.is_horizontal()
 }
 
 fn supports_float_avoidance<Id>(
@@ -1769,14 +1791,14 @@ fn supports_intrinsic_shrink_to_fit<Id, Context, Source>(
         && block_style.position == BuckramBlockPosition::Static
         && block_style.shrink_to_fit
         && computed.vertical_align == VerticalAlign::Baseline
-        && block_style.flow.is_horizontal()
-        && block_style.containing_flow.is_horizontal()
+        && block_style.flow.is_horizontal() == block_style.containing_flow.is_horizontal()
         && (float_root || (atomic_inline_root && !direct_flex_item))
         && tree.supports_intrinsic_shrink_to_fit(node)
 }
 
 fn algorithm_kind<Id>(css_box: &CssBox<Id>, leaf: bool) -> AlgorithmKind {
-    if leaf {
+    let grid = css_box.formatting_context == Some(FormattingContextKind::Grid);
+    if leaf && (css_box.replaced || !grid) {
         return AlgorithmKind::Leaf;
     }
     match (css_box.formatting_context, css_box.display.internal_table) {
@@ -1808,7 +1830,7 @@ fn anonymous_table_style(
 }
 
 fn wrapper_width_from_grid(grid: &Style) -> Option<Dimension> {
-    let width = grid.size.width.into_option()?;
+    let width = definite_px(grid.size.width)?;
     if grid.box_sizing == BoxSizing::BorderBox {
         return Some(Dimension::length(width));
     }
@@ -1819,9 +1841,13 @@ fn wrapper_width_from_grid(grid: &Style) -> Option<Dimension> {
         grid.border.right,
     ]
     .into_iter()
-    .map(|edge| Dimension::from(edge).into_option())
+    .map(|edge| definite_px(Dimension::from(edge)))
     .sum::<Option<f32>>()?;
     Some(Dimension::length(width + outside))
+}
+
+fn definite_px(dimension: Dimension) -> Option<f32> {
+    (dimension.tag() == taffy::style::CompactLength::LENGTH_TAG).then(|| dimension.value())
 }
 
 fn wrapper_children_in_caption_order<Id>(
@@ -1892,7 +1918,7 @@ where
 fn anonymous_taffy_style<Id>(css_box: &CssBox<Id>) -> Style {
     let display = match (css_box.formatting_context, css_box.display.internal_table) {
         (Some(FormattingContextKind::Flex), _) => Display::Flex,
-        (Some(FormattingContextKind::Grid), _) => Display::Grid,
+        (Some(FormattingContextKind::Grid), _) => Display::FlowRoot,
         _ => Display::Block,
     };
     Style {
@@ -1927,6 +1953,7 @@ fn collect_fragments<Id>(
 where
     Id: Copy + Eq + Hash,
 {
+    grid_geometry::record(tree, node, output.fragments);
     let computed = tree.layout(node);
     let static_computed = tree.static_layout(node);
     let origin = Point {
@@ -2050,6 +2077,7 @@ fn collect_inline_fragments<Id>(
 where
     Id: Copy + Eq + Hash,
 {
+    grid_geometry::record_boxes(tree, node, output.fragments);
     let computed = tree.layout(node);
     let static_computed = tree.static_layout(node);
     let rounded_rect = Fragment {
@@ -2087,14 +2115,15 @@ where
         );
         let tracks = (direct_group.is_none()
             && (!context.style.writing_mode.is_vertical() || context.uses_vertical_text()))
-            .then(|| multicol::column_tracks(boxes, context, group_width))
-            .flatten();
+        .then(|| multicol::column_tracks(boxes, context, group_width))
+        .flatten();
         let width = tracks.map_or(group_width, |tracks| tracks.inline_size);
         let layout = context.layout_for_width(width)?;
         Some((context, layout, group_width, width, tracks))
     });
-    let columns = formatting
-        .and_then(|(context, layout, _, _, tracks)| multicol::line_columns(context, layout, tracks?));
+    let columns = formatting.and_then(|(context, layout, _, _, tracks)| {
+        multicol::line_columns(context, layout, tracks?)
+    });
     let column_flow = formatting.map(|(context, ..)| boxes[context.formatting_owner].flow);
     let translated = column
         .zip(source_in_column)
@@ -2120,8 +2149,14 @@ where
                 .uses_vertical_text()
                 .then_some(crate::text::VerticalTextPlacement {
                     width: direct_group.map_or(computed.width, |group| group.width),
-                    columns_start_on_right: context.style.writing_mode
-                        == livery::values::WritingMode::VerticalRl,
+                    columns_start_on_right: matches!(
+                        context.style.writing_mode,
+                        livery::values::WritingMode::VerticalRl
+                            | livery::values::WritingMode::SidewaysRl
+                    ),
+                    turned_left: context.style.writing_mode
+                        == livery::values::WritingMode::SidewaysLr,
+                    inline_size: width,
                 }),
             columns
                 .as_ref()
@@ -2289,7 +2324,9 @@ where
                     let (resumed_ancestor, split_ancestor) = tree.column_slice(node);
                     if boxes.origin_node(box_id)
                         .and_then(|node| styles.get(node))
-                        .is_none_or(|style| style.box_decoration_break == livery::values::BoxDecorationBreak::Slice)
+                        .is_none_or(|style| {
+                            style.box_decoration_break == livery::values::BoxDecorationBreak::Slice
+                        })
                     {
                         fragment = fragment.with_sliced_block_edges(
                             resumed_ancestor || source.block_start < column.start,
@@ -2332,9 +2369,9 @@ where
         && let Some(owner) = last_fragment_in_column(output.fragments, *box_id, column)
         && (!column_layout.is_direct_inline()
             || !column_layout.direct_outer_breaks().is_empty()
-            || column.is_some_and(|column| column.resumes_direct_group(
-                output.fragments, *box_id, owner
-            )))
+            || column.is_some_and(|column| {
+                column.resumes_direct_group(output.fragments, *box_id, owner)
+            }))
     {
         return multicol::collect_block_columns(
             tree,

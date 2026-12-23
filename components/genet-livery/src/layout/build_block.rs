@@ -223,20 +223,7 @@ where
                 node,
                 AlgorithmSize::new(available, AlgorithmAvailableSpace::MaxContent),
                 |known, available, _, context, _| {
-                    let Some(context) = context else {
-                        return AlgorithmSize::new(0.0, 0.0);
-                    };
-                    let available_width = match available.width {
-                        AlgorithmAvailableSpace::Definite(width) => width,
-                        AlgorithmAvailableSpace::MinContent => context.min_width,
-                        AlgorithmAvailableSpace::MaxContent => context.max_width,
-                    };
-                    AlgorithmSize::new(
-                        known
-                            .width
-                            .unwrap_or(context.max_width.min(available_width.max(0.0))),
-                        known.height.unwrap_or(context.height),
-                    )
+                    measure_text_algorithm_node(known, available, context)
                 },
             );
         self.tree.layout(node).width
@@ -528,10 +515,14 @@ where
                     request,
                     &inputs.cells[index],
                     |context: &mut TextMeasure, geometry| {
-                        (
-                            context.max_width.min(geometry.width.max(0.0)),
-                            context.height,
-                        )
+                        if context.vertical {
+                            (context.height, context.max_width)
+                        } else {
+                            (
+                                context.max_width.min(geometry.width.max(0.0)),
+                                context.height,
+                            )
+                        }
                     },
                     text_baselines,
                 ))
@@ -872,6 +863,7 @@ where
                                 height,
                                 baselines: None,
                                 wrap: None,
+                                vertical: false,
                             },
                             Some(box_id),
                         )
@@ -996,6 +988,9 @@ where
                             )),
                         )
                     });
+                let vertical = prepared
+                    .as_ref()
+                    .is_some_and(|(_, prepared)| prepared.supports_vertical_text());
                 let node = self.tree.new_leaf_with_context_and_block_style(
                     anonymous_block_style(self.boxes, box_id),
                     Style {
@@ -1008,9 +1003,13 @@ where
                         height,
                         baselines,
                         wrap,
+                        vertical,
                     },
                     Some(box_id),
                 );
+                if vertical {
+                    self.tree.enable_vertical_leaf_intrinsics(node);
+                }
                 if let Some((style, prepared)) = prepared {
                     self.pending_text.push(PendingTextMeasure {
                         node,
@@ -1060,12 +1059,15 @@ where
                         height: line_height,
                         baselines: None,
                         wrap: None,
+                        vertical: false,
                     },
                     Some(box_id),
                 );
                 Ok(Some(node))
             },
-            BoxOrigin::Pseudo { owner, pseudo } if generated_image::is_generated_image(&self.boxes[box_id]) => {
+            BoxOrigin::Pseudo { owner, pseudo }
+                if generated_image::is_generated_image(&self.boxes[box_id]) =>
+            {
                 self.build_generated_image(box_id, owner, pseudo, parent_font_size, containing_size)
             },
             BoxOrigin::Pseudo { .. } | BoxOrigin::Anonymous { .. } => {
@@ -1143,7 +1145,7 @@ where
                         &children,
                         Some(box_id),
                     );
-                    if let Some(width) = wrapper_grid_width.and_then(Dimension::into_option) {
+                    if let Some(width) = wrapper_grid_width.and_then(definite_px) {
                         self.tree.set_table_wrapper_inline_size(node, width);
                     }
                     enable_flex_grid_static_position_provider(
@@ -1172,7 +1174,8 @@ where
                     );
                 }
                 let pseudo_style = positioned_pseudo_style(&self.boxes[box_id], self.styles);
-                let computed = pseudo_style.or(inherited)
+                let computed = pseudo_style
+                    .or(inherited)
                     .cloned()
                     .unwrap_or_else(|| self.styles.initial_style());
                 let children = self.boxes[box_id]

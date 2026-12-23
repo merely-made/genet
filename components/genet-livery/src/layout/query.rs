@@ -728,6 +728,11 @@ where
         self.buckram.principal_fragment(node)
     }
 
+    pub fn grid_geometry(&self, node: Id) -> Option<&buckram::GridGeometry> {
+        let box_id = self.buckram.principal_fragment(node)?.box_id();
+        self.buckram.fragments().grid_geometry_for_box(box_id)
+    }
+
     pub fn len(&self) -> usize {
         self.buckram.len()
     }

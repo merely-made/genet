@@ -21,6 +21,9 @@ use fragment_strings::{
 };
 mod custom_elements;
 pub use custom_elements::{CustomElementState, ReactionCandidate};
+mod event_handler_attributes;
+pub use event_handler_attributes::HandlerAttributeChange;
+
 mod forms;
 mod forms_validation;
 pub use forms::{FormControlValueError, activation};
@@ -284,6 +287,7 @@ pub struct ScriptedDom {
     document_modes: std::collections::HashMap<u64, QuirksMode>,
     reaction_recording: bool,
     reaction_candidates: Vec<ReactionCandidate>,
+    handler_attribute_changes: Vec<HandlerAttributeChange>,
     arena_id: u32,
 }
 
@@ -394,6 +398,7 @@ impl ScriptedDom {
             slot_changes: Vec::new(),
             reaction_recording: false,
             reaction_candidates: Vec::new(),
+            handler_attribute_changes: Vec::new(),
             template_contents: std::collections::HashMap::new(),
             template_content_owners: std::collections::HashMap::new(),
             template_document: None,
@@ -1518,7 +1523,9 @@ impl ScriptedDom {
                             && entry.name.local.as_str() == "selected"
                     });
                 }
-                self.push(node)
+                let id = self.push(node);
+                self.record_handler_attributes_of(id);
+                id
             },
             kind @ (NodeKind::Text | NodeKind::Comment | NodeKind::CdataSection) => {
                 let mut node = Node::new(kind);

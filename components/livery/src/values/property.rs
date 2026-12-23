@@ -15,6 +15,7 @@ mod grid;
 mod layout;
 mod transforms;
 mod typography;
+mod writing;
 
 pub use animation::*;
 pub use easing::*;
@@ -26,3 +27,4 @@ pub use grid::*;
 pub use layout::*;
 pub use transforms::*;
 pub use typography::*;
+pub use writing::*;

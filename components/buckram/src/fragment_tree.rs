@@ -230,6 +230,7 @@ pub struct FragmentTree {
     next_id: u32,
     by_box: HashMap<BoxId, Vec<FragmentId>>,
     static_positions: HashMap<BoxId, StaticPosition>,
+    grid_geometry: crate::grid_geometry::GridGeometryTable,
     fragmentation_contexts: HashMap<FragmentationContextId, FragmentationContext>,
     fragmentainers: HashMap<FragmentainerId, Fragmentainer>,
     next_context_id: u32,
@@ -258,6 +259,7 @@ impl Default for FragmentTree {
             next_id: 0,
             by_box: HashMap::new(),
             static_positions: HashMap::new(),
+            grid_geometry: Default::default(),
             fragmentation_contexts,
             fragmentainers: HashMap::new(),
             next_context_id: 1,
@@ -399,6 +401,14 @@ impl FragmentTree {
 
     pub fn static_position_for_box(&self, box_id: BoxId) -> Option<&StaticPosition> {
         self.static_positions.get(&box_id)
+    }
+
+    pub fn grid_geometry_for_box(&self, box_id: BoxId) -> Option<&crate::GridGeometry> {
+        self.grid_geometry.get(box_id)
+    }
+
+    pub fn record_grid_geometry(&mut self, box_id: BoxId, geometry: crate::GridGeometry) {
+        self.grid_geometry.insert(box_id, geometry);
     }
 
     pub fn record_static_position(&mut self, position: StaticPosition) {
@@ -806,6 +816,11 @@ impl FragmentTree {
         self.fragments = fragments;
         self.ids = ids;
 
+        self.grid_geometry.replace(
+            &retired_boxes,
+            &replacement_boxes,
+            &replacement.grid_geometry,
+        );
         let root_position = self.static_positions.get(&previous_root.box_id).copied();
         self.static_positions.retain(|box_id, position| {
             !replacement_boxes.contains(box_id)
@@ -942,6 +957,7 @@ impl FragmentTree {
     }
 
     fn remap_box_identifiers(&mut self, box_ids: &HashMap<BoxId, BoxId>) {
+        self.grid_geometry.renumber(box_ids);
         for fragment in &mut self.fragments {
             fragment.box_id = box_ids[&fragment.box_id];
         }

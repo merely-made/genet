@@ -66,8 +66,51 @@ Livery's float-band retry in `text.rs` now compares `advance - trailing_whitespa
 Retire this field when upstream Parley yields line metrics (or the hanging
 advance) with its line-break data.
 
+## Glyph orientation runs for vertical text
+
+Upstream Parley lays out horizontal lines only. Genet keeps lines
+one-dimensional and line-relative, and adds glyph orientation so the consumer
+maps a line onto vertical axes (CSS Writing Modes 4 section 5.1, UAX #50).
+
+- `StyleProperty::TextOrientation(TextOrientation)` sets a span's policy:
+  `Horizontal` (default), `Mixed`, `Upright`, or `Sideways`. The caller folds
+  the writing mode in (sideways modes pass `Sideways`).
+- `src/orientation.rs` resolves each grapheme cluster: under `Mixed`, UAX #50
+  `R` turns sideways and `U`, `Tu` and `Tr` stand upright (HarfRust's `vert`
+  feature picks the vertical form). Grapheme extenders (Extend, ZWJ,
+  SpacingMark) and format characters follow the orientation before them.
+  Mongolian and Phags-pa, whose fonts draw glyphs for rotation, lie sideways
+  under every vertical policy; common-script characters take the surrounding
+  script, so a space between Mongolian words turns with them.
+- Itemization breaks a run where the orientation or the central-baseline flag
+  changes. Upright items shape `TopToBottom`; their advances come from
+  `vmtx`/`VORG` or HarfRust's ascent-minus-descent fallback, and glyph offsets
+  are rotated into line-relative coordinates.
+- `Run::orientation()` and `Run::baseline_shift()` report the result. Upright
+  runs are centred on the line (ascent = descent = half of ascent plus descent).
+  Sideways runs under `Mixed`/`Upright` sit on the central baseline: the shift
+  moves the alphabetic baseline toward line-under by half of ascent minus
+  descent, and `GlyphRun::baseline()` includes it.
+- `StyleProperty::CentralBaseline(Option<bool>)` lets the caller set the
+  line's dominant baseline for every span, so a `sideways` span on a central
+  line still shifts its alphabetic baseline; `None` follows the span's
+  policy.
+  An `upright` span on an alphabetic line keeps alphabetic box metrics and
+  lifts its glyphs to its own central baseline, (ascent + descent) / 2
+  above.
+- Characters in `Upright` spans resolve as strong left-to-right in bidi
+  analysis: CSS makes their used direction ltr.
+
+Retire this patch when upstream Parley shapes vertical text with run
+orientation.
+
 ## Receipts
 
+- `support/patches/parley/tests/orientation.rs` proves upright runs advance by
+  the vertical advance, mixed Latin turns sideways on a central baseline, and
+  horizontal text is unchanged, glyph offsets hang from the vertical origin,
+  mixed splits runs at orientation changes, and upright Hebrew keeps logical
+  order, on Ahem.
 - `support/patches/parley/tests/join_controls.rs` proves ZWNJ keeps the selected
   face and receives no letter spacing.
 - `genet-livery`'s `live_shape_outside_reference_boxes_change_lines_but_not_float_placement`

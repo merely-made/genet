@@ -2313,6 +2313,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     timing::install_timing_surface(engine, scope == GlobalScopeKind::Window)?;
     if scope == GlobalScopeKind::Window {
         engine.eval(include_str!("intersection_observer.js"))?;
+        engine.eval(include_str!("font_loading.js"))?;
     }
     messaging::install_messaging_surface(engine)?;
     crypto::install_crypto_surface(engine)?;
@@ -2518,7 +2519,10 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
 })();
 "#;
 
-const EVENT_TARGET_BOOTSTRAP: &str = include_str!("event_target.js");
+const EVENT_TARGET_BOOTSTRAP: &str = concat!(
+    include_str!("event_target.js"),
+    include_str!("event_exceptions.js"),
+);
 
 fn js_str(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);

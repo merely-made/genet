@@ -166,6 +166,10 @@ pub trait ScriptSrcLoader {
         None
     }
 
+    fn stylesheet_route(&self) -> Option<Box<dyn ScriptResourceLoader>> {
+        self.resource_route()
+    }
+
     fn document_response_headers(&self) -> Vec<(String, String)> {
         Vec::new()
     }
@@ -197,7 +201,8 @@ impl ScriptSrcLoader for DiskLoader<'_> {
             self.server_handler.set(true);
             return None;
         }
-        let path = resolve(src, self.base_dir, self.tests_root)?;
+        let local = disk_origin_path(src);
+        let path = resolve(local.as_deref().unwrap_or(src), self.base_dir, self.tests_root)?;
         read_lossy(&path)
     }
 
@@ -217,9 +222,7 @@ struct DiskResources {
 impl ScriptResourceLoader for DiskResources {
     fn load(&self, url: &str) -> Option<String> {
         let bare = url.split(['#', '?']).next().unwrap_or(url).trim();
-        let local = bare
-            .strip_prefix("http://web-platform.test/")
-            .map(|path| format!("/{path}"));
+        let local = disk_origin_path(bare);
         let bare = local.as_deref().unwrap_or(bare);
         if let Some(stem) = bare.strip_suffix(".any.worker.js") {
             let source = resolve(&format!("{stem}.any.js"), &self.base_dir, &self.tests_root)?;
@@ -230,6 +233,22 @@ impl ScriptResourceLoader for DiskResources {
         let path = resolve(bare, &self.base_dir, &self.tests_root)?;
         read_lossy(&path)
     }
+
+    fn load_bytes(&self, url: &str) -> Option<Vec<u8>> {
+        let bare = url.split(['#', '?']).next().unwrap_or(url).trim();
+        let local = disk_origin_path(bare);
+        let path = resolve(
+            local.as_deref().unwrap_or(bare),
+            &self.base_dir,
+            &self.tests_root,
+        )?;
+        fs::read(path).ok()
+    }
+}
+
+fn disk_origin_path(url: &str) -> Option<String> {
+    url.strip_prefix("http://web-platform.test/")
+        .map(|path| format!("/{path}"))
 }
 
 fn read_lossy(path: &Path) -> Option<String> {
@@ -787,10 +806,23 @@ impl Drop for RenderSession {
 }
 
 impl RenderSession {
-    fn new<E: ScriptEngine>(rt: &mut Runtime<E>, _style: StyleRoute) -> Result<Self, String> {
-        let cssom = LiveryCssom::install_over_parse(
+    fn new<E: ScriptEngine>(
+        rt: &mut Runtime<E>,
+        _style: StyleRoute,
+        loader: Option<&dyn ScriptSrcLoader>,
+    ) -> Result<Self, String> {
+        let document_url = rt
+            .host()
+            .borrow()
+            .document_base_url()
+            .unwrap_or_else(|| "about:blank".to_owned());
+        let cssom = LiveryCssom::install_live(
             rt,
-            "about:blank",
+            crate::sheet_fetch::StylesheetRoute(
+                loader.and_then(|loader| loader.stylesheet_route()),
+            ),
+            document_url,
+            genet_document_resources::ResourceLimits::default(),
             Device::screen(VIEWPORT_W, VIEWPORT_H),
         );
         cssom
@@ -1085,7 +1117,7 @@ fn run_loaded_with<E: ScriptEngine>(
     completion: Option<&dyn CompletionSource>,
     style: StyleRoute,
 ) -> HarnessOutcome {
-    let render = match RenderSession::new(rt, style) {
+    let render = match RenderSession::new(rt, style, None) {
         Ok(render) => render,
         Err(error) => return HarnessOutcome::Threw(error),
     };
@@ -1107,7 +1139,7 @@ fn run_parsed_with<E: ScriptEngine>(
     completion: Option<&dyn CompletionSource>,
     style: StyleRoute,
 ) -> HarnessOutcome {
-    let render = match RenderSession::new(rt, style) {
+    let render = match RenderSession::new(rt, style, Some(loader)) {
         Ok(render) => render,
         Err(error) => return HarnessOutcome::Threw(error),
     };
@@ -1700,6 +1732,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn disk_origin_urls_resolve_under_the_tests_root() {
+        let root = Path::new("root");
+        let local = disk_origin_path("http://web-platform.test/css/a/support/m.js").unwrap();
+        assert_eq!(
+            resolve(&local, Path::new("root/css/a"), root),
+            Some(root.join("css/a/support/m.js"))
+        );
+        assert_eq!(disk_origin_path("http://example.test/m.js"), None);
+    }
+
+    #[test]
     fn only_https_named_tests_are_served_over_https() {
         assert!(super::served_over_https("http://web-platform.test/WebCryptoAPI/digest/digest.https.any.html"));
         assert!(super::served_over_https("http://web-platform.test:8000/a/b.https.any.worker.html?1-10"));
@@ -1964,7 +2007,7 @@ test(function() {
             script_runtime_api::SharedClock::skipping(),
         )
         .expect("runtime");
-        let render = RenderSession::new(&mut rt, StyleRoute::Livery).expect("render session");
+        let render = RenderSession::new(&mut rt, StyleRoute::Livery, None).expect("render session");
         rt.parse_document_interleaved_with(
             "<div id='box' style='width:10px;height:10px'></div>",
             &HarnessParserLoader {

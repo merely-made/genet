@@ -31,21 +31,23 @@ pub use property::BackdropFilter;
 pub use property::{
     Alignment, AnimationDelay, AnimationName, AnimationPlayState, AspectRatio, BackfaceVisibility,
     BackgroundAttachment, BackgroundBox, BackgroundImage, BackgroundPosition, BackgroundRepeat,
-    BackgroundSize, BackgroundSizeComponent, BorderCollapse, BorderStyle, BorderWidth, BoxDecorationBreak, BoxShadow,
-    BoxShadowValue, BoxSizing, BreakAfter, BreakBefore, BreakInside, CaptionSide, Clear, Clip,
-    ClipEdge, ClipPath, ColumnCount, ColumnFill, ColumnSpan, ColumnWidth, Contain, ContainIntrinsicSize,
-    ContainerName, ContainerType, Direction, Display, Duration, EmptyCells, Filter, FilterFunction,
-    FlexBasis, FlexDirection, FlexFactor, FlexWrap, Float, FontFamily, FontFeatureSetting,
-    FontFeatureSettings, FontSize, FontStyle, FontVariantLigatures, FontWeight, Gap, GridAutoFlow,
-    GridPlacement, GridTemplate, GridTrack, GridTrackComponent, GridTrackSize, HangingPunctuation,
-    Hyphens, Inset, LineBreak, LineHeight, ListStylePosition, Margin, Opacity,
-    Order, Orphans, Overflow, OverflowWrap, Padding, Perspective, PerspectiveOrigin, PointerEvents,
-    Position, Radius, RepeatStyle, Rotate, Scale, ShapeOutside, Size, Spacing, StepPosition, TabSize,
-    TableBorderSpacing, TableLayout, TextAlign, TextAlignLast, TextDecorationColor,
-    TextDecorationLine, TextIndent, TextJustify, TextTransform, TextTransformCase, TextWrapMode,
-    TimingFunction, Transform, TransformFunction, TransformOrigin, TransformStyle,
-    TransitionProperty, Translate, VerticalAlign, Visibility, WhiteSpaceCollapse, Widows,
-    WordBreak, WritingMode, ZIndex,
+    BackgroundSize, BackgroundSizeComponent, BorderCollapse, BorderStyle, BorderWidth,
+    BoxDecorationBreak, BoxShadow, BoxShadowValue, BoxSizing, BreakAfter, BreakBefore, BreakInside,
+    CaptionSide, Clear, Clip, ClipEdge, ClipPath, ColumnCount, ColumnFill, ColumnSpan, ColumnWidth,
+    Contain, ContainIntrinsicSize, ContainerName, ContainerType, Direction, Display, Duration,
+    EmptyCells, Filter, FilterFunction, FlexBasis, FlexDirection, FlexFactor, FlexWrap, Float,
+    FontFamily, FontFeatureSetting, FontFeatureSettings, FontSize, FontStyle, FontVariantLigatures,
+    FontWeight, Gap, GridAreas, GridAutoFlow, GridAutoTracks, GridLine, GridParts, GridTemplate,
+    GridTemplateAreas, GridTemplateParts, HangingPunctuation, Hyphens, Inset, LineBreak, LineHeight,
+    LineNameListEntry, ListStylePosition, Margin, NamedArea, Opacity, Order, Orphans, Overflow,
+    OverflowWrap, Padding, Perspective, PerspectiveOrigin, PointerEvents, Position, Radius,
+    RepeatCount, RepeatStyle, Rotate, Scale, ShapeOutside, Size, Spacing, StepPosition, TabSize,
+    TableBorderSpacing, TableLayout, TextAlign, TextAlignLast, TextCombineUpright,
+    TextDecorationColor, TextDecorationLine, TextIndent, TextJustify, TextOrientation,
+    TextTransform, TextTransformCase, TextWrapMode, TimingFunction, TrackBreadth, TrackListEntry,
+    TrackSize, Transform, TransformFunction, TransformOrigin, TransformStyle, TransitionProperty,
+    Translate, VerticalAlign, Visibility, WhiteSpaceCollapse, Widows, WordBreak, WritingMode,
+    ZIndex, computed_grid_shorthand, parse_placement, serialize_placement,
 };
 pub use transform_matrix::{Matrix2D, Matrix3D};
 
@@ -148,7 +150,8 @@ unchanged_viewport_resolution!(
     FontVariantLigatures,
     FontWeight,
     GridAutoFlow,
-    GridPlacement,
+    GridLine,
+    GridTemplateAreas,
     HangingPunctuation,
     Hyphens,
     Orphans,
@@ -179,6 +182,8 @@ unchanged_viewport_resolution!(
     WhiteSpaceCollapse,
     WordBreak,
     WritingMode,
+    TextCombineUpright,
+    TextOrientation,
     Widows,
 );
 
@@ -242,34 +247,20 @@ impl ResolveViewport for GridTemplate {
     const RESOLVES_RELATIVE: bool = true;
 
     fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
-        let mut template = self.clone();
-        let resolve = |breadth: &mut GridTrack| {
-            if let GridTrack::Length(length) = breadth {
-                *length = length.resolve_relative(environment);
-            }
-        };
-        let resolve_track = |track: &mut GridTrackSize| match track {
-            GridTrackSize::Breadth(breadth) => resolve(breadth),
-            GridTrackSize::MinMax(min, max) => {
-                resolve(min);
-                resolve(max);
-            },
-        };
-        match &mut template {
-            Self::None => {},
-            Self::Tracks(tracks) => tracks.iter_mut().for_each(resolve),
-            Self::TrackList(components) => {
-                for component in components {
-                    match component {
-                        GridTrackComponent::Single(track) => resolve_track(track),
-                        GridTrackComponent::Repeat(_, tracks) => {
-                            tracks.iter_mut().for_each(resolve_track)
-                        },
-                    }
-                }
-            },
-        }
-        template
+        self.map_tracks(|track| track.resolve_relative(environment))
+    }
+}
+
+impl ResolveViewport for GridAutoTracks {
+    const RESOLVES_RELATIVE: bool = true;
+
+    fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
+        Self(
+            self.0
+                .iter()
+                .map(|track| track.resolve_relative(environment))
+                .collect(),
+        )
     }
 }
 
@@ -626,8 +617,10 @@ discrete_interpolation!(
     FontWeight,
     Gap,
     GridAutoFlow,
-    GridPlacement,
+    GridAutoTracks,
+    GridLine,
     GridTemplate,
+    GridTemplateAreas,
     HangingPunctuation,
     Hyphens,
     Orphans,
@@ -667,6 +660,8 @@ discrete_interpolation!(
     WhiteSpaceCollapse,
     WordBreak,
     WritingMode,
+    TextCombineUpright,
+    TextOrientation,
     Widows,
     ZIndex,
 );
@@ -839,6 +834,21 @@ impl Interpolate for Perspective {
 
 pub(crate) fn format_number_public(value: f32) -> String {
     format_number(value)
+}
+
+pub(crate) fn percentage_number(fraction: f32) -> f32 {
+    let value = f64::from(fraction) * 100.0;
+    if value == 0.0 || !value.is_finite() {
+        return value as f32;
+    }
+    let magnitude = value.abs().log10().floor() as i32;
+    (1..=9)
+        .map(|digits| {
+            let scale = 10f64.powi(digits - 1 - magnitude);
+            ((value * scale).round() / scale) as f32
+        })
+        .find(|candidate| candidate / 100.0 == fraction)
+        .unwrap_or(fraction * 100.0)
 }
 
 pub(crate) fn format_number(value: f32) -> String {

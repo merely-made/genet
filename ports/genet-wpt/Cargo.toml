@@ -22,6 +22,7 @@ livery = { path = "../../components/livery" }
 genet-scripted = { path = "../../components/genet-scripted", default-features = false, features = ["livery"] }
 genet-scripted-dom = { path = "../../components/genet-scripted-dom" }
 layout_dom_api = { workspace = true }
+genet-host-api = { workspace = true }
 webdriver = { workspace = true }
 genet-render = { path = "../../components/genet-render", default-features = false, features = ["livery"] }
 keyboard-types = { workspace = true }

@@ -114,12 +114,12 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
 ) -> Result<(), crate::SurfaceError<E::Error>> {
     shadow::install(engine)?;
     custom_elements::install(engine)?;
+    event_handlers::install(engine)?;
     markup_insertion::install(engine)?;
     engine.set_function::<MakeHtmlDdaProxy>("__domMakeHtmlDdaProxy", 2)?;
     engine.set_function::<MakeNodeListLengthGetter>("__domMakeNodeListLengthGetter", 2)?;
     engine.set_function::<DocumentRoot>("__documentRoot", 0)?;
     engine.set_function::<body_load::BodyLoadState>("__bodyLoadState", 3)?;
-    engine.set_function::<body_load::TakeParsedBodyLoad>("__takeParsedBodyLoad", 1)?;
     engine.set_function::<form_controls::FormControlOwner>("__formControlOwner", 1)?;
     engine.set_function::<form_controls::PublishFocus>("__publishFocus", 1)?;
     engine.set_function::<form_controls::FormControlGet>("__formControlGet", 2)?;
@@ -1198,6 +1198,7 @@ mod attributes;
 mod custom_elements;
 mod geometry;
 pub use geometry::{ElementMetrics, GeometryHandler, IntersectionReport, IntersectionRequest};
+mod event_handlers;
 mod html_interfaces;
 mod html_interfaces_generated;
 pub(crate) mod markup_insertion;

@@ -234,6 +234,7 @@ pub(super) fn resolve_ch(
     let environment = livery::values::RelativeLengthEnvironment::viewport(viewport)
         .with_vertical_writing(values.writing_mode.is_vertical())
         .with_ch_advance(text.ch_advance(values))
-        .with_cap_height(text.cap_height(values));
+        .with_cap_height(text.cap_height(values))
+        .with_x_height(text.x_height(values));
     let _ = resolve_relative_lengths(values, environment);
 }

@@ -129,19 +129,19 @@ diff --git a/src/compute/block.rs b/src/compute/block.rs
 diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
 --- a/src/compute/flexbox.rs
 +++ b/src/compute/flexbox.rs
-@@ -32,6 +32,12 @@
- 
+@@ -33,6 +33,12 @@
      /// The order of the node relative to it's siblings
      order: u32,
-+
+ 
 +    /// The CSS `order` value, used to stable-sort items into order-modified
 +    /// document order before line collection. Distinct from `order` above,
 +    /// which stays the document index used for paint/output ordering.
 +    /// (genet patch: flex `order` support.)
 +    css_order: i32,
- 
++
      /// The base size of this item
      size: Size<Option<f32>>,
+     /// The raw size style of this item. Used to detect and resolve sizing
 @@ -266,6 +272,7 @@
      let padding = style.padding().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
      let border = style.border().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
@@ -179,19 +179,19 @@ diff --git a/src/compute/flexbox.rs b/src/compute/flexbox.rs
  
      // Define some general constants we will need for the remainder of the algorithm.
      let mut constants = compute_constants(
-@@ -373,6 +389,12 @@
-     // 1. Generate anonymous flex items as described in §4 Flex Items.
+@@ -374,6 +390,12 @@
      debug_log!("generate_anonymous_flex_items");
      let mut flex_items = generate_anonymous_flex_items(tree, node, &constants);
-+
+ 
 +    // genet patch (flex `order`): CSS `order` lays items out (and paints them)
 +    // in order-modified document order — items sort by ascending `order`, ties
 +    // broken by document order. A *stable* sort keeps equal-`order` items (the
 +    // common case, 0) in document order.
 +    flex_items.sort_by_key(|item| item.css_order);
- 
++
      // 9.2. Line Length Determination
  
+     // 2. Determine the available main and cross space for the flex items
 @@ -418,7 +440,7 @@
          constants.container_size.set_main(constants.dir, outer_main_size);
      } else {
@@ -713,7 +713,7 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
  }
  
  /// Information from the computation of grid
-@@ -1067,8 +1073,19 @@
+@@ -1067,10 +1073,21 @@
      pub columns: DetailedGridTracksInfo<S>,
      /// <https://drafts.csswg.org/css-grid-1/#grid-items>
      pub items: Vec<DetailedGridItemsInfo>,
@@ -722,8 +722,8 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
 +    pub positioned_items: Vec<DetailedGridPositionedItemInfo>,
 +    /// Grid area edge lookup used by the containing-block positioning pass.
      areas: GridAreasMap<S>,
-+}
-+
+ }
+ 
 +/// A positioned grid child's resolved containing area.
 +#[derive(Debug, Clone, PartialEq)]
 +pub struct DetailedGridPositionedItemInfo {
@@ -731,9 +731,11 @@ diff --git a/src/compute/grid/mod.rs b/src/compute/grid/mod.rs
 +    pub node: NodeId,
 +    /// The child's grid area in border-box coordinates.
 +    pub grid_area: Rect<f32>,
- }
- 
++}
++
  impl<S: CheapCloneStr> DetailedGridTracksInfo<S> {
+     /// Resolve an absolute placement in this axis to physical start and end coordinates
+     fn resolve_absolute_grid_axis(
 diff --git a/src/compute/leaf.rs b/src/compute/leaf.rs
 --- a/src/compute/leaf.rs
 +++ b/src/compute/leaf.rs
@@ -746,6 +748,23 @@ diff --git a/src/compute/leaf.rs b/src/compute/leaf.rs
              let node_size = known_dimensions;
              let node_min_size = Size::NONE;
              let node_max_size = Size::NONE;
+@@ -151,7 +151,15 @@
+         .maybe_clamp(node_min_size, node_max_size);
+     let size = Size {
+         width: clamped_size.width,
+-        height: f32_max(clamped_size.height, aspect_ratio.map(|ratio| clamped_size.width / ratio).unwrap_or(0.0)),
++        // The ratio relates the box-sizing box, as `style_size` above does.
++        height: f32_max(
++            clamped_size.height,
++            aspect_ratio
++                .map(|ratio| {
++                    (clamped_size.width - box_sizing_adjustment.width) / ratio + box_sizing_adjustment.height
++                })
++                .unwrap_or(0.0),
++        ),
+     };
+     let size = size.maybe_max(padding_border.sum_axes().map(Some));
+ 
 diff --git a/src/compute/mod.rs b/src/compute/mod.rs
 --- a/src/compute/mod.rs
 +++ b/src/compute/mod.rs
@@ -881,19 +900,19 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
  use core::fmt::Debug;
  
  #[cfg(feature = "grid")]
-@@ -180,6 +179,12 @@
-     #[inline(always)]
+@@ -181,6 +180,12 @@
      fn aspect_ratio(&self) -> Option<f32> {
          Style::<Self::CustomIdent>::DEFAULT.aspect_ratio
-+    }
+     }
 +    /// Whether child content is excluded from intrinsic sizing in each
 +    /// physical axis.
 +    #[inline(always)]
 +    fn size_containment(&self) -> Size<bool> {
 +        Style::<Self::CustomIdent>::DEFAULT.size_containment
-     }
++    }
  
      // Spacing Properties
+     /// How large should the margin be on each side?
 @@ -762,6 +767,9 @@
      ///
      /// The ratio is calculated as width divided by height.
@@ -993,17 +1012,17 @@ diff --git a/src/style/mod.rs b/src/style/mod.rs
          (*self).flex_basis()
      }
      #[inline(always)]
-@@ -1375,6 +1401,10 @@
-     #[inline(always)]
-     fn flex_shrink(&self) -> f32 {
+@@ -1377,6 +1403,10 @@
          (*self).flex_shrink()
-+    }
-+    #[inline(always)]
-+    fn order(&self) -> i32 {
-+        (*self).order()
      }
      #[inline(always)]
++    fn order(&self) -> i32 {
++        (*self).order()
++    }
++    #[inline(always)]
      fn align_self(&self) -> Option<AlignSelf> {
+         (*self).align_self()
+     }
 @@ -1579,6 +1609,7 @@
  
  #[cfg(feature = "grid")]
@@ -1248,12 +1267,10 @@ diff --git a/src/tree/taffy_tree.rs b/src/tree/taffy_tree.rs
      #[test]
      fn new_should_allocate_default_capacity() {
          const DEFAULT_CAPACITY: usize = 16; // This is the capacity defined in the `impl Default`
-@@ -1179,6 +1231,124 @@
-         taffy.set_node_context(node, Some(Size { width: 100.0, height: 100.0 })).unwrap();
-         taffy.compute_layout_with_measure(node, Size::MAX_CONTENT, size_measure_function).unwrap();
+@@ -1181,6 +1233,124 @@
          assert_eq!(taffy.layout(node).unwrap().size.width, 100.0);
-+    }
-+
+     }
+ 
 +    fn wrapped_column_flex_item_intrinsic_height(sizing_mode: SizingMode) -> f32 {
 +        let mut taffy: TaffyTree<Size<f32>> = TaffyTree::new();
 +        let item_style = Style {
@@ -1370,9 +1387,11 @@ diff --git a/src/tree/taffy_tree.rs b/src/tree/taffy_tree.rs
 +
 +        assert_eq!(outer.height, 300.0);
 +        assert_eq!(inner.height, 300.0);
-     }
- 
++    }
++
      /// Test that adding `add_child()` works
+     #[test]
+     fn add_child() {
 @@ -1545,3 +1715,64 @@
          );
      }
@@ -1450,11 +1469,10 @@ diff --git a/src/tree/traits.rs b/src/tree/traits.rs
  use crate::style::{AvailableSpace, CoreStyle, OofItemStyle};
  #[cfg(feature = "flexbox")]
  use crate::style::{FlexboxContainerStyle, FlexboxItemStyle};
-@@ -343,6 +343,31 @@
-     ///
+@@ -344,6 +344,31 @@
      /// Interpreted in the container's axes (see [`LayoutPartialTree::get_core_container_style`]).
      fn get_grid_child_style(&self, child_node_id: NodeId) -> Self::GridItemStyle<'_>;
-+
+ 
 +    /// Select the alignment container used to calculate an absolutely
 +    /// positioned grid child's static location.
 +    ///
@@ -1479,9 +1497,10 @@ diff --git a/src/tree/traits.rs b/src/tree/traits.rs
 +            content_box
 +        }
 +    }
- 
++
      /// Set the node's detailed grid information
      ///
+     /// Implementing this method is optional. Doing so allows you to access details about the the grid such as
 diff --git a/src/util/print.rs b/src/util/print.rs
 --- a/src/util/print.rs
 +++ b/src/util/print.rs

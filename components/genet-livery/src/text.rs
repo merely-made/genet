@@ -299,6 +299,7 @@ pub struct TextSystem {
     ch_advances: HashMap<ChMetricKey, f32>,
     space_advances: HashMap<ChMetricKey, f32>,
     box_metrics: HashMap<ChMetricKey, FontBoxMetrics>,
+    line_central_baseline: Option<bool>,
     shape_count: u64,
     shaping_stats: TextShapingStats,
     shaping_options: TextShapingOptions,
@@ -361,6 +362,7 @@ impl TextSystem {
             ch_advances: HashMap::new(),
             space_advances: HashMap::new(),
             box_metrics: HashMap::new(),
+            line_central_baseline: None,
             shape_count: 0,
             shaping_stats: TextShapingStats::default(),
             shaping_options: TextShapingOptions::default(),
@@ -509,7 +511,24 @@ impl TextSystem {
         self.box_metrics(style).cap_height
     }
 
+    pub(crate) fn x_height(&mut self, style: &ComputedValues) -> f32 {
+        self.box_metrics(style).x_height
+    }
+
     fn box_metrics(&mut self, style: &ComputedValues) -> FontBoxMetrics {
+        let mut metrics = self.alphabetic_box_metrics(style);
+        if self
+            .line_central_baseline
+            .unwrap_or_else(|| prepared::line_central_baseline(style))
+        {
+            let half = (metrics.ascent + metrics.descent) / 2.0;
+            metrics.ascent = half;
+            metrics.descent = half;
+        }
+        metrics
+    }
+
+    fn alphabetic_box_metrics(&mut self, style: &ComputedValues) -> FontBoxMetrics {
         let font_size = super::paint::used_font_size(style);
         let key = metric_key(style, font_size);
         if let Some(metrics) = self.box_metrics.get(&key) {
@@ -544,7 +563,10 @@ impl TextSystem {
                             ascent: metrics.ascent,
                             descent: metrics.descent,
                             line_gap: metrics.leading,
-                            x_height: metrics.x_height.unwrap_or(font_size * 0.5),
+                            x_height: metrics
+                                .x_height
+                                .filter(|height| height.is_finite() && *height > 0.0)
+                                .unwrap_or(font_size * 0.5),
                             cap_height: metrics
                                 .cap_height
                                 .filter(|height| height.is_finite() && *height > 0.0)
@@ -1096,6 +1118,7 @@ impl TextSystem {
             return true;
         }
         let mut control_style = style.clone();
+        control_style.writing_mode = livery::values::WritingMode::HorizontalTb;
         if is_textarea {
             control_style.white_space_collapse = WhiteSpaceCollapse::Preserve;
             control_style.text_wrap_mode = TextWrapMode::Wrap;
@@ -1379,6 +1402,16 @@ impl TextSystem {
             }
             return;
         }
+        if self.place_unplaced_vertical_lines(
+            frame,
+            dom,
+            styles,
+            fragments,
+            (parent, parent_box),
+            &inline_parent_style,
+        ) {
+            return;
+        }
         let mut group = Vec::new();
         for child in dom.flat_children(parent) {
             if is_inline(dom, styles, child) {
@@ -1405,6 +1438,69 @@ impl TextSystem {
             (&parent_fragment, &inline_parent_style),
             parent,
         );
+    }
+
+    fn place_unplaced_vertical_lines<D>(
+        &mut self,
+        frame: &mut TextFrame<D::NodeId>,
+        dom: &D,
+        styles: &StylePlane<D::NodeId>,
+        fragments: &LiveryLayout<D::NodeId>,
+        (parent, parent_box): (D::NodeId, BoxId),
+        parent_style: &ComputedValues,
+    ) -> bool
+    where
+        D: LayoutDom,
+        D::NodeId: Copy + Eq + Hash,
+    {
+        if !parent_style.writing_mode.is_vertical()
+            || dom
+                .flat_children(parent)
+                .any(|child| frame.prepared_sources.contains(&child))
+        {
+            return false;
+        }
+        let Some(fragment) = fragments.get(parent) else {
+            return false;
+        };
+        let edges = inline_decoration_edges(parent_style, fragment.width);
+        let (width, height) = crate::content_box_size(parent_style, fragment);
+        let Some(layout) = self.format_inline_group(
+            dom,
+            styles,
+            fragments.boxes(),
+            fragments,
+            InlineRequest {
+                roots: fragments.boxes()[parent_box].children(),
+                parent_style,
+                width: height,
+                intrinsic_kind: None,
+                line_constraints: None,
+            },
+        ) else {
+            return false;
+        };
+        layout.place_in_flow(
+            frame,
+            styles,
+            Some(parent),
+            |box_id| crate::generated_image::inline_node(fragments.boxes(), box_id),
+            (fragment.x + edges.left, fragment.y + edges.top),
+            height,
+            Some(VerticalTextPlacement {
+                width,
+                columns_start_on_right: matches!(
+                    parent_style.writing_mode,
+                    livery::values::WritingMode::VerticalRl
+                        | livery::values::WritingMode::SidewaysRl
+                ),
+                turned_left: parent_style.writing_mode == livery::values::WritingMode::SidewaysLr,
+                inline_size: height,
+            }),
+            None,
+            None,
+        );
+        true
     }
 
     fn marker_inline_child<Id>(boxes: &CssBoxTree<Id>, parent: BoxId, owner: Id) -> Option<BoxId>
@@ -1731,6 +1827,7 @@ impl TextSystem {
                                 *owner,
                                 run.fragment,
                                 available_width,
+                                false,
                             ),
                             line_y,
                         );
@@ -1772,7 +1869,13 @@ impl TextSystem {
                         frame.record_inline_fragment(
                             source,
                             if edge {
-                                decorated_inline_fragment(styles, source, fragment, available_width)
+                                decorated_inline_fragment(
+                                    styles,
+                                    source,
+                                    fragment,
+                                    available_width,
+                                    false,
+                                )
                             } else {
                                 fragment
                             },
@@ -1782,7 +1885,13 @@ impl TextSystem {
                     for owner in owners {
                         frame.record_inline_fragment(
                             owner,
-                            decorated_inline_fragment(styles, owner, fragment, available_width),
+                            decorated_inline_fragment(
+                                styles,
+                                owner,
+                                fragment,
+                                available_width,
+                                false,
+                            ),
                             line_y,
                         );
                     }
@@ -2163,6 +2272,7 @@ impl TextSystem {
                 })
                 .collect(),
             slots: prepared::slots(inline_boxes).collect(),
+            central_baseline: prepared::line_central_baseline(root_style),
             base_level: match root_style.direction {
                 Direction::Ltr => 0,
                 Direction::Rtl => 1,
@@ -2225,6 +2335,49 @@ impl TextSystem {
         reason = "one shaping transaction carries the text, source spans, inline atoms and styles, document mode, width, root policy, and optional line constraints"
     )]
     fn shape_with_result<Id>(
+        &mut self,
+        text: &str,
+        spans: &[SourceSpan<Id>],
+        inline_boxes: &[InlineAtom<Id>],
+        inline_styles: &HashMap<Id, ComputedValues>,
+        quirks: bool,
+        width: f32,
+        root_style: &ComputedValues,
+        line_constraints: Option<&FloatLineConstraints>,
+        intrinsic_kind: Option<IntrinsicSizeKind>,
+        candidates: Option<(&[ShapeResult], u64, InlineGroupId)>,
+        preselected: Option<(ShapeKey, Arc<shaping::UnbrokenText>)>,
+        positioned_offsets: &[(Id, usize)],
+    ) -> Shaped<Id>
+    where
+        Id: Copy + Eq + Hash,
+    {
+        let outer = self
+            .line_central_baseline
+            .replace(prepared::line_central_baseline(root_style));
+        let shaped = self.shape_lines(
+            text,
+            spans,
+            inline_boxes,
+            inline_styles,
+            quirks,
+            width,
+            root_style,
+            line_constraints,
+            intrinsic_kind,
+            candidates,
+            preselected,
+            positioned_offsets,
+        );
+        self.line_central_baseline = outer;
+        shaped
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one shaping transaction carries the text, source spans, inline atoms and styles, document mode, width, root policy, and optional line constraints"
+    )]
+    fn shape_lines<Id>(
         &mut self,
         text: &str,
         spans: &[SourceSpan<Id>],
@@ -2885,6 +3038,7 @@ impl TextSystem {
                             color: ColorF::new(red, green, blue, alpha),
                             glyphs,
                             clusters,
+                            upright: parley_run.orientation() == parley::GlyphOrientation::Upright,
                         }));
                     },
                     PositionedLayoutItem::InlineBox(positioned) => {
@@ -2953,15 +3107,17 @@ impl TextSystem {
                 } else {
                     source_metrics.advance - source_metrics.trailing_whitespace
                 };
+                let fragment = Fragment {
+                    x: source_metrics.offset + advance + shift,
+                    y: line_top,
+                    width: 0.0,
+                    height: line_height.max(0.0),
+                };
                 result.push(ShapedItem::Empty {
                     source,
                     forced_break: true,
-                    fragment: Fragment {
-                        x: source_metrics.offset + advance + shift,
-                        y: line_top,
-                        width: 0.0,
-                        height: line_height.max(0.0),
-                    },
+                    fragment,
+                    line_fragment: fragment,
                     line_y: line_top,
                 });
             }
@@ -2983,6 +3139,12 @@ impl TextSystem {
                         y: extents.baseline_at(anchor, baseline, line_top, line_height) - ascent,
                         width: 0.0,
                         height: ascent + metrics.descent.round(),
+                    },
+                    line_fragment: Fragment {
+                        x: x + shift,
+                        y: line_top,
+                        width: 0.0,
+                        height: line_height.max(0.0),
                     },
                     line_y: line_top,
                 });
@@ -3160,31 +3322,22 @@ impl InlineColumnPlacement<'_> {
 pub(crate) struct VerticalTextPlacement {
     pub(crate) width: f32,
     pub(crate) columns_start_on_right: bool,
-}
-
-fn has_vertical_columns<Id: Copy + Eq + Hash>(
-    styles: &StylePlane<Id>,
-    boxes: &CssBoxTree<Id>,
-    roots: &[BoxId],
-    parent_style: &ComputedValues,
-) -> bool {
-    let establishes_columns = |style: &ComputedValues| {
-        style.writing_mode.is_vertical()
-            && (style.column_count != livery::values::ColumnCount::Auto
-                || style.column_width != livery::values::ColumnWidth::Auto)
-    };
-    let parent = roots.first().and_then(|root| boxes[*root].parent());
-    establishes_columns(parent_style)
-        || std::iter::successors(parent, |parent| boxes[*parent].parent())
-            .take_while(|parent| !boxes[*parent].flow.is_horizontal())
-            .any(|parent| {
-                boxes.origin_node(parent)
-                    .and_then(|node| styles.get(node))
-                    .is_some_and(establishes_columns)
-            })
+    pub(crate) turned_left: bool,
+    pub(crate) inline_size: f32,
 }
 
 impl VerticalTextPlacement {
+    fn run_transform(self, line: Fragment, glyph_origin: (f32, f32)) -> LayoutTransform {
+        let (turn, tx, ty) = if self.turned_left {
+            (-1.0, glyph_origin.0, glyph_origin.1 + self.inline_size)
+        } else {
+            (1.0, glyph_origin.0 + self.column_end(line), glyph_origin.1)
+        };
+        LayoutTransform::new(
+            0.0, turn, 0.0, 0.0, -turn, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, tx, ty, 0.0, 1.0,
+        )
+    }
+
     fn column_end(self, line: Fragment) -> f32 {
         if self.columns_start_on_right {
             self.width
@@ -3193,12 +3346,20 @@ impl VerticalTextPlacement {
         }
     }
 
-    fn physical_rect(self, fragment: Fragment) -> Fragment {
+    fn physical_rect(self, fragment: Fragment, line: Fragment) -> Fragment {
+        if self.turned_left {
+            return Fragment {
+                x: fragment.y,
+                y: self.inline_size - fragment.x - fragment.width,
+                width: fragment.height,
+                height: fragment.width,
+            };
+        }
         Fragment {
             x: if self.columns_start_on_right {
                 self.width - fragment.y - fragment.height
             } else {
-                fragment.y
+                2.0 * line.y + line.height - fragment.y - fragment.height
             },
             y: fragment.x,
             width: fragment.height,
@@ -3340,13 +3501,15 @@ where
         Resolve: FnMut(Source) -> Option<Id>,
     {
         let offset = |line| {
-            let delta = columns.as_ref().map_or((0.0, 0.0), |columns| columns.offset(line));
+            let delta = columns
+                .as_ref()
+                .map_or((0.0, 0.0), |columns| columns.offset(line));
             (origin.0 + delta.0, origin.1 + delta.1)
         };
-        let physical = |fragment, line| {
+        let physical = |fragment, line_y, line: Fragment| {
             let mut fragment =
-                vertical.map_or(fragment, |vertical| vertical.physical_rect(fragment));
-            translate_fragment(&mut fragment, offset(line));
+                vertical.map_or(fragment, |vertical| vertical.physical_rect(fragment, line));
+            translate_fragment(&mut fragment, offset(line_y));
             fragment
         };
         let within_slice = |line| line_slice.is_none_or(|(start, end)| line >= start && line < end);
@@ -3359,7 +3522,7 @@ where
                         bounds.y = bounds.y.max(start);
                         bounds.height = (bottom - bounds.y).max(0.0);
                     }
-                    physical(bounds, bounds.y)
+                    physical(bounds, bounds.y, bounds)
                 },
                 |columns| {
                     let size = columns.flow.physical_size(buckram::LogicalSize {
@@ -3389,7 +3552,7 @@ where
             self.positioned_anchors
                 .iter()
                 .filter(|(_, anchor)| within_slice(anchor.y))
-                .map(|&(source, anchor)| (source, physical(anchor, anchor.y))),
+                .map(|&(source, anchor)| (source, physical(anchor, anchor.y, anchor))),
         );
         let text_sources = self
             .text_sources
@@ -3403,34 +3566,27 @@ where
                     let Some(source) = run.source else {
                         continue;
                     };
-                    let fragment = physical(run.fragment, run.line_y);
+                    let fragment = physical(run.fragment, run.line_y, run.line_fragment);
                     let line_y = run.line_y + origin.1;
                     let glyph_origin = offset(run.line_y);
-                    let rotation = vertical.map(|vertical| {
-                        let inline = run.line_fragment;
-                        TransformSpec {
-                            origin: LayoutPoint::new(0.0, 0.0),
-                            transform: LayoutTransform::new(
-                                0.0,
-                                1.0,
-                                0.0,
-                                0.0,
-                                -1.0,
-                                0.0,
-                                0.0,
-                                0.0,
-                                0.0,
-                                0.0,
-                                1.0,
-                                0.0,
-                                glyph_origin.0 + vertical.column_end(inline),
-                                glyph_origin.1,
-                                0.0,
-                                1.0,
-                            ),
-                            kind: TransformKind::Standard,
-                        }
+                    let upright = vertical.filter(|_| run.upright).map(|vertical| {
+                        let column_end = vertical.column_end(run.line_fragment);
+                        run.glyphs
+                            .iter()
+                            .map(|glyph| GlyphInstance {
+                                index: glyph.index,
+                                point: LayoutPoint::new(column_end - glyph.point.y, glyph.point.x),
+                            })
+                            .collect::<Vec<_>>()
                     });
+                    let rotation =
+                        vertical
+                            .filter(|_| !run.upright)
+                            .map(|vertical| TransformSpec {
+                                origin: LayoutPoint::new(0.0, 0.0),
+                                transform: vertical.run_transform(run.line_fragment, glyph_origin),
+                                kind: TransformKind::Standard,
+                            });
                     placement.record(source, fragment, run.line_y);
                     let Some(source_node) = node_for(source) else {
                         continue;
@@ -3443,7 +3599,7 @@ where
                         frame.record_text_cluster(
                             cluster_node,
                             cluster.range.clone(),
-                            physical(cluster.fragment, run.line_y),
+                            physical(cluster.fragment, run.line_y, run.line_fragment),
                             cluster.rtl,
                         );
                     }
@@ -3457,6 +3613,7 @@ where
                             owner_node,
                             fragment,
                             percentage_basis,
+                            vertical.is_some(),
                         );
                         placement.record(*owner, decorated, run.line_y);
                         frame.record_inline_fragment(owner_node, decorated, line_y);
@@ -3490,7 +3647,7 @@ where
                             font_instance: run.font_instance,
                             font_size: run.font_size,
                             color: run.color,
-                            glyphs: run.glyphs.clone(),
+                            glyphs: upright.unwrap_or_else(|| run.glyphs.clone()),
                             options: TextOptions::default(),
                         },
                     });
@@ -3502,10 +3659,9 @@ where
                     edge,
                     paint,
                     line_y,
-                    ..
+                    line_fragment,
                 } if within_slice(*line_y) => {
-                    let mut fragment = *fragment;
-                    translate_fragment(&mut fragment, offset(*line_y));
+                    let fragment = physical(*fragment, *line_y, *line_fragment);
                     let source_line = *line_y;
                     let line_y = source_line + origin.1;
                     let source_node = node_for(*source);
@@ -3515,7 +3671,13 @@ where
                     if *paint {
                         let source_fragment = if *edge {
                             source_node.map_or(fragment, |node| {
-                                decorated_inline_fragment(styles, node, fragment, percentage_basis)
+                                decorated_inline_fragment(
+                                    styles,
+                                    node,
+                                    fragment,
+                                    percentage_basis,
+                                    vertical.is_some(),
+                                )
                             })
                         } else {
                             fragment
@@ -3534,6 +3696,7 @@ where
                             owner_node,
                             fragment,
                             percentage_basis,
+                            vertical.is_some(),
                         );
                         placement.record(*owner, decorated, source_line);
                         frame.record_inline_fragment(owner_node, decorated, line_y);
@@ -3542,10 +3705,11 @@ where
                 ShapedItem::Empty {
                     source,
                     fragment,
+                    line_fragment,
                     line_y,
                     forced_break,
                 } if within_slice(*line_y) => {
-                    let fragment = physical(*fragment, *line_y);
+                    let fragment = physical(*fragment, *line_y, *line_fragment);
                     if *forced_break {
                         placement.record(*source, fragment, *line_y);
                     }
@@ -3755,10 +3919,22 @@ where
         }
     }
 
-    pub(crate) fn isolated_glyphs(&self, source: Id) -> Option<impl Iterator<Item = PaintCmd> + '_> {
-        let group = self.prepared_groups.get(*self.source_groups.get(&source)?)?;
-        (!group.is_empty() && group.iter().all(|cmd| cmd.source == source && cmd.rotation.is_none()))
-            .then(|| group.iter().map(|cmd| draw_glyphs_at(cmd.run.clone(), cmd.glyph_origin)))
+    pub(crate) fn isolated_glyphs(
+        &self,
+        source: Id,
+    ) -> Option<impl Iterator<Item = PaintCmd> + '_> {
+        let group = self
+            .prepared_groups
+            .get(*self.source_groups.get(&source)?)?;
+        (!group.is_empty()
+            && group
+                .iter()
+                .all(|cmd| cmd.source == source && cmd.rotation.is_none()))
+        .then(|| {
+            group
+                .iter()
+                .map(|cmd| draw_glyphs_at(cmd.run.clone(), cmd.glyph_origin))
+        })
     }
 
     pub(crate) fn same_source_membership(&self, fresh: &Self, replaced: &HashSet<Id>) -> bool {
@@ -5433,6 +5609,7 @@ enum ShapedItem<Id> {
         source: Id,
         forced_break: bool,
         fragment: Fragment,
+        line_fragment: Fragment,
         line_y: f32,
     },
 }
@@ -5449,6 +5626,7 @@ struct ShapedRun<Id> {
     color: ColorF,
     glyphs: Vec<GlyphInstance>,
     clusters: Vec<ShapedCluster<Id>>,
+    upright: bool,
 }
 
 fn append_positioned_inline_start_markers<Id>(
@@ -5684,6 +5862,12 @@ where
         }
         match css_box.origin {
             BoxOrigin::Text(node) => {
+                let inherited = self
+                    .dom
+                    .parent(node)
+                    .and_then(|parent| self.styles.get(parent))
+                    .filter(|parent| parent.display == Display::Contents)
+                    .unwrap_or(inherited);
                 let start = self.text.len();
                 append_inline_text(self.text, self.dom.text(node).unwrap_or(""), inherited);
                 if self.text.len() == start {
@@ -5720,7 +5904,12 @@ where
                 }
                 let atomic = css_box.replaced
                     || (css_box.display.outside == Some(DisplayOutside::Inline)
-                        && css_box.display.inside == Some(DisplayInside::FlowRoot));
+                        && matches!(
+                            css_box.display.inside,
+                            Some(
+                                DisplayInside::FlowRoot | DisplayInside::Flex | DisplayInside::Grid
+                            )
+                        ));
                 if atomic {
                     self.events.push(prepared::GeometryEvent::Atomic {
                         source: box_id,
@@ -5842,6 +6031,8 @@ struct GeometryMaterializer<'a, Id, F: FragmentLookup<Id>> {
     percentage_basis: f32,
     intrinsic_kind: Option<IntrinsicSizeKind>,
     index: usize,
+    line_mode: Option<livery::values::WritingMode>,
+    central_baseline: bool,
     marker: std::marker::PhantomData<Id>,
 }
 impl<Id, F: FragmentLookup<Id>> GeometryMaterializer<'_, Id, F> {
@@ -5849,19 +6040,38 @@ impl<Id, F: FragmentLookup<Id>> GeometryMaterializer<'_, Id, F> {
         let Some(mut fragment) = self.fragments.atomic_box_rect(box_id).copied() else {
             return;
         };
-        if let Some(kind) = self.intrinsic_kind
+        if self.line_mode.is_some() {
+            fragment = Fragment {
+                x: fragment.y,
+                y: fragment.x,
+                width: fragment.height,
+                height: fragment.width,
+            };
+        }
+        if self.line_mode.is_none()
+            && let Some(kind) = self.intrinsic_kind
             && let Some(intrinsic) = self.fragments.atomic_box_intrinsic_inline(box_id)
         {
             fragment.width = intrinsic.get(kind);
         }
         let font_size = super::paint::used_font_size(style);
         let (line_width, line_box_height, margin_left, margin_top) =
-            inline_margin_box(style, fragment, font_size, self.percentage_basis);
+            if let Some(mode) = self.line_mode {
+                vertical_margin_box(style, mode, fragment, font_size, self.percentage_basis)
+            } else {
+                inline_margin_box(style, fragment, font_size, self.percentage_basis)
+            };
         let exported_baseline = self
             .fragments
             .atomic_box_baseline(box_id)
             .filter(|baseline| baseline.is_finite() && *baseline >= 0.0);
-        let baseline = exported_baseline.map_or(line_box_height, |baseline| margin_top + baseline);
+        let baseline = if self.line_mode.is_none() {
+            exported_baseline.map_or(line_box_height, |baseline| margin_top + baseline)
+        } else if self.central_baseline {
+            line_box_height / 2.0
+        } else {
+            line_box_height
+        };
         self.inline_boxes.push(InlineAtom {
             source: box_id,
             owners: self.owners.clone(),
@@ -6251,17 +6461,13 @@ struct InlineDecorationEdges {
 }
 
 fn inline_axis_margin(style: &ComputedValues, start: bool, percentage_basis: f32) -> f32 {
-    let margin = if style.writing_mode.is_vertical() {
-        if start {
-            style.margin_top
-        } else {
-            style.margin_bottom
-        }
-    } else if start {
-        style.margin_left
-    } else {
-        style.margin_right
-    };
+    let margins = [
+        style.margin_top,
+        style.margin_right,
+        style.margin_bottom,
+        style.margin_left,
+    ];
+    let margin = margins[line_relative_sides(style.writing_mode)[usize::from(!start)]];
     inline_margin_px(
         margin,
         super::paint::used_font_size(style),
@@ -6274,12 +6480,16 @@ fn inline_axis_decoration(
     edges: InlineDecorationEdges,
     start: bool,
 ) -> f32 {
-    if style.writing_mode.is_vertical() {
-        if start { edges.top } else { edges.bottom }
-    } else if start {
-        edges.left
-    } else {
-        edges.right
+    let sides = [edges.top, edges.right, edges.bottom, edges.left];
+    sides[line_relative_sides(style.writing_mode)[usize::from(!start)]]
+}
+
+fn line_relative_sides(mode: livery::values::WritingMode) -> [usize; 4] {
+    use livery::values::WritingMode::*;
+    match mode {
+        HorizontalTb => [3, 1, 0, 2],
+        SidewaysLr => [2, 0, 3, 1],
+        VerticalRl | VerticalLr | SidewaysRl => [0, 2, 1, 3],
     }
 }
 
@@ -6314,6 +6524,29 @@ fn inline_margin_px(value: Margin, em: f32, percentage_basis: f32) -> f32 {
     }
 }
 
+fn vertical_margin_box(
+    style: &ComputedValues,
+    line_mode: livery::values::WritingMode,
+    fragment: Fragment,
+    font_size: f32,
+    percentage_basis: f32,
+) -> (f32, f32, f32, f32) {
+    let margins = [
+        style.margin_top,
+        style.margin_right,
+        style.margin_bottom,
+        style.margin_left,
+    ]
+    .map(|value| inline_margin_px(value, font_size, percentage_basis));
+    let [start, end, over, under] = line_relative_sides(line_mode).map(|side| margins[side]);
+    (
+        (fragment.width + start + end).max(0.0),
+        (fragment.height + over + under).max(0.0),
+        start,
+        over,
+    )
+}
+
 fn inline_margin_box(
     style: &ComputedValues,
     fragment: Fragment,
@@ -6337,6 +6570,7 @@ fn decorated_inline_fragment<Id>(
     source: Id,
     mut fragment: Fragment,
     percentage_basis: f32,
+    vertical: bool,
 ) -> Fragment
 where
     Id: Copy + Eq + Hash,
@@ -6345,8 +6579,13 @@ where
         return fragment;
     };
     let edges = inline_decoration_edges(style, percentage_basis);
-    fragment.y -= edges.top;
-    fragment.height += edges.top + edges.bottom;
+    if vertical {
+        fragment.x -= edges.left;
+        fragment.width += edges.left + edges.right;
+    } else {
+        fragment.y -= edges.top;
+        fragment.height += edges.top + edges.bottom;
+    }
     fragment
 }
 
@@ -7315,6 +7554,7 @@ mod tests {
             defaults: prepared::properties(style, 0, &features, None, tab_stop),
             spans: Vec::new(),
             slots: Vec::new(),
+            central_baseline: prepared::line_central_baseline(style),
             base_level: match style.direction {
                 Direction::Ltr => 0,
                 Direction::Rtl => 1,
@@ -11531,12 +11771,14 @@ pub(crate) mod prepared_geometry_tests {
                                     ShapedItem::Empty {
                                         source,
                                         fragment,
+                                        line_fragment,
                                         line_y,
                                         ..
                                     } => format!(
-                                        "empty {:?} {:?} {:?}",
+                                        "empty {:?} {:?} {:?} {:?}",
                                         source,
                                         fragment,
+                                        line_fragment,
                                         line_y.to_bits()
                                     ),
                                 })

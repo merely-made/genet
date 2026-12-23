@@ -1328,7 +1328,17 @@ impl InlineStyleHandler for LiveryInlineStyle {
     }
 
     fn shorthands(&self) -> Vec<String> {
-        vec!["flex".to_string(), "flex-flow".to_string()]
+        [
+            "flex",
+            "flex-flow",
+            "grid",
+            "grid-template",
+            "grid-area",
+            "grid-row",
+            "grid-column",
+        ]
+        .map(String::from)
+        .to_vec()
     }
 
     fn reconstruct_shorthand(
@@ -1362,7 +1372,14 @@ struct LiveryComputedStyle {
 fn needs_used_values(property: &str) -> bool {
     matches!(
         property.to_ascii_lowercase().as_str(),
-        "width" | "height" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left"
+        "width"
+            | "height"
+            | "margin-top"
+            | "margin-right"
+            | "margin-bottom"
+            | "margin-left"
+            | "grid-template-columns"
+            | "grid-template-rows"
     )
 }
 

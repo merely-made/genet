@@ -301,7 +301,7 @@ where
                         &children,
                         vec![box_id],
                     );
-                    if let Some(width) = wrapper_grid_width.and_then(Dimension::into_option) {
+                    if let Some(width) = wrapper_grid_width.and_then(definite_px) {
                         self.tree.set_table_wrapper_inline_size(node, width);
                     }
                     enable_flex_grid_static_position_provider(
@@ -330,7 +330,8 @@ where
                     );
                 }
                 let pseudo_style = positioned_pseudo_style(&self.boxes[box_id], self.styles);
-                let computed = pseudo_style.or(inherited)
+                let computed = pseudo_style
+                    .or(inherited)
                     .cloned()
                     .unwrap_or_else(|| self.styles.initial_style());
                 let computed = match computed.display {
@@ -940,7 +941,8 @@ where
                         .node()
                         .and_then(|node| self.styles.get(node))
                         .is_some_and(|style| {
-                            (parent_style.writing_mode.is_vertical() || style.writing_mode.is_vertical())
+                            (parent_style.writing_mode.is_vertical()
+                                || style.writing_mode.is_vertical())
                                 && style.display == CssDisplay::Inline
                                 && matches!(
                                     style.position,
@@ -1082,8 +1084,7 @@ where
             .map_or(FlowAxes::HORIZONTAL_LTR, |root| self.boxes[*root].flow);
         let containing_flow = roots
             .first()
-            .and_then(|root| self.boxes[*root].parent())
-            .map_or(flow, |parent| self.boxes[parent].flow);
+            .map_or(flow, |root| self.boxes.containing_flow(*root));
         let prepared =
             self.text_batch
                 .collect(self.dom, self.styles, self.boxes, roots, parent_style);
@@ -1109,7 +1110,11 @@ where
                 shape_error: None,
                 marker_line: self.is_lone_outside_marker(roots).then_some(0.0),
             },
-            roots.iter().copied().filter(|root| self.boxes[*root].positioning.is_in_flow()).collect(),
+            roots
+                .iter()
+                .copied()
+                .filter(|root| self.boxes[*root].positioning.is_in_flow())
+                .collect(),
         );
         self.text_batch.push(node, prepared);
         if vertical_text {

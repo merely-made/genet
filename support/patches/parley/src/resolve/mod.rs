@@ -167,6 +167,8 @@ impl ResolveContext {
             StyleProperty::WordBreak(value) => WordBreak(*value),
             StyleProperty::OverflowWrap(value) => OverflowWrap(*value),
             StyleProperty::TextWrapMode(value) => TextWrapMode(*value),
+            StyleProperty::TextOrientation(value) => TextOrientation(*value),
+            StyleProperty::CentralBaseline(value) => CentralBaseline(*value),
         }
     }
 
@@ -205,6 +207,8 @@ impl ResolveContext {
             word_break: raw_style.word_break,
             overflow_wrap: raw_style.overflow_wrap,
             text_wrap_mode: raw_style.text_wrap_mode,
+            text_orientation: raw_style.text_orientation,
+            central_baseline: raw_style.central_baseline,
         }
     }
 
@@ -391,6 +395,8 @@ pub(crate) enum ResolvedProperty<B: Brush> {
     OverflowWrap(OverflowWrap),
     /// Control over non-"emergency" line-breaking.
     TextWrapMode(TextWrapMode),
+    TextOrientation(crate::TextOrientation),
+    CentralBaseline(Option<bool>),
 }
 
 /// Flattened group of style properties.
@@ -432,6 +438,8 @@ pub(crate) struct ResolvedStyle<B: Brush> {
     pub(crate) overflow_wrap: OverflowWrap,
     /// Control over non-"emergency" line-breaking.
     pub(crate) text_wrap_mode: TextWrapMode,
+    pub(crate) text_orientation: crate::TextOrientation,
+    pub(crate) central_baseline: Option<bool>,
 }
 
 impl<B: Brush> ResolvedStyle<B> {
@@ -463,6 +471,8 @@ impl<B: Brush> ResolvedStyle<B> {
             WordBreak(value) => self.word_break = value,
             OverflowWrap(value) => self.overflow_wrap = value,
             TextWrapMode(value) => self.text_wrap_mode = value,
+            TextOrientation(value) => self.text_orientation = value,
+            CentralBaseline(value) => self.central_baseline = value,
         }
     }
 
@@ -493,6 +503,8 @@ impl<B: Brush> ResolvedStyle<B> {
             WordBreak(value) => self.word_break == *value,
             OverflowWrap(value) => self.overflow_wrap == *value,
             TextWrapMode(value) => self.text_wrap_mode == *value,
+            TextOrientation(value) => self.text_orientation == *value,
+            CentralBaseline(value) => self.central_baseline == *value,
         }
     }
 

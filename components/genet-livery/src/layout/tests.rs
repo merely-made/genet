@@ -4,6 +4,7 @@ use crate::{
 };
 use genet_static_dom::StaticDocument;
 use paint_list_api::{DeviceIntSize, PaintList};
+use taffy::prelude::length;
 
 #[test]
 fn inline_canvas_keeps_one_replaced_box_with_block_fallback_content() {
@@ -59,7 +60,10 @@ fn multicolumn_inline_lines_keep_geometry_and_fragmentainer_identity() {
     let find = |id| node_by_id(&dom, dom.document(), id).expect("fixture node");
     let tree = layout.fragments();
     let fragment = |id| {
-        let box_id = layout.boxes().principal_box(find(id)).expect("principal box");
+        let box_id = layout
+            .boxes()
+            .principal_box(find(id))
+            .expect("principal box");
         tree.fragments_for_box(box_id).next().expect("box fragment")
     };
     let owner = fragment("cols");
@@ -88,7 +92,7 @@ fn inline_measure_context_slot_is_compact() {
     assert!(slot < style / 4, "context slot must remain compact");
 }
 
-fn node_by_id(
+pub(super) fn node_by_id(
     dom: &StaticDocument,
     node: <StaticDocument as LayoutDom>::NodeId,
     id: &str,
@@ -1029,9 +1033,7 @@ fn inline_origin_absolute_position_uses_the_line_fragment_as_its_static_source()
 
 #[test]
 fn absolute_vertical_inline_origin_uses_the_wrapped_column() {
-    let dom = StaticDocument::parse(
-        "<div id=container>1 2 34<span id=positioned>X</span></div>",
-    );
+    let dom = StaticDocument::parse("<div id=container>1 2 34<span id=positioned>X</span></div>");
     for (mode, direction, inset, expected) in [
         ("vertical-lr", "ltr", "", (80.0, 160.0)),
         ("vertical-rl", "ltr", "", (160.0, 160.0)),
@@ -1060,17 +1062,22 @@ fn absolute_vertical_inline_origin_uses_the_wrapped_column() {
         )
         .expect("layout");
         let element = node_by_id(&dom, dom.document(), "positioned").expect("positioned element");
-        let rect = layout.get(element).expect("positioned fragment").physical_rect();
+        let rect = layout
+            .get(element)
+            .expect("positioned fragment")
+            .physical_rect();
         assert_eq!((rect.x, rect.y), expected, "{mode} {direction}");
-        assert_eq!((rect.width, rect.height), (80.0, 80.0), "{mode} {direction}");
+        assert_eq!(
+            (rect.width, rect.height),
+            (80.0, 80.0),
+            "{mode} {direction}"
+        );
     }
 }
 
 #[test]
 fn absolute_orthogonal_inline_origins_measure_their_own_axes() {
-    let dom = StaticDocument::parse(
-        "<div id=container>1 2 34<span id=positioned>XX</span></div>",
-    );
+    let dom = StaticDocument::parse("<div id=container>1 2 34<span id=positioned>XX</span></div>");
     let css = |outer, inner| {
         format!(
             "html, body {{ margin: 0 }} #container {{ position: relative; width: 320px; \
@@ -1099,7 +1106,10 @@ fn absolute_orthogonal_inline_origins_measure_their_own_axes() {
         )
         .expect("layout");
         let element = node_by_id(&dom, dom.document(), "positioned").expect("positioned element");
-        let rect = layout.get(element).expect("positioned fragment").physical_rect();
+        let rect = layout
+            .get(element)
+            .expect("positioned fragment")
+            .physical_rect();
         assert_eq!(
             (rect.x, rect.y, rect.width, rect.height),
             expected,
@@ -1599,13 +1609,13 @@ fn grid_static_self_alignment_uses_the_subject_writing_mode() {
             "vertical grid, vertical rtl subject justify self-start",
             "writing-mode: vertical-rl;",
             "writing-mode: vertical-rl; direction: rtl; justify-self: self-start;",
-            (0.0, 70.0),
+            (80.0, 70.0),
         ),
         (
             "vertical grid, vertical rtl subject justify self-end",
             "writing-mode: vertical-rl;",
             "writing-mode: vertical-rl; direction: rtl; justify-self: self-end;",
-            (0.0, 0.0),
+            (80.0, 0.0),
         ),
     ];
 
@@ -8846,6 +8856,7 @@ fn late_errors_at_both_measurement_entrypoints_preserve_context() {
                     results: Vec::new(),
                     formatted: Vec::new(),
                 })),
+                vertical: false,
             };
             crate::text::LATE_FAULT.with(|f| f.set(fault));
             crate::text::READY_KEY_TIMED.with(|c| c.set((0, 0)));

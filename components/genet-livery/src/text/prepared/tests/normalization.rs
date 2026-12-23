@@ -103,6 +103,7 @@ fn borrowed_input_checks_complete_owned_values() {
         spans: vec![],
         slots: vec![],
         base_level: 0,
+        central_baseline: false,
         scale: 1.0f32.to_bits(),
         quantize: true,
     };
@@ -211,6 +212,7 @@ fn borrowed_input_checks_nonempty_spans_and_current_slots() {
             },
         ],
         base_level: 0,
+        central_baseline: false,
         scale: 1.0f32.to_bits(),
         quantize: true,
     };

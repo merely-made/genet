@@ -369,14 +369,12 @@ where
         &self,
         layout: &LayoutState<D::NodeId>,
     ) -> (bool, bool) {
-        let root = self
-            .dom
-            .dom_children(self.dom.document())
-            .find(|id| self.dom.kind(*id) == NodeKind::Element);
-        let Some(root) = root else {
+        let Some(source) =
+            crate::principal_flow::viewport_overflow_source(&self.dom, &layout.styles)
+        else {
             return (true, true);
         };
-        let Some(style) = layout.styles.get(root) else {
+        let Some(style) = layout.styles.get(source) else {
             return (true, true);
         };
         (

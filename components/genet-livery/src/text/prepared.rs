@@ -1,5 +1,9 @@
 use super::*;
 
+mod parley_style;
+use parley_style::orientation_code;
+pub(super) use parley_style::text_orientation;
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Family {
     SansSerif,
@@ -21,6 +25,7 @@ pub(super) enum Property {
     TabSize(u32),
     LetterSpacing(u32),
     WordSpacing(u32),
+    Orientation(u8),
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Span {
@@ -46,6 +51,7 @@ pub(crate) struct ShapeInput {
     pub(super) spans: Vec<Span>,
     pub(super) slots: Vec<Slot>,
     pub(super) base_level: u8,
+    pub(super) central_baseline: bool,
     pub(super) scale: u32,
     pub(super) quantize: bool,
 }
@@ -159,6 +165,13 @@ fn visit_properties<'a>(
     if let Some(v) = spacing_px(style.word_spacing, size) {
         visit(PropertyRef::Value(Property::WordSpacing(v.to_bits())));
     }
+    visit(PropertyRef::Value(Property::Orientation(orientation_code(
+        text_orientation(style),
+    ))));
+}
+
+pub(crate) fn line_central_baseline(root: &ComputedValues) -> bool {
+    text_orientation(root).uses_central_baseline()
 }
 
 pub(super) fn properties(
@@ -168,7 +181,7 @@ pub(super) fn properties(
     intrinsic: Option<IntrinsicSizeKind>,
     tab: f32,
 ) -> Vec<Property> {
-    let mut result = Vec::with_capacity(11);
+    let mut result = Vec::with_capacity(12);
     visit_properties(style, source_index, features, intrinsic, tab, |p| {
         result.push(p.owned())
     });
@@ -222,6 +235,7 @@ impl ShapeInput {
                     Direction::Ltr => 0,
                     Direction::Rtl => 1,
                 }
+            && self.central_baseline == line_central_baseline(root)
             && self.scale == 1.0f32.to_bits()
             && self.quantize
             && properties_match(
@@ -253,61 +267,10 @@ impl ShapeInput {
     }
 }
 
-impl Property {
-    fn parley(&self) -> StyleProperty<'_, Brush> {
-        match self {
-            Self::Size(v) => StyleProperty::FontSize(f32::from_bits(*v)),
-            Self::Family(v) => StyleProperty::FontFamily(match v {
-                Family::SansSerif => FontFamily::from(GenericFamily::SansSerif),
-                Family::SystemUi => FontFamily::from(GenericFamily::SystemUi),
-                Family::Source(s) => FontFamily::Source(Cow::Borrowed(s)),
-            }),
-            Self::Weight(v) => StyleProperty::FontWeight(FontWeight::new(f32::from_bits(*v))),
-            Self::Italic(v) => StyleProperty::FontStyle(if *v {
-                FontStyle::Italic
-            } else {
-                FontStyle::Normal
-            }),
-            Self::Brush(c, source_index) => StyleProperty::Brush(Brush {
-                color: c.map(f32::from_bits),
-                source_index: *source_index,
-            }),
-            Self::LineHeight(k, v) => StyleProperty::LineHeight(match k {
-                0 => parley::LineHeight::MetricsRelative(f32::from_bits(*v)),
-                1 => parley::LineHeight::FontSizeRelative(f32::from_bits(*v)),
-                _ => parley::LineHeight::Absolute(f32::from_bits(*v)),
-            }),
-            Self::Features(v) => StyleProperty::FontFeatures(FontFeatures::List(Cow::Owned(
-                v.iter()
-                    .map(|(tag, value)| {
-                        FontFeature::new(parley::setting::Tag::from_bytes(*tag), *value)
-                    })
-                    .collect(),
-            ))),
-            Self::WordBreak(v) => StyleProperty::WordBreak(match v {
-                0 => ParleyWordBreak::Normal,
-                1 => ParleyWordBreak::BreakAll,
-                _ => ParleyWordBreak::KeepAll,
-            }),
-            Self::OverflowWrap(v) => StyleProperty::OverflowWrap(match v {
-                0 => ParleyOverflowWrap::Normal,
-                1 => ParleyOverflowWrap::Anywhere,
-                _ => ParleyOverflowWrap::BreakWord,
-            }),
-            Self::TextWrap(v) => StyleProperty::TextWrapMode(if *v == 0 {
-                ParleyTextWrapMode::Wrap
-            } else {
-                ParleyTextWrapMode::NoWrap
-            }),
-            Self::TabSize(v) => StyleProperty::TabSize(f32::from_bits(*v)),
-            Self::LetterSpacing(v) => StyleProperty::LetterSpacing(f32::from_bits(*v)),
-            Self::WordSpacing(v) => StyleProperty::WordSpacing(f32::from_bits(*v)),
-        }
-    }
-}
 impl ShapeInput {
     pub(super) fn apply(&self, builder: &mut parley::RangedBuilder<'_, Brush>) {
         builder.set_base_level(Some(self.base_level));
+        builder.push_default(StyleProperty::CentralBaseline(Some(self.central_baseline)));
         for property in &self.defaults {
             builder.push_default(property.parley());
         }
@@ -340,7 +303,8 @@ pub(crate) struct PreparedInlineGroup {
     pub(super) events: Vec<GeometryEvent>,
     inline_owners: Vec<InlineOwner>,
     pub(super) positioned_offsets: Vec<(BoxId, usize)>,
-    vertical_text: bool,
+    line_mode: Option<livery::values::WritingMode>,
+    central_baseline: bool,
 }
 
 pub(super) struct InlineOwner {
@@ -425,7 +389,8 @@ impl PreparedInlineGroup {
             events: Vec::new(),
             inline_owners: Vec::new(),
             positioned_offsets: Vec::new(),
-            vertical_text: false,
+            line_mode: None,
+            central_baseline: false,
         };
         let mut owners = Vec::new();
         let mut collector = TapeCollector {
@@ -448,24 +413,17 @@ impl PreparedInlineGroup {
                 collector.collect(*root, parent_style);
             }
         }
-        let measures_positioned_box = roots
-            .first()
-            .and_then(|root| boxes[*root].parent())
-            .is_some_and(|parent| !boxes[parent].positioning.is_in_flow());
-        result.vertical_text = matches!(
-            parent_style.writing_mode,
-            livery::values::WritingMode::VerticalLr | livery::values::WritingMode::VerticalRl
-        ) && result.events.is_empty()
-            && result.text.is_ascii()
-            && (!result.positioned_offsets.is_empty()
-                || measures_positioned_box
-                || has_vertical_columns(styles, boxes, roots, parent_style));
+        result.line_mode = parent_style
+            .writing_mode
+            .is_vertical()
+            .then_some(parent_style.writing_mode);
+        result.central_baseline = line_central_baseline(parent_style);
         result.style_first_letter(styles, boxes, roots);
         result
     }
 
     pub(crate) fn supports_vertical_text(&self) -> bool {
-        self.vertical_text
+        self.line_mode.is_some()
     }
     pub(crate) fn missing_atom<Id, F: FragmentLookup<Id>>(&self, fragments: &F) -> Option<BoxId> {
         self.events.iter().find_map(|event| match event {
@@ -527,6 +485,8 @@ impl PreparedInlineGroup {
             percentage_basis: width,
             intrinsic_kind,
             index: 0,
+            line_mode: self.line_mode,
+            central_baseline: self.central_baseline,
             marker: std::marker::PhantomData,
         };
         let mut stack = Vec::new();

@@ -30,7 +30,6 @@ impl ReadyState {
 pub struct MarkupState {
     pub(crate) body_load_scripting_disabled: bool,
     pub(crate) body_load_inline_blocked: bool,
-    pub(crate) parsed_body_load: Option<String>,
     pub ready_state: ReadyState,
     pub parser_active: bool,
     pub current_script: Option<NodeId>,
@@ -89,22 +88,13 @@ fn write_pump(host: &mut HostState) -> bool {
 }
 
 fn with_parked<R>(host: &mut HostState, stream: &OpenStream, f: impl FnOnce() -> R) -> R {
-    let old_body_load = super::body_load::parser_value(&host.dom);
     *stream.cell.borrow_mut() = std::mem::replace(&mut host.dom, ScriptedDom::new());
     let out = f();
     host.dom = std::mem::replace(&mut *stream.cell.borrow_mut(), ScriptedDom::new());
     let (open, anchor, form) = stream.parser.parser_guard();
     host.dom.set_parser_guard(open, anchor, form);
-    record_parser_body_load(host, old_body_load);
-    out
-}
-
-fn record_parser_body_load(host: &mut HostState, old: Option<(NodeId, String)>) {
     super::body_load::capture_policy(host);
-    let new = super::body_load::parser_value(&host.dom).filter(|value| old.as_ref() != Some(value));
-    if let Some((_, source)) = new {
-        host.markup.parsed_body_load = Some(source);
-    }
+    out
 }
 
 fn open_stream_pump(host: &mut HostState) -> Option<String> {
@@ -132,13 +122,12 @@ pub(crate) fn open_stream_close(host: &mut HostState) {
         return;
     };
     let OpenStream { cell, parser } = stream;
-    let old_body_load = super::body_load::parser_value(&host.dom);
     *cell.borrow_mut() = std::mem::replace(&mut host.dom, ScriptedDom::new());
     parser.end();
     host.dom = std::mem::replace(&mut *cell.borrow_mut(), ScriptedDom::new());
     host.dom.set_parsing(false);
     host.markup.current_script = None;
-    record_parser_body_load(host, old_body_load);
+    super::body_load::capture_policy(host);
 }
 
 pub(crate) fn open_stream_abort(host: &mut HostState) {

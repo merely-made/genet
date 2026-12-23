@@ -32,6 +32,7 @@ mod conformance;
 mod harness;
 mod manifest;
 mod render;
+mod sheet_fetch;
 mod test262;
 mod testdriver;
 #[cfg(all(test, feature = "webgl-tests"))]

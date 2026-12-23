@@ -15,6 +15,7 @@ mod paint;
 pub mod phase;
 mod placement;
 mod presentational_hints;
+mod principal_flow;
 #[cfg(any(feature = "scripted-dom", test))]
 #[doc(hidden)]
 pub mod scripted_instance;
@@ -114,7 +115,7 @@ hr {
     overflow: hidden;
 }
 
-table { display: table; border-collapse: separate; border-spacing: 2px; }
+table { display: table; box-sizing: border-box; border-collapse: separate; border-spacing: 2px; }
 thead { display: table-header-group; vertical-align: middle; }
 tbody { display: table-row-group; vertical-align: middle; }
 tfoot { display: table-footer-group; vertical-align: middle; }
@@ -207,7 +208,6 @@ slot {
     display: contents;
 }
 
-html { width: 100%; }
 body { margin: 8px; }
 h1 { font-size: 2em; margin: 0.67em 0; font-weight: bold; }
 h2 { font-size: 1.5em; margin: 0.83em 0; font-weight: bold; }

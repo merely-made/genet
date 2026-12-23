@@ -44,14 +44,24 @@ where
         return Ok(RetainedRootFormatting::PromoteParent);
     }
     let table_root = boxes[root_box].display.internal_table == Some(InternalTableRole::Wrapper);
-    if !(table_root && supports_retained_table_root_formatting(boxes, root_box)
-        || !table_root
-            && supports_retained_root_formatting(boxes, root_box)
-            && (boxes[root_box].positioning == PositioningScheme::Static
-                || positioned_root_sizes_itself(boxes, styles, node, root_box)))
-        || !retained_ancestor_styles_unchanged(boxes, styles, previous_styles, root_box)
-    {
+    let supported = if table_root {
+        supports_retained_table_root_formatting(boxes, root_box)
+    } else {
+        supports_retained_root_formatting(boxes, root_box)
+    };
+    if !supported || !retained_ancestor_styles_unchanged(boxes, styles, previous_styles, root_box) {
         return Ok(RetainedRootFormatting::Unsupported);
+    }
+    let (all_horizontal, mixed_axes) = flow_axes_around_root(boxes, root_box);
+    let in_flow = table_root || boxes[root_box].positioning == PositioningScheme::Static;
+    if !(all_horizontal && in_flow)
+        && (table_root || !root_sizes_itself(boxes, styles, node, root_box, mixed_axes))
+    {
+        return Ok(if all_horizontal {
+            RetainedRootFormatting::Unsupported
+        } else {
+            RetainedRootFormatting::PromoteParent
+        });
     }
 
     let previous_boxes: &buckram::CssBoxTree<_> =
@@ -307,12 +317,28 @@ where
     visit(boxes, root, root, marker_owner)
 }
 
-/// Whether an absolutely positioned root's size depends only on its own lengths and content.
-fn positioned_root_sizes_itself<Id>(
+fn flow_axes_around_root<Id>(boxes: &GeneratedBoxTree<Id>, root: BoxId) -> (bool, bool)
+where
+    Id: Copy + Eq + Hash,
+{
+    let horizontal = |id: BoxId| boxes[id].flow.is_horizontal();
+    let mut mixed_axes = false;
+    let mut pending = vec![root];
+    while let Some(id) = pending.pop() {
+        mixed_axes |= horizontal(id) != horizontal(root);
+        pending.extend_from_slice(boxes[id].children());
+    }
+    let all_horizontal =
+        !mixed_axes && horizontal(root) && boxes[root].parent().is_none_or(horizontal);
+    (all_horizontal, mixed_axes)
+}
+
+fn root_sizes_itself<Id>(
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
     node: Id,
     root: BoxId,
+    mixed_axes: bool,
 ) -> bool
 where
     Id: Copy + Eq + Hash,
@@ -325,30 +351,40 @@ where
     };
     let sized = |size: &CssSize| matches!(size, CssSize::Value(value) if fixed(value));
     let limit = |size: &CssSize| matches!(size, CssSize::Auto | CssSize::None) || sized(size);
-    boxes[root].positioning == PositioningScheme::Absolute
-        && styles.get(node).is_some_and(|style| {
-            sized(&style.width)
-                && (sized(&style.height)
-                    || matches!(style.height, CssSize::Auto)
-                        && (matches!(style.top, Inset::Auto)
-                            || matches!(style.bottom, Inset::Auto)))
-                && [
-                    &style.min_width,
-                    &style.max_width,
-                    &style.min_height,
-                    &style.max_height,
-                ]
+    let positioning = boxes[root].positioning;
+    matches!(
+        positioning,
+        PositioningScheme::Static | PositioningScheme::Absolute
+    ) && styles.get(node).is_some_and(|style| {
+        let (inline_size, block_size, block_insets) = if boxes[root].flow.is_horizontal() {
+            (&style.width, &style.height, [&style.top, &style.bottom])
+        } else {
+            (&style.height, &style.width, [&style.left, &style.right])
+        };
+        let block_size_is_free = positioning == PositioningScheme::Static
+            || block_insets
                 .into_iter()
-                .all(limit)
-                && [
-                    &style.padding_top.0,
-                    &style.padding_right.0,
-                    &style.padding_bottom.0,
-                    &style.padding_left.0,
-                ]
-                .into_iter()
-                .all(fixed)
-        })
+                .any(|inset| matches!(inset, Inset::Auto));
+        sized(inline_size)
+            && (sized(block_size)
+                || !mixed_axes && block_size_is_free && matches!(block_size, CssSize::Auto))
+            && [
+                &style.min_width,
+                &style.max_width,
+                &style.min_height,
+                &style.max_height,
+            ]
+            .into_iter()
+            .all(limit)
+            && [
+                &style.padding_top.0,
+                &style.padding_right.0,
+                &style.padding_bottom.0,
+                &style.padding_left.0,
+            ]
+            .into_iter()
+            .all(fixed)
+    })
 }
 
 pub(in crate::layout) fn retained_root_box<Id>(

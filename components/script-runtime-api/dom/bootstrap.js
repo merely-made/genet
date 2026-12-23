@@ -242,11 +242,9 @@
   var nativeReadCookie = __cookieGet, nativeWriteCookie = __cookieSet, nativeReadReadyState = __readyState;
   var nativeBodyLoadState = globalThis.__bodyLoadState;
   var bodyLoadWindow = globalThis;
-  var nativeTakeParsedBodyLoad = globalThis.__takeParsedBodyLoad;
   var nativeBodyLoadLocalName = globalThis.__localName;
   var nativeReadContentAttribute = globalThis.__getAttributeNS;
   delete globalThis.__bodyLoadState;
-  delete globalThis.__takeParsedBodyLoad;
   if (globalThis.window === globalThis) {
     globalThis.__domBindDocumentPlatform = function(platform, hostname) {
       documentHostname = hostname;
@@ -258,11 +256,7 @@
       platform.writeCookie = function(value) { nativeWriteCookie(value); };
       platform.readReadyState = function() { return nativeReadReadyState(); };
       platform.bodyLoadState = function(mode, ref) { return nativeBodyLoadState(docRef, mode, ref); };
-      platform.setBodyLoadContent = function(source, ref) {
-        var state = nativeBodyLoadState(docRef, 'capture', ref);
-        if (state === 'inactive' || (source !== null && state !== 'allowed')) return;
-        setHandlerSlot(bodyLoadWindow, source, compileWindowBodyLoad, 'load');
-      };
+      platform.drainHandlerChanges = drainHandlerChanges;
       privateSet(documentPlatforms, document, platform);
     };
   }
@@ -360,16 +354,6 @@
     if (nt === 9) {
       registerDocumentCollections(node);
       installDocumentLocation(node);
-    }
-    if (nt === 1 && activationSlots && formNamespace(ref) === XHTML_NS) {
-      var clickSource = nativeReadContentAttribute(ref, '', 'onclick');
-      if (clickSource !== null) handlerContentChanged(ref, 'onclick', clickSource);
-      if (local === 'form') {
-        var submitSource = nativeReadContentAttribute(ref, '', 'onsubmit');
-        var resetSource = nativeReadContentAttribute(ref, '', 'onreset');
-        if (submitSource !== null) handlerContentChanged(ref, 'onsubmit', submitSource);
-        if (resetSource !== null) handlerContentChanged(ref, 'onreset', resetSource);
-      }
     }
     if (customDef) upgradeCustomElement(node, customDef);
     return node;
@@ -2235,7 +2219,7 @@
     var ownerRef = __attributeOwner(ref);
     __setAttributeNodeValue(ref, value);
     if (ownerRef) {
-      if (!formNamespace(ref)) handlerContentChanged(ownerRef, nativeBodyLoadLocalName(ref), value);
+      if (!formNamespace(ref)) handlerAttributeMutated(nativeBodyLoadLocalName(ref));
       if (__nodeName(ref) === 'style') inlineStyleStates.delete(wrapNode(ownerRef));
       moAfterMutation(ownerRef);
     }
@@ -2351,7 +2335,7 @@
     var old = wrapNode(__setAttributeNode(elementRef, ref));
     ownerDocuments.set(attr, doc);
     if (old) ownerDocuments.set(old, doc);
-    if (!formNamespace(ref)) handlerContentChanged(elementRef, nativeBodyLoadLocalName(ref), attrValue(attr));
+    if (!formNamespace(ref)) handlerAttributeMutated(nativeBodyLoadLocalName(ref));
     if (__nodeName(ref) === 'style') inlineStyleStates.delete(el);
     moAfterMutation(elementRef);
     return old;
@@ -3161,6 +3145,12 @@
     return new XPathResult(actual, parsed, xpathContextInfo(context).doc);
   };
   installMixin(Document.prototype, parentNodeMixin);
+  for (var docPnI = 0; docPnI < 4; docPnI++) {
+    var docPnName = ['children', 'firstElementChild', 'lastElementChild', 'childElementCount'][docPnI];
+    var docPnDesc = Object.getOwnPropertyDescriptor(Element.prototype, docPnName);
+    if (docPnDesc && !Object.getOwnPropertyDescriptor(Document.prototype, docPnName))
+      Object.defineProperty(Document.prototype, docPnName, docPnDesc);
+  }
   DocumentFragment.prototype.querySelector = querySelector;
   DocumentFragment.prototype.querySelectorAll = querySelectorAll;
   DocumentFragment.prototype.getElementById = function(id) { return wrapNode(__getElementById(this.__ref, String(id))); };
@@ -4218,25 +4208,23 @@
   }
   function moSetAttribute(e, n, v, content) {
     var namespace = content ? __setContentAttribute(e, n, v) : __setAttribute(e, n, v);
-    if (namespace === null) handlerContentChanged(e, n, v);
+    if (namespace === null) handlerAttributeMutated(n);
     moAfterMutation(e);
     return namespace;
   }
   function moRemoveAttribute(e, n) {
-    var hadHandler = hasHandlerSlot(n) && nativeReadContentAttribute(e, '', n) !== null;
     __removeAttribute(e, n);
-    if (hadHandler && nativeReadContentAttribute(e, '', n) === null) handlerContentChanged(e, n, null);
+    handlerAttributeMutated(n);
     moAfterMutation(e);
   }
   function moSetAttributeNS(e, ns, q, v) {
     __setAttributeNS(e, ns, q, v);
-    if (!ns) handlerContentChanged(e, q, v);
+    if (!ns) handlerAttributeMutated(q);
     moAfterMutation(e);
   }
   function moRemoveAttributeNS(e, ns, l) {
-    var hadHandler = !ns && hasHandlerSlot(l) && nativeReadContentAttribute(e, '', l) !== null;
     __removeAttributeNS(e, ns, l);
-    if (hadHandler) handlerContentChanged(e, l, null);
+    if (!ns) handlerAttributeMutated(l);
     moAfterMutation(e);
   }
   function moSetTextContent(n, t) {
@@ -6256,7 +6244,7 @@
   var installedNamedProperties = [];
   var installedFrameIndices = 0;
   globalThis.__refreshNamedProperties = function() {
-    syncParsedBodyLoad();
+    drainHandlerChanges();
     var frameElements;
     try { frameElements = document.querySelectorAll('iframe'); } catch (_) { frameElements = []; }
     for (var discoverIndex = 0; discoverIndex < frameElements.length; discoverIndex++) {
@@ -6673,40 +6661,24 @@
     globalThis.customElements = new CustomElementRegistry();
   })();
 
-  var activationSlots = globalThis.__agentTimers.domActivationSlots;
-  if (!activationSlots) activationSlots = globalThis.__agentTimers.domActivationSlots =
-    { __proto__: null, click: new WeakMap(), submit: new WeakMap(), reset: new WeakMap() };
-  function hasHandlerSlot(name) {
-    return name === 'onload' || name === 'onclick' || name === 'onreset' || name === 'onsubmit';
-  }
-  function handlerContentChanged(ref, name, source) {
-    if (name === 'onload') return bodyLoadContentChanged(ref, source);
-    if (!hasHandlerSlot(name) || formNamespace(ref) !== XHTML_NS) return;
-    var type = name === 'onclick' ? 'click' : name === 'onreset' ? 'reset' : 'submit';
-    var state = nativeBodyLoadState(docRef, 'capture', ref);
-    if (state === 'inactive' || (source !== null && state !== 'allowed')) return;
-    setHandlerSlot(wrapNode(ref), source, function(slot) {
-      if (nativeBodyLoadState(docRef, 'read', ref) !== 'allowed') return null;
-      return compileHandler(slot, name);
-    }, type);
-  }
-  var loadHandlerSlots = globalThis.__agentTimers.domLoadHandlerSlots;
-  if (!loadHandlerSlots) loadHandlerSlots = globalThis.__agentTimers.domLoadHandlerSlots = new WeakMap();
-  var compileLoadFunction = globalThis.Function;
-  var loadListenerAdd = globalThis.EventTarget.prototype.addEventListener;
-  var loadListenerRemove = globalThis.EventTarget.prototype.removeEventListener;
-  var loadPreventDefault = globalThis.Event.prototype.preventDefault;
+  var handlerSlots = globalThis.__agentTimers.domHandlerSlots;
+  if (!handlerSlots) handlerSlots = globalThis.__agentTimers.domHandlerSlots = new WeakMap();
+  var handlerTypes = Object.create(null), windowHandlerTypes = Object.create(null);
+  var takeHandlerChanges = globalThis.__ehTake;
+  delete globalThis.__ehTake;
+  var compileHandlerFunction = globalThis.Function;
+  var windowListenerAdd = globalThis.EventTarget.prototype.addEventListener;
+  var windowListenerRemove = globalThis.EventTarget.prototype.removeEventListener;
+  var handlerPreventDefault = globalThis.Event.prototype.preventDefault;
+  var scopedHandlers = (function() {
+    try { return compileHandlerFunction('o', 'with(o){return a}')(Object.create({ a: 1 })) === 1; }
+    catch (ex) { return false; }
+  })();
 
-  function bodyLoadIsWindowReflecting(ref) {
-    if (!ref || +formNodeType(ref) !== 1 || formNamespace(ref) !== XHTML_NS) return false;
+  function reflectsToWindow(ref, type) {
+    if (!windowHandlerTypes[type] || !ref || +formNodeType(ref) !== 1 || formNamespace(ref) !== XHTML_NS) return false;
     var name = nativeBodyLoadLocalName(ref);
     return name === 'body' || name === 'frameset';
-  }
-  function bodyLoadContentChanged(ref, source) {
-    if (!bodyLoadIsWindowReflecting(ref)) return;
-    var owner = nativeOwnerDocumentOfRef(ref);
-    var platform = owner && privateGet(documentPlatforms, owner);
-    if (platform) platform.setBodyLoadContent(source, ref);
   }
   function nativeOwnerDocumentOfRef(ref) {
     var root = ref;
@@ -6720,17 +6692,18 @@
     return privateGet(ownerDocuments, wrapNode(ref)) ||
       privateGet(ownerDocuments, wrapNode(root)) || document;
   }
-  function syncParsedBodyLoad() {
-    var platform = privateGet(documentPlatforms, document);
-    if (!platform) return;
-    var source = nativeTakeParsedBodyLoad(docRef);
-    if (source !== null) platform.setBodyLoadContent(source);
-  }
-  function loadTarget(node) {
-    var ref = privateGet(formRefs, node);
-    if (!bodyLoadIsWindowReflecting(ref)) return node;
+  function handlerPlatform(ref) {
     var owner = nativeOwnerDocumentOfRef(ref);
-    var platform = owner && privateGet(documentPlatforms, owner);
+    return owner && privateGet(documentPlatforms, owner);
+  }
+  function handlerState(mode, ref) {
+    var platform = handlerPlatform(ref);
+    return platform ? platform.bodyLoadState(mode, ref) : 'inactive';
+  }
+  function handlerTarget(node, type) {
+    var ref = privateGet(formRefs, node);
+    if (!reflectsToWindow(ref, type)) return node;
+    var platform = handlerPlatform(ref);
     return platform && platform.bodyLoadState('read', ref) !== 'inactive' ? platform.view : null;
   }
   function slotListener(target, type, listener, add) {
@@ -6739,106 +6712,124 @@
       if (add) eventCore.add(target, ref, type, listener);
       else eventCore.remove(target, ref, type, listener);
     } else {
-      applyDOMBrand(add ? loadListenerAdd : loadListenerRemove, target, [type, listener]);
+      applyDOMBrand(add ? windowListenerAdd : windowListenerRemove, target, [type, listener]);
     }
   }
-  function getHandlerSlot(target, type) {
-    var slot = target && privateGet(type === 'load' ? loadHandlerSlots : activationSlots[type], target);
+  function handlerSlot(target, type) {
+    var slots = target && privateGet(handlerSlots, target);
+    return (slots && slots[type]) || null;
+  }
+  function handlerValue(target, type) {
+    var slot = handlerSlot(target, type);
     if (!slot) return null;
-    return typeof slot.value === 'string' ? slot.compile(slot) : slot.value;
+    return typeof slot.value === 'string' ? slot.compile(slot, target, type) : slot.value;
   }
-  function compileWindowBodyLoad(slot) {
-    if (nativeBodyLoadState(docRef, 'read') !== 'allowed') return null;
-    return compileHandler(slot, 'onload');
-  }
-  function compileHandler(slot, name) {
+  function compileHandler(slot, target, type) {
+    var isWindow = target === bodyLoadWindow, element = slot.element, name = 'on' + type;
+    var state = isWindow ? nativeBodyLoadState(docRef, 'read') : handlerState('read', privateGet(formRefs, element));
+    if (state !== 'allowed') return null;
+    var params = isWindow && type === 'error' ? 'event, source, lineno, colno, error' : 'event';
     try {
-      slot.value = compileLoadFunction('event', slot.value);
-      gcDefineProperty(slot.value, 'name', { value: name, configurable: true });
-      return slot.value;
+      var handler = compileHandlerFunction(params, slot.value);
+      if (scopedHandlers && !isWindow) {
+        var form = element.form && element.form.nodeType === 1 ? element.form : {};
+        handler = compileHandlerFunction('__genetScope',
+          'with(__genetScope[0]){with(__genetScope[1]){with(__genetScope[2]){' +
+          'return function ' + name + '(' + params + '){\n' + slot.value + '\n};}}}')(
+          [nativeOwnerDocumentOfRef(privateGet(formRefs, element)) || {}, form, element]);
+      }
+      gcDefineProperty(handler, 'name', { value: name, configurable: true });
+      return slot.value = handler;
     } catch (error) {
       slot.value = null;
       if (reportListenerException) reportListenerException(error, undefined, name);
       return null;
     }
   }
-  function setHandlerSlot(target, value, compile, type) {
+  function setHandler(target, type, value, element) {
     if (!target) return;
-    var slots = type === 'load' ? loadHandlerSlots : activationSlots[type];
-    var slot = privateGet(slots, target);
+    var slots = privateGet(handlerSlots, target), slot = slots && slots[type];
     if (value === null) {
       if (slot) {
+        delete slots[type];
         slotListener(target, type, slot.listener, false);
-        privateDelete(slots, target);
       }
       return;
     }
+    if (!slots) privateSet(handlerSlots, target, slots = { __proto__: null });
     if (slot) {
-      slot.value = value;
-      slot.compile = compile;
+      slot.value = value; slot.element = element || null; slot.compile = compileHandler;
       return;
     }
     var listener = function(event) {
-      var handler = getHandlerSlot(target, type);
-      if (handler && applyDOMBrand(handler, this, [event]) === false) {
-        applyDOMBrand(loadPreventDefault, event, []);
+      drainHandlerChanges();
+      var handler = handlerValue(target, type);
+      if (typeof handler !== 'function') return;
+      var cancel = false;
+      if (type === 'error' && !privateGet(formRefs, target) && event && event.message !== undefined) {
+        cancel = applyDOMBrand(handler, this,
+          [event.message, event.filename, event.lineno, event.colno, event.error]) === true;
+      } else {
+        cancel = applyDOMBrand(handler, this, [event]) === false;
       }
+      if (cancel) applyDOMBrand(handlerPreventDefault, event, []);
     };
-    privateSet(slots, target, { value: value, compile: compile, listener: listener });
+    slots[type] = { value: value, element: element || null, compile: compileHandler, listener: listener };
     slotListener(target, type, listener, true);
   }
-  function clearContentBodyLoad(doc) {
+
+  function applyHandlerChange(line) {
+    var f = applyDOMBrand(formSplit, line, ['\t']), type = f[1].slice(2);
+    if (!handlerTypes[type]) return;
+    var element = nodeByRawId(f[0]), ref = element && privateGet(formRefs, element);
+    if (!ref || +formNodeType(ref) !== 1) return;
+    var target = handlerTarget(element, type);
+    if (!target) return;
+    if (f[2] === '0') { setHandler(target, type, null); return; }
+    var source = nativeReadContentAttribute(ref, '', f[1]);
+    if (source === null) return;
+    var state = handlerState('capture', ref);
+    if (state === 'blocked' || state === 'disabled') return;
+    setHandler(target, type, source, element);
+  }
+  var drainingHandlers = false;
+  function drainHandlerChanges() {
+    if (drainingHandlers || !takeHandlerChanges) return;
+    drainingHandlers = true;
+    try {
+      var changes = takeHandlerChanges();
+      if (!changes) return;
+      var lines = applyDOMBrand(formSplit, changes, ['\n']);
+      for (var i = 0; i < lines.length; i++) {
+        try { applyHandlerChange(lines[i]); }
+        catch (ex) { if (reportListenerException) reportListenerException(ex); }
+      }
+    } finally {
+      drainingHandlers = false;
+    }
+  }
+  eventCore.setHandlerSync(drainHandlerChanges);
+  function handlerAttributeMutated(name) {
+    if (name && (name[0] === 'o' || name[0] === 'O') && (name[1] === 'n' || name[1] === 'N')) drainHandlerChanges();
+  }
+  function drainHandlersOf(node) {
+    drainHandlerChanges();
+    var ref = privateGet(formRefs, node), platform = ref && handlerPlatform(ref);
+    if (platform && platform.drainHandlerChanges !== drainHandlerChanges) platform.drainHandlerChanges();
+  }
+  function clearContentHandlers(doc) {
     var platform = privateGet(documentPlatforms, doc);
-    if (!platform) return;
-    var slot = privateGet(loadHandlerSlots, platform.view);
-    if (slot && slot.compile) setHandlerSlot(platform.view, null, null, 'load');
+    var slots = platform && privateGet(handlerSlots, platform.view);
+    for (var type in slots) if (slots[type].element) setHandler(platform.view, type, null);
   }
 
   (function() {
-    function defineHandler(proto, type, resolveTarget) {
-      if (type === 'load' || activationSlots[type]) {
-        Object.defineProperty(proto, 'on' + type, {
-          configurable: true,
-          get: function() { return getHandlerSlot(resolveTarget ? resolveTarget(this) : this, type); },
-          set: function(value) {
-            setHandlerSlot(resolveTarget ? resolveTarget(this) : this,
-              typeof value === 'function' ? value : null, null, type);
-          },
-        });
-        return;
-      }
-      Object.defineProperty(proto, 'on' + type, {
-        configurable: true,
-        get: function() {
-          var t = resolveTarget ? resolveTarget(this) : this;
-          return (t && t.__handlers && t.__handlers[type]) || null;
-        },
-        set: function(v) {
-          var t = resolveTarget ? resolveTarget(this) : this;
-          if (!t) return;
-          if (!t.__handlers) t.__handlers = {};
-          t.__handlers[type] = (typeof v === 'function') ? v : null;
-          if (t.__handlers[type] && !(t.__handlerWrappers && t.__handlerWrappers[type])) {
-            if (!t.__handlerWrappers) t.__handlerWrappers = {};
-            var wrapper = function(event) {
-              var h = t.__handlers[type];
-              if (typeof h === 'function') { return h.call(this, event); }
-            };
-            t.__handlerWrappers[type] = wrapper;
-            t.addEventListener(type, wrapper);
-          }
-        },
-      });
-    }
-    function bodyReflectsToWindow(node) {
-      var nm = node.nodeName;
-      if (nm === 'BODY' || nm === 'FRAMESET') { return globalThis.window || globalThis; }
-      return node;
-    }
     var WINDOW_REFLECTING = [
       'load', 'unload', 'resize', 'scroll', 'blur', 'focus', 'error',
       'hashchange', 'popstate', 'beforeunload', 'pagehide', 'pageshow',
       'message', 'messageerror', 'offline', 'online', 'storage', 'languagechange',
+      'afterprint', 'beforeprint', 'rejectionhandled', 'unhandledrejection',
+      'pagereveal', 'pageswap',
     ];
     var ELEMENT_HANDLERS = [
       'click', 'dblclick', 'auxclick', 'contextmenu',
@@ -6847,27 +6838,46 @@
       'pointerenter', 'pointerleave', 'pointercancel', 'gotpointercapture', 'lostpointercapture',
       'keydown', 'keyup', 'keypress',
       'wheel',
-      'input', 'change', 'beforeinput', 'submit', 'reset', 'select', 'toggle',
-      'focusin', 'focusout',
+      'input', 'change', 'beforeinput', 'submit', 'reset', 'select', 'invalid',
+      'focusin', 'focusout', 'abort', 'cancel', 'close',
       'drag', 'dragstart', 'dragend', 'dragenter', 'dragover', 'dragleave', 'drop',
       'copy', 'cut', 'paste',
       'selectionchange', 'selectstart',
       'animationstart', 'animationiteration', 'animationend', 'animationcancel',
       'transitionstart', 'transitionrun', 'transitionend', 'transitioncancel',
-      'toggle',
+      'toggle', 'beforetoggle', 'beforematch', 'scrollend', 'slotchange', 'formdata',
+      'securitypolicyviolation', 'contextlost', 'contextrestored', 'cuechange',
+      'canplay', 'canplaythrough', 'durationchange', 'emptied', 'ended', 'loadeddata',
+      'loadedmetadata', 'loadstart', 'pause', 'play', 'playing', 'progress', 'ratechange',
+      'seeked', 'seeking', 'stalled', 'suspend', 'timeupdate', 'volumechange', 'waiting',
     ];
+    for (var w = 0; w < WINDOW_REFLECTING.length; w++) {
+      handlerTypes[WINDOW_REFLECTING[w]] = windowHandlerTypes[WINDOW_REFLECTING[w]] = true;
+    }
+    for (var h = 0; h < ELEMENT_HANDLERS.length; h++) handlerTypes[ELEMENT_HANDLERS[h]] = true;
+    function defineHandler(proto, type, resolveTarget) {
+      gcDefineProperty(proto, 'on' + type, {
+        configurable: true,
+        get: function() {
+          drainHandlersOf(this);
+          return handlerValue(resolveTarget ? resolveTarget(this, type) : this, type);
+        },
+        set: function(v) {
+          drainHandlersOf(this);
+          setHandler(resolveTarget ? resolveTarget(this, type) : this, type,
+            typeof v === 'function' || (v && typeof v === 'object') ? v : null);
+        },
+      });
+    }
     for (var i = 0; i < ELEMENT_HANDLERS.length; i++) {
       defineHandler(Node.prototype, ELEMENT_HANDLERS[i], null);
     }
     for (var j = 0; j < WINDOW_REFLECTING.length; j++) {
-      var type = WINDOW_REFLECTING[j];
-      defineHandler(Node.prototype, type, type === 'load' ? loadTarget : bodyReflectsToWindow);
+      defineHandler(Node.prototype, WINDOW_REFLECTING[j], handlerTarget);
     }
     var all = ELEMENT_HANDLERS.concat(WINDOW_REFLECTING);
-    for (var k = 0; k < all.length; k++) {
-      var name = all[k];
-      defineHandler(globalThis, name, name === 'load' ? function() { return bodyLoadWindow; } : null);
-    }
+    function ownWindow() { return bodyLoadWindow; }
+    for (var k = 0; k < all.length; k++) defineHandler(globalThis, all[k], ownWindow);
   })();
 
   var XML_TYPES = {
@@ -7328,7 +7338,7 @@
     try {
       for (;;) {
         var source = __docPumpStream(doc);
-        syncParsedBodyLoad();
+        drainHandlerChanges();
         if (source === null || source === undefined) return;
         if (++guard > 10000) return;
         if (source) {
@@ -7347,8 +7357,9 @@
       throw new DOMException('document.open(url, name, features) is not supported',
                              'NotSupportedError');
     }
+    drainHandlerChanges();
     __docOpen(this.__ref);
-    clearContentBodyLoad(this);
+    clearContentHandlers(this);
     __rebindDocument();
     __refreshNamedProperties();
     return this;
@@ -7360,13 +7371,14 @@
     __refreshNamedProperties();
   };
   function writeAndUpgrade(text, ref) {
+    drainHandlerChanges();
     var created = __docWrite(text, ref);
-    if (created === 'o') clearContentBodyLoad(wrapNode(ref));
-    syncParsedBodyLoad();
+    if (created === 'o') clearContentHandlers(wrapNode(ref));
+    drainHandlerChanges();
     while (created === 'c') {
       __ceUpgradeParsed(String(__docWriteCreated()));
       created = __docWriteContinue();
-      syncParsedBodyLoad();
+      drainHandlerChanges();
     }
   }
   Document.prototype.write = function() {
@@ -7405,7 +7417,7 @@
     return n;
   };
   globalThis.__ceUpgradeParsed = function(ids) {
-    syncParsedBodyLoad();
+    drainHandlerChanges();
     return ceRunScoped(ceUpgradeParsed, null, [ids]);
   };
   function ceUpgradeParsed(ids) {

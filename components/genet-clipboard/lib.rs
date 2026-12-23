@@ -119,6 +119,14 @@ pub trait Clipboard {
     fn read_format(&mut self, media_type: &str) -> Result<Vec<u8>, ClipboardError>;
 
     fn clear(&mut self) -> Result<(), ClipboardError>;
+
+    /// Only the text. `read` fetches everything there is, images and files included.
+    fn read_text(&mut self) -> Result<String, ClipboardError> {
+        self.read()?
+            .text()
+            .map(str::to_owned)
+            .ok_or(ClipboardError::Empty)
+    }
 }
 
 pub trait TextClipboard {
@@ -129,10 +137,7 @@ pub trait TextClipboard {
 
 impl<C: Clipboard> TextClipboard for C {
     fn get_text(&mut self) -> Result<String, ClipboardError> {
-        self.read()?
-            .text()
-            .map(str::to_owned)
-            .ok_or(ClipboardError::Empty)
+        self.read_text()
     }
 
     fn set_text(&mut self, text: &str) -> Result<(), ClipboardError> {

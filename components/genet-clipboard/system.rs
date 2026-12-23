@@ -81,6 +81,10 @@ impl Clipboard for SystemClipboard {
     fn clear(&mut self) -> Result<(), ClipboardError> {
         self.inner.clear().map_err(map_error)
     }
+
+    fn read_text(&mut self) -> Result<String, ClipboardError> {
+        self.inner.get_text().map_err(map_error)
+    }
 }
 
 fn map_error(error: arboard::Error) -> ClipboardError {
@@ -112,6 +116,7 @@ mod tests {
             .unwrap();
         let read = clipboard.read().unwrap();
         assert_eq!(read.text(), Some("a loop"));
+        assert_eq!(clipboard.read_text().unwrap(), "a loop");
         assert_eq!(read.html(), Some("<b>a loop</b>"));
         assert!(matches!(
             clipboard.read_format("application/x-genet-test"),

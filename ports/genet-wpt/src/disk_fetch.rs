@@ -1,4 +1,7 @@
+use std::cell::Cell;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest};
 
@@ -205,6 +208,39 @@ impl FetchHandler for DiskFetch {
             redirected: false,
             headers,
             body,
+        }
+    }
+}
+
+pub(crate) struct LocalFiles {
+    pub(crate) unreadable: Rc<Cell<bool>>,
+}
+
+impl FetchHandler for LocalFiles {
+    fn fetch(&self, request: FetchRequest) -> FetchOutcome {
+        let path = url::Url::parse(&request.url)
+            .ok()
+            .and_then(|url| url.to_file_path().ok());
+        let Some(path) = path else {
+            return FetchOutcome::network_error();
+        };
+        match std::fs::read(path) {
+            Ok(body) => FetchOutcome {
+                network_error: false,
+                status: 200,
+                status_text: "OK".to_owned(),
+                response_type: "basic".to_owned(),
+                url: request.url,
+                redirected: false,
+                headers: Vec::new(),
+                body,
+            },
+            Err(error) => {
+                if error.kind() != ErrorKind::NotFound {
+                    self.unreadable.set(true);
+                }
+                FetchOutcome::network_error()
+            },
         }
     }
 }

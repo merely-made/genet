@@ -16,14 +16,15 @@ fn instruction_target<N: Node>(node: &N) -> Option<String> {
 }
 
 fn name<N: Node>(node: &N) -> Option<String> {
-    node.as_element().map(|element| {
-        if let Some(prefix) = element.prefix().as_ref() {
-            format!("{}:{}", prefix, element.local_name())
-        } else {
-            element.local_name().to_string()
-        }
-    })
-    .or_else(|| instruction_target(node))
+    node.as_element()
+        .map(|element| {
+            if let Some(prefix) = element.prefix().as_ref() {
+                format!("{}:{}", prefix, element.local_name())
+            } else {
+                element.local_name().to_string()
+            }
+        })
+        .or_else(|| instruction_target(node))
 }
 
 fn namespace_uri<N: Node>(node: &N) -> Option<String> {

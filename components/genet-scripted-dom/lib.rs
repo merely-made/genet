@@ -87,6 +87,12 @@ impl std::fmt::Display for NodeIdentityError {
 }
 impl std::error::Error for NodeIdentityError {}
 
+#[derive(Clone, Copy, Debug)]
+pub struct ParsedFragment {
+    pub root: NodeId,
+    pub open_script: Option<NodeId>,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub struct CapturedNodeId {
     pub arena: u32,
@@ -1111,6 +1117,7 @@ impl ScriptedDom {
         scripting: bool,
     ) -> Option<NodeId> {
         self.parse_fragment_input(context, source, quirks_mode, is_html, scripting, false)
+            .map(|parsed| parsed.root)
     }
 
     fn replace_html(&mut self, node: NodeId, html: &str) {
@@ -1185,14 +1192,15 @@ impl ScriptedDom {
         quirks_mode: QuirksMode,
         is_html: bool,
         scripting: bool,
-    ) -> Option<NodeId> {
+    ) -> Option<ParsedFragment> {
         if !is_html {
-            return self.parse_markup_fragment(
+            return self.parse_fragment_input(
                 context,
                 &String::from_utf16(units).ok()?,
                 quirks_mode,
                 false,
                 scripting,
+                false,
             );
         }
         self.parse_fragment_input(
@@ -1213,7 +1221,7 @@ impl ScriptedDom {
         is_html: bool,
         scripting: bool,
         encoded: bool,
-    ) -> Option<NodeId> {
+    ) -> Option<ParsedFragment> {
         let context_node = self.node(context);
         let name = context_node
             .name
@@ -1276,10 +1284,14 @@ impl ScriptedDom {
         } else {
             parsed.document()
         };
-        let fragment = self.create_fragment();
+        let mut fragment = ParsedFragment {
+            root: self.create_fragment(),
+            open_script: None,
+        };
         for child in parsed.dom_children(root) {
-            let copied = self.copy_fragment_node_with(&parsed, child, encoded);
-            self.attach_silent(fragment, copied);
+            let copied =
+                self.copy_fragment_node_with(&parsed, child, encoded, &mut fragment.open_script);
+            self.attach_silent(fragment.root, copied);
         }
         Some(fragment)
     }
@@ -1512,7 +1524,7 @@ impl ScriptedDom {
     }
 
     fn copy_fragment_node(&mut self, src: &StaticDocument, sid: StaticNodeId) -> NodeId {
-        self.copy_fragment_node_with(src, sid, false)
+        self.copy_fragment_node_with(src, sid, false, &mut None)
     }
 
     fn copy_fragment_node_with(
@@ -1520,6 +1532,7 @@ impl ScriptedDom {
         src: &StaticDocument,
         sid: StaticNodeId,
         encoded: bool,
+        open_script: &mut Option<NodeId>,
     ) -> NodeId {
         let key = |text: &str| {
             if encoded {
@@ -1586,13 +1599,13 @@ impl ScriptedDom {
         };
         let children: Vec<StaticNodeId> = src.dom_children(sid).collect();
         for child in children {
-            let copied = self.copy_fragment_node_with(src, child, encoded);
+            let copied = self.copy_fragment_node_with(src, child, encoded, open_script);
             self.attach_silent(new, copied);
         }
         if let Some(contents) = src.template_contents(sid) {
             let dst_contents = self.ensure_template_contents(new);
             for child in src.dom_children(contents).collect::<Vec<_>>() {
-                let copied = self.copy_fragment_node_with(src, child, encoded);
+                let copied = self.copy_fragment_node_with(src, child, encoded, open_script);
                 self.attach_silent(dst_contents, copied);
             }
         }
@@ -1600,13 +1613,16 @@ impl ScriptedDom {
             let init = src.shadow_init(sid).unwrap_or_default();
             let dst_root = self.install_shadow_root(new, init, true);
             for child in src.dom_children(root).collect::<Vec<_>>() {
-                let copied = self.copy_fragment_node_with(src, child, encoded);
+                let copied = self.copy_fragment_node_with(src, child, encoded, open_script);
                 self.attach_silent(dst_root, copied);
             }
             self.reassign_slots(dst_root);
         }
         if self.node(new).form_control.is_some() {
             self.reset_form_control(new);
+        }
+        if src.unclosed_script() == Some(sid) {
+            *open_script = Some(new);
         }
         new
     }

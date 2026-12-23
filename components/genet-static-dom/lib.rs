@@ -28,6 +28,7 @@ pub struct StaticDocument {
     quirks_mode: StaticQuirksMode,
     html: bool,
     shadow: shadow::ShadowTables,
+    unclosed_script: Option<StaticNodeId>,
 }
 
 impl StaticDocument {
@@ -103,6 +104,10 @@ impl StaticDocument {
 
     pub fn is_html(&self) -> bool {
         self.html
+    }
+
+    pub fn unclosed_script(&self) -> Option<StaticNodeId> {
+        self.unclosed_script
     }
 
     pub fn node(&self, id: StaticNodeId) -> &StaticNode {
@@ -360,6 +365,7 @@ impl LayoutDom for StaticDocument {
 struct StaticTree {
     nodes: Vec<StaticNode>,
     quirks_mode: StaticQuirksMode,
+    unclosed_script: Option<StaticNodeId>,
 }
 
 impl StaticTree {
@@ -371,6 +377,7 @@ impl StaticTree {
                 kind: StaticNodeKind::Document,
             }],
             quirks_mode: StaticQuirksMode::NoQuirks,
+            unclosed_script: None,
         }
     }
 
@@ -480,10 +487,18 @@ impl TreeSink for StaticTreeSink {
             quirks_mode: tree.quirks_mode,
             html: true,
             shadow: shadow::ShadowTables::default(),
+            unclosed_script: tree.unclosed_script,
         }
     }
 
     fn parse_error(&self, _msg: Cow<'static, str>) {}
+
+    fn mark_script_already_started(&self, node: &StaticNodeId) {
+        let mut tree = self.tree.borrow_mut();
+        if tree.nodes[node.0].parent.is_some() {
+            tree.unclosed_script = Some(*node);
+        }
+    }
 
     fn get_document(&self) -> StaticNodeId {
         StaticNodeId(0)

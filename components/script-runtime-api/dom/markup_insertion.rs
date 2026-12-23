@@ -602,7 +602,7 @@ impl<E: ScriptEngine> NativeFn<E> for ParseOuterHtmlFragment {
         let runnable = cx.value_to_string(&scripts)? == "runnable";
         let quirks_mode = document.with_dom(|dom| dom.quirks_mode_of(document.id()));
         let fragment = context.with_host(|host| {
-            let fragment = host.dom.parse_dom_fragment(
+            let parsed = host.dom.parse_dom_fragment(
                 context.id(),
                 &source,
                 quirks_mode,
@@ -610,9 +610,10 @@ impl<E: ScriptEngine> NativeFn<E> for ParseOuterHtmlFragment {
                 mode == "html-scripting",
             )?;
             if !runnable {
-                mark_subtree_scripts_started(host, fragment);
+                mark_subtree_scripts_started(host, parsed.root);
             }
-            Some(fragment)
+            host.markup.already_started.extend(parsed.open_script);
+            Some(parsed.root)
         });
         match fragment {
             Some(fragment) => reflect_pinned::<E>(cx, fragment.raw()),

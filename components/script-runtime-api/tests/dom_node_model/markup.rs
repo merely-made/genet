@@ -333,6 +333,11 @@ fn contextual_fragments_hold_runnable_scripts<E: ScriptEngine>() {
             console.log(ran);
             document.body.appendChild(fragment);
             console.log(ran);
+            var open = fragmentIn(document.body, '<script>ran++;').firstChild;
+            document.body.appendChild(open);
+            open.appendChild(document.createTextNode('ran++;'));
+            document.body.appendChild(open.cloneNode(true));
+            console.log(open.isConnected + '|' + ran);
             console.log(fragmentIn(document, '<td>x</td>').firstChild.nodeName);
             var ns = 'http://www.w3.org/1999/xhtml';
             var xml = document.implementation.createDocument(ns, 'html', null);
@@ -343,7 +348,7 @@ fn contextual_fragments_hold_runnable_scripts<E: ScriptEngine>() {
             console.log(fragmentIn(xml.documentElement, page).ownerDocument === xml);
             "#,
         ),
-        vec!["0", "1", "#text", "title,p", "html", "true"],
+        vec!["0", "1", "true|1", "#text", "title,p", "html", "true"],
     );
 }
 

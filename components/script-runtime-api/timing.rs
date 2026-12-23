@@ -247,7 +247,7 @@ pub(crate) fn install_timing_surface<E: ScriptEngine>(
     is_window: bool,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
     engine.eval(
-        &TIMING_BOOTSTRAP.replace("/* IS_WINDOW */", if is_window { "true" } else { "false" }),
+        &TIMING_BOOTSTRAP.replace("__IS_WINDOW__", if is_window { "true" } else { "false" }),
     )?;
     Ok(())
 }
@@ -277,7 +277,7 @@ const CLOCK_BOOTSTRAP: &str = r#"
 
 const TIMING_BOOTSTRAP: &str = r#"
 (function() {
-  var isWindow = ;
+  var isWindow = __IS_WINDOW__;
   var now = globalThis.__realmClock.now, timeOrigin = globalThis.__realmClock.timeOrigin;
   delete globalThis.__realmClock;
   var schedulePerformanceTask = globalThis.setTimeout;

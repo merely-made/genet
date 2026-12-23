@@ -570,7 +570,7 @@ pub(crate) fn capture_task_hooks_from_call<E: ScriptEngine>(
 #[derive(Default)]
 pub(crate) struct AgentState {
     pub(crate) clock: timing::SharedClock,
-    pub(crate) clock_base: f64,
+    pub(crate) timer_time: timing::TimerTime,
     pub(crate) task_hooks: std::collections::BTreeMap<(RealmId, &'static str), Rc<dyn std::any::Any>>,
     pub(crate) dom_adoption: dom::adoption::AgentDomState,
     pub(crate) events: Rc<RefCell<genet_events::Registry>>,
@@ -716,7 +716,23 @@ impl<E: ScriptEngine> Runtime<E> {
 
     pub fn clock_elapsed_ms(&self) -> f64 {
         let agent = self.agent.borrow();
-        agent.clock.now_ms() - agent.clock_base
+        agent.timer_time.elapsed_ms(&agent.clock)
+    }
+
+    pub fn timer_time_ms(&self) -> f64 {
+        let mut agent = self.agent.borrow_mut();
+        let agent = &mut *agent;
+        agent.timer_time.read(&agent.clock, 0.0)
+    }
+
+    pub fn hold_timers(&mut self) {
+        self.agent.borrow_mut().timer_time.hold();
+    }
+
+    pub fn resume_timers(&mut self) {
+        let mut agent = self.agent.borrow_mut();
+        let agent = &mut *agent;
+        agent.timer_time.resume(&agent.clock);
     }
 
     pub(crate) fn new_worker(clock: SharedClock) -> Result<Self, E::Error> {
@@ -734,7 +750,7 @@ impl<E: ScriptEngine> Runtime<E> {
         let agent = Rc::new(RefCell::new(AgentState::default()));
         {
             let mut agent = agent.borrow_mut();
-            agent.clock_base = clock.now_ms();
+            agent.timer_time = timing::TimerTime::starting(&clock);
             agent.clock = clock;
         }
         host.borrow_mut().agent = Rc::downgrade(&agent);
@@ -2174,7 +2190,7 @@ impl<E: ScriptEngineSnapshot> Runtime<E> {
             let donor = self.agent.borrow();
             let mut fresh = agent.borrow_mut();
             fresh.clock = donor.clock.clone();
-            fresh.clock_base = donor.clock_base;
+            fresh.timer_time = donor.timer_time.continued(&donor.clock);
             install_date_source(&mut engine, &donor.clock);
         }
         {
@@ -2288,6 +2304,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
 
     engine.eval(EVENT_LOOP_BOOTSTRAP)?;
     timing::install_clock(engine)?;
+    engine.eval(include_str!("timers.js"))?;
     events::install(engine)?;
     engine.eval(EVENT_TARGET_BOOTSTRAP)?;
 
@@ -2343,17 +2360,12 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
 const EVENT_LOOP_BOOTSTRAP: &str = r#"
 (function() {
   'use strict';
-  var apply = Reflect.apply;
-  var timerNumber = Number;
-  var push = Array.prototype.push;
-  var splice = Array.prototype.splice;
-  var ownerGlobal = globalThis;
   var state = globalThis.__agentTimers;
   if (!state) {
     var queue = Object.create(null);
     queue.length = 0;
     state = globalThis.__agentTimers = {
-      timers: queue, nextId: 1, now: 0, domNodes: new WeakSet(),
+      timers: queue, nextId: 1, timerLevel: 0, domNodes: new WeakSet(),
       domWrappers: new WeakMap(), domWrapperGroups: new WeakMap(), domOwners: new WeakMap(),
       domDocumentMetadata: new WeakMap(),
       domXPathResults: new WeakMap(),
@@ -2364,27 +2376,7 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
       domValidityCreators: new WeakMap(), domInvalidEventCreators: new WeakMap()
     };
   }
-  var timers = state.timers;
   var realm = globalThis.__realmId || 0;
-  function schedule(cb, delay, repeat) {
-    var d = +delay || 0; if (d < 0) d = 0;
-    var id = state.nextId++;
-    apply(push, timers, [{ id: id, cb: cb, global: ownerGlobal, delay: d, at: state.now + d, seq: id, realm: realm, repeat: !!repeat }]);
-    return id;
-  }
-  globalThis.setTimeout = function(cb, delay) { return schedule(cb, delay, false); };
-  globalThis.setInterval = function(cb, delay) { return schedule(cb, delay, true); };
-  globalThis.clearTimeout = function(id) {
-    for (var i = 0; i < timers.length; i++) {
-      if (timers[i].id === id && timers[i].realm === realm) { apply(splice, timers, [i, 1]); return; }
-    }
-  };
-  globalThis.clearInterval = globalThis.clearTimeout;
-  var hostTaskId = {};
-  globalThis.__hostTask = function(cb) {
-    var seq = state.nextId++;
-    apply(push, timers, [{ id: hostTaskId, cb: cb, global: ownerGlobal, delay: 0, at: state.now, seq: seq, realm: realm, repeat: false }]);
-  };
   (function() {
     var OP = Object.prototype, define = Object.defineProperty;
     var getDesc = Object.getOwnPropertyDescriptor, getProto = Object.getPrototypeOf;
@@ -2418,10 +2410,6 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
     method('__lookupGetter__', lookup('get'));
     method('__lookupSetter__', lookup('set'));
   })();
-  Object.defineProperty(globalThis, '__queueTask', { configurable: true, value: function(cb) {
-    var seq = state.nextId++;
-    apply(push, timers, [{ id: {}, cb: cb, global: ownerGlobal, delay: 0, at: state.now, seq: seq, realm: realm, repeat: false }]);
-  } });
   if (typeof globalThis.escape !== 'function') {
     var ESCAPE_OK = /[A-Za-z0-9@*_+\-.\/]/;
     globalThis.escape = function(s) {
@@ -2447,37 +2435,6 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
       return out;
     };
   }
-  globalThis.__runTimers = function(budget, nowMs) {
-    budget = timerNumber(budget);
-    var realtime = (nowMs !== undefined);
-    if (realtime) nowMs = timerNumber(nowMs);
-    if (realtime && nowMs > state.now) state.now = nowMs;
-    var fired = 0;
-    while (fired < budget) {
-      var pending = globalThis.__pending;
-      if (!realtime && ((pending && Object.keys(pending).length > 0) || state.rawInFlight > 0)) break;
-      var idx = -1, bestKey = 0, bestSeq = 0;
-      for (var i = 0; i < timers.length; i++) {
-        var t = timers[i];
-        if (realtime && t.at > state.now) continue;
-        var key = realtime ? t.at : t.delay;
-        if (idx < 0 || key < bestKey || (key === bestKey && t.seq < bestSeq)) { idx = i; bestKey = key; bestSeq = t.seq; }
-      }
-      if (idx < 0) break;
-      var due = apply(splice, timers, [idx, 1])[0];
-      if (due.at > state.now) state.now = due.at;
-      fired++;
-      if (due.repeat) { due.at = state.now + due.delay; due.seq = state.nextId++; apply(push, timers, [due]); }
-      if (typeof globalThis.__traceProtocol === 'function') globalThis.__traceProtocol('timer_realm', 'performed', 'realm=' + due.realm + ';sequence=' + due.seq);
-      var reportTimerException = state.taskHooks[due.realm].__reportTaskException;
-      try { apply(due.cb, due.global, []); }
-      catch (ex) { reportTimerException(ex); }
-      var p = globalThis.__pending;
-      if ((p && Object.keys(p).length > 0) || state.rawInFlight > 0) break;
-    }
-    return fired;
-  };
-  globalThis.__virtualNow = function() { return state.now; };
   globalThis.queueMicrotask = function(callback) {
     if (typeof callback !== 'function') {
       throw new TypeError('queueMicrotask: callback is not callable');
@@ -2486,14 +2443,6 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
     Promise.resolve().then(function() {
       try { callback(); } catch (ex) { reportMicrotaskException(ex); }
     });
-  };
-  globalThis.__nextTimerDelay = function() {
-    var best = -1;
-    for (var i = 0; i < timers.length; i++) {
-      var d = timers[i].at - state.now; if (d < 0) d = 0;
-      if (best < 0 || d < best) best = d;
-    }
-    return best;
   };
 })();
 "#;
@@ -2844,6 +2793,7 @@ const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
   rafContext.id = 0;
   rafContext.realm = globalThis.__realmId || 0;
   rafContext.global = globalThis;
+  rafContext.time = globalThis.__realmClock.at;
   rafState.animationContexts[rafState.animationContexts.length++] = rafContext;
   if (rafState.animationPass === undefined) rafState.animationPass = null;
   if (rafState.cancelRealm === undefined) {
@@ -2915,7 +2865,7 @@ const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
         delete context.callbacks[handle];
         rafTrace('animation_frame_realm', 'performed', 'realm=' + context.realm + ';handle=' + handle);
         var reportFrameException = rafState.taskHooks[context.realm].__reportTaskException;
-        try { rafApply(callback, context.global, [now]); }
+        try { rafApply(callback, context.global, [context.time(now)]); }
         catch (ex) { reportFrameException(ex); }
         return 1;
       }

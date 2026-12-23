@@ -135,6 +135,7 @@ fn stylesheet_draft<E: ScriptEngine>() {
             .unwrap(),
         "true/draft"
     );
+    doc.pump(0.0);
     doc.pump(1000.0);
     assert_eq!(doc.evaluate_to_string("timer").unwrap(), "1");
 }

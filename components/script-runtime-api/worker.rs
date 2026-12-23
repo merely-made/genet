@@ -596,17 +596,11 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
         return;
     }
     let src = String::from_utf8_lossy(&out.body).into_owned();
-    let clock_start = Instant::now();
-    if let Err(error) = rt.run_timers(0, 0.0) {
-        let _ = tx.send(FromWorker::Error(rt.describe_error(&error)));
-        let _ = tx.send(FromWorker::Closed);
-        return;
-    }
     if let Err(e) = rt.eval(&src) {
         let msg = rt.describe_error(&e);
         rt.report_script_exception(&msg, Some(&url));
     }
-    run_worker_loop(&mut rt, &link, &tx, wake.as_ref(), clock_start);
+    run_worker_loop(&mut rt, &link, &tx, wake.as_ref());
     let _ = tx.send(FromWorker::Closed);
 }
 
@@ -615,7 +609,6 @@ fn run_worker_loop<E: ScriptEngine>(
     link: &Rc<RefCell<WorkerLink>>,
     tx: &WorkerSender<FromWorker>,
     wake: Option<&Arc<dyn Fn() + Send + Sync>>,
-    clock_start: Instant,
 ) {
     let mut idle_sent = false;
     loop {
@@ -624,11 +617,6 @@ fn run_worker_loop<E: ScriptEngine>(
             if l.terminated || l.closed {
                 break;
             }
-        }
-        let turn_start_ms = clock_start.elapsed().as_secs_f64() * 1_000.0;
-        if let Err(error) = rt.run_timers(0, turn_start_ms) {
-            let _ = tx.send(FromWorker::Error(rt.describe_error(&error)));
-            break;
         }
         let mut work = 0usize;
         work += webgl::apply_device_transitions(rt, link);
@@ -644,7 +632,7 @@ fn run_worker_loop<E: ScriptEngine>(
             work += 1;
         }
         rt.run_microtasks();
-        let elapsed_ms = clock_start.elapsed().as_secs_f64() * 1_000.0;
+        let elapsed_ms = rt.clock_elapsed_ms();
         match rt.run_timers(64, elapsed_ms) {
             Ok(fired) => work += fired,
             Err(error) => {
@@ -673,10 +661,8 @@ fn run_worker_loop<E: ScriptEngine>(
                 }
                 idle_sent = true;
             }
-            let spent_ms = clock_start.elapsed().as_secs_f64() * 1_000.0 - elapsed_ms;
             let wait_ms = next_delay
                 .filter(|delay| delay.is_finite())
-                .map(|delay| delay - spent_ms)
                 .unwrap_or(50.0)
                 .clamp(0.0, if busy_children { 2.0 } else { 50.0 });
             let mut l = link.borrow_mut();

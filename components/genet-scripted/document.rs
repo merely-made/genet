@@ -34,6 +34,7 @@ struct DocumentLifecycle {
     frozen: bool,
     hidden_deadline_ms: Option<f64>,
     last_pump_ms: Option<f64>,
+    host_origin_ms: Option<f64>,
 }
 
 impl DocumentLifecycle {
@@ -84,6 +85,12 @@ impl DocumentLifecycle {
                 true
             },
         }
+    }
+
+    fn admitted_time(&mut self, host_ms: f64, elapsed_ms: f64) -> Option<f64> {
+        let origin = *self.host_origin_ms.get_or_insert(host_ms - elapsed_ms);
+        self.allows_pump(host_ms)
+            .then(|| elapsed_ms.max(host_ms - origin))
     }
 
     fn hidden_wake_delay(&self, source_delay: f64) -> f64 {
@@ -417,9 +424,10 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
     }
 
     pub fn pump(&mut self, now_ms: f64) -> (usize, usize) {
-        if !self.lifecycle.allows_pump(now_ms) {
+        let elapsed_ms = self.rt.clock_elapsed_ms();
+        let Some(now_ms) = self.lifecycle.admitted_time(now_ms, elapsed_ms) else {
             return (0, 0);
-        }
+        };
         if let Err(error) = self.rt.run_timers(64, now_ms) {
             report_runtime_task_error(&mut self.rt, "timer task", error);
         }
@@ -1547,9 +1555,10 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     }
 
     pub fn pump(&mut self, now_ms: f64) -> (usize, usize) {
-        if !self.lifecycle.allows_pump(now_ms) {
+        let elapsed_ms = self.rt.clock_elapsed_ms();
+        let Some(now_ms) = self.lifecycle.admitted_time(now_ms, elapsed_ms) else {
             return (0, 0);
-        }
+        };
         let external = match self.bridge.pump(&mut self.rt) {
             Ok(count) => count,
             Err(error) => {
@@ -2188,9 +2197,9 @@ mod tests {
             "var canceled = requestAnimationFrame(function(){ console.log('canceled'); });\
              cancelAnimationFrame(canceled);\
              requestAnimationFrame(function(now) {\
-               console.log('first@' + now);\
+               console.log('first@' + (now >= 0 && now <= performance.now()));\
                Promise.resolve().then(function(){ console.log('microtask'); });\
-               requestAnimationFrame(function(next) { console.log('next@' + next); });\
+               requestAnimationFrame(function(next) { console.log('next@' + Math.round(next - now)); });\
              });\
              requestAnimationFrame(function(){ console.log('peer'); });",
         )
@@ -2201,7 +2210,7 @@ mod tests {
         );
         assert_eq!(doc.next_wake_delay(), Some(0.0));
         doc.pump(16.0);
-        assert_eq!(doc.console(), vec!["first@16", "microtask", "peer"]);
+        assert_eq!(doc.console(), vec!["first@true", "microtask", "peer"]);
         assert_eq!(
             doc.next_wake_delay(),
             Some(0.0),
@@ -2210,7 +2219,7 @@ mod tests {
         doc.pump(32.0);
         assert_eq!(
             doc.console(),
-            vec!["first@16", "microtask", "peer", "next@32"]
+            vec!["first@true", "microtask", "peer", "next@16"]
         );
         assert!(!doc.has_pending_work());
 
@@ -2220,18 +2229,31 @@ mod tests {
         assert_eq!(doc.next_wake_delay(), None, "hidden rAF does not wake");
         doc.pump(1000.0);
         doc.pump(2000.0);
-        assert_eq!(doc.console().last().map(String::as_str), Some("next@32"));
+        assert_eq!(doc.console().last().map(String::as_str), Some("next@16"));
         doc.set_hidden(false);
         assert_eq!(doc.next_wake_delay(), Some(0.0));
         doc.freeze();
         assert_eq!(doc.next_wake_delay(), None, "frozen work cannot wake");
         doc.pump(2016.0);
-        assert_eq!(doc.console().last().map(String::as_str), Some("next@32"));
+        assert_eq!(doc.console().last().map(String::as_str), Some("next@16"));
         doc.resume();
         assert_eq!(doc.next_wake_delay(), Some(0.0));
         doc.pump(2032.0);
         assert_eq!(doc.console().last().map(String::as_str), Some("resumed"));
         assert!(!doc.has_pending_work());
+    }
+
+    fn timers_ignore_how_long_the_host_has_run<E: ScriptEngine>() {
+        let mut doc = ScriptedDocument::<E>::parse(
+            "<body><script>setTimeout(() => console.log('done'), 100000);</script></body>",
+        )
+        .expect("runtime inits");
+        for now in [3_600_000.0, 3_650_000.0] {
+            doc.pump(now);
+            assert!(doc.console().is_empty());
+        }
+        doc.pump(3_700_000.0);
+        assert_eq!(doc.console(), vec!["done"]);
     }
 
     fn hidden_clamps_timers_frozen_stops_them<E: ScriptEngine>() {
@@ -2957,6 +2979,10 @@ mod tests {
         animation_frames_follow_visible_document_turn::<BoaEngine>();
     }
     #[test]
+    fn timers_ignore_how_long_the_host_has_run_on_boa() {
+        timers_ignore_how_long_the_host_has_run::<BoaEngine>();
+    }
+    #[test]
     fn hidden_clamps_timers_frozen_stops_them_on_boa() {
         hidden_clamps_timers_frozen_stops_them::<BoaEngine>();
     }
@@ -3073,6 +3099,10 @@ mod tests {
         #[test]
         fn animation_frames_follow_visible_document_turn_on_nova() {
             animation_frames_follow_visible_document_turn::<NovaEngine>();
+        }
+        #[test]
+        fn timers_ignore_how_long_the_host_has_run_on_nova() {
+            timers_ignore_how_long_the_host_has_run::<NovaEngine>();
         }
         #[test]
         fn lifecycle_wake_matches_task_delivery_on_nova() {
@@ -3426,6 +3456,19 @@ mod tests {
             );
             assert!(doc.dom_snapshot().contains("frame mutation"));
             assert_eq!(doc.next_wake_delay(), None);
+        }
+
+        fn live_timers_ignore_how_long_the_host_has_run<E: ScriptEngine>() {
+            let mut doc = LiveryScriptedDocument::<E>::parse(
+                "<body><script>setTimeout(() => console.log('done'), 100000);</script></body>",
+            )
+            .expect("live document");
+            for now in [3_600_000.0, 3_650_000.0] {
+                doc.pump(now);
+                assert!(doc.console().is_empty());
+            }
+            doc.pump(3_700_000.0);
+            assert_eq!(doc.console(), vec!["done"]);
         }
 
         fn live_lifecycle_wake_matches_delivery<E: ScriptEngine>() {
@@ -3877,6 +3920,10 @@ mod tests {
             animation_frame_mutation_renders::<BoaEngine>();
         }
         #[test]
+        fn live_timers_ignore_how_long_the_host_has_run_on_boa() {
+            live_timers_ignore_how_long_the_host_has_run::<BoaEngine>();
+        }
+        #[test]
         fn live_lifecycle_wake_matches_delivery_on_boa() {
             live_lifecycle_wake_matches_delivery::<BoaEngine>();
         }
@@ -3963,6 +4010,10 @@ mod tests {
             #[test]
             fn animation_frame_mutation_renders_on_nova() {
                 animation_frame_mutation_renders::<NovaEngine>();
+            }
+            #[test]
+            fn live_timers_ignore_how_long_the_host_has_run_on_nova() {
+                live_timers_ignore_how_long_the_host_has_run::<NovaEngine>();
             }
             #[test]
             fn live_lifecycle_wake_matches_delivery_on_nova() {

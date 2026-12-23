@@ -191,12 +191,60 @@ fn system_monotonic_ms() -> f64 {
     START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1_000.0
 }
 
-fn clock_from_call<E: ScriptEngine>(cx: &E::CallCx<'_>) -> Option<SharedClock> {
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct TimerTime {
+    base_ms: f64,
+    now_ms: f64,
+    held: bool,
+}
+
+impl TimerTime {
+    pub(crate) fn starting(clock: &SharedClock) -> Self {
+        Self::default().continued(clock)
+    }
+
+    pub(crate) fn continued(self, clock: &SharedClock) -> Self {
+        Self {
+            base_ms: clock.now_ms() - self.now_ms,
+            ..self
+        }
+    }
+
+    pub(crate) fn elapsed_ms(&self, clock: &SharedClock) -> f64 {
+        clock.now_ms() - self.base_ms
+    }
+
+    pub(crate) fn read(&mut self, clock: &SharedClock, reached_ms: f64) -> f64 {
+        if !self.held {
+            self.now_ms = self.now_ms.max(self.elapsed_ms(clock));
+        }
+        self.now_ms = self.now_ms.max(reached_ms);
+        self.now_ms
+    }
+
+    pub(crate) fn hold(&mut self) {
+        self.held = true;
+    }
+
+    pub(crate) fn resume(&mut self, clock: &SharedClock) {
+        *self = self.continued(clock);
+        self.held = false;
+    }
+}
+
+fn with_agent<E: ScriptEngine, T>(
+    cx: &E::CallCx<'_>,
+    read: impl FnOnce(&mut crate::AgentState) -> T,
+) -> Option<T> {
     let data = cx.host_data()?;
     let host = data.downcast_ref::<RefCell<HostState>>()?;
     let agent = host.borrow().agent.upgrade()?;
-    let clock = agent.borrow().clock.clone();
-    Some(clock)
+    let result = read(&mut agent.borrow_mut());
+    Some(result)
+}
+
+fn clock_from_call<E: ScriptEngine>(cx: &E::CallCx<'_>) -> Option<SharedClock> {
+    with_agent::<E, _>(cx, |agent| agent.clock.clone())
 }
 
 fn isolated_arg<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<bool, E::Error> {
@@ -232,12 +280,39 @@ impl<E: ScriptEngine> NativeFn<E> for HrEpoch {
     }
 }
 
+struct HrAt;
+impl<E: ScriptEngine> NativeFn<E> for HrAt {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let isolated = isolated_arg::<E>(cx)?;
+        let elapsed = cx.arg(1);
+        let elapsed = cx.value_to_number(&elapsed)?;
+        let moment = with_agent::<E, _>(cx, |agent| {
+            agent
+                .clock
+                .coarsen(agent.timer_time.base_ms + elapsed, isolated)
+        });
+        cx.make_string(&moment.unwrap_or(0.0).to_string())
+    }
+}
+
+struct ReadTimerTime;
+impl<E: ScriptEngine> NativeFn<E> for ReadTimerTime {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let reached = cx.arg(0);
+        let reached = cx.value_to_number(&reached)?;
+        let now = with_agent::<E, _>(cx, |agent| agent.timer_time.read(&agent.clock, reached));
+        cx.make_string(&now.unwrap_or(0.0).to_string())
+    }
+}
+
 pub(crate) fn install_clock<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
     engine.set_function::<HrNow>("__hrNow", 1)?;
     engine.set_function::<HrMoment>("__hrMoment", 0)?;
     engine.set_function::<HrEpoch>("__hrEpoch", 2)?;
+    engine.set_function::<HrAt>("__hrAt", 2)?;
+    engine.set_function::<ReadTimerTime>("__timerTime", 1)?;
     engine.eval(CLOCK_BOOTSTRAP)?;
     Ok(())
 }
@@ -261,6 +336,7 @@ const CLOCK_BOOTSTRAP: &str = r#"
   }
   var readHrNow = __hrNow;
   var readHrEpoch = __hrEpoch;
+  var readHrAt = __hrAt;
   var origin = Number(__hrMoment());
   var isolated = globalThis.crossOriginIsolated === true;
   var timeOrigin = Number(readHrEpoch(isolated, origin));
@@ -271,7 +347,11 @@ const CLOCK_BOOTSTRAP: &str = r#"
     if (finite(elapsed) && elapsed > lastNow) lastNow = elapsed;
     return lastNow;
   }
-  globalThis.__realmClock = { now: now, timeOrigin: timeOrigin };
+  function at(agentMs) {
+    var elapsed = readHrAt(isolated, agentMs) - origin;
+    return finite(elapsed) && elapsed > 0 ? elapsed : 0;
+  }
+  globalThis.__realmClock = { now: now, at: at, timeOrigin: timeOrigin };
 })();
 "#;
 

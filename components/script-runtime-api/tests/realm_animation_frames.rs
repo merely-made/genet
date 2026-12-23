@@ -1,8 +1,9 @@
 use script_engine_api::ScriptEngine;
-use script_runtime_api::{HostState, Runtime};
+use script_runtime_api::{HostState, Runtime, SharedClock};
 
 fn child_animation_frames_share_agent_drive<E: ScriptEngine>() {
-    let mut runtime = Runtime::<E>::new().expect("runtime");
+    let clock = SharedClock::from_reader(0.0, || 0.0);
+    let mut runtime = Runtime::<E>::with_clock(clock).expect("runtime");
     let top = runtime.top_realm();
     let realm = runtime
         .create_child_realm(HostState::default())

@@ -535,6 +535,7 @@ impl NovaHarnessTemplate {
             script_runtime_api::SharedClock::skipping(),
         )
         .map_err(|e| format!("runtime init: {e:?}"))?;
+        rt.hold_timers();
         rt.load_testharness(testharness_js)
             .map_err(|e| format!("testharness load: {e:?}"))?;
         Ok(Self {
@@ -687,6 +688,7 @@ fn run_with<E: ScriptEngine>(
         Ok(rt) => rt,
         Err(e) => return HarnessOutcome::Threw(format!("runtime init: {e:?}")),
     };
+    rt.hold_timers();
     if requests_long_timeout(document) {
         load_long_timeout_metadata(&mut rt);
     }
@@ -842,8 +844,7 @@ impl RenderSession {
 fn process_testdriver_actions<E: ScriptEngine>(
     rt: &mut Runtime<E>,
     render: &RenderSession,
-    now_ms: &mut f64,
-    virtual_clock: bool,
+    mut virtual_ms: Option<&mut f64>,
 ) -> Result<usize, String> {
     let json = match rt.eval("String(typeof __tdTake === 'function' ? __tdTake() : '')") {
         Ok(v) => rt
@@ -893,10 +894,12 @@ fn process_testdriver_actions<E: ScriptEngine>(
         for event in tick.events {
             dispatch_input_event(rt, render, &event, &mut touch_targets, &mut keys)?;
         }
-        if virtual_clock {
+        if let Some(now_ms) = virtual_ms.as_deref_mut() {
             *now_ms += tick.duration_ms as f64;
+            rt.clock().skip(tick.duration_ms as f64);
         }
-        render.turn(rt, *now_ms)?;
+        let frame_ms = rt.clock_elapsed_ms();
+        render.turn(rt, frame_ms)?;
     }
     settle(rt, None)?;
     Ok(1)
@@ -1093,22 +1096,25 @@ fn run_parsed_with<E: ScriptEngine>(
     rt.set_document_format(document.format.clone());
     rt.set_document_response_headers(loader.document_response_headers());
     let parser_loader = HarnessParserLoader { inner: loader };
-    let timer_origin_ms = rt.clock_elapsed_ms();
+    match completion {
+        None => rt.hold_timers(),
+        Some(_) => rt.resume_timers(),
+    }
     if let Err(e) = rt.begin_parsed_testharness(&document.source, &parser_loader) {
         return HarnessOutcome::Threw(truncate(&format!("{e:?}"), 200));
     }
     rt.run_microtasks();
     match completion {
         None => drive_virtual(rt, &render),
-        Some(cs) => drive_wall(rt, &render, cs, timer_origin_ms),
+        Some(cs) => drive_wall(rt, &render, cs),
     }
 }
 
 fn drive_virtual<E: ScriptEngine>(rt: &mut Runtime<E>, render: &RenderSession) -> HarnessOutcome {
     let start = Instant::now();
     let clock = rt.clock();
-    let mut now_ms = 0.0f64;
-    let mut skipped_ms = 0.0f64;
+    let mut now_ms = rt.timer_time_ms();
+    let mut skipped_ms = now_ms;
     let mut turns = 0u64;
     let mut stop_reason = "harness-incomplete";
     loop {
@@ -1126,17 +1132,16 @@ fn drive_virtual<E: ScriptEngine>(rt: &mut Runtime<E>, render: &RenderSession) -
             Ok(value) => value,
             Err(error) => return HarnessOutcome::Threw(format!("runtime turn: {error:?}")),
         };
-        let rendered = match render.turn(rt, now_ms) {
+        let frame_ms = rt.clock_elapsed_ms();
+        let rendered = match render.turn(rt, frame_ms) {
             Ok(value) => value,
             Err(error) => return HarnessOutcome::Threw(format!("runtime turn: {error:?}")),
         };
         let labelled = process_testdriver_labels(rt, render);
-        let before_actions = now_ms;
-        let acted = match process_testdriver_actions(rt, render, &mut now_ms, true) {
+        let acted = match process_testdriver_actions(rt, render, Some(&mut now_ms)) {
             Ok(work) => work + labelled,
             Err(error) => return HarnessOutcome::Threw(error),
         };
-        clock.skip(now_ms - before_actions);
         let worked = rt.pump_workers() + rt.pump_canvas_loss();
         let rtc_work = rt.pump_webrtc(64);
         let rtc_live = rt.pending_webrtc() != 0;
@@ -1196,7 +1201,6 @@ fn drive_wall<E: ScriptEngine>(
     rt: &mut Runtime<E>,
     render: &RenderSession,
     cs: &dyn CompletionSource,
-    timer_origin_ms: f64,
 ) -> HarnessOutcome {
     let start = Instant::now();
     let deadline = drive_deadline();
@@ -1255,7 +1259,7 @@ fn drive_wall<E: ScriptEngine>(
             return HarnessOutcome::Threw(error);
         }
         let clock = rt.clock_elapsed_ms();
-        let fired = match rt.run_timers(TIMER_BUDGET, clock - timer_origin_ms) {
+        let fired = match rt.run_timers(TIMER_BUDGET, clock) {
             Ok(value) => value,
             Err(error) => return HarnessOutcome::Threw(format!("runtime turn: {error:?}")),
         };
@@ -1263,8 +1267,7 @@ fn drive_wall<E: ScriptEngine>(
             Ok(value) => value,
             Err(error) => return HarnessOutcome::Threw(format!("runtime turn: {error:?}")),
         };
-        let mut wall_now = clock;
-        let acted = match process_testdriver_actions(rt, render, &mut wall_now, false) {
+        let acted = match process_testdriver_actions(rt, render, None) {
             Ok(work) => work + process_testdriver_labels(rt, render),
             Err(error) => return HarnessOutcome::Threw(error),
         };

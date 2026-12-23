@@ -1,6 +1,9 @@
 use super::{CssomRule, CssomRuleKind};
 use crate::css_source::split_top_level;
-use crate::values::{FontFeatureSettings, FontStyle, FontWeight, single_family_name};
+use crate::values::{
+    FontFeatureSettings, FontStyle, FontWeight, serialized_family_name, single_family_name,
+};
+use cssparser::{ParseError, Parser};
 
 const OTHER_DESCRIPTORS: [&str; 9] = [
     "ascent-override",
@@ -68,15 +71,11 @@ impl FontFaceRule {
     }
 
     pub(super) fn cssom_rule(&self) -> CssomRule {
-        let family = if self.family.contains(char::is_whitespace) {
-            format!("\"{}\"", self.family)
-        } else {
-            self.family.to_string()
-        };
+        let family = serialized_family_name(&self.family);
         let sources = self
             .sources
             .iter()
-            .map(|source| format!("url(\"{source}\")"))
+            .map(|source| format!("url({})", quoted(source)))
             .collect::<Vec<_>>()
             .join(", ");
         let mut style_text = format!("font-family: {family}; src: {sources};");
@@ -111,6 +110,9 @@ pub(super) fn parse_font_face(input: &str) -> Result<FontFaceRule, String> {
         };
         let name = name.trim().to_ascii_lowercase();
         let value = value.trim();
+        if is_important(value) {
+            continue;
+        }
         let understood = match name.as_str() {
             "font-family" => {
                 family = single_family_name(value)
@@ -119,7 +121,10 @@ pub(super) fn parse_font_face(input: &str) -> Result<FontFaceRule, String> {
                 false
             },
             "src" => {
-                sources = font_face_urls(value);
+                let readable = font_face_urls(value);
+                if !readable.is_empty() {
+                    sources = readable;
+                }
                 false
             },
             "font-feature-settings" => {
@@ -233,52 +238,44 @@ fn permille(percent: f32) -> u16 {
     (percent * 10.0).round() as u16
 }
 
-fn unquoted(value: &str) -> &str {
-    ['"', '\'']
-        .iter()
-        .find_map(|quote| value.strip_prefix(*quote)?.strip_suffix(*quote))
-        .unwrap_or(value)
-        .trim()
+fn quoted(text: &str) -> String {
+    let mut css = String::new();
+    let _ = cssparser::serialize_string(text, &mut css);
+    css
+}
+
+fn is_important(value: &str) -> bool {
+    value
+        .rsplit_once('!')
+        .is_some_and(|(_, flag)| flag.trim().eq_ignore_ascii_case("important"))
 }
 
 fn font_face_urls(input: &str) -> Vec<Box<str>> {
     let mut urls: Vec<Box<str>> = Vec::new();
-    for source in split_top_level(input, ',') {
-        let source = source.trim();
-        let Some(url) = function(source, "url") else {
-            continue;
-        };
-        let rest = source["url(".len() + url.len() + 1..].trim_start();
-        let readable = function(rest, "format").is_none_or(|format| {
-            let format = unquoted(format.trim()).to_ascii_lowercase();
-            READABLE_FORMATS.contains(&format.as_str())
-        });
-        let url = unquoted(url.trim());
-        if readable && !url.is_empty() && !urls.iter().any(|seen| seen.as_ref() == url) {
-            urls.push(url.into());
+    for url in split_top_level(input, ',')
+        .into_iter()
+        .filter_map(readable_url)
+    {
+        if !urls.contains(&url) {
+            urls.push(url);
         }
     }
     urls
 }
 
-fn function<'a>(source: &'a str, name: &str) -> Option<&'a str> {
-    let open = name.len();
-    let named = source.get(..open)?.eq_ignore_ascii_case(name);
-    let arguments = source.get(open..)?.strip_prefix('(')?;
-    if !named {
-        return None;
-    }
-    let mut quote = None;
-    let mut escaped = false;
-    for (index, character) in arguments.char_indices() {
-        match (quote, character) {
-            _ if escaped => escaped = false,
-            (_, '\\') => escaped = true,
-            (Some(open), _) if character == open => quote = None,
-            (None, '"' | '\'') => quote = Some(character),
-            (None, ')') => return Some(&arguments[..index]),
-            _ => {},
-        }
-    }
-    None
+fn readable_url(source: &str) -> Option<Box<str>> {
+    let mut parser = Parser::new(source);
+    let url = parser.expect_url().ok()?;
+    let has_format = parser
+        .try_parse(|parser| parser.expect_function_matching("format"))
+        .is_ok();
+    let readable = !has_format
+        || parser
+            .parse_nested_block(|format| {
+                let format = format.expect_ident_or_string()?.to_ascii_lowercase();
+                Ok::<_, ParseError<()>>(READABLE_FORMATS.contains(&format.as_str()))
+            })
+            .unwrap_or(false);
+    let url = url.trim();
+    (readable && !url.is_empty()).then(|| url.into())
 }

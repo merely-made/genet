@@ -42,6 +42,23 @@ fn a_live_page_matches_the_declared_family_and_weight<E: ScriptEngine>() {
     assert_eq!(console::<E>(source), ["160|true"]);
 }
 
+fn oblique_text_slants_the_normal_face_before_it_takes_an_italic_one<E: ScriptEngine>() {
+    let source = r#"<!DOCTYPE html><style>
+        @font-face { font-family: Both; src: url(square.ttf) }
+        @font-face { font-family: Both; src: url(book.woff); font-style: italic }
+        @font-face { font-family: Italic; src: url(square.ttf); font-style: italic }
+        span { font: 40px monospace }
+        </style><span style="font-family: Both; font-style: oblique">iiii</span><br>
+        <span style="font-family: Both; font-style: oblique 5deg">iiii</span><br>
+        <span style="font-family: Italic; font-style: oblique">iiii</span><script>
+        addEventListener('load', () => {
+            console.log([...document.querySelectorAll('span')]
+                .map(span => span.getBoundingClientRect().width).join());
+        });
+        </script>"#;
+    assert_eq!(console::<E>(source), ["160,160,160"]);
+}
+
 fn rules_changed_by_script_change_the_fonts<E: ScriptEngine>() {
     let source = r#"<!DOCTYPE html><style>
         @font-face { font-family: First; src: url(square.ttf) }
@@ -82,5 +99,6 @@ macro_rules! on_both_engines {
 
 on_both_engines!(
     a_live_page_matches_the_declared_family_and_weight,
+    oblique_text_slants_the_normal_face_before_it_takes_an_italic_one,
     rules_changed_by_script_change_the_fonts,
 );

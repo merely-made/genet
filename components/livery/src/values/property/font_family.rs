@@ -134,6 +134,10 @@ pub(crate) fn single_family_name(input: &str) -> Option<String> {
     }
 }
 
+pub(crate) fn serialized_family_name(name: &str) -> String {
+    Family::Named(name.to_owned()).to_string()
+}
+
 fn write_name(name: &str, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     if !starts_with_keyword(name) && name.split(' ').all(is_plain_identifier) {
         formatter.write_str(name)

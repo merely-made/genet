@@ -183,6 +183,31 @@ fn font_face_sources_skip_formats_that_cannot_be_read() {
 }
 
 #[test]
+fn font_face_descriptors_that_do_not_parse_leave_the_earlier_ones() {
+    let sheet = Stylesheet::parse(
+        "@font-face { font-family: f; src: url(good.ttf); src: nonsense; src: url(late.ttf) !important; \
+         font-family: g ! IMPORTANT; font-weight: 700; font-weight: 300 !important }",
+        Origin::Author,
+    );
+    let face = &sheet.font_faces()[0];
+    assert_eq!(face.family(), "f");
+    assert_eq!(face.sources(), [Box::<str>::from("good.ttf")]);
+    assert_eq!(face.traits().weight, Some(700));
+}
+
+#[test]
+fn font_face_rules_read_back_what_they_declare() {
+    let source = r#"@font-face { font-family: "a\"b 1"; src: url("x\"y\\z.ttf") }"#;
+    let sheet = Stylesheet::parse(source, Origin::Author);
+    let rule = sheet.items()[0].cssom_rule();
+    let again = Stylesheet::parse(&rule.css_text, Origin::Author);
+    let (first, second) = (&sheet.font_faces()[0], &again.font_faces()[0]);
+    assert_eq!(first.family(), "a\"b 1");
+    assert_eq!(first.family(), second.family());
+    assert_eq!(first.sources(), second.sources());
+}
+
+#[test]
 fn font_face_rules_keep_their_descriptors_in_the_object_model() {
     let sheet = Stylesheet::parse(
         "@font-face { font-family: f; src: url(f.ttf); font-weight: 700; unicode-range: U+41; \

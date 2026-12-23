@@ -28,6 +28,6 @@ pub use grid::*;
 pub use layout::*;
 pub use transforms::*;
 pub use font_family::FontFamily;
-pub(crate) use font_family::single_family_name;
+pub(crate) use font_family::{serialized_family_name, single_family_name};
 pub use typography::*;
 pub use writing::*;

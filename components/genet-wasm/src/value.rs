@@ -8,6 +8,7 @@ pub enum Arg {
     Number(f64),
     BigInt(i64),
     Text(String),
+    Chars(Vec<u16>),
     Bytes(Vec<u8>),
     Other,
 }
@@ -16,9 +17,11 @@ pub enum Arg {
 pub enum Ret {
     Undefined,
     Null,
+    Bool(bool),
     Number(f64),
     BigInt(i64),
     Text(String),
+    Chars(Vec<u16>),
     Bytes(Vec<u8>),
 }
 
@@ -59,6 +62,14 @@ impl Arg {
     pub fn text(&self) -> Option<&str> {
         match self {
             Self::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    pub fn chars(&self) -> Option<Vec<u16>> {
+        match self {
+            Self::Text(text) => Some(text.encode_utf16().collect()),
+            Self::Chars(chars) => Some(chars.clone()),
             _ => None,
         }
     }
@@ -130,6 +141,14 @@ pub enum Val {
     V128,
 }
 
+fn to_int32(n: f64) -> i32 {
+    if n.is_finite() {
+        (n.trunc() % 4_294_967_296.0) as i64 as i32
+    } else {
+        0
+    }
+}
+
 impl Val {
     pub fn reference(arg: &Arg) -> Option<Self> {
         match arg {
@@ -141,7 +160,7 @@ impl Val {
 
     pub fn from_arg(arg: &Arg, ty: ValType) -> Option<Self> {
         Some(match (ty, arg) {
-            (ValType::I32, Arg::Number(n)) => Self::I32(*n as i32),
+            (ValType::I32, Arg::Number(n)) => Self::I32(to_int32(*n)),
             (ValType::I64, Arg::BigInt(n)) => Self::I64(*n),
             (ValType::F32, Arg::Number(n)) => Self::F32(*n as f32),
             (ValType::F64, Arg::Number(n)) => Self::F64(*n),
@@ -175,7 +194,7 @@ impl From<Val> for Ret {
 
 #[cfg(test)]
 mod tests {
-    use super::Token;
+    use super::{Token, to_int32};
 
     #[test]
     fn a_token_survives_the_trip_through_a_number() {
@@ -194,5 +213,22 @@ mod tests {
         assert_eq!(Token::decode(7.0), None);
         assert_eq!(Token::decode(-8.0), None, "a handle is never negative");
         assert_eq!(Token::decode(0.5), None);
+    }
+
+    #[test]
+    fn a_number_becomes_an_i32_as_script_does_it() {
+        let cases = [
+            (3.9, 3),
+            (-3.9, -3),
+            (2_147_483_648.0, i32::MIN),
+            (-2_147_483_649.0, i32::MAX),
+            (4_294_967_295.0, -1),
+            (1e300, 0),
+            (f64::NAN, 0),
+            (f64::NEG_INFINITY, 0),
+        ];
+        for (n, expected) in cases {
+            assert_eq!(to_int32(n), expected, "{n}");
+        }
     }
 }

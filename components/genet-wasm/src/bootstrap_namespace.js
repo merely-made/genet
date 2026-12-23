@@ -1,39 +1,64 @@
-  const modules = new WeakMap();
-  const instanceExports = new WeakMap();
 
+  const accessor = (object, key) => Object.getOwnPropertyDescriptor(object, key);
+  const lengthOf = (C) => accessor(C.prototype, 'byteLength').get;
+  const LENGTHS = [ArrayBuffer, g.SharedArrayBuffer].filter((C) => C !== undefined).map(lengthOf);
+  const isBuffer = (v) => isObject(v) && LENGTHS.some((length) => {
+    try {
+      apply(length, v, []);
+      return true;
+    } catch {
+      return false;
+    }
+  });
   const bufferBytes = (source) => {
     if (ArrayBuffer.isView(source)) {
-      const end = source.byteOffset + source.byteLength;
-      return new Uint8Array(source.buffer.slice(source.byteOffset, end));
+      return new Uint8Array(new Uint8Array(source.buffer, source.byteOffset, source.byteLength));
     }
-    if (source instanceof ArrayBuffer) return new Uint8Array(source.slice(0));
+    if (isBuffer(source)) return new Uint8Array(new Uint8Array(source));
     throw new TypeError('expected an ArrayBuffer or a view of one');
   };
-  const moduleHandle = (module) => {
-    const handle = modules.get(module);
-    if (handle === undefined) throw new TypeError('expected a WebAssembly.Module');
-    return handle;
+  const wellFormed = (value) => `${value}`.toWellFormed();
+  const compileOptions = (value) => {
+    const options = dictionary(value, 'the compile options');
+    const { builtins } = options;
+    const sets = builtins === undefined ? [] : sequence(builtins, 'builtins').map(wellFormed);
+    const constants = options.importedStringConstants ?? undefined;
+    return [constants === undefined ? undefined : wellFormed(constants), ...sets];
   };
+  const readModule = (bytes, options) => [bufferBytes(bytes), ...compileOptions(options)];
+  const describe = (module) => parse(N.Describe(modules.handle(module)));
+
+  function AbstractModuleSource() {
+    throw new TypeError('a module source cannot be constructed');
+  }
+  defineProperty(AbstractModuleSource, 'prototype', { writable: false });
+  const sourceTag = accessor({
+    get [Symbol.toStringTag]() {
+      return modules.handles.has(this) ? 'WebAssembly.Module' : undefined;
+    },
+  }, Symbol.toStringTag);
+  defineProperty(AbstractModuleSource.prototype, Symbol.toStringTag, { ...sourceTag, enumerable: false });
 
   class Module {
-    constructor(bytes) {
-      const handle = N.Compile(bufferBytes(bytes));
+    constructor(bytes, options = undefined) {
+      adopt(this, new.target, 'Module');
+      const handle = N.Compile(...readModule(bytes, options));
       if (typeof handle === 'string') throw new CompileError(handle);
-      modules.set(this, handle);
-      own(MODULE, handle, this);
+      modules.register(this, handle);
     }
     static imports(module) {
-      return parse(N.Describe(moduleHandle(module))).imports
+      return describe(module).imports
+        .filter(({ role }) => role === 'page')
         .map(({ module, name, kind, type }) => ({ module, name, kind, type: reflect(type) }));
     }
     static exports(module) {
-      return parse(N.Describe(moduleHandle(module))).exports
+      return describe(module).exports
         .map(({ name, kind, type }) => ({ name, kind, type: reflect(type) }));
     }
     static customSections(module, sectionName) {
-      const handle = moduleHandle(module);
+      const handle = modules.handle(module);
       if (arguments.length < 2) throw new TypeError('a section name is required');
-      const name = String(sectionName);
+      const name = `${sectionName}`;
       const sections = [];
       for (let i = 0; ; i++) {
         const bytes = N.CustomSection(handle, name, i);
@@ -42,49 +67,47 @@
       }
     }
   }
+  setPrototypeOf(Module, AbstractModuleSource);
+  setPrototypeOf(Module.prototype, AbstractModuleSource.prototype);
 
+  const linkGlobal = ({ value: text, mutable }, value, where, group, temps) => {
+    const type = typeOf(text);
+    const wanted = text === 'i64' ? 'bigint' : 'number';
+    if (!type.crosses || (!type.isRef && typeof value !== wanted)) {
+      throw new LinkError(`${where} must be a WebAssembly.Global or a ${text}`);
+    }
+    if (mutable) throw new LinkError(`${where} is mutable, so it must be a WebAssembly.Global`);
+    let token;
+    try {
+      token = type.lower(value, group);
+    } catch (error) {
+      throw error instanceof TypeError ? new LinkError(`${where}: ${error.message}`) : error;
+    }
+    const handle = N.GlobalNew(text, false, token);
+    N.Retain(GLOBAL, handle);
+    temps.push(handle);
+    return `${GLOBAL}:${handle}`;
+  };
+  const ENTITIES = { function: functions, table: tables, memory: memories, global: globals, tag: tags };
   const linkImport = (imp, value, group, held, temps) => {
     const where = `${imp.module}.${imp.name}`;
-    const shared = (kind, handle) => {
+    const handle = ENTITIES[imp.kind].handles.get(value);
+    if (handle !== undefined) {
       join(group, groups.get(value));
       held.push(value);
-      return `${kind}:${handle}`;
-    };
+      return `${KIND[imp.kind]}:${handle}`;
+    }
     switch (imp.kind) {
       case 'function': {
-        if (typeof value !== 'function') throw new LinkError(`${where} must be a function`);
-        const info = funcInfo.get(value);
-        if (info !== undefined) {
-          join(group, info.group);
-          held.push(value);
-          return `${FUNC}:${info.handle}`;
-        }
-        return `${SCRIPT}:${holdFn(group, scriptWrapper(value, imp.type, group))}`;
+        const suspending = state.suspending.get(value);
+        const fn = suspending ?? value;
+        if (typeof fn !== 'function') throw new LinkError(`${where} must be a function`);
+        return `${SCRIPT}:${holdFn(group, scriptLink(fn, imp.type, suspending !== undefined))}`;
       }
-      case 'memory': {
-        const handle = memories.handles.get(value);
-        if (handle === undefined) throw new LinkError(`${where} must be a WebAssembly.Memory`);
-        return shared(MEMORY, handle);
-      }
-      case 'table': {
-        const handle = tables.handles.get(value);
-        if (handle === undefined) throw new LinkError(`${where} must be a WebAssembly.Table`);
-        return shared(TABLE, handle);
-      }
-      default: {
-        const known = globals.handles.get(value);
-        if (known !== undefined) return shared(GLOBAL, known);
-        const { value: type, mutable } = imp.type;
-        const numeric = typeof value === 'number' && type !== 'i64' && type !== 'v128' && type !== 'externref' && type !== 'anyfunc';
-        const big = typeof value === 'bigint' && type === 'i64';
-        const ref = type === 'externref' || type === 'anyfunc';
-        if (!numeric && !big && !ref) throw new LinkError(`${where} must be a WebAssembly.Global or a ${type}`);
-        if (mutable) throw new LinkError(`${where} is mutable, so it must be a WebAssembly.Global`);
-        const handle = N.GlobalNew(type, false, to(type)(value, group));
-        N.Retain(GLOBAL, handle);
-        temps.push(handle);
-        return `${GLOBAL}:${handle}`;
-      }
+      case 'global': return linkGlobal(imp.type, value, where, group, temps);
+      case 'memory': throw new LinkError(`${where} must be a WebAssembly.Memory`);
+      case 'table': throw new LinkError(`${where} must be a WebAssembly.Table`);
+      default: throw new LinkError(`${where} must be a WebAssembly.Tag`);
     }
   };
 
@@ -92,18 +115,22 @@
     const handle = N.ExportOf(instance, name, KIND[kind]);
     switch (kind) {
       case 'function': return exportedFunction(handle, group);
-      case 'memory': return memories.object(Memory, handle, group);
-      case 'table': return tables.object(Table, handle, group);
-      default: return globals.object(Global, handle, group);
+      case 'memory': return memories.wrap(handle, group, () => create(Memory.prototype));
+      case 'table': return tables.wrap(handle, group, () => create(Table.prototype));
+      case 'global': return globals.wrap(handle, group, () => create(Global.prototype));
+      default: return tags.wrap(handle, undefined, () => create(Tag.prototype));
     }
   };
 
-  const readImports = (module, importObject) => {
-    const handle = moduleHandle(module);
-    const { imports, exports } = parse(N.Describe(handle));
+  const optionalObject = (importObject) => {
     if (importObject !== undefined && !isObject(importObject)) {
       throw new TypeError('the import object must be an object');
     }
+  };
+  const readImports = (module, importObject) => {
+    const handle = modules.handle(module);
+    const { imports, exports } = parse(N.Describe(handle));
+    optionalObject(importObject);
     if (imports.length > 0 && importObject === undefined) {
       throw new TypeError('the module has imports but no import object was given');
     }
@@ -112,27 +139,30 @@
     const temps = [];
     try {
       const plan = imports.map((imp) => {
+        const where = `${imp.module}.${imp.name}`;
+        if (imp.role === 'constant') return linkGlobal(imp.type, imp.name, where, group, temps);
+        if (imp.role === 'builtin') return `${SCRIPT}:${holdFn(group, builtinLink(imp.name))}`;
         const namespace = importObject[imp.module];
         if (!isObject(namespace)) throw new TypeError(`import module "${imp.module}" must be an object`);
         return linkImport(imp, namespace[imp.name], group, held, temps);
       });
       return { handle, exports, plan, group, held, temps };
-    } catch (e) {
+    } catch (error) {
       for (const temp of temps) release(GLOBAL, temp);
-      throw e;
+      throw error;
     }
   };
   const instantiateRead = (target, { handle, exports, plan, group, held, temps }) => {
     try {
       const instance = N.Instantiate(group.call, handle, plan.join(','));
-      if (typeof instance === 'string') throw stopError(instance);
+      if (typeof instance === 'string') throw stopped(instance, group);
       const object = create(null);
       try {
         for (const exp of exports) object[exp.name] = exportObject(instance, exp, group);
       } finally {
         release(INSTANCE, instance);
       }
-      instanceExports.set(target, freeze(object));
+      state.exports.set(target, freeze(object));
       return target;
     } finally {
       sync();
@@ -143,61 +173,75 @@
 
   class Instance {
     constructor(module, importObject = undefined) {
+      adopt(this, new.target, 'Instance');
       instantiateRead(this, readImports(module, importObject));
     }
     get exports() {
-      const exports = instanceExports.get(this);
+      const exports = state.exports.get(this);
       if (exports === undefined) throw new TypeError('expected a WebAssembly.Instance');
       return exports;
     }
   }
 
-  const enumerable = (target, skip) => {
-    for (const key of Object.getOwnPropertyNames(target)) {
-      if (!skip.includes(key)) defineProperty(target, key, { enumerable: true });
+  const compile = (bytes, options, importObject) => new Promise((resolve) => {
+    optionalObject(importObject);
+    resolve(new Module(bytes, options));
+  });
+  const instantiateModule = (module, importObject) => {
+    let read;
+    try {
+      read = readImports(module, importObject);
+    } catch (error) {
+      return Promise.reject(error);
     }
+    return Promise.resolve().then(() => instantiateRead(create(Instance.prototype), read));
   };
-  for (const C of [Module, Instance, Memory, Global, Table]) {
-    enumerable(C.prototype, ['constructor']);
-    enumerable(C, ['length', 'name', 'prototype']);
-  }
-  enumerable(WasmFunction.prototype, ['constructor']);
-  const tag = (target, value) => defineProperty(target, Symbol.toStringTag, { value, configurable: true });
-  tag(Module.prototype, 'WebAssembly.Module');
-  tag(Instance.prototype, 'WebAssembly.Instance');
-  tag(Memory.prototype, 'WebAssembly.Memory');
-  tag(Global.prototype, 'WebAssembly.Global');
-  tag(Table.prototype, 'WebAssembly.Table');
-  tag(WasmFunction.prototype, 'WebAssembly.Function');
-
   const namespace = {
-    validate(bytes) {
-      const handle = N.Compile(bufferBytes(bytes));
+    validate(bytes, options = undefined) {
+      const handle = N.Compile(...readModule(bytes, options));
       if (typeof handle === 'string') return false;
       N.Retain(MODULE, handle);
       release(MODULE, handle);
       return true;
     },
-    compile(bytes) {
-      return new Promise((resolve) => resolve(new Module(bytes)));
+    compile(bytes, options = undefined) {
+      return compile(bytes, options);
     },
-    instantiate(source, importObject = undefined) {
-      if (modules.has(source)) {
-        let read;
-        try {
-          read = readImports(source, importObject);
-        } catch (e) {
-          return Promise.reject(e);
-        }
-        return Promise.resolve().then(() => instantiateRead(create(Instance.prototype), read));
-      }
-      return namespace.compile(source).then((module) => ({ module, instance: new Instance(module, importObject) }));
+    instantiate(source, importObject = undefined, options = undefined) {
+      if (modules.handles.has(source)) return instantiateModule(source, importObject);
+      return compile(source, options, importObject)
+        .then((module) => ({ module, instance: new Instance(module, importObject) }));
     },
   };
-  const classes = { Module, Instance, Memory, Global, Table, Function: WasmFunction, CompileError, LinkError, RuntimeError };
+
+  const classes = { Module, Instance, Memory, Global, Table, Function: WasmFunction };
+  if (HAS_EXCEPTIONS) {
+    Object.assign(classes, { Tag, Exception });
+    defineProperty(namespace, 'JSTag', accessor({ get JSTag() { return jsTag(); } }, 'JSTag'));
+  }
+  if (HAS_PAUSES) {
+    Object.assign(classes, { Suspending });
+    Object.assign(namespace, { promising });
+  }
+  const enumerable = (target, skip) => {
+    for (const key of Object.getOwnPropertyNames(target)) {
+      if (!skip.includes(key)) defineProperty(target, key, { enumerable: true });
+    }
+  };
+  const label = (target, value) =>
+    defineProperty(target, Symbol.toStringTag, { value, configurable: true });
+  for (const [name, C] of Object.entries(classes)) {
+    enumerable(C.prototype, ['constructor']);
+    if (C !== WasmFunction) enumerable(C, ['length', 'name', 'prototype']);
+    label(C.prototype, `WebAssembly.${name}`);
+  }
+  Object.assign(classes, { CompileError, LinkError, RuntimeError });
+  if (HAS_PAUSES) Object.assign(classes, { SuspendError });
+  state.realms.set(Object.prototype, classes);
+  state.realms.set(Error.prototype, classes);
   for (const [name, value] of Object.entries(classes)) {
     defineProperty(namespace, name, { value, writable: true, configurable: true });
   }
-  tag(namespace, 'WebAssembly');
+  label(namespace, 'WebAssembly');
   defineProperty(g, 'WebAssembly', { value: namespace, writable: true, configurable: true });
 })();

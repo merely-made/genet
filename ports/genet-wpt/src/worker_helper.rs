@@ -48,6 +48,10 @@ pub(crate) fn launcher<E: ScriptEngine>() -> Option<WorkerProcessLauncher> {
     };
     let mut launcher = WorkerProcessLauncher::new(helper()?.to_path_buf(), backend);
     launcher.max_queued_messages = MAX_QUEUED_MESSAGES;
+    launcher.arguments = vec![
+        "--wasm-runtime".to_string(),
+        genet_wasm::default_runtime().name().to_string(),
+    ];
     Some(launcher)
 }
 

@@ -36,6 +36,7 @@ impl WorkerBackend {
 pub struct WorkerProcessLauncher {
     pub executable: PathBuf,
     pub backend: WorkerBackend,
+    pub arguments: Vec<String>,
     pub resource_timeout: Duration,
     pub startup_timeout: Duration,
     pub shutdown_grace: Duration,
@@ -49,6 +50,7 @@ impl WorkerProcessLauncher {
         Self {
             executable,
             backend,
+            arguments: Vec::new(),
             resource_timeout: Duration::from_secs(30),
             startup_timeout: Duration::from_secs(5),
             shutdown_grace: Duration::from_millis(500),
@@ -125,6 +127,7 @@ impl WorkerProcessHandle {
         let mut child = Command::new(&launcher.executable)
             .arg("--engine")
             .arg(launcher.backend.as_str())
+            .args(&launcher.arguments)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

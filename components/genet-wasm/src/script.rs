@@ -1,3 +1,6 @@
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU8, Ordering};
+
 use crate::handles::Stats;
 use crate::host::Host;
 use crate::runtime::Runtime;
@@ -20,6 +23,8 @@ pub enum Refusal {
 pub trait WasmHost {
     fn plain(&self, native: usize, args: &[Arg]) -> Result<Ret, Fault>;
     fn call(&self, args: &[Arg], imports: &mut dyn Imports) -> Result<Ret, Refusal>;
+    fn start(&self, args: &[Arg], imports: &mut dyn Imports) -> Result<Ret, Refusal>;
+    fn resume(&self, args: &[Arg], imports: &mut dyn Imports) -> Result<Ret, Refusal>;
     fn instantiate(&self, args: &[Arg], imports: &mut dyn Imports) -> Result<Ret, Refusal>;
 
     fn memory_bytes(&self, memory: usize) -> Option<(*mut u8, usize)>;
@@ -31,6 +36,7 @@ pub trait WasmHost {
 
     fn stats(&self) -> Stats;
     fn set_fuel(&self, fuel: Option<u64>) -> Result<(), String>;
+    fn fresh(&self) -> Rc<dyn WasmHost>;
 
     fn is_live(&self) -> bool {
         let stats = self.stats();
@@ -44,7 +50,15 @@ impl<R: Runtime> WasmHost for Host<R> {
     }
 
     fn call(&self, args: &[Arg], imports: &mut dyn Imports) -> Result<Ret, Refusal> {
-        self.call(args, imports)
+        self.call(args, imports, false)
+    }
+
+    fn start(&self, args: &[Arg], imports: &mut dyn Imports) -> Result<Ret, Refusal> {
+        self.call(args, imports, true)
+    }
+
+    fn resume(&self, args: &[Arg], imports: &mut dyn Imports) -> Result<Ret, Refusal> {
+        self.resume(args, imports)
     }
 
     fn instantiate(&self, args: &[Arg], imports: &mut dyn Imports) -> Result<Ret, Refusal> {
@@ -80,10 +94,70 @@ impl<R: Runtime> WasmHost for Host<R> {
     }
 
     fn set_fuel(&self, fuel: Option<u64>) -> Result<(), String> {
-        self.runtime().set_fuel(fuel)
+        self.set_fuel(fuel)
+    }
+
+    fn fresh(&self) -> Rc<dyn WasmHost> {
+        Rc::new(Self::new(None))
     }
 }
 
-pub fn wasm_host() -> std::rc::Rc<dyn WasmHost> {
-    std::rc::Rc::new(Host::<Wasmi>::new(None))
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RuntimeKind {
+    #[default]
+    Wasmi,
+    Wasmtime,
+}
+
+impl RuntimeKind {
+    pub const ALL: &'static [Self] = &[
+        Self::Wasmi,
+        #[cfg(feature = "wasmtime")]
+        Self::Wasmtime,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Wasmi => "wasmi",
+            Self::Wasmtime => "wasmtime",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|kind| kind.name() == name)
+    }
+}
+
+static DEFAULT: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_default_runtime(kind: RuntimeKind) -> Result<(), String> {
+    wasm_host_on(kind)?;
+    DEFAULT.store(kind as u8, Ordering::Relaxed);
+    Ok(())
+}
+
+pub fn default_runtime() -> RuntimeKind {
+    match DEFAULT.load(Ordering::Relaxed) {
+        0 => RuntimeKind::Wasmi,
+        _ => RuntimeKind::Wasmtime,
+    }
+}
+
+pub fn wasm_host_on(kind: RuntimeKind) -> Result<Rc<dyn WasmHost>, String> {
+    match kind {
+        RuntimeKind::Wasmi => Ok(Rc::new(Host::<Wasmi>::new(None))),
+        #[cfg(feature = "wasmtime")]
+        RuntimeKind::Wasmtime => {
+            crate::runtime::wasmtime::engine(false)?;
+            Ok(Rc::new(Host::<crate::runtime::wasmtime::Wasmtime>::new(
+                None,
+            )))
+        },
+        #[cfg(not(feature = "wasmtime"))]
+        RuntimeKind::Wasmtime => Err("this build has no Wasmtime".to_string()),
+    }
+}
+
+pub fn wasm_host() -> Rc<dyn WasmHost> {
+    wasm_host_on(default_runtime()).expect("the default runtime was checked when it was set")
 }

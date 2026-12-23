@@ -7,6 +7,7 @@ pub(crate) struct Args {
     pub(crate) manifest: Option<PathBuf>,
     pub(crate) verbose: bool,
     pub(crate) engine: harness::Engine,
+    pub(crate) wasm_runtime: genet_wasm::RuntimeKind,
     pub(crate) renderer: ReftestRenderer,
     pub(crate) device_scale: f32,
     pub(crate) server_base: Option<String>,
@@ -42,6 +43,7 @@ pub(crate) fn parse_args() -> Result<Args, String> {
     let mut manifest = None;
     let mut verbose = false;
     let mut engine = harness::Engine::default();
+    let mut wasm_runtime = genet_wasm::RuntimeKind::default();
     let mut renderer = ReftestRenderer::Livery;
     let mut device_scale = 1.0f32;
     let mut server_base = None;
@@ -81,6 +83,19 @@ pub(crate) fn parse_args() -> Result<Args, String> {
                 let v = it.next().ok_or("--engine needs a value (boa | nova)")?;
                 engine = harness::Engine::parse(&v)
                     .ok_or_else(|| format!("unknown engine: {v} (expected boa | nova)"))?;
+            },
+            "--wasm-runtime" => {
+                let v = it.next().ok_or("--wasm-runtime needs a value")?;
+                wasm_runtime = genet_wasm::RuntimeKind::from_name(&v).ok_or_else(|| {
+                    let known: Vec<_> = genet_wasm::RuntimeKind::ALL
+                        .iter()
+                        .map(|kind| kind.name())
+                        .collect();
+                    format!(
+                        "this build has no WebAssembly runtime {v} (it has {})",
+                        known.join(" | ")
+                    )
+                })?;
             },
             "--renderer" => {
                 let value = it.next().ok_or("--renderer needs a value (livery)")?;
@@ -204,6 +219,7 @@ pub(crate) fn parse_args() -> Result<Args, String> {
         manifest,
         verbose,
         engine,
+        wasm_runtime,
         renderer,
         device_scale,
         server_base,
@@ -283,6 +299,9 @@ Options:
     --allow-unpinned-conformance-inputs
                          permit legacy result maps only in a diagnostic report
     --engine <name>      testharness JS engine: boa (default) | nova
+    --wasm-runtime <name>
+                         what runs WebAssembly: wasmi (default) | wasmtime
+                         (wasmtime needs --features wasmtime)
     --renderer <name>    style/render route: livery (default)
     --device-scale <n>   device pixels per CSS pixel for reftest/dump (default: 1)
     --server-base <url>  run testharness against a live `wpt serve` at <url>

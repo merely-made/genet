@@ -6,9 +6,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use nova_vm::ecmascript::{
-    Agent, Behaviour, InternalMethods, PropertyDescriptor, PropertyKey, Realm, RegularFn,
+    Agent, Behaviour, InternalMethods, PropertyDescriptor, PropertyKey, Realm, RegularFn, Value,
 };
-use nova_vm::engine::{Bindable, GcScope};
+use nova_vm::engine::{Bindable, GcScope, Global};
 use script_engine_api::{MAIN_REALM, RealmId};
 
 pub(crate) use memory_natives::resize_hook;
@@ -17,19 +17,41 @@ use super::{NovaCallCx, NovaEngine, ScriptEngine, create_named_host_function};
 
 pub(crate) type WasmHost = dyn genet_wasm::WasmHost;
 
-pub(crate) type WasmSlot = RefCell<Option<Rc<WasmHost>>>;
+#[derive(Default)]
+pub(crate) struct WasmSlot {
+    host: RefCell<Option<Rc<WasmHost>>>,
+    shared: RefCell<Option<Global<Value<'static>>>>,
+}
+
+pub(crate) struct WasmSnapshot {
+    host: Option<Rc<WasmHost>>,
+    shared: Option<Value<'static>>,
+}
+
+impl WasmSlot {
+    fn ensure_host(&self) {
+        self.host
+            .borrow_mut()
+            .get_or_insert_with(genet_wasm::wasm_host);
+    }
+
+    pub(super) fn restore(&self, agent: &Agent, snapshot: WasmSnapshot) {
+        self.host.replace(snapshot.host);
+        self.shared
+            .replace(snapshot.shared.map(|value| Global::new(agent, value)));
+    }
+}
 
 const ENGINE_NATIVES: [RegularFn; genet_wasm::ENGINE.len()] = [
     natives::instantiate,
     natives::call,
+    natives::start,
+    natives::resume,
     memory_natives::memory_buffer,
     memory_natives::detach,
     memory_natives::repoint,
+    natives::shared,
 ];
-
-fn ensure_host(slot: &WasmSlot) {
-    slot.borrow_mut().get_or_insert_with(genet_wasm::wasm_host);
-}
 
 fn define_natives(
     agent: &mut Agent,
@@ -74,7 +96,7 @@ pub(crate) fn install_from_call(cx: &mut NovaCallCx<'_>) -> Result<(), String> {
         .get_host_data()
         .downcast_ref::<WasmSlot>()
         .ok_or("engine built without wasm state")?;
-    ensure_host(slot);
+    slot.ensure_host();
     let realm = cx.agent.current_realm(cx.gc.nogc()).unbind();
     define_natives(cx.agent, realm, cx.gc.reborrow())?;
     <NovaEngine as ScriptEngine>::eval_from_call(cx, genet_wasm::BOOTSTRAP)
@@ -92,7 +114,7 @@ impl NovaEngine {
             return Err(format!("no such realm: {realm}"));
         }
         let registry = self.registry.clone();
-        ensure_host(&self.hook_owner.wasm);
+        self.hook_owner.wasm.ensure_host();
         let mut out = Ok(());
         self.agent.run_in_realm(&self.realm, |agent, gc| {
             let target = registry
@@ -110,8 +132,17 @@ impl NovaEngine {
             .map_err(|e| format!("{e:?}"))
     }
 
+    pub fn use_wasm_runtime(&mut self, kind: genet_wasm::RuntimeKind) -> Result<(), String> {
+        let slot = &self.hook_owner.wasm;
+        if slot.shared.borrow().is_some() {
+            return Err("WebAssembly is already installed".to_string());
+        }
+        slot.host.replace(Some(genet_wasm::wasm_host_on(kind)?));
+        Ok(())
+    }
+
     pub fn set_wasm_fuel(&mut self, fuel: Option<u64>) -> Result<(), String> {
-        match self.hook_owner.wasm.borrow().as_ref() {
+        match self.hook_owner.wasm.host.borrow().as_ref() {
             Some(host) => host.set_fuel(fuel),
             None => Err("WebAssembly is not installed".to_string()),
         }
@@ -120,18 +151,29 @@ impl NovaEngine {
     pub fn wasm_stats(&self) -> Option<genet_wasm::Stats> {
         self.hook_owner
             .wasm
+            .host
             .borrow()
             .as_ref()
             .map(|host| host.stats())
     }
 
-    pub(super) fn wasm_clone_slot(&self) -> Result<Option<Rc<WasmHost>>, String> {
-        match self.hook_owner.wasm.borrow().as_ref() {
+    pub(super) fn wasm_snapshot(&mut self) -> Result<WasmSnapshot, String> {
+        let slot = &self.hook_owner.wasm;
+        let host = match slot.host.borrow().as_ref() {
             Some(host) if host.is_live() => {
-                Err("cannot snapshot clone NovaEngine with live WebAssembly objects".to_string())
+                return Err(
+                    "cannot snapshot clone NovaEngine with live WebAssembly objects".to_string(),
+                );
             },
-            Some(_) => Ok(Some(genet_wasm::wasm_host())),
-            None => Ok(None),
-        }
+            host => host.map(|host| host.fresh()),
+        };
+        let mut shared = None;
+        self.agent.run_in_realm(&self.realm, |agent, gc| {
+            let kept = slot.shared.borrow();
+            shared = kept
+                .as_ref()
+                .map(|value| value.get(agent, gc.nogc()).unbind());
+        });
+        Ok(WasmSnapshot { host, shared })
     }
 }

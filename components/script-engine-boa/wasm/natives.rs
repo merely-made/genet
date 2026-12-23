@@ -1,6 +1,7 @@
 use boa_engine::{Context, JsResult, JsValue};
 
-use super::bridge::{inputs, output, require_host, run, throw};
+use super::WasmSlot;
+use super::bridge::{arg, inputs, output, require_host, run, throw, type_error};
 
 pub(super) fn plain(native: usize, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     let host = require_host(ctx)?;
@@ -9,15 +10,23 @@ pub(super) fn plain(native: usize, args: &[JsValue], ctx: &mut Context) -> JsRes
     output(ret, ctx)
 }
 
-pub(super) fn call(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
-    run(
-        args,
-        1,
-        2,
-        |host, args, script| host.call(args, script),
-        ctx,
-    )
+pub(super) fn shared(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
+    let Some(slot) = ctx.get_data::<WasmSlot>() else {
+        return Err(type_error("WebAssembly is not available"));
+    };
+    let mut shared = slot.shared.borrow_mut();
+    Ok(shared.get_or_insert_with(|| arg(args, 0)).clone())
 }
+
+macro_rules! calls {
+    ($($name:ident)*) => {$(
+        pub(super) fn $name(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
+            run(args, 1, 2, |host, args, script| host.$name(args, script), ctx)
+        }
+    )*};
+}
+
+calls!(call start resume);
 
 pub(super) fn instantiate(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     run(

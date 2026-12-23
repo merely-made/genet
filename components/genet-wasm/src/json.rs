@@ -1,5 +1,6 @@
 use std::fmt::Display;
 
+use crate::builtins::Role;
 use crate::runtime::{Export, Import};
 use crate::types::{ExternType, FuncType, GlobalType, Limits, MemoryType, TableType, ValType};
 
@@ -96,6 +97,10 @@ pub fn global(ty: &GlobalType) -> String {
     out
 }
 
+pub fn tag(params: &[ValType]) -> String {
+    format!("{{\"parameters\":{}}}", types(params))
+}
+
 fn described(ty: &ExternType) -> (&'static str, String) {
     match ty {
         ExternType::Func(ty) => {
@@ -107,6 +112,7 @@ fn described(ty: &ExternType) -> (&'static str, String) {
         ExternType::Table(ty) => ("table", table(ty)),
         ExternType::Memory(ty) => ("memory", memory(ty)),
         ExternType::Global(ty) => ("global", global(ty)),
+        ExternType::Tag(params) => ("tag", tag(params)),
     }
 }
 
@@ -123,10 +129,14 @@ fn entry(out: &mut String, names: &[(&str, &str)], ty: &ExternType) {
     out.push('}');
 }
 
-pub fn module(imports: &[Import], exports: &[Export]) -> String {
+pub fn module(imports: &[Import], roles: &[Role], exports: &[Export]) -> String {
     let mut out = String::from("{\"imports\":[");
-    for import in imports {
-        let names = [("module", &*import.module), ("name", &*import.name)];
+    for (import, role) in imports.iter().zip(roles) {
+        let names = [
+            ("module", &*import.module),
+            ("name", &*import.name),
+            ("role", role.name()),
+        ];
         entry(&mut out, &names, &import.ty);
     }
     out.push_str("],\"exports\":[");

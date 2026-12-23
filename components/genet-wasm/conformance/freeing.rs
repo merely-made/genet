@@ -109,6 +109,7 @@ pub fn the_store_is_rebuilt_once_nothing_is_live<H: Harness>() {
         r#"(module (func (export "f") (result i32) i32.const 1)
              (func (export "spin") (loop br 0)))"#,
     );
+    engine.set_fuel(Some(100_000));
     engine.eval(
         "globalThis.keep = new WebAssembly.Instance(new WebAssembly.Module(bytes));
          for (let i = 0; i < 30; i++) new WebAssembly.Instance(new WebAssembly.Module(bytes));",
@@ -116,7 +117,6 @@ pub fn the_store_is_rebuilt_once_nothing_is_live<H: Harness>() {
     engine.collect();
     assert_eq!(engine.stats().resets, 0, "one instance is still held");
     assert!(engine.stats().wrappers > 0);
-    engine.set_fuel(Some(100_000));
     engine.eval("delete globalThis.keep;");
     engine.collect();
     assert_eq!(engine.stats().resets, 1);

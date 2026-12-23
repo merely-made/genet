@@ -1,15 +1,22 @@
+mod types;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
+use std::rc::Rc;
 
 use ::wasmi::errors::HostError;
 use ::wasmi::{
     self as vm, Engine, Error, ExternRef, F32, F64, Func, Global, Instance, Memory, Mutability,
-    Nullable, Ref, ResumableCall, Store, Table, TrapCode, Val,
+    Nullable, Ref, ResumableCall, ResumableCallHostTrap, Store, Table, TrapCode, Val,
 };
 
+use self::types::{
+    extern_type, func_type, global_type, import_order, memory_type, own_func_type, own_ref_type,
+    own_val_type, table_type, val_type, val_types,
+};
 use super::{Compiled, Export, Extern, FUEL_EXHAUSTED, Import, Link, Raw, Runtime, Script, Stop};
-use crate::sections::{FUNC_KIND, GLOBAL_KIND, MEMORY_KIND, Sections, TABLE_KIND};
+use crate::sections::Sections;
 use crate::types::{
     ExternType, FuncType, GlobalType, HeapType, Limits, MemoryType, RefType, TableType, ValType,
 };
@@ -37,136 +44,24 @@ pub struct Module {
     has_start: bool,
 }
 
+pub struct Exn {
+    tag: Rc<Vec<ValType>>,
+    payload: Vec<Raw<Wasmi>>,
+}
+
+#[derive(Clone)]
+pub enum NoObject {}
+
+pub struct Paused {
+    at: Option<Box<ResumableCallHostTrap>>,
+    asked: Vec<ValType>,
+    results: Vec<Val>,
+}
+
 pub struct Wasmi {
     engine: Engine,
     store: RefCell<Store<()>>,
     hosts: RefCell<HashMap<usize, ExternRef>>,
-}
-
-fn kind_of(ty: &vm::ExternType) -> u8 {
-    match ty {
-        vm::ExternType::Func(_) => FUNC_KIND,
-        vm::ExternType::Table(_) => TABLE_KIND,
-        vm::ExternType::Memory(_) => MEMORY_KIND,
-        vm::ExternType::Global(_) => GLOBAL_KIND,
-    }
-}
-
-fn import_order(module: &vm::Module, original: &[(String, String, u8)]) -> Vec<usize> {
-    let grouped: Vec<_> = module
-        .imports()
-        .map(|i| (i.module(), i.name(), kind_of(i.ty())))
-        .collect();
-    let mut used = vec![false; grouped.len()];
-    let mut order = Vec::with_capacity(original.len());
-    for (from, name, kind) in original {
-        let wanted = (from.as_str(), name.as_str(), *kind);
-        match (0..grouped.len()).find(|&i| !used[i] && grouped[i] == wanted) {
-            Some(i) => {
-                used[i] = true;
-                order.push(i);
-            },
-            None => return (0..grouped.len()).collect(),
-        }
-    }
-    if order.len() == grouped.len() {
-        order
-    } else {
-        (0..grouped.len()).collect()
-    }
-}
-
-fn val_type(ty: vm::ValType) -> ValType {
-    match ty {
-        vm::ValType::I32 => ValType::I32,
-        vm::ValType::I64 => ValType::I64,
-        vm::ValType::F32 => ValType::F32,
-        vm::ValType::F64 => ValType::F64,
-        vm::ValType::V128 => ValType::V128,
-        vm::ValType::FuncRef => ValType::Ref(RefType::FUNC),
-        vm::ValType::ExternRef => ValType::Ref(RefType::EXTERN),
-    }
-}
-
-fn val_types(types: &[vm::ValType]) -> Vec<ValType> {
-    types.iter().copied().map(val_type).collect()
-}
-
-fn own_ref_type(ty: RefType) -> Result<vm::RefType, String> {
-    match ty {
-        RefType::FUNC => Ok(vm::RefType::Func),
-        RefType::EXTERN => Ok(vm::RefType::Extern),
-        other => Err(format!("wasmi has no {other}")),
-    }
-}
-
-fn own_val_type(ty: ValType) -> Result<vm::ValType, String> {
-    Ok(match ty {
-        ValType::I32 => vm::ValType::I32,
-        ValType::I64 => vm::ValType::I64,
-        ValType::F32 => vm::ValType::F32,
-        ValType::F64 => vm::ValType::F64,
-        ValType::V128 => vm::ValType::V128,
-        ValType::Ref(ty) => match own_ref_type(ty)? {
-            vm::RefType::Func => vm::ValType::FuncRef,
-            vm::RefType::Extern => vm::ValType::ExternRef,
-        },
-    })
-}
-
-fn func_type(ty: &vm::FuncType) -> FuncType {
-    FuncType {
-        params: val_types(ty.params()),
-        results: val_types(ty.results()),
-    }
-}
-
-fn own_func_type(ty: &FuncType) -> Result<vm::FuncType, String> {
-    let own = |types: &[ValType]| -> Result<Vec<_>, String> {
-        types.iter().copied().map(own_val_type).collect()
-    };
-    Ok(vm::FuncType::new(own(&ty.params)?, own(&ty.results)?))
-}
-
-fn memory_type(ty: &vm::MemoryType) -> MemoryType {
-    MemoryType {
-        limits: Limits {
-            minimum: ty.minimum(),
-            maximum: ty.maximum(),
-            is64: ty.is_64(),
-        },
-        shared: false,
-    }
-}
-
-fn table_type(ty: &vm::TableType) -> TableType {
-    TableType {
-        element: match ty.element() {
-            vm::RefType::Func => RefType::FUNC,
-            vm::RefType::Extern => RefType::EXTERN,
-        },
-        limits: Limits {
-            minimum: ty.minimum(),
-            maximum: ty.maximum(),
-            is64: ty.is_64(),
-        },
-    }
-}
-
-fn global_type(ty: &vm::GlobalType) -> GlobalType {
-    GlobalType {
-        content: val_type(ty.content()),
-        mutable: ty.mutability() == Mutability::Var,
-    }
-}
-
-fn extern_type(ty: &vm::ExternType) -> ExternType {
-    match ty {
-        vm::ExternType::Func(ty) => ExternType::Func(func_type(ty)),
-        vm::ExternType::Table(ty) => ExternType::Table(table_type(ty)),
-        vm::ExternType::Memory(ty) => ExternType::Memory(memory_type(ty)),
-        vm::ExternType::Global(ty) => ExternType::Global(global_type(ty)),
-    }
 }
 
 fn message(error: impl fmt::Display) -> String {
@@ -209,7 +104,8 @@ impl Wasmi {
             Raw::Func(func) => Val::FuncRef(Nullable::Val(func)),
             Raw::Host(slot) => Val::ExternRef(Nullable::Val(self.host(slot))),
             Raw::Null if ty == ValType::Ref(RefType::FUNC) => Val::FuncRef(Nullable::Null),
-            Raw::Null => Val::ExternRef(Nullable::Null),
+            Raw::Null | Raw::I31(_) | Raw::Exn(_) => Val::ExternRef(Nullable::Null),
+            Raw::Struct(object) | Raw::Array(object) => match object {},
         }
     }
 
@@ -235,21 +131,69 @@ impl Wasmi {
         script: &mut dyn Script<Self>,
         call: &ScriptCall,
         results: &[ValType],
-    ) -> Result<Vec<Val>, Stop> {
+    ) -> Result<Vec<Val>, Stop<Self>> {
         let params = call.params.iter().map(|value| self.lift(value)).collect();
         let values = script.call(call.slot, params, results)?;
-        Ok(values
+        Ok(self.lower_all(values, results))
+    }
+
+    fn lower_all(&self, values: Vec<Raw<Self>>, types: &[ValType]) -> Vec<Val> {
+        values
             .into_iter()
-            .zip(results)
+            .zip(types)
             .map(|(value, ty)| self.lower(value, *ty))
-            .collect())
+            .collect()
+    }
+
+    fn drive(
+        &self,
+        mut step: Result<ResumableCall, Error>,
+        mut results: Vec<Val>,
+        script: &mut dyn Script<Self>,
+    ) -> Result<Vec<Raw<Self>>, Stop<Self>> {
+        loop {
+            let pending = match step {
+                Ok(ResumableCall::Finished) => return Ok(self.lift_all(&results)),
+                Ok(ResumableCall::OutOfFuel(_)) => {
+                    return Err(Stop::Trap(FUEL_EXHAUSTED.to_string()));
+                },
+                Ok(ResumableCall::HostTrap(pending)) => Ok(pending),
+                Err(error) => Err(error),
+            };
+            let error = pending
+                .as_ref()
+                .map_or_else(|error| error, |at| at.host_error());
+            let Some(call) = error.downcast_ref::<ScriptCall>() else {
+                return Err(Self::stop(error));
+            };
+            let asked: Vec<ValType> = match &pending {
+                Ok(at) => val_types(at.host_func().ty(&*self.store.borrow()).results()),
+                Err(_) => results.iter().map(|value| val_type(value.ty())).collect(),
+            };
+            let values = match (self.ask(script, call, &asked), pending) {
+                (Ok(values), Ok(at)) => {
+                    step = at.resume(&mut *self.store.borrow_mut(), &values, &mut results);
+                    continue;
+                },
+                (Ok(values), Err(_)) => values,
+                (Err(Stop::Pause), at) => {
+                    return Err(Stop::Paused(Paused {
+                        at: at.ok().map(Box::new),
+                        asked,
+                        results,
+                    }));
+                },
+                (Err(stop), _) => return Err(stop),
+            };
+            return Ok(self.lift_all(&values));
+        }
     }
 
     fn lift_all(&self, values: &[Val]) -> Vec<Raw<Self>> {
         values.iter().map(|value| self.lift(value)).collect()
     }
 
-    fn stop(error: &Error) -> Stop {
+    fn stop(error: &Error) -> Stop<Self> {
         match error.as_trap_code() {
             Some(TrapCode::OutOfFuel) => Stop::Trap(FUEL_EXHAUSTED.to_string()),
             Some(TrapCode::StackOverflow) => Stop::Overflow(message(error)),
@@ -259,12 +203,20 @@ impl Wasmi {
 }
 
 impl Runtime for Wasmi {
+    const HAS_GC: bool = false;
+    const HAS_EXCEPTIONS: bool = false;
+    const HAS_PAUSES: bool = true;
+
     type Module = Module;
     type Instance = Instance;
     type Func = Func;
     type Table = Table;
     type Memory = Memory;
     type Global = Global;
+    type Tag = Rc<Vec<ValType>>;
+    type Exn = Rc<Exn>;
+    type Object = NoObject;
+    type Paused = Paused;
     type Key = String;
 
     fn new(fuel: Option<u64>) -> Self {
@@ -344,7 +296,7 @@ impl Runtime for Wasmi {
         module: &Module,
         links: Vec<Link<Self>>,
         script: &mut dyn Script<Self>,
-    ) -> Result<Instance, Stop> {
+    ) -> Result<Instance, Stop<Self>> {
         let types: Vec<_> = module.module.imports().map(|i| i.ty().clone()).collect();
         let mut externs: Vec<Option<vm::Extern>> = vec![None; types.len()];
         for (link, &i) in links.into_iter().zip(&module.order) {
@@ -359,6 +311,9 @@ impl Runtime for Wasmi {
                 (Link::Extern(Extern::Table(table)), _) => table.into(),
                 (Link::Extern(Extern::Memory(memory)), _) => memory.into(),
                 (Link::Extern(Extern::Global(global)), _) => global.into(),
+                (Link::Extern(Extern::Tag(_)), _) => {
+                    return Err(Stop::Link("wasmi has no exceptions".to_string()));
+                },
             });
         }
         let externs: Vec<vm::Extern> = externs.into_iter().flatten().collect();
@@ -384,6 +339,12 @@ impl Runtime for Wasmi {
         })
     }
 
+    fn imports_func(&self, module: &Module, import: usize, ty: &FuncType) -> bool {
+        let grouped = module.order.get(import).copied();
+        let import = grouped.and_then(|at| module.module.imports().nth(at));
+        import.is_some_and(|import| extern_type(import.ty()) == ExternType::Func(ty.clone()))
+    }
+
     fn func_new(&self, ty: &FuncType, slot: usize) -> Result<Func, String> {
         Ok(self.script_func(own_func_type(ty)?, slot))
     }
@@ -401,42 +362,39 @@ impl Runtime for Wasmi {
         func: &Func,
         args: Vec<Raw<Self>>,
         script: &mut dyn Script<Self>,
-    ) -> Result<Vec<Raw<Self>>, Stop> {
+    ) -> Result<Vec<Raw<Self>>, Stop<Self>> {
         let ty = func.ty(&*self.store.borrow());
-        let inputs: Vec<Val> = args
-            .into_iter()
-            .zip(ty.params())
-            .map(|(value, ty)| self.lower(value, val_type(*ty)))
-            .collect();
+        let inputs = self.lower_all(args, &val_types(ty.params()));
         let mut results: Vec<Val> = ty
             .results()
             .iter()
             .map(|ty| Val::default_for_ty(*ty))
             .collect();
-        let mut step = func.call_resumable(&mut *self.store.borrow_mut(), &inputs, &mut results);
-        loop {
-            match step {
-                Ok(ResumableCall::Finished) => return Ok(self.lift_all(&results)),
-                Ok(ResumableCall::OutOfFuel(_)) => {
-                    return Err(Stop::Trap(FUEL_EXHAUSTED.to_string()));
-                },
-                Ok(ResumableCall::HostTrap(pending)) => {
-                    let Some(call) = pending.host_error().downcast_ref::<ScriptCall>() else {
-                        return Err(Stop::Trap(message(pending.host_error())));
-                    };
-                    let asked = pending.host_func().ty(&*self.store.borrow());
-                    let values = self.ask(script, call, &val_types(asked.results()))?;
-                    step = pending.resume(&mut *self.store.borrow_mut(), &values, &mut results);
-                },
-                Err(error) => {
-                    let Some(call) = error.downcast_ref::<ScriptCall>() else {
-                        return Err(Self::stop(&error));
-                    };
-                    let values = self.ask(script, call, &val_types(ty.results()))?;
-                    return Ok(self.lift_all(&values));
-                },
-            }
-        }
+        let step = func.call_resumable(&mut *self.store.borrow_mut(), &inputs, &mut results);
+        self.drive(step, results, script)
+    }
+
+    fn awaited(paused: &Paused) -> &[ValType] {
+        &paused.asked
+    }
+
+    fn resume(
+        &self,
+        paused: Paused,
+        answer: Result<Vec<Raw<Self>>, Stop<Self>>,
+        script: &mut dyn Script<Self>,
+    ) -> Result<Vec<Raw<Self>>, Stop<Self>> {
+        let Paused {
+            at,
+            asked,
+            mut results,
+        } = paused;
+        let values = self.lower_all(answer?, &asked);
+        let Some(at) = at else {
+            return Ok(self.lift_all(&values));
+        };
+        let step = at.resume(&mut *self.store.borrow_mut(), &values, &mut results);
+        self.drive(step, results, script)
     }
 
     fn memory_new(&self, ty: &MemoryType) -> Result<Memory, String> {
@@ -538,7 +496,68 @@ impl Runtime for Wasmi {
         global.set(&mut *store, value).map_err(message)
     }
 
-    fn forget_host(&self, slot: usize) {
+    fn tag_new(&self, params: &[ValType]) -> Result<Self::Tag, String> {
+        Ok(Rc::new(params.to_vec()))
+    }
+
+    fn tag_type(&self, tag: &Self::Tag) -> Vec<ValType> {
+        tag.to_vec()
+    }
+
+    fn tag_key(&self, tag: &Self::Tag) -> String {
+        format!("{:p}", Rc::as_ptr(tag))
+    }
+
+    fn exn_new(&self, tag: &Self::Tag, payload: Vec<Raw<Self>>) -> Result<Self::Exn, String> {
+        Ok(Rc::new(Exn {
+            tag: tag.clone(),
+            payload,
+        }))
+    }
+
+    fn exn_tag(&self, exn: &Self::Exn) -> Self::Tag {
+        exn.tag.clone()
+    }
+
+    fn exn_payload(&self, exn: &Self::Exn) -> Vec<Raw<Self>> {
+        exn.payload.clone()
+    }
+
+    fn exn_key(&self, exn: &Self::Exn) -> String {
+        format!("{:p}", Rc::as_ptr(exn))
+    }
+
+    fn object_key(&self, object: &NoObject) -> String {
+        match *object {}
+    }
+
+    fn matches(&self, _: Raw<Self>, ty: RefType) -> bool {
+        ty == RefType::FUNC || ty == RefType::EXTERN
+    }
+
+    fn chars(&self) -> Option<RefType> {
+        None
+    }
+
+    fn read_chars(&self, object: &NoObject, _: u32, _: u32) -> Option<Vec<u16>> {
+        match *object {}
+    }
+
+    fn write_chars(&self, object: &NoObject, _: u32, _: &[u16]) -> bool {
+        match *object {}
+    }
+
+    fn moved(&self) -> bool {
+        false
+    }
+
+    fn host_new(&self, _: usize) {}
+
+    fn host_drop(&self, slot: usize) {
         self.hosts.borrow_mut().remove(&slot);
+    }
+
+    fn idle_hosts(&self, _: bool) -> Vec<usize> {
+        Vec::new()
     }
 }

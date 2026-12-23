@@ -459,6 +459,13 @@ fn real_main() {
     harness::set_drive_deadline_secs(args.drive_deadline_secs);
     harness::set_harness_gc(args.harness_gc);
     harness::set_canvas_gpu(args.canvas_gpu);
+    if let Err(error) = genet_wasm::set_default_runtime(args.wasm_runtime) {
+        eprintln!(
+            "cannot run WebAssembly on {}: {error}",
+            args.wasm_runtime.name()
+        );
+        std::process::exit(2);
+    }
 
     if args.command == "bench" {
         harness::bench(&args.tests_root);

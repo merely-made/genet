@@ -4,7 +4,7 @@
   "manifest_sha256": "d5ec5be9bf1a75ed00d7e7ab28afe8a694a55e11682ba74305874d70b18dd422",
   "policy": "exact",
   "renderer": "livery",
-  "runner_sha256": "5bb78445bf62cd3fbbf35af9ca9768ff776b0725a568e2a67af1375d8e24c509",
+  "runner_sha256": "07aa60e4a9860f0e3a8f728648f36f2e93810bb4ffd19b025f23f85506f1787c",
   "subset": "wasm/jsapi",
   "tests": {
     "wasm/jsapi/constructor/compile.any.html": {
@@ -3172,7 +3172,7 @@
       "subtests_total": 57
     },
     "wasm/jsapi/constructor/instantiate.any.worker.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Missing arguments",
@@ -3192,27 +3192,27 @@
         },
         {
           "name": "Empty module without imports argument: BufferSource argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module without imports argument: Module argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module with undefined imports argument: BufferSource argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module with undefined imports argument: Module argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module with empty imports argument: BufferSource argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module with empty imports argument: Module argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "getter order for imports object: BufferSource argument",
@@ -3376,11 +3376,11 @@
         },
         {
           "name": "stray argument: BufferSource argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "stray argument: Module argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Synchronous options handling: Buffer argument",
@@ -3403,7 +3403,7 @@
           "status": "pass"
         }
       ],
-      "subtests_passed": 49,
+      "subtests_passed": 57,
       "subtests_total": 57
     },
     "wasm/jsapi/constructor/multi-value.any.html": {
@@ -9172,7 +9172,7 @@
       "subtests_total": 29
     },
     "wasm/jsapi/instance/constructor.any.worker.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "name",
@@ -9196,15 +9196,15 @@
         },
         {
           "name": "Empty module without imports argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module with undefined imports argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module with empty imports argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "getter order for imports object",
@@ -9288,10 +9288,10 @@
         },
         {
           "name": "stray argument",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 25,
+      "subtests_passed": 29,
       "subtests_total": 29
     },
     "wasm/jsapi/instance/exports.any.html": {
@@ -10326,11 +10326,11 @@
         },
         {
           "name": "constants 4",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 5",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 6",
@@ -10342,7 +10342,7 @@
         },
         {
           "name": "constants 8",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 9",
@@ -10350,7 +10350,7 @@
         },
         {
           "name": "constants 10",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 11",
@@ -10358,7 +10358,7 @@
         },
         {
           "name": "constants 12",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 13",
@@ -10366,7 +10366,7 @@
         },
         {
           "name": "constants 14",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 15",
@@ -10374,7 +10374,7 @@
         },
         {
           "name": "constants 16",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 17",
@@ -10382,7 +10382,7 @@
         },
         {
           "name": "constants 18",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 19",
@@ -10390,7 +10390,7 @@
         },
         {
           "name": "constants 20",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 21",
@@ -10398,7 +10398,7 @@
         },
         {
           "name": "constants 22",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 23",
@@ -10406,7 +10406,7 @@
         },
         {
           "name": "constants 24",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 25",
@@ -10414,7 +10414,7 @@
         },
         {
           "name": "constants 26",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 27",
@@ -10422,7 +10422,7 @@
         },
         {
           "name": "constants 28",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 29",
@@ -10430,7 +10430,7 @@
         },
         {
           "name": "constants 30",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 31",
@@ -10438,7 +10438,7 @@
         },
         {
           "name": "constants 32",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 33",
@@ -10446,7 +10446,7 @@
         },
         {
           "name": "constants 34",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 35",
@@ -10454,7 +10454,7 @@
         },
         {
           "name": "constants 36",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 37",
@@ -10462,14 +10462,14 @@
         },
         {
           "name": "constants 38",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 39",
           "status": "fail"
         }
       ],
-      "subtests_passed": 7,
+      "subtests_passed": 25,
       "subtests_total": 40
     },
     "wasm/jsapi/js-string/constants.any.js": {
@@ -10493,11 +10493,11 @@
         },
         {
           "name": "constants 4",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 5",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 6",
@@ -10509,7 +10509,7 @@
         },
         {
           "name": "constants 8",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 9",
@@ -10517,7 +10517,7 @@
         },
         {
           "name": "constants 10",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 11",
@@ -10525,7 +10525,7 @@
         },
         {
           "name": "constants 12",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 13",
@@ -10533,7 +10533,7 @@
         },
         {
           "name": "constants 14",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 15",
@@ -10541,7 +10541,7 @@
         },
         {
           "name": "constants 16",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 17",
@@ -10549,7 +10549,7 @@
         },
         {
           "name": "constants 18",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 19",
@@ -10557,7 +10557,7 @@
         },
         {
           "name": "constants 20",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 21",
@@ -10565,7 +10565,7 @@
         },
         {
           "name": "constants 22",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 23",
@@ -10573,7 +10573,7 @@
         },
         {
           "name": "constants 24",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 25",
@@ -10581,7 +10581,7 @@
         },
         {
           "name": "constants 26",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 27",
@@ -10589,7 +10589,7 @@
         },
         {
           "name": "constants 28",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 29",
@@ -10597,7 +10597,7 @@
         },
         {
           "name": "constants 30",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 31",
@@ -10605,7 +10605,7 @@
         },
         {
           "name": "constants 32",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 33",
@@ -10613,7 +10613,7 @@
         },
         {
           "name": "constants 34",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 35",
@@ -10621,7 +10621,7 @@
         },
         {
           "name": "constants 36",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 37",
@@ -10629,14 +10629,14 @@
         },
         {
           "name": "constants 38",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 39",
           "status": "fail"
         }
       ],
-      "subtests_passed": 7,
+      "subtests_passed": 25,
       "subtests_total": 40
     },
     "wasm/jsapi/js-string/constants.any.worker.html": {
@@ -10660,11 +10660,11 @@
         },
         {
           "name": "constants 4",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 5",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 6",
@@ -10676,7 +10676,7 @@
         },
         {
           "name": "constants 8",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 9",
@@ -10684,7 +10684,7 @@
         },
         {
           "name": "constants 10",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 11",
@@ -10692,7 +10692,7 @@
         },
         {
           "name": "constants 12",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 13",
@@ -10700,7 +10700,7 @@
         },
         {
           "name": "constants 14",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 15",
@@ -10708,7 +10708,7 @@
         },
         {
           "name": "constants 16",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 17",
@@ -10716,7 +10716,7 @@
         },
         {
           "name": "constants 18",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 19",
@@ -10724,7 +10724,7 @@
         },
         {
           "name": "constants 20",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 21",
@@ -10732,7 +10732,7 @@
         },
         {
           "name": "constants 22",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 23",
@@ -10740,7 +10740,7 @@
         },
         {
           "name": "constants 24",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 25",
@@ -10748,7 +10748,7 @@
         },
         {
           "name": "constants 26",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 27",
@@ -10756,7 +10756,7 @@
         },
         {
           "name": "constants 28",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 29",
@@ -10764,7 +10764,7 @@
         },
         {
           "name": "constants 30",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 31",
@@ -10772,7 +10772,7 @@
         },
         {
           "name": "constants 32",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 33",
@@ -10780,7 +10780,7 @@
         },
         {
           "name": "constants 34",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 35",
@@ -10788,7 +10788,7 @@
         },
         {
           "name": "constants 36",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 37",
@@ -10796,47 +10796,47 @@
         },
         {
           "name": "constants 38",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 39",
           "status": "fail"
         }
       ],
-      "subtests_passed": 7,
+      "subtests_passed": 25,
       "subtests_total": 40
     },
     "wasm/jsapi/js-string/imports.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "imports",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/js-string/imports.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "imports",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/js-string/imports.any.worker.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "imports",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/jspi/js-promise-integration.any.html": {
@@ -10848,31 +10848,31 @@
         },
         {
           "name": "Promising function always entered",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Always get a Promise",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend once",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend/resume in a loop",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspending with mismatched args and via Proxy",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Make sure we actually suspend",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Do suspend even if the import's return value is not a Promise by wrapping it with Promise.resolve",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Catch rejected promise",
@@ -10888,14 +10888,14 @@
         },
         {
           "name": "Promising with no return",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend two modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 3,
+      "subtests_passed": 12,
       "subtests_total": 13
     },
     "wasm/jsapi/jspi/js-promise-integration.any.js": {
@@ -10907,31 +10907,31 @@
         },
         {
           "name": "Promising function always entered",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Always get a Promise",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend once",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend/resume in a loop",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspending with mismatched args and via Proxy",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Make sure we actually suspend",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Do suspend even if the import's return value is not a Promise by wrapping it with Promise.resolve",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Catch rejected promise",
@@ -10947,14 +10947,14 @@
         },
         {
           "name": "Promising with no return",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend two modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 3,
+      "subtests_passed": 12,
       "subtests_total": 13
     },
     "wasm/jsapi/jspi/js-promise-integration.any.worker.html": {
@@ -10966,31 +10966,31 @@
         },
         {
           "name": "Promising function always entered",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Always get a Promise",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend once",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend/resume in a loop",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspending with mismatched args and via Proxy",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Make sure we actually suspend",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Do suspend even if the import's return value is not a Promise by wrapping it with Promise.resolve",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Catch rejected promise",
@@ -11006,14 +11006,14 @@
         },
         {
           "name": "Promising with no return",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend two modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 3,
+      "subtests_passed": 12,
       "subtests_total": 13
     },
     "wasm/jsapi/jspi/notraps.any.html": {
@@ -11029,10 +11029,10 @@
         },
         {
           "name": "unwrapped export",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 3
     },
     "wasm/jsapi/jspi/notraps.any.js": {
@@ -11048,10 +11048,10 @@
         },
         {
           "name": "unwrapped export",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 3
     },
     "wasm/jsapi/jspi/notraps.any.worker.html": {
@@ -11067,10 +11067,10 @@
         },
         {
           "name": "unwrapped export",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 3
     },
     "wasm/jsapi/jspi/rejects.any.html": {
@@ -11090,14 +11090,14 @@
         },
         {
           "name": "Stack overflow",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Try to suspend JS",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 2,
       "subtests_total": 5
     },
     "wasm/jsapi/jspi/rejects.any.js": {
@@ -11117,14 +11117,14 @@
         },
         {
           "name": "Stack overflow",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Try to suspend JS",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 2,
       "subtests_total": 5
     },
     "wasm/jsapi/jspi/rejects.any.worker.html": {
@@ -11144,14 +11144,14 @@
         },
         {
           "name": "Stack overflow",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Try to suspend JS",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 2,
       "subtests_total": 5
     },
     "wasm/jsapi/memory/buffer.any.html": {
@@ -12826,7 +12826,7 @@
       "subtests_total": 11
     },
     "wasm/jsapi/module/moduleSource.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "AbstractModuleSource is not a global",
@@ -12834,22 +12834,22 @@
         },
         {
           "name": "AbstractModuleSource intrinsic",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "AbstractModuleSourceProto intrinsic",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "AbstractModuleSourceProto toStringTag brand check",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 1,
+      "subtests_passed": 4,
       "subtests_total": 4
     },
     "wasm/jsapi/module/moduleSource.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "AbstractModuleSource is not a global",
@@ -12857,22 +12857,22 @@
         },
         {
           "name": "AbstractModuleSource intrinsic",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "AbstractModuleSourceProto intrinsic",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "AbstractModuleSourceProto toStringTag brand check",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 1,
+      "subtests_passed": 4,
       "subtests_total": 4
     },
     "wasm/jsapi/module/moduleSource.tentative.any.worker.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "AbstractModuleSource is not a global",
@@ -12880,18 +12880,18 @@
         },
         {
           "name": "AbstractModuleSource intrinsic",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "AbstractModuleSourceProto intrinsic",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "AbstractModuleSourceProto toStringTag brand check",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 1,
+      "subtests_passed": 4,
       "subtests_total": 4
     },
     "wasm/jsapi/module/toString.any.html": {
@@ -12945,50 +12945,50 @@
       "subtests": [
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `undefined` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `null` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `false` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `true` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `0` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `-1` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `\"\"` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `\"str\"` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `symbol \"Symbol()\"` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: bound cross-realm NewTarget with `undefined` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: bound bound cross-realm NewTarget with `null` prototype",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 11,
       "subtests_total": 11
     },
     "wasm/jsapi/prototypes.any.html": {
@@ -14555,5 +14555,6 @@
       "subtests_total": 3
     }
   },
-  "version": 1
+  "version": 1,
+  "wasm_runtime": "wasmi"
 }

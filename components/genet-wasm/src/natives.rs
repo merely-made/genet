@@ -1,7 +1,8 @@
 use crate::PAGE;
+use crate::builtins::Options;
 use crate::host::Host;
 use crate::json;
-use crate::runtime::Runtime;
+use crate::runtime::{Raw, Runtime, Stop};
 use crate::types::{FuncType, GlobalType, Limits, MemoryType, TableType, type_list};
 use crate::value::{Arg, Fault, Ret, Val, type_fault};
 
@@ -34,6 +35,7 @@ natives! {
     "Retain" 2 retain;
     "Release" 3 release;
     "Hold" 0 hold;
+    "Idle" 1 idle;
     "GlobalNew" 3 global_new;
     "GlobalGet" 1 global_get;
     "GlobalSet" 2 global_set;
@@ -44,6 +46,23 @@ natives! {
     "TableGrow" 3 table_grow;
     "TableLength" 1 table_length;
     "TableType" 1 table_type;
+    "TagNew" 1 tag_new;
+    "TagType" 1 tag_type;
+    "JsTag" 0 js_tag;
+    "ExnNew" 1 exn_new;
+    "ExnIs" 2 exn_is;
+    "ExnField" 2 exn_field;
+    "Raise" 1 raise;
+    "Throw" 1 throw;
+    "Trap" 1 trap;
+    "Pausable" 0 pausable;
+    "Pause" 0 pause;
+    "Matches" 2 matches;
+    "ReadChars" 3 read_chars;
+    "WriteChars" 3 write_chars;
+    "HasGc" 0 has_gc;
+    "HasExceptions" 0 has_exceptions;
+    "HasPauses" 0 has_pauses;
 }
 
 fn handle(args: &[Arg], at: usize, what: &str) -> Result<usize, Fault> {
@@ -98,7 +117,14 @@ fn compile<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
     let Some(Arg::Bytes(bytes)) = args.first() else {
         return type_fault("expected a Uint8Array");
     };
-    Ok(match host.compile(bytes) {
+    let mut options = Options {
+        constants: args.get(1).and_then(Arg::text).map(str::to_string),
+        sets: Vec::new(),
+    };
+    for at in 2..args.len() {
+        options.sets.push(text(args, at)?.to_string());
+    }
+    Ok(match host.compile(bytes, &options) {
         Ok(module) => Ret::handle(module),
         Err(message) => Ret::Text(message),
     })
@@ -218,6 +244,12 @@ fn hold<R: Runtime>(host: &Host<R>, _: &[Arg]) -> Result<Ret, Fault> {
     Ok(Ret::handle(host.host_new()))
 }
 
+fn idle<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
+    let idle = host.idle_hosts(is_true(args, 0));
+    let slots = idle.into_iter().map(|slot| slot as f64);
+    Ok(Ret::Bytes(slots.flat_map(f64::to_ne_bytes).collect()))
+}
+
 fn global_new<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
     let content = text(args, 0)?.parse().map_err(|()| wrong_type())?;
     let ty = GlobalType {
@@ -274,7 +306,7 @@ fn table_new<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
     Ok(Ret::handle(host.tables.borrow_mut().insert(table)))
 }
 
-fn element_arg<R: Runtime>(host: &Host<R>, value: &Arg) -> Option<crate::runtime::Raw<R>> {
+fn element_arg<R: Runtime>(host: &Host<R>, value: &Arg) -> Option<Raw<R>> {
     host.raw(Val::reference(value)?)
 }
 
@@ -323,4 +355,126 @@ fn table_type<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
     let mut ty = runtime.table_type(&table);
     ty.limits.minimum = runtime.table_size(&table);
     Ok(Ret::Text(json::table(&ty)))
+}
+
+fn tag<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<R::Tag, Fault> {
+    known(host.tag(handle(args, 0, "tag")?), "tag")
+}
+
+fn exn<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<R::Exn, Fault> {
+    known(host.exn(handle(args, 0, "exception")?), "exception")
+}
+
+fn tag_new<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
+    let params = type_list(text(args, 0)?).ok_or_else(wrong_type)?;
+    let tag = host.runtime().tag_new(&params).map_err(Fault::Type)?;
+    Ok(Ret::handle(host.tag_handle(tag)))
+}
+
+fn tag_type<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
+    let params = host.runtime().tag_type(&tag(host, args)?);
+    Ok(Ret::Text(json::tag(&params)))
+}
+
+fn js_tag<R: Runtime>(host: &Host<R>, _: &[Arg]) -> Result<Ret, Fault> {
+    let tag = host.js_tag().map_err(Fault::Type)?;
+    Ok(Ret::handle(host.tag_handle(tag)))
+}
+
+fn exn_new<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
+    let tag = tag(host, args)?;
+    if host.is_js_tag(&tag) {
+        return type_fault("only a thrown script value has the JSTag");
+    }
+    let runtime = host.runtime();
+    let payload = Val::list(&args[1..], &runtime.tag_type(&tag))
+        .and_then(|values| host.raws(&values))
+        .ok_or_else(wrong_type)?;
+    let exn = runtime.exn_new(&tag, payload).map_err(Fault::Type)?;
+    Ok(Ret::handle(host.exn_handle(exn)))
+}
+
+fn exn_is<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
+    let exn = exn(host, args)?;
+    let tag = tag(host, args.get(1..).unwrap_or_default())?;
+    Ok(Ret::Bool(host.has_tag(&exn, &tag)))
+}
+
+fn exn_field<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
+    let payload = host.runtime().exn_payload(&exn(host, args)?);
+    let field = payload.into_iter().nth(handle(args, 1, "field")?);
+    Ok(field.map_or(Ret::Undefined, |raw| host.val(raw).into()))
+}
+
+fn raise<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
+    host.raised.replace(Some(Stop::Raised(exn(host, args)?)));
+    Ok(Ret::Undefined)
+}
+
+fn throw<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
+    let value = args.first().and_then(|value| element_arg(host, value));
+    let payload = vec![value.ok_or_else(wrong_type)?];
+    let tag = host.js_tag().map_err(Fault::Type)?;
+    let exn = host.runtime().exn_new(&tag, payload).map_err(Fault::Type)?;
+    host.raised.replace(Some(Stop::Raised(exn)));
+    Ok(Ret::Undefined)
+}
+
+fn trap<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
+    let message = text(args, 0)?.to_string();
+    host.raised.replace(Some(Stop::Trap(message)));
+    Ok(Ret::Undefined)
+}
+
+fn pausable<R: Runtime>(host: &Host<R>, _: &[Arg]) -> Result<Ret, Fault> {
+    Ok(Ret::Bool(host.pausable.get()))
+}
+
+fn pause<R: Runtime>(host: &Host<R>, _: &[Arg]) -> Result<Ret, Fault> {
+    host.raised.replace(Some(Stop::Pause));
+    Ok(Ret::Undefined)
+}
+
+fn matches<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
+    let ty = text(args, 0)?.parse().map_err(|()| wrong_type())?;
+    let value = args.get(1).and_then(|value| element_arg(host, value));
+    let value = value.ok_or_else(wrong_type)?;
+    Ok(Ret::Bool(host.runtime().matches(value, ty)))
+}
+
+fn array<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<R::Object, Fault> {
+    match args.first().and_then(|value| element_arg(host, value)) {
+        Some(Raw::Array(array)) => Ok(array),
+        _ => type_fault("expected an array"),
+    }
+}
+
+fn short(args: &[Arg], at: usize) -> Result<u32, Fault> {
+    u32::try_from(count(args, at)?).map_err(|_| wrong_type())
+}
+
+fn read_chars<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
+    let array = array(host, args)?;
+    let (start, end) = (short(args, 1)?, short(args, 2)?);
+    let chars = host.runtime().read_chars(&array, start, end);
+    Ok(chars.map_or(Ret::Undefined, Ret::Chars))
+}
+
+fn write_chars<R: Runtime>(host: &Host<R>, args: &[Arg]) -> Result<Ret, Fault> {
+    let array = array(host, args)?;
+    let chars = args.get(2).and_then(Arg::chars).ok_or_else(wrong_type)?;
+    let written = host.runtime().write_chars(&array, short(args, 1)?, &chars);
+    Ok(Ret::Bool(written))
+}
+
+fn has_gc<R: Runtime>(_: &Host<R>, _: &[Arg]) -> Result<Ret, Fault> {
+    Ok(Ret::Bool(R::HAS_GC))
+}
+
+fn has_exceptions<R: Runtime>(_: &Host<R>, _: &[Arg]) -> Result<Ret, Fault> {
+    Ok(Ret::Bool(R::HAS_EXCEPTIONS))
+}
+
+fn has_pauses<R: Runtime>(_: &Host<R>, _: &[Arg]) -> Result<Ret, Fault> {
+    Ok(Ret::Bool(R::HAS_PAUSES))
 }

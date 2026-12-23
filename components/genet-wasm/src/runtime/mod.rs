@@ -1,8 +1,10 @@
 use std::hash::Hash;
 
-use crate::types::{ExternType, FuncType, GlobalType, MemoryType, TableType, ValType};
+use crate::types::{ExternType, FuncType, GlobalType, MemoryType, RefType, TableType, ValType};
 
 pub mod wasmi;
+#[cfg(feature = "wasmtime")]
+pub mod wasmtime;
 
 pub const FUEL_EXHAUSTED: &str = "fuel exhausted";
 
@@ -35,6 +37,29 @@ pub enum Raw<R: Runtime> {
     Null,
     Func(R::Func),
     Host(usize),
+    I31(i32),
+    Struct(R::Object),
+    Array(R::Object),
+    Exn(R::Exn),
+}
+
+impl<R: Runtime> Clone for Raw<R> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::I32(n) => Self::I32(*n),
+            Self::I64(n) => Self::I64(*n),
+            Self::F32(n) => Self::F32(*n),
+            Self::F64(n) => Self::F64(*n),
+            Self::V128 => Self::V128,
+            Self::Null => Self::Null,
+            Self::Func(func) => Self::Func(func.clone()),
+            Self::Host(slot) => Self::Host(*slot),
+            Self::I31(n) => Self::I31(*n),
+            Self::Struct(object) => Self::Struct(object.clone()),
+            Self::Array(object) => Self::Array(object.clone()),
+            Self::Exn(exn) => Self::Exn(exn.clone()),
+        }
+    }
 }
 
 pub enum Extern<R: Runtime> {
@@ -42,6 +67,7 @@ pub enum Extern<R: Runtime> {
     Table(R::Table),
     Memory(R::Memory),
     Global(R::Global),
+    Tag(R::Tag),
 }
 
 pub enum Link<R: Runtime> {
@@ -49,8 +75,11 @@ pub enum Link<R: Runtime> {
     Extern(Extern<R>),
 }
 
-pub enum Stop {
+pub enum Stop<R: Runtime> {
     Thrown,
+    Raised(R::Exn),
+    Pause,
+    Paused(R::Paused),
     Link(String),
     Trap(String),
     Overflow(String),
@@ -62,16 +91,24 @@ pub trait Script<R: Runtime> {
         slot: usize,
         params: Vec<Raw<R>>,
         results: &[ValType],
-    ) -> Result<Vec<Raw<R>>, Stop>;
+    ) -> Result<Vec<Raw<R>>, Stop<R>>;
 }
 
 pub trait Runtime: Sized + 'static {
+    const HAS_GC: bool;
+    const HAS_EXCEPTIONS: bool;
+    const HAS_PAUSES: bool;
+
     type Module;
     type Instance: Clone;
     type Func: Clone;
     type Table: Clone;
     type Memory: Clone;
     type Global: Clone;
+    type Tag: Clone;
+    type Exn: Clone;
+    type Object: Clone;
+    type Paused;
     type Key: Clone + Eq + Hash;
 
     fn new(fuel: Option<u64>) -> Self;
@@ -84,8 +121,9 @@ pub trait Runtime: Sized + 'static {
         module: &Self::Module,
         links: Vec<Link<Self>>,
         script: &mut dyn Script<Self>,
-    ) -> Result<Self::Instance, Stop>;
+    ) -> Result<Self::Instance, Stop<Self>>;
     fn export(&self, instance: &Self::Instance, name: &str) -> Option<Extern<Self>>;
+    fn imports_func(&self, module: &Self::Module, import: usize, ty: &FuncType) -> bool;
 
     fn func_new(&self, ty: &FuncType, slot: usize) -> Result<Self::Func, String>;
     fn func_type(&self, func: &Self::Func) -> FuncType;
@@ -95,7 +133,14 @@ pub trait Runtime: Sized + 'static {
         func: &Self::Func,
         args: Vec<Raw<Self>>,
         script: &mut dyn Script<Self>,
-    ) -> Result<Vec<Raw<Self>>, Stop>;
+    ) -> Result<Vec<Raw<Self>>, Stop<Self>>;
+    fn awaited(paused: &Self::Paused) -> &[ValType];
+    fn resume(
+        &self,
+        paused: Self::Paused,
+        answer: Result<Vec<Raw<Self>>, Stop<Self>>,
+        script: &mut dyn Script<Self>,
+    ) -> Result<Vec<Raw<Self>>, Stop<Self>>;
 
     fn memory_new(&self, ty: &MemoryType) -> Result<Self::Memory, String>;
     fn memory_type(&self, memory: &Self::Memory) -> MemoryType;
@@ -114,5 +159,23 @@ pub trait Runtime: Sized + 'static {
     fn global_get(&self, global: &Self::Global) -> Raw<Self>;
     fn global_set(&self, global: &Self::Global, value: Raw<Self>) -> Result<(), String>;
 
-    fn forget_host(&self, slot: usize);
+    fn tag_new(&self, params: &[ValType]) -> Result<Self::Tag, String>;
+    fn tag_type(&self, tag: &Self::Tag) -> Vec<ValType>;
+    fn tag_key(&self, tag: &Self::Tag) -> Self::Key;
+
+    fn exn_new(&self, tag: &Self::Tag, payload: Vec<Raw<Self>>) -> Result<Self::Exn, String>;
+    fn exn_tag(&self, exn: &Self::Exn) -> Self::Tag;
+    fn exn_payload(&self, exn: &Self::Exn) -> Vec<Raw<Self>>;
+    fn exn_key(&self, exn: &Self::Exn) -> Self::Key;
+
+    fn object_key(&self, object: &Self::Object) -> Self::Key;
+    fn matches(&self, value: Raw<Self>, ty: RefType) -> bool;
+    fn chars(&self) -> Option<RefType>;
+    fn read_chars(&self, object: &Self::Object, start: u32, end: u32) -> Option<Vec<u16>>;
+    fn write_chars(&self, object: &Self::Object, start: u32, chars: &[u16]) -> bool;
+    fn moved(&self) -> bool;
+
+    fn host_new(&self, slot: usize);
+    fn host_drop(&self, slot: usize);
+    fn idle_hosts(&self, collect: bool) -> Vec<usize>;
 }

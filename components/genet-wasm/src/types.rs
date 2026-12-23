@@ -215,6 +215,8 @@ pub enum ExternType {
     Table(TableType),
     Memory(MemoryType),
     Global(GlobalType),
+    #[cfg_attr(not(feature = "wasmtime"), allow(dead_code))]
+    Tag(Vec<ValType>),
 }
 
 pub fn type_list(list: &str) -> Option<Vec<ValType>> {

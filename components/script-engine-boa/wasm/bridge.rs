@@ -7,7 +7,7 @@ use genet_wasm::{Arg, Fault, Imports, Refusal, Ret, Thrown, Val, WasmHost};
 use super::WasmSlot;
 
 pub(super) fn host(ctx: &Context) -> Option<Rc<dyn WasmHost>> {
-    ctx.get_data::<WasmSlot>()?.borrow().clone()
+    ctx.get_data::<WasmSlot>().map(|slot| slot.host.clone())
 }
 
 pub(super) fn throw(fault: Fault) -> JsError {
@@ -59,7 +59,9 @@ pub(super) fn input(value: &JsValue, ctx: &mut Context) -> Arg {
         return i64::try_from(value.to_i128()).map_or(Arg::Other, Arg::BigInt);
     }
     if let Some(text) = value.as_string() {
-        return text.to_std_string().map_or(Arg::Other, Arg::Text);
+        return text
+            .to_std_string()
+            .map_or_else(|_| Arg::Chars(text.to_vec()), Arg::Text);
     }
     value
         .as_object()
@@ -79,9 +81,11 @@ pub(super) fn output(ret: Ret, ctx: &mut Context) -> JsResult<JsValue> {
     Ok(match ret {
         Ret::Undefined => JsValue::undefined(),
         Ret::Null => JsValue::null(),
+        Ret::Bool(value) => JsValue::new(value),
         Ret::Number(n) => JsValue::new(n),
         Ret::BigInt(n) => JsValue::from(JsBigInt::new(n)),
         Ret::Text(text) => JsValue::from(JsString::from(text)),
+        Ret::Chars(chars) => JsValue::from(JsString::from(&chars[..])),
         Ret::Bytes(bytes) => {
             JsArrayBuffer::from_byte_block(AlignedVec::from_slice(64, &bytes), ctx)?.into()
         },

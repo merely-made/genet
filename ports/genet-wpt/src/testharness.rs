@@ -591,6 +591,8 @@ fn run_worker(
         .arg(&args.tests_root)
         .arg("--engine")
         .arg(args.engine.label())
+        .arg("--wasm-runtime")
+        .arg(args.wasm_runtime.name())
         .arg("--renderer")
         .arg(args.renderer.label())
         .arg("--drive-deadline")
@@ -689,6 +691,7 @@ addEventListener('load',function(){for(var i=0;i<complete.length;i++)complete[i]
             manifest: None,
             verbose: false,
             engine,
+            wasm_runtime: genet_wasm::RuntimeKind::default(),
             renderer: ReftestRenderer::Livery,
             device_scale: 1.0,
             canvas_gpu: false,

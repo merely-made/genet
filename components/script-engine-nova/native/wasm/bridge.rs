@@ -13,6 +13,7 @@ pub(super) fn host(agent: &Agent) -> Option<Rc<dyn WasmHost>> {
     agent
         .get_host_data()
         .downcast_ref::<WasmSlot>()?
+        .host
         .borrow()
         .clone()
 }
@@ -71,7 +72,7 @@ pub(super) fn input(agent: &Agent, value: Value) -> Arg {
     if let Ok(text) = JsString::try_from(value) {
         return match text.as_str(agent) {
             Some(text) => Arg::Text(text.to_string()),
-            None => Arg::Other,
+            None => Arg::Chars(text.as_wtf8(agent).to_ill_formed_utf16().collect()),
         };
     }
     match BigInt::try_from(value).map(|value| value.try_into_i64(agent)) {
@@ -94,9 +95,14 @@ pub(super) fn output<'gc>(
     Ok(match ret {
         Ret::Undefined => Value::Undefined,
         Ret::Null => Value::Null,
+        Ret::Bool(value) => value.into(),
         Ret::Number(n) => Value::from_f64(agent, n, gc),
         Ret::BigInt(n) => BigInt::from_i64(agent, n).into(),
         Ret::Text(text) => JsString::from_string(agent, text, gc).into(),
+        Ret::Chars(chars) => {
+            let text = wtf8::Wtf8Buf::from_ill_formed_utf16(&chars);
+            JsString::from_wtf8_buf(agent, text, gc).into()
+        },
         Ret::Bytes(bytes) => {
             let buffer = ArrayBuffer::new(agent, bytes.len(), gc)?;
             buffer.as_mut_slice(agent).copy_from_slice(&bytes);

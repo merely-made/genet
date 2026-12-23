@@ -4,7 +4,7 @@
   "manifest_sha256": "d5ec5be9bf1a75ed00d7e7ab28afe8a694a55e11682ba74305874d70b18dd422",
   "policy": "exact",
   "renderer": "livery",
-  "runner_sha256": "abc53843fdb7254260685458722cf6fc5c98d2d4b7bae70bcbe8fbb429448607",
+  "runner_sha256": "07aa60e4a9860f0e3a8f728648f36f2e93810bb4ffd19b025f23f85506f1787c",
   "subset": "wasm/webapi",
   "tests": {
     "wasm/webapi/abort.any.html": {
@@ -1606,19 +1606,19 @@
       "subtests_total": 25
     },
     "wasm/webapi/instantiateStreaming.any.worker.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Empty module without imports argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module with undefined imports argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module with empty imports argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "getter order for imports object",
@@ -1702,14 +1702,14 @@
         },
         {
           "name": "stray argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Synchronous options handling",
           "status": "pass"
         }
       ],
-      "subtests_passed": 21,
+      "subtests_passed": 25,
       "subtests_total": 25
     },
     "wasm/webapi/invalid-args.any.html": {
@@ -2425,26 +2425,26 @@
         },
         {
           "name": "compileStreaming receive promise with response created from ArrayBuffer",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "compileStreaming using ReadableStream with Uint8Array chunks",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "compileStreaming using ReadableStream with ArrayBuffer chunk",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "compileStreaming using blob",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "compileStreaming using FormData",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 4,
+      "subtests_passed": 9,
       "subtests_total": 13
     },
     "wasm/webapi/wasm_stream_compile_test.any.worker.html": {
@@ -2543,26 +2543,26 @@
         },
         {
           "name": "instantiateStreaming receive promise with response created from ArrayBuffer",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "instantiateStreaming using ReadableStream with Uint8Array chunks",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "instantiateStreaming using ReadableStream with ArrayBuffer chunk",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "instantiateStreaming using blob",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "instantiateStreaming using FormData",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 4,
+      "subtests_passed": 9,
       "subtests_total": 13
     },
     "wasm/webapi/wasm_stream_instantiate_test.any.worker.html": {
@@ -2625,5 +2625,6 @@
       "subtests_total": 13
     }
   },
-  "version": 1
+  "version": 1,
+  "wasm_runtime": "wasmi"
 }

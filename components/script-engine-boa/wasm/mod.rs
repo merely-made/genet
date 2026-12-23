@@ -12,16 +12,31 @@ use script_engine_api::{MAIN_REALM, RealmId};
 
 use crate::BoaEngine;
 
-pub(crate) type WasmSlot = RefCell<Option<Rc<dyn genet_wasm::WasmHost>>>;
+pub(crate) struct WasmSlot {
+    host: Rc<dyn genet_wasm::WasmHost>,
+    shared: RefCell<Option<JsValue>>,
+}
+
+impl WasmSlot {
+    fn new(host: Rc<dyn genet_wasm::WasmHost>) -> Self {
+        Self {
+            host,
+            shared: RefCell::default(),
+        }
+    }
+}
 
 type Native = fn(&JsValue, &[JsValue], &mut Context) -> JsResult<JsValue>;
 
 const ENGINE_NATIVES: [Native; genet_wasm::ENGINE.len()] = [
     natives::instantiate,
     natives::call,
+    natives::start,
+    natives::resume,
     memory_natives::memory_buffer,
     memory_natives::detach,
     memory_natives::repoint,
+    natives::shared,
 ];
 
 #[derive(Debug, Default)]
@@ -39,8 +54,8 @@ impl HostHooks for WasmHooks {
 }
 
 pub(crate) fn install_in_context(ctx: &mut Context) -> Result<(), String> {
-    if ctx.get_data::<WasmSlot>().is_none() {
-        ctx.insert_data::<WasmSlot>(RefCell::new(Some(genet_wasm::wasm_host())));
+    if !ctx.has_data::<WasmSlot>() {
+        ctx.insert_data(WasmSlot::new(genet_wasm::wasm_host()));
     }
     (|| {
         for (at, (short, length)) in genet_wasm::PLAIN.iter().enumerate() {
@@ -79,6 +94,16 @@ impl BoaEngine {
 
     pub fn wasm_stats(&self) -> Option<genet_wasm::Stats> {
         bridge::host(&self.ctx).map(|host| host.stats())
+    }
+
+    pub fn use_wasm_runtime(&mut self, kind: genet_wasm::RuntimeKind) -> Result<(), String> {
+        let slot = self.ctx.get_data::<WasmSlot>();
+        if slot.is_some_and(|slot| slot.shared.borrow().is_some()) {
+            return Err("WebAssembly is already installed".to_string());
+        }
+        let host = genet_wasm::wasm_host_on(kind)?;
+        self.ctx.insert_data(WasmSlot::new(host));
+        Ok(())
     }
 
     pub fn set_wasm_fuel(&mut self, fuel: Option<u64>) -> Result<(), String> {

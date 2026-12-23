@@ -45,6 +45,7 @@ genet-runtime = { path = "../../components/script-runtime-api" }
 genet-webrtc = { path = "../../components/genet-webrtc", optional = true }
 genet-bole = { path = "../../components/script-engine-boa", features = ["wasm"] }
 genet-vano = { path = "../../components/script-engine-nova", features = ["wasm"] }
+genet-wasm = { path = "../../components/genet-wasm" }
 
 netfetcher = { path = "../../components/netfetcher", optional = true }
 tokio = { version = "1", features = ["rt", "macros"], optional = true }
@@ -60,6 +61,7 @@ nix = { version = "0.32", default-features = false, features = ["signal"], optio
 [features]
 default = ["image-decode", "webrtc"]
 webrtc = ["dep:genet-webrtc"]
+wasmtime = ["genet-wasm/wasmtime"]
 webgl-tests = ["genet-presenter/native-webgl", "netfetch"]
 netfetch = ["dep:netfetcher", "dep:tokio", "dep:bytes", "dep:url", "dep:rustls", "dep:webpki-roots", "dep:process-wrap", "dep:nix"]
 image-decode = ["genet-livery/image-decode", "genet-scripted/image-decode", "genet-render/image-decode"]

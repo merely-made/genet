@@ -12,6 +12,7 @@ path = "lib.rs"
 
 [features]
 wasm = ["dep:genet-wasm"]
+wasmtime = ["wasm", "genet-wasm/wasmtime"]
 
 [dependencies]
 script-engine-api = { path = "../script-engine-api" }

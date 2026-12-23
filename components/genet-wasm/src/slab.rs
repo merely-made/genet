@@ -134,6 +134,14 @@ impl<K: Clone + Eq + Hash, T> Keyed<K, T> {
         self.items.retain(handle)
     }
 
+    pub fn rekey(&mut self, key: impl Fn(&T) -> K) {
+        self.handles.clear();
+        for (handle, (old, item)) in self.items.iter_mut() {
+            *old = key(item);
+            self.handles.insert(old.clone(), handle);
+        }
+    }
+
     pub fn release(&mut self, handle: usize) -> bool {
         match self.items.release(handle) {
             Some(freed) => {
@@ -187,5 +195,15 @@ mod tests {
         assert!(!keyed.release(a), "already freed");
         assert_eq!(keyed.insert("b", 2), a, "freed, so reused");
         assert_eq!(keyed.get(a), Some(&2));
+    }
+
+    #[test]
+    fn new_keys_name_the_same_handles() {
+        let mut keyed = Keyed::default();
+        let a = keyed.insert(1, "a");
+        let b = keyed.insert(2, "b");
+        keyed.rekey(|item| if *item == "a" { 2 } else { 1 });
+        assert_eq!(keyed.handle(&2), Some(a));
+        assert_eq!(keyed.handle(&1), Some(b));
     }
 }

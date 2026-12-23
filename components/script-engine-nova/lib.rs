@@ -229,7 +229,7 @@ mod native {
             module_cache: RefCell::new(HashMap::new()),
             module_realm: RefCell::new(None),
             #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
-            wasm: RefCell::new(None),
+            wasm: wasm::WasmSlot::default(),
         })
     }
 
@@ -1151,7 +1151,7 @@ mod native {
                 return Err("cannot snapshot clone NovaEngine with pending jobs".to_string());
             }
             #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
-            let wasm = self.wasm_clone_slot()?;
+            let wasm = self.wasm_snapshot()?;
 
             let original_release = self.release.clone();
             self.agent.run_in_realm(&self.realm, |agent, _gc| {
@@ -1177,13 +1177,11 @@ mod native {
             let jobs: Rc<RefCell<VecDeque<Job>>> = Rc::new(RefCell::new(VecDeque::new()));
             let hook_owner = new_host_hooks(jobs.clone());
             *hook_owner.date_source.borrow_mut() = self.hook_owner.date_source.borrow().clone();
-            #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
-            {
-                *hook_owner.wasm.borrow_mut() = wasm;
-            }
             let hooks = agent_hooks(&hook_owner);
             let release: ReleaseQueue = Rc::new(RefCell::new(Vec::new()));
             let mut agent = self.agent.snapshot_clone(hooks);
+            #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
+            agent.run_in_realm(&self.realm, |agent, _| hook_owner.wasm.restore(agent, wasm));
             let registry = Rc::new(RealmRegistry {
                 realms: RefCell::new(HashMap::new()),
                 next_realm: Cell::new(self.registry.next_realm.get()),

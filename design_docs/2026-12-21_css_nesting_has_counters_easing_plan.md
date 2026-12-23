@@ -115,4 +115,7 @@ specified: `&:hover` under `:host` does not match, since the host is featureless
 ## Progress
 
 - 2026-12-21: phases 1 to 4 implemented in a worktree on `fde0139c084`. Results are in the
-  [receipt](archive_docs/receipts/2026-12-21_css_nesting_has_counters_easing_plan_receipts.md).
+  local [receipt](../../../testing/genet/design_docs/archive_docs/receipts/2026-12-21_css_nesting_has_counters_easing_plan_receipts.md).
+- 2026-12-22: landed. WPT screenshot tests passed went from 14 to 194 of 210 in css-counter-styles, 58
+  to 99 of 140 in css-lists, 153 to 166 of 228 in selectors and 4 to 10 of 12 in css-nesting. Script
+  subtests rose in every directory run and no file lost any.

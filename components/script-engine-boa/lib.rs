@@ -12,7 +12,7 @@ use boa_engine::{
     builtins::error::ErrorKind as BoaErrorKind,
     builtins::typed_array::TypedArrayKind,
     class::{Class, ClassBuilder},
-    module::{Module, ModuleLoader, ModuleRequest, Referrer},
+    module::{DynamicImport, Module, ModuleLoader, ModuleRequest, Referrer},
     object::{
         FunctionObjectBuilder, WeakJsObject,
         builtins::{
@@ -26,13 +26,15 @@ use boa_engine::{
 use boa_gc::{Finalize, Gc, GcRefCell, Trace};
 #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
 mod wasm;
+mod modules;
 
 use script_engine_api::{
-    Budget, CallCx, ExecutionObservation, ExecutionPhase, HostData, MAIN_REALM, ModuleObservation,
+    Budget, CallCx, ExecutionObservation, ExecutionPhase, ExportTarget, HostData, ImportHandler,
+    ImportRequest, ImportToken, MAIN_REALM, ModuleError, ModuleId, ModuleObservation,
     ObservedExecution,
     NativeErrorKind,
     NativeFn, PromiseToken, PumpOutcome, RealmError, RealmId, ReflectorData, ScriptEngine,
-    ScriptEngineLive, WINDOW_PROXY_ACCESS_SLOT,
+    ScriptEngineLive, ScriptSource, WINDOW_PROXY_ACCESS_SLOT,
     WINDOW_PROXY_HANDLER_SLOT, WINDOW_PROXY_TARGET_SLOT, WINDOW_PROXY_TRAPS,
 };
 
@@ -214,6 +216,7 @@ struct HostModuleLoader {
     resolver: Cell<Option<*mut ModuleResolver<'static>>>,
     owned_resolver: RefCell<Option<Box<ModuleResolver<'static>>>>,
     resolver_panic: RefCell<Option<Box<dyn std::any::Any + Send>>>,
+    modules: modules::ModuleTable,
 }
 
 struct ResolverScope<'a> {
@@ -321,6 +324,23 @@ impl ModuleLoader for HostModuleLoader {
         })();
         async { result }
     }
+
+    fn take_import_call(
+        self: Rc<Self>,
+        call: DynamicImport,
+        context: &mut Context,
+    ) -> JsResult<Option<DynamicImport>> {
+        self.modules.take_import_call(call, context)
+    }
+
+    fn init_import_meta(
+        self: Rc<Self>,
+        import_meta: &JsObject,
+        module: &Module,
+        context: &mut Context,
+    ) {
+        modules::init_meta(import_meta, module, context);
+    }
 }
 
 #[derive(Default)]
@@ -359,6 +379,7 @@ impl BoaEngine {
         if let Err(error) = self.ctx.run_jobs() {
             self.job_error.get_or_insert_with(|| job_error_line(&error));
         }
+        self.ctx.clear_kept_objects();
     }
 
     fn eval_module_entry(
@@ -1432,7 +1453,12 @@ impl ScriptEngine for BoaEngine {
             .clone();
         let removed = registry.realms.borrow_mut().remove(&realm);
         match removed {
-            Some(_) => Ok(()),
+            Some(_) => {
+                if let Some(loader) = cx.ctx.downcast_module_loader::<HostModuleLoader>() {
+                    loader.modules.release_realm(realm);
+                }
+                Ok(())
+            },
             None => Err(RealmError::NoSuchRealm(realm)),
         }
     }
@@ -1450,7 +1476,9 @@ impl ScriptEngine for BoaEngine {
     }
 
     fn pump_microtasks_from_call(cx: &mut Self::CallCx<'_>) -> Result<Option<String>, RealmError> {
-        Ok(cx.ctx.run_jobs().err().map(|error| job_error_line(&error)))
+        let failure = cx.ctx.run_jobs().err();
+        cx.ctx.clear_kept_objects();
+        Ok(failure.map(|error| job_error_line(&error)))
     }
 
     fn realm_global_from_call(
@@ -1505,6 +1533,120 @@ impl ScriptEngine for BoaEngine {
             .map_err(|e| RealmError::Engine(format!("{e:?}")))
     }
 
+    fn set_import_handler(&mut self, handler: Option<ImportHandler<Self::Value>>) -> bool {
+        self.loader.modules.set_handler(handler);
+        true
+    }
+
+    fn create_module_from_call(
+        cx: &mut Self::CallCx<'_>,
+        source: ScriptSource<'_>,
+    ) -> Result<ModuleId, ModuleError<Self::Value>> {
+        modules::create(cx, source)
+    }
+
+    fn set_import_meta_from_call(
+        cx: &mut Self::CallCx<'_>,
+        module: ModuleId,
+        properties: Vec<(String, Self::Value)>,
+    ) -> Result<(), ModuleError<Self::Value>> {
+        modules::set_meta(cx, module, properties)
+    }
+
+    fn module_requests_from_call(
+        cx: &mut Self::CallCx<'_>,
+        module: ModuleId,
+    ) -> Result<Vec<ImportRequest>, ModuleError<Self::Value>> {
+        modules::requests(cx, module)
+    }
+
+    fn answer_module_request_from_call(
+        cx: &mut Self::CallCx<'_>,
+        module: ModuleId,
+        request: usize,
+        answer: ModuleId,
+    ) -> Result<(), ModuleError<Self::Value>> {
+        modules::answer(cx, module, request, answer)
+    }
+
+    fn link_module_from_call(
+        cx: &mut Self::CallCx<'_>,
+        module: ModuleId,
+    ) -> Result<(), ModuleError<Self::Value>> {
+        modules::link(cx, module)
+    }
+
+    fn evaluate_module_from_call(
+        cx: &mut Self::CallCx<'_>,
+        module: ModuleId,
+    ) -> Result<Self::Value, ModuleError<Self::Value>> {
+        modules::evaluate(cx, module)
+    }
+
+    fn module_namespace_from_call(
+        cx: &mut Self::CallCx<'_>,
+        module: ModuleId,
+    ) -> Result<Self::Value, ModuleError<Self::Value>> {
+        modules::namespace(cx, module)
+    }
+
+    fn module_export_from_call(
+        cx: &mut Self::CallCx<'_>,
+        module: ModuleId,
+        name: &str,
+    ) -> Result<ExportTarget, ModuleError<Self::Value>> {
+        modules::export(cx, module, name)
+    }
+
+    fn clear_module_binding_from_call(
+        cx: &mut Self::CallCx<'_>,
+        module: ModuleId,
+        binding: &str,
+    ) -> Result<(), ModuleError<Self::Value>> {
+        modules::clear_binding(cx, module, binding)
+    }
+
+    fn set_module_source_from_call(
+        cx: &mut Self::CallCx<'_>,
+        module: ModuleId,
+        source: &Self::Value,
+    ) -> Result<(), ModuleError<Self::Value>> {
+        modules::set_source(cx, module, source)
+    }
+
+    fn abstract_module_source_from_call(
+        cx: &mut Self::CallCx<'_>,
+    ) -> Result<Self::Value, ModuleError<Self::Value>> {
+        Ok(modules::abstract_module_source(cx))
+    }
+
+    fn release_module_from_call(cx: &mut Self::CallCx<'_>, module: ModuleId) {
+        modules::release(cx, module);
+    }
+
+    fn finish_import_from_call(
+        cx: &mut Self::CallCx<'_>,
+        token: ImportToken,
+        result: Result<ModuleId, &Self::Value>,
+    ) -> Result<(), ModuleError<Self::Value>> {
+        modules::finish_import(cx, token, result)
+    }
+
+    fn run_script_from_call(
+        cx: &mut Self::CallCx<'_>,
+        source: ScriptSource<'_>,
+    ) -> Result<Self::Value, ModuleError<Self::Value>> {
+        modules::run_script(cx, source)
+    }
+
+    fn make_error_from_call(
+        cx: &mut Self::CallCx<'_>,
+        kind: NativeErrorKind,
+        message: &str,
+    ) -> Result<Self::Value, ModuleError<Self::Value>> {
+        Ok(modules::make_error(cx, kind, message))
+    }
+
     fn supports_realms(&self) -> bool {
         true
     }
@@ -1543,7 +1685,10 @@ impl ScriptEngine for BoaEngine {
             ));
         }
         match self.registry.realms.borrow_mut().remove(&realm) {
-            Some(_) => Ok(()),
+            Some(_) => {
+                self.loader.modules.release_realm(realm);
+                Ok(())
+            },
             None => Err(RealmError::NoSuchRealm(realm)),
         }
     }

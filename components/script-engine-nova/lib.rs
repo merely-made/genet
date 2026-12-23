@@ -1,5 +1,6 @@
 #[cfg(target_pointer_width = "64")]
 mod native {
+    mod modules;
     #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
     mod wasm;
 
@@ -34,6 +35,7 @@ mod native {
         resolver_panic: RefCell<Option<Box<dyn Any + Send>>>,
         module_cache: RefCell<HashMap<String, Global<SourceTextModule<'static>>>>,
         module_realm: RefCell<Option<(Rc<RealmRegistry>, RealmId)>>,
+        import_handler: RefCell<Option<ImportHandler<NovaValue>>>,
         #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
         wasm: wasm::WasmSlot,
     }
@@ -142,6 +144,32 @@ mod native {
             payload: &mut GraphLoadingStateRecord<'gc>,
             gc: NoGcScope<'gc, '_>,
         ) {
+            if let Some(promise) = payload.import_call_promise() {
+                let handler = self.import_handler.borrow().clone();
+                if let Some(handler) = handler {
+                    return modules::answer_import(
+                        agent,
+                        &handler,
+                        promise,
+                        referrer,
+                        module_request,
+                        payload,
+                        gc,
+                    );
+                }
+            } else if let Some(record) = referrer
+                .host_defined(agent)
+                .and_then(|data| data.downcast::<modules::ModuleRecord>().ok())
+            {
+                return modules::answer_request(
+                    agent,
+                    &record,
+                    referrer,
+                    module_request,
+                    payload,
+                    gc,
+                );
+            }
             let specifier = module_request
                 .specifier(agent)
                 .to_string_lossy(agent)
@@ -217,6 +245,19 @@ mod native {
             };
             finish_loading_imported_module(agent, referrer, module_request, payload, result, gc);
         }
+
+        fn get_supported_import_attributes(&self) -> &[&'static str] {
+            &["type"]
+        }
+
+        fn get_import_meta_properties<'gc>(
+            &self,
+            agent: &mut Agent,
+            module_record: SourceTextModule,
+            gc: NoGcScope<'gc, '_>,
+        ) -> Vec<(PropertyKey<'gc>, Value<'gc>)> {
+            modules::meta_properties(agent, module_record, gc)
+        }
     }
 
     fn new_host_hooks(jobs: Rc<RefCell<VecDeque<Job>>>) -> Box<GenetHostHooks> {
@@ -228,6 +269,7 @@ mod native {
             resolver_panic: RefCell::new(None),
             module_cache: RefCell::new(HashMap::new()),
             module_realm: RefCell::new(None),
+            import_handler: RefCell::new(None),
             #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
             wasm: wasm::WasmSlot::default(),
         })
@@ -260,11 +302,12 @@ mod native {
     }
 
     use script_engine_api::{
-        Budget, CallCx, ExecutionCapabilities, ExecutionObservation, ExecutionPhase, HostData,
-        MAIN_REALM, ModuleObservation, NativeErrorKind, NativeFn, ObservedExecution, PromiseToken, PumpOutcome, RealmError,
-        RealmId, ReflectorData, ScriptEngine, ScriptEngineLive, ScriptEngineSnapshot,
-        WINDOW_PROXY_ACCESS_SLOT, WINDOW_PROXY_HANDLER_SLOT, WINDOW_PROXY_TARGET_SLOT,
-        WINDOW_PROXY_TRAPS,
+        Budget, CallCx, ExecutionCapabilities, ExecutionObservation, ExecutionPhase, ExportTarget,
+        HostData, ImportHandler, ImportRequest, ImportToken, MAIN_REALM, ModuleError, ModuleId,
+        ModuleObservation, NativeErrorKind, NativeFn, ObservedExecution, PromiseToken, PumpOutcome,
+        RealmError, RealmId, ReflectorData, ScriptEngine, ScriptEngineLive, ScriptEngineSnapshot,
+        ScriptSource, WINDOW_PROXY_ACCESS_SLOT, WINDOW_PROXY_HANDLER_SLOT,
+        WINDOW_PROXY_TARGET_SLOT, WINDOW_PROXY_TRAPS,
     };
 
     type ReleaseQueue = Rc<RefCell<Vec<Global<Value<'static>>>>>;
@@ -309,6 +352,7 @@ mod native {
         realms: RefCell<HashMap<RealmId, Global<Realm<'static>>>>,
         next_realm: Cell<RealmId>,
         jobs: Rc<RefCell<VecDeque<Job>>>,
+        modules: modules::ModuleTable,
     }
 
     #[derive(Default)]
@@ -1150,6 +1194,9 @@ mod native {
             if !self.jobs.borrow().is_empty() {
                 return Err("cannot snapshot clone NovaEngine with pending jobs".to_string());
             }
+            if self.registry.modules.is_used() {
+                return Err("cannot snapshot clone NovaEngine with host modules".to_string());
+            }
             #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
             let wasm = self.wasm_snapshot()?;
 
@@ -1186,6 +1233,7 @@ mod native {
                 realms: RefCell::new(HashMap::new()),
                 next_realm: Cell::new(self.registry.next_realm.get()),
                 jobs: jobs.clone(),
+                modules: modules::ModuleTable::default(),
             });
             let promises = Rc::new(AgentPromises::default());
             agent.run_in_realm(&self.realm, |a, gc| {
@@ -1318,6 +1366,7 @@ mod native {
                 realms: RefCell::new(HashMap::new()),
                 next_realm: Cell::new(MAIN_REALM + 1),
                 jobs: jobs.clone(),
+                modules: modules::ModuleTable::default(),
             });
             agent.run_in_realm(&realm, |a, gc| {
                 let main = a.current_realm(gc.nogc()).unbind();
@@ -2344,6 +2393,7 @@ mod native {
                 .remove(&realm)
                 .ok_or(RealmError::NoSuchRealm(realm))?;
             root.take(cx.agent);
+            slot.registry.modules.release_realm(cx.agent, realm);
             Ok(())
         }
 
@@ -2470,6 +2520,120 @@ mod native {
             }
         }
 
+        fn set_import_handler(&mut self, handler: Option<ImportHandler<Self::Value>>) -> bool {
+            *self.hooks.import_handler.borrow_mut() = handler;
+            true
+        }
+
+        fn create_module_from_call(
+            cx: &mut Self::CallCx<'_>,
+            source: ScriptSource<'_>,
+        ) -> Result<ModuleId, ModuleError<Self::Value>> {
+            modules::create(cx, source)
+        }
+
+        fn set_import_meta_from_call(
+            cx: &mut Self::CallCx<'_>,
+            module: ModuleId,
+            properties: Vec<(String, Self::Value)>,
+        ) -> Result<(), ModuleError<Self::Value>> {
+            modules::set_meta(cx, module, properties)
+        }
+
+        fn module_requests_from_call(
+            cx: &mut Self::CallCx<'_>,
+            module: ModuleId,
+        ) -> Result<Vec<ImportRequest>, ModuleError<Self::Value>> {
+            modules::requests(cx, module)
+        }
+
+        fn answer_module_request_from_call(
+            cx: &mut Self::CallCx<'_>,
+            module: ModuleId,
+            request: usize,
+            answer: ModuleId,
+        ) -> Result<(), ModuleError<Self::Value>> {
+            modules::answer(cx, module, request, answer)
+        }
+
+        fn link_module_from_call(
+            cx: &mut Self::CallCx<'_>,
+            module: ModuleId,
+        ) -> Result<(), ModuleError<Self::Value>> {
+            modules::link(cx, module)
+        }
+
+        fn evaluate_module_from_call(
+            cx: &mut Self::CallCx<'_>,
+            module: ModuleId,
+        ) -> Result<Self::Value, ModuleError<Self::Value>> {
+            modules::evaluate(cx, module)
+        }
+
+        fn module_namespace_from_call(
+            cx: &mut Self::CallCx<'_>,
+            module: ModuleId,
+        ) -> Result<Self::Value, ModuleError<Self::Value>> {
+            modules::namespace(cx, module)
+        }
+
+        fn module_export_from_call(
+            cx: &mut Self::CallCx<'_>,
+            module: ModuleId,
+            name: &str,
+        ) -> Result<ExportTarget, ModuleError<Self::Value>> {
+            modules::export(cx, module, name)
+        }
+
+        fn clear_module_binding_from_call(
+            cx: &mut Self::CallCx<'_>,
+            module: ModuleId,
+            binding: &str,
+        ) -> Result<(), ModuleError<Self::Value>> {
+            modules::clear_binding(cx, module, binding)
+        }
+
+        fn set_module_source_from_call(
+            cx: &mut Self::CallCx<'_>,
+            module: ModuleId,
+            source: &Self::Value,
+        ) -> Result<(), ModuleError<Self::Value>> {
+            modules::set_source(cx, module, source)
+        }
+
+        fn abstract_module_source_from_call(
+            cx: &mut Self::CallCx<'_>,
+        ) -> Result<Self::Value, ModuleError<Self::Value>> {
+            Ok(modules::abstract_module_source(cx))
+        }
+
+        fn release_module_from_call(cx: &mut Self::CallCx<'_>, module: ModuleId) {
+            modules::release(cx, module);
+        }
+
+        fn finish_import_from_call(
+            cx: &mut Self::CallCx<'_>,
+            token: ImportToken,
+            result: Result<ModuleId, &Self::Value>,
+        ) -> Result<(), ModuleError<Self::Value>> {
+            modules::finish_import(cx, token, result)
+        }
+
+        fn run_script_from_call(
+            cx: &mut Self::CallCx<'_>,
+            source: ScriptSource<'_>,
+        ) -> Result<Self::Value, ModuleError<Self::Value>> {
+            modules::run_script(cx, source)
+        }
+
+        fn make_error_from_call(
+            cx: &mut Self::CallCx<'_>,
+            kind: NativeErrorKind,
+            message: &str,
+        ) -> Result<Self::Value, ModuleError<Self::Value>> {
+            modules::make_error(cx, kind, message)
+        }
+
         fn supports_realms(&self) -> bool {
             true
         }
@@ -2513,8 +2677,10 @@ mod native {
                 .borrow_mut()
                 .remove(&realm)
                 .ok_or(RealmError::NoSuchRealm(realm))?;
+            let registry = self.registry.clone();
             self.agent.run_in_realm(&self.realm, |agent, _gc| {
                 root.take(agent);
+                registry.modules.release_realm(agent, realm);
             });
             Ok(())
         }

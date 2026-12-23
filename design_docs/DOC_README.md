@@ -69,6 +69,7 @@ landing notes and the Realms status history, is archived whole as
 - [Component model](2026-10-20_component_model_plan.md): reactions and registry validation landed; callback lookup, upgrade order, customized built-ins open.
 - [XML documents](2026-12-22_xml_documents_plan.md): one XML reader for loaded pages, frames, `DOMParser` and fragments, chosen by content type; stylesheet owners and `xml-stylesheet`. Alternate sheets, `text/plain` and image documents open.
 - [Parser and scripts](2026-11-03_parser_script_frontier_plan.md): async timing (P1) and headed integration (P3). XML and foreign scripts (P2) are in the XML documents plan.
+- [Page modules](2026-12-23_page_modules_plan.md): module scripts, `import()`, import maps and WebAssembly modules on pages; engine interface done, loader next.
 - [Realms and document lifetime](2026-11-03_realms_frontier_plan.md): one runtime per agent, per-context realms; history, security and navigation choices open.
 - [iframes and nested browsing contexts](2026-09-08_iframes_plan.md): tree, resource route and composition landed; current status in the plan.
 - [Globals, clone and timing](2026-11-03_globals_clone_timing_frontier_plan.md): transfer custody, serialization, timing producers, cross-agent reach.

@@ -94,8 +94,7 @@ pub(crate) fn content_report<D: LayoutDom>(dom: &D) -> document_session_api::Con
 
 pub(crate) fn semantic_clip_from_dom<D: LayoutDom>(address: &str, dom: &D) -> Option<DocumentClip> {
     let report = content_report(dom);
-    let text = fleece::extract_main_text(dom).unwrap_or_else(|| report.headings.join("\n"));
-    let text = if text.trim().is_empty() { fleece::extract_text(dom) } else { text };
+    let text = fleece::extract_main_text(dom).unwrap_or_else(|| fleece::extract_text(dom));
     let text = text.trim().to_string();
     (!text.is_empty()).then(|| DocumentClip {
         source_url: address.to_string(),
@@ -190,4 +189,21 @@ where
         }
     }
     links
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_without_an_article_is_clipped_whole() {
+        for page in [
+            "<title>Compost</title><h1>Compost</h1><p>Mind the bins.</p>",
+            "<h1>Compost</h1><article>Mind the bins.</article><article>Turn them.</article>",
+        ] {
+            let page = genet_static_dom::StaticDocument::parse(page);
+            let clip = semantic_clip_from_dom("https://garden.example/", &page).unwrap();
+            assert!(clip.text.contains("Compost") && clip.text.contains("Mind the bins."));
+        }
+    }
 }

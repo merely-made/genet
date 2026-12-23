@@ -894,7 +894,10 @@ where
                 }
                 let mut normalized = previous.clone();
                 normalized.background_color = current.background_color.clone();
-                if keeps_boxes(current.visibility) && keeps_boxes(previous.visibility) {
+                if self.first_letter.is_empty()
+                    && keeps_boxes(current.visibility)
+                    && keeps_boxes(previous.visibility)
+                {
                     normalized.visibility = current.visibility;
                 }
                 if normalized == *current {

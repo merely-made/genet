@@ -1201,6 +1201,7 @@ impl TextSystem {
                 owners: vec![node],
                 line_y,
                 rotation: None,
+                shown_by: None,
                 glyph_origin: (origin.0.into(), origin.1.into()),
                 run: TextRunItem {
                     placement: CommonPlacement::new(LayoutRect::new(
@@ -1866,6 +1867,7 @@ impl TextSystem {
                         owners: run.owners,
                         line_y,
                         rotation: None,
+                        shown_by: None,
                         glyph_origin: (origin.0.into(), origin.1.into()),
                         run: text,
                     });
@@ -3053,6 +3055,11 @@ impl TextSystem {
                             font_instance: self.intern_font(parley_run.font()),
                             font_size: parley_run.font_size(),
                             color: ColorF::new(red, green, blue, alpha),
+                            shown_alpha: span
+                                .filter(|span| {
+                                    matches!(span.kind, SpanKind::Text) && !span.first_letter
+                                })
+                                .map(|span| resolve_color(&span.style.color).a),
                             glyphs,
                             clusters,
                             upright: parley_run.orientation() == parley::GlyphOrientation::Upright,
@@ -3653,6 +3660,9 @@ where
                     {
                         prepared_sources.push(source_node);
                     }
+                    let shown_by = (run.owners.last().and_then(|owner| node_for(*owner)))
+                        .or(owner)
+                        .zip(run.shown_alpha);
                     let column_container = columns.as_ref().map(|columns| Fragment {
                         x: glyph_origin.0,
                         height: columns.plan.block_size,
@@ -3663,6 +3673,7 @@ where
                         owners: command_owners,
                         line_y,
                         rotation,
+                        shown_by,
                         glyph_origin: (glyph_origin.0.into(), glyph_origin.1.into()),
                         run: TextRunItem {
                             placement: CommonPlacement::new(super::paint::bounds(
@@ -3862,6 +3873,7 @@ where
     pub(crate) fn drain(
         &mut self,
         source: Id,
+        styles: &StylePlane<Id>,
         inline_owner: Option<Id>,
         excluded_roots: Option<&HashSet<Id>>,
         commands: &mut Vec<PaintCmd>,
@@ -3877,7 +3889,7 @@ where
                     .is_some_and(|roots| prepared.owners.iter().any(|owner| roots.contains(owner)));
                 let held = limit.is_some_and(|limit| prepared.line_y > limit - 0.5);
                 if belongs_to_owner && !belongs_to_child_context && !held {
-                    prepared.emit(commands);
+                    prepared.emit(styles, commands);
                 } else {
                     if held && belongs_to_owner && !belongs_to_child_context {
                         self.held_groups.insert(group);
@@ -3923,14 +3935,18 @@ where
         }
     }
 
-    pub(crate) fn end_deferred_decorations(&mut self, commands: &mut Vec<PaintCmd>) {
+    pub(crate) fn end_deferred_decorations(
+        &mut self,
+        styles: &StylePlane<Id>,
+        commands: &mut Vec<PaintCmd>,
+    ) {
         let Some(deferred) = self.deferred_decorations.pop() else {
             return;
         };
         for group in deferred.groups {
             if self.held_groups.remove(&group) {
                 for prepared in std::mem::take(&mut self.prepared_groups[group]) {
-                    prepared.emit(commands);
+                    prepared.emit(styles, commands);
                 }
             }
         }
@@ -3950,19 +3966,19 @@ where
     pub(crate) fn isolated_glyphs(
         &self,
         source: Id,
-    ) -> Option<impl Iterator<Item = PaintCmd> + '_> {
-        let group = self
-            .prepared_groups
-            .get(*self.source_groups.get(&source)?)?;
-        (!group.is_empty()
-            && group
-                .iter()
-                .all(|cmd| cmd.source == source && cmd.rotation.is_none()))
-        .then(|| {
-            group
-                .iter()
-                .map(|cmd| draw_glyphs_at(cmd.run.clone(), cmd.glyph_origin))
-        })
+        styles: &StylePlane<Id>,
+    ) -> Option<Vec<PaintCmd>> {
+        let group = self.prepared_groups.get(*self.source_groups.get(&source)?)?;
+        if group.is_empty()
+            || !group.iter().all(|cmd| cmd.source == source && cmd.rotation.is_none())
+        {
+            return None;
+        }
+        let mut commands = Vec::with_capacity(group.len());
+        for command in group {
+            command.clone().emit(styles, &mut commands);
+        }
+        Some(commands)
     }
 
     pub(crate) fn same_source_membership(&self, fresh: &Self, replaced: &HashSet<Id>) -> bool {
@@ -4464,12 +4480,22 @@ struct PreparedCommand<Id> {
     owners: Vec<Id>,
     line_y: f32,
     rotation: Option<TransformSpec>,
+    /// The box whose visibility shows this text, and the text's alpha when it does.
+    shown_by: Option<(Id, f32)>,
     glyph_origin: (f64, f64),
     run: TextRunItem,
 }
 
-impl<Id> PreparedCommand<Id> {
-    fn emit(self, commands: &mut Vec<PaintCmd>) {
+impl<Id: Copy + Eq + Hash> PreparedCommand<Id> {
+    fn emit(mut self, styles: &StylePlane<Id>, commands: &mut Vec<PaintCmd>) {
+        if let Some((node, alpha)) = self.shown_by
+            && let Some(style) = styles.get(node)
+        {
+            if style.visibility != livery::values::Visibility::Visible {
+                return;
+            }
+            self.run.color.a = alpha;
+        }
         if let Some(rotation) = self.rotation {
             commands.push(PaintCmd::PushTransform(rotation));
             commands.push(PaintCmd::DrawText(self.run));
@@ -5652,6 +5678,8 @@ struct ShapedRun<Id> {
     font_instance: FontInstanceKey,
     font_size: f32,
     color: ColorF,
+    /// Alpha when shown, for text whose visibility is its box's. That can change without reshaping.
+    shown_alpha: Option<f32>,
     glyphs: Vec<GlyphInstance>,
     clusters: Vec<ShapedCluster<Id>>,
     upright: bool,

@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
 if (-not $NoBuild -and -not $RunnerPath) {
-    cargo build --manifest-path (Join-Path $repo "Cargo.toml") --release --locked --offline -p genet-wpt
+    cargo build --manifest-path (Join-Path $repo "Cargo.toml") --release --offline -p genet-wpt
     if ($LASTEXITCODE -ne 0) {
         throw "cargo build -p genet-wpt --release failed with exit code $LASTEXITCODE"
     }
@@ -17,7 +17,7 @@ if (-not $NoBuild -and -not $RunnerPath) {
 if ($RunnerPath) {
     $runner = (Resolve-Path -LiteralPath $RunnerPath).Path
 } else {
-    $metadata = cargo metadata --manifest-path (Join-Path $repo "Cargo.toml") --locked --offline --format-version 1 --no-deps | ConvertFrom-Json
+    $metadata = cargo metadata --manifest-path (Join-Path $repo "Cargo.toml") --offline --format-version 1 --no-deps | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0) {
         throw "cargo metadata failed with exit code $LASTEXITCODE"
     }

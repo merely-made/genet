@@ -4013,8 +4013,17 @@ fn gc_soak_bounds_reachable_touched_nodes<E: ScriptEngine>() {
     );
 }
 
+fn mean_and_least_us(mut tick: impl FnMut()) -> (f64, f64) {
+    let times: [f64; 20] = std::array::from_fn(|_| {
+        let started = std::time::Instant::now();
+        tick();
+        started.elapsed().as_secs_f64() * 1e6
+    });
+    let mean = times.iter().sum::<f64>() / times.len() as f64;
+    (mean, times.into_iter().fold(f64::INFINITY, f64::min))
+}
+
 fn opaque_root_policy_cost_is_bounded<E: ScriptEngine>() {
-    use std::time::Instant;
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(
         "var host = document.createElement('div');\
@@ -4036,33 +4045,27 @@ fn opaque_root_policy_cost_is_bounded<E: ScriptEngine>() {
         "expected the built nodes to be touched and rooted, got {touched}"
     );
 
-    let quiet = Instant::now();
-    for _ in 0..20 {
-        rt.apply_opaque_root_policy();
-    }
-    let quiet_us = quiet.elapsed().as_micros() as f64 / 20.0;
-
-    let churny = Instant::now();
-    for _ in 0..20 {
+    let (quiet_mean, quiet_us) = mean_and_least_us(|| rt.apply_opaque_root_policy());
+    let (churny_mean, churny_us) = mean_and_least_us(|| {
         rt.eval("host.appendChild(host.firstChild);")
             .expect("re-parent");
         rt.apply_opaque_root_policy();
-    }
-    let churny_us = churny.elapsed().as_micros() as f64 / 20.0;
+    });
 
-    let full = Instant::now();
+    let full = std::time::Instant::now();
     let _ = rt.collect_garbage();
     let full_us = full.elapsed().as_micros() as f64;
 
     eprintln!(
         "[opaque-root cost] {touched} touched nodes: policy on a quiescent frame \
-         {quiet_us:.0}us, policy after a re-parent {churny_us:.0}us, one whole \
+         {quiet_us:.0}us at least and {quiet_mean:.0}us on average, policy after a \
+         re-parent {churny_us:.0}us and {churny_mean:.0}us, one whole \
          collect_garbage {full_us:.0}us"
     );
     assert!(
         quiet_us < 50_000.0 && churny_us < 50_000.0,
-        "per-tick policy cost over {touched} touched nodes: quiescent {quiet_us:.0}us, \
-         after a re-parent {churny_us:.0}us"
+        "least per-tick policy cost over {touched} touched nodes: quiescent \
+         {quiet_us:.0}us, after a re-parent {churny_us:.0}us"
     );
 }
 

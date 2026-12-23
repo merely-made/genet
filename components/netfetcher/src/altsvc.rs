@@ -10,7 +10,7 @@ pub trait AltSvcStore: Send + Sync {
 
 #[derive(Default)]
 pub struct InMemoryAltSvc {
-    entries: Mutex<HashMap<String, (u16, SystemTime)>>,
+    entries: Mutex<HashMap<String, (u16, Option<SystemTime>)>>,
 }
 
 impl InMemoryAltSvc {
@@ -23,7 +23,9 @@ impl AltSvcStore for InMemoryAltSvc {
     fn h3_port(&self, host: &str) -> Option<u16> {
         let entries = self.entries.lock().ok()?;
         let (port, expiry) = entries.get(&host.to_ascii_lowercase())?;
-        (*expiry > SystemTime::now()).then_some(*port)
+        expiry
+            .is_none_or(|at| at > SystemTime::now())
+            .then_some(*port)
     }
     fn record_h3(&self, host: &str, port: u16, max_age_secs: u64) {
         if max_age_secs == 0 {
@@ -31,10 +33,8 @@ impl AltSvcStore for InMemoryAltSvc {
             return;
         }
         if let Ok(mut entries) = self.entries.lock() {
-            entries.insert(
-                host.to_ascii_lowercase(),
-                (port, SystemTime::now() + Duration::from_secs(max_age_secs)),
-            );
+            let expiry = SystemTime::now().checked_add(Duration::from_secs(max_age_secs));
+            entries.insert(host.to_ascii_lowercase(), (port, expiry));
         }
     }
     fn clear(&self, host: &str) {
@@ -126,6 +126,15 @@ mod tests {
         assert_eq!(store.h3_port("other.example"), None);
 
         store.record_h3("example.org", 443, 0);
+        assert_eq!(store.h3_port("example.org"), None);
+    }
+
+    #[test]
+    fn an_age_past_the_end_of_the_clock_never_expires() {
+        let store = InMemoryAltSvc::new();
+        store.record_h3("example.org", 443, u64::MAX);
+        assert_eq!(store.h3_port("example.org"), Some(443));
+        store.clear("example.org");
         assert_eq!(store.h3_port("example.org"), None);
     }
 }

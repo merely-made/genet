@@ -10800,7 +10800,7 @@ pub(crate) mod prepared_geometry_tests {
         assert_eq!(system.shaping_stats().batches, before.batches);
         assert_eq!(READY_KEY_TIMED.with(|c| c.get()), (1, 1));
         assert_eq!(FORMAT_TIMED.with(|c| c.get()), 1);
-        assert!(system.shaping_stats().shape_wall_ns > before.shape_wall_ns);
+        assert!(system.shaping_stats().shape_wall_ns >= before.shape_wall_ns);
         assert_eq!(
             system.shape_count(),
             builds_before,

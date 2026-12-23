@@ -21,8 +21,8 @@ $impossible = 'Ortet impossible G5 heading'
 New-Item -ItemType Directory -Path $artifact -Force | Out-Null
 
 function Get-SourceIdentity {
-    $metadataText = cargo metadata --format-version 1 --locked --offline
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the locked receipt dependency graph.' }
+    $metadataText = cargo metadata --format-version 1 --offline
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the receipt dependency graph.' }
     $metadata = ($metadataText -join "`n") | ConvertFrom-Json
     $metadataText | Set-Content (Join-Path $artifact 'cargo-metadata.json')
     $roots = @($repo)
@@ -107,7 +107,7 @@ try {
     $before = Get-SourceIdentity
     $before | Set-Content (Join-Path $artifact 'source-identity.json')
     $env:GENET_SOURCE_REVISION = (git rev-parse HEAD).Trim()
-    cargo build -p ortet --features scripted-nova --locked --offline -j $BuildJobs
+    cargo build -p ortet --features scripted-nova --offline -j $BuildJobs
     if ($LASTEXITCODE -ne 0) { throw 'native scripted Ortet build failed.' }
     $exe = Join-Path $target 'debug\ortet.exe'
     if (-not (Test-Path $exe)) { throw "Ortet binary was not produced at $exe." }

@@ -713,6 +713,16 @@ where
             })
     }
 
+    /// Every cluster of text in the layout, in document coordinates.
+    pub fn text_clusters(&self) -> impl Iterator<Item = crate::TextCluster<Id>> + '_ {
+        self.text_frame().into_iter().flat_map(TextFrame::clusters)
+    }
+
+    /// A text node's text as it is shown: white space collapsed, case transformed.
+    pub fn shown_text(&self, node: Id) -> Option<&str> {
+        self.text_frame()?.shown_text(node)
+    }
+
     pub fn text_range_for_text(&self, text: &str) -> Option<crate::TextRange<Id>> {
         self.text_frame()?.find_text_range(text)
     }

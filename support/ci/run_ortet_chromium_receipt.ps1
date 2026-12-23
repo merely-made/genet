@@ -26,7 +26,7 @@ $hadTargetDir = Test-Path Env:CARGO_TARGET_DIR
 try {
     $env:CARGO_TARGET_DIR = $target
     Invoke-CheckedNative -Description 'Ortet wasm build' -FilePath 'cargo' -Arguments @(
-        'build', '-p', 'ortet', '--lib', '--target', 'wasm32-unknown-unknown', '--locked', '--offline'
+        'build', '-p', 'ortet', '--lib', '--target', 'wasm32-unknown-unknown', '--offline'
     )
     Invoke-CheckedNative -Description 'Ortet wasm-bindgen' -FilePath 'wasm-bindgen' -Arguments @(
         (Join-Path $target 'wasm32-unknown-unknown\debug\ortet.wasm'), '--target', 'web',

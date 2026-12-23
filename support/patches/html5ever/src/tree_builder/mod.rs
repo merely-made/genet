@@ -39,11 +39,13 @@ use markup5ever::{expanded_name, local_name, namespace_prefix, ns};
 mod tag_sets;
 
 mod data;
+mod open_elements;
 mod rules;
 mod source_tree;
 mod types;
 
 pub use source_tree::{ElementOrigin, ElementSourceEvent};
+use open_elements::OpenElements;
 use source_tree::{ActiveSource, ElementSourceObserver, TextSourceObserver};
 
 /// Tree builder options, with an impl for Default.
@@ -114,7 +116,7 @@ pub struct TreeBuilder<Handle, Sink> {
     doc_handle: Handle,
 
     /// Stack of open elements, most recently added at end.
-    open_elems: RefCell<Vec<Handle>>,
+    open_elems: RefCell<OpenElements<Handle>>,
 
     /// List of active formatting elements.
     active_formatting: RefCell<Vec<FormatEntry<Handle>>>,
@@ -297,7 +299,7 @@ where
     /// internal state. This is intended to support garbage-collected DOMs.
     pub fn trace_handles(&self, tracer: &dyn Tracer<Handle = Handle>) {
         tracer.trace_handle(&self.doc_handle);
-        for e in &*self.open_elems.borrow() {
+        for e in self.open_elems.borrow().iter() {
             tracer.trace_handle(e);
         }
 
@@ -529,7 +531,7 @@ where
             tokenizer::CharacterTokens(text) if tracking_text => Some(text.clone()),
             _ => None,
         };
-        let prior = tracking_elements.then(|| self.open_elems.borrow().clone());
+        let prior = tracking_elements.then(|| self.open_elems.borrow().to_vec());
         self.active_source.replace(Some(ActiveSource { position: source, opening, closing, text }));
         let result = self.process_token(token, line_number);
         if let Some(prior) = prior {
@@ -609,7 +611,7 @@ where
     }
 
     fn end(&self) {
-        for elem in self.open_elems.borrow_mut().drain(..).rev() {
+        for elem in self.open_elems.borrow_mut().drain().rev() {
             self.source_closed(&elem);
             self.sink.pop(&elem);
         }
@@ -906,7 +908,9 @@ where
                     tag.had_duplicate_attributes,
                 );
                 self.source_created(&new_element, Some("formatting adoption agency"));
-                self.open_elems.borrow_mut()[node_index] = new_element.clone();
+                self.open_elems
+                    .borrow_mut()
+                    .replace(node_index, new_element.clone());
                 self.active_formatting.borrow_mut()[node_formatting_index] =
                     FormatEntry::Element(new_element.clone(), tag);
                 node = new_element;
@@ -1284,8 +1288,22 @@ where
         self.expect_to_close(local_name!("p"));
     }
 
+    fn p_in_button_scope(&self) -> bool {
+        self.open_elems.borrow_mut().p_in_button_scope(|elem| {
+            let elem_name = self.sink.elem_name(elem);
+            let name = elem_name.expanded();
+            if name == expanded_name!(html "p") {
+                Some(true)
+            } else if button_scope(name) {
+                Some(false)
+            } else {
+                None
+            }
+        })
+    }
+
     fn close_p_element_in_button_scope(&self) {
-        if self.in_scope_named(button_scope, local_name!("p")) {
+        if self.p_in_button_scope() {
             self.close_p_element();
         }
     }

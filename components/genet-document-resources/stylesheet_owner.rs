@@ -23,7 +23,8 @@ pub(crate) fn inline_stylesheet<D: LayoutDom>(
     let name = element_name(dom, node)?;
     let owns_sheet = matches!(name.ns.as_str(), XHTML | SVG)
         && name.local.as_str() == "style"
-        && is_css_type(attribute(dom, node, "type"));
+        && attribute(dom, node, "type")
+            .is_none_or(|value| value.is_empty() || value.eq_ignore_ascii_case("text/css"));
     owns_sheet.then(|| InlineStylesheet {
         text: dom.child_text_content(node),
         media: present(attribute(dom, node, "media")),
@@ -44,6 +45,7 @@ pub(crate) fn stylesheet_link<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<
     let links_sheet = name.ns.as_str() == XHTML
         && name.local.as_str() == "link"
         && is_css_type(attribute(dom, node, "type"))
+        && attribute(dom, node, "disabled").is_none()
         && relation("stylesheet")
         && !relation("alternate");
     if !links_sheet {
@@ -175,10 +177,13 @@ mod tests {
             r#"<root xmlns:h="http://www.w3.org/1999/xhtml">
             <h:style>a{}<!-- b{} --><![CDATA[c{}]]><?d d{}?><h:i>e{}</h:i></h:style>
             <h:style type="text/plain">f{}</h:style>
+            <h:style type="text/css; charset=utf-8">i{}</h:style>
+            <h:style type=" text/css">j{}</h:style>
+            <h:style type="">k{}</h:style>
             <style>g{}</style>
             <s:style xmlns:s="http://www.w3.org/2000/svg" type="TEXT/CSS">h{}</s:style></root>"#,
         );
-        assert_eq!(styles(&document), ["a{}c{}", "h{}"]);
+        assert_eq!(styles(&document), ["a{}c{}", "k{}", "h{}"]);
     }
 
     #[test]
@@ -200,8 +205,10 @@ mod tests {
             <h:link rel="icon" href="c.css"/>
             <h:link rel="Alternate stylesheet" title="Other" href="other.css"/>
             <h:link rel="stylesheet" href=" "/>
+            <h:link rel="stylesheet" href="off.css" disabled=""/>
+            <h:link rel="stylesheet" href="e.css" type="text/css; charset=utf-8"/>
             <link rel="stylesheet" href="d.css"/></root>"#,
         );
-        assert_eq!(hrefs(&document), ["a.css"]);
+        assert_eq!(hrefs(&document), ["a.css", "e.css"]);
     }
 }

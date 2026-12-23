@@ -14,6 +14,7 @@ mod containment;
 mod grid;
 mod layout;
 mod transforms;
+mod font_family;
 mod typography;
 mod writing;
 
@@ -26,5 +27,7 @@ pub use containment::*;
 pub use grid::*;
 pub use layout::*;
 pub use transforms::*;
+pub use font_family::FontFamily;
+pub(crate) use font_family::single_family_name;
 pub use typography::*;
 pub use writing::*;

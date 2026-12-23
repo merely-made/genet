@@ -28,7 +28,7 @@ impl Context<'_> {
         if self.parent.is_some() {
             BlockScope::Nested
         } else {
-            BlockScope::Sheet
+            BlockScope::Group
         }
     }
 }

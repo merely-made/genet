@@ -158,6 +158,20 @@ fn statement_at_rules_do_not_take_later_rules_with_them() {
 }
 
 #[test]
+fn html_comment_marks_are_ignored_between_top_level_rules_only() {
+    let sheet = Stylesheet::parse(
+        "<!-- <!-- a { color: red } --> b { color: red } <!--\n@media all { --> c { color: red } } -->",
+        Origin::Author,
+    );
+    let selectors: Vec<_> = sheet
+        .rules()
+        .iter()
+        .map(|rule| rule.selector_text().to_owned())
+        .collect();
+    assert_eq!(selectors, ["a", "b"]);
+}
+
+#[test]
 fn malformed_tail_is_retained_as_a_diagnostic() {
     let sheet = Stylesheet::parse("main { display: block } trailing", Origin::Author);
 

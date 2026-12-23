@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use cssparser::Parser;
+use cssparser::{Parser, Token};
 
 use crate::cascade::{DeclarationError, DeclarationErrorKind, ParsedDeclaration};
 use crate::css_comments::{CommentMap, strip_comments};
@@ -142,8 +142,8 @@ fn rules_in_range(
             },
             BlockItem::Rule { prelude, body } => {
                 let mut children = if has_known_contents(prelude) {
-                    let inner = if is_group_rule(prelude) {
-                        scope
+                    let inner = if is_group_rule(prelude) && scope != BlockScope::Nested {
+                        BlockScope::Group
                     } else {
                         BlockScope::Nested
                     };
@@ -242,32 +242,19 @@ fn split_priority(value: &str) -> (&str, Option<&str>) {
 pub(crate) fn split_top_level(input: &str, delimiter: char) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut start = 0;
-    let mut depth = 0_u32;
-    let mut quote = None;
-    let mut escaped = false;
-    for (index, ch) in input.char_indices() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        if let Some(active_quote) = quote {
-            if ch == '\\' {
-                escaped = true;
-            } else if ch == active_quote {
-                quote = None;
-            }
-            continue;
-        }
-        match ch {
-            '\\' => escaped = true,
-            '\'' | '"' => quote = Some(ch),
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => depth = depth.saturating_sub(1),
-            _ if ch == delimiter && depth == 0 => {
-                parts.push(&input[start..index]);
-                start = index + ch.len_utf8();
-            },
-            _ => {},
+    let mut parser = Parser::new(input);
+    while let Ok(token) = parser.next_including_whitespace_and_comments() {
+        let found = match token {
+            Token::Comma => ',',
+            Token::Colon => ':',
+            Token::Semicolon => ';',
+            Token::Delim(character) => *character,
+            _ => continue,
+        };
+        if found == delimiter {
+            let end = parser.position().byte_index();
+            parts.push(&input[start..end - delimiter.len_utf8()]);
+            start = end;
         }
     }
     parts.push(&input[start..]);

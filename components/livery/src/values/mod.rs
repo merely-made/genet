@@ -28,6 +28,7 @@ pub use length::{
 };
 pub use logical::{LogicalAxis, LogicalSide, PhysicalAxis, PhysicalSide};
 pub use property::BackdropFilter;
+pub(crate) use property::single_family_name;
 pub use property::{
     Alignment, AnimationDelay, AnimationName, AnimationPlayState, AspectRatio, BackfaceVisibility,
     BackgroundAttachment, BackgroundBox, BackgroundImage, BackgroundPosition, BackgroundRepeat,

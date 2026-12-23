@@ -3,6 +3,7 @@ use cssparser::{ParseError, Parser, Token};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum BlockScope {
     Sheet,
+    Group,
     Nested,
 }
 
@@ -32,6 +33,9 @@ pub(crate) fn block_items(input: &str, scope: BlockScope) -> Vec<BlockItem<'_>> 
     let mut declarations: Option<(usize, usize)> = None;
     let mut parser = Parser::new(input);
     loop {
+        if scope == BlockScope::Sheet {
+            skip_html_comment_marks(&mut parser);
+        }
         parser.skip_whitespace();
         let start = parser.position().byte_index();
         if start == input.len() {
@@ -64,6 +68,16 @@ pub(crate) fn block_items(input: &str, scope: BlockScope) -> Vec<BlockItem<'_>> 
     }
     push_declarations(input, declarations, &mut items);
     items
+}
+
+fn skip_html_comment_marks(parser: &mut Parser<'_>) {
+    while parser
+        .try_parse(|parser| match parser.next() {
+            Ok(Token::CDO | Token::CDC) => Ok(()),
+            _ => Err(()),
+        })
+        .is_ok()
+    {}
 }
 
 fn push_declarations<'a>(

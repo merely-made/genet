@@ -632,16 +632,73 @@ fn font_family_retains_an_ordered_css_family_list() {
     assert!(matches!(
         value,
         PropertyValue::FontFamily(FontFamily::List(source))
-            if source.as_ref() == "\"WOFF Test\", \"WOFF Test CFF Fallback\""
+            if source.as_ref() == "WOFF Test, WOFF Test CFF Fallback"
     ));
-    assert_eq!(
-        value.to_css_string(),
-        "\"WOFF Test\", \"WOFF Test CFF Fallback\""
-    );
+    assert_eq!(value.to_css_string(), "WOFF Test, WOFF Test CFF Fallback");
 
     let malformed = parse_declaration_block("font-family: primary,, fallback");
     assert!(malformed.declarations.is_empty());
     assert_eq!(malformed.errors.len(), 1);
+}
+
+#[test]
+fn font_family_names_follow_the_grammar_and_serialize_plainly() {
+    let parse = |source: &str| {
+        source
+            .parse::<FontFamily>()
+            .map(|family| family.to_string())
+            .ok()
+    };
+    for (source, expected) in [
+        ("Sans-Serif", "sans-serif"),
+        ("System-UI", "system-ui"),
+        ("generic( Kai )", "generic(kai)"),
+        ("emoji", "emoji"),
+        ("'Times New Roman'", "Times New Roman"),
+        ("Times  New\nRoman", "Times New Roman"),
+        (
+            "'34J', 'A  B', \"it's, so\"",
+            r#""34J", "A  B", "it's, so""#,
+        ),
+        (
+            r#""serif", "Inherit", "serif too", initial sans"#,
+            r#""serif", "Inherit", "serif too", initial sans"#,
+        ),
+        (r"\34 J, serif", r#""4J", serif"#),
+    ] {
+        assert_eq!(parse(source).as_deref(), Some(expected), "{source}");
+        assert_eq!(parse(expected).as_deref(), Some(expected), "{expected}");
+    }
+    for source in [
+        "",
+        "a,",
+        "cursive serif",
+        "'Lucida' Grande, serif",
+        "Red/Black",
+        "Ahem!",
+        "test@foo",
+        "#POUND",
+        "Hawaii 5-0",
+        "a, Initial, b",
+        "default",
+        "test'foo'",
+        "generic(serif)",
+    ] {
+        assert_eq!(parse(source), None, "{source}");
+    }
+}
+
+#[test]
+fn an_unclosed_string_ends_at_the_line_and_spoils_one_declaration() {
+    let block = parse_declaration_block(
+        "font-family: test'foo, Ahem;\n color: red; z-index: 1;\n top: 1px",
+    );
+    let names: Vec<_> = block
+        .declarations
+        .iter()
+        .map(|declaration| declaration.property.metadata().name)
+        .collect();
+    assert_eq!(names, ["z-index", "top"]);
 }
 
 #[test]

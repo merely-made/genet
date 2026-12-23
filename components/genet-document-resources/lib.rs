@@ -1255,6 +1255,13 @@ fn skip_css_trivia(input: &str, cursor: &mut usize) {
                 .expect("checked char")
                 .len_utf8();
         }
+        if let Some(mark) = ["<!--", "-->"]
+            .iter()
+            .find(|mark| input[*cursor..].starts_with(**mark))
+        {
+            *cursor += mark.len();
+            continue;
+        }
         if !input[*cursor..].starts_with("/*") {
             return;
         }
@@ -2039,18 +2046,20 @@ mod tests {
     }
 
     #[test]
-    fn charset_ahead_of_an_import_keeps_the_import_leading() {
-        let document = StaticDocument::parse(
-            r#"<style>@charset "UTF-8"; @import url("later.css"); p { color: red }</style>"#,
-        );
-        let resources = ResolvedDocumentResources::discover(&document, None);
-        assert!(
-            matches!(
-                resources.diagnostics.as_slice(),
-                [ResourceDiagnostic::ImportRuleUnavailable { .. }]
-            ),
-            "{resources:#?}"
-        );
+    fn a_charset_or_comment_mark_ahead_of_an_import_keeps_the_import_leading() {
+        for ahead in [r#"@charset "UTF-8";"#, "<!--", "<!-- /* */ --> <!--"] {
+            let document = StaticDocument::parse(&format!(
+                r#"<style>{ahead} @import url("later.css"); p {{ color: red }}</style>"#,
+            ));
+            let resources = ResolvedDocumentResources::discover(&document, None);
+            assert!(
+                matches!(
+                    resources.diagnostics.as_slice(),
+                    [ResourceDiagnostic::ImportRuleUnavailable { .. }]
+                ),
+                "{ahead}: {resources:#?}"
+            );
+        }
     }
 
     struct ResponseFetch;

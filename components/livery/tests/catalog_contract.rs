@@ -115,7 +115,14 @@ fn generated_property_names_round_trip() {
         assert!(!metadata.initial.is_empty());
         assert!(!metadata.grammar.is_empty());
         assert!(!metadata.seed_values.is_empty());
-        assert!(metadata.source_url.starts_with("https://www.w3.org/"));
+        assert!(
+            ["https://www.w3.org/", "https://drafts.csswg.org/"]
+                .iter()
+                .any(|home| metadata.source_url.starts_with(home)),
+            "{}: {}",
+            metadata.name,
+            metadata.source_url
+        );
     }
 }
 

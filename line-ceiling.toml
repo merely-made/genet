@@ -309,10 +309,6 @@ path = "components/livery/src/values/property/animation.rs"
 reason = "Animation and transition values: durations and delays, animation names, the transition property list, and timing functions. Existing source-size debt; a responsibility split must preserve Duration, AnimationDelay, AnimationName and existing module visibility."
 
 [[exception]]
-path = "components/livery/src/values/property/backgrounds.rs"
-reason = "background- values: image, position, repeat, origin/clip box, and the size components, plus the shorthand that assembles them. Existing source-size debt; a responsibility split must preserve BackgroundImage, BackgroundPosition, PositionKeyword and existing module visibility."
-
-[[exception]]
 path = "components/livery/src/values/property/layout.rs"
 reason = "Box and layout values: sizing, flex and grid vocabulary, aspect ratio, radii, gaps and spacing, ordering, padding, decoration lines, border width, and stacking level. Existing source-size debt; a responsibility split must preserve GridAutoFlow, ListStyleType, BorderWidth and existing module visibility."
 

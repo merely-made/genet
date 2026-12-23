@@ -4,6 +4,7 @@ mod calc;
 mod color;
 mod color_scheme;
 mod content;
+mod counter_style;
 mod counters;
 mod length;
 mod logical;
@@ -16,7 +17,11 @@ pub use color::{
 };
 pub use color_scheme::{ColorScheme, ColorSchemeList, NormalScheme};
 pub use content::{Content, ContentItem};
-pub use counters::{CounterIncrement, CounterOperation, CounterReset, CounterSet};
+pub use counter_style::{
+    AnonymousCounterStyle, CounterStyleDescriptor, CounterStyleName, CounterStyleReference,
+    CounterStyleRule, CounterStyles, ListStyleType,
+};
+pub use counters::{CounterIncrement, CounterInstance, CounterOperation, CounterReset, CounterSet, CounterStart};
 pub use length::{
     CalcLengthPercentage, ContainerAxisSize, Length, LengthPercentage, LengthUnit,
     MathLengthPercentage, RelativeLengthEnvironment, TreeCounts,
@@ -33,9 +38,9 @@ pub use property::{
     FlexBasis, FlexDirection, FlexFactor, FlexWrap, Float, FontFamily, FontFeatureSetting,
     FontFeatureSettings, FontSize, FontStyle, FontVariantLigatures, FontWeight, Gap, GridAutoFlow,
     GridPlacement, GridTemplate, GridTrack, GridTrackComponent, GridTrackSize, HangingPunctuation,
-    Hyphens, Inset, LineBreak, LineHeight, ListStylePosition, ListStyleType, Margin, Opacity,
+    Hyphens, Inset, LineBreak, LineHeight, ListStylePosition, Margin, Opacity,
     Order, Orphans, Overflow, OverflowWrap, Padding, Perspective, PerspectiveOrigin, PointerEvents,
-    Position, Radius, RepeatStyle, Rotate, Scale, ShapeOutside, Size, Spacing, TabSize,
+    Position, Radius, RepeatStyle, Rotate, Scale, ShapeOutside, Size, Spacing, StepPosition, TabSize,
     TableBorderSpacing, TableLayout, TextAlign, TextAlignLast, TextDecorationColor,
     TextDecorationLine, TextIndent, TextJustify, TextTransform, TextTransformCase, TextWrapMode,
     TimingFunction, Transform, TransformFunction, TransformOrigin, TransformStyle,

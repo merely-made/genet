@@ -293,10 +293,6 @@ path = "components/livery/src/media.rs"
 reason = "Genet-shaped media environment and first-lane query evaluation. Existing source-size debt; a responsibility split must preserve MediaType, SystemPalette, ReducedMotion and existing module visibility."
 
 [[exception]]
-path = "components/livery/src/stylesheet.rs"
-reason = "Style rules joining selectors, media conditions, declarations, and cascade. Existing source-size debt; a responsibility split must preserve StylesheetDiagnostic, CssRule, CssomRuleKind and existing module visibility."
-
-[[exception]]
 path = "components/livery/src/values/calc.rs"
 reason = "Dimensional parsing and reduction for CSS math expressions. Existing source-size debt; a responsibility split must preserve Numeric, MathDimension, MathBuilder and existing module visibility."
 

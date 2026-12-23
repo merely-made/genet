@@ -131,6 +131,7 @@ where
                                 placement_constraints: None,
                                 prepared: None,
                                 shape_error: None,
+                                marker_line: None,
                             },
                             vec![box_id],
                         )
@@ -1019,6 +1020,45 @@ where
         roots.is_empty()
     }
 
+    fn is_lone_outside_marker(&self, roots: &[BoxId]) -> bool {
+        let [root] = roots else {
+            return false;
+        };
+        let BoxOrigin::Pseudo {
+            owner,
+            pseudo: buckram::PseudoElement::Marker,
+        } = self.boxes[*root].origin
+        else {
+            return false;
+        };
+        let mut item = *root;
+        while !matches!(self.boxes[item].origin, BoxOrigin::Element(node) if node == owner) {
+            let Some(parent) = self.boxes[item].parent() else {
+                return false;
+            };
+            item = parent;
+        }
+        let in_flow = self.boxes[item]
+            .children()
+            .iter()
+            .filter(|child| {
+                let child = &self.boxes[**child];
+                child.float == buckram::FloatSide::None
+                    && matches!(
+                        child.positioning,
+                        PositioningScheme::Static
+                            | PositioningScheme::Relative
+                            | PositioningScheme::Sticky
+                    )
+            })
+            .count();
+        in_flow == 1
+            && self.styles.marker_text(owner).is_some_and(|marker| !marker.is_empty())
+            && self.styles.get(owner).is_some_and(|style| {
+                style.list_style_position == livery::values::ListStylePosition::Outside
+            })
+    }
+
     pub(in crate::layout) fn build_inline_group(
         &mut self,
         owner: Option<BoxId>,
@@ -1067,6 +1107,7 @@ where
                 placement_constraints: None,
                 prepared: None,
                 shape_error: None,
+                marker_line: self.is_lone_outside_marker(roots).then_some(0.0),
             },
             roots.iter().copied().filter(|root| self.boxes[*root].positioning.is_in_flow()).collect(),
         );

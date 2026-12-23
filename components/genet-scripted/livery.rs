@@ -29,7 +29,7 @@ use script_engine_api::ScriptEngine;
 use script_runtime_api::{
     ComputedStyleHandler, ElementMetrics, GeometryHandler, HostState, IntersectionReport, IntersectionRequest, InlineStyleHandler, InlineStyleValueResult, MediaQueryHandler,
     Runtime, SelectionHandler, SharedHost, StyleSheetHandler, StyleSheetImportOwner,
-    StyleSheetImportRule, StyleSheetMutationError, StyleSheetRule, StyleSheetRuleKind,
+    StyleSheetImportRule, StyleSheetMutationError, StyleSheetRule, StyleSheetRuleKind, StyleSheetRulePart,
 };
 
 fn trusted_canvas_textures(host: &HostState) -> HashMap<NodeId, u64> {
@@ -1671,6 +1671,19 @@ impl LiveryStyleSheets {
     fn author_index_by_key(&self, key: &str) -> Option<usize> {
         self.state.borrow().author_index_for_key(key)
     }
+
+    fn mutate<T>(
+        &self,
+        mutation: impl FnOnce(&mut StyleSet) -> Result<T, RuleMutationError>,
+    ) -> Result<T, StyleSheetMutationError> {
+        let mut state = self.state.borrow_mut();
+        let result = mutation(&mut state.styles);
+        if result.is_ok() {
+            state.session.invalidate();
+            state.invalidate_frame();
+        }
+        result.map_err(mutation_error)
+    }
 }
 
 impl StyleSheetHandler for LiveryStyleSheets {
@@ -1695,13 +1708,7 @@ impl StyleSheetHandler for LiveryStyleSheets {
         let sheet = self
             .author_index(sheet)
             .ok_or(StyleSheetMutationError::IndexSize)?;
-        let mut state = self.state.borrow_mut();
-        let result = state.styles.insert_cssom_rule(sheet, rule, index);
-        if result.is_ok() {
-            state.session.invalidate();
-            state.invalidate_frame();
-        }
-        result.map_err(mutation_error)
+        self.mutate(|styles| styles.insert_cssom_rule(sheet, &[], rule, index))
     }
 
     fn delete_rule(&self, sheet: usize, index: usize) -> Result<(), StyleSheetMutationError> {
@@ -1709,13 +1716,7 @@ impl StyleSheetHandler for LiveryStyleSheets {
         let sheet = self
             .author_index(sheet)
             .ok_or(StyleSheetMutationError::IndexSize)?;
-        let mut state = self.state.borrow_mut();
-        let result = state.styles.delete_cssom_rule(sheet, index);
-        if result.is_ok() {
-            state.session.invalidate();
-            state.invalidate_frame();
-        }
-        result.map_err(mutation_error)
+        self.mutate(|styles| styles.delete_cssom_rule(sheet, &[], index))
     }
 
     fn sheet_key(&self, sheet: usize) -> Option<String> {
@@ -1732,6 +1733,7 @@ impl StyleSheetHandler for LiveryStyleSheets {
     fn insert_rule_by_key(
         &self,
         key: &str,
+        group: &[usize],
         rule: &str,
         index: usize,
     ) -> Result<usize, StyleSheetMutationError> {
@@ -1739,27 +1741,47 @@ impl StyleSheetHandler for LiveryStyleSheets {
         let sheet = self
             .author_index_by_key(key)
             .ok_or(StyleSheetMutationError::IndexSize)?;
-        let mut state = self.state.borrow_mut();
-        let result = state.styles.insert_cssom_rule(sheet, rule, index);
-        if result.is_ok() {
-            state.session.invalidate();
-            state.invalidate_frame();
-        }
-        result.map_err(mutation_error)
+        self.mutate(|styles| styles.insert_cssom_rule(sheet, group, rule, index))
     }
 
-    fn delete_rule_by_key(&self, key: &str, index: usize) -> Result<(), StyleSheetMutationError> {
+    fn delete_rule_by_key(
+        &self,
+        key: &str,
+        group: &[usize],
+        index: usize,
+    ) -> Result<(), StyleSheetMutationError> {
         self.synchronize();
         let sheet = self
             .author_index_by_key(key)
             .ok_or(StyleSheetMutationError::IndexSize)?;
+        self.mutate(|styles| styles.delete_cssom_rule(sheet, group, index))
+    }
+
+    fn set_rule_text_by_key(
+        &self,
+        key: &str,
+        path: &[usize],
+        part: StyleSheetRulePart,
+        text: &str,
+    ) -> bool {
+        self.synchronize();
+        let Some(sheet) = self.author_index_by_key(key) else {
+            return false;
+        };
         let mut state = self.state.borrow_mut();
-        let result = state.styles.delete_cssom_rule(sheet, index);
-        if result.is_ok() {
+        let changed = match part {
+            StyleSheetRulePart::Selector => {
+                state.styles.set_cssom_selector_text(sheet, path, text)
+            },
+            StyleSheetRulePart::Declarations => {
+                state.styles.set_cssom_declaration_text(sheet, path, text)
+            },
+        };
+        if changed {
             state.session.invalidate();
             state.invalidate_frame();
         }
-        result.map_err(mutation_error)
+        changed
     }
 
     fn owner_node_by_key(&self, key: &str) -> Option<u64> {
@@ -1810,12 +1832,14 @@ impl StyleSheetHandler for LiveryStyleSheets {
         let rule = self.state.borrow().styles.cssom_rule(sheet, path)?;
         let kind = match rule.kind {
             CssomRuleKind::Style => StyleSheetRuleKind::Style,
+            CssomRuleKind::NestedDeclarations => StyleSheetRuleKind::NestedDeclarations,
             CssomRuleKind::Import => StyleSheetRuleKind::Import,
             CssomRuleKind::FontFace => StyleSheetRuleKind::FontFace,
             CssomRuleKind::Media => StyleSheetRuleKind::Media,
             CssomRuleKind::Container => StyleSheetRuleKind::Container,
             CssomRuleKind::Keyframes => StyleSheetRuleKind::Keyframes,
             CssomRuleKind::Keyframe => StyleSheetRuleKind::Keyframe,
+            CssomRuleKind::CounterStyle => StyleSheetRuleKind::CounterStyle,
         };
         Some(StyleSheetRule {
             kind,
@@ -1834,6 +1858,7 @@ fn mutation_error(error: RuleMutationError) -> StyleSheetMutationError {
     match error {
         RuleMutationError::IndexSize => StyleSheetMutationError::IndexSize,
         RuleMutationError::Syntax(message) => StyleSheetMutationError::Syntax(message),
+        RuleMutationError::Hierarchy => StyleSheetMutationError::Hierarchy,
     }
 }
 
@@ -2857,7 +2882,7 @@ mod tests {
         assert_eq!(
             runtime.host().borrow().console,
             vec![
-                "4|true|1|.root|red|.root { color:red; }",
+                "4|true|1|.root|red|.root { color: red; }",
                 "true|screen|1|true|.media",
                 "true|(width > 10px)|1|green",
                 "true|pulse|2|true|from|0",

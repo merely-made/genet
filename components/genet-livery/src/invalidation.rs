@@ -6,6 +6,9 @@ use std::{
 use layout_dom_api::{DomMutation, LayoutDom, LocalName, Namespace, NodeKind, QualName};
 use livery::{ComputedValues, custom::CustomProperties, media::Device};
 
+mod relational;
+use relational::RelationalHints;
+
 use crate::style::{
     SubtreeStyleContext, children_inherit_explicitly, resolve_root_children, resolve_root_element,
     resolve_subtree,
@@ -127,6 +130,7 @@ where
         let mut style_tested = None;
         let mut form_trees = FormTrees::default();
         let mut restyled = HashSet::new();
+        let relational = RelationalHints::new(dom, style_set, states);
 
         for mutation in mutations {
             if let DomMutation::AttributeChanged { node, name, .. } = mutation
@@ -155,6 +159,9 @@ where
                 _ => None,
             };
             for_each_mutation_dependency(dom, mutation, &mut form_trees, |dependency| {
+                relational.collect(mutation, &dependency, |anchor| {
+                    push_element_hint(dom, &mut roots, anchor, sibling_dependencies);
+                });
                 match dependency {
                     MutationDependency::Element(node) if inline_style == Some(node) => {
                         inline_roots.push(node);
@@ -193,6 +200,9 @@ where
         }
         for node in state_nodes {
             push_element_hint(dom, &mut roots, node, sibling_dependencies);
+            relational.collect_state(node, |anchor| {
+                push_element_hint(dom, &mut roots, anchor, sibling_dependencies);
+            });
         }
 
         self.plane.retain(|id| {
@@ -256,7 +266,10 @@ where
         if was_unstyled != self.plane.page_is_unstyled() {
             return self.full_update(dom, style_set, device, states, false, false);
         }
-        crate::style::resolve_counters(dom, &mut self.plane);
+        let counted_elsewhere = !(mutations.is_empty() && roots.is_empty())
+            && crate::style::resolve_counters(dom, style_set.counter_styles(), &mut self.plane)
+                .iter()
+                .any(|owner| !restyled.contains(owner));
         self.stylesheet_generation = generation;
         self.interaction_generation = states.generation();
         self.device = Some(*device);
@@ -272,7 +285,7 @@ where
             device_invalidated: false,
         };
         self.restyled =
-            (!self.last_stats.full_document && !self.plane.uses_counters()).then_some(restyled);
+            (!self.last_stats.full_document && !counted_elsewhere).then_some(restyled);
         self.last_stats
     }
 }

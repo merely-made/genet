@@ -9,6 +9,7 @@ struct Entry {
     legacy_alignment: Option<LegacyDescendantAlignment>,
     explicit_inheritance: bool,
     first_letter: Option<FirstLetterCascade>,
+    marker: Option<String>,
 }
 
 type GeneratedKey<Id> = (Id, buckram::PseudoElement);
@@ -137,6 +138,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             || self.legacy_descendant_alignment.get(&id) != new.legacy_alignment.as_ref()
             || self.explicit_inheritance.contains(&id) != new.explicit_inheritance
             || self.first_letter.get(&id) != new.first_letter.as_ref()
+            || self.markers.get(&id) != new.marker.as_ref()
         {
             return None;
         }
@@ -179,6 +181,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             legacy_alignment: self.legacy_descendant_alignment.get(&id).copied(),
             explicit_inheritance: self.explicit_inheritance.contains(&id),
             first_letter: self.first_letter.get(&id).cloned(),
+            marker: self.markers.get(&id).cloned(),
         })
     }
 
@@ -192,6 +195,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             legacy_alignment: self.legacy_descendant_alignment.remove(&id),
             explicit_inheritance: self.explicit_inheritance.remove(&id),
             first_letter: self.first_letter.remove(&id),
+            marker: self.markers.remove(&id),
         };
         Some(entry)
     }
@@ -215,6 +219,9 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         }
         if let Some(first_letter) = entry.first_letter {
             self.first_letter.insert(id, first_letter);
+        }
+        if let Some(marker) = entry.marker {
+            self.markers.insert(id, marker);
         }
     }
 }

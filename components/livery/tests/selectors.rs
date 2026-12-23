@@ -62,6 +62,13 @@ impl ElementRef {
 impl Element for ElementRef {
     type PseudoClass = StatePseudoClass;
 
+    fn first_child_element(&self) -> Option<Self> {
+        self.node().children.first().map(|id| Self {
+            dom: self.dom.clone(),
+            id: *id,
+        })
+    }
+
     fn is_same(&self, other: &Self) -> bool {
         self.id == other.id
     }

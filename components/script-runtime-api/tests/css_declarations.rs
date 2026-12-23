@@ -126,7 +126,7 @@ fn malformed_records_are_atomic<E: ScriptEngine>() {
 
     let bootstrap = include_str!("../dom/bootstrap.js");
     let start = bootstrap.find("  function cssKebab(s)").expect("style section start");
-    let end = bootstrap[start..].find("  // window.getComputedStyle(el)").expect("style section end") + start;
+    let end = bootstrap[start..].find("  function makeComputedStyle(el, context)").expect("style section end") + start;
     let mut script = String::from(r#"
       (function() {
         var nativeParse = __inlineStyleDeclarations;

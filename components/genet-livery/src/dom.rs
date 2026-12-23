@@ -177,6 +177,12 @@ impl<'tree, 'dom, D: LayoutDom> ElementRef<'tree, 'dom, D> {
         })
     }
 
+    fn first_element_in(self, parent: D::NodeId) -> Option<Self> {
+        self.dom()
+            .dom_children(parent)
+            .find_map(|child| self.tree.element(child))
+    }
+
     fn sibling_element(self, previous: bool) -> Option<Self> {
         let mut sibling = if previous {
             self.dom().prev_sibling(self.id)
@@ -238,6 +244,14 @@ impl<D: LayoutDom> Element for ElementRef<'_, '_, D> {
 
     fn next_sibling_element(&self) -> Option<Self> {
         self.sibling_element(false)
+    }
+
+    fn first_child_element(&self) -> Option<Self> {
+        self.first_element_in(self.id)
+    }
+
+    fn first_shadow_child_element(&self) -> Option<Self> {
+        self.first_element_in(self.dom().shadow_root(self.id)?)
     }
 
     fn is_html_element_in_html_document(&self) -> bool {

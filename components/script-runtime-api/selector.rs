@@ -154,6 +154,12 @@ impl<D: SelectorDom> Element for DomElement<'_, D> {
         }
         None
     }
+    fn first_child_element(&self) -> Option<Self> {
+        self.dom
+            .dom_children(self.id)
+            .find(|child| self.dom.element_name(*child).is_some())
+            .map(|id| Self { id, ..self.clone() })
+    }
     fn is_root(&self) -> bool {
         self.dom.parent(self.id).is_none_or(|parent| self.dom.kind(parent) == NodeKind::Document)
     }

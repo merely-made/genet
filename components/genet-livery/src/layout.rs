@@ -479,6 +479,7 @@ struct InlineMeasure {
     placement_constraints: Option<FloatLineConstraints>,
     prepared: Option<text_batch::PreparedMeasure>,
     shape_error: Option<LayoutError>,
+    marker_line: Option<f32>,
 }
 
 struct InlineLayoutEntry {
@@ -645,9 +646,15 @@ where
                     return (context.width, context.height);
                 },
             };
-            formatted.map_or((context.width, context.height), |layout| {
-                context.remember(width, intrinsic_kind, constraints, layout)
-            })
+            if let Some(layout) = formatted {
+                return context.remember(width, intrinsic_kind, constraints, layout);
+            }
+            if let Some(baseline) = &mut context.marker_line {
+                let (above, height) = text.line_box(&context.style);
+                *baseline = above;
+                context.height = height;
+            }
+            (context.width, context.height)
         })
 }
 
@@ -893,13 +900,22 @@ fn populate_inline_baselines(tree: &mut AlgorithmTree<InlineMeasure, Vec<BoxId>>
             let rect = tree.layout(node);
             tree.context(node)
                 .and_then(|context| {
-                    context.layout_for_width(context.physical_inline_size(rect.width, rect.height))
+                    context
+                        .layout_for_width(context.physical_inline_size(rect.width, rect.height))
+                        .and_then(|layout| layout.baselines())
+                        .or(context.marker_line.map(|baseline| (baseline, baseline)))
                 })
-                .and_then(|layout| layout.baselines())
                 .and_then(|(first, last)| Baselines::new(Some(first), Some(last)))
                 .map(|baselines| (node, baselines))
         })
         .collect::<Vec<_>>();
+    for node in tree.node_ids().collect::<Vec<_>>() {
+        let empty = matches!(tree.kind(node), AlgorithmKind::Block | AlgorithmKind::Leaf)
+            && tree.layout(node).height == 0.0;
+        if empty {
+            tree.set_baselines(node, Baselines::default());
+        }
+    }
     for (node, baselines) in direct {
         tree.set_baselines(node, baselines);
     }

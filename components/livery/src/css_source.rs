@@ -5,7 +5,9 @@ use cssparser::Parser;
 use crate::cascade::{DeclarationError, DeclarationErrorKind, ParsedDeclaration};
 use crate::css_comments::{CommentMap, strip_comments};
 
+mod blocks;
 mod draft;
+pub(crate) use blocks::{BlockItem, BlockScope, block_items};
 pub use draft::{DraftDiagnostic, stylesheet_draft_diagnostics};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -106,62 +108,73 @@ pub(crate) fn project_slice(map: &CommentMap, slice: &str) -> Range<usize> {
     map.project(start..start + slice.len())
 }
 
+pub(crate) const MAX_RULE_DEPTH: usize = 128;
+
 pub(crate) fn sheet_ranges(original: &str, map: &CommentMap) -> Vec<RuleRanges> {
-    rules_in_range(original, map, &map.clean, 0)
+    rules_in_range(original, map, &map.clean, BlockScope::Sheet, 0)
 }
 
 fn rules_in_range(
     original: &str,
     map: &CommentMap,
-    mut input: &str,
+    input: &str,
+    scope: BlockScope,
     depth: usize,
 ) -> Vec<RuleRanges> {
-    let mut rules = Vec::new();
-    if depth >= 128 {
-        return rules;
+    if depth >= MAX_RULE_DEPTH {
+        return Vec::new();
     }
-    loop {
-        input = input.trim_start();
-        if input.is_empty() {
-            break;
-        }
-        let mut pieces = RuleRanges {
-            prelude: 0..0,
-            declarations: Vec::new(),
-            children: Vec::new(),
-        };
-        if let Some(open) = find_open_brace(input, 0) {
-            let prelude = input[..open].trim_end();
-            pieces.prelude = project_slice(map, prelude);
-            let Some(close) = find_close_brace(input, open) else {
-                rules.push(pieces);
-                break;
-            };
-            let body = &input[open + 1..close];
-            match block_contents(prelude) {
-                BlockContents::Rules => {
-                    pieces.children = rules_in_range(original, map, body, depth + 1)
-                },
-                BlockContents::Declarations => {
-                    let range = project_slice(map, body);
-                    pieces.declarations = parse_declarations_with_ranges(&original[range.clone()]);
-                    for declaration in &mut pieces.declarations {
-                        declaration.ranges.offset_by(range.start);
-                    }
-                },
-                BlockContents::Unsupported => {},
-            }
-            input = &input[close + 1..];
-        } else if let Some(end) = find_statement_end(input, 0) {
-            pieces.prelude = project_slice(map, input[..end].trim_end());
-            input = &input[end + 1..];
-        } else {
-            pieces.prelude = project_slice(map, input.trim_end());
-            input = "";
-        }
-        rules.push(pieces);
+    block_items(input, scope)
+        .into_iter()
+        .map(|item| match item {
+            BlockItem::Declarations(source) => {
+                let range = project_slice(map, source);
+                RuleRanges {
+                    prelude: range.start..range.start,
+                    declarations: declarations_in_range(original, range),
+                    children: Vec::new(),
+                }
+            },
+            BlockItem::Statement(source) | BlockItem::Stray(source) => RuleRanges {
+                prelude: project_slice(map, source),
+                declarations: Vec::new(),
+                children: Vec::new(),
+            },
+            BlockItem::Rule { prelude, body } => {
+                let mut children = if has_known_contents(prelude) {
+                    let inner = if is_group_rule(prelude) {
+                        scope
+                    } else {
+                        BlockScope::Nested
+                    };
+                    rules_in_range(original, map, body, inner, depth + 1)
+                } else {
+                    Vec::new()
+                };
+                let leads_with_declarations = children
+                    .first()
+                    .is_some_and(|first| first.prelude.is_empty());
+                RuleRanges {
+                    prelude: project_slice(map, prelude),
+                    declarations: if leads_with_declarations {
+                        children.remove(0).declarations
+                    } else {
+                        Vec::new()
+                    },
+                    children,
+                }
+            },
+        })
+        .collect()
+}
+
+fn declarations_in_range(original: &str, range: Range<usize>) -> Vec<AuthoredDeclaration> {
+    let base = range.start;
+    let mut declarations = parse_declarations_with_ranges(&original[range]);
+    for declaration in &mut declarations {
+        declaration.ranges.offset_by(base);
     }
-    rules
+    declarations
 }
 
 impl DeclarationRanges {
@@ -173,31 +186,43 @@ impl DeclarationRanges {
     }
 }
 
-enum BlockContents {
-    Rules,
-    Declarations,
-    Unsupported,
+fn is_group_rule(prelude: &str) -> bool {
+    prelude.strip_prefix('@').is_some_and(|keyword| {
+        let name = keyword
+            .split(|ch: char| !ch.is_ascii_alphabetic() && ch != '-')
+            .next()
+            .unwrap_or("");
+        ["media", "container", "supports", "layer", "scope", "starting-style"]
+            .iter()
+            .any(|group| name.eq_ignore_ascii_case(group))
+    })
 }
 
-fn block_contents(prelude: &str) -> BlockContents {
+fn has_known_contents(prelude: &str) -> bool {
     let Some(keyword) = prelude.strip_prefix('@') else {
-        return BlockContents::Declarations;
+        return true;
     };
     let keyword = keyword
         .split(|ch: char| !ch.is_ascii_alphabetic() && ch != '-')
         .next()
         .unwrap_or("");
-    match keyword.to_ascii_lowercase().as_str() {
-        "media" | "container" | "supports" | "keyframes" | "-webkit-keyframes" | "layer"
-        | "scope" | "starting-style" => BlockContents::Rules,
-        "font-face"
-        | "page"
-        | "counter-style"
-        | "property"
-        | "viewport"
-        | "font-palette-values" => BlockContents::Declarations,
-        _ => BlockContents::Unsupported,
-    }
+    matches!(
+        keyword.to_ascii_lowercase().as_str(),
+        "media"
+            | "container"
+            | "supports"
+            | "keyframes"
+            | "-webkit-keyframes"
+            | "layer"
+            | "scope"
+            | "starting-style"
+            | "font-face"
+            | "page"
+            | "counter-style"
+            | "property"
+            | "viewport"
+            | "font-palette-values"
+    )
 }
 
 fn split_priority(value: &str) -> (&str, Option<&str>) {
@@ -247,82 +272,4 @@ pub(crate) fn split_top_level(input: &str, delimiter: char) -> Vec<&str> {
     }
     parts.push(&input[start..]);
     parts
-}
-
-pub(crate) fn find_open_brace(input: &str, start: usize) -> Option<usize> {
-    let mut quote = None;
-    let mut escaped = false;
-    for (offset, ch) in input[start..].char_indices() {
-        if let Some(active_quote) = quote {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == active_quote {
-                quote = None;
-            }
-            continue;
-        }
-        match ch {
-            '\'' | '"' => quote = Some(ch),
-            '{' => return Some(start + offset),
-            ';' => return None,
-            _ => {},
-        }
-    }
-    None
-}
-
-pub(crate) fn find_statement_end(input: &str, start: usize) -> Option<usize> {
-    let mut quote = None;
-    let mut escaped = false;
-    for (offset, ch) in input[start..].char_indices() {
-        if let Some(active_quote) = quote {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == active_quote {
-                quote = None;
-            }
-            continue;
-        }
-        match ch {
-            '\'' | '"' => quote = Some(ch),
-            ';' => return Some(start + offset),
-            '{' => return None,
-            _ => {},
-        }
-    }
-    None
-}
-
-pub(crate) fn find_close_brace(input: &str, open: usize) -> Option<usize> {
-    let mut depth = 1_u32;
-    let mut quote = None;
-    let mut escaped = false;
-    for (offset, ch) in input[open + 1..].char_indices() {
-        if let Some(active_quote) = quote {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == active_quote {
-                quote = None;
-            }
-            continue;
-        }
-        match ch {
-            '\'' | '"' => quote = Some(ch),
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(open + 1 + offset);
-                }
-            },
-            _ => {},
-        }
-    }
-    None
 }

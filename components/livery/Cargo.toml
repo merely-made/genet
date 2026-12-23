@@ -11,6 +11,7 @@ readme = "README.md"
 [dependencies]
 css-flow = { package = "genet-flow", version = ">=0.1.0,<0.2.0", path = "../shared/css-flow" }
 cssparser.workspace = true
+unicode-segmentation.workspace = true
 cadency = { version = ">=0.2.0,<0.3.0", path = "../cadency" }
 
 [build-dependencies]

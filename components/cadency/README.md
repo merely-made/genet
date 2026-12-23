@@ -7,9 +7,9 @@ track, then `SelectorList::parse` and `matches`. The crate owns no DOM, no
 atoms and no state vocabulary.
 
 Covers type, universal, id, class and attribute selectors; the four
-combinators; `:not()`, `:is()`, `:where()`; the structural family including
+combinators; `:not()`, `:is()`, `:where()`, `:has()`; the nesting selector `&`; the structural family including
 `:nth-child(an+b of S)`; and `:host`, `:host()`, `::slotted()`, `::part()`
-across shadow-tree scopes. `:has()`, named namespace prefixes, quirks mode and
+across shadow-tree scopes. Named namespace prefixes, quirks mode and
 other pseudo-elements are not parsed, except terminal `::before` / `::after`
 (also `:before` / `:after`). Those use `Selector::matches_generated` against
 the originating element; ordinary element matching never selects them.

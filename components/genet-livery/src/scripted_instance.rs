@@ -47,6 +47,7 @@ pub fn scripted_dom_instances() -> usize {
         Doc::computed_style as *const (),
         Doc::retained_layout as *const (),
         Doc::generated_text as *const (),
+        Doc::marker_text as *const (),
         Doc::rendered_visible as *const (),
         Doc::hit_test as *const (),
         Doc::fragment_rect as *const (),

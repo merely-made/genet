@@ -11,7 +11,8 @@ use livery::{
         BackfaceVisibility, BackgroundAttachment, BackgroundBox, BackgroundImage, BackgroundSize,
         BackgroundSizeComponent, BorderCollapse, BorderStyle as CssBorderStyle,
         BoxShadow as CssBoxShadow, ComputedColor, Display, EmptyCells, Filter, FilterFunction,
-        FontSize, Length, LengthPercentage, LengthUnit, Matrix3D, Overflow as CssOverflow,
+        FontSize, Length, LengthPercentage, LengthUnit, ListStylePosition, Matrix3D,
+        Overflow as CssOverflow,
         Position, Radius, RepeatStyle, Visibility,
     },
 };
@@ -1295,6 +1296,19 @@ where
                         .drain(id, None, scope.stacking_roots, list.commands.edit());
                     list.commands.edit().push(PaintCmd::PopClip);
                 }
+            }
+            if style.display == Display::ListItem
+                && style.list_style_position == ListStylePosition::Outside
+                && let Some(marker) = styles.marker_text(id)
+                && let Some(fragment) = fragments.principal_fragment(id)
+            {
+                text.system.emit_outside_marker(
+                    text.frame,
+                    marker,
+                    style,
+                    fragment,
+                    list.commands.edit(),
+                );
             }
             crate::generated_image::paint::<D>(styles, fragments, id, list);
             if style.display == Display::ListItem

@@ -262,6 +262,12 @@ grammar = "<alignment>{1,2}"
 seed_values = ["start", "center stretch", "stretch"]
 source = "css_box_alignment_3"
 
+[shorthands.list_style]
+longhands = ["list-style-position", "list-style-type"]
+grammar = "<'list-style-position'> || <'list-style-image'> || <'list-style-type'>"
+seed_values = ["none", "inside", "lower-roman inside", "outside none"]
+source = "css_lists_3"
+
 [shorthands.transition]
 longhands = ["transition-property", "transition-duration"]
 grammar = "[ none | all | opacity | background-color | color | border-top-color | border-bottom-color | border-top-style | border-bottom-style | border-left-style | border-right-style | border-radius | transform | background-position | box-shadow | background-image | background-repeat ] || <time>"
@@ -1304,7 +1310,7 @@ value_type = "list-style-type"
 inherited = true
 initial = "disc"
 grammar = "<counter-style> | <string> | none"
-seed_values = ["disc", "decimal"]
+seed_values = ["disc", "decimal", "lower-roman", "symbols(cyclic \"*\" \"+\")"]
 animation = "discrete"
 source = "css_lists_3"
 
@@ -3045,11 +3051,6 @@ spec = "https://drafts.csswg.org/css-logical/#propdef-inset-block"
 name = "inset-inline"
 sub_properties = ["inset-inline-start", "inset-inline-end"]
 spec = "https://drafts.csswg.org/css-logical/#propdef-inset-inline"
-
-[[unimplemented_shorthand]]
-name = "list-style"
-sub_properties = ["list-style-position", "list-style-image", "list-style-type"]
-spec = "https://drafts.csswg.org/css-lists/#propdef-list-style"
 
 [[unimplemented_shorthand]]
 name = "margin-block"

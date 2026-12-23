@@ -227,8 +227,10 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<StyleSheetImportChildKey>("__styleSheetImportChildKey", 2)?;
     engine.set_function::<StyleSheetOwnerImportParentKey>("__styleSheetOwnerImportParentKey", 1)?;
     engine.set_function::<StyleSheetOwnerImportIndex>("__styleSheetOwnerImportIndex", 1)?;
-    engine.set_function::<InsertRule>("__insertRule", 3)?;
-    engine.set_function::<DeleteRule>("__deleteRule", 2)?;
+    engine.set_function::<InsertRule>("__insertRule", 4)?;
+    engine.set_function::<SetRuleSelectorText>("__setRuleSelectorText", 3)?;
+    engine.set_function::<SetRuleStyleText>("__setRuleStyleText", 3)?;
+    engine.set_function::<DeleteRule>("__deleteRule", 3)?;
     engine.set_function::<MatchMedia>("__matchMedia", 1)?;
     engine.set_function::<EvaluateXPath>("__xpathEvaluate", 4)?;
     engine.set_function::<xpath_eval::XPathMutationCursor>("__xpathMutationCursor", 1)?;
@@ -605,6 +607,13 @@ impl<E: ScriptEngine> NativeFn<E> for ComputedStyleValueInContext {
 pub enum StyleSheetMutationError {
     IndexSize,
     Syntax(String),
+    Hierarchy,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StyleSheetRulePart {
+    Selector,
+    Declarations,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -623,12 +632,14 @@ pub struct StyleSheetImportOwner {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StyleSheetRuleKind {
     Style,
+    NestedDeclarations,
     Import,
     FontFace,
     Media,
     Container,
     Keyframes,
     Keyframe,
+    CounterStyle,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -665,20 +676,36 @@ pub trait StyleSheetHandler {
     fn insert_rule_by_key(
         &self,
         key: &str,
+        group: &[usize],
         rule: &str,
         index: usize,
     ) -> Result<usize, StyleSheetMutationError> {
-        key.parse()
-            .map_or(Err(StyleSheetMutationError::IndexSize), |sheet| {
-                self.insert_rule(sheet, rule, index)
-            })
+        match key.parse() {
+            Ok(sheet) if group.is_empty() => self.insert_rule(sheet, rule, index),
+            _ => Err(StyleSheetMutationError::IndexSize),
+        }
     }
 
-    fn delete_rule_by_key(&self, key: &str, index: usize) -> Result<(), StyleSheetMutationError> {
-        key.parse()
-            .map_or(Err(StyleSheetMutationError::IndexSize), |sheet| {
-                self.delete_rule(sheet, index)
-            })
+    fn delete_rule_by_key(
+        &self,
+        key: &str,
+        group: &[usize],
+        index: usize,
+    ) -> Result<(), StyleSheetMutationError> {
+        match key.parse() {
+            Ok(sheet) if group.is_empty() => self.delete_rule(sheet, index),
+            _ => Err(StyleSheetMutationError::IndexSize),
+        }
+    }
+
+    fn set_rule_text_by_key(
+        &self,
+        _key: &str,
+        _path: &[usize],
+        _part: StyleSheetRulePart,
+        _text: &str,
+    ) -> bool {
+        false
     }
 
     fn owner_node_by_key(&self, _key: &str) -> Option<u64> {
@@ -760,6 +787,9 @@ fn mutation_record(result: Result<usize, StyleSheetMutationError>) -> String {
         Ok(index) => format!("ok\n{index}"),
         Err(StyleSheetMutationError::IndexSize) => "index\nrule index out of range".to_string(),
         Err(StyleSheetMutationError::Syntax(message)) => format!("syntax\n{message}"),
+        Err(StyleSheetMutationError::Hierarchy) => {
+            "hierarchy\nrule is not allowed at this position".to_string()
+        },
     }
 }
 
@@ -801,12 +831,14 @@ impl<E: ScriptEngine> NativeFn<E> for StyleSheetRuleCount {
 fn rule_kind_name(kind: StyleSheetRuleKind) -> &'static str {
     match kind {
         StyleSheetRuleKind::Style => "style",
+        StyleSheetRuleKind::NestedDeclarations => "nested-declarations",
         StyleSheetRuleKind::Import => "import",
         StyleSheetRuleKind::FontFace => "font-face",
         StyleSheetRuleKind::Media => "media",
         StyleSheetRuleKind::Container => "container",
         StyleSheetRuleKind::Keyframes => "keyframes",
         StyleSheetRuleKind::Keyframe => "keyframe",
+        StyleSheetRuleKind::CounterStyle => "counter-style",
     }
 }
 
@@ -967,9 +999,10 @@ impl<E: ScriptEngine> NativeFn<E> for InsertRule {
         let rule_value = cx.arg(1);
         let rule = cx.value_to_string(&rule_value)?;
         let index = index_arg::<E>(cx, 2);
-        let result = match (host_stylesheets::<E>(cx), sheet, index) {
-            (Some(handler), Some(sheet), Some(index)) => {
-                handler.insert_rule_by_key(&sheet, &rule, index)
+        let group = rule_path_arg::<E>(cx, 3);
+        let result = match (host_stylesheets::<E>(cx), sheet, index, group) {
+            (Some(handler), Some(sheet), Some(index), Some(group)) => {
+                handler.insert_rule_by_key(&sheet, &group, &rule, index)
             },
             _ => Err(StyleSheetMutationError::IndexSize),
         };
@@ -982,13 +1015,42 @@ impl<E: ScriptEngine> NativeFn<E> for DeleteRule {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let sheet = sheet_key_arg::<E>(cx, 0);
         let index = index_arg::<E>(cx, 1);
-        let result = match (host_stylesheets::<E>(cx), sheet, index) {
-            (Some(handler), Some(sheet), Some(index)) => {
-                handler.delete_rule_by_key(&sheet, index).map(|()| index)
-            },
+        let group = rule_path_arg::<E>(cx, 2);
+        let result = match (host_stylesheets::<E>(cx), sheet, index, group) {
+            (Some(handler), Some(sheet), Some(index), Some(group)) => handler
+                .delete_rule_by_key(&sheet, &group, index)
+                .map(|()| index),
             _ => Err(StyleSheetMutationError::IndexSize),
         };
         cx.make_string(&mutation_record(result))
+    }
+}
+
+fn set_rule_text<E: ScriptEngine>(
+    cx: &mut E::CallCx<'_>,
+    part: StyleSheetRulePart,
+) -> Result<E::Value, E::Error> {
+    let sheet = sheet_key_arg::<E>(cx, 0);
+    let path = rule_path_arg::<E>(cx, 1);
+    let text = cx.arg(2);
+    let text = cx.value_to_string(&text)?;
+    if let (Some(handler), Some(sheet), Some(path)) = (host_stylesheets::<E>(cx), sheet, path) {
+        handler.set_rule_text_by_key(&sheet, &path, part, &text);
+    }
+    Ok(cx.make_null())
+}
+
+struct SetRuleSelectorText;
+impl<E: ScriptEngine> NativeFn<E> for SetRuleSelectorText {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        set_rule_text::<E>(cx, StyleSheetRulePart::Selector)
+    }
+}
+
+struct SetRuleStyleText;
+impl<E: ScriptEngine> NativeFn<E> for SetRuleStyleText {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        set_rule_text::<E>(cx, StyleSheetRulePart::Declarations)
     }
 }
 

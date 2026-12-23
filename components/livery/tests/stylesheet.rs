@@ -16,7 +16,7 @@ fn stylesheet_parser_recovers_rules_and_media_groups() {
             .wide { width: 42rem; }
         }
         @supports (display: grid) { .future { display: block; } }
-        :not( { color: red; }
+        :not() { color: red; }
         footer { display: block; }
         "#,
         Origin::Author,
@@ -206,7 +206,7 @@ fn object_model_retains_top_level_rule_identity() {
         panic!("expected a media rule");
     };
     assert_eq!(media.condition(), "(min-width: 700px)");
-    assert_eq!(media.rules().len(), 2);
+    assert_eq!(media.children().len(), 2);
     assert!(matches!(sheet.items()[2], CssRule::Keyframes(_)));
     assert_eq!(sheet.rules().len(), 4);
     assert_eq!(sheet.keyframes().len(), 1);
@@ -225,7 +225,7 @@ fn container_rules_retain_boolean_size_queries_and_names() {
         panic!("expected container rule");
     };
     assert_eq!(container.query().name(), Some("sidebar"));
-    assert_eq!(container.rules().len(), 1);
+    assert_eq!(container.children().len(), 1);
     assert_eq!(sheet.rules().len(), 1);
 
     let snapshot = ContainerSnapshot {

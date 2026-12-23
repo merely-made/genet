@@ -792,14 +792,23 @@ impl AlgorithmCore {
     }
 
     pub fn propagate_declared_baselines(&mut self) {
-        for index in (0..self.nodes.len()).rev() {
-            self.select_declared_baselines(index);
+        let mut is_child = vec![false; self.nodes.len()];
+        for child in self.nodes.iter().flat_map(|node| &node.children) {
+            is_child[child.index()] = true;
         }
+        let roots = self
+            .node_ids()
+            .filter(|id| !is_child[id.index()])
+            .collect();
+        self.select_baselines_below(roots);
     }
 
     pub fn propagate_declared_baselines_within(&mut self, root: AlgorithmNodeId) {
+        self.select_baselines_below(vec![root]);
+    }
+
+    fn select_baselines_below(&mut self, mut stack: Vec<AlgorithmNodeId>) {
         let mut order = Vec::new();
-        let mut stack = vec![root];
         while let Some(id) = stack.pop() {
             order.push(id);
             stack.extend(self.nodes[id.index()].children.iter().copied());

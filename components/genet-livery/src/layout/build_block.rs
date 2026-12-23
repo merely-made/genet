@@ -1037,9 +1037,10 @@ where
                 let Some(style) = self.styles.get(owner) else {
                     return Ok(None);
                 };
-                let Some(marker) =
-                    crate::text::inside_marker_text(self.dom, self.styles, owner, style)
-                else {
+                if style.list_style_position != livery::values::ListStylePosition::Inside {
+                    return Ok(None);
+                }
+                let Some(marker) = self.styles.marker_text(owner) else {
                     return Ok(None);
                 };
                 let font_size = font_size_px(&style.font_size, parent_font_size);

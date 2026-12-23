@@ -10,7 +10,7 @@ use crate::values::{
     BackgroundPosition, BackgroundRepeat, BackgroundSize, BorderStyle, BorderWidth, BoxShadow,
     ColorScheme, ColumnCount, ColumnWidth, ComputedColor, Duration, FlexBasis, FlexDirection,
     FlexFactor, FlexWrap, FontFamily, FontFeatureSettings, FontSize, FontStyle,
-    FontVariantLigatures, FontWeight, Inset, LineHeight, Margin, Padding, Radius, SystemColor,
+    FontVariantLigatures, FontWeight, Inset, LineHeight, ListStylePosition, ListStyleType, Margin, Padding, Radius, SystemColor,
     TimingFunction, TransitionProperty, UsedColorContext,
 };
 use crate::{ComputedValues, PropertyId, PropertyValue, ShorthandId};
@@ -584,6 +584,74 @@ fn expand_animation(block: &mut DeclarationBlock, value: &str, important: bool) 
         PropertyId::AnimationDelay,
         PropertyValue::AnimationDelay(delay.unwrap_or(AnimationDelay::ZERO)),
     );
+}
+
+fn expand_list_style(block: &mut DeclarationBlock, value: &str, important: bool) {
+    let Some((position, list_style_type)) = parse_list_style(value) else {
+        block.errors.push(DeclarationError {
+            name: "list-style".to_owned(),
+            value: value.to_owned(),
+            kind: DeclarationErrorKind::InvalidValue,
+        });
+        return;
+    };
+    for (property, value) in [
+        (
+            PropertyId::ListStylePosition,
+            PropertyValue::ListStylePosition(position),
+        ),
+        (
+            PropertyId::ListStyleType,
+            PropertyValue::ListStyleType(list_style_type),
+        ),
+    ] {
+        block.declarations.push(Declaration {
+            property,
+            value: DeclaredValue::Value(value),
+            important,
+        });
+    }
+}
+
+fn parse_list_style(value: &str) -> Option<(ListStylePosition, ListStyleType)> {
+    let mut position = None;
+    let mut list_style_type = None;
+    let mut image = false;
+    let mut nones = 0;
+    for component in split_components(value) {
+        if component.eq_ignore_ascii_case("none") {
+            nones += 1;
+        } else if let Ok(parsed) = component.parse::<ListStylePosition>() {
+            if position.replace(parsed).is_some() {
+                return None;
+            }
+        } else if let Ok(BackgroundImage::Url(_) | BackgroundImage::LinearGradient { .. }) =
+            component.parse::<BackgroundImage>()
+            && !image
+        {
+            image = true;
+        } else if let Ok(parsed) = component.parse::<ListStyleType>()
+            && list_style_type.is_none()
+        {
+            list_style_type = Some(parsed);
+        } else {
+            return None;
+        }
+    }
+    let free = usize::from(!image) + usize::from(list_style_type.is_none());
+    let empty = position.is_none() && list_style_type.is_none() && !image && nones == 0;
+    if nones > free || empty {
+        return None;
+    }
+    let default = if nones > 0 {
+        ListStyleType::None
+    } else {
+        ListStyleType::DISC
+    };
+    Some((
+        position.unwrap_or(ListStylePosition::Outside),
+        list_style_type.unwrap_or(default),
+    ))
 }
 
 fn expand_flex(block: &mut DeclarationBlock, value: &str, important: bool) {
@@ -1293,6 +1361,8 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
         expand_transition(block, value, important);
     } else if shorthand == ShorthandId::Animation {
         expand_animation(block, value, important);
+    } else if shorthand == ShorthandId::ListStyle {
+        expand_list_style(block, value, important);
     } else if matches!(
         shorthand,
         ShorthandId::Border

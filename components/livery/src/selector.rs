@@ -49,6 +49,8 @@ impl std::error::Error for SelectorParseError {}
 
 pub use cadency::Reach as SelectorReach;
 
+pub type RelationalDependency = cadency::RelationalDependency<StatePseudoClass>;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SelectorList {
     selectors: cadency::SelectorList<StatePseudoClass>,
@@ -60,11 +62,21 @@ pub struct SelectorList {
 
 impl SelectorList {
     pub fn parse(source: &str) -> Result<Self, SelectorParseError> {
-        let selectors = cadency::SelectorList::parse(source)
-            .map_err(|error| SelectorParseError(error.to_string()))?;
+        cadency::SelectorList::parse(source)
+            .map(Self::new)
+            .map_err(|error| SelectorParseError(error.to_string()))
+    }
+
+    pub fn parse_nested(source: &str, parent: &Self) -> Result<(Self, String), SelectorParseError> {
+        cadency::SelectorList::parse_nested(source, &parent.selectors)
+            .map(|(selectors, text)| (Self::new(selectors), text))
+            .map_err(|error| SelectorParseError(error.to_string()))
+    }
+
+    fn new(selectors: cadency::SelectorList<StatePseudoClass>) -> Self {
         let each = selectors.selectors();
         let sibling_dependency = each.iter().any(cadency::Selector::depends_on_siblings);
-        Ok(Self {
+        Self {
             reach: each.iter().map(cadency::Selector::reach).collect(),
             sibling_dependency,
             generated_dependency: each
@@ -73,7 +85,11 @@ impl SelectorList {
             structural_dependency: sibling_dependency
                 || each.iter().any(cadency::Selector::depends_on_structure),
             selectors,
-        })
+        }
+    }
+
+    pub fn relational_dependencies(&self) -> Vec<RelationalDependency> {
+        self.selectors.relational_dependencies()
     }
 
     pub fn has_sibling_dependency(&self) -> bool {

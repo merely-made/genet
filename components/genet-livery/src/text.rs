@@ -38,7 +38,7 @@ use livery::{
         FontFeatureSetting, FontFeatureSettings as CssFontFeatureSettings,
         FontStyle as CssFontStyle, FontWeight as CssFontWeight, Hyphens, LineBreak as CssLineBreak,
         LineHeight as CssLineHeight, ListStylePosition, ListStyleType, Margin,
-        OverflowWrap as CssOverflowWrap, Position, Spacing, TabSize, TextAlign, TextAlignLast,
+        OverflowWrap as CssOverflowWrap, Position, Spacing, TabSize, TextAlign, TextIndent, TextAlignLast,
         TextJustify, TextTransformCase, TextWrapMode, VerticalAlign, WhiteSpaceCollapse,
         WordBreak as CssWordBreak,
     },
@@ -1497,6 +1497,90 @@ impl TextSystem {
             frame.used_fonts.insert(run.font_instance);
             commands.push(PaintCmd::DrawText(TextRunItem {
                 placement: CommonPlacement::new(super::paint::bounds(fragment)),
+                font_instance: run.font_instance,
+                font_size: run.font_size,
+                color: run.color,
+                glyphs: run.glyphs,
+                options: TextOptions::default(),
+            }));
+        }
+    }
+
+    pub(crate) fn emit_outside_marker<Id>(
+        &mut self,
+        frame: &mut TextFrame<Id>,
+        marker: &str,
+        style: &ComputedValues,
+        fragment: &buckram::Fragment,
+        commands: &mut Vec<PaintCmd>,
+    ) where
+        Id: Copy + Eq + Hash,
+    {
+        if marker.is_empty() || style.writing_mode.is_vertical() {
+            return;
+        }
+        let mut style = style.clone();
+        style.white_space_collapse = WhiteSpaceCollapse::Preserve;
+        style.text_wrap_mode = TextWrapMode::Nowrap;
+        style.text_align = TextAlign::Left;
+        style.text_indent = TextIndent::ZERO;
+        let mut text = String::new();
+        let mut spans: Vec<SourceSpan<Id>> = Vec::new();
+        append_outside_marker(&mut text, &mut spans, &style, marker);
+        let shaped = self.shape(
+            &text,
+            &mut spans,
+            &[],
+            &HashMap::new(),
+            false,
+            f32::INFINITY,
+            &style,
+            None,
+            None,
+        );
+        let runs = shaped
+            .items
+            .into_iter()
+            .filter_map(|item| match item {
+                ShapedItem::Text(run) => Some(run),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let start = runs.iter().map(|run| run.fragment.x).fold(f32::INFINITY, f32::min);
+        let end = runs
+            .iter()
+            .map(|run| run.fragment.x + run.fragment.width)
+            .fold(f32::NEG_INFINITY, f32::max);
+        if start > end {
+            return;
+        }
+        let (above, height) = self.line_box(&style);
+        let own_baseline = shaped.baselines.map_or(above, |(first, _)| first);
+        let rect = fragment.physical_rect();
+        let baseline = fragment.baselines.first.unwrap_or_else(|| {
+            let edges = inline_decoration_edges(&style, rect.width);
+            edges.top + above
+        });
+        let x = if style.direction == Direction::Rtl {
+            rect.x + rect.width - start
+        } else {
+            rect.x - end
+        };
+        let y = rect.y + baseline - own_baseline;
+        let placement = Fragment {
+            x: x + start,
+            y,
+            width: end - start,
+            height,
+        };
+        for mut run in runs {
+            for glyph in &mut run.glyphs {
+                glyph.point.x += x;
+                glyph.point.y += y;
+            }
+            frame.used_fonts.insert(run.font_instance);
+            commands.push(PaintCmd::DrawText(TextRunItem {
+                placement: CommonPlacement::new(super::paint::bounds(&placement)),
                 font_instance: run.font_instance,
                 font_size: run.font_size,
                 color: run.color,
@@ -4234,6 +4318,29 @@ fn source_start<Id: Copy + Eq>(spans: &[SourceSpan<Id>], index: usize, source: I
     start
 }
 
+fn append_outside_marker<Id>(
+    text: &mut String,
+    spans: &mut Vec<SourceSpan<Id>>,
+    style: &ComputedValues,
+    marker: &str,
+) {
+    if style.direction == Direction::Rtl {
+        text.push('\u{2067}');
+        text.push_str(marker);
+        text.push('\u{2069}');
+    } else {
+        text.push_str(marker);
+    }
+    spans.push(SourceSpan {
+        first_letter: false,
+        kind: SpanKind::Text,
+        source: None,
+        owners: Vec::new(),
+        style: style.clone(),
+        range: 0..text.len(),
+    });
+}
+
 fn append_generated_marker<Id>(
     text: &mut String,
     spans: &mut Vec<SourceSpan<Id>>,
@@ -4244,8 +4351,7 @@ fn append_generated_marker<Id>(
 ) where
     Id: Copy,
 {
-    let isolate = style.list_style_position == ListStylePosition::Inside
-        && style.list_style_type == ListStyleType::Decimal
+    let isolate = matches!(style.list_style_type, ListStyleType::Style(_))
         && style.direction == Direction::Rtl
         && !style.writing_mode.is_vertical();
     if isolate {
@@ -5684,10 +5790,13 @@ where
                 let Some(style) = self.styles.get(owner) else {
                     return;
                 };
-                let Some(marker) = inside_marker_text(self.dom, self.styles, owner, style) else {
+                if style.list_style_position != ListStylePosition::Inside {
+                    return;
+                }
+                let Some(marker) = self.styles.marker_text(owner) else {
                     return;
                 };
-                append_generated_marker(self.text, self.spans, box_id, self.owners, style, &marker);
+                append_generated_marker(self.text, self.spans, box_id, self.owners, style, marker);
             },
             BoxOrigin::Pseudo { owner, pseudo }
                 if crate::generated_image::is_generated_image(css_box) =>
@@ -5855,89 +5964,6 @@ impl<Id, F: FragmentLookup<Id>> GeometryMaterializer<'_, Id, F> {
             source, owners, self.index, style, positioned,
         ));
     }
-}
-
-pub(crate) fn inside_marker_text<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    owner: D::NodeId,
-    style: &ComputedValues,
-) -> Option<String>
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    if style.list_style_position != ListStylePosition::Inside {
-        return None;
-    }
-    match &style.list_style_type {
-        ListStyleType::None => None,
-        ListStyleType::Disc => Some("• ".to_owned()),
-        ListStyleType::Decimal => decimal_inside_marker_text(dom, styles, owner),
-        ListStyleType::String(value) => Some(value.clone()),
-    }
-}
-
-fn decimal_inside_marker_text<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    item: D::NodeId,
-) -> Option<String>
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    if !is_html_element(dom, item, "li") {
-        return None;
-    }
-    let list = dom.parent(item)?;
-    if !is_html_element(dom, list, "ol") || html_attribute(dom, list, "reversed").is_some() {
-        return None;
-    }
-
-    let mut ordinal = html_integer_attribute(dom, list, "start").unwrap_or(1);
-    for sibling in dom.dom_children(list) {
-        if !is_html_element(dom, sibling, "li")
-            || styles
-                .get(sibling)
-                .is_none_or(|style| style.display != Display::ListItem)
-        {
-            continue;
-        }
-        if let Some(value) = html_integer_attribute(dom, sibling, "value") {
-            ordinal = value;
-        }
-        if sibling == item {
-            return Some(format!("{ordinal}. "));
-        }
-        ordinal = ordinal.checked_add(1)?;
-    }
-    None
-}
-
-fn is_html_element<D>(dom: &D, id: D::NodeId, local: &str) -> bool
-where
-    D: LayoutDom,
-{
-    dom.kind(id) == NodeKind::Element
-        && dom.element_name(id).is_some_and(|name| {
-            name.ns.as_str() == "http://www.w3.org/1999/xhtml"
-                && name.local.as_str().eq_ignore_ascii_case(local)
-        })
-}
-
-fn html_attribute<'a, D>(dom: &'a D, id: D::NodeId, local: &str) -> Option<&'a str>
-where
-    D: LayoutDom,
-{
-    dom.attribute(id, &Namespace::from(""), &LocalName::from(local))
-}
-
-fn html_integer_attribute<D>(dom: &D, id: D::NodeId, local: &str) -> Option<i64>
-where
-    D: LayoutDom,
-{
-    html_attribute(dom, id, local).and_then(crate::presentational_hints::parse_integer)
 }
 
 struct InlineCollector<'a, D, F>

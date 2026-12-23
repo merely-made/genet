@@ -1,6 +1,6 @@
 use std::{fmt, str::FromStr};
 
-use cssparser::{Parser};
+use cssparser::Parser;
 
 use super::ParseError;
 
@@ -8,6 +8,18 @@ use super::ParseError;
 pub struct CounterOperation {
     pub name: String,
     pub value: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CounterStart {
+    Value(i32),
+    Reversed(Option<i32>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CounterInstance {
+    pub name: String,
+    pub start: CounterStart,
 }
 
 pub(super) fn counter_name(name: &str) -> bool {
@@ -24,7 +36,10 @@ pub(super) fn counter_name(name: &str) -> bool {
     .any(|keyword| name.eq_ignore_ascii_case(keyword))
 }
 
-fn parse(source: &str, default: i32) -> Result<Vec<CounterOperation>, ParseError> {
+fn parse_list<T>(
+    source: &str,
+    mut item: impl FnMut(&mut Parser<'_>) -> Result<T, ParseError>,
+) -> Result<Vec<T>, ParseError> {
     let mut parser = Parser::new(source);
     if parser
         .try_parse(|p| p.expect_ident_matching("none"))
@@ -37,22 +52,102 @@ fn parse(source: &str, default: i32) -> Result<Vec<CounterOperation>, ParseError
     }
     let mut result = Vec::new();
     while !parser.is_exhausted() {
-        let name = parser
-            .expect_ident_cloned()
-            .map_err(|_| ParseError::expected("counter name"))?;
-        if !counter_name(&name) {
-            return Err(ParseError::expected("counter name"));
-        }
-        let value = parser.try_parse(|p| p.expect_integer()).unwrap_or(default);
-        result.push(CounterOperation {
-            name: name.to_string(),
-            value,
-        });
+        result.push(item(&mut parser)?);
     }
     if result.is_empty() {
         Err(ParseError::expected("counter operation"))
     } else {
         Ok(result)
+    }
+}
+
+fn parse_name(parser: &mut Parser<'_>) -> Result<String, ParseError> {
+    parser
+        .expect_ident_cloned()
+        .ok()
+        .filter(|name| counter_name(name))
+        .map(|name| name.to_string())
+        .ok_or_else(|| ParseError::expected("counter name"))
+}
+
+fn parse_operation(
+    parser: &mut Parser<'_>,
+    default: i32,
+) -> Result<CounterOperation, ParseError> {
+    let name = parse_name(parser)?;
+    let value = parser.try_parse(|p| p.expect_integer()).unwrap_or(default);
+    Ok(CounterOperation { name, value })
+}
+
+fn parse_instance(parser: &mut Parser<'_>) -> Result<CounterInstance, ParseError> {
+    if parser
+        .try_parse(|p| p.expect_function_matching("reversed"))
+        .is_err()
+    {
+        let CounterOperation { name, value } = parse_operation(parser, 0)?;
+        return Ok(CounterInstance {
+            name,
+            start: CounterStart::Value(value),
+        });
+    }
+    let name = parser
+        .parse_nested_block(|p| {
+            let name = parse_name(p).map_err(|_| cssparser::ParseError::<()>::custom(()))?;
+            p.expect_exhausted()?;
+            Ok::<_, cssparser::ParseError<()>>(name)
+        })
+        .map_err(|_| ParseError::expected("reversed(counter name)"))?;
+    let start = parser.try_parse(|p| p.expect_integer()).ok();
+    Ok(CounterInstance {
+        name,
+        start: CounterStart::Reversed(start),
+    })
+}
+
+fn write_list<T>(
+    items: &[T],
+    formatter: &mut fmt::Formatter<'_>,
+    mut item: impl FnMut(&T, &mut fmt::Formatter<'_>) -> fmt::Result,
+) -> fmt::Result {
+    if items.is_empty() {
+        return formatter.write_str("none");
+    }
+    for (index, entry) in items.iter().enumerate() {
+        if index > 0 {
+            formatter.write_str(" ")?;
+        }
+        item(entry, formatter)?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CounterReset(pub Vec<CounterInstance>);
+
+impl FromStr for CounterReset {
+    type Err = ParseError;
+    fn from_str(source: &str) -> Result<Self, Self::Err> {
+        parse_list(source, parse_instance).map(Self)
+    }
+}
+
+impl fmt::Display for CounterReset {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write_list(&self.0, f, |instance, f| match instance.start {
+            CounterStart::Value(value) => {
+                cssparser::serialize_identifier(&instance.name, f)?;
+                write!(f, " {value}")
+            },
+            CounterStart::Reversed(start) => {
+                f.write_str("reversed(")?;
+                cssparser::serialize_identifier(&instance.name, f)?;
+                f.write_str(")")?;
+                match start {
+                    Some(value) => write!(f, " {value}"),
+                    None => Ok(()),
+                }
+            },
+        })
     }
 }
 
@@ -64,29 +159,21 @@ macro_rules! counter_property {
         impl FromStr for $name {
             type Err = ParseError;
             fn from_str(source: &str) -> Result<Self, Self::Err> {
-                parse(source, $default).map(Self)
+                parse_list(source, |parser| parse_operation(parser, $default)).map(Self)
             }
         }
 
         impl fmt::Display for $name {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                if self.0.is_empty() {
-                    return f.write_str("none");
-                }
-                for (index, operation) in self.0.iter().enumerate() {
-                    if index > 0 {
-                        f.write_str(" ")?;
-                    }
+                write_list(&self.0, f, |operation, f| {
                     cssparser::serialize_identifier(&operation.name, f)?;
-                    write!(f, " {}", operation.value)?;
-                }
-                Ok(())
+                    write!(f, " {}", operation.value)
+                })
             }
         }
     };
 }
 
-counter_property!(CounterReset, 0);
 counter_property!(CounterIncrement, 1);
 counter_property!(CounterSet, 0);
 
@@ -97,11 +184,11 @@ mod tests {
     #[test]
     fn integer_limits_clamp_at_the_declared_implementation_range() {
         assert_eq!(
-            "n 99999999999999999999".parse::<CounterReset>().unwrap().0[0].value,
+            "n 99999999999999999999".parse::<CounterSet>().unwrap().0[0].value,
             i32::MAX
         );
         assert_eq!(
-            "n -99999999999999999999".parse::<CounterReset>().unwrap().0[0].value,
+            "n -99999999999999999999".parse::<CounterSet>().unwrap().0[0].value,
             i32::MIN
         );
     }
@@ -126,6 +213,14 @@ mod tests {
             "chapter".parse::<CounterSet>().unwrap().to_string(),
             "chapter 0"
         );
+        assert_eq!(
+            "a REVERSED(b) reversed(c) 4"
+                .parse::<CounterReset>()
+                .unwrap()
+                .to_string(),
+            "a 0 reversed(b) reversed(c) 4"
+        );
+        assert!("reversed(a)".parse::<CounterIncrement>().is_err());
         let escaped: CounterReset = r"\31 name 2".parse().unwrap();
         assert_eq!(
             escaped.to_string().parse::<CounterReset>().unwrap(),
@@ -142,7 +237,9 @@ mod tests {
             "chapter 1.5",
             "chapter 2px",
             "default",
-            "reversed(chapter)",
+            "reversed()",
+            "reversed(chapter 2)",
+            "reversed(none)",
             "inherit",
             "chapter initial",
         ] {

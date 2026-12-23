@@ -369,7 +369,7 @@ fn initial_expression(property: &Property) -> &'static str {
         ("hanging-punctuation", "none") => "crate::values::HangingPunctuation::NONE",
         ("inset", "auto") => "crate::values::Inset::Auto",
         ("line-height", "normal") => "crate::values::LineHeight::Normal",
-        ("list-style-type", "disc") => "crate::values::ListStyleType::Disc",
+        ("list-style-type", "disc") => "crate::values::ListStyleType::DISC",
         ("content", "normal") => "crate::values::Content::Normal",
         ("counter-reset", "none") => "crate::values::CounterReset(Vec::new())",
         ("counter-increment", "none") => "crate::values::CounterIncrement(Vec::new())",

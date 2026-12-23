@@ -688,7 +688,7 @@ fn parse_query(input: &str) -> Result<MediaQuery, MediaParseError> {
         features.push(parse_feature(&rest[1..close])?);
         rest = &rest[close + 1..];
     }
-    if media_type.is_none() && features.is_empty() {
+    if prefix.is_empty() && features.is_empty() {
         return Err(MediaParseError::new("empty media query"));
     }
     Ok(MediaQuery {

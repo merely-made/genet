@@ -101,7 +101,7 @@ pub use translated_geometry::{TranslatedGeometry, walk_translated_geometry};
 
 pub const CAMBIUM_UA_DEFAULTS: &str = r#"
 html, body, main, section, article, header, footer, nav, aside,
-div, blockquote, h1, h2, h3, h4, h5, h6, p, ul, ol, pre {
+div, blockquote, h1, h2, h3, h4, h5, h6, p, ul, ol, menu, pre {
     display: block;
 }
 li { display: list-item; }
@@ -212,10 +212,16 @@ body { margin: 8px; }
 h1 { font-size: 2em; margin: 0.67em 0; font-weight: bold; }
 h2 { font-size: 1.5em; margin: 0.83em 0; font-weight: bold; }
 h3 { font-size: 1.17em; margin: 1em 0; font-weight: bold; }
-p, ul, ol, pre { margin-block-start: 1em; margin-block-end: 1em; }
+p, ul, ol, menu, pre { margin-block-start: 1em; margin-block-end: 1em; }
 blockquote { margin: 1em 40px; }
-ul, ol { padding-left: 40px; }
-ul { list-style-type: disc; }
+ul, ol, menu { padding-left: 40px; counter-reset: list-item; }
+ul, menu { list-style-type: disc; }
+ul ul, ul menu, ol ul, ol menu, menu ul, menu menu { list-style-type: circle; }
+ul ul ul, ul ul menu, ul ol ul, ul ol menu, ul menu ul, ul menu menu,
+ol ul ul, ol ul menu, ol ol ul, ol ol menu, ol menu ul, ol menu menu,
+menu ul ul, menu ul menu, menu ol ul, menu ol menu, menu menu ul, menu menu menu {
+    list-style-type: square;
+}
 ol { list-style-type: decimal; }
 pre { white-space: pre; }
 "#;

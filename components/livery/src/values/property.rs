@@ -6,6 +6,7 @@ use super::{
 };
 
 mod animation;
+mod easing;
 mod backgrounds;
 mod clip;
 mod columns;
@@ -16,6 +17,7 @@ mod transforms;
 mod typography;
 
 pub use animation::*;
+pub use easing::*;
 pub use backgrounds::*;
 pub use clip::*;
 pub use columns::*;

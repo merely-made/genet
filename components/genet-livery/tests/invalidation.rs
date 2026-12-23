@@ -286,3 +286,120 @@ fn stylesheet_generation_makes_document_wide_work_explicit() {
         Some("rgb(0, 128, 0)".to_string())
     );
 }
+
+fn settled(css: &str, html: &str) -> (ScriptedDom, StyleSet, IncrementalStyle<NodeId>) {
+    let mut dom = ScriptedDom::from_serialized_document(html);
+    let styles = StyleSet::cambium(&[css]);
+    let mut session = IncrementalStyle::new();
+    let mut mutations = Vec::new();
+    dom.drain_mutations(&mut mutations);
+    session.update(
+        &dom,
+        &styles,
+        &Device::screen(800.0, 600.0),
+        &InteractionStates::default(),
+        &mutations,
+    );
+    (dom, styles, session)
+}
+
+#[test]
+fn has_follows_changes_below_and_beside_its_anchor() {
+    let html = "<html><body><main id='main'><section id='section'><p id='p'><b id='b'>x</b></p>\
+                </section><aside id='aside'><i id='i'></i></aside><p id='tail'></p></main></body></html>";
+    let css = "section:has(.on) { color: #ff0000 } section:has(~ aside > .near) p { color: #00ff00 } \
+               main:not(:has(em)) > #tail { color: #0000ff } p:has(:hover) { width: 7px } \
+               aside:has(> :empty) { height: 9px } section:has(+ aside + p:last-child) { left: 3px }";
+    let steps: [(&str, fn(&mut ScriptedDom)); 7] = [
+        ("class below", |dom| {
+            let node = by_id(dom, "b");
+            dom.set_attribute(node, attr("class"), "on");
+        }),
+        ("class in a later sibling", |dom| {
+            let node = by_id(dom, "i");
+            dom.set_attribute(node, attr("class"), "near");
+        }),
+        ("insertion", |dom| {
+            let em = dom.create_element(QualName::new(
+                None,
+                Namespace::from("http://www.w3.org/1999/xhtml"),
+                LocalName::from("em"),
+            ));
+            let text = dom.create_text("em");
+            dom.append_child(em, text);
+            let parent = by_id(dom, "aside");
+            dom.append_child(parent, em);
+        }),
+        ("text", |dom| {
+            let text = dom.create_text("words");
+            let parent = by_id(dom, "i");
+            dom.append_child(parent, text);
+        }),
+        ("sibling insertion", |dom| {
+            let em = dom.create_element(QualName::new(
+                None,
+                Namespace::from("http://www.w3.org/1999/xhtml"),
+                LocalName::from("div"),
+            ));
+            let parent = by_id(dom, "main");
+            dom.append_child(parent, em);
+        }),
+        ("removal", |dom| {
+            let node = by_id(dom, "b");
+            dom.remove(node);
+        }),
+        ("class removal", |dom| {
+            let node = by_id(dom, "i");
+            dom.remove_attribute(node, attr("class"));
+        }),
+    ];
+    let (mut dom, styles, mut session) = settled(css, html);
+    let states = InteractionStates::default();
+    let device = Device::screen(800.0, 600.0);
+    for (step, change) in steps {
+        let before = resolve_styles(&dom, &styles, &device, &states);
+        change(&mut dom);
+        let mut mutations = Vec::new();
+        dom.drain_mutations(&mut mutations);
+        session.update(&dom, &styles, &device, &states, &mutations);
+        assert_matches_full(&dom, &session, &styles, &states);
+        let after = resolve_styles(&dom, &styles, &device, &states);
+        assert_ne!(before, after, "{step} changed nothing");
+    }
+}
+
+#[test]
+fn has_follows_interaction_state() {
+    let (dom, styles, mut session) = settled(
+        "main:has(b:hover) p { color: #ff0000 }",
+        "<html><body><main><b id='b'>x</b><p id='p'>y</p></main></body></html>",
+    );
+    let mut states = InteractionStates::default();
+    states.set(by_id(&dom, "b"), StatePseudoClass::Hover, true);
+    let before = session.styles().get(by_id(&dom, "p")).cloned();
+    session.update(&dom, &styles, &Device::screen(800.0, 600.0), &states, &[]);
+    assert_ne!(before.as_ref(), session.styles().get(by_id(&dom, "p")));
+    assert_matches_full(&dom, &session, &styles, &states);
+}
+
+#[test]
+fn an_unrelated_class_change_leaves_has_anchors_alone() {
+    let (mut dom, styles, mut session) = settled(
+        "body:has(.modal) { color: #ff0000 }",
+        "<html><body><main><b id='b'>x</b></main><p>y</p></body></html>",
+    );
+    let states = InteractionStates::default();
+    let device = Device::screen(800.0, 600.0);
+    let node = by_id(&dom, "b");
+    let mut mutations = Vec::new();
+    dom.set_attribute(node, attr("class"), "other");
+    dom.drain_mutations(&mut mutations);
+    let stats = session.update(&dom, &styles, &device, &states, &mutations);
+    assert_eq!(stats.restyled_elements, 1);
+    dom.set_attribute(node, attr("class"), "modal other");
+    mutations.clear();
+    dom.drain_mutations(&mut mutations);
+    let stats = session.update(&dom, &styles, &device, &states, &mutations);
+    assert!(stats.restyled_elements > 1);
+    assert_matches_full(&dom, &session, &styles, &states);
+}

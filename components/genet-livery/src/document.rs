@@ -11,7 +11,7 @@ use livery::{AnimationClass, PropertyId};
 use livery::{
     PropertyValue,
     selector::StatePseudoClass,
-    stylesheet::Keyframes,
+    stylesheet::{Keyframe, Keyframes},
     values::{
         AnimationName, AnimationPlayState, ColorScheme, Opacity, Overflow, TimingFunction,
         TransitionProperty,
@@ -390,6 +390,10 @@ where
             return (String::new(), String::new());
         };
         rendered_generated_text(&self.dom, &layout.styles, node)
+    }
+
+    pub fn marker_text(&self, node: D::NodeId) -> Option<String> {
+        self.layout.as_ref()?.styles.marker_text(node).map(str::to_owned)
     }
 
     pub fn rendered_visible(&self, node: D::NodeId) -> bool {

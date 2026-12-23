@@ -6464,14 +6464,12 @@ fn live_bfc_fragments_expose_text_flex_grid_and_atomic_baselines() {
         "the host baseline must retain the text IFC contribution"
     );
     assert_eq!(
-        flex.baselines,
-        Baselines::synthesized_from_block_end(flex.physical_rect().height),
-        "the admitted flex BFC returns its own empty-line fallback"
+        flex.baselines.first, host.baselines.first,
+        "the admitted flex BFC returns the baseline of the text it holds"
     );
     assert_eq!(
-        grid.baselines,
-        Baselines::synthesized_from_block_end(grid.physical_rect().height),
-        "the admitted grid BFC returns its own empty-line fallback"
+        grid.baselines.first, host.baselines.first,
+        "the admitted grid BFC returns the baseline of the text it holds"
     );
     assert_eq!(
         host.baselines.last,
@@ -8779,6 +8777,7 @@ fn late_errors_at_both_measurement_entrypoints_preserve_context() {
                     results: Vec::new(),
                 }),
                 shape_error: None,
+                marker_line: None,
             };
             crate::text::LATE_FAULT.with(|f| f.set(fault));
             crate::text::READY_KEY_TIMED.with(|c| c.set((0, 0)));

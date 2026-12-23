@@ -45,7 +45,8 @@ landing notes and the Realms status history, is archived whole as
 - [Buckram remaining work](2026-12-07_buckram_remaining_plan.md): K6 fragmentation remainder, K7 sizing and Taffy block-dispatch deletion, Row 12 floats and shapes, fragment-plane deletion. Successor to the Buckram master and its lane program.
 - [Multicolumn continuation](2026-12-02_multicolumn_continuation_plan.md): live block and inline continuations, nested column sets, vertical tracks, `box-decoration-break`; spanners, tables and decoration joins open.
 - [Flex and grid remaining](2026-11-03_flex_grid_remaining_plan.md): Row 18, mixed-writing baselines, pseudo self-edges, shared metrics, grid tracks and areas.
-- [Generated text](2026-09-26_generated_text_plan.md): Row 17. Inline strings, attr and decimal counters done; list numbering, markers, other counter styles, quotes open.
+- [CSS nesting, `:has()`, counter styles and stepped easing](2026-12-21_css_nesting_has_counters_easing_plan.md): implemented; `::marker` styling, `list-style-image`, `@supports`, `@layer` and animation iteration open.
+- [Generated text](2026-09-26_generated_text_plan.md): Row 17. Inline strings, attr and counters in every predefined and author style done; `::marker` styling, quotes and pseudo boxes open.
 - [Line box model](2026-09-25_line_box_model_plan.md): CSS 2.1 10.8 line boxes in Livery's line pass; Mere adoption pending.
 - [Livery line breaking](2026-10-02_livery_line_breaking_plan.md): S1.0 and S1.1 landed; later stages open.
 - [Shaping cost reduction](2026-11-01_shaping_cost_reduction_plan.md): cold-equivalence check and the long-buffer experiment open.

@@ -77,7 +77,7 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
   globalThis.__sc_registerTransferable = function(entry) { transferables.push(entry); };
   var uncloneables = [];
   globalThis.__sc_registerUncloneable = function(ctor, name) { uncloneables.push({ ctor: ctor, name: name }); };
-  var serializables = [];
+  var serializables = [globalThis.__cloneDOMException]; delete globalThis.__cloneDOMException;
   globalThis.__sc_registerSerializable = function(entry) { serializables.push(entry); };
   var goal = { wire: false, storage: false }, incoming = null, wireHooks = [];
   globalThis.__sc_onWireBegin = function(fn) { wireHooks.push(fn); };

@@ -321,6 +321,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/dom/tests.rs`
 - `components/script-runtime-api/dom/tree.rs`
 - `components/script-runtime-api/dom/xpath_eval.rs`
+- `components/script-runtime-api/dom_exception.js`
 - `components/script-runtime-api/events.rs`
 - `components/script-runtime-api/fetch.rs`
 - `components/script-runtime-api/font_loading.js`
@@ -363,6 +364,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/cross_arena_adoption_fixtures.rs`
 - `components/script-runtime-api/tests/css_declarations.rs`
 - `components/script-runtime-api/tests/document_referrer_policy.rs`
+- `components/script-runtime-api/tests/dom_exception.rs`
 - `components/script-runtime-api/tests/dom_node_model.rs`
 - `components/script-runtime-api/tests/dom_node_model/markup.rs`
 - `components/script-runtime-api/tests/dom_node_model/node_list.rs`

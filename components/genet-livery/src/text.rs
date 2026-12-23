@@ -50,13 +50,15 @@ use paint_list_api::{
 };
 use parley::{
     Alignment, AlignmentOptions, FontFamily, FontFeature, FontFeatures, FontStyle,
-    FontWeight, GenericFamily, IndentOptions, InlineBox, InlineBoxKind, LayoutContext,
+    FontWeight, FontWidth, GenericFamily, IndentOptions, InlineBox, InlineBoxKind, LayoutContext,
     OverflowWrap as ParleyOverflowWrap, PositionedLayoutItem, StyleProperty,
     TextWrapMode as ParleyTextWrapMode, WordBreak as ParleyWordBreak,
     layout::{BreakReason, YieldData},
 };
 
-use crate::{LiveryLayout, StylePlane, TextDirective, layout::Fragment, paint::resolve_color};
+use crate::{
+    FontFaceRule, LiveryLayout, StylePlane, TextDirective, layout::Fragment, paint::resolve_color,
+};
 
 pub(crate) trait FragmentLookup<Id> {
     fn rect(&self, id: Id) -> Option<&Fragment>;
@@ -336,7 +338,7 @@ struct ChMetricKey {
     font_style: u8,
 }
 
-pub use genet_fonts::GenericFontError;
+pub use genet_fonts::{FontLedger, GenericFontError};
 
 impl Default for TextSystem {
     fn default() -> Self {
@@ -367,6 +369,16 @@ impl TextSystem {
             shaping_stats: TextShapingStats::default(),
             shaping_options: TextShapingOptions::default(),
         }
+    }
+
+    pub fn with_font_faces(&self, ledger: &genet_fonts::FontLedger, faces: &[FontFaceRule]) -> Self {
+        let requests = faces.iter().map(|face| genet_fonts::FaceRequest {
+            family: face.family(),
+            sources: face.sources().iter().map(AsRef::as_ref).collect(),
+            traits: face_traits(face),
+            features: face_features(face.feature_settings()),
+        });
+        self.with_fonts(ledger.build(genet_fonts::FontSet::new(), requests))
     }
 
     pub(crate) fn with_fonts(&self, fonts: genet_fonts::FontSet) -> Self {
@@ -455,7 +467,12 @@ impl TextSystem {
         if self
             .worker
             .fonts
-            .register_face(bytes, family, &face_features(feature_settings))
+            .register_face(
+                bytes,
+                family,
+                genet_fonts::FaceTraits::default(),
+                &face_features(feature_settings),
+            )
         {
             self.fonts_changed();
         }
@@ -486,7 +503,7 @@ impl TextSystem {
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(font_weight(
             style,
         ))));
-        builder.push_default(StyleProperty::FontStyle(font_style(style)));
+        builder.push_default(StyleProperty::FontStyle(font_style(style.font_style)));
         self.shaping_stats.layout_builds = self.shaping_stats.layout_builds.saturating_add(1);
         self.shaping_stats.metric_layout_builds =
             self.shaping_stats.metric_layout_builds.saturating_add(1);
@@ -545,7 +562,7 @@ impl TextSystem {
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(font_weight(
             style,
         ))));
-        builder.push_default(StyleProperty::FontStyle(font_style(style)));
+        builder.push_default(StyleProperty::FontStyle(font_style(style.font_style)));
         self.shaping_stats.layout_builds = self.shaping_stats.layout_builds.saturating_add(1);
         self.shaping_stats.metric_layout_builds =
             self.shaping_stats.metric_layout_builds.saturating_add(1);
@@ -615,7 +632,7 @@ impl TextSystem {
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(font_weight(
             style,
         ))));
-        builder.push_default(StyleProperty::FontStyle(font_style(style)));
+        builder.push_default(StyleProperty::FontStyle(font_style(style.font_style)));
         self.shaping_stats.layout_builds = self.shaping_stats.layout_builds.saturating_add(1);
         self.shaping_stats.metric_layout_builds =
             self.shaping_stats.metric_layout_builds.saturating_add(1);
@@ -655,7 +672,7 @@ impl TextSystem {
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(font_weight(
             style,
         ))));
-        builder.push_default(StyleProperty::FontStyle(font_style(style)));
+        builder.push_default(StyleProperty::FontStyle(font_style(style.font_style)));
         builder.push_default(StyleProperty::FontFeatures(FontFeatures::List(Cow::Owned(
             features,
         ))));
@@ -3254,7 +3271,18 @@ impl TextSystem {
     }
 }
 
-pub(crate) fn face_features(settings: &CssFontFeatureSettings) -> Vec<genet_fonts::FaceFeature> {
+fn face_traits(face: &FontFaceRule) -> genet_fonts::FaceTraits {
+    let declared = face.traits();
+    genet_fonts::FaceTraits {
+        weight: declared.weight.map(|weight| FontWeight::new(f32::from(weight))),
+        style: declared.style.map(font_style),
+        width: declared
+            .width_permille
+            .map(|width| FontWidth::from_ratio(f32::from(width) / 1000.0)),
+    }
+}
+
+fn face_features(settings: &CssFontFeatureSettings) -> Vec<genet_fonts::FaceFeature> {
     settings
         .settings()
         .iter()
@@ -7314,10 +7342,11 @@ fn font_weight(style: &ComputedValues) -> f32 {
     }
 }
 
-fn font_style(style: &ComputedValues) -> FontStyle {
-    match style.font_style {
+fn font_style(style: CssFontStyle) -> FontStyle {
+    match style {
         CssFontStyle::Normal => FontStyle::Normal,
-        CssFontStyle::Italic | CssFontStyle::Oblique => FontStyle::Italic,
+        CssFontStyle::Italic => FontStyle::Italic,
+        CssFontStyle::Oblique => FontStyle::Oblique(None),
     }
 }
 

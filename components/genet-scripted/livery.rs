@@ -7,7 +7,7 @@ use genet_document_resources::{
     RetainedResourceResolution,
 };
 use genet_livery::{
-    CssomRuleKind, Device, IncrementalStyle, InlineShorthandExpansion, InteractionStates,
+    CssomRuleKind, Device, FontFaceRule, FontLedger, IncrementalStyle, InlineShorthandExpansion, InteractionStates,
     LayoutError, LiveryLayout, LiveryPaintList, RestyleStats, RuleMutationError, StylePlane,
     StyleSet, TextDirective, TextRange, TextSelection, TextSystem, ViewportSizes,
     canonicalize_specified_value, classify_specified_shorthand, content_box_size,
@@ -75,7 +75,8 @@ struct LiveryState {
     frame: Option<LiveFrame>,
     text: TextSystem,
     image_sources: HashMap<String, Vec<u8>>,
-    font_sources: HashMap<String, Vec<u8>>,
+    fonts: FontLedger,
+    font_faces: Vec<FontFaceRule>,
     scroll: (f32, f32),
     element_scroll: HashMap<NodeId, (f32, f32)>,
     selection_anchor: Option<(NodeId, usize)>,
@@ -163,6 +164,18 @@ impl LiveryState {
         self.frame = None;
     }
 
+    fn rebuild_fonts(&mut self) {
+        self.font_faces = self.styles.font_faces().to_vec();
+        self.text = self.text.with_font_faces(&self.fonts, &self.font_faces);
+        self.invalidate_frame();
+    }
+
+    fn follow_font_faces(&mut self) {
+        if self.font_faces != self.styles.font_faces() {
+            self.rebuild_fonts();
+        }
+    }
+
     fn device_moved(&mut self) {
         self.device_changed = true;
         self.invalidate_frame();
@@ -189,20 +202,13 @@ fn resource_ledgers(
 
 fn replace_resource_ledger(state: &mut LiveryState, resources: &ResolvedDocumentResources) {
     let (images, fonts) = resource_ledgers(resources);
-    let images_changed = state.image_sources != images;
-    let fonts_changed = state.font_sources != fonts;
-    if !images_changed && !fonts_changed {
-        return;
+    if state.image_sources != images {
+        state.image_sources = images;
+        state.invalidate_frame();
     }
-    state.image_sources = images;
-    if fonts_changed {
-        state.font_sources = fonts;
-        state.text = TextSystem::new();
-        for bytes in state.font_sources.values().cloned() {
-            state.text.register_font_bytes(bytes);
-        }
+    if state.fonts.replace_sources(fonts) {
+        state.rebuild_fonts();
     }
-    state.invalidate_frame();
 }
 
 fn refresh_layout(
@@ -311,6 +317,11 @@ fn refresh_layout(
 }
 
 fn synchronize_live_styles(host: &HostState, state: &mut LiveryState) {
+    follow_live_sheets(host, state);
+    state.follow_font_faces();
+}
+
+fn follow_live_sheets(host: &HostState, state: &mut LiveryState) {
     if state.live_sheets.is_none() {
         return;
     }
@@ -423,7 +434,8 @@ impl LiveryCssom {
             frame: None,
             text: TextSystem::new(),
             image_sources: HashMap::new(),
-            font_sources: HashMap::new(),
+            fonts: FontLedger::new(),
+            font_faces: Vec::new(),
             scroll: (0.0, 0.0),
             element_scroll: HashMap::new(),
             selection_anchor: None,
@@ -576,7 +588,8 @@ impl LiveryCssom {
             frame: None,
             text: TextSystem::new(),
             image_sources: HashMap::new(),
-            font_sources: HashMap::new(),
+            fonts: FontLedger::new(),
+            font_faces: Vec::new(),
             scroll: (0.0, 0.0),
             element_scroll: HashMap::new(),
             selection_anchor: None,

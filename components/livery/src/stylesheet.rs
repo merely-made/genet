@@ -17,7 +17,7 @@ mod style_rule;
 
 pub use container::{ContainerQuery, ContainerSnapshot};
 pub use cssom::{CssomRule, CssomRuleKind, RuleMutationError};
-pub use font_face::FontFaceRule;
+pub use font_face::{FaceTraits, FontFaceRule};
 pub use keyframes::{Keyframe, Keyframes};
 use parse::{Context, RuleParser, rebind};
 use style_rule::RuleCondition;

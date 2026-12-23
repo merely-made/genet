@@ -2,6 +2,8 @@ use super::*;
 use kurbo::{Rect, Shape};
 
 const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+const CANVAS: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/CanvasTest.ttf");
+const GENTIUM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/GentiumPlus-R.woff");
 
 fn ahem() -> FontSet {
     let mut fonts = FontSet::without_system_fonts();
@@ -108,7 +110,7 @@ fn metrics_come_from_the_first_listed_family_and_track_registration() {
     let mut shaper = RunShaper::new();
     let missing = shaper.metrics(&mut fonts, &style("Ahem"));
     assert_eq!(missing.font_ascent, 8.0);
-    assert!(fonts.register_face(AHEM.to_vec(), "Tall", &[]));
+    assert!(fonts.register_face(AHEM.to_vec(), "Tall", FaceTraits::default(), &[]));
     let tall_style = RunStyle {
         size: 20.0,
         ..style("Missing, Tall")
@@ -122,7 +124,7 @@ fn registration_bumps_generation_and_keeps_face_features() {
     let mut fonts = FontSet::without_system_fonts();
     assert_eq!(fonts.generation(), 0);
     let liga_off = [FaceFeature { tag: *b"liga", value: 0 }];
-    assert!(fonts.register_face(AHEM.to_vec(), "Fixture", &liga_off));
+    assert!(fonts.register_face(AHEM.to_vec(), "Fixture", FaceTraits::default(), &liga_off));
     assert_eq!(fonts.generation(), 1);
     assert_eq!(fonts.face_features()["fixture"][..], liga_off);
     let run = RunShaper::new().shape(&mut fonts, "X", &style("Fixture"));
@@ -150,6 +152,7 @@ fn the_ledger_builds_faces_from_held_sources() {
     let face = FaceRequest {
         family: "Claimed",
         sources: vec!["missing.ttf", "a.ttf"],
+        traits: FaceTraits::default(),
         features: vec![FaceFeature { tag: *b"kern", value: 0 }],
     };
     let mut fonts = ledger.build(FontSet::without_system_fonts(), [face]);
@@ -163,8 +166,61 @@ fn the_ledger_builds_faces_from_held_sources() {
     let face = FaceRequest {
         family: "Claimed",
         sources: vec!["a.ttf"],
+        traits: FaceTraits::default(),
         features: Vec::new(),
     };
     let mut claimed = bare.build(FontSet::without_system_fonts(), [face]);
     assert!(shaper.shape(&mut claimed, "X", &style("Ahem")).fonts.is_empty());
+}
+
+#[test]
+fn a_face_uses_the_first_source_that_holds_a_font() {
+    let mut ledger = FontLedger::new();
+    ledger.set_source("broken.woff2".into(), b"wOF2 not a font".to_vec());
+    ledger.set_source("empty.ttf".into(), Vec::new());
+    ledger.set_source("gentium.woff".into(), GENTIUM.to_vec());
+    ledger.set_source("spare.ttf".into(), AHEM.to_vec());
+    let face = FaceRequest {
+        family: "Listed",
+        sources: vec!["broken.woff2", "empty.ttf", "gentium.woff", "spare.ttf"],
+        traits: FaceTraits::default(),
+        features: Vec::new(),
+    };
+    let mut fonts = ledger.build(FontSet::without_system_fonts(), [face]);
+    let mut shaper = RunShaper::new();
+    let run = shaper.shape(&mut fonts, "x", &style("Listed"));
+    assert_eq!(run.fonts.len(), 1);
+    assert!(run.advance < 10.0, "{}", run.advance);
+    assert!(shaper.shape(&mut fonts, "X", &style("Ahem")).fonts.is_empty());
+}
+
+#[test]
+fn declared_traits_choose_between_faces_of_one_family() {
+    let mut fonts = FontSet::without_system_fonts();
+    for (bytes, weight, style) in [
+        (AHEM, Some(400.0), None),
+        (CANVAS, Some(700.0), None),
+        (GENTIUM, None, Some(FontStyle::Italic)),
+    ] {
+        let traits = FaceTraits {
+            weight: weight.map(FontWeight::new),
+            style,
+            width: None,
+        };
+        assert!(fonts.register_face(bytes.to_vec(), "Family", traits, &[]));
+    }
+    let gentium = normalized_font_bytes(GENTIUM.to_vec()).unwrap();
+    for (weight, italic, expected) in [
+        (400.0, false, AHEM),
+        (700.0, false, CANVAS),
+        (400.0, true, &gentium[..]),
+    ] {
+        let wanted = RunStyle {
+            weight,
+            italic,
+            ..style("Family")
+        };
+        let run = RunShaper::new().shape(&mut fonts, "D", &wanted);
+        assert!(run.fonts[0].data.data.data() == expected, "{weight} {italic}");
+    }
 }

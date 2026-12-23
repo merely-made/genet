@@ -134,11 +134,11 @@ impl LiveryCssom {
 
 impl LiveryState {
     pub(super) fn apply_resolved_author_sheets(&mut self, resources: &ResolvedDocumentResources) {
-        replace_resource_ledger(self, resources);
         self.styles.replace_author_sheets(&resources.stylesheets);
         self.styles
             .set_document_base_url(resources.document_url.as_deref());
         self.document_sheets = self.styles.document_sheet_indexes();
+        replace_resource_ledger(self, resources);
         self.session.invalidate();
         self.invalidate_frame();
     }

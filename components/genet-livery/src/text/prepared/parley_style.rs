@@ -10,11 +10,7 @@ impl Property {
                 Family::Source(s) => FontFamily::Source(Cow::Borrowed(s)),
             }),
             Self::Weight(v) => StyleProperty::FontWeight(FontWeight::new(f32::from_bits(*v))),
-            Self::Italic(v) => StyleProperty::FontStyle(if *v {
-                FontStyle::Italic
-            } else {
-                FontStyle::Normal
-            }),
+            Self::Style(v) => StyleProperty::FontStyle(font_style(*v)),
             Self::Brush(c, source_index) => StyleProperty::Brush(Brush {
                 color: c.map(f32::from_bits),
                 source_index: *source_index,

@@ -1,10 +1,11 @@
-use crate::{FaceFeature, FontSet, GenericFontError};
+use crate::{FaceFeature, FaceTraits, FontSet, GenericFontError};
 use std::collections::{BTreeMap, HashSet};
 
 #[derive(Debug, Clone)]
 pub struct FaceRequest<'a> {
     pub family: &'a str,
     pub sources: Vec<&'a str>,
+    pub traits: FaceTraits,
     pub features: Vec<FaceFeature>,
 }
 
@@ -63,15 +64,11 @@ impl FontLedger {
         }
         let mut claimed = HashSet::new();
         for face in faces {
-            let Some((source, bytes)) = face
-                .sources
-                .iter()
-                .find_map(|source| self.sources.get(*source).map(|bytes| (*source, bytes)))
-            else {
-                continue;
-            };
-            claimed.insert(source);
-            fonts.register_face(bytes.clone(), face.family, &face.features);
+            claimed.extend(face.sources.iter().copied());
+            let mut loaded = face.sources.iter().filter_map(|source| self.sources.get(*source));
+            loaded.any(|bytes| {
+                fonts.register_face(bytes.clone(), face.family, face.traits, &face.features)
+            });
         }
         for (source, bytes) in &self.sources {
             if !claimed.contains(source.as_str()) {

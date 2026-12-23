@@ -15,7 +15,7 @@ pub(super) enum Property {
     Size(u32),
     Family(Family),
     Weight(u32),
-    Italic(bool),
+    Style(CssFontStyle),
     Brush([u32; 4], usize),
     LineHeight(u8, u32),
     Features(Vec<([u8; 4], u16)>),
@@ -126,9 +126,7 @@ fn visit_properties<'a>(
     visit(PropertyRef::Value(Property::Weight(
         font_weight(style).to_bits(),
     )));
-    visit(PropertyRef::Value(Property::Italic(
-        font_style(style) == FontStyle::Italic,
-    )));
+    visit(PropertyRef::Value(Property::Style(style.font_style)));
     visit(PropertyRef::Value(Property::Brush(
         b.color.map(f32::to_bits),
         b.source_index,

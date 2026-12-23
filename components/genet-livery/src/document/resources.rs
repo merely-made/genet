@@ -66,19 +66,8 @@ where
     }
 
     pub(in crate::document) fn rebuild_font_resources(&mut self) {
-        let faces = self
-            .style_set
-            .font_faces()
-            .iter()
-            .filter(|face| face.is_host_loadable())
-            .map(|face| genet_fonts::FaceRequest {
-                family: face.family(),
-                sources: face.sources().iter().map(AsRef::as_ref).collect(),
-                features: crate::text::face_features(face.feature_settings()),
-            });
-        let fonts = self
-            .font_ledger
-            .build(genet_fonts::FontSet::new(), faces);
-        self.text = self.text.with_fonts(fonts);
+        self.text = self
+            .text
+            .with_font_faces(&self.font_ledger, self.style_set.font_faces());
     }
 }

@@ -28,7 +28,7 @@ fn legacy_properties(
         Property::Size(size.to_bits()),
         Property::Family(family),
         Property::Weight(font_weight(style).to_bits()),
-        Property::Italic(font_style(style) == FontStyle::Italic),
+        Property::Style(style.font_style),
         Property::Brush(b.color.map(f32::to_bits), b.source_index),
         Property::LineHeight(kind, height.to_bits()),
         Property::Features(
@@ -109,7 +109,7 @@ fn borrowed_properties_reject_each_changed_value() {
             | Property::LetterSpacing(v)
             | Property::WordSpacing(v) => *v ^= 1,
             Property::Family(v) => *v = Family::Source("changed".into()),
-            Property::Italic(v) => *v = !*v,
+            Property::Style(v) => *v = CssFontStyle::Oblique,
             Property::Brush(color, _) => color[0] ^= 1,
             Property::LineHeight(_, v) => *v ^= 1,
             Property::Features(v) => v[0].1 ^= 1,

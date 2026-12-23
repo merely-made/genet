@@ -891,6 +891,7 @@ impl ScriptEngine for BoaEngine {
         #[cfg(all(feature = "wasm", not(target_family = "wasm")))]
         let builder = builder.host_hooks(Rc::new(wasm::WasmHooks));
         let mut ctx = builder.build()?;
+        ctx.runtime_limits_mut().set_catchable_stack_overflow(true);
         ctx.register_global_class::<Reflector>()?;
         let registry = Gc::new(RealmRegistry {
             realms: GcRefCell::new(HashMap::new()),
@@ -1964,17 +1965,21 @@ mod tests {
     #[test]
     fn uncatchable_job_error_keeps_the_other_jobs_and_is_kept_for_the_host() {
         let mut engine = BoaEngine::new().unwrap();
-        engine.ctx.runtime_limits_mut().set_stack_size_limit(256);
+        engine.ctx.runtime_limits_mut().set_loop_iteration_limit(256);
         engine
             .eval(
-                "globalThis.ran = [];                  function rec(n) { return rec(n + 1) + 1; }                  Promise.resolve().then(() => ran.push('a'));                  Promise.resolve().then(() => rec(0));                  Promise.resolve().then(() => ran.push('c'));                  Promise.resolve().then(() => ran.push('d'));",
+                "globalThis.ran = [];
+                 Promise.resolve().then(() => ran.push('a'));
+                 Promise.resolve().then(() => { for (;;) {} });
+                 Promise.resolve().then(() => ran.push('c'));
+                 Promise.resolve().then(() => ran.push('d'));",
             )
             .unwrap();
         assert_eq!(engine.pump(Budget::Unbounded), PumpOutcome::Quiescent);
         let ran = engine.eval("ran.join()").unwrap();
         assert_eq!(engine.value_to_string(&ran).unwrap(), "a,c,d");
         let error = engine.take_pump_error().expect("the job error is kept");
-        assert!(error.to_lowercase().contains("stack"), "{error}");
+        assert!(error.to_lowercase().contains("loop"), "{error}");
         assert!(!error.contains('\n'), "one line, not a backtrace: {error}");
         assert_eq!(engine.take_pump_error(), None, "taken once");
         let sum = engine.eval("1 + 1").unwrap();
@@ -1984,15 +1989,30 @@ mod tests {
     #[test]
     fn module_job_error_is_kept_for_the_host() {
         let mut engine = BoaEngine::new().unwrap();
-        engine.ctx.runtime_limits_mut().set_stack_size_limit(256);
-        let source = "globalThis.q = [];                       function rec(n) { return rec(n + 1) + 1; }                       Promise.resolve().then(() => rec(0));                       Promise.resolve().then(() => q.push('x'));";
+        engine.ctx.runtime_limits_mut().set_loop_iteration_limit(256);
+        let source = "globalThis.q = [];
+                      Promise.resolve().then(() => { for (;;) {} });
+                      Promise.resolve().then(() => q.push('x'));";
         engine
             .eval_module(source, "https://modules.test/jobs.js", &mut |_, _| None)
             .unwrap();
         let q = engine.eval("q.join()").unwrap();
         assert_eq!(engine.value_to_string(&q).unwrap(), "x");
         let error = engine.take_pump_error().expect("the job error is kept");
-        assert!(error.to_lowercase().contains("stack"), "{error}");
+        assert!(error.to_lowercase().contains("loop"), "{error}");
+    }
+
+    #[test]
+    fn script_catches_a_stack_overflow() {
+        let mut engine = BoaEngine::new().unwrap();
+        let caught = engine
+            .eval(
+                "(() => { const rec = () => rec() + 1;
+                   try { rec(); } catch (e) { return e instanceof RangeError; } })()",
+            )
+            .unwrap();
+        assert_eq!(engine.value_to_string(&caught).unwrap(), "true");
+        assert_eq!(engine.take_pump_error(), None);
     }
 
     #[test]

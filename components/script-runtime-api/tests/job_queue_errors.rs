@@ -7,36 +7,29 @@ const SCRIPT: &str = r#"
     addEventListener('error', function (e) { errors.push(String(e.message)); });
     function recurse() { return recurse() + 1; }
     Promise.resolve().then(function () { order.push('a'); });
-    Promise.resolve().then(recurse);
+    var lost = Promise.resolve().then(recurse);
     Promise.resolve().then(function () { order.push('c'); });
     Promise.resolve().then(function () { order.push('d'); });
+    lost.catch(function (e) { order.push(e.name); });
 "#;
 
-fn run<E: ScriptEngine>() -> (String, String) {
+fn a_runaway_job_leaves_the_other_jobs_alone<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.eval(SCRIPT).expect("script");
     rt.run_microtasks();
     rt.eval("console.log(order.join()); console.log(errors.join(' / '));")
         .expect("report");
     let console = rt.host().borrow().console.clone();
-    let tail = console.len().saturating_sub(2);
-    (console[tail].clone(), console[tail + 1].clone())
+    assert_eq!(console, ["a,c,d,RangeError", ""]);
 }
 
 #[test]
-fn uncatchable_job_error_keeps_the_other_jobs_and_is_reported_on_boa() {
-    let (order, errors) = run::<script_engine_boa::BoaEngine>();
-    assert_eq!(order, "a,c,d", "jobs queued after the failing one must still run");
-    assert!(
-        errors.contains("Job queue error"),
-        "the lost-to-a-limit job must surface as a window error, got {errors:?}"
-    );
+fn a_runaway_job_leaves_the_other_jobs_alone_on_boa() {
+    a_runaway_job_leaves_the_other_jobs_alone::<script_engine_boa::BoaEngine>();
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn runaway_recursion_job_leaves_the_other_jobs_alone_on_nova() {
-    let (order, errors) = run::<script_engine_nova::NovaEngine>();
-    assert_eq!(order, "a,c,d");
-    assert!(!errors.contains("Job queue error"), "got {errors:?}");
+fn a_runaway_job_leaves_the_other_jobs_alone_on_nova() {
+    a_runaway_job_leaves_the_other_jobs_alone::<script_engine_nova::NovaEngine>();
 }

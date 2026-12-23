@@ -416,9 +416,10 @@ fn template_contents_and_instructions_reach_the_tree() {
     assert!(!document.is_html());
     let instruction = document.dom_children(document.document()).next().unwrap();
     assert_eq!(
-        &*document.element_name(instruction).unwrap().local,
-        "xml-stylesheet"
+        document.processing_instruction_target(instruction),
+        Some("xml-stylesheet")
     );
+    assert!(document.element_name(instruction).is_none());
     assert_eq!(document.text(instruction), Some("href='a.css'"));
     let template = document
         .dom_children(document.document_element().unwrap())

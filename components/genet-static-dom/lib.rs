@@ -188,7 +188,7 @@ pub enum StaticNodeKind {
         mathml_annotation_xml_integration_point: bool,
     },
     ProcessingInstruction {
-        name: QualName,
+        target: String,
         contents: String,
     },
 }
@@ -297,8 +297,14 @@ impl LayoutDom for StaticDocument {
 
     fn element_name(&self, id: StaticNodeId) -> Option<&QualName> {
         match &self.nodes[id.0].kind {
-            StaticNodeKind::Element { name, .. }
-            | StaticNodeKind::ProcessingInstruction { name, .. } => Some(name),
+            StaticNodeKind::Element { name, .. } => Some(name),
+            _ => None,
+        }
+    }
+
+    fn processing_instruction_target(&self, id: StaticNodeId) -> Option<&str> {
+        match &self.nodes[id.0].kind {
+            StaticNodeKind::ProcessingInstruction { target, .. } => Some(target),
             _ => None,
         }
     }
@@ -518,7 +524,7 @@ impl TreeSink for StaticTreeSink {
         self.tree
             .borrow_mut()
             .push(StaticNodeKind::ProcessingInstruction {
-                name: QualName::new(None, html5ever::ns!(), LocalName::from(&*target)),
+                target: target.to_string(),
                 contents: data.to_string(),
             })
     }

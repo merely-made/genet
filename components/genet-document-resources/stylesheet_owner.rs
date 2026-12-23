@@ -53,7 +53,7 @@ pub(crate) fn stylesheet_link<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<
 }
 
 fn prolog_link<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<StylesheetLink> {
-    if dom.element_name(node)?.local.as_str() != "xml-stylesheet"
+    if dom.processing_instruction_target(node)? != "xml-stylesheet"
         || dom.parent(node) != Some(dom.document())
     {
         return None;

@@ -83,10 +83,8 @@ pub(crate) fn clone_into<D: LayoutDom>(
                 dst.append_child(dst_parent, c);
             },
             NodeKind::ProcessingInstruction => {
-                let target = src
-                    .element_name(child)
-                    .map_or(String::new(), |q| q.local.as_str().to_string());
-                let pi = dst.create_processing_instruction(&target, src.text(child).unwrap_or(""));
+                let target = src.processing_instruction_target(child).unwrap_or_default();
+                let pi = dst.create_processing_instruction(target, src.text(child).unwrap_or(""));
                 dst.append_child(dst_parent, pi);
             },
             NodeKind::Doctype => {

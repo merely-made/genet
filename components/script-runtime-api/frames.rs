@@ -1404,9 +1404,10 @@ impl<E: ScriptEngine> NativeFn<E> for LoadFrameDocument {
         let completion_ancestors = agent.borrow().frames.ancestor_chain(parent);
         let parent_host = agent.borrow().hosts.get(&parent).cloned();
         let connected = parent_host.is_some_and(|host| host.borrow_mut().is_connected_node(owner));
-        if let Some(source) = source.filter(|source| connected && !source.is_empty()) {
-            fill_document::<E>(cx, &h, &source, scripts)?;
-        }
+        let filled = match source.filter(|source| connected && !source.is_empty()) {
+            Some(source) => fill_document::<E>(cx, &h, &source, scripts),
+            None => Ok(()),
+        };
         let still_live = {
             let mut a = agent.borrow_mut();
             if let Some(record) = a.frames.records.get_mut(&realm) {
@@ -1417,12 +1418,12 @@ impl<E: ScriptEngine> NativeFn<E> for LoadFrameDocument {
                 false
             }
         };
-        if !still_live {
+        if still_live {
+            complete_frame_load_chain::<E>(cx, &agent, if connected { realm } else { parent })?;
+        } else {
             schedule_detached_frame_completion::<E>(cx, &agent, &completion_ancestors)?;
-            return Ok(cx.undefined());
         }
-        complete_frame_load_chain::<E>(cx, &agent, if connected { realm } else { parent })?;
-        Ok(cx.undefined())
+        filled.map(|()| cx.undefined())
     }
 }
 

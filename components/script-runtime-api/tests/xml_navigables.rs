@@ -4,6 +4,12 @@ use script_runtime_api::{FetchOutcome, NoScriptLoader, Runtime, ScriptResourceLo
 const XHTML: &str = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head>
     <script><![CDATA[ window.ran = 1 < 2; ]]></script></head><body><P/><p>text</p></body></html>"#;
 
+const INSTRUCTIONS: &str = r#"<?xml-stylesheet href="none.css"?>
+    <html xmlns="http://www.w3.org/1999/xhtml"><head/><body><?go now?><P/></body></html>"#;
+
+const FAILING: &str = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><script>
+    __refreshNamedProperties = () => { throw new Error('broken'); };</script></head><body><P/></body></html>"#;
+
 struct Documents;
 
 impl ScriptResourceLoader for Documents {
@@ -14,6 +20,8 @@ impl ScriptResourceLoader for Documents {
     fn load_document(&self, url: &str) -> Option<FetchOutcome> {
         let (kind, body) = match url.rsplit('/').next()? {
             "xhtml" => ("application/xhtml+xml", XHTML),
+            "instructions" => ("application/xhtml+xml", INSTRUCTIONS),
+            "failing" => ("application/xhtml+xml", FAILING),
             "xml" => ("text/xml", "<Root><child/></Root>"),
             "svg" => (
                 "image/svg+xml",
@@ -58,6 +66,16 @@ fn frames_hold_xml_documents<E: ScriptEngine>() {
         (
             "xhtml",
             "allow-same-origin",
+            "application/xhtml+xml|html|2|P|undefined|load",
+        ),
+        (
+            "instructions",
+            "",
+            "application/xhtml+xml|html|2|P|undefined|load",
+        ),
+        (
+            "failing",
+            "",
             "application/xhtml+xml|html|2|P|undefined|load",
         ),
         ("xml", "", "text/xml|Root|1|child|undefined|load"),

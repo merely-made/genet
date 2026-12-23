@@ -1631,6 +1631,10 @@ impl LayoutDom for ScopedDom<'_> {
         self.dom.element_name(id)
     }
 
+    fn processing_instruction_target(&self, id: Self::NodeId) -> Option<&str> {
+        self.dom.processing_instruction_target(id)
+    }
+
     fn attribute(
         &self,
         id: Self::NodeId,

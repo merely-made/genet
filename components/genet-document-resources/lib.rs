@@ -537,50 +537,50 @@ fn collect_resource_owner_facts<D: LayoutDom>(
             .map(str::trim)
             .map(str::to_owned)
     };
-    if let Some(name) = dom.element_name(node).map(|name| name.local.as_str()) {
-        let fact = if let Some(sheet) = inline_stylesheet(dom, node) {
-            Some(ResourceOwnerFact::InlineStyle(sheet))
-        } else if let Some(link) = stylesheet_link(dom, node) {
-            Some(ResourceOwnerFact::LinkedStyle {
-                url: resolve_url(document_url, &link.href),
-                authored_url: link.href,
-                media: link.media,
-            })
-        } else if document_resources && matches!(name, "img" | "embed" | "object" | "video") {
-            let attribute = match name {
-                "object" => "data",
-                "video" => "poster",
-                _ => "src",
-            };
-            let authored_url = trimmed_attr(attribute).filter(|url| !url.is_empty());
-            Some(ResourceOwnerFact::Resource {
-                url: authored_url
-                    .as_deref()
-                    .map(|url| resolve_url(document_url, url)),
-                authored_url,
-                lazy: name == "img"
-                    && trimmed_attr("loading")
-                        .is_some_and(|value| value.eq_ignore_ascii_case("lazy")),
-            })
-        } else if document_resources && name.eq_ignore_ascii_case("iframe") {
-            let src = trimmed_attr("src").filter(|url| !url.is_empty());
-            Some(ResourceOwnerFact::Frame {
-                url: src.as_deref().map(|url| resolve_url(document_url, url)),
-                src,
-                srcdoc: raw_attr("srcdoc"),
-                loading: raw_attr("loading"),
-                name: raw_attr("name"),
-                sandbox: raw_attr("sandbox"),
-                allow: raw_attr("allow"),
-            })
-        } else {
-            None
+    let name = dom
+        .element_name(node)
+        .map_or("", |name| name.local.as_str());
+    let fact = if let Some(sheet) = inline_stylesheet(dom, node) {
+        Some(ResourceOwnerFact::InlineStyle(sheet))
+    } else if let Some(link) = stylesheet_link(dom, node) {
+        Some(ResourceOwnerFact::LinkedStyle {
+            url: resolve_url(document_url, &link.href),
+            authored_url: link.href,
+            media: link.media,
+        })
+    } else if document_resources && matches!(name, "img" | "embed" | "object" | "video") {
+        let attribute = match name {
+            "object" => "data",
+            "video" => "poster",
+            _ => "src",
         };
-        if let Some(fact) = fact {
-            let id = dom.opaque_id(node);
-            facts.insert(id, fact);
-            order.push(id);
-        }
+        let authored_url = trimmed_attr(attribute).filter(|url| !url.is_empty());
+        Some(ResourceOwnerFact::Resource {
+            url: authored_url
+                .as_deref()
+                .map(|url| resolve_url(document_url, url)),
+            authored_url,
+            lazy: name == "img"
+                && trimmed_attr("loading").is_some_and(|value| value.eq_ignore_ascii_case("lazy")),
+        })
+    } else if document_resources && name.eq_ignore_ascii_case("iframe") {
+        let src = trimmed_attr("src").filter(|url| !url.is_empty());
+        Some(ResourceOwnerFact::Frame {
+            url: src.as_deref().map(|url| resolve_url(document_url, url)),
+            src,
+            srcdoc: raw_attr("srcdoc"),
+            loading: raw_attr("loading"),
+            name: raw_attr("name"),
+            sandbox: raw_attr("sandbox"),
+            allow: raw_attr("allow"),
+        })
+    } else {
+        None
+    };
+    if let Some(fact) = fact {
+        let id = dom.opaque_id(node);
+        facts.insert(id, fact);
+        order.push(id);
     }
     for child in dom.dom_children(node) {
         collect_resource_owner_facts(dom, child, document_url, facts, order, document_resources);

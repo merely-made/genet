@@ -235,6 +235,10 @@ pub trait LayoutDom {
 
     fn element_name(&self, id: Self::NodeId) -> Option<&QualName>;
 
+    fn processing_instruction_target(&self, _id: Self::NodeId) -> Option<&str> {
+        None
+    }
+
     fn attribute(&self, id: Self::NodeId, ns: &Namespace, local: &LocalName) -> Option<&str>;
 
     fn attributes(&self, id: Self::NodeId) -> impl Iterator<Item = AttributeView<'_>> + '_;

@@ -1575,11 +1575,8 @@ impl ScriptedDom {
                 self.push(node)
             },
             NodeKind::ProcessingInstruction => {
-                let target = src
-                    .element_name(sid)
-                    .map(|q| q.local.as_str().to_string())
-                    .unwrap_or_default();
-                self.create_processing_instruction(&target, src.text(sid).unwrap_or(""))
+                let target = src.processing_instruction_target(sid).unwrap_or_default();
+                self.create_processing_instruction(target, src.text(sid).unwrap_or(""))
             },
             NodeKind::Doctype => match src.doctype_data(sid) {
                 Some(d) => self.create_doctype(d.name, d.public_id, d.system_id),
@@ -1787,9 +1784,17 @@ impl LayoutDom for ScriptedDom {
 
     fn element_name(&self, id: NodeId) -> Option<&QualName> {
         let node = self.node(id);
-        (node.kind != NodeKind::Attribute)
+        (node.kind == NodeKind::Element)
             .then_some(node.scalar_name.as_deref().or(node.name.as_ref()))
             .flatten()
+    }
+
+    fn processing_instruction_target(&self, id: NodeId) -> Option<&str> {
+        let node = self.node(id);
+        (node.kind == NodeKind::ProcessingInstruction)
+            .then_some(node.name.as_ref())
+            .flatten()
+            .map(|name| name.local.as_str())
     }
 
     fn attribute(&self, id: NodeId, ns: &Namespace, local: &LocalName) -> Option<&str> {

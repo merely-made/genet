@@ -137,7 +137,7 @@ pub(super) fn build(mut reader: XmlReader) -> (StaticDocument, Option<XmlError>)
             XmlEvent::ProcessingInstruction { target, data } => push(
                 &sink,
                 StaticNodeKind::ProcessingInstruction {
-                    name: QualName::new(None, ns!(), LocalName::from(target)),
+                    target,
                     contents: data,
                 },
             ),

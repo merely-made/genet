@@ -1,7 +1,7 @@
 use std::slice;
 
 use taffy::{
-    BlockContext, Cache, CacheTree, DetailedLayoutInfo, Layout, LayoutBlockContainer,
+    BlockContext, CacheTree, DetailedLayoutInfo, Layout, LayoutBlockContainer,
     LayoutContainingBlock, LayoutFlexboxContainer, LayoutInput, LayoutOutput, LayoutPartialTree,
     NodeId, RoundTree, RunMode, SizingMode, Style, TraversePartialTree, TraverseTree,
     compute_block_layout, compute_cached_layout, compute_flexbox_layout, compute_hidden_layout,
@@ -26,6 +26,7 @@ mod grid_run;
 mod grid_block_tests;
 #[cfg(test)]
 mod grid_tests;
+mod node_cache;
 mod promotion;
 mod table_rows;
 mod retained_geometry;
@@ -140,7 +141,7 @@ struct AlgorithmNode {
     vertical_leaf_intrinsics: bool,
     parent: Option<AlgorithmNodeId>,
     children: Vec<AlgorithmNodeId>,
-    cache: Cache,
+    cache: node_cache::NodeCache,
     unrounded_layout: Layout,
     final_layout: Layout,
     detailed_info: DetailedLayoutInfo,
@@ -278,7 +279,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             vertical_leaf_intrinsics: false,
             parent: None,
             children: children.to_vec(),
-            cache: Cache::new(),
+            cache: node_cache::NodeCache::new(),
             unrounded_layout: Layout::new(),
             final_layout: Layout::new(),
             detailed_info: DetailedLayoutInfo::None,

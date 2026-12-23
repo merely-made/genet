@@ -71,7 +71,7 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
 
     let now = SystemTime::now();
     let mode = request.cache;
-    let cache_key = (!iframe
+    let mut cache_key = (!iframe
         && cx.cache.enabled()
         && matches!(method, Method::Get)
         && mode != CacheMode::NoStore)
@@ -196,7 +196,10 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
             &mut referrer_policy,
         ) {
             RedirectStep::Done(response) => return response,
-            RedirectStep::Follow => continue,
+            RedirectStep::Follow => {
+                cache_key = None;
+                continue;
+            },
             RedirectStep::Fallthrough => {},
         }
 

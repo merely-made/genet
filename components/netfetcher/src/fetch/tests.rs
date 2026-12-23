@@ -198,6 +198,83 @@ async fn redirect_error_mode_yields_network_error() {
 }
 
 #[tokio::test]
+async fn authorization_does_not_follow_a_redirect_off_its_origin() {
+    let mut first = mockito::Server::new_async().await;
+    let mut second = mockito::Server::new_async().await;
+    let start = first
+        .mock("GET", "/start")
+        .match_header("authorization", "Basic secret")
+        .with_status(302)
+        .with_header("location", "/same")
+        .create_async()
+        .await;
+    let same_origin = first
+        .mock("GET", "/same")
+        .match_header("authorization", "Basic secret")
+        .with_status(302)
+        .with_header("location", &format!("{}/other", second.url()))
+        .create_async()
+        .await;
+    let cross_origin = second
+        .mock("GET", "/other")
+        .match_header("authorization", mockito::Matcher::Missing)
+        .match_header("x-kept", "1")
+        .with_status(302)
+        .with_header("location", &format!("{}/back", first.url()))
+        .create_async()
+        .await;
+    let back = first
+        .mock("GET", "/back")
+        .match_header("authorization", mockito::Matcher::Missing)
+        .match_header("x-kept", "1")
+        .create_async()
+        .await;
+
+    let mut req = Request::get(format!("{}/start", first.url()).parse().unwrap());
+    req.headers = vec![
+        ("Authorization".to_owned(), "Basic secret".to_owned()),
+        ("x-kept".to_owned(), "1".to_owned()),
+    ];
+    let res = fetch(req, &FetchContext::permissive()).await;
+
+    start.assert_async().await;
+    same_origin.assert_async().await;
+    cross_origin.assert_async().await;
+    back.assert_async().await;
+    assert_eq!(res.status, 200);
+}
+
+#[tokio::test]
+async fn a_300_with_a_location_is_returned_as_is() {
+    let mut server = mockito::Server::new_async().await;
+    let choices = server
+        .mock("GET", "/choices")
+        .with_status(300)
+        .with_header("location", "/b")
+        .with_body("pick one")
+        .expect(3)
+        .create_async()
+        .await;
+    let unfollowed = server.mock("GET", "/b").expect(0).create_async().await;
+
+    let url: Url = format!("{}/choices", server.url()).parse().unwrap();
+    for redirect in [
+        RedirectMode::Follow,
+        RedirectMode::Error,
+        RedirectMode::Manual,
+    ] {
+        let mut req = Request::get(url.clone());
+        req.redirect = redirect;
+        let res = fetch(req, &FetchContext::permissive()).await;
+        assert_eq!(res.status, 300, "{redirect:?}");
+        assert_eq!(res.url_list.len(), 1, "{redirect:?}");
+        assert_eq!(res.bytes().await.unwrap().as_ref(), b"pick one");
+    }
+    choices.assert_async().await;
+    unfollowed.assert_async().await;
+}
+
+#[tokio::test]
 async fn decodes_gzip_content_encoding() {
     use std::io::Write;
     let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -406,6 +483,95 @@ async fn stale_entry_revalidates_via_304_and_serves_stored_body() {
 
     initial.assert_async().await;
     revalidated.assert_async().await;
+}
+
+#[tokio::test]
+async fn a_304_is_not_a_redirect_in_any_redirect_mode() {
+    let mut server = mockito::Server::new_async().await;
+    let _initial = server
+        .mock("GET", "/r")
+        .match_header("if-none-match", mockito::Matcher::Missing)
+        .with_header("etag", "\"v1\"")
+        .with_body("hello")
+        .create_async()
+        .await;
+    let revalidated = server
+        .mock("GET", "/r")
+        .match_header("if-none-match", "\"v1\"")
+        .with_status(304)
+        .expect(2)
+        .create_async()
+        .await;
+
+    let cx = caching_cx();
+    let url: Url = format!("{}/r", server.url()).parse().unwrap();
+    let _ = fetch(Request::get(url.clone()), &cx).await.bytes().await;
+    for redirect in [RedirectMode::Manual, RedirectMode::Error] {
+        let mut req = Request::get(url.clone());
+        req.redirect = redirect;
+        let res = fetch(req, &cx).await;
+        assert_eq!(res.status, 200, "{redirect:?}");
+        assert_eq!(res.bytes().await.unwrap().as_ref(), b"hello");
+    }
+    revalidated.assert_async().await;
+}
+
+#[tokio::test]
+async fn a_redirected_body_is_not_cached_for_the_first_url() {
+    let mut server = mockito::Server::new_async().await;
+    let start = server
+        .mock("GET", "/start")
+        .with_status(302)
+        .with_header("location", "/target")
+        .expect(2)
+        .create_async()
+        .await;
+    let _target = server
+        .mock("GET", "/target")
+        .with_header("cache-control", "max-age=300")
+        .with_body("target")
+        .create_async()
+        .await;
+
+    let cx = caching_cx();
+    let url: Url = format!("{}/start", server.url()).parse().unwrap();
+    for pass in 1..=2 {
+        let res = fetch(Request::get(url.clone()), &cx).await;
+        assert_eq!(res.url_list.len(), 2, "fetch {pass} follows the redirect");
+        assert_eq!(res.bytes().await.unwrap().as_ref(), b"target");
+    }
+    start.assert_async().await;
+}
+
+#[tokio::test]
+async fn a_304_after_a_redirect_does_not_serve_the_first_urls_entry() {
+    let mut server = mockito::Server::new_async().await;
+    let seed = server
+        .mock("GET", "/r")
+        .with_header("etag", "\"v1\"")
+        .with_body("first")
+        .create_async()
+        .await;
+    let cx = caching_cx();
+    let url: Url = format!("{}/r", server.url()).parse().unwrap();
+    let _ = fetch(Request::get(url.clone()), &cx).await.bytes().await;
+    seed.remove_async().await;
+
+    let _moved = server
+        .mock("GET", "/r")
+        .with_status(302)
+        .with_header("location", "/moved")
+        .create_async()
+        .await;
+    let _unchanged = server
+        .mock("GET", "/moved")
+        .with_status(304)
+        .create_async()
+        .await;
+    let res = fetch(Request::get(url), &cx).await;
+    assert_eq!(res.url_list.len(), 2);
+    assert_eq!(res.status, 304);
+    assert!(res.bytes().await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -829,6 +995,42 @@ async fn every_hop_and_the_preflight_go_through_the_transport_seam() {
     assert!(has("access-control-request-headers", "x-custom"));
     assert!(has("origin", "https://app.example"));
     assert!(preflight.body.is_none() && !preflight.prefer_h3);
+}
+
+#[tokio::test]
+async fn a_host_named_by_its_address_is_not_remembered_as_https_only() {
+    let spy = SpyTransport {
+        seen: Arc::default(),
+        status: 200,
+        headers: vec![(
+            "strict-transport-security".to_owned(),
+            "max-age=3600".to_owned(),
+        )],
+    };
+    let cx = FetchContext::permissive().with_transport(Arc::new(spy.clone()));
+    for url in [
+        "https://named.example/",
+        "http://named.example/",
+        "https://192.0.2.7/",
+        "http://192.0.2.7/",
+        "https://[2001:db8::7]/",
+        "http://[2001:db8::7]/",
+    ] {
+        let _ = fetch(Request::get(url.parse().unwrap()), &cx).await;
+    }
+    let seen = spy.seen.lock().unwrap();
+    let sent: Vec<&str> = seen.iter().map(|r| r.url.as_str()).collect();
+    assert_eq!(
+        sent,
+        [
+            "https://named.example/",
+            "https://named.example/",
+            "https://192.0.2.7/",
+            "http://192.0.2.7/",
+            "https://[2001:db8::7]/",
+            "http://[2001:db8::7]/",
+        ]
+    );
 }
 
 #[tokio::test]

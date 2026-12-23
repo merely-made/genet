@@ -36,7 +36,7 @@ pub(super) fn record_response_metadata(
     if current_url.scheme() == "https" {
         if let Some(sts) = header_val(raw_headers, "strict-transport-security") {
             if let Some((max_age, include_subdomains)) = hsts::parse_sts(sts) {
-                if let Some(host) = current_url.host_str() {
+                if let Some(url::Host::Domain(host)) = current_url.host() {
                     cx.hsts.record(host, max_age, include_subdomains);
                 }
             }

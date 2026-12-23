@@ -183,6 +183,9 @@ impl ScriptedDom {
         change: impl FnOnce(&mut Self) -> Option<String>,
     ) {
         let content_attribute = name.ns == markup5ever::ns!();
+        if content_attribute && name.local.as_str() == "class" {
+            self.class_epoch += 1;
+        }
         let radio_before = (content_attribute && name.local.as_str() == "id")
             .then(|| self.snapshot_radio_associations(&[element]));
         let old_value = change(self);

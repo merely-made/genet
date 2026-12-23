@@ -369,6 +369,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/dom_node_model/markup.rs`
 - `components/script-runtime-api/tests/dom_node_model/node_list.rs`
 - `components/script-runtime-api/tests/dom_selector_queries.rs`
+- `components/script-runtime-api/tests/element_lists.rs`
 - `components/script-runtime-api/tests/fetch_binding.rs`
 - `components/script-runtime-api/tests/job_queue_errors.rs`
 - `components/script-runtime-api/tests/listener_checkpoint.rs`

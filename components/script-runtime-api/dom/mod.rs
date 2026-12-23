@@ -149,8 +149,10 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<CookieGet>("__cookieGet", 0)?;
     engine.set_function::<CookieSet>("__cookieSet", 1)?;
     engine.set_function::<ParentNode>("__parentNode", 1)?;
-    engine.set_function::<ElementsByTagNameCount>("__elementsByTagNameCount", 2)?;
-    engine.set_function::<ElementsByTagNameItem>("__elementsByTagNameItem", 3)?;
+    engine.set_function::<ElementsByTagName>("__elementsByTagName", 4)?;
+    engine.set_function::<ElementsByClassName>("__elementsByClassName", 4)?;
+    engine.set_function::<ChildElements>("__childElements", 3)?;
+    engine.set_function::<ElementListVersion>("__elementListVersion", 2)?;
     engine.set_function::<ElementsByTagNameNs>("__elementsByTagNameNS", 4)?;
     engine.set_function::<DocumentElement>("__documentElement", 1)?;
     engine.set_function::<DocumentBody>("__documentBody", 1)?;

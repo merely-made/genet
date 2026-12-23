@@ -26,10 +26,11 @@ pub const BOOTSTRAP: &str = concat!(
     include_str!("bootstrap_strings.js"),
     include_str!("bootstrap_classes.js"),
     include_str!("bootstrap_promises.js"),
+    include_str!("bootstrap_modules.js"),
     include_str!("bootstrap_namespace.js"),
 );
 
-pub const ENGINE: [(&str, u32); 8] = [
+pub const ENGINE: [(&str, u32); 9] = [
     ("Instantiate", 3),
     ("Call", 3),
     ("Start", 3),
@@ -38,6 +39,7 @@ pub const ENGINE: [(&str, u32); 8] = [
     ("Detach", 1),
     ("Repoint", 2),
     ("Shared", 1),
+    ("AbstractModuleSource", 0),
 ];
 
 pub const PAGE: u64 = 65536;

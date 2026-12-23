@@ -470,6 +470,8 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__scriptExecute",
     "__queueScriptError",
     "__importMetaResolve",
+    "__moduleMake",
+    "__moduleMade",
     modules::STEP,
     modules::STEP_AS_TASK,
     "__fetchSettle",
@@ -544,6 +546,7 @@ pub(crate) const BOOTSTRAP_HANDOFFS: &str = concat!(
     "delete globalThis.__agentTimers.reportException;",
     "delete globalThis.__agentTimers.geometry;",
     "delete globalThis.__agentTimers.makeStringList;",
+    "delete globalThis.__moduleAcceptWasm;",
 );
 
 fn restored_task_hooks<E: ScriptEngine>(
@@ -703,15 +706,16 @@ fn install_date_source<E: ScriptEngine>(engine: &mut E, clock: &SharedClock) {
     engine.set_date_source(Rc::new(move || clock.epoch_now_ms()));
 }
 
-pub(crate) const WASM_STREAMING: &str = include_str!("wasm_streaming.js");
+pub(crate) const WASM_PAGE_BOOTSTRAP: &str =
+    concat!(include_str!("wasm_streaming.js"), include_str!("modules/wasm.js"));
 
 fn install_webassembly<E: ScriptEngine>(engine: &mut E, realm: RealmId) -> Result<(), String> {
     match engine.install_webassembly(realm) {
         Ok(()) => {
             if realm == MAIN_REALM {
-                engine.eval(WASM_STREAMING).map(drop).map_err(|e| engine.describe_error(&e))
+                engine.eval(WASM_PAGE_BOOTSTRAP).map(drop).map_err(|e| engine.describe_error(&e))
             } else {
-                engine.eval_in_realm(realm, WASM_STREAMING).map(drop).map_err(|e| e.to_string())
+                engine.eval_in_realm(realm, WASM_PAGE_BOOTSTRAP).map(drop).map_err(|e| e.to_string())
             }
         },
         Err(WasmInstallError::Unsupported) => Ok(()),
@@ -814,6 +818,10 @@ impl<E: ScriptEngine> Runtime<E> {
             capture_task_hooks(&mut engine, MAIN_REALM, AGENT_TASK_HOOKS)
                 .map_err(|e| engine.eval(&format!("throw new Error({})", js_str(&e.to_string()))).err().expect("error construction"))?,
         );
+        if scope == GlobalScopeKind::Worker {
+            install_webassembly(&mut engine, MAIN_REALM)
+                .map_err(|e| engine.eval(&format!("throw new Error({})", js_str(&e))).err().expect("error construction"))?;
+        }
         engine.eval(&format!("{BOOTSTRAP_HANDOFFS} delete globalThis.__agentTimers"))?;
         {
             let mut agent = agent.borrow_mut();
@@ -834,8 +842,6 @@ impl<E: ScriptEngine> Runtime<E> {
         };
         if scope == GlobalScopeKind::Window {
             runtime.open_top_realm()?;
-        } else if let Err(message) = install_webassembly(&mut runtime.engine, MAIN_REALM) {
-            return Err(runtime.engine_error(&message));
         }
         Ok(runtime)
     }

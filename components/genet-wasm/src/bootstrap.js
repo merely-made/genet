@@ -34,13 +34,16 @@
     suspending: new WeakMap(),
     buffers: new Map(),
     owners: new Map(),
+    live: new Set(),
+    unnamed: new Set(),
+    namespaces: new WeakMap(),
     registry: null,
     awaited: null,
     converting: 0,
     limit: FEWEST_HELD,
     nextFn: 0,
   });
-  const { identity, groups, buffers, owners } = state;
+  const { identity, groups, buffers, owners, live } = state;
 
   const isObject = (v) => (typeof v === 'object' && v !== null) || typeof v === 'function';
   const adopt = (object, target, name) => {
@@ -88,7 +91,21 @@
     const stale = N.Release(kind, handle, current);
     if (stale) applyStale(stale);
   };
+  const refresh = (followed) => {
+    const now = N.GlobalGet(followed.handle);
+    if (!followed.type.isRef && Object.is(now, followed.last)) return;
+    followed.last = now;
+    followed.set(followed.type.lift(now, followed.group));
+  };
+  const catchUp = () => {
+    for (const held of live) {
+      const script = held.deref();
+      if (script === undefined) live.delete(held);
+      else script.live.forEach(refresh);
+    }
+  };
   const sync = (force = -1) => {
+    if (live.size > 0) catchUp();
     if (buffers.size === 0) return;
     const list = N.Stale(force);
     if (list !== '') applyStale(list);

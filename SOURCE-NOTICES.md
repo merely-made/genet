@@ -124,6 +124,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/genet-wasm/src/bootstrap.js`
 - `components/genet-wasm/src/bootstrap_classes.js`
 - `components/genet-wasm/src/bootstrap_functions.js`
+- `components/genet-wasm/src/bootstrap_modules.js`
 - `components/genet-wasm/src/bootstrap_namespace.js`
 - `components/genet-wasm/src/bootstrap_promises.js`
 - `components/genet-wasm/src/bootstrap_strings.js`
@@ -332,6 +333,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/lib.rs`
 - `components/script-runtime-api/messaging.rs`
 - `components/script-runtime-api/mime.rs`
+- `components/script-runtime-api/modules/content.rs`
 - `components/script-runtime-api/modules/delivery.rs`
 - `components/script-runtime-api/modules/fetch.rs`
 - `components/script-runtime-api/modules/graph.rs`
@@ -341,6 +343,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/modules/mod.rs`
 - `components/script-runtime-api/modules/modules.js`
 - `components/script-runtime-api/modules/origin.rs`
+- `components/script-runtime-api/modules/wasm.js`
 - `components/script-runtime-api/parse.rs`
 - `components/script-runtime-api/platform.rs`
 - `components/script-runtime-api/policy.rs`
@@ -366,6 +369,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/fetch_binding.rs`
 - `components/script-runtime-api/tests/job_queue_errors.rs`
 - `components/script-runtime-api/tests/listener_checkpoint.rs`
+- `components/script-runtime-api/tests/module_types.rs`
 - `components/script-runtime-api/tests/modules.rs`
 - `components/script-runtime-api/tests/mutation_observer.rs`
 - `components/script-runtime-api/tests/native_event_dispatch.rs`
@@ -387,6 +391,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/subtle_crypto.rs`
 - `components/script-runtime-api/tests/subtle_kdf.rs`
 - `components/script-runtime-api/tests/tagname_window_globals.rs`
+- `components/script-runtime-api/tests/wasm_modules.rs`
 - `components/script-runtime-api/tests/webgl_binding.rs`
 - `components/script-runtime-api/tests/webgl_binding/stage_locations.rs`
 - `components/script-runtime-api/tests/websocket_binding.rs`

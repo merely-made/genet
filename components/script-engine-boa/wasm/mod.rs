@@ -37,6 +37,7 @@ const ENGINE_NATIVES: [Native; genet_wasm::ENGINE.len()] = [
     memory_natives::detach,
     memory_natives::repoint,
     natives::shared,
+    natives::abstract_module_source,
 ];
 
 #[derive(Debug, Default)]

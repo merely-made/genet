@@ -12,17 +12,21 @@ pub struct File {
     pub status: u16,
     pub url: Option<String>,
     pub headers: Vec<(String, String)>,
-    pub body: String,
+    pub body: Vec<u8>,
 }
 
 impl File {
-    pub fn script(body: &str) -> Self {
+    pub fn new(mime: &str, body: impl Into<Vec<u8>>) -> Self {
         Self {
             status: 200,
             url: None,
-            headers: vec![("content-type".to_owned(), "text/javascript".to_owned())],
-            body: body.to_owned(),
+            headers: vec![("content-type".to_owned(), mime.to_owned())],
+            body: body.into(),
         }
+    }
+
+    pub fn script(body: &str) -> Self {
+        Self::new("text/javascript", body)
     }
 
     pub fn status(mut self, status: u16) -> Self {
@@ -54,7 +58,7 @@ impl File {
             url: self.url.clone().unwrap_or_else(|| requested.to_owned()),
             redirected: self.url.is_some(),
             headers: self.headers.clone(),
-            body: self.body.clone().into_bytes(),
+            body: self.body.clone(),
         }
     }
 }

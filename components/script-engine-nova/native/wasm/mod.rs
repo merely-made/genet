@@ -51,6 +51,7 @@ const ENGINE_NATIVES: [RegularFn; genet_wasm::ENGINE.len()] = [
     memory_natives::detach,
     memory_natives::repoint,
     natives::shared,
+    natives::abstract_module_source,
 ];
 
 fn define_natives(

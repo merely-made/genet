@@ -18,6 +18,16 @@ pub(super) fn shared(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResu
     Ok(shared.get_or_insert_with(|| arg(args, 0)).clone())
 }
 
+pub(super) fn abstract_module_source(
+    _: &JsValue,
+    _: &[JsValue],
+    ctx: &mut Context,
+) -> JsResult<JsValue> {
+    let constructors = ctx.intrinsics().constructors();
+    let source = constructors.abstract_module_source();
+    Ok(source.constructor().into())
+}
+
 macro_rules! calls {
     ($($name:ident)*) => {$(
         pub(super) fn $name(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {

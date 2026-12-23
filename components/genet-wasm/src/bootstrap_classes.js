@@ -95,6 +95,7 @@
       const { mutable, type } = globalShape(this, handle);
       if (!mutable) throw new TypeError('the global is immutable');
       N.GlobalSet(handle, type.lower(v, groups.get(this)));
+      if (live.size > 0) catchUp();
     }
     valueOf() {
       return readGlobal(this);

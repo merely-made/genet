@@ -59,7 +59,7 @@
         if (plain) r = N.Call(TRAPPED, group.call, handle, ...args);
         if (r === false) r = N.Call(TRAPPED, group.call, handle, ...lowerAll(params, args, group));
       } finally {
-        if (buffers.size > 0) sync();
+        if (buffers.size > 0 || live.size > 0) sync();
       }
       if (r === TRAPPED) throw stopped(N.Stopped(), group);
       return plain ? r : received(results, r, group);
@@ -98,7 +98,7 @@
     const link = root(keeper).fns.get(slot);
     try {
       if (link.builtin !== null) return link.builtin(keeper, ...args);
-      if (buffers.size > 0) sync();
+      if (buffers.size > 0 || live.size > 0) sync();
       const { fn, pauses, results } = link;
       if (link.plain && !pauses) {
         const value = fn(...args);

@@ -41,6 +41,17 @@ pub(super) fn shared<'gc>(
     Ok(kept.get(agent, gc).bind(gc))
 }
 
+pub(super) fn abstract_module_source<'gc>(
+    agent: &mut Agent,
+    _this: Value,
+    _args: ArgumentsList,
+    gc: GcScope<'gc, '_>,
+) -> JsResult<'gc, Value<'gc>> {
+    let gc = gc.into_nogc();
+    let realm = agent.current_realm(gc);
+    Ok(realm.abstract_module_source(agent).into())
+}
+
 macro_rules! calls {
     ($($name:ident)*) => {$(
         pub(super) fn $name<'gc>(

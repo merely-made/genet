@@ -25,6 +25,10 @@ pub(crate) fn is_javascript(essence: &str) -> bool {
         .any(|known| essence.eq_ignore_ascii_case(known))
 }
 
+pub(crate) fn is_json(essence: &str) -> bool {
+    matches!(essence, "application/json" | "text/json") || essence.ends_with("+json")
+}
+
 fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r')
 }
@@ -71,8 +75,7 @@ pub(crate) fn of_response(headers: &[(String, String)]) -> Option<String> {
         .filter(|(name, _)| name.eq_ignore_ascii_case("content-type"))
         .flat_map(|(_, value)| split_list(value))
         .filter_map(essence)
-        .filter(|essence| essence != "*/*")
-        .last()
+        .rfind(|essence| essence != "*/*")
 }
 
 pub(crate) fn of_local_file(url: &Url) -> Option<String> {
@@ -133,5 +136,14 @@ mod tests {
         assert!(is_javascript("text/x-ecmascript"));
         assert!(!is_javascript("text/javascript; charset=utf-8"));
         assert!(!is_javascript("application/json"));
+    }
+
+    #[test]
+    fn json_types_include_every_json_suffix() {
+        assert!(is_json("application/json"));
+        assert!(is_json("text/json"));
+        assert!(is_json("application/geo+json"));
+        assert!(!is_json("application/jsonp"));
+        assert!(!is_json("text/javascript"));
     }
 }

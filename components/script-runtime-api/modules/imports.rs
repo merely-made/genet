@@ -119,5 +119,6 @@ pub(crate) fn install<E: ScriptEngine>(
 ) -> Result<(), SurfaceError<E::Error>> {
     engine.set_function::<ModuleStep>(STEP, 1)?;
     engine.set_function::<ResolveModule>("__moduleResolve", 2)?;
+    super::content::install(engine)?;
     engine.eval(include_str!("modules.js")).map(drop)
 }

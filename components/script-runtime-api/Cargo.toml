@@ -54,10 +54,11 @@ zeroize = { workspace = true }
 
 [dev-dependencies]
 genet-idl = { path = "../../support/idl-interface-table" }
-genet-bole = { path = "../script-engine-boa" }
+genet-bole = { path = "../script-engine-boa", features = ["wasm"] }
 webgl_wgpu = { workspace = true }
 wgpu = { workspace = true }
 pollster = "1.0"
+wat = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 getrandom = "0.4"
@@ -69,7 +70,7 @@ windows-sys = { workspace = true, features = ["Win32_System_WindowsProgramming"]
 libc = { workspace = true }
 
 [target.'cfg(target_pointer_width = "64")'.dev-dependencies]
-genet-vano = { path = "../script-engine-nova" }
+genet-vano = { path = "../script-engine-nova", features = ["wasm"] }
 
 [build-dependencies]
 webgl_api = { workspace = true }

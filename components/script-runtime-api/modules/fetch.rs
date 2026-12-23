@@ -1,5 +1,6 @@
 use url::Url;
 
+use super::content::Content;
 use super::{
     Entry, FetchOptions, ModuleKey, ModuleState, Page, STEP_AS_TASK, ScriptIndex, Step, StepId,
     Waiter,
@@ -31,7 +32,7 @@ pub(super) struct Want {
 }
 
 pub(super) struct Accepted {
-    pub(super) text: String,
+    pub(super) content: Content,
     pub(super) url: Url,
     pub(super) options: FetchOptions,
 }
@@ -60,31 +61,28 @@ impl ModuleFetch {
         if !genet_sri::matches(&self.integrity, &outcome.body) {
             return Err("its content does not match its integrity value".to_owned());
         }
-        let requested = self.key.0;
+        let (requested, kind) = self.key;
         let mut url = Url::parse(&outcome.url).unwrap_or_else(|_| requested.clone());
-        match mime::of_response(&outcome.headers).or_else(|| mime::of_local_file(&url)) {
-            Some(essence) if mime::is_javascript(&essence) => {},
-            Some(essence) => return Err(format!("its MIME type is {essence}")),
-            None => return Err("it has no MIME type".to_owned()),
-        }
+        let essence = mime::of_response(&outcome.headers).or_else(|| mime::of_local_file(&url));
+        let content = Content::of(kind, essence.as_deref(), outcome.body)?;
         let mut options = self.options;
         let policy = outcome
             .headers
             .iter()
             .filter(|(name, _)| name.eq_ignore_ascii_case("referrer-policy"))
             .filter_map(|(_, value)| policy::parse_header(value))
-            .last();
+            .next_back();
         if let Some(policy) = policy {
             options.referrer_policy = policy.to_owned();
         }
         if url.fragment().is_none() {
             url.set_fragment(requested.fragment());
         }
-        let text = encoding_rs::UTF_8
-            .decode_with_bom_removal(&outcome.body)
-            .0
-            .into_owned();
-        Ok(Accepted { text, url, options })
+        Ok(Accepted {
+            content,
+            url,
+            options,
+        })
     }
 }
 

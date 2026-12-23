@@ -168,6 +168,31 @@ pub fn a_namespace_is_live<E: ScriptEngine + 'static>() {
     );
 }
 
+pub fn a_running_module_has_its_namespace<E: ScriptEngine + 'static>() {
+    let mut host = Host::<E>::new();
+    let modules = host.graph(&[
+        (
+            "running",
+            "export let early = 1; enter(); export let later = 2; log('ran');",
+        ),
+        (
+            "entry",
+            "import * as ns from 'running'; globalThis.ns = ns; log(ns.early + ns.later);",
+        ),
+    ]);
+    let running = modules["running"];
+    let seen = host.when_entered(move |cx| E::module_namespace_from_call(cx, running).unwrap());
+    host.start(modules["entry"], "entry");
+    host.pump();
+    assert_eq!(host.lines(), "ran,3,entry done");
+    let seen = seen
+        .borrow_mut()
+        .take()
+        .expect("the module enters the host");
+    host.engine.set_global("seen", &seen).unwrap();
+    assert_eq!(host.eval("seen === ns"), "true");
+}
+
 pub fn exports_are_resolved_to_their_module<E: ScriptEngine + 'static>() {
     let mut host = Host::<E>::new();
     let modules = host.graph(&[

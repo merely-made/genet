@@ -15,7 +15,7 @@ use script_engine_api::{
 type Entry<E> = Box<dyn for<'a> FnOnce(&mut <E as ScriptEngine>::CallCx<'a>)>;
 
 struct State<E: ScriptEngine> {
-    entry: RefCell<Option<Entry<E>>>,
+    entries: RefCell<Vec<Entry<E>>>,
 }
 
 struct Enter;
@@ -26,7 +26,7 @@ impl<E: ScriptEngine + 'static> NativeFn<E> for Enter {
             .host_data()
             .and_then(|data| data.downcast::<State<E>>().ok())
             .expect("the host's state");
-        let entry = state.entry.borrow_mut().take().expect("an entry");
+        let entry = state.entries.borrow_mut().pop().expect("an entry");
         entry(cx);
         Ok(cx.undefined())
     }
@@ -41,7 +41,7 @@ impl<E: ScriptEngine + 'static> Host<E> {
     pub fn new() -> Self {
         let mut engine = E::new().expect("an engine");
         let state = Rc::new(State::<E> {
-            entry: RefCell::default(),
+            entries: RefCell::default(),
         });
         engine.set_host_data(state.clone());
         engine.set_function::<Enter>("enter", 0).expect("a native");
@@ -79,17 +79,26 @@ impl<E: ScriptEngine + 'static> Host<E> {
         realm: RealmId,
         body: impl for<'a> FnOnce(&mut E::CallCx<'a>) -> R + 'static,
     ) -> R {
-        let result = Rc::new(RefCell::new(None));
-        let slot = result.clone();
-        *self.state.entry.borrow_mut() = Some(Box::new(move |cx| {
-            *slot.borrow_mut() = Some(body(cx));
-        }));
+        let result = self.when_entered(body);
         self.engine
             .eval_in_realm(realm, "enter()")
             .expect("the native returns");
         self.engine.force_gc();
         let result = result.borrow_mut().take();
         result.expect("the native ran")
+    }
+
+    pub fn when_entered<R: 'static>(
+        &mut self,
+        body: impl for<'a> FnOnce(&mut E::CallCx<'a>) -> R + 'static,
+    ) -> Rc<RefCell<Option<R>>> {
+        let result = Rc::new(RefCell::new(None));
+        let slot = result.clone();
+        let entry: Entry<E> = Box::new(move |cx| {
+            *slot.borrow_mut() = Some(body(cx));
+        });
+        self.state.entries.borrow_mut().push(entry);
+        result
     }
 
     pub fn eval(&mut self, source: &str) -> String {
@@ -197,6 +206,7 @@ macro_rules! module_tests {
             a_thrown_value_keeps_its_identity
             importers_wait_for_top_level_await
             a_namespace_is_live
+            a_running_module_has_its_namespace
             exports_are_resolved_to_their_module
             a_binding_can_be_cleared
             import_meta_gets_the_properties_of_the_host

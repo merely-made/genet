@@ -28,10 +28,7 @@
   const readModule = (bytes, options) => [bufferBytes(bytes), ...compileOptions(options)];
   const describe = (module) => parse(N.Describe(modules.handle(module)));
 
-  function AbstractModuleSource() {
-    throw new TypeError('a module source cannot be constructed');
-  }
-  defineProperty(AbstractModuleSource, 'prototype', { writable: false });
+  const AbstractModuleSource = N.AbstractModuleSource();
   const sourceTag = accessor({
     get [Symbol.toStringTag]() {
       return modules.handles.has(this) ? 'WebAssembly.Module' : undefined;
@@ -39,12 +36,15 @@
   }, Symbol.toStringTag);
   defineProperty(AbstractModuleSource.prototype, Symbol.toStringTag, { ...sourceTag, enumerable: false });
 
+  const compileInto = (module, args) => {
+    const handle = N.Compile(...args);
+    if (typeof handle === 'string') throw new CompileError(handle);
+    return modules.register(module, handle);
+  };
   class Module {
     constructor(bytes, options = undefined) {
       adopt(this, new.target, 'Module');
-      const handle = N.Compile(...readModule(bytes, options));
-      if (typeof handle === 'string') throw new CompileError(handle);
-      modules.register(this, handle);
+      compileInto(this, readModule(bytes, options));
     }
     static imports(module) {
       return describe(module).imports
@@ -127,7 +127,12 @@
       throw new TypeError('the import object must be an object');
     }
   };
-  const readImports = (module, importObject) => {
+  const readFrom = (importObject) => ({ module, name }) => {
+    const namespace = importObject[module];
+    if (!isObject(namespace)) throw new TypeError(`import module "${module}" must be an object`);
+    return namespace[name];
+  };
+  const readImports = (module, importObject, read = readFrom(importObject)) => {
     const handle = modules.handle(module);
     const { imports, exports } = parse(N.Describe(handle));
     optionalObject(importObject);
@@ -142,9 +147,7 @@
         const where = `${imp.module}.${imp.name}`;
         if (imp.role === 'constant') return linkGlobal(imp.type, imp.name, where, group, temps);
         if (imp.role === 'builtin') return `${SCRIPT}:${holdFn(group, builtinLink(imp.name))}`;
-        const namespace = importObject[imp.module];
-        if (!isObject(namespace)) throw new TypeError(`import module "${imp.module}" must be an object`);
-        return linkImport(imp, namespace[imp.name], group, held, temps);
+        return linkImport(imp, read(imp), group, held, temps);
       });
       return { handle, exports, plan, group, held, temps };
     } catch (error) {
@@ -211,6 +214,12 @@
       if (modules.handles.has(source)) return instantiateModule(source, importObject);
       return compile(source, options, importObject)
         .then((module) => ({ module, instance: new Instance(module, importObject) }));
+    },
+    namespaceInstance(namespace) {
+      const script = scriptOf(namespace);
+      if (script === undefined) throw new TypeError('expected the namespace of a WebAssembly module');
+      if (script.instance === null) throw new ReferenceError('the WebAssembly module has not run yet');
+      return script.instance;
     },
   };
 

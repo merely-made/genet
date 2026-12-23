@@ -1,13 +1,14 @@
 use std::rc::Rc;
 
 use script_engine_api::{
-    CallCx, ImportPhase, ImportToken, ModuleError, NativeErrorKind, ScriptEngine, ScriptSource,
+    CallCx, ImportPhase, ImportToken, ModuleError, NativeErrorKind, ScriptEngine,
 };
 
+use super::content::Content;
 use super::fetch::{Accepted, ModuleFetch, Want};
 use super::{
-    Dependency, ElementEnd, FetchOptions, Goal, Held, LoadId, ModuleKey, ModuleScript, Origin,
-    Page, STEP_AS_TASK, ScriptIndex, Step, StepId, Waiter,
+    ElementEnd, FetchOptions, Goal, Held, LoadId, ModuleKey, Origin, Page, STEP_AS_TASK,
+    ScriptIndex, Step, StepId, Waiter,
 };
 use crate::NodeId;
 use crate::scripts::{self, ScriptResult};
@@ -93,7 +94,7 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
         E::call_from_call(self.cx, hook, hook, &args)
     }
 
-    fn create(&mut self, text: &str, origin: Origin) -> ScriptIndex {
+    fn create(&mut self, content: Content, origin: Origin) -> ScriptIndex {
         let url = origin.base_url.to_string();
         let origin = Rc::new(origin);
         let id = self
@@ -103,43 +104,14 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
             .modules
             .origins
             .intern(origin.clone());
-        let mut script = ModuleScript {
-            record: None,
-            parse_error: None,
-            bad_request: None,
-            rethrow: None,
-            origin,
-            dependencies: Vec::new(),
-            loaded: false,
-        };
-        let source = ScriptSource {
-            text,
-            url: Some(&url),
-            origin: Some(id),
-        };
-        match E::create_module_from_call(self.cx, source) {
-            Ok(record) => {
-                script.record = Some(record);
-                script.dependencies = E::module_requests_from_call(self.cx, record)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|request| Dependency {
-                        request,
-                        key: None,
-                        target: None,
-                    })
-                    .collect();
-                let meta = self.import_meta(&url, id);
-                let _ = E::set_import_meta_from_call(self.cx, record, meta);
-            },
-            Err(error) => script.parse_error = Some(Held::new(self.thrown(error))),
+        let script = self.page.modules().add(origin);
+        if let Err(error) = self.compile(script, content, &url, id) {
+            self.page.modules().scripts[script].parse_error = Some(error);
         }
-        let mut modules = self.page.modules();
-        modules.scripts.push(script);
-        modules.scripts.len() - 1
+        script
     }
 
-    fn import_meta(&mut self, url: &str, origin: u64) -> Vec<(String, E::Value)> {
+    pub(super) fn import_meta(&mut self, url: &str, origin: u64) -> Vec<(String, E::Value)> {
         let mut meta = Vec::new();
         if let Ok(url) = self.cx.make_string(url) {
             meta.push(("url".to_owned(), url));
@@ -175,7 +147,7 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
             base_url: self.page.base_url(),
             options,
         };
-        let script = self.create(text, origin);
+        let script = self.create(Content::JavaScript(text.to_owned()), origin);
         let load = self.page.modules().open(Goal::Element(node));
         self.root_found(load, script);
     }
@@ -183,13 +155,17 @@ impl<'a, 'cx, E: ScriptEngine + 'cx> Loader<'a, 'cx, E> {
     fn settle(&mut self, fetch: ModuleFetch) {
         let key = fetch.key.clone();
         let result = fetch.accept().map(|accepted| {
-            let Accepted { text, url, options } = accepted;
+            let Accepted {
+                content,
+                url,
+                options,
+            } = accepted;
             let origin = Origin {
                 realm: self.page.realm,
                 base_url: url,
                 options,
             };
-            self.create(&text, origin)
+            self.create(content, origin)
         });
         let waiters = self
             .page

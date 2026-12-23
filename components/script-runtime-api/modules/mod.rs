@@ -10,6 +10,7 @@ use url::Url;
 
 use crate::{AgentState, NodeId, SharedHost};
 
+mod content;
 mod delivery;
 mod fetch;
 mod graph;
@@ -52,13 +53,18 @@ impl Held {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum ModuleType {
     JavaScript,
+    Json,
+    Text,
 }
 
 impl ModuleType {
     fn of(request: &ImportRequest) -> Result<Self, String> {
-        match request.attributes.iter().find(|(key, _)| key == "type") {
+        let stated = request.attributes.iter().find(|(key, _)| key == "type");
+        match stated.map(|(_, value)| value.as_str()) {
             None => Ok(Self::JavaScript),
-            Some((_, value)) => Err(format!("\"{value}\" is not a module type")),
+            Some("json") => Ok(Self::Json),
+            Some("text") => Ok(Self::Text),
+            Some(value) => Err(format!("\"{value}\" is not a module type")),
         }
     }
 }
@@ -135,6 +141,8 @@ pub(crate) struct ModuleState {
     resolved: ResolvedSpecifiers,
     map: HashMap<ModuleKey, Entry>,
     scripts: Vec<ModuleScript>,
+    wasm: HashMap<ModuleId, ScriptIndex>,
+    bytes: Vec<u8>,
     loads: BTreeMap<LoadId, GraphLoad>,
     last_load: LoadId,
     steps: BTreeMap<StepId, Step>,
@@ -166,6 +174,19 @@ impl ModuleState {
 
     pub(crate) fn error_to_rethrow(&self, script: ScriptIndex) -> Option<Held> {
         self.scripts[script].rethrow.clone()
+    }
+
+    fn add(&mut self, origin: Rc<Origin>) -> ScriptIndex {
+        self.scripts.push(ModuleScript {
+            record: None,
+            parse_error: None,
+            bad_request: None,
+            rethrow: None,
+            origin,
+            dependencies: Vec::new(),
+            loaded: false,
+        });
+        self.scripts.len() - 1
     }
 
     fn open(&mut self, goal: Goal) -> LoadId {

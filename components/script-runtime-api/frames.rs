@@ -1306,7 +1306,7 @@ fn open_document_realm<E: ScriptEngine>(
         }
         match E::install_webassembly_from_call(child) {
             Ok(()) => {
-                E::eval_from_call(child, crate::WASM_STREAMING)?;
+                E::eval_from_call(child, crate::WASM_PAGE_BOOTSTRAP)?;
             },
             Err(script_engine_api::WasmInstallError::Unsupported) => {},
             Err(script_engine_api::WasmInstallError::Engine(message)) => {

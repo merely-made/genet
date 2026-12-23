@@ -17,7 +17,10 @@ impl ParserScriptLoader for Loader {
     }
 }
 
-fn queued_script_is_not_executed_after_adoption<E: ScriptEngine>(attributes: &str) {
+fn queued_script_is_not_executed_after_adoption<E: ScriptEngine>(
+    attributes: &str,
+    requests: usize,
+) {
     let mut rt = Runtime::<E>::new().unwrap();
     rt.set_base_url("https://parent.test/index.html").unwrap();
     let loader = Loader::default();
@@ -36,8 +39,8 @@ fn queued_script_is_not_executed_after_adoption<E: ScriptEngine>(attributes: &st
     "#).unwrap();
     assert_eq!(
         loader.requests.borrow().len(),
-        1,
-        "moved queued script reached execution loader"
+        requests,
+        "only a module's file is asked for before its script runs"
     );
 }
 
@@ -46,15 +49,15 @@ macro_rules! backend {
         mod $module {
             #[test]
             fn queued_async() {
-                super::queued_script_is_not_executed_after_adoption::<$engine>("async");
+                super::queued_script_is_not_executed_after_adoption::<$engine>("async", 1);
             }
             #[test]
             fn queued_deferred() {
-                super::queued_script_is_not_executed_after_adoption::<$engine>("defer");
+                super::queued_script_is_not_executed_after_adoption::<$engine>("defer", 1);
             }
             #[test]
             fn queued_module() {
-                super::queued_script_is_not_executed_after_adoption::<$engine>("type=module");
+                super::queued_script_is_not_executed_after_adoption::<$engine>("type=module", 2);
             }
         }
     };

@@ -737,6 +737,7 @@ fn run_pending_teardown<E: ScriptEngine>(
             crate::webrtc::discard_from_call::<E>(cx, agent, *realm);
             {
                 let mut a = agent.borrow_mut();
+                crate::modules::abandon(&mut a, *realm);
                 a.frames.drop_window_proxy(*realm);
                 a.frames.release_context(*realm);
                 a.dom_adoption.remove_realm(*realm);
@@ -2146,6 +2147,7 @@ fn release_navigation_realms<E: ScriptEngine>(
         crate::webrtc::discard_from_call::<E>(cx, agent, *realm);
         let context = {
             let mut a = agent.borrow_mut();
+            crate::modules::abandon(&mut a, *realm);
             let context = a.frames.contexts.remove(realm);
             a.frames.detached_documents.insert(*realm);
             a.frames.records.remove(realm);

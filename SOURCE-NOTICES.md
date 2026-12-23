@@ -331,9 +331,22 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/intersection_observer.js`
 - `components/script-runtime-api/lib.rs`
 - `components/script-runtime-api/messaging.rs`
+- `components/script-runtime-api/mime.rs`
+- `components/script-runtime-api/modules/delivery.rs`
+- `components/script-runtime-api/modules/fetch.rs`
+- `components/script-runtime-api/modules/graph.rs`
+- `components/script-runtime-api/modules/import_map.rs`
+- `components/script-runtime-api/modules/import_map/tests.rs`
+- `components/script-runtime-api/modules/imports.rs`
+- `components/script-runtime-api/modules/mod.rs`
+- `components/script-runtime-api/modules/modules.js`
+- `components/script-runtime-api/modules/origin.rs`
 - `components/script-runtime-api/parse.rs`
 - `components/script-runtime-api/platform.rs`
 - `components/script-runtime-api/policy.rs`
+- `components/script-runtime-api/scripts/execute.rs`
+- `components/script-runtime-api/scripts/mod.rs`
+- `components/script-runtime-api/scripts/prepare.rs`
 - `components/script-runtime-api/secure_context.rs`
 - `components/script-runtime-api/selector.rs`
 - `components/script-runtime-api/self_window.js`
@@ -353,6 +366,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/fetch_binding.rs`
 - `components/script-runtime-api/tests/job_queue_errors.rs`
 - `components/script-runtime-api/tests/listener_checkpoint.rs`
+- `components/script-runtime-api/tests/modules.rs`
 - `components/script-runtime-api/tests/mutation_observer.rs`
 - `components/script-runtime-api/tests/native_event_dispatch.rs`
 - `components/script-runtime-api/tests/parser_script_interleaving.rs`
@@ -369,6 +383,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/streams_piping_regressions.rs`
 - `components/script-runtime-api/tests/streams_readable_regressions.rs`
 - `components/script-runtime-api/tests/streams_transform_regressions.rs`
+- `components/script-runtime-api/tests/support/network.rs`
 - `components/script-runtime-api/tests/subtle_crypto.rs`
 - `components/script-runtime-api/tests/subtle_kdf.rs`
 - `components/script-runtime-api/tests/tagname_window_globals.rs`
@@ -613,6 +628,7 @@ SPDX-License-Identifier: MPL-2.0
 - `components/genet-documents/src/engines/tests/page_defaults.rs`
 - `components/genet-documents/src/frame_policy.rs`
 - `components/genet-documents/tests/live_authoring.rs`
+- `components/genet-documents/tests/local_modules.rs`
 - `components/genet-documents/tests/scripted_authoring.rs`
 - `components/genet-events/bindings.rs`
 - `components/genet-events/bindings/tests.rs`
@@ -787,6 +803,7 @@ SPDX-License-Identifier: MPL-2.0
 - `components/genet-scripted/livery/authoring_geometry.rs`
 - `components/genet-scripted/livery/embedded.rs`
 - `components/genet-scripted/tests/authoring.rs`
+- `components/genet-scripted/tests/module_fetches.rs`
 - `components/livery/build.rs`
 - `components/livery/src/cascade.rs`
 - `components/livery/src/cascade/explanation.rs`

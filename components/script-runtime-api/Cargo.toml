@@ -25,6 +25,7 @@ genet-browsing = { version = ">=0.1.0,<0.2.0", path = "../shared/browsing-contex
 script-engine-api = { version = ">=0.3.0,<0.4.0", path = "../script-engine-api" }
 genet-scripted-dom = { version = ">=0.3.0,<0.4.0", path = "../genet-scripted-dom" }
 genet-events = { version = ">=0.1.0,<0.2.0", path = "../genet-events" }
+genet-sri = { version = ">=0.1.0,<0.2.0", path = "../genet-sri" }
 genet-static-dom = { version = ">=0.3.0,<0.4.0", path = "../genet-static-dom" }
 livery = { version = ">=0.2.0,<0.3.0", path = "../livery" }
 genet-canvas2d = { version = ">=0.1.0,<0.2.0", path = "../genet-canvas2d" }

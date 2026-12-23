@@ -685,7 +685,10 @@
   Object.defineProperty(Node.prototype, 'textContent', {
     configurable: true,
     get: function() { return __getTextContent(this.__ref); },
-    set: function(v) { moSetTextContent(this.__ref, String(v)); }
+    set: function(v) {
+      moSetTextContent(this.__ref, String(v));
+      if (this.localName === 'script') prepareScriptsAfterInsertion(this, null);
+    }
   });
   Object.defineProperty(Node.prototype, 'parentNode', {
     configurable: true,
@@ -1230,6 +1233,7 @@
       var newChildren = this.childNodes;
       for (var j = 0; j < newChildren.length; j++) upgradeCustomElementTree(newChildren[j]);
       __refreshNamedProperties();
+      if (this.localName === 'script') prepareScriptsAfterInsertion(this, null);
     }
   });
   Object.defineProperty(Element.prototype, 'outerHTML', {

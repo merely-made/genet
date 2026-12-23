@@ -49,6 +49,12 @@ pub trait FetchHandler {
         None
     }
     fn request_chunk(&self, _id: u64) {}
+    fn can_start(&self) -> bool {
+        true
+    }
+    fn wait(&self, _id: u64) -> Option<FetchOutcome> {
+        None
+    }
 }
 
 fn document_policy<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> crate::policy::DocumentPolicy {

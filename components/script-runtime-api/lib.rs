@@ -48,11 +48,14 @@ mod harness;
 mod indexeddb;
 pub use indexeddb::{FileStorage, StoragePartitioning};
 mod messaging;
+mod mime;
+mod modules;
 mod window_geometry;
 pub use window_geometry::{SharedWindowMetrics, WindowMetrics};
 pub mod parse;
 mod platform;
 mod policy;
+mod scripts;
 mod secure_context;
 mod selector;
 mod streams;
@@ -73,6 +76,8 @@ mod worker;
 mod worker_process;
 #[cfg(not(target_arch = "wasm32"))]
 mod worker_wire;
+
+use modules::Delivery;
 
 pub use crypto::RandomSource;
 pub use dom::markup_insertion::{MarkupState, ReadyState};
@@ -246,6 +251,8 @@ pub struct HostState {
     worker_spawn: Option<fn(worker::WorkerBoot)>,
     worker_link: Option<std::rc::Rc<RefCell<worker::WorkerLink>>>,
     pub markup: dom::markup_insertion::MarkupState,
+    pub(crate) modules: modules::ModuleState,
+    pub(crate) scripts: scripts::ScriptState,
     pending_trace: Vec<PendingTraceEvent>,
 }
 
@@ -458,6 +465,13 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__reportListenerException",
     "__reportTaskException",
     "__reportScriptException",
+    "__scriptErrorReporter",
+    "__scriptPrepare",
+    "__scriptExecute",
+    "__queueScriptError",
+    "__importMetaResolve",
+    modules::STEP,
+    modules::STEP_AS_TASK,
     "__fetchSettle",
     "__fetchFail",
     "__fetchStartStream",
@@ -586,6 +600,7 @@ pub(crate) struct AgentState {
     pub(crate) event_task_depth: std::cell::Cell<u32>,
     pub(crate) performing_microtask_checkpoint: std::cell::Cell<bool>,
     pub(crate) frames: crate::frames::FrameState,
+    pub(crate) modules: modules::AgentModules,
     pub(crate) validation_message_catalog: ValidationMessageCatalog,
     pub(crate) next_validation_report_sequence: u64,
     pub(crate) child_host_initializer: Option<Rc<dyn Fn(RealmId, &SharedHost)>>,
@@ -756,6 +771,7 @@ impl<E: ScriptEngine> Runtime<E> {
             agent.timer_time = timing::TimerTime::starting(&clock);
             agent.clock = clock;
         }
+        modules::set_import_handler(&mut engine, &agent);
         host.borrow_mut().agent = Rc::downgrade(&agent);
         agent.borrow_mut().register(MAIN_REALM, host.clone());
         engine.set_host_data(host.clone());
@@ -1945,29 +1961,47 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     pub fn settle_fetch(&mut self, id: u64, outcome: FetchOutcome) -> Result<(), RealmError> {
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::Outcome(outcome));
+        }
         let json = fetch::encode_outcome(&outcome);
         self.deliver_fetch_completion(id, "__fetchSettle", Some(&json), true)
     }
 
     pub fn fail_fetch(&mut self, id: u64, message: &str) -> Result<(), RealmError> {
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::Outcome(FetchOutcome::network_error()));
+        }
         self.deliver_fetch_completion(id, "__fetchFail", Some(message), true)
     }
 
     pub fn start_stream(&mut self, id: u64, meta: FetchOutcome) -> Result<(), RealmError> {
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::Head(meta));
+        }
         let json = fetch::encode_outcome(&meta);
         self.deliver_fetch_completion(id, "__fetchStartStream", Some(&json), false)
     }
 
     pub fn push_chunk(&mut self, id: u64, bytes: &[u8]) -> Result<(), RealmError> {
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::Bytes(bytes));
+        }
         let binary: String = bytes.iter().map(|byte| char::from(*byte)).collect();
         self.deliver_fetch_completion(id, "__fetchPushChunk", Some(&binary), false)
     }
 
     pub fn close_stream(&mut self, id: u64) -> Result<(), RealmError> {
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::End);
+        }
         self.deliver_fetch_completion(id, "__fetchClose", None, true)
     }
 
     pub fn error_stream(&mut self, id: u64) -> Result<(), RealmError> {
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::Outcome(FetchOutcome::network_error()));
+        }
         self.deliver_fetch_completion(id, "__fetchError", None, true)
     }
 
@@ -1976,6 +2010,7 @@ impl<E: ScriptEngine> Runtime<E> {
             .chain(self.child_hosts().keys().copied())
             .collect::<Vec<_>>();
         for realm in realms {
+            self.fail_module_fetches(realm);
             match self.call_event_task(realm, "__fetchFailAll", &[message]) {
                 Ok(_) => self.agent.borrow_mut().fetch_realms.retain(|_, owner| *owner != realm),
                 Err(error) => {
@@ -2007,7 +2042,8 @@ impl<E: ScriptEngine> Runtime<E> {
         let value = self.call_task(realm, "__fetchPendingCount", &[])?;
         self.engine.value_to_string(&value)
             .map_err(|e| RealmError::Engine(self.engine.describe_error(&e)))?
-            .parse()
+            .parse::<usize>()
+            .map(|count| count + self.pending_module_fetches(realm))
             .map_err(|_| RealmError::Refused("private fetch pending hook returned an invalid count"))
     }
 
@@ -2025,6 +2061,9 @@ impl<E: ScriptEngine> Runtime<E> {
             .is_some_and(|owner| *owner != realm)
         {
             return Err(RealmError::Refused("fetch belongs to another realm"));
+        }
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::Outcome(outcome));
         }
         let json = fetch::encode_outcome(&outcome);
         let result = self.call_event_task(realm, "__fetchSettle", &[&id.to_string(), &json]);
@@ -2048,6 +2087,9 @@ impl<E: ScriptEngine> Runtime<E> {
             .is_some_and(|owner| *owner != realm)
         {
             return Err(RealmError::Refused("fetch belongs to another realm"));
+        }
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::Outcome(FetchOutcome::network_error()));
         }
         let result = self.call_event_task(realm, "__fetchFail", &[&id.to_string(), message]);
         self.perform_microtask_checkpoint();
@@ -2196,6 +2238,7 @@ impl<E: ScriptEngineSnapshot> Runtime<E> {
             fresh.timer_time = donor.timer_time.continued(&donor.clock);
             install_date_source(&mut engine, &donor.clock);
         }
+        modules::set_import_handler(&mut engine, &agent);
         {
             let donor = self.agent.borrow();
             let mut fresh = agent.borrow_mut();
@@ -2309,6 +2352,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     timing::install_clock(engine)?;
     engine.eval(include_str!("timers.js"))?;
     events::install(engine)?;
+    scripts::install(engine)?;
     engine.eval(EVENT_TARGET_BOOTSTRAP)?;
 
     engine.set_function::<TraceProtocol>("__traceProtocol", 3)?;
@@ -2349,6 +2393,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     worker::install_worker_surface(engine)?;
 
     platform::install_platform_surface(engine)?;
+    modules::install(engine)?;
     indexeddb::install_indexeddb_surface(engine)?;
     streams::finish_streams_install(engine)?;
     engine.eval("delete globalThis.__eventCore")?;

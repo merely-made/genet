@@ -46,11 +46,11 @@ genet-webrtc = { path = "../../components/genet-webrtc", optional = true }
 genet-bole = { path = "../../components/script-engine-boa", features = ["wasm"] }
 genet-vano = { path = "../../components/script-engine-nova", features = ["wasm"] }
 genet-wasm = { path = "../../components/genet-wasm" }
+url = { workspace = true }
 
 netfetcher = { path = "../../components/netfetcher", optional = true }
 tokio = { version = "1", features = ["rt", "macros"], optional = true }
 bytes = { version = "1", optional = true }
-url = { workspace = true, optional = true }
 rustls = { workspace = true, features = ["ring"], optional = true }
 webpki-roots = { workspace = true, optional = true }
 process-wrap = { version = "11", default-features = false, features = ["std", "process-group", "job-object", "kill-on-drop"], optional = true }
@@ -63,7 +63,7 @@ default = ["image-decode", "webrtc"]
 webrtc = ["dep:genet-webrtc"]
 wasmtime = ["genet-wasm/wasmtime"]
 webgl-tests = ["genet-presenter/native-webgl", "netfetch"]
-netfetch = ["dep:netfetcher", "dep:tokio", "dep:bytes", "dep:url", "dep:rustls", "dep:webpki-roots", "dep:process-wrap", "dep:nix"]
+netfetch = ["dep:netfetcher", "dep:tokio", "dep:bytes", "dep:rustls", "dep:webpki-roots", "dep:process-wrap", "dep:nix"]
 image-decode = ["genet-livery/image-decode", "genet-scripted/image-decode", "genet-render/image-decode"]
 
 [dev-dependencies]

@@ -19,7 +19,7 @@
     }
     if (encBufferFlag(encResizableBuffer, buffer) || encBufferFlag(encGrowableBuffer, buffer))
       throw encTypeError('TextDecoderStream requires a fixed-length buffer');
-    return encByteString(source);
+    return encBytes(source);
   }
 
   function TextEncoderStream() {
@@ -33,7 +33,7 @@
       pending = last >= 0xD800 && last <= 0xDBFF ? input[input.length - 1] : '';
       if (pending) input = encApply(encStringSlice, input, [0, -1]);
       if (input.length !== 0)
-        WritableOps.transformEnqueue(controller, encUtf8Bytes(encScalarString(input)));
+        WritableOps.transformEnqueue(controller, encUtf8Bytes(input));
     }, function (controller) {
       if (pending) WritableOps.transformEnqueue(controller, encUtf8Bytes('\uFFFD'));
     });
@@ -62,7 +62,7 @@
         try { decode(controller, encStreamBytes(chunk), true); }
         catch (error) { release(); throw error; }
       }, function (controller) {
-        try { decode(controller, '', false); }
+        try { decode(controller, new encUint8Array(0), false); }
         finally { release(); }
       }, release);
     } catch (error) {

@@ -172,6 +172,7 @@ var Core = (function () {
     call(typedSet, result, [new U8(info.buffer, info.byteOffset, info.byteLength), 0]);
     return result;
   }
+  function writeBytes(target, source, offset) { call(typedSet, target, [source, offset]); }
   var core = record();
   core.record = record; core.call = call; core.create = create; core.define = define;
   core.descriptor = getDescriptor; core.ownKeys = ownKeys; core.setPrototypeOf = setPrototypeOf;
@@ -191,7 +192,7 @@ var Core = (function () {
   core.isArrayBuffer = function (value) {
     try { call(abBytes, value, []); return true; } catch (_) { return false; }
   };
-  core.transfer = transfer; core.view = view; core.copyBytes = copyBytes;
+  core.transfer = transfer; core.view = view; core.copyBytes = copyBytes; core.writeBytes = writeBytes;
   core.signal = record();
   core.clone = undefined;
   return core;

@@ -38,6 +38,7 @@ markup5ever = { workspace = true }
 url = { workspace = true }
 psl = "2"
 xpath = { workspace = true }
+data-url = { workspace = true }
 encoding_rs = { workspace = true }
 httpdate = "1"
 serde = { workspace = true, features = ["derive"] }

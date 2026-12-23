@@ -36,10 +36,6 @@ fn arg_u64<E: ScriptEngine>(cx: &mut E::CallCx<'_>, i: usize) -> Result<u64, E::
     Ok(arg_string::<E>(cx, i)?.parse::<u64>().unwrap_or(0))
 }
 
-fn binary_string_to_bytes(s: &str) -> Vec<u8> {
-    s.chars().map(|c| c as u8).collect()
-}
-
 pub(crate) struct WsConnect;
 
 impl<E: ScriptEngine> NativeFn<E> for WsConnect {
@@ -88,7 +84,8 @@ pub(crate) struct WsSendBinary;
 impl<E: ScriptEngine> NativeFn<E> for WsSendBinary {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let id = arg_u64::<E>(cx, 0)?;
-        let data = binary_string_to_bytes(&arg_string::<E>(cx, 1)?);
+        let data = cx.arg(1);
+        let data = cx.copy_byte_array(&data)?;
         if let Some(handler) = host_handler::<E>(cx) {
             handler.send_binary(id, data);
         }
@@ -221,7 +218,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     }
     return out;
   }
-  function bytesToBinaryString(bytes) { return FormOps.binary(bytes); }
 
   function defineHandler(proto, type) {
     var slot = '_on' + type;
@@ -370,7 +366,7 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     if (this._readyState !== OPEN) { this._buffered += len; return; }
     this._buffered += len;
     if (text !== null) __websocket_send_text(String(this._id), text);
-    else __websocket_send_binary(String(this._id), bytesToBinaryString(bytes));
+    else __websocket_send_binary(String(this._id), bytes);
   };
 
   WebSocket.prototype.close = function(code, reason) {

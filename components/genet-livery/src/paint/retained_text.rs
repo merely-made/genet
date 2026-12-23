@@ -307,7 +307,7 @@ impl Seed {
         }
         let frame = layout.text_frame()?;
         let mut new_fonts = HashSet::new();
-        for command in frame.isolated_glyphs(source)? {
+        for command in frame.isolated_glyphs(source, styles)? {
             new_fonts.insert(glyph_font(&command)?);
             replacement.push(command);
         }

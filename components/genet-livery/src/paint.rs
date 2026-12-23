@@ -1293,7 +1293,7 @@ where
                         )),
                     }));
                     text.frame
-                        .drain(id, None, scope.stacking_roots, list.commands.edit());
+                        .drain(id, styles, None, scope.stacking_roots, list.commands.edit());
                     list.commands.edit().push(PaintCmd::PopClip);
                 }
             }
@@ -1321,6 +1321,7 @@ where
             {
                 text.frame.drain(
                     id,
+                    styles,
                     scope.inline_owner,
                     scope.stacking_roots,
                     list.commands.edit(),
@@ -1333,6 +1334,7 @@ where
                 let first_command = list.commands.len();
                 let drained = text.frame.drain(
                     id,
+                    styles,
                     scope.inline_owner,
                     scope.stacking_roots,
                     list.commands.edit(),
@@ -3670,7 +3672,7 @@ fn emit_inline_group<'a, D>(
         );
     }
     if deferred_scope {
-        text.frame.end_deferred_decorations(list.commands.edit());
+        text.frame.end_deferred_decorations(styles, list.commands.edit());
     }
 }
 

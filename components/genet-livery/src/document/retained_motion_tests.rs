@@ -357,3 +357,33 @@ fn hiding_a_label_by_class_keeps_every_box() {
     assert_fresh(&mut document, &mut fresh);
     assert_ne!(document.layout_generation(), generation);
 }
+
+#[test]
+fn a_label_shaped_while_hidden_is_painted_once_it_is_shown() {
+    for sheet in [
+        ".quiet .caption { visibility: hidden; }",
+        ".quiet { visibility: hidden; } .caption { visibility: inherit; }",
+        ".quiet .caption { visibility: hidden; } .caption::first-letter { color: green; }",
+        ".quiet .caption { visibility: hidden; } .caption::before { content: 'x'; }",
+        ".quiet .caption { visibility: hidden; } .caption { color: rgba(0, 0, 255, 0.5); }",
+        ".quiet { visibility: hidden; } .caption { visibility: visible; }",
+        ".quiet .caption { visibility: hidden; } .caption { display: list-item; list-style: decimal inside; }",
+    ] {
+        let set_class = |document: &mut LiveryDocument<ScriptedDom>, value: &str| {
+            let target = id(document, "a");
+            document.mutate_dom(|dom| dom.set_attribute(target, attr("class"), value));
+        };
+        let mut document = fixture(INITIAL_A, INITIAL_B, sheet);
+        set_class(&mut document, "node quiet");
+        let hidden = format!("{:?}", paint(&mut document).commands());
+        set_class(&mut document, "node");
+        let mut fresh = fixture(INITIAL_A, INITIAL_B, sheet);
+        assert_fresh(&mut document, &mut fresh);
+        set_class(&mut document, "node quiet");
+        assert_eq!(
+            format!("{:?}", paint(&mut document).commands()),
+            hidden,
+            "{sheet}"
+        );
+    }
+}

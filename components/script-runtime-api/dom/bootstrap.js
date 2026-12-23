@@ -6967,17 +6967,29 @@
       lastModified: lastModified
     });
   };
+  var parserDocuments = globalThis.__agentTimers.domParserDocuments;
+  if (!parserDocuments) parserDocuments = globalThis.__agentTimers.domParserDocuments = new WeakMap();
   function DOMParser() {
     if (!(this instanceof DOMParser)) return new DOMParser();
+    privateSet(parserDocuments, this, document);
   }
   DOMParser.prototype.parseFromString = function(source, type) {
+    var creator = privateGet(parserDocuments, this);
+    if (!creator) throw new TypeError('Illegal DOMParser receiver');
     type = String(type);
     if (type !== 'text/html' && !XML_TYPES[type]) {
       throw new TypeError("DOMParser.parseFromString: unsupported type '" + type + "'");
     }
-    var doc = parseDocument(source, type);
+    var platform = privateGet(documentPlatforms, creator);
+    var response = {
+      url: documentURL.call(creator),
+      origin: platform ? platform.readOrigin() : 'null',
+      lastModified: undefined
+    };
+    var doc = parseDocument(source, type, response);
     if (!doc) {
       var bad = newDocument('xml', type);
+      readDocumentFormat(bad, response);
       var err = bad.createElementNS('http://www.mozilla.org/newlayout/xml/parsererror.xml', 'parsererror');
       err.textContent = 'XML parse error';
       bad.appendChild(err);

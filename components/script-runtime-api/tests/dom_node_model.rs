@@ -366,7 +366,10 @@ fn dom_parser_and_base_uri_work<E: ScriptEngine>() {
          console.log(bad.documentElement.localName);\
          var unclosed = new DOMParser().parseFromString('<r>', 'application/xml');\
          console.log(unclosed.documentElement.localName + ',' + unclosed.documentElement.namespaceURI);\
-         console.log(document.body.baseURI + ',' + document.createAttribute('c').baseURI);",
+         console.log(document.body.baseURI + ',' + document.createAttribute('c').baseURI);\
+         var link = new DOMParser().parseFromString('<a href=c>x</a>', 'text/html');\
+         console.log([link.URL, link.documentURI, link.domain, link.body.baseURI, link.querySelector('a').href].join());\
+         console.log([xml.URL, bad.URL, document.implementation.createHTMLDocument('').URL].join());",
     )
     .expect("script");
     assert_eq!(
@@ -378,6 +381,9 @@ fn dom_parser_and_base_uri_work<E: ScriptEngine>() {
             "parsererror",
             "parsererror,http://www.mozilla.org/newlayout/xml/parsererror.xml",
             "https://example.com/a/b.html,https://example.com/a/b.html",
+            "https://example.com/a/b.html,https://example.com/a/b.html,example.com,\
+             https://example.com/a/b.html,https://example.com/a/c",
+            "https://example.com/a/b.html,https://example.com/a/b.html,about:blank",
         ],
     );
 }

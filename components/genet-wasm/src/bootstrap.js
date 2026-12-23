@@ -3,9 +3,9 @@
   const g = globalThis;
   const N = {};
   for (const name of [
-    'Compile', 'Describe', 'Instantiate', 'ExportOf', 'Signature', 'Call', 'TrapMessage',
-    'ResultAt', 'Stage', 'FuncNew', 'CustomSection', 'MemoryNew', 'MemoryGrow', 'MemoryBuffer', 'MemoryType',
-    'Stale', 'Detach', 'Repoint', 'Retain', 'Release', 'Extern',
+    'Compile', 'Describe', 'CustomSection', 'Instantiate', 'ExportOf', 'Signature', 'Call', 'Stopped',
+    'ResultAt', 'Stage', 'FuncNew', 'MemoryNew', 'MemoryGrow', 'MemoryBuffer', 'MemoryType',
+    'Stale', 'Detach', 'Repoint', 'Retain', 'Release', 'Hold',
     'GlobalNew', 'GlobalGet', 'GlobalSet', 'GlobalType', 'TableNew', 'TableGet', 'TableSet',
     'TableGrow', 'TableLength', 'TableType',
   ]) {
@@ -15,8 +15,8 @@
   const { create, defineProperty, freeze, setPrototypeOf } = Object;
   const parse = JSON.parse;
   const KIND = { function: 0, table: 1, memory: 2, global: 3 };
-  const FUNC = 0, TABLE = 1, MEMORY = 2, GLOBAL = 3, MODULE = 4, INSTANCE = 5, BUFFER = 6, EXTERN = 7;
-  const PLAN_SCRIPT = 4;
+  const FUNC = 0, TABLE = 1, MEMORY = 2, GLOBAL = 3;
+  const MODULE = 5, INSTANCE = 6, BUFFER = 7, SCRIPT = 8, HOST = 9;
   const TRAPPED = freeze(create(null));
   const MAX_PAGES = 65536;
   const MAX_PAGES_64 = 1n << 48n;
@@ -32,6 +32,15 @@
   const CompileError = errorClass('CompileError');
   const LinkError = errorClass('LinkError');
   const RuntimeError = errorClass('RuntimeError');
+  const stopError = (text) => {
+    const at = text.indexOf(':');
+    const message = text.slice(at + 1);
+    switch (text.slice(0, at)) {
+      case 'link': return new LinkError(message);
+      case 'stack': return new RangeError(message);
+      default: return new RuntimeError(message);
+    }
+  };
 
   const isObject = (v) => (typeof v === 'object' && v !== null) || typeof v === 'function';
   const enforceRange = (value, what) => {
@@ -77,8 +86,8 @@
   const registry = new FinalizationRegistry((held) => {
     if (held.done) return;
     held.done = true;
-    if (held.kind === EXTERN) {
-      for (const id of held.ids) N.Release(EXTERN, id, false);
+    if (held.kind === HOST) {
+      for (const id of held.ids) N.Release(HOST, id, false);
     } else if (held.kind === BUFFER) {
       if (!held.live) return;
       held.live = false;
@@ -107,7 +116,7 @@
     this.values = new Map();
     this.slots = new Map();
     this.fns = new Map();
-    this.ledger = { kind: EXTERN, ids: [], done: false };
+    this.ledger = { kind: HOST, ids: [], done: false };
     this.into = null;
     this.call = (slot, ...args) => root(this).fns.get(slot)(...args);
     watch(this, this.ledger);
@@ -131,7 +140,7 @@
     const negativeZero = value === 0 && 1 / value < 0;
     let slot = negativeZero ? undefined : k.slots.get(value);
     if (slot === undefined) {
-      slot = N.Extern();
+      slot = N.Hold();
       k.values.set(slot, value);
       if (!negativeZero) k.slots.set(value, slot);
       k.ledger.ids.push(slot);

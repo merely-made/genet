@@ -1,48 +1,9 @@
-use wasmi::{
-    ExternType, FuncType, GlobalType, MemoryType, Mutability, RefType, TableType, ValType,
-};
+use std::fmt::Display;
 
-pub fn val_type_name(ty: ValType) -> &'static str {
-    match ty {
-        ValType::I32 => "i32",
-        ValType::I64 => "i64",
-        ValType::F32 => "f32",
-        ValType::F64 => "f64",
-        ValType::V128 => "v128",
-        ValType::FuncRef => "funcref",
-        ValType::ExternRef => "externref",
-    }
-}
+use crate::runtime::{Export, Import};
+use crate::types::{ExternType, FuncType, GlobalType, Limits, MemoryType, TableType, ValType};
 
-pub fn val_type(name: &str) -> Option<ValType> {
-    Some(match name {
-        "i32" => ValType::I32,
-        "i64" => ValType::I64,
-        "f32" => ValType::F32,
-        "f64" => ValType::F64,
-        "v128" => ValType::V128,
-        "anyfunc" | "funcref" => ValType::FuncRef,
-        "externref" => ValType::ExternRef,
-        _ => return None,
-    })
-}
-
-pub fn ref_type(name: &str) -> Option<RefType> {
-    match val_type(name)? {
-        ValType::FuncRef => Some(RefType::Func),
-        ValType::ExternRef => Some(RefType::Extern),
-        _ => None,
-    }
-}
-
-fn ref_type_name(ty: RefType) -> &'static str {
-    match ty {
-        RefType::Func => "funcref",
-        RefType::Extern => "externref",
-    }
-}
-
-pub fn string(out: &mut String, s: &str) {
+fn string(out: &mut String, s: &str) {
     out.push('"');
     for c in s.chars() {
         match c {
@@ -55,85 +16,153 @@ pub fn string(out: &mut String, s: &str) {
     out.push('"');
 }
 
-fn types(out: &mut String, types: &[ValType]) {
-    out.push('[');
-    for (i, ty) in types.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        string(out, val_type_name(*ty));
-    }
-    out.push(']');
-}
-
-fn limit(out: &mut String, name: &str, value: u64, is64: bool) {
-    let quote = if is64 { "\"" } else { "" };
-    out.push_str(&format!("\"{name}\":{quote}{value}{quote}"));
-}
-
-fn maximum(out: &mut String, max: Option<u64>, is64: bool) {
-    if let Some(max) = max {
+fn field(out: &mut String, name: &str, value: impl Display) {
+    if !out.ends_with(['{', '[']) {
         out.push(',');
-        limit(out, "maximum", max, is64);
+    }
+    out.push_str(&format!("\"{name}\":{value}"));
+}
+
+fn quoted(value: impl Display) -> String {
+    format!("\"{value}\"")
+}
+
+fn types(types: &[ValType]) -> String {
+    let names: Vec<String> = types.iter().map(quoted).collect();
+    format!("[{}]", names.join(","))
+}
+
+fn limits(out: &mut String, limits: &Limits) {
+    let count = |n: u64| {
+        if limits.is64 {
+            quoted(n)
+        } else {
+            n.to_string()
+        }
+    };
+    field(out, "minimum", count(limits.minimum));
+    if let Some(maximum) = limits.maximum {
+        field(out, "maximum", count(maximum));
     }
 }
 
-fn address(out: &mut String, is64: bool) {
-    out.push_str(if is64 {
-        ",\"address\":\"i64\""
-    } else {
-        ",\"address\":\"i32\""
-    });
+fn address(out: &mut String, limits: &Limits) {
+    field(
+        out,
+        "address",
+        quoted(if limits.is64 { "i64" } else { "i32" }),
+    );
 }
 
-pub fn func(out: &mut String, ty: &FuncType) {
-    out.push_str("\"parameters\":");
-    types(out, ty.params());
-    out.push_str(",\"results\":");
-    types(out, ty.results());
+fn func(out: &mut String, ty: &FuncType) {
+    field(out, "parameters", types(&ty.params));
+    field(out, "results", types(&ty.results));
 }
 
-pub fn memory(out: &mut String, ty: &MemoryType, size: u64) {
-    limit(out, "minimum", size, ty.is_64());
-    maximum(out, ty.maximum(), ty.is_64());
-    out.push_str(",\"shared\":false");
-    address(out, ty.is_64());
-}
-
-pub fn table(out: &mut String, ty: &TableType, size: u64) {
-    limit(out, "minimum", size, ty.is_64());
-    maximum(out, ty.maximum(), ty.is_64());
-    out.push_str(",\"element\":");
-    string(out, ref_type_name(ty.element()));
-    address(out, ty.is_64());
-}
-
-pub fn global(out: &mut String, ty: &GlobalType) {
-    out.push_str(&format!(
-        "\"mutable\":{},\"value\":",
-        ty.mutability() == Mutability::Var
-    ));
-    string(out, val_type_name(ty.content()));
-}
-
-pub fn kind_name(ty: &ExternType) -> &'static str {
-    match ty {
-        ExternType::Func(_) => "function",
-        ExternType::Table(_) => "table",
-        ExternType::Memory(_) => "memory",
-        ExternType::Global(_) => "global",
+pub fn signature(index: Option<u32>, ty: &FuncType) -> String {
+    let mut out = String::from("{");
+    match index {
+        Some(index) => field(&mut out, "index", index),
+        None => field(&mut out, "index", "null"),
     }
-}
-
-pub fn extern_type(out: &mut String, ty: &ExternType) {
-    out.push_str("\"kind\":");
-    string(out, kind_name(ty));
-    out.push_str(",\"type\":{");
-    match ty {
-        ExternType::Func(ty) => func(out, ty),
-        ExternType::Table(ty) => table(out, ty, ty.minimum()),
-        ExternType::Memory(ty) => memory(out, ty, ty.minimum()),
-        ExternType::Global(ty) => global(out, ty),
-    }
+    func(&mut out, ty);
     out.push('}');
+    out
+}
+
+pub fn memory(ty: &MemoryType) -> String {
+    let mut out = String::from("{");
+    limits(&mut out, &ty.limits);
+    field(&mut out, "shared", ty.shared);
+    address(&mut out, &ty.limits);
+    out.push('}');
+    out
+}
+
+pub fn table(ty: &TableType) -> String {
+    let mut out = String::from("{");
+    limits(&mut out, &ty.limits);
+    field(&mut out, "element", quoted(ty.element));
+    address(&mut out, &ty.limits);
+    out.push('}');
+    out
+}
+
+pub fn global(ty: &GlobalType) -> String {
+    let mut out = String::from("{");
+    field(&mut out, "mutable", ty.mutable);
+    field(&mut out, "value", quoted(ty.content));
+    out.push('}');
+    out
+}
+
+fn described(ty: &ExternType) -> (&'static str, String) {
+    match ty {
+        ExternType::Func(ty) => {
+            let mut out = String::from("{");
+            func(&mut out, ty);
+            out.push('}');
+            ("function", out)
+        },
+        ExternType::Table(ty) => ("table", table(ty)),
+        ExternType::Memory(ty) => ("memory", memory(ty)),
+        ExternType::Global(ty) => ("global", global(ty)),
+    }
+}
+
+fn entry(out: &mut String, names: &[(&str, &str)], ty: &ExternType) {
+    out.push_str(if out.ends_with('[') { "{" } else { ",{" });
+    for (key, name) in names {
+        let mut text = String::new();
+        string(&mut text, name);
+        field(out, key, text);
+    }
+    let (kind, ty) = described(ty);
+    field(out, "kind", quoted(kind));
+    field(out, "type", ty);
+    out.push('}');
+}
+
+pub fn module(imports: &[Import], exports: &[Export]) -> String {
+    let mut out = String::from("{\"imports\":[");
+    for import in imports {
+        let names = [("module", &*import.module), ("name", &*import.name)];
+        entry(&mut out, &names, &import.ty);
+    }
+    out.push_str("],\"exports\":[");
+    for export in exports {
+        entry(&mut out, &[("name", &export.name)], &export.ty);
+    }
+    out.push_str("]}");
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{memory, signature};
+    use crate::types::{FuncType, Limits, MemoryType, RefType, ValType};
+
+    #[test]
+    fn descriptors_are_json() {
+        let ty = FuncType {
+            params: vec![ValType::I32, ValType::Ref(RefType::EXTERN)],
+            results: Vec::new(),
+        };
+        assert_eq!(
+            signature(Some(3), &ty),
+            r#"{"index":3,"parameters":["i32","externref"],"results":[]}"#
+        );
+        let limits = Limits {
+            minimum: 1,
+            maximum: Some(4),
+            is64: true,
+        };
+        assert_eq!(
+            memory(&MemoryType {
+                limits,
+                shared: false
+            }),
+            r#"{"minimum":"1","maximum":"4","shared":false,"address":"i64"}"#
+        );
+    }
 }

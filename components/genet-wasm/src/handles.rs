@@ -1,12 +1,13 @@
-use wasmi::ExternRef;
+use std::rc::Rc;
 
-use crate::host::{UNBOUNDED_FUEL, WasmHost, fresh_store};
+use crate::host::Host;
+use crate::runtime::Runtime;
 use crate::sections::{FUNC_KIND, GLOBAL_KIND, MEMORY_KIND, TABLE_KIND};
 
-pub const MODULE_KIND: u8 = 4;
-pub const INSTANCE_KIND: u8 = 5;
-pub const BUFFER_KIND: u8 = 6;
-pub const EXTERN_KIND: u8 = 7;
+pub(crate) const MODULE_KIND: u8 = 5;
+pub(crate) const INSTANCE_KIND: u8 = 6;
+pub(crate) const BUFFER_KIND: u8 = 7;
+pub(crate) const HOST_KIND: u8 = 9;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
@@ -17,8 +18,8 @@ pub struct Stats {
     pub resets: usize,
 }
 
-impl<V> WasmHost<V> {
-    pub fn stats(&self) -> Stats {
+impl<R: Runtime> Host<R> {
+    pub(crate) fn stats(&self) -> Stats {
         Stats {
             wrappers: self.wrappers.get(),
             buffers: self.buffers.get(),
@@ -28,17 +29,12 @@ impl<V> WasmHost<V> {
                 + self.memories.borrow().len()
                 + self.globals.borrow().len()
                 + self.tables.borrow().len(),
-            externs: self.externs.borrow().len(),
+            externs: self.hosts.borrow().len(),
             resets: self.resets.get(),
         }
     }
 
-    pub fn is_live(&self) -> bool {
-        let stats = self.stats();
-        stats.wrappers + stats.buffers + stats.handles > 0
-    }
-
-    pub fn retain(&self, kind: u8, handle: usize) {
+    pub(crate) fn retain(&self, kind: u8, handle: usize) {
         let held = match kind {
             FUNC_KIND => self.funcs.borrow_mut().retain(handle),
             TABLE_KIND => self.tables.borrow_mut().retain(handle),
@@ -48,27 +44,22 @@ impl<V> WasmHost<V> {
             _ => false,
         };
         if held {
-            let count = if kind == BUFFER_KIND {
-                &self.buffers
-            } else {
-                &self.wrappers
-            };
+            let count = self.count(kind);
             count.set(count.get() + 1);
         }
     }
 
-    pub fn release(&self, kind: u8, handle: usize, current: bool) -> Vec<usize> {
+    fn count(&self, kind: u8) -> &std::cell::Cell<usize> {
+        if kind == BUFFER_KIND {
+            &self.buffers
+        } else {
+            &self.wrappers
+        }
+    }
+
+    pub(crate) fn release(&self, kind: u8, handle: usize, current: bool) -> Vec<usize> {
         let dropped = match kind {
-            FUNC_KIND => self
-                .funcs
-                .borrow_mut()
-                .release(handle)
-                .inspect(|freed| {
-                    if let Some(entry) = freed {
-                        self.func_handles.borrow_mut().remove(&entry.key);
-                    }
-                })
-                .is_some(),
+            FUNC_KIND => self.funcs.borrow_mut().release(handle),
             TABLE_KIND => self.tables.borrow_mut().release(handle).is_some(),
             GLOBAL_KIND => self.globals.borrow_mut().release(handle).is_some(),
             MODULE_KIND => self.modules.borrow_mut().release(handle).is_some(),
@@ -81,13 +72,12 @@ impl<V> WasmHost<V> {
             },
             INSTANCE_KIND => {
                 self.instances.borrow_mut().remove(handle);
-                self.defined
-                    .borrow_mut()
-                    .retain(|&(i, _, _), _| i != handle);
                 return Vec::new();
             },
-            EXTERN_KIND => {
-                self.externs.borrow_mut().remove(&handle);
+            HOST_KIND => {
+                if self.hosts.borrow_mut().remove(&handle) {
+                    self.runtime().forget_host(handle);
+                }
                 return Vec::new();
             },
             _ => false,
@@ -95,13 +85,9 @@ impl<V> WasmHost<V> {
         if !dropped {
             return Vec::new();
         }
-        let count = if kind == BUFFER_KIND {
-            &self.buffers
-        } else {
-            &self.wrappers
-        };
+        let count = self.count(kind);
         count.set(count.get().saturating_sub(1));
-        if self.wrappers.get() == 0 && self.buffers.get() == 0 {
+        if self.wrappers.get() == 0 && self.buffers.get() == 0 && !self.is_running() {
             return self.reset();
         }
         Vec::new()
@@ -109,39 +95,26 @@ impl<V> WasmHost<V> {
 
     fn reset(&self) -> Vec<usize> {
         let leftover = self.recorded();
-        let fuel = self.store.borrow().get_fuel().unwrap_or(UNBOUNDED_FUEL);
-        let (engine, store) = fresh_store(fuel);
-        *self.engine.borrow_mut() = engine;
-        *self.store.borrow_mut() = store;
+        let fuel = self.runtime().fuel();
         self.modules.borrow_mut().clear();
         self.instances.borrow_mut().clear();
         self.funcs.borrow_mut().clear();
         self.memories.borrow_mut().clear();
         self.globals.borrow_mut().clear();
         self.tables.borrow_mut().clear();
-        self.func_handles.borrow_mut().clear();
-        self.defined.borrow_mut().clear();
-        self.externs.borrow_mut().clear();
+        self.hosts.borrow_mut().clear();
         self.results.borrow_mut().clear();
-        self.trap.borrow_mut().clear();
+        self.staged.borrow_mut().clear();
+        self.stopped.borrow_mut().clear();
+        self.runtime.replace(Rc::new(R::new(fuel)));
         self.resets.set(self.resets.get() + 1);
         leftover
     }
 
-    pub fn extern_new(&self) -> usize {
-        let slot = self.next_extern.get();
-        self.next_extern.set(slot + 1);
-        let extern_ref = ExternRef::new(&mut *self.store.borrow_mut(), slot);
-        self.externs.borrow_mut().insert(slot, extern_ref);
+    pub(crate) fn host_new(&self) -> usize {
+        let slot = self.next_host.get();
+        self.next_host.set(slot + 1);
+        self.hosts.borrow_mut().insert(slot);
         slot
-    }
-
-    pub fn extern_ref(&self, slot: usize) -> Option<ExternRef> {
-        self.externs.borrow().get(&slot).copied()
-    }
-
-    pub fn extern_slot(&self, extern_ref: &ExternRef) -> Option<usize> {
-        let store = self.store.borrow();
-        extern_ref.data(&*store).downcast_ref::<usize>().copied()
     }
 }

@@ -2,44 +2,19 @@ use std::ptr::NonNull;
 
 use boa_engine::object::builtins::JsArrayBuffer;
 use boa_engine::{Context, JsResult, JsValue};
-use genet_wasm::{PAGE, json};
+use genet_wasm::{Arg, PAGE};
 
 use super::bridge::{
-    arg, array_buffer, detach_key, handle_arg, host, number, range_error, require_host, string,
-    type_error,
+    arg, array_buffer, detach_key, host, input, range_error, require_host, type_error,
 };
-use super::entities_natives::{maximum_arg, u64_arg};
-
-pub(super) fn memory_new(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
-    let host = require_host(ctx)?;
-    let initial = u64_arg(&arg(args, 0));
-    let maximum = maximum_arg(&arg(args, 1));
-    let (Some(initial), Ok(maximum)) = (initial, maximum) else {
-        return Err(type_error("expected page counts"));
-    };
-    let handle = host
-        .memory_new(initial, maximum, arg(args, 2).as_boolean() == Some(true))
-        .map_err(|m| range_error(&m))?;
-    Ok(number(handle))
-}
-
-pub(super) fn memory_grow(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
-    let host = require_host(ctx)?;
-    let memory = handle_arg(&arg(args, 0));
-    let Some((memory, delta)) = memory.zip(u64_arg(&arg(args, 1))) else {
-        return Err(type_error("expected a memory and a page count"));
-    };
-    let old = host
-        .memory_grow(memory, delta)
-        .map_err(|m| range_error(&m))?;
-    Ok(JsValue::new(old as f64))
-}
 
 pub(super) fn memory_buffer(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     let host = require_host(ctx)?;
-    let memory = handle_arg(&arg(args, 0)).ok_or_else(|| type_error("not a memory handle"))?;
-    let max = if arg(args, 1).as_boolean() == Some(true) {
-        let Some(max) = host.memory_type(memory).and_then(|ty| ty.maximum()) else {
+    let memory = input(&arg(args, 0), ctx)
+        .handle()
+        .ok_or_else(|| type_error("not a memory handle"))?;
+    let max = if input(&arg(args, 1), ctx) == Arg::Bool(true) {
+        let Some(max) = host.memory_maximum(memory) else {
             return Err(type_error(
                 "a memory without a maximum cannot have a resizable buffer",
             ));
@@ -63,16 +38,6 @@ pub(super) fn memory_buffer(_: &JsValue, args: &[JsValue], ctx: &mut Context) ->
     Ok(buffer.into())
 }
 
-pub(super) fn stale(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
-    let host = require_host(ctx)?;
-    let list: Vec<String> = host
-        .stale(handle_arg(&arg(args, 0)))
-        .into_iter()
-        .map(|(memory, detach)| format!("{}{memory}", if detach { 'd' } else { 'r' }))
-        .collect();
-    Ok(string(list.join(",")))
-}
-
 pub(super) fn detach(_: &JsValue, args: &[JsValue], _: &mut Context) -> JsResult<JsValue> {
     if let Some(buffer) = array_buffer(&arg(args, 0)) {
         let _ = buffer.detach_foreign(&detach_key());
@@ -82,26 +47,14 @@ pub(super) fn detach(_: &JsValue, args: &[JsValue], _: &mut Context) -> JsResult
 
 pub(super) fn repoint(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
     let host = require_host(ctx)?;
-    let bytes = handle_arg(&arg(args, 0)).and_then(|m| host.memory_bytes(m));
+    let memory = input(&arg(args, 0), ctx).handle();
+    let bytes = memory.and_then(|memory| host.memory_bytes(memory));
     if let (Some((ptr, len)), Some(buffer)) = (bytes, array_buffer(&arg(args, 1))) {
         let ptr = NonNull::new(ptr).unwrap_or(NonNull::dangling());
         let repointed = unsafe { buffer.repoint_foreign(ptr, len) };
         debug_assert!(repointed, "a memory's resizable buffer is over its bytes");
     }
     Ok(JsValue::undefined())
-}
-
-pub(super) fn memory_type(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
-    let host = require_host(ctx)?;
-    let handle = handle_arg(&arg(args, 0));
-    let Some((ty, (_, bytes))) = handle.and_then(|h| host.memory_type(h).zip(host.memory_bytes(h)))
-    else {
-        return Err(type_error("not a memory handle"));
-    };
-    let mut out = String::from("{");
-    json::memory(&mut out, &ty, bytes as u64 / PAGE);
-    out.push('}');
-    Ok(string(out))
 }
 
 pub(crate) fn resize_hook(

@@ -1,16 +1,23 @@
   const funcInfo = new WeakMap();
+  const TOKENS = 8, FUNC_TOKEN = 0, HOST_TOKEN = 1;
+  const fromToken = (token, group) => {
+    if (token === null) return null;
+    const kind = ((token % TOKENS) + TOKENS) % TOKENS;
+    const n = (token - kind) / TOKENS;
+    return kind === FUNC_TOKEN ? exportedFunction(n, group) : root(group).values.get(n);
+  };
   const toWasm = {
     i32: (v) => v | 0,
     i64: (v) => BigInt.asIntN(64, v),
     f32: (v) => +v,
     f64: (v) => +v,
-    externref: (v, group) => (v === null ? null : hold(group, v)),
+    externref: (v, group) => (v === null ? null : hold(group, v) * TOKENS + HOST_TOKEN),
     anyfunc: (v, group) => {
       if (v === null) return null;
       const info = funcInfo.get(v);
       if (info === undefined) throw new TypeError('expected an exported WebAssembly function or null');
       join(group, info.group);
-      return info.handle;
+      return info.handle * TOKENS + FUNC_TOKEN;
     },
     v128: () => {
       throw new TypeError('v128 values cannot cross to or from script');
@@ -21,8 +28,7 @@
     throw new TypeError(`${type} values cannot cross`);
   });
   const from = (type) => {
-    if (type === 'anyfunc' || type === 'funcref') return (h, group) => (h === null ? null : exportedFunction(h, group));
-    if (type === 'externref') return (slot, group) => (slot === null ? null : root(group).values.get(slot));
+    if (type === 'anyfunc' || type === 'funcref' || type === 'externref') return fromToken;
     if (type === 'v128') return toWasm.v128;
     return (v) => v;
   };
@@ -80,7 +86,7 @@
     } finally {
       sync();
     }
-    if (r === TRAPPED) throw new RuntimeError(N.TrapMessage());
+    if (r === TRAPPED) throw stopError(N.Stopped());
     if (results.length === 0) return undefined;
     if (results.length === 1) return results[0](r, group);
     return results.map((convert, i) => convert(N.ResultAt(i), group));

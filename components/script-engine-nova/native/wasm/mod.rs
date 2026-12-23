@@ -1,6 +1,4 @@
 mod bridge;
-mod entities_natives;
-mod handle_natives;
 mod memory_natives;
 mod natives;
 
@@ -15,52 +13,22 @@ use script_engine_api::{MAIN_REALM, RealmId};
 
 pub(crate) use memory_natives::resize_hook;
 
-use super::{NovaCallCx, NovaEngine, NovaValue, ScriptEngine, create_named_host_function};
+use super::{NovaCallCx, NovaEngine, ScriptEngine, create_named_host_function};
 
-pub(crate) type WasmHost = genet_wasm::WasmHost<NovaValue>;
+pub(crate) type WasmHost = dyn genet_wasm::WasmHost;
 
 pub(crate) type WasmSlot = RefCell<Option<Rc<WasmHost>>>;
 
-fn native(name: &str) -> RegularFn {
-    match name {
-        "Compile" => natives::compile,
-        "Describe" => natives::describe,
-        "Instantiate" => natives::instantiate,
-        "ExportOf" => natives::export_of,
-        "Signature" => natives::signature,
-        "Call" => natives::call,
-        "TrapMessage" => natives::trap_message,
-        "ResultAt" => natives::result_at,
-        "Stage" => natives::stage,
-        "FuncNew" => natives::func_new,
-        "CustomSection" => natives::custom_section,
-        "MemoryNew" => memory_natives::memory_new,
-        "MemoryGrow" => memory_natives::memory_grow,
-        "MemoryBuffer" => memory_natives::memory_buffer,
-        "MemoryType" => memory_natives::memory_type,
-        "Stale" => memory_natives::stale,
-        "Detach" => memory_natives::detach,
-        "Repoint" => memory_natives::repoint,
-        "Retain" => handle_natives::retain,
-        "Release" => handle_natives::release,
-        "Extern" => handle_natives::extern_new,
-        "GlobalNew" => entities_natives::global_new,
-        "GlobalGet" => entities_natives::global_get,
-        "GlobalSet" => entities_natives::global_set,
-        "GlobalType" => entities_natives::global_type,
-        "TableNew" => entities_natives::table_new,
-        "TableGet" => entities_natives::table_get,
-        "TableSet" => entities_natives::table_set,
-        "TableGrow" => entities_natives::table_grow,
-        "TableLength" => entities_natives::table_length,
-        "TableType" => entities_natives::table_type,
-        other => unreachable!("genet-wasm names a native genet-vano lacks: {other}"),
-    }
-}
+const ENGINE_NATIVES: [RegularFn; genet_wasm::ENGINE.len()] = [
+    natives::instantiate,
+    natives::call,
+    memory_natives::memory_buffer,
+    memory_natives::detach,
+    memory_natives::repoint,
+];
 
 fn ensure_host(slot: &WasmSlot) {
-    slot.borrow_mut()
-        .get_or_insert_with(|| Rc::new(WasmHost::new()));
+    slot.borrow_mut().get_or_insert_with(genet_wasm::wasm_host);
 }
 
 fn define_natives(
@@ -71,13 +39,15 @@ fn define_natives(
     let target = target.unbind();
     let global = target.bind(gc.nogc()).global_object(agent).unbind();
     let mut out = Ok(());
-    for (short, length) in genet_wasm::NATIVES {
+    let plain = genet_wasm::PLAIN.iter().zip(natives::PLAIN_NATIVES);
+    let engine = genet_wasm::ENGINE.iter().zip(ENGINE_NATIVES);
+    for ((short, length), native) in plain.chain(engine) {
         let name = &format!("__genetWasm{short}");
         let func = create_named_host_function(
             agent,
-            Behaviour::Regular(native(short)),
+            Behaviour::Regular(native),
             name,
-            length,
+            *length,
             Some(target.bind(gc.nogc())),
             gc.nogc(),
         );
@@ -142,10 +112,7 @@ impl NovaEngine {
 
     pub fn set_wasm_fuel(&mut self, fuel: Option<u64>) -> Result<(), String> {
         match self.hook_owner.wasm.borrow().as_ref() {
-            Some(host) => {
-                host.set_budget(fuel);
-                Ok(())
-            },
+            Some(host) => host.set_fuel(fuel),
             None => Err("WebAssembly is not installed".to_string()),
         }
     }
@@ -163,7 +130,7 @@ impl NovaEngine {
             Some(host) if host.is_live() => {
                 Err("cannot snapshot clone NovaEngine with live WebAssembly objects".to_string())
             },
-            Some(_) => Ok(Some(Rc::new(WasmHost::new()))),
+            Some(_) => Ok(Some(genet_wasm::wasm_host())),
             None => Ok(None),
         }
     }

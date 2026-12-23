@@ -59,7 +59,7 @@
           held.push(value);
           return `${FUNC}:${info.handle}`;
         }
-        return `${PLAN_SCRIPT}:${holdFn(group, scriptWrapper(value, imp.type, group))}`;
+        return `${SCRIPT}:${holdFn(group, scriptWrapper(value, imp.type, group))}`;
       }
       case 'memory': {
         const handle = memories.handles.get(value);
@@ -124,11 +124,8 @@
   };
   const instantiateRead = (target, { handle, exports, plan, group, held, temps }) => {
     try {
-      const instance = N.Instantiate(handle, plan.join(','), group.call);
-      if (typeof instance === 'string') {
-        const message = instance.slice(5);
-        throw instance.startsWith('trap:') ? new RuntimeError(message) : new LinkError(message);
-      }
+      const instance = N.Instantiate(group.call, handle, plan.join(','));
+      if (typeof instance === 'string') throw stopError(instance);
       const object = create(null);
       try {
         for (const exp of exports) object[exp.name] = exportObject(instance, exp, group);

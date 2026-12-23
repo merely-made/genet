@@ -1,6 +1,4 @@
 mod bridge;
-mod entities_natives;
-mod handle_natives;
 mod memory_natives;
 mod natives;
 
@@ -14,48 +12,17 @@ use script_engine_api::{MAIN_REALM, RealmId};
 
 use crate::BoaEngine;
 
-pub(crate) type WasmHost = genet_wasm::WasmHost<JsValue>;
-
-pub(crate) type WasmSlot = RefCell<Option<Rc<WasmHost>>>;
+pub(crate) type WasmSlot = RefCell<Option<Rc<dyn genet_wasm::WasmHost>>>;
 
 type Native = fn(&JsValue, &[JsValue], &mut Context) -> JsResult<JsValue>;
 
-fn native(name: &str) -> Native {
-    match name {
-        "Compile" => natives::compile,
-        "Describe" => natives::describe,
-        "Instantiate" => natives::instantiate,
-        "ExportOf" => natives::export_of,
-        "Signature" => natives::signature,
-        "Call" => natives::call,
-        "TrapMessage" => natives::trap_message,
-        "ResultAt" => natives::result_at,
-        "Stage" => natives::stage,
-        "FuncNew" => natives::func_new,
-        "CustomSection" => natives::custom_section,
-        "MemoryNew" => memory_natives::memory_new,
-        "MemoryGrow" => memory_natives::memory_grow,
-        "MemoryBuffer" => memory_natives::memory_buffer,
-        "MemoryType" => memory_natives::memory_type,
-        "Stale" => memory_natives::stale,
-        "Detach" => memory_natives::detach,
-        "Repoint" => memory_natives::repoint,
-        "Retain" => handle_natives::retain,
-        "Release" => handle_natives::release,
-        "Extern" => handle_natives::extern_new,
-        "GlobalNew" => entities_natives::global_new,
-        "GlobalGet" => entities_natives::global_get,
-        "GlobalSet" => entities_natives::global_set,
-        "GlobalType" => entities_natives::global_type,
-        "TableNew" => entities_natives::table_new,
-        "TableGet" => entities_natives::table_get,
-        "TableSet" => entities_natives::table_set,
-        "TableGrow" => entities_natives::table_grow,
-        "TableLength" => entities_natives::table_length,
-        "TableType" => entities_natives::table_type,
-        other => unreachable!("genet-wasm names a native genet-bole lacks: {other}"),
-    }
-}
+const ENGINE_NATIVES: [Native; genet_wasm::ENGINE.len()] = [
+    natives::instantiate,
+    natives::call,
+    memory_natives::memory_buffer,
+    memory_natives::detach,
+    memory_natives::repoint,
+];
 
 #[derive(Debug, Default)]
 pub(crate) struct WasmHooks;
@@ -73,14 +40,24 @@ impl HostHooks for WasmHooks {
 
 pub(crate) fn install_in_context(ctx: &mut Context) -> Result<(), String> {
     if ctx.get_data::<WasmSlot>().is_none() {
-        ctx.insert_data::<WasmSlot>(RefCell::new(Some(Rc::new(WasmHost::new()))));
+        ctx.insert_data::<WasmSlot>(RefCell::new(Some(genet_wasm::wasm_host())));
     }
     (|| {
-        for (short, length) in genet_wasm::NATIVES {
+        for (at, (short, length)) in genet_wasm::PLAIN.iter().enumerate() {
+            let plain = move |_: &JsValue, args: &[JsValue], ctx: &mut Context| {
+                natives::plain(at, args, ctx)
+            };
             ctx.register_global_builtin_callable(
                 JsString::from(format!("__genetWasm{short}")),
-                length as usize,
-                NativeFunction::from_fn_ptr(native(short)),
+                *length as usize,
+                NativeFunction::from_copy_closure(plain),
+            )?;
+        }
+        for ((short, length), native) in genet_wasm::ENGINE.iter().zip(ENGINE_NATIVES) {
+            ctx.register_global_builtin_callable(
+                JsString::from(format!("__genetWasm{short}")),
+                *length as usize,
+                NativeFunction::from_fn_ptr(native),
             )?;
         }
         ctx.eval(Source::from_bytes(genet_wasm::BOOTSTRAP))
@@ -106,10 +83,7 @@ impl BoaEngine {
 
     pub fn set_wasm_fuel(&mut self, fuel: Option<u64>) -> Result<(), String> {
         match bridge::host(&self.ctx) {
-            Some(host) => {
-                host.set_budget(fuel);
-                Ok(())
-            },
+            Some(host) => host.set_fuel(fuel),
             None => Err("WebAssembly is not installed".to_string()),
         }
     }

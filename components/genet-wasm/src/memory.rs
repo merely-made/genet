@@ -1,6 +1,5 @@
-use wasmi::{Memory, MemoryType};
-
-use crate::host::WasmHost;
+use crate::host::Host;
+use crate::runtime::Runtime;
 
 struct BufferRecord {
     seq: u64,
@@ -10,53 +9,39 @@ struct BufferRecord {
     max: usize,
 }
 
-pub struct MemoryEntry {
-    memory: Memory,
+pub(crate) struct MemoryEntry<M> {
+    memory: M,
     record: Option<BufferRecord>,
 }
 
-impl<V> WasmHost<V> {
-    pub fn push_memory(&self, memory: Memory) -> usize {
+impl<R: Runtime> Host<R> {
+    pub(crate) fn push_memory(&self, memory: R::Memory) -> usize {
         self.memories.borrow_mut().insert(MemoryEntry {
             memory,
             record: None,
         })
     }
 
-    pub fn memory(&self, handle: usize) -> Option<Memory> {
-        self.memories.borrow().get(handle).map(|e| e.memory)
+    pub(crate) fn memory(&self, handle: usize) -> Option<R::Memory> {
+        let memories = self.memories.borrow();
+        Some(memories.get(handle)?.memory.clone())
     }
 
-    pub fn memory_new(
-        &self,
-        initial: u64,
-        maximum: Option<u64>,
-        is64: bool,
-    ) -> Result<usize, String> {
-        let mut builder = MemoryType::builder();
-        builder.memory64(is64).min(initial).max(maximum);
-        let ty = builder.build().map_err(|e| e.to_string())?;
-        let memory = Memory::new(&mut *self.store.borrow_mut(), ty).map_err(|e| e.to_string())?;
-        Ok(self.push_memory(memory))
+    pub(crate) fn memory_bytes(&self, handle: usize) -> Option<(*mut u8, usize)> {
+        Some(self.runtime().memory_bytes(&self.memory(handle)?))
     }
 
-    pub fn memory_grow(&self, handle: usize, delta: u64) -> Result<u64, String> {
-        let memory = self.memory(handle).ok_or("not a memory")?;
-        let mut store = self.store.borrow_mut();
-        memory.grow(&mut *store, delta).map_err(|e| e.to_string())
+    pub(crate) fn memory_grow(&self, handle: usize, delta: u64) -> Result<u64, String> {
+        let memory = self.memory(handle).ok_or("not a memory handle")?;
+        self.runtime().memory_grow(&memory, delta)
     }
 
-    pub fn memory_type(&self, handle: usize) -> Option<MemoryType> {
-        Some(self.memory(handle)?.ty(&*self.store.borrow()))
-    }
-
-    pub fn memory_bytes(&self, handle: usize) -> Option<(*mut u8, usize)> {
+    pub(crate) fn memory_maximum(&self, handle: usize) -> Option<u64> {
         let memory = self.memory(handle)?;
-        let store = self.store.borrow();
-        Some((memory.data_ptr(&*store), memory.data_size(&*store)))
+        self.runtime().memory_type(&memory).limits.maximum
     }
 
-    pub fn set_record(&self, handle: usize, resizable: bool, max: usize) {
+    pub(crate) fn set_record(&self, handle: usize, resizable: bool, max: usize) {
         let Some((ptr, len)) = self.memory_bytes(handle) else {
             return;
         };
@@ -72,7 +57,7 @@ impl<V> WasmHost<V> {
         }
     }
 
-    pub fn sync_record(&self, handle: usize) {
+    pub(crate) fn sync_record(&self, handle: usize) {
         let Some((ptr, len)) = self.memory_bytes(handle) else {
             return;
         };
@@ -80,35 +65,27 @@ impl<V> WasmHost<V> {
             .memories
             .borrow_mut()
             .get_mut(handle)
-            .and_then(|e| e.record.as_mut())
+            .and_then(|entry| entry.record.as_mut())
         {
             (record.ptr, record.len) = (ptr, len);
         }
     }
 
-    pub fn clear_record(&self, handle: usize) {
+    pub(crate) fn clear_record(&self, handle: usize) {
         if let Some(entry) = self.memories.borrow_mut().get_mut(handle) {
             entry.record = None;
         }
     }
 
-    pub fn buffer_is_resizable(&self, handle: usize) -> Option<bool> {
-        let memories = self.memories.borrow();
-        Some(memories.get(handle)?.record.as_ref()?.resizable)
-    }
-
-    pub fn stale(&self, force: Option<usize>) -> Vec<(usize, bool)> {
-        let store = self.store.borrow();
+    pub(crate) fn stale(&self, force: Option<usize>) -> Vec<(usize, bool)> {
+        let runtime = self.runtime();
         let mut memories = self.memories.borrow_mut();
         let mut out = Vec::new();
         for (handle, entry) in memories.iter_mut() {
             let Some(record) = &mut entry.record else {
                 continue;
             };
-            let now = (
-                entry.memory.data_ptr(&*store),
-                entry.memory.data_size(&*store),
-            );
+            let now = runtime.memory_bytes(&entry.memory);
             let moved = now != (record.ptr, record.len);
             if record.resizable {
                 if moved {
@@ -123,7 +100,7 @@ impl<V> WasmHost<V> {
         out
     }
 
-    pub fn resizable_memory(
+    pub(crate) fn resizable_memory(
         &self,
         ptr: *const u8,
         len: usize,
@@ -132,14 +109,14 @@ impl<V> WasmHost<V> {
         let mut memories = self.memories.borrow_mut();
         memories
             .iter_mut()
-            .filter_map(|(handle, e)| Some((handle, e.record.as_ref()?)))
-            .filter(|(_, r)| {
-                r.resizable
-                    && max.is_none_or(|m| r.max == m)
-                    && r.len == len
-                    && (len == 0 || r.ptr.cast_const() == ptr)
+            .filter_map(|(handle, entry)| Some((handle, entry.record.as_ref()?)))
+            .filter(|(_, record)| {
+                record.resizable
+                    && max.is_none_or(|max| record.max == max)
+                    && record.len == len
+                    && (len == 0 || record.ptr.cast_const() == ptr)
             })
-            .max_by_key(|(_, r)| r.seq)
+            .max_by_key(|(_, record)| record.seq)
             .map(|(handle, _)| handle)
     }
 
@@ -147,7 +124,7 @@ impl<V> WasmHost<V> {
         let mut memories = self.memories.borrow_mut();
         memories
             .iter_mut()
-            .filter(|(_, e)| e.record.is_some())
+            .filter(|(_, entry)| entry.record.is_some())
             .map(|(handle, _)| handle)
             .collect()
     }

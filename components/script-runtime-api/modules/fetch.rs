@@ -7,7 +7,7 @@ use super::{
 };
 use crate::fetch::{FetchOutcome, FetchRequest};
 use crate::worker::{data_url_outcome, ok_status};
-use crate::{mime, policy};
+use crate::{mime, policy, request_client};
 
 pub(super) enum Progress {
     Waiting,
@@ -247,11 +247,14 @@ impl Page {
     }
 
     fn request(&self, want: &Want) -> FetchRequest {
-        let plain = FetchRequest::plain_get(want.key.0.as_str());
+        let host = self.host.borrow();
+        let plain = FetchRequest {
+            origin: request_client::origin(&host, self.realm),
+            ..FetchRequest::plain_get(want.key.0.as_str())
+        };
         if !is_http(&want.key.0) {
             return plain;
         }
-        let host = self.host.borrow();
         let policy = policy::document_policy(&host);
         let own = &want.options.referrer_policy;
         FetchRequest {
@@ -276,24 +279,15 @@ impl Page {
     }
 
     fn start(&self, id: StepId, request: FetchRequest) -> Progress {
-        let (from_blob, handler, parser_loads, local_page) = {
-            let host = self.host.borrow();
-            let page = host.base_url.as_deref().unwrap_or_default();
-            (
-                host.blob_urls.resolve(&request),
-                host.fetch.clone(),
-                host.modules.parser_loads,
-                page.starts_with("file:"),
-            )
-        };
-        if let Some(outcome) = from_blob {
+        if let Some(outcome) = request_client::local_answer(&self.host, &request) {
             return Progress::Done(outcome);
         }
+        let (handler, parser_loads) = {
+            let host = self.host.borrow();
+            (host.fetch.clone(), host.modules.parser_loads)
+        };
         if request.url.starts_with("data:") {
             return Progress::Done(data_url_outcome(&request.url));
-        }
-        if request.url.starts_with("file:") && !local_page {
-            return Progress::Done(FetchOutcome::network_error());
         }
         let Some(handler) = handler else {
             return if parser_loads {

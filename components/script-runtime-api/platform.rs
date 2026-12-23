@@ -38,7 +38,7 @@ fn with_host<E: ScriptEngine, R>(
     Some(f(&mut host))
 }
 
-fn location_field(href: Option<&str>, field: &str) -> String {
+pub(crate) fn location_field(href: Option<&str>, field: &str) -> String {
     let visible_href = script_visible_document_url(href.unwrap_or("about:blank"));
     let href = visible_href.as_str();
     let Ok(u) = url::Url::parse(href) else {

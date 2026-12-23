@@ -168,6 +168,11 @@ fn page_origin() -> Option<url::Origin> {
     PAGE_ORIGIN.read().expect("page origin").clone()
 }
 
+fn stated_origin(origin: &str) -> Option<url::Origin> {
+    let page = (!origin.is_empty()).then(|| url::Url::parse(origin))?;
+    Some(page.map_or_else(|_| url::Origin::new_opaque(), |page| page.origin()))
+}
+
 const SYNC_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 fn next_key() -> u64 {
@@ -361,17 +366,7 @@ async fn run_fetch_streaming(
         .then(|| url::Url::parse(&req.referrer).ok())
         .flatten();
     request.destination = destination;
-    request.origin = if destination == netfetcher::Destination::Iframe {
-        Some(
-            request
-                .referrer
-                .as_ref()
-                .map(url::Url::origin)
-                .unwrap_or_else(url::Origin::new_opaque),
-        )
-    } else {
-        page_origin()
-    };
+    request.origin = stated_origin(&req.origin).or_else(page_origin);
     request.referrer_policy = match req.referrer_policy.as_str() {
         "no-referrer" => netfetcher::ReferrerPolicy::NoReferrer,
         "no-referrer-when-downgrade" => netfetcher::ReferrerPolicy::NoReferrerWhenDowngrade,
@@ -447,12 +442,7 @@ async fn run_websocket(
         return;
     };
     let mut request = netfetcher::WsRequest::new(url).with_protocols(req.protocols);
-    if let Some(origin) = page_origin().or_else(|| {
-        url::Url::parse(&req.origin)
-            .ok()
-            .map(|u| u.origin())
-            .filter(|o| o.is_tuple())
-    }) {
+    if let Some(origin) = stated_origin(&req.origin).or_else(page_origin) {
         request.secure_context = origin.ascii_serialization().starts_with("https://");
         request = request.with_origin(origin);
     }

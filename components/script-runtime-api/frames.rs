@@ -863,6 +863,7 @@ fn iframe_referrer_policy(agent: &crate::AgentState, parent: RealmId, owner: Nod
 
 fn iframe_navigation_request(
     host: &HostState,
+    realm: RealmId,
     url: &str,
     referrer_policy: &str,
 ) -> crate::FetchRequest {
@@ -874,6 +875,7 @@ fn iframe_navigation_request(
         .unwrap_or(policy.referrer_policy);
     request.upgrade_insecure_requests = policy.upgrade_insecure_requests;
     request.block_all_mixed_content = policy.block_all_mixed_content;
+    request.origin = crate::request_client::origin(host, realm);
     request
 }
 
@@ -987,7 +989,7 @@ impl<E: ScriptEngine> NativeFn<E> for FrameWindow {
             .filter(|_| top_parent)
             .and_then(|handler| {
                 let request =
-                    iframe_navigation_request(&parent_host.borrow(), &url, &referrer_policy);
+                    iframe_navigation_request(&parent_host.borrow(), parent, &url, &referrer_policy);
                 handler.fetch_iframe(request)
             })
             .or_else(|| loader.as_ref().and_then(|loader| loader.load_document(&url)))
@@ -1914,6 +1916,7 @@ fn navigation_get(url: &str) -> crate::FetchRequest {
         integrity: String::new(),
         upgrade_insecure_requests: false,
         block_all_mixed_content: false,
+        origin: String::new(),
     }
 }
 
@@ -2230,7 +2233,7 @@ fn perform_navigation<E: ScriptEngine>(
         let lazy = a.frames.records.get(&target).is_some_and(|record| record.lazy)
             || iframe_attribute(&host, owner, "loading")
                 .is_some_and(|value| value.trim().eq_ignore_ascii_case("lazy"));
-        (parent == a.frames.top_realm() && !lazy).then(|| parent_host.clone())
+        (parent == a.frames.top_realm() && !lazy).then(|| (parent, parent_host.clone()))
     } else {
         None
     };
@@ -2296,11 +2299,11 @@ fn perform_navigation<E: ScriptEngine>(
         && parsed_url.as_ref().is_some_and(|url| url.scheme() == "about" && url.path() == "blank");
     let http_navigation = plain_get
         && parsed_url.as_ref().is_some_and(|url| matches!(url.scheme(), "http" | "https"));
-    let typed_response = eager_frame_owner.filter(|_| http_navigation).and_then(|owner| {
+    let typed_response = eager_frame_owner.filter(|_| http_navigation).and_then(|(parent, owner)| {
         let (fetcher, request) = {
             let owner = owner.borrow();
             let fetcher = owner.fetch.clone()?;
-            let request = iframe_navigation_request(&owner, &url, &referrer_policy);
+            let request = iframe_navigation_request(&owner, parent, &url, &referrer_policy);
             (fetcher, request)
         };
         fetcher.fetch_iframe(request)

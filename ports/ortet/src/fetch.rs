@@ -553,7 +553,7 @@ mod tests {
             cache:"default".into(),redirect:"follow".into(),mode:"navigate".into(),
             referrer:format!("{origin}/source#initiator"),referrer_policy:"no-referrer".into(),
             credentials:"include".into(),integrity:String::new(),
-            upgrade_insecure_requests:false,block_all_mixed_content:false}
+            upgrade_insecure_requests:false,block_all_mixed_content:false,origin:String::new()}
     }
     fn t5_wire_header<'a>(r:&'a T5WireRequest,name:&str)->Option<&'a str> {
         r.headers.iter().find(|(k,_)|k.eq_ignore_ascii_case(name)).map(|(_,v)|v.as_str())

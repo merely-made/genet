@@ -56,6 +56,7 @@ pub use window_geometry::{SharedWindowMetrics, WindowMetrics};
 pub mod parse;
 mod platform;
 mod policy;
+mod request_client;
 mod scripts;
 mod secure_context;
 mod selector;

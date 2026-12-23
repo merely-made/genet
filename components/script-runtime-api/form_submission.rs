@@ -329,6 +329,7 @@ impl<E: ScriptEngine> NativeFn<E> for FormSubmissionPlan {
             integrity: String::new(),
             upgrade_insecure_requests: false,
             block_all_mixed_content: false,
+            origin: crate::request_client::origin(&form.host().borrow(), from),
         };
         crate::frames::navigate_form_request::<E>(cx, from, target, request, false, form.id())
     }

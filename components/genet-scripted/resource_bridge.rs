@@ -763,6 +763,7 @@ impl ScriptResourceLoader for ScriptResourceBridge {
             integrity: String::new(),
             upgrade_insecure_requests: false,
             block_all_mixed_content: false,
+            origin: String::new(),
         };
         Some(if self.state.closed.load(Ordering::Acquire) {
             FetchOutcome::network_error()
@@ -1248,6 +1249,7 @@ mod tests {
             integrity: String::new(),
             upgrade_insecure_requests: false,
             block_all_mixed_content: false,
+            origin: String::new(),
         }
     }
 
@@ -1355,6 +1357,7 @@ mod tests {
                 integrity: String::new(),
                 upgrade_insecure_requests: false,
                 block_all_mixed_content: false,
+                origin: String::new(),
             },
         );
         assert!(

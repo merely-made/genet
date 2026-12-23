@@ -347,6 +347,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/parse.rs`
 - `components/script-runtime-api/platform.rs`
 - `components/script-runtime-api/policy.rs`
+- `components/script-runtime-api/request_client.rs`
 - `components/script-runtime-api/scripts/execute.rs`
 - `components/script-runtime-api/scripts/mod.rs`
 - `components/script-runtime-api/scripts/prepare.rs`
@@ -376,6 +377,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/parser_script_interleaving.rs`
 - `components/script-runtime-api/tests/realm_animation_frames.rs`
 - `components/script-runtime-api/tests/realms.rs`
+- `components/script-runtime-api/tests/request_origin.rs`
 - `components/script-runtime-api/tests/retained_task_hooks.rs`
 - `components/script-runtime-api/tests/selection_range.rs`
 - `components/script-runtime-api/tests/selection_range/dom_strings.rs`

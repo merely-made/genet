@@ -177,6 +177,7 @@ pub(crate) struct WorkerBoot {
     pub(crate) policy: WorkerPolicy,
     pub(crate) secure_context: bool,
     pub(crate) agent_cluster: String,
+    pub(crate) creator_origin: String,
     pub(crate) clock: crate::SharedClock,
     pub(crate) frames: FrameSlots,
     pub(crate) blob_urls: Option<crate::blob_url::BlobUrlStore>,
@@ -499,6 +500,7 @@ fn get_request(url: &str) -> FetchRequest {
         integrity: String::new(),
         upgrade_insecure_requests: false,
         block_all_mixed_content: false,
+        origin: String::new(),
     }
 }
 
@@ -516,6 +518,7 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
         policy,
         secure_context,
         agent_cluster,
+        creator_origin,
         clock,
         frames,
         blob_urls,
@@ -570,7 +573,10 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
     }
     let _ = rt.eval(&format!("__wsInit({});", js_str(&name)));
 
-    let out = link.borrow_mut().request(get_request(&url));
+    let out = link.borrow_mut().request(FetchRequest {
+        origin: creator_origin,
+        ..get_request(&url)
+    });
     if !ok_status(&out) {
         let _ = tx.send(FromWorker::Error(format!(
             "failed to load worker script '{url}'"
@@ -758,6 +764,7 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
         let wake = with_host::<E, _>(cx, |h| h.worker_wake.clone()).flatten();
         let secure_context = with_host::<E, _>(cx, |h| h.secure_context.0).unwrap_or(true);
         let agent_cluster = crate::agent_cluster::current::<E>(cx);
+        let creator_origin = crate::request_client::current_origin::<E>(cx);
         let clock = with_host::<E, _>(cx, |h| h.agent.upgrade().map(|a| a.borrow().clock.clone()))
             .flatten()
             .unwrap_or_default();
@@ -828,6 +835,7 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
             policy,
             secure_context,
             agent_cluster,
+            creator_origin,
             clock,
             frames: frames.clone(),
             blob_urls: Some(with_host::<E, _>(cx, |h| h.blob_urls.clone()).unwrap_or_default()),
@@ -1306,8 +1314,7 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
         }
     }
     for (i, id, req) in requests {
-        let blob = host.borrow().blob_urls.resolve(&req);
-        if let Some(out) = blob {
+        if let Some(out) = crate::request_client::local_answer(&host, &req) {
             let h = host.borrow();
             let Some(w) = h.workers.get(i) else { continue };
             w.sent.fetch_add(1, Ordering::Release);

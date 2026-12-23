@@ -77,7 +77,7 @@ fn apply_one(dom: &mut ScriptedDom, target: NodeId, op: &HostMutationOp) -> bool
             dom.insert_before(parent, child, Some(target));
         },
         HostMutationOp::SetText { text } => {
-            if !matches!(dom.kind(target), NodeKind::Text | NodeKind::Comment) {
+            if !dom.kind(target).is_text() && dom.kind(target) != NodeKind::Comment {
                 return false;
             }
             dom.set_text(target, text);

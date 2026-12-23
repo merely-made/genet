@@ -259,7 +259,7 @@ impl xpath::Node for XPathNode {
     }
 
     fn is_text(&self) -> bool {
-        self.node_data().is_some_and(|d| d.kind == NodeKind::Text)
+        self.node_data().is_some_and(|d| d.kind.is_text())
     }
 
     fn text_content(&self) -> String {

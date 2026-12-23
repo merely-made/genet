@@ -1095,7 +1095,7 @@ fn utf16_to_byte(text: &str, offset: usize) -> usize {
 }
 
 fn first_text(dom: &ScriptedDom, node: NodeId) -> Option<NodeId> {
-    if matches!(dom.kind(node), NodeKind::Text) {
+    if dom.kind(node).is_text() {
         return Some(node);
     }
     dom.dom_children(node)
@@ -1103,7 +1103,7 @@ fn first_text(dom: &ScriptedDom, node: NodeId) -> Option<NodeId> {
 }
 
 fn last_text(dom: &ScriptedDom, node: NodeId) -> Option<NodeId> {
-    if matches!(dom.kind(node), NodeKind::Text) {
+    if dom.kind(node).is_text() {
         return Some(node);
     }
     let children: Vec<NodeId> = dom.dom_children(node).collect();
@@ -1119,7 +1119,7 @@ fn resolve_text_point(
     offset: usize,
     start_side: bool,
 ) -> Option<(NodeId, usize)> {
-    if matches!(dom.kind(node), NodeKind::Text) {
+    if dom.kind(node).is_text() {
         return Some((node, utf16_to_byte(dom.text(node).unwrap_or(""), offset)));
     }
     let children: Vec<NodeId> = dom.dom_children(node).collect();
@@ -1536,9 +1536,12 @@ impl ComputedStyleHandler for LiveryComputedStyle {
         };
         let child_base_url = host.child_document_base_url(context);
         let child_images = DocumentImageSources::new(image_sources, child_base_url.as_deref());
-        let sheets = inline_stylesheets(&scoped);
-        let sheet_refs = sheets.iter().map(String::as_str).collect::<Vec<_>>();
-        let child_styles = StyleSet::cambium(&sheet_refs);
+        let child_resources = ResolvedDocumentResources::resolve(
+            &scoped,
+            child_base_url.as_deref(),
+            &NoResourceFetch,
+        );
+        let child_styles = StyleSet::cambium_resources(&child_resources.stylesheets);
         let child_device = Device::screen(width, height);
         let child_interactions = InteractionStates::default();
         let child_plane =
@@ -1590,6 +1593,10 @@ impl LayoutDom for ScopedDom<'_> {
 
     fn is_live(&self, id: Self::NodeId) -> bool {
         self.dom.is_live(id)
+    }
+
+    fn is_html_document(&self) -> bool {
+        self.dom.document_format(self.document).is_html()
     }
 
     fn quirks_mode(&self) -> QuirksMode {
@@ -1649,35 +1656,6 @@ fn owning_document(dom: &ScriptedDom, mut node: NodeId) -> Option<NodeId> {
         }
         node = dom.parent(node)?;
     }
-}
-
-fn inline_stylesheets(dom: &impl LayoutDom) -> Vec<String> {
-    fn text_content<D: LayoutDom>(dom: &D, node: D::NodeId, output: &mut String) {
-        if dom.kind(node) == NodeKind::Text {
-            output.push_str(dom.text(node).unwrap_or(""));
-        }
-        for child in dom.dom_children(node) {
-            text_content(dom, child, output);
-        }
-    }
-
-    fn collect<D: LayoutDom>(dom: &D, node: D::NodeId, output: &mut Vec<String>) {
-        if dom
-            .element_name(node)
-            .is_some_and(|name| name.local.as_str() == "style")
-        {
-            let mut sheet = String::new();
-            text_content(dom, node, &mut sheet);
-            output.push(sheet);
-        }
-        for child in dom.dom_children(node) {
-            collect(dom, child, output);
-        }
-    }
-
-    let mut sheets = Vec::new();
-    collect(dom, dom.document(), &mut sheets);
-    sheets
 }
 
 struct LiveryStyleSheets {
@@ -1827,6 +1805,16 @@ impl StyleSheetHandler for LiveryStyleSheets {
                     .then(|| sheet.owner_node())
                     .flatten()
             })
+    }
+
+    fn location_by_key(&self, key: &str) -> Option<String> {
+        self.synchronize();
+        let sheet = self.author_index_by_key(key)?;
+        let state = self.state.borrow();
+        let sheet = state.styles.author_sheets().get(sheet)?;
+        (sheet.owner() != genet_document_resources::StylesheetOwner::Inline)
+            .then(|| sheet.requested_url().map(str::to_owned))
+            .flatten()
     }
 
     fn import_rule_by_key(&self, key: &str, index: usize) -> Option<StyleSheetImportRule> {

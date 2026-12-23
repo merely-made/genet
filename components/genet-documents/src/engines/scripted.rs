@@ -99,6 +99,7 @@ where
         if request.viewport.0 > 0 && request.viewport.1 > 0 {
             options.viewport = Some(request.viewport);
         }
+        options.content_type = request.content_type.clone();
         let source = authoring::ScriptedSourceMount::new(request, &mut options);
         let body = source.as_ref().map(authoring::ScriptedSourceMount::body).or(request.body.as_deref());
         let doc = match (body, &request.http_response) {

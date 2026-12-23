@@ -23,14 +23,13 @@ use genet_document_resources::{
 use genet_host_api::ResourceFetcher;
 use genet_host_api::ResourceResponse;
 use genet_scripted_dom::html_encoding::{
-    DocumentEncoding, HtmlDecodeOptions, decode_html_document,
+    DecodedHtmlDocument, HtmlDecodeOptions, decode_html_document,
 };
 use genet_scripted_dom::{
     FormEditCommand, form_edit_byte_offset_from_utf16, form_edit_utf16_offset_from_byte,
 };
 use layout_dom_api::{
-    FormControlState, LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind,
-    SelectionDirection,
+    FormControlState, LayoutDom, LayoutDomMut, LocalName, Namespace, SelectionDirection,
 };
 use netrender::Scene;
 
@@ -96,9 +95,8 @@ impl LiveryResourcePreparation {
             .map_or(source_response.final_url.as_str(), |(resource, _)| resource)
             .to_owned();
         let decoded = match &request.body {
-            Some(source) => genet_scripted_dom::html_encoding::DecodedHtmlDocument {
-                source: source.clone(),
-                encoding: DocumentEncoding::default(),
+            Some(source) => {
+                DecodedHtmlDocument::from_text(source, request.content_type.as_deref())
             },
             None => decode_html_document(
                 &source_response.bytes,
@@ -106,13 +104,10 @@ impl LiveryResourcePreparation {
                 decode_options,
             ),
         };
-        let mut dom = {
+        let dom = {
             let _parse = genet_livery::phase::span(genet_livery::phase::Phase::Parse);
-            genet_scripted_dom::ScriptedDom::from_serialized_document(&decoded.source)
+            genet_scripted_dom::ScriptedDom::from_decoded_document(&decoded, decode_options)
         };
-        let document = dom.document();
-        dom.set_document_encoding(document, decoded.encoding);
-        dom.set_html_decode_options(decode_options);
         Self {
             requested_address: request.address.clone(),
             source_response,
@@ -247,9 +242,8 @@ impl<Fetch: ResourceFetcher + Send + Sync> SessionEngine<Scene> for LiverySessio
             Some(_) if request.source_revision.is_some() && request.body_bytes.is_some() => decode_html_document(
                 &source_response.bytes, request.content_type.as_deref(), self.decode_options,
             ),
-            Some(source) => genet_scripted_dom::html_encoding::DecodedHtmlDocument {
-                source: source.clone(),
-                encoding: DocumentEncoding::default(),
+            Some(source) => {
+                DecodedHtmlDocument::from_text(source, request.content_type.as_deref())
             },
             None => decode_html_document(
                 &source_response.bytes,
@@ -257,13 +251,10 @@ impl<Fetch: ResourceFetcher + Send + Sync> SessionEngine<Scene> for LiverySessio
                 self.decode_options,
             ),
         };
-        let mut dom = {
+        let dom = {
             let _parse = genet_livery::phase::span(genet_livery::phase::Phase::Parse);
-            genet_scripted_dom::ScriptedDom::from_serialized_document(&decoded.source)
+            genet_scripted_dom::ScriptedDom::from_decoded_document(&decoded, self.decode_options)
         };
-        let document = dom.document();
-        dom.set_document_encoding(document, decoded.encoding);
-        dom.set_html_decode_options(self.decode_options);
         let navigation = genet_livery::NavigationFragment::parse(&redirected_navigation_address(
             &request.address, &source_response.final_url));
         self.spawn_livery_document(request, dom, base_resource, source_response, navigation)
@@ -342,10 +333,8 @@ impl<Fetch: ResourceFetcher> LiverySessionEngine<Fetch> {
         let base_resource = source_response.final_url.split('#').next().unwrap_or("").to_owned();
         let decoded = decode_html_document(&source_response.bytes,
             source_response.content_type.as_deref(), self.decode_options);
-        let mut dom = genet_scripted_dom::ScriptedDom::from_serialized_document(&decoded.source);
-        let document = dom.document();
-        dom.set_document_encoding(document, decoded.encoding);
-        dom.set_html_decode_options(self.decode_options);
+        let dom =
+            genet_scripted_dom::ScriptedDom::from_decoded_document(&decoded, self.decode_options);
         let session = self.spawn_livery_document(spawn, dom, base_resource, source_response, navigation)?;
         Ok(SessionRequestSpawnResult { session, navigation_address })
     }
@@ -1009,7 +998,7 @@ impl LiveryDocumentSession {
             node: genet_scripted_dom::NodeId,
             out: &mut String,
         ) {
-            if dom.kind(node) == NodeKind::Text
+            if dom.kind(node).is_text()
                 && let Some(text) = dom.text(node)
             {
                 out.push_str(text);

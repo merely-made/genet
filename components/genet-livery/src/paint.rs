@@ -1340,7 +1340,7 @@ where
             }
             Some(style)
         },
-        NodeKind::Text => {
+        NodeKind::Text | NodeKind::CdataSection => {
             if let (Some(style), Some(value)) = (scope.inherited, dom.text(id)) {
                 let first_command = list.commands.len();
                 let drained = text.frame.drain(
@@ -2791,7 +2791,7 @@ fn collect_stacking_items<D>(
                         })
                 }
             },
-            NodeKind::Text => continue,
+            NodeKind::Text | NodeKind::CdataSection => continue,
             _ => None,
         };
         let previous_len = ancestor_scopes.len();
@@ -3231,7 +3231,7 @@ where
     D: LayoutDom,
     D::NodeId: Copy,
 {
-    dom.kind(id) == NodeKind::Text && dom.text(id).is_some_and(|text| !text.trim().is_empty())
+    dom.kind(id).is_text() && dom.text(id).is_some_and(|text| !text.trim().is_empty())
         || dom
             .flat_children(id)
             .any(|child| has_text_descendant(dom, child))
@@ -3719,7 +3719,7 @@ fn collect_deferred_inline_decorations<D>(
         return;
     }
     match dom.kind(id) {
-        NodeKind::Text => sources.push(id),
+        NodeKind::Text | NodeKind::CdataSection => sources.push(id),
         NodeKind::Element => {
             let Some(style) = styles.get(id) else {
                 return;
@@ -3767,7 +3767,9 @@ where
             return false;
         }
         match dom.kind(root) {
-            NodeKind::Text => dom.text(root).is_some_and(|text| !text.trim().is_empty()),
+            NodeKind::Text | NodeKind::CdataSection => {
+                dom.text(root).is_some_and(|text| !text.trim().is_empty())
+            },
             NodeKind::Element => true,
             _ => false,
         }
@@ -4082,7 +4084,7 @@ where
     D::NodeId: Copy + Eq + Hash,
 {
     match dom.kind(id) {
-        NodeKind::Text => true,
+        NodeKind::Text | NodeKind::CdataSection => true,
         NodeKind::Element => styles.get(id).is_some_and(|style| {
             matches!(
                 style.display,

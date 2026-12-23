@@ -2,7 +2,12 @@ use super::*;
 use crate::manifest::{RefMatch, Reference};
 
 pub(crate) fn source_references(doc_url: &str, html: &str) -> Vec<Reference> {
-    let doc = StaticDocument::parse_auto(html);
+    let path = strip_url_path(doc_url);
+    let doc = if is_xml_path(Path::new(&path)) {
+        StaticDocument::parse_xml(html)
+    } else {
+        StaticDocument::parse(html)
+    };
     let no_ns = layout_dom_api::Namespace::default();
     let mut stack = vec![doc.document()];
     let mut refs = Vec::new();
@@ -172,7 +177,7 @@ pub(super) fn compare_test(
         return Err(RefIssue::Skip("no-ref"));
     }
     let mut render = |source: &str, path: &Path| {
-        if needs_script(source) {
+        if needs_script(source, is_xml_path(path)) {
             return Err(RefIssue::Skip("needs-script"));
         }
         let rendered = panic::catch_unwind(AssertUnwindSafe(|| {

@@ -718,14 +718,17 @@ pub(crate) fn compare(tests: &[TestCase], args: &Args) {
         let doc_url = test.disk_doc_url();
         let run = |engine| {
             panic::catch_unwind(AssertUnwindSafe(|| {
-                harness::run_test(
+                harness::run_document(
                     &testharness_js,
                     &html,
                     &disk,
                     Some(&doc_url),
                     None,
                     None,
+                    None,
+                    None,
                     engine,
+                    harness::StyleRoute::Livery,
                 )
             }))
         };

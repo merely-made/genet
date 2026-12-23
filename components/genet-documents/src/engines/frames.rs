@@ -5,9 +5,8 @@ use genet_document_resources::{
 };
 use genet_host_api::ResourceFetcher;
 use genet_scripted_dom::html_encoding::{
-    DocumentEncoding, HtmlDecodeOptions, decode_html_document,
+    DecodedHtmlDocument, DocumentEncoding, HtmlDecodeOptions, decode_html_document,
 };
-use layout_dom_api::LayoutDom;
 
 use crate::browsing_context::{
     ActiveDocument, BrowsingContextId, BrowsingContextTree, FrameAttributes,
@@ -156,15 +155,10 @@ fn build_child_frame(
     let decoded = if let Some(response) = response {
         decode_html_document(&response.bytes, response.content_type.as_deref(), options)
     } else {
-        genet_scripted_dom::html_encoding::DecodedHtmlDocument {
-            source: frame.source.clone(),
-            encoding: DocumentEncoding::default(),
-        }
+        DecodedHtmlDocument::from_text(frame.source.as_str(), None)
     };
-    let mut dom = genet_scripted_dom::ScriptedDom::from_serialized_document(&decoded.source);
-    let document = dom.document();
-    dom.set_document_encoding(document, decoded.encoding);
-    dom.set_html_decode_options(build.decode_options);
+    let dom =
+        genet_scripted_dom::ScriptedDom::from_decoded_document(&decoded, build.decode_options);
     let (resources, snapshot) = match build.fetcher {
         Some(fetcher) => ResolvedDocumentResources::resolve_with_limits_and_snapshot(
             &dom,

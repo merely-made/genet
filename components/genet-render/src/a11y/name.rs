@@ -166,12 +166,13 @@ impl<'a, D: LayoutDom> Names<'a, D> {
 
     fn has_direct_text(&self, node: D::NodeId) -> bool {
         let text = |s: &str| !flat(s).is_empty();
-        self.dom.flat_children(node).any(|child| {
-            self.dom.kind(child) == NodeKind::Text && self.dom.text(child).is_some_and(text)
-        }) || self
-            .generated
-            .map(|f| f(node))
-            .is_some_and(|(before, after)| text(&before) || text(&after))
+        self.dom
+            .flat_children(node)
+            .any(|child| self.dom.kind(child).is_text() && self.dom.text(child).is_some_and(text))
+            || self
+                .generated
+                .map(|f| f(node))
+                .is_some_and(|(before, after)| text(&before) || text(&after))
     }
 
     fn caption(&self, table: D::NodeId) -> Option<D::NodeId> {
@@ -440,7 +441,7 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         embedded: bool,
         visited: &mut HashSet<D::NodeId>,
     ) -> Option<String> {
-        if self.dom.kind(node) == NodeKind::Text {
+        if self.dom.kind(node).is_text() {
             return self.dom.text(node).map(str::to_owned);
         }
         if !referenced {

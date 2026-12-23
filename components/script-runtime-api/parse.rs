@@ -379,11 +379,8 @@ impl<E: ScriptEngine> Runtime<E> {
             dom.attribute(node, &html, &LocalName::from(name))
                 .map(str::to_owned)
         };
-        let text = dom
-            .dom_children(node)
-            .filter_map(|c| dom.text(c))
-            .collect::<String>();
-        let src = attr("src").filter(|s| !s.is_empty());
+        let text = dom.child_text_content(node);
+        let src = markup_insertion::script_source(dom, node);
         let kind = classify(attr("type").as_deref(), attr("language").as_deref());
         let timing = match (kind, already_started) {
             (None, _) | (_, true) => ScriptTiming::Skipped,

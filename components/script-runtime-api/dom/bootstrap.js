@@ -223,9 +223,23 @@
   function asciiUpper(s) {
     return String(s).replace(/[a-z]/g, function(c) { return String.fromCharCode(c.charCodeAt(0) - 32); });
   }
-  function setDocumentMetadata(doc, isHtml, contentType, response) {
-    privateSet(documentMetadata, doc, { isHtml: isHtml, contentType: contentType, response: response });
+  var nativeDocumentSyntax = __documentSyntax, nativeDocumentContentType = __documentContentType;
+  var nativeCreateDocument = __createDocument;
+  delete globalThis.__documentSyntax;
+  delete globalThis.__documentContentType;
+  delete globalThis.__createDocument;
+  function readDocumentFormat(doc, response) {
+    privateSet(documentMetadata, doc, {
+      isHtml: nativeDocumentSyntax(doc.__ref) === 'html',
+      contentType: nativeDocumentContentType(doc.__ref),
+      response: response
+    });
     if (response) responseDocumentState.hasParsed = true;
+  }
+  function newDocument(syntax, contentType) {
+    var doc = wrapNode(nativeCreateDocument(syntax, contentType));
+    readDocumentFormat(doc);
+    return doc;
   }
   function responseDocumentURL(doc) {
     var metadata = privateGet(documentMetadata, doc);
@@ -575,7 +589,7 @@
     var contents = templateContentsOf(root);
     if (contents) {
       var inertDocument = wrapNode(__templateOwnerDocument(contents.__ref));
-      setDocumentMetadata(inertDocument, true, 'application/xml');
+      readDocumentFormat(inertDocument);
       rehomeTemplateOwnersLocal(contents, inertDocument);
     }
     var kids = root.childNodes;
@@ -875,8 +889,9 @@
         break;
       case 11: copy = copyDocument.createDocumentFragment(); break;
       case 9:
-        copy = wrapNode(__createDocument());
-        privateSet(documentMetadata, copy, privateGet(documentMetadata, node));
+        var format = requireDocumentMetadata(node);
+        copy = newDocument(format.isHtml ? 'html' : 'xml', format.contentType);
+        privateSet(documentMetadata, copy, format);
         __copyDocumentEncoding(node.__ref, copy.__ref);
         copyDocument = copy;
         break;
@@ -1206,7 +1221,7 @@
   Element.prototype.getAttribute = function(name) { return __getAttribute(this.__ref, attributeName(this, String(name))); };
   Object.defineProperty(Element.prototype, 'innerHTML', {
     configurable: true,
-    get: function() { return String(__getInnerHtml(this.__ref)); },
+    get: function() { return innerMarkup(this); },
     set: function(value) {
       moSetInnerHtml(this.__ref, String(value));
       var newChildren = this.childNodes;
@@ -1216,7 +1231,10 @@
   });
   Object.defineProperty(Element.prototype, 'outerHTML', {
     configurable: true,
-    get: function() { return String(__getOuterHtml(this.__ref)); },
+    get: function() {
+      return isHtmlDocument(ownerDocumentOf(this))
+        ? String(__getOuterHtml(this.__ref)) : serializeWellFormed([this]);
+    },
     set: function(value) {
       if (!privateSetHas(domNodes, this) || +__nodeType(privateGet(formRefs, this)) !== 1) {
         throw new TypeError('Illegal Element receiver');
@@ -1228,16 +1246,59 @@
       if (parent.nodeType === 9) {
         throw new DOMException("outerHTML cannot replace the document element's parent.", "NoModificationAllowedError");
       }
-      var doc = ownerDocumentOf(this);
-      var mode = 'xml';
-      if (isHtmlDocument(doc)) mode = documentPlatformFor(doc) ? 'html-scripting' : 'html';
-      var fragment = wrapNode(__parseOuterHtmlFragment(parent.__ref, doc.__ref, source, mode));
-      if (!fragment) throw new DOMException('The markup is not well-formed XML.', 'SyntaxError');
-      setOwnerDocumentSnapshot(snapshotMovedNodes(fragment), doc);
+      var fragment = parseMarkupFragment(parent, ownerDocumentOf(this), source);
       upgradeCustomElementTree(fragment);
       parent.replaceChild(fragment, this);
     }
   });
+  function parseMarkupFragment(context, doc, source, runnable) {
+    var mode = 'xml';
+    if (isHtmlDocument(doc)) mode = documentPlatformFor(doc) ? 'html-scripting' : 'html';
+    var fragment = wrapNode(__parseOuterHtmlFragment(
+      context.__ref, doc.__ref, source, mode, runnable ? 'runnable' : ''));
+    if (!fragment) throw new DOMException('The markup is not well-formed XML.', 'SyntaxError');
+    setOwnerDocumentSnapshot(snapshotMovedNodes(fragment), doc);
+    return fragment;
+  }
+  function markupContext(node, doc) {
+    var usable = node && node.nodeType === 1 && !(isHtmlDocument(doc) &&
+      node.localName === 'html' && node.namespaceURI === XHTML_NS);
+    return usable ? node : doc.createElementNS(XHTML_NS, 'body');
+  }
+  function adjacentPosition(element, where) {
+    switch (asciiLower(where)) {
+      case 'beforebegin': return { parent: element.parentNode, before: element };
+      case 'afterbegin': return { parent: element, before: element.firstChild };
+      case 'beforeend': return { parent: element, before: null };
+      case 'afterend': return { parent: element.parentNode, before: element.nextSibling };
+    }
+    throw new DOMException("The position '" + where + "' is not valid.", 'SyntaxError');
+  }
+  Element.prototype.insertAdjacentElement = function(where, element) {
+    if (!privateSetHas(domNodes, element) || element.nodeType !== 1) {
+      throw new TypeError('insertAdjacentElement requires an Element');
+    }
+    var position = adjacentPosition(this, String(where));
+    return position.parent ? position.parent.insertBefore(element, position.before) : null;
+  };
+  Element.prototype.insertAdjacentText = function(where, data) {
+    if (arguments.length < 2) throw new TypeError('insertAdjacentText requires two arguments');
+    var text = ownerDocumentOf(this).createTextNode(String(data));
+    var position = adjacentPosition(this, String(where));
+    if (position.parent) position.parent.insertBefore(text, position.before);
+  };
+  Element.prototype.insertAdjacentHTML = function(where, markup) {
+    if (arguments.length < 2) throw new TypeError('insertAdjacentHTML requires two arguments');
+    markup = String(markup);
+    var position = adjacentPosition(this, String(where));
+    if (!position.parent || position.parent.nodeType === 9) {
+      throw new DOMException('The element has no parent to insert into.', 'NoModificationAllowedError');
+    }
+    var doc = ownerDocumentOf(this);
+    var fragment = parseMarkupFragment(markupContext(position.parent, doc), doc, markup);
+    upgradeCustomElementTree(fragment);
+    position.parent.insertBefore(fragment, position.before);
+  };
   Element.prototype.scrollIntoView = function() { __scrollIntoView(this.__ref); };
   function nsArg(ns) { return (ns === null || ns === undefined || ns === '') ? '' : String(ns); }
   Element.prototype.setAttributeNS = function(ns, qname, value) {
@@ -1872,6 +1933,9 @@
   }
   Object.defineProperty(CSSStyleSheet.prototype, 'cssRules', { configurable: true, get: function() { return this.__rules; }});
   Object.defineProperty(CSSStyleSheet.prototype, 'rules', { configurable: true, get: function() { return this.__rules; }});
+  Object.defineProperty(CSSStyleSheet.prototype, 'href', { configurable: true, get: function() {
+    var location = __styleSheetLocation(this.__sheetKey); return location === null ? null : String(location);
+  }});
   Object.defineProperty(CSSStyleSheet.prototype, 'ownerNode', { configurable: true, get: function() { return wrapNode(__styleSheetOwnerNode(this.__sheetKey)); }});
   Object.defineProperty(CSSStyleSheet.prototype, 'ownerRule', { configurable: true, get: function() {
     var parent = __styleSheetOwnerImportParentKey(this.__sheetKey); if (parent === null) return null;
@@ -2715,9 +2779,7 @@
     if (!(this instanceof Document)) {
       throw new TypeError("Constructor Document requires 'new'");
     }
-    var doc = wrapNode(__createDocument());
-    setDocumentMetadata(doc, false, 'application/xml');
-    return doc;
+    return newDocument('xml', 'application/xml');
   }
   Document.prototype = Object.create(Node.prototype);
   Object.defineProperty(Document.prototype, 'contentType', Object.getOwnPropertyDescriptor({
@@ -3187,8 +3249,7 @@
           return d;
         },
         createHTMLDocument: function(title) {
-          var doc = wrapNode(__createDocument());
-          setDocumentMetadata(doc, true, 'text/html');
+          var doc = newDocument('html', 'text/html');
           var html = doc.createElement('html'); doc.appendChild(html);
           var head = doc.createElement('head'); html.appendChild(head);
           if (title !== undefined) { var t = doc.createElement('title'); t.textContent = String(title); head.appendChild(t); }
@@ -3197,9 +3258,8 @@
         },
         createDocument: function(ns, qname, doctype) {
           ns = nsArg(ns);
-          var doc = wrapNode(__createDocument());
           var type = ns === XHTML_NS ? 'application/xhtml+xml' : ns === SVG_NS ? 'image/svg+xml' : 'application/xml';
-          setDocumentMetadata(doc, false, type);
+          var doc = newDocument('xml', type);
           if (doctype) doc.appendChild(doctype);
           if (qname) { doc.appendChild(doc.createElementNS(ns, String(qname))); }
           return doc;
@@ -4239,11 +4299,8 @@
   function moSetInnerHtml(n, h) {
     var node = wrapNode(n);
     var context = node.nodeType === 11 ? hostIncludingParent(node) || node : node;
-    var doc = ownerDocumentOf(context);
-    var mode = isHtmlDocument(doc) ? (documentPlatformFor(doc) ? 'html-scripting' : 'html') : 'xml';
-    var fragment = wrapNode(__parseOuterHtmlFragment(context.__ref, doc.__ref, h, mode));
-    if (!fragment) throw new DOMException('The markup is not well-formed XML.', 'SyntaxError');
-    setOwnerDocumentSnapshot(snapshotMovedNodes(fragment), ownerDocumentOf(node));
+    var fragment = parseMarkupFragment(context, ownerDocumentOf(context), h);
+    if (context !== node) setOwnerDocumentSnapshot(snapshotMovedNodes(fragment), ownerDocumentOf(node));
     if (responseDocumentState.hasParsed) rememberResponseOwner(node);
     rangeWillReplaceAll(node); discardFrameSubtree(node, false);
     __setInnerHtml(n, fragment.__ref); moAfterMutation(n);
@@ -4978,15 +5035,26 @@
   }
   Range.prototype.toString = function() { return rangeText(this); };
 
-  Range.prototype.createContextualFragment = function(html) {
-    var context = this.__sc;
-    if (context.nodeType !== 1) context = context.parentNode || document.body || document.documentElement;
-    var host = (context && context.nodeType === 1)
-      ? context.cloneNode(false)
-      : document.createElement('body');
-    host.innerHTML = String(html);
-    var fragment = document.createDocumentFragment();
-    while (host.firstChild) fragment.appendChild(host.firstChild);
+  function dropPageElements(fragment) {
+    var node = fragment.firstChild;
+    while (node) {
+      var next = node.nextSibling;
+      if (node.nodeType === 1 && node.namespaceURI === XHTML_NS && /^(?:html|head|body)$/.test(node.localName)) {
+        next = node.firstChild || next;
+        while (node.firstChild) fragment.insertBefore(node.firstChild, node);
+        fragment.removeChild(node);
+      }
+      node = next;
+    }
+  }
+  Range.prototype.createContextualFragment = function(markup) {
+    if (arguments.length < 1) throw new TypeError('createContextualFragment requires one argument');
+    markup = String(markup);
+    var node = this.__sc;
+    var doc = node.nodeType === 9 ? node : ownerDocumentOf(node);
+    if (node.nodeType === 3 || node.nodeType === 4 || node.nodeType === 8) node = node.parentNode;
+    var fragment = parseMarkupFragment(markupContext(node, doc), doc, markup, true);
+    if (!isHtmlDocument(doc)) dropPageElements(fragment);
     return fragment;
   };
 
@@ -6207,7 +6275,7 @@
   applyDOMBrand(addDOMNode, domNodes, [document]);
   document.__ref = docRef;
   document.nodeType = 9;
-  setDocumentMetadata(document, true, 'text/html');
+  readDocumentFormat(document);
   wrappers.set(docRef, document);
   applyDOMBrand(gcWeakMapSet, documentWindows, [document, eventCore.windowKey()]);
   registerBaseReader(document);
@@ -6232,11 +6300,13 @@
     }
     var freshRef = __documentRoot();
     if (freshRef === docRef || freshRef === undefined || freshRef === null) {
+      readDocumentFormat(document);
       return;
     }
     wrappers.delete(docRef);
     docRef = freshRef;
     document.__ref = docRef;
+    readDocumentFormat(document);
     wrappers.set(docRef, document);
     registerBaseReader(document);
   };
@@ -6886,9 +6956,8 @@
   };
   var nativeParseDocument = globalThis.__parseDocument;
   function parseDocument(source, type, response) {
-    var isHtml = type === 'text/html';
-    var doc = wrapNode(nativeParseDocument(String(source), isHtml ? 'html' : 'xml'));
-    if (doc) setDocumentMetadata(doc, isHtml, type, response);
+    var doc = wrapNode(nativeParseDocument(String(source), type));
+    if (doc) readDocumentFormat(doc, response);
     return doc;
   }
   if (globalThis.window === globalThis) globalThis.__domParseDocumentForFetch = function(source, type, url, lastModified) {
@@ -6908,8 +6977,7 @@
     }
     var doc = parseDocument(source, type);
     if (!doc) {
-      var bad = wrapNode(__createDocument());
-      setDocumentMetadata(bad, false, type);
+      var bad = newDocument('xml', type);
       var err = bad.createElementNS('http://www.mozilla.org/newlayout/xml/parsererror.xml', 'parsererror');
       err.textContent = 'XML parse error';
       bad.appendChild(err);
@@ -6937,6 +7005,29 @@
   function xmlAttribute(name, value) {
     return ' ' + name + '="' + xmlEscape(value, true) + '"';
   }
+  var xmlPatterns = null;
+  function xmlPattern(name) {
+    if (!xmlPatterns) {
+      var astral = '[\\uD800-\\uDB7F][\\uDC00-\\uDFFF]';
+      xmlPatterns = {
+        name: new RegExp('^(?:[' + NAME_START + ']|' + astral + ')(?:[' + NAME_CHAR + ']|' + astral + ')*$'),
+        forbidden: new RegExp('[\\0-\\x08\\x0B\\x0C\\x0E-\\x1F\\uFFFE\\uFFFF]|' +
+          '[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|(?:[^\\uD800-\\uDBFF]|^)[\\uDC00-\\uDFFF]')
+      };
+    }
+    return xmlPatterns[name];
+  }
+  function requireXml(state, holds, what) {
+    if (state.wellFormed && !holds) {
+      throw new DOMException('The ' + what + ' cannot be written as XML.', 'InvalidStateError');
+    }
+  }
+  function requireXmlName(state, name, what) {
+    requireXml(state, !state.wellFormed || (name.indexOf(':') === -1 && xmlPattern('name').test(name)), what);
+  }
+  function requireXmlText(state, text, what) {
+    requireXml(state, !state.wellFormed || !xmlPattern('forbidden').test(text), what);
+  }
   function assignXmlPrefix(scope, prefix, ns) {
     scope.delete(prefix);
     scope.set(prefix, ns);
@@ -6955,6 +7046,7 @@
   function serializeXmlElement(node, defaultNs, inheritedScope, state) {
     var ns = node.namespaceURI;
     var name = node.localName;
+    requireXmlName(state, name, 'element name');
     var scope = new Map(inheritedScope);
     var attrs = attributeRecords(node);
     var localPrefixes = new Set();
@@ -6962,7 +7054,12 @@
     for (var i = 0; i < attrs.length; i++) {
       var attr = attrs[i];
       attr.value = __getAttributeNS(node.__ref, nsArg(attr.ns), attr.local);
+      requireXmlName(state, attr.local, 'attribute name');
+      requireXml(state, attr.ns !== null || attr.local !== 'xmlns', 'attribute name');
+      requireXmlText(state, attr.value, 'attribute value');
       if (attr.ns !== XMLNS_NS) continue;
+      requireXml(state, attr.value !== XMLNS_NS && (attr.value !== '' || !attr.prefix),
+        'namespace declaration');
       if (!attr.prefix) {
         declaredDefault = attr.value;
       } else if (attr.value !== XML_NS && attr.local !== 'xml' && attr.local !== 'xmlns') {
@@ -7030,22 +7127,32 @@
     for (var k = 0; k < children.length; k++) out += serializeXml(children[k], defaultNs, scope, state);
     return out + '</' + name + '>';
   }
-  function quoteXmlDoctypeId(id) {
-    var delimiter = id.indexOf('"') === -1 ? '"' : "'";
-    return delimiter + id + delimiter;
-  }
   function serializeXml(node, defaultNs, scope, state) {
     switch (node.nodeType) {
       case 1: return serializeXmlElement(node, defaultNs, scope, state);
-      case 3: return xmlEscape(node.data, false);
-      case 4: return '<![CDATA[' + node.data + ']]>';
-      case 7: return '<?' + node.target + ' ' + node.data + '?>';
-      case 8: return '<!--' + node.data + '-->';
+      case 3:
+        requireXmlText(state, node.data, 'text');
+        return xmlEscape(node.data, false);
+      case 4:
+        requireXmlText(state, node.data, 'text');
+        return '<![CDATA[' + node.data + ']]>';
+      case 7:
+        requireXml(state, node.target.indexOf(':') === -1 && asciiLower(node.target) !== 'xml',
+          'instruction target');
+        requireXmlText(state, node.data, 'instruction');
+        return '<?' + node.target + ' ' + node.data + '?>';
+      case 8:
+        requireXml(state, !/--|-$/.test(node.data), 'comment');
+        requireXmlText(state, node.data, 'comment');
+        return '<!--' + node.data + '-->';
       case 10: {
+        requireXml(state, /^[ \r\nA-Za-z0-9\-'()+,.\/:=?;!*#@$_%]*$/.test(node.publicId), 'public identifier');
+        requireXml(state, !/"[^]*'|'[^]*"/.test(node.systemId), 'system identifier');
+        requireXmlText(state, node.systemId, 'system identifier');
         var doctype = '<!DOCTYPE ' + node.name;
-        if (node.publicId) doctype += ' PUBLIC ' + quoteXmlDoctypeId(node.publicId);
+        if (node.publicId) doctype += ' PUBLIC "' + node.publicId + '"';
         else if (node.systemId) doctype += ' SYSTEM';
-        if (node.systemId) doctype += ' ' + quoteXmlDoctypeId(node.systemId);
+        if (node.systemId) doctype += ' "' + node.systemId + '"';
         return doctype + '>';
       }
       case 9: case 11: {
@@ -7056,6 +7163,19 @@
       }
       default: return '';
     }
+  }
+  function serializeWellFormed(nodes) {
+    var state = { nextPrefix: 1, wellFormed: true };
+    var scope = new Map([['xml', XML_NS]]);
+    var out = '';
+    for (var i = 0; i < nodes.length; i++) out += serializeXml(nodes[i], null, scope, state);
+    return out;
+  }
+  function innerMarkup(node) {
+    var host = node.nodeType === 11 ? hostIncludingParent(node) || node : node;
+    if (isHtmlDocument(ownerDocumentOf(host))) return String(__getInnerHtml(node.__ref));
+    var contents = node.nodeType === 1 && node.namespaceURI === XHTML_NS && templateContentsOf(node);
+    return serializeWellFormed(rawChildNodes(contents || node));
   }
   XMLSerializer.prototype.serializeToString = function(node) {
     if (!privateSetHas(domNodes, node)) {
@@ -7103,7 +7223,7 @@
   });
   Object.defineProperty(ShadowRoot.prototype, 'innerHTML', {
     configurable: true,
-    get: function() { return String(__getInnerHtml(this.__ref)); },
+    get: function() { return innerMarkup(this); },
     set: function(value) {
       moSetInnerHtml(this.__ref, String(value));
       flushSlotChanges();
@@ -7221,7 +7341,7 @@
   globalThis.__flushSlotChanges = flushSlotChanges;
 
   function installLinkStyleInterface() {
-    ['HTMLStyleElement', 'HTMLLinkElement'].forEach(function(name) {
+    ['HTMLStyleElement', 'HTMLLinkElement', 'SVGStyleElement', 'ProcessingInstruction'].forEach(function(name) {
       var Interface = globalThis[name];
       if (!Interface || !Interface.prototype) return;
       Object.defineProperty(Interface.prototype, 'sheet', {
@@ -7245,7 +7365,7 @@
         var fragment = templateContentsOf(this);
         if (fragment && !ownerDocuments.get(fragment)) {
           var inertDocument = wrapNode(__templateOwnerDocument(fragment.__ref));
-          setDocumentMetadata(inertDocument, true, 'application/xml');
+          readDocumentFormat(inertDocument);
           ownerDocuments.set(fragment, inertDocument);
         }
         return fragment;
@@ -7255,7 +7375,7 @@
       configurable: true,
       get: function() {
         var fragment = this.content;
-        return fragment ? String(__getInnerHtml(fragment.__ref)) : '';
+        return fragment ? innerMarkup(fragment) : '';
       },
       set: function(html) {
         var fragment = this.content;
@@ -7352,11 +7472,17 @@
   function reportScriptError(e) {
     try { console.error(String(e && e.stack ? e.stack : e)); } catch (ignored) {}
   }
+  function requireMarkupStream(doc) {
+    if (!isHtmlDocument(doc)) {
+      throw new DOMException('An XML document has no markup stream to write to.', 'InvalidStateError');
+    }
+  }
   Document.prototype.open = function() {
     if (arguments.length >= 2) {
       throw new DOMException('document.open(url, name, features) is not supported',
                              'NotSupportedError');
     }
+    requireMarkupStream(this);
     drainHandlerChanges();
     __docOpen(this.__ref);
     clearContentHandlers(this);
@@ -7365,10 +7491,26 @@
     return this;
   };
   Document.prototype.close = function() {
-    pumpOpenStream(this.__ref);
-    __docClose(this.__ref);
+    requireMarkupStream(this);
+    closeMarkupStream(this);
+  };
+  function writeMarkupStream(doc, text) {
+    writeAndUpgrade(text, doc.__ref);
+    pumpOpenStream(doc.__ref);
     __rebindDocument();
     __refreshNamedProperties();
+  }
+  function closeMarkupStream(doc) {
+    pumpOpenStream(doc.__ref);
+    __docClose(doc.__ref);
+    __rebindDocument();
+    __refreshNamedProperties();
+  }
+  globalThis.__finishLoadedMarkup = function() {
+    clearContentHandlers(document);
+    __rebindDocument();
+    __refreshNamedProperties();
+    closeMarkupStream(document);
   };
   function writeAndUpgrade(text, ref) {
     drainHandlerChanges();
@@ -7384,18 +7526,14 @@
   Document.prototype.write = function() {
     var text = '';
     for (var i = 0; i < arguments.length; i++) text += String(arguments[i]);
-    writeAndUpgrade(text, this.__ref);
-    pumpOpenStream(this.__ref);
-    __rebindDocument();
-    __refreshNamedProperties();
+    requireMarkupStream(this);
+    writeMarkupStream(this, text);
   };
   Document.prototype.writeln = function() {
     var text = '';
     for (var i = 0; i < arguments.length; i++) text += String(arguments[i]);
-    writeAndUpgrade(text + '\n', this.__ref);
-    pumpOpenStream(this.__ref);
-    __rebindDocument();
-    __refreshNamedProperties();
+    requireMarkupStream(this);
+    writeMarkupStream(this, text + '\n');
   };
   Object.defineProperty(Document.prototype, 'currentScript', {
     configurable: true,

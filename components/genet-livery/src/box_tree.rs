@@ -214,7 +214,7 @@ fn collect_on_this_stack<D>(
                 ),
             );
         },
-        NodeKind::Text => {
+        NodeKind::Text | NodeKind::CdataSection => {
             let preserves_whitespace = inherited.is_some_and(|style| {
                 matches!(
                     style.white_space_collapse,
@@ -600,7 +600,7 @@ mod tests {
         let child = find(&dom, dom.document(), "child").expect("child");
         let text = dom
             .dom_children(child)
-            .find(|node| dom.kind(*node) == NodeKind::Text)
+            .find(|node| dom.kind(*node).is_text())
             .expect("text");
         let expected = FlowAxes::new(WritingMode::SidewaysLr, Direction::Rtl);
 

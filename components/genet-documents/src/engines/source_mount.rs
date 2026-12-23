@@ -40,6 +40,9 @@ impl PendingSourceMount {
             request.content_type.clone()
         };
         let decoded = decode(&bytes, content_type.as_deref(), options);
+        if !decoded.document().format.is_html() {
+            return None;
+        }
         let dry = parse_script_free_html(decoded.clone());
         Some(Self {
             revision,

@@ -33,6 +33,7 @@ pub use forms_editing::{
     FormEditCommand, FormEditOutcome, form_edit_byte_offset_from_utf16,
     form_edit_utf16_offset_from_byte,
 };
+pub mod document_format;
 pub mod form_encoding;
 pub mod html_authoring;
 pub mod source_reconcile;
@@ -285,6 +286,7 @@ pub struct ScriptedDom {
     template_content_owners: std::collections::HashMap<u64, NodeId>,
     template_document: Option<NodeId>,
     document_modes: std::collections::HashMap<u64, QuirksMode>,
+    document_formats: std::collections::HashMap<u64, document_format::DocumentFormat>,
     reaction_recording: bool,
     reaction_candidates: Vec<ReactionCandidate>,
     handler_attribute_changes: Vec<HandlerAttributeChange>,
@@ -403,6 +405,7 @@ impl ScriptedDom {
             template_content_owners: std::collections::HashMap::new(),
             template_document: None,
             document_modes: std::collections::HashMap::new(),
+            document_formats: std::collections::HashMap::new(),
             arena_id,
         };
         dom.root = dom.try_push(Node::new(NodeKind::Document))?;
@@ -892,6 +895,22 @@ impl ScriptedDom {
         }
     }
 
+    pub fn document_format(&self, document: NodeId) -> document_format::DocumentFormat {
+        self.try_index(document)
+            .and_then(|key| self.document_formats.get(&key).cloned())
+            .unwrap_or_default()
+    }
+
+    pub fn set_document_format(
+        &mut self,
+        document: NodeId,
+        format: document_format::DocumentFormat,
+    ) {
+        if let Some(key) = self.try_index(document) {
+            self.document_formats.insert(key, format);
+        }
+    }
+
     pub fn create_text_data(&mut self, data: CharacterData) -> NodeId {
         self.try_create_text_data(data)
             .expect("scripted-dom node identity allocation failed")
@@ -1020,7 +1039,14 @@ impl ScriptedDom {
     }
 
     pub fn from_serialized_document(html: &str) -> Self {
-        let src = StaticDocument::parse(html);
+        Self::from_document_source(html, document_format::DocumentFormat::default())
+    }
+
+    pub fn from_document_source(source: &str, format: document_format::DocumentFormat) -> Self {
+        let src = match format.syntax {
+            document_format::MarkupSyntax::Html => StaticDocument::parse(source),
+            document_format::MarkupSyntax::Xml => return parser::parse_xml_document(source, format),
+        };
         let mut dom = Self::new();
         let children: Vec<StaticNodeId> = src.dom_children(src.document()).collect();
         for child in children {
@@ -1030,7 +1056,18 @@ impl ScriptedDom {
         }
         let root = dom.root;
         dom.set_quirks_mode(root, LayoutDom::quirks_mode(&src));
+        dom.set_document_format(root, format);
         dom.mutations.clear();
+        dom
+    }
+
+    pub fn from_decoded_document(
+        decoded: &html_encoding::DecodedHtmlDocument,
+        options: html_encoding::HtmlDecodeOptions,
+    ) -> Self {
+        let mut dom = Self::from_document_source(&decoded.source, decoded.format.clone());
+        dom.set_document_encoding(dom.root, decoded.encoding);
+        dom.set_html_decode_options(options);
         dom
     }
 
@@ -1232,9 +1269,13 @@ impl ScriptedDom {
                     namespaces.entry(prefix).or_insert(attribute.value);
                 }
             }
-            StaticDocument::parse_xml_fragment(source, namespaces)?
+            StaticDocument::parse_xml_fragment(source, namespaces).ok()?
         };
-        let root = parsed.document_element()?;
+        let root = if is_html {
+            parsed.document_element()?
+        } else {
+            parsed.document()
+        };
         let fragment = self.create_fragment();
         for child in parsed.dom_children(root) {
             let copied = self.copy_fragment_node_with(&parsed, child, encoded);
@@ -1365,6 +1406,7 @@ impl ScriptedDom {
         self.prune_template_tables();
         let nodes = &self.nodes;
         self.document_modes.retain(|key, _| nodes.contains_key(key));
+        self.document_formats.retain(|key, _| nodes.contains_key(key));
         self.checked_radios
             .retain(|id| nodes.contains_key(&id.raw()));
         pruned
@@ -1661,6 +1703,12 @@ impl LayoutDom for ScriptedDom {
 
     fn document(&self) -> NodeId {
         self.root
+    }
+
+    fn is_html_document(&self) -> bool {
+        self.document_formats
+            .get(&self.index(self.root))
+            .is_none_or(document_format::DocumentFormat::is_html)
     }
 
     fn quirks_mode(&self) -> QuirksMode {

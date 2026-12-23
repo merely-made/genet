@@ -281,7 +281,7 @@ impl Seed {
         let mut visited = 1;
         let mut children = dom.flat_children(owner).inspect(|_| visited += 1);
         let source = children.next()?;
-        if children.next().is_some() || dom.kind(source) != NodeKind::Text {
+        if children.next().is_some() || !dom.kind(source).is_text() {
             return None;
         }
         drop(children);

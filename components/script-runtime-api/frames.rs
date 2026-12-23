@@ -7,6 +7,7 @@ use browsing_context_api::{
     ActiveDocument, BrowsingContextId, BrowsingContextTree, FrameAttributes, HistoryEntry,
     SandboxFlags, SessionHistory,
 };
+use genet_scripted_dom::document_format::DocumentFormat;
 use genet_scripted_dom::html_encoding::{
     DocumentEncoding, HtmlDecodeOptions, decode_html_document,
 };
@@ -16,6 +17,7 @@ use script_engine_api::{
     CallCx, HostData, MAIN_REALM, NativeFn, RealmError, RealmId, ScriptEngine,
 };
 
+use crate::dom::markup_insertion::{open_stream_begin, stream_push_source};
 use crate::{HostState, SharedHost, Surface, SurfaceError};
 
 #[derive(Default)]
@@ -954,6 +956,7 @@ impl<E: ScriptEngine> NativeFn<E> for FrameWindow {
         let referrer_policy = iframe_referrer_policy(&agent.borrow(), parent, node);
         let top_parent = agent.borrow().frames.top_realm() == parent;
         let mut encoding = DocumentEncoding::default();
+        let mut format = DocumentFormat::default();
         let mut response_headers = Vec::new();
         let source = if source.is_some() || lazy {
             source
@@ -1001,6 +1004,7 @@ impl<E: ScriptEngine> NativeFn<E> for FrameWindow {
                     options,
                 );
                 encoding = decoded.encoding;
+                format = decoded.format;
                 response_headers = response.headers;
                 Some(decoded.source)
             }
@@ -1071,6 +1075,7 @@ impl<E: ScriptEngine> NativeFn<E> for FrameWindow {
         drop(raw);
         let plan = DocumentPlan {
             encoding,
+            format,
             decode_options,
             container: Some((parent, node)),
             reuse_host: None,
@@ -1138,6 +1143,7 @@ struct HostSeams {
 
 struct DocumentPlan {
     encoding: DocumentEncoding,
+    format: DocumentFormat,
     decode_options: HtmlDecodeOptions,
     container: Option<(RealmId, NodeId)>,
     reuse_host: Option<SharedHost>,
@@ -1162,6 +1168,7 @@ fn open_document_realm<E: ScriptEngine>(
 ) -> Result<RealmId, RealmError> {
     let DocumentPlan {
         encoding,
+        format,
         decode_options,
         container,
         reuse_host,
@@ -1216,6 +1223,7 @@ fn open_document_realm<E: ScriptEngine>(
     fresh.markup.body_load_scripting_disabled = !scripts;
     fresh.markup.body_load_inline_blocked = inherited_body_load_policy;
     fresh.dom.set_document_encoding(document, encoding);
+    fresh.dom.set_document_format(document, format);
     fresh.dom.set_html_decode_options(decode_options);
     if initial_blank {
         fresh.markup.ready_state = crate::ReadyState::Complete;
@@ -1338,6 +1346,33 @@ fn open_document_realm<E: ScriptEngine>(
     result
 }
 
+fn fill_document<E: ScriptEngine>(
+    cx: &mut E::CallCx<'_>,
+    host: &SharedHost,
+    source: &str,
+    scripts: bool,
+) -> Result<(), E::Error> {
+    if scripts {
+        {
+            let host = &mut host.borrow_mut();
+            open_stream_begin(host);
+            stream_push_source(host, source);
+        }
+        return eval::<E>(cx, "__finishLoadedMarkup();").map(drop);
+    }
+    {
+        let dom = &mut host.borrow_mut().dom;
+        let root = dom.document();
+        let parsed = ScriptedDom::from_document_source(source, dom.document_format(root));
+        let children: Vec<_> = dom.dom_children(root).collect();
+        for child in children {
+            dom.remove_child(child);
+        }
+        crate::dom::clone_into(&parsed, parsed.document(), dom, root);
+    }
+    eval::<E>(cx, "__rebindDocument();__refreshNamedProperties();").map(drop)
+}
+
 struct LoadFrameDocument;
 impl<E: ScriptEngine> NativeFn<E> for LoadFrameDocument {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -1369,30 +1404,8 @@ impl<E: ScriptEngine> NativeFn<E> for LoadFrameDocument {
         let completion_ancestors = agent.borrow().frames.ancestor_chain(parent);
         let parent_host = agent.borrow().hosts.get(&parent).cloned();
         let connected = parent_host.is_some_and(|host| host.borrow_mut().is_connected_node(owner));
-        if let Some(source) = source.filter(|_| connected) {
-            if !source.is_empty() {
-                if scripts {
-                    eval::<E>(
-                        cx,
-                        &format!(
-                            "document.open();document.write({});document.close();",
-                            crate::js_str(&source)
-                        ),
-                    )?;
-                } else {
-                    let parsed = ScriptedDom::from_serialized_document(&source);
-                    {
-                        let mut h = h.borrow_mut();
-                        let root = h.dom.document();
-                        let children: Vec<_> = h.dom.dom_children(root).collect();
-                        for child in children {
-                            h.dom.remove_child(child);
-                        }
-                        crate::dom::clone_into(&parsed, parsed.document(), &mut h.dom, root);
-                    }
-                    eval::<E>(cx, "__rebindDocument();__refreshNamedProperties();")?;
-                }
-            }
+        if let Some(source) = source.filter(|source| connected && !source.is_empty()) {
+            fill_document::<E>(cx, &h, &source, scripts)?;
         }
         let still_live = {
             let mut a = agent.borrow_mut();
@@ -1528,27 +1541,7 @@ impl<E: ScriptEngine> NativeFn<E> for LoadTopDocument {
         }
         let pending = agent.borrow_mut().frames.pending_top_load.take();
         if let Some((source, scripts)) = pending.filter(|(source, _)| !source.is_empty()) {
-            if scripts {
-                eval::<E>(
-                    cx,
-                    &format!(
-                        "document.open();document.write({});document.close();",
-                        crate::js_str(&source)
-                    ),
-                )?;
-            } else {
-                let parsed = ScriptedDom::from_serialized_document(&source);
-                {
-                    let mut host = h.borrow_mut();
-                    let root = host.dom.document();
-                    let children: Vec<_> = host.dom.dom_children(root).collect();
-                    for child in children {
-                        host.dom.remove_child(child);
-                    }
-                    crate::dom::clone_into(&parsed, parsed.document(), &mut host.dom, root);
-                }
-                eval::<E>(cx, "__rebindDocument();__refreshNamedProperties();")?;
-            }
+            fill_document::<E>(cx, &h, &source, scripts)?;
         }
         let images = h.borrow_mut().canvas.defer_load_for_images();
         if agent.borrow_mut().frames.defer_main_load() || images {
@@ -2306,6 +2299,7 @@ fn perform_navigation<E: ScriptEngine>(
             .flatten()
     });
     let mut encoding = DocumentEncoding::default();
+    let mut format = DocumentFormat::default();
     let mut response_headers = Vec::new();
     let source = if blank {
         Some(String::new())
@@ -2361,6 +2355,7 @@ fn perform_navigation<E: ScriptEngine>(
             options,
         );
         encoding = decoded.encoding;
+        format = decoded.format;
         if typed_document {
             response_headers = response.headers;
         }
@@ -2418,6 +2413,7 @@ fn perform_navigation<E: ScriptEngine>(
     let discard = release_navigation_realms::<E>(cx, agent, target, unload_group, custody);
     let plan = DocumentPlan {
         encoding,
+        format,
         decode_options,
         container,
         reuse_host: top_level.then(|| outgoing.clone()),

@@ -3,7 +3,7 @@ use std::{cell::RefCell, rc::Rc};
 use html5ever::tree_builder::{ElementOrigin, ElementSourceEvent};
 
 use super::*;
-use crate::parser::{DocumentParser, DomAccess};
+use crate::parser::{DomAccess, HtmlDocumentParser};
 
 #[derive(Clone)]
 pub struct LiveHtmlSourceCapture(Rc<RefCell<Live>>);
@@ -65,7 +65,7 @@ impl LiveHtmlSourceCapture {
         }
     }
 
-    pub fn attach<A: DomAccess>(&self, parser: DocumentParser<A>) -> DocumentParser<A> {
+    pub fn attach<A: DomAccess>(&self, parser: HtmlDocumentParser<A>) -> HtmlDocumentParser<A> {
         let tokens = self.0.clone();
         let elements = self.0.clone();
         let text = self.0.clone();

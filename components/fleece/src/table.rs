@@ -809,7 +809,7 @@ fn has_element_descendant<D: LayoutDom>(dom: &D, id: D::NodeId) -> bool {
 
 fn text_content<D: LayoutDom>(dom: &D, id: D::NodeId) -> String {
     fn collect<D: LayoutDom>(dom: &D, id: D::NodeId, out: &mut String) {
-        if dom.kind(id) == NodeKind::Text {
+        if dom.kind(id).is_text() {
             if let Some(text) = dom.text(id) {
                 out.push_str(text);
             }

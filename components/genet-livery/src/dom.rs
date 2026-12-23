@@ -255,15 +255,17 @@ impl<D: LayoutDom> Element for ElementRef<'_, '_, D> {
     }
 
     fn is_html_element_in_html_document(&self) -> bool {
-        self.dom()
-            .element_name(self.id)
-            .is_some_and(|name| name.ns.as_str() == "http://www.w3.org/1999/xhtml")
+        self.dom().is_html_document()
+            && self
+                .dom()
+                .element_name(self.id)
+                .is_some_and(|name| name.ns.as_str() == "http://www.w3.org/1999/xhtml")
     }
 
     fn has_local_name(&self, local_name: &str) -> bool {
         self.dom()
             .element_name(self.id)
-            .is_some_and(|name| name.local.as_str().eq_ignore_ascii_case(local_name))
+            .is_some_and(|name| name.local.as_str() == local_name)
     }
 
     fn has_namespace(&self, namespace: &str) -> bool {
@@ -444,7 +446,9 @@ impl<D: LayoutDom> Element for ElementRef<'_, '_, D> {
             .dom_children(self.id)
             .all(|id| match self.dom().kind(id) {
                 NodeKind::Element => false,
-                NodeKind::Text => self.dom().text(id).is_none_or(str::is_empty),
+                NodeKind::Text | NodeKind::CdataSection => {
+                    self.dom().text(id).is_none_or(str::is_empty)
+                },
                 _ => true,
             })
     }

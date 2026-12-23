@@ -2939,7 +2939,7 @@ where
 {
     dom.flat_children(id).any(|child| match dom.kind(child) {
         NodeKind::Element => true,
-        NodeKind::Text => dom
+        NodeKind::Text | NodeKind::CdataSection => dom
             .text(child)
             .is_some_and(|text| text.chars().any(|c| !matches!(c, ' ' | '\t' | '\n' | '\r'))),
         _ => false,

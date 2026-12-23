@@ -119,6 +119,8 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<MakeHtmlDdaProxy>("__domMakeHtmlDdaProxy", 2)?;
     engine.set_function::<MakeNodeListLengthGetter>("__domMakeNodeListLengthGetter", 2)?;
     engine.set_function::<DocumentRoot>("__documentRoot", 0)?;
+    engine.set_function::<DocumentContentType>("__documentContentType", 1)?;
+    engine.set_function::<DocumentSyntax>("__documentSyntax", 1)?;
     engine.set_function::<body_load::BodyLoadState>("__bodyLoadState", 3)?;
     engine.set_function::<form_controls::FormControlOwner>("__formControlOwner", 1)?;
     engine.set_function::<form_controls::PublishFocus>("__publishFocus", 1)?;
@@ -155,7 +157,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<DocumentElement>("__documentElement", 1)?;
     engine.set_function::<DocumentBody>("__documentBody", 1)?;
     engine.set_function::<DocumentHead>("__documentHead", 1)?;
-    engine.set_function::<CreateDocument>("__createDocument", 0)?;
+    engine.set_function::<CreateDocument>("__createDocument", 2)?;
     engine.set_function::<CreateComment>("__createComment", 1)?;
     engine.set_function::<CreateFragment>("__createFragment", 0)?;
     engine.set_function::<CreateProcessingInstruction>("__createProcessingInstruction", 2)?;
@@ -222,6 +224,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<StyleSheetRuleKeyText>("__styleSheetRuleKeyText", 2)?;
     engine.set_function::<StyleSheetRuleChildCount>("__styleSheetRuleChildCount", 2)?;
     engine.set_function::<StyleSheetOwnerNode>("__styleSheetOwnerNode", 1)?;
+    engine.set_function::<StyleSheetLocation>("__styleSheetLocation", 1)?;
     engine.set_function::<StyleSheetImportHref>("__styleSheetImportHref", 2)?;
     engine.set_function::<StyleSheetImportMedia>("__styleSheetImportMedia", 2)?;
     engine.set_function::<StyleSheetImportChildKey>("__styleSheetImportChildKey", 2)?;
@@ -712,6 +715,10 @@ pub trait StyleSheetHandler {
         None
     }
 
+    fn location_by_key(&self, _key: &str) -> Option<String> {
+        None
+    }
+
     fn import_rule_by_key(&self, _key: &str, _index: usize) -> Option<StyleSheetImportRule> {
         None
     }
@@ -931,6 +938,15 @@ impl<E: ScriptEngine> NativeFn<E> for StyleSheetOwnerNode {
             Some(owner) => reflect_pinned::<E>(cx, owner),
             None => Ok(cx.make_null()),
         }
+    }
+}
+
+struct StyleSheetLocation;
+impl<E: ScriptEngine> NativeFn<E> for StyleSheetLocation {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let location = sheet_key_arg::<E>(cx, 0)
+            .and_then(|key| host_stylesheets::<E>(cx)?.location_by_key(&key));
+        optional_rule_string::<E>(cx, location)
     }
 }
 

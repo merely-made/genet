@@ -17,15 +17,7 @@ pub(crate) struct ClipSelection<Id> {
 
 pub(crate) fn content_report<D: LayoutDom>(dom: &D) -> document_session_api::ContentReport {
     fn direct_text<D: LayoutDom>(dom: &D, node: D::NodeId) -> String {
-        let mut name = String::new();
-        for child in dom.dom_children(node) {
-            if dom.kind(child) == NodeKind::Text
-                && let Some(text) = dom.text(child)
-            {
-                name.push_str(text);
-            }
-        }
-        name.trim().to_string()
+        dom.child_text_content(node).trim().to_string()
     }
 
     fn role_of(tag: &str) -> &'static str {

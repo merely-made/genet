@@ -1,5 +1,5 @@
 use genet_document_resources::ResolvedStylesheet;
-use layout_dom_api::{LayoutDomMut, NodeKind};
+use layout_dom_api::LayoutDomMut;
 use livery::css_source::{DraftDiagnostic, stylesheet_draft_diagnostics};
 
 use super::StyleSet;
@@ -68,7 +68,7 @@ pub fn prepare_stylesheet_draft(
 pub fn write_inline_stylesheet<D: LayoutDomMut>(dom: &mut D, node: D::NodeId, text: &str) {
     let text_nodes: Vec<_> = dom
         .dom_children(node)
-        .filter(|child| dom.kind(*child) == NodeKind::Text)
+        .filter(|child| dom.kind(*child).is_text())
         .collect();
     if let Some((&first, later)) = text_nodes.split_first() {
         dom.set_text(first, text);

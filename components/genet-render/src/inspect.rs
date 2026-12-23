@@ -1,4 +1,4 @@
-use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
+use layout_dom_api::{LayoutDom, LocalName, Namespace};
 
 pub use document_session_api::{ContentReport, OutlineEntry};
 
@@ -75,15 +75,7 @@ fn role_of(tag: &str) -> &'static str {
 }
 
 fn direct_text<D: LayoutDom>(dom: &D, node: D::NodeId) -> String {
-    let mut name = String::new();
-    for child in dom.dom_children(node) {
-        if dom.kind(child) == NodeKind::Text {
-            if let Some(text) = dom.text(child) {
-                name.push_str(text);
-            }
-        }
-    }
-    name.trim().to_string()
+    dom.child_text_content(node).trim().to_string()
 }
 
 #[cfg(test)]

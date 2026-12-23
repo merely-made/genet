@@ -121,7 +121,9 @@ impl StaticDocument {
         for child in self.nodes[host.0].children.clone() {
             if !matches!(
                 self.nodes[child.0].kind,
-                StaticNodeKind::Element { .. } | StaticNodeKind::Text(_)
+                StaticNodeKind::Element { .. }
+                    | StaticNodeKind::Text(_)
+                    | StaticNodeKind::CdataSection(_)
             ) {
                 continue;
             }

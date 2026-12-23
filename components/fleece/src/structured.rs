@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use layout_dom_api::{LayoutDom, NodeKind};
+use layout_dom_api::LayoutDom;
 
 use crate::{attr, local_name};
 
@@ -339,7 +339,7 @@ fn text_content<D: LayoutDom>(dom: &D, id: D::NodeId) -> String {
 }
 
 fn collect_text_content<D: LayoutDom>(dom: &D, id: D::NodeId, out: &mut String) {
-    if dom.kind(id) == NodeKind::Text {
+    if dom.kind(id).is_text() {
         if let Some(text) = dom.text(id) {
             out.push_str(text);
         }

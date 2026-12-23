@@ -99,9 +99,7 @@ impl LiveryDocumentSession {
                         && attr.name.local.as_str() == "id"
                         && attr.value.starts_with(prefix)
                 })
-                && let Some(text) = children
-                    .iter()
-                    .find(|&&child| dom.kind(child) == NodeKind::Text)
+                && let Some(text) = children.iter().find(|&&child| dom.kind(child).is_text())
             {
                 matches.push(text.raw());
             }

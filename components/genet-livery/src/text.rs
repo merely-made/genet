@@ -5809,7 +5809,7 @@ where
     D::NodeId: Copy + Eq + Hash,
 {
     match dom.kind(id) {
-        NodeKind::Text => true,
+        NodeKind::Text | NodeKind::CdataSection => true,
         NodeKind::Element => styles.get(id).is_some_and(|style| {
             matches!(
                 style.display,
@@ -5852,7 +5852,7 @@ where
 
 fn descendant_text<D: LayoutDom>(dom: &D, node: D::NodeId) -> String {
     fn append<D: LayoutDom>(dom: &D, node: D::NodeId, out: &mut String) {
-        if dom.kind(node) == NodeKind::Text {
+        if dom.kind(node).is_text() {
             out.push_str(dom.text(node).unwrap_or(""));
         }
         for child in dom.dom_children(node) {
@@ -6229,7 +6229,7 @@ where
 {
     fn collect(&mut self, id: D::NodeId, inherited: &ComputedValues) {
         match self.dom.kind(id) {
-            NodeKind::Text => {
+            NodeKind::Text | NodeKind::CdataSection => {
                 if self.already_prepared.contains(&id) {
                     return;
                 }

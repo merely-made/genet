@@ -25,11 +25,7 @@ impl LiveryDocumentSession {
                 changed = true;
                 continue;
             }
-            let text: String = dom
-                .dom_children(node)
-                .filter(|child| dom.kind(*child) == NodeKind::Text)
-                .filter_map(|child| dom.text(child))
-                .collect();
+            let text = dom.child_text_content(node);
             if let Ok(Some((index, replacement))) =
                 prepare_stylesheet_draft(&sheets, sheet_id, Some(owner), &text)
             {

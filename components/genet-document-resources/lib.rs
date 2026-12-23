@@ -5,6 +5,9 @@ use std::collections::{HashMap, HashSet};
 pub use genet_host_api::{ResourceFetcher, ResourceResponse};
 use layout_dom_api::{DomMutation, LayoutDom, LocalName, Namespace};
 
+mod stylesheet_owner;
+use stylesheet_owner::{InlineStylesheet, inline_stylesheet, stylesheet_link};
+
 type ByteFetcher<'a> = dyn FnMut(&str) -> Option<Vec<u8>> + 'a;
 type ResponseFetcher<'a> = dyn FnMut(&str) -> Option<ResourceResponse> + 'a;
 
@@ -282,7 +285,7 @@ enum FrameAcquisition {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum ResourceOwnerFact {
-    InlineStyle(String),
+    InlineStyle(InlineStylesheet),
     LinkedStyle {
         authored_url: String,
         url: String,
@@ -535,18 +538,14 @@ fn collect_resource_owner_facts<D: LayoutDom>(
             .map(str::to_owned)
     };
     if let Some(name) = dom.element_name(node).map(|name| name.local.as_str()) {
-        let fact = if name.eq_ignore_ascii_case("style") {
-            let mut text = String::new();
-            collect_text(dom, node, &mut text);
-            Some(ResourceOwnerFact::InlineStyle(text))
-        } else if is_stylesheet_link(dom, node) {
-            trimmed_attr("href")
-                .filter(|url| !url.is_empty())
-                .map(|url| ResourceOwnerFact::LinkedStyle {
-                    url: resolve_url(document_url, &url),
-                    authored_url: url,
-                    media: trimmed_attr("media").filter(|media| !media.is_empty()),
-                })
+        let fact = if let Some(sheet) = inline_stylesheet(dom, node) {
+            Some(ResourceOwnerFact::InlineStyle(sheet))
+        } else if let Some(link) = stylesheet_link(dom, node) {
+            Some(ResourceOwnerFact::LinkedStyle {
+                url: resolve_url(document_url, &link.href),
+                authored_url: link.href,
+                media: link.media,
+            })
         } else if document_resources && matches!(name, "img" | "embed" | "object" | "video") {
             let attribute = match name {
                 "object" => "data",
@@ -889,95 +888,70 @@ fn collect_stylesheets<D>(
 ) where
     D: LayoutDom,
 {
-    if dom
-        .element_name(node)
-        .is_some_and(|name| name.local.as_str().eq_ignore_ascii_case("style"))
+    if let Some(sheet) = inline_stylesheet(dom, node).filter(|sheet| !sheet.text.trim().is_empty())
     {
-        let mut text = String::new();
-        collect_text(dom, node, &mut text);
-        if !text.trim().is_empty() {
-            sheets.push(ResolvedStylesheet {
-                sheet_id: 0,
-                owner: StylesheetOwner::Inline,
-                owner_node: Some(dom.opaque_id(node)),
-                source_url: document_url.map(str::to_owned),
-                requested_url: None,
-                content_type: None,
-                media: None,
-                imports: Vec::new(),
-                import_parent: None,
-                text,
-                document_order: 0,
-            });
-        }
+        sheets.push(ResolvedStylesheet {
+            sheet_id: 0,
+            owner: StylesheetOwner::Inline,
+            owner_node: Some(dom.opaque_id(node)),
+            source_url: document_url.map(str::to_owned),
+            requested_url: None,
+            content_type: None,
+            media: sheet.media,
+            imports: Vec::new(),
+            import_parent: None,
+            text: sheet.text,
+            document_order: 0,
+        });
     }
 
-    if is_stylesheet_link(dom, node) {
-        let namespace = Namespace::default();
-        let href = LocalName::from("href");
-        let media = LocalName::from("media");
-        if let Some(authored_url) = dom
-            .attribute(node, &namespace, &href)
-            .map(str::trim)
-            .filter(|href| !href.is_empty())
-        {
-            let resolved_url = resolve_url(document_url, authored_url);
-            let media = dom
-                .attribute(node, &namespace, &media)
-                .map(str::trim)
-                .filter(|media| !media.is_empty())
-                .map(str::to_owned);
-            match fetch.as_deref_mut() {
-                None => diagnostics.push(ResourceDiagnostic::LinkedStylesheetNoByteAuthority {
-                    authored_url: authored_url.to_owned(),
-                    resolved_url,
-                }),
-                Some(fetch) => match fetch(&resolved_url) {
-                    Some(response) if !is_css_response(response.content_type.as_deref()) => {
-                        diagnostics.push(
-                            ResourceDiagnostic::LinkedStylesheetUnsupportedContentType {
-                                authored_url: authored_url.to_owned(),
-                                resolved_url,
-                                content_type: response.content_type.unwrap_or_default(),
-                            },
-                        );
-                    },
-                    Some(response) if response.bytes.len() > limits.max_stylesheet_bytes => {
-                        diagnostics.push(ResourceDiagnostic::LinkedStylesheetBodyLimit {
-                            authored_url: authored_url.to_owned(),
-                            resolved_url,
-                            max_bytes: limits.max_stylesheet_bytes,
-                        });
-                    },
-                    Some(response) => match String::from_utf8(response.bytes) {
-                        Ok(text) => {
-                            sheets.push(ResolvedStylesheet {
-                                sheet_id: 0,
-                                owner: StylesheetOwner::Linked,
-                                owner_node: Some(dom.opaque_id(node)),
-                                source_url: Some(response.final_url),
-                                requested_url: Some(resolved_url),
-                                content_type: response.content_type,
-                                media,
-                                imports: Vec::new(),
-                                import_parent: None,
-                                text,
-                                document_order: 0,
-                            });
-                        },
-                        Err(_) => {
-                            diagnostics.push(ResourceDiagnostic::LinkedStylesheetInvalidUtf8 {
-                                authored_url: authored_url.to_owned(),
-                                resolved_url,
-                            })
-                        },
-                    },
-                    None => diagnostics.push(ResourceDiagnostic::LinkedStylesheetUnavailable {
-                        authored_url: authored_url.to_owned(),
+    if let Some(link) = stylesheet_link(dom, node) {
+        let authored_url = link.href;
+        let resolved_url = resolve_url(document_url, &authored_url);
+        match fetch.as_deref_mut() {
+            None => diagnostics.push(ResourceDiagnostic::LinkedStylesheetNoByteAuthority {
+                authored_url,
+                resolved_url,
+            }),
+            Some(fetch) => match fetch(&resolved_url) {
+                Some(response) if !is_css_response(response.content_type.as_deref()) => {
+                    diagnostics.push(ResourceDiagnostic::LinkedStylesheetUnsupportedContentType {
+                        authored_url,
+                        resolved_url,
+                        content_type: response.content_type.unwrap_or_default(),
+                    });
+                },
+                Some(response) if response.bytes.len() > limits.max_stylesheet_bytes => {
+                    diagnostics.push(ResourceDiagnostic::LinkedStylesheetBodyLimit {
+                        authored_url,
+                        resolved_url,
+                        max_bytes: limits.max_stylesheet_bytes,
+                    });
+                },
+                Some(response) => match String::from_utf8(response.bytes) {
+                    Ok(text) => sheets.push(ResolvedStylesheet {
+                        sheet_id: 0,
+                        owner: StylesheetOwner::Linked,
+                        owner_node: Some(dom.opaque_id(node)),
+                        source_url: Some(response.final_url),
+                        requested_url: Some(resolved_url),
+                        content_type: response.content_type,
+                        media: link.media,
+                        imports: Vec::new(),
+                        import_parent: None,
+                        text,
+                        document_order: 0,
+                    }),
+                    Err(_) => diagnostics.push(ResourceDiagnostic::LinkedStylesheetInvalidUtf8 {
+                        authored_url,
                         resolved_url,
                     }),
                 },
-            }
+                None => diagnostics.push(ResourceDiagnostic::LinkedStylesheetUnavailable {
+                    authored_url,
+                    resolved_url,
+                }),
+            },
         }
     }
 
@@ -1634,34 +1608,6 @@ fn collect_resource(
                 resolved_url,
             }),
     }
-}
-
-fn collect_text<D>(dom: &D, node: D::NodeId, output: &mut String)
-where
-    D: LayoutDom,
-{
-    if let Some(text) = dom.text(node) {
-        output.push_str(text);
-        return;
-    }
-    for child in dom.dom_children(node) {
-        collect_text(dom, child, output);
-    }
-}
-
-fn is_stylesheet_link<D>(dom: &D, node: D::NodeId) -> bool
-where
-    D: LayoutDom,
-{
-    let namespace = Namespace::default();
-    let rel = LocalName::from("rel");
-    dom.element_name(node)
-        .is_some_and(|name| name.local.as_str().eq_ignore_ascii_case("link"))
-        && dom.attribute(node, &namespace, &rel).is_some_and(|tokens| {
-            tokens
-                .split_ascii_whitespace()
-                .any(|token| token.eq_ignore_ascii_case("stylesheet"))
-        })
 }
 
 fn resource_kind_for_css_url(url: &str) -> ResourceKind {

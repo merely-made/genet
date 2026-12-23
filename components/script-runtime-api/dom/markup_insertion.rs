@@ -141,6 +141,21 @@ pub(crate) fn open_stream_abort(host: &mut HostState) {
     host.markup.current_script = None;
 }
 
+pub(crate) fn script_source(dom: &ScriptedDom, node: NodeId) -> Option<String> {
+    let read = |namespace: &str, name: &str| {
+        dom.attribute(node, &Namespace::from(namespace), &LocalName::from(name))
+    };
+    let svg = dom
+        .element_name(node)
+        .is_some_and(|name| name.ns.as_str() == "http://www.w3.org/2000/svg");
+    let value = if svg {
+        read("", "href").or_else(|| read("http://www.w3.org/1999/xlink", "href"))
+    } else {
+        read("", "src")
+    };
+    value.filter(|value| !value.is_empty()).map(str::to_owned)
+}
+
 fn script_prepare_gate(
     dom: &ScriptedDom,
     node: NodeId,
@@ -153,11 +168,8 @@ fn script_prepare_gate(
         dom.attribute(node, &html, &LocalName::from(name))
             .map(str::to_owned)
     };
-    let text: String = dom
-        .dom_children(node)
-        .filter_map(|c| dom.text(c))
-        .collect::<String>();
-    let src = attr("src").filter(|s| !s.is_empty());
+    let text = dom.child_text_content(node);
+    let src = script_source(dom, node);
     if src.is_none() && text.is_empty() {
         return None;
     }
@@ -566,7 +578,7 @@ pub(crate) fn install<E: ScriptEngine>(
     engine.set_function::<NextPreparedScript>("__nextPreparedScript", 0)?;
     engine.set_function::<PrepareScriptEnd>("__prepareScriptEnd", 1)?;
     engine.set_function::<CopyScriptStarted>("__copyScriptStarted", 2)?;
-    engine.set_function::<ParseOuterHtmlFragment>("__parseOuterHtmlFragment", 4)?;
+    engine.set_function::<ParseOuterHtmlFragment>("__parseOuterHtmlFragment", 5)?;
     Ok(())
 }
 
@@ -586,6 +598,8 @@ impl<E: ScriptEngine> NativeFn<E> for ParseOuterHtmlFragment {
         let source = cx.value_to_dom_string(&source_value)?;
         let mode_value = cx.arg(3);
         let mode = cx.value_to_string(&mode_value)?;
+        let scripts = cx.arg(4);
+        let runnable = cx.value_to_string(&scripts)? == "runnable";
         let quirks_mode = document.with_dom(|dom| dom.quirks_mode_of(document.id()));
         let fragment = context.with_host(|host| {
             let fragment = host.dom.parse_dom_fragment(
@@ -595,7 +609,9 @@ impl<E: ScriptEngine> NativeFn<E> for ParseOuterHtmlFragment {
                 mode != "xml",
                 mode == "html-scripting",
             )?;
-            mark_subtree_scripts_started(host, fragment);
+            if !runnable {
+                mark_subtree_scripts_started(host, fragment);
+            }
             Some(fragment)
         });
         match fragment {

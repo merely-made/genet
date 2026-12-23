@@ -26,7 +26,7 @@ mod references;
 use references::*;
 pub(crate) use references::{resolve_reftest_reference, source_references};
 
-pub(crate) fn needs_script(html: &str) -> bool {
+pub(crate) fn needs_script(html: &str, xml: bool) -> bool {
     let lower = html.to_ascii_lowercase();
     let mut cursor = 0;
     while let Some(offset) = lower[cursor..].find("<script") {
@@ -49,7 +49,11 @@ pub(crate) fn needs_script(html: &str) -> bool {
     if !lower.contains("on") && !lower.contains("class") {
         return false;
     }
-    let doc = StaticDocument::parse_auto(html);
+    let doc = if xml {
+        StaticDocument::parse_xml(html)
+    } else {
+        StaticDocument::parse(html)
+    };
     let Some(root) = doc
         .dom_children(doc.document())
         .find(|&id| doc.element_name(id).is_some())
@@ -124,7 +128,7 @@ pub(crate) fn attribute_value_follows(bytes: &[u8], mut at: usize) -> bool {
 
 #[cfg(test)]
 pub(crate) fn parse_fuzzy(html: &str) -> Option<FuzzyRange> {
-    let doc = StaticDocument::parse_auto(html);
+    let doc = StaticDocument::parse(html);
     let no_ns = layout_dom_api::Namespace::default();
     let name = LocalName::from("name");
     let content = LocalName::from("content");

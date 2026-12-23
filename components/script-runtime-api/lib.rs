@@ -3,8 +3,9 @@ use std::collections::VecDeque;
 
 use std::rc::Rc;
 
+pub use genet_scripted_dom::document_format::{DocumentFormat, MarkupSyntax};
 pub use genet_scripted_dom::html_encoding::{
-    DocumentEncoding, EncodingConfidence, HtmlDecodeOptions,
+    DecodedHtmlDocument, DocumentEncoding, EncodingConfidence, HtmlDecodeOptions,
 };
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::LayoutDom;
@@ -2065,6 +2066,13 @@ impl<E: ScriptEngine> Runtime<E> {
         let document = host.dom.document();
         host.dom.set_document_encoding(document, encoding);
     }
+
+    pub fn set_document_format(&mut self, format: DocumentFormat) {
+        let mut host = self.host.borrow_mut();
+        let document = host.dom.document();
+        host.dom.set_document_format(document, format);
+    }
+
     pub fn set_html_decode_options(&mut self, options: HtmlDecodeOptions) {
         self.host.borrow_mut().dom.set_html_decode_options(options);
     }

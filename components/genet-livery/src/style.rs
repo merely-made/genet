@@ -103,6 +103,10 @@ impl AuthorStylesheet {
         self.source_url.as_deref()
     }
 
+    pub fn requested_url(&self) -> Option<&str> {
+        self.requested_url.as_deref()
+    }
+
     pub fn media(&self) -> Option<&str> {
         self.media.as_deref()
     }

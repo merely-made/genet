@@ -21,6 +21,32 @@ impl<E: ScriptEngine> NativeFn<E> for DocumentRoot {
     }
 }
 
+use crate::{DocumentFormat, MarkupSyntax};
+
+pub(crate) struct DocumentContentType;
+impl<E: ScriptEngine> NativeFn<E> for DocumentContentType {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let format = format_of::<E>(cx)?;
+        cx.make_string(&format.content_type)
+    }
+}
+
+pub(crate) struct DocumentSyntax;
+impl<E: ScriptEngine> NativeFn<E> for DocumentSyntax {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let format = format_of::<E>(cx)?;
+        cx.make_string(if format.is_html() { "html" } else { "xml" })
+    }
+}
+
+fn format_of<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<DocumentFormat, E::Error> {
+    let document = cx.arg(0);
+    let document = cx.owned_node(&document)?;
+    Ok(document.map_or_else(DocumentFormat::default, |document| {
+        document.with_dom(|dom| dom.document_format(document.id()))
+    }))
+}
+
 pub(crate) struct ReflectNode;
 impl<E: ScriptEngine> NativeFn<E> for ReflectNode {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -432,7 +458,22 @@ impl<E: ScriptEngine> NativeFn<E> for DocumentHead {
 pub(crate) struct CreateDocument;
 impl<E: ScriptEngine> NativeFn<E> for CreateDocument {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        match with_dom::<E, _>(cx, |dom| dom.create_document()) {
+        let syntax = cx.arg(0);
+        let syntax = match cx.value_to_string(&syntax)?.as_str() {
+            "html" => MarkupSyntax::Html,
+            _ => MarkupSyntax::Xml,
+        };
+        let content_type = cx.arg(1);
+        let content_type = cx.value_to_string(&content_type)?;
+        let format = DocumentFormat {
+            syntax,
+            content_type,
+        };
+        match with_dom::<E, _>(cx, |dom| {
+            let document = dom.create_document();
+            dom.set_document_format(document, format);
+            document
+        }) {
             Some(node) => reflect_pinned::<E>(cx, node.raw() as u64),
             None => Ok(cx.undefined()),
         }
@@ -614,11 +655,12 @@ impl<E: ScriptEngine> NativeFn<E> for ParseDocument {
         let source_v = cx.arg(0);
         let kind_v = cx.arg(1);
         let source = cx.value_to_string(&source_v)?;
-        let kind = cx.value_to_string(&kind_v)?;
-        let parsed = if kind == "html" {
+        let content_type = cx.value_to_string(&kind_v)?;
+        let format = DocumentFormat::from_content_type(Some(&content_type));
+        let parsed = if format.is_html() {
             genet_static_dom::StaticDocument::parse(&source)
         } else {
-            let Some(parsed) = genet_static_dom::StaticDocument::parse_xml_checked(&source) else {
+            let Ok(parsed) = genet_static_dom::StaticDocument::parse_xml_checked(&source) else {
                 return Ok(cx.undefined());
             };
             parsed
@@ -629,6 +671,7 @@ impl<E: ScriptEngine> NativeFn<E> for ParseDocument {
         match with_host_state::<E, _>(cx, |host| {
             let doc = host.dom.create_document();
             clone_into(&parsed, parsed.document(), &mut host.dom, doc);
+            host.dom.set_document_format(doc, format);
             markup_insertion::mark_subtree_scripts_started(host, doc);
             doc
         }) {

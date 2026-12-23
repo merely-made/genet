@@ -189,7 +189,7 @@ where
         let node = match mutation {
             DomMutation::CharacterDataChanged { node }
                 if dom.is_live(*node)
-                    && dom.kind(*node) == NodeKind::Text
+                    && dom.kind(*node).is_text()
                     && dom.assigned_slot(*node).is_none() =>
             {
                 text = true;
@@ -387,7 +387,7 @@ fn clipped_root_extent_unchanged<Id: Copy + Eq + Hash>(
 
 pub(in crate::layout) fn text_sources_in_flat_tree_order<D: LayoutDom>(dom: &D) -> Vec<D::NodeId> {
     fn visit<D: LayoutDom>(dom: &D, node: D::NodeId, sources: &mut Vec<D::NodeId>) {
-        if dom.kind(node) == NodeKind::Text || dom.form_control_state(node).is_some() {
+        if dom.kind(node).is_text() || dom.form_control_state(node).is_some() {
             sources.push(node);
         }
         for child in dom.flat_children(node) {

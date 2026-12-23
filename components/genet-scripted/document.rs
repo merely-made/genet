@@ -14,7 +14,7 @@ use genet_static_dom::StaticDocument;
 #[cfg(feature = "livery")]
 use script_engine_api::RealmId;
 use script_engine_api::ScriptEngine;
-use script_runtime_api::{CookieProvider, Runtime, WebGlFactory};
+use script_runtime_api::{CookieProvider, DecodedHtmlDocument, Runtime, WebGlFactory};
 
 use crate::{ResourceFetcher, ScriptedDocumentOptions};
 use crate::capture::DomCaptureRecorder;
@@ -276,11 +276,10 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
             decode_options,
         );
         let me = Self::build_encoded(
-            &decoded.source,
+            &decoded,
             Some((fetcher, &response.final_url)),
             None,
             options,
-            decoded.encoding,
             decode_options,
         )?;
         let _ = fragment;
@@ -338,21 +337,15 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         cookies: Option<Box<dyn CookieProvider>>,
         options: ScriptedDocumentOptions,
     ) -> Result<Self, String> {
-        Self::build_encoded(
-            html,
-            loader,
-            cookies,
-            options,
-            Default::default(),
-            Default::default(),
-        )
+        let decoded = DecodedHtmlDocument::from_text(html, options.content_type.as_deref());
+        Self::build_encoded(&decoded, loader, cookies, options, Default::default())
     }
+
     fn build_encoded(
-        html: &str,
+        decoded: &DecodedHtmlDocument,
         loader: Option<(&dyn ResourceFetcher, &str)>,
         cookies: Option<Box<dyn CookieProvider>>,
         options: ScriptedDocumentOptions,
-        encoding: script_runtime_api::DocumentEncoding,
         decode_options: script_runtime_api::HtmlDecodeOptions,
     ) -> Result<Self, String> {
         let sheets: Vec<String> = Vec::new();
@@ -368,7 +361,8 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
             rt.set_worker_process_launcher(launcher);
         }
         rt.set_validation_message_catalog(options.validation_message_catalog);
-        rt.set_document_encoding(encoding);
+        rt.set_document_encoding(decoded.encoding);
+        rt.set_document_format(decoded.format.clone());
         rt.set_html_decode_options(decode_options);
         if let Some((_, base)) = loader {
             let _ = rt.set_base_url(base);
@@ -394,7 +388,7 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
                 .map_err(|e| format!("dom capture init: {e}"))?
         };
 
-        rt.parse_document_interleaved(html, &DocumentScriptLoader { loader });
+        rt.parse_document_interleaved(&decoded.source, &DocumentScriptLoader { loader });
         rt.run_microtasks();
         if let Some(recorder) = capture.as_mut() {
             let host = rt.host().borrow();
@@ -762,11 +756,10 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         let final_address = NavigationFragment::response_address(url, &response.final_url);
         let navigation = NavigationFragment::parse(&final_address);
         let mut document = Self::build_encoded(
-            &decoded.source,
+            &decoded,
             fetcher,
             &navigation.script_visible_url,
             options,
-            decoded.encoding,
             decode_options,
             response_headers,
         )?;
@@ -869,12 +862,12 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         Fetch: ResourceFetcher + Send + Sync + 'static,
     {
         let navigation = NavigationFragment::parse(base_url);
+        let decoded = DecodedHtmlDocument::from_text(html, options.content_type.as_deref());
         let mut document = Self::build_encoded(
-            html,
+            &decoded,
             ScriptResourceBridge::new_with_generation(fetcher, wake, generation),
             &navigation.script_visible_url,
             options,
-            Default::default(),
             Default::default(),
             response_headers,
         )?;
@@ -906,29 +899,30 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         base_url: &str,
         options: ScriptedDocumentOptions,
     ) -> Result<Self, String> {
+        let decoded = DecodedHtmlDocument::from_text(html, options.content_type.as_deref());
         Self::build_encoded(
-            html,
+            &decoded,
             fetcher,
             base_url,
             options,
             Default::default(),
-            Default::default(),
             Vec::new(),
         )
     }
+
     fn build_encoded(
-        html: &str,
+        decoded: &DecodedHtmlDocument,
         fetcher: ScriptResourceBridge,
         base_url: &str,
         options: ScriptedDocumentOptions,
-        encoding: script_runtime_api::DocumentEncoding,
         decode_options: script_runtime_api::HtmlDecodeOptions,
         response_headers: Vec<(String, String)>,
     ) -> Result<Self, String> {
         let mut rt =
             Runtime::<E>::new().map_err(|error| format!("script runtime init: {error:?}"))?;
         rt.set_document_response_headers(response_headers);
-        rt.set_document_encoding(options.source_capture.as_ref().map_or(encoding, |capture| capture.document_encoding()));
+        rt.set_document_encoding(options.source_capture.as_ref().map_or(decoded.encoding, |capture| capture.document_encoding()));
+        rt.set_document_format(decoded.format.clone());
         rt.set_html_decode_options(decode_options);
         rt.set_validation_message_catalog(options.validation_message_catalog);
         rt.host().borrow_mut().window_metrics = options.window_metrics.clone();
@@ -994,10 +988,10 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         let loader: Option<(&dyn ResourceFetcher, &str)> = Some((&fetcher, base_url));
         let loader = DocumentScriptLoader { loader };
         if let Some(capture) = options.source_capture {
-            rt.parse_document_with_source_capture(html, &loader, capture)
+            rt.parse_document_with_source_capture(&decoded.source, &loader, capture)
                 .ok_or_else(|| "source capture does not match the mounted HTML".to_owned())?;
         } else {
-            rt.parse_document_interleaved(html, &loader);
+            rt.parse_document_interleaved(&decoded.source, &loader);
         }
         rt.run_microtasks();
 

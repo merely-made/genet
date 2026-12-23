@@ -97,8 +97,10 @@ timing function.
 - `@media all` with no feature was rejected as an empty query, and its block was dropped.
 - An empty zero-height block claimed a baseline at its own edge, which moved the first baseline of the
   block around it. It now contributes none.
-- Counter inheritance followed the previous sibling even when the parent had a counter of the same
-  name. It now follows the current draft and WPT `counters-001`.
+- Counter inheritance was changed to skip a previous sibling's counter when the parent had one of the
+  same name. That is a rule the CSS Lists draft took back on 2026-03-06, and it lost WPT
+  `counters-scope-001` to `-004`. Changed back on 2026-12-23: an element inherits from its previous
+  sibling, or from its parent when it has none, which is what `counters-001` expects too.
 
 ## Independent review
 

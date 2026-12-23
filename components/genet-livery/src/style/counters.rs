@@ -284,15 +284,13 @@ where
         parent: &[Counter<D::NodeId>],
         sibling: Option<&[Counter<D::NodeId>]>,
     ) -> Vec<Counter<D::NodeId>> {
-        let same = |a: &Counter<_>, b: &Counter<_>| a.name == b.name && a.creator == b.creator;
-        let from_sibling = |value: &Counter<_>| {
-            sibling.is_some_and(|sibling| sibling.iter().any(|counter| same(counter, value)))
-                && !parent.iter().any(|counter| counter.name == value.name)
-        };
+        let source = sibling.unwrap_or(parent);
         self.previous
             .iter()
             .filter(|value| {
-                parent.iter().any(|counter| same(counter, value)) || from_sibling(value)
+                source
+                    .iter()
+                    .any(|counter| counter.name == value.name && counter.creator == value.creator)
             })
             .cloned()
             .collect()

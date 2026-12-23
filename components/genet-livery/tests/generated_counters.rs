@@ -94,7 +94,7 @@ fn nested_counters_restore_outer_scope_and_sibling_resets_replace() {
 }
 
 #[test]
-fn a_sibling_instance_does_not_hide_the_same_name_inherited_from_the_parent() {
+fn same_named_parent_and_sibling_instances_keep_their_creator_identity() {
     let mut doc = document(
         "<span id=a></span><span id=b></span><span id=c></span>",
         "body {counter-reset:n 10} #a {counter-reset:n 3} #b {counter-increment:n} #c {counter-reset:n 8} span::before {content:counters(n,'.')}",
@@ -104,7 +104,7 @@ fn a_sibling_instance_does_not_hide_the_same_name_inherited_from_the_parent() {
             .into_iter()
             .map(|pair| pair.0)
             .collect::<Vec<_>>(),
-        ["10.3", "11", "11.8"]
+        ["10.3", "10.4", "10.8"]
     );
 }
 

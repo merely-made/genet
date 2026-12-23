@@ -6,6 +6,7 @@
   delete globalThis.__domMakeHtmlDdaProxy;
   var makeNodeListLengthGetter = globalThis.__domMakeNodeListLengthGetter;
   delete globalThis.__domMakeNodeListLengthGetter;
+  var queueTask = globalThis.__queueTask;
   var domRealmHooks, formBindings, privateValidateForm;
   var hostFocusedRef = null, publishFocus = globalThis.__publishFocus;
   delete globalThis.__publishFocus;
@@ -940,6 +941,8 @@
     prepareScriptsAfterInsertion(this, move.roots);
     return node;
   };
+  var insertBefore = Node.prototype.insertBefore;
+  function insertAt(position, node) { return applyDOMBrand(insertBefore, position.parent, [node, position.before]); }
   function treeTopOf(node) {
     var t = node;
     while (t.parentNode) t = t.parentNode;
@@ -1274,30 +1277,34 @@
     }
     throw new DOMException("The position '" + where + "' is not valid.", 'SyntaxError');
   }
+  function domString(value) { return `${value}`; }
   Element.prototype.insertAdjacentElement = function(where, element) {
+    where = domString(where);
     if (!privateSetHas(domNodes, element) || element.nodeType !== 1) {
       throw new TypeError('insertAdjacentElement requires an Element');
     }
-    var position = adjacentPosition(this, String(where));
-    return position.parent ? position.parent.insertBefore(element, position.before) : null;
+    var position = adjacentPosition(this, where);
+    return position.parent ? insertAt(position, element) : null;
   };
   Element.prototype.insertAdjacentText = function(where, data) {
     if (arguments.length < 2) throw new TypeError('insertAdjacentText requires two arguments');
-    var text = ownerDocumentOf(this).createTextNode(String(data));
-    var position = adjacentPosition(this, String(where));
-    if (position.parent) position.parent.insertBefore(text, position.before);
+    where = domString(where);
+    var text = ownerDocumentOf(this).createTextNode(domString(data));
+    var position = adjacentPosition(this, where);
+    if (position.parent) insertAt(position, text);
   };
   Element.prototype.insertAdjacentHTML = function(where, markup) {
     if (arguments.length < 2) throw new TypeError('insertAdjacentHTML requires two arguments');
-    markup = String(markup);
-    var position = adjacentPosition(this, String(where));
+    where = domString(where);
+    markup = domString(markup);
+    var position = adjacentPosition(this, where);
     if (!position.parent || position.parent.nodeType === 9) {
       throw new DOMException('The element has no parent to insert into.', 'NoModificationAllowedError');
     }
     var doc = ownerDocumentOf(this);
     var fragment = parseMarkupFragment(markupContext(position.parent, doc), doc, markup);
     upgradeCustomElementTree(fragment);
-    position.parent.insertBefore(fragment, position.before);
+    insertAt(position, fragment);
   };
   Element.prototype.scrollIntoView = function() { __scrollIntoView(this.__ref); };
   function nsArg(ns) { return (ns === null || ns === undefined || ns === '') ? '' : String(ns); }
@@ -3359,7 +3366,7 @@
     var oldStart = control.selectionStart, oldEnd = control.selectionEnd, oldDirection = control.selectionDirection;
     formControlError(__formControlSelect(control.__ref, String(formUnsignedLong(start)), String(formUnsignedLong(end)), String(direction)));
     if (oldStart !== control.selectionStart || oldEnd !== control.selectionEnd || oldDirection !== control.selectionDirection) {
-      setTimeout(function() { control.dispatchEvent(new Event('select', { bubbles: true })); }, 0);
+      queueTask(function() { control.dispatchEvent(new Event('select', { bubbles: true })); });
     }
   }
   var nativeValidityGet = globalThis.__formControlValidityGet;
@@ -7754,7 +7761,7 @@
     },
     hostChange: function(target) { return applyDOMBrand(dispatchNodeEvent,target,[privateEvent('change',userAgentEventPrototype,true,false,true,null)]); },
     hostComposition: function(target,details) { return applyDOMBrand(dispatchNodeEvent,target,[privateEvent(details.phase,userAgentEventPrototype,true,false,true,{__proto__:null,data:details.text})]); },
-    task: setTimeout,
+    task: queueTask,
     complete: function(operations) { if (formBindings) throw new TypeError('Form operations already installed'); nativeHostFormEdit=globalThis.__hostFormEdit; formBindings=operations; }
   };
   domRealmHooks = function(op, a, b, c, d) {

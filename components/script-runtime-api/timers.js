@@ -6,12 +6,12 @@
   var slice = Array.prototype.slice;
   var splice = Array.prototype.splice;
   var readTime = globalThis.__timerTime;
+  delete globalThis.__timerTime;
   var runSource = globalThis.eval;
   var ownerGlobal = globalThis;
   var state = globalThis.__agentTimers;
   var timers = state.timers;
   var realm = globalThis.__realmId || 0;
-  var hostTaskId = {};
 
   function current(reached) { return toNumber(readTime(reached)); }
   function clamped(delay, level) { return level > 5 && delay < 4 ? 4 : delay; }
@@ -32,26 +32,27 @@
     }]);
     return id;
   }
-  function cancel(id) {
-    id = id | 0;
+  function remove(id) {
     for (var i = 0; i < timers.length; i++) {
       if (timers[i].id === id && timers[i].realm === realm) { apply(splice, timers, [i, 1]); return; }
     }
   }
-  function queue(id, cb) {
+  function cancel(id) { remove(id | 0); }
+  function queueTask(cb, delay) {
+    var id = {};
+    delay = delay || 0;
     apply(push, timers, [{
-      id: id, cb: cb, args: [], global: ownerGlobal, delay: 0,
-      at: current(), level: 0, seq: state.nextId++, realm: realm, repeat: false
+      id: id, cb: cb, args: [], global: ownerGlobal, delay: delay,
+      at: current() + delay, level: 0, seq: state.nextId++, realm: realm, repeat: false
     }]);
+    return id;
   }
   globalThis.setTimeout = function setTimeout(handler) { return schedule('setTimeout', arguments, false); };
   globalThis.setInterval = function setInterval(handler) { return schedule('setInterval', arguments, true); };
   globalThis.clearTimeout = function clearTimeout() { cancel(arguments[0]); };
   globalThis.clearInterval = function clearInterval() { cancel(arguments[0]); };
-  globalThis.__hostTask = function(cb) { queue(hostTaskId, cb); };
-  Object.defineProperty(globalThis, '__queueTask', {
-    configurable: true, value: function(cb) { queue({}, cb); }
-  });
+  Object.defineProperty(globalThis, '__queueTask', { configurable: true, value: queueTask });
+  Object.defineProperty(globalThis, '__cancelTask', { configurable: true, value: remove });
 
   globalThis.__runTimers = function(budget, nowMs) {
     budget = toNumber(budget);

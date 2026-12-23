@@ -4,6 +4,29 @@ pub fn elapsed_us(span: Duration) -> u64 {
     u64::try_from(span.as_micros()).unwrap_or(u64::MAX)
 }
 
+#[cfg(feature = "scripted")]
+fn page_time_ms() -> f64 {
+    script_runtime_api::SharedClock::process().now_ms()
+}
+
+#[cfg(not(feature = "scripted"))]
+fn page_time_ms() -> f64 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
+}
+
+pub struct PageClock(f64);
+
+impl PageClock {
+    pub fn start() -> Self {
+        Self(page_time_ms())
+    }
+
+    pub fn elapsed_ms(&self) -> f64 {
+        page_time_ms() - self.0
+    }
+}
+
 pub struct Phase(Instant);
 
 impl Phase {

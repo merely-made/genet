@@ -408,6 +408,24 @@ fn dispatch_user_agent_event_in_realm<E: ScriptEngine>(
     )
 }
 
+fn queue_frame_step<E: ScriptEngine>(
+    cx: &mut E::CallCx<'_>,
+    agent: &Rc<RefCell<crate::AgentState>>,
+    realm: RealmId,
+    step: &str,
+) -> Result<(), E::Error> {
+    let hook = agent
+        .borrow()
+        .task_hooks
+        .get(&(realm, "__queueFrameStep"))
+        .cloned();
+    let Some(hook) = hook.as_ref().and_then(|hook| hook.downcast_ref::<E::Value>()) else {
+        return Err(cx.error("frame task hook is unavailable"));
+    };
+    let step = cx.make_string(step)?;
+    invoke::<E>(cx, hook, &[step]).map(drop)
+}
+
 fn schedule_detached_frame_completion<E: ScriptEngine>(
     cx: &mut E::CallCx<'_>,
     agent: &Rc<RefCell<crate::AgentState>>,
@@ -422,12 +440,7 @@ fn schedule_detached_frame_completion<E: ScriptEngine>(
             .find(|ancestor| *ancestor == top || a.frames.records.contains_key(ancestor))
             .unwrap_or(top)
     };
-    realm_eval::<E>(
-        cx,
-        completion_realm,
-        "setTimeout(function(){ __completeDetachedFrameLoad(); },0)",
-    )?;
-    Ok(())
+    queue_frame_step::<E>(cx, agent, completion_realm, "completeDetachedLoad")
 }
 
 fn view<E: ScriptEngine>(cx: &mut E::CallCx<'_>, target: RealmId) -> Result<E::Value, E::Error> {
@@ -762,11 +775,7 @@ impl<E: ScriptEngine> NativeFn<E> for DiscardFrame {
         if !agent.borrow_mut().frames.detach_subtree(realm) {
             return Ok(cx.undefined());
         }
-        realm_eval::<E>(
-            cx,
-            container,
-            "setTimeout(function(){ __runFrameTeardown(); },0)",
-        )?;
+        queue_frame_step::<E>(cx, &agent, container, "teardown")?;
         Ok(cx.undefined())
     }
 }
@@ -1313,13 +1322,12 @@ fn open_document_realm<E: ScriptEngine>(
         )?;
         bind_window_proxy_hooks_from_call::<E>(child, context_key)?;
         if !lazy && !initial_blank {
-            E::eval_from_call(
-                child,
-                match container {
-                    Some(_) => "setTimeout(function(){ __loadFrameDocument(); },0)",
-                    None => "setTimeout(function(){ __loadTopDocument(); },0)",
-                },
-            )?;
+            let step = match container {
+                Some(_) => "loadFrame",
+                None => "loadTop",
+            };
+            queue_frame_step::<E>(child, agent, realm, step)
+                .map_err(|_| RealmError::Refused("the frame's load was not queued"))?;
         }
         Ok(())
     });
@@ -2002,11 +2010,7 @@ fn queue_navigation<E: ScriptEngine>(
             source_form: source_form.map(|id| (from, id)),
             frame_source,
         });
-    realm_eval::<E>(
-        cx,
-        container,
-        "setTimeout(function(){ __runNavigations(); },0)",
-    )?;
+    queue_frame_step::<E>(cx, &agent, container, "navigate")?;
     Ok(cx.undefined())
 }
 
@@ -2099,11 +2103,7 @@ fn navigate_top_level<E: ScriptEngine>(
             source_form,
             frame_source: false,
         });
-    realm_eval::<E>(
-        cx,
-        MAIN_REALM,
-        "setTimeout(function(){ __runNavigations(); },0)",
-    )?;
+    queue_frame_step::<E>(cx, agent, MAIN_REALM, "navigate")?;
     Ok(cx.undefined())
 }
 

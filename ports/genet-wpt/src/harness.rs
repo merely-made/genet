@@ -894,11 +894,14 @@ fn process_testdriver_actions<E: ScriptEngine>(
         for event in tick.events {
             dispatch_input_event(rt, render, &event, &mut touch_targets, &mut keys)?;
         }
-        if let Some(now_ms) = virtual_ms.as_deref_mut() {
-            *now_ms += tick.duration_ms as f64;
-            rt.clock().skip(tick.duration_ms as f64);
-        }
-        let frame_ms = rt.clock_elapsed_ms();
+        let frame_ms = match virtual_ms.as_deref_mut() {
+            Some(now_ms) => {
+                *now_ms += tick.duration_ms as f64;
+                rt.clock().skip(tick.duration_ms as f64);
+                *now_ms
+            },
+            None => rt.clock_elapsed_ms(),
+        };
         render.turn(rt, frame_ms)?;
     }
     settle(rt, None)?;
@@ -1132,8 +1135,7 @@ fn drive_virtual<E: ScriptEngine>(rt: &mut Runtime<E>, render: &RenderSession) -
             Ok(value) => value,
             Err(error) => return HarnessOutcome::Threw(format!("runtime turn: {error:?}")),
         };
-        let frame_ms = rt.clock_elapsed_ms();
-        let rendered = match render.turn(rt, frame_ms) {
+        let rendered = match render.turn(rt, now_ms) {
             Ok(value) => value,
             Err(error) => return HarnessOutcome::Threw(format!("runtime turn: {error:?}")),
         };

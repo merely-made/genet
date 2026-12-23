@@ -11,7 +11,7 @@
   const eachMap=Function.call.bind(Map.prototype.forEach), clearLive=live.clear.bind(live);
   const privatePc=PCs.get.bind(PCs), privateDc=DCs.get.bind(DCs), privateTransport=transports.get.bind(transports);
   const PromiseCtor = g.Promise, ArrayBufferCtor = g.ArrayBuffer, U8 = g.Uint8Array;
-  const queueTask=g.setTimeout.bind(g);
+  const queueTask=g.__queueTask;
   const utf8 = new TextEncoder(), decoder = new TextDecoder();
   const encode = utf8.encode.bind(utf8), decode = decoder.decode.bind(decoder);
   function error(name, text) { return name === 'TypeError' ? new TypeError(text) : name === 'SyntaxError' ? new DOMException(text, name) : new DOMException(text, name); }
@@ -133,7 +133,7 @@
       if(s.closed||s.operations||s.state.signalingState!=='stable'||!s.restartCredentials.size||s.restartNotified)return;
       const owner=live.get(s.id);if(!owner)return;
       s.restartNotified=true;owner.dispatchEvent(new Event('negotiationneeded'));
-    },0);
+    });
   }
   function call(s,op,data) { const r=unwrap(commandHost(s.id,op,stringify(data===undefined?null:data)));apply(s,r.state);for(const n of r.events||[])deliver(s.id,stringify(n));return r.value; }
   function queued(s,op,data) {
@@ -143,7 +143,7 @@
       if(s.closed)throw error('InvalidStateError','Peer connection is closed');
       if(s.restartCredentials.size&&(op==='createOffer'||(op==='setLocalDescription'&&(!data||data.type==null))))data=Object.assign({},data,{iceRestart:true});
       resolve(call(s,op,data));
-    }catch(e){reject(e);}},0);});});
+    }catch(e){reject(e);}});});});
     const settled=function(){s.operations--;scheduleRestart(s);};
     s.chain=result.then(settled,settled);return result;
   }

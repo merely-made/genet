@@ -485,6 +485,7 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__idbPoll",
     "__canvas2dLoss",
     "__imgBirths",
+    "__queueFrameStep",
 ];
 const AGENT_TASK_HOOKS: &[&str] = &[
     "__runTimers", "__nextTimerDelay", "__runOneAnimationFrameCallback",
@@ -522,6 +523,8 @@ fn capture_task_hooks<E: ScriptEngine>(
 }
 
 pub(crate) const BOOTSTRAP_HANDOFFS: &str = concat!(
+    "delete globalThis.__queueTask;",
+    "delete globalThis.__cancelTask;",
     "delete globalThis.__agentTimers.eventTask;",
     "delete globalThis.__agentTimers.eventHasListeners;",
     "delete globalThis.__agentTimers.reportException;",
@@ -2669,16 +2672,16 @@ const SCROLL_BOOTSTRAP: &str = r#"
 
 const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
 (function() {
-  var nextMessageId = 1;
+  var nextMessageId = 1, queueTask = globalThis.__queueTask;
   globalThis.postMessage = function(data) {
     var event = new Event('message');
     var id = String(nextMessageId++);
     event.data = data;
     __traceProtocol('post_message', 'enqueue', id);
-    setTimeout(function() {
+    queueTask(function() {
       __traceProtocol('post_message', 'deliver', id);
       dispatchEvent(event);
-    }, 0);
+    });
   };
   globalThis.parent = globalThis;
   globalThis.top = globalThis;
@@ -3193,7 +3196,8 @@ mod tests {
                       requestAnimationFrame(function(){ console.log('two'); }); \
                       c3 = requestAnimationFrame(function(){ console.log('canceled'); });";
 
-        let mut rt = Runtime::<E>::new().expect("runtime");
+        let clock = SharedClock::from_reader(0.0, || 0.0);
+        let mut rt = Runtime::<E>::with_clock(clock).expect("runtime");
         rt.eval(script).expect("schedule");
         assert!(rt.has_animation_frame_callbacks().unwrap());
 

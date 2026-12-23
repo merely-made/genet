@@ -817,7 +817,7 @@ const PLATFORM_BOOTSTRAP: &str = r#"
   var readHistory = __historyState, lengthHistory = __historyLength, goHistory = __historyGo;
   var HistoryString = String, HistoryNumber = Number;
   var HistoryEvent = Event, defineHistoryProperty = Object.defineProperty;
-  var queueHistoryTask = setTimeout, dispatchHistoryEvent = globalThis.dispatchEvent;
+  var queueHistoryTask = globalThis.__queueTask, dispatchHistoryEvent = globalThis.dispatchEvent;
   var historyEventTask = globalThis.__agentTimers.eventTask;
   function readHistoryState(record) {
     return record === '' ? null : deserializeHistoryState(record);
@@ -840,7 +840,7 @@ const PLATFORM_BOOTSTRAP: &str = r#"
           });
           dispatchHistoryEvent.call(globalThis, hashEvent);
         }
-      }); }, 0);
+      }); });
     }
   });
   var history = {

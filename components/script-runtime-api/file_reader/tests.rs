@@ -6,7 +6,7 @@ fn check<E: ScriptEngine>(rt: &mut Runtime<E>, script: &str, expected: &str) {
         r#"
         var log = [];
         for (const key of ['__fileReaderPackage','__streamsFetch','__finishStreamsClone',
-                           '__formsPrivate','__idbPrivate','__hostTask']) {
+                           '__formsPrivate','__idbPrivate','__queueTask','__cancelTask']) {
           if (key in globalThis) throw new Error('Exposed private bridge: ' + key);
         }
         function errorOf(f) { try { f(); } catch(e) { return e.name; } return 'no error'; }

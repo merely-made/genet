@@ -5,7 +5,6 @@
   var delayLoad = globalThis.__imgDelayLoad;
   Reflect.deleteProperty(globalThis, '__imgDelayLoad');
   var queueTask = globalThis.__queueTask;
-  Reflect.deleteProperty(globalThis, '__queueTask');
   var Img = globalThis.HTMLImageElement;
   var agent = globalThis.__agentTimers || {};
   var c2d = agent.canvas2d;
@@ -18,7 +17,7 @@
   var domError = c2d.domError, imageOp = c2d.imageOp, bridge = c2d.bridge;
   var NativePromise = Promise, U8 = Uint8Array, F64 = Float64Array, URLCtor = URL;
   var EventCtor = globalThis.Event, dispatch = EventTarget.prototype.dispatchEvent;
-  var setTimer = globalThis.setTimeout, microtask = globalThis.queueMicrotask;
+  var microtask = globalThis.queueMicrotask;
   var getAttr = Element.prototype.getAttribute, hasAttr = Element.prototype.hasAttribute;
   var lowerCase = String.prototype.toLowerCase;
   var DECODE = 3;
@@ -33,7 +32,6 @@
     return r;
   }
 
-  function task(f) { if (queueTask) queueTask(f); else setTimer(f, 0); }
   function fire(img, type) { apply(dispatch, img, [new EventCtor(type)]); }
   function hold() {
     if (document.readyState === 'complete' || !delayLoad) return false;
@@ -61,7 +59,7 @@
     } else {
       r.state = 'broken'; r.id = -1; r.width = 0; r.height = 0;
     }
-    task(function() {
+    queueTask(function() {
       try {
         if (r.token === token) {
           settleDecodes(r);
@@ -102,13 +100,13 @@
     if (known) {
       r.state = 'complete'; r.id = known.id; r.width = known.width; r.height = known.height;
       r.clean = known.clean;
-      task(function() { if (r.token === token) { settleDecodes(r); fire(img, 'load'); } });
+      queueTask(function() { if (r.token === token) { settleDecodes(r); fire(img, 'load'); } });
       return;
     }
     var held = hold();
     if (url === null) {
       r.state = 'broken'; r.id = -1; r.width = r.height = 0;
-      task(function() {
+      queueTask(function() {
         try {
           if (r.token === token) { settleDecodes(r); fire(img, 'error'); }
         } finally { release(held); }
@@ -137,7 +135,7 @@
     var entry = { document: null }, held = hold();
     apply(mapSet, documents, [url, entry]);
     fetchRaw(url, { mode: 'cors', credentials: 'same-origin' }, function(o) {
-      task(function() { complete(o); });
+      queueTask(function() { complete(o); });
     });
     return null;
     function complete(o) {

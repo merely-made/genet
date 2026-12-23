@@ -181,7 +181,8 @@ impl<E: ScriptEngine> Runtime<E> {
 
 const WEBSOCKET_BOOTSTRAP: &str = r#"
 (function() {
-  var FormOps = globalThis.__formsPrivate;
+  var FormOps = globalThis.__formsPrivate, Core = globalThis.__streamsFetch.core;
+  var queueTask = globalThis.__queueTask;
   var CONNECTING = 0, OPEN = 1, CLOSING = 2, CLOSED = 3;
   var sockets = Object.create(null);
   var nextId = 1;
@@ -322,7 +323,7 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     var answer = __websocket_connect(String(this._id), this._url, list.join('\n'), pageOrigin);
     if (answer === 'no-handler') {
       var self = this;
-      setTimeout(function() { fail(self); }, 0);
+      queueTask(function() { fail(self); });
     }
   }
   WebSocket.prototype = Object.create(EventTarget.prototype);
@@ -355,11 +356,13 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     var bytes = null, text = null, len = 0;
     if (FormOps.isBlob(data)) {
       bytes = FormOps.blob(data).bytes; len = bytes.length;
-    } else if (data instanceof ArrayBuffer) {
-      bytes = new Uint8Array(data.slice(0)); len = bytes.length;
+    } else if (Core.isArrayBuffer(data)) {
+      bytes = Core.copyBytes(new Core.Uint8Array(data)); len = bytes.length;
     } else if (ArrayBuffer.isView(data)) {
-      bytes = new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
-      len = bytes.length;
+      if (!Core.isArrayBuffer(Core.viewInfo(data).buffer)) {
+        throw new TypeError('A view on shared memory cannot be sent');
+      }
+      bytes = Core.copyBytes(data); len = bytes.length;
     } else {
       text = String(data); len = utf8Len(text);
     }

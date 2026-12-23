@@ -89,8 +89,7 @@ impl DocumentLifecycle {
 
     fn admitted_time(&mut self, host_ms: f64, elapsed_ms: f64) -> Option<f64> {
         let origin = *self.host_origin_ms.get_or_insert(host_ms - elapsed_ms);
-        self.allows_pump(host_ms)
-            .then(|| elapsed_ms.max(host_ms - origin))
+        self.allows_pump(host_ms).then(|| host_ms - origin)
     }
 
     fn hidden_wake_delay(&self, source_delay: f64) -> f64 {

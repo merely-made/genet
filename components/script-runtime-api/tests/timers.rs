@@ -194,6 +194,70 @@ fn frame_times_follow_each_realm<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "times.join()"), "116/116,16/16");
 }
 
+fn held_frames_count_from_each_realms_creation<E: ScriptEngine>() {
+    let (mut rt, clock) = runtime::<E>();
+    rt.hold_timers();
+    rt.run_timers(1, 100.0).unwrap();
+    clock.skip(5_000.0);
+    let child = rt
+        .create_child_realm(HostState::default())
+        .expect("child realm");
+    let times = rt.eval("globalThis.times = []; times").unwrap();
+    rt.engine_mut()
+        .set_global_in_realm(child, "times", &times)
+        .unwrap();
+    let ask = "requestAnimationFrame(function(now) { times.push(now); });";
+    rt.eval(ask).unwrap();
+    rt.eval_in_realm(child, ask).unwrap();
+    clock.skip(3_000.0);
+    assert_eq!(rt.run_animation_frame_callbacks(116.0).unwrap(), 2);
+    assert_eq!(read(&mut rt, "times.join()"), "116,16");
+}
+
+fn messages_are_not_timers<E: ScriptEngine>() {
+    let (mut rt, clock) = runtime::<E>();
+    rt.eval(
+        "var log = [], channel = new MessageChannel(), hops = 0;
+         channel.port2.onmessage = function() {
+           log.push(performance.now());
+           if (++hops < 12) channel.port1.postMessage(hops);
+         };
+         addEventListener('message', function(event) {
+           log.push(event.data + performance.now());
+         });
+         globalThis.setTimeout = function() {};
+         channel.port1.postMessage(0);
+         postMessage('window', '*');",
+    )
+    .unwrap();
+    drain(&mut rt, &clock);
+    assert_eq!(
+        read(&mut rt, "log.join()"),
+        "0,window0,0,0,0,0,0,0,0,0,0,0,0"
+    );
+}
+
+fn pages_cannot_reach_the_timer_clock<E: ScriptEngine>() {
+    let (mut rt, clock) = runtime::<E>();
+    let child = rt
+        .create_child_realm(HostState::default())
+        .expect("child realm");
+    let names = "['__timerTime', '__hrNow', '__hrMoment', '__hrEpoch', '__hrAt', '__queueTask',
+      '__cancelTask', '__queueFrameStep', '__loadFrameDocument', '__runNavigations',
+      '__decode_utf8', '__write_utf8'].filter(function(name) { return name in globalThis; }).join()";
+    assert_eq!(read(&mut rt, names), "");
+    let seen = rt.eval_in_realm(child, names).expect("child names");
+    assert_eq!(rt.value_to_string(&seen).unwrap(), "");
+    rt.eval("var fired = 0; setTimeout(function() { fired++; }, 10);")
+        .unwrap();
+    for bad in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        assert_eq!(rt.run_timers(1, bad).unwrap(), 0);
+        assert_eq!(rt.next_timer_delay().unwrap(), Some(10.0));
+    }
+    clock.skip(10.0);
+    assert_eq!(turn(&mut rt), 1);
+}
+
 macro_rules! per_backend {
     ($($name:ident, $boa:ident, $nova:ident;)*) => {$(
         #[test]
@@ -215,4 +279,7 @@ per_backend! {
     delays_are_long_integers, delays_are_long_integers_on_boa, delays_are_long_integers_on_nova;
     deep_nesting_waits_four_milliseconds, deep_nesting_waits_four_milliseconds_on_boa, deep_nesting_waits_four_milliseconds_on_nova;
     frame_times_follow_each_realm, frame_times_follow_each_realm_on_boa, frame_times_follow_each_realm_on_nova;
+    held_frames_count_from_each_realms_creation, held_frames_count_from_each_realms_creation_on_boa, held_frames_count_from_each_realms_creation_on_nova;
+    messages_are_not_timers, messages_are_not_timers_on_boa, messages_are_not_timers_on_nova;
+    pages_cannot_reach_the_timer_clock, pages_cannot_reach_the_timer_clock_on_boa, pages_cannot_reach_the_timer_clock_on_nova;
 }

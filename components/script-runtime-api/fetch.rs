@@ -475,7 +475,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
   var nativeU8Set = Uint8Array.prototype.set;
   var nativeJsonParse = JSON.parse;
   var nativeUrlParse = globalThis.__url_parse;
-  var nativeSetTimeout = setTimeout;
+  var queueTask = globalThis.__queueTask, cancelTask = globalThis.__cancelTask;
   var nativeFetchStart = globalThis.__fetch_start, nativeFetchSync = globalThis.__fetch_sync;
   var nativeFetchAbort = globalThis.__fetch_abort, nativeFetchPull = globalThis.__fetch_pull;
   var NativeWeakRef = typeof WeakRef === 'function' ? WeakRef : undefined;
@@ -1126,7 +1126,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
           var payload = Core.copyBytes(new Core.Uint8Array(Core.viewInfo(bytes).buffer, Core.viewInfo(bytes).byteOffset + sep + 4, next - sep - 4));
           var name = nameM[1].replace(/%22/gi, '"').replace(/%0D/gi, '\r').replace(/%0A/gi, '\n');
           if (fileM) fd.append(name, FormOps.file(payload, fileM[1].replace(/%22/gi, '"').replace(/%0D/gi, '\r').replace(/%0A/gi, '\n'), ctM ? ctM[1].replace(/\s+$/, '').toLowerCase() : '', 0));
-          else fd.append(name, Core.decodeText(payload));
+          else fd.append(name, Core.decodeFormText(payload));
         }
       }
       cursor = next + 2;
@@ -1142,7 +1142,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
     }
     if (ct.indexOf('application/x-www-form-urlencoded') === 0 || ct === '') {
       var fd = new FormData();
-      new URLSearchParams(Core.decodeText(bytes)).forEach(function(val, key) { fd.append(key, val); });
+      new URLSearchParams('?' + Core.decodeFormText(bytes)).forEach(function(val, key) { fd.append(key, val); });
       return fd;
     }
     throw new TypeError('Unsupported content-type for formData(): ' + ct);
@@ -1290,7 +1290,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
     ms = +ms;
     if (!(ms >= 0) || ms > 9007199254740991 || ms % 1 !== 0) throw new RangeError('Invalid abort timeout');
     var s = makeSignal();
-    Core.call(nativeSetTimeout, globalThis, [function() { signalAbort(s, new NativeDOMException("signal timed out", "TimeoutError")); }, ms]);
+    queueTask(function() { signalAbort(s, new NativeDOMException("signal timed out", "TimeoutError")); }, ms);
     return s;
   };
   AbortSignal.any = function(signals) {
@@ -1862,13 +1862,13 @@ const FETCH_BOOTSTRAP: &str = concat!(
       lengthComputable: !!computable, loaded: loaded || 0, total: total || 0
     }));
   }
-  function xhrClearTimer(x) { if (x._timer !== null) { clearTimeout(x._timer); x._timer = null; } }
+  function xhrClearTimer(x) { if (x._timer !== null) { cancelTask(x._timer); x._timer = null; } }
   function xhrArmTimeout(x) {
     xhrClearTimer(x);
     if (!x._timeout || !x._sendFlag) return;
     var rem = x._timeout - (Date.now() - x._sendTime);
     if (rem < 0) rem = 0;
-    x._timer = setTimeout(function() {
+    x._timer = queueTask(function() {
       if (!x._sendFlag) return;
       x._timedOut = true;
       x._terminate();

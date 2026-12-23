@@ -218,7 +218,9 @@ impl TimerTime {
         if !self.held {
             self.now_ms = self.now_ms.max(self.elapsed_ms(clock));
         }
-        self.now_ms = self.now_ms.max(reached_ms);
+        if reached_ms.is_finite() {
+            self.now_ms = self.now_ms.max(reached_ms);
+        }
         self.now_ms
     }
 
@@ -284,14 +286,10 @@ struct HrAt;
 impl<E: ScriptEngine> NativeFn<E> for HrAt {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let isolated = isolated_arg::<E>(cx)?;
-        let elapsed = cx.arg(1);
-        let elapsed = cx.value_to_number(&elapsed)?;
-        let moment = with_agent::<E, _>(cx, |agent| {
-            agent
-                .clock
-                .coarsen(agent.timer_time.base_ms + elapsed, isolated)
-        });
-        cx.make_string(&moment.unwrap_or(0.0).to_string())
+        let moment = cx.arg(1);
+        let moment = cx.value_to_number(&moment)?;
+        let moment = clock_from_call::<E>(cx).map_or(0.0, |c| c.coarsen(moment, isolated));
+        cx.make_string(&moment.to_string())
     }
 }
 
@@ -337,7 +335,11 @@ const CLOCK_BOOTSTRAP: &str = r#"
   var readHrNow = __hrNow;
   var readHrEpoch = __hrEpoch;
   var readHrAt = __hrAt;
-  var origin = Number(__hrMoment());
+  var origin = Number(__hrMoment()), timerOrigin = Number(__timerTime(0));
+  delete globalThis.__hrNow;
+  delete globalThis.__hrMoment;
+  delete globalThis.__hrEpoch;
+  delete globalThis.__hrAt;
   var isolated = globalThis.crossOriginIsolated === true;
   var timeOrigin = Number(readHrEpoch(isolated, origin));
   var finite = Number.isFinite;
@@ -348,7 +350,7 @@ const CLOCK_BOOTSTRAP: &str = r#"
     return lastNow;
   }
   function at(agentMs) {
-    var elapsed = readHrAt(isolated, agentMs) - origin;
+    var elapsed = readHrAt(isolated, origin + (agentMs - timerOrigin)) - origin;
     return finite(elapsed) && elapsed > 0 ? elapsed : 0;
   }
   globalThis.__realmClock = { now: now, at: at, timeOrigin: timeOrigin };
@@ -360,7 +362,7 @@ const TIMING_BOOTSTRAP: &str = r#"
   var isWindow = __IS_WINDOW__;
   var now = globalThis.__realmClock.now, timeOrigin = globalThis.__realmClock.timeOrigin;
   delete globalThis.__realmClock;
-  var schedulePerformanceTask = globalThis.setTimeout;
+  var schedulePerformanceTask = globalThis.__queueTask;
   var reportPerformanceException = globalThis.__reportListenerException;
 
   function defineTag(ctor, name) {
@@ -453,7 +455,7 @@ const TIMING_BOOTSTRAP: &str = r#"
         try { o._callback.call(o, new PerformanceObserverEntryList(records), o, { droppedEntriesCount: dropped }); }
         catch (ex) { reportPerformanceException(ex); }
       }
-    }, 0);
+    });
   }
 
   function addEntry(entry) {

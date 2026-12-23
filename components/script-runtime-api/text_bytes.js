@@ -15,7 +15,8 @@
     writeUtf8(text, bytes);
     return bytes;
   };
-  Core.decodeText = function (bytes) { return decodeUtf8(bytes); };
+  Core.decodeText = function (bytes) { return decodeUtf8(bytes, false); };
+  Core.decodeFormText = function (bytes) { return decodeUtf8(bytes, true); };
   Core.binaryText = function (bytes) { return binaryText(bytes); };
   function convert(native, name, args) {
     if (args.length < 1) throw new Core.TypeError(name + ' requires an argument');

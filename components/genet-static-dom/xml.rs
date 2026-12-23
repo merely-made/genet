@@ -1,7 +1,7 @@
 use std::fmt;
 
 use html5ever::interface::tree_builder::{ElementFlags, NodeOrText, TreeSink};
-use html5ever::{Attribute, LocalName, QualName, local_name, ns};
+use html5ever::{Attribute, QualName, local_name, ns};
 
 use super::{StaticDocument, StaticNodeId, StaticNodeKind, StaticTreeSink};
 

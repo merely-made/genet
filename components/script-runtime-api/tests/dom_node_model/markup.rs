@@ -297,6 +297,19 @@ fn adjacent_insertion_takes_four_positions<E: ScriptEngine>() {
             console.log(attempt(() => p.insertAdjacentHTML('beforebeg\u0130n', '')));
             console.log(attempt(() => p.insertAdjacentElement('beforeend', document.createTextNode(''))));
             console.log(attempt(() => p.insertAdjacentHTML('beforeend')));
+            console.log([
+              () => p.insertAdjacentHTML(Symbol(), ''), () => p.insertAdjacentHTML('beforeend', Symbol()),
+              () => p.insertAdjacentText(Symbol(), ''), () => p.insertAdjacentText('beforeend', Symbol()),
+              () => p.insertAdjacentElement(Symbol(), p)
+            ].map(attempt).join());
+            var insertBefore = Node.prototype.insertBefore, calls = 0;
+            Node.prototype.insertBefore = function() { calls++; };
+            var target = document.createElement('p');
+            target.insertAdjacentHTML('beforeend', '<i></i>');
+            target.insertAdjacentText('beforeend', 'text');
+            target.insertAdjacentElement('beforeend', document.createElement('b'));
+            Node.prototype.insertBefore = insertBefore;
+            console.log(target.innerHTML + calls);
             document.documentElement.insertAdjacentHTML('beforeend', '<td>cell</td>');
             console.log(document.documentElement.lastChild.nodeName);
             var row = document.createElement('tr');
@@ -313,6 +326,8 @@ fn adjacent_insertion_takes_four_positions<E: ScriptEngine>() {
             "SyntaxError",
             "TypeError",
             "TypeError",
+            "TypeError,TypeError,TypeError,TypeError,TypeError",
+            "<i></i>text<b></b>0",
             "#text",
             "<td>cell</td>",
         ],

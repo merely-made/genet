@@ -49,6 +49,26 @@ fn long_text<E: ScriptEngine>() {
     assert_eq!(settle::<E>(source), "true 400000 300000");
 }
 
+fn form_bodies_keep_byte_order_marks<E: ScriptEngine>() {
+    let source = r#"
+      var entries = async function (body, type) {
+        var form = await new Response(body, { headers: { 'Content-Type': type } }).formData();
+        return JSON.stringify(Array.from(form));
+      };
+      var part = '--b\r\nContent-Disposition: form-data; name="n"\r\n\r\n\ufeffv\r\n--b--\r\n';
+      var seen = [
+        await entries('\ufeffname=\ufeffvalue', 'application/x-www-form-urlencoded'),
+        await entries('?a=1', 'application/x-www-form-urlencoded'),
+        await entries(part, 'multipart/form-data; boundary=b')
+      ].join('|');
+      return seen.replaceAll('\ufeff', '^');
+    "#;
+    assert_eq!(
+        settle::<E>(source),
+        r#"[["^name","^value"]]|[["?a","1"]]|[["n","^v"]]"#
+    );
+}
+
 macro_rules! on_both_engines {
     ($($body:ident, $bole:ident, $vano:ident;)*) => {$(
         #[test]
@@ -62,5 +82,6 @@ macro_rules! on_both_engines {
 on_both_engines! {
     base64, base64_follows_the_standard_on_bole, base64_follows_the_standard_on_vano;
     scalar_text, lone_surrogates_and_bad_bytes_are_replaced_on_bole, lone_surrogates_and_bad_bytes_are_replaced_on_vano;
+    form_bodies_keep_byte_order_marks, form_bodies_keep_byte_order_marks_on_bole, form_bodies_keep_byte_order_marks_on_vano;
     long_text, long_text_converts_in_linear_time_on_bole, long_text_converts_in_linear_time_on_vano;
 }

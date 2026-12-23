@@ -11,7 +11,13 @@ impl<E: ScriptEngine> NativeFn<E> for DecodeUtf8 {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let bytes = cx.arg(0);
         let bytes = cx.copy_byte_array(&bytes)?;
-        let (text, _) = encoding_rs::UTF_8.decode_with_bom_removal(&bytes);
+        let keeps_mark = cx.arg(1);
+        let keeps_mark = cx.value_to_string(&keeps_mark)? == "true";
+        let (text, _) = if keeps_mark {
+            encoding_rs::UTF_8.decode_without_bom_handling(&bytes)
+        } else {
+            encoding_rs::UTF_8.decode_with_bom_removal(&bytes)
+        };
         cx.make_string(&text)
     }
 }
@@ -72,7 +78,7 @@ impl<E: ScriptEngine> NativeFn<E> for DecodeBase64 {
 pub(crate) fn install<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
-    engine.set_function::<DecodeUtf8>("__decode_utf8", 1)?;
+    engine.set_function::<DecodeUtf8>("__decode_utf8", 2)?;
     engine.set_function::<BinaryText>("__binary_text", 1)?;
     engine.set_function::<Utf8Length>("__utf8_length", 1)?;
     engine.set_function::<WriteUtf8>("__write_utf8", 2)?;

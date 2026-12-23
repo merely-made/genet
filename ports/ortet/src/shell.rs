@@ -33,7 +33,7 @@ use crate::args::{Action, Config};
 use crate::fetch::OrtetFetcher;
 use crate::mutate::MutationPlan;
 use crate::receipt;
-use crate::timing::{FrameTiming, Phase, TimingLog, TimingSummary, json_string};
+use crate::timing::{FrameTiming, PageClock, Phase, TimingLog, TimingSummary, json_string};
 mod authoring_guides;
 #[cfg(feature = "scripted")]
 mod frame_wake;
@@ -468,7 +468,7 @@ struct Ortet {
     mutations_missed: u64,
     mutation_unsupported: Option<String>,
     timing: TimingLog,
-    start: Instant,
+    page_clock: PageClock,
     capture: Option<(std::path::PathBuf, u64)>,
     live_nodes_first: Option<usize>,
     live_nodes_last: Option<usize>,
@@ -531,7 +531,7 @@ impl Ortet {
             modifiers: SessionModifiers::default(),
             cursor: (0.0, 0.0),
             pointer_captured: false,
-            start,
+            page_clock: PageClock::start(),
             capture: None,
             live_nodes_first: None,
             live_nodes_last: None,
@@ -1050,7 +1050,7 @@ impl Ortet {
         if !self.prepare_presenter(event_loop) {
             return;
         }
-        let now_ms = self.start.elapsed().as_secs_f64() * 1000.0;
+        let now_ms = self.page_clock.elapsed_ms();
         let outcome = self.session_driver().pump(now_ms);
         self.present_driver_outcome(&outcome);
         self.drain_accessibility_actions();
@@ -1265,9 +1265,9 @@ impl ApplicationHandler for Ortet {
                     let outcome = self.session_driver().install(page, address);
                     self.present_driver_outcome(&outcome);
                     self.mutations = MutationPlan::resolve_for_session(&self.config.mutations, self.session.as_ref());
-                    self.start = Instant::now();
+                    self.page_clock = PageClock::start();
                     if self.receipt_deadline.is_some() {
-                        self.receipt_deadline = Some(self.start + self.config.receipt_timeout);
+                        self.receipt_deadline = Some(Instant::now() + self.config.receipt_timeout);
                     }
                 }
                 Err(error) => { self.failure = Some(error); event_loop.exit(); return; }

@@ -260,7 +260,7 @@
   DOM.formPrototype.submit = function () { DOM.ref(this, 'form'); submit(this, null, true, 0, 0); };
   DOM.formPrototype.requestSubmit = function (submitter) { DOM.ref(this, 'form'); submitter = submitter == null ? null : submitter; validateSubmitter(this, submitter); submit(this, submitter, false, 0, 0); };
   var reset = DOM.formPrototype.reset, toggles = Core.sharedMap('forms.toggles');
-  var postEvent = globalThis.__hostTask, taskEvents = globalThis.__agentTimers.eventTask;
+  var postEvent = globalThis.__queueTask, taskEvents = globalThis.__agentTimers.eventTask;
   var getControl = globalThis.__formControlGet, setControl = globalThis.__formControlSet;
   Core.define(DOM.inputPrototype, 'indeterminate', {
     configurable: true, enumerable: true,

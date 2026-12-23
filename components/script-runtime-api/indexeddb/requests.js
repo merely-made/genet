@@ -10,8 +10,7 @@
   var eventProto = NativeEvent.prototype, targetProto = NativeEventTarget.prototype;
   var preventDefault = eventProto.preventDefault;
   var WeakMapCtor = WeakMap, weakGet = WeakMap.prototype.get, weakSet = WeakMap.prototype.set;
-  var hostTask = globalThis.__hostTask;
-  delete globalThis.__hostTask;
+  var hostTask = globalThis.__queueTask;
   var nativeCall = globalThis.__idbCall;
   var eventCore = globalThis.__eventCore;
   var dispatch = eventCore.dispatch, addListener = eventCore.add;

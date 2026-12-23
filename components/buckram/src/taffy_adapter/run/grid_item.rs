@@ -188,19 +188,14 @@ impl AlgorithmRun<'_> {
     }
 
     fn ratio_follows_block_percentage(&self, node: AlgorithmNodeId, flow: FlowAxes) -> bool {
+        if let Some(replay) = self.tree.stand_in_replay(node) {
+            return replay.ratio_follows_block_percentage(flow);
+        }
         self.tree.nodes[node.index()].children.iter().any(|&child| {
             let style = self.tree.nodes[child.index()].block_style;
-            if style.is_out_of_flow() {
-                return false;
-            }
-            let percentage = [style.size, style.min_size, style.max_size]
-                .into_iter()
-                .any(|size| {
-                    matches!(block_dimension(size, flow),
-                        BlockSizeValue::Length(length) if length.percentage != 0.0)
-                });
-            ((style.replaced || style.aspect_ratio.is_some()) && percentage)
-                || self.ratio_follows_block_percentage(child, flow)
+            !style.is_out_of_flow()
+                && (own_ratio_follows_block_percentage(style, flow)
+                    || self.ratio_follows_block_percentage(child, flow))
         })
     }
 
@@ -236,6 +231,19 @@ impl AlgorithmRun<'_> {
         state.intrinsic_inline_sizes = cached;
         result
     }
+}
+
+pub(in crate::taffy_adapter) fn own_ratio_follows_block_percentage(
+    style: BlockStyle,
+    flow: FlowAxes,
+) -> bool {
+    (style.replaced || style.aspect_ratio.is_some())
+        && [style.size, style.min_size, style.max_size]
+            .into_iter()
+            .any(|size| {
+                matches!(block_dimension(size, flow),
+                    BlockSizeValue::Length(length) if length.percentage != 0.0)
+            })
 }
 
 fn block_dimension(

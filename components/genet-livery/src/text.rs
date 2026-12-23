@@ -3843,6 +3843,24 @@ pub(crate) struct TextFrame<Id> {
     next_text_group: usize,
 }
 
+impl<Id> PreparedCommand<Id> {
+    fn translate(&mut self, offset: (f32, f32)) {
+        self.line_y += offset.1;
+        if let Some(rotation) = &mut self.rotation {
+            rotation.transform.m41 += offset.0;
+            rotation.transform.m42 += offset.1;
+        } else {
+            self.glyph_origin.0 += f64::from(offset.0);
+            self.glyph_origin.1 += f64::from(offset.1);
+            let bounds = &mut self.run.placement.bounds;
+            bounds.min.x += offset.0;
+            bounds.max.x += offset.0;
+            bounds.min.y += offset.1;
+            bounds.max.y += offset.1;
+        }
+    }
+}
+
 impl<Id> Default for TextFrame<Id> {
     fn default() -> Self {
         Self {
@@ -4129,19 +4147,7 @@ where
         for group in &mut self.prepared_groups {
             for prepared in group {
                 if nodes.contains(&prepared.source) {
-                    prepared.line_y += offset.1;
-                    if let Some(rotation) = &mut prepared.rotation {
-                        rotation.transform.m41 += offset.0;
-                        rotation.transform.m42 += offset.1;
-                    } else {
-                        prepared.glyph_origin.0 += f64::from(offset.0);
-                        prepared.glyph_origin.1 += f64::from(offset.1);
-                        let bounds = &mut prepared.run.placement.bounds;
-                        bounds.min.x += offset.0;
-                        bounds.max.x += offset.0;
-                        bounds.min.y += offset.1;
-                        bounds.max.y += offset.1;
-                    }
+                    prepared.translate(offset);
                 }
             }
         }

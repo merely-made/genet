@@ -547,3 +547,7 @@ stripped from the review copy).
   `tests/replaced_image.rs`, Buckram `a_replaced_block_child_is_placed_by_the_block_lane`.
 - 2026-12-23. Merged with `main` `a50379d678f` through the grid branch; the results
   are F24 and F25 of the [CSS grid plan](2026-12-08_css_grid_plan.md).
+- 2026-12-23. The incremental layout on `main` (`a24a99b198a`) reuses an unchanged box only when its
+  containing flow is horizontal. A box in a turned flow is laid out again on every change, with all that is
+  in it. `genet-livery/src/layout/replay_tests/grids.rs` checks that the result equals a full layout. Open:
+  record a turned box's answers in Buckram's `NodeReplay`, so it can stand in for its subtree too.

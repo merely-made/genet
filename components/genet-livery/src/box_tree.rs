@@ -95,7 +95,7 @@ where
     pub(crate) fn reconcile_identifiers(
         &mut self,
         previous: &CssBoxTree<Id>,
-    ) -> std::collections::HashMap<buckram::BoxId, buckram::BoxId> {
+    ) -> buckram::IdMap<buckram::BoxId, buckram::BoxId> {
         self.tree.reconcile_identifiers(previous)
     }
 }

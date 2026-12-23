@@ -284,8 +284,7 @@ where
             stylesheet_invalidated: false,
             device_invalidated: false,
         };
-        self.restyled =
-            (!self.last_stats.full_document && !counted_elsewhere).then_some(restyled);
+        self.restyled = (!counted_elsewhere).then_some(restyled);
         self.last_stats
     }
 }

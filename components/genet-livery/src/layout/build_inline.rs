@@ -15,6 +15,8 @@ pub(in crate::layout) struct InlineBuildState<'a, D: LayoutDom> {
         Vec<Option<AlgorithmNodeId>>,
         Vec<DetachedTablePart>,
     )>,
+    pub(in crate::layout) reuse: Option<&'a Reuse<'a>>,
+    pub(in crate::layout) built_from: HashMap<BoxId, BuiltFrom>,
 }
 
 impl<D> InlineBuildState<'_, D>
@@ -41,6 +43,12 @@ where
         parent_font_size: f32,
         containing_size: (Option<f32>, Option<f32>),
     ) -> Result<Option<AlgorithmNodeId>, LayoutError> {
+        let built_from = BuiltFrom {
+            containing_size,
+            containing_flow: self.boxes.containing_flow(box_id),
+            parent_font_size,
+        };
+        self.built_from.insert(box_id, built_from);
         match self.boxes[box_id].origin {
             BoxOrigin::Element(node) => {
                 let computed = self
@@ -73,7 +81,10 @@ where
                         name.ns.as_str() == "http://www.w3.org/1999/xhtml"
                             && name.local.as_str().eq_ignore_ascii_case("textarea")
                     });
-                let children = if projected_textarea {
+                let stand_in = self
+                    .reuse
+                    .and_then(|reuse| reuse.stand_in(box_id, built_from));
+                let children = if projected_textarea || stand_in.is_some() {
                     Vec::new()
                 } else {
                     self.build_children(
@@ -108,13 +119,15 @@ where
                         containing_size.0.unwrap_or(0.0),
                     )
                 });
-                taffy_style.item_is_replaced = replaced_size.is_some() && children.is_empty();
+                let childless = children.is_empty() && stand_in.is_none();
+                let replaced_size = replaced_size.filter(|_| childless);
+                taffy_style.item_is_replaced = replaced_size.is_some();
                 let block_style =
                     to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
-                let kind = algorithm_kind(&self.boxes[box_id], children.is_empty());
+                let kind = algorithm_kind(&self.boxes[box_id], childless);
                 let dom_node = node;
                 let node =
-                    if let Some((width, height)) = replaced_size.filter(|_| children.is_empty()) {
+                    if let Some((width, height)) = replaced_size {
                         self.tree.new_leaf_with_context_and_block_style(
                             block_style,
                             taffy_style,
@@ -144,6 +157,10 @@ where
                             vec![box_id],
                         )
                     };
+                if let Some((replay, rounding)) = stand_in {
+                    self.tree.stand_in(node, replay, rounding);
+                }
+                let kind = self.tree.kind(node);
                 enable_flex_grid_static_position_provider(
                     &mut self.tree,
                     self.styles,

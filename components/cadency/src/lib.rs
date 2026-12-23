@@ -46,6 +46,11 @@ pub trait Element: Sized + Clone {
     ) -> bool;
     fn matches_pseudo_class(&self, pseudo_class: &Self::PseudoClass) -> bool;
 
+    /// The one-based place among siblings, if it is known without counting.
+    fn sibling_index(&self, _of_type: bool, _from_end: bool) -> Option<i32> {
+        None
+    }
+
     fn parent_node_is_shadow_root(&self) -> bool {
         false
     }

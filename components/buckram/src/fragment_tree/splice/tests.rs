@@ -1,7 +1,7 @@
 use crate::{
     BoxId, BoxOrigin, ContainingBlock, CssBox, CssBoxTree, DisplayRole, FlowAxes, Fragment,
-    FragmentId, FragmentTree, LogicalRect, PhysicalRect, PositioningScheme, StaticPosition,
-    StaticPositionSource,
+    FragmentId, FragmentTree, GridAxisGeometry, GridGeometry, LogicalRect, PhysicalOffset,
+    PhysicalRect, PositioningScheme, StaticPosition, StaticPositionSource,
 };
 
 fn box_ids(count: u8) -> Vec<BoxId> {
@@ -352,4 +352,49 @@ fn middle_and_root_level_splices_repair_indices_like_a_rebuild() {
     tree.insert_subtree(None, Some(inserted), None, &source, root)
         .expect("a second root-level subtree inserts");
     assert_indices_match_rebuild(&mut tree);
+}
+
+fn one_column(width: f32) -> GridGeometry {
+    GridGeometry {
+        columns: GridAxisGeometry {
+            sizes: Box::from([width]),
+            line_names: Box::default(),
+        },
+        rows: GridAxisGeometry::default(),
+    }
+}
+
+#[test]
+fn grid_tracks_come_and_go_with_their_boxes() {
+    let Strip {
+        mut tree,
+        strip,
+        rows,
+        boxes,
+    } = strip_tree();
+    let (mut source, root) = row(&boxes, 5, 6, 20.0);
+    source.record_grid_geometry(boxes[5], one_column(5.0));
+    source.record_grid_geometry(boxes[6], one_column(6.0));
+
+    let inserted = tree
+        .insert_subtree(Some(strip), Some(rows[1]), Some(strip), &source, root)
+        .expect("the row inserts");
+    assert_eq!(tree.grid_geometry_for_box(boxes[5]), Some(&one_column(5.0)));
+    assert_eq!(tree.grid_geometry_for_box(boxes[6]), Some(&one_column(6.0)));
+    assert!(tree.remove_subtree(inserted));
+    assert_eq!(tree.grid_geometry_for_box(boxes[5]), None);
+    assert_eq!(tree.grid_geometry_for_box(boxes[6]), None);
+
+    let mut stood_in = FragmentTree::default();
+    let onto = push(&mut stood_in, boxes[5], rect(0.0, 0.0, 100.0, 10.0), None);
+    let up = PhysicalOffset { x: 0.0, y: -20.0 };
+    assert!(stood_in.graft_children(onto, &source, root, up));
+    assert_eq!(
+        stood_in.grid_geometry_for_box(boxes[5]),
+        Some(&one_column(5.0))
+    );
+    assert_eq!(
+        stood_in.grid_geometry_for_box(boxes[6]),
+        Some(&one_column(6.0))
+    );
 }

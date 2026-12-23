@@ -1,7 +1,6 @@
-use std::collections::{HashMap, HashSet};
-
 use super::{FragmentId, FragmentTree, StaticPositionSource};
-use crate::{BoxId, FragmentationContextId};
+use crate::id_hash::{IdMap, IdSet};
+use crate::{BoxId, FragmentationContextId, PhysicalOffset};
 
 impl FragmentTree {
     pub fn insert_subtree(
@@ -40,7 +39,7 @@ impl FragmentTree {
         let identifiers = incoming
             .iter()
             .map(|id| (*id, self.allocate_fragment_id()))
-            .collect::<HashMap<_, _>>();
+            .collect::<IdMap<_, _>>();
         let imported = incoming.iter().map(|id| {
             let mut fragment = source.get(*id).expect("a live source fragment").clone();
             fragment.id = identifiers[id];
@@ -74,6 +73,8 @@ impl FragmentTree {
         }
         self.attach_child(parent, identifiers[&source_root]);
 
+        self.grid_geometry
+            .copy_from(&source.grid_geometry, &incoming_boxes);
         for position in source.static_positions.values() {
             if incoming_boxes.contains(&position.box_id) {
                 let mut position = *position;
@@ -87,6 +88,65 @@ impl FragmentTree {
         #[cfg(any(debug_assertions, test))]
         self.assert_invariants();
         Some(identifiers[&source_root])
+    }
+
+    /// Copies everything below `source_root` onto `onto`, moved by `offset`.
+    pub fn graft_children(
+        &mut self,
+        onto: FragmentId,
+        source: &Self,
+        source_root: FragmentId,
+        offset: PhysicalOffset,
+    ) -> bool {
+        if self.get(onto).is_none() {
+            return false;
+        }
+        let incoming = source.subtree_ids(source_root);
+        let incoming_boxes = incoming
+            .iter()
+            .filter_map(|id| source.get(*id))
+            .map(|fragment| fragment.box_id)
+            .collect::<IdSet<_>>();
+        let owned = incoming_boxes
+            .iter()
+            .map(|box_id| source.by_box.get(box_id).map_or(0, Vec::len))
+            .sum::<usize>();
+        if incoming.is_empty() || owned != incoming.len() {
+            return false;
+        }
+        let mut identifiers = IdMap::with_capacity_and_hasher(incoming.len(), Default::default());
+        identifiers.insert(source_root, onto);
+        for id in incoming.iter().filter(|id| **id != source_root) {
+            let mut fragment = source.get(*id).expect("a live source fragment").clone();
+            fragment.translate(offset);
+            let mapped = |id: Option<FragmentId>| id.map(|id| identifiers[&id]);
+            let (parent, containing) = (fragment.parent, fragment.containing_fragment);
+            let inside =
+                |id: Option<FragmentId>| id.is_some_and(|id| identifiers.contains_key(&id));
+            if !inside(parent) || !inside(containing) || fragment.fragmentainer.is_some() {
+                return false;
+            }
+            let (parent, containing) = (mapped(parent), mapped(containing));
+            identifiers.insert(*id, self.push(fragment, parent, containing));
+        }
+        let root_box = source.get(source_root).expect("a live root").box_id;
+        for box_id in incoming_boxes.iter().filter(|id| **id != root_box) {
+            if let Some(position) = source.static_positions.get(box_id) {
+                let mut position = *position;
+                let StaticPositionSource::Fragment(from) = position.source else {
+                    return false;
+                };
+                let Some(from) = identifiers.get(&from) else {
+                    return false;
+                };
+                position.source = StaticPositionSource::Fragment(*from);
+                self.static_positions.insert(*box_id, position);
+            }
+        }
+        self.grid_geometry
+            .copy_from(&source.grid_geometry, &incoming_boxes);
+        self.overflow_dirty = true;
+        true
     }
 
     pub fn remove_subtree(&mut self, root: FragmentId) -> bool {
@@ -113,6 +173,7 @@ impl FragmentTree {
         self.reslot_from(first);
         self.static_positions
             .retain(|box_id, _| !retired_boxes.contains(box_id));
+        self.grid_geometry.forget(&retired_boxes);
         self.overflow_dirty = true;
         #[cfg(any(debug_assertions, test))]
         self.assert_invariants();
@@ -129,16 +190,13 @@ impl FragmentTree {
         self.self_contained(root).is_some()
     }
 
-    fn removable(&self, root: FragmentId) -> Option<(HashSet<FragmentId>, HashSet<BoxId>)> {
+    fn removable(&self, root: FragmentId) -> Option<(IdSet<FragmentId>, IdSet<BoxId>)> {
         self.get(root)?;
-        let retired = self
-            .descendants_of(root)
-            .into_iter()
-            .collect::<HashSet<_>>();
+        let retired = self.descendants_of(root).into_iter().collect::<IdSet<_>>();
         let retired_boxes = retired
             .iter()
             .map(|id| self.get(*id).expect("a live retired fragment").box_id)
-            .collect::<HashSet<BoxId>>();
+            .collect::<IdSet<BoxId>>();
         let crosses_edge = retired_boxes
             .iter()
             .any(|box_id| self.by_box[box_id].iter().any(|id| !retired.contains(id)))
@@ -155,14 +213,14 @@ impl FragmentTree {
         (!crosses_edge).then_some((retired, retired_boxes))
     }
 
-    fn self_contained(&self, root: FragmentId) -> Option<(Vec<FragmentId>, HashSet<BoxId>)> {
+    fn self_contained(&self, root: FragmentId) -> Option<(Vec<FragmentId>, IdSet<BoxId>)> {
         self.get(root)?;
         let incoming = self.subtree_ids(root);
-        let incoming_set = incoming.iter().copied().collect::<HashSet<_>>();
+        let incoming_set = incoming.iter().copied().collect::<IdSet<_>>();
         let incoming_boxes = incoming
             .iter()
             .map(|id| self.get(*id).expect("a live fragment").box_id)
-            .collect::<HashSet<_>>();
+            .collect::<IdSet<_>>();
         let contained = incoming_boxes.iter().all(|box_id| {
             self.by_box[box_id]
                 .iter()
@@ -180,7 +238,7 @@ impl FragmentTree {
         contained.then_some((incoming, incoming_boxes))
     }
 
-    fn reslot_from(&mut self, start: usize) {
+    pub(super) fn reslot_from(&mut self, start: usize) {
         for (slot, id) in self.ids.iter().enumerate().skip(start) {
             self.slots.insert(*id, slot);
         }
@@ -189,8 +247,8 @@ impl FragmentTree {
 
 fn static_sources_stay_inside(
     source: &FragmentTree,
-    incoming_boxes: &HashSet<BoxId>,
-    incoming: &HashSet<FragmentId>,
+    incoming_boxes: &IdSet<BoxId>,
+    incoming: &IdSet<FragmentId>,
 ) -> bool {
     source.static_positions.values().all(|position| {
         let StaticPositionSource::Fragment(from) = position.source else {

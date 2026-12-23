@@ -28,12 +28,14 @@ mod grid_block_tests;
 mod grid_tests;
 mod node_cache;
 mod promotion;
+mod replay;
 mod table_rows;
 mod retained_geometry;
 mod run;
 #[cfg(test)]
 mod tests;
 
+pub use replay::{NodeReplay, NodeRounding};
 use run::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -158,6 +160,8 @@ struct AlgorithmNode {
     column_break_avoidance: crate::ColumnBreakAvoidance,
     column_layout: Option<Box<crate::BlockColumnLayout>>,
     column_lines: crate::ColumnLineMeasure,
+    log: replay::AnswerLog,
+    stand_in: Option<Box<replay::StandIn>>,
 }
 
 pub struct AlgorithmTree<Context, Source> {
@@ -172,6 +176,8 @@ pub struct AlgorithmCore {
     nodes: Vec<AlgorithmNode>,
     fragmentation_output: FragmentationOutput,
     calc_resolver: Option<fn(*const (), f32) -> f32>,
+    recording: bool,
+    unanswered: std::collections::HashSet<AlgorithmNodeId>,
 }
 
 impl<Context, Source> Default for AlgorithmTree<Context, Source> {
@@ -187,6 +193,8 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
                 nodes: Vec::new(),
                 fragmentation_output: FragmentationOutput::default(),
                 calc_resolver: None,
+                recording: false,
+                unanswered: std::collections::HashSet::new(),
             },
             contexts: Vec::new(),
             sources: Vec::new(),
@@ -296,6 +304,8 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             column_break_avoidance: crate::ColumnBreakAvoidance::default(),
             column_layout: None,
             column_lines: crate::ColumnLineMeasure::default(),
+            log: replay::AnswerLog::default(),
+            stand_in: None,
         });
         self.contexts.push(context);
         self.sources.push(source);
@@ -587,6 +597,7 @@ impl AlgorithmCore {
         for node in &mut self.nodes {
             node.cache.clear();
             node.intrinsic_inline_sizes = None;
+            node.log.clear();
         }
     }
 
@@ -694,10 +705,10 @@ impl AlgorithmCore {
         cross_flow: bool,
     ) -> bool {
         let node = &self.nodes[id.index()];
-        if !is_root && node.block_style.is_out_of_flow() {
+        let style = node.block_style;
+        if !is_root && style.is_out_of_flow() {
             return true;
         }
-        let mut style = node.block_style;
         if cross_flow
             && !is_root
             && style.flow.is_horizontal() != style.containing_flow.is_horizontal()
@@ -711,6 +722,29 @@ impl AlgorithmCore {
                 && !style.size_containment.height
                 && !style.has_nonlinear_lengths
                 && self.intrinsic_subtree_admitted(id, true, true);
+        }
+        if !self.intrinsic_node_admitted(id, is_root, cross_flow) {
+            return false;
+        }
+        if let Some(replay) = self.stand_in_replay(id) {
+            return replay.children_admit_intrinsics();
+        }
+        node.children
+            .iter()
+            .copied()
+            .all(|child| self.intrinsic_subtree_admitted(child, false, cross_flow))
+    }
+
+    fn intrinsic_node_admitted(
+        &self,
+        id: AlgorithmNodeId,
+        is_root: bool,
+        cross_flow: bool,
+    ) -> bool {
+        let node = &self.nodes[id.index()];
+        let mut style = node.block_style;
+        if !is_root && style.is_out_of_flow() {
+            return true;
         }
         if cross_flow && is_root {
             style.containing_flow = style.flow;
@@ -735,17 +769,11 @@ impl AlgorithmCore {
         {
             return false;
         }
-        let admitted = match node.kind {
-            AlgorithmKind::Hidden => true,
-            AlgorithmKind::Leaf => true,
-            AlgorithmKind::Block | AlgorithmKind::Flex | AlgorithmKind::Grid => node
-                .children
-                .iter()
-                .copied()
-                .all(|child| self.intrinsic_subtree_admitted(child, false, cross_flow)),
-            AlgorithmKind::Table => false,
-        };
-        admitted
+        node.kind != AlgorithmKind::Table
+    }
+
+    pub fn parent(&self, id: AlgorithmNodeId) -> Option<AlgorithmNodeId> {
+        self.nodes[id.index()].parent
     }
 
     pub fn children(&self, id: AlgorithmNodeId) -> &[AlgorithmNodeId] {
@@ -844,6 +872,10 @@ impl AlgorithmCore {
         if self.nodes[index].kind == AlgorithmKind::Table {
             return;
         }
+        if let Some(replay) = self.stand_in_replay(AlgorithmNodeId(index as u32)) {
+            self.nodes[index].baselines = replay.baselines();
+            return;
+        }
         let children = self.nodes[index].children.clone();
         let first = children.iter().copied().find_map(|child| {
             let child_node = &self.nodes[child.index()];
@@ -936,7 +968,31 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
         &mut self,
         root: AlgorithmNodeId,
         available: AlgorithmSize<AlgorithmAvailableSpace>,
+        measure: Measure,
+    ) where
+        Measure: FnMut(
+            AlgorithmSize<Option<f32>>,
+            AlgorithmSize<AlgorithmAvailableSpace>,
+            AlgorithmNodeId,
+            Option<&mut Context>,
+            Option<&FloatLineConstraints>,
+        ) -> AlgorithmSize<f32>,
+    {
+        let available = taffy::Size {
+            width: to_taffy_available(available.width),
+            height: to_taffy_available(available.height),
+        };
+        self.run_with_measure(measure, |run| {
+            compute_root_layout(run, root.into_taffy(), available);
+            round_layout(run, root.into_taffy());
+            run.tree.propagate_baselines();
+        });
+    }
+
+    fn run_with_measure<Measure>(
+        &mut self,
         mut measure: Measure,
+        body: impl FnOnce(&mut AlgorithmRun<'_>),
     ) where
         Measure: FnMut(
             AlgorithmSize<Option<f32>>,
@@ -947,10 +1003,6 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
         ) -> AlgorithmSize<f32>,
     {
         self.begin_fragmentation_run();
-        let available = taffy::Size {
-            width: to_taffy_available(available.width),
-            height: to_taffy_available(available.height),
-        };
         let contexts = &mut self.contexts;
         let read_lines = self.column_lines;
         let mut measure = |known,
@@ -982,9 +1034,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             column_block_limit: None,
             column_block_start: 0.0,
         };
-        compute_root_layout(&mut run, root.into_taffy(), available);
-        round_layout(&mut run, root.into_taffy());
-        run.tree.propagate_baselines();
+        body(&mut run);
     }
 }
 

@@ -1,7 +1,7 @@
-use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use crate::BoxId;
+use crate::id_hash::{IdMap, IdSet};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GridAxisGeometry {
@@ -22,7 +22,7 @@ impl GridAxisGeometry {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct GridGeometryTable<K = BoxId>(HashMap<K, GridGeometry>);
+pub(crate) struct GridGeometryTable<K = BoxId>(IdMap<K, GridGeometry>);
 
 impl<K: Eq + Hash> PartialEq for GridGeometryTable<K> {
     fn eq(&self, other: &Self) -> bool {
@@ -32,7 +32,7 @@ impl<K: Eq + Hash> PartialEq for GridGeometryTable<K> {
 
 impl<K> Default for GridGeometryTable<K> {
     fn default() -> Self {
-        Self(HashMap::new())
+        Self(IdMap::default())
     }
 }
 
@@ -45,22 +45,25 @@ impl<K: Copy + Eq + Hash> GridGeometryTable<K> {
         self.0.insert(box_id, geometry);
     }
 
-    pub(crate) fn replace(
-        &mut self,
-        retired: &HashSet<K>,
-        incoming: &HashSet<K>,
-        replacement: &Self,
-    ) {
-        self.0
-            .retain(|box_id, _| !retired.contains(box_id) && !incoming.contains(box_id));
-        for (box_id, geometry) in &replacement.0 {
-            if incoming.contains(box_id) {
-                self.0.insert(*box_id, geometry.clone());
+    pub(crate) fn forget(&mut self, retired: &IdSet<K>) {
+        self.0.retain(|box_id, _| !retired.contains(box_id));
+    }
+
+    pub(crate) fn copy_from(&mut self, source: &Self, incoming: &IdSet<K>) {
+        for box_id in incoming {
+            if let Some(geometry) = source.get(*box_id) {
+                self.insert(*box_id, geometry.clone());
             }
         }
     }
 
-    pub(crate) fn renumber(&mut self, box_ids: &HashMap<K, K>) {
+    pub(crate) fn replace(&mut self, retired: &IdSet<K>, incoming: &IdSet<K>, replacement: &Self) {
+        self.forget(retired);
+        self.forget(incoming);
+        self.copy_from(replacement, incoming);
+    }
+
+    pub(crate) fn renumber(&mut self, box_ids: &IdMap<K, K>) {
         self.0 = std::mem::take(&mut self.0)
             .into_iter()
             .filter_map(|(box_id, geometry)| Some((*box_ids.get(&box_id)?, geometry)))
@@ -93,8 +96,8 @@ mod tests {
         replacement.insert(incoming, geometry(&[4.0]));
         replacement.insert(kept, geometry(&[5.0]));
         table.replace(
-            &HashSet::from([retired]),
-            &HashSet::from([incoming]),
+            &IdSet::from_iter([retired]),
+            &IdSet::from_iter([incoming]),
             &replacement,
         );
         assert_eq!(table.get(kept), Some(&geometry(&[1.0])));
@@ -107,7 +110,7 @@ mod tests {
         let mut table = GridGeometryTable::<u32>::default();
         table.insert(1, geometry(&[1.0]));
         table.insert(2, geometry(&[2.0]));
-        table.renumber(&HashMap::from([(1, 7)]));
+        table.renumber(&IdMap::from_iter([(1, 7)]));
         assert_eq!(table.get(7), Some(&geometry(&[1.0])));
         assert_eq!(table.get(1), None);
         assert_eq!(table.get(2), None);

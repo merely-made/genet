@@ -21,7 +21,7 @@ script-engine-api = { path = "../script-engine-api" }
 wtf8 = "0.1"
 
 [target.'cfg(all(target_pointer_width = "64", not(target_family = "wasm")))'.dependencies]
-nova_vm = { version = "1", git = "https://github.com/merely-made/vano.git", branch = "main" }
+nova_vm = { version = "1", git = "https://github.com/merely-made/vano.git", branch = "main", features = ["proposal-is-error"] }
 genet-wasm = { path = "../genet-wasm", optional = true }
 
 [dev-dependencies]
@@ -37,6 +37,7 @@ nova_vm = { version = "1", git = "https://github.com/merely-made/vano.git", bran
     "regexp",
     "set",
     "annex-b",
+    "proposal-is-error",
 ] }
 
 [lints]

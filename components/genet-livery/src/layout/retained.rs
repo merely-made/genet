@@ -106,6 +106,8 @@ where
         table_shadow: TableShadowLedger::default(),
         pending_tables: Vec::new(),
         pending_table_handoff: None,
+        reuse: None,
+        built_from: HashMap::new(),
     };
     let parent_font_size = inherited_font_size(boxes, styles, root_box);
     let Some(formatted_root) = state.build_box(
@@ -244,7 +246,7 @@ where
         table_paint,
         table_shadow,
     );
-    fresh.prepare_atomic_inline_subtree_text(dom, styles, text, node);
+    fresh.prepare_atomic_inline_subtree_text(dom, styles, text, node, None);
     Ok(RetainedRootFormatting::Formatted(Box::new(fresh)))
 }
 

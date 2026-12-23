@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod id_hash;
 mod block;
 mod box_tree;
 mod flow;
@@ -12,6 +13,7 @@ mod sticky;
 mod table;
 mod taffy_adapter;
 
+pub use id_hash::{IdMap, IdSet};
 pub use block::{
     BlockBoxSizing, BlockContainingBlock, BlockCornerRadii, BlockCornerRadius, BlockDeferral,
     BlockDimensions, BlockFormattingContext, BlockMarginCollapse, BlockMarginState, BlockPlacement,
@@ -94,5 +96,5 @@ pub use table::{
 pub use taffy_adapter::{
     AlgorithmAvailableSpace, AlgorithmCore, AlgorithmKind, AlgorithmLayout, AlgorithmNodeId,
     AlgorithmSize, AlgorithmTree, BlockAlgorithm, FragmentationDispatch,
-    FragmentationOutput,
+    FragmentationOutput, NodeReplay, NodeRounding,
 };

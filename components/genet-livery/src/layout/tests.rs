@@ -8138,6 +8138,7 @@ fn prepared_batch_atomic_geometry_matches_fresh_uncached() {
             &AtomicPass::Contribution,
             text,
             &images,
+            None,
         )
         .unwrap()
     };
@@ -8195,6 +8196,8 @@ fn prepared_batch_main_flushes_before_measurement_and_deduplicates() {
         table_shadow: TableShadowLedger::default(),
         pending_tables: Vec::new(),
         pending_table_handoff: None,
+        reuse: None,
+        built_from: HashMap::new(),
     };
     for root in boxes.roots() {
         state
@@ -8308,6 +8311,8 @@ fn prepared_batch_defers_percentage_edges() {
         table_shadow: TableShadowLedger::default(),
         pending_tables: Vec::new(),
         pending_table_handoff: None,
+        reuse: None,
+        built_from: HashMap::new(),
     };
     state
         .build_inline_group(Some(root), root, &roots, style, 16.0)
@@ -8632,6 +8637,7 @@ fn prepared_batch_k7_changes_basis_and_atomic_geometry() {
         &AtomicPass::Contribution,
         &mut text,
         &images,
+        None,
     )
     .unwrap();
     let initial_width = contribution.get(atom).unwrap().width;
@@ -8645,7 +8651,13 @@ fn prepared_batch_k7_changes_basis_and_atomic_geometry() {
         &images,
     )
     .unwrap();
-    let bases = basis_sensitive_roots(&styles, &initial_layout, &contribution, (320.0, 240.0));
+    let bases = basis_sensitive_roots(
+        &styles,
+        initial_layout.boxes(),
+        initial_layout.fragments(),
+        &contribution,
+        (320.0, 240.0),
+    );
     let basis = bases.get(&atom).expect("K7 basis must be selected");
     assert!(
         (basis.width - 320.0).abs() > 0.5,
@@ -8667,6 +8679,7 @@ fn prepared_batch_k7_changes_basis_and_atomic_geometry() {
         },
         &mut text,
         &images,
+        None,
     )
     .unwrap();
     let final_width = final_atomic.get(atom).unwrap().width;

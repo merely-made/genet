@@ -80,6 +80,7 @@ pub(in crate::layout) fn apply_relative_positioning<D>(
     dom: &D,
     mut text_frame: Option<&mut TextFrame<D::NodeId>>,
     initial_containing_size: PhysicalSize,
+    only: Option<&HashSet<BoxId>>,
 ) where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
@@ -87,7 +88,8 @@ pub(in crate::layout) fn apply_relative_positioning<D>(
     let placements = boxes
         .iter()
         .filter_map(|(box_id, css_box)| {
-            if css_box.positioning != PositioningScheme::Relative
+            if only.is_some_and(|only| !only.contains(&box_id))
+                || css_box.positioning != PositioningScheme::Relative
                 || matches!(
                     css_box.display.internal_table,
                     Some(role)
@@ -351,12 +353,13 @@ pub(in crate::layout) fn positioned_placements<D>(
     intrinsic_sizes: &HashMap<BoxId, IntrinsicSizes>,
     viewport_width: f32,
     viewport_height: f32,
+    only: Option<&HashSet<BoxId>>,
 ) -> Vec<PositionedPlacement>
 where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    positioned_candidates(fragments, boxes, styles)
+    positioned_candidates(fragments, boxes, styles, only)
         .into_iter()
         .filter_map(|candidate| {
             positioned_placement(
@@ -415,6 +418,7 @@ fn positioned_candidates<Id>(
     fragments: &FragmentTree,
     boxes: &buckram::CssBoxTree<Id>,
     styles: &StylePlane<Id>,
+    only: Option<&HashSet<BoxId>>,
 ) -> Vec<PositionedCandidate<Id>>
 where
     Id: Copy + Eq + Hash,
@@ -424,6 +428,7 @@ where
     };
     let mut candidates = boxes
         .iter()
+        .filter(|(box_id, _)| only.is_none_or(|only| only.contains(box_id)))
         .filter_map(|(box_id, css_box)| positioned_candidate(fragments, css_box, styles, box_id))
         .collect::<Vec<_>>();
     candidates.sort_by_key(|candidate| depth(candidate.box_id));
@@ -879,11 +884,12 @@ pub(in crate::layout) fn apply_absolute_and_fixed_positioning<D>(
     intrinsic_sizes: &HashMap<BoxId, IntrinsicSizes>,
     viewport_width: f32,
     viewport_height: f32,
+    only: Option<&HashSet<BoxId>>,
 ) where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let candidates = positioned_candidates(fragments, boxes, styles);
+    let candidates = positioned_candidates(fragments, boxes, styles, only);
     apply_positioned_candidates(
         fragments,
         boxes,

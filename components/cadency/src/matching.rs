@@ -480,6 +480,11 @@ fn sibling_index<E: Element>(
     of: &[Selector<E::PseudoClass>],
     cx: Cx<'_, E>,
 ) -> i32 {
+    if of.is_empty()
+        && let Some(index) = element.sibling_index(of_type, from_end)
+    {
+        return index;
+    }
     let step = |e: &E| {
         if from_end {
             e.next_sibling_element()

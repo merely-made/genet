@@ -100,7 +100,7 @@ fn a_refused_formatting_shape_restores_the_original_box_tree() {
     let mut live = Session::new(&html);
     let original = live.layout.boxes().clone();
     let source = text_child(&live.dom, "edit");
-    assert!(!live.batch(|dom| dom.set_text(source, "More words")));
+    assert!(!live.batch_by_route(|dom| dom.set_text(source, "More words")));
     assert!(!live.work.document_scroll_extent_unchanged);
     assert!(super::super::scroll_batch_boxes::same_box_tree(
         &original,

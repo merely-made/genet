@@ -29,6 +29,7 @@ where
             block_algorithms,
             table_paint,
             table_shadow,
+            replay: ReplayPlane::default(),
         }
     }
 
@@ -37,10 +38,11 @@ where
         dom: &D,
         styles: &StylePlane<Id>,
         text: &mut TextSystem,
+        only: Option<&HashSet<Id>>,
     ) where
         D: LayoutDom<NodeId = Id>,
     {
-        self.prepare_atomic_inline_subtree_text(dom, styles, text, dom.document());
+        self.prepare_atomic_inline_subtree_text(dom, styles, text, dom.document(), only);
     }
 
     pub(in crate::layout) fn prepare_atomic_inline_subtree_text<D>(
@@ -49,6 +51,7 @@ where
         styles: &StylePlane<Id>,
         text: &mut TextSystem,
         root: Id,
+        only: Option<&HashSet<Id>>,
     ) where
         D: LayoutDom<NodeId = Id>,
     {
@@ -57,6 +60,7 @@ where
         };
         let mut elements = Vec::new();
         atomic_inline_elements(dom, styles, root, false, &mut elements);
+        elements.retain(|element| only.is_none_or(|only| only.contains(element)));
         for element in elements {
             if let Some(style) = styles.get(element) {
                 let own = frame.inline_boxes(element);
@@ -115,6 +119,7 @@ where
         self.table_paint.remap_box_ids(&identities);
         self.table_shadow
             .remap_box_ids(|box_id| identities.box_id(box_id));
+        self.replay.remap(|box_id| identities.box_id(box_id));
     }
 
     pub(crate) fn paint_revision(&self) -> u64 {
@@ -297,7 +302,9 @@ where
         }
         if !reuse_boxes {
             self.buckram.replace_box_tree(fresh.buckram.take_box_tree());
+            self.replay.forget_missing(self.buckram.boxes());
         }
+        self.replay.forget(self.buckram.boxes(), root_box);
         self.text_frame
             .as_mut()
             .expect("a checked retained text frame is present")

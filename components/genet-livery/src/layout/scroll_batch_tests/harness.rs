@@ -23,7 +23,7 @@ pub(super) const CSS: &str = "html, body { margin: 0; padding: 0; font: 10px mon
     .c2 { left: 190px; width: 100px; } \
     .row:nth-child(odd) { background-color: #eee; } .focus { background-color: yellow; } .wide { width: 120px; }";
 
-pub(super) fn ahem_text_system() -> TextSystem {
+pub(in crate::layout) fn ahem_text_system() -> TextSystem {
     let ahem = include_bytes!("../../../../../tests/wpt/tests/fonts/Ahem.ttf");
     let mut text = TextSystem::new();
     for generic in ["serif", "sans-serif", "monospace", "system-ui"] {
@@ -33,7 +33,7 @@ pub(super) fn ahem_text_system() -> TextSystem {
     text
 }
 
-pub(super) fn attr(name: &str) -> QualName {
+pub(in crate::layout) fn attr(name: &str) -> QualName {
     QualName::new(None, Namespace::from(""), LocalName::from(name))
 }
 
@@ -55,7 +55,7 @@ pub(super) fn table_html(first: usize) -> String {
     )
 }
 
-pub(super) fn by_id(dom: &ScriptedDom, id: &str) -> NodeId {
+pub(in crate::layout) fn by_id(dom: &ScriptedDom, id: &str) -> NodeId {
     let mut pending = vec![dom.document()];
     while let Some(node) = pending.pop() {
         if dom.attribute(node, &Namespace::from(""), &LocalName::from("id")) == Some(id) {
@@ -197,6 +197,56 @@ impl Session {
             .expect("retained relayout")
     }
 
+    /// The narrow routes alone. What they refuse is also laid out on a copy by
+    /// the general route, which must then match a fresh layout.
+    pub(super) fn batch_by_route(&mut self, edit: impl FnOnce(&mut ScriptedDom)) -> bool {
+        edit(&mut self.dom);
+        let mutations = self.restyle();
+        let viewport = ViewportSizes::uniform(WIDTH, HEIGHT);
+        let images = HashMap::<String, Vec<u8>>::new();
+        let mut copy = (self.styles.clone(), self.layout.clone());
+        self.work = BorrowedLayoutWork::default();
+        let retained = self
+            .layout
+            .relayout_by_route(
+                &self.dom,
+                self.session.styles(),
+                &mut self.styles,
+                self.session.restyled_elements(),
+                viewport,
+                &mutations,
+                &mut self.text,
+                &images,
+                &mut self.work,
+                None,
+            )
+            .expect("retained relayout");
+        let general = !retained
+            && copy
+                .1
+                .relayout_changed(
+                    &self.dom,
+                    self.session.styles(),
+                    &mut copy.0,
+                    self.session.restyled_elements(),
+                    viewport,
+                    &mutations,
+                    &mut self.text,
+                    &images,
+                    &mut BorrowedLayoutWork::default(),
+                    None,
+                )
+                .expect("general relayout");
+        if general {
+            let (styles, layout) = fresh_layout(&self.dom, &self.styles_set, &mut self.text);
+            assert!(styles == copy.0, "the adopted plane is the resolved one");
+            let needles = needles(&self.dom);
+            observe(&self.dom, &copy.0, &copy.1, &mut self.text, &needles)
+                .assert_eq(&observe(&self.dom, &styles, &layout, &mut self.text, &needles));
+        }
+        retained
+    }
+
     pub(super) fn observed(&mut self, needles: &[String]) -> Observed {
         observe(
             &self.dom,
@@ -230,7 +280,7 @@ impl Session {
         let needles = needles(&self.dom);
         let before = self.observed(&needles);
         let batches = scroll_batches();
-        assert!(!self.batch(edit), "the batch is refused");
+        assert!(!self.batch_by_route(edit), "the batch is refused");
         assert_eq!(scroll_batches(), batches);
         self.observed(&needles).assert_layout_eq(&before);
     }
@@ -259,7 +309,7 @@ pub(super) fn fresh_layout(
     .expect("fresh layout")
 }
 
-pub(super) struct Observed {
+pub(in crate::layout) struct Observed {
     paint: String,
     fragments: Vec<String>,
     static_positions: Vec<String>,
@@ -279,7 +329,7 @@ impl Observed {
         assert_eq!(self.text, other.text, "text-find rects");
     }
 
-    pub(super) fn assert_eq(&self, other: &Self) {
+    pub(in crate::layout) fn assert_eq(&self, other: &Self) {
         self.assert_layout_eq(other);
         assert_eq!(self.hits, other.hits, "hit-test targets");
         assert_eq!(self.paint, other.paint, "paint commands");
@@ -299,7 +349,7 @@ pub(super) fn needles(dom: &ScriptedDom) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn observe(
+pub(in crate::layout) fn observe(
     dom: &ScriptedDom,
     styles: &StylePlane<NodeId>,
     layout: &LiveryLayout<NodeId>,

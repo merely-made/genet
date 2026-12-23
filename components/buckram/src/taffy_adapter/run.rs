@@ -80,12 +80,15 @@ impl AlgorithmRun<'_> {
             })
     }
 
-    fn block_subtree_deferral_with_float_state(
+    pub(super) fn block_subtree_deferral_with_float_state(
         &self,
         node: AlgorithmNodeId,
         active_left_float: &mut bool,
         active_right_float: &mut bool,
     ) -> Option<BlockDeferral> {
+        if let Some(replay) = self.tree.stand_in_replay(node) {
+            return replay.subtree_deferral();
+        }
         for child in self.tree.nodes[node.index()].children.iter().copied() {
             let child_node = &self.tree.nodes[child.index()];
             let child_style = child_node.block_style;
@@ -396,6 +399,22 @@ impl AlgorithmRun<'_> {
     }
 
     pub(in crate::taffy_adapter) fn measure_intrinsic_inline_subtree(
+        &mut self,
+        node: AlgorithmNodeId,
+        orthogonal_inline_constraint: Option<f32>,
+    ) -> Result<IntrinsicSizes, BlockDeferral> {
+        let orthogonal = orthogonal_inline_constraint.is_some();
+        if let Some(sizes) = self.replay_intrinsics(node, orthogonal) {
+            return Ok(sizes);
+        }
+        let sizes = self.compute_intrinsic_inline_subtree(node, orthogonal_inline_constraint)?;
+        if !orthogonal {
+            self.note_intrinsics(node, sizes);
+        }
+        Ok(sizes)
+    }
+
+    fn compute_intrinsic_inline_subtree(
         &mut self,
         node: AlgorithmNodeId,
         orthogonal_inline_constraint: Option<f32>,
@@ -1709,7 +1728,7 @@ impl AlgorithmRun<'_> {
         Ok(LayoutOutput::from_outer_size(final_size))
     }
 
-    fn compute_node(
+    pub(in crate::taffy_adapter) fn compute_node(
         &mut self,
         node_id: NodeId,
         inputs: LayoutInput,
@@ -1740,8 +1759,14 @@ impl AlgorithmRun<'_> {
         if inputs.run_mode == RunMode::PerformHiddenLayout {
             return compute_hidden_layout(self, node_id);
         }
+        let node = AlgorithmNodeId::from_taffy(node_id);
+        let in_block_context = block_context.is_some();
+        let among_floats = block_context.as_ref().is_some_and(|context| context.has_floats());
+        if self.tree.is_stand_in(node) {
+            return self.replay_answer(node, &inputs, in_block_context, among_floats);
+        }
 
-        compute_cached_layout(self, node_id, inputs, |tree, node_id, inputs| {
+        let output = compute_cached_layout(self, node_id, inputs, |tree, node_id, inputs| {
             let node_index = AlgorithmNodeId::from_taffy(node_id).index();
             let kind = tree.tree.nodes[node_index].kind;
 
@@ -1822,7 +1847,9 @@ impl AlgorithmRun<'_> {
                 compute_oof_layout(tree, node_id, &mut output);
             }
             output
-        })
+        });
+        self.note_answer(node, inputs, in_block_context, among_floats, &output);
+        output
     }
 }
 

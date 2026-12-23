@@ -80,6 +80,11 @@ mod hit_testing;
 mod multicol;
 mod positioned;
 mod query;
+mod replay;
+mod replay_damage;
+mod replay_session;
+#[cfg(test)]
+mod replay_tests;
 mod retained_geometry;
 mod retained;
 mod retained_session;
@@ -106,6 +111,7 @@ use atomic_basis::*;
 use build_block::*;
 use build_inline::*;
 use positioned::*;
+use replay::*;
 use retained::*;
 use tables::*;
 use taffy_style::*;
@@ -267,6 +273,7 @@ pub struct LiveryLayout<Id> {
     block_algorithms: BlockAlgorithmCounts,
     table_paint: TablePaintPlane,
     table_shadow: TableShadowLedger,
+    replay: ReplayPlane,
 }
 
 pub(crate) enum RetainedRootFormatting<Id> {

@@ -1,4 +1,5 @@
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
     fmt,
 };
@@ -68,6 +69,31 @@ pub struct SelectorTree<'a, D: LayoutDom> {
     dom: &'a D,
     identities: HashMap<D::NodeId, Box<u64>>,
     states: &'a InteractionStates<D::NodeId>,
+    places: RefCell<HashMap<D::NodeId, SiblingPlace<D::NodeId>>>,
+}
+
+/// Where an element stands among its sibling elements. Indices count from one.
+#[derive(Clone, Copy)]
+struct SiblingPlace<Id> {
+    previous: Option<Id>,
+    next: Option<Id>,
+    index: i32,
+    from_end: i32,
+    of_type: i32,
+    of_type_from_end: i32,
+}
+
+impl<Id> Default for SiblingPlace<Id> {
+    fn default() -> Self {
+        Self {
+            previous: None,
+            next: None,
+            index: 1,
+            from_end: 1,
+            of_type: 1,
+            of_type_from_end: 1,
+        }
+    }
 }
 
 impl<'a, D: LayoutDom> SelectorTree<'a, D> {
@@ -122,7 +148,42 @@ impl<'a, D: LayoutDom> SelectorTree<'a, D> {
             dom,
             identities,
             states,
+            places: RefCell::default(),
         }
+    }
+
+    /// The first question about a sibling list places all of its elements.
+    fn place(&self, id: D::NodeId) -> SiblingPlace<D::NodeId> {
+        if let Some(place) = self.places.borrow().get(&id) {
+            return *place;
+        }
+        let Some(parent) = self.dom.parent(id) else {
+            return SiblingPlace::default();
+        };
+        let siblings = self
+            .dom
+            .dom_children(parent)
+            .filter(|child| self.dom.kind(*child) == NodeKind::Element)
+            .collect::<Vec<_>>();
+        let mut placed = vec![SiblingPlace::default(); siblings.len()];
+        let mut types = HashMap::new();
+        for (slot, sibling) in siblings.iter().enumerate() {
+            let place = &mut placed[slot];
+            place.previous = slot.checked_sub(1).map(|slot| siblings[slot]);
+            place.next = siblings.get(slot + 1).copied();
+            place.index = slot as i32 + 1;
+            place.from_end = (siblings.len() - slot) as i32;
+            let count = types.entry(self.dom.element_name(*sibling)).or_insert(0);
+            *count += 1;
+            place.of_type = *count;
+        }
+        for (sibling, place) in siblings.iter().zip(&mut placed) {
+            place.of_type_from_end = types[&self.dom.element_name(*sibling)] - place.of_type + 1;
+        }
+        self.places
+            .borrow_mut()
+            .extend(siblings.into_iter().zip(placed));
+        self.places.borrow().get(&id).copied().unwrap_or_default()
     }
 
     pub fn dom(&self) -> &'a D {
@@ -184,22 +245,9 @@ impl<'tree, 'dom, D: LayoutDom> ElementRef<'tree, 'dom, D> {
     }
 
     fn sibling_element(self, previous: bool) -> Option<Self> {
-        let mut sibling = if previous {
-            self.dom().prev_sibling(self.id)
-        } else {
-            self.dom().next_sibling(self.id)
-        };
-        while let Some(id) = sibling {
-            if let Some(element) = self.tree.element(id) {
-                return Some(element);
-            }
-            sibling = if previous {
-                self.dom().prev_sibling(id)
-            } else {
-                self.dom().next_sibling(id)
-            };
-        }
-        None
+        let place = self.tree.place(self.id);
+        self.tree
+            .element(if previous { place.previous } else { place.next }?)
     }
 }
 
@@ -244,6 +292,16 @@ impl<D: LayoutDom> Element for ElementRef<'_, '_, D> {
 
     fn next_sibling_element(&self) -> Option<Self> {
         self.sibling_element(false)
+    }
+
+    fn sibling_index(&self, of_type: bool, from_end: bool) -> Option<i32> {
+        let place = self.tree.place(self.id);
+        Some(match (of_type, from_end) {
+            (false, false) => place.index,
+            (false, true) => place.from_end,
+            (true, false) => place.of_type,
+            (true, true) => place.of_type_from_end,
+        })
     }
 
     fn first_child_element(&self) -> Option<Self> {

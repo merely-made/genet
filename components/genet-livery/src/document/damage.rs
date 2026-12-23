@@ -128,6 +128,7 @@ where
                 &images,
                 self.text_edits.as_deref().filter(|_| same_boxes),
                 &mut crate::BorrowedLayoutWork::default(),
+                None,
             )?;
             if !retained {
                 return Ok(false);

@@ -1,9 +1,9 @@
 use std::{
-    collections::{HashMap, HashSet},
     hash::Hash,
     ops::Deref,
 };
 
+use crate::id_hash::{IdMap, IdSet};
 use crate::{
     BoxId, BreakToken, ContainingBlock, CssBoxTree, FlowAxes, Fragmentainer, FragmentainerId,
     FragmentainerKind, FragmentationContext, FragmentationContextId, LogicalRect, PhysicalOffset,
@@ -205,6 +205,18 @@ impl Fragment {
         [sides.top, sides.right, sides.bottom, sides.left]
     }
 
+    fn translate(&mut self, offset: PhysicalOffset) {
+        let logical = self.flow.logical_offset(offset);
+        self.logical_rect.inline_start += logical.inline;
+        self.logical_rect.block_start += logical.block;
+        self.own_overflow.inline_start += logical.inline;
+        self.own_overflow.block_start += logical.block;
+        self.overflow.inline_start += logical.inline;
+        self.overflow.block_start += logical.block;
+        self.physical_rect.x += offset.x;
+        self.physical_rect.y += offset.y;
+    }
+
     pub fn physical_rect(&self) -> PhysicalRect {
         self.physical_rect
     }
@@ -224,21 +236,21 @@ pub struct FragmentTree {
     roots: Vec<FragmentId>,
     fragments: Vec<Fragment>,
     ids: Vec<FragmentId>,
-    slots: HashMap<FragmentId, usize>,
-    children: HashMap<FragmentId, Vec<FragmentId>>,
+    slots: IdMap<FragmentId, usize>,
+    children: IdMap<FragmentId, Vec<FragmentId>>,
     overflow_dirty: bool,
     next_id: u32,
-    by_box: HashMap<BoxId, Vec<FragmentId>>,
-    static_positions: HashMap<BoxId, StaticPosition>,
-    fragmentation_contexts: HashMap<FragmentationContextId, FragmentationContext>,
-    fragmentainers: HashMap<FragmentainerId, Fragmentainer>,
+    by_box: IdMap<BoxId, Vec<FragmentId>>,
+    static_positions: IdMap<BoxId, StaticPosition>,
+    fragmentation_contexts: IdMap<FragmentationContextId, FragmentationContext>,
+    fragmentainers: IdMap<FragmentainerId, Fragmentainer>,
     next_context_id: u32,
     next_fragmentainer_id: u32,
 }
 
 impl Default for FragmentTree {
     fn default() -> Self {
-        let mut fragmentation_contexts = HashMap::new();
+        let mut fragmentation_contexts = IdMap::default();
         fragmentation_contexts.insert(
             FragmentationContextId::INITIAL,
             FragmentationContext {
@@ -252,14 +264,14 @@ impl Default for FragmentTree {
             roots: Vec::new(),
             fragments: Vec::new(),
             ids: Vec::new(),
-            slots: HashMap::new(),
-            children: HashMap::new(),
+            slots: IdMap::default(),
+            children: IdMap::default(),
             overflow_dirty: false,
             next_id: 0,
-            by_box: HashMap::new(),
-            static_positions: HashMap::new(),
+            by_box: IdMap::default(),
+            static_positions: IdMap::default(),
             fragmentation_contexts,
-            fragmentainers: HashMap::new(),
+            fragmentainers: IdMap::default(),
             next_context_id: 1,
             next_fragmentainer_id: 0,
         }
@@ -391,6 +403,10 @@ impl FragmentTree {
             .into_iter()
             .flatten()
             .filter_map(|id| self.get(*id))
+    }
+
+    pub fn box_ids(&self) -> impl Iterator<Item = BoxId> + '_ {
+        self.by_box.keys().copied()
     }
 
     pub fn fragment_ids_for_box(&self, box_id: BoxId) -> &[FragmentId] {
@@ -602,16 +618,7 @@ impl FragmentTree {
         }
 
         for id in self.descendants_of(root) {
-            let fragment = &mut self.fragments[self.slots[&id]];
-            let logical = fragment.flow.logical_offset(offset);
-            fragment.logical_rect.inline_start += logical.inline;
-            fragment.logical_rect.block_start += logical.block;
-            fragment.own_overflow.inline_start += logical.inline;
-            fragment.own_overflow.block_start += logical.block;
-            fragment.overflow.inline_start += logical.inline;
-            fragment.overflow.block_start += logical.block;
-            fragment.physical_rect.x += offset.x;
-            fragment.physical_rect.y += offset.y;
+            self.fragments[self.slots[&id]].translate(offset);
         }
 
         self.overflow_dirty = true;
@@ -665,7 +672,7 @@ impl FragmentTree {
             return None;
         }
         let retired = self.subtree_ids(root);
-        let retired_set = retired.iter().copied().collect::<HashSet<_>>();
+        let retired_set = retired.iter().copied().collect::<IdSet<_>>();
         let retired_boxes = retired
             .iter()
             .map(|id| {
@@ -673,7 +680,7 @@ impl FragmentTree {
                     .expect("a live retired fragment has a box")
                     .box_id
             })
-            .collect::<HashSet<_>>();
+            .collect::<IdSet<_>>();
         let incoming = replacement.subtree_ids(replacement_root);
         let fragmented = |fragment: &Fragment| {
             fragment.fragmentainer().is_some() || fragment.owned_fragmentation_context().is_some()
@@ -683,7 +690,7 @@ impl FragmentTree {
         {
             return None;
         }
-        let incoming_set = incoming.iter().copied().collect::<HashSet<_>>();
+        let incoming_set = incoming.iter().copied().collect::<IdSet<_>>();
         let replacement_boxes = incoming
             .iter()
             .map(|id| {
@@ -692,7 +699,7 @@ impl FragmentTree {
                     .expect("a live replacement fragment has a box")
                     .box_id
             })
-            .collect::<HashSet<_>>();
+            .collect::<IdSet<_>>();
 
         if retired_boxes.iter().any(|box_id| {
             self.by_box
@@ -740,7 +747,7 @@ impl FragmentTree {
             return None;
         }
 
-        let mut identifiers = HashMap::new();
+        let mut identifiers = IdMap::default();
         identifiers.insert(replacement_root, root);
         for source in incoming
             .iter()
@@ -750,7 +757,7 @@ impl FragmentTree {
             identifiers.insert(source, self.allocate_fragment_id());
         }
 
-        let mut imported = HashMap::new();
+        let mut imported = IdMap::default();
         for source in &incoming {
             let mut fragment = replacement
                 .get(*source)
@@ -769,42 +776,40 @@ impl FragmentTree {
             imported.insert(fragment.id, fragment);
         }
 
-        let mut fragments =
-            Vec::with_capacity(self.fragments.len() - retired.len() + incoming.len());
-        let mut ids = Vec::with_capacity(fragments.capacity());
-        for id in self.ids.clone() {
-            if id == root {
-                fragments.push(
-                    imported
-                        .remove(&root)
-                        .expect("the replacement root has one imported fragment"),
-                );
-                ids.push(root);
-                for source in incoming
-                    .iter()
-                    .copied()
-                    .filter(|id| *id != replacement_root)
-                {
-                    let id = identifiers[&source];
-                    fragments.push(
-                        imported
-                            .remove(&id)
-                            .expect("each replacement descendant imports once"),
-                    );
-                    ids.push(id);
-                }
-            } else if !retired_set.contains(&id) {
-                fragments.push(
-                    self.get(id)
-                        .expect("a retained fragment stays live")
-                        .clone(),
-                );
-                ids.push(id);
+        let first = retired.iter().map(|id| self.slots[id]).min();
+        let root_slot = self.slots[&root];
+        let kept_before = self.ids[..root_slot]
+            .iter()
+            .filter(|id| !retired_set.contains(id))
+            .count();
+        self.fragments
+            .retain(|fragment| !retired_set.contains(&fragment.id));
+        self.ids.retain(|id| !retired_set.contains(id));
+        for id in &retired {
+            self.slots.remove(id);
+            self.children.remove(id);
+        }
+        for box_id in &retired_boxes {
+            self.by_box.remove(box_id);
+        }
+        let incoming_ids = incoming.iter().map(|id| identifiers[id]).collect::<Vec<_>>();
+        for id in &incoming_ids {
+            let fragment = &imported[id];
+            if !fragment.is_column_container {
+                self.by_box.entry(fragment.box_id).or_default().push(*id);
+            }
+            if *id != root {
+                let parent = fragment.parent.expect("a checked descendant has a parent");
+                self.children.entry(parent).or_default().push(*id);
             }
         }
-        debug_assert!(imported.is_empty());
-        self.fragments = fragments;
-        self.ids = ids;
+        let entering = incoming_ids
+            .iter()
+            .map(|id| imported.remove(id).expect("each fragment imports once"));
+        let entering = entering.collect::<Vec<_>>();
+        self.fragments.splice(kept_before..kept_before, entering);
+        self.ids.splice(kept_before..kept_before, incoming_ids);
+        self.reslot_from(first.unwrap_or(0));
 
         let root_position = self.static_positions.get(&previous_root.box_id).copied();
         self.static_positions.retain(|box_id, position| {
@@ -824,18 +829,17 @@ impl FragmentTree {
         if let Some(position) = root_position {
             self.static_positions.insert(position.box_id, position);
         }
-        self.rebuild_indices();
         self.recompute_overflow();
         #[cfg(any(debug_assertions, test))]
         self.assert_invariants();
         Some(root)
     }
 
-    pub fn reconcile_identifiers(&mut self, previous: &Self, box_ids: &HashMap<BoxId, BoxId>) {
+    pub fn reconcile_identifiers(&mut self, previous: &Self, box_ids: &IdMap<BoxId, BoxId>) {
         self.remap_box_identifiers(box_ids);
 
-        let mut mapping = HashMap::new();
-        let mut consumed = HashSet::new();
+        let mut mapping = IdMap::default();
+        let mut consumed = IdSet::default();
         for current in self.roots.clone() {
             let candidate = previous.roots.iter().copied().find(|candidate| {
                 !consumed.contains(candidate)
@@ -880,8 +884,8 @@ impl FragmentTree {
         previous: &Self,
         current: FragmentId,
         prior: FragmentId,
-        mapping: &mut HashMap<FragmentId, FragmentId>,
-        consumed: &mut HashSet<FragmentId>,
+        mapping: &mut IdMap<FragmentId, FragmentId>,
+        consumed: &mut IdSet<FragmentId>,
     ) {
         let current_fragment = self.get(current).expect("a retained candidate is live");
         let previous_fragment = previous.get(prior).expect("a retained source is live");
@@ -941,7 +945,7 @@ impl FragmentTree {
         }
     }
 
-    fn remap_box_identifiers(&mut self, box_ids: &HashMap<BoxId, BoxId>) {
+    fn remap_box_identifiers(&mut self, box_ids: &IdMap<BoxId, BoxId>) {
         for fragment in &mut self.fragments {
             fragment.box_id = box_ids[&fragment.box_id];
         }
@@ -962,7 +966,7 @@ impl FragmentTree {
             .collect();
     }
 
-    fn remap_fragment_identifiers(&mut self, mapping: &HashMap<FragmentId, FragmentId>) {
+    fn remap_fragment_identifiers(&mut self, mapping: &IdMap<FragmentId, FragmentId>) {
         for fragment in &mut self.fragments {
             fragment.id = mapping[&fragment.id];
             fragment.parent = fragment.parent.map(|id| mapping[&id]);
@@ -1087,7 +1091,7 @@ impl FragmentTree {
             );
         }
         for (box_id, ids) in &self.by_box {
-            let mut seen = HashSet::new();
+            let mut seen = IdSet::default();
             for id in ids {
                 assert!(seen.insert(*id));
                 assert_eq!(self.get(*id).map(Fragment::box_id), Some(*box_id));
@@ -1132,7 +1136,7 @@ pub struct LayoutResult<Id> {
 
 #[derive(Clone, Debug)]
 pub struct LayoutIdentityMap {
-    box_ids: HashMap<BoxId, BoxId>,
+    box_ids: IdMap<BoxId, BoxId>,
 }
 
 impl LayoutIdentityMap {

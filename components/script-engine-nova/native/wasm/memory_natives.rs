@@ -55,7 +55,7 @@ pub(super) fn memory_buffer<'gc>(
             gc,
         ));
     };
-    host.set_record(memory, max.is_some(), max.unwrap_or(0));
+    host.set_record(memory, max.is_some());
     Ok(buffer.into())
 }
 
@@ -101,8 +101,7 @@ pub(crate) fn resize_hook<'gc>(
     };
     let buffer = buffer.bind(gc);
     let ptr = buffer.as_slice(agent).as_ptr();
-    let (len, max) = (buffer.byte_length(agent), buffer.max_byte_length(agent));
-    let found = host.resizable_memory(ptr, len, Some(max));
+    let found = host.resizable_memory(ptr, buffer.byte_length(agent));
     let range =
         |agent: &mut Agent, message: &str| throw(agent, Fault::Range(message.to_string()), gc);
     let Some(memory) = found else {

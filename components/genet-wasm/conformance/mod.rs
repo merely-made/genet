@@ -179,6 +179,10 @@ macro_rules! conformance_tests {
             conformance::on_each_runtime(conformance::entities::a_resizable_buffer_follows_its_memory::<$harness>);
         }
         #[test]
+        fn empty_resizable_buffers_stay_apart() {
+            conformance::on_each_runtime(conformance::entities::empty_resizable_buffers_stay_apart::<$harness>);
+        }
+        #[test]
         fn a_memory_without_a_maximum_has_no_resizable_buffer() {
             conformance::on_each_runtime(conformance::entities::a_memory_without_a_maximum_has_no_resizable_buffer::<$harness>);
         }
@@ -225,6 +229,10 @@ macro_rules! conformance_tests {
         #[test]
         fn an_i64_table_uses_bigints() {
             conformance::on_each_runtime(conformance::wide::an_i64_table_uses_bigints::<$harness>);
+        }
+        #[test]
+        fn an_i32_memory_and_table_refuse_bigints() {
+            conformance::on_each_runtime(conformance::wide::an_i32_memory_and_table_refuse_bigints::<$harness>);
         }
         #[test]
         fn an_exception_carries_its_payload_both_ways() {

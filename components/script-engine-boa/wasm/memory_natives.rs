@@ -34,7 +34,7 @@ pub(super) fn memory_buffer(_: &JsValue, args: &[JsValue], ctx: &mut Context) ->
     let Some(buffer) = buffer else {
         return Err(type_error("memory is not aligned for typed arrays"));
     };
-    host.set_record(memory, max.is_some(), max.map_or(0, |m| m as usize));
+    host.set_record(memory, max.is_some());
     Ok(buffer.into())
 }
 
@@ -68,7 +68,7 @@ pub(crate) fn resize_hook(
     let Some((ptr, len)) = buffer.data().map(|d| (d.as_ptr(), d.len())) else {
         return Ok(false);
     };
-    let Some(memory) = host.resizable_memory(ptr, len, None) else {
+    let Some(memory) = host.resizable_memory(ptr, len) else {
         return Ok(false);
     };
     let current = host.memory_bytes(memory).map_or(0, |(_, len)| len as u64);

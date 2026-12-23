@@ -30,9 +30,9 @@ pub trait WasmHost {
     fn memory_bytes(&self, memory: usize) -> Option<(*mut u8, usize)>;
     fn memory_maximum(&self, memory: usize) -> Option<u64>;
     fn memory_grow(&self, memory: usize, delta: u64) -> Result<u64, String>;
-    fn set_record(&self, memory: usize, resizable: bool, max: usize);
+    fn set_record(&self, memory: usize, resizable: bool);
     fn sync_record(&self, memory: usize);
-    fn resizable_memory(&self, ptr: *const u8, len: usize, max: Option<usize>) -> Option<usize>;
+    fn resizable_memory(&self, ptr: *const u8, len: usize) -> Option<usize>;
 
     fn stats(&self) -> Stats;
     fn set_fuel(&self, fuel: Option<u64>) -> Result<(), String>;
@@ -77,16 +77,16 @@ impl<R: Runtime> WasmHost for Host<R> {
         self.memory_grow(memory, delta)
     }
 
-    fn set_record(&self, memory: usize, resizable: bool, max: usize) {
-        self.set_record(memory, resizable, max);
+    fn set_record(&self, memory: usize, resizable: bool) {
+        self.set_record(memory, resizable);
     }
 
     fn sync_record(&self, memory: usize) {
         self.sync_record(memory);
     }
 
-    fn resizable_memory(&self, ptr: *const u8, len: usize, max: Option<usize>) -> Option<usize> {
-        self.resizable_memory(ptr, len, max)
+    fn resizable_memory(&self, ptr: *const u8, len: usize) -> Option<usize> {
+        self.resizable_memory(ptr, len)
     }
 
     fn stats(&self) -> Stats {

@@ -91,8 +91,8 @@ pub use style::{
     resolve_styles, resolve_styles_with_presentational_hints,
 };
 pub use text::{
-    GenericFontError, TextRange, TextRect, TextSelection, TextShapingOptions, TextShapingStats,
-    TextSystem,
+    GenericFontError, TextCluster, TextRange, TextRect, TextSelection, TextShapingOptions,
+    TextShapingStats, TextSystem,
 };
 pub use text_fragment::{
     NavigationFragment, TextDirective, parse_fragment_directive, parse_text_directive,

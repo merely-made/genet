@@ -161,3 +161,25 @@ line-box, float and bidi reftest subsets.
 harfrust 0.16, skrifa 0.50 and read-fonts 0.47 needed no source change. The
 same comparisons against main hold for them, with a positive control: setting
 `PRESERVE_DEFAULT_IGNORABLES` changes the join-control glyphs in the dump.
+
+## Text past 64 KiB keeps its place
+
+Upstream stores where a cluster starts within its run as a `u16`, so in a run
+longer than 65,535 bytes the later clusters wrap around and report text near
+the run's start. `ClusterData::text_offset` is a `u32` here. A caret, selection
+or click in a long preformatted document landed 65,536 bytes away before.
+
+Retire this when upstream widens the field.
+
+## A glyph run names its own clusters
+
+Text in several styles is shaped as one run when only paint tells them apart,
+and Parley hands it out as one `GlyphRun` per style. `run().visual_clusters()`
+walks the whole shaped run each time, so Livery recorded every letter of
+`one <b>two</b>` once per style, each copy further right.
+`GlyphRun::visual_clusters` yields only what that glyph run paints; the letters
+of a ligature stay together with its glyph.
+
+`components/genet-livery/tests/text_clusters.rs` covers both patches.
+
+Retire this when upstream lets a `GlyphRun` name its clusters.

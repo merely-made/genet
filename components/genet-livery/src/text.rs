@@ -1,5 +1,6 @@
 mod authoring;
 mod cache;
+mod clusters;
 mod first_letter;
 mod frame_splice;
 pub(crate) use authoring::DisplayOffsets;
@@ -10,6 +11,7 @@ pub(crate) mod prepared;
 mod search;
 mod shaping;
 mod stats;
+pub use clusters::TextCluster;
 pub use stats::{TextShapingOptions, TextShapingStats};
 use std::{
     borrow::Cow,
@@ -2818,7 +2820,7 @@ impl TextSystem {
                         let fragment_height = ascent + metrics.descent.round();
                         let mut cluster_x = run.offset() + shift;
                         let mut clusters = Vec::new();
-                        for cluster in parley_run.visual_clusters() {
+                        for cluster in run.visual_clusters() {
                             let advance = cluster.advance().max(0.0);
                             let global = cluster.text_range();
                             let index = cluster.first_style().brush.source_index;

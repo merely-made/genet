@@ -30,7 +30,17 @@ impl FlowLength {
     }
 
     pub fn resolve(self, containing_inline_size: f32) -> f32 {
-        self.px + self.percentage * containing_inline_size
+        within_layout(self.px + self.percentage * containing_inline_size)
+    }
+}
+
+const LARGEST_LENGTH: f32 = (1 << 25) as f32;
+
+pub(crate) fn within_layout(length: f32) -> f32 {
+    if length.is_nan() {
+        0.0
+    } else {
+        length.clamp(-LARGEST_LENGTH, LARGEST_LENGTH)
     }
 }
 

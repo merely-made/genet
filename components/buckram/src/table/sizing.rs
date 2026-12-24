@@ -36,9 +36,9 @@ impl AffineLengthPercentage {
     }
 
     pub fn resolve(self, percentage_basis: f32) -> Option<f32> {
-        (percentage_basis.is_finite())
-            .then_some(self.absolute + self.percentage * percentage_basis)
-            .filter(|value| value.is_finite())
+        percentage_basis
+            .is_finite()
+            .then(|| crate::block::within_layout(self.absolute + self.percentage * percentage_basis))
     }
 }
 

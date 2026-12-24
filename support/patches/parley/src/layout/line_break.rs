@@ -239,7 +239,8 @@ impl BreakerState {
     #[inline(always)]
     fn add_line_height(&mut self, height: f32) {
         self.line.running_line_height = self.line.running_line_height.max(height);
-        self.line.max_height_exceeded = self.line.running_line_height > self.line_max_height;
+        self.line.max_height_exceeded =
+            self.line.running_line_height.min(f32::MAX) > self.line_max_height;
     }
 
     /// Get the max-advance of the entire layout
@@ -517,7 +518,9 @@ impl<'a, B: Brush> BreakLines<'a, B> {
                     // println!("BOX next_x: {}", next_x);
 
                     let box_will_be_appended = next_x <= max_advance || self.state.line.x == 0.0;
-                    if height_contribution > self.state.line_max_height && box_will_be_appended {
+                    if height_contribution.min(f32::MAX) > self.state.line_max_height
+                        && box_will_be_appended
+                    {
                         return self.max_height_break_data(height_contribution);
                     }
 

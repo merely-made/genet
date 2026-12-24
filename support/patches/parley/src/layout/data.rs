@@ -394,7 +394,7 @@ impl<B: Brush> LayoutData<B> {
                 index
             });
 
-        let font_size = em_size * declaration.map_or(1.0, |face| face.size_adjust);
+        let font_size = declaration.map_or(em_size, |face| face.used_size(em_size));
         let mut metrics = {
             let font = &self.fonts[font_index];
             let font_ref = skrifa::FontRef::from_index(font.data.as_ref(), font.index).unwrap();

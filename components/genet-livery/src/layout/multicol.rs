@@ -43,11 +43,7 @@ pub(super) fn block_column_input(
     };
     let gap = match style.column_gap {
         CssGap::Normal => FlowLength::px(em),
-        CssGap::Length(value) => {
-            let px = signed_length_percentage_px(value, em, 0.0);
-            let percentage = signed_length_percentage_px(value, em, 1.0) - px;
-            FlowLength { px, percentage }
-        },
+        CssGap::Length(value) => super::flow_length(value, em),
     };
     Some(buckram::BlockColumnInput {
         count,

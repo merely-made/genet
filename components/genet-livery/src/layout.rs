@@ -1383,12 +1383,14 @@ fn block_inset(value: Inset, em: f32) -> FlowLengthAuto {
 }
 
 fn flow_length(value: CssLengthPercentage, em: f32) -> FlowLength {
-    let px = absolute_length_percentage(value, em, 16.0, 0.0);
-    let with_unit_basis = absolute_length_percentage(value, em, 16.0, 1.0);
-    FlowLength {
-        px,
-        percentage: with_unit_basis - px,
-    }
+    let px = value.to_px(em, 16.0, 0.0);
+    let percentage = match value {
+        CssLengthPercentage::Zero | CssLengthPercentage::Length(_) => 0.0,
+        CssLengthPercentage::Percentage(share) => share,
+        CssLengthPercentage::Calc(calc) => calc.percentage,
+        CssLengthPercentage::Math(_) => value.to_px(em, 16.0, 1.0) - px,
+    };
+    FlowLength { px, percentage }
 }
 
 fn block_style_has_nonlinear_lengths(computed: &ComputedValues) -> bool {

@@ -186,11 +186,11 @@ impl FontInfo {
     }
 
     fn fit_optical_size(&self, attributes: Attributes, synthesis: &mut Synthesis) {
-        let adjustment = self.declaration().map_or(1.0, |face| face.size_adjust);
+        let used = |size| self.declaration().map_or(size, |face| face.used_size(size));
         synthesis.optical_size = attributes
             .optical_size
             .zip(self.axis(b"opsz"))
-            .map(|(size, axis)| (size * adjustment).max(axis.min).min(axis.max));
+            .map(|(size, axis)| used(size).max(axis.min).min(axis.max));
     }
 
     fn axis(&self, tag: &[u8; 4]) -> Option<&AxisInfo> {

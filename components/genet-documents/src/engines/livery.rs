@@ -1,5 +1,6 @@
 use std::any::Any;
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 
 use document_session_api::session_engine::{
     DocumentClip, DocumentClipArtifact, DocumentClipArtifactRole, DocumentFindDirection,
@@ -454,16 +455,11 @@ impl<Fetch> LiverySessionEngine<Fetch> {
         for (url, image) in layer.vectors {
             doc.set_vector_image(url, Some(image));
         }
-        for resource in &resources.resources {
-            match resource.kind {
-                ResourceKind::Image => {
-                    doc.set_image_resource(resource.resolved_url.clone(), resource.bytes.clone());
-                },
-                ResourceKind::Font => {
-                    doc.set_font_resource(resource.resolved_url.clone(), resource.bytes.clone());
-                },
-            }
+        for (url, bytes) in resources.files(ResourceKind::Image) {
+            doc.set_image_resource(url, bytes);
         }
+        doc.replace_font_resources(resources.files(ResourceKind::Font));
+        let page_fonts = resources.font_urls().map(str::to_owned).collect();
         let mut contexts = crate::browsing_context::BrowsingContextTree::new(
             navigation.script_visible_url.clone(),
         );
@@ -505,6 +501,7 @@ impl<Fetch> LiverySessionEngine<Fetch> {
             validation_alert_id: Cell::new(None),
             last_error: None,
             resources,
+            page_fonts,
             source_response,
             source_mount,
             find_state: DocumentFindState::empty(DocumentFindQuery::default()),
@@ -606,6 +603,7 @@ pub struct LiveryDocumentSession {
     validation_alert_id: Cell<Option<(u64, DocumentA11yNodeId)>>,
     last_error: Option<String>,
     pub(crate) resources: ResolvedDocumentResources,
+    page_fonts: HashSet<String>,
     source_response: ResourceResponse,
     source_mount: Option<super::source_mount::SourceMount>,
     find_state: DocumentFindState,
@@ -1463,18 +1461,13 @@ impl LiveryDocumentSession {
             self.resources = next;
             return Ok(delta);
         }
-        let images = next
-            .resources
-            .iter()
-            .filter(|resource| resource.kind == ResourceKind::Image)
-            .map(|resource| (resource.resolved_url.clone(), resource.bytes.clone()));
-        let fonts = next
-            .resources
-            .iter()
-            .filter(|resource| resource.kind == ResourceKind::Font)
-            .map(|resource| (resource.resolved_url.clone(), resource.bytes.clone()));
-        self.doc.replace_image_resources(images);
-        self.doc.replace_font_resources(fonts);
+        let (page_fonts, host_fonts): (Vec<_>, Vec<_>) = next
+            .files(ResourceKind::Font)
+            .partition(|(url, _)| self.page_fonts.contains(url));
+        self.doc
+            .replace_image_resources(next.files(ResourceKind::Image));
+        self.doc.replace_font_resources(page_fonts);
+        self.doc.replace_installed_fonts(host_fonts);
         self.resources = next;
         Ok(delta)
     }

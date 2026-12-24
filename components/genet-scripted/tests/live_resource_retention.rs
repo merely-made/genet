@@ -713,6 +713,35 @@ fn a_font_is_acquired_once_text_needs_it() {
 }
 
 #[test]
+fn a_source_without_an_address_is_passed_over() {
+    const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
+    let address = "https://example.test/docs/square";
+    let fetcher = CountingFetcher::default();
+    fetcher.add(address, AHEM.to_vec());
+    let mut runtime = Runtime::<BoaEngine>::new().expect("runtime");
+    runtime.set_base_url(PAGE).unwrap();
+    runtime.load_dom(&StaticDocument::parse(
+        "<html><head><style>\
+         @font-face { font-family: Empty; src: url(\"\"), url(\"  \") }\
+         @font-face { font-family: Square; src: url(\"\"), url(\"  \"), url(\" square \") }\
+         span { font: 10px Empty, Square }</style></head>\
+         <body><span>ii</span></body></html>",
+    ));
+    let _cssom = LiveryCssom::install_live(
+        &mut runtime,
+        fetcher.clone(),
+        PAGE,
+        ResourceLimits::default(),
+        device(),
+    );
+    runtime
+        .eval("console.log(document.querySelector('span').getBoundingClientRect().width)")
+        .expect("measure the text");
+    assert_eq!(runtime.host().borrow().console, ["20"]);
+    assert_eq!(fetcher.calls(), [address]);
+}
+
+#[test]
 fn a_computed_size_waits_for_the_font_it_depends_on() {
     const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
     let address = "https://example.test/docs/square";

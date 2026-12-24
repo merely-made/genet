@@ -9,7 +9,7 @@ use livery::values::{
     CaptionSide, Clear, ClipPath, Color, ColumnCount, ColumnFill, ColumnSpan, ColumnWidth, Contain,
     ContainIntrinsicSize, CssValue, Delay, Direction, Display, Duration, EmptyCells, FlexBasis,
     FlexDirection, FlexFactor, FlexWrap, Float, FontFamily, FontFeatureSettings, FontLength,
-    FontLengths, FontSize, FontStyle, FontVariantLigatures, FontWeight, Gap, Inset, Interpolate, LengthPercentage,
+    FontLengths, FontSize, FontStyle, FontVariantLigatures, FontVariationSettings, FontWeight, Gap, Inset, Interpolate, LengthPercentage,
     LengthUnit, LineHeight, ListStyleType, Margin, Opacity, Order, Orphans, Overflow, Padding,
     PointerEvents, Position, Radius, RelativeLengthEnvironment, ResolveViewport, Rotate, Scale,
     Size, Spacing, TableBorderSpacing, TextAlign, TextDecorationLine, TextWrapMode, TimingFunction,
@@ -1315,6 +1315,22 @@ fn absolute_css_length_units_round_trip_and_resolve() {
         assert!((unit.to_px(length.value, 16.0, 16.0) - expected_px).abs() < 0.001);
         assert_eq!(length.to_string(), source);
     }
+}
+
+#[test]
+fn computed_font_settings_keep_the_last_of_each_tag_and_share_their_list() {
+    let settings = "\"smcp\", \"liga\" 0, \"aalt\" 2, \"liga\" 3"
+        .parse::<FontFeatureSettings>()
+        .unwrap()
+        .computed();
+    assert_eq!(settings.to_string(), "\"aalt\" 2, \"liga\" 3, \"smcp\"");
+    let inherited = settings.clone().computed();
+    assert_eq!(settings.settings().as_ptr(), inherited.settings().as_ptr());
+    let axes = "\"wght\" 400, \"wdth\" 75, \"wght\" 700"
+        .parse::<FontVariationSettings>()
+        .unwrap()
+        .computed();
+    assert_eq!(axes.to_string(), "\"wdth\" 75, \"wght\" 700");
 }
 
 #[test]

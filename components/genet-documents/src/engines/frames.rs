@@ -245,16 +245,10 @@ fn build_document(
         styles,
         genet_livery::Device::screen(300.0, 150.0),
     );
-    for resource in &resources.resources {
-        match resource.kind {
-            ResourceKind::Image => {
-                document.set_image_resource(resource.resolved_url.clone(), resource.bytes.clone());
-            },
-            ResourceKind::Font => {
-                document.set_font_resource(resource.resolved_url.clone(), resource.bytes.clone());
-            },
-        }
+    for (url, bytes) in resources.files(ResourceKind::Image) {
+        document.set_image_resource(url, bytes);
     }
+    document.replace_font_resources(resources.files(ResourceKind::Font));
     document
 }
 

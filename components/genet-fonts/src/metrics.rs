@@ -60,7 +60,7 @@ fn measured(font: &QueryFont, size: f32, variations: &[FontVariation]) -> Option
         .axes()
         .location(font.variation_settings().chain(given));
     let declaration = font.declaration.as_deref();
-    let size = size * declaration.map_or(1.0, |face| face.size_adjust);
+    let size = declaration.map_or(size, |face| face.used_size(size));
     let metrics = reference.metrics(Size::new(size), &location);
     let mut line = LineMetrics {
         ascent: metrics.ascent,

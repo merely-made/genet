@@ -2377,7 +2377,7 @@ pub(in crate::taffy_adapter) fn with_percentage_edges_resolved(
     mut style: BlockStyle,
     basis: f32,
 ) -> BlockStyle {
-    let resolve = |length: FlowLength| FlowLength::px(length.px + length.percentage * basis);
+    let resolve = |length: FlowLength| FlowLength::px(length.resolve(basis));
     style.padding = style.padding.map(resolve);
     style.margin = style.margin.map(|margin| match margin {
         FlowLengthAuto::Auto => FlowLengthAuto::Auto,

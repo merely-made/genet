@@ -171,9 +171,9 @@ pub(super) fn face_request(rule: &FontFaceRule) -> FaceRequest<'_> {
         sources: rule
             .sources()
             .iter()
-            .map(|source| match source {
-                DeclaredSource::Local(name) => FaceSource::Local(name),
-                DeclaredSource::Url { url, .. } => FaceSource::Url(url),
+            .filter_map(|source| match source {
+                DeclaredSource::Local(name) => Some(FaceSource::Local(name)),
+                DeclaredSource::Url { .. } => source.url().map(FaceSource::Url),
             })
             .collect(),
         named_instance: rule.named_instance(),

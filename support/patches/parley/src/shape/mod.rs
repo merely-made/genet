@@ -543,7 +543,7 @@ fn shape_item<'a, B: Brush>(
                 .plan(Some(shaper_plan))
                 .features(&scx.features)
                 .point_size(Some(
-                    item.size * declaration.map_or(1.0, |face| face.size_adjust),
+                    declaration.map_or(item.size, |face| face.used_size(item.size)),
                 )),
         )
         .expect("buffer direction and script match the shape plan");
@@ -716,25 +716,16 @@ impl<'a, 'b, B: Brush> FontSelector<'a, 'b, B> {
             ($matches:ident) => {{
                 let mut complete = false;
                 self.query.$matches(|font: &QueryFont| {
-                    let Some(charmap) = font.charmap() else {
-                        #[cfg(feature = "font-diagnostic")]
-                        if let Some(diagnostic) = diagnostic.as_mut() {
-                            diagnostic.candidates.push(FontDiagnosticCandidate {
-                                family: format!("{:?}", font.family),
-                                index: font.index,
-                                status: FontDiagnosticCandidateStatus::NoCharmap,
-                            });
-                        }
-                        return fontique::QueryStatus::Continue;
-                    };
-
+                    let charmap = core::cell::OnceCell::new();
                     let map_status = cluster.map(
                         |ch| {
                             if !font.covers(ch) {
                                 return 0;
                             }
                             charmap
-                                .map(ch)
+                                .get_or_init(|| font.charmap())
+                                .as_ref()
+                                .and_then(|charmap| charmap.map(ch))
                                 .map(|g| {
                                     // HACK: in reality, we're only computing coverage, so
                                     // we only care about whether the font  has a mapping
@@ -747,6 +738,17 @@ impl<'a, 'b, B: Brush> FontSelector<'a, 'b, B> {
                         },
                         analysis_data_sources,
                     );
+                    if matches!(charmap.get(), Some(None)) {
+                        #[cfg(feature = "font-diagnostic")]
+                        if let Some(diagnostic) = diagnostic.as_mut() {
+                            diagnostic.candidates.push(FontDiagnosticCandidate {
+                                family: format!("{:?}", font.family),
+                                index: font.index,
+                                status: FontDiagnosticCandidateStatus::NoCharmap,
+                            });
+                        }
+                        return fontique::QueryStatus::Continue;
+                    }
                     #[cfg(feature = "font-diagnostic")]
                     let candidate_index = diagnostic.as_ref().map(|event| event.candidates.len());
                     #[cfg(feature = "font-diagnostic")]

@@ -165,9 +165,6 @@ impl LiveryState {
     }
 
     fn rebuild_fonts(&mut self) {
-        self.font_faces.follow(&self.styles, &self.device);
-        self.fonts
-            .retain_sources(|url| self.styles.names_font_file(url));
         self.text = self
             .text
             .with_font_faces(&self.fonts, self.font_faces.rules());
@@ -176,6 +173,8 @@ impl LiveryState {
 
     fn follow_font_faces(&mut self) {
         if self.font_faces.follow(&self.styles, &self.device) {
+            self.fonts
+                .retain_sources(|url| self.styles.names_font_file(url));
             self.rebuild_fonts();
         }
     }
@@ -618,7 +617,7 @@ impl LiveryCssom {
             frame: None,
             text: TextSystem::new(),
             image_sources: HashMap::new(),
-            fonts: FontLedger::on_demand(),
+            fonts: FontLedger::new().on_demand(),
             font_faces: ActiveFontFaces::default(),
             scroll: (0.0, 0.0),
             element_scroll: HashMap::new(),

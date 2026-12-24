@@ -31,7 +31,7 @@ fn measure(doctype: &str, inner: &str) -> (f32, Option<f32>) {
         StyleSet::cambium(&[CSS]),
         Device::screen(320.0, 240.0),
     );
-    session.set_font_resource(
+    session.install_font(
         "/fonts/Ahem.ttf",
         include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
     );

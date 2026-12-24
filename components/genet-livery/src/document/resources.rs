@@ -26,16 +26,16 @@ where
 
     pub fn set_font_resource(&mut self, url: impl Into<String>, bytes: Vec<u8>) {
         let url = url.into();
-        let changed = if self.style_set.names_font_file(&url) {
-            self.font_ledger.set_source(url, bytes)
-        } else {
-            self.font_ledger.install(url, bytes)
-        };
-        if !changed {
-            return;
+        let named = self.style_set.names_font_file(&url);
+        if self.font_ledger.set_source(url, bytes) && named {
+            self.fonts_changed();
         }
-        self.rebuild_font_resources();
-        self.invalidate_with_layout_damage(LayoutDamageKind::Resource);
+    }
+
+    pub fn install_font(&mut self, address: impl Into<String>, bytes: Vec<u8>) {
+        if self.font_ledger.install(address.into(), bytes) {
+            self.fonts_changed();
+        }
     }
 
     pub fn replace_image_resources(
@@ -52,27 +52,33 @@ where
         &mut self,
         resources: impl IntoIterator<Item = (String, Vec<u8>)>,
     ) {
-        let (named, installed): (Vec<_>, Vec<_>) = resources
-            .into_iter()
-            .partition(|(url, _)| self.style_set.names_font_file(url));
-        let named_changed = self.font_ledger.replace_sources(named);
-        if !self.font_ledger.replace_installed(installed) && !named_changed {
-            return;
+        if self.font_ledger.replace_sources(resources) {
+            self.fonts_changed();
         }
-        self.rebuild_font_resources();
-        self.invalidate_with_layout_damage(LayoutDamageKind::Resource);
+    }
+
+    pub fn replace_installed_fonts(
+        &mut self,
+        fonts: impl IntoIterator<Item = (String, Vec<u8>)>,
+    ) {
+        if self.font_ledger.replace_installed(fonts) {
+            self.fonts_changed();
+        }
     }
 
     pub fn replace_generic_font_resources(
         &mut self,
         resources: impl IntoIterator<Item = (String, Vec<u8>)>,
     ) -> Result<(), crate::GenericFontError> {
-        if !self.font_ledger.replace_generics(resources)? {
-            return Ok(());
+        if self.font_ledger.replace_generics(resources)? {
+            self.fonts_changed();
         }
+        Ok(())
+    }
+
+    fn fonts_changed(&mut self) {
         self.rebuild_font_resources();
         self.invalidate_with_layout_damage(LayoutDamageKind::Resource);
-        Ok(())
     }
 
     pub(in crate::document) fn rebuild_font_resources(&mut self) {
@@ -106,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn a_font_no_rule_names_belongs_to_the_host() {
+    fn a_page_file_answers_its_rules_and_a_host_font_its_own_name() {
         let page = |family: &str| {
             let dom = ScriptedDom::from_serialized_document("<html><body>X</body></html>");
             let sheet = format!(
@@ -121,9 +127,9 @@ mod tests {
             )
         };
         for (family, url, drawn) in [
-            ("Ahem", "host/0", true),
             ("Ahem", "named.ttf", false),
             ("Ahem", "print.ttf", false),
+            ("Ahem", "unnamed.ttf", false),
             ("Named", "named.ttf", true),
         ] {
             let mut document = page(family);
@@ -138,5 +144,30 @@ mod tests {
             document.replace_font_resources([(url.to_owned(), AHEM.to_vec())]);
             assert_eq!(draws_ahem(&document.frame(300, 100).unwrap()), drawn);
         }
+        for (family, drawn) in [("Ahem", true), ("Named", false)] {
+            let mut document = page(family);
+            document.install_font("host/0", AHEM.to_vec());
+            document.replace_font_resources([]);
+            assert_eq!(draws_ahem(&document.frame(300, 100).unwrap()), drawn);
+            document.replace_installed_fonts([]);
+            assert!(!draws_ahem(&document.frame(300, 100).unwrap()));
+        }
+    }
+
+    #[test]
+    fn a_file_may_arrive_before_its_rule() {
+        let dom = ScriptedDom::from_serialized_document("<html><body>X</body></html>");
+        let mut document = LiveryDocument::new(
+            dom,
+            StyleSet::cambium(&["body { font: 16px Late }"]),
+            Device::screen(300.0, 100.0),
+        );
+        document.set_font_resource("late.ttf", AHEM.to_vec());
+        assert!(!draws_ahem(&document.frame(300, 100).unwrap()));
+        let rule = "@font-face { font-family: Late; src: url(late.ttf) }";
+        document
+            .insert_author_rule(0, rule, 0)
+            .expect("the rule fits");
+        assert!(draws_ahem(&document.frame(300, 100).unwrap()));
     }
 }

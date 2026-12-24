@@ -28,7 +28,7 @@ fn pre_wrap_leading_space_keeps_its_break_before_a_full_width_word() {
         StyleSet::cambium(&[css]),
         Device::screen(320.0, 240.0),
     );
-    session.set_font_resource(
+    session.install_font(
         "/fonts/Ahem.ttf",
         include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
     );

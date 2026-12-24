@@ -219,7 +219,9 @@ With declared faces in the Fontique fork, shaping reads the face's
 - a character counts as covered only when the face's own coverage has it;
 - when no font has a character, the missing glyph comes from the first available
   font as CSS Fonts 4 defines it: the first whose coverage doesn't exclude U+0020;
-- a cluster no loaded font covers marks an awaited face as wanted.
+- a cluster no loaded font covers marks an awaited face as wanted;
+- a font's character map is opened only once its coverage has one of the cluster's
+  characters. A family split over thousands of files asks each of them otherwise.
 
 `StyleProperty::FontSynthesis(AllowedSynthesis)`,
 `StyleProperty::FontOpticalSizing(bool)`,
@@ -233,6 +235,14 @@ feature depends on the run: `vkrn` where glyphs stand upright in vertical text,
 changes.
 
 Retire this together with the Fontique patch it reads.
+
+## An infinite line height doesn't stop the breaker
+
+`BreakLines` gives up a line that is higher than `line_max_height`, which starts out
+as `f32::MAX`. An infinite height exceeded that too, and `break_remaining` asked for
+the same line forever. Heights are compared as at most `f32::MAX` here.
+
+Retire this when upstream treats an unset maximum as no maximum.
 
 ## Text past 64 KiB keeps its place
 

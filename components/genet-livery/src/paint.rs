@@ -4495,15 +4495,7 @@ fn background_axis_tiles(
 }
 
 fn resolve_length_percentage(value: LengthPercentage, basis: f32, em: f32) -> f32 {
-    match value {
-        LengthPercentage::Zero => 0.0,
-        LengthPercentage::Length(length) => length.unit.to_px(length.value, em, 16.0),
-        LengthPercentage::Percentage(value) => basis * value,
-        LengthPercentage::Calc(calc) => {
-            calc.percentage * basis + calc.px + calc.em * em + calc.rem * 16.0
-        },
-        LengthPercentage::Math(math) => LengthPercentage::Math(math).to_px(em, 16.0, basis),
-    }
+    value.to_px(em, 16.0, basis)
 }
 
 fn tile_origin(origin: f32, painting_min: f32, tile: f32, repeated: bool) -> f32 {

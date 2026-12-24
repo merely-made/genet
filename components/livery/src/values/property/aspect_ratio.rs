@@ -5,6 +5,8 @@ use cssparser::Parser;
 use super::*;
 use crate::values::numeric::{Numeric, NumericKind};
 
+const NARROWEST_RATIO: f32 = 1.0 / (1 << 25) as f32;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AspectRatio {
     Auto,
@@ -18,7 +20,7 @@ impl AspectRatio {
             Self::Auto => return None,
             Self::Ratio { width, height } | Self::AutoRatio { width, height } => width / height,
         };
-        (ratio.is_finite() && ratio > 0.0).then_some(ratio)
+        (ratio.is_finite() && ratio > 0.0).then(|| ratio.clamp(NARROWEST_RATIO, 1.0 / NARROWEST_RATIO))
     }
 
     pub const fn uses_natural_ratio(self) -> bool {

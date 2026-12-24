@@ -112,7 +112,16 @@ file as wanted and shapes with the next font. A host then:
    wanted.
 
 What a URL looks like no longer decides anything: the rules say which resources are fonts. A source whose
-`format()` or `tech()` hint names something Genet can't read is never asked for.
+`format()` or `tech()` hint names something Genet can't read is never asked for, and neither is an empty URL.
+An answer, good or bad, stays until the rules change, so no file is asked for twice under one set of rules.
+
+### Fonts of the page and fonts of the host
+
+A page's font file is known by its URL and can be used only through a rule that names it, whether the rule
+comes before or after the file. A host's font is known by the names inside it, like an installed one. The two
+have separate calls: `LiveryDocument::set_font_resource` and `replace_font_resources` for the page,
+`install_font` and `replace_installed_fonts` for the host. A `LiveryDocumentSession` that is given resources
+back tells them apart by the font URLs its own page asked for.
 
 ### Named rules under conditions
 
@@ -152,10 +161,17 @@ is rebuilt.
 - Synthesized small capitals and synthesized super- and subscript positions.
 - An element's `lang` reaches neither CSS nor the shaper, so a font's language-specific glyphs appear only
   through `font-language-override`. It needs the content language as an inherited computed value.
+- A live page fetches one missing file per layout for each family in a list, and each waits for the one before
+  it. Ten families that can't be found cost ten layouts. Loading has to become asynchronous first, together with
+  `font-display`.
+- Live pages don't list their fonts in `resource_set()`, because text asks for them after the resources are
+  resolved. The retained resolution could record them as they arrive.
+- A font download has no size limit of its own beyond the fetcher's.
 - `document.fonts` still keeps its own list of faces and its own descriptor tables. A face from a URL never
   loads through `FontFace.load()`.
 - Canvas text knows only italic, weight, width and features, and doesn't see the page's faces.
-- Documents without scripts fetch every declared font up front.
+- Documents without scripts fetch every declared font up front, also files whose `format()` or `tech()` hint
+  Genet can't read, which are then never used.
 - A disabled sheet still declares its rules, because `disabled` isn't modelled on sheets yet.
 - `local()` finds an installed font by its PostScript or full name among families whose name begins the wanted
   one. A font such as `HiraMaruPro-W4`, whose family is named otherwise, stays unfound.
@@ -169,3 +185,7 @@ is rebuilt.
   as full shorthands. Every setting reaches the shaper in the order the draft gives.
 - 2026-12-24: `font-kerning` belongs to the run. It means `vkrn` where glyphs stand upright in vertical text and
   `kern` everywhere else. A computed length in font units waits for the web font it is measured in.
+- 2026-12-24: fixes from an adversarial review. An empty `url()` in a rule and a metric override beyond the range
+  of a float each hung layout for good. Long `font-feature-settings` lists cost quadratic time in every element,
+  inherited or not. A file that arrived before its rule was never used, and page files that no rule could use
+  were installed under their own names. The set of installed and host fonts is built once and kept.

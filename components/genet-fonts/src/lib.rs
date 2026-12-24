@@ -44,6 +44,8 @@ impl std::error::Error for GenericFontError {}
 
 type InstalledFaces = Arc<Mutex<HashMap<String, Option<(SourceInfo, u32)>>>>;
 
+const REMEMBERED_FACES: usize = 512;
+
 #[derive(Clone)]
 pub struct FontSet {
     context: FontContext,
@@ -179,6 +181,9 @@ impl FontSet {
             source_cache,
         } = &mut self.context;
         let face = names::installed_face(collection, source_cache, name);
+        if known.len() >= REMEMBERED_FACES {
+            known.clear();
+        }
         known.insert(name.to_owned(), face.clone());
         face
     }
@@ -189,16 +194,18 @@ impl FontSet {
     }
 
     pub fn register_generic(&mut self, bytes: Vec<u8>, generic: &str) -> Result<usize, GenericFontError> {
-        let generic = match generic {
-            "sans-serif" => GenericFamily::SansSerif,
-            "serif" => GenericFamily::Serif,
-            "monospace" => GenericFamily::Monospace,
-            "system-ui" => GenericFamily::SystemUi,
-            _ => return Err(GenericFontError::InvalidGeneric),
-        };
+        let generic = generic_family(generic)?;
         let bytes = normalized_font_bytes(bytes).ok_or(GenericFontError::InvalidFont)?;
+        self.install_generic(Blob::new(Arc::new(bytes)), generic)
+    }
+
+    fn install_generic(
+        &mut self,
+        font: Blob<u8>,
+        generic: GenericFamily,
+    ) -> Result<usize, GenericFontError> {
         let collection = &mut self.context.collection;
-        let mut families = collection.register_fonts(Blob::new(Arc::new(bytes)), None);
+        let mut families = collection.register_fonts(font, None);
         if families.is_empty() {
             return Err(GenericFontError::InvalidFont);
         }
@@ -211,6 +218,16 @@ impl FontSet {
 
     fn bump(&mut self) {
         self.generation = self.generation.wrapping_add(1);
+    }
+}
+
+fn generic_family(name: &str) -> Result<GenericFamily, GenericFontError> {
+    match name {
+        "sans-serif" => Ok(GenericFamily::SansSerif),
+        "serif" => Ok(GenericFamily::Serif),
+        "monospace" => Ok(GenericFamily::Monospace),
+        "system-ui" => Ok(GenericFamily::SystemUi),
+        _ => Err(GenericFontError::InvalidGeneric),
     }
 }
 

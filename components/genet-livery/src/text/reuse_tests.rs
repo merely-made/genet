@@ -67,7 +67,7 @@ fn shaping_options_survive_font_resource_rebuild() {
         record_timings: true,
     };
     document.set_text_shaping_options(options);
-    document.set_font_resource("resource", vec![1]);
+    document.install_font("resource", vec![1]);
     assert_eq!(document.text_system().shaping_options(), options);
 }
 

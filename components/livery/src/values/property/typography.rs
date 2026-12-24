@@ -1,5 +1,6 @@
 use super::*;
 use crate::values::Interpolate;
+use crate::values::length::within_layout;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct TextTransform {
@@ -377,6 +378,16 @@ pub enum LineHeight {
     Normal,
     Number(f32),
     Value(LengthPercentage),
+}
+
+impl LineHeight {
+    pub fn used_px(self, font_size: f32) -> Option<f32> {
+        match self {
+            Self::Normal => None,
+            Self::Number(number) => Some(within_layout(number * font_size)),
+            Self::Value(value) => Some(value.to_px(font_size, 16.0, font_size)),
+        }
+    }
 }
 
 impl FromStr for LineHeight {

@@ -104,8 +104,10 @@ where
                 }
             },
             PropertyId::LineHeight => {
-                if let LineHeight::Number(number) = values.line_height {
-                    return Some(used_px(number * em));
+                if let LineHeight::Number(_) = values.line_height
+                    && let Some(height) = values.line_height.used_px(em)
+                {
+                    return Some(used_px(height));
                 }
             },
             PropertyId::FlexBasis => {

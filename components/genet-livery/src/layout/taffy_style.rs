@@ -537,11 +537,7 @@ pub(in crate::layout) fn font_size_px(size: &FontSize, parent: f32) -> f32 {
 }
 
 pub(crate) fn line_height_px(height: &LineHeight, font_size: f32) -> f32 {
-    match height {
-        LineHeight::Normal => font_size * 1.2,
-        LineHeight::Number(value) => font_size * value,
-        LineHeight::Value(value) => absolute_length_percentage(*value, font_size, 16.0, font_size),
-    }
+    height.used_px(font_size).unwrap_or(font_size * 1.2)
 }
 
 thread_local! {
@@ -571,33 +567,35 @@ pub(in crate::layout) fn calc_slot(value: CssLengthPercentage, em: f32) -> *cons
     calc_tag(index)
 }
 
-pub(in crate::layout) fn size_limit(size: CssSize, em: f32) -> taffy::LengthPercentageAuto {
-    use taffy::LengthPercentageAuto as Limit;
-    match size {
-        CssSize::Value(CssLengthPercentage::Percentage(value)) => Limit::percent(value),
-        CssSize::Value(value)
-            if matches!(
-                value,
-                CssLengthPercentage::Calc(_) | CssLengthPercentage::Math(_)
-            ) && value.has_percentage() =>
-        {
-            Limit::calc(calc_slot(value, em))
+pub(in crate::layout) enum Lowered {
+    Length(f32),
+    Share(f32),
+    Calc(*const ()),
+}
+
+pub(in crate::layout) fn lowered(value: CssLengthPercentage, em: f32) -> Lowered {
+    match value {
+        CssLengthPercentage::Percentage(share) if (-1.0..=1.0).contains(&share) => {
+            Lowered::Share(share)
         },
-        CssSize::Value(value) => Limit::length(absolute_length_percentage(value, em, 16.0, 0.0)),
-        _ => Limit::auto(),
+        value if value.has_percentage() => Lowered::Calc(calc_slot(value, em)),
+        value => Lowered::Length(value.to_px(em, 16.0, 0.0)),
+    }
+}
+
+pub(in crate::layout) fn size_limit(size: CssSize, em: f32) -> LengthPercentageAuto {
+    match size {
+        CssSize::Value(value) => length_percentage_auto(value, em),
+        _ => LengthPercentageAuto::auto(),
     }
 }
 
 pub(in crate::layout) fn dimension(size: CssSize, em: f32) -> Dimension {
     match size {
-        CssSize::Value(value) => match value {
-            CssLengthPercentage::Percentage(value) => Dimension::percent(value),
-            CssLengthPercentage::Calc(_) | CssLengthPercentage::Math(_)
-                if value.has_percentage() =>
-            {
-                Dimension::calc(calc_slot(value, em))
-            },
-            _ => Dimension::length(absolute_length_percentage(value, em, 16.0, 0.0)),
+        CssSize::Value(value) => match lowered(value, em) {
+            Lowered::Length(px) => Dimension::length(px),
+            Lowered::Share(share) => Dimension::percent(share),
+            Lowered::Calc(slot) => Dimension::calc(slot),
         },
         _ => Dimension::auto(),
     }
@@ -605,19 +603,7 @@ pub(in crate::layout) fn dimension(size: CssSize, em: f32) -> Dimension {
 
 pub(in crate::layout) fn flex_basis(basis: CssFlexBasis, em: f32) -> TaffyFlexBasis {
     match basis {
-        CssFlexBasis::Value(value) => match value {
-            CssLengthPercentage::Percentage(value) => {
-                TaffyFlexBasis::from(Dimension::percent(value))
-            },
-            CssLengthPercentage::Calc(_) | CssLengthPercentage::Math(_)
-                if value.has_percentage() =>
-            {
-                TaffyFlexBasis::from(Dimension::calc(calc_slot(value, em)))
-            },
-            _ => TaffyFlexBasis::from(Dimension::length(absolute_length_percentage(
-                value, em, 16.0, 0.0,
-            ))),
-        },
+        CssFlexBasis::Value(value) => dimension(CssSize::Value(value), em).into(),
         CssFlexBasis::Auto => TaffyFlexBasis::auto(),
         CssFlexBasis::Content => TaffyFlexBasis::content(),
         CssFlexBasis::MinContent | CssFlexBasis::MaxContent | CssFlexBasis::FitContent => {
@@ -713,12 +699,10 @@ pub(in crate::layout) fn length_percentage_auto(
     value: CssLengthPercentage,
     em: f32,
 ) -> LengthPercentageAuto {
-    match value {
-        CssLengthPercentage::Percentage(value) => LengthPercentageAuto::percent(value),
-        CssLengthPercentage::Calc(_) | CssLengthPercentage::Math(_) if value.has_percentage() => {
-            LengthPercentageAuto::calc(calc_slot(value, em))
-        },
-        _ => LengthPercentageAuto::length(absolute_length_percentage(value, em, 16.0, 0.0)),
+    match lowered(value, em) {
+        Lowered::Length(px) => LengthPercentageAuto::length(px),
+        Lowered::Share(share) => LengthPercentageAuto::percent(share),
+        Lowered::Calc(slot) => LengthPercentageAuto::calc(slot),
     }
 }
 
@@ -726,12 +710,10 @@ pub(in crate::layout) fn length_percentage(
     value: CssLengthPercentage,
     em: f32,
 ) -> LengthPercentage {
-    match value {
-        CssLengthPercentage::Percentage(value) => LengthPercentage::percent(value),
-        CssLengthPercentage::Calc(_) | CssLengthPercentage::Math(_) if value.has_percentage() => {
-            LengthPercentage::calc(calc_slot(value, em))
-        },
-        _ => LengthPercentage::length(absolute_length_percentage(value, em, 16.0, 0.0)),
+    match lowered(value, em) {
+        Lowered::Length(px) => LengthPercentage::length(px),
+        Lowered::Share(share) => LengthPercentage::percent(share),
+        Lowered::Calc(slot) => LengthPercentage::calc(slot),
     }
 }
 
@@ -748,17 +730,7 @@ pub(in crate::layout) fn absolute_length_percentage(
     rem: f32,
     percentage_basis: f32,
 ) -> f32 {
-    match value {
-        CssLengthPercentage::Zero => 0.0,
-        CssLengthPercentage::Length(length) => absolute_length(length, em, rem),
-        CssLengthPercentage::Percentage(value) => percentage_basis * value,
-        CssLengthPercentage::Calc(calc) => {
-            percentage_basis * calc.percentage + calc.px + calc.em * em + calc.rem * rem
-        },
-        CssLengthPercentage::Math(math) => {
-            CssLengthPercentage::Math(math).to_px(em, rem, percentage_basis)
-        },
-    }
+    value.to_px(em, rem, percentage_basis)
 }
 
 pub(crate) fn length_percentage_px(

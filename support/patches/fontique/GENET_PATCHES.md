@@ -86,6 +86,10 @@ does (csswg-drafts issue 9389).
 the font's axes, emboldens only faces below 600 without a free `wght` axis, and
 slants only upright faces without `slnt` or `ital`.
 
+`FaceDeclaration::used_size` and `line_metrics` keep every length within 2^25
+pixels, the bound Livery uses for layout. Descriptors take any percentage, and an
+infinite line height would keep Parley's line breaker from ever finishing.
+
 Retire this when upstream matches by ranges and accepts per-face coverage.
 
 ## Patch commits

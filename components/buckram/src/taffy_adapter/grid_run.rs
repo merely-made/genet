@@ -192,10 +192,7 @@ impl AlgorithmRun<'_> {
             let border_box = place(placed.offset);
             let node = &self.tree.nodes[child.index()];
             let basis = placed.area.inline.end - placed.area.inline.start;
-            let padding = node
-                .block_style
-                .padding
-                .map(|length| length.px + length.percentage * basis);
+            let padding = node.block_style.padding.map(|length| length.resolve(basis));
             let margin = flow.physical_sides(LogicalSides {
                 inline_start: placed.margin.inline.start,
                 inline_end: placed.margin.inline.end,

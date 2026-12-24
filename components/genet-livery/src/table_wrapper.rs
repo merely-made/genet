@@ -56,9 +56,9 @@ pub(crate) fn grid_style(
 
 fn against_the_wrappers_containing_block(size: Size, basis: Option<f32>) -> Size {
     match (size, basis) {
-        (Size::Value(LengthPercentage::Percentage(fraction)), Some(basis)) => {
-            Size::Value(LengthPercentage::Length(Length::px(fraction * basis)))
-        },
+        (Size::Value(share @ LengthPercentage::Percentage(_)), Some(basis)) => Size::Value(
+            LengthPercentage::Length(Length::px(share.to_px(0.0, 0.0, basis))),
+        ),
         (size, _) => size,
     }
 }

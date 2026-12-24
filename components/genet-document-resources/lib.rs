@@ -701,6 +701,38 @@ impl<D: LayoutDom> StagedResourceResolution<D> {
 }
 
 impl ResolvedDocumentResources {
+    pub fn files(&self, kind: ResourceKind) -> impl Iterator<Item = (String, Vec<u8>)> + '_ {
+        self.resources
+            .iter()
+            .filter(move |resource| resource.kind == kind)
+            .map(|resource| (resource.resolved_url.clone(), resource.bytes.clone()))
+    }
+
+    pub fn font_urls(&self) -> impl Iterator<Item = &str> {
+        let found = self
+            .resources
+            .iter()
+            .filter(|resource| resource.kind == ResourceKind::Font)
+            .map(|resource| resource.resolved_url.as_str());
+        let lost = self
+            .diagnostics
+            .iter()
+            .filter_map(|diagnostic| match diagnostic {
+                ResourceDiagnostic::ResourceUnavailable {
+                    kind: ResourceKind::Font,
+                    resolved_url,
+                    ..
+                }
+                | ResourceDiagnostic::UnsupportedScheme {
+                    kind: ResourceKind::Font,
+                    resolved_url,
+                    ..
+                } => Some(resolved_url.as_str()),
+                _ => None,
+            });
+        found.chain(lost)
+    }
+
     pub fn resolve<D, Fetch>(dom: &D, document_url: Option<&str>, fetcher: &Fetch) -> Self
     where
         D: LayoutDom,

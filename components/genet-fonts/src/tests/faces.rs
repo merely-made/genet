@@ -28,6 +28,10 @@ fn covering<'a>(face: FaceRequest<'a>, ranges: &[(u32, u32)]) -> FaceRequest<'a>
     }
 }
 
+fn ledger() -> FontLedger {
+    FontLedger::over(FontSet::without_system_fonts())
+}
+
 fn holding(mut ledger: FontLedger, sources: &[(&str, &[u8])]) -> FontLedger {
     for (url, file) in sources {
         assert!(ledger.set_source((*url).to_owned(), file.to_vec()));
@@ -36,7 +40,7 @@ fn holding(mut ledger: FontLedger, sources: &[(&str, &[u8])]) -> FontLedger {
 }
 
 fn build(ledger: &FontLedger, faces: &[FaceRequest<'_>]) -> FontSet {
-    ledger.build(FontSet::without_system_fonts(), faces.iter().cloned())
+    ledger.build(faces.iter().cloned())
 }
 
 fn shape(fonts: &mut FontSet, text: &str, families: &str) -> ShapedRun {
@@ -52,7 +56,7 @@ fn files(run: &ShapedRun) -> Vec<&[u8]> {
 
 #[test]
 fn the_ledger_builds_faces_from_held_sources() {
-    let mut ledger = holding(FontLedger::new(), &[("a.ttf", AHEM)]);
+    let mut ledger = holding(ledger(), &[("a.ttf", AHEM)]);
     assert!(!ledger.set_source("a.ttf".into(), AHEM.to_vec()));
     assert_eq!(
         ledger.replace_generics([("serif".to_owned(), vec![0])]),
@@ -69,7 +73,7 @@ fn the_ledger_builds_faces_from_held_sources() {
 
 #[test]
 fn a_source_no_rule_names_gives_no_family() {
-    let ledger = holding(FontLedger::new(), &[("a.ttf", AHEM)]);
+    let ledger = holding(ledger(), &[("a.ttf", AHEM)]);
     assert!(
         shape(&mut build(&ledger, &[]), "X", "Ahem")
             .fonts
@@ -81,7 +85,7 @@ fn a_source_no_rule_names_gives_no_family() {
 
 #[test]
 fn installed_files_are_known_by_the_names_inside_them() {
-    let mut ledger = FontLedger::new();
+    let mut ledger = ledger();
     assert!(ledger.install("host/0".to_owned(), AHEM.to_vec()));
     assert!(!ledger.install("host/0".to_owned(), AHEM.to_vec()));
     assert_eq!(shape(&mut build(&ledger, &[]), "X", "Ahem").advance, 10.0);
@@ -103,7 +107,7 @@ fn installed_files_are_known_by_the_names_inside_them() {
 
 #[test]
 fn a_file_that_no_rule_names_any_more_is_let_go() {
-    let mut ledger = holding(FontLedger::on_demand(), &[("a.ttf", AHEM), ("b.ttf", AHEM)]);
+    let mut ledger = holding(ledger().on_demand(), &[("a.ttf", AHEM), ("b.ttf", AHEM)]);
     ledger.set_missing("c.ttf#Bold");
     ledger.retain_sources(|url| url == "a.ttf");
     assert!(ledger.source("a.ttf").is_some());
@@ -116,7 +120,7 @@ fn a_file_that_no_rule_names_any_more_is_let_go() {
 #[test]
 fn a_face_uses_the_first_source_that_holds_a_font() {
     let ledger = holding(
-        FontLedger::new(),
+        ledger(),
         &[
             ("broken.woff2", b"wOF2 not a font"),
             ("empty.ttf", b""),
@@ -167,7 +171,7 @@ fn declared_traits_choose_between_faces_of_one_family() {
 
 #[test]
 fn a_family_split_over_files_takes_each_character_from_its_file() {
-    let ledger = holding(FontLedger::new(), &[("a.ttf", AHEM), ("c.ttf", CANVAS)]);
+    let ledger = holding(ledger(), &[("a.ttf", AHEM), ("c.ttf", CANVAS)]);
     let faces = [
         covering(request("Split", &["a.ttf"]), &[(0x41, 0x43)]),
         covering(request("Split", &["c.ttf"]), &[(0x44, 0x46), (0x20, 0x20)]),
@@ -181,7 +185,7 @@ fn a_family_split_over_files_takes_each_character_from_its_file() {
 
 #[test]
 fn only_the_faces_that_text_needs_are_wanted() {
-    let mut ledger = FontLedger::on_demand();
+    let mut ledger = ledger().on_demand();
     let faces = [
         covering(request("Split", &["latin.ttf"]), &[(0x41, 0x5a)]),
         covering(request("Split", &["greek.ttf"]), &[(0x391, 0x3a9)]),
@@ -204,7 +208,7 @@ fn only_the_faces_that_text_needs_are_wanted() {
 
 #[test]
 fn a_face_asks_for_its_next_source_when_one_fails() {
-    let mut ledger = holding(FontLedger::on_demand(), &[("held.ttf", AHEM)]);
+    let mut ledger = holding(ledger().on_demand(), &[("held.ttf", AHEM)]);
     let faces = [request(
         "Listed",
         &["first.woff2", "second.ttf", "held.ttf"],
@@ -232,8 +236,8 @@ fn a_face_asks_for_its_next_source_when_one_fails() {
 fn a_declared_family_hides_an_installed_one_of_its_name() {
     let mut installed = FontSet::without_system_fonts();
     assert!(installed.register_bytes(AHEM.to_vec()));
-    let ledger = FontLedger::new();
-    let mut fonts = ledger.build(installed, [request("ahem", &["missing.ttf"])]);
+    let ledger = FontLedger::over(installed);
+    let mut fonts = ledger.build([request("ahem", &["missing.ttf"])]);
     assert!(shape(&mut fonts, "X", "Ahem").fonts.is_empty());
 }
 
@@ -242,7 +246,7 @@ fn local_sources_name_one_installed_face() {
     let mut installed = FontSet::without_system_fonts();
     assert!(installed.register_bytes(AHEM.to_vec()));
     assert!(installed.register_bytes(INTER.to_vec()));
-    let ledger = FontLedger::new();
+    let ledger = FontLedger::over(installed);
     for (name, found) in [
         ("AHEM", true),
         ("Ahem Bold", false),
@@ -253,7 +257,7 @@ fn local_sources_name_one_installed_face() {
             sources: vec![FaceSource::Local(name)],
             ..request("Mine", &[])
         };
-        let mut fonts = ledger.build(installed.clone(), [face]);
+        let mut fonts = ledger.build([face]);
         assert_eq!(
             shape(&mut fonts, "X", "Mine").fonts.len(),
             usize::from(found),
@@ -264,7 +268,7 @@ fn local_sources_name_one_installed_face() {
 
 #[test]
 fn a_rebuild_keeps_the_fonts_it_unpacked() {
-    let mut ledger = holding(FontLedger::new(), &[("g.woff", GENTIUM)]);
+    let mut ledger = holding(ledger(), &[("g.woff", GENTIUM)]);
     let first = [request("Gentium", &["g.woff"])];
     let id = |fonts: &mut FontSet| shape(fonts, "x", "Gentium").fonts[0].data.data.id();
     let before = id(&mut build(&ledger, &first));
@@ -283,7 +287,7 @@ fn a_rebuild_keeps_the_fonts_it_unpacked() {
 
 #[test]
 fn a_fragment_picks_a_font_of_a_collection() {
-    let ledger = holding(FontLedger::new(), &[("ahem.ttc", COLLECTION)]);
+    let ledger = holding(ledger(), &[("ahem.ttc", COLLECTION)]);
     let names = skrifa::raw::FileRef::new(COLLECTION)
         .unwrap()
         .fonts()
@@ -338,8 +342,38 @@ fn a_face_carries_its_size_and_line_metrics() {
 }
 
 #[test]
+fn sizes_past_any_layout_stay_finite() {
+    for (size_adjust, override_) in [(1.0, 3e36), (1e18, 1e18), (3e36, 0.0)] {
+        let mut fonts = FontSet::without_system_fonts();
+        let declaration = FaceDeclaration {
+            size_adjust,
+            ascent: Some(override_),
+            descent: Some(override_),
+            line_gap: Some(override_),
+            ..FaceDeclaration::default()
+        };
+        assert!(fonts.register_face(AHEM.to_vec(), "Huge", declaration));
+        let huge = RunStyle {
+            size: 200.0,
+            ..style("Huge")
+        };
+        let run = RunShaper::new().shape(&mut fonts, "XX", &huge);
+        let metrics = RunShaper::new().metrics(&mut fonts, &huge);
+        for length in [
+            run.advance,
+            run.metrics.font_ascent,
+            run.metrics.font_descent,
+            metrics.font_ascent,
+            metrics.font_descent,
+        ] {
+            assert!(length.is_finite(), "{size_adjust} {override_}: {length}");
+        }
+    }
+}
+
+#[test]
 fn the_first_available_font_has_to_offer_a_space() {
-    let ledger = holding(FontLedger::on_demand(), &[("a.ttf", AHEM)]);
+    let ledger = holding(ledger().on_demand(), &[("a.ttf", AHEM)]);
     let faces = [
         covering(request("Letters", &["letters.ttf"]), &[(0x41, 0x5a)]),
         covering(request("Spaced", &["spaced.ttf"]), &[(0x20, 0x20)]),
@@ -418,7 +452,7 @@ fn a_named_instance_sets_its_axes() {
             (name, instance.user_coords().collect::<Vec<_>>())
         })
         .collect::<Vec<_>>();
-    let ledger = holding(FontLedger::new(), &[("inter.ttf", INTER)]);
+    let ledger = holding(ledger(), &[("inter.ttf", INTER)]);
     for (name, coordinates) in &instances {
         let Some(name) = name else { continue };
         let face = FaceRequest {

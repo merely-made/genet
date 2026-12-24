@@ -4400,7 +4400,7 @@ fn generic_font_ledger_survives_rebuild_and_invalid_batch_is_atomic() {
         );
     };
     glyph_fonts(&document.frame(300, 100).unwrap());
-    document.set_font_resource("unrelated-face", bytes.clone());
+    document.install_font("unrelated-face", bytes.clone());
     glyph_fonts(&document.frame(280, 120).unwrap());
     let accepted = document.font_ledger.clone();
     assert_eq!(

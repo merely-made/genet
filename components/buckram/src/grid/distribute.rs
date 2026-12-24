@@ -174,10 +174,10 @@ pub(crate) fn up_to_limits(
         if space <= THRESHOLD {
             break;
         }
-        let shares: f32 = tracks
+        let shares: f64 = tracks
             .iter()
             .filter(|track| growable(track))
-            .map(&share)
+            .map(|track| f64::from(share(track)))
             .sum();
         if shares == 0.0 {
             break;
@@ -185,12 +185,15 @@ pub(crate) fn up_to_limits(
         let room = tracks
             .iter()
             .filter(|track| growable(track))
-            .map(|track| (limit(track) - size(track) - track.item_incurred_increase) / share(track))
-            .min_by(f32::total_cmp)
+            .map(|track| {
+                let room = limit(track) - size(track) - track.item_incurred_increase;
+                f64::from(room) / f64::from(share(track))
+            })
+            .min_by(f64::total_cmp)
             .unwrap_or(0.0);
-        let step = room.min(space / shares);
+        let step = room.min(f64::from(space) / shares);
         for track in tracks.iter_mut().filter(|track| affected(track)) {
-            let increase = step * share(track);
+            let increase = (step * f64::from(share(track))) as f32;
             if increase > 0.0
                 && size(track) + track.item_incurred_increase + increase <= limit(track) + THRESHOLD
             {

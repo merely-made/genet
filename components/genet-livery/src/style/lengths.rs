@@ -90,7 +90,7 @@ impl<'a> Font<'a> {
 
 fn fixed_line_height(style: &ComputedValues) -> Option<f32> {
     match style.line_height {
-        LineHeight::Number(number) => Some(number * used_font_size(style)),
+        LineHeight::Number(_) => style.line_height.used_px(used_font_size(style)),
         LineHeight::Value(value) => absolute_px(value),
         LineHeight::Normal => None,
     }

@@ -123,16 +123,28 @@ pub struct LineMetrics {
     pub leading: f32,
 }
 
+const LARGEST_LENGTH: f32 = (1 << 25) as f32;
+
+fn bounded(length: f32) -> f32 {
+    length.clamp(-LARGEST_LENGTH, LARGEST_LENGTH)
+}
+
 impl FaceDeclaration {
+    pub fn used_size(&self, font_size: f32) -> f32 {
+        bounded(font_size * self.size_adjust)
+    }
+
     pub fn line_metrics(&self, font_size: f32, measured: LineMetrics) -> LineMetrics {
         LineMetrics {
-            ascent: self.ascent.map_or(measured.ascent, |part| part * font_size),
+            ascent: self
+                .ascent
+                .map_or(measured.ascent, |part| bounded(part * font_size)),
             descent: self
                 .descent
-                .map_or(measured.descent, |part| -part * font_size),
+                .map_or(measured.descent, |part| bounded(-part * font_size)),
             leading: self
                 .line_gap
-                .map_or(measured.leading, |part| part * font_size),
+                .map_or(measured.leading, |part| bounded(part * font_size)),
         }
     }
 

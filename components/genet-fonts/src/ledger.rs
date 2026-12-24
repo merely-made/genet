@@ -1,5 +1,5 @@
 use crate::names::{face_index, instance_variations};
-use crate::{FontSet, GenericFontError, unpacked_font};
+use crate::{FontSet, GenericFontError, generic_family, unpacked_font};
 use parley::fontique::{
     AwaitedSource, Blob, FaceDeclaration, FontInfo, SourceId, SourceInfo, SourceKind,
 };
@@ -58,12 +58,44 @@ impl HeldFont {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+struct HostFonts {
+    system: Option<FontSet>,
+    installed: BTreeMap<String, HeldFont>,
+    generics: BTreeMap<String, HeldFont>,
+    set: OnceLock<FontSet>,
+}
+
+impl PartialEq for HostFonts {
+    fn eq(&self, other: &Self) -> bool {
+        self.installed == other.installed && self.generics == other.generics
+    }
+}
+
+impl HostFonts {
+    fn set(&self) -> FontSet {
+        self.set
+            .get_or_init(|| {
+                let mut fonts = self.system.clone().unwrap_or_default();
+                for (_, font) in self.installed.values().filter_map(HeldFont::font) {
+                    fonts.install(font.clone());
+                }
+                for (generic, held) in &self.generics {
+                    if let (Ok(generic), Some((_, font))) = (generic_family(generic), held.font()) {
+                        let _ = fonts.install_generic(font.clone(), generic);
+                    }
+                }
+                fonts
+            })
+            .clone()
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FontLedger {
+    host: HostFonts,
     sources: BTreeMap<String, HeldFont>,
-    installed: BTreeMap<String, HeldFont>,
     missing: BTreeSet<String>,
-    generics: BTreeMap<String, Vec<u8>>,
     on_demand: bool,
 }
 
@@ -72,10 +104,20 @@ impl FontLedger {
         Self::default()
     }
 
-    pub fn on_demand() -> Self {
+    pub fn over(system: FontSet) -> Self {
+        Self {
+            host: HostFonts {
+                system: Some(system),
+                ..HostFonts::default()
+            },
+            ..Self::default()
+        }
+    }
+
+    pub fn on_demand(self) -> Self {
         Self {
             on_demand: true,
-            ..Self::default()
+            ..self
         }
     }
 
@@ -114,14 +156,15 @@ impl FontLedger {
     }
 
     pub fn install(&mut self, address: String, file: Vec<u8>) -> bool {
-        if self
-            .installed
+        let installed = &mut self.host.installed;
+        if installed
             .get(&address)
             .is_some_and(|held| *held.file == file)
         {
             return false;
         }
-        self.installed.insert(address, HeldFont::new(file));
+        installed.insert(address, HeldFont::new(file));
+        self.host.set = OnceLock::new();
         true
     }
 
@@ -129,37 +172,37 @@ impl FontLedger {
         &mut self,
         files: impl IntoIterator<Item = (String, Vec<u8>)>,
     ) -> bool {
-        replace(&mut self.installed, files)
+        let changed = replace(&mut self.host.installed, files);
+        if changed {
+            self.host.set = OnceLock::new();
+        }
+        changed
     }
 
     pub fn replace_generics(
         &mut self,
         generics: impl IntoIterator<Item = (String, Vec<u8>)>,
     ) -> Result<bool, GenericFontError> {
-        let next: BTreeMap<_, _> = generics.into_iter().collect();
-        if self.generics == next {
+        let next = generics
+            .into_iter()
+            .map(|(generic, file)| (generic, HeldFont::new(file)))
+            .collect::<BTreeMap<_, _>>();
+        if self.host.generics == next {
             return Ok(false);
         }
         let mut validation = FontSet::without_system_fonts();
-        for (generic, bytes) in &next {
-            validation.register_generic(bytes.clone(), generic)?;
+        for (generic, held) in &next {
+            let generic = generic_family(generic)?;
+            let (_, font) = held.font().ok_or(GenericFontError::InvalidFont)?;
+            validation.install_generic(font.clone(), generic)?;
         }
-        self.generics = next;
+        self.host.generics = next;
+        self.host.set = OnceLock::new();
         Ok(true)
     }
 
-    pub fn build<'a>(
-        &self,
-        base: FontSet,
-        faces: impl IntoIterator<Item = FaceRequest<'a>>,
-    ) -> FontSet {
-        let mut fonts = base;
-        for (_, font) in self.installed.values().filter_map(HeldFont::font) {
-            fonts.install(font.clone());
-        }
-        for (generic, bytes) in &self.generics {
-            let _ = fonts.register_generic(bytes.clone(), generic);
-        }
+    pub fn build<'a>(&self, faces: impl IntoIterator<Item = FaceRequest<'a>>) -> FontSet {
+        let mut fonts = self.host.set();
         let mut families = BTreeMap::<String, (&str, Vec<FontInfo>)>::new();
         let mut awaited = Vec::new();
         for face in faces {

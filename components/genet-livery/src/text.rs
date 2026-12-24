@@ -348,7 +348,7 @@ impl TextSystem {
 
     pub fn with_font_faces(&self, ledger: &genet_fonts::FontLedger, faces: &[FontFaceRule]) -> Self {
         let requests = faces.iter().map(fonts::face_request);
-        self.with_fonts(ledger.build(genet_fonts::FontSet::new(), requests))
+        self.with_fonts(ledger.build(requests))
     }
 
     pub fn wanted_font_files(&self) -> std::collections::BTreeSet<&str> {
@@ -7042,14 +7042,13 @@ fn brush(style: &ComputedValues, source_index: usize) -> Brush {
 }
 
 fn line_height(style: &ComputedValues) -> StyleProperty<'static, Brush> {
-    let value = match style.line_height {
-        CssLineHeight::Normal => parley::LineHeight::MetricsRelative(1.0),
-        CssLineHeight::Number(value) => parley::LineHeight::FontSizeRelative(value),
-        CssLineHeight::Value(_) => parley::LineHeight::Absolute(super::layout::line_height_px(
-            &style.line_height,
-            super::paint::used_font_size(style),
-        )),
-    };
+    let used = style
+        .line_height
+        .used_px(super::paint::used_font_size(style));
+    let value = used.map_or(
+        parley::LineHeight::MetricsRelative(1.0),
+        parley::LineHeight::Absolute,
+    );
     StyleProperty::LineHeight(value)
 }
 

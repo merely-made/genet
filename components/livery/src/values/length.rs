@@ -964,7 +964,7 @@ impl MathLengthPercentage {
 
 const LARGEST_LAYOUT_LENGTH: f32 = (1 << 25) as f32;
 
-fn within_layout(value: f32) -> f32 {
+pub(in crate::values) fn within_layout(value: f32) -> f32 {
     if value.is_nan() {
         0.0
     } else {

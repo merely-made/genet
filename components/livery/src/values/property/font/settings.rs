@@ -1,3 +1,6 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use cssparser::serialize_string;
 
 use super::*;
@@ -11,7 +14,7 @@ pub struct FontFeatureSetting {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum FontFeatureSettings {
     Normal,
-    Settings(Box<[FontFeatureSetting]>),
+    Settings(Arc<[FontFeatureSetting]>),
 }
 
 impl FontFeatureSettings {
@@ -26,7 +29,7 @@ impl FontFeatureSettings {
         match self {
             Self::Normal => Self::Normal,
             Self::Settings(settings) => {
-                Self::Settings(last_of_each_tag(&settings, |setting| setting.tag))
+                Self::Settings(last_of_each_tag(settings, |setting| setting.tag))
             },
         }
     }
@@ -70,7 +73,7 @@ pub struct FontVariationSetting {
 #[derive(Clone, Debug, PartialEq)]
 pub enum FontVariationSettings {
     Normal,
-    Settings(Box<[FontVariationSetting]>),
+    Settings(Arc<[FontVariationSetting]>),
 }
 
 impl FontVariationSettings {
@@ -85,7 +88,7 @@ impl FontVariationSettings {
         match self {
             Self::Normal => Self::Normal,
             Self::Settings(settings) => {
-                Self::Settings(last_of_each_tag(&settings, |setting| setting.tag))
+                Self::Settings(last_of_each_tag(settings, |setting| setting.tag))
             },
         }
     }
@@ -252,19 +255,15 @@ fn axis_value(parser: &mut Parser<'_>) -> Option<f32> {
     Some(if value.is_finite() { value } else { 0.0 })
 }
 
-fn last_of_each_tag<T: Copy>(settings: &[T], tag: impl Fn(&T) -> [u8; 4]) -> Box<[T]> {
-    let mut kept = settings
+fn last_of_each_tag<T: Copy>(settings: Arc<[T]>, tag: impl Fn(&T) -> [u8; 4]) -> Arc<[T]> {
+    if settings.is_sorted_by(|setting, next| tag(setting) < tag(next)) {
+        return settings;
+    }
+    let last = settings
         .iter()
-        .enumerate()
-        .filter(|(index, setting)| {
-            !settings[index + 1..]
-                .iter()
-                .any(|later| tag(later) == tag(setting))
-        })
-        .map(|(_, setting)| *setting)
-        .collect::<Box<[_]>>();
-    kept.sort_by_key(tag);
-    kept
+        .map(|setting| (tag(setting), *setting))
+        .collect::<BTreeMap<_, _>>();
+    last.into_values().collect()
 }
 
 fn write_tagged(

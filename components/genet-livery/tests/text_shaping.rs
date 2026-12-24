@@ -96,7 +96,7 @@ fn font_ledger_rebuild_preserves_cumulative_shaping_observations() {
     assert!(before.retained_entries > 0 && before.retained_text_bytes > 0);
     #[cfg(all(feature = "parallel-text", not(target_arch = "wasm32")))]
     assert_eq!(before.worker_scratch_slots, 2);
-    doc.set_font_resource(
+    doc.install_font(
         "fixture.ttf",
         include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
     );

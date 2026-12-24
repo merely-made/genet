@@ -2,6 +2,7 @@ use genet_livery::{Device, IncrementalStyle, InteractionStates, StyleSet, resolv
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{
     DomMutation, LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind, QualName,
+    ShadowRootInit, ShadowRootMode, SlotAssignmentMode,
 };
 use livery::selector::StatePseudoClass;
 
@@ -402,4 +403,55 @@ fn an_unrelated_class_change_leaves_has_anchors_alone() {
     let stats = session.update(&dom, &styles, &device, &states, &mutations);
     assert!(stats.restyled_elements > 1);
     assert_matches_full(&dom, &session, &styles, &states);
+}
+
+#[test]
+fn slotted_content_inherits_from_a_changed_slot() {
+    let html = |name: &str| {
+        QualName::new(
+            None,
+            Namespace::from("http://www.w3.org/1999/xhtml"),
+            LocalName::from(name),
+        )
+    };
+    let mut dom = ScriptedDom::from_serialized_document(
+        "<html><body><div id=host><b id=light><i id=deep>text</i></b></div></body></html>",
+    );
+    let host = by_id(&dom, "host");
+    let init = ShadowRootInit {
+        mode: ShadowRootMode::Open,
+        delegates_focus: false,
+        clonable: false,
+        serializable: false,
+        slot_assignment: SlotAssignmentMode::Named,
+    };
+    let root = dom
+        .attach_shadow(host, init)
+        .expect("a div hosts a shadow root");
+    let wrapper = dom.create_element(html("p"));
+    let slot = dom.create_element(html("slot"));
+    dom.append_child(root, wrapper);
+    dom.append_child(wrapper, slot);
+    let styles = StyleSet::cambium(&["b { width: 2em } i { height: 2em }"]);
+    let states = InteractionStates::default();
+    let device = Device::screen(800.0, 600.0);
+    let mut session = IncrementalStyle::new();
+    let mut mutations = Vec::new();
+    dom.drain_mutations(&mut mutations);
+    session.update(&dom, &styles, &device, &states, &mutations);
+    for (node, style, width) in [
+        (slot, "font-size: 20px; color: red", "40px"),
+        (wrapper, "font-size: 30px", "40px"),
+        (slot, "color: blue", "60px"),
+        (host, "font-size: 10px", "60px"),
+        (wrapper, "", "20px"),
+    ] {
+        dom.set_attribute(node, attr("style"), style);
+        mutations.clear();
+        dom.drain_mutations(&mut mutations);
+        session.update(&dom, &styles, &device, &states, &mutations);
+        assert_matches_full(&dom, &session, &styles, &states);
+        let light = session.styles().get(by_id(&dom, "light")).unwrap();
+        assert_eq!(light.width.to_string(), width, "{style}");
+    }
 }

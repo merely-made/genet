@@ -41,7 +41,7 @@ impl Default for ItemBox {
 }
 
 pub(crate) fn or_zero(length: FlowLength, basis: Option<f32>) -> f32 {
-    length.px + basis.map_or(0.0, |basis| length.percentage * basis)
+    length.resolve(basis.unwrap_or(0.0))
 }
 
 pub(crate) fn resolve_size(value: BlockSizeValue, basis: Option<f32>) -> Option<f32> {

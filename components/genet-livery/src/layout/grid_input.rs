@@ -15,8 +15,7 @@ use livery::values::{
 };
 
 use super::taffy_style::{
-    DirectBoxSource, absolute_length_percentage, calc_slot, element_origin_node,
-    subject_side_on_axis,
+    DirectBoxSource, Lowered, element_origin_node, lowered, subject_side_on_axis,
 };
 use super::{ComputedValues, StylePlane};
 
@@ -25,12 +24,10 @@ fn name(ident: &str) -> GridName {
 }
 
 fn length(value: CssLengthPercentage, em: f32) -> GridLength {
-    match value {
-        CssLengthPercentage::Percentage(value) => GridLength::Percent(value),
-        CssLengthPercentage::Calc(_) | CssLengthPercentage::Math(_) if value.has_percentage() => {
-            GridLength::Calc(CalcSlot(calc_slot(value, em) as usize))
-        },
-        _ => GridLength::Px(absolute_length_percentage(value, em, 16.0, 0.0)),
+    match lowered(value, em) {
+        Lowered::Length(px) => GridLength::Px(px),
+        Lowered::Share(share) => GridLength::Percent(share),
+        Lowered::Calc(slot) => GridLength::Calc(CalcSlot(slot as usize)),
     }
 }
 

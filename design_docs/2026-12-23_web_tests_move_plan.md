@@ -1,8 +1,8 @@
 # Web tests move to paredros
 
-**Status (2026-12-24): in progress.** Genet and Mere read the tests from
+**Status (2026-12-24): landed.** Genet and Mere read the tests from
 [`paredros`](https://github.com/merely-made/paredros), and Genet no longer holds
-them. Cargo's checkout after the move is still to be measured (P4).
+them. What is left is under [Open](#open).
 
 ## Outcome
 
@@ -131,6 +131,23 @@ Done when:
   CSS2 ledger. The headed WebGL references read the folder that `prepare` wrote to
   `aliases.txt`.
 
+- **2026-12-24. Cargo's checkout is short now.** For the last commit with the tests
+  cargo held its lock on T-PC for 118 seconds, for the first one without them 4. On
+  O-PC, with every processor busy, the last checkout with the tests took 32.5
+  minutes and the next push after the move 43 seconds.
+
+## Open
+
+- The four readings above are not ruled.
+- W3C's microdata tests (`w3c/microdata-rdf`, no licence file) and RDFa tests
+  (`rdfa/rdfa.github.io`, W3C Test Suite License and 3-clause BSD) are not in
+  paredros. Mere reads them from `Code/crates`, and only T-PC has them. Mere's
+  standards plan sends them to paredros, whose README keeps out a suite with no
+  clear licence.
+- `README.md` still counts the web tests among Genet's files and gives the runner's
+  command without naming paredros. The line-ceiling hook in
+  `.pre-commit-config.yaml` leaves out `tests/wpt`, not `tests/fixtures/wpt`.
+
 ## Progress
 
 - 2026-12-23. P1: created `merely-made/paredros`, public, Actions off, at
@@ -147,3 +164,7 @@ Done when:
 - 2026-12-24. P3 done with Mere's `939dd0fb9`. Every count is the same but the 23
   above. W3C's microdata and RDFa tests are not in paredros, so on a machine
   without them those two tests now fail instead of passing.
+- 2026-12-24. P4: landed as one push, `2159b7ff37e`, 3,531 files.
+  Its 285 test programs: 4,058 passed on O-PC and 4,051 on T-PC. Ten worker tests
+  missed a time limit of theirs on one busy machine and passed on the other; none
+  reads a web test. The runner scores the sample folders as before.

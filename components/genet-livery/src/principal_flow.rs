@@ -15,16 +15,23 @@ pub(crate) fn document_element<D: LayoutDom>(dom: &D) -> Option<D::NodeId> {
 
 const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
 
-pub(crate) fn html_body<D: LayoutDom>(dom: &D, root: D::NodeId) -> Option<D::NodeId> {
+pub(crate) fn html_bodies<D: LayoutDom>(
+    dom: &D,
+    root: D::NodeId,
+) -> impl Iterator<Item = D::NodeId> {
     let is_named = |id: D::NodeId, name: &str| {
         dom.element_name(id)
             .is_some_and(|qual| qual.ns.as_str() == HTML_NAMESPACE && qual.local.as_str() == name)
     };
-    if !is_named(root, "html") {
-        return None;
-    }
-    dom.dom_children(root)
-        .find(|child| dom.kind(*child) == NodeKind::Element && is_named(*child, "body"))
+    is_named(root, "html")
+        .then(|| dom.dom_children(root))
+        .into_iter()
+        .flatten()
+        .filter(move |child| dom.kind(*child) == NodeKind::Element && is_named(*child, "body"))
+}
+
+pub(crate) fn html_body<D: LayoutDom>(dom: &D, root: D::NodeId) -> Option<D::NodeId> {
+    html_bodies(dom, root).next()
 }
 
 pub(crate) fn principal_flow<D>(dom: &D, styles: &StylePlane<D::NodeId>) -> FlowAxes

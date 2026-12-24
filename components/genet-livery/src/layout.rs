@@ -103,6 +103,7 @@ mod text_batch;
 #[cfg(test)]
 pub(crate) use text_batch::{FIXTURE_FAULT, FIXTURE_GATE, FIXTURE_UPDATES, INPUT_OWNERSHIP};
 mod transaction;
+mod used_values;
 
 #[cfg(test)]
 pub(crate) use atomic_basis::basis_passes;
@@ -122,6 +123,9 @@ pub use retained_session::{BorrowedLayoutRoute, BorrowedLayoutWork};
 pub(crate) use retained_session::{formatting_damage_root, reformat_retained_root};
 pub use scroll_batch_boxes::BoxSpliceRefusal;
 pub use scroll_batch_delta::ScrollBatchDelta;
+pub use used_values::UsedValueContext;
+use used_values::PercentageBasis;
+pub(crate) use used_values::used_values;
 pub use transaction::{
     estimated_used_value_context, layout, layout_with_text_system,
     used_value_context_with_text_system,
@@ -132,7 +136,6 @@ pub(crate) use taffy_style::{
 pub use hit_testing::{hit_test, hit_test_all_with_scroll, hit_test_with_scroll};
 pub(crate) use hit_testing::{order_modified_children, z_index_stacking_level};
 pub(crate) use tables::TablePaintModel;
-pub(crate) use transaction::used_context_from_layout;
 
 pub(crate) type Fragment = PhysicalRect;
 

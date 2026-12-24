@@ -142,7 +142,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             delta.as_deref_mut(),
         )?;
         if retained {
-            return Ok(true);
+            return Ok(self.suits_its_containers(previous_styles, work, delta));
         }
         let refused = work.route;
         let changed = self.relayout_changed(
@@ -157,16 +157,32 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             work,
             delta.as_deref_mut(),
         )?;
-        work.route = if changed {
-            self.borrowed_revision = scroll_batch_delta::next_revision();
-            if let Some(Some(delta)) = delta {
-                delta.next_revision = self.borrowed_revision;
-            }
-            BorrowedLayoutRoute::Changed
-        } else {
-            refused
-        };
-        Ok(changed)
+        if !changed {
+            work.route = refused;
+            return Ok(false);
+        }
+        work.route = BorrowedLayoutRoute::Changed;
+        self.borrowed_revision = scroll_batch_delta::next_revision();
+        if let Some(Some(delta)) = delta.as_deref_mut() {
+            delta.next_revision = self.borrowed_revision;
+        }
+        Ok(self.suits_its_containers(previous_styles, work, delta))
+    }
+
+    fn suits_its_containers(
+        &self,
+        styles: &StylePlane<Id>,
+        work: &mut BorrowedLayoutWork,
+        delta: Option<&mut Option<ScrollBatchDelta<Id>>>,
+    ) -> bool {
+        if self.keeps_containers_of(styles) {
+            return true;
+        }
+        work.route = BorrowedLayoutRoute::ContainerQueries;
+        if let Some(delta) = delta {
+            *delta = None;
+        }
+        false
     }
 
     /// The narrow routes: one formatting root's text, or a batch of placed rows.

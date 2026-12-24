@@ -223,6 +223,7 @@ fn create_root_style() -> TextStyle<'static, 'static, ColorBrush> {
         },
         font_optical_sizing: true,
         font_language_system: Some(Tag::new(b"TRK ")),
+        font_kerning: Some(false),
         locale: Some("en-US".parse().unwrap()),
         brush: ColorBrush::new(palette::css::GREEN),
         has_underline: true,
@@ -262,6 +263,7 @@ fn set_root_style(rb: &mut RangedBuilder<'_, ColorBrush>) {
     }));
     rb.push_default(StyleProperty::FontOpticalSizing(true));
     rb.push_default(StyleProperty::FontLanguageSystem(Some(Tag::new(b"TRK "))));
+    rb.push_default(StyleProperty::FontKerning(Some(false)));
     rb.push_default(StyleProperty::Locale(Some("en-US".parse().unwrap())));
     rb.push_default(StyleProperty::Brush(ColorBrush::new(palette::css::GREEN)));
     rb.push_default(StyleProperty::Underline(true));

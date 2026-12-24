@@ -1,7 +1,7 @@
 use livery::values::NormalScheme;
 
 use super::*;
-use crate::layout::{estimated_used_value_context, used_context_from_layout};
+use crate::layout::{estimated_used_value_context, used_values};
 
 impl<D> LiveryDocument<D>
 where
@@ -58,11 +58,10 @@ where
 
     pub fn computed_style(&self, node: D::NodeId, property: &str) -> Option<String> {
         self.with_current_styles(|styles| {
-            let used = crate::UsedValueContext::answers(property)
+            let used = styles
+                .used_value_needs_layout(node, property)
                 .then(|| match self.current_layout() {
-                    Some(layout) => {
-                        used_context_from_layout(&self.dom, styles, &layout.fragments, node)
-                    },
+                    Some(layout) => used_values(styles, &layout.fragments, node),
                     None => estimated_used_value_context(
                         &self.dom,
                         styles,

@@ -225,23 +225,15 @@ fn retained_motion_does_not_hide_earlier_text_or_structure_batches() {
 }
 
 #[test]
-fn retained_motion_rejects_resources_viewport_and_active_animation() {
-    for case in ["resource", "viewport", "transition", "keyframe"] {
-        let extra = if case == "keyframe" {
-            "@keyframes fade { from { opacity: 0.2; } to { opacity: 0.8; } } #a { animation: fade 1000ms linear; }"
-        } else {
-            ""
-        };
-        let mut document = fixture(INITIAL_A, INITIAL_B, extra);
+fn retained_motion_rejects_resources_and_a_new_viewport() {
+    for case in ["resource", "viewport"] {
+        let mut document = fixture(INITIAL_A, INITIAL_B, "");
         paint(&mut document);
         let generation = document.layout_generation();
         if case == "resource" {
             document.set_image_resource("unused.png", vec![1, 2, 3]);
         }
         set_style(&mut document, "a", MOVED_A);
-        if case == "transition" {
-            assert!(document.animate_opacity(id(&document, "a"), 0.2, 0.8, 0.0, 1000.0));
-        }
         if case == "viewport" {
             document.frame(260, 140).unwrap();
         } else {
@@ -251,6 +243,38 @@ fn retained_motion_rejects_resources_viewport_and_active_animation() {
             document.layout_generation() > generation,
             "must reformat: {case}"
         );
+    }
+}
+
+#[test]
+fn retained_motion_goes_on_while_opacity_animates() {
+    for case in ["transition", "keyframe"] {
+        let extra = if case == "keyframe" {
+            "@keyframes fade { from { opacity: 0.2; } to { opacity: 0.8; } } #a { animation: fade 1000ms linear; }"
+        } else {
+            ""
+        };
+        let animate = |document: &mut LiveryDocument<ScriptedDom>| {
+            let node = id(document, "a");
+            assert!(case == "keyframe" || document.animate_opacity(node, 0.2, 0.8, 0.0, 1000.0));
+        };
+        let mut document = fixture(INITIAL_A, INITIAL_B, extra);
+        let still = paint(&mut document);
+        let generation = document.layout_generation();
+        animate(&mut document);
+        set_style(&mut document, "a", MOVED_A);
+        document.pump(500.0);
+        let moved = paint(&mut document);
+        assert_eq!(document.layout_generation(), generation, "{case}");
+
+        let mut fresh = fixture(MOVED_A, INITIAL_B, extra);
+        paint(&mut fresh);
+        animate(&mut fresh);
+        fresh.pump(500.0);
+        let expected = paint(&mut fresh);
+        let commands = |list: &LiveryPaintList| format!("{:?}", list.commands());
+        assert_ne!(commands(&still), commands(&moved), "{case}");
+        assert_eq!(commands(&moved), commands(&expected), "{case}");
     }
 }
 

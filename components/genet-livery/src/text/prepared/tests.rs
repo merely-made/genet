@@ -43,6 +43,7 @@ fn legacy_properties(
         Property::LanguageSystem(None),
         Property::Brush(b.color.map(f32::to_bits), b.source_index),
         Property::LineHeight(kind, height.to_bits()),
+        Property::Kerning(None),
         Property::Features(
             features
                 .into_iter()
@@ -127,6 +128,7 @@ fn borrowed_properties_reject_each_changed_value() {
             Property::LanguageSystem(v) => *v = Some(*b"TRK "),
             Property::Brush(color, _) => color[0] ^= 1,
             Property::LineHeight(_, v) => *v ^= 1,
+            Property::Kerning(v) => *v = Some(true),
             Property::Features(v) => v[0].1 ^= 1,
             Property::WordBreak(v)
             | Property::OverflowWrap(v)

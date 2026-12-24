@@ -9,7 +9,7 @@ use genet_document_resources::{
 use genet_livery::{
     ActiveFontFaces, CssomRuleKind, Device, FontLedger, IncrementalStyle, InlineShorthandExpansion, InteractionStates,
     LayoutError, LiveryLayout, LiveryPaintList, RestyleStats, RuleMutationError, StylePlane,
-    StyleSet, TextDirective, TextRange, TextSelection, TextSystem, UsedValueContext, ViewportSizes,
+    StyleSet, TextDirective, TextRange, TextSelection, TextSystem, ViewportSizes,
     canonicalize_specified_value, classify_specified_shorthand, content_box_size,
     IntersectionFrame, MarginValue, Margins, inline_boxes, is_scroll_container, scroll_metrics,
     emit_paint_list_with_text_system_scrolled_with_images_and_external_textures_with_document_base,
@@ -1416,20 +1416,44 @@ struct LiveryComputedStyle {
     state: Rc<RefCell<LiveryState>>,
 }
 
-impl ComputedStyleHandler for LiveryComputedStyle {
-    fn computed_value(&self, node: u64, property: &str) -> Option<String> {
+impl LiveryComputedStyle {
+    fn read(
+        &self,
+        value: impl Fn(&HostState, &mut LiveryState) -> Option<String>,
+    ) -> Option<String> {
         let host = self.host.upgrade()?;
         let host = host.borrow();
+        let mut state = self.state.borrow_mut();
+        loop {
+            let value = value(&host, &mut state);
+            if !state.load_wanted_fonts() {
+                return value;
+            }
+        }
+    }
+}
+
+impl ComputedStyleHandler for LiveryComputedStyle {
+    fn computed_value(&self, node: u64, property: &str) -> Option<String> {
+        self.read(|host, state| state.computed_value(host, node, property))
+    }
+
+    fn computed_value_in_context(&self, context: u64, node: u64, property: &str) -> Option<String> {
+        self.read(|host, state| state.computed_value_in_context(host, context, node, property))
+    }
+}
+
+impl LiveryState {
+    fn computed_value(&mut self, host: &HostState, node: u64, property: &str) -> Option<String> {
         let (base, pending) = host.dom.pending_mutations();
         let end = base.saturating_add(pending.len() as u64);
-        let mut state = self.state.borrow_mut();
-        synchronize_live_styles(&host, &mut state);
-        if state.mutation_cursor < base || state.mutation_cursor > end {
-            state.session.invalidate();
-            state.mutation_cursor = base;
+        synchronize_live_styles(host, self);
+        if self.mutation_cursor < base || self.mutation_cursor > end {
+            self.session.invalidate();
+            self.mutation_cursor = base;
         }
-        let start = state.mutation_cursor.saturating_sub(base) as usize;
-        let document_base_url = state.styles.document_base_url().map(str::to_owned);
+        let start = self.mutation_cursor.saturating_sub(base) as usize;
+        let document_base_url = self.styles.document_base_url().map(str::to_owned);
         let LiveryState {
             styles,
             device,
@@ -1438,7 +1462,7 @@ impl ComputedStyleHandler for LiveryComputedStyle {
             text,
             image_sources,
             ..
-        } = &mut *state;
+        } = self;
         session.update_with_text_system(
             &host.dom,
             styles,
@@ -1463,7 +1487,8 @@ impl ComputedStyleHandler for LiveryComputedStyle {
         let computed_styles = container_resolved
             .as_ref()
             .unwrap_or_else(|| session.styles());
-        let used = UsedValueContext::answers(property)
+        let used = computed_styles
+            .used_value_needs_layout(node, property)
             .then(|| {
                 used_value_context_with_text_system(
                     &host.dom,
@@ -1480,23 +1505,26 @@ impl ComputedStyleHandler for LiveryComputedStyle {
             })
             .flatten();
         let value = computed_styles.computed_style_with_used_values(node, property, used);
-        state.mutation_cursor = end;
+        self.mutation_cursor = end;
         value
     }
 
-    fn computed_value_in_context(&self, context: u64, node: u64, property: &str) -> Option<String> {
-        let host = self.host.upgrade()?;
-        let host = host.borrow();
+    fn computed_value_in_context(
+        &mut self,
+        host: &HostState,
+        context: u64,
+        node: u64,
+        property: &str,
+    ) -> Option<String> {
         let (base, pending) = host.dom.pending_mutations();
         let end = base.saturating_add(pending.len() as u64);
-        let mut state = self.state.borrow_mut();
-        synchronize_live_styles(&host, &mut state);
-        if state.mutation_cursor < base || state.mutation_cursor > end {
-            state.session.invalidate();
-            state.mutation_cursor = base;
+        synchronize_live_styles(host, self);
+        if self.mutation_cursor < base || self.mutation_cursor > end {
+            self.session.invalidate();
+            self.mutation_cursor = base;
         }
-        let start = state.mutation_cursor.saturating_sub(base) as usize;
-        let document_base_url = state.styles.document_base_url().map(str::to_owned);
+        let start = self.mutation_cursor.saturating_sub(base) as usize;
+        let document_base_url = self.styles.document_base_url().map(str::to_owned);
         let LiveryState {
             styles,
             device,
@@ -1506,7 +1534,7 @@ impl ComputedStyleHandler for LiveryComputedStyle {
             text,
             image_sources,
             ..
-        } = &mut *state;
+        } = self;
         session.update_with_text_system(
             &host.dom,
             styles,
@@ -1548,7 +1576,8 @@ impl ComputedStyleHandler for LiveryComputedStyle {
         let node = NodeId::from_raw(node);
         let document = owning_document(&host.dom, node)?;
         if document == host.dom.document() {
-            let used = UsedValueContext::answers(property)
+            let used = primary
+                .used_value_needs_layout(node, property)
                 .then(|| {
                     used_value_context_with_text_system(
                         &host.dom,
@@ -1592,7 +1621,8 @@ impl ComputedStyleHandler for LiveryComputedStyle {
             &child_images,
         )
         .ok()?;
-        let used = UsedValueContext::answers(property)
+        let used = child_plane
+            .used_value_needs_layout(node, property)
             .then(|| {
                 used_value_context_with_text_system(
                     &scoped,

@@ -166,7 +166,8 @@ impl LengthUnit {
                     Some((FontOwner::Element, length)) => em * length.share_of_size(),
                     Some((FontOwner::Root, length)) => rem * length.share_of_size(),
                     None => {
-                        panic!("environment-relative length must be resolved before px consumption")
+                        debug_assert!(false, "a length used before its container or viewport");
+                        0.0
                     },
                 },
             }

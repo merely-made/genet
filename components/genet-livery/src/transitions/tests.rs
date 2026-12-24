@@ -62,7 +62,7 @@ impl Run {
 
     fn of(&self, target: StyleTarget<Id>, property: PropertyId) -> String {
         self.shown
-            .style_of(target)
+            .computed_of(target)
             .expect("a style")
             .get(property)
             .to_css_string()

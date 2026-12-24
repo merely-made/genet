@@ -6,7 +6,7 @@ use livery::{
 };
 
 use super::{lengths::Root, *};
-use crate::TextSystem;
+use crate::{TextSystem, placement::flat_parent_element};
 
 pub(crate) type ContainerSizes<Id> = HashMap<Id, (f32, f32)>;
 
@@ -76,7 +76,11 @@ where
     ) -> Self {
         plane.invalidate_used_colors();
         plane.measured &= text.is_some();
-        plane.contained &= sources.containers.is_some();
+        plane.container_sizes = plane
+            .container_sizes
+            .take()
+            .and(sources.containers)
+            .map(|sizes| Arc::new(sizes.clone()));
         let query_lengths = match sources.containers {
             Some(_) => sources.style_set.container_query_lengths(),
             None => MissingLengths::default(),
@@ -147,7 +151,7 @@ where
             .as_ref()
             .filter(|probe| probe.node == id)
             .map(|_| matched.clone());
-        let (mut computed, custom, explicit_inheritance) = cascade_reporting_logical_properties(
+        let (mut computed, custom, taken) = cascade_reporting_logical_properties(
             inherited.style,
             inherited.custom,
             matched,
@@ -164,13 +168,20 @@ where
         } else {
             Root::Other(self.plane.root_style())
         };
-        let mut needed = lengths::compute(
+        let needed = lengths::compute(
             &mut computed,
             inherited.style,
             root,
             environment,
             self.text.as_deref_mut(),
         );
+        let parent = needed
+            .any()
+            .then(|| flat_parent_element(self.dom(), id))
+            .flatten();
+        self.plane.note_needed_lengths(id, needed);
+        self.plane
+            .note_ancestor_lengths((id, None), &computed, taken, parent);
         if !crate::TABLE_LAYOUT {
             flatten_table_display(&mut computed);
         }
@@ -193,13 +204,9 @@ where
             counts,
             &rule_candidates,
         );
-        needed = needed.union(pseudo_needed);
-        if needed.any() {
-            self.plane.needed_lengths.insert(id, needed);
-        } else {
-            self.plane.needed_lengths.remove(&id);
-        }
-        if explicit_inheritance || pseudo_inheritance {
+        self.plane
+            .note_needed_lengths(id, needed.union(pseudo_needed));
+        if inherits_explicitly(taken) || pseudo_inheritance {
             self.plane.explicit_inheritance.insert(id);
         } else {
             self.plane.explicit_inheritance.remove(&id);
@@ -269,23 +276,30 @@ where
             if rules.matched.is_empty() && rules.custom.is_empty() {
                 continue;
             }
-            let (mut style, _, inherits_explicitly) = cascade_reporting_logical_properties(
+            let (mut style, _, taken) = cascade_reporting_logical_properties(
                 inherited.style,
                 inherited.custom,
                 rules.matched,
                 rules.custom,
                 self.plane.color_context,
             );
-            explicit_inheritance |= inherits_explicitly;
+            explicit_inheritance |= inherits_explicitly(taken);
             let environment = self.environment(style.writing_mode, counts, inherited.containers);
             let root = Root::Other(self.plane.root_style());
-            needed = needed.union(lengths::compute(
+            let own_needed = lengths::compute(
                 &mut style,
                 inherited.style,
                 root,
                 environment,
                 self.text.as_deref_mut(),
-            ));
+            );
+            self.plane.note_ancestor_lengths(
+                (id, Some(pseudo)),
+                &style,
+                taken,
+                own_needed.any().then_some(id),
+            );
+            needed = needed.union(own_needed);
             let generates_boxes = inherited
                 .style
                 .is_some_and(|style| style.display != Display::None);
@@ -365,6 +379,10 @@ where
         }
         pseudos
     }
+}
+
+fn inherits_explicitly(taken: PropertySet) -> bool {
+    !taken.without(PropertySet::inherited()).is_empty()
 }
 
 fn has_generated_box(style: &ComputedValues) -> bool {

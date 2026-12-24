@@ -111,16 +111,16 @@ fn synthesis(style: &ComputedValues) -> AllowedSynthesis {
     }
 }
 
+pub(super) fn kerning(style: &ComputedValues) -> Option<bool> {
+    match style.font_kerning {
+        FontKerning::Auto => None,
+        FontKerning::Normal => Some(true),
+        FontKerning::None => Some(false),
+    }
+}
+
 pub(super) fn features(style: &ComputedValues) -> Vec<FontFeature> {
     let mut features = BTreeMap::<[u8; 4], u16>::new();
-    let kerning = match style.font_kerning {
-        FontKerning::Auto => None,
-        FontKerning::Normal => Some(1),
-        FontKerning::None => Some(0),
-    };
-    if let Some(on) = kerning {
-        features.extend([(*b"kern", on), (*b"vkrn", on)]);
-    }
     let variants = FontVariantParts {
         ligatures: style.font_variant_ligatures,
         caps: style.font_variant_caps,

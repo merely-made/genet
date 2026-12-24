@@ -13,6 +13,22 @@ struct Entry {
     marker: Option<String>,
 }
 
+struct Measuring<'a, Id> {
+    text: &'a mut crate::TextSystem,
+    viewport: ViewportSizes,
+    declarers: HashMap<Id, ComputedValues>,
+}
+
+impl<'a, Id> Measuring<'a, Id> {
+    fn new(text: &'a mut crate::TextSystem, viewport: ViewportSizes) -> Self {
+        Self {
+            text,
+            viewport,
+            declarers: HashMap::new(),
+        }
+    }
+}
+
 type GeneratedKey<Id> = (Id, buckram::PseudoElement);
 
 enum Change {
@@ -65,6 +81,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         if self.color_context != cascade.color_context {
             return None;
         }
+        let mut measuring = Measuring::new(text, viewport);
         let kept = |id: &Id| !entered.contains(id) && !left.contains(id);
         let nodes = restyled
             .iter()
@@ -76,7 +93,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         let mut entries = Vec::new();
         for id in &nodes {
             let new = match cascade.values.get(id) {
-                Some(values) => Some(cascade.resolved_entry(*id, values, text, viewport)?),
+                Some(values) => Some(cascade.resolved_entry(*id, values, &mut measuring)?),
                 None => None,
             };
             let old = self.values.get(id);
@@ -108,7 +125,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             if !nodes.contains(&key.0) {
                 continue;
             }
-            let style = cascade.resolved_pseudo_style(key.0, style, text, viewport);
+            let style = cascade.measured_style((key.0, Some(key.1)), style, &mut measuring);
             let entry = (style, content.clone());
             let previous = previous_generated.remove(key);
             if kept(&key.0) {
@@ -146,6 +163,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         if self.color_context != cascade.color_context {
             return None;
         }
+        let mut measuring = Measuring::new(text, viewport);
         let mut nodes = restyled.clone();
         if structural {
             let entered = cascade
@@ -162,7 +180,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         let mut reached = HashSet::new();
         for id in &nodes {
             let new = match cascade.values.get(id) {
-                Some(values) => Some(cascade.resolved_entry(*id, values, text, viewport)?),
+                Some(values) => Some(cascade.resolved_entry(*id, values, &mut measuring)?),
                 None => None,
             };
             match (self.values.get(id), &new) {
@@ -191,7 +209,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             if !nodes.contains(&key.0) {
                 continue;
             }
-            let style = cascade.resolved_pseudo_style(key.0, style, text, viewport);
+            let style = cascade.measured_style((key.0, Some(key.1)), style, &mut measuring);
             let entry = (style, content.clone());
             if previous_generated.remove(key) != Some(&entry) {
                 reached.insert(key.0);
@@ -266,18 +284,13 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         &self,
         id: Id,
         values: &ComputedValues,
-        text: &mut crate::TextSystem,
-        viewport: ViewportSizes,
+        measuring: &mut Measuring<'_, Id>,
     ) -> Option<Entry> {
         if self.waits_for_containers_at(id) {
             return None;
         }
-        let mut values = values.clone();
-        if self.waits_for_fonts_at(id) {
-            lengths::measure(&mut values, self.root_for(id), viewport, text);
-        }
         Some(Entry {
-            values,
+            values: self.measured_style((id, None), values, measuring),
             custom: self.custom.get(&id).cloned(),
             inline_diagnostics: self.inline_diagnostics.get(&id).cloned(),
             hint_diagnostics: self.presentational_hint_diagnostics.get(&id).cloned(),
@@ -289,17 +302,36 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         })
     }
 
-    fn resolved_pseudo_style(
+    fn measured_style(
         &self,
-        id: Id,
+        target: StyleTarget<Id>,
         style: &ComputedValues,
-        text: &mut crate::TextSystem,
-        viewport: ViewportSizes,
+        measuring: &mut Measuring<'_, Id>,
     ) -> ComputedValues {
         let mut style = style.clone();
-        if self.waits_for_fonts_at(id) {
-            let root = lengths::Root::Other(self.root_style());
-            lengths::measure(&mut style, root, viewport, text);
+        let (id, pseudo) = target;
+        if !self.waits_for_fonts_at(id) {
+            return style;
+        }
+        let Measuring {
+            text,
+            viewport,
+            declarers,
+        } = measuring;
+        let root = match pseudo {
+            None => self.root_for(id),
+            Some(_) => lengths::Root::Other(self.root_style()),
+        };
+        lengths::measure(&mut style, root, *viewport, text);
+        for (property, declarer) in self.ancestor_lengths_of(target) {
+            if !declarers.contains_key(declarer) {
+                let Some(mut declared) = self.values.get(declarer).cloned() else {
+                    continue;
+                };
+                lengths::measure(&mut declared, self.root_for(*declarer), *viewport, text);
+                declarers.insert(*declarer, declared);
+            }
+            style.copy_property_from(*property, &declarers[declarer]);
         }
         style
     }

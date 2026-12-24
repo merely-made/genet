@@ -146,64 +146,6 @@ where
         nodes
     }
 
-    pub(crate) fn replace_reconciled_formatting_subtree_from(
-        &mut self,
-        fresh: &Self,
-        node: Id,
-    ) -> bool {
-        let Some(root_box) = self
-            .buckram
-            .boxes()
-            .boxes_for_node(node)
-            .iter()
-            .copied()
-            .find(|box_id| {
-                matches!(
-                    self.buckram.boxes()[*box_id].formatting_context,
-                    Some(FormattingContextKind::Flex | FormattingContextKind::Grid)
-                )
-            })
-        else {
-            return false;
-        };
-        let Some(fresh_root_box) = fresh
-            .buckram
-            .boxes()
-            .boxes_for_node(node)
-            .iter()
-            .copied()
-            .find(|box_id| *box_id == root_box)
-        else {
-            return false;
-        };
-        let root = match self.buckram.fragments().fragment_ids_for_box(root_box) {
-            [root] => *root,
-            _ => return false,
-        };
-        let fresh_root = match fresh
-            .buckram
-            .fragments()
-            .fragment_ids_for_box(fresh_root_box)
-        {
-            [root] => *root,
-            _ => return false,
-        };
-        if self
-            .buckram
-            .fragments_mut()
-            .replace_subtree(root, fresh.buckram.fragments(), fresh_root)
-            .is_none()
-        {
-            return false;
-        }
-        self.buckram.replace_box_tree(fresh.buckram.boxes().clone());
-        self.text_frame = fresh.text_frame.clone();
-        self.block_algorithms = fresh.block_algorithms;
-        self.table_paint = fresh.table_paint.clone();
-        self.table_shadow = fresh.table_shadow.clone();
-        true
-    }
-
     pub(crate) fn replace_reconciled_local_formatting_subtree_from(
         &mut self,
         fresh: &mut Self,
@@ -316,24 +258,6 @@ where
                 replaced_nodes,
                 text_source_order,
             );
-        true
-    }
-
-    pub(crate) fn replace_reconciled_formatting_subtrees_from(
-        &mut self,
-        fresh: &Self,
-        roots: &[Id],
-    ) -> bool {
-        if roots.is_empty() {
-            return false;
-        }
-        let mut replacement = self.clone();
-        for root in roots {
-            if !replacement.replace_reconciled_formatting_subtree_from(fresh, *root) {
-                return false;
-            }
-        }
-        *self = replacement;
         true
     }
 

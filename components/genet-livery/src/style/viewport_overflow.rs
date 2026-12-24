@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use livery::values::{Display, Overflow};
 
 use super::*;
-use crate::principal_flow::{document_element, html_body};
+use crate::principal_flow::{document_element, html_bodies};
 
 pub(super) type ViewportOverflow<Id> = (Id, [Overflow; 2]);
 
@@ -72,8 +72,7 @@ where
     D::NodeId: Copy + Eq + Hash,
 {
     let propagates = |style: &ComputedValues| {
-        style.display != Display::None
-            && (style.overflow_x != Overflow::Visible || style.overflow_y != Overflow::Visible)
+        style.overflow_x != Overflow::Visible || style.overflow_y != Overflow::Visible
     };
     let root = document_element(dom)?;
     let root_style = styles.get(root)?;
@@ -83,12 +82,13 @@ where
     if propagates(root_style) {
         return Some(root);
     }
-    html_body(dom, root).filter(|body| {
-        !root_style.contain.is_active()
-            && styles
-                .get(*body)
-                .is_some_and(|body| !body.contain.is_active() && propagates(body))
-    })
+    if root_style.contain.is_active() {
+        return None;
+    }
+    let (body, style) = html_bodies(dom, root)
+        .filter_map(|body| Some((body, styles.get(body)?)))
+        .find(|(_, style)| style.display != Display::None)?;
+    (!style.contain.is_active() && propagates(style)).then_some(body)
 }
 
 #[cfg(test)]
@@ -96,6 +96,29 @@ mod tests {
     use genet_static_dom::StaticDocument;
 
     use super::*;
+    use crate::principal_flow::html_body;
+
+    #[test]
+    fn a_body_that_is_not_displayed_gives_nothing() {
+        let dom = StaticDocument::parse_xml(
+            "<html xmlns='http://www.w3.org/1999/xhtml'><body class='first'/><body/></html>",
+        );
+        let styles = |css: &str| {
+            resolve_styles(
+                &dom,
+                &StyleSet::cambium(&["body { overflow: hidden }", css]),
+                &Device::screen(800.0, 600.0),
+                &InteractionStates::default(),
+            )
+        };
+        let bodies: Vec<_> = html_bodies(&dom, document_element(&dom).unwrap()).collect();
+        assert_eq!(bodies.len(), 2);
+        assert_eq!(styles("").overflow_giver(), Some(bodies[0]));
+        assert_eq!(
+            styles(".first { display: none }").overflow_giver(),
+            Some(bodies[1])
+        );
+    }
 
     fn giver(css: &str) -> (Option<&'static str>, Overflow) {
         let dom = StaticDocument::parse("<html><body><p>text</p></body></html>");

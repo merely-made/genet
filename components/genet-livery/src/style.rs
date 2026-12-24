@@ -14,6 +14,7 @@ mod first_letter;
 mod lengths;
 mod named_rules;
 mod resolved_grid;
+mod resolved_values;
 mod settle;
 mod viewport_overflow;
 mod walk;
@@ -25,6 +26,7 @@ pub(crate) use walk::{
 use named_rules::NamedRules;
 use viewport_overflow::ViewportOverflow;
 pub(crate) use resolved_grid::resolved_track_list;
+use resolved_values::used_px;
 #[cfg(test)]
 mod used_color_tests;
 pub(crate) use counters::resolve as resolve_counters;
@@ -34,10 +36,10 @@ use genet_document_resources::{
 };
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 use livery::{
-    ComputedValues, PropertyId, PropertyValue, ShorthandId,
+    ComputedValues, PropertyId, PropertySet, PropertyValue,
     cascade::{
         CascadeLayer, ColorComputeContext, DeclarationError, MatchedCustomDeclaration,
-        MatchedDeclaration, Origin, Specificity, cascade_reporting_explicit_inheritance,
+        MatchedDeclaration, Origin, Specificity, cascade_reporting_inheritance,
         parse_declaration_block,
     },
     custom::CustomProperties,
@@ -48,9 +50,8 @@ use livery::{
         Stylesheet, StylesheetDiagnostic,
     },
     values::{
-        BackgroundImage, BorderWidth, BoxShadow, BoxSizing, ColumnWidth, ComputedColor, Direction,
-        FlexBasis, Length, LengthPercentage, LengthUnit, Margin, MissingLengths, Position,
-        Spacing, SystemColor, TransformBox, TreeCounts, UsedColorContext, WritingMode,
+        BackgroundImage, BoxShadow, ComputedColor, MissingLengths, Position, SystemColor,
+        TreeCounts, UsedColorContext,
     },
 };
 
@@ -59,59 +60,6 @@ use crate::{
     PresentationalHintDiagnostic, PresentationalHintProvider, PresentationalHints, SelectorTree,
 };
 use crate::transitions::StyleTarget;
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct UsedValueContext {
-    pub border_box: (f32, f32),
-    pub edges: crate::layout::FragmentEdges,
-    pub containing_inline_size: Option<f32>,
-    pub grid: Option<buckram::GridGeometry>,
-}
-
-impl UsedValueContext {
-    pub fn answers(property: &str) -> bool {
-        PropertyId::from_css_name(&property.to_ascii_lowercase()).is_some_and(|property| {
-            matches!(
-                property.to_physical(WritingMode::HorizontalTb, Direction::Ltr),
-                PropertyId::Width
-                    | PropertyId::Height
-                    | PropertyId::MarginTop
-                    | PropertyId::MarginRight
-                    | PropertyId::MarginBottom
-                    | PropertyId::MarginLeft
-                    | PropertyId::PaddingTop
-                    | PropertyId::PaddingRight
-                    | PropertyId::PaddingBottom
-                    | PropertyId::PaddingLeft
-                    | PropertyId::Transform
-                    | PropertyId::TransformOrigin
-                    | PropertyId::PerspectiveOrigin
-                    | PropertyId::GridTemplateColumns
-                    | PropertyId::GridTemplateRows
-            )
-        })
-    }
-
-    pub fn content_box(&self) -> (f32, f32) {
-        self.edges.content_size(self.border_box)
-    }
-
-    fn sized_box(&self, sizing: BoxSizing) -> (f32, f32) {
-        match sizing {
-            BoxSizing::ContentBox => self.content_box(),
-            BoxSizing::BorderBox => self.border_box,
-        }
-    }
-
-    fn reference_box(&self, transform_box: TransformBox) -> (f32, f32) {
-        match transform_box {
-            TransformBox::ContentBox | TransformBox::FillBox => self.content_box(),
-            TransformBox::BorderBox | TransformBox::StrokeBox | TransformBox::ViewBox => {
-                self.border_box
-            },
-        }
-    }
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AuthorStylesheet {
@@ -724,8 +672,9 @@ pub struct StylePlane<Id> {
     root_element: Option<Id>,
     viewport_overflow: Option<ViewportOverflow<Id>>,
     needed_lengths: HashMap<Id, MissingLengths>,
+    ancestor_lengths: HashMap<StyleTarget<Id>, Vec<(PropertyId, Id)>>,
     measured: bool,
-    contained: bool,
+    container_sizes: Option<Arc<ContainerSizes<Id>>>,
     color_context: ColorComputeContext,
     used_colors: OnceLock<Arc<Self>>,
 }
@@ -766,8 +715,9 @@ impl<Id> Default for StylePlane<Id> {
             root_element: None,
             viewport_overflow: None,
             needed_lengths: HashMap::new(),
+            ancestor_lengths: HashMap::new(),
             measured: true,
-            contained: true,
+            container_sizes: Some(Arc::default()),
             color_context: ColorComputeContext::default(),
             used_colors: OnceLock::new(),
         }
@@ -800,13 +750,6 @@ where
         self.values
             .values()
             .chain(self.generated.values().map(|(style, _)| style))
-    }
-
-    pub(crate) fn style_of(&self, (id, pseudo): StyleTarget<Id>) -> Option<&ComputedValues> {
-        match pseudo {
-            None => self.values.get(&id),
-            Some(pseudo) => self.generated_style(id, pseudo),
-        }
     }
 
     pub(crate) fn style_of_mut(
@@ -854,30 +797,6 @@ where
         self.generated.get(&(id, pseudo)).map(|(style, _)| style)
     }
 
-    pub(crate) fn differs_only_in_background_color(&self, previous: &Self) -> bool {
-        let mut changed = false;
-        let only_background = self.values.len() == previous.values.len()
-            && self.same_generated_text(previous)
-            && self.first_letter == previous.first_letter
-            && self.custom == previous.custom
-            && self.inline_diagnostics == previous.inline_diagnostics
-            && self.color_context == previous.color_context
-            && self.values.iter().all(|(id, current)| {
-                let Some(previous) = previous.values.get(id) else {
-                    return false;
-                };
-                changed |= current != previous;
-                let mut normalized = previous.clone();
-                normalized.background_color = current.background_color.clone();
-                normalized == *current
-            });
-        only_background && changed
-    }
-
-    pub(crate) fn differs_only_in_paint(&self, previous: &Self) -> bool {
-        self.keeps_layout(previous) && self.values != previous.values
-    }
-
     /// Whether boxes laid out with `previous` are also right for these styles.
     pub(crate) fn keeps_layout(&self, previous: &Self) -> bool {
         use livery::values::{Transform, TransformStyle, Visibility, ZIndex};
@@ -903,6 +822,7 @@ where
                 }
                 let mut normalized = previous.clone();
                 normalized.background_color = current.background_color.clone();
+                normalized.opacity = current.opacity;
                 if self.first_letter.is_empty()
                     && keeps_boxes(current.visibility)
                     && keeps_boxes(previous.visibility)
@@ -1069,148 +989,6 @@ where
         self.custom.get(&id)
     }
 
-    pub fn computed_style(&self, id: Id, property: &str) -> Option<String> {
-        self.computed_style_with_used_values(id, property, None)
-    }
-
-    pub fn computed_style_with_used_values(
-        &self,
-        id: Id,
-        property: &str,
-        used: Option<UsedValueContext>,
-    ) -> Option<String> {
-        if property.starts_with("--") {
-            return self.custom_properties(id)?.get(property).cloned();
-        }
-        let property_name = property.to_ascii_lowercase();
-        let values = &*self.as_computed(id)?;
-        if let Some(shorthand) = ShorthandId::from_css_name(&property_name) {
-            return self.computed_box_shorthand(values, shorthand);
-        }
-        let property = PropertyId::from_css_name(&property_name)?;
-        let property = property.to_physical(values.writing_mode, values.direction);
-        if let Some(grid) = used.as_ref().and_then(|used| used.grid.as_ref()) {
-            match property {
-                PropertyId::GridTemplateColumns => return Some(resolved_track_list(&grid.columns)),
-                PropertyId::GridTemplateRows => return Some(resolved_track_list(&grid.rows)),
-                _ => {},
-            }
-        }
-        if let Some(used) = &used {
-            let value = match property {
-                PropertyId::Width => Some(used.sized_box(values.box_sizing).0),
-                PropertyId::Height => Some(used.sized_box(values.box_sizing).1),
-                PropertyId::PaddingTop => Some(used.edges.padding[0]),
-                PropertyId::PaddingRight => Some(used.edges.padding[1]),
-                PropertyId::PaddingBottom => Some(used.edges.padding[2]),
-                PropertyId::PaddingLeft => Some(used.edges.padding[3]),
-                PropertyId::MarginTop => used_margin(values.margin_top, values, used),
-                PropertyId::MarginRight => used_margin(values.margin_right, values, used),
-                PropertyId::MarginBottom => used_margin(values.margin_bottom, values, used),
-                PropertyId::MarginLeft => used_margin(values.margin_left, values, used),
-                _ => None,
-            };
-            if let Some(value) = value {
-                return Some(used_px(value));
-            }
-        }
-        let em = crate::paint::used_font_size(values);
-        let reference_box = used
-            .as_ref()
-            .map(|used| used.reference_box(values.transform_box));
-        match property {
-            PropertyId::Transform => {
-                return Some(values.transform.to_computed_css(em, reference_box));
-            },
-            PropertyId::TransformOrigin => {
-                if let Some((width, height)) = reference_box {
-                    let (x, y, z) = values.transform_origin.used(em, width, height);
-                    let plane = format!("{} {}", used_px(x), used_px(y));
-                    return Some(if z == 0.0 {
-                        plane
-                    } else {
-                        format!("{plane} {}", used_px(z))
-                    });
-                }
-            },
-            PropertyId::PerspectiveOrigin => {
-                if let Some((width, height)) = reference_box {
-                    let (x, y) = values.perspective_origin.used(em, width, height);
-                    return Some(format!("{} {}", used_px(x), used_px(y)));
-                }
-            },
-            _ => {},
-        }
-        if property == PropertyId::FlexBasis {
-            return Some(computed_flex_basis_css(values.get(property)));
-        }
-        if property == PropertyId::ColumnWidth
-            && let ColumnWidth::Length(LengthPercentage::Length(length)) = values.column_width
-            && length.value == 0.0
-        {
-            return Some("0px".to_owned());
-        }
-        if property == PropertyId::WordSpacing && values.word_spacing == Spacing::Normal {
-            return Some("0px".to_owned());
-        }
-        if property == PropertyId::LetterSpacing && values.letter_spacing.is_zero() {
-            return Some("normal".to_owned());
-        }
-        Some(computed_value_css(resolve_property_used_colors(
-            values.get(property),
-            self.used_color_context_for(values),
-        )))
-    }
-
-    fn computed_box_shorthand(
-        &self,
-        values: &ComputedValues,
-        shorthand: ShorthandId,
-    ) -> Option<String> {
-        if shorthand == ShorthandId::Flex {
-            return Some(format!(
-                "{} {} {}",
-                values.get(PropertyId::FlexGrow).to_css_string(),
-                values.get(PropertyId::FlexShrink).to_css_string(),
-                computed_flex_basis_css(values.get(PropertyId::FlexBasis)),
-            ));
-        }
-        if shorthand == ShorthandId::FlexFlow {
-            let direction = values.get(PropertyId::FlexDirection).to_css_string();
-            let wrap = values.get(PropertyId::FlexWrap).to_css_string();
-            return Some(match (direction.as_str(), wrap.as_str()) {
-                ("row", "nowrap") => direction,
-                ("row", _) => wrap,
-                (_, "nowrap") => direction,
-                _ => format!("{direction} {wrap}"),
-            });
-        }
-        if let Some(grid) = livery::values::computed_grid_shorthand(values, shorthand) {
-            return Some(grid);
-        }
-        if let Some(value) = livery::computed_shorthand(shorthand.metadata().name, values) {
-            return Some(value);
-        }
-        if !matches!(
-            shorthand,
-            ShorthandId::BorderColor | ShorthandId::BorderStyle | ShorthandId::BorderWidth
-        ) {
-            return None;
-        }
-        let sides = shorthand
-            .metadata()
-            .longhands
-            .iter()
-            .map(|&property| {
-                computed_value_css(resolve_property_used_colors(
-                    values.get(property),
-                    self.used_color_context_for(values),
-                ))
-            })
-            .collect::<Vec<_>>();
-        (sides.len() == 4).then(|| serialize_four_sides(&sides))
-    }
-
     pub(crate) fn get_mut(&mut self, id: Id) -> Option<&mut ComputedValues> {
         self.invalidate_used_colors();
         self.values.get_mut(&id)
@@ -1248,7 +1026,10 @@ where
         self.values.is_empty()
     }
 
-    pub(crate) fn remove(&mut self, id: Id) {
+    pub(crate) fn remove(&mut self, id: Id)
+    where
+        Id: Copy,
+    {
         self.invalidate_used_colors();
         self.generated.retain(|(owner, _), _| *owner != id);
         self.markers.remove(&id);
@@ -1260,6 +1041,9 @@ where
         self.legacy_descendant_alignment.remove(&id);
         self.explicit_inheritance.remove(&id);
         self.needed_lengths.remove(&id);
+        for pseudo in settle::TARGETS {
+            self.ancestor_lengths.remove(&(id, pseudo));
+        }
     }
 
     pub(crate) fn insert_element(
@@ -1298,6 +1082,7 @@ where
         self.legacy_descendant_alignment.retain(|id, _| keep(*id));
         self.explicit_inheritance.retain(|id| keep(*id));
         self.needed_lengths.retain(|id, _| keep(*id));
+        self.ancestor_lengths.retain(|(id, _), _| keep(*id));
     }
 
     fn with_color_context(color_context: ColorComputeContext) -> Self {
@@ -1606,8 +1391,8 @@ fn cascade_reporting_logical_properties(
     matched: Vec<MatchedDeclaration>,
     matched_custom: Vec<MatchedCustomDeclaration>,
     color_context: ColorComputeContext,
-) -> (ComputedValues, CustomProperties, bool) {
-    let (logical, _, logical_inheritance) = cascade_reporting_explicit_inheritance(
+) -> (ComputedValues, CustomProperties, PropertySet) {
+    let (logical, _, taken_as_logical) = cascade_reporting_inheritance(
         parent,
         parent_custom,
         matched.clone(),
@@ -1631,7 +1416,7 @@ fn cascade_reporting_logical_properties(
         }
         declaration
     });
-    let (mut computed, custom, mapped_inheritance) = cascade_reporting_explicit_inheritance(
+    let (mut computed, custom, mut taken) = cascade_reporting_inheritance(
         parent,
         parent_custom,
         mapped,
@@ -1643,8 +1428,11 @@ fn cascade_reporting_logical_properties(
         computed
             .set(property, value)
             .expect("generated logical property read and write types agree");
+        if taken_as_logical.contains(property) {
+            taken.insert(property);
+        }
     }
-    (computed, custom, logical_inheritance || mapped_inheritance)
+    (computed, custom, taken)
 }
 
 #[cfg(test)]
@@ -1681,66 +1469,9 @@ fn flatten_table_display(computed: &mut ComputedValues) {
     };
 }
 
-pub(super) fn used_px(value: f32) -> String {
-    let value = (value * 10_000.0).round() / 10_000.0;
-    if value == 0.0 {
-        "0px".to_string()
-    } else {
-        Length::px(value).to_string()
-    }
-}
-
-fn computed_value_css(value: PropertyValue) -> String {
-    match value {
-        PropertyValue::BorderWidth(BorderWidth::Length(Length {
-            value,
-            unit: LengthUnit::Px,
-        })) => used_px(value),
-        value => value.to_css_string(),
-    }
-}
-
-fn computed_flex_basis_css(value: PropertyValue) -> String {
-    match value {
-        PropertyValue::FlexBasis(FlexBasis::Value(LengthPercentage::Zero)) => "0px".to_owned(),
-        PropertyValue::FlexBasis(FlexBasis::Value(LengthPercentage::Length(Length {
-            value,
-            unit: LengthUnit::Px,
-        }))) => used_px(value),
-        value => computed_value_css(value),
-    }
-}
-
-fn serialize_four_sides(sides: &[String]) -> String {
-    debug_assert_eq!(sides.len(), 4);
-    let count = if sides[1] == sides[3] {
-        if sides[0] == sides[2] {
-            if sides[0] == sides[1] { 1 } else { 2 }
-        } else {
-            3
-        }
-    } else {
-        4
-    };
-    sides[..count].join(" ")
-}
-
-fn used_margin(margin: Margin, values: &ComputedValues, context: &UsedValueContext) -> Option<f32> {
-    let Margin::Value(value) = margin else {
-        return None;
-    };
-    let basis = if value.has_percentage() {
-        context.containing_inline_size?
-    } else {
-        0.0
-    };
-    let em = crate::paint::used_font_size(values);
-    Some(value.to_px(em, 16.0, basis))
-}
-
 #[cfg(test)]
 mod tests {
-    use livery::values::{BorderStyle, BorderWidth};
+    use livery::values::{BorderStyle, BorderWidth, Length};
 
     use super::*;
 

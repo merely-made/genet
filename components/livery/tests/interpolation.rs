@@ -196,7 +196,22 @@ fn colors_mix_with_their_alpha() {
         "background-color",
         "rgb(0 0 0)",
         "color(srgb 1 1 1)",
-        &[(0.3, "oklab(0.3 0 0)"), (1.5, "oklab(1 0 0)")],
+        &[
+            (0.0, "oklab(0 0 0)"),
+            (0.3, "oklab(0.3 0 0)"),
+            (1.0, "oklab(1 0 0)"),
+            (1.5, "oklab(1 0 0)"),
+        ],
+    );
+    moves(
+        "background-color",
+        "hsl(0 100% 50%)",
+        "hsl(120 100% 50%)",
+        &[
+            (0.0, "rgb(255, 0, 0)"),
+            (0.5, "rgb(128, 128, 0)"),
+            (1.0, "rgb(0, 255, 0)"),
+        ],
     );
     flips("background-color", "currentcolor", "green");
 }

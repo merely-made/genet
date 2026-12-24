@@ -160,3 +160,74 @@ fn a_page_at_rest_starts_nothing() {
         assert!(page.0.settled(), "after a new layout at {now_ms}ms");
     }
 }
+
+#[test]
+fn frames_that_only_repaint_keep_the_layout() {
+    let mut page = Page::new(
+        "div { height: 20px; transition: 100ms linear; background-color: rgb(0, 0, 0) } \
+         #a:hover { background-color: rgb(100, 0, 0); opacity: 0.5 } #b:hover { height: 40px }",
+        "<div id=a></div><div id=b></div>",
+    );
+    page.hover("a", true);
+    let laid_out = page.0.layout_generation();
+    page.at(50.0);
+    page.holds(&[
+        ("a", "background-color", "rgb(50, 0, 0)"),
+        ("a", "opacity", "0.75"),
+    ]);
+    page.at(100.0);
+    page.holds(&[("a", "background-color", "rgb(100, 0, 0)")]);
+    assert_eq!(page.0.layout_generation(), laid_out);
+    page.hover("b", true);
+    page.at(150.0);
+    page.holds(&[("b", "height", "30px")]);
+    assert!(page.0.layout_generation() > laid_out);
+    page.at(200.0);
+    page.hover("a", false);
+    let laid_out = page.0.layout_generation();
+    page.at(250.0);
+    page.holds(&[("a", "opacity", "0.75"), ("b", "height", "40px")]);
+    assert_eq!(page.0.layout_generation(), laid_out);
+}
+
+#[test]
+fn a_played_opacity_leaves_the_clock_and_later_frames_alone() {
+    let mut page = Page::new(TWO, "<div id=a></div><div id=b></div>");
+    page.hover("a", true);
+    page.at(50.0);
+    let b = page.node("b");
+    assert!(page.0.animate_opacity(b, 0.0, 1.0, 0.0, 100.0));
+    page.frame();
+    page.holds(&[("a", "width", "150px")]);
+    assert!(page.at(60.0));
+    page.holds(&[("a", "width", "160px")]);
+    page.at(100.0);
+    assert!(page.0.settled());
+    let laid_out = page.0.layout_generation();
+    page.set("a", "style", "background-color: red");
+    page.set("b", "style", "opacity: 0.5");
+    assert_eq!(page.0.layout_generation(), laid_out);
+}
+
+#[test]
+fn a_change_elsewhere_does_not_freeze_what_moves() {
+    let mut page = Page::new(
+        &format!("{TWO} section {{ display: flex }} p {{ margin: 0; height: 10px }}"),
+        "<section id=flex><p id=p>text</p></section><div id=a></div><div id=b></div>",
+    );
+    let place = |page: &Page, id: &str| {
+        let layout = page.0.retained_layout().unwrap();
+        let fragment = layout.get(page.node(id)).unwrap();
+        (fragment.y, fragment.width, fragment.height)
+    };
+    page.set("a", "class", "wide");
+    page.0.pump(50.0);
+    page.set("flex", "style", "height: 60px");
+    assert_eq!(place(&page, "a"), (60.0, 150.0, 20.0));
+    assert_eq!(place(&page, "b"), (80.0, 100.0, 20.0));
+    page.at(100.0);
+    assert_eq!(place(&page, "a"), (60.0, 200.0, 20.0));
+    page.set("flex", "style", "height: 30px");
+    assert_eq!(place(&page, "a"), (30.0, 200.0, 20.0));
+    assert_eq!(place(&page, "b"), (50.0, 100.0, 20.0));
+}

@@ -60,6 +60,7 @@ pub use layout::{
     fragment_edges, hit_test, hit_test_all_with_scroll, hit_test_with_scroll, layout,
     layout_with_text_system, resolve_container_query_styles,
     resolve_container_query_styles_with_text_system, used_value_context_with_text_system,
+    UsedValueContext,
 };
 pub use livery::media::{ColorScheme, Device, NormalScheme, ViewportSize, ViewportSizes};
 pub use livery::selector::StatePseudoClass;
@@ -88,7 +89,7 @@ pub use livery::values::Color;
 pub use style::{
     ActiveFontFaces, PageColors, PageDefaults,
     DraftRefusal, explain_element_cascade, prepare_stylesheet_draft, write_inline_stylesheet,
-    AuthorStylesheet, CssomImportOwner, CssomImportRule, StylePlane, StyleSet, UsedValueContext,
+    AuthorStylesheet, CssomImportOwner, CssomImportRule, StylePlane, StyleSet,
     resolve_styles, resolve_styles_with_presentational_hints,
 };
 pub use text::{

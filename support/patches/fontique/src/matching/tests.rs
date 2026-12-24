@@ -299,6 +299,11 @@ fn italic_text_leaves_slanted_faces_alone_when_only_oblique_may_be_synthesized()
         ..styled(FontStyle::Italic)
     };
     prefers_in_order(request, &[ITALIC, REGULAR, oblique(14.0, 14.0)]);
+    let bold = Traits {
+        weight: Span::at(700.0),
+        ..oblique(5.0, 14.0)
+    };
+    prefers_in_order(request, &[oblique(14.0, 30.0), bold]);
 }
 
 #[test]

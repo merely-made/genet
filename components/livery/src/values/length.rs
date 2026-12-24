@@ -3,9 +3,9 @@ use std::{fmt, str::FromStr};
 use cssparser::Token;
 
 use super::{
-    Interpolate, LengthUnit, ParseError, RelativeLengthEnvironment, format_number,
+    Interpolate, LengthUnit, ParseError, RelativeLengthEnvironment, format_number, format_term,
     read::{attempt, whole},
-    weighted,
+    representable, weighted,
 };
 
 const MAX_CALC_RELATIVE_TERMS: usize = 8;
@@ -63,7 +63,7 @@ impl Length {
     pub fn resolve_relative(self, environment: RelativeLengthEnvironment) -> Self {
         self.unit
             .resolve(self.value, environment)
-            .map_or(self, Self::px)
+            .map_or(self, |px| Self::px(within_layout(px)))
     }
 
     pub(crate) fn not_negative(self) -> Self {
@@ -92,9 +92,9 @@ impl FromStr for Length {
         whole(input, |parser| {
             attempt(parser, |parser| match parser.next().ok()? {
                 &Token::Number { value: 0.0, .. } => Some(Self::ZERO),
-                Token::Dimension { value, unit, .. } if value.is_finite() => {
+                Token::Dimension { value, unit, .. } => {
                     LengthUnit::from_name(unit).map(|unit| Self {
-                        value: *value,
+                        value: representable(*value),
                         unit,
                     })
                 },
@@ -296,6 +296,7 @@ impl CalcLengthPercentage {
                 position += 1;
             }
         }
+        self.px = within_layout(self.px);
         self
     }
 
@@ -409,7 +410,10 @@ impl MathOperand {
 
     fn resolve_relative(self, environment: RelativeLengthEnvironment) -> Self {
         match self {
-            Self::Length(length) => Self::Length(length.resolve_relative(environment)),
+            Self::Length(length) => length
+                .unit
+                .resolve(length.value, environment)
+                .map_or(self, |px| Self::Length(Length::px(px))),
             Self::SiblingIndex => environment.tree_counts.index().map_or(self, Self::Number),
             Self::SiblingCount => environment.tree_counts.count().map_or(self, Self::Number),
             _ => self,
@@ -420,7 +424,7 @@ impl MathOperand {
 impl fmt::Display for MathOperand {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Number(value) => formatter.write_str(&format_number(*value)),
+            Self::Number(value) => formatter.write_str(&format_term(*value, "")),
             Self::Length(length) => length.fmt(formatter),
             Self::Percentage(value) => write!(
                 formatter,
@@ -561,11 +565,20 @@ enum EvaluatedMath {
     None,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 pub struct MathLengthPercentage {
     leaf_meta: [u32; 2],
     leaf_values: [f32; MAX_MATH_LEAVES],
     program: [u32; 4],
+}
+
+impl PartialEq for MathLengthPercentage {
+    fn eq(&self, other: &Self) -> bool {
+        let bits = |math: &Self| math.leaf_values.map(f32::to_bits);
+        self.leaf_meta == other.leaf_meta
+            && self.program == other.program
+            && bits(self) == bits(other)
+    }
 }
 
 impl MathLengthPercentage {
@@ -669,20 +682,6 @@ impl MathLengthPercentage {
         (0..self.leaf_len()).any(|index| self.operand(index).has_percentage())
     }
 
-    pub(super) fn has_length(self) -> bool {
-        self.operands()
-            .any(|operand| matches!(operand, MathOperand::Length(_)))
-    }
-
-    pub(super) fn counts_siblings(self) -> bool {
-        self.operands()
-            .any(|operand| matches!(operand, MathOperand::SiblingIndex | MathOperand::SiblingCount))
-    }
-
-    fn operands(self) -> impl Iterator<Item = MathOperand> {
-        (0..self.leaf_len()).map(move |index| self.operand(index))
-    }
-
     pub(super) fn resolve_font_relative(mut self, em: f32, rem: f32) -> Self {
         for index in 0..self.leaf_len() {
             self.set_operand(index, self.operand(index).resolve_font_relative(em, rem));
@@ -705,7 +704,7 @@ impl MathLengthPercentage {
         ((self.leaf_meta[1] >> MATH_TOKEN_LEN_SHIFT) & u32::from(u8::MAX)) as usize
     }
 
-    pub(super) fn resolved_px(self) -> Option<f32> {
+    pub(super) fn absolute(self) -> Option<f32> {
         self.evaluate(|operand| match operand {
             MathOperand::Number(value) => Some(EvaluatedMath::Value(value)),
             MathOperand::Length(Length {
@@ -722,10 +721,9 @@ impl MathLengthPercentage {
             | MathOperand::SiblingIndex
             | MathOperand::SiblingCount => None,
         })
-        .filter(|value| value.is_finite())
     }
 
-    pub(super) fn resolved_percentage(self, percentage_basis: f32) -> Option<f32> {
+    pub(super) fn percentage_of(self, percentage_basis: f32) -> Option<f32> {
         self.evaluate(|operand| match operand {
             MathOperand::Number(value) => Some(EvaluatedMath::Value(value)),
             MathOperand::Percentage(value) => Some(EvaluatedMath::Value(value * percentage_basis)),
@@ -737,7 +735,6 @@ impl MathLengthPercentage {
             | MathOperand::SiblingIndex
             | MathOperand::SiblingCount => None,
         })
-        .filter(|value| value.is_finite())
     }
 
     fn specified_absolute_px(self) -> Option<f32> {
@@ -763,7 +760,6 @@ impl MathLengthPercentage {
             | MathOperand::SiblingIndex
             | MathOperand::SiblingCount => None,
         })
-        .filter(|value| value.is_finite())
     }
 
     fn to_px(self, em: f32, rem: f32, percentage_basis: f32) -> f32 {
@@ -782,20 +778,15 @@ impl MathLengthPercentage {
             MathOperand::None => Some(EvaluatedMath::None),
             MathOperand::SiblingIndex | MathOperand::SiblingCount => None,
         });
-        within_layout(value.unwrap_or_else(|| {
-            panic!(
-                "validated math must evaluate after all bases are supplied: {}",
-                self.expression_string()
-                    .unwrap_or_else(|| "invalid postfix program".to_owned())
-            )
-        }))
+        debug_assert!(value.is_some(), "math used before its operands are known: {self}");
+        value.unwrap_or(0.0)
     }
 
     fn evaluate(
         self,
         mut resolve: impl FnMut(MathOperand) -> Option<EvaluatedMath>,
     ) -> Option<f32> {
-        let mut stack = [EvaluatedMath::None; MAX_MATH_LEAVES];
+        let mut stack = [EvaluatedMath::None; MAX_MATH_TOKENS];
         let mut len = 0;
         for token in self.tokens() {
             match token {
@@ -950,7 +941,7 @@ impl MathLengthPercentage {
                                 MathOperation::Hypot => "hypot",
                                 MathOperation::Ln | MathOperation::Log => "log",
                                 MathOperation::Exp => "exp",
-                                MathOperation::Abs => "hypot",
+                                MathOperation::Abs => "abs",
                                 _ => unreachable!(),
                             };
                             let arguments = stack[start..]
@@ -1071,7 +1062,12 @@ fn set_packed_value(words: &mut [u32], bit: usize, width: usize, value: u8) {
 impl fmt::Display for MathLengthPercentage {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(value) = self.specified_absolute_px() {
-            return write!(formatter, "calc({}px)", format_number(value));
+            return write!(formatter, "calc({})", format_term(value, "px"));
+        }
+        if let Some(share) = self.percentage_of(1.0)
+            && !share.is_finite()
+        {
+            return write!(formatter, "calc({})", format_term(share, "%"));
         }
         formatter.write_str(
             &self
@@ -1145,19 +1141,12 @@ impl LengthPercentage {
                     ..calc
                 };
                 if resolved.is_length() {
-                    Self::Length(Length::px(resolved.px))
+                    Self::Length(Length::px(within_layout(resolved.px)))
                 } else {
                     Self::Calc(resolved)
                 }
             },
-            Self::Math(math) => {
-                let resolved = math.resolve_font_relative(em, rem);
-                resolved
-                    .resolved_px()
-                    .map_or(Self::Math(resolved), |value| {
-                        Self::Length(Length::px(value))
-                    })
-            },
+            Self::Math(math) => Self::settled(math.resolve_font_relative(em, rem)),
         }
     }
 
@@ -1179,32 +1168,35 @@ impl LengthPercentage {
                     Self::Calc(resolved)
                 }
             },
-            Self::Math(math) => {
-                let resolved = math.resolve_relative(environment);
-                resolved
-                    .resolved_px()
-                    .map_or(Self::Math(resolved), |value| {
-                        Self::Length(Length::px(value))
-                    })
-            },
+            Self::Math(math) => Self::settled(math.resolve_relative(environment)),
             Self::Zero | Self::Percentage(_) => self,
         }
     }
 
+    fn settled(math: MathLengthPercentage) -> Self {
+        math.absolute().map_or(Self::Math(math), |px| {
+            Self::Length(Length::px(within_layout(px)))
+        })
+    }
+
     pub fn to_px(self, em: f32, rem: f32, percentage_basis: f32) -> f32 {
-        match self {
+        within_layout(match self {
             Self::Zero => 0.0,
             Self::Length(length) => length.unit.to_px(length.value, em, rem),
             Self::Percentage(value) => value * percentage_basis,
             Self::Calc(calc) => {
-                assert!(
-                    !calc.has_unresolved_relative(),
-                    "environment-relative calc terms must resolve before px consumption"
-                );
-                calc.percentage * percentage_basis + calc.px + calc.em * em + calc.rem * rem
+                let relative = calc
+                    .relative_terms()
+                    .map(|(unit, value)| unit.to_px(value, em, rem))
+                    .sum::<f32>();
+                calc.percentage * percentage_basis
+                    + calc.px
+                    + calc.em * em
+                    + calc.rem * rem
+                    + relative
             },
             Self::Math(math) => math.to_px(em, rem, percentage_basis),
-        }
+        })
     }
 
     fn sum(self) -> Option<CalcLengthPercentage> {
@@ -1287,13 +1279,17 @@ fn parse_atomic(input: &str) -> Result<LengthPercentage, ParseError> {
     if input == "0" || input == "+0" || input == "-0" {
         return Ok(LengthPercentage::Zero);
     }
-    if let Some(number) = input.strip_suffix('%') {
-        let value = number
-            .parse::<f32>()
-            .map_err(|_| ParseError::expected("a percentage"))?;
-        if value.is_finite() {
-            return Ok(LengthPercentage::Percentage(value / 100.0));
-        }
+    let percentage = whole(input, |parser| {
+        parser.skip_whitespace();
+        let start = parser.position();
+        let Token::Percentage { .. } = parser.next().ok()? else {
+            return None;
+        };
+        let number = parser.slice_from(start).strip_suffix('%')?;
+        number.parse::<f32>().ok()
+    });
+    if let Some(number) = percentage {
+        return Ok(LengthPercentage::Percentage(representable(number) / 100.0));
     }
     input.parse::<Length>().map(|length| {
         if length == Length::ZERO {
@@ -1319,7 +1315,7 @@ impl FromStr for LengthPercentage {
         }
         if [
             "min(", "max(", "clamp(", "round(", "mod(", "rem(", "sin(", "cos(", "tan(", "asin(",
-            "acos(", "atan(", "atan2(", "pow(", "sqrt(", "hypot(", "log(", "exp(",
+            "acos(", "atan(", "atan2(", "pow(", "sqrt(", "hypot(", "log(", "exp(", "abs(",
         ]
         .iter()
         .any(|function| {

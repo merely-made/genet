@@ -1,10 +1,10 @@
-use cssparser::{Parser, Token};
+use cssparser::{Parser, Token, match_ignore_ascii_case};
 
 use super::length::{MathOperand, MathOperation, MathToken, RoundingStrategy};
 use super::numeric::NumericKind;
 use super::{
     CalcLengthPercentage, Length, LengthUnit, MathLengthPercentage, ParseError,
-    RelativeLengthEnvironment,
+    RelativeLengthEnvironment, representable,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,16 +72,17 @@ fn parse_error() -> cssparser::ParseError<()> {
 
 fn parse_one<'i>(input: &mut Parser<'i>) -> Result<Numeric, cssparser::ParseError<()>> {
     match input.next()? {
-        &Token::Number { value, .. } if value.is_finite() => Ok(Numeric::Number(value)),
+        &Token::Number { value, .. } => Ok(Numeric::Number(representable(value))),
         &Token::Dimension {
             value, ref unit, ..
-        } if value.is_finite() => {
+        } => {
             let unit = LengthUnit::from_name(unit).ok_or_else(|| parse_error())?;
+            let value = representable(value);
             Ok(Numeric::LengthPercentage(Length { value, unit }.into()))
         },
-        &Token::Percentage { unit_value, .. } if unit_value.is_finite() => {
+        &Token::Percentage { unit_value, .. } => {
             Ok(Numeric::LengthPercentage(CalcLengthPercentage {
-                percentage: unit_value,
+                percentage: representable(unit_value),
                 ..CalcLengthPercentage::default()
             }))
         },
@@ -181,7 +182,6 @@ enum MathDimension {
 struct MathBuilder {
     leaves: Vec<MathOperand>,
     tokens: Vec<MathToken>,
-    unbounded: bool,
 }
 
 impl MathBuilder {
@@ -267,6 +267,7 @@ enum GeneralFunction {
     Hypot,
     Log,
     Exp,
+    Abs,
     SiblingIndex,
     SiblingCount,
 }
@@ -292,6 +293,7 @@ fn general_function(name: &str) -> Option<GeneralFunction> {
         ("hypot", GeneralFunction::Hypot),
         ("log", GeneralFunction::Log),
         ("exp", GeneralFunction::Exp),
+        ("abs", GeneralFunction::Abs),
         ("sibling-index", GeneralFunction::SiblingIndex),
         ("sibling-count", GeneralFunction::SiblingCount),
     ]
@@ -304,12 +306,13 @@ fn parse_general_one<'i>(
     builder: &mut MathBuilder,
 ) -> Result<MathDimension, cssparser::ParseError<()>> {
     match input.next()? {
-        &Token::Number { value, .. } if value.is_finite() => builder
-            .operand(MathOperand::Number(value))
+        &Token::Number { value, .. } => builder
+            .operand(MathOperand::Number(representable(value)))
             .map_err(|()| parse_error()),
         &Token::Dimension {
             value, ref unit, ..
-        } if value.is_finite() => {
+        } => {
+            let value = representable(value);
             if let Some(unit) = LengthUnit::from_name(unit) {
                 builder
                     .operand(MathOperand::Length(Length { value, unit }))
@@ -326,18 +329,21 @@ fn parse_general_one<'i>(
                 Err(parse_error())
             }
         },
-        &Token::Percentage { unit_value, .. } if unit_value.is_finite() => builder
-            .operand(MathOperand::Percentage(unit_value))
+        &Token::Percentage { unit_value, .. } => builder
+            .operand(MathOperand::Percentage(representable(unit_value)))
             .map_err(|()| parse_error()),
-        Token::Ident(name) if name.eq_ignore_ascii_case("pi") => builder
-            .operand(MathOperand::Number(std::f32::consts::PI))
-            .map_err(|()| parse_error()),
-        Token::Ident(name) if name.eq_ignore_ascii_case("e") => builder
-            .operand(MathOperand::Number(std::f32::consts::E))
-            .map_err(|()| parse_error()),
-        Token::Ident(name) if name.eq_ignore_ascii_case("none") => builder
-            .operand(MathOperand::None)
-            .map_err(|()| parse_error()),
+        Token::Ident(name) => {
+            let operand = match_ignore_ascii_case! { name,
+                "pi" => MathOperand::Number(std::f32::consts::PI),
+                "e" => MathOperand::Number(std::f32::consts::E),
+                "infinity" => MathOperand::Number(f32::INFINITY),
+                "-infinity" => MathOperand::Number(f32::NEG_INFINITY),
+                "nan" => MathOperand::Number(f32::NAN),
+                "none" => MathOperand::None,
+                _ => return Err(parse_error()),
+            };
+            builder.operand(operand).map_err(|()| parse_error())
+        },
         &Token::ParenthesisBlock => {
             input.parse_nested_block(|nested| parse_general_sum(nested, builder))
         },
@@ -377,6 +383,7 @@ fn parse_general_one<'i>(
                 GeneralFunction::Hypot => parse_hypot_arguments(nested, builder),
                 GeneralFunction::Log => parse_log_arguments(nested, builder),
                 GeneralFunction::Exp => parse_number_unary(nested, builder, MathOperation::Exp),
+                GeneralFunction::Abs => parse_abs_argument(nested, builder),
                 GeneralFunction::SiblingIndex => {
                     parse_tree_count(nested, builder, MathOperand::SiblingIndex)
                 },
@@ -405,13 +412,6 @@ fn parse_general_product<'i>(
             },
         };
         let right = parse_general_one(input, builder)?;
-        if operation == MathOperation::Divide
-            && !builder.unbounded
-            && matches!(builder.tokens.last(), Some(MathToken::Operand(index))
-                if matches!(builder.leaves[usize::from(*index)], MathOperand::Number(0.0)))
-        {
-            return Err(parse_error());
-        }
         dimension = match (operation, dimension, right) {
             (MathOperation::Multiply, MathDimension::Number, value)
             | (MathOperation::Multiply, value, MathDimension::Number)
@@ -639,6 +639,19 @@ fn parse_number_unary<'i>(
     Ok(MathDimension::Number)
 }
 
+fn parse_abs_argument<'i>(
+    input: &mut Parser<'i>,
+    builder: &mut MathBuilder,
+) -> Result<MathDimension, cssparser::ParseError<()>> {
+    let dimension = parse_general_sum(input, builder)?;
+    input.expect_exhausted()?;
+    if matches!(dimension, MathDimension::None | MathDimension::Strategy) {
+        return Err(parse_error());
+    }
+    builder.operation(MathOperation::Abs);
+    Ok(dimension)
+}
+
 fn parse_tree_count<'i>(
     input: &mut Parser<'i>,
     builder: &mut MathBuilder,
@@ -712,46 +725,24 @@ pub(super) fn parse_math(source: &str) -> Result<MathLengthPercentage, ParseErro
     parse_math_dimension(source, MathDimension::Length)
 }
 
-pub(super) fn parse_number(source: &str) -> Result<f32, ParseError> {
-    resolve_constant_math(parse_math_dimension(source, MathDimension::Number)?)
-        .ok_or_else(|| ParseError::expected("a finite bounded CSS number expression"))
+pub(super) fn used_constant(source: &str, kind: NumericKind) -> Option<f32> {
+    parse_constant(source, kind).map(|value| if value.is_nan() { 0.0 } else { value })
 }
 
-pub(super) fn parse_percentage(source: &str, basis: f32) -> Result<f32, ParseError> {
-    parse_math_dimension(source, MathDimension::Length)?
-        .resolved_percentage(basis)
-        .filter(|value| value.is_finite())
-        .ok_or_else(|| ParseError::expected("a finite bounded CSS percentage expression"))
-}
-
-pub(super) fn parse_angle(source: &str) -> Result<f32, ParseError> {
-    resolve_constant_math(parse_math_dimension(source, MathDimension::Angle)?)
-        .ok_or_else(|| ParseError::expected("a finite bounded CSS angle expression"))
-}
-
-pub(super) fn parse_unbounded(source: &str, kind: NumericKind) -> Option<f32> {
+pub(super) fn parse_constant(source: &str, kind: NumericKind) -> Option<f32> {
     let expected = match kind {
         NumericKind::Number => MathDimension::Number,
         NumericKind::Percentage => MathDimension::Length,
         NumericKind::Angle => MathDimension::Angle,
         NumericKind::Time => MathDimension::Time,
     };
-    let builder = MathBuilder {
-        unbounded: true,
-        ..MathBuilder::default()
-    };
-    let value = parse_math_with(source, expected, builder).ok()?;
-    if value.counts_siblings() {
-        return None;
-    }
-    let result = match kind {
+    let value = parse_math_dimension(source, expected).ok()?;
+    match kind {
         NumericKind::Number => resolve_constant_math(value),
-        NumericKind::Percentage if value.has_length() => return None,
-        NumericKind::Percentage => value.resolved_percentage(1.0),
+        NumericKind::Percentage => value.percentage_of(1.0),
         NumericKind::Angle => resolve_constant_math(value).map(rounded_degrees),
         NumericKind::Time => resolve_constant_math(value).map(|time| time / 1_000.0),
-    };
-    Some(result.unwrap_or(f32::NAN))
+    }
 }
 
 pub(super) fn parse_number_math(source: &str) -> Result<MathLengthPercentage, ParseError> {
@@ -766,21 +757,14 @@ fn resolve_constant_math(value: MathLengthPercentage) -> Option<f32> {
     value
         .resolve_relative(RelativeLengthEnvironment::uniform_viewport(100.0, 100.0))
         .resolve_font_relative(16.0, 16.0)
-        .resolved_px()
+        .absolute()
 }
 
 fn parse_math_dimension(
     source: &str,
     expected: MathDimension,
 ) -> Result<MathLengthPercentage, ParseError> {
-    parse_math_with(source, expected, MathBuilder::default())
-}
-
-fn parse_math_with(
-    source: &str,
-    expected: MathDimension,
-    mut builder: MathBuilder,
-) -> Result<MathLengthPercentage, ParseError> {
+    let mut builder = MathBuilder::default();
     let mut input = Parser::new(source);
     let result = (|| {
         let value = parse_general_one(&mut input, &mut builder)?;

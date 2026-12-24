@@ -1,4 +1,5 @@
 use super::*;
+use crate::values::{Integer, NumericKind};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GridAutoFlow {
@@ -641,20 +642,14 @@ pub enum ZIndex {
     Deferred(MathLengthPercentage),
 }
 
-fn rounded_integer(value: f32) -> Option<i32> {
-    let rounded = (value + 0.5).floor();
-    (rounded >= i32::MIN as f32 && rounded <= i32::MAX as f32).then_some(rounded as i32)
-}
-
 impl ZIndex {
     pub(in crate::values) fn resolve_math(self, environment: RelativeLengthEnvironment) -> Self {
         match self {
             Self::Deferred(math) => {
                 let resolved = math.resolve_relative(environment);
-                resolved
-                    .resolved_px()
-                    .and_then(rounded_integer)
-                    .map_or(Self::Deferred(resolved), Self::Integer)
+                resolved.absolute().map_or(Self::Deferred(resolved), |value| {
+                    Self::Integer(Integer::Math(value).value())
+                })
             },
             value => value,
         }
@@ -671,9 +666,9 @@ impl FromStr for ZIndex {
         if let Some(integer) = input.trim().parse::<i32>().ok().or_else(|| {
             input
                 .contains('(')
-                .then(|| crate::values::calc::parse_number(input).ok())
+                .then(|| crate::values::calc::used_constant(input, NumericKind::Number))
                 .flatten()
-                .and_then(rounded_integer)
+                .map(|value| Integer::Math(value).value())
         }) {
             return Ok(Self::Integer(integer));
         }

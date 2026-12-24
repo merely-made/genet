@@ -5,9 +5,12 @@ mod css_comments;
 pub mod css_source;
 pub mod custom;
 pub mod media;
+mod property_set;
 pub mod selector;
 pub mod stylesheet;
 pub mod values;
+
+pub use property_set::PropertySet;
 
 include!(concat!(env!("OUT_DIR"), "/properties.rs"));
 
@@ -237,6 +240,10 @@ pub fn computed_shorthand(name: &str, computed: &ComputedValues) -> Option<Strin
             let value = match computed.get(PropertyId::from_css_name(longhand)?) {
                 PropertyValue::FontWeight(weight) if weight.value(400.0) == 400.0 => {
                     "normal".to_owned()
+                },
+                PropertyValue::LineHeight(values::LineHeight::Number(number)) => {
+                    let size = computed.font_size.used_px(16.0, 16.0);
+                    values::Length::px(number * size).to_string()
                 },
                 value => value.to_css_string(),
             };

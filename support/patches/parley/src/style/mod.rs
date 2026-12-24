@@ -88,6 +88,7 @@ pub enum StyleProperty<'a, B: Brush> {
     /// Font feature settings.
     FontFeatures(FontFeatures<'a>),
     FontLanguageSystem(Option<Tag>),
+    FontKerning(Option<bool>),
     /// Locale.
     Locale(Option<Language>),
     /// Brush for rendering text.
@@ -146,6 +147,7 @@ pub struct TextStyle<'family, 'settings, B: Brush> {
     /// Font feature settings.
     pub font_features: FontFeatures<'settings>,
     pub font_language_system: Option<Tag>,
+    pub font_kerning: Option<bool>,
     /// Locale.
     pub locale: Option<Language>,
     /// Brush for rendering text.
@@ -197,6 +199,7 @@ impl<B: Brush> Default for TextStyle<'static, 'static, B> {
             font_variations: FontVariations::empty(),
             font_features: FontFeatures::empty(),
             font_language_system: None,
+            font_kerning: None,
             locale: None,
             brush: B::default(),
             has_underline: false,

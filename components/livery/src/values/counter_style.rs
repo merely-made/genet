@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock};
 
 use cssparser::{Parser, Token};
 
-use super::ParseError;
+use super::{Integer, NumericKind, ParseError};
 
 mod algorithms;
 mod generate;
@@ -348,9 +348,9 @@ fn parse_integer(parser: &mut Parser<'_>) -> Result<i32, ParserError> {
         while parser.next().is_ok() {}
         Ok::<_, ParserError>(())
     })?;
-    super::calc::parse_number(parser.slice_from(start))
-        .map(|value| (value + 0.5).floor() as i32)
-        .map_err(|_| ParserError::custom(()))
+    super::calc::used_constant(parser.slice_from(start), NumericKind::Number)
+        .map(|value| Integer::Math(value).value())
+        .ok_or_else(|| ParserError::custom(()))
 }
 
 #[cfg(test)]

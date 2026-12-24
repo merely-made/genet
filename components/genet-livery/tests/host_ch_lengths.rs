@@ -113,3 +113,54 @@ fn host_layout_refreshes_ch_after_font_registration_font_size_and_viewport_chang
         &[864.0, 914.0, 864.0, 432.0, 864.0],
     );
 }
+
+#[test]
+fn a_length_that_waits_is_settled_where_it_was_declared() {
+    let dom = StaticDocument::parse(
+        "<html><body><div class=outer><div class=middle><p class=inner></p></div></div>\
+         <section class=wide><div class=share><section class=narrow><p class=within></p></section>\
+         </div></section></body></html>",
+    );
+    let css = "html, body, p { margin: 0 } div { font-family: host-ch } \
+         .outer { font-size: 20px; text-indent: 2ch; padding-left: 3ch } \
+         .middle { font-size: 10px; padding-left: inherit } .inner { font-size: 5px } \
+         .outer::before { content: 'x'; font-size: 4px } \
+         section { container-type: inline-size } .wide { width: 200px } .narrow { width: 100px } \
+         .share { text-indent: 10cqw }";
+    let device = Device::screen(800.0, 600.0);
+    let styles = resolve_styles(
+        &dom,
+        &StyleSet::cambium(&[css]),
+        &device,
+        &InteractionStates::default(),
+    );
+    let mut text = TextSystem::new();
+    text.register_font_face_bytes(AHEM.to_vec(), "host-ch", Default::default());
+    let (settled, _) = layout_with_text_system(
+        &dom,
+        &styles,
+        800.0,
+        600.0,
+        ViewportSizes::uniform(800.0, 600.0),
+        &mut text,
+        &std::collections::HashMap::<String, Vec<u8>>::new(),
+    )
+    .expect("host-owned layout");
+    for (class, property, expected) in [
+        ("outer", "text-indent", "40px"),
+        ("middle", "text-indent", "40px"),
+        ("inner", "text-indent", "40px"),
+        ("outer", "padding-left", "60px"),
+        ("middle", "padding-left", "60px"),
+        ("share", "text-indent", "20px"),
+        ("narrow", "text-indent", "20px"),
+        ("within", "text-indent", "20px"),
+    ] {
+        let node = dom.first_with_class(dom.document(), class).unwrap();
+        assert_eq!(
+            settled.computed_style(node, property).as_deref(),
+            Some(expected),
+            "{property} of .{class}"
+        );
+    }
+}

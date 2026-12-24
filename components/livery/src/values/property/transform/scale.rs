@@ -85,8 +85,9 @@ impl ResolveViewport for Scale {
             Self::Values(values) => Self::Values(values.map(computed_factor)),
             Self::Deferred(math) => {
                 let math = math.resolve_relative(environment);
-                math.resolved_px()
-                    .map_or(Self::Deferred(math), Self::uniform)
+                math.absolute().map_or(Self::Deferred(math), |factor| {
+                    Self::uniform(computed_factor(Numeric::number(factor)).value())
+                })
             },
         }
     }

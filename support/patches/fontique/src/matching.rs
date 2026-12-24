@@ -144,7 +144,15 @@ fn narrow_by_style(set: &[Traits], faces: &mut Faces, attributes: Attributes) {
                 above: 0.0,
             };
             if attributes.synthesis.style == StyleSynthesis::ObliqueOnly {
-                narrow(faces, slant, &[upright_or_backward, slight, steep]);
+                let steeper = Search::Up {
+                    from: DEFAULT_OBLIQUE_ANGLE,
+                    to: EVERY_VALUE_ABOVE,
+                };
+                let slighter = Search::Down {
+                    from: DEFAULT_OBLIQUE_ANGLE,
+                    above: 0.0,
+                };
+                narrow(faces, slant, &[upright_or_backward, slighter, steeper]);
             } else {
                 narrow(faces, slant, &[steep, slight, upright_or_backward]);
             }

@@ -28,13 +28,13 @@ pub fn estimated_used_value_context<D>(
     viewport_width: f32,
     viewport_height: f32,
     node: D::NodeId,
-) -> Result<Option<crate::UsedValueContext>, LayoutError>
+) -> Result<Option<UsedValueContext>, LayoutError>
 where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
     let fragments = layout(dom, styles, viewport_width, viewport_height)?;
-    Ok(used_context_from_layout(dom, styles, &fragments, node))
+    Ok(used_values(styles, &fragments, node))
 }
 
 pub fn used_value_context_with_text_system<D>(
@@ -46,7 +46,7 @@ pub fn used_value_context_with_text_system<D>(
     text: &mut TextSystem,
     image_sources: &dyn crate::ImageSourceLookup,
     node: D::NodeId,
-) -> Result<Option<crate::UsedValueContext>, LayoutError>
+) -> Result<Option<UsedValueContext>, LayoutError>
 where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
@@ -60,35 +60,7 @@ where
         text,
         image_sources,
     )?;
-    Ok(used_context_from_layout(dom, &resolved, &fragments, node))
-}
-
-pub(crate) fn used_context_from_layout<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    fragments: &LiveryLayout<D::NodeId>,
-    node: D::NodeId,
-) -> Option<crate::UsedValueContext>
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    let fragment = fragments.principal_fragment(node)?;
-    let style = styles.get(node)?;
-    if style.display == CssDisplay::Inline && !crate::box_tree::is_replaced_element(dom, node) {
-        return None;
-    }
-    let containing_inline_size = dom.parent(node).and_then(|parent| {
-        let style = styles.get(parent)?;
-        let fragment = fragments.get(parent)?;
-        Some(content_box_size(style, fragment).0)
-    });
-    Some(crate::UsedValueContext {
-        border_box: (fragment.width, fragment.height),
-        edges: fragment_edges(style, fragment),
-        containing_inline_size,
-        grid: fragments.grid_geometry(node).cloned(),
-    })
+    Ok(used_values(&resolved, &fragments, node))
 }
 
 pub fn layout_with_text_system<D>(

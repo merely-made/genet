@@ -140,7 +140,10 @@ pub fn resolve_collapsed_border_geometry<Color: Clone>(
         if resolved.suppressed_by_hidden || winner.style.draws_nothing() {
             continue;
         }
-        if !winner.width.is_finite() || winner.width <= 0.0 {
+        if winner.width == 0.0 {
+            continue;
+        }
+        if !winner.width.is_finite() || winner.width < 0.0 {
             return Err(CollapsedBorderGeometryError::InvalidWinnerWidth {
                 edge: resolved.edge,
             });

@@ -89,6 +89,7 @@ struct LayoutState<Id> {
     content_width: f32,
     content_height: f32,
     sampled: bool,
+    moving: bool,
 }
 
 #[derive(Clone)]

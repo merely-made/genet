@@ -4,7 +4,7 @@ use cssparser::{BasicParseErrorKind, ParseError as CssParseError, Parser, Token}
 use super::Color;
 use super::relative::{self, Bindings};
 use super::space::{ColorSpace, Components, normalize_hue};
-use crate::values::ParseError;
+use crate::values::{NumericKind, ParseError, calc::used_constant, representable};
 
 type Failure = CssParseError<()>;
 
@@ -67,24 +67,19 @@ fn parse_channel<'i>(
         return parse_hue(input, bindings).map(|hue| (Some(hue), Written::Number));
     }
 
-    let (value, written) = match input.next()?.clone() {
-        Token::Number { value, .. } => (value, Written::Number),
-        Token::Percentage { unit_value, .. } => {
-            (unit_value * channel.percentage_basis(), Written::Percentage)
-        },
+    Ok(match input.next()?.clone() {
+        Token::Number { value, .. } => (Some(representable(value)), Written::Number),
+        Token::Percentage { unit_value, .. } => (
+            Some(representable(unit_value * channel.percentage_basis())),
+            Written::Percentage,
+        ),
         Token::Function(name) => {
             input.reset(&start);
-            (
-                parse_math_number(input, &name, channel, bindings)?,
-                Written::Other,
-            )
+            let (value, written) = parse_math_number(input, &name, channel, bindings)?;
+            (Some(value), written)
         },
         _ => return Err(cssparser::ParseError::custom(())),
-    };
-    if !value.is_finite() {
-        return Err(fail());
-    }
-    Ok((Some(value), written))
+    })
 }
 
 fn parse_hue<'i>(
@@ -103,14 +98,11 @@ fn parse_hue<'i>(
         },
         Token::Function(name) => {
             input.reset(&start);
-            parse_math_number(input, &name, Channel::Hue, bindings)?
+            parse_math_number(input, &name, Channel::Hue, bindings)?.0
         },
         _ => return Err(cssparser::ParseError::custom(())),
     };
-    if !degrees.is_finite() {
-        return Err(fail());
-    }
-    Ok(degrees)
+    Ok(if degrees.is_finite() { degrees } else { 0.0 })
 }
 
 fn parse_math_number<'i>(
@@ -118,7 +110,7 @@ fn parse_math_number<'i>(
     name: &str,
     channel: Channel,
     bindings: Option<&Bindings>,
-) -> Result<f32, Failure> {
+) -> Result<(f32, Written), Failure> {
     if !is_math_function(name) {
         return Err(fail());
     }
@@ -137,15 +129,19 @@ fn parse_math_number<'i>(
         },
         None => source,
     };
-    if channel == Channel::Hue {
-        return crate::values::calc::parse_angle(source)
-            .map(f32::to_degrees)
-            .or_else(|_| crate::values::calc::parse_number(source))
-            .map_err(|_| fail());
+    if let Some(number) = used_constant(source, NumericKind::Number) {
+        return Ok((number, Written::Number));
     }
-    crate::values::calc::parse_number(source)
-        .or_else(|_| crate::values::calc::parse_percentage(source, channel.percentage_basis()))
-        .map_err(|_| fail())
+    let (kind, scale, written) = match channel {
+        Channel::Hue => (NumericKind::Angle, 1.0, Written::Number),
+        channel => (
+            NumericKind::Percentage,
+            channel.percentage_basis(),
+            Written::Percentage,
+        ),
+    };
+    let value = used_constant(source, kind).ok_or_else(fail)?;
+    Ok((value * scale, written))
 }
 
 pub(super) fn is_math_function(name: &str) -> bool {
@@ -178,13 +174,10 @@ pub(super) fn parse_alpha<'i>(
         Token::Percentage { unit_value, .. } => unit_value,
         Token::Function(name) => {
             input.reset(&start);
-            parse_math_number(input, &name, Channel::Unit, bindings)?
+            parse_math_number(input, &name, Channel::Unit, bindings)?.0
         },
         _ => return Err(cssparser::ParseError::custom(())),
     };
-    if !value.is_finite() {
-        return Err(fail());
-    }
     Ok(Some(value.clamp(0.0, 1.0)))
 }
 

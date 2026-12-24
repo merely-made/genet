@@ -82,135 +82,23 @@ where
         )?;
         self.schedule_transitions(&styles);
         self.schedule_keyframe_animation(&styles);
+        let moving = !self.settled();
+        if !self.transitions.is_empty() || self.keyframe_animation.is_some() {
+            self.animate(&mut styles);
+        }
         drop(style_span);
-        let mut layout_span = crate::phase::span(crate::phase::Phase::Layout);
-        if !viewport_changed
-            && self.layout_dirty
-            && self.style_only_damage
-            && self.transitions.is_empty()
-            && self.keyframe_animation.is_none()
-            && self
+        let layout_span = crate::phase::span(crate::phase::Phase::Layout);
+        if !viewport_changed && self.layout_dirty && self.style_only_damage {
+            if self
                 .layout
                 .as_ref()
-                .is_some_and(|layout| styles.differs_only_in_paint(&layout.styles))
-        {
-            self.layout
-                .as_mut()
-                .expect("checked retained layout")
-                .styles = styles;
-            self.identity_source = None;
-            self.layout_dirty = false;
-            self.generation = self.generation.saturating_add(1);
-            let _ = layout_span.take();
-            return self.paint_active_layout(width, height);
-        }
-        if !viewport_changed
-            && self.layout_dirty
-            && self.style_only_damage
-            && self.transitions.is_empty()
-            && self.keyframe_animation.is_none()
-            && let Some(node) = self
-                .layout
-                .as_ref()
-                .and_then(|layout| styles.only_positioned_insets_changed(&layout.styles))
-            && self.layout.as_mut().is_some_and(|layout| {
-                layout.fragments.reposition_stable_positioned_subtree(
-                    &self.dom,
-                    &styles,
-                    &crate::DocumentImageSources::new(
-                        &self.image_sources,
-                        self.style_set.document_base_url(),
-                    ),
-                    node,
-                    width as f32,
-                    height as f32,
-                )
-            })
-        {
-            let (content_width, content_height) = self
-                .layout
-                .as_ref()
-                .map(|layout| self.document_content_extent(&styles, &layout.fragments))
-                .expect("a repositioned retained layout is still live");
-            let layout = self
-                .layout
-                .as_mut()
-                .expect("a repositioned retained layout is still live");
-            layout.styles = styles;
-            layout.content_width = content_width;
-            layout.content_height = content_height;
-            self.identity_source = None;
-            self.layout_dirty = false;
-            self.layout_generation = self.layout_generation.saturating_add(1);
-            self.clamp_scroll();
-            self.clamp_nested_scroll();
-            self.generation = self.generation.saturating_add(1);
-            let _ = layout_span.take();
-            return self.paint_active_layout(width, height);
-        }
-        if !viewport_changed
-            && self.layout_dirty
-            && self.style_only_damage
-            && self.transitions.is_empty()
-            && self.keyframe_animation.is_none()
-            && let Some(node) = self
-                .layout
-                .as_ref()
-                .and_then(|layout| styles.only_positioned_leaf_geometry_changed(&layout.styles))
-            && self.layout.as_mut().is_some_and(|layout| {
-                layout.fragments.resize_positioned_leaf(
-                    &self.dom,
-                    &styles,
-                    &crate::DocumentImageSources::new(
-                        &self.image_sources,
-                        self.style_set.document_base_url(),
-                    ),
-                    node,
-                    width as f32,
-                    height as f32,
-                )
-            })
-        {
-            let (content_width, content_height) = self
-                .layout
-                .as_ref()
-                .map(|layout| self.document_content_extent(&styles, &layout.fragments))
-                .expect("a resized retained layout is still live");
-            let layout = self
-                .layout
-                .as_mut()
-                .expect("a resized retained layout is still live");
-            layout.styles = styles;
-            layout.content_width = content_width;
-            layout.content_height = content_height;
-            self.identity_source = None;
-            self.layout_dirty = false;
-            self.layout_generation = self.layout_generation.saturating_add(1);
-            self.clamp_scroll();
-            self.clamp_nested_scroll();
-            self.generation = self.generation.saturating_add(1);
-            let _ = layout_span.take();
-            return self.paint_active_layout(width, height);
-        }
-        if !viewport_changed
-            && self.layout_dirty
-            && self.style_only_damage
-            && self.transitions.is_empty()
-            && self.keyframe_animation.is_none()
-            && self
-                .layout
-                .as_ref()
-                .is_some_and(|layout| styles.differs_only_in_background_color(&layout.styles))
-        {
-            self.layout
-                .as_mut()
-                .expect("a checked retained layout is still live")
-                .styles = styles;
-            self.identity_source = None;
-            self.layout_dirty = false;
-            self.generation = self.generation.saturating_add(1);
-            let _ = layout_span.take();
-            return self.paint_active_layout(width, height);
+                .is_some_and(|layout| styles.keeps_layout(&layout.styles))
+            {
+                return self.paint_kept_layout(styles, moving, false, layout_span);
+            }
+            if self.move_positioned_box(&styles) {
+                return self.paint_kept_layout(styles, moving, true, layout_span);
+            }
         }
 
         let local_damage = self.last_layout_damage.as_ref().filter(|damage| {
@@ -224,39 +112,23 @@ where
             Some(damage) if damage.roots.len() == 1 => damage.roots.clone(),
             _ => Vec::new(),
         };
-        if self.transitions.is_empty()
+        let was_moving = self.layout.as_ref().is_none_or(|layout| layout.moving);
+        if !moving
+            && !was_moving
             && self.keyframe_animation.is_none()
             && !self.style_set.has_container_queries()
             && !local_roots.is_empty()
             && self.reformat_roots(&styles, same_boxes, &local_roots)?
         {
-            let (content_width, content_height) = self.document_content_extent(
-                &styles,
-                &self.layout.as_ref().expect("reformatted above").fragments,
-            );
-            let layout = self.layout.as_mut().expect("reformatted above");
-            layout.styles = styles;
-            layout.content_width = content_width;
-            layout.content_height = content_height;
-            self.identity_source = None;
-            self.layout_dirty = false;
-            self.layout_generation = self.layout_generation.saturating_add(1);
             #[cfg(test)]
             {
                 self.retained_root_relayout_generation =
                     self.retained_root_relayout_generation.saturating_add(1);
             }
-            self.clamp_scroll();
-            self.clamp_nested_scroll();
-            self.generation = self.generation.saturating_add(1);
-            let _ = layout_span.take();
-            return self.paint_active_layout(width, height);
+            return self.paint_kept_layout(styles, moving, true, layout_span);
         }
 
         self.retain_layout_identity();
-        if !self.transitions.is_empty() || self.keyframe_animation.is_some() {
-            self.animate(&mut styles);
-        }
         let (styles, mut fragments) = layout_with_text_system(
             &self.dom,
             &styles,
@@ -269,22 +141,8 @@ where
                 self.style_set.document_base_url(),
             ),
         )?;
-        let previous = self.identity_source.take();
-        if let Some(previous) = previous.as_ref() {
+        if let Some(previous) = self.identity_source.take() {
             fragments.reconcile_identifiers(&previous.fragments);
-        }
-        let replacement_roots = self.last_layout_damage.as_ref().and_then(|damage| {
-            (!damage.full_document
-                && damage.kind == LayoutDamageKind::Dom
-                && !damage.roots.is_empty())
-            .then(|| damage.roots.clone())
-        });
-        if let (Some(mut previous), Some(roots)) = (previous, replacement_roots)
-            && previous
-                .fragments
-                .replace_reconciled_formatting_subtrees_from(&fragments, &roots)
-        {
-            fragments = previous.fragments;
         }
         let (content_width, content_height) = self.document_content_extent(&styles, &fragments);
         self.layout = Some(LayoutState {
@@ -294,13 +152,64 @@ where
             content_width,
             content_height,
             sampled: true,
+            moving,
         });
         self.layout_dirty = false;
         self.layout_generation = self.layout_generation.saturating_add(1);
         self.clamp_scroll();
         self.clamp_nested_scroll();
         self.generation = self.generation.saturating_add(1);
-        let _ = layout_span.take();
+        drop(layout_span);
+        self.paint_active_layout(width, height)
+    }
+
+    fn move_positioned_box(&mut self, styles: &StylePlane<D::NodeId>) -> bool {
+        let Some(layout) = self.layout.as_mut() else {
+            return false;
+        };
+        let images =
+            crate::DocumentImageSources::new(&self.image_sources, self.style_set.document_base_url());
+        let (width, height) = (self.viewport.0 as f32, self.viewport.1 as f32);
+        if let Some(node) = styles.only_positioned_insets_changed(&layout.styles) {
+            layout.fragments.reposition_stable_positioned_subtree(
+                &self.dom, styles, &images, node, width, height,
+            )
+        } else if let Some(node) = styles.only_positioned_leaf_geometry_changed(&layout.styles) {
+            layout
+                .fragments
+                .resize_positioned_leaf(&self.dom, styles, &images, node, width, height)
+        } else {
+            false
+        }
+    }
+
+    fn paint_kept_layout(
+        &mut self,
+        styles: StylePlane<D::NodeId>,
+        moving: bool,
+        reshaped: bool,
+        layout_span: Option<crate::phase::Span>,
+    ) -> Result<(), LayoutError> {
+        let layout = self.layout.as_ref().expect("a kept layout");
+        let extent = reshaped.then(|| self.document_content_extent(&styles, &layout.fragments));
+        let layout = self.layout.as_mut().expect("a kept layout");
+        layout.styles = styles;
+        layout.sampled = true;
+        layout.moving = moving;
+        if let Some((content_width, content_height)) = extent {
+            layout.content_width = content_width;
+            layout.content_height = content_height;
+        }
+        self.identity_source = None;
+        self.layout_dirty = false;
+        if reshaped {
+            self.layout_generation = self.layout_generation.saturating_add(1);
+            self.clamp_scroll();
+            self.clamp_nested_scroll();
+        }
+        self.generation = self.generation.saturating_add(1);
+        drop(layout_span);
+        let (width, height) = self.viewport;
         self.paint_active_layout(width, height)
     }
 
@@ -442,7 +351,7 @@ where
         while let Some(candidate) = ancestor {
             if styles
                 .get(candidate)
-                .is_some_and(|style| self.is_scroll_container(style))
+                .is_some_and(crate::scroll_geometry::is_scroll_container)
                 && let Some(fragment) = fragments.get(candidate)
             {
                 return Some(StickyScrollport {

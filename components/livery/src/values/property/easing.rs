@@ -8,7 +8,7 @@ use crate::values::numeric::{Numeric, NumericKind};
 use crate::values::read::{Arguments, attempt, keyword, whole};
 use crate::values::{RelativeLengthEnvironment, ResolveViewport};
 
-const ANY: RangeInclusive<f32> = f32::MIN / 100.0..=f32::MAX / 100.0;
+const ANY: RangeInclusive<f32> = f32::MIN..=f32::MAX;
 const SHARE: RangeInclusive<f32> = 0.0..=1.0;
 
 keyword_value! {

@@ -2,7 +2,7 @@ use cssparser::{ParseError as CssParseError, Parser};
 
 use super::Color;
 use super::space::{ColorSpace, Components, normalize_hue};
-use crate::values::weighted;
+use crate::values::{NumericKind, calc::used_constant, representable, weighted};
 
 type Failure = CssParseError<()>;
 
@@ -122,8 +122,9 @@ fn parse_mix_percentage<'i>(input: &mut Parser<'i>) -> Result<f32, Failure> {
         while nested.next().is_ok() {}
         Ok::<_, Failure>(())
     })?;
-    crate::values::calc::parse_percentage(input.slice_from(position), 100.0)
-        .map_err(|_| cssparser::ParseError::custom(()))
+    used_constant(input.slice_from(position), NumericKind::Percentage)
+        .map(|share| (share * 100.0).clamp(0.0, 100.0))
+        .ok_or_else(|| cssparser::ParseError::custom(()))
 }
 
 pub fn mix(
@@ -298,17 +299,20 @@ fn mix_pair(
             let (left_hue, right_hue) = hue_method.adjust(left_value, right_value);
             *output = normalize_hue(weighted(left_hue, right_hue, progress));
         } else {
-            let mixed_alpha =
-                weighted(left_alpha_resolved, right_alpha_resolved, progress).clamp(0.0, 1.0);
-            let premultiplied = weighted(
-                left_value * left_alpha_resolved,
-                right_value * right_alpha_resolved,
-                progress,
-            );
+            let [left_alpha, right_alpha, left_value, right_value] = [
+                left_alpha_resolved,
+                right_alpha_resolved,
+                left_value,
+                right_value,
+            ]
+            .map(f64::from);
+            let along = |from: f64, to: f64| from + (to - from) * progress;
+            let mixed_alpha = along(left_alpha, right_alpha).clamp(0.0, 1.0);
+            let premultiplied = along(left_value * left_alpha, right_value * right_alpha);
             *output = if mixed_alpha == 0.0 {
                 0.0
             } else {
-                premultiplied / mixed_alpha
+                representable((premultiplied / mixed_alpha) as f32)
             };
         }
     }

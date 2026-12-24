@@ -3,7 +3,7 @@ use std::{fmt, ops::RangeInclusive};
 use cssparser::{Parser, Token};
 
 use super::read::{attempt, skip_block};
-use super::{calc, format_number, percentage_number};
+use super::{calc, format_term, percentage_number, representable};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum NumericKind {
@@ -108,7 +108,7 @@ impl Numeric {
     pub fn milliseconds(self) -> f32 {
         match self.unit {
             Unit::Millisecond => self.number,
-            _ => self.value() * 1_000.0,
+            _ => representable(self.value() * 1_000.0),
         }
     }
 
@@ -137,12 +137,13 @@ impl Numeric {
     pub(crate) fn computed(self, allowed: &RangeInclusive<f32>) -> Self {
         let clamp = |value: f32, scale: f32| {
             let value = if value.is_nan() { 0.0 } else { value };
-            value.clamp(allowed.start() * scale, allowed.end() * scale)
+            representable(value.clamp(allowed.start() * scale, allowed.end() * scale))
         };
         match self.unit {
             Unit::Number => Self::number(clamp(self.number, 1.0)),
             Unit::Percent => Self::percent(clamp(self.number, 100.0)),
             Unit::Second | Unit::Millisecond => Self::seconds(clamp(self.value(), 1.0)),
+            _ if self.value().is_infinite() => Self::degrees(0.0),
             _ => Self::degrees(clamp(self.value(), 1.0)),
         }
     }
@@ -157,7 +158,7 @@ impl Numeric {
         let plain = match (parser.next().ok()?.clone(), kind) {
             (Token::Function(_), _) => {
                 skip_block(parser)?;
-                let value = calc::parse_unbounded(parser.slice_from(start), kind)?;
+                let value = calc::parse_constant(parser.slice_from(start), kind)?;
                 let plain = match kind {
                     NumericKind::Number => Self::number(value),
                     NumericKind::Percentage => Self::percent(percentage_number(value)),
@@ -169,14 +170,16 @@ impl Numeric {
                     ..plain
                 });
             },
-            (Token::Number { value, .. }, NumericKind::Number) => Self::number(value),
+            (Token::Number { value, .. }, NumericKind::Number) => {
+                Self::number(representable(value))
+            },
             (Token::Percentage { .. }, NumericKind::Percentage) => {
                 let number = parser.slice_from(start).strip_suffix('%')?;
-                Self::percent(number.parse().ok()?)
+                Self::percent(representable(number.parse().ok()?))
             },
             (Token::Dimension { value, unit, .. }, kind) => {
                 let named = |known: &&Unit| known.suffix().eq_ignore_ascii_case(&unit);
-                Self::plain(value, *Unit::of(kind).iter().find(named)?)
+                Self::plain(representable(value), *Unit::of(kind).iter().find(named)?)
             },
             _ => return None,
         };
@@ -186,18 +189,11 @@ impl Numeric {
 
 impl fmt::Display for Numeric {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let unit = self.unit.suffix();
-        if self.math && self.number.is_nan() {
-            return match unit {
-                "" => formatter.write_str("calc(NaN)"),
-                unit => write!(formatter, "calc(NaN * 1{unit})"),
-            };
-        }
-        let number = format_number(self.number);
+        let term = format_term(self.number, self.unit.suffix());
         if self.math {
-            write!(formatter, "calc({number}{unit})")
+            write!(formatter, "calc({term})")
         } else {
-            write!(formatter, "{number}{unit}")
+            formatter.write_str(&term)
         }
     }
 }

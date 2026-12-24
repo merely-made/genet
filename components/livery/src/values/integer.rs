@@ -3,7 +3,7 @@ use std::{fmt, ops::RangeInclusive};
 use cssparser::{Parser, Token};
 
 use super::read::{attempt, skip_block};
-use super::{calc, format_number, numeric::NumericKind};
+use super::{calc, format_term, numeric::NumericKind};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Integer {
@@ -34,7 +34,7 @@ impl Integer {
                 } => allowed.contains(value).then_some(Self::Plain(*value)),
                 Token::Function(_) => {
                     skip_block(parser)?;
-                    calc::parse_unbounded(parser.slice_from(start), NumericKind::Number)
+                    calc::parse_constant(parser.slice_from(start), NumericKind::Number)
                         .map(Self::Math)
                 },
                 _ => None,
@@ -47,8 +47,7 @@ impl fmt::Display for Integer {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Plain(value) => value.fmt(formatter),
-            Self::Math(value) if value.is_nan() => formatter.write_str("calc(NaN)"),
-            Self::Math(value) => write!(formatter, "calc({})", format_number(*value)),
+            Self::Math(value) => write!(formatter, "calc({})", format_term(*value, "")),
         }
     }
 }

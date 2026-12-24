@@ -145,16 +145,39 @@ where
         Some(text) => lay_out_settled(dom, styles, viewport_size, text, image_sources)?,
         None => layout_impl(dom, styles, width, height, image_sources)?,
     };
-    Ok(styles
+    Ok(container_sizes(styles, &fragments))
+}
+
+fn container_sizes<Id: Copy + Eq + Hash>(
+    styles: &StylePlane<Id>,
+    fragments: &LiveryLayout<Id>,
+) -> ContainerSizes<Id> {
+    let boxes = fragments.boxes();
+    styles
         .containers()
         .filter_map(|(id, style)| {
-            let boxes = fragments.boxes();
             let principal = boxes.principal_box(id)?;
             let fragment = fragments.principal_fragment(id)?;
             takes_size_containment(&boxes[principal].display)
-                .then(|| (id, content_box_size(style, fragment)))
+                .then(|| (id, contained_size(style, content_box_size(style, fragment))))
         })
-        .collect())
+        .collect()
+}
+
+fn contained_size(style: &ComputedValues, (width, height): (f32, f32)) -> (f32, f32) {
+    match style.container_type {
+        ContainerType::InlineSize if style.writing_mode.is_vertical() => (0.0, height),
+        ContainerType::InlineSize => (width, 0.0),
+        _ => (width, height),
+    }
+}
+
+impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
+    pub(in crate::layout) fn keeps_containers_of(&self, styles: &StylePlane<Id>) -> bool {
+        styles
+            .container_sizes_in_use()
+            .is_none_or(|sizes| *sizes == container_sizes(styles, self))
+    }
 }
 
 fn takes_size_containment(display: &DisplayRole) -> bool {

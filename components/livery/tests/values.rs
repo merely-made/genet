@@ -449,7 +449,6 @@ fn calc_rejects_dimensionally_invalid_or_malformed_math() {
     for source in [
         "calc(2 + 10px)",
         "calc(10px * 2px)",
-        "calc(10px / 0)",
         "calc(10px + 2)",
         "calc(100px+20px)",
     ] {

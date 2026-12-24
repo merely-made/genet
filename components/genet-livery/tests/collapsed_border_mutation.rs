@@ -210,3 +210,23 @@ fn retained_document_rebuilds_every_dynamic_collapsed_candidate_field() {
     });
     assert_fresh_collapsed_frame(&mut document, "track-visibility mutation frame");
 }
+
+#[test]
+fn a_winning_border_without_width_paints_nothing() {
+    let dom = ScriptedDom::from_serialized_document(
+        "<html><body><table><tr><td></td><td id='middle'></td><td></td></tr></table></body></html>",
+    );
+    let mut document = LiveryDocument::new(
+        dom,
+        StyleSet::cambium(&[
+            "body { margin: 0; } table { border-collapse: collapse; } \
+             td { width: 40px; height: 30px; padding: 0; } \
+             #middle { border-left: 0px solid red; border-right: 8px solid red; }",
+        ]),
+        Device::screen(220.0, 100.0),
+    );
+    let frame = document.frame(220, 100).expect("frame");
+    let red = border_rectangles(&frame, ColorF::new(1.0, 0.0, 0.0, 1.0));
+    let widths = red.iter().map(|[left, _, right, _]| right - left);
+    assert_eq!(widths.collect::<Vec<_>>(), [8.0], "{red:?}");
+}

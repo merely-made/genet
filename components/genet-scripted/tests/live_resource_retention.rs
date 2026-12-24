@@ -711,3 +711,35 @@ fn a_font_is_acquired_once_text_needs_it() {
     assert_eq!(runtime.host().borrow().console, ["20"; 4]);
     assert!(cssom.resource_set().unwrap().resources.is_empty());
 }
+
+#[test]
+fn a_computed_size_waits_for_the_font_it_depends_on() {
+    const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+    let address = "https://example.test/docs/square";
+    let fetcher = CountingFetcher::default();
+    fetcher.add(address, AHEM.to_vec());
+    let mut runtime = Runtime::<BoaEngine>::new().expect("runtime");
+    runtime.set_base_url(PAGE).unwrap();
+    runtime.load_dom(&StaticDocument::parse(
+        "<html><head><style>\
+         @font-face { font-family: Square; src: url(square) }\
+         #grid { display: grid; grid-template-columns: auto; justify-content: start; \
+         font: 10px Square }</style></head>\
+         <body><div id=grid><div>GRID ITEM</div></div></body></html>",
+    ));
+    let _cssom = LiveryCssom::install_live(
+        &mut runtime,
+        fetcher.clone(),
+        PAGE,
+        ResourceLimits::default(),
+        device(),
+    );
+    runtime
+        .eval(
+            "var style = getComputedStyle(document.getElementById('grid'));\
+             console.log(style.color); console.log(style.gridTemplateColumns);",
+        )
+        .expect("read the track");
+    assert_eq!(runtime.host().borrow().console, ["rgb(0, 0, 0)", "90px"]);
+    assert_eq!(fetcher.calls(), [address]);
+}

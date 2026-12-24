@@ -1,7 +1,8 @@
 # XML documents
 
-**Status (2026-12-23): all five phases done, on `main`.** First milestone of the standards conformance push
-Mark authorised on 2026-12-22. What it leaves open is listed under Findings.
+**Status (2026-12-24): all five phases done, on `main`.** First milestone of the standards conformance push
+Mark authorised on 2026-12-22. D1 confirms what an undeclared entity shows. What the work leaves open is
+listed under Findings.
 
 ## Outcome
 
@@ -22,6 +23,13 @@ parser reads a `CDATA` section as a comment or as text, so a stylesheet wrapped 
 
 If the CDATA groups passed at the rate of the group without it, about 3,400 more reftests would pass. That
 is an estimate and an upper bound for this cause alone.
+
+## Decisions
+
+- **D1. An undeclared entity shows an error box and keeps the page (Mark, 2026-12-24).** Asked what an XML
+  page should show for an undeclared entity when its DOCTYPE names an outside file, Mark answered "ok" to the
+  error box with the whole page kept, over showing nothing. Outcome: *new*; it is what the code does.
+  Links: area xml · summary an undeclared entity under an external DTD reports an error and keeps the page
 
 ## Design
 
@@ -78,7 +86,7 @@ error. `DOMParser` returns a document whose root is `parsererror` in the namespa
 browsers use. Every document it makes has the address and origin of the window that made the parser.
 
 An undeclared entity is not fatal when the DTD points to an external subset, because that subset could
-declare it. The page shows the same box and keeps all of its content. `DOMParser` says nothing, as its
+declare it. The page shows the same box and keeps all of its content (D1). `DOMParser` says nothing, as its
 standard asks. The script-free reader drops the error, so a static render of a broken page has no box.
 
 ### What an XML document changes elsewhere

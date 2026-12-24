@@ -27,6 +27,7 @@ pub(super) enum Property {
     LanguageSystem(Option<[u8; 4]>),
     Brush([u32; 4], usize),
     LineHeight(u8, u32),
+    Kerning(Option<bool>),
     Features(Vec<([u8; 4], u16)>),
     WordBreak(u8),
     OverflowWrap(u8),
@@ -152,6 +153,7 @@ fn visit_properties<'a>(
         kind,
         height.to_bits(),
     )));
+    visit(PropertyRef::Value(Property::Kerning(fonts::kerning(style))));
     visit(PropertyRef::Features(features));
     visit(PropertyRef::Value(Property::WordBreak(
         match word_break(style) {
@@ -196,7 +198,7 @@ pub(super) fn properties(
     intrinsic: Option<IntrinsicSizeKind>,
     tab: f32,
 ) -> Vec<Property> {
-    let mut result = Vec::with_capacity(19);
+    let mut result = Vec::with_capacity(20);
     visit_properties(style, source_index, features, intrinsic, tab, |p| {
         result.push(p.owned())
     });

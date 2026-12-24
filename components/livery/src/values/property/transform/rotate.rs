@@ -109,8 +109,8 @@ impl ResolveViewport for Rotate {
             Self::Axis(axis, angle) => Self::Axis(axis, angle.computed(&ANY)),
             Self::Deferred(math) => {
                 let math = math.resolve_relative(environment);
-                math.resolved_px().map_or(Self::Deferred(math), |radians| {
-                    Self::Angle(Numeric::degrees(radians.to_degrees()))
+                math.absolute().map_or(Self::Deferred(math), |radians| {
+                    Self::Angle(Numeric::degrees(radians.to_degrees()).computed(&ANY))
                 })
             },
         }

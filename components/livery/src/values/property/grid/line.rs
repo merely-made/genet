@@ -3,6 +3,7 @@ use std::{fmt, str::FromStr};
 use cssparser::{Parser, Token};
 
 use super::{GridIdent, ParseError, TokenResult, custom_ident, invalid, parse_whole, write_ident};
+use crate::values::{Integer, NumericKind};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum GridLine {
@@ -99,14 +100,11 @@ fn parse_integer<'i>(input: &mut Parser<'i>) -> TokenResult<(i32, bool)> {
                 while block.next().is_ok() {}
                 Ok::<_, cssparser::ParseError<()>>(())
             })?;
-            let value = crate::values::calc::parse_number(input.slice_from(start).trim())
-                .or_else(|_| invalid())?;
-            Ok((
-                (value + 0.5)
-                    .floor()
-                    .clamp(i32::MIN as f32, i32::MAX as f32) as i32,
-                true,
-            ))
+            let source = input.slice_from(start).trim();
+            match crate::values::calc::used_constant(source, NumericKind::Number) {
+                Some(value) => Ok((Integer::Math(value).value(), true)),
+                None => invalid(),
+            }
         },
         _ => invalid(),
     }

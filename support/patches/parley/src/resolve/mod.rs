@@ -151,6 +151,7 @@ impl ResolveContext {
             StyleProperty::FontVariations(value) => FontVariations(self.resolve_variations(value)),
             StyleProperty::FontFeatures(value) => FontFeatures(self.resolve_features(value)),
             StyleProperty::FontLanguageSystem(value) => FontLanguageSystem(*value),
+            StyleProperty::FontKerning(value) => FontKerning(*value),
             StyleProperty::Locale(value) => Locale(*value),
             StyleProperty::Brush(value) => Brush(value.clone()),
             StyleProperty::Underline(value) => Underline(*value),
@@ -192,6 +193,7 @@ impl ResolveContext {
             font_variations: self.resolve_variations(&raw_style.font_variations),
             font_features: self.resolve_features(&raw_style.font_features),
             font_language_system: raw_style.font_language_system,
+            font_kerning: raw_style.font_kerning,
             locale: raw_style.locale,
             brush: raw_style.brush.clone(),
             underline: ResolvedDecoration {
@@ -370,6 +372,7 @@ pub(crate) enum ResolvedProperty<B: Brush> {
     /// Font feature settings.
     FontFeatures(Resolved<FontFeature>),
     FontLanguageSystem(Option<Tag>),
+    FontKerning(Option<bool>),
     /// Locale.
     Locale(Option<Language>),
     /// Brush for rendering text.
@@ -428,6 +431,7 @@ pub(crate) struct ResolvedStyle<B: Brush> {
     /// Font feature settings.
     pub(crate) font_features: Resolved<FontFeature>,
     pub(crate) font_language_system: Option<Tag>,
+    pub(crate) font_kerning: Option<bool>,
     /// Locale.
     pub(crate) locale: Option<Language>,
     /// Brush for rendering text.
@@ -479,6 +483,7 @@ impl<B: Brush> ResolvedStyle<B> {
             FontVariations(value) => self.font_variations = value,
             FontFeatures(value) => self.font_features = value,
             FontLanguageSystem(value) => self.font_language_system = value,
+            FontKerning(value) => self.font_kerning = value,
             Locale(value) => self.locale = value,
             Brush(value) => self.brush = value,
             Underline(value) => self.underline.enabled = value,
@@ -514,6 +519,7 @@ impl<B: Brush> ResolvedStyle<B> {
             FontVariations(value) => self.font_variations == *value,
             FontFeatures(value) => self.font_features == *value,
             FontLanguageSystem(value) => self.font_language_system == *value,
+            FontKerning(value) => self.font_kerning == *value,
             Locale(value) => self.locale == *value,
             Brush(value) => self.brush == *value,
             Underline(value) => self.underline.enabled == *value,

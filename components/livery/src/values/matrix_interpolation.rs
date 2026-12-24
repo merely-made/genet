@@ -42,10 +42,11 @@ pub(crate) struct Quaternion(pub(crate) [f64; 4]);
 
 impl Quaternion {
     pub(crate) fn slerp(self, to: Self, progress: f64) -> Self {
-        let mut from = self.0;
-        let mut cosine = from.iter().zip(to.0).map(|(a, b)| a * b).sum::<f64>();
+        let from = self.0;
+        let mut to = to.0;
+        let mut cosine = from.iter().zip(to).map(|(a, b)| a * b).sum::<f64>();
         if cosine < 0.0 {
-            from = from.map(|part| -part);
+            to = to.map(|part| -part);
             cosine = -cosine;
         }
         if cosine >= 1.0 {
@@ -55,7 +56,7 @@ impl Quaternion {
         let ahead = turned.sin() / (1.0 - cosine * cosine).sqrt();
         let behind = turned.cos() - cosine * ahead;
         Self(std::array::from_fn(|part| {
-            from[part] * behind + to.0[part] * ahead
+            from[part] * behind + to[part] * ahead
         }))
     }
 

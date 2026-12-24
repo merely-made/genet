@@ -67,6 +67,7 @@ struct Item {
     language_system: Option<Tag>,
     variations: Resolved<FontVariation>,
     features: Resolved<FontFeature>,
+    kerning: Option<bool>,
     word_spacing: f32,
     letter_spacing: f32,
     orientation: crate::GlyphOrientation,
@@ -118,6 +119,7 @@ pub(crate) fn shape_text<'a, B: Brush>(
         language_system: style.font_language_system,
         variations: style.font_variations,
         features: style.font_features,
+        kerning: style.font_kerning,
         word_spacing: style.word_spacing,
         letter_spacing: style.letter_spacing,
         orientation: text
@@ -165,6 +167,7 @@ pub(crate) fn shape_text<'a, B: Brush>(
                 || style.font_language_system != item.language_system
                 || style.font_variations != item.variations
                 || style.font_features != item.features
+                || style.font_kerning != item.kerning
                 || !nearly_eq(style.letter_spacing, item.letter_spacing)
                 || !nearly_eq(style.word_spacing, item.word_spacing)
             {
@@ -231,6 +234,7 @@ pub(crate) fn shape_text<'a, B: Brush>(
             item.language_system = style.font_language_system;
             item.variations = style.font_variations;
             item.features = style.font_features;
+            item.kerning = style.font_kerning;
             item.word_spacing = style.word_spacing;
             item.letter_spacing = style.letter_spacing;
             item.orientation = orientation;
@@ -469,8 +473,19 @@ fn shape_item<'a, B: Brush>(
         };
         scx.features.clear();
         let declared_features = declaration.map_or(&[][..], |face| &face.features[..]);
+        let kerning = item.kerning.map(|on| {
+            let tag = match item.orientation {
+                crate::GlyphOrientation::Upright => b"vkrn",
+                _ => b"kern",
+            };
+            FontFeature::new(Tag::new(tag), u16::from(on))
+        });
         let item_features = rcx.features(item.features).unwrap_or(&[]);
-        for feature in declared_features.iter().chain(item_features) {
+        for feature in declared_features
+            .iter()
+            .chain(&kerning)
+            .chain(item_features)
+        {
             scx.features.push(harfrust::Feature::new(
                 harfrust::Tag::new(&feature.tag.to_bytes()),
                 feature.value as u32,

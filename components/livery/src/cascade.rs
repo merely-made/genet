@@ -12,7 +12,7 @@ use crate::values::{
     FlexFactor, FlexWrap, Inset, ListStylePosition, ListStyleType, Margin, Overflow, Padding, Radius, SystemColor,
     TimingFunction, UsedColorContext,
 };
-use crate::{ComputedValues, PropertyId, PropertyValue, ShorthandId};
+use crate::{ComputedValues, PropertyId, PropertySet, PropertyValue, ShorthandId};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColorComputeContext {
@@ -1410,7 +1410,7 @@ pub fn cascade_with_custom_context_and_image_resolver(
     color_context: ColorComputeContext,
     resolve_image_url: impl Fn(&str, Option<&str>) -> String,
 ) -> (ComputedValues, CustomProperties) {
-    let (computed, custom, _) = cascade_reporting_explicit_inheritance(
+    let (computed, custom, _) = cascade_reporting_inheritance(
         parent,
         parent_custom,
         declarations,
@@ -1421,14 +1421,14 @@ pub fn cascade_with_custom_context_and_image_resolver(
     (computed, custom)
 }
 
-pub fn cascade_reporting_explicit_inheritance(
+pub fn cascade_reporting_inheritance(
     parent: Option<&ComputedValues>,
     parent_custom: Option<&CustomProperties>,
     declarations: impl IntoIterator<Item = MatchedDeclaration>,
     custom_declarations: impl IntoIterator<Item = MatchedCustomDeclaration>,
     color_context: ColorComputeContext,
     resolve_image_url: impl Fn(&str, Option<&str>) -> String,
-) -> (ComputedValues, CustomProperties, bool) {
+) -> (ComputedValues, CustomProperties, PropertySet) {
     let mut custom_winners: std::collections::BTreeMap<String, (Priority, CustomDeclaredValue)> =
         std::collections::BTreeMap::new();
     for matched in custom_declarations {
@@ -1474,7 +1474,10 @@ pub fn cascade_reporting_explicit_inheritance(
 
     let initial = ComputedValues::default();
     let mut result = parent.map(ComputedValues::for_child).unwrap_or_default();
-    let mut explicit_inheritance = false;
+    let mut taken = match parent {
+        Some(_) => PropertySet::inherited(),
+        None => PropertySet::default(),
+    };
     for (index, winner) in winners.into_iter().enumerate() {
         let Some((_, value, source_url)) = winner else {
             continue;
@@ -1486,6 +1489,7 @@ pub fn cascade_reporting_explicit_inheritance(
         };
         match value {
             DeclaredValue::Value(mut value) => {
+                taken.remove(property);
                 if let PropertyValue::BackgroundImage(BackgroundImage::Url(url)) = &mut value {
                     *url = resolve_image_url(url, source_url.as_deref()).into_boxed_str();
                 }
@@ -1496,9 +1500,14 @@ pub fn cascade_reporting_explicit_inheritance(
                     .set(property, value)
                     .unwrap_or_else(|_| panic!("generated value type mismatch for {property:?}"));
             },
-            DeclaredValue::Initial => result.copy_property_from(property, &initial),
+            DeclaredValue::Initial => {
+                taken.remove(property);
+                result.copy_property_from(property, &initial);
+            },
             DeclaredValue::Inherit => {
-                explicit_inheritance |= parent.is_some() && !property.metadata().inherited;
+                if parent.is_some() {
+                    taken.insert(property);
+                }
                 result.copy_property_from(property, parent.unwrap_or(&initial));
             },
             DeclaredValue::Unset => {
@@ -1514,7 +1523,7 @@ pub fn cascade_reporting_explicit_inheritance(
     resolve_computed_colors(&mut result, parent, color_context);
     [result.overflow_x, result.overflow_y] =
         Overflow::computed_pair([result.overflow_x, result.overflow_y]);
-    (result, custom, explicit_inheritance)
+    (result, custom, taken)
 }
 
 fn resolve_computed_colors(

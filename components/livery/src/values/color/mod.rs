@@ -17,7 +17,7 @@ pub use specified::SpecifiedColor;
 
 use space::Components;
 
-use super::{Interpolate, ParseError, format_number};
+use super::{Interpolate, ParseError, format_number, format_term};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SystemColor {
@@ -266,16 +266,16 @@ impl Interpolate for Color {
         if self.is_unresolved() || to.is_unresolved() {
             return None;
         }
-        match progress {
-            0.0 => return Some(*self),
-            1.0 => return Some(*to),
-            _ if self == to => return Some(*self),
-            _ => {},
+        if self == to {
+            return Some(*self);
         }
-        if self.is_legacy() && to.is_legacy() {
-            mix::between(ColorSpace::Srgb, *self, *to, progress).map(Self::as_legacy)
-        } else {
-            mix::between(ColorSpace::Oklab, *self, *to, progress)
+        if !self.is_legacy() || !to.is_legacy() {
+            return mix::between(ColorSpace::Oklab, *self, *to, progress);
+        }
+        match progress {
+            0.0 => Some(*self),
+            1.0 => Some(*to),
+            _ => mix::between(ColorSpace::Srgb, *self, *to, progress).map(Self::as_legacy),
         }
     }
 }
@@ -291,6 +291,8 @@ impl FromStr for Color {
 fn channel(value: f32) -> String {
     if value.is_nan() {
         "none".to_owned()
+    } else if value.is_infinite() {
+        format!("calc({})", format_term(value, ""))
     } else {
         format_number(value)
     }

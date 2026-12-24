@@ -493,3 +493,30 @@ fn transform_lists_interpolate_function_by_function() {
     );
     assert!(mixed.starts_with("rotate(45deg) matrix("), "{mixed}");
 }
+
+#[test]
+fn a_turn_starts_as_it_was_written() {
+    assert_eq!(halfway::<Rotate>("x 10deg", "y 370deg", 0.0), "x 10deg");
+    assert_eq!(halfway::<Rotate>("x 10deg", "y 30deg", 1.0), "y 30deg");
+}
+
+#[test]
+fn a_transform_may_turn_round_any_number_of_times() {
+    let box_size = (200.0, 100.0);
+    let read = |css: &str| css.parse::<Transform>().expect(css);
+    let ends = [
+        read("rotate(20deg) translateX(10%)"),
+        read("translateX(50%) rotate(-40deg) scale(2)"),
+    ];
+    let whole = |transform: &Transform| transform.to_matrix_3d(16.0, box_size).expect("a matrix");
+    let mut transform = ends[0].clone();
+    let mut matrix = whole(&transform);
+    for turn in 0..200 {
+        let end = &ends[(turn + 1) % 2];
+        transform = transform.between(end, 0.4).expect("a transform between");
+        matrix = matrix.interpolate(&whole(end), 0.4).expect("a matrix between");
+        for (cell, expected) in whole(&transform).0.iter().zip(matrix.0) {
+            assert!((cell - expected).abs() < 1e-2, "{turn}: {cell} {expected}");
+        }
+    }
+}

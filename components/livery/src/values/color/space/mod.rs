@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::values::ParseError;
+use crate::values::{ParseError, representable};
 
 mod perceptual;
 mod rgb;
@@ -207,6 +207,24 @@ impl ColorSpace {
         }
     }
 
+    fn to_srgb(self, from: Components) -> Option<Components> {
+        match self {
+            Self::Srgb => Some(from),
+            Self::Hsl => Some(hsl_to_rgb(from)),
+            Self::Hwb => Some(hwb_to_rgb(from)),
+            _ => None,
+        }
+    }
+
+    fn from_srgb(self, rgb: Components) -> Option<Components> {
+        match self {
+            Self::Srgb => Some(rgb),
+            Self::Hsl => Some(rgb_to_hsl(rgb)),
+            Self::Hwb => Some(rgb_to_hwb(rgb)),
+            _ => None,
+        }
+    }
+
     fn to_xyz(self, from: Components) -> Components {
         match self {
             Self::XyzD50 | Self::XyzD65 => from,
@@ -247,7 +265,12 @@ impl ColorSpace {
         if self == to {
             return from;
         }
-        let from = from.resolve_missing();
+        let Components(first, second, third) = from.resolve_missing();
+        let [first, second, third] = [first, second, third].map(representable);
+        let from = Components(first, second, third);
+        if let Some(converted) = self.to_srgb(from).and_then(|rgb| to.from_srgb(rgb)) {
+            return converted;
+        }
         let xyz = self.to_xyz(from);
         let xyz = adapt_white_point(self.white_point(), to.white_point(), xyz);
         to.from_xyz(xyz)

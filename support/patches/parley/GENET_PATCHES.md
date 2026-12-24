@@ -222,11 +222,15 @@ With declared faces in the Fontique fork, shaping reads the face's
 - a cluster no loaded font covers marks an awaited face as wanted.
 
 `StyleProperty::FontSynthesis(AllowedSynthesis)`,
-`StyleProperty::FontOpticalSizing(bool)` and
-`StyleProperty::FontLanguageSystem(Option<Tag>)` carry `font-synthesis`,
-`font-optical-sizing` and `font-language-override`. They default to what upstream
-did: synthesis allowed, no automatic optical size, the locale's language. A run
-breaks where the language system changes.
+`StyleProperty::FontOpticalSizing(bool)`,
+`StyleProperty::FontLanguageSystem(Option<Tag>)` and
+`StyleProperty::FontKerning(Option<bool>)` carry `font-synthesis`,
+`font-optical-sizing`, `font-language-override` and `font-kerning`. They default
+to what upstream did: synthesis allowed, no automatic optical size, the locale's
+language, kerning left to the font. Kerning is a property of its own because the
+feature depends on the run: `vkrn` where glyphs stand upright in vertical text,
+`kern` everywhere else. A run breaks where the language system or the kerning
+changes.
 
 Retire this together with the Fontique patch it reads.
 

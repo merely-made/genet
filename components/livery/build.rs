@@ -773,7 +773,20 @@ fn generate(db: &Database) -> String {
     for property in &db.property {
         out.push_str(&format!("    {},\n", rust_name(&property.name)));
     }
-    out.push_str("}\n\nimpl PropertyId {\n    pub const ALL: &'static [Self] = &[\n");
+    out.push_str(
+        "}\n\nimpl PropertyId {\n\
+         \x20   pub const fn resolves_relative_lengths(self) -> bool {\n\
+         \x20       use crate::values::ResolveViewport;\n\
+         \x20       match self {\n",
+    );
+    for property in &db.property {
+        out.push_str(&format!(
+            "            Self::{} => <{} as ResolveViewport>::RESOLVES_RELATIVE,\n",
+            rust_name(&property.name),
+            value_type_path(&property.value_type)
+        ));
+    }
+    out.push_str("        }\n    }\n\n    pub const ALL: &'static [Self] = &[\n");
     for property in &db.property {
         out.push_str(&format!("        Self::{},\n", rust_name(&property.name)));
     }

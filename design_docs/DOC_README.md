@@ -59,7 +59,7 @@ landing notes and the Realms status history, is archived whole as
 - [Page defaults](2026-12-14_page_defaults_plan.md): implemented, workspace gate open. Per-session paper and ink for unstyled top-level pages, independent `normal` resolution, and iframe colour correction for every host.
 - [CSS 3D transforms and first frame](2026-09-12_css_3d_transforms_and_first_frame_plan.md): T3 seam and Bench B accepted; general 3D, first-frame scaling and planar retention open.
 - [Capture style fixes](2026-12-01_capture_style_fixes_plan.md): `clip` and `@charset` fixed; hit testing and accessibility under `clip` (C2, S2) open.
-- [SVG](2026-12-23_svg_plan.md): plan only, nothing built; three questions for Mark open. Inline `svg`, SVG documents and SVG images through one scene, Netrender paint additions, SVG DOM and animation.
+- [SVG](2026-12-23_svg_plan.md): ruled, nothing built: our own on the live DOM, drawn by Netrender's page backend, before the animation engine. Inline `svg`, SVG documents and SVG images through one scene, Netrender paint additions, SVG DOM and animation.
 - [Absolute CSS conformance ledger](2026-07-28_absolute_css_conformance_ledger.md): how the WPT-only CSS ledger joins two result maps; tools in [`docs/tools/`](../docs/tools/).
 
 ### DOM, scripting and the event model

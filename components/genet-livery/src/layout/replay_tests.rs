@@ -21,7 +21,11 @@ const CSS: &str = "html, body { margin: 0; padding: 0; font: 10px monospace; } \
     .holds { position: relative; } .tall { padding-top: 7px; } .flex { display: flex; } \
     .hot { background-color: yellow; } .big { font-size: 13px; } \
     .loose { line-height: 1.37; } .grow { flex: 1; } .gone { display: none; } .open { display: contents; } \
-    .hides { overflow: hidden; } .scrolls { overflow: scroll; }";
+    .hides { overflow: hidden; } .scrolls { overflow: scroll; } \
+    .boxed { container-type: inline-size; flex: 1; } \
+    .half { width: 50cqw; } .indents { font-size: 20px; text-indent: 2ch; } \
+    .small { font-size: 10px; } .indents-less { text-indent: 1ch; } \
+    .marked::before { content: '*'; font-size: 5px; }";
 
 struct Page {
     dom: ScriptedDom,
@@ -392,4 +396,57 @@ fn rows_of_a_fractional_height_match_a_full_layout() {
     }
     let mut page = Page::new(&list_html(100).replace("id=rows", "id=rows class=loose"));
     page.holds(20, |dom| set_text(dom, "r42", "abcde "));
+}
+
+fn boxed_html() -> String {
+    list_html(8).replace(
+        "<div id=head>title</div>",
+        "<div id=head>title</div><div class=flex><div id=box class=boxed>\
+         <div id=half class=half>half</div><p id=plain>plain</p></div>\
+         <p id=beside>0123456789</p></div>",
+    )
+}
+
+fn set_class(dom: &mut ScriptedDom, id: &str, class: &str) {
+    let node = by_id(dom, id);
+    dom.set_attribute(node, attr("class"), class);
+}
+
+#[test]
+fn a_container_that_changes_size_asks_for_a_full_layout() {
+    let mut page = Page::new(&boxed_html());
+    let width = |page: &Page| page.layout.get(by_id(&page.dom, "half")).unwrap().width;
+    assert_eq!(width(&page), (WIDTH - 100.0) / 2.0);
+    page.holds(30, |dom| set_text(dom, "plain", "a taller text ".repeat(9).as_str()));
+    page.holds(20, |dom| set_text(dom, "r3", "changed"));
+
+    assert!(!page.change(|dom| set_text(dom, "beside", "01234567890123456789")));
+    assert_eq!(page.work.route, BorrowedLayoutRoute::ContainerQueries);
+    (page.styles, page.layout) = fresh_layout(&page.dom, &page.sheets, &mut page.text);
+    assert_eq!(width(&page), (WIDTH - 200.0) / 2.0);
+    page.holds(30, |dom| set_text(dom, "half", "still half"));
+}
+
+#[test]
+fn a_length_that_waits_for_a_font_follows_the_box_that_declares_it() {
+    let html = list_html(8).replace(
+        "<div id=head>title</div>",
+        "<div id=head>title</div><div id=outer class=indents>\
+         <div id=middle class=small><p id=inner class=marked>inner text</p></div></div>",
+    );
+    let mut page = Page::new(&html);
+    let indent = |page: &Page| {
+        ["outer", "middle", "inner"].map(|id| {
+            page.styles
+                .computed_style(by_id(&page.dom, id), "text-indent")
+                .unwrap()
+        })
+    };
+    assert_eq!(indent(&page), ["40px"; 3]);
+    page.holds(20, |dom| set_class(dom, "inner", "big"));
+    assert_eq!(indent(&page), ["40px"; 3]);
+    page.holds(20, |dom| set_class(dom, "middle", "small indents-less"));
+    assert_eq!(indent(&page), ["40px", "10px", "10px"]);
+    page.holds(20, |dom| set_class(dom, "middle", ""));
+    assert_eq!(indent(&page), ["40px"; 3]);
 }

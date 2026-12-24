@@ -510,7 +510,7 @@ fn dom_mutation_records_its_nearest_formatting_context_root() {
 }
 
 #[test]
-fn retained_formatting_root_splice_refreshes_descendants_and_keeps_outside_identity() {
+fn a_resized_flex_root_lays_out_like_a_fresh_document_and_keeps_every_identity() {
     let initial = "<html><body><div id=flex><div id=child>child</div></div><div id=outside>outside</div></body></html>";
     let final_document = "<html><body><div id=flex style=\"width: 180px\"><div id=child>child</div></div><div id=outside>outside</div></body></html>";
     let styles = || {
@@ -547,15 +547,11 @@ fn retained_formatting_root_splice_refreshes_descendants_and_keeps_outside_ident
 
     assert_eq!(retained.layout_generation(), layout_generation + 1);
     assert_eq!(generated_ids(&retained, flex), flex_before);
-    assert_ne!(
-        generated_ids(&retained, child),
-        child_before,
-        "the selected formatting root receives fresh descendant fragments"
-    );
+    assert_eq!(generated_ids(&retained, child), child_before);
     assert_eq!(generated_ids(&retained, outside), outside_before);
     assert!(
         retained.identity_source.is_none() && !retained.layout_dirty,
-        "the selected root was published into the retained layout"
+        "the new layout took over the identities of the old one"
     );
 
     let mut fresh_dom = ScriptedDom::from_serialized_document(final_document);
@@ -1899,7 +1895,7 @@ fn sticky_table_caption_uses_its_wrapper_scroll_extent_without_relayout() {
 }
 
 #[test]
-fn retained_disjoint_formatting_roots_publish_atomically() {
+fn two_resized_flex_roots_publish_together() {
     let initial = "<html><body><div id=first><div id=first-child>one</div></div><div id=second><div id=second-child>two</div></div><div id=outside>outside</div></body></html>";
     let final_document = "<html><body><div id=first style=\"width: 160px\"><div id=first-child>one</div></div><div id=second style=\"width: 180px\"><div id=second-child>two</div></div><div id=outside>outside</div></body></html>";
     let styles = || {
@@ -1939,9 +1935,9 @@ fn retained_disjoint_formatting_roots_publish_atomically() {
     let retained_paint = retained.frame(240, 160).expect("spliced retained frame");
 
     assert_eq!(generated_ids(&retained, first), first_before);
-    assert_ne!(generated_ids(&retained, first_child), first_child_before);
+    assert_eq!(generated_ids(&retained, first_child), first_child_before);
     assert_eq!(generated_ids(&retained, second), second_before);
-    assert_ne!(generated_ids(&retained, second_child), second_child_before);
+    assert_eq!(generated_ids(&retained, second_child), second_child_before);
     assert_eq!(generated_ids(&retained, outside), outside_before);
 
     let mut fresh_dom = ScriptedDom::from_serialized_document(final_document);
@@ -1952,13 +1948,13 @@ fn retained_disjoint_formatting_roots_publish_atomically() {
     assert_eq!(
         format!("{:?}", retained_paint.commands()),
         format!("{:?}", fresh_paint.commands()),
-        "every spliced root must publish as one fresh final document",
+        "both roots must paint like a fresh final document",
     );
     assert_eq!(retained.content_height(0), fresh.content_height(0));
 }
 
 #[test]
-fn retained_root_splice_keeps_an_unrelated_table_paint_plane_live() {
+fn a_resized_flex_root_keeps_an_unrelated_table_paint_plane_live() {
     let initial = "<html><body><div id=flex><div id=child>child</div></div><table id=table><tbody><tr><td>cell</td></tr></tbody></table></body></html>";
     let final_document = "<html><body><div id=flex style=\"width: 180px\"><div id=child>child</div></div><table id=table><tbody><tr><td>cell</td></tr></tbody></table></body></html>";
     let styles = || {
@@ -1988,7 +1984,7 @@ fn retained_root_splice_keeps_an_unrelated_table_paint_plane_live() {
     let retained_paint = retained.frame(240, 160).expect("spliced retained frame");
 
     assert_eq!(generated_ids(&retained, flex), flex_before);
-    assert_ne!(generated_ids(&retained, child), child_before);
+    assert_eq!(generated_ids(&retained, child), child_before);
     assert_eq!(generated_ids(&retained, table), table_before);
     assert_table_paint_sources_are_live(&retained, table);
 

@@ -150,6 +150,27 @@ fn each_variant_is_the_feature_it_names() {
 }
 
 #[test]
+fn kerning_follows_the_direction_of_the_run() {
+    let upright = "writing-mode: vertical-rl; text-orientation: upright;";
+    let sideways = "writing-mode: vertical-rl; text-orientation: sideways;";
+    let lines = lines(
+        "@font-face { font-family: face; src: url(features.otf) }",
+        "\u{bf}\u{c0}",
+        &[
+            "font-kerning: normal".to_owned(),
+            "font-kerning: none".to_owned(),
+            format!("{upright} font-kerning: normal"),
+            format!("{upright} font-kerning: none"),
+            format!("{sideways} font-kerning: normal"),
+            format!("{upright} font-kerning: none; font-feature-settings: 'vkrn'"),
+        ],
+    );
+    let glyphs = lines.iter().map(|line| &line.glyphs[..]);
+    let expected: [&[u32]; 6] = [&[1, 61], &[60, 61], &[60, 1], &[60, 61], &[1, 61], &[60, 1]];
+    assert!(glyphs.clone().eq(expected), "{:?}", glyphs.collect::<Vec<_>>());
+}
+
+#[test]
 fn settings_follow_the_order_of_precedence() {
     let lines = lines(
         "@font-face { font-family: face; src: url(features.otf); \
@@ -312,10 +333,10 @@ fn font_values_compute_against_the_parent() {
     assert_eq!(read("plain", "font-weight"), "800");
     assert_eq!(read("plain", "font-width"), "75%");
     assert_eq!(read("plain", "font-stretch"), "75%");
-    assert_eq!(read("plain", "font"), "800 condensed 40px / 2 serif");
+    assert_eq!(read("plain", "font"), "800 condensed 40px / 80px serif");
     assert_eq!(
         read("short", "font"),
-        "italic small-caps 700 8px / 1.2 Menu"
+        "italic small-caps 700 8px / 9.6px Menu"
     );
     assert_eq!(read("short", "font-variant"), "small-caps");
     assert_eq!(

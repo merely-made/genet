@@ -1,7 +1,7 @@
 use std::{cell::Cell, sync::LazyLock};
 
 use livery::{
-    ComputedValues,
+    ComputedValues, PropertyId,
     media::ViewportSizes,
     values::{
         ColumnWidth, FontFeatureSettings, FontLength, FontLengths, FontSize, FontVariationSettings,
@@ -302,6 +302,15 @@ pub(super) fn measure(
             own.resolve_relative_lengths_in_place(environment);
         },
     );
+}
+
+pub(super) fn is_open(style: &ComputedValues, property: PropertyId) -> bool {
+    let noted = Cell::new(MissingLengths::default());
+    let nothing = RelativeLengthEnvironment::viewport(ViewportSizes::uniform(0.0, 0.0));
+    style
+        .get(property)
+        .resolve_relative_lengths(nothing.noting(&noted));
+    noted.get().any()
 }
 
 pub(super) fn font_lengths(

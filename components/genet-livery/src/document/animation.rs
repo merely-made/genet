@@ -23,7 +23,6 @@ where
         {
             return false;
         }
-        self.clock_ms = start_ms;
         let opacity =
             |value: f32| PropertyValue::Opacity(Opacity::from_value(value.clamp(0.0, 1.0)));
         self.transitions.play(

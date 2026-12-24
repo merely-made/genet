@@ -121,32 +121,17 @@ pub(in crate::layout) fn apply_relative_positioning<D>(
         })
         .collect::<Vec<_>>();
 
-    for (_box_id, node, style, roots) in placements {
+    for (box_id, node, style, roots) in placements {
+        let basis =
+            PercentageBasis::in_flow(boxes, styles, fragments, initial_containing_size, box_id);
+        let block = if style.containing_flow.is_horizontal() {
+            basis.height
+        } else {
+            basis.width
+        };
         let mut text_offset: Option<PhysicalOffset> = None;
         for root in roots {
-            let containing = fragments
-                .get(root)
-                .and_then(TreeFragment::containing_fragment)
-                .and_then(|containing| fragments.get(containing));
-            let (containing_inline_size, containing_block_size) = match containing {
-                None => {
-                    let size = style.containing_flow.logical_size(initial_containing_size);
-                    (size.inline, Some(size.block))
-                },
-                Some(fragment) => {
-                    let inline = style
-                        .containing_flow
-                        .logical_size(PhysicalSize {
-                            width: fragment.width,
-                            height: fragment.height,
-                        })
-                        .inline;
-                    let block = definite_containing_block_size(boxes, styles, fragments, fragment)
-                        .map(|size| style.containing_flow.logical_size(size).block);
-                    (inline, block)
-                },
-            };
-            let logical = style.relative_offset(containing_inline_size, containing_block_size);
+            let logical = style.relative_offset(basis.inline, block);
             let physical: PhysicalOffset = style.containing_flow.physical_offset(logical);
             text_offset.get_or_insert(physical);
             fragments.translate_subtree(root, physical);
@@ -161,7 +146,7 @@ pub(in crate::layout) fn apply_relative_positioning<D>(
 }
 
 pub(in crate::layout) fn definite_containing_block_size<Id>(
-    boxes: &GeneratedBoxTree<Id>,
+    boxes: &buckram::CssBoxTree<Id>,
     styles: &StylePlane<Id>,
     fragments: &FragmentTree,
     fragment: &TreeFragment,
@@ -198,7 +183,7 @@ where
 }
 
 pub(in crate::layout) fn stretched_item_block_size_is_definite<Id>(
-    boxes: &GeneratedBoxTree<Id>,
+    boxes: &buckram::CssBoxTree<Id>,
     styles: &StylePlane<Id>,
     css_box: &buckram::CssBox<Id>,
     computed: &ComputedValues,
@@ -237,6 +222,73 @@ where
         },
         _ => false,
     }
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::layout) struct ContainingArea {
+    pub(in crate::layout) fragment: Option<FragmentId>,
+    pub(in crate::layout) rect: PhysicalRect,
+    pub(in crate::layout) flow: FlowAxes,
+}
+
+pub(in crate::layout) fn containing_area<Id>(
+    fragments: &FragmentTree,
+    boxes: &buckram::CssBoxTree<Id>,
+    styles: &StylePlane<Id>,
+    (viewport_width, viewport_height): (f32, f32),
+    static_position: &StaticPosition,
+) -> Option<ContainingArea>
+where
+    Id: Copy + Eq + Hash,
+{
+    let ContainingBlock::Box(containing_box) = static_position.containing_block else {
+        return Some(ContainingArea {
+            fragment: None,
+            rect: PhysicalRect {
+                x: 0.0,
+                y: 0.0,
+                width: viewport_width,
+                height: viewport_height,
+            },
+            flow: boxes.initial_flow(),
+        });
+    };
+    let flow = boxes[containing_box].flow;
+    let fragment_id = fragments
+        .fragment_ids_for_box(containing_box)
+        .first()
+        .copied()?;
+    let border_rect = fragments
+        .get(fragment_id)
+        .map(TreeFragment::physical_rect)?;
+    let rect = match (
+        static_position.source,
+        static_position.containing_block_area,
+    ) {
+        (StaticPositionSource::Fragment(source), Some(area)) if source == fragment_id => {
+            let area = flow.physical_rect(
+                area,
+                PhysicalSize {
+                    width: border_rect.width,
+                    height: border_rect.height,
+                },
+            );
+            PhysicalRect {
+                x: border_rect.x + area.x,
+                y: border_rect.y + area.y,
+                width: area.width,
+                height: area.height,
+            }
+        },
+        _ => {
+            positioned_containing_block_rect(border_rect, containing_box, fragments, boxes, styles)
+        },
+    };
+    Some(ContainingArea {
+        fragment: Some(fragment_id),
+        rect,
+        flow,
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -505,57 +557,17 @@ where
         static_position,
     } = candidate;
     let current = fragments.get(root).map(TreeFragment::physical_rect)?;
-    let (containing_fragment, containing_rect, containing_flow) = match static_position
-        .containing_block
-    {
-        ContainingBlock::Initial => (
-            None,
-            Fragment {
-                x: 0.0,
-                y: 0.0,
-                width: viewport_width,
-                height: viewport_height,
-            },
-            boxes.initial_flow(),
-        ),
-        ContainingBlock::Box(containing_box) => {
-            let fragment_id = fragments
-                .fragment_ids_for_box(containing_box)
-                .first()
-                .copied()?;
-            let border_rect = fragments
-                .get(fragment_id)
-                .map(TreeFragment::physical_rect)?;
-            let rect = match (
-                static_position.source,
-                static_position.containing_block_area,
-            ) {
-                (StaticPositionSource::Fragment(source), Some(area)) if source == fragment_id => {
-                    let area = boxes[containing_box].flow.physical_rect(
-                        area,
-                        PhysicalSize {
-                            width: border_rect.width,
-                            height: border_rect.height,
-                        },
-                    );
-                    PhysicalRect {
-                        x: border_rect.x + area.x,
-                        y: border_rect.y + area.y,
-                        width: area.width,
-                        height: area.height,
-                    }
-                },
-                _ => positioned_containing_block_rect(
-                    border_rect,
-                    containing_box,
-                    fragments,
-                    boxes,
-                    styles,
-                ),
-            };
-            (Some(fragment_id), rect, boxes[containing_box].flow)
-        },
-    };
+    let ContainingArea {
+        fragment: containing_fragment,
+        rect: containing_rect,
+        flow: containing_flow,
+    } = containing_area(
+        fragments,
+        boxes,
+        styles,
+        (viewport_width, viewport_height),
+        &static_position,
+    )?;
     let (source_origin, source_size) = match static_position.source {
         StaticPositionSource::InitialContainingBlock => (
             (0.0, 0.0),

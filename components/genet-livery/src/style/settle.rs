@@ -9,6 +9,12 @@ const PSEUDO_ELEMENTS: [buckram::PseudoElement; 3] = [
     buckram::PseudoElement::Marker,
 ];
 
+pub(super) const TARGETS: [Option<buckram::PseudoElement>; 3] = [
+    None,
+    Some(buckram::PseudoElement::Before),
+    Some(buckram::PseudoElement::After),
+];
+
 impl<Id: Copy + Eq + Hash> StylePlane<Id> {
     pub(crate) fn root_style(&self) -> Option<&ComputedValues> {
         self.values.get(self.root_element.as_ref()?)
@@ -33,8 +39,18 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         self.needed_lengths.values().any(|needed| needed.fonts())
     }
 
+    fn depends_on_containers(&self) -> bool {
+        self.needed_lengths.values().any(|needed| needed.containers())
+    }
+
     pub(crate) fn waits_for_containers(&self) -> bool {
-        !self.contained && self.needed_lengths.values().any(|needed| needed.containers())
+        self.container_sizes.is_none() && self.depends_on_containers()
+    }
+
+    pub(crate) fn container_sizes_in_use(&self) -> Option<&ContainerSizes<Id>> {
+        self.container_sizes
+            .as_deref()
+            .filter(|_| self.depends_on_containers())
     }
 
     pub(super) fn waits_for_fonts_at(&self, id: Id) -> bool {
@@ -46,11 +62,73 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
     }
 
     pub(super) fn waits_for_containers_at(&self, id: Id) -> bool {
-        !self.contained
+        self.container_sizes.is_none()
             && self
                 .needed_lengths
                 .get(&id)
                 .is_some_and(|needed| needed.containers())
+    }
+
+    pub(super) fn note_needed_lengths(&mut self, id: Id, needed: MissingLengths) {
+        if needed.any() {
+            self.needed_lengths.insert(id, needed);
+        } else {
+            self.needed_lengths.remove(&id);
+        }
+    }
+
+    pub(super) fn note_ancestor_lengths(
+        &mut self,
+        target: StyleTarget<Id>,
+        style: &ComputedValues,
+        taken: PropertySet,
+        parent: Option<Id>,
+    ) {
+        let taken = match parent.filter(|parent| self.needed_lengths.contains_key(parent)) {
+            Some(parent) => taken
+                .iter()
+                .filter(|property| {
+                    property.resolves_relative_lengths() && lengths::is_open(style, *property)
+                })
+                .map(|property| (property, self.declarer(parent, property)))
+                .collect(),
+            None => Vec::new(),
+        };
+        if taken.is_empty() {
+            self.ancestor_lengths.remove(&target);
+        } else {
+            self.ancestor_lengths.insert(target, taken);
+        }
+    }
+
+    pub(crate) fn ancestor_lengths_of(&self, target: StyleTarget<Id>) -> &[(PropertyId, Id)] {
+        self.ancestor_lengths.get(&target).map_or(&[], Vec::as_slice)
+    }
+
+    fn declarer(&self, id: Id, property: PropertyId) -> Id {
+        self.ancestor_lengths_of((id, None))
+            .iter()
+            .find_map(|(taken, declarer)| (*taken == property).then_some(*declarer))
+            .unwrap_or(id)
+    }
+
+    fn settle_ancestor_lengths(&mut self) {
+        let mut settled = Vec::new();
+        for (target, taken) in &self.ancestor_lengths {
+            for (property, declarer) in taken {
+                if let Some(style) = self.values.get(declarer) {
+                    settled.push((*target, *property, style.get(*property)));
+                }
+            }
+        }
+        for (target, property, value) in settled {
+            if let Some(style) = self.style_of_mut(target) {
+                let _ = style.set(property, value);
+            }
+        }
+        if self.measured && self.container_sizes.is_some() {
+            self.ancestor_lengths.clear();
+        }
     }
 
     pub(crate) fn recomputed_with<D: LayoutDom<NodeId = Id>>(
@@ -104,6 +182,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             }
         }
         self.measured = true;
+        self.settle_ancestor_lengths();
     }
 
     pub(crate) fn resolve_containers<D: LayoutDom<NodeId = Id>>(
@@ -115,7 +194,8 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         self.invalidate_used_colors();
         let environment = RelativeLengthEnvironment::viewport(viewport);
         self.resolve_containers_at(dom, dom.document(), environment, sizes, &[]);
-        self.contained = true;
+        self.container_sizes = Some(Arc::new(sizes.clone()));
+        self.settle_ancestor_lengths();
     }
 
     fn resolve_containers_at<D: LayoutDom<NodeId = Id>>(

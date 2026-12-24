@@ -3,7 +3,9 @@ use genet_scripted_dom::ScriptedDom;
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind, QualName};
 
-const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+mod insets;
+
+const AHEM: &[u8] = include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf");
 
 fn named<D: LayoutDom>(dom: &D, at: D::NodeId, id: &str) -> Option<D::NodeId>
 where
@@ -230,5 +232,87 @@ fn percentage_padding_is_a_share_of_the_containing_block() {
         ("c", "width", "50px"),
         ("d", "padding-left", "20px"),
         ("d", "width", "180px"),
+    ]);
+}
+
+#[test]
+fn auto_and_percentage_margins_are_the_ones_layout_found() {
+    let page = page(
+        "#wide { width: 400px } #centred { width: 100px; margin: 0 auto } \
+         #share { margin: 10% 5% } #fixed { width: 100px; margin: 1.7px 20.7px } \
+         #flex { display: flex; width: 300px } #pushed { width: 50px; margin-left: auto } \
+         #positioned { position: relative; width: 200px; height: 100px } \
+         #middle { position: absolute; inset: 0; width: 40px; height: 20px; margin: auto } \
+         #grid { display: grid; width: 90px; grid-template-columns: 90px } \
+         #cell { width: 30px; margin: 0 auto }",
+        "<div id=wide><div id=centred></div><div id=share></div><div id=fixed></div></div>\
+         <div id=flex><div id=pushed></div></div>\
+         <div id=positioned><div id=middle></div></div><div id=grid><div id=cell></div></div>",
+    );
+    page.holds(&[
+        ("centred", "margin-left", "150px"),
+        ("centred", "margin-right", "150px"),
+        ("centred", "margin-top", "0px"),
+        ("share", "margin-top", "40px"),
+        ("share", "margin-left", "20px"),
+        ("fixed", "margin-left", "20.7px"),
+        ("fixed", "margin-top", "1.7px"),
+        ("pushed", "margin-left", "250px"),
+        ("middle", "margin-left", "80px"),
+        ("middle", "margin-top", "40px"),
+        ("cell", "margin-left", "30px"),
+    ]);
+}
+
+#[test]
+fn inline_boxes_measure_their_margins_and_paddings_but_not_their_size() {
+    page(
+        "#outer { width: 200px; padding: 0 50px } \
+         #a { margin: 10% auto; padding: 10% 1em; font-size: 10px; width: 50%; height: auto }",
+        "<div id=outer><span id=a>text</span></div>",
+    )
+    .holds(&[
+        ("a", "margin-top", "20px"),
+        ("a", "margin-left", "0px"),
+        ("a", "padding-top", "20px"),
+        ("a", "padding-left", "10px"),
+        ("a", "width", "50%"),
+        ("a", "height", "auto"),
+    ]);
+}
+
+#[test]
+fn percentages_of_relative_offsets_leave_out_the_padding() {
+    let page = page(
+        "#outer { width: 200px; height: 100px; padding: 10px 50px; border: 5px solid } \
+         #a { position: relative; left: 10%; top: 10%; height: 10px } \
+         #tall { width: 200px; padding: 10px } \
+         #b { position: relative; left: 50%; top: 50%; height: 10px }",
+        "<div id=outer><div id=a></div></div><div id=tall><div id=b></div></div>",
+    );
+    let corner = |id: &str| {
+        let dom = page.0.dom();
+        let [x, y, ..] = page.0.fragment_rect(named(dom, dom.document(), id).unwrap()).unwrap();
+        (x, y)
+    };
+    let (outer, tall) = (corner("outer"), corner("tall"));
+    assert_eq!(corner("a"), (outer.0 + 55.0 + 20.0, outer.1 + 15.0 + 10.0));
+    assert_eq!(corner("b"), (tall.0 + 10.0 + 100.0, tall.1 + 10.0));
+}
+
+#[test]
+fn a_line_height_reads_in_pixels() {
+    page(
+        "#a { font-size: 20px; line-height: 1.5 } #b { font: 10px/2 serif } \
+         #c { font-size: 10px; line-height: 50% }",
+        "<div id=a></div><div id=b><p id=in style='font-size: 30px'></p></div><div id=c></div>",
+    )
+    .holds(&[
+        ("root", "line-height", "normal"),
+        ("a", "line-height", "30px"),
+        ("b", "line-height", "20px"),
+        ("b", "font", "10px / 20px serif"),
+        ("in", "line-height", "60px"),
+        ("c", "line-height", "5px"),
     ]);
 }

@@ -123,6 +123,27 @@ pub(crate) fn percentage_number(fraction: f32) -> f32 {
         .unwrap_or(fraction * 100.0)
 }
 
+pub(crate) const fn representable(value: f32) -> f32 {
+    value.clamp(f32::MIN, f32::MAX)
+}
+
+pub(crate) fn format_term(value: f32, unit: &str) -> String {
+    let degenerate = if value.is_nan() {
+        "NaN"
+    } else if value == f32::INFINITY {
+        "infinity"
+    } else if value == f32::NEG_INFINITY {
+        "-infinity"
+    } else {
+        return format_number(value) + unit;
+    };
+    if unit.is_empty() {
+        degenerate.to_owned()
+    } else {
+        format!("{degenerate} * 1{unit}")
+    }
+}
+
 pub(crate) fn format_number(value: f32) -> String {
     const DECIMALS: usize = 6;
     if value == 0.0 {

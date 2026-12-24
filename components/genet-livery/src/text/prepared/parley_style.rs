@@ -38,6 +38,7 @@ impl Property {
                 1 => parley::LineHeight::FontSizeRelative(f32::from_bits(*v)),
                 _ => parley::LineHeight::Absolute(f32::from_bits(*v)),
             }),
+            Self::Kerning(v) => StyleProperty::FontKerning(*v),
             Self::Features(v) => StyleProperty::FontFeatures(FontFeatures::List(Cow::Owned(
                 v.iter()
                     .map(|(tag, value)| {

@@ -685,7 +685,10 @@
   Object.defineProperty(Node.prototype, 'textContent', {
     configurable: true,
     get: function() { return __getTextContent(this.__ref); },
-    set: function(v) { moSetTextContent(this.__ref, String(v)); }
+    set: function(v) {
+      moSetTextContent(this.__ref, String(v));
+      if (this.localName === 'script') prepareScriptsAfterInsertion(this, null);
+    }
   });
   Object.defineProperty(Node.prototype, 'parentNode', {
     configurable: true,
@@ -1230,6 +1233,7 @@
       var newChildren = this.childNodes;
       for (var j = 0; j < newChildren.length; j++) upgradeCustomElementTree(newChildren[j]);
       __refreshNamedProperties();
+      if (this.localName === 'script') prepareScriptsAfterInsertion(this, null);
     }
   });
   Object.defineProperty(Element.prototype, 'outerHTML', {
@@ -2061,26 +2065,40 @@
   Element.prototype.querySelector = querySelector;
   Element.prototype.querySelectorAll = querySelectorAll;
 
-  function getElementsByTagName(tag) {
-    var scope = this, ref = this.__ref; tag = String(tag);
-    var html = String(isHtmlDocument(scope.nodeType === 9 ? scope : ownerDocumentOf(scope)));
-    return makeHtmlCollection(function() {
-      var n = +__elementsByTagNameCount(ref, tag, html);
-      var out = [];
-      for (var i = 0; i < n; i++) { out.push(wrapNode(__elementsByTagNameItem(ref, tag, String(i), html))); }
-      return out;
-    });
-  }
+  var queryTagName = globalThis.__elementsByTagName;
+  delete globalThis.__elementsByTagName;
   var queryTagNameNS = globalThis.__elementsByTagNameNS;
   delete globalThis.__elementsByTagNameNS;
-  function liveElementsByTagNameNS(scope, namespace, localName, matches) {
+  var queryClassName = globalThis.__elementsByClassName;
+  delete globalThis.__elementsByClassName;
+  var queryChildElements = globalThis.__childElements;
+  delete globalThis.__childElements;
+  var elementListVersion = globalThis.__elementListVersion;
+  delete globalThis.__elementListVersion;
+  var ElementListRef = typeof WeakRef === 'function' ? WeakRef : undefined;
+  var elementListDeref = ElementListRef && ElementListRef.prototype.deref;
+  function liveElements(scope, attribute, query) {
+    var version, kept;
     return makeHtmlCollection(function() {
-      var out = [];
-      queryTagNameNS(privateGet(formRefs, scope), namespace, localName, function(nodeRef) {
-        if (!matches || matches(nodeRef)) out.push(wrapNode(nodeRef));
-      });
-      return out;
+      var ref = privateGet(formRefs, scope);
+      var current = elementListVersion(ref, attribute);
+      var items = kept && current === version ? applyDOMBrand(elementListDeref, kept, []) : undefined;
+      if (items === undefined) {
+        items = [];
+        query(ref, function(nodeRef) { items.push(wrapNode(nodeRef)); });
+        kept = ElementListRef && new ElementListRef(items);
+        version = current;
+      }
+      return items;
     });
+  }
+  function getElementsByTagName(tag) {
+    tag = String(tag);
+    var html = String(isHtmlDocument(this.nodeType === 9 ? this : ownerDocumentOf(this)));
+    return liveElements(this, '', function(ref, append) { queryTagName(ref, tag, html, append); });
+  }
+  function liveElementsByTagNameNS(scope, namespace, localName) {
+    return liveElements(scope, '', function(ref, append) { queryTagNameNS(ref, namespace, localName, append); });
   }
   function makeGetElementsByTagNameNS(nodeType) {
     return {
@@ -2096,40 +2114,41 @@
       }
     }.getElementsByTagNameNS;
   }
-  function getElementsByClassName(cls) {
-    var ref = this.__ref;
-    var want = String(cls).trim().split(/\s+/).filter(function(s) { return s.length; });
-    return makeHtmlCollection(function() {
-      var n = +__elementsByTagNameCount(ref, '*');
-      var out = [];
-      for (var i = 0; i < n; i++) {
-        var el = wrapNode(__elementsByTagNameItem(ref, '*', String(i)));
-        var have = (el.getAttribute('class') || '').trim().split(/\s+/);
-        var ok = true;
-        for (var j = 0; j < want.length; j++) { if (have.indexOf(want[j]) === -1) { ok = false; break; } }
-        if (ok && want.length) out.push(el);
-      }
-      return out;
+  function getElementsByClassName(names) {
+    var scope = this;
+    names = String(names);
+    return liveElements(scope, 'class', function(ref, append) {
+      var owner = scope.nodeType === 9 ? scope : ownerDocumentOf(scope);
+      queryClassName(ref, names, String(owner.compatMode === 'BackCompat'), append);
     });
   }
   Element.prototype.getElementsByTagName = getElementsByTagName;
   Element.prototype.getElementsByTagNameNS = makeGetElementsByTagNameNS(1);
   Element.prototype.getElementsByClassName = getElementsByClassName;
 
+  var childElementLists = globalThis.__agentTimers.domChildElementLists;
+  if (!childElementLists) childElementLists = globalThis.__agentTimers.domChildElementLists = new WeakMap();
+  function childElement(node, which) {
+    var found = null;
+    queryChildElements(privateGet(formRefs, node), which, function(ref) { found = wrapNode(ref); });
+    return found;
+  }
   Object.defineProperty(Element.prototype, 'children', {
     configurable: true,
     get: function() {
-      var self = this;
-      return makeHtmlCollection(function() {
-        return rawChildNodes(self).filter(function(n) { return n.nodeType === 1; });
-      });
+      var list = privateGet(childElementLists, this);
+      if (!list) {
+        list = liveElements(this, '', function(ref, append) { queryChildElements(ref, 'all', append); });
+        privateSet(childElementLists, this, list);
+      }
+      return list;
     }
   });
   Object.defineProperty(Element.prototype, 'firstElementChild', {
-    configurable: true, get: function() { var c = this.children; return c.length ? c[0] : null; }
+    configurable: true, get: function() { return childElement(this, 'first'); }
   });
   Object.defineProperty(Element.prototype, 'lastElementChild', {
-    configurable: true, get: function() { var c = this.children; return c.length ? c[c.length - 1] : null; }
+    configurable: true, get: function() { return childElement(this, 'last'); }
   });
   Object.defineProperty(Element.prototype, 'childElementCount', {
     configurable: true, get: function() { return this.children.length; }
@@ -2876,9 +2895,13 @@
     return liveElementsByTagNameNS(doc, XHTML_NS, 'script');
   });
   defineDocumentCollection('links', function(doc) {
-    return liveElementsByTagNameNS(doc, XHTML_NS, '*', function(nodeRef) {
-      var name = __localName(nodeRef);
-      return (name === 'a' || name === 'area') && __getAttributeNS(nodeRef, '', 'href') !== null;
+    return makeHtmlCollection(function() {
+      var links = [];
+      queryTagNameNS(privateGet(formRefs, doc), XHTML_NS, '*', function(ref) {
+        var name = __localName(ref);
+        if ((name === 'a' || name === 'area') && __getAttributeNS(ref, '', 'href') !== null) links.push(wrapNode(ref));
+      });
+      return links;
     });
   });
   Object.defineProperty(Document.prototype, 'cookie', {
@@ -3337,14 +3360,15 @@
   globalThis.Node = Node;
   globalThis.Element = Element;
   globalThis.Document = Document;
-  function makeHtmlInterfaceConstructor(name, htmlConstructor) {
-    var Ctor = function() {
-      if (htmlElementConstructionStack.length) {
-        return htmlElementConstructionStack.pop();
+  function makeHtmlInterfaceConstructor(name, parent, htmlConstructor) {
+    var Ctor = class extends parent {
+      constructor() {
+        if (htmlElementConstructionStack.length) {
+          return htmlElementConstructionStack.pop();
+        }
+        if (new.target === Ctor || !htmlConstructor) throw new TypeError('Illegal constructor');
+        return createElementForHtmlConstructor(Ctor, name, new.target);
       }
-      var newTarget = new.target || Ctor;
-      if (newTarget === Ctor || !htmlConstructor) throw new TypeError('Illegal constructor');
-      return createElementForHtmlConstructor(Ctor, name, newTarget);
     };
     try { Object.defineProperty(Ctor, 'name', { configurable: true, value: name }); } catch (_) {}
     return Ctor;
@@ -3824,13 +3848,7 @@
       if (typeof parent !== 'function') {
         throw new Error('Unknown HTML interface parent: ' + def.parent);
       }
-      var Ctor = makeHtmlInterfaceConstructor(def.name, def.htmlConstructor !== false);
-      Ctor.prototype = Object.create(parent.prototype);
-      Object.defineProperty(Ctor.prototype, 'constructor', {
-        configurable: true,
-        writable: true,
-        value: Ctor
-      });
+      var Ctor = makeHtmlInterfaceConstructor(def.name, parent, def.htmlConstructor !== false);
       setClassString(Ctor.prototype, def.name);
       globalThis[def.name] = Ctor;
       htmlInterfaceConstructors[def.name] = Ctor;

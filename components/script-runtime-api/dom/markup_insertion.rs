@@ -240,7 +240,7 @@ pub(crate) fn prepare_script(host: &mut HostState, node: NodeId) -> Option<Strin
         return None;
     }
     match kind {
-        crate::parse::ScriptKind::Module => None,
+        crate::parse::ScriptKind::Module | crate::parse::ScriptKind::ImportMap => None,
         crate::parse::ScriptKind::Classic => match src {
             None => Some(text),
             Some(src) => {
@@ -519,15 +519,23 @@ impl<E: ScriptEngine> NativeFn<E> for NextPreparedScript {
         let next = with_host::<E, _>(cx, |host| {
             let node = host.markup.pending_prepare.pop_front()?;
             if !host.dom.is_live(node) {
-                return Some(String::new());
+                return Some((None, String::new()));
             }
-            let source = prepare_script(host, node).unwrap_or_default();
+            let was_started = script_started(host, node);
+            let source = prepare_script(host, node);
+            let starts = !was_started && script_started(host, node);
+            let loads = starts && source.is_none() && in_active_document(&host.dom, node);
             host.markup.current_script = Some(node);
-            Some(source)
+            Some((loads.then_some(node), source.unwrap_or_default()))
         })
         .flatten();
         match next {
-            Some(source) => cx.make_string(&source),
+            Some((loads, source)) => {
+                if let Some(node) = loads {
+                    crate::scripts::prepare_inserted::<E>(cx, node);
+                }
+                cx.make_string(&source)
+            },
             None => Ok(cx.make_null()),
         }
     }

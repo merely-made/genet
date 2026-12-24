@@ -116,6 +116,8 @@ pub struct ResourceRequest {
     pub upgrade_insecure_requests: bool,
     #[serde(default)]
     pub block_all_mixed_content: bool,
+    #[serde(default)]
+    pub origin: String,
 }
 
 impl ResourceRequest {
@@ -134,6 +136,7 @@ impl ResourceRequest {
             integrity: String::new(),
             upgrade_insecure_requests: false,
             block_all_mixed_content: false,
+            origin: String::new(),
         }
     }
 

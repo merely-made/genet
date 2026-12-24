@@ -1,4 +1,4 @@
-use super::Harness;
+use super::{Harness, bytes_script};
 
 fn held<H: Harness>(engine: &mut H) -> (usize, usize, usize, usize) {
     let stats = engine.stats();
@@ -49,6 +49,43 @@ pub fn externrefs_in_a_loop_stay_bounded<H: Harness>() {
         engine.collect();
         assert_eq!(held(&mut engine), (0, 0, 0, 0), "round {round}");
     }
+}
+
+const OLDER_OBJECTS: &str = "
+    globalThis.sets = [0, 1, 2].map(() => {
+      const set = [];
+      for (let i = 0; i < 1000; i++) set.push({ i }, () => i);
+      return set;
+    });
+    globalThis.probes = sets.map((set) => new WeakRef(set));
+    globalThis.collect = () => {
+      sets.pop();
+      for (let round = 0; round < 5; round++) {
+        const kept = [];
+        for (let i = 0; i < 40000; i++) kept.push({ i });
+      }
+    };";
+
+pub fn a_collection_during_a_call_leaves_the_call_alone<H: Harness>() {
+    let mut engine = H::after(OLDER_OBJECTS);
+    engine.eval(&bytes_script(
+        r#"(module (import "env" "tick" (func $tick (param i32)))
+             (func (export "twice") i32.const 1 call $tick i32.const 2 call $tick)
+             (func (export "trap") i32.const 3 call $tick unreachable))"#,
+    ));
+    engine.pump();
+    let out = engine.run(
+        "const ticks = [];
+         const env = { tick(n) { ticks.push(n); collect(); } };
+         const module = new WebAssembly.Module(bytes);
+         const { twice, trap } = new WebAssembly.Instance(module, { env }).exports;
+         twice();
+         let caught = 'nothing';
+         try { trap(); } catch (e) { caught = e.name; }
+         const kept = probes.filter((probe) => probe.deref() !== undefined).length;
+         return `${ticks} ${caught} ${kept}`;",
+    );
+    assert_eq!(out, "1,2,3 RuntimeError 0");
 }
 
 pub fn an_object_crossing_again_reuses_its_slot<H: Harness>() {
@@ -109,6 +146,7 @@ pub fn the_store_is_rebuilt_once_nothing_is_live<H: Harness>() {
         r#"(module (func (export "f") (result i32) i32.const 1)
              (func (export "spin") (loop br 0)))"#,
     );
+    engine.set_fuel(Some(100_000));
     engine.eval(
         "globalThis.keep = new WebAssembly.Instance(new WebAssembly.Module(bytes));
          for (let i = 0; i < 30; i++) new WebAssembly.Instance(new WebAssembly.Module(bytes));",
@@ -116,7 +154,6 @@ pub fn the_store_is_rebuilt_once_nothing_is_live<H: Harness>() {
     engine.collect();
     assert_eq!(engine.stats().resets, 0, "one instance is still held");
     assert!(engine.stats().wrappers > 0);
-    engine.set_fuel(Some(100_000));
     engine.eval("delete globalThis.keep;");
     engine.collect();
     assert_eq!(engine.stats().resets, 1);

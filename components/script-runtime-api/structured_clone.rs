@@ -77,9 +77,9 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
   globalThis.__sc_registerTransferable = function(entry) { transferables.push(entry); };
   var uncloneables = [];
   globalThis.__sc_registerUncloneable = function(ctor, name) { uncloneables.push({ ctor: ctor, name: name }); };
-  var serializables = [];
+  var serializables = [globalThis.__cloneDOMException]; delete globalThis.__cloneDOMException;
   globalThis.__sc_registerSerializable = function(entry) { serializables.push(entry); };
-  var wire = false, incoming = null, wireHooks = [];
+  var goal = { wire: false, storage: false }, incoming = null, wireHooks = [];
   globalThis.__sc_onWireBegin = function(fn) { wireHooks.push(fn); };
   function serializableFor(v) {
     for (var i = 0; i < serializables.length; i++) {
@@ -419,11 +419,11 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     var tr = transferableFor(v);
     if (!(tr && transferred)) {
       var sz = serializableFor(v);
-      if (sz) return { t: 'Z', x: sz.tag, d: sz.serialize(v, wire) };
+      if (sz) return { t: 'Z', x: sz.tag, d: sz.serialize(v, goal.wire, goal.storage, b64) };
     }
     if (tr) {
       if (!transferred || !tr.serialize) throw dataClone("A " + (tr.name || 'transferable'));
-      return { t: 'X', x: tr.tag, d: tr.serialize(v, wire) };
+      return { t: 'X', x: tr.tag, d: tr.serialize(v, goal.wire) };
     }
     if (kind === '[object Map]') {
       var mp = [];
@@ -509,7 +509,7 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
       case 'Z': {
         var sCodec = serializableForTag(r.x);
         if (!sCodec) throw dataClone("An unknown platform object");
-        return (cache[i] = sCodec.deserialize(r.d, incoming));
+        return (cache[i] = sCodec.deserialize(r.d, incoming, unb64));
       }
       case 'X': {
         var codec = codecForTag(r.x);
@@ -555,13 +555,24 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     }
   }
 
-  function serializeRecord(value, transfer) {
-    var moved = performTransfer(transfer);
-    var h = [];
-    var root = ser(value, h, new Map(), moved);
-    return inertRecord({ r: root, h: h }, new NativeMap());
+  function serialize(value, transfer, toWire, forStorage) {
+    var outer = goal;
+    goal = { wire: toWire, storage: forStorage };
+    try {
+      if (toWire) for (var i = 0; i < wireHooks.length; i++) wireHooks[i]();
+      var h = [], moved = performTransfer(transfer);
+      var root = ser(value, h, new Map(), moved);
+      return inertRecord({ r: root, h: h }, new NativeMap());
+    } finally {
+      goal = outer;
+    }
   }
-  globalThis.__scSerializeRecord = serializeRecord;
+  globalThis.__scSerializeRecord = function(value, transfer) {
+    return serialize(value, transfer, false, false);
+  };
+  globalThis.__scSerializeForStorage = function(value) {
+    return serialize(value, undefined, false, true);
+  };
 
   function deserializeRecord(record) {
     var rec = inertRecord(record, new NativeMap());
@@ -572,14 +583,7 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
   globalThis.__scDeserializeRecord = deserializeRecord;
 
   globalThis.__scSerialize = function(value, transfer, toWire) {
-    var outer = wire;
-    wire = !!toWire;
-    try {
-      if (wire) for (var i = 0; i < wireHooks.length; i++) wireHooks[i]();
-      return jsonStringify(serializeRecord(value, transfer));
-    } finally {
-      wire = outer;
-    }
+    return jsonStringify(serialize(value, transfer, !!toWire, false));
   };
   globalThis.__scDeserialize = function(text, token) {
     var outer = incoming;

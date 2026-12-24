@@ -212,6 +212,6 @@
   idb.enforceRange = enforceRange;
   idb.getProto = getProto;
   idb.makeStringList = globalThis.__agentTimers.makeStringList;
-  idb.serialize = globalThis.__scSerializeRecord;
+  idb.serialize = globalThis.__scSerializeForStorage;
   idb.deserialize = globalThis.__scDeserializeRecord;
 })();

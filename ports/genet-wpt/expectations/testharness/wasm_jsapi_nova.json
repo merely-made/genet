@@ -4,7 +4,7 @@
   "manifest_sha256": "d5ec5be9bf1a75ed00d7e7ab28afe8a694a55e11682ba74305874d70b18dd422",
   "policy": "exact",
   "renderer": "livery",
-  "runner_sha256": "5bb78445bf62cd3fbbf35af9ca9768ff776b0725a568e2a67af1375d8e24c509",
+  "runner_sha256": "c5b9fc8c30d9038e979572b67b63d1654e8c9d1bdc593c72dc71f6930c4ab1c1",
   "subset": "wasm/jsapi",
   "tests": {
     "wasm/jsapi/constructor/compile.any.html": {
@@ -3172,7 +3172,7 @@
       "subtests_total": 57
     },
     "wasm/jsapi/constructor/instantiate.any.worker.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Missing arguments",
@@ -3192,27 +3192,27 @@
         },
         {
           "name": "Empty module without imports argument: BufferSource argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module without imports argument: Module argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module with undefined imports argument: BufferSource argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module with undefined imports argument: Module argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module with empty imports argument: BufferSource argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module with empty imports argument: Module argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "getter order for imports object: BufferSource argument",
@@ -3376,11 +3376,11 @@
         },
         {
           "name": "stray argument: BufferSource argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "stray argument: Module argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Synchronous options handling: Buffer argument",
@@ -3403,7 +3403,7 @@
           "status": "pass"
         }
       ],
-      "subtests_passed": 49,
+      "subtests_passed": 57,
       "subtests_total": 57
     },
     "wasm/jsapi/constructor/multi-value.any.html": {
@@ -4298,25 +4298,25 @@
       "subtests_total": 62
     },
     "wasm/jsapi/esm-integration/exports.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Exported names from a WebAssembly module",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/exports.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Exported names from a WebAssembly module",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/exports.tentative.any.worker.html": {
@@ -4331,33 +4331,33 @@
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/global-exports-live-bindings.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Local mutable global exports should be live bindings",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Dep module mutable global exports should be live bindings",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 2,
       "subtests_total": 2
     },
     "wasm/jsapi/esm-integration/global-exports-live-bindings.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Local mutable global exports should be live bindings",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Dep module mutable global exports should be live bindings",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 2,
       "subtests_total": 2
     },
     "wasm/jsapi/esm-integration/global-exports-live-bindings.tentative.any.worker.html": {
@@ -4376,57 +4376,57 @@
       "subtests_total": 2
     },
     "wasm/jsapi/esm-integration/global-exports.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "WebAssembly module global values should be unwrapped when importing in ESM integration",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly mutable global values should be unwrapped when importing in ESM integration",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly local global values should be unwrapped when exporting in ESM integration",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly module globals from imported WebAssembly modules should be unwrapped",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly should properly handle all global types",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 5,
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/global-exports.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "WebAssembly module global values should be unwrapped when importing in ESM integration",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly mutable global values should be unwrapped when importing in ESM integration",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly local global values should be unwrapped when exporting in ESM integration",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly module globals from imported WebAssembly modules should be unwrapped",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly should properly handle all global types",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 5,
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/global-exports.tentative.any.worker.html": {
@@ -4457,25 +4457,25 @@
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/js-wasm-cycle.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Check bindings in JavaScript and WebAssembly cycle (JS higher)",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/js-wasm-cycle.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Check bindings in JavaScript and WebAssembly cycle (JS higher)",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/js-wasm-cycle.tentative.any.worker.html": {
@@ -4490,57 +4490,57 @@
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/mutable-global-sharing.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "WebAssembly modules should export shared mutable globals with correct initial values",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Wasm-to-Wasm mutable global sharing is live",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Multiple JavaScript imports return the same WebAssembly module instance",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "v128 globals should work correctly in WebAssembly-to-WebAssembly imports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "v128 global mutations should work correctly between WebAssembly modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 5,
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/mutable-global-sharing.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "WebAssembly modules should export shared mutable globals with correct initial values",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Wasm-to-Wasm mutable global sharing is live",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Multiple JavaScript imports return the same WebAssembly module instance",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "v128 globals should work correctly in WebAssembly-to-WebAssembly imports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "v128 global mutations should work correctly between WebAssembly modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 5,
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/mutable-global-sharing.tentative.any.worker.html": {
@@ -4571,41 +4571,41 @@
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/namespace-instance.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "WebAssembly.namespaceInstance() should return the underlying instance with shared state",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.namespaceInstance() should throw TypeError for non-WebAssembly namespaces",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.namespaceInstance() should work correctly with multiple modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 3,
       "subtests_total": 3
     },
     "wasm/jsapi/esm-integration/namespace-instance.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "WebAssembly.namespaceInstance() should return the underlying instance with shared state",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.namespaceInstance() should throw TypeError for non-WebAssembly namespaces",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.namespaceInstance() should work correctly with multiple modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 3,
       "subtests_total": 3
     },
     "wasm/jsapi/esm-integration/namespace-instance.tentative.any.worker.html": {
@@ -4617,41 +4617,41 @@
         },
         {
           "name": "WebAssembly.namespaceInstance() should throw TypeError for non-WebAssembly namespaces",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.namespaceInstance() should work correctly with multiple modules",
           "status": "fail"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 3
     },
     "wasm/jsapi/esm-integration/reserved-import-names.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "wasm: reserved import names should cause WebAssembly.LinkError",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "wasm-js: reserved import names should cause WebAssembly.LinkError",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "wasm: reserved export names should cause WebAssembly.LinkError",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "wasm-js: reserved export names should cause WebAssembly.LinkError",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "wasm-js: reserved module names should cause WebAssembly.LinkError",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 5,
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/reserved-import-names.tentative.any.worker.html": {
@@ -4682,36 +4682,36 @@
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/resolve-export.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "ResolveExport on invalid re-export from WebAssembly",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/resolve-export.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "ResolveExport on invalid re-export from WebAssembly",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/resolve-export.tentative.any.worker.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "ResolveExport on invalid re-export from WebAssembly",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/source-phase-string-builtins.tentative.any.html": {
@@ -4772,41 +4772,41 @@
       "subtests_total": 3
     },
     "wasm/jsapi/esm-integration/source-phase-string-constants.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "String constants from wasm:js/string-constants should be supported in source phase imports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Source phase import should properly expose string constants exports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Source phase import should handle string constants import reflection correctly",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 3,
       "subtests_total": 3
     },
     "wasm/jsapi/esm-integration/source-phase-string-constants.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "String constants from wasm:js/string-constants should be supported in source phase imports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Source phase import should properly expose string constants exports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Source phase import should handle string constants import reflection correctly",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 3,
       "subtests_total": 3
     },
     "wasm/jsapi/esm-integration/source-phase-string-constants.tentative.any.worker.html": {
@@ -4829,33 +4829,33 @@
       "subtests_total": 3
     },
     "wasm/jsapi/esm-integration/source-phase.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Source phase imports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Source phase identities",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 2,
       "subtests_total": 2
     },
     "wasm/jsapi/esm-integration/source-phase.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Source phase imports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Source phase identities",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 2,
       "subtests_total": 2
     },
     "wasm/jsapi/esm-integration/source-phase.tentative.any.worker.html": {
@@ -4907,25 +4907,25 @@
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/string-constants.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "String constants from wasm:js/string-constants should be supported in ESM integration",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/string-constants.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "String constants from wasm:js/string-constants should be supported in ESM integration",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/string-constants.tentative.any.worker.html": {
@@ -4940,25 +4940,25 @@
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/v128-tdz.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "v128 global exports should cause TDZ errors",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/v128-tdz.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "v128 global exports should cause TDZ errors",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/v128-tdz.tentative.any.worker.html": {
@@ -4973,25 +4973,25 @@
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/wasm-import-wasm-export.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Check import and export between WebAssembly modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/wasm-import-wasm-export.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Check import and export between WebAssembly modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/wasm-import-wasm-export.tentative.any.worker.html": {
@@ -9172,7 +9172,7 @@
       "subtests_total": 29
     },
     "wasm/jsapi/instance/constructor.any.worker.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "name",
@@ -9196,15 +9196,15 @@
         },
         {
           "name": "Empty module without imports argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module with undefined imports argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Empty module with empty imports argument",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "getter order for imports object",
@@ -9288,10 +9288,10 @@
         },
         {
           "name": "stray argument",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 25,
+      "subtests_passed": 29,
       "subtests_total": 29
     },
     "wasm/jsapi/instance/exports.any.html": {
@@ -10326,11 +10326,11 @@
         },
         {
           "name": "constants 4",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 5",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 6",
@@ -10342,7 +10342,7 @@
         },
         {
           "name": "constants 8",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 9",
@@ -10350,7 +10350,7 @@
         },
         {
           "name": "constants 10",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 11",
@@ -10358,7 +10358,7 @@
         },
         {
           "name": "constants 12",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 13",
@@ -10366,7 +10366,7 @@
         },
         {
           "name": "constants 14",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 15",
@@ -10374,7 +10374,7 @@
         },
         {
           "name": "constants 16",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 17",
@@ -10382,7 +10382,7 @@
         },
         {
           "name": "constants 18",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 19",
@@ -10390,7 +10390,7 @@
         },
         {
           "name": "constants 20",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 21",
@@ -10398,7 +10398,7 @@
         },
         {
           "name": "constants 22",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 23",
@@ -10406,7 +10406,7 @@
         },
         {
           "name": "constants 24",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 25",
@@ -10414,7 +10414,7 @@
         },
         {
           "name": "constants 26",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 27",
@@ -10422,7 +10422,7 @@
         },
         {
           "name": "constants 28",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 29",
@@ -10430,7 +10430,7 @@
         },
         {
           "name": "constants 30",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 31",
@@ -10438,7 +10438,7 @@
         },
         {
           "name": "constants 32",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 33",
@@ -10446,7 +10446,7 @@
         },
         {
           "name": "constants 34",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 35",
@@ -10454,7 +10454,7 @@
         },
         {
           "name": "constants 36",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 37",
@@ -10462,14 +10462,14 @@
         },
         {
           "name": "constants 38",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 39",
           "status": "fail"
         }
       ],
-      "subtests_passed": 7,
+      "subtests_passed": 25,
       "subtests_total": 40
     },
     "wasm/jsapi/js-string/constants.any.js": {
@@ -10493,11 +10493,11 @@
         },
         {
           "name": "constants 4",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 5",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 6",
@@ -10509,7 +10509,7 @@
         },
         {
           "name": "constants 8",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 9",
@@ -10517,7 +10517,7 @@
         },
         {
           "name": "constants 10",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 11",
@@ -10525,7 +10525,7 @@
         },
         {
           "name": "constants 12",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 13",
@@ -10533,7 +10533,7 @@
         },
         {
           "name": "constants 14",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 15",
@@ -10541,7 +10541,7 @@
         },
         {
           "name": "constants 16",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 17",
@@ -10549,7 +10549,7 @@
         },
         {
           "name": "constants 18",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 19",
@@ -10557,7 +10557,7 @@
         },
         {
           "name": "constants 20",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 21",
@@ -10565,7 +10565,7 @@
         },
         {
           "name": "constants 22",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 23",
@@ -10573,7 +10573,7 @@
         },
         {
           "name": "constants 24",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 25",
@@ -10581,7 +10581,7 @@
         },
         {
           "name": "constants 26",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 27",
@@ -10589,7 +10589,7 @@
         },
         {
           "name": "constants 28",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 29",
@@ -10597,7 +10597,7 @@
         },
         {
           "name": "constants 30",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 31",
@@ -10605,7 +10605,7 @@
         },
         {
           "name": "constants 32",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 33",
@@ -10613,7 +10613,7 @@
         },
         {
           "name": "constants 34",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 35",
@@ -10621,7 +10621,7 @@
         },
         {
           "name": "constants 36",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 37",
@@ -10629,14 +10629,14 @@
         },
         {
           "name": "constants 38",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 39",
           "status": "fail"
         }
       ],
-      "subtests_passed": 7,
+      "subtests_passed": 25,
       "subtests_total": 40
     },
     "wasm/jsapi/js-string/constants.any.worker.html": {
@@ -10660,11 +10660,11 @@
         },
         {
           "name": "constants 4",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 5",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 6",
@@ -10676,7 +10676,7 @@
         },
         {
           "name": "constants 8",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 9",
@@ -10684,7 +10684,7 @@
         },
         {
           "name": "constants 10",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 11",
@@ -10692,7 +10692,7 @@
         },
         {
           "name": "constants 12",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 13",
@@ -10700,7 +10700,7 @@
         },
         {
           "name": "constants 14",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 15",
@@ -10708,7 +10708,7 @@
         },
         {
           "name": "constants 16",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 17",
@@ -10716,7 +10716,7 @@
         },
         {
           "name": "constants 18",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 19",
@@ -10724,7 +10724,7 @@
         },
         {
           "name": "constants 20",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 21",
@@ -10732,7 +10732,7 @@
         },
         {
           "name": "constants 22",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 23",
@@ -10740,7 +10740,7 @@
         },
         {
           "name": "constants 24",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 25",
@@ -10748,7 +10748,7 @@
         },
         {
           "name": "constants 26",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 27",
@@ -10756,7 +10756,7 @@
         },
         {
           "name": "constants 28",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 29",
@@ -10764,7 +10764,7 @@
         },
         {
           "name": "constants 30",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 31",
@@ -10772,7 +10772,7 @@
         },
         {
           "name": "constants 32",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 33",
@@ -10780,7 +10780,7 @@
         },
         {
           "name": "constants 34",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 35",
@@ -10788,7 +10788,7 @@
         },
         {
           "name": "constants 36",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 37",
@@ -10796,47 +10796,47 @@
         },
         {
           "name": "constants 38",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "constants 39",
           "status": "fail"
         }
       ],
-      "subtests_passed": 7,
+      "subtests_passed": 25,
       "subtests_total": 40
     },
     "wasm/jsapi/js-string/imports.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "imports",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/js-string/imports.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "imports",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/js-string/imports.any.worker.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "imports",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/jspi/js-promise-integration.any.html": {
@@ -10848,31 +10848,31 @@
         },
         {
           "name": "Promising function always entered",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Always get a Promise",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend once",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend/resume in a loop",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspending with mismatched args and via Proxy",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Make sure we actually suspend",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Do suspend even if the import's return value is not a Promise by wrapping it with Promise.resolve",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Catch rejected promise",
@@ -10888,14 +10888,14 @@
         },
         {
           "name": "Promising with no return",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend two modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 3,
+      "subtests_passed": 12,
       "subtests_total": 13
     },
     "wasm/jsapi/jspi/js-promise-integration.any.js": {
@@ -10907,31 +10907,31 @@
         },
         {
           "name": "Promising function always entered",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Always get a Promise",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend once",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend/resume in a loop",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspending with mismatched args and via Proxy",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Make sure we actually suspend",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Do suspend even if the import's return value is not a Promise by wrapping it with Promise.resolve",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Catch rejected promise",
@@ -10947,14 +10947,14 @@
         },
         {
           "name": "Promising with no return",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend two modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 3,
+      "subtests_passed": 12,
       "subtests_total": 13
     },
     "wasm/jsapi/jspi/js-promise-integration.any.worker.html": {
@@ -10966,31 +10966,31 @@
         },
         {
           "name": "Promising function always entered",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Always get a Promise",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend once",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend/resume in a loop",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspending with mismatched args and via Proxy",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Make sure we actually suspend",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Do suspend even if the import's return value is not a Promise by wrapping it with Promise.resolve",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Catch rejected promise",
@@ -11006,14 +11006,14 @@
         },
         {
           "name": "Promising with no return",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Suspend two modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 3,
+      "subtests_passed": 12,
       "subtests_total": 13
     },
     "wasm/jsapi/jspi/notraps.any.html": {
@@ -11029,10 +11029,10 @@
         },
         {
           "name": "unwrapped export",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 3
     },
     "wasm/jsapi/jspi/notraps.any.js": {
@@ -11048,10 +11048,10 @@
         },
         {
           "name": "unwrapped export",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 3
     },
     "wasm/jsapi/jspi/notraps.any.worker.html": {
@@ -11067,10 +11067,10 @@
         },
         {
           "name": "unwrapped export",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 3
     },
     "wasm/jsapi/jspi/rejects.any.html": {
@@ -11090,14 +11090,14 @@
         },
         {
           "name": "Stack overflow",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Try to suspend JS",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 2,
       "subtests_total": 5
     },
     "wasm/jsapi/jspi/rejects.any.js": {
@@ -11117,14 +11117,14 @@
         },
         {
           "name": "Stack overflow",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Try to suspend JS",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 2,
       "subtests_total": 5
     },
     "wasm/jsapi/jspi/rejects.any.worker.html": {
@@ -11144,14 +11144,14 @@
         },
         {
           "name": "Stack overflow",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Try to suspend JS",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 2,
       "subtests_total": 5
     },
     "wasm/jsapi/memory/buffer.any.html": {
@@ -12826,7 +12826,7 @@
       "subtests_total": 11
     },
     "wasm/jsapi/module/moduleSource.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "AbstractModuleSource is not a global",
@@ -12834,22 +12834,22 @@
         },
         {
           "name": "AbstractModuleSource intrinsic",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "AbstractModuleSourceProto intrinsic",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "AbstractModuleSourceProto toStringTag brand check",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 1,
+      "subtests_passed": 4,
       "subtests_total": 4
     },
     "wasm/jsapi/module/moduleSource.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "AbstractModuleSource is not a global",
@@ -12857,22 +12857,22 @@
         },
         {
           "name": "AbstractModuleSource intrinsic",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "AbstractModuleSourceProto intrinsic",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "AbstractModuleSourceProto toStringTag brand check",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 1,
+      "subtests_passed": 4,
       "subtests_total": 4
     },
     "wasm/jsapi/module/moduleSource.tentative.any.worker.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "AbstractModuleSource is not a global",
@@ -12880,18 +12880,18 @@
         },
         {
           "name": "AbstractModuleSource intrinsic",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "AbstractModuleSourceProto intrinsic",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "AbstractModuleSourceProto toStringTag brand check",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 1,
+      "subtests_passed": 4,
       "subtests_total": 4
     },
     "wasm/jsapi/module/toString.any.html": {
@@ -12940,56 +12940,491 @@
       "subtests_total": 2
     },
     "wasm/jsapi/proto-from-ctor-realm.html": {
-      "reason": "harness-error",
-      "status": "error",
+      "status": "pass",
       "subtests": [
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `undefined` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `null` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `false` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `true` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `0` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `-1` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `\"\"` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `\"str\"` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: cross-realm NewTarget with `symbol \"Symbol()\"` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: bound cross-realm NewTarget with `undefined` prototype",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.Module: bound bound cross-realm NewTarget with `null` prototype",
-          "status": "fail"
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Module: bound Proxy of cross-realm NewTarget with `false` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Module: Proxy of cross-realm NewTarget with `true` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Module: Proxy of Proxy of cross-realm NewTarget with `-0` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Module: Proxy of bound cross-realm NewTarget with `NaN` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Instance: cross-realm NewTarget with `undefined` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Instance: cross-realm NewTarget with `null` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Instance: cross-realm NewTarget with `false` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Instance: cross-realm NewTarget with `true` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Instance: cross-realm NewTarget with `0` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Instance: cross-realm NewTarget with `-1` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Instance: cross-realm NewTarget with `\"\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Instance: cross-realm NewTarget with `\"str\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Instance: cross-realm NewTarget with `symbol \"Symbol()\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Instance: bound cross-realm NewTarget with `undefined` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Instance: bound bound cross-realm NewTarget with `null` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Instance: bound Proxy of cross-realm NewTarget with `false` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Instance: Proxy of cross-realm NewTarget with `true` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Instance: Proxy of Proxy of cross-realm NewTarget with `-0` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Instance: Proxy of bound cross-realm NewTarget with `NaN` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Memory: cross-realm NewTarget with `undefined` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Memory: cross-realm NewTarget with `null` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Memory: cross-realm NewTarget with `false` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Memory: cross-realm NewTarget with `true` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Memory: cross-realm NewTarget with `0` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Memory: cross-realm NewTarget with `-1` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Memory: cross-realm NewTarget with `\"\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Memory: cross-realm NewTarget with `\"str\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Memory: cross-realm NewTarget with `symbol \"Symbol()\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Memory: bound cross-realm NewTarget with `undefined` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Memory: bound bound cross-realm NewTarget with `null` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Memory: bound Proxy of cross-realm NewTarget with `false` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Memory: Proxy of cross-realm NewTarget with `true` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Memory: Proxy of Proxy of cross-realm NewTarget with `-0` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Memory: Proxy of bound cross-realm NewTarget with `NaN` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Table: cross-realm NewTarget with `undefined` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Table: cross-realm NewTarget with `null` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Table: cross-realm NewTarget with `false` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Table: cross-realm NewTarget with `true` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Table: cross-realm NewTarget with `0` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Table: cross-realm NewTarget with `-1` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Table: cross-realm NewTarget with `\"\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Table: cross-realm NewTarget with `\"str\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Table: cross-realm NewTarget with `symbol \"Symbol()\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Table: bound cross-realm NewTarget with `undefined` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Table: bound bound cross-realm NewTarget with `null` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Table: bound Proxy of cross-realm NewTarget with `false` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Table: Proxy of cross-realm NewTarget with `true` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Table: Proxy of Proxy of cross-realm NewTarget with `-0` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Table: Proxy of bound cross-realm NewTarget with `NaN` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Global: cross-realm NewTarget with `undefined` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Global: cross-realm NewTarget with `null` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Global: cross-realm NewTarget with `false` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Global: cross-realm NewTarget with `true` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Global: cross-realm NewTarget with `0` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Global: cross-realm NewTarget with `-1` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Global: cross-realm NewTarget with `\"\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Global: cross-realm NewTarget with `\"str\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Global: cross-realm NewTarget with `symbol \"Symbol()\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Global: bound cross-realm NewTarget with `undefined` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Global: bound bound cross-realm NewTarget with `null` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Global: bound Proxy of cross-realm NewTarget with `false` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Global: Proxy of cross-realm NewTarget with `true` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Global: Proxy of Proxy of cross-realm NewTarget with `-0` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.Global: Proxy of bound cross-realm NewTarget with `NaN` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.CompileError: cross-realm NewTarget with `undefined` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.CompileError: cross-realm NewTarget with `null` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.CompileError: cross-realm NewTarget with `false` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.CompileError: cross-realm NewTarget with `true` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.CompileError: cross-realm NewTarget with `0` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.CompileError: cross-realm NewTarget with `-1` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.CompileError: cross-realm NewTarget with `\"\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.CompileError: cross-realm NewTarget with `\"str\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.CompileError: cross-realm NewTarget with `symbol \"Symbol()\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.CompileError: bound cross-realm NewTarget with `undefined` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.CompileError: bound bound cross-realm NewTarget with `null` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.CompileError: bound Proxy of cross-realm NewTarget with `false` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.CompileError: Proxy of cross-realm NewTarget with `true` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.CompileError: Proxy of Proxy of cross-realm NewTarget with `-0` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.CompileError: Proxy of bound cross-realm NewTarget with `NaN` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.LinkError: cross-realm NewTarget with `undefined` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.LinkError: cross-realm NewTarget with `null` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.LinkError: cross-realm NewTarget with `false` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.LinkError: cross-realm NewTarget with `true` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.LinkError: cross-realm NewTarget with `0` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.LinkError: cross-realm NewTarget with `-1` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.LinkError: cross-realm NewTarget with `\"\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.LinkError: cross-realm NewTarget with `\"str\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.LinkError: cross-realm NewTarget with `symbol \"Symbol()\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.LinkError: bound cross-realm NewTarget with `undefined` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.LinkError: bound bound cross-realm NewTarget with `null` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.LinkError: bound Proxy of cross-realm NewTarget with `false` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.LinkError: Proxy of cross-realm NewTarget with `true` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.LinkError: Proxy of Proxy of cross-realm NewTarget with `-0` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.LinkError: Proxy of bound cross-realm NewTarget with `NaN` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.RuntimeError: cross-realm NewTarget with `undefined` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.RuntimeError: cross-realm NewTarget with `null` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.RuntimeError: cross-realm NewTarget with `false` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.RuntimeError: cross-realm NewTarget with `true` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.RuntimeError: cross-realm NewTarget with `0` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.RuntimeError: cross-realm NewTarget with `-1` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.RuntimeError: cross-realm NewTarget with `\"\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.RuntimeError: cross-realm NewTarget with `\"str\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.RuntimeError: cross-realm NewTarget with `symbol \"Symbol()\"` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.RuntimeError: bound cross-realm NewTarget with `undefined` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.RuntimeError: bound bound cross-realm NewTarget with `null` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.RuntimeError: bound Proxy of cross-realm NewTarget with `false` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.RuntimeError: Proxy of cross-realm NewTarget with `true` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.RuntimeError: Proxy of Proxy of cross-realm NewTarget with `-0` prototype",
+          "status": "pass"
+        },
+        {
+          "name": "WebAssembly.RuntimeError: Proxy of bound cross-realm NewTarget with `NaN` prototype",
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
-      "subtests_total": 11
+      "subtests_passed": 120,
+      "subtests_total": 120
     },
     "wasm/jsapi/prototypes.any.html": {
       "status": "pass",
@@ -14555,5 +14990,6 @@
       "subtests_total": 3
     }
   },
-  "version": 1
+  "version": 1,
+  "wasm_runtime": "wasmi"
 }

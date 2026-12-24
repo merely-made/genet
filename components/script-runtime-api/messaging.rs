@@ -156,6 +156,13 @@ const MESSAGING_BOOTSTRAP: &str = r#"
     pendingPortIds = [];
     return ids;
   };
+  function received(payload, token) {
+    try {
+      return internalMessageEvent(globalThis.__scDeserialize(payload, token), { origin: '' });
+    } catch (e) {
+      return new MessageEvent('messageerror', { origin: '' });
+    }
+  }
   globalThis.__portDeliver = function(id, payload, token) {
     var stub = remoteStubs[id];
     if (!stub) return;
@@ -165,12 +172,7 @@ const MESSAGING_BOOTSTRAP: &str = r#"
       globalThis.__portForward(target._remote, payload, '', token === undefined ? '' : String(token));
       return;
     }
-    var event;
-    try {
-      event = internalMessageEvent(globalThis.__scDeserialize(payload, token), { origin: '' });
-    } catch (e) {
-      event = new MessageEvent('messageerror', { origin: '' });
-    }
+    var event = received(payload, token);
     if (target._enabled) deliver(target, event); else target._queue.push(event);
   };
 
@@ -206,7 +208,7 @@ const MESSAGING_BOOTSTRAP: &str = r#"
       p._peer = stub;
       stub._peer = p;
       for (var i = 0; i < rec.q.length; i++) {
-        p._queue.push(internalMessageEvent(globalThis.__scDeserialize(rec.q[i]), { origin: '' }));
+        p._queue.push(received(rec.q[i]));
       }
       return p;
     }

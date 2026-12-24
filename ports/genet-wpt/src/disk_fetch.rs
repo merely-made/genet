@@ -1,4 +1,7 @@
-use std::path::PathBuf;
+use std::cell::Cell;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest};
 
@@ -39,28 +42,79 @@ fn target(url: &str) -> Option<Target<'_>> {
     })
 }
 
-fn pipe_headers(query: &str, out: &mut Vec<(String, String)>) {
-    for pair in query.split('&') {
-        let Some(pipe) = pair.strip_prefix("pipe=") else {
+struct Pipe {
+    name: String,
+    args: Vec<String>,
+}
+
+fn pipes(query: &str) -> Vec<Pipe> {
+    let mut pipes = Vec::new();
+    for (key, text) in url::form_urlencoded::parse(query.as_bytes()) {
+        if key != "pipe" {
             continue;
-        };
-        let pipe = pipe
-            .replace("%2C", ",")
-            .replace("%2c", ",")
-            .replace("%7C", "|")
-            .replace("%7c", "|");
-        for step in pipe.split('|') {
-            let Some(args) = step
-                .strip_prefix("header(")
-                .and_then(|s| s.strip_suffix(')'))
-            else {
-                continue;
+        }
+        let mut chars = text.chars();
+        while !chars.as_str().is_empty() {
+            let name = chars.by_ref().take_while(|&c| c != '|' && c != '(');
+            let name: String = name.collect();
+            let mut pipe = Pipe {
+                args: Vec::new(),
+                name,
             };
-            if let Some((name, value)) = args.split_once(',') {
-                out.push((name.trim().to_owned(), value.trim().to_owned()));
+            if text[..text.len() - chars.as_str().len()].ends_with('(') {
+                let mut arg = String::new();
+                loop {
+                    match chars.next() {
+                        Some('\\') => arg.extend(chars.next()),
+                        Some(',') => pipe.args.push(std::mem::take(&mut arg)),
+                        Some(')') | None => break,
+                        Some(c) => arg.push(c),
+                    }
+                }
+                pipe.args.push(arg);
+                chars.next();
             }
+            pipes.push(pipe);
         }
     }
+    pipes
+}
+
+type Headers = Vec<(String, String)>;
+
+fn set_header(headers: &mut Headers, name: &str, value: &str, append: bool) {
+    if !append {
+        headers.retain(|(known, _)| !known.eq_ignore_ascii_case(name));
+    }
+    headers.push((name.to_owned(), value.to_owned()));
+}
+
+fn apply_pipes(query: &str, headers: &mut Headers, status: &mut u16) {
+    for pipe in pipes(query) {
+        let mut args = pipe.args.iter().map(|arg| arg.trim());
+        match (pipe.name.as_str(), args.next(), args.next(), args.next()) {
+            ("header", Some(name), Some(value), append) => {
+                let append = append.is_some_and(|append| append.eq_ignore_ascii_case("true"));
+                set_header(headers, name, value, append);
+            },
+            ("status", Some(code), ..) => *status = code.parse().unwrap_or(*status),
+            _ => {},
+        }
+    }
+}
+
+fn file_headers(file: &Path) -> Headers {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    ["__dir__.headers".to_owned(), format!("{name}.headers")]
+        .into_iter()
+        .filter_map(|sidecar| std::fs::read_to_string(file.with_file_name(sidecar)).ok())
+        .flat_map(|text| {
+            let fields = text.lines().filter_map(|line| line.split_once(':'));
+            fields
+                .map(|(name, value)| (name.trim().to_owned(), value.trim().to_owned()))
+                .collect::<Headers>()
+        })
+        .collect()
 }
 
 fn content_type(path: &str) -> &'static str {
@@ -74,11 +128,12 @@ fn content_type(path: &str) -> &'static str {
         "ico" => "image/x-icon",
         "svg" => "image/svg+xml",
         "html" | "htm" => "text/html",
-        "js" => "text/javascript",
+        "js" | "mjs" => "text/javascript",
         "css" => "text/css",
         "json" => "application/json",
         "xml" => "application/xml",
         "txt" => "text/plain",
+        "wasm" => "application/wasm",
         _ => "application/octet-stream",
     }
 }
@@ -104,27 +159,17 @@ impl FetchHandler for DiskFetch {
         let decoded = t.path.replace("%20", " ");
         let file = self.tests_root.join(decoded.trim_start_matches('/'));
         let mut headers = Vec::new();
-        let (status, status_text, body) = match std::fs::read(&file) {
+        let (mut status, status_text, body) = match std::fs::read(&file) {
             Ok(body) if file.is_file() => {
-                headers.push(("Content-Type".to_owned(), content_type(t.path).to_owned()));
-                let sidecar = file.with_file_name(format!(
-                    "{}.headers",
-                    file.file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or_default()
-                ));
-                if let Ok(text) = std::fs::read_to_string(sidecar) {
-                    for line in text.lines() {
-                        if let Some((n, v)) = line.split_once(':') {
-                            headers.push((n.trim().to_owned(), v.trim().to_owned()));
-                        }
-                    }
+                headers = file_headers(&file);
+                if header(&headers, "Content-Type").is_none() {
+                    set_header(&mut headers, "Content-Type", content_type(t.path), false);
                 }
                 (200, "OK", body)
             },
             _ => (404, "Not Found", Vec::new()),
         };
-        pipe_headers(t.query, &mut headers);
+        apply_pipes(t.query, &mut headers, &mut status);
         let body = if req.method == "HEAD" {
             Vec::new()
         } else {
@@ -167,6 +212,39 @@ impl FetchHandler for DiskFetch {
     }
 }
 
+pub(crate) struct LocalFiles {
+    pub(crate) unreadable: Rc<Cell<bool>>,
+}
+
+impl FetchHandler for LocalFiles {
+    fn fetch(&self, request: FetchRequest) -> FetchOutcome {
+        let path = url::Url::parse(&request.url)
+            .ok()
+            .and_then(|url| url.to_file_path().ok());
+        let Some(path) = path else {
+            return FetchOutcome::network_error();
+        };
+        match std::fs::read(path) {
+            Ok(body) => FetchOutcome {
+                network_error: false,
+                status: 200,
+                status_text: "OK".to_owned(),
+                response_type: "basic".to_owned(),
+                url: request.url,
+                redirected: false,
+                headers: Vec::new(),
+                body,
+            },
+            Err(error) => {
+                if error.kind() != ErrorKind::NotFound {
+                    self.unreadable.set(true);
+                }
+                FetchOutcome::network_error()
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,11 +260,27 @@ mod tests {
         );
         assert!(!target("https://web-platform.test/a").unwrap().same_origin);
         assert!(target("http://example.com/a").is_none());
-        let mut h = Vec::new();
-        pipe_headers("pipe=header(Access-Control-Allow-Origin,*)", &mut h);
+        let applied = |query: &str| {
+            let mut headers = vec![("Content-Type".to_owned(), "text/css".to_owned())];
+            let mut status = 200;
+            apply_pipes(query, &mut headers, &mut status);
+            let headers = headers.into_iter().map(|(name, value)| name + "=" + &value);
+            (headers.collect::<Vec<_>>().join(" "), status)
+        };
         assert_eq!(
-            h,
-            [("Access-Control-Allow-Origin".to_owned(), "*".to_owned())]
+            applied("a=1&pipe=header(Access-Control-Allow-Origin,*)"),
+            (
+                "Content-Type=text/css Access-Control-Allow-Origin=*".to_owned(),
+                200
+            )
+        );
+        assert_eq!(
+            applied("pipe=sub%7Cstatus(404)|header(content-type,text%2Fplain)"),
+            ("content-type=text/plain".to_owned(), 404)
+        );
+        assert_eq!(
+            applied("pipe=header(Content-Type,)|header(X,a\\,b,True)|trickle(d1)"),
+            ("Content-Type= X=a,b".to_owned(), 200)
         );
     }
 }

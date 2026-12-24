@@ -104,3 +104,22 @@ pub fn an_i64_table_uses_bigints<H: Harness>() {
         "bigint|2|bigint|3|true||i64|3|5|RangeError|RangeError|true|2|i64"
     );
 }
+
+pub fn an_i32_memory_and_table_refuse_bigints<H: Harness>() {
+    let mut engine = H::with_module("(module)");
+    let out = engine.run(
+        "const caught = (f) => { try { f(); return 'no throw'; } catch (e) { return e.name; } };
+         const memory = new WebAssembly.Memory({ initial: 1, maximum: 4 });
+         const table = new WebAssembly.Table({ element: 'externref', initial: 1, maximum: 4 });
+         return [caught(() => new WebAssembly.Memory({ initial: 1n })),
+                 caught(() => new WebAssembly.Memory({ initial: 1, maximum: 4n })),
+                 caught(() => new WebAssembly.Table({ element: 'externref', initial: 1n })),
+                 caught(() => memory.grow(1n)), caught(() => table.grow(1n)),
+                 caught(() => table.get(0n)), caught(() => table.set(0n, 'x')),
+                 memory.grow(1), table.grow(1), table.length].join('|');",
+    );
+    assert_eq!(
+        out,
+        "TypeError|TypeError|TypeError|TypeError|TypeError|TypeError|TypeError|1|1|2"
+    );
+}

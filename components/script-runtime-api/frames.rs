@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use browsing_context_api::{
     ActiveDocument, BrowsingContextId, BrowsingContextTree, FrameAttributes, HistoryEntry,
-    SandboxFlags, SessionHistory,
+    Origin, SandboxFlags, SessionHistory,
 };
 use genet_scripted_dom::document_format::DocumentFormat;
 use genet_scripted_dom::html_encoding::{
@@ -337,11 +337,21 @@ impl FrameState {
         if self.tree.is_none() && !self.document_is_detached(realm) {
             return None;
         }
-        self.contexts
-            .get(&realm)
-            .and_then(|id| self.tree.as_ref()?.get(*id))
-            .map(|context| context.document().origin.serialize())
+        self.origin_in_tree(realm)
+            .map(Origin::serialize)
             .or_else(|| self.last_origins.get(&realm).cloned())
+    }
+
+    fn origin_in_tree(&self, realm: RealmId) -> Option<&Origin> {
+        let context = self.tree.as_ref()?.get(self.context_of(realm)?)?;
+        Some(&context.document().origin)
+    }
+
+    pub(crate) fn document_origin(&mut self, realm: RealmId, url: &str) -> Option<Origin> {
+        if realm == self.top_realm {
+            self.initialize(url);
+        }
+        self.origin_in_tree(realm).cloned()
     }
 
     pub(crate) fn context_of(&self, realm: RealmId) -> Option<BrowsingContextId> {
@@ -737,6 +747,7 @@ fn run_pending_teardown<E: ScriptEngine>(
             crate::webrtc::discard_from_call::<E>(cx, agent, *realm);
             {
                 let mut a = agent.borrow_mut();
+                crate::modules::abandon(&mut a, *realm);
                 a.frames.drop_window_proxy(*realm);
                 a.frames.release_context(*realm);
                 a.dom_adoption.remove_realm(*realm);
@@ -852,6 +863,7 @@ fn iframe_referrer_policy(agent: &crate::AgentState, parent: RealmId, owner: Nod
 
 fn iframe_navigation_request(
     host: &HostState,
+    realm: RealmId,
     url: &str,
     referrer_policy: &str,
 ) -> crate::FetchRequest {
@@ -863,6 +875,7 @@ fn iframe_navigation_request(
         .unwrap_or(policy.referrer_policy);
     request.upgrade_insecure_requests = policy.upgrade_insecure_requests;
     request.block_all_mixed_content = policy.block_all_mixed_content;
+    request.origin = crate::request_client::origin(host, realm);
     request
 }
 
@@ -976,7 +989,7 @@ impl<E: ScriptEngine> NativeFn<E> for FrameWindow {
             .filter(|_| top_parent)
             .and_then(|handler| {
                 let request =
-                    iframe_navigation_request(&parent_host.borrow(), &url, &referrer_policy);
+                    iframe_navigation_request(&parent_host.borrow(), parent, &url, &referrer_policy);
                 handler.fetch_iframe(request)
             })
             .or_else(|| loader.as_ref().and_then(|loader| loader.load_document(&url)))
@@ -1305,7 +1318,7 @@ fn open_document_realm<E: ScriptEngine>(
         }
         match E::install_webassembly_from_call(child) {
             Ok(()) => {
-                E::eval_from_call(child, crate::WASM_STREAMING)?;
+                E::eval_from_call(child, crate::WASM_PAGE_BOOTSTRAP)?;
             },
             Err(script_engine_api::WasmInstallError::Unsupported) => {},
             Err(script_engine_api::WasmInstallError::Engine(message)) => {
@@ -1903,6 +1916,7 @@ fn navigation_get(url: &str) -> crate::FetchRequest {
         integrity: String::new(),
         upgrade_insecure_requests: false,
         block_all_mixed_content: false,
+        origin: String::new(),
     }
 }
 
@@ -2146,6 +2160,7 @@ fn release_navigation_realms<E: ScriptEngine>(
         crate::webrtc::discard_from_call::<E>(cx, agent, *realm);
         let context = {
             let mut a = agent.borrow_mut();
+            crate::modules::abandon(&mut a, *realm);
             let context = a.frames.contexts.remove(realm);
             a.frames.detached_documents.insert(*realm);
             a.frames.records.remove(realm);
@@ -2218,7 +2233,7 @@ fn perform_navigation<E: ScriptEngine>(
         let lazy = a.frames.records.get(&target).is_some_and(|record| record.lazy)
             || iframe_attribute(&host, owner, "loading")
                 .is_some_and(|value| value.trim().eq_ignore_ascii_case("lazy"));
-        (parent == a.frames.top_realm() && !lazy).then(|| parent_host.clone())
+        (parent == a.frames.top_realm() && !lazy).then(|| (parent, parent_host.clone()))
     } else {
         None
     };
@@ -2284,11 +2299,11 @@ fn perform_navigation<E: ScriptEngine>(
         && parsed_url.as_ref().is_some_and(|url| url.scheme() == "about" && url.path() == "blank");
     let http_navigation = plain_get
         && parsed_url.as_ref().is_some_and(|url| matches!(url.scheme(), "http" | "https"));
-    let typed_response = eager_frame_owner.filter(|_| http_navigation).and_then(|owner| {
+    let typed_response = eager_frame_owner.filter(|_| http_navigation).and_then(|(parent, owner)| {
         let (fetcher, request) = {
             let owner = owner.borrow();
             let fetcher = owner.fetch.clone()?;
-            let request = iframe_navigation_request(&owner, &url, &referrer_policy);
+            let request = iframe_navigation_request(&owner, parent, &url, &referrer_policy);
             (fetcher, request)
         };
         fetcher.fetch_iframe(request)

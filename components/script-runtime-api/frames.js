@@ -48,11 +48,15 @@
     return serializeRecord({data:message, ports:ports}, transfer);
   }});
   define(globals, '__frameDeliver', { value: function(record, source, origin) {
-    var envelope = deserializeRecord(record);
-    var id = ++nextMessage;
+    var envelope, id = ++nextMessage;
+    try { envelope = deserializeRecord(record); } catch (error) {}
     trace('post_message', 'enqueue', id);
     queueTask(function() { eventTask(function() {
       trace('post_message', 'deliver', id);
+      if (envelope === undefined) {
+        dispatch(new Message('messageerror', {source:source, origin:origin}));
+        return;
+      }
       var event = new Message('message', {ports:envelope.ports, source:source, origin:origin});
       define(event, 'data', {value:envelope.data, writable:true, enumerable:true, configurable:true});
       dispatch(event);

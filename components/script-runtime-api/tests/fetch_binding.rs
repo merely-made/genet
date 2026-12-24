@@ -855,6 +855,7 @@ mod phase_c_form_data_fixtures {
             integrity: request.integrity.clone(),
             upgrade_insecure_requests: request.upgrade_insecure_requests,
             block_all_mixed_content: request.block_all_mixed_content,
+            origin: request.origin.clone(),
         }
     }
     fn boundary(request: &FetchRequest) -> String {

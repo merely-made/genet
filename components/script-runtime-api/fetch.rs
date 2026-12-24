@@ -3,7 +3,7 @@ use std::time::UNIX_EPOCH;
 
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
-use crate::HostState;
+use crate::{HostState, request_client};
 
 pub use genet_host_api::ResourceRequest as FetchRequest;
 
@@ -49,6 +49,12 @@ pub trait FetchHandler {
         None
     }
     fn request_chunk(&self, _id: u64) {}
+    fn can_start(&self) -> bool {
+        true
+    }
+    fn wait(&self, _id: u64) -> Option<FetchOutcome> {
+        None
+    }
 }
 
 fn document_policy<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> crate::policy::DocumentPolicy {
@@ -84,13 +90,14 @@ fn read_request<E: ScriptEngine>(
     let headers_flat = s(2, cx)?;
     let cache = s(4, cx)?;
     let redirect = s(5, cx)?;
-    let mode = s(6, cx)?;
-    let referrer = s(7, cx)?;
+    let mode = Some(s(6, cx)?).filter(|mode| mode != "navigate");
+    let stated_referrer = s(7, cx)?;
     let referrer_policy = s(8, cx)?;
     let credentials = s(9, cx)?;
     let integrity = s(10, cx)?;
     let body_present = s(11, cx)? == "1";
     let policy = document_policy::<E>(cx);
+    let (origin, referrer) = request_client::of_request::<E>(cx, &stated_referrer);
     let referrer_policy = if referrer_policy.is_empty() {
         policy.referrer_policy
     } else {
@@ -109,20 +116,20 @@ fn read_request<E: ScriptEngine>(
         body,
         cache,
         redirect,
-        mode,
+        mode: mode.unwrap_or_else(|| "same-origin".to_owned()),
         referrer,
         referrer_policy,
         credentials,
         integrity,
         upgrade_insecure_requests: policy.upgrade_insecure_requests,
         block_all_mixed_content: policy.block_all_mixed_content,
+        origin,
     })
 }
 
-fn blob_url<C: CallCx + ?Sized>(cx: &C, request: &FetchRequest) -> Option<FetchOutcome> {
+fn local_answer<C: CallCx + ?Sized>(cx: &C, request: &FetchRequest) -> Option<FetchOutcome> {
     let host = cx.host_data()?.downcast::<RefCell<HostState>>().ok()?;
-    let store = host.borrow().blob_urls.clone();
-    store.resolve(request)
+    request_client::local_answer(&host, request)
 }
 
 impl<E: ScriptEngine> NativeFn<E> for FetchStart {
@@ -131,7 +138,7 @@ impl<E: ScriptEngine> NativeFn<E> for FetchStart {
         let id = cx.value_to_string(&a0)?.parse::<u64>().unwrap_or(0);
         let request = read_request::<E>(cx, 1)?;
 
-        let outcome = match (blob_url(cx, &request), host_handler::<E>(cx)) {
+        let outcome = match (local_answer(cx, &request), host_handler::<E>(cx)) {
             (Some(outcome), _) => Some(outcome),
             (None, Some(handler)) => handler.start(id, request),
             (None, None) => Some(FetchOutcome::network_error()),
@@ -160,7 +167,7 @@ pub(crate) struct FetchSync;
 impl<E: ScriptEngine> NativeFn<E> for FetchSync {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let request = read_request::<E>(cx, 0)?;
-        let outcome = match (blob_url(cx, &request), host_handler::<E>(cx)) {
+        let outcome = match (local_answer(cx, &request), host_handler::<E>(cx)) {
             (Some(outcome), _) => outcome,
             (None, Some(handler)) => handler.fetch_blocking(request),
             (None, None) => FetchOutcome::network_error(),
@@ -398,6 +405,7 @@ pub(crate) fn install_fetch_surface<E: ScriptEngine>(
     engine.set_function::<FetchSync>("__fetch_sync", 12)?;
     engine.set_function::<FetchAbort>("__fetch_abort", 1)?;
     engine.set_function::<FetchPull>("__fetch_pull", 1)?;
+    engine.set_function::<request_client::RequestReferrer>("__request_referrer", 1)?;
     engine.set_function::<ResolveUrl>("__resolve_url", 1)?;
     engine.set_function::<UrlParse>("__url_parse", 2)?;
     engine.set_function::<UrlWith>("__url_with", 3)?;
@@ -478,6 +486,10 @@ const FETCH_BOOTSTRAP: &str = concat!(
   var queueTask = globalThis.__queueTask, cancelTask = globalThis.__cancelTask;
   var nativeFetchStart = globalThis.__fetch_start, nativeFetchSync = globalThis.__fetch_sync;
   var nativeFetchAbort = globalThis.__fetch_abort, nativeFetchPull = globalThis.__fetch_pull;
+  var nativeRequestReferrer = globalThis.__request_referrer;
+  delete globalThis.__fetch_start;
+  delete globalThis.__fetch_sync;
+  delete globalThis.__request_referrer;
   var NativeWeakRef = typeof WeakRef === 'function' ? WeakRef : undefined;
   var nativeDeref = NativeWeakRef === undefined ? undefined : NativeWeakRef.prototype.deref;
   var hasSym = (typeof Symbol !== 'undefined' && Symbol.iterator);
@@ -1393,7 +1405,14 @@ const FETCH_BOOTSTRAP: &str = concat!(
     if (init.keepalive !== undefined) this.keepalive = !!init.keepalive;
     var duplex = init.duplex;
     if (duplex !== undefined && String(duplex) !== 'half') throw new TypeError('Invalid duplex');
-    if (init.referrer !== undefined) this.referrer = String(init.referrer);
+    if (init.referrer !== undefined) {
+      var referrer = String(init.referrer);
+      if (referrer !== '') {
+        referrer = Core.call(nativeRequestReferrer, undefined, [referrer]);
+        if (referrer === '') throw new TypeError("Failed to construct 'Request': invalid referrer URL");
+      }
+      this.referrer = referrer;
+    }
     if (this.mode === 'no-cors' && !SIMPLE_METHODS[this.method]) throw new TypeError("Method '" + this.method + "' not allowed in no-cors mode");
     if (this.cache === 'only-if-cached' && this.mode !== 'same-origin') throw new TypeError("only-if-cached requires same-origin mode");
     if (init.headers !== undefined) this.headers = new Headers(init.headers);
@@ -1599,16 +1618,10 @@ const FETCH_BOOTSTRAP: &str = concat!(
     entry.uploadReader = undefined;
     if (entryAt(id) !== entry) return;
     try {
-      var docHref = (typeof location !== 'undefined' && location && location.href) ? location.href : '';
-      var referrer = req.referrer;
-      if (referrer === undefined || referrer === 'about:client') referrer = docHref;
-      else if (referrer !== '') {
-        try { referrer = new URL(referrer, docHref || undefined).href; } catch (_) { referrer = ''; }
-      }
       entry.started = true;
       var inline = Core.call(nativeFetchStart, undefined, [id, req.method, req.url, headersFlat(req.headers),
         bytes, req.cache || 'default', req.redirect || 'follow',
-        req.mode || 'cors', referrer, req.referrerPolicy || '',
+        req.mode || 'cors', req.referrer, req.referrerPolicy || '',
         req.credentials || 'same-origin', req.integrity || '', body.stream !== null ? '1' : '0']);
       if (inline && entryAt(id) === entry && !entry.settled) {
         entry.settled = true;
@@ -2050,7 +2063,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
     for (var i = 0; i < headers._h.length; i++) { flat.push(headers._h[i][0]); flat.push(headers._h[i][1]); }
     var json = Core.call(nativeFetchSync, undefined, [x._method, x._url, flat.join('\n'),
                             bodyBytes,
-                            'default', 'follow', 'cors', xhrDocHref(), '',
+                            'default', 'follow', 'cors', 'about:client', '',
                             x._withCred ? 'include' : 'same-origin', '', bodyBytes != null ? '1' : '0']);
     var o = json ? JSON.parse(json) : { networkError: true };
     if (o.networkError) { xhrRequestError(x, 'error', true); return; }

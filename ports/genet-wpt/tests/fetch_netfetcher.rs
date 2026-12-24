@@ -21,23 +21,10 @@ impl NetFetchHandler {
 
 impl FetchHandler for NetFetchHandler {
     fn fetch(&self, req: FetchRequest) -> FetchOutcome {
-        let Ok(url) = url::Url::parse(&req.url) else {
+        let Some(request) = netfetcher::Request::from_host(&req) else {
             return FetchOutcome::network_error();
         };
         self.rt.block_on(async move {
-            let mut request = netfetcher::Request::get(url);
-            request.method = match req.method.as_str() {
-                "HEAD" => netfetcher::Method::Head,
-                "POST" => netfetcher::Method::Post,
-                "PUT" => netfetcher::Method::Put,
-                "DELETE" => netfetcher::Method::Delete,
-                "PATCH" => netfetcher::Method::Patch,
-                "OPTIONS" => netfetcher::Method::Options,
-                _ => netfetcher::Method::Get,
-            };
-            request.headers = req.headers;
-            request.body = req.body.map(bytes::Bytes::from);
-
             let cx = netfetcher::FetchContext::permissive();
             let resp = netfetcher::fetch(request, &cx).await;
             if resp.is_network_error() {
@@ -98,6 +85,7 @@ fn js_fetch_through_netfetcher_against_mock_server() {
     let base = server.url();
 
     let mut rt = Runtime::<BoaEngine>::new().unwrap();
+    rt.set_base_url(&format!("{base}/")).unwrap();
     rt.set_fetch_handler(Box::new(NetFetchHandler::new()));
 
     rt.eval(&format!(
@@ -137,4 +125,44 @@ fn js_fetch_through_netfetcher_against_mock_server() {
     .unwrap();
     rt.run_microtasks();
     assert_eq!(read(&mut rt, "String(E.rejected)"), "true");
+}
+
+#[test]
+fn a_page_cannot_read_another_site_by_changing_its_request() {
+    let mut server = mockito::Server::new();
+    let _private = server.mock("GET", "/private").with_body("secret").create();
+    let _shared = server
+        .mock("GET", "/shared")
+        .with_header("access-control-allow-origin", "http://page.test")
+        .with_body("for page.test")
+        .create();
+    let base = server.url();
+    let mut rt = Runtime::<BoaEngine>::new().unwrap();
+    rt.set_base_url("http://page.test/").unwrap();
+    rt.set_fetch_handler(Box::new(NetFetchHandler::new()));
+    rt.eval(&format!(
+        r#"
+        var TARGET = "{base}/", out = [];
+        function ask(path, init, change) {{
+          var request = new Request(TARGET + path, init);
+          if (change) change(request);
+          fetch(request).then(function(answer) {{
+            answer.text().then(function(text) {{ out.push(text); }});
+          }}, function(error) {{ out.push(error.name); }});
+        }}
+        ask("private", {{}});
+        ask("private", {{ referrer: "" }});
+        ask("private", {{ referrer: TARGET, credentials: "include" }});
+        ask("private", {{}}, function(request) {{ request.referrer = TARGET; }});
+        ask("private", {{}}, function(request) {{ request.mode = "navigate"; }});
+        ask("private", {{ mode: "no-cors" }});
+        ask("shared", {{ referrer: "" }});
+        "#
+    ))
+    .unwrap();
+    rt.run_microtasks();
+    assert_eq!(
+        read(&mut rt, "out.join()"),
+        "TypeError,TypeError,TypeError,TypeError,TypeError,,for page.test"
+    );
 }

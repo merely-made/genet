@@ -42,5 +42,13 @@
   globalThis.__reportScriptException = function(message, filename) {
     reportException(new reportError(reportString(message)), reportString(filename || ''), 'Uncaught: ');
   };
+  var scriptThrew = globalThis.__scriptThrew;
+  delete globalThis.__scriptThrew;
+  globalThis.__scriptErrorReporter = function(filename) {
+    return function(ex) {
+      scriptThrew();
+      reportException(ex, filename, 'Uncaught: ');
+    };
+  };
   globalThis.__agentTimers.reportException = globalThis.__reportListenerException;
 })();

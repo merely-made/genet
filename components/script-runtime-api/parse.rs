@@ -8,6 +8,9 @@ use script_engine_api::ScriptEngine;
 
 use crate::dom::markup_insertion;
 use crate::dom::markup_insertion::ReadyState;
+use crate::fetch::{FetchOutcome, FetchRequest};
+use crate::mime::is_javascript;
+use crate::modules::{StepId, Unanswered};
 use crate::{NodeId, Runtime};
 
 pub trait ParserScriptLoader {
@@ -17,19 +20,18 @@ pub trait ParserScriptLoader {
         src.to_owned()
     }
 
-    fn load_module(
-        &self,
-        specifier: &str,
-        referrer: &str,
-        charset: Option<&str>,
-        integrity: Option<&str>,
-    ) -> Option<(String, String)> {
-        let url = url::Url::parse(referrer)
-            .and_then(|base| base.join(specifier))
-            .map(|url| url.to_string())
-            .unwrap_or_else(|_| self.resolve(specifier));
-        self.load(&url, charset, integrity)
-            .map(|source| (url, source))
+    fn load_module(&self, request: &FetchRequest) -> Option<FetchOutcome> {
+        let source = self.load(&request.url, None, Some(&request.integrity))?;
+        Some(FetchOutcome {
+            network_error: false,
+            status: 200,
+            status_text: "OK".to_owned(),
+            response_type: "basic".to_owned(),
+            url: request.url.clone(),
+            redirected: false,
+            headers: vec![("content-type".to_owned(), "text/javascript".to_owned())],
+            body: source.into_bytes(),
+        })
     }
 }
 
@@ -53,6 +55,7 @@ enum ScriptTiming {
 pub(crate) enum ScriptKind {
     Classic,
     Module,
+    ImportMap,
 }
 
 struct ScriptFacts {
@@ -62,50 +65,22 @@ struct ScriptFacts {
     charset: Option<String>,
     integrity: Option<String>,
     text: String,
-    module_base: String,
 }
 
 pub(crate) fn classify(ty: Option<&str>, language: Option<&str>) -> Option<ScriptKind> {
-    const CLASSIC: &[&str] = &[
-        "application/ecmascript",
-        "application/javascript",
-        "application/x-ecmascript",
-        "application/x-javascript",
-        "text/ecmascript",
-        "text/javascript",
-        "text/javascript1.0",
-        "text/javascript1.1",
-        "text/javascript1.2",
-        "text/javascript1.3",
-        "text/javascript1.4",
-        "text/javascript1.5",
-        "text/jscript",
-        "text/livescript",
-        "text/x-ecmascript",
-        "text/x-javascript",
-    ];
     match ty.map(str::trim) {
         Some("") => Some(ScriptKind::Classic),
         None => match language {
             Some(lang) if !lang.is_empty() => {
-                let mime = format!("text/{}", lang.to_ascii_lowercase());
-                CLASSIC
-                    .contains(&mime.as_str())
-                    .then_some(ScriptKind::Classic)
+                is_javascript(&format!("text/{lang}")).then_some(ScriptKind::Classic)
             },
             _ => Some(ScriptKind::Classic),
         },
         Some(ty) if ty.eq_ignore_ascii_case("module") => Some(ScriptKind::Module),
+        Some(ty) if ty.eq_ignore_ascii_case("importmap") => Some(ScriptKind::ImportMap),
         Some(ty) => {
-            let mime = ty
-                .split(';')
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_ascii_lowercase();
-            CLASSIC
-                .contains(&mime.as_str())
-                .then_some(ScriptKind::Classic)
+            let mime = ty.split(';').next().unwrap_or_default().trim();
+            is_javascript(mime).then_some(ScriptKind::Classic)
         },
     }
 }
@@ -166,6 +141,21 @@ impl<E: ScriptEngine> Runtime<E> {
         loader: &dyn ParserScriptLoader,
         dispatch_load: bool,
     ) -> ParseReport {
+        {
+            let mut host = self.host.borrow_mut();
+            host.modules.parser_loads = host.fetch.is_none();
+        }
+        let report = self.drive_parser(html, loader, dispatch_load);
+        self.finish_parser_loads(loader);
+        report
+    }
+
+    fn drive_parser(
+        &mut self,
+        html: &str,
+        loader: &dyn ParserScriptLoader,
+        dispatch_load: bool,
+    ) -> ParseReport {
         let mut report = ParseReport::default();
         let policy = {
             let mut host = self.host.borrow_mut();
@@ -206,15 +196,14 @@ impl<E: ScriptEngine> Runtime<E> {
             if !inert {
                 markup_insertion::mark_script_started(&mut self.host.borrow_mut(), node);
             }
-            match facts.timing {
-                ScriptTiming::Skipped => report.record(ScriptOutcome::Skipped, false),
-                ScriptTiming::Deferred => deferred.push((node, facts)),
-                ScriptTiming::Async => async_pending.push((node, facts)),
-                ScriptTiming::Blocking => {
-                    let outcome = self.run_parser_script(node, &facts, loader);
-                    report.record(outcome, false);
-                },
-            }
+            self.place_script(
+                node,
+                facts,
+                loader,
+                &mut deferred,
+                &mut async_pending,
+                &mut report,
+            );
             self.refresh_parser_policy(&policy);
         }
         {
@@ -246,7 +235,8 @@ impl<E: ScriptEngine> Runtime<E> {
             report.record(outcome, false);
         }
         for (node, facts) in &deferred {
-            if !self.host.borrow().dom.is_live(*node) {
+            let gone = facts.kind == ScriptKind::Classic && !self.host.borrow().dom.is_live(*node);
+            if gone {
                 report.record(ScriptOutcome::Skipped, true);
                 continue;
             }
@@ -335,15 +325,117 @@ impl<E: ScriptEngine> Runtime<E> {
             let facts = self.script_facts(node, started);
             markup_insertion::clear_parser_inserted(&self.host.borrow(), node);
             markup_insertion::mark_script_started(&mut self.host.borrow_mut(), node);
-            match facts.timing {
-                ScriptTiming::Skipped => report.record(ScriptOutcome::Skipped, false),
-                ScriptTiming::Deferred => deferred.push((node, facts)),
-                ScriptTiming::Async => async_pending.push((node, facts)),
-                ScriptTiming::Blocking => {
-                    let outcome = self.run_parser_script(node, &facts, loader);
-                    report.record(outcome, false);
-                },
-            }
+            self.place_script(node, facts, loader, deferred, async_pending, report);
+        }
+    }
+
+    fn place_script(
+        &mut self,
+        node: NodeId,
+        facts: ScriptFacts,
+        loader: &dyn ParserScriptLoader,
+        deferred: &mut Vec<(NodeId, ScriptFacts)>,
+        async_pending: &mut Vec<(NodeId, ScriptFacts)>,
+        report: &mut ParseReport,
+    ) {
+        match (facts.timing, facts.kind) {
+            (ScriptTiming::Skipped, _) => report.record(ScriptOutcome::Skipped, false),
+            (_, ScriptKind::Module) if !self.agent.borrow().modules.supported => {
+                let message = "Module scripts are unsupported by this engine";
+                self.report_script_exception(message, facts.src.as_deref());
+                report.record(ScriptOutcome::UnsupportedModule, false);
+            },
+            (_, ScriptKind::Module) => match self.script_hook("__scriptPrepare", node) {
+                Some(prepared) if !prepared.is_empty() => deferred.push((node, facts)),
+                _ => report.record(ScriptOutcome::Skipped, false),
+            },
+            (_, ScriptKind::ImportMap) => {
+                self.script_hook("__scriptPrepare", node);
+                report.record(ScriptOutcome::Executed, false);
+            },
+            (ScriptTiming::Deferred, _) => deferred.push((node, facts)),
+            (ScriptTiming::Async, _) => async_pending.push((node, facts)),
+            (ScriptTiming::Blocking, _) => {
+                let outcome = self.run_parser_script(node, &facts, loader);
+                report.record(outcome, false);
+            },
+        }
+    }
+
+    fn script_hook(&mut self, name: &'static str, node: NodeId) -> Option<String> {
+        let result = self.call_event_task_top(name, &[&node.raw().to_string()]);
+        self.run_microtasks();
+        result
+            .and_then(|value| self.task_text(&value))
+            .inspect_err(|error| {
+                let message = self.engine.describe_error(error);
+                self.host.borrow_mut().console.push(message);
+            })
+            .ok()
+    }
+
+    fn answer_module_fetch(&mut self, id: StepId, loader: &dyn ParserScriptLoader) {
+        let (unanswered, handler) = {
+            let host = self.host.borrow();
+            (host.modules.unanswered(id), host.fetch.clone())
+        };
+        let Some(unanswered) = unanswered else {
+            return;
+        };
+        let outcome = match (unanswered, handler) {
+            (Unanswered::NotStarted(request), _) => loader.load_module(&request),
+            (Unanswered::Started(request), Some(handler)) => {
+                handler.wait(id).or_else(|| {
+                    handler.cancel(id);
+                    Some(handler.fetch_blocking(request))
+                })
+            },
+            (Unanswered::Receiving(request), Some(handler)) => {
+                handler.cancel(id);
+                Some(handler.fetch_blocking(request))
+            },
+            (_, None) => None,
+        };
+        self.agent.borrow_mut().fetch_realms.remove(&id);
+        let outcome = outcome.unwrap_or_else(FetchOutcome::network_error);
+        self.host.borrow_mut().modules.answer(id, outcome);
+    }
+
+    fn finish_parser_loads(&mut self, loader: &dyn ParserScriptLoader) {
+        let realm = self.top_realm();
+        while self.host.borrow().modules.parser_loads {
+            let waiting = self.host.borrow().modules.waiting();
+            let Some(&id) = waiting.first() else {
+                self.host.borrow_mut().modules.parser_loads = false;
+                break;
+            };
+            self.answer_module_fetch(id, loader);
+            let _ = self.run_module_step(realm, id);
+        }
+    }
+
+    fn run_module_script(
+        &mut self,
+        node: NodeId,
+        loader: &dyn ParserScriptLoader,
+    ) -> ScriptOutcome {
+        let realm = self.top_realm();
+        loop {
+            let step = self.host.borrow().modules.step_for(node);
+            let Some(id) = step else {
+                break;
+            };
+            self.answer_module_fetch(id, loader);
+            let _ = self.run_module_step(realm, id);
+        }
+        let before = self.host.borrow().scripts.exceptions;
+        let outcome = self.script_hook("__scriptExecute", node);
+        let threw = self.host.borrow().scripts.exceptions > before;
+        match outcome.as_deref() {
+            Some("missing") => ScriptOutcome::FetchFailed,
+            Some("ran") if threw => ScriptOutcome::Threw,
+            Some("ran") => ScriptOutcome::Executed,
+            _ => ScriptOutcome::Skipped,
         }
     }
 
@@ -385,6 +477,7 @@ impl<E: ScriptEngine> Runtime<E> {
         let timing = match (kind, already_started) {
             (None, _) | (_, true) => ScriptTiming::Skipped,
             (Some(ScriptKind::Module), _) => ScriptTiming::Deferred,
+            (Some(ScriptKind::ImportMap), _) => ScriptTiming::Blocking,
             (Some(ScriptKind::Classic), _) => match &src {
                 None => ScriptTiming::Blocking,
                 Some(_) if attr("async").is_some() => ScriptTiming::Async,
@@ -399,11 +492,6 @@ impl<E: ScriptEngine> Runtime<E> {
             charset: attr("charset"),
             integrity: attr("integrity"),
             text,
-            module_base: if kind == Some(ScriptKind::Module) {
-                host.document_base_url().unwrap_or_default()
-            } else {
-                String::new()
-            },
         }
     }
 
@@ -447,93 +535,29 @@ impl<E: ScriptEngine> Runtime<E> {
         facts: &ScriptFacts,
         loader: &dyn ParserScriptLoader,
     ) -> ScriptOutcome {
-        let outcome = match facts.kind {
-            ScriptKind::Classic => {
-                let source = match &facts.src {
-                    None => Some(facts.text.clone()),
-                    Some(src) => {
-                        loader.load(src, facts.charset.as_deref(), facts.integrity.as_deref())
-                    },
-                };
-                match source {
-                    None => {
-                        self.report_script_load_failure(
-                            node,
-                            facts.src.as_deref().unwrap_or_default(),
-                        );
-                        ScriptOutcome::FetchFailed
-                    },
-                    Some(source) => {
-                        let previous = self.host.borrow_mut().markup.current_script.replace(node);
-                        let result = self.eval_top(&source);
-                        self.flush_host_trace_events();
-                        self.host.borrow_mut().markup.current_script = previous;
-                        match result {
-                            Ok(_) => ScriptOutcome::Executed,
-                            Err(error) => {
-                                let message = self.describe_error(&error);
-                                self.report_script_exception(&message, facts.src.as_deref());
-                                ScriptOutcome::Threw
-                            },
-                        }
-                    },
-                }
+        if facts.kind == ScriptKind::Module {
+            return self.run_module_script(node, loader);
+        }
+        let source = match &facts.src {
+            None => Some(facts.text.clone()),
+            Some(src) => loader.load(src, facts.charset.as_deref(), facts.integrity.as_deref()),
+        };
+        let outcome = match source {
+            None => {
+                self.report_script_load_failure(node, facts.src.as_deref().unwrap_or_default());
+                ScriptOutcome::FetchFailed
             },
-            ScriptKind::Module => {
-                let entry = match &facts.src {
-                    None => Some((facts.module_base.clone(), facts.text.clone())),
-                    Some(src) => loader.load_module(
-                        src,
-                        &facts.module_base,
-                        facts.charset.as_deref(),
-                        facts.integrity.as_deref(),
-                    ),
-                };
-                match entry {
-                    None => {
-                        self.report_script_load_failure(
-                            node,
-                            facts.src.as_deref().unwrap_or_default(),
-                        );
-                        ScriptOutcome::FetchFailed
-                    },
-                    Some((base, source)) => {
-                        let mut missing_import = None;
-                        let mut resolve = |specifier: &str, referrer: &str| {
-                            let loaded = loader.load_module(specifier, referrer, None, None);
-                            if loaded.is_none() && missing_import.is_none() {
-                                missing_import = Some(format!("{specifier} (from {referrer})"));
-                            }
-                            loaded
-                        };
-                        let top = self.top_realm();
-                        let result = self.engine.eval_module_in_realm(
-                            top,
-                            &source,
-                            &base,
-                            facts.src.as_ref().map(|_| base.as_str()),
-                            &mut resolve,
-                        );
-                        self.flush_host_trace_events();
-                        match result {
-                            Ok(Some(_)) => ScriptOutcome::Executed,
-                            Ok(None) | Err(script_engine_api::RealmError::Unsupported) => {
-                                self.report_script_exception(
-                                    "Module scripts are unsupported by this engine",
-                                    Some(&base),
-                                );
-                                ScriptOutcome::UnsupportedModule
-                            },
-                            Err(error) => {
-                                if let Some(missing) = missing_import {
-                                    self.report_script_load_failure(node, &missing);
-                                    ScriptOutcome::FetchFailed
-                                } else {
-                                    self.report_script_exception(&error.to_string(), Some(&base));
-                                    ScriptOutcome::Threw
-                                }
-                            },
-                        }
+            Some(source) => {
+                let previous = self.host.borrow_mut().markup.current_script.replace(node);
+                let result = self.eval_top(&source);
+                self.flush_host_trace_events();
+                self.host.borrow_mut().markup.current_script = previous;
+                match result {
+                    Ok(_) => ScriptOutcome::Executed,
+                    Err(error) => {
+                        let message = self.describe_error(&error);
+                        self.report_script_exception(&message, facts.src.as_deref());
+                        ScriptOutcome::Threw
                     },
                 }
             },
@@ -548,46 +572,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_module_loader_resolves_against_importer() {
-        struct Loader(RefCell<Vec<String>>);
-        impl ParserScriptLoader for Loader {
-            fn load(
-                &self,
-                src: &str,
-                _charset: Option<&str>,
-                _integrity: Option<&str>,
-            ) -> Option<String> {
-                self.0.borrow_mut().push(src.into());
-                Some("export const value = 1;".into())
-            }
-        }
-        let loader = Loader(RefCell::new(Vec::new()));
-        let module = loader.load_module(
-            "../shared/dep.js",
-            "https://modules.test/a/branch/entry.js",
-            None,
-            None,
-        );
-        assert_eq!(
-            module,
-            Some((
-                "https://modules.test/a/shared/dep.js".into(),
-                "export const value = 1;".into(),
-            ))
-        );
-        assert_eq!(
-            &*loader.0.borrow(),
-            &["https://modules.test/a/shared/dep.js"]
-        );
-    }
-
-    #[test]
     fn classifies_script_types() {
         assert_eq!(classify(None, None), Some(ScriptKind::Classic));
         assert_eq!(classify(Some(""), None), Some(ScriptKind::Classic));
         assert_eq!(classify(Some("module"), None), Some(ScriptKind::Module));
         assert_eq!(classify(Some("MODULE"), None), Some(ScriptKind::Module));
         assert_eq!(classify(Some("Module"), None), Some(ScriptKind::Module));
+        assert_eq!(
+            classify(Some("ImportMap"), None),
+            Some(ScriptKind::ImportMap)
+        );
         assert_eq!(
             classify(Some(""), Some("vbscript")),
             Some(ScriptKind::Classic)

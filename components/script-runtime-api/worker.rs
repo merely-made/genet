@@ -176,6 +176,8 @@ pub(crate) struct WorkerBoot {
     pub(crate) wake: Option<Arc<dyn Fn() + Send + Sync>>,
     pub(crate) policy: WorkerPolicy,
     pub(crate) secure_context: bool,
+    pub(crate) agent_cluster: String,
+    pub(crate) creator_origin: String,
     pub(crate) clock: crate::SharedClock,
     pub(crate) frames: FrameSlots,
     pub(crate) blob_urls: Option<crate::blob_url::BlobUrlStore>,
@@ -379,7 +381,7 @@ impl FetchHandler for WorkerFetch {
     }
 }
 
-fn data_url_outcome(url: &str) -> FetchOutcome {
+pub(crate) fn data_url_outcome(url: &str) -> FetchOutcome {
     let Some((meta, payload)) = url[5..].split_once(',') else {
         return FetchOutcome::network_error();
     };
@@ -472,35 +474,15 @@ fn base64_decode(input: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn is_javascript_mime(content_type: &str) -> bool {
-    let essence = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-    matches!(
-        essence.as_str(),
-        "application/ecmascript"
-            | "application/javascript"
-            | "application/x-ecmascript"
-            | "application/x-javascript"
-            | "text/ecmascript"
-            | "text/javascript"
-            | "text/javascript1.0"
-            | "text/javascript1.1"
-            | "text/javascript1.2"
-            | "text/javascript1.3"
-            | "text/javascript1.4"
-            | "text/javascript1.5"
-            | "text/jscript"
-            | "text/livescript"
-            | "text/x-ecmascript"
-            | "text/x-javascript"
-    )
-}
-
 fn script_mime_ok(out: &FetchOutcome) -> bool {
     out.headers
         .iter()
         .rev()
         .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
-        .is_none_or(|(_, value)| is_javascript_mime(value))
+        .is_none_or(|(_, value)| {
+            let essence = value.split(';').next().unwrap_or_default().trim();
+            crate::mime::is_javascript(essence)
+        })
 }
 
 fn get_request(url: &str) -> FetchRequest {
@@ -518,10 +500,11 @@ fn get_request(url: &str) -> FetchRequest {
         integrity: String::new(),
         upgrade_insecure_requests: false,
         block_all_mixed_content: false,
+        origin: String::new(),
     }
 }
 
-fn ok_status(out: &FetchOutcome) -> bool {
+pub(crate) fn ok_status(out: &FetchOutcome) -> bool {
     !out.network_error && (out.status == 0 || (200..300).contains(&out.status))
 }
 
@@ -534,6 +517,8 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
         wake,
         policy,
         secure_context,
+        agent_cluster,
+        creator_origin,
         clock,
         frames,
         blob_urls,
@@ -572,6 +557,7 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
     rt.set_worker_policy(policy);
     rt.set_webgl_factory(webgl::proxy_factory(link.clone()));
     rt.host().borrow_mut().worker_link = Some(link.clone());
+    rt.host().borrow_mut().agent_cluster = Some(agent_cluster);
     if let Some(store) = blob_urls {
         rt.host().borrow_mut().blob_urls = store;
     }
@@ -587,7 +573,10 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
     }
     let _ = rt.eval(&format!("__wsInit({});", js_str(&name)));
 
-    let out = link.borrow_mut().request(get_request(&url));
+    let out = link.borrow_mut().request(FetchRequest {
+        origin: creator_origin,
+        ..get_request(&url)
+    });
     if !ok_status(&out) {
         let _ = tx.send(FromWorker::Error(format!(
             "failed to load worker script '{url}'"
@@ -774,6 +763,8 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
         let spawn = with_host::<E, _>(cx, |h| h.worker_spawn).flatten();
         let wake = with_host::<E, _>(cx, |h| h.worker_wake.clone()).flatten();
         let secure_context = with_host::<E, _>(cx, |h| h.secure_context.0).unwrap_or(true);
+        let agent_cluster = crate::agent_cluster::current::<E>(cx);
+        let creator_origin = crate::request_client::current_origin::<E>(cx);
         let clock = with_host::<E, _>(cx, |h| h.agent.upgrade().map(|a| a.borrow().clock.clone()))
             .flatten()
             .unwrap_or_default();
@@ -843,6 +834,8 @@ impl<E: ScriptEngine> NativeFn<E> for WorkerCreate {
             wake,
             policy,
             secure_context,
+            agent_cluster,
+            creator_origin,
             clock,
             frames: frames.clone(),
             blob_urls: Some(with_host::<E, _>(cx, |h| h.blob_urls.clone()).unwrap_or_default()),
@@ -1321,8 +1314,7 @@ pub(crate) fn pump_in_realm<E: ScriptEngine>(
         }
     }
     for (i, id, req) in requests {
-        let blob = host.borrow().blob_urls.resolve(&req);
-        if let Some(out) = blob {
+        if let Some(out) = crate::request_client::local_answer(&host, &req) {
             let h = host.borrow();
             let Some(w) = h.workers.get(i) else { continue };
             w.sent.fetch_add(1, Ordering::Release);

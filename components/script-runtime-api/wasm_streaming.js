@@ -3,6 +3,7 @@
   var W = WebAssembly, Res = Response, Stream = ReadableStream;
   var compile = W.compile, instantiate = W.instantiate;
   var TE = TypeError, resolve = Promise.resolve.bind(Promise);
+  var toWellFormed = String.prototype.toWellFormed;
   var apply = Function.prototype.call.bind(Function.prototype.call);
   var getter = function (proto, name) {
     return Object.getOwnPropertyDescriptor(proto, name).get;
@@ -12,7 +13,7 @@
   var headerGet = Headers.prototype.get, readBytes = Res.prototype.arrayBuffer;
 
   function bytesOf(source) {
-    return resolve(source).then(function (response) {
+    return source.then(function (response) {
       var body, mime;
       try {
         body = apply(bodyOf, response);
@@ -31,13 +32,35 @@
     });
   }
 
+  var isObject = function (value) {
+    return (typeof value === 'object' && value !== null) || typeof value === 'function';
+  };
+  var text = function (value) { return apply(toWellFormed, '' + value); };
+  function optionsOf(value) {
+    var options = { __proto__: null, builtins: undefined, importedStringConstants: undefined };
+    if (value === undefined || value === null) return options;
+    if (!isObject(value)) throw new TE('the compile options must be an object');
+    var sets = value.builtins;
+    if (sets !== undefined) {
+      if (!isObject(sets)) throw new TE('builtins must be iterable');
+      options.builtins = [...sets].map(text);
+    }
+    var constants = value.importedStringConstants;
+    if (constants !== undefined && constants !== null) options.importedStringConstants = text(constants);
+    return options;
+  }
+
   var streaming = {
-    compileStreaming(source) {
-      return bytesOf(source).then(function (bytes) { return apply(compile, W, bytes); });
+    async compileStreaming(source, options = undefined) {
+      var response = resolve(source), read = optionsOf(options);
+      return apply(compile, W, await bytesOf(response), read);
     },
-    instantiateStreaming(source) {
-      var imports = arguments[1];
-      return bytesOf(source).then(function (bytes) { return apply(instantiate, W, bytes, imports); });
+    async instantiateStreaming(source, importObject = undefined, options = undefined) {
+      var response = resolve(source);
+      if (importObject !== undefined && !isObject(importObject))
+        throw new TE('the import object must be an object');
+      var read = optionsOf(options);
+      return apply(instantiate, W, await bytesOf(response), importObject, read);
     },
   };
   for (var name of ['compileStreaming', 'instantiateStreaming'])

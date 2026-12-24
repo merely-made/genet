@@ -281,6 +281,7 @@ pub struct ScriptedDom {
     parser_form: Option<NodeId>,
     observed_group: Option<usize>,
     structure_epoch: u64,
+    class_epoch: u64,
     shadow_roots: std::collections::HashMap<u64, shadow::ShadowRootData>,
     shadow_hosts: std::collections::HashMap<u64, NodeId>,
     checked_radios: std::collections::HashSet<NodeId>,
@@ -397,6 +398,7 @@ impl ScriptedDom {
             parser_form: None,
             observed_group: None,
             structure_epoch: 0,
+            class_epoch: 0,
             shadow_roots: std::collections::HashMap::new(),
             shadow_hosts: std::collections::HashMap::new(),
             checked_radios: std::collections::HashSet::new(),
@@ -1426,6 +1428,10 @@ impl ScriptedDom {
 
     pub fn structure_epoch(&self) -> u64 {
         self.structure_epoch
+    }
+
+    pub fn class_epoch(&self) -> u64 {
+        self.class_epoch
     }
 
     pub fn tree_root(&self, id: NodeId) -> Option<NodeId> {

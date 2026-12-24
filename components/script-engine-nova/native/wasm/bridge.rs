@@ -1,39 +1,29 @@
 use std::rc::Rc;
 
-use genet_wasm::wasmi::{F32, F64, Func, Nullable, ResumableCall, TrapCode, Val, ValType};
+use genet_wasm::{Arg, Fault, Imports, Refusal, Ret, Thrown, Val, WasmHost};
 use nova_vm::ecmascript::{
-    Agent, ArgumentsList, BigInt, ExceptionType, Function, JsError, JsResult, Number,
-    String as JsString, Value,
+    Agent, ArgumentsList, ArrayBuffer, BigInt, ExceptionType, Function, JsError, JsResult, Number,
+    String as JsString, TypedArray, Value,
 };
-use nova_vm::engine::{Bindable, GcScope, Global, NoGcScope};
+use nova_vm::engine::{Bindable, GcScope, NoGcScope, Scopable, Scoped};
 
-use super::super::{NovaHostSlot, NovaValue, ReleaseQueue};
-use super::WasmHost;
 use super::WasmSlot;
-use genet_wasm::ImportCall;
 
-const FUEL_EXHAUSTED: &str = "fuel exhausted";
-
-pub(super) enum Outcome {
-    Done(Vec<Val>),
-    Trap(String),
-}
-
-pub(super) fn host(agent: &Agent) -> Option<Rc<WasmHost>> {
+pub(super) fn host(agent: &Agent) -> Option<Rc<dyn WasmHost>> {
     agent
         .get_host_data()
         .downcast_ref::<WasmSlot>()?
+        .host
         .borrow()
         .clone()
 }
 
-pub(super) fn error<'gc>(
-    agent: &mut Agent,
-    kind: ExceptionType,
-    message: &str,
-    gc: NoGcScope<'gc, '_>,
-) -> JsError<'gc> {
-    agent.throw_exception(kind, message.to_string(), gc)
+pub(super) fn throw<'gc>(agent: &mut Agent, fault: Fault, gc: NoGcScope<'gc, '_>) -> JsError<'gc> {
+    let (kind, message) = match fault {
+        Fault::Type(message) => (ExceptionType::TypeError, message),
+        Fault::Range(message) => (ExceptionType::RangeError, message),
+    };
+    agent.throw_exception(kind, message, gc)
 }
 
 pub(super) fn type_error<'gc>(
@@ -41,211 +31,153 @@ pub(super) fn type_error<'gc>(
     message: &str,
     gc: NoGcScope<'gc, '_>,
 ) -> JsError<'gc> {
-    error(agent, ExceptionType::TypeError, message, gc)
+    throw(agent, Fault::Type(message.to_string()), gc)
 }
 
 pub(super) fn require_host<'gc>(
     agent: &mut Agent,
     gc: NoGcScope<'gc, '_>,
-) -> JsResult<'gc, Rc<WasmHost>> {
+) -> JsResult<'gc, Rc<dyn WasmHost>> {
     host(agent).ok_or_else(|| type_error(agent, "WebAssembly is not available", gc))
 }
 
-pub(super) fn release_queue(agent: &Agent, gc: NoGcScope<'_, '_>) -> ReleaseQueue {
-    agent
-        .current_realm(gc)
-        .host_defined(agent)
-        .and_then(|hd| {
-            hd.downcast_ref::<NovaHostSlot>()
-                .map(|slot| slot.release.clone())
-        })
-        .expect("host slot present")
+fn bytes(agent: &Agent, array: TypedArray) -> Option<Vec<u8>> {
+    let buffer = array.get_viewed_array_buffer(agent);
+    if buffer.is_detached(agent) {
+        return None;
+    }
+    let offset = array.byte_offset(agent);
+    let bytes = buffer.as_slice(agent);
+    let length = array
+        .array_length(agent)
+        .unwrap_or_else(|| bytes.len().saturating_sub(offset));
+    bytes
+        .get(offset..offset.checked_add(length)?)
+        .map(<[u8]>::to_vec)
 }
 
-pub(super) fn root(agent: &mut Agent, value: Value, gc: NoGcScope<'_, '_>) -> NovaValue {
-    let release = release_queue(agent, gc);
-    NovaValue::new(Global::new(agent, value.unbind()), &release)
-}
-
-pub(super) fn handle_arg(agent: &Agent, value: Value) -> Option<usize> {
-    let n = Number::try_from(value).ok()?.into_f64(agent);
-    (n >= 0.0 && n.fract() == 0.0 && n < usize::MAX as f64).then_some(n as usize)
-}
-
-pub(super) fn string_arg(agent: &Agent, value: Value) -> Option<String> {
-    Some(
-        JsString::try_from(value)
-            .ok()?
-            .to_string_lossy(agent)
-            .into_owned(),
-    )
-}
-
-pub(super) fn number<'gc>(agent: &mut Agent, n: f64, gc: NoGcScope<'gc, '_>) -> Value<'gc> {
-    Value::from_f64(agent, n, gc)
-}
-
-pub(super) fn string<'gc>(agent: &mut Agent, s: String, gc: NoGcScope<'gc, '_>) -> Value<'gc> {
-    JsString::from_string(agent, s, gc).into()
-}
-
-pub(super) fn to_js<'gc>(
-    agent: &mut Agent,
-    host: &WasmHost,
-    value: &Val,
-    gc: NoGcScope<'gc, '_>,
-) -> Value<'gc> {
+pub(super) fn input(agent: &Agent, value: Value) -> Arg {
     match value {
-        Val::I32(v) => Value::from_f64(agent, f64::from(*v), gc),
-        Val::I64(v) => BigInt::from_i64(agent, *v).into(),
-        Val::F32(v) => Value::from_f64(agent, f64::from(v.to_float()), gc),
-        Val::F64(v) => Value::from_f64(agent, v.to_float(), gc),
-        Val::FuncRef(Nullable::Val(func)) => {
-            number(agent, host.func_handle(*func, None) as f64, gc)
+        Value::Undefined => return Arg::Undefined,
+        Value::Null => return Arg::Null,
+        Value::Boolean(value) => return Arg::Bool(value),
+        Value::Uint8Array(array) => {
+            return bytes(agent, array.into()).map_or(Arg::Other, Arg::Bytes);
         },
-        Val::ExternRef(Nullable::Val(r)) => {
-            let slot = host.extern_slot(r).expect("every externref holds a slot");
-            number(agent, slot as f64, gc)
-        },
-        Val::FuncRef(Nullable::Null) | Val::ExternRef(Nullable::Null) => Value::Null,
-        Val::V128(_) => Value::Undefined,
+        _ => {},
+    }
+    if let Ok(number) = Number::try_from(value) {
+        return Arg::Number(number.into_f64(agent));
+    }
+    if let Ok(text) = JsString::try_from(value) {
+        return match text.as_str(agent) {
+            Some(text) => Arg::Text(text.to_string()),
+            None => Arg::Chars(text.as_wtf8(agent).to_ill_formed_utf16().collect()),
+        };
+    }
+    match BigInt::try_from(value).map(|value| value.try_into_i64(agent)) {
+        Ok(Ok(value)) => Arg::BigInt(value),
+        _ => Arg::Other,
     }
 }
 
-pub(super) fn to_val(
+pub(super) fn inputs(agent: &Agent, args: &ArgumentsList, from: usize) -> Vec<Arg> {
+    (from..args.len())
+        .map(|i| input(agent, args.get(i)))
+        .collect()
+}
+
+pub(super) fn output<'gc>(
     agent: &mut Agent,
-    host: &WasmHost,
-    value: Value,
-    ty: ValType,
-    _gc: NoGcScope<'_, '_>,
-) -> Option<Val> {
-    let float = |agent: &Agent, value| Some(Number::try_from(value).ok()?.into_f64(agent));
-    Some(match ty {
-        ValType::I32 => Val::I32(float(agent, value)? as i32),
-        ValType::I64 => Val::I64(BigInt::try_from(value).ok()?.try_into_i64(agent).ok()?),
-        ValType::F32 => Val::F32(F32::from_float(float(agent, value)? as f32)),
-        ValType::F64 => Val::F64(F64::from_float(float(agent, value)?)),
-        ValType::FuncRef if value == Value::Null => Val::FuncRef(Nullable::Null),
-        ValType::FuncRef => Val::FuncRef(Nullable::Val(host.func(handle_arg(agent, value)?)?)),
-        ValType::ExternRef if value == Value::Null => Val::ExternRef(Nullable::Null),
-        ValType::ExternRef => {
-            Val::ExternRef(Nullable::Val(host.extern_ref(handle_arg(agent, value)?)?))
+    ret: Ret,
+    gc: NoGcScope<'gc, '_>,
+) -> JsResult<'gc, Value<'gc>> {
+    Ok(match ret {
+        Ret::Undefined => Value::Undefined,
+        Ret::Null => Value::Null,
+        Ret::Bool(value) => value.into(),
+        Ret::Number(n) => Value::from_f64(agent, n, gc),
+        Ret::BigInt(n) => BigInt::from_i64(agent, n).into(),
+        Ret::Text(text) => JsString::from_string(agent, text, gc).into(),
+        Ret::Chars(chars) => {
+            let text = wtf8::Wtf8Buf::from_ill_formed_utf16(&chars);
+            JsString::from_wtf8_buf(agent, text, gc).into()
         },
-        ValType::V128 => return None,
+        Ret::Bytes(bytes) => {
+            let buffer = ArrayBuffer::new(agent, bytes.len(), gc)?;
+            buffer.as_mut_slice(agent).copy_from_slice(&bytes);
+            buffer.into()
+        },
     })
 }
 
-pub(super) fn args_for(
-    agent: &mut Agent,
-    host: &WasmHost,
-    args: &ArgumentsList,
-    first: usize,
-    types: &[ValType],
-    gc: NoGcScope<'_, '_>,
-) -> Option<Vec<Val>> {
-    let mut out = Vec::with_capacity(types.len());
-    for (i, ty) in types.iter().enumerate() {
-        out.push(to_val(agent, host, args.get(first + i), *ty, gc)?);
-    }
-    Some(out)
+struct Script<'a, 'gc, 'scope> {
+    agent: &'a mut Agent,
+    function: Scoped<'scope, Value<'static>>,
+    gc: GcScope<'gc, 'scope>,
+    error: Option<JsError<'static>>,
 }
 
-pub(super) struct Lookup<'a, 'b> {
-    pub args: &'a ArgumentsList<'b, 'b>,
-    pub at: usize,
-}
-
-fn call_script(
-    agent: &mut Agent,
-    host: &WasmHost,
-    lookup: &Lookup,
-    call: &ImportCall,
-    gc: GcScope<'_, '_>,
-) -> Result<Value<'static>, JsError<'static>> {
-    let Ok(function) = Function::try_from(lookup.args.get(lookup.at)) else {
-        return Err(type_error(agent, "import is not callable", gc.nogc()).unbind());
-    };
-    let mut args: Vec<Value> = vec![number(agent, call.slot as f64, gc.nogc()).unbind()];
-    args.extend(
-        call.params
-            .iter()
-            .map(|v| to_js(agent, host, v, gc.nogc()).unbind()),
-    );
-    function
-        .call(agent, Value::Undefined, &mut args, gc)
-        .map(|v| v.unbind())
-        .map_err(|e| e.unbind())
-}
-
-fn script_results(
-    agent: &mut Agent,
-    host: &WasmHost,
-    value: Value<'static>,
-    types: &[ValType],
-    gc: NoGcScope<'_, '_>,
-) -> Result<Vec<Val>, JsError<'static>> {
-    let wrong = |agent: &mut Agent| {
-        type_error(agent, "a script function returned the wrong type", gc).unbind()
-    };
-    match types {
-        [] => Ok(Vec::new()),
-        [ty] => to_val(agent, host, value, *ty, gc)
-            .map(|v| vec![v])
-            .ok_or_else(|| wrong(agent)),
-        types => {
-            let staged: Vec<NovaValue> = std::mem::take(&mut *host.staged.borrow_mut());
-            if staged.len() != types.len() {
-                return Err(wrong(agent));
-            }
-            let mut out = Vec::new();
-            for (value, ty) in staged.iter().zip(types) {
-                let value = value.get(agent, gc);
-                out.push(to_val(agent, host, value, *ty, gc).ok_or_else(|| wrong(agent))?);
-            }
-            Ok(out)
-        },
-    }
-}
-
-pub(super) fn drive(
-    agent: &mut Agent,
-    host: &WasmHost,
-    lookup: &Lookup,
-    func: Func,
-    inputs: &[Val],
-    mut gc: GcScope<'_, '_>,
-) -> Result<Outcome, JsError<'static>> {
-    let ty = host.func_type(&func);
-    let mut results: Vec<Val> = ty
-        .results()
-        .iter()
-        .map(|t| Val::default_for_ty(*t))
-        .collect();
-    let mut step = func.call_resumable(&mut *host.store.borrow_mut(), inputs, &mut results);
-    loop {
-        match step {
-            Ok(ResumableCall::Finished) => return Ok(Outcome::Done(results)),
-            Ok(ResumableCall::OutOfFuel(_)) => return Ok(Outcome::Trap(FUEL_EXHAUSTED.into())),
-            Ok(ResumableCall::HostTrap(pending)) => {
-                let Some(call) = pending.host_error().downcast_ref::<ImportCall>() else {
-                    return Ok(Outcome::Trap(pending.host_error().to_string()));
-                };
-                let types = host.func_type(&pending.host_func()).results().to_vec();
-                let value = call_script(agent, host, lookup, call, gc.reborrow())?;
-                let resumed = script_results(agent, host, value, &types, gc.nogc())?;
-                step = pending.resume(&mut *host.store.borrow_mut(), &resumed, &mut results);
-            },
-            Err(error) => {
-                if let Some(call) = error.downcast_ref::<ImportCall>() {
-                    let value = call_script(agent, host, lookup, call, gc.reborrow())?;
-                    return script_results(agent, host, value, ty.results(), gc.nogc())
-                        .map(Outcome::Done);
-                }
-                if error.as_trap_code() == Some(TrapCode::OutOfFuel) {
-                    return Ok(Outcome::Trap(FUEL_EXHAUSTED.into()));
-                }
-                return Ok(Outcome::Trap(error.to_string()));
-            },
+impl Script<'_, '_, '_> {
+    fn ask(&mut self, slot: usize, params: &[Val]) -> Result<Arg, JsError<'static>> {
+        let Ok(function) = Function::try_from(self.function.get(self.agent)) else {
+            let gc = self.gc.nogc();
+            return Err(type_error(self.agent, "import is not callable", gc).unbind());
+        };
+        let mut args = Vec::with_capacity(params.len() + 1);
+        for ret in std::iter::once(Ret::handle(slot)).chain(params.iter().copied().map(Ret::from)) {
+            let value = output(self.agent, ret, self.gc.nogc()).map_err(|error| error.unbind())?;
+            args.push(value.unbind());
         }
+        let value = function
+            .call(self.agent, Value::Undefined, &mut args, self.gc.reborrow())
+            .map_err(|error| error.unbind())?
+            .unbind();
+        Ok(input(self.agent, value))
+    }
+}
+
+impl Imports for Script<'_, '_, '_> {
+    fn call(&mut self, slot: usize, params: &[Val]) -> Result<Arg, Thrown> {
+        self.ask(slot, params).map_err(|error| {
+            self.error = Some(error);
+            Thrown
+        })
+    }
+}
+
+type Work = fn(&dyn WasmHost, &[Arg], &mut dyn Imports) -> Result<Ret, Refusal>;
+
+pub(super) fn run<'gc>(
+    agent: &mut Agent,
+    args: &ArgumentsList,
+    at: usize,
+    work_args: &[Arg],
+    work: Work,
+    mut gc: GcScope<'gc, '_>,
+) -> JsResult<'gc, Value<'gc>> {
+    let Some(host) = host(agent) else {
+        let gc = gc.into_nogc();
+        return Err(type_error(agent, "WebAssembly is not available", gc));
+    };
+    let trapped = args.get(0).scope(agent, gc.nogc());
+    let function = args.get(at).scope(agent, gc.nogc());
+    let mut script = Script {
+        agent,
+        function,
+        gc: gc.reborrow(),
+        error: None,
+    };
+    let done = work(&*host, work_args, &mut script);
+    let error = script.error.take();
+    let gc = gc.into_nogc();
+    match done {
+        Ok(ret) => output(agent, ret, gc),
+        Err(Refusal::Stopped) => Ok(trapped.get(agent).bind(gc)),
+        Err(Refusal::Fault(fault)) => Err(throw(agent, fault, gc)),
+        Err(Refusal::Thrown) => Err(match error {
+            Some(error) => error.bind(gc),
+            None => type_error(agent, "an import failed", gc),
+        }),
     }
 }

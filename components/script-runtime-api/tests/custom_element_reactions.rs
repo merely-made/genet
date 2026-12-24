@@ -94,6 +94,69 @@ fn define_rejects_null_callbacks_and_releases_guard<E: ScriptEngine>() {
     );
 }
 
+fn an_element_constructor_checks_its_caller_before_it_reads_the_prototype<E: ScriptEngine>() {
+    let mut rt = loaded::<E>();
+    assert_eq!(
+        read(
+            &mut rt,
+            r#"(() => {
+                const log = [];
+                function counting(target) {
+                    return new Proxy(target, {
+                        get(target, key) {
+                            if (key === 'prototype') log.push('read');
+                            return target[key];
+                        }
+                    });
+                }
+                function attempt(name, make) {
+                    let result;
+                    try { result = make().localName; } catch (error) { result = error.name; }
+                    log.push(name + ': ' + result);
+                }
+                const unknown = counting(class extends HTMLElement {});
+                attempt('unknown', () => new unknown());
+                attempt('reflect', () => Reflect.construct(HTMLElement, [], unknown));
+                const button = counting(class extends HTMLElement {});
+                customElements.define('x-button', button, { extends: 'button' });
+                attempt('wrong interface', () => new button());
+                const right = counting(class extends HTMLButtonElement {});
+                customElements.define('x-right', right, { extends: 'button' });
+                attempt('right interface', () => new right());
+                attempt('itself', () => new HTMLElement());
+                attempt('call', () => HTMLElement());
+                return log.join('|');
+            })()"#,
+        ),
+        "unknown: TypeError|reflect: TypeError|read|wrong interface: TypeError|read|read|\
+         right interface: button|itself: TypeError|call: TypeError"
+    );
+}
+
+fn element_interfaces_inherit_from_each_other<E: ScriptEngine>() {
+    let mut rt = loaded::<E>();
+    assert_eq!(
+        read(
+            &mut rt,
+            r#"(() => {
+                const prototype = Object.getOwnPropertyDescriptor(HTMLDivElement, 'prototype');
+                const constructor =
+                    Object.getOwnPropertyDescriptor(HTMLDivElement.prototype, 'constructor');
+                return [
+                    Object.getPrototypeOf(HTMLDivElement) === HTMLElement,
+                    Object.getPrototypeOf(HTMLElement) === Element,
+                    HTMLDivElement.name + HTMLDivElement.length,
+                    prototype.writable || prototype.enumerable || prototype.configurable,
+                    constructor.value === HTMLDivElement,
+                    constructor.writable && !constructor.enumerable && constructor.configurable,
+                    document.createElement('div') instanceof HTMLDivElement
+                ].join('|');
+            })()"#,
+        ),
+        "true|true|HTMLDivElement0|false|true|true|true"
+    );
+}
+
 #[test]
 fn define_property_order_on_boa() {
     define_reads_options_and_lifecycle_properties_in_order::<script_engine_boa::BoaEngine>();
@@ -273,4 +336,30 @@ fn a_parser_inserted_custom_element_is_connected_on_boa() {
 #[test]
 fn a_parser_inserted_custom_element_is_connected_on_nova() {
     a_parser_inserted_custom_element_is_connected::<script_engine_nova::NovaEngine>();
+}
+
+#[test]
+fn element_constructor_order_on_boa() {
+    an_element_constructor_checks_its_caller_before_it_reads_the_prototype::<
+        script_engine_boa::BoaEngine,
+    >();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn element_constructor_order_on_nova() {
+    an_element_constructor_checks_its_caller_before_it_reads_the_prototype::<
+        script_engine_nova::NovaEngine,
+    >();
+}
+
+#[test]
+fn element_interface_inheritance_on_boa() {
+    element_interfaces_inherit_from_each_other::<script_engine_boa::BoaEngine>();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn element_interface_inheritance_on_nova() {
+    element_interfaces_inherit_from_each_other::<script_engine_nova::NovaEngine>();
 }

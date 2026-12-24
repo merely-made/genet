@@ -69,6 +69,7 @@ landing notes and the Realms status history, is archived whole as
 - [Component model](2026-10-20_component_model_plan.md): reactions and registry validation landed; callback lookup, upgrade order, customized built-ins open.
 - [XML documents](2026-12-22_xml_documents_plan.md): one XML reader for loaded pages, frames, `DOMParser` and fragments, chosen by content type; stylesheet owners and `xml-stylesheet`. Alternate sheets, `text/plain` and image documents open.
 - [Parser and scripts](2026-11-03_parser_script_frontier_plan.md): async timing (P1) and headed integration (P3). XML and foreign scripts (P2) are in the XML documents plan.
+- [Page modules](2026-12-23_page_modules_plan.md): `import()`, import maps, and JSON, text and WebAssembly modules landed on pages; script elements and workers next.
 - [Realms and document lifetime](2026-11-03_realms_frontier_plan.md): one runtime per agent, per-context realms; history, security and navigation choices open.
 - [iframes and nested browsing contexts](2026-09-08_iframes_plan.md): tree, resource route and composition landed; current status in the plan.
 - [Globals, clone and timing](2026-11-03_globals_clone_timing_frontier_plan.md): transfer custody, serialization, timing producers, cross-agent reach.
@@ -87,7 +88,7 @@ landing notes and the Realms status history, is archived whole as
 - [WebCrypto SubtleCrypto](2026-10-20_webcrypto_subtle_plan.md): P1 and P2 on main; P3 AES ciphers and wrap/unwrap next.
 - [Canvas 2D and OffscreenCanvas](2026-12-07_canvas_2d_offscreen_plan.md): rulings R1 to R11 (CPU reference with policy-gated GPU promotion, raster in netrender sparse surfaces, optional wgpu and classic vello in netrender, `genet-fonts`); no code yet.
 - [WebGL conformance](2026-12-10_webgl_conformance_plan.md): W1 to W10 and acceptance gates D1 to D6. Includes the ranked implementation briefs and independent review gates for remaining gaps.
-- [WebAssembly in pages](2026-11-25_webassembly_pages_plan.md): P1 to P6 landed on both engines; streaming reads whole bodies.
+- [WebAssembly in pages](2026-11-25_webassembly_pages_plan.md): P1 to P10 landed on both engines: WebAssembly 3.0, promise integration, and Wasmtime as an optional second runtime; shared memory and the default runtime open.
 - [WebRTC mDNS](2026-11-04_webrtc_mdns_plan.md), with the [Firefox restart investigation](2026-11-05_webrtc_firefox_mdns_restart.md) and [resolution trace](2026-11-05_webrtc_firefox_resolution_trace.md): eight Firefox direct-acceptance failures open.
 - [Deferred web-platform lanes](2026-09-07_deferred_web_platform_lanes_scoping.md): research inventory of unplanned lanes and the carry-forward owner table, including the [2026-12-07 carry](2026-09-07_deferred_web_platform_lanes_scoping.md#archive-carry-2026-12-07).
 

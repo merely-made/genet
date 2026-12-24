@@ -1,7 +1,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use script_engine_api::{ExecutionObservation, ExecutionPhase};
+use script_engine_api::{ExecutionObservation, ExecutionPhase, NativeErrorKind};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Flags {
@@ -258,10 +258,14 @@ pub fn classify(negative: Option<&Negative>, observation: &Observation) -> Outco
                 "runtime" => ExecutionPhase::Runtime,
                 _ => return Outcome::Error,
             };
-            if *phase == ExecutionPhase::Load {
-                return Outcome::Unsupported;
-            }
-            if *phase != expected_phase {
+            let phase = match (phase, native_error) {
+                (ExecutionPhase::Load, Some(NativeErrorKind::SyntaxError)) => {
+                    ExecutionPhase::Resolution
+                },
+                (ExecutionPhase::Load, _) => return Outcome::Unsupported,
+                (phase, _) => *phase,
+            };
+            if phase != expected_phase {
                 return Outcome::Fail;
             }
             match native_error {
@@ -347,6 +351,36 @@ mod tests {
             phase: ExecutionPhase::Parse,
             native_error: None,
         })), Outcome::Fail);
+    }
+
+    #[test]
+    fn a_syntax_error_in_a_dependency_belongs_to_the_resolution_phase() {
+        let load = |error| {
+            Observation::Execution(ExecutionObservation::Failed {
+                phase: ExecutionPhase::Load,
+                native_error: Some(error),
+            })
+        };
+        let expected = |phase: &str| Negative {
+            phase: phase.into(),
+            error_type: "SyntaxError".into(),
+        };
+        let syntax_error = load(NativeErrorKind::SyntaxError);
+        assert_eq!(
+            classify(Some(&expected("resolution")), &syntax_error),
+            Outcome::Pass
+        );
+        assert_eq!(
+            classify(Some(&expected("parse")), &syntax_error),
+            Outcome::Fail
+        );
+        assert_eq!(
+            classify(
+                Some(&expected("resolution")),
+                &load(NativeErrorKind::TypeError)
+            ),
+            Outcome::Unsupported
+        );
     }
 
     #[test]

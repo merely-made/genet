@@ -186,6 +186,22 @@ pub fn a_resizable_buffer_follows_its_memory<H: Harness>() {
     );
 }
 
+pub fn empty_resizable_buffers_stay_apart<H: Harness>() {
+    let mut engine = H::with_module(r#"(module)"#);
+    let out = engine.run(
+        "const make = () => new WebAssembly.Memory({ initial: 0, maximum: 4 });
+         const older = make(), newer = make();
+         const first = older.toResizableBuffer(), second = newer.toResizableBuffer();
+         const own = new ArrayBuffer(0, { maxByteLength: 262144 });
+         own.resize(100);
+         const before = [own.byteLength, first.byteLength, second.byteLength];
+         first.resize(65536);
+         const after = [first.byteLength, second.byteLength, older.grow(1), newer.grow(2)];
+         return [...before, ...after, first.byteLength, second.byteLength].join();",
+    );
+    assert_eq!(out, "100,0,0,65536,0,1,0,131072,131072");
+}
+
 pub fn a_memory_without_a_maximum_has_no_resizable_buffer<H: Harness>() {
     let mut engine = H::with_module(r#"(module)"#);
     let out = engine.run(

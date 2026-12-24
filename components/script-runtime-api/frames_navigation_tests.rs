@@ -60,6 +60,7 @@ impl<E: ScriptEngine> NativeFn<E> for Post {
             integrity: String::new(),
             upgrade_insecure_requests: false,
             block_all_mixed_content: false,
+            origin: String::new(),
         };
         navigate_request::<E>(cx, from, target, request, false)
     }

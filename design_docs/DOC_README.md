@@ -95,7 +95,7 @@ landing notes and the Realms status history, is archived whole as
 ### Hosts, reader and architecture
 
 - [Ortet](2026-09-03_ortet_founding_plan.md): the raw reference host; O0 to O5 native landed; browser-hosted scripting open.
-- [Host contract ownership](2026-08-14_web_platform_host_contract_plan.md): Genet owns retained session contracts; S2 to S5 need a consumer-side refresh.
+- [Host contract and document diagnostics](2026-08-14_web_platform_host_contract_plan.md#document-session-contract) covers retained session answers, link activation and Gemtext inspection. S2 to S5 need a consumer-side refresh.
 - [Fleece preservation contract](2026-09-05_fleece_preservation_contract_plan.md): Web Annotation profile and standards gates open.
 - [Architecture audit follow-through](2026-11-03_architecture_audit_followthrough_plan.md) and [reduction follow-through](2026-11-03_architecture_reduction_followthrough_plan.md): remaining reduction gates and contracts.
 

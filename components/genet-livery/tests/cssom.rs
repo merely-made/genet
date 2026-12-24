@@ -46,6 +46,29 @@ fn computed_style_serializes_longhands_and_custom_properties() {
 }
 
 #[test]
+fn computed_style_resolves_touch_action_and_does_not_inherit() {
+    let document = StaticDocument::parse(
+        r#"<html><body><div class="parent"><div class="child">x</div></div></body></html>"#,
+    );
+    let styles = StyleSet::cambium(&[".parent { touch-action: none; }"]);
+    let parent = document
+        .first_with_class(document.document(), "parent")
+        .expect("parent");
+    let child = document
+        .first_with_class(document.document(), "child")
+        .expect("child");
+    let retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
+    assert_eq!(
+        retained.computed_style(parent, "touch-action").as_deref(),
+        Some("none")
+    );
+    assert_eq!(
+        retained.computed_style(child, "touch-action").as_deref(),
+        Some("auto")
+    );
+}
+
+#[test]
 fn computed_style_resolves_without_a_prior_frame() {
     let (retained, card) = retained(".card { color: #00ff00; }");
     assert_eq!(

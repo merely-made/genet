@@ -58,6 +58,9 @@ url = "https://www.w3.org/TR/css-overflow-3/"
 [sources.css_text_decor_4]
 url = "https://www.w3.org/TR/css-text-decor-4/#text-decoration-line-property"
 
+[sources.pointer_events_3]
+url = "https://www.w3.org/TR/pointerevents3/#the-touch-action-css-property"
+
 [sources.css_text_4]
 url = "https://www.w3.org/TR/css-text-4/"
 
@@ -1540,6 +1543,16 @@ grammar = "auto | none"
 seed_values = ["auto", "none"]
 animation = "discrete"
 source = "css_ui_4"
+
+[[property]]
+name = "touch-action"
+value_type = "touch-action"
+inherited = false
+initial = "auto"
+grammar = "auto | none | [ [ pan-x | pan-left | pan-right ] || [ pan-y | pan-up | pan-down ] || pinch-zoom ] | manipulation"
+seed_values = ["auto", "none", "manipulation", "pan-x", "pan-y", "pan-x pan-y", "pan-y pinch-zoom"]
+animation = "discrete"
+source = "pointer_events_3"
 
 [[property]]
 name = "position"

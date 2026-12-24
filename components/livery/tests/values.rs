@@ -13,7 +13,7 @@ use livery::values::{
     LengthUnit, LineHeight, ListStyleType, Margin, Opacity, Order, Orphans, Overflow, Padding,
     PointerEvents, Position, Radius, RelativeLengthEnvironment, ResolveViewport, Rotate, Scale,
     Size, Spacing, TableBorderSpacing, TextAlign, TextDecorationLine, TextWrapMode, TimingFunction,
-    Transform, TransformOrigin, TransitionProperty, TreeCounts, VerticalAlign, Visibility,
+    TouchAction, Transform, TransformOrigin, TransitionProperty, TreeCounts, VerticalAlign, Visibility,
     WhiteSpaceCollapse, Widows, ZIndex,
 };
 use livery::{
@@ -577,6 +577,15 @@ fn catalog_property_values_round_trip() {
     assert_round_trip::<Overflow>("hidden");
     assert_round_trip::<Padding>("0.75rem");
     assert_round_trip::<PointerEvents>("none");
+    assert_round_trip::<TouchAction>("auto");
+    assert_round_trip::<TouchAction>("none");
+    assert_round_trip::<TouchAction>("manipulation");
+    assert_round_trip::<TouchAction>("pan-x");
+    assert_round_trip::<TouchAction>("pan-y");
+    assert_round_trip::<TouchAction>("pan-x pan-y pinch-zoom");
+    assert_round_trip::<TouchAction>("pan-left pan-down");
+    assert!("pan-x pan-left".parse::<TouchAction>().is_err());
+    assert!("auto pan-x".parse::<TouchAction>().is_err());
     assert_round_trip::<Position>("absolute");
     assert_round_trip::<Order>("-1");
     assert_round_trip::<Radius>("12px");

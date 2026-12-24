@@ -3360,14 +3360,15 @@
   globalThis.Node = Node;
   globalThis.Element = Element;
   globalThis.Document = Document;
-  function makeHtmlInterfaceConstructor(name, htmlConstructor) {
-    var Ctor = function() {
-      if (htmlElementConstructionStack.length) {
-        return htmlElementConstructionStack.pop();
+  function makeHtmlInterfaceConstructor(name, parent, htmlConstructor) {
+    var Ctor = class extends parent {
+      constructor() {
+        if (htmlElementConstructionStack.length) {
+          return htmlElementConstructionStack.pop();
+        }
+        if (new.target === Ctor || !htmlConstructor) throw new TypeError('Illegal constructor');
+        return createElementForHtmlConstructor(Ctor, name, new.target);
       }
-      var newTarget = new.target || Ctor;
-      if (newTarget === Ctor || !htmlConstructor) throw new TypeError('Illegal constructor');
-      return createElementForHtmlConstructor(Ctor, name, newTarget);
     };
     try { Object.defineProperty(Ctor, 'name', { configurable: true, value: name }); } catch (_) {}
     return Ctor;
@@ -3847,13 +3848,7 @@
       if (typeof parent !== 'function') {
         throw new Error('Unknown HTML interface parent: ' + def.parent);
       }
-      var Ctor = makeHtmlInterfaceConstructor(def.name, def.htmlConstructor !== false);
-      Ctor.prototype = Object.create(parent.prototype);
-      Object.defineProperty(Ctor.prototype, 'constructor', {
-        configurable: true,
-        writable: true,
-        value: Ctor
-      });
+      var Ctor = makeHtmlInterfaceConstructor(def.name, parent, def.htmlConstructor !== false);
       setClassString(Ctor.prototype, def.name);
       globalThis[def.name] = Ctor;
       htmlInterfaceConstructors[def.name] = Ctor;

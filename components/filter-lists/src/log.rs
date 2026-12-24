@@ -65,6 +65,12 @@ impl Log {
             .unwrap_or_default()
     }
 
+    pub(crate) fn counts(&self, page: &str) -> (u32, u32) {
+        self.pages
+            .get(page)
+            .map_or((0, 0), |page| (page.report.asked, page.report.stopped))
+    }
+
     fn page(&mut self, address: &str) -> &mut Page {
         self.clock += 1;
         if !self.pages.contains_key(address) {

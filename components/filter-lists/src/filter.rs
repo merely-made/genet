@@ -65,7 +65,8 @@ impl ListFilter {
             origin: None,
             visited_page: None,
         };
-        match self.badware(&asked, &request(&asked)?) {
+        let rules = self.current().rules.clone();
+        match self.badware(&rules, &asked, &request(&asked)?) {
             Judged::Block(hit) => Some(hit),
             _ => None,
         }
@@ -75,11 +76,15 @@ impl ListFilter {
         self.log().report(address(page))
     }
 
+    pub fn counts(&self, page: &Url) -> (u32, u32) {
+        self.log().counts(address(page))
+    }
+
     pub fn changes(&self) -> u64 {
         self.changes.load(Ordering::Relaxed)
     }
 
-    fn badware(&self, asked: &Asked<'_>, request: &Request) -> Judged {
+    fn badware(&self, rules: &Rules, asked: &Asked<'_>, request: &Request) -> Judged {
         let opened = |url: &Url| {
             let choices = self.choices.read().unwrap_or_else(PoisonError::into_inner);
             url.host_str()
@@ -89,36 +94,39 @@ impl ListFilter {
         if page.host_str() == asked.url.host_str() && opened(page) {
             return Judged::Pass;
         }
-        self.rules().judge(Purpose::Badware, request)
+        rules.judge(Purpose::Badware, request)
     }
 
-    fn content(&self, page: &Url, request: &Request) -> Judged {
+    fn content(&self, rules: &Rules, page: &Url, request: &Request) -> Judged {
         let site = page.origin().ascii_serialization();
         let choices = self.choices.read().unwrap_or_else(PoisonError::into_inner);
         if choices.unfiltered_sites.contains(&site) {
             return Judged::Pass;
         }
         drop(choices);
-        self.rules().judge(Purpose::Content, request)
+        rules.judge(Purpose::Content, request)
     }
 
-    fn judge_page(&self, asked: &Asked<'_>, request: &Request) -> Judged {
+    fn judge_page(&self, rules: &Rules, asked: &Asked<'_>, request: &Request) -> Judged {
         self.log().begin(address(asked.url));
-        match self.badware(asked, request) {
+        match self.badware(rules, asked, request) {
             Judged::Block(hit) => Judged::Block(hit),
-            _ => match self.content(asked.url, request) {
+            _ => match self.content(rules, asked.url, request) {
                 Judged::Rewrite(url) => Judged::Rewrite(url),
                 _ => Judged::Pass,
             },
         }
     }
 
-    fn judge_part(&self, asked: &Asked<'_>, request: &Request) -> Judged {
-        let judged = match (self.badware(asked, request), asked.visited_page) {
-            (Judged::Pass, Some(page)) => self.content(page, request),
+    fn judge_part(&self, rules: &Rules, asked: &Asked<'_>, request: &Request) -> Judged {
+        let page = asked
+            .visited_page
+            .filter(|page| address(page) != address(asked.url));
+        let judged = match (self.badware(rules, asked, request), page) {
+            (Judged::Pass, Some(page)) => self.content(rules, page, request),
             (judged, _) => judged,
         };
-        if let Some(page) = asked.visited_page {
+        if let Some(page) = page {
             let mut log = self.log();
             log.asked(address(page));
             if let Judged::Block(hit) = &judged {
@@ -157,9 +165,10 @@ impl RequestFilter for ListFilter {
         let Some(request) = request(asked) else {
             return Verdict::Pass;
         };
+        let rules = self.rules();
         let judged = match asked.destination {
-            Destination::Document => self.judge_page(asked, &request),
-            _ => self.judge_part(asked, &request),
+            Destination::Document => self.judge_page(&rules, asked, &request),
+            _ => self.judge_part(&rules, asked, &request),
         };
         match judged {
             Judged::Pass => Verdict::Pass,
@@ -305,6 +314,7 @@ mod tests {
         assert!(filter.changes() > before);
         let report = filter.report(&url("https://news.example/today#part"));
         assert_eq!((report.asked, report.stopped), (2, 1));
+        assert_eq!(filter.counts(&url(NEWS)), (2, 1));
         let blocked = &report.blocked[0];
         assert_eq!(blocked.url, "https://ads.example/a.png");
         assert_eq!(blocked.destination, Destination::Image);
@@ -386,6 +396,31 @@ mod tests {
         assert_eq!(judge("https://feeds.example/a.xml"), Verdict::Pass);
         assert_eq!(judge("https://evil.example/a.xml"), Verdict::Block);
         assert_eq!(judge("data:text/plain,x"), Verdict::Pass);
+    }
+
+    #[test]
+    fn an_address_that_is_its_own_page_is_checked_for_harm_only() {
+        let filter = filter("||feeds.example^\n", "||evil.example^\n");
+        let judge = |asked| part(&filter, asked, asked, Destination::Empty);
+        assert_eq!(judge("https://feeds.example/a.xml"), Verdict::Pass);
+        assert_eq!(judge("https://evil.example/a.xml"), Verdict::Block);
+        let picture = "https://feeds.example/a.png";
+        let judged = part(
+            &filter,
+            "https://feeds.example/a.xml",
+            picture,
+            Destination::Image,
+        );
+        assert_eq!(judged, Verdict::Block);
+    }
+
+    #[test]
+    fn a_warning_does_not_wait_for_the_rules() {
+        let filter = ListFilter::default();
+        filter.await_rules();
+        let started = std::time::Instant::now();
+        assert_eq!(filter.warning(&url("https://evil.example/")), None);
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 
     #[test]

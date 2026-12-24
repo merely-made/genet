@@ -98,3 +98,6 @@ with and without scripts, and the cost for each page is measured.
 ## Progress
 
 - 2026-12-24: Phases 1 and 2. 17 tests in `filter-lists`, 6 new ones in netfetcher (175 in all).
+- 2026-12-24: An address that names itself as the visited page, as a feed does, is checked for harm
+  only. `warning` no longer waits for the rules, so an interface can ask it. `counts` reads the two
+  numbers without copying the list of addresses. 19 tests in `filter-lists`.

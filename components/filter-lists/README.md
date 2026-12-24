@@ -21,8 +21,8 @@ decides which ones apply.
 Because they are apart, an exception in an ad list can't let a harmful site through.
 
 A page someone opens is not held back by an ad list, though tracking parameters come off its
-address when a list says so (`$removeparam`). A request that names no visited page, such as a
-feed, is checked for harm only.
+address when a list says so (`$removeparam`). A request that names no visited page, or names its
+own address as the page, such as a feed, is checked for harm only.
 
 ## Use
 
@@ -41,8 +41,10 @@ context.filter = filter.clone();
   and how many weren't.
 - `ListFilter::report(page)` lists what was blocked on a page, with the list and the rule.
   It starts over when the page is loaded again. The last 64 pages are held, and 200 different
-  addresses for each. `changes()` goes up whenever something was blocked.
-- `ListFilter::warning(page)` tells which rule blocks a page, for a warning.
+  addresses for each. `counts(page)` gives only how many requests were made and how many were
+  blocked. `changes()` goes up whenever something was blocked.
+- `ListFilter::warning(page)` tells which rule blocks a page, for a warning. It never waits, so
+  before the first rules have arrived it has nothing to say.
 
 ## What is read from a list
 

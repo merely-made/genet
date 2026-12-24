@@ -1294,7 +1294,6 @@ mod native {
             return None;
         };
         Some(match error.kind(agent) {
-            ExceptionType::Error => NativeErrorKind::Error,
             ExceptionType::AggregateError => NativeErrorKind::AggregateError,
             ExceptionType::EvalError => NativeErrorKind::EvalError,
             ExceptionType::RangeError => NativeErrorKind::RangeError,
@@ -1302,6 +1301,7 @@ mod native {
             ExceptionType::SyntaxError => NativeErrorKind::SyntaxError,
             ExceptionType::TypeError => NativeErrorKind::TypeError,
             ExceptionType::UriError => NativeErrorKind::URIError,
+            _ => NativeErrorKind::Error,
         })
     }
 

@@ -453,14 +453,13 @@ impl<Id: Copy> ProtoBox<Id> {
                 || matches!(self.origin, BoxOrigin::Text(_)))
     }
 
-    fn is_only_whitespace(&self) -> bool {
-        self.whitespace_only
-            || (!self.children.is_empty() && self.children.iter().all(Self::is_only_whitespace))
-    }
-
+    /// Whether all of this is white space that collapses, looking into inline elements. A box of
+    /// any other kind takes its place whatever it holds.
     fn is_only_collapsible_whitespace(&self) -> bool {
         self.collapsible_whitespace
-            || (!self.children.is_empty()
+            || (self.display == DisplayRole::INLINE_FLOW
+                && !self.replaced
+                && !self.children.is_empty()
                 && self
                     .children
                     .iter()
@@ -737,7 +736,7 @@ where
 {
     let whitespace = children
         .iter()
-        .map(ProtoBox::is_only_whitespace)
+        .map(|child| child.whitespace_only)
         .collect::<Vec<_>>();
     let part_or_edge = |index: Option<usize>| match index {
         Some(index) => is_in_flow_table_part(&children[index]),
@@ -2317,6 +2316,47 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn a_box_that_holds_only_white_space_keeps_its_place() {
+        let cell = table_part(InternalTableRole::Cell);
+        let row = generate_box_tree([input(
+            BoxOrigin::Element(1),
+            table_part(InternalTableRole::Row),
+            vec![
+                input(BoxOrigin::Element(2), cell, vec![text(3, true)]),
+                input(BoxOrigin::Element(4), cell, vec![text(5, false)]),
+                input(BoxOrigin::Element(6), cell, vec![text(7, true)]),
+            ],
+        )]);
+        let children = row[row.principal_box(1).expect("row")].children();
+        let cells = children.iter().map(|&child| row.origin_node(child));
+        assert_eq!(cells.collect::<Vec<_>>(), [Some(2), Some(4), Some(6)]);
+
+        let inline_block = DisplayRole {
+            inside: Some(DisplayInside::FlowRoot),
+            ..DisplayRole::INLINE_FLOW
+        };
+        let blocks = generate_box_tree([input(
+            BoxOrigin::Element(1),
+            DisplayRole::BLOCK_FLOW,
+            vec![
+                input(BoxOrigin::Element(2), DisplayRole::BLOCK_FLOW, Vec::new()),
+                input(BoxOrigin::Element(3), inline_block, vec![text(4, true)]),
+                input(BoxOrigin::Element(5), DisplayRole::BLOCK_FLOW, Vec::new()),
+                input(
+                    BoxOrigin::Element(6),
+                    DisplayRole::INLINE_FLOW,
+                    vec![text(7, true)],
+                ),
+            ],
+        )]);
+        assert!(blocks.principal_box(3).is_some(), "an inline block stays");
+        assert!(
+            blocks.principal_box(6).is_none(),
+            "white space in an inline element needs no line"
+        );
     }
 
     fn table_part(role: InternalTableRole) -> DisplayRole {

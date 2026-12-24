@@ -53,6 +53,7 @@ members = [
     "ports/ortet",
     "ports/genet-wpt",
     "support/idl-interface-table",
+    "support/web-tests",
 ]
 default-members = ["ports/ortet"]
 exclude = [".cargo", "support/patches/html5ever", "support/patches/regress-0.11.1", "support/patches/taffy"]

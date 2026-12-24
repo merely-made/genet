@@ -27,8 +27,8 @@ fn create_font_context() -> FontContext {
         system_fonts: false,
     });
     for bytes in [
-        include_bytes!("../../../../../tests/wpt/tests/fonts/Lato-Medium.ttf").as_slice(),
-        include_bytes!("../../../../../tests/wpt/tests/fonts/Lato-Bold.ttf").as_slice(),
+        include_bytes!("../../../../../tests/fixtures/wpt/tests/fonts/Lato-Medium.ttf").as_slice(),
+        include_bytes!("../../../../../tests/fixtures/wpt/tests/fonts/Lato-Bold.ttf").as_slice(),
     ] {
         collection.register_fonts(Blob::new(Arc::new(bytes.to_vec())), None);
     }

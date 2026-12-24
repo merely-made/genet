@@ -6,7 +6,7 @@ use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::LayoutDom;
 use std::collections::HashMap;
 
-const LATO: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Lato-Medium-Liga.ttf");
+const LATO: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Lato-Medium-Liga.ttf");
 
 struct Laid {
     dom: ScriptedDom,

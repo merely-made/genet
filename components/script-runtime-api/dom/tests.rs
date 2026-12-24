@@ -2901,7 +2901,7 @@ fn dom_throwing_on_nova() {
 
 #[test]
 fn generated_table_is_current() {
-    let wpt = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt/tests");
+    let wpt = genet_web_tests::tests_root().unwrap_or_else(|error| panic!("{error}"));
     let fresh = genet_idl_interface_table::generate(&wpt).expect("generate interface table");
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("dom/html_interfaces_generated.rs");

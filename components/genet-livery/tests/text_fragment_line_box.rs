@@ -68,7 +68,7 @@ fn normal_text_fragments_stay_inside_their_line_boxes() {
          body { margin: 0; } div { width: 300px; }",
         (
             "/fonts/Lato-Medium.ttf",
-            include_bytes!("../../../tests/wpt/tests/fonts/Lato-Medium.ttf").to_vec(),
+            include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Lato-Medium.ttf").to_vec(),
         ),
     );
     let overhanging = (8..=40)

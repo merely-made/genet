@@ -5,7 +5,8 @@ launches upstream wptrunner against Ortet. Both executors receive the same
 manifest and source revision. The upstream product uses WPT's WebDriver
 executors for testharness, Test262, reftest, crashtest, accessibility mapping
 and WebDriver specification tests.
-The historical Servo-derived inputs remain available under `tests/wpt`.
+Genet's own runs read the copy in [paredros](https://github.com/merely-made/paredros),
+which came from Servo.
 
 Use a clean checkout of web-platform-tests at
 `4683b81f7b1e85c7ce7505ee5ff420417abe6bca`. Build `genet-wpt` and native

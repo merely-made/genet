@@ -539,7 +539,7 @@ The original findings below are dated 2026-10-02, verified at Genet
   coordinates remain from the original shaped stream.
 - The `wrapped-atom` probe mirrors `line_box_model.rs`'s Ahem 16px/20px,
   160px block, 80×40 atom, exact source text, and registers the same vendored
-  `tests/wpt/tests/fonts/Ahem.ttf` bytes (SHA-256
+  `tests/fixtures/wpt/tests/fonts/Ahem.ttf` bytes (SHA-256
   `b719ecb31c5b21fc573c03f6421c74ac63c271a5a3ff841e34f9705fb94b8448`). The
   `break-all` probe mirrors `css_text_lane.rs`'s 16px/20px sans-serif,
   100px width, and exact word.

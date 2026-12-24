@@ -1,9 +1,9 @@
 use super::*;
 use kurbo::{Rect, Shape};
 
-const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
-const CANVAS: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/CanvasTest.ttf");
-const GENTIUM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/GentiumPlus-R.woff");
+const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
+const CANVAS: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/CanvasTest.ttf");
+const GENTIUM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/GentiumPlus-R.woff");
 
 fn ahem() -> FontSet {
     let mut fonts = FontSet::without_system_fonts();

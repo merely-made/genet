@@ -1,6 +1,6 @@
 * text=auto eol=lf
 tests/blink_perf_tests/** linguist-vendored
-tests/wpt/** linguist-vendored
+tests/fixtures/wpt/** -text linguist-vendored
 support/openharmony/**/*.ets linguist-language=ts
 
 *.png binary

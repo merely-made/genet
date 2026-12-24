@@ -395,7 +395,7 @@ satisfy it**, and stays open as a residual rather than being reported as met.
 ### Two named census directories do not exist here
 
 `css/css-scoping` and `html/semantics/scripting-1/the-slot-element` are **absent
-from this vendored WPT tree** (`tests/wpt/tests/css/` has 92 entries and no
+from this WPT tree** (`wpt/tests/css/` in paredros has 92 entries and no
 `css-scoping`; `scripting-1/` has only `the-noscript-element`,
 `the-script-element` and `the-template-element`). They were censused as
 "MISSING" rather than silently dropped. Slot coverage in this checkout lives

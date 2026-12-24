@@ -3,10 +3,16 @@ import hashlib
 import json
 from pathlib import Path
 import posixpath
+import sys
 
-IMPORT = Path(__file__).resolve().parents[3] / "tests" / "wpt" / "webgl"
-SUITE_ROOT = IMPORT / "tests"
+sys.path.append(str(Path(__file__).resolve().parents[3] / "support/web-tests"))
+from web_tests import tests_root
+
 VERSIONS = {"1": (1, 0, 4), "2": (2, 0, 1)}
+
+
+def suite_root():
+    return tests_root().parent / "webgl/tests"
 
 
 def version(value):
@@ -59,7 +65,8 @@ def read_pages(root, path="00_test_list.txt", minimum=(1, 0, 0), maximum=None, a
 
 
 def manifest():
-    pages = list(read_pages(SUITE_ROOT))
+    suite = suite_root()
+    pages = list(read_pages(suite))
     unique = {page.path for page in pages}
     if len(unique) != len(pages):
         raise ValueError("duplicate HTML path in the Khronos test tree")
@@ -75,7 +82,7 @@ def manifest():
     if set.union(*paths_by_profile.values()) != unique:
         raise ValueError("an imported test belongs to neither claimed WebGL version")
     return {
-        "import_commit": (IMPORT / "tools" / "COMMIT").read_text(encoding="utf-8").strip(),
+        "import_commit": (suite.parent / "tools/COMMIT").read_text(encoding="utf-8").strip(),
         "unique_pages": len(unique),
         "case_counts": {profile: len(paths) for profile, paths in paths_by_profile.items()},
         "webgl2_only": len(paths_by_profile["2"] - paths_by_profile["1"]),

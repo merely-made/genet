@@ -25,6 +25,10 @@ landing notes and the Realms status history, is archived whole as
   censuses by files: the subtest total grew once large files stopped timing
   out. Largest gaps: canvas and OffscreenCanvas, server-dependent
   referrer/CSP/mixed-content, navigation and iframes, encoding, editing.
+- **Web tests.** They live in [paredros](https://github.com/merely-made/paredros),
+  cloned beside Genet. `genet-wpt` looks there, or in `--tests-root` or
+  `GENET_WPT_TESTS_ROOT`, and prints and saves the tests' commit. Single files
+  that code embeds are in [`tests/fixtures/wpt/`](../tests/fixtures/wpt/README.md).
 - **GPU.** Device-loss recovery works end to end; the contract is
   [`components/genet-render-host/DEVICE_RECOVERY.md`](../components/genet-render-host/DEVICE_RECOVERY.md).
 - **Boundary.** Cambium, Pelt and Genet's upper application components live
@@ -104,6 +108,7 @@ landing notes and the Realms status history, is archived whole as
 - [Web platform WPT census](2026-09-06_web_platform_wpt_census.md): census method and the September baselines.
 - [WebGL conformance census](2026-12-10_webgl_conformance_census.md): matched Linux hardware results, clean regressions and case routing, plus the historical disk survey.
 - [Standards-to-features ledger](2026-09-07_standards_to_features_ledger.md): standards mapped to Genet features.
+- [Web tests move to paredros](2026-12-23_web_tests_move_plan.md): the web tests leave Genet for a repository shared with Mere, so cargo stops copying them for every commit; in progress.
 
 ## Outside this tree
 

@@ -7,7 +7,7 @@ use paint_list_api::{
     ColorF, CommonPlacement, LayoutRect, PaintCmd, PaintList, PathCommand, PathData, PathItem,
 };
 
-const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
 const AHEM_CAP: f32 = 0.8;
 
 #[derive(Debug, Default)]

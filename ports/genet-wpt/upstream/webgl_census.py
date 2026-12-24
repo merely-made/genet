@@ -10,7 +10,8 @@ import time
 import uuid
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
-from webgl_manifest import SUITE_ROOT, file_digest, manifest, write_fixed
+from webgl_manifest import file_digest, manifest, suite_root, write_fixed
+from web_tests import tests_commit, tests_root
 
 CLI_DESCRIPTION = """Drive/resume the production-host Genet WebGL census over wpt serve.
 
@@ -70,7 +71,7 @@ def prepare(out, cases):
     out.mkdir(parents=True, exist_ok=True)
     write_fixed(out / "manifest.json", cases)
     aliases = out / "aliases.txt"
-    expected = f"/webgl/, {SUITE_ROOT.as_posix()}\n"
+    expected = f"/webgl/, {suite_root().as_posix()}\n"
     if aliases.is_file() and aliases.read_text(encoding="utf-8") != expected:
         raise ValueError(f"{aliases} already points to a different import mount")
     if not aliases.exists():
@@ -86,7 +87,7 @@ class DirectMount(HTTPRedirectHandler):
 def check_mount(origin):
     opener = build_opener(ProxyHandler({}), DirectMount())
     with opener.open(origin + "/webgl/00_test_list.txt", timeout=10) as response:
-        local = (SUITE_ROOT / "00_test_list.txt").read_text(encoding="utf-8")
+        local = (suite_root() / "00_test_list.txt").read_text(encoding="utf-8")
         remote = response.read().decode("utf-8").replace("\r\n", "\n")
         if remote != local:
             raise ValueError("the served manifest does not match the local pinned import")
@@ -238,7 +239,7 @@ def run_worker(args, env, journal, log):
                 worker.wait(timeout=10)
 
 
-def census(args, corpus):
+def census(args, corpus, commit):
     origin = args.server_base.rstrip("/")
     check_mount(origin)
     args.binary = args.binary.resolve(strict=True)
@@ -274,6 +275,7 @@ def census(args, corpus):
     write_fixed(stem.with_suffix(".json"), {
         **({"diagnostic": True} if diagnose else {}),
         "fixture_policy": "wpt-cross-origin-images-v1",
+        "tests_commit": commit,
         "binary_sha256": file_digest(args.binary),
         "worker_helper_sha256": file_digest(helper) if helper else None,
         "engine": args.engine,
@@ -523,12 +525,14 @@ def main():
         compare(args.out, args.ledger, args.references_only, args.baseline_out)
         return
     corpus = manifest()
+    commit = tests_commit()
+    print(f"web tests: {tests_root()} at commit {commit}", flush=True)
     aliases = prepare(args.out, corpus)
     if args.command == "prepare":
-        print(f"From tests/wpt/tests: python wpt serve --alias_file \"{aliases}\"")
+        print(f"From that folder: python wpt serve --alias_file \"{aliases}\"")
         print(f"{corpus['unique_pages']} imported URLs; profile counts: {corpus['case_counts']}")
     else:
-        census(args, corpus)
+        census(args, corpus, commit)
 
 
 if __name__ == "__main__":

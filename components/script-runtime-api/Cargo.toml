@@ -54,6 +54,7 @@ zeroize = { workspace = true }
 
 [dev-dependencies]
 genet-idl = { path = "../../support/idl-interface-table" }
+genet-web-tests = { path = "../../support/web-tests" }
 genet-bole = { path = "../script-engine-boa", features = ["wasm"] }
 webgl_wgpu = { workspace = true }
 wgpu = { workspace = true }

@@ -368,10 +368,12 @@ fn fragmented_and_positioned_runs_keep_identical_glyph_coordinates() {
             .collect()
     }
 
-    let fragmented =
-        include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-breaking-001.html");
-    let positioned =
-        include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-breaking-001-ref.html");
+    let fragmented = include_str!(
+        "../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-breaking-001.html"
+    );
+    let positioned = include_str!(
+        "../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-breaking-001-ref.html"
+    );
     assert_eq!(
         first_run_in_second_outer_column(fragmented),
         first_run_in_second_outer_column(positioned),

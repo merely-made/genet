@@ -2,9 +2,7 @@ use super::*;
 
 #[test]
 fn walked_long_timeout_metadata_reaches_both_any_parent_wrappers() {
-    let tests_root = std::env::var_os("GENET_WPT_TESTS_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt/tests"));
+    let tests_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/wpt/tests");
     let path = tests_root.join("encoding/textdecoder-fatal-single-byte.any.js");
     assert!(
         path.is_file(),
@@ -147,9 +145,9 @@ fn reference_verification_rejects_duplicates_and_renderer_drift() {
 
 #[test]
 fn about_blank_reference_is_an_empty_html_document() {
-    let tests_root = Path::new("tests/wpt/tests");
+    let tests_root = Path::new("wpt/tests");
     let (path, html) = resolve_reftest_reference(
-        Path::new("tests/wpt/tests/css/example.html"),
+        Path::new("wpt/tests/css/example.html"),
         "about:blank#fragment",
         tests_root,
     )
@@ -177,6 +175,7 @@ fn test_result_metadata<'a>(renderer: &'a str, subset: &'a str) -> ResultFileMet
         subset,
         manifest_sha256: Some("manifest"),
         runner_sha256: Some("runner"),
+        tests_commit: Some("tests"),
         policy: ExpectationPolicy::Exact,
     }
 }

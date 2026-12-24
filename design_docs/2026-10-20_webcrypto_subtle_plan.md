@@ -13,12 +13,12 @@ Authority: [standards ledger](2026-09-07_standards_to_features_ledger.md) row 10
 (Web Crypto, registry id `webcrypto-2`), with WebCrypto picked as a conformance
 target on 2026-10-20. Mark's standing security rule applies: privacy, security
 and crypto code uses maintained libraries and standards only. No own crypto math
-and no crypto forks. The interface is taken from the vendored WebIDL
-`tests/wpt/tests/interfaces/webcrypto.idl` (Level 2; `CryptoKey` and
+and no crypto forks. The interface is taken from the WebIDL in paredros,
+`wpt/tests/interfaces/webcrypto.idl` (Level 2; `CryptoKey` and
 `SubtleCrypto` are `[SecureContext, Exposed=(Window,Worker)]`), plus
 `webcrypto-secure-curves.idl` and `webcrypto-modern-algos.idl` for the drafts.
 Behaviour comes from [Web Cryptography Level 2](https://www.w3.org/TR/webcrypto-2/)
-and the vendored WPT `tests/wpt/tests/WebCryptoAPI/`. No source is copied from
+and the WPT `wpt/tests/WebCryptoAPI/` there. No source is copied from
 another engine.
 
 ## Rulings (Mark's words; unnumbered until Mark numbers them)

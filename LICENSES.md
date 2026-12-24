@@ -44,7 +44,8 @@ relicensed, and nothing here receives a Merely copyright line.
 | `components/malloc_size_of` | MIT OR Apache-2.0 | [servo/servo](https://github.com/servo/servo) (`components/malloc_size_of`) | `LICENSE-MIT`, `LICENSE-APACHE` in-tree |
 | `components/default-resources/resources` | MPL-2.0 | [servo/servo](https://github.com/servo/servo) (`resources/`) | Servo's |
 | `resources` | MPL-2.0 | [servo/servo](https://github.com/servo/servo) (`resources/`, including the about:license page that quotes the MPL text) | Servo's |
-| `tests/wpt` | BSD-3-Clause | [web-platform-tests/wpt](https://github.com/web-platform-tests/wpt) | `tests/wpt/tests/LICENSE.md` |
+| `tests/fixtures/wpt/tests` | BSD-3-Clause; fonts keep their own | [web-platform-tests/wpt](https://github.com/web-platform-tests/wpt) | `tests/fixtures/wpt/tests/LICENSE.md` |
+| `tests/fixtures/wpt/webgl` | MIT | [KhronosGroup/WebGL](https://github.com/KhronosGroup/WebGL) | none in-tree; some files carry their own |
 | `tests/blink_perf_tests` | BSD-3-Clause | Chromium (Blink performance tests) | `tests/blink_perf_tests/LICENSE_FOR_ABOUT_CREDITS` |
 | `tests/html` | MPL-2.0 | [servo/servo](https://github.com/servo/servo) (`tests/html`) | Servo's |
 | `tests/dromaeo` | MIT | Dromaeo (John Resig) | in-tree |

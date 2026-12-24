@@ -52,14 +52,15 @@ fn inline_struct_declarators_keep_the_type_indices_and_uniform_layout() {
 
 #[test]
 fn exact_ogles_inline_struct_positives_compile_and_link() {
-    let vertex =
-        include_str!("../../../tests/wpt/webgl/tests/conformance/ogles/GL/default/default.vert");
+    let vertex = include_str!(
+        "../../../tests/fixtures/wpt/webgl/tests/conformance/ogles/GL/default/default.vert"
+    );
     for fragment in [
         include_str!(
-            "../../../tests/wpt/webgl/tests/conformance/ogles/GL/build/CorrectParseTest1_frag.frag"
+            "../../../tests/fixtures/wpt/webgl/tests/conformance/ogles/GL/build/CorrectParseTest1_frag.frag"
         ),
         include_str!(
-            "../../../tests/wpt/webgl/tests/conformance/ogles/GL/build/CorrectParseTest_frag.frag"
+            "../../../tests/fixtures/wpt/webgl/tests/conformance/ogles/GL/build/CorrectParseTest_frag.frag"
         ),
     ] {
         compile_linked(vertex, fragment).unwrap();

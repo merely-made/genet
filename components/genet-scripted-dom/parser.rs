@@ -12,6 +12,7 @@ use layout_dom_api::{
     SlotAssignmentMode, may_host_shadow_tree,
 };
 
+use crate::document_format::MarkupSyntax;
 use crate::{NodeId, ScriptedDom};
 
 pub trait DomAccess {
@@ -188,34 +189,20 @@ impl<A: DomAccess> TreeSink for ScriptedTreeSink<A> {
     }
 
     fn create_element(&self, name: QualName, attrs: Vec<Attribute>, flags: ElementFlags) -> NodeId {
-        let name_local = name.local.clone();
         let is_foreign_script = name.ns != ns!(html) && &*name.local == "script";
-        let is_custom_candidate = name.ns == ns!(html)
-            && (name.local.contains('-') || attrs.iter().any(|a| *a.name.local == *"is"));
-        let id = self.access.with(|dom| {
-            let id = dom.create_element(name);
-            for attr in &attrs {
-                dom.set_attribute(id, attr.name.clone(), &attr.value);
-            }
-            if flags.template {
-                let contents = dom.ensure_template_contents(id);
-                self.content_target.borrow_mut().insert(id, contents);
-            }
-            id
-        });
+        let is_form = &*name.local == "form";
+        let id = create_parsed_element(&self.access, &self.policy, name, &attrs);
+        if flags.template {
+            let contents = self.access.with(|dom| dom.ensure_template_contents(id));
+            self.content_target.borrow_mut().insert(id, contents);
+        }
         if flags.mathml_annotation_xml_integration_point {
             self.mathml_integration_points.borrow_mut().insert(id);
-        }
-        if is_custom_candidate {
-            self.policy.note_custom_candidate(id);
         }
         if is_foreign_script {
             self.policy.note_foreign_script(id);
         }
-        if &*name_local == "script" {
-            self.policy.note_parser_created_script(id);
-        }
-        if &*name_local == "form" {
+        if is_form {
             *self.form_element.borrow_mut() = Some(id);
         }
         self.created_unpopped.borrow_mut().insert(id);
@@ -436,8 +423,104 @@ pub enum ParsePause {
     Done,
 }
 
+fn create_parsed_element<A: DomAccess>(
+    access: &A,
+    policy: &ParserPolicy,
+    name: QualName,
+    attributes: &[Attribute],
+) -> NodeId {
+    let is_script = &*name.local == "script";
+    let is_custom_candidate = name.ns == ns!(html)
+        && (name.local.contains('-') || attributes.iter().any(|a| *a.name.local == *"is"));
+    let id = access.with(|dom| {
+        let id = dom.create_element(name);
+        for attribute in attributes {
+            dom.set_attribute(id, attribute.name.clone(), &attribute.value);
+        }
+        id
+    });
+    if is_custom_candidate {
+        policy.note_custom_candidate(id);
+    }
+    if is_script {
+        policy.note_parser_created_script(id);
+    }
+    id
+}
+
 mod document_parser;
-pub use document_parser::DocumentParser;
+mod xml_document;
+pub use document_parser::HtmlDocumentParser;
+pub use xml_document::XmlDocumentParser;
+pub(crate) use xml_document::parse_xml_document;
+
+pub enum DocumentParser<A: DomAccess> {
+    Html(HtmlDocumentParser<A>),
+    Xml(XmlDocumentParser<A>),
+}
+
+impl<A: DomAccess> DocumentParser<A> {
+    pub fn new(access: A, policy: Rc<ParserPolicy>, syntax: MarkupSyntax) -> Self {
+        match syntax {
+            MarkupSyntax::Html => Self::Html(HtmlDocumentParser::new(access, policy)),
+            MarkupSyntax::Xml => Self::Xml(XmlDocumentParser::new(access, policy)),
+        }
+    }
+
+    pub fn policy(&self) -> &Rc<ParserPolicy> {
+        match self {
+            Self::Html(parser) => parser.policy(),
+            Self::Xml(parser) => parser.policy(),
+        }
+    }
+
+    pub fn push_source(&self, source: &str) {
+        match self {
+            Self::Html(parser) => parser.push_source(source),
+            Self::Xml(parser) => parser.push_source(source),
+        }
+    }
+
+    pub fn write_at_insertion_point(&self, source: &str) {
+        if let Self::Html(parser) = self {
+            parser.write_at_insertion_point(source);
+        }
+    }
+
+    pub fn pump_written(&self) -> bool {
+        match self {
+            Self::Html(parser) => parser.pump_written(),
+            Self::Xml(_) => false,
+        }
+    }
+
+    pub fn resume(&self) -> ParsePause {
+        match self {
+            Self::Html(parser) => parser.resume(),
+            Self::Xml(parser) => parser.resume(),
+        }
+    }
+
+    pub fn parser_guard(&self) -> (Vec<NodeId>, Option<NodeId>, Option<NodeId>) {
+        match self {
+            Self::Html(parser) => parser.parser_guard(),
+            Self::Xml(parser) => parser.parser_guard(),
+        }
+    }
+
+    pub fn script_already_started(&self, node: NodeId) -> bool {
+        match self {
+            Self::Html(parser) => parser.script_already_started(node),
+            Self::Xml(_) => false,
+        }
+    }
+
+    pub fn end(self) {
+        if let Self::Html(parser) = self {
+            parser.end();
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -456,14 +539,14 @@ mod tests {
         }
     }
 
-    fn policy_drain<A: DomAccess>(parser: &DocumentParser<A>) {
+    fn policy_drain<A: DomAccess>(parser: &HtmlDocumentParser<A>) {
         parser.policy().take_custom_candidates();
     }
 
     fn parse_pauses(html: &str) -> (Rc<RefCell<ScriptedDom>>, Vec<String>) {
         let dom = Rc::new(RefCell::new(ScriptedDom::new()));
         let policy = Rc::new(ParserPolicy::new());
-        let parser = DocumentParser::new(CellAccess(Rc::clone(&dom)), policy);
+        let parser = HtmlDocumentParser::new(CellAccess(Rc::clone(&dom)), policy);
         parser.push_source(html);
         let mut seen = Vec::new();
         loop {
@@ -499,7 +582,7 @@ mod tests {
     fn the_tree_is_only_built_as_far_as_the_pause() {
         let dom = Rc::new(RefCell::new(ScriptedDom::new()));
         let policy = Rc::new(ParserPolicy::new());
-        let parser = DocumentParser::new(CellAccess(Rc::clone(&dom)), policy);
+        let parser = HtmlDocumentParser::new(CellAccess(Rc::clone(&dom)), policy);
         parser.push_source("<body><script>s</script><p id=later>x</p></body>");
         assert!(matches!(parser.resume(), ParsePause::Script(_)));
         let count = {
@@ -524,7 +607,7 @@ mod tests {
     fn document_write_reenters_the_token_stream_at_the_insertion_point() {
         let dom = Rc::new(RefCell::new(ScriptedDom::new()));
         let policy = Rc::new(ParserPolicy::new());
-        let parser = DocumentParser::new(CellAccess(Rc::clone(&dom)), policy);
+        let parser = HtmlDocumentParser::new(CellAccess(Rc::clone(&dom)), policy);
         parser.push_source("<body><script>w</script><span id=after></span></body>");
         assert!(matches!(parser.resume(), ParsePause::Script(_)));
         parser.write_at_insertion_point("<b id=written></b>");
@@ -562,7 +645,7 @@ mod tests {
         let dom = Rc::new(RefCell::new(ScriptedDom::new()));
         let policy = Rc::new(ParserPolicy::new());
         policy.set_shadow_disabled(["shadow-disabled".to_owned()]);
-        let parser = DocumentParser::new(CellAccess(Rc::clone(&dom)), Rc::clone(&policy));
+        let parser = HtmlDocumentParser::new(CellAccess(Rc::clone(&dom)), Rc::clone(&policy));
         parser.push_source(
             "<body><shadow-disabled><template shadowrootmode=open><span></span></template>\
              </shadow-disabled></body>",
@@ -579,7 +662,7 @@ mod tests {
     fn an_existing_imperative_root_leaves_the_template_ordinary() {
         let dom = Rc::new(RefCell::new(ScriptedDom::new()));
         let policy = Rc::new(ParserPolicy::new());
-        let parser = DocumentParser::new(CellAccess(Rc::clone(&dom)), policy);
+        let parser = HtmlDocumentParser::new(CellAccess(Rc::clone(&dom)), policy);
         parser.push_source("<body><div id=host><script>s</script>");
         assert!(matches!(parser.resume(), ParsePause::Script(_)));
         {

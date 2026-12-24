@@ -577,22 +577,7 @@ impl FromStr for BackgroundImage {
 }
 
 pub(crate) fn split_top_level_commas(input: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut depth = 0usize;
-    let mut start = 0usize;
-    for (index, ch) in input.char_indices() {
-        match ch {
-            '(' => depth += 1,
-            ')' => depth = depth.saturating_sub(1),
-            ',' if depth == 0 => {
-                parts.push(&input[start..index]);
-                start = index + 1;
-            },
-            _ => {},
-        }
-    }
-    parts.push(&input[start..]);
-    parts
+    crate::css_source::split_top_level(input, ',')
 }
 
 impl fmt::Display for BackgroundImage {

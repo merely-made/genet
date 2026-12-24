@@ -11,6 +11,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zlib
 
 CLI_DESCRIPTION = """Run Ortet's native WebDriver acceptance test: python webdriver.py PATH_TO_ORTET bole|vano.
 
@@ -27,13 +28,46 @@ window.clicks++;document.body.style.backgroundColor='#f12435'});
 </script>"""
 
 
+IMAGES = b"""<!doctype html><title>Image fixture</title>
+<style>*{margin:0}div{width:20px;height:20px;background-image:url(slow.png)}</style>
+<div></div><img src="fast.png">"""
+
+
+def first_pixel(png):
+    position, packed = 8, b""
+    while position < len(png):
+        length, kind = struct.unpack(">I4s", png[position:position + 8])
+        if kind == b"IHDR":
+            depth, color = png[position + 16:position + 18]
+            assert (depth, color) in ((8, 2), (8, 6)), (depth, color)
+        elif kind == b"IDAT":
+            packed += png[position + 8:position + 8 + length]
+        position += length + 12
+    return tuple(zlib.decompress(packed)[1:4])
+
+
+def pixel():
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"\0\0\x80\0")) + chunk(b"IEND", b""))
+
+
 class Document(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        kind, body = {
+            "/images": ("text/html", IMAGES),
+            "/fast.png": ("image/png", pixel()),
+            "/slow.png": ("image/png", pixel()),
+        }.get(self.path, ("text/html", PAGE))
+        if self.path == "/slow.png":
+            time.sleep(.5)
         self.send_response(200)
-        self.send_header("Content-Type", "text/html")
-        self.send_header("Content-Length", str(len(PAGE)))
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(PAGE)
+        self.wfile.write(body)
 
     def log_message(self, *args):
         pass
@@ -92,6 +126,17 @@ def exercise(client, url):
     initial = client.script("return window.initialViewport")
     initial_rect = client.command("GET", "/window/rect")
     assert initial[2:4] == [initial_rect["width"], initial_rect["height"]], (initial, initial_rect)
+
+    client.command("POST", "/url", {"url": url + "images"})
+    assert client.script("const done=arguments[0], image=document.querySelector('img');"
+                         "if (image.complete) done(image.naturalWidth);"
+                         "else image.onload=()=>done(image.naturalWidth);", asynchronous=True) == 1
+    deadline = time.monotonic() + 10
+    while (color := first_pixel(client.pixels()[0])) != (0, 128, 0):
+        assert time.monotonic() < deadline, color
+        time.sleep(.1)
+
+    client.command("POST", "/url", {"url": url})
     client.script("window.beforeSwitch = 91;")
     second = client.command("POST", "/window/new", {"type": "tab"})["handle"]
     client.command("POST", "/window", {"handle": second})

@@ -1,7 +1,7 @@
 use std::{collections::HashMap, hash::Hash};
 
 use document_session_api::authoring_reads::{AuthoringQuad, BoxQuads};
-use layout_dom_api::{LayoutDom, NodeKind};
+use layout_dom_api::LayoutDom;
 use livery::values::Margin;
 use paint_list_api::PlaneTransform;
 
@@ -101,7 +101,7 @@ where
         let point = [x + self.scroll.0, y + self.scroll.1];
         let mut placements = HashMap::new();
         let (source, display) = frame.authoring_position(|node| {
-            if !self.dom.is_live(node) || self.dom.kind(node) != NodeKind::Text {
+            if !self.dom.is_live(node) || !self.dom.kind(node).is_text() {
                 return None;
             }
             if !self.under_hit(node, hit) {

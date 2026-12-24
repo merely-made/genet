@@ -118,6 +118,7 @@ mod font;
 mod font_diagnostic;
 mod inline_box;
 mod lru_cache;
+mod orientation;
 mod resolve;
 mod shape;
 mod util;
@@ -145,6 +146,7 @@ pub use font_diagnostic::{
     FontDiagnosticEvent, begin_font_diagnostic_capture,
 };
 pub use inline_box::{InlineBox, InlineBoxKind};
+pub use orientation::{GlyphOrientation, TextOrientation};
 #[doc(inline)]
 pub use layout::Layout;
 

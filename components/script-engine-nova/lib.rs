@@ -1778,6 +1778,9 @@ mod native {
                 let key = PropertyKey::from_str(agent, &name, gc.nogc()).unbind();
                 let desc = PropertyDescriptor {
                     value: Some(func.unbind().into()),
+                    writable: Some(true),
+                    enumerable: Some(false),
+                    configurable: Some(true),
                     ..Default::default()
                 };
                 match global.internal_define_own_property(agent, key, desc, gc.reborrow()) {
@@ -2247,6 +2250,9 @@ mod native {
             let key = PropertyKey::from_str(cx.agent, name, cx.gc.nogc()).unbind();
             let desc = PropertyDescriptor {
                 value: Some(func.unbind().into()),
+                writable: Some(true),
+                enumerable: Some(false),
+                configurable: Some(true),
                 ..Default::default()
             };
             match global.internal_define_own_property(cx.agent, key, desc, cx.gc.reborrow()) {
@@ -2719,6 +2725,9 @@ mod native {
                 let key = PropertyKey::from_str(agent, name, gc.nogc()).unbind();
                 let desc = PropertyDescriptor {
                     value: Some(func.unbind().into()),
+                    writable: Some(true),
+                    enumerable: Some(false),
+                    configurable: Some(true),
                     ..Default::default()
                 };
                 out = match global.internal_define_own_property(agent, key, desc, gc.reborrow()) {

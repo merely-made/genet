@@ -826,16 +826,7 @@ impl ScriptedDom {
     }
 
     fn textarea_default_value(&self, id: NodeId) -> String {
-        let mut out = String::new();
-        for child in self.dom_children(id) {
-            if matches!(
-                self.kind(child),
-                layout_dom_api::NodeKind::Text | layout_dom_api::NodeKind::CdataSection
-            ) {
-                out.push_str(self.text(child).unwrap_or(""));
-            }
-        }
-        out
+        self.child_text_content(id)
     }
 
     fn uncheck_radio_group(&mut self, id: NodeId) {

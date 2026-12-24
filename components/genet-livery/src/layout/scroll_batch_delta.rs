@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::query::Reposition;
+use super::replay_session::AloneCommit;
 use super::scroll_batch::{ScrollBatch, collect_subtree};
 use super::*;
 use crate::style::StylePatch;
@@ -43,6 +44,17 @@ impl RootPlacement {
     }
 }
 
+/// A subtree one layout replaced, ready to be replaced again in an older copy.
+pub(super) enum ReplacedSubtree<Id> {
+    Alone(AloneCommit<Id>),
+    TextRoot {
+        node: Id,
+        local: Box<LiveryLayout<Id>>,
+        replaced: HashSet<Id>,
+        order: Option<Vec<Id>>,
+    },
+}
+
 pub struct ScrollBatchDelta<Id> {
     previous_revision: u64,
     pub(super) next_revision: u64,
@@ -53,6 +65,9 @@ pub struct ScrollBatchDelta<Id> {
     pub(super) removed: Vec<FragmentId>,
     pub(super) reposition: Option<Reposition<Id>>,
     pub(super) entering: Vec<CommittedRoot<Id>>,
+    /// Boxes whose recorded answers no longer hold.
+    pub(super) forgotten: Vec<BoxId>,
+    pub(super) subtrees: Vec<ReplacedSubtree<Id>>,
 }
 
 impl<Id: Copy + Eq + Hash> ScrollBatchDelta<Id> {
@@ -62,19 +77,29 @@ impl<Id: Copy + Eq + Hash> ScrollBatchDelta<Id> {
         batch: &ScrollBatch<Id>,
     ) -> Self {
         Self {
-            previous_revision: layout.borrowed_revision,
-            next_revision: 0,
-            patch,
-            boxes: Vec::new(),
             leaving_boxes: batch
                 .removed
                 .iter()
                 .filter_map(|node| layout.boxes().principal_box(*node))
                 .collect(),
             left: batch.left.clone(),
+            ..Self::of_styles(layout, patch)
+        }
+    }
+
+    pub(super) fn of_styles(layout: &LiveryLayout<Id>, patch: StylePatch<Id>) -> Self {
+        Self {
+            previous_revision: layout.borrowed_revision,
+            next_revision: 0,
+            patch,
+            boxes: Vec::new(),
+            leaving_boxes: Vec::new(),
+            left: HashSet::new(),
             removed: Vec::new(),
             reposition: None,
             entering: Vec::new(),
+            forgotten: Vec::new(),
+            subtrees: Vec::new(),
         }
     }
 
@@ -140,6 +165,33 @@ impl<Id: Copy + Eq + Hash> ScrollBatchDelta<Id> {
             }
         }
         layout.buckram.fragments_mut().flush_overflow();
+        for id in self.forgotten {
+            layout.replay.forget(layout.buckram.boxes(), id);
+        }
+        if structural {
+            layout.replay.forget_missing(layout.buckram.boxes());
+        }
+        for subtree in self.subtrees {
+            match subtree {
+                ReplacedSubtree::Alone(commit) => layout.apply_alone(commit),
+                ReplacedSubtree::TextRoot {
+                    node,
+                    mut local,
+                    replaced,
+                    order,
+                } => {
+                    if !layout.replace_reconciled_local_formatting_subtree_from(
+                        &mut local,
+                        node,
+                        &replaced,
+                        order.as_deref(),
+                        true,
+                    ) {
+                        return None;
+                    }
+                },
+            }
+        }
         layout.borrowed_revision = self.next_revision;
         Some((styles, layout))
     }

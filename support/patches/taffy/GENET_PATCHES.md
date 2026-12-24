@@ -1,13 +1,13 @@
 # genet's taffy fork — patch log
 
-This is `genet-taffy 0.16.1`, based on upstream `taffy 0.15.1`,
+This is `genet-taffy 0.16.2`, based on upstream `taffy 0.15.1`,
 re-vendored on 2026-10-28 from the current Genet fork of `taffy 0.13.0`.
 The current fork changes were captured and reproduced against pristine 0.13.0
 before porting; the previously committed complete delta had missed later
 changes in five source files.
 
 Buckram and genet-livery consume the crates.io package under the dependency
-key `taffy`, with a lower bound of `0.16.1`. The separate, unused
+key `taffy`, with a lower bound of `0.16.2`. The separate, unused
 workspace `taffy` declaration also follows upstream 0.15.1.
 
 Upstream now supplies intrinsic sizing keywords, including the representation
@@ -40,6 +40,19 @@ auto-sized grid with a single `minmax(0, .5fr)` track on each axis gives a
 track area, and Genet-Livery checks the authored CSS and child fragments.
 The complete source delta including this change is 65,510 bytes,
 SHA-256 `b61a5e248506e512b7cbd35394660579474fe7c4c6a06ec453d9ff70870f1644`.
+
+### Replaced leaf height floor with padding
+
+A leaf with an aspect ratio raised its height to the clamped border-box width
+over the ratio, so a 100x100 image with `padding-left: 16px` was laid out
+116px tall. The floor now relates the box-sizing box, as the leaf's
+`style_size` already does: `(width - box_sizing_adjustment.width) / ratio +
+box_sizing_adjustment.height`. Genet-Livery checks the image fragment and its
+painted content box (`tests/replaced_image.rs`). The complete source delta
+including this change is 66,368 bytes, SHA-256
+`fd9c87479da71ce20d875a9d1a38e8c9b7d9cebfdf8a0b11969fbea88bf70371`; applied to
+pristine `taffy 0.15.1` it reproduces every vendored `src/` file byte for
+byte. The all-features run passes 196 unit tests and five doctests.
 
 ## How to keep it in sync
 

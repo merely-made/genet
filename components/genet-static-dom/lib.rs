@@ -16,7 +16,7 @@ pub use layout_dom_api::{
 };
 
 mod shadow;
-mod xml;
+pub mod xml;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct StaticNodeId(usize);
@@ -26,7 +26,9 @@ pub struct StaticDocument {
     nodes: Vec<StaticNode>,
     document: StaticNodeId,
     quirks_mode: StaticQuirksMode,
+    html: bool,
     shadow: shadow::ShadowTables,
+    unclosed_script: Option<StaticNodeId>,
 }
 
 impl StaticDocument {
@@ -67,72 +69,28 @@ impl StaticDocument {
     }
 
     pub fn parse_xml(input: &str) -> Self {
-        let mut document = Self::parse_xml_source(input);
-        document.realize_declarative_shadow_roots();
-        document
+        Self::parse_xml_reporting(input).0
     }
 
-    fn parse_xml_source(input: &str) -> Self {
-        use xml5ever::driver::{XmlParseOpts, parse_document as parse_xml_document};
-        let mut document =
-            parse_xml_document(StaticTreeSink::new(), XmlParseOpts::default()).one(input);
-        xml::restore_namespace_declarations(input, &mut document);
-        document
+    pub fn parse_xml_reporting(input: &str) -> (Self, Option<xml::XmlError>) {
+        xml::build(xml::XmlReader::new(input, xml::XmlLimits::default()))
+    }
+
+    pub fn parse_xml_checked(input: &str) -> Result<Self, xml::XmlError> {
+        match Self::parse_xml_reporting(input) {
+            (document, None) => Ok(document),
+            (_, Some(error)) => Err(error),
+        }
     }
 
     pub fn parse_xml_fragment<'a>(
         input: &str,
         namespaces: impl IntoIterator<Item = (Option<&'a str>, &'a str)>,
-    ) -> Option<Self> {
-        let mut source = String::from("<genet-fragment");
-        for (prefix, namespace) in namespaces {
-            if let Some(prefix) = prefix {
-                if namespace.is_empty() || matches!(prefix, "xml" | "xmlns") {
-                    continue;
-                }
-                source.push_str(" xmlns:");
-                source.push_str(prefix);
-            } else {
-                source.push_str(" xmlns");
-            }
-            source.push_str("=\"");
-            for character in namespace.chars() {
-                match character {
-                    '&' => source.push_str("&amp;"),
-                    '<' => source.push_str("&lt;"),
-                    '"' => source.push_str("&quot;"),
-                    '\t' => source.push_str("&#9;"),
-                    '\n' => source.push_str("&#10;"),
-                    '\r' => source.push_str("&#13;"),
-                    character => source.push(character),
-                }
-            }
-            source.push('"');
-        }
-        source.push('>');
-        source.push_str(input);
-        source.push_str("</genet-fragment>");
-        if !xml::is_well_formed(&source) {
-            return None;
-        }
-        let document = Self::parse_xml_source(&source);
-        (document.dom_children(document.document()).count() == 1).then_some(document)
-    }
-
-    pub fn parse_xml_checked(input: &str) -> Option<Self> {
-        xml::is_well_formed(input).then(|| Self::parse_xml(input))
-    }
-
-    pub fn parse_auto(input: &str) -> Self {
-        let head = input.trim_start();
-        let looks_xml = head.starts_with("<?xml")
-            || head
-                .get(..256.min(head.len()))
-                .is_some_and(|h| h.contains("XHTML") || h.contains("xhtml1"));
-        if looks_xml {
-            Self::parse_xml(input)
-        } else {
-            Self::parse(input)
+    ) -> Result<Self, xml::XmlError> {
+        let limits = xml::XmlLimits::default();
+        match xml::build(xml::XmlReader::fragment(input, namespaces, limits)) {
+            (document, None) => Ok(document),
+            (_, Some(error)) => Err(error),
         }
     }
 
@@ -142,6 +100,14 @@ impl StaticDocument {
 
     pub fn quirks_mode(&self) -> StaticQuirksMode {
         self.quirks_mode
+    }
+
+    pub fn is_html(&self) -> bool {
+        self.html
+    }
+
+    pub fn unclosed_script(&self) -> Option<StaticNodeId> {
+        self.unclosed_script
     }
 
     pub fn node(&self, id: StaticNodeId) -> &StaticNode {
@@ -214,6 +180,7 @@ pub enum StaticNodeKind {
         system_id: String,
     },
     Text(String),
+    CdataSection(String),
     Comment(String),
     ShadowRoot {
         host: StaticNodeId,
@@ -236,6 +203,10 @@ impl LayoutDom for StaticDocument {
 
     fn document(&self) -> StaticNodeId {
         self.document
+    }
+
+    fn is_html_document(&self) -> bool {
+        self.html
     }
 
     fn quirks_mode(&self) -> QuirksMode {
@@ -317,6 +288,7 @@ impl LayoutDom for StaticDocument {
             StaticNodeKind::Element { .. } => LayoutDomNodeKind::Element,
             StaticNodeKind::ShadowRoot { .. } => LayoutDomNodeKind::ShadowRoot,
             StaticNodeKind::Text(_) => LayoutDomNodeKind::Text,
+            StaticNodeKind::CdataSection(_) => LayoutDomNodeKind::CdataSection,
             StaticNodeKind::Comment(_) => LayoutDomNodeKind::Comment,
             StaticNodeKind::ProcessingInstruction { .. } => {
                 LayoutDomNodeKind::ProcessingInstruction
@@ -331,6 +303,13 @@ impl LayoutDom for StaticDocument {
     fn element_name(&self, id: StaticNodeId) -> Option<&QualName> {
         match &self.nodes[id.0].kind {
             StaticNodeKind::Element { name, .. } => Some(name),
+            _ => None,
+        }
+    }
+
+    fn processing_instruction_target(&self, id: StaticNodeId) -> Option<&str> {
+        match &self.nodes[id.0].kind {
+            StaticNodeKind::ProcessingInstruction { target, .. } => Some(target),
             _ => None,
         }
     }
@@ -358,7 +337,10 @@ impl LayoutDom for StaticDocument {
 
     fn text(&self, id: StaticNodeId) -> Option<&str> {
         match &self.nodes[id.0].kind {
-            StaticNodeKind::Text(s) | StaticNodeKind::Comment(s) => Some(s),
+            StaticNodeKind::Text(s)
+            | StaticNodeKind::CdataSection(s)
+            | StaticNodeKind::Comment(s)
+            | StaticNodeKind::ProcessingInstruction { contents: s, .. } => Some(s),
             _ => None,
         }
     }
@@ -383,6 +365,7 @@ impl LayoutDom for StaticDocument {
 struct StaticTree {
     nodes: Vec<StaticNode>,
     quirks_mode: StaticQuirksMode,
+    unclosed_script: Option<StaticNodeId>,
 }
 
 impl StaticTree {
@@ -394,6 +377,7 @@ impl StaticTree {
                 kind: StaticNodeKind::Document,
             }],
             quirks_mode: StaticQuirksMode::NoQuirks,
+            unclosed_script: None,
         }
     }
 
@@ -501,11 +485,20 @@ impl TreeSink for StaticTreeSink {
             nodes: tree.nodes,
             document: StaticNodeId(0),
             quirks_mode: tree.quirks_mode,
+            html: true,
             shadow: shadow::ShadowTables::default(),
+            unclosed_script: tree.unclosed_script,
         }
     }
 
     fn parse_error(&self, _msg: Cow<'static, str>) {}
+
+    fn mark_script_already_started(&self, node: &StaticNodeId) {
+        let mut tree = self.tree.borrow_mut();
+        if tree.nodes[node.0].parent.is_some() {
+            tree.unclosed_script = Some(*node);
+        }
+    }
 
     fn get_document(&self) -> StaticNodeId {
         StaticNodeId(0)
@@ -676,7 +669,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_xhtml_via_xml5ever() {
+    fn parses_xhtml() {
         let document = StaticDocument::parse_xml(
             "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head>\
              <body><p>Hi</p><br/></body></html>",

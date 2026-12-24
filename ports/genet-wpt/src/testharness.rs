@@ -131,20 +131,12 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
     if test.kind != Kind::Testharness {
         return plain(ActualRecord::with_reason(test, "skip", "non-testharness"));
     }
-    let ext = test.path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    if ext.eq_ignore_ascii_case("xhtml") || ext.eq_ignore_ascii_case("xht") {
-        return plain(ActualRecord::with_reason(test, "skip", "xhtml"));
-    }
 
     #[cfg(feature = "netfetch")]
-    let (html, encoding, final_url) = if let Some(s) = ctx.server {
+    let (html, final_url) = if let Some(s) = ctx.server {
         net::set_page_origin(s.origin_for(test.name()));
         match net::http_get_document(&s.doc_url(test.name()), Default::default()) {
-            Some(t) => (
-                t.document.source,
-                t.document.encoding,
-                Some((t.final_url, t.headers)),
-            ),
+            Some(t) => (t.document, Some((t.final_url, t.headers))),
             None => {
                 return OneOutcome {
                     record: ActualRecord::with_reason(test, "error", "fetch-load-failed"),
@@ -154,9 +146,8 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
             },
         }
     } else {
-        let (html, encoding) = build_test_html_disk_encoded(test);
-        match html {
-            TestHtml::Html(h) => (h, encoding, None),
+        match build_test_html_disk(test) {
+            TestHtml::Html(h) => (h, None),
             TestHtml::Skip(reason) => {
                 return plain(ActualRecord::with_reason(test, "skip", reason));
             },
@@ -170,9 +161,7 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
         }
     };
     #[cfg(not(feature = "netfetch"))]
-    let (html, encoding) = build_test_html_disk_encoded(test);
-    #[cfg(not(feature = "netfetch"))]
-    let html = match html {
+    let html = match build_test_html_disk(test) {
         TestHtml::Html(h) => h,
         TestHtml::Skip(reason) => {
             return plain(ActualRecord::with_reason(test, "skip", reason));
@@ -201,7 +190,7 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
             let sockets = net::NetWebSocketHandler::new(ev_tx);
             let completion = net::ChannelCompletion::new(ev_rx);
             if let Some(template) = ctx.nova_template.as_mut() {
-                return template.run_test_with_encoding_and_style(
+                return template.run_document(
                     &html,
                     &loader,
                     Some(&doc_url),
@@ -210,10 +199,9 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
                     Some(&completion),
                     None,
                     args.renderer.harness_style(),
-                    encoding,
                 );
             }
-            return harness::run_test_with_encoding_and_style(
+            return harness::run_document(
                 testharness_js,
                 &html,
                 &loader,
@@ -224,7 +212,6 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
                 None,
                 args.engine,
                 args.renderer.harness_style(),
-                encoding,
             );
         }
         let doc_url = test.disk_doc_url();
@@ -232,7 +219,7 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
             Some(Box::new(crate::disk_fetch::DiskFetch { tests_root: tests_root.into() }))
         };
         if let Some(template) = ctx.nova_template.as_mut() {
-            return template.run_test_with_encoding_and_style(
+            return template.run_document(
                 &html,
                 &disk,
                 Some(&doc_url),
@@ -241,10 +228,9 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
                 None,
                 None,
                 args.renderer.harness_style(),
-                encoding,
             );
         }
-        harness::run_test_with_encoding_and_style(
+        harness::run_document(
             testharness_js,
             &html,
             &disk,
@@ -255,7 +241,6 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
             None,
             args.engine,
             args.renderer.harness_style(),
-            encoding,
         )
     }));
 
@@ -594,10 +579,6 @@ fn run_worker(
     };
     if test.kind != Kind::Testharness {
         return plain(ActualRecord::with_reason(test, "skip", "non-testharness"));
-    }
-    let ext = test.path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    if ext.eq_ignore_ascii_case("xhtml") || ext.eq_ignore_ascii_case("xht") {
-        return plain(ActualRecord::with_reason(test, "skip", "xhtml"));
     }
 
     let mut command = std::process::Command::new(exe);

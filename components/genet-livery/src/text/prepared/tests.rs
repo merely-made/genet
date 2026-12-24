@@ -28,7 +28,7 @@ fn legacy_properties(
         Property::Size(size.to_bits()),
         Property::Family(family),
         Property::Weight(font_weight(style).to_bits()),
-        Property::Italic(font_style(style) == FontStyle::Italic),
+        Property::Style(style.font_style),
         Property::Brush(b.color.map(f32::to_bits), b.source_index),
         Property::LineHeight(kind, height.to_bits()),
         Property::Features(
@@ -59,6 +59,7 @@ fn legacy_properties(
     if let Some(v) = spacing_px(style.word_spacing, size) {
         result.push(Property::WordSpacing(v.to_bits()));
     }
+    result.push(Property::Orientation(0));
     result
 }
 
@@ -80,6 +81,7 @@ fn fixture() -> ShapeInput {
             height: 5.0f32.to_bits(),
         }],
         base_level: 0,
+        central_baseline: false,
         scale: 1.0f32.to_bits(),
         quantize: true,
     }
@@ -107,11 +109,14 @@ fn borrowed_properties_reject_each_changed_value() {
             | Property::LetterSpacing(v)
             | Property::WordSpacing(v) => *v ^= 1,
             Property::Family(v) => *v = Family::Source("changed".into()),
-            Property::Italic(v) => *v = !*v,
+            Property::Style(v) => *v = CssFontStyle::Oblique,
             Property::Brush(color, _) => color[0] ^= 1,
             Property::LineHeight(_, v) => *v ^= 1,
             Property::Features(v) => v[0].1 ^= 1,
-            Property::WordBreak(v) | Property::OverflowWrap(v) | Property::TextWrap(v) => *v ^= 1,
+            Property::WordBreak(v)
+            | Property::OverflowWrap(v)
+            | Property::TextWrap(v)
+            | Property::Orientation(v) => *v ^= 1,
         }
         assert!(
             !properties_match(&changed, &style, 0, &features, None, 8.0),

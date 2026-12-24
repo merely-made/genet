@@ -32,7 +32,7 @@ pub(crate) struct ClusterData {
     /// taken from the owning run.
     pub(crate) glyph_offset: u32,
     /// Offset into the text for this cluster
-    pub(crate) text_offset: u16,
+    pub(crate) text_offset: u32,
     /// Advance width for this cluster
     pub(crate) advance: f32,
 }
@@ -149,6 +149,8 @@ pub(crate) struct RunData {
     pub(crate) letter_spacing: f32,
     /// Total advance of the run.
     pub(crate) advance: f32,
+    pub(crate) orientation: crate::GlyphOrientation,
+    pub(crate) baseline_shift: f32,
 }
 
 #[derive(Copy, Clone, Default, PartialEq, Debug)]
@@ -374,6 +376,8 @@ impl<B: Brush> LayoutData<B> {
         char_infos: &[(CharInfo, u16)], // From text analysis
         text_range: Range<usize>,       // The text range this run covers
         coords: &[harfrust::font::NormalizedCoord],
+        orientation: crate::GlyphOrientation,
+        central_baseline: bool,
     ) {
         let coords_start = self.coords.len();
         self.coords.extend(coords.iter().map(|c| c.to_bits()));
@@ -396,7 +400,7 @@ impl<B: Brush> LayoutData<B> {
         };
         let units_per_em = metrics.units_per_em as f32;
 
-        let metrics = {
+        let (metrics, baseline_shift) = {
             let (underline_offset, underline_size) = if let Some(underline) = metrics.underline {
                 (underline.offset, underline.thickness)
             } else {
@@ -422,18 +426,35 @@ impl<B: Brush> LayoutData<B> {
                 },
             };
 
-            RunMetrics {
-                ascent: metrics.ascent,
-                descent: -metrics.descent,
-                leading: metrics.leading,
-                underline_offset,
-                underline_size,
-                strikethrough_offset,
-                strikethrough_size,
-                line_height,
-                x_height: metrics.x_height,
-                cap_height: metrics.cap_height,
-            }
+            let half = (metrics.ascent - metrics.descent) / 2.0;
+            let (ascent, descent, baseline_shift) = match orientation {
+                crate::GlyphOrientation::Upright if central_baseline => (half, half, 0.0),
+                crate::GlyphOrientation::Upright => (
+                    metrics.ascent,
+                    -metrics.descent,
+                    -(metrics.ascent + metrics.descent) / 2.0,
+                ),
+                crate::GlyphOrientation::Sideways if central_baseline => {
+                    (half, half, (metrics.ascent + metrics.descent) / 2.0)
+                },
+                _ => (metrics.ascent, -metrics.descent, 0.0),
+            };
+
+            (
+                RunMetrics {
+                    ascent,
+                    descent,
+                    leading: metrics.leading,
+                    underline_offset,
+                    underline_size,
+                    strikethrough_offset,
+                    strikethrough_size,
+                    line_height,
+                    x_height: metrics.x_height,
+                    cap_height: metrics.cap_height,
+                },
+                baseline_shift,
+            )
         };
 
         let cluster_range = self.clusters.len()..self.clusters.len();
@@ -452,6 +473,8 @@ impl<B: Brush> LayoutData<B> {
             word_spacing,
             letter_spacing,
             advance: 0.,
+            orientation,
+            baseline_shift,
         };
 
         // `HarfRust` returns glyphs in visual order, so we need to process them as such while
@@ -464,10 +487,12 @@ impl<B: Brush> LayoutData<B> {
         let glyph_positions = glyph_buffer.glyph_positions();
         let scale_factor = font_size / units_per_em;
         let cluster_range_start = self.clusters.len();
-        let is_rtl = bidi_level & 1 == 1;
+        let is_rtl = bidi_level & 1 == 1 && orientation != crate::GlyphOrientation::Upright;
+        let vertical = orientation == crate::GlyphOrientation::Upright;
         if !is_rtl {
             run.advance = process_clusters(
                 Direction::Ltr,
+                vertical,
                 &mut self.clusters,
                 &mut self.glyphs,
                 scale_factor,
@@ -479,6 +504,7 @@ impl<B: Brush> LayoutData<B> {
         } else {
             run.advance = process_clusters(
                 Direction::Rtl,
+                false,
                 &mut self.clusters,
                 &mut self.glyphs,
                 scale_factor,
@@ -637,6 +663,7 @@ impl<B: Brush> LayoutData<B> {
 ///   Should be in logical order (forward for LTR, reverse for RTL).
 fn process_clusters<I: Iterator<Item = (usize, char)>>(
     direction: Direction,
+    vertical: bool,
     clusters: &mut Vec<ClusterData>,
     glyphs: &mut Vec<Glyph>,
     scale_factor: f32,
@@ -766,13 +793,23 @@ fn process_clusters<I: Iterator<Item = (usize, char)>>(
             pending_inline_glyph = None;
         }
 
-        let glyph = Glyph {
-            id: glyph_info.glyph_id,
-            style_index: char_info.1,
-            x: (glyph_pos.x_offset as f32) * scale_factor,
-            // Convert from font space (Y-up) to layout space (Y-down)
-            y: -(glyph_pos.y_offset as f32) * scale_factor,
-            advance: (glyph_pos.x_advance as f32) * scale_factor,
+        let glyph = if vertical {
+            Glyph {
+                id: glyph_info.glyph_id,
+                style_index: char_info.1,
+                x: -(glyph_pos.y_offset as f32) * scale_factor,
+                y: -(glyph_pos.x_offset as f32) * scale_factor,
+                advance: -(glyph_pos.y_advance as f32) * scale_factor,
+            }
+        } else {
+            Glyph {
+                id: glyph_info.glyph_id,
+                style_index: char_info.1,
+                x: (glyph_pos.x_offset as f32) * scale_factor,
+                // Convert from font space (Y-up) to layout space (Y-down)
+                y: -(glyph_pos.y_offset as f32) * scale_factor,
+                advance: (glyph_pos.x_advance as f32) * scale_factor,
+            }
         };
         cluster_advance += glyph.advance;
         // Push any pending glyph. If it was a zero-offset, single glyph cluster, it would
@@ -943,7 +980,7 @@ fn push_cluster(
         glyph_len: final_glyph_len,
         text_len: cluster_start_char.1.len_utf8() as u8,
         glyph_offset: final_glyph_offset,
-        text_offset: cluster_start_char.0 as u16,
+        text_offset: cluster_start_char.0 as u32,
         advance: final_advance,
     });
 }

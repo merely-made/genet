@@ -144,7 +144,7 @@ fn xml_serializer_preserves_namespace_bindings<E: ScriptEngine>() {
             "Child|reset|q:kept|ns3:new|ns4:value",
             r#"<ns1:element xmlns:ns1="urn:element" xmlns:p="urn:other"/>"#,
             r#"<template xmlns="http://www.w3.org/1999/xhtml"><br /></template>"#,
-            r#"<!DOCTYPE root PUBLIC "pub" 'a"b'>"#,
+            r#"<!DOCTYPE root PUBLIC "pub" "a"b">"#,
             "true",
             "TypeError",
         ],
@@ -225,25 +225,145 @@ fn xhtml_xml_serialization_fixture<E: ScriptEngine>() {
         .count();
     assert_eq!(results.len(), authored_tests + 1, "{results:#?}");
     let failures: Vec<_> = results.iter().filter(|result| !result.passed()).collect();
-    for result in &failures {
-        assert!(
-            result.status == 1
-                && result
-                    .message
-                    .as_deref()
-                    .is_some_and(|message| message.contains("assert_equals"))
-                && matches!(
-                    result.name.as_str(),
-                    "DocumentType: 'QUOTATION MARK' (U+0022)"
-                        | "DocumentType: 'APOSTROPHE' (U+0027) and 'QUOTATION MARK' (U+0022)"
-                ),
-            "{result:#?}",
-        );
-    }
-    eprintln!(
-        "{} of {} runtime fixture subtests passed. {failures:#?}",
-        results.len() - failures.len(),
-        results.len()
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+fn markup_properties_follow_the_document_syntax<E: ScriptEngine>() {
+    assert_eq!(
+        console::<E>(
+            r#"
+            var ns = 'http://www.w3.org/1999/xhtml';
+            var xml = document.implementation.createDocument(ns, 'html', null);
+            var attempt = function(action) {
+              try { return action(); } catch (error) { return error.name; }
+            };
+            var box = xml.documentElement.appendChild(xml.createElementNS(ns, 'div'));
+            box.innerHTML = 'a&amp;<br/><p:x xmlns:p="urn:p"/><![CDATA[<c>]]>';
+            console.log(box.innerHTML);
+            console.log(box.outerHTML);
+            console.log(attempt(() => { box.innerHTML = '<br>'; return 'parsed'; }) + '|' + box.childNodes.length);
+            for (var node of [xml.createTextNode('\f'), xml.createComment('a--b'),
+                xml.createProcessingInstruction('XML', ''), xml.createElementNS(ns, 'ok')]) {
+              box.replaceChildren(node);
+              console.log(attempt(() => box.innerHTML));
+            }
+            box.setAttribute('a', '\u0001');
+            console.log(attempt(() => box.outerHTML) + '|' + new XMLSerializer().serializeToString(box).length);
+            var html = document.createElement('div');
+            html.innerHTML = '<br><i>x';
+            console.log(html.innerHTML + '|' + html.outerHTML);
+            var template = xml.createElementNS(ns, 'template');
+            template.innerHTML = '<br/>';
+            console.log(template.innerHTML + '|' + template.content.ownerDocument.contentType);
+            "#,
+        ),
+        vec![
+            r#"a&amp;<br xmlns="http://www.w3.org/1999/xhtml" /><p:x xmlns:p="urn:p"/><![CDATA[<c>]]>"#,
+            concat!(
+                r#"<div xmlns="http://www.w3.org/1999/xhtml">a&amp;<br />"#,
+                r#"<p:x xmlns:p="urn:p"/><![CDATA[<c>]]></div>"#,
+            ),
+            "SyntaxError|4",
+            "InvalidStateError",
+            "InvalidStateError",
+            "InvalidStateError",
+            r#"<ok xmlns="http://www.w3.org/1999/xhtml"></ok>"#,
+            "InvalidStateError|63",
+            "<br><i>x</i>|<div><br><i>x</i></div>",
+            r#"<br xmlns="http://www.w3.org/1999/xhtml" />|application/xml"#,
+        ],
+    );
+}
+
+fn adjacent_insertion_takes_four_positions<E: ScriptEngine>() {
+    assert_eq!(
+        console::<E>(
+            r#"
+            var attempt = function(action) {
+              try { return action(); } catch (error) { return error.name; }
+            };
+            document.body.innerHTML = '<p id=p>-</p>';
+            var p = document.getElementById('p');
+            var ran = 0;
+            p.insertAdjacentHTML('beforeBegin', '<i></i>');
+            p.insertAdjacentHTML('AFTERBEGIN', '<b></b><script>ran++;<\/script>');
+            p.insertAdjacentText('beforeend', '<u>');
+            console.log(p.insertAdjacentElement('afterend', document.createElement('s')).localName);
+            console.log(document.body.innerHTML + '|' + ran);
+            var loose = document.createElement('div');
+            console.log(attempt(() => loose.insertAdjacentElement('afterend', p)) + '|' + (p.parentNode === document.body));
+            console.log(attempt(() => loose.insertAdjacentHTML('afterend', '')));
+            console.log(attempt(() => document.documentElement.insertAdjacentHTML('beforebegin', '')));
+            console.log(attempt(() => p.insertAdjacentHTML('beforebeg\u0130n', '')));
+            console.log(attempt(() => p.insertAdjacentElement('beforeend', document.createTextNode(''))));
+            console.log(attempt(() => p.insertAdjacentHTML('beforeend')));
+            console.log([
+              () => p.insertAdjacentHTML(Symbol(), ''), () => p.insertAdjacentHTML('beforeend', Symbol()),
+              () => p.insertAdjacentText(Symbol(), ''), () => p.insertAdjacentText('beforeend', Symbol()),
+              () => p.insertAdjacentElement(Symbol(), p)
+            ].map(attempt).join());
+            var insertBefore = Node.prototype.insertBefore, calls = 0;
+            Node.prototype.insertBefore = function() { calls++; };
+            var target = document.createElement('p');
+            target.insertAdjacentHTML('beforeend', '<i></i>');
+            target.insertAdjacentText('beforeend', 'text');
+            target.insertAdjacentElement('beforeend', document.createElement('b'));
+            Node.prototype.insertBefore = insertBefore;
+            console.log(target.innerHTML + calls);
+            document.documentElement.insertAdjacentHTML('beforeend', '<td>cell</td>');
+            console.log(document.documentElement.lastChild.nodeName);
+            var row = document.createElement('tr');
+            row.insertAdjacentHTML('beforeend', '<td>cell</td>');
+            console.log(row.innerHTML);
+            "#,
+        ),
+        vec![
+            "s",
+            "<i></i><p id=\"p\"><b></b><script>ran++;</script>-&lt;u&gt;</p><s></s>|0",
+            "null|true",
+            "NoModificationAllowedError",
+            "NoModificationAllowedError",
+            "SyntaxError",
+            "TypeError",
+            "TypeError",
+            "TypeError,TypeError,TypeError,TypeError,TypeError",
+            "<i></i>text<b></b>0",
+            "#text",
+            "<td>cell</td>",
+        ],
+    );
+}
+
+fn contextual_fragments_hold_runnable_scripts<E: ScriptEngine>() {
+    assert_eq!(
+        console::<E>(
+            r#"
+            var ran = 0;
+            var fragmentIn = function(node, markup) {
+              var range = (node.ownerDocument || node).createRange();
+              range.setStart(node, 0);
+              return range.createContextualFragment(markup);
+            };
+            var fragment = fragmentIn(document.body, '<script>ran++;<\/script>');
+            console.log(ran);
+            document.body.appendChild(fragment);
+            console.log(ran);
+            var open = fragmentIn(document.body, '<script>ran++;').firstChild;
+            document.body.appendChild(open);
+            open.appendChild(document.createTextNode('ran++;'));
+            document.body.appendChild(open.cloneNode(true));
+            console.log(open.isConnected + '|' + ran);
+            console.log(fragmentIn(document, '<td>x</td>').firstChild.nodeName);
+            var ns = 'http://www.w3.org/1999/xhtml';
+            var xml = document.implementation.createDocument(ns, 'html', null);
+            var page = '<html xmlns="' + ns + '"><head><title>t</title></head><body><p/></body></html>';
+            var names = node => Array.from(node.childNodes, child => child.localName).join();
+            console.log(names(fragmentIn(xml.documentElement, page)));
+            console.log(names(fragmentIn(xml.documentElement, '<html xmlns="urn:x"><head/></html>')));
+            console.log(fragmentIn(xml.documentElement, page).ownerDocument === xml);
+            "#,
+        ),
+        vec!["0", "1", "true|1", "#text", "title,p", "html", "true"],
     );
 }
 
@@ -256,6 +376,21 @@ per_backend!(
     xml_serializer_preserves_namespace_bindings,
     xml_serializer_namespace_bindings_on_boa,
     xml_serializer_namespace_bindings_on_nova
+);
+per_backend!(
+    markup_properties_follow_the_document_syntax,
+    markup_properties_follow_the_document_syntax_on_boa,
+    markup_properties_follow_the_document_syntax_on_nova
+);
+per_backend!(
+    adjacent_insertion_takes_four_positions,
+    adjacent_insertion_takes_four_positions_on_boa,
+    adjacent_insertion_takes_four_positions_on_nova
+);
+per_backend!(
+    contextual_fragments_hold_runnable_scripts,
+    contextual_fragments_hold_runnable_scripts_on_boa,
+    contextual_fragments_hold_runnable_scripts_on_nova
 );
 per_backend!(
     xhtml_xml_serialization_fixture,

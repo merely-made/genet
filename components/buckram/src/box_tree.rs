@@ -1,9 +1,9 @@
 use std::{
-    collections::{HashMap, HashSet},
     hash::Hash,
     ops::{Index, IndexMut},
 };
 
+use crate::id_hash::{IdMap, IdSet};
 use crate::{FloatSide, FlowAxes};
 
 mod order;
@@ -281,14 +281,15 @@ impl<Id> CssBox<Id> {
 pub struct CssBoxTree<Id> {
     boxes: Vec<CssBox<Id>>,
     ids: Vec<BoxId>,
-    slots: HashMap<BoxId, usize>,
+    slots: IdMap<BoxId, usize>,
     order: order::BoxOrder,
     slot_writes: usize,
     copied_boxes: usize,
     highest_id: Option<BoxId>,
     roots: Vec<BoxId>,
-    principal_boxes: HashMap<Id, BoxId>,
-    boxes_by_node: HashMap<Id, Vec<BoxId>>,
+    principal_boxes: IdMap<Id, BoxId>,
+    boxes_by_node: IdMap<Id, Vec<BoxId>>,
+    initial_flow: FlowAxes,
 }
 
 impl<Id: Clone> Clone for CssBoxTree<Id> {
@@ -304,6 +305,7 @@ impl<Id: Clone> Clone for CssBoxTree<Id> {
             roots: self.roots.clone(),
             principal_boxes: self.principal_boxes.clone(),
             boxes_by_node: self.boxes_by_node.clone(),
+            initial_flow: self.initial_flow,
         }
     }
 }
@@ -1262,14 +1264,15 @@ impl<Id> Default for CssBoxTree<Id> {
         Self {
             boxes: Vec::new(),
             ids: Vec::new(),
-            slots: HashMap::new(),
+            slots: IdMap::default(),
             order: order::BoxOrder::default(),
             slot_writes: 0,
             copied_boxes: 0,
             highest_id: None,
             roots: Vec::new(),
-            principal_boxes: HashMap::new(),
-            boxes_by_node: HashMap::new(),
+            principal_boxes: IdMap::default(),
+            boxes_by_node: IdMap::default(),
+            initial_flow: FlowAxes::HORIZONTAL_LTR,
         }
     }
 }
@@ -1280,6 +1283,20 @@ where
 {
     pub fn roots(&self) -> &[BoxId] {
         &self.roots
+    }
+
+    pub fn initial_flow(&self) -> FlowAxes {
+        self.initial_flow
+    }
+
+    pub fn set_initial_flow(&mut self, flow: FlowAxes) {
+        self.initial_flow = flow;
+    }
+
+    pub fn containing_flow(&self, box_id: BoxId) -> FlowAxes {
+        self[box_id]
+            .parent()
+            .map_or(self.initial_flow, |parent| self[parent].flow)
     }
 
     pub fn principal_box(&self, node: Id) -> Option<BoxId> {
@@ -1392,9 +1409,9 @@ where
         })
     }
 
-    pub fn reconcile_identifiers(&mut self, previous: &Self) -> HashMap<BoxId, BoxId> {
-        let mut mapping = HashMap::new();
-        let mut consumed = HashSet::new();
+    pub fn reconcile_identifiers(&mut self, previous: &Self) -> IdMap<BoxId, BoxId> {
+        let mut mapping = IdMap::default();
+        let mut consumed = IdSet::default();
 
         for current in self.roots.clone() {
             let candidate = previous.roots.iter().copied().find(|candidate| {
@@ -1434,8 +1451,8 @@ where
         previous: &Self,
         current: BoxId,
         prior: BoxId,
-        mapping: &mut HashMap<BoxId, BoxId>,
-        consumed: &mut HashSet<BoxId>,
+        mapping: &mut IdMap<BoxId, BoxId>,
+        consumed: &mut IdSet<BoxId>,
     ) {
         if !same_generation_context(&self[current], &previous[prior]) {
             return;
@@ -1443,18 +1460,29 @@ where
         mapping.insert(current, prior);
         consumed.insert(prior);
 
+        let siblings = &previous[prior].children;
+        let mut next = 0;
         for current_child in self[current].children.clone() {
-            let candidate = previous[prior].children.iter().copied().find(|candidate| {
+            let matches = |candidate: &BoxId| {
                 !consumed.contains(candidate)
                     && same_generation_context(&self[current_child], &previous[*candidate])
+            };
+            // A node's box is normally right after the last match; only then scan.
+            let expected = siblings.get(next).filter(|candidate| {
+                self[current_child].origin.node().is_some() && matches(candidate)
             });
-            if let Some(candidate) = candidate {
+            let found = expected
+                .map(|_| next)
+                .or_else(|| siblings.iter().position(|candidate| matches(candidate)));
+            if let Some(found) = found {
+                let candidate = siblings[found];
+                next = found + 1;
                 self.match_retained_subtree(previous, current_child, candidate, mapping, consumed);
             }
         }
     }
 
-    fn remap_identifiers(&mut self, mapping: &HashMap<BoxId, BoxId>) {
+    fn remap_identifiers(&mut self, mapping: &IdMap<BoxId, BoxId>) {
         for css_box in &mut self.boxes {
             css_box.parent = css_box.parent.map(|id| mapping[&id]);
             css_box.children = css_box.children.iter().map(|id| mapping[id]).collect();

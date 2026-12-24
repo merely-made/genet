@@ -36,10 +36,6 @@ fn arg_u64<E: ScriptEngine>(cx: &mut E::CallCx<'_>, i: usize) -> Result<u64, E::
     Ok(arg_string::<E>(cx, i)?.parse::<u64>().unwrap_or(0))
 }
 
-fn binary_string_to_bytes(s: &str) -> Vec<u8> {
-    s.chars().map(|c| c as u8).collect()
-}
-
 pub(crate) struct WsConnect;
 
 impl<E: ScriptEngine> NativeFn<E> for WsConnect {
@@ -88,7 +84,8 @@ pub(crate) struct WsSendBinary;
 impl<E: ScriptEngine> NativeFn<E> for WsSendBinary {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let id = arg_u64::<E>(cx, 0)?;
-        let data = binary_string_to_bytes(&arg_string::<E>(cx, 1)?);
+        let data = cx.arg(1);
+        let data = cx.copy_byte_array(&data)?;
         if let Some(handler) = host_handler::<E>(cx) {
             handler.send_binary(id, data);
         }
@@ -184,7 +181,8 @@ impl<E: ScriptEngine> Runtime<E> {
 
 const WEBSOCKET_BOOTSTRAP: &str = r#"
 (function() {
-  var FormOps = globalThis.__formsPrivate;
+  var FormOps = globalThis.__formsPrivate, Core = globalThis.__streamsFetch.core;
+  var queueTask = globalThis.__queueTask;
   var CONNECTING = 0, OPEN = 1, CLOSING = 2, CLOSED = 3;
   var sockets = Object.create(null);
   var nextId = 1;
@@ -221,7 +219,6 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     }
     return out;
   }
-  function bytesToBinaryString(bytes) { return FormOps.binary(bytes); }
 
   function defineHandler(proto, type) {
     var slot = '_on' + type;
@@ -326,7 +323,7 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     var answer = __websocket_connect(String(this._id), this._url, list.join('\n'), pageOrigin);
     if (answer === 'no-handler') {
       var self = this;
-      setTimeout(function() { fail(self); }, 0);
+      queueTask(function() { fail(self); });
     }
   }
   WebSocket.prototype = Object.create(EventTarget.prototype);
@@ -359,18 +356,20 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     var bytes = null, text = null, len = 0;
     if (FormOps.isBlob(data)) {
       bytes = FormOps.blob(data).bytes; len = bytes.length;
-    } else if (data instanceof ArrayBuffer) {
-      bytes = new Uint8Array(data.slice(0)); len = bytes.length;
+    } else if (Core.isArrayBuffer(data)) {
+      bytes = Core.copyBytes(new Core.Uint8Array(data)); len = bytes.length;
     } else if (ArrayBuffer.isView(data)) {
-      bytes = new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
-      len = bytes.length;
+      if (!Core.isArrayBuffer(Core.viewInfo(data).buffer)) {
+        throw new TypeError('A view on shared memory cannot be sent');
+      }
+      bytes = Core.copyBytes(data); len = bytes.length;
     } else {
       text = String(data); len = utf8Len(text);
     }
     if (this._readyState !== OPEN) { this._buffered += len; return; }
     this._buffered += len;
     if (text !== null) __websocket_send_text(String(this._id), text);
-    else __websocket_send_binary(String(this._id), bytesToBinaryString(bytes));
+    else __websocket_send_binary(String(this._id), bytes);
   };
 
   WebSocket.prototype.close = function(code, reason) {

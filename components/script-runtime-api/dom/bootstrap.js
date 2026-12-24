@@ -6,6 +6,7 @@
   delete globalThis.__domMakeHtmlDdaProxy;
   var makeNodeListLengthGetter = globalThis.__domMakeNodeListLengthGetter;
   delete globalThis.__domMakeNodeListLengthGetter;
+  var queueTask = globalThis.__queueTask;
   var domRealmHooks, formBindings, privateValidateForm;
   var hostFocusedRef = null, publishFocus = globalThis.__publishFocus;
   delete globalThis.__publishFocus;
@@ -223,9 +224,23 @@
   function asciiUpper(s) {
     return String(s).replace(/[a-z]/g, function(c) { return String.fromCharCode(c.charCodeAt(0) - 32); });
   }
-  function setDocumentMetadata(doc, isHtml, contentType, response) {
-    privateSet(documentMetadata, doc, { isHtml: isHtml, contentType: contentType, response: response });
+  var nativeDocumentSyntax = __documentSyntax, nativeDocumentContentType = __documentContentType;
+  var nativeCreateDocument = __createDocument;
+  delete globalThis.__documentSyntax;
+  delete globalThis.__documentContentType;
+  delete globalThis.__createDocument;
+  function readDocumentFormat(doc, response) {
+    privateSet(documentMetadata, doc, {
+      isHtml: nativeDocumentSyntax(doc.__ref) === 'html',
+      contentType: nativeDocumentContentType(doc.__ref),
+      response: response
+    });
     if (response) responseDocumentState.hasParsed = true;
+  }
+  function newDocument(syntax, contentType) {
+    var doc = wrapNode(nativeCreateDocument(syntax, contentType));
+    readDocumentFormat(doc);
+    return doc;
   }
   function responseDocumentURL(doc) {
     var metadata = privateGet(documentMetadata, doc);
@@ -242,11 +257,9 @@
   var nativeReadCookie = __cookieGet, nativeWriteCookie = __cookieSet, nativeReadReadyState = __readyState;
   var nativeBodyLoadState = globalThis.__bodyLoadState;
   var bodyLoadWindow = globalThis;
-  var nativeTakeParsedBodyLoad = globalThis.__takeParsedBodyLoad;
   var nativeBodyLoadLocalName = globalThis.__localName;
   var nativeReadContentAttribute = globalThis.__getAttributeNS;
   delete globalThis.__bodyLoadState;
-  delete globalThis.__takeParsedBodyLoad;
   if (globalThis.window === globalThis) {
     globalThis.__domBindDocumentPlatform = function(platform, hostname) {
       documentHostname = hostname;
@@ -258,11 +271,7 @@
       platform.writeCookie = function(value) { nativeWriteCookie(value); };
       platform.readReadyState = function() { return nativeReadReadyState(); };
       platform.bodyLoadState = function(mode, ref) { return nativeBodyLoadState(docRef, mode, ref); };
-      platform.setBodyLoadContent = function(source, ref) {
-        var state = nativeBodyLoadState(docRef, 'capture', ref);
-        if (state === 'inactive' || (source !== null && state !== 'allowed')) return;
-        setHandlerSlot(bodyLoadWindow, source, compileWindowBodyLoad, 'load');
-      };
+      platform.drainHandlerChanges = drainHandlerChanges;
       privateSet(documentPlatforms, document, platform);
     };
   }
@@ -360,16 +369,6 @@
     if (nt === 9) {
       registerDocumentCollections(node);
       installDocumentLocation(node);
-    }
-    if (nt === 1 && activationSlots && formNamespace(ref) === XHTML_NS) {
-      var clickSource = nativeReadContentAttribute(ref, '', 'onclick');
-      if (clickSource !== null) handlerContentChanged(ref, 'onclick', clickSource);
-      if (local === 'form') {
-        var submitSource = nativeReadContentAttribute(ref, '', 'onsubmit');
-        var resetSource = nativeReadContentAttribute(ref, '', 'onreset');
-        if (submitSource !== null) handlerContentChanged(ref, 'onsubmit', submitSource);
-        if (resetSource !== null) handlerContentChanged(ref, 'onreset', resetSource);
-      }
     }
     if (customDef) upgradeCustomElement(node, customDef);
     return node;
@@ -591,7 +590,7 @@
     var contents = templateContentsOf(root);
     if (contents) {
       var inertDocument = wrapNode(__templateOwnerDocument(contents.__ref));
-      setDocumentMetadata(inertDocument, true, 'application/xml');
+      readDocumentFormat(inertDocument);
       rehomeTemplateOwnersLocal(contents, inertDocument);
     }
     var kids = root.childNodes;
@@ -891,8 +890,9 @@
         break;
       case 11: copy = copyDocument.createDocumentFragment(); break;
       case 9:
-        copy = wrapNode(__createDocument());
-        privateSet(documentMetadata, copy, privateGet(documentMetadata, node));
+        var format = requireDocumentMetadata(node);
+        copy = newDocument(format.isHtml ? 'html' : 'xml', format.contentType);
+        privateSet(documentMetadata, copy, format);
         __copyDocumentEncoding(node.__ref, copy.__ref);
         copyDocument = copy;
         break;
@@ -941,6 +941,8 @@
     prepareScriptsAfterInsertion(this, move.roots);
     return node;
   };
+  var insertBefore = Node.prototype.insertBefore;
+  function insertAt(position, node) { return applyDOMBrand(insertBefore, position.parent, [node, position.before]); }
   function treeTopOf(node) {
     var t = node;
     while (t.parentNode) t = t.parentNode;
@@ -1222,7 +1224,7 @@
   Element.prototype.getAttribute = function(name) { return __getAttribute(this.__ref, attributeName(this, String(name))); };
   Object.defineProperty(Element.prototype, 'innerHTML', {
     configurable: true,
-    get: function() { return String(__getInnerHtml(this.__ref)); },
+    get: function() { return innerMarkup(this); },
     set: function(value) {
       moSetInnerHtml(this.__ref, String(value));
       var newChildren = this.childNodes;
@@ -1232,7 +1234,10 @@
   });
   Object.defineProperty(Element.prototype, 'outerHTML', {
     configurable: true,
-    get: function() { return String(__getOuterHtml(this.__ref)); },
+    get: function() {
+      return isHtmlDocument(ownerDocumentOf(this))
+        ? String(__getOuterHtml(this.__ref)) : serializeWellFormed([this]);
+    },
     set: function(value) {
       if (!privateSetHas(domNodes, this) || +__nodeType(privateGet(formRefs, this)) !== 1) {
         throw new TypeError('Illegal Element receiver');
@@ -1244,16 +1249,63 @@
       if (parent.nodeType === 9) {
         throw new DOMException("outerHTML cannot replace the document element's parent.", "NoModificationAllowedError");
       }
-      var doc = ownerDocumentOf(this);
-      var mode = 'xml';
-      if (isHtmlDocument(doc)) mode = documentPlatformFor(doc) ? 'html-scripting' : 'html';
-      var fragment = wrapNode(__parseOuterHtmlFragment(parent.__ref, doc.__ref, source, mode));
-      if (!fragment) throw new DOMException('The markup is not well-formed XML.', 'SyntaxError');
-      setOwnerDocumentSnapshot(snapshotMovedNodes(fragment), doc);
+      var fragment = parseMarkupFragment(parent, ownerDocumentOf(this), source);
       upgradeCustomElementTree(fragment);
       parent.replaceChild(fragment, this);
     }
   });
+  function parseMarkupFragment(context, doc, source, runnable) {
+    var mode = 'xml';
+    if (isHtmlDocument(doc)) mode = documentPlatformFor(doc) ? 'html-scripting' : 'html';
+    var fragment = wrapNode(__parseOuterHtmlFragment(
+      context.__ref, doc.__ref, source, mode, runnable ? 'runnable' : ''));
+    if (!fragment) throw new DOMException('The markup is not well-formed XML.', 'SyntaxError');
+    setOwnerDocumentSnapshot(snapshotMovedNodes(fragment), doc);
+    return fragment;
+  }
+  function markupContext(node, doc) {
+    var usable = node && node.nodeType === 1 && !(isHtmlDocument(doc) &&
+      node.localName === 'html' && node.namespaceURI === XHTML_NS);
+    return usable ? node : doc.createElementNS(XHTML_NS, 'body');
+  }
+  function adjacentPosition(element, where) {
+    switch (asciiLower(where)) {
+      case 'beforebegin': return { parent: element.parentNode, before: element };
+      case 'afterbegin': return { parent: element, before: element.firstChild };
+      case 'beforeend': return { parent: element, before: null };
+      case 'afterend': return { parent: element.parentNode, before: element.nextSibling };
+    }
+    throw new DOMException("The position '" + where + "' is not valid.", 'SyntaxError');
+  }
+  function domString(value) { return `${value}`; }
+  Element.prototype.insertAdjacentElement = function(where, element) {
+    where = domString(where);
+    if (!privateSetHas(domNodes, element) || element.nodeType !== 1) {
+      throw new TypeError('insertAdjacentElement requires an Element');
+    }
+    var position = adjacentPosition(this, where);
+    return position.parent ? insertAt(position, element) : null;
+  };
+  Element.prototype.insertAdjacentText = function(where, data) {
+    if (arguments.length < 2) throw new TypeError('insertAdjacentText requires two arguments');
+    where = domString(where);
+    var text = ownerDocumentOf(this).createTextNode(domString(data));
+    var position = adjacentPosition(this, where);
+    if (position.parent) insertAt(position, text);
+  };
+  Element.prototype.insertAdjacentHTML = function(where, markup) {
+    if (arguments.length < 2) throw new TypeError('insertAdjacentHTML requires two arguments');
+    where = domString(where);
+    markup = domString(markup);
+    var position = adjacentPosition(this, where);
+    if (!position.parent || position.parent.nodeType === 9) {
+      throw new DOMException('The element has no parent to insert into.', 'NoModificationAllowedError');
+    }
+    var doc = ownerDocumentOf(this);
+    var fragment = parseMarkupFragment(markupContext(position.parent, doc), doc, markup);
+    upgradeCustomElementTree(fragment);
+    insertAt(position, fragment);
+  };
   Element.prototype.scrollIntoView = function() { __scrollIntoView(this.__ref); };
   function nsArg(ns) { return (ns === null || ns === undefined || ns === '') ? '' : String(ns); }
   Element.prototype.setAttributeNS = function(ns, qname, value) {
@@ -1612,17 +1664,18 @@
     return cloned;
   }
   function makeStyleDecl(el) {
-    function read() {
+    return makeDeclarations(function() {
       var text = el.getAttribute('style');
       var state = inlineStyleStates.get(el);
       if (state && state.text === text) return cssCloneMap(state.map);
       return cssCanonicalMap(cssParse(text));
-    }
-    function write(map) {
+    }, function(map) {
       var text = map.length === 0 ? null : cssSerialize(map);
       if (text === null) el.removeAttribute('style'); else el.setAttributeNS(null, 'style', text);
       inlineStyleStates.set(el, { text: text, map: cssCloneMap(map) });
-    }
+    });
+  }
+  function makeDeclarations(read, write) {
     var api = {
       getPropertyValue: function(name) { return cssPropertyValue(read(), cssName(String(name))); },
       getPropertyPriority: function(name) { return cssPropertyPriority(read(), cssName(String(name))); },
@@ -1728,12 +1781,13 @@
     var kind = cut < 0 ? text : text.slice(0, cut);
     var detail = cut < 0 ? '' : text.slice(cut + 1);
     if (kind === 'index') throw new DOMException(detail, 'IndexSizeError');
+    if (kind === 'hierarchy') throw new DOMException(detail, 'HierarchyRequestError');
     if (kind === 'syntax') throw new DOMException(detail, 'SyntaxError');
     return Number(detail);
   }
   function CSSRule() {}
   CSSRule.STYLE_RULE = 1; CSSRule.IMPORT_RULE = 3; CSSRule.MEDIA_RULE = 4; CSSRule.FONT_FACE_RULE = 5;
-  CSSRule.KEYFRAMES_RULE = 7; CSSRule.KEYFRAME_RULE = 8; CSSRule.CONTAINER_RULE = 17;
+  CSSRule.KEYFRAMES_RULE = 7; CSSRule.KEYFRAME_RULE = 8; CSSRule.COUNTER_STYLE_RULE = 11; CSSRule.CONTAINER_RULE = 17;
   function MediaList(text) { this.__text = text || ''; }
   Object.defineProperty(MediaList.prototype, 'mediaText', {
     configurable: true,
@@ -1750,33 +1804,31 @@
     if (kind === 'keyframes') return CSSRule.KEYFRAMES_RULE;
     if (kind === 'keyframe') return CSSRule.KEYFRAME_RULE;
     if (kind === 'container') return CSSRule.CONTAINER_RULE;
+    if (kind === 'counter-style') return CSSRule.COUNTER_STYLE_RULE;
     return 0;
   }
-  function makeRuleStyleDecl(text) {
-    function read() { return cssCanonicalMap(cssParse(text)); }
-    var api = {
-      getPropertyValue: function(name) {
-        return cssPropertyValue(read(), cssName(String(name)));
+  function defineRuleStyle(prototype, writable) {
+    function text(rule) {
+      var value = __styleSheetRuleStyleText(rule.__sheetKey, cssomPath(rule.__path));
+      return value === null ? '' : String(value);
+    }
+    function write(rule, value) {
+      if (writable) __setRuleStyleText(rule.__sheetKey, cssomPath(rule.__path), value);
+    }
+    Object.defineProperty(prototype, 'style', {
+      configurable: true,
+      get: function() {
+        var rule = this;
+        return makeDeclarations(
+          function() { return cssCanonicalMap(cssParse(text(rule))); },
+          function(map) { write(rule, cssSerialize(map)); }
+        );
       },
-      getPropertyPriority: function(name) {
-        return cssPropertyPriority(read(), cssName(String(name)));
-      },
-      setProperty: function() {}, removeProperty: function() { return ''; },
-      item: function(i) { var m = read(); i = i >>> 0; return i < m.length ? m[i][0] : ''; },
-    };
-    Object.defineProperty(api, 'length', { configurable: true, get: function() { return read().length; } });
-    Object.defineProperty(api, 'cssText', { configurable: true, get: function() { return text || ''; }, set: function() {} });
-    return new Proxy(api, {
-      get: function(target, prop) {
-        if (typeof prop !== 'string' || prop === 'getPropertyValue' || prop === 'getPropertyPriority' || prop === 'setProperty' || prop === 'removeProperty' || prop === 'item' || prop === 'length' || prop === 'cssText') return target[prop];
-        if (/^[0-9]+$/.test(prop)) return target.item(Number(prop));
-        return target.getPropertyValue(cssKebab(prop));
-      },
-      set: function() { return true; },
+      set: function(value) { write(this, String(value)); },
     });
   }
   function CSSRuleList(sheetKey, path, parentRule) {
-    this.__sheetKey = String(sheetKey); this.__path = path || []; this.__parentRule = parentRule || null;
+    this.__sheetKey = String(sheetKey); this.__path = path; this.__parentRule = parentRule || null;
   }
   Object.defineProperty(CSSRuleList.prototype, 'length', {
     configurable: true,
@@ -1786,10 +1838,11 @@
     index = Number(index) >>> 0;
     return index >= this.length ? null : cssomRule(this.__sheetKey, this.__path.concat([index]), this.__parentRule);
   };
+  CSSRuleList.prototype[Symbol.iterator] = Array.prototype[Symbol.iterator];
   function makeRuleList(sheetKey, path, parentRule) {
     var list = new CSSRuleList(sheetKey, path, parentRule);
     return new Proxy(list, { get: function(target, prop) {
-      if (typeof prop === 'string' && /^[0-9]+$/.test(prop)) return target.item(Number(prop));
+      if (typeof prop === 'string' && /^[0-9]+$/.test(prop)) return target.item(Number(prop)) || undefined;
       return target[prop];
     }});
   }
@@ -1803,26 +1856,31 @@
   Object.defineProperty(CSSRuleBase.prototype, 'type', { configurable: true, get: function() {
     var kind = __styleSheetRuleKind(this.__sheetKey, cssomPath(this.__path)); return cssomRuleType(kind === null ? '' : String(kind));
   }});
-  Object.defineProperty(CSSRuleBase.prototype, 'parentStyleSheet', { configurable: true, get: function() { return cssomSheet(this.__sheetKey); }});
+  Object.defineProperty(CSSRuleBase.prototype, 'parentStyleSheet', { configurable: true, get: function() { return this.__sheetKey === '' ? null : cssomSheet(this.__sheetKey); }});
   Object.defineProperty(CSSRuleBase.prototype, 'parentRule', { configurable: true, get: function() { return this.__parentRule; }});
-  function CSSStyleRule(sheetKey, path, parentRule) { CSSRuleBase.call(this, sheetKey, path, parentRule); }
-  CSSStyleRule.prototype = Object.create(CSSRuleBase.prototype); CSSStyleRule.prototype.constructor = CSSStyleRule;
-  Object.defineProperty(CSSStyleRule.prototype, 'selectorText', { configurable: true, get: function() {
-    var value = __styleSheetRuleSelectorText(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
-  }});
-  Object.defineProperty(CSSStyleRule.prototype, 'style', { configurable: true, get: function() {
-    var value = __styleSheetRuleStyleText(this.__sheetKey, cssomPath(this.__path)); return makeRuleStyleDecl(value === null ? '' : String(value));
-  }});
   function CSSFontFaceRule(sheetKey, path, parentRule) { CSSRuleBase.call(this, sheetKey, path, parentRule); }
   CSSFontFaceRule.prototype = Object.create(CSSRuleBase.prototype); CSSFontFaceRule.prototype.constructor = CSSFontFaceRule;
-  Object.defineProperty(CSSFontFaceRule.prototype, 'style', { configurable: true, get: function() {
-    var value = __styleSheetRuleStyleText(this.__sheetKey, cssomPath(this.__path)); return makeRuleStyleDecl(value === null ? '' : String(value));
-  }});
+  defineRuleStyle(CSSFontFaceRule.prototype, false);
   function CSSGroupingRule(sheetKey, path, parentRule) {
     CSSRuleBase.call(this, sheetKey, path, parentRule); this.__rules = makeRuleList(sheetKey, path, this);
   }
   CSSGroupingRule.prototype = Object.create(CSSRuleBase.prototype); CSSGroupingRule.prototype.constructor = CSSGroupingRule;
   Object.defineProperty(CSSGroupingRule.prototype, 'cssRules', { configurable: true, get: function() { return this.__rules; }});
+  CSSGroupingRule.prototype.insertRule = function(rule, index) { return cssomInsertRule(this.__sheetKey, this.__path, rule, index); };
+  CSSGroupingRule.prototype.deleteRule = function(index) { cssomDeleteRule(this.__sheetKey, this.__path, index); };
+  function CSSStyleRule(sheetKey, path, parentRule) { CSSGroupingRule.call(this, sheetKey, path, parentRule); }
+  CSSStyleRule.prototype = Object.create(CSSGroupingRule.prototype); CSSStyleRule.prototype.constructor = CSSStyleRule;
+  Object.defineProperty(CSSStyleRule.prototype, 'selectorText', {
+    configurable: true,
+    get: function() {
+      var value = __styleSheetRuleSelectorText(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
+    },
+    set: function(value) { __setRuleSelectorText(this.__sheetKey, cssomPath(this.__path), String(value)); },
+  });
+  defineRuleStyle(CSSStyleRule.prototype, true);
+  function CSSNestedDeclarations(sheetKey, path, parentRule) { CSSRuleBase.call(this, sheetKey, path, parentRule); }
+  CSSNestedDeclarations.prototype = Object.create(CSSRuleBase.prototype); CSSNestedDeclarations.prototype.constructor = CSSNestedDeclarations;
+  defineRuleStyle(CSSNestedDeclarations.prototype, true);
   function CSSMediaRule(sheetKey, path, parentRule) { CSSGroupingRule.call(this, sheetKey, path, parentRule); }
   CSSMediaRule.prototype = Object.create(CSSGroupingRule.prototype); CSSMediaRule.prototype.constructor = CSSMediaRule;
   Object.defineProperty(CSSMediaRule.prototype, 'media', { configurable: true, get: function() {
@@ -1836,8 +1894,11 @@
   Object.defineProperty(CSSContainerRule.prototype, 'containerName', { configurable: true, get: function() {
     var value = __styleSheetRuleName(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
   }});
-  function CSSKeyframesRule(sheetKey, path, parentRule) { CSSGroupingRule.call(this, sheetKey, path, parentRule); }
-  CSSKeyframesRule.prototype = Object.create(CSSGroupingRule.prototype); CSSKeyframesRule.prototype.constructor = CSSKeyframesRule;
+  function CSSKeyframesRule(sheetKey, path, parentRule) {
+    CSSRuleBase.call(this, sheetKey, path, parentRule); this.__rules = makeRuleList(sheetKey, path, this);
+  }
+  CSSKeyframesRule.prototype = Object.create(CSSRuleBase.prototype); CSSKeyframesRule.prototype.constructor = CSSKeyframesRule;
+  Object.defineProperty(CSSKeyframesRule.prototype, 'cssRules', { configurable: true, get: function() { return this.__rules; }});
   Object.defineProperty(CSSKeyframesRule.prototype, 'name', { configurable: true, get: function() {
     var value = __styleSheetRuleName(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
   }});
@@ -1846,9 +1907,22 @@
   Object.defineProperty(CSSKeyframeRule.prototype, 'keyText', { configurable: true, get: function() {
     var value = __styleSheetRuleKeyText(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
   }});
-  Object.defineProperty(CSSKeyframeRule.prototype, 'style', { configurable: true, get: function() {
-    var value = __styleSheetRuleStyleText(this.__sheetKey, cssomPath(this.__path)); return makeRuleStyleDecl(value === null ? '' : String(value));
+  defineRuleStyle(CSSKeyframeRule.prototype, false);
+  function CSSCounterStyleRule(sheetKey, path, parentRule) { CSSRuleBase.call(this, sheetKey, path, parentRule); }
+  CSSCounterStyleRule.prototype = Object.create(CSSRuleBase.prototype); CSSCounterStyleRule.prototype.constructor = CSSCounterStyleRule;
+  Object.defineProperty(CSSCounterStyleRule.prototype, 'name', { configurable: true, enumerable: true, get: function() {
+    var value = __styleSheetRuleName(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
   }});
+  [['system'], ['symbols'], ['additiveSymbols', 'additive-symbols'], ['negative'], ['prefix'], ['suffix'],
+   ['range'], ['pad'], ['speakAs', 'speak-as'], ['fallback']].forEach(function(entry) {
+    var descriptor = entry[1] || entry[0];
+    Object.defineProperty(CSSCounterStyleRule.prototype, entry[0], { configurable: true, enumerable: true, get: function() {
+      var text = __styleSheetRuleStyleText(this.__sheetKey, cssomPath(this.__path));
+      var rows = text === null ? [] : cssParse(String(text));
+      for (var i = 0; i < rows.length; i++) if (rows[i][0] === descriptor) return rows[i][1];
+      return '';
+    }});
+  });
   function CSSImportRule(sheetKey, index) { CSSRuleBase.call(this, sheetKey, [index], null); this.__index = index; }
   CSSImportRule.prototype = Object.create(CSSRuleBase.prototype); CSSImportRule.prototype.constructor = CSSImportRule;
   Object.defineProperty(CSSImportRule.prototype, 'href', { configurable: true, get: function() {
@@ -1865,24 +1939,51 @@
     this.__sheetKey = String(sheetKey); this.__rules = makeRuleList(this.__sheetKey, [], null);
   }
   Object.defineProperty(CSSStyleSheet.prototype, 'cssRules', { configurable: true, get: function() { return this.__rules; }});
+  Object.defineProperty(CSSStyleSheet.prototype, 'rules', { configurable: true, get: function() { return this.__rules; }});
+  Object.defineProperty(CSSStyleSheet.prototype, 'href', { configurable: true, get: function() {
+    var location = __styleSheetLocation(this.__sheetKey); return location === null ? null : String(location);
+  }});
   Object.defineProperty(CSSStyleSheet.prototype, 'ownerNode', { configurable: true, get: function() { return wrapNode(__styleSheetOwnerNode(this.__sheetKey)); }});
   Object.defineProperty(CSSStyleSheet.prototype, 'ownerRule', { configurable: true, get: function() {
     var parent = __styleSheetOwnerImportParentKey(this.__sheetKey); if (parent === null) return null;
     var index = Number(__styleSheetOwnerImportIndex(this.__sheetKey)); return index < 0 ? null : cssomImportRule(String(parent), index);
   }});
-  CSSStyleSheet.prototype.insertRule = function(rule, index) {
+  CSSStyleSheet.prototype.insertRule = function(rule, index) { return cssomInsertRule(this.__sheetKey, [], rule, index); };
+  CSSStyleSheet.prototype.deleteRule = function(index) { cssomDeleteRule(this.__sheetKey, [], index); };
+  CSSStyleSheet.prototype.removeRule = function(index) { this.deleteRule(index === undefined ? 0 : index); };
+  CSSStyleSheet.prototype.addRule = function(selector, block, index) {
+    this.insertRule(String(selector) + ' { ' + (block === undefined ? '' : String(block)) + ' }', index === undefined ? this.cssRules.length : index);
+    return -1;
+  };
+  function cssomInsertRule(sheetKey, group, rule, index) {
     index = index === undefined ? 0 : (Number(index) >>> 0);
-    var result = cssomMutationResult(__insertRule(this.__sheetKey, String(rule), String(index)));
-    invalidateCssomRuleCache(this.__sheetKey); return result;
-  };
-  CSSStyleSheet.prototype.deleteRule = function(index) {
-    cssomMutationResult(__deleteRule(this.__sheetKey, String(Number(index) >>> 0)));
-    invalidateCssomRuleCache(this.__sheetKey);
-  };
+    var result = cssomMutationResult(__insertRule(sheetKey, String(rule), String(index), cssomPath(group)));
+    shiftCssomRules(sheetKey, group, index, 1);
+    return result;
+  }
+  function cssomDeleteRule(sheetKey, group, index) {
+    index = Number(index) >>> 0;
+    cssomMutationResult(__deleteRule(sheetKey, String(index), cssomPath(group)));
+    shiftCssomRules(sheetKey, group, index, -1);
+  }
   var cssomSheetCache = {}; var cssomRuleCache = {}; var cssomImportCache = {};
-  function invalidateCssomRuleCache(sheetKey) {
-    var prefix = String(sheetKey) + '\u0000';
-    for (var key in cssomRuleCache) if (key.indexOf(prefix) === 0) delete cssomRuleCache[key];
+  function shiftCssomRules(sheetKey, group, index, delta) {
+    var prefix = sheetKey + '\u0000', depth = group.length, moved = [];
+    for (var key in cssomRuleCache) {
+      var rule = cssomRuleCache[key], path = rule.__path;
+      if (key.indexOf(prefix) !== 0 || path.length <= depth || path[depth] < index) continue;
+      if (group.some(function(step, at) { return path[at] !== step; })) continue;
+      delete cssomRuleCache[key];
+      if (delta < 0 && path[depth] === index) {
+        rule.__sheetKey = '';
+        if (rule.__rules) rule.__rules.__sheetKey = '';
+        if (path.length === depth + 1) rule.__parentRule = null;
+      } else {
+        path[depth] += delta;
+        moved.push(rule);
+      }
+    }
+    moved.forEach(function(rule) { cssomRuleCache[prefix + cssomPath(rule.__path)] = rule; });
   }
   function cssomSheet(sheetKey) { sheetKey = String(sheetKey); if (!cssomSheetCache[sheetKey]) cssomSheetCache[sheetKey] = new CSSStyleSheet(sheetKey); return cssomSheetCache[sheetKey]; }
   function cssomImportRule(sheetKey, index) {
@@ -1893,15 +1994,17 @@
     if (kind === null) return null; kind = String(kind);
     if (kind === 'import') return path.length === 1 ? cssomImportRule(sheetKey, path[0]) : null;
     var cacheKey = String(sheetKey) + '\u0000' + encoded, rule = cssomRuleCache[cacheKey];
-    if (rule) return rule;
+    if (rule && rule.__kind === kind) return rule;
     if (kind === 'style') rule = new CSSStyleRule(sheetKey, path, parentRule);
+    else if (kind === 'nested-declarations') rule = new CSSNestedDeclarations(sheetKey, path, parentRule);
     else if (kind === 'font-face') rule = new CSSFontFaceRule(sheetKey, path, parentRule);
     else if (kind === 'media') rule = new CSSMediaRule(sheetKey, path, parentRule);
     else if (kind === 'container') rule = new CSSContainerRule(sheetKey, path, parentRule);
     else if (kind === 'keyframes') rule = new CSSKeyframesRule(sheetKey, path, parentRule);
     else if (kind === 'keyframe') rule = new CSSKeyframeRule(sheetKey, path, parentRule);
+    else if (kind === 'counter-style') rule = new CSSCounterStyleRule(sheetKey, path, parentRule);
     else return null;
-    cssomRuleCache[cacheKey] = rule; return rule;
+    rule.__kind = kind; cssomRuleCache[cacheKey] = rule; return rule;
   }
   function StyleSheetList() {}
   function styleSheetListLength(list) {
@@ -1917,6 +2020,7 @@
     if (key === '-1') return null;
     return cssomSheet(key);
   };
+  StyleSheetList.prototype[Symbol.iterator] = Array.prototype[Symbol.iterator];
   var documentStyleSheets = new Proxy(new StyleSheetList(), {
     get: function(target, prop, receiver) {
       if (typeof prop === 'string' && /^[0-9]+$/.test(prop)) return receiver.item(Number(prop));
@@ -1927,11 +2031,16 @@
   globalThis.CSSRule = CSSRule;
   globalThis.CSSImportRule = CSSImportRule;
   globalThis.CSSFontFaceRule = CSSFontFaceRule;
+  Object.setPrototypeOf(CSSGroupingRule, CSSRule);
+  Object.setPrototypeOf(CSSNestedDeclarations, CSSRule);
+  [CSSStyleRule, CSSMediaRule, CSSContainerRule].forEach(function(rule) { Object.setPrototypeOf(rule, CSSGroupingRule); });
   globalThis.CSSStyleRule = CSSStyleRule;
+  globalThis.CSSNestedDeclarations = CSSNestedDeclarations;
   globalThis.CSSGroupingRule = CSSGroupingRule;
   globalThis.CSSMediaRule = CSSMediaRule;
   globalThis.CSSContainerRule = CSSContainerRule;
   globalThis.CSSKeyframesRule = CSSKeyframesRule;
+  globalThis.CSSCounterStyleRule = CSSCounterStyleRule;
   globalThis.CSSKeyframeRule = CSSKeyframeRule;
   globalThis.CSSStyleSheet = CSSStyleSheet;
   globalThis.MediaList = MediaList;
@@ -2181,7 +2290,7 @@
     var ownerRef = __attributeOwner(ref);
     __setAttributeNodeValue(ref, value);
     if (ownerRef) {
-      if (!formNamespace(ref)) handlerContentChanged(ownerRef, nativeBodyLoadLocalName(ref), value);
+      if (!formNamespace(ref)) handlerAttributeMutated(nativeBodyLoadLocalName(ref));
       if (__nodeName(ref) === 'style') inlineStyleStates.delete(wrapNode(ownerRef));
       moAfterMutation(ownerRef);
     }
@@ -2297,7 +2406,7 @@
     var old = wrapNode(__setAttributeNode(elementRef, ref));
     ownerDocuments.set(attr, doc);
     if (old) ownerDocuments.set(old, doc);
-    if (!formNamespace(ref)) handlerContentChanged(elementRef, nativeBodyLoadLocalName(ref), attrValue(attr));
+    if (!formNamespace(ref)) handlerAttributeMutated(nativeBodyLoadLocalName(ref));
     if (__nodeName(ref) === 'style') inlineStyleStates.delete(el);
     moAfterMutation(elementRef);
     return old;
@@ -2677,9 +2786,7 @@
     if (!(this instanceof Document)) {
       throw new TypeError("Constructor Document requires 'new'");
     }
-    var doc = wrapNode(__createDocument());
-    setDocumentMetadata(doc, false, 'application/xml');
-    return doc;
+    return newDocument('xml', 'application/xml');
   }
   Document.prototype = Object.create(Node.prototype);
   Object.defineProperty(Document.prototype, 'contentType', Object.getOwnPropertyDescriptor({
@@ -3107,6 +3214,12 @@
     return new XPathResult(actual, parsed, xpathContextInfo(context).doc);
   };
   installMixin(Document.prototype, parentNodeMixin);
+  for (var docPnI = 0; docPnI < 4; docPnI++) {
+    var docPnName = ['children', 'firstElementChild', 'lastElementChild', 'childElementCount'][docPnI];
+    var docPnDesc = Object.getOwnPropertyDescriptor(Element.prototype, docPnName);
+    if (docPnDesc && !Object.getOwnPropertyDescriptor(Document.prototype, docPnName))
+      Object.defineProperty(Document.prototype, docPnName, docPnDesc);
+  }
   DocumentFragment.prototype.querySelector = querySelector;
   DocumentFragment.prototype.querySelectorAll = querySelectorAll;
   DocumentFragment.prototype.getElementById = function(id) { return wrapNode(__getElementById(this.__ref, String(id))); };
@@ -3143,8 +3256,7 @@
           return d;
         },
         createHTMLDocument: function(title) {
-          var doc = wrapNode(__createDocument());
-          setDocumentMetadata(doc, true, 'text/html');
+          var doc = newDocument('html', 'text/html');
           var html = doc.createElement('html'); doc.appendChild(html);
           var head = doc.createElement('head'); html.appendChild(head);
           if (title !== undefined) { var t = doc.createElement('title'); t.textContent = String(title); head.appendChild(t); }
@@ -3153,9 +3265,8 @@
         },
         createDocument: function(ns, qname, doctype) {
           ns = nsArg(ns);
-          var doc = wrapNode(__createDocument());
           var type = ns === XHTML_NS ? 'application/xhtml+xml' : ns === SVG_NS ? 'image/svg+xml' : 'application/xml';
-          setDocumentMetadata(doc, false, type);
+          var doc = newDocument('xml', type);
           if (doctype) doc.appendChild(doctype);
           if (qname) { doc.appendChild(doc.createElementNS(ns, String(qname))); }
           return doc;
@@ -3255,7 +3366,7 @@
     var oldStart = control.selectionStart, oldEnd = control.selectionEnd, oldDirection = control.selectionDirection;
     formControlError(__formControlSelect(control.__ref, String(formUnsignedLong(start)), String(formUnsignedLong(end)), String(direction)));
     if (oldStart !== control.selectionStart || oldEnd !== control.selectionEnd || oldDirection !== control.selectionDirection) {
-      setTimeout(function() { control.dispatchEvent(new Event('select', { bubbles: true })); }, 0);
+      queueTask(function() { control.dispatchEvent(new Event('select', { bubbles: true })); });
     }
   }
   var nativeValidityGet = globalThis.__formControlValidityGet;
@@ -4164,25 +4275,23 @@
   }
   function moSetAttribute(e, n, v, content) {
     var namespace = content ? __setContentAttribute(e, n, v) : __setAttribute(e, n, v);
-    if (namespace === null) handlerContentChanged(e, n, v);
+    if (namespace === null) handlerAttributeMutated(n);
     moAfterMutation(e);
     return namespace;
   }
   function moRemoveAttribute(e, n) {
-    var hadHandler = hasHandlerSlot(n) && nativeReadContentAttribute(e, '', n) !== null;
     __removeAttribute(e, n);
-    if (hadHandler && nativeReadContentAttribute(e, '', n) === null) handlerContentChanged(e, n, null);
+    handlerAttributeMutated(n);
     moAfterMutation(e);
   }
   function moSetAttributeNS(e, ns, q, v) {
     __setAttributeNS(e, ns, q, v);
-    if (!ns) handlerContentChanged(e, q, v);
+    if (!ns) handlerAttributeMutated(q);
     moAfterMutation(e);
   }
   function moRemoveAttributeNS(e, ns, l) {
-    var hadHandler = !ns && hasHandlerSlot(l) && nativeReadContentAttribute(e, '', l) !== null;
     __removeAttributeNS(e, ns, l);
-    if (hadHandler) handlerContentChanged(e, l, null);
+    if (!ns) handlerAttributeMutated(l);
     moAfterMutation(e);
   }
   function moSetTextContent(n, t) {
@@ -4197,11 +4306,8 @@
   function moSetInnerHtml(n, h) {
     var node = wrapNode(n);
     var context = node.nodeType === 11 ? hostIncludingParent(node) || node : node;
-    var doc = ownerDocumentOf(context);
-    var mode = isHtmlDocument(doc) ? (documentPlatformFor(doc) ? 'html-scripting' : 'html') : 'xml';
-    var fragment = wrapNode(__parseOuterHtmlFragment(context.__ref, doc.__ref, h, mode));
-    if (!fragment) throw new DOMException('The markup is not well-formed XML.', 'SyntaxError');
-    setOwnerDocumentSnapshot(snapshotMovedNodes(fragment), ownerDocumentOf(node));
+    var fragment = parseMarkupFragment(context, ownerDocumentOf(context), h);
+    if (context !== node) setOwnerDocumentSnapshot(snapshotMovedNodes(fragment), ownerDocumentOf(node));
     if (responseDocumentState.hasParsed) rememberResponseOwner(node);
     rangeWillReplaceAll(node); discardFrameSubtree(node, false);
     __setInnerHtml(n, fragment.__ref); moAfterMutation(n);
@@ -4936,15 +5042,26 @@
   }
   Range.prototype.toString = function() { return rangeText(this); };
 
-  Range.prototype.createContextualFragment = function(html) {
-    var context = this.__sc;
-    if (context.nodeType !== 1) context = context.parentNode || document.body || document.documentElement;
-    var host = (context && context.nodeType === 1)
-      ? context.cloneNode(false)
-      : document.createElement('body');
-    host.innerHTML = String(html);
-    var fragment = document.createDocumentFragment();
-    while (host.firstChild) fragment.appendChild(host.firstChild);
+  function dropPageElements(fragment) {
+    var node = fragment.firstChild;
+    while (node) {
+      var next = node.nextSibling;
+      if (node.nodeType === 1 && node.namespaceURI === XHTML_NS && /^(?:html|head|body)$/.test(node.localName)) {
+        next = node.firstChild || next;
+        while (node.firstChild) fragment.insertBefore(node.firstChild, node);
+        fragment.removeChild(node);
+      }
+      node = next;
+    }
+  }
+  Range.prototype.createContextualFragment = function(markup) {
+    if (arguments.length < 1) throw new TypeError('createContextualFragment requires one argument');
+    markup = String(markup);
+    var node = this.__sc;
+    var doc = node.nodeType === 9 ? node : ownerDocumentOf(node);
+    if (node.nodeType === 3 || node.nodeType === 4 || node.nodeType === 8) node = node.parentNode;
+    var fragment = parseMarkupFragment(markupContext(node, doc), doc, markup, true);
+    if (!isHtmlDocument(doc)) dropPageElements(fragment);
     return fragment;
   };
 
@@ -6165,7 +6282,7 @@
   applyDOMBrand(addDOMNode, domNodes, [document]);
   document.__ref = docRef;
   document.nodeType = 9;
-  setDocumentMetadata(document, true, 'text/html');
+  readDocumentFormat(document);
   wrappers.set(docRef, document);
   applyDOMBrand(gcWeakMapSet, documentWindows, [document, eventCore.windowKey()]);
   registerBaseReader(document);
@@ -6190,11 +6307,13 @@
     }
     var freshRef = __documentRoot();
     if (freshRef === docRef || freshRef === undefined || freshRef === null) {
+      readDocumentFormat(document);
       return;
     }
     wrappers.delete(docRef);
     docRef = freshRef;
     document.__ref = docRef;
+    readDocumentFormat(document);
     wrappers.set(docRef, document);
     registerBaseReader(document);
   };
@@ -6202,7 +6321,7 @@
   var installedNamedProperties = [];
   var installedFrameIndices = 0;
   globalThis.__refreshNamedProperties = function() {
-    syncParsedBodyLoad();
+    drainHandlerChanges();
     var frameElements;
     try { frameElements = document.querySelectorAll('iframe'); } catch (_) { frameElements = []; }
     for (var discoverIndex = 0; discoverIndex < frameElements.length; discoverIndex++) {
@@ -6619,40 +6738,24 @@
     globalThis.customElements = new CustomElementRegistry();
   })();
 
-  var activationSlots = globalThis.__agentTimers.domActivationSlots;
-  if (!activationSlots) activationSlots = globalThis.__agentTimers.domActivationSlots =
-    { __proto__: null, click: new WeakMap(), submit: new WeakMap(), reset: new WeakMap() };
-  function hasHandlerSlot(name) {
-    return name === 'onload' || name === 'onclick' || name === 'onreset' || name === 'onsubmit';
-  }
-  function handlerContentChanged(ref, name, source) {
-    if (name === 'onload') return bodyLoadContentChanged(ref, source);
-    if (!hasHandlerSlot(name) || formNamespace(ref) !== XHTML_NS) return;
-    var type = name === 'onclick' ? 'click' : name === 'onreset' ? 'reset' : 'submit';
-    var state = nativeBodyLoadState(docRef, 'capture', ref);
-    if (state === 'inactive' || (source !== null && state !== 'allowed')) return;
-    setHandlerSlot(wrapNode(ref), source, function(slot) {
-      if (nativeBodyLoadState(docRef, 'read', ref) !== 'allowed') return null;
-      return compileHandler(slot, name);
-    }, type);
-  }
-  var loadHandlerSlots = globalThis.__agentTimers.domLoadHandlerSlots;
-  if (!loadHandlerSlots) loadHandlerSlots = globalThis.__agentTimers.domLoadHandlerSlots = new WeakMap();
-  var compileLoadFunction = globalThis.Function;
-  var loadListenerAdd = globalThis.EventTarget.prototype.addEventListener;
-  var loadListenerRemove = globalThis.EventTarget.prototype.removeEventListener;
-  var loadPreventDefault = globalThis.Event.prototype.preventDefault;
+  var handlerSlots = globalThis.__agentTimers.domHandlerSlots;
+  if (!handlerSlots) handlerSlots = globalThis.__agentTimers.domHandlerSlots = new WeakMap();
+  var handlerTypes = Object.create(null), windowHandlerTypes = Object.create(null);
+  var takeHandlerChanges = globalThis.__ehTake;
+  delete globalThis.__ehTake;
+  var compileHandlerFunction = globalThis.Function;
+  var windowListenerAdd = globalThis.EventTarget.prototype.addEventListener;
+  var windowListenerRemove = globalThis.EventTarget.prototype.removeEventListener;
+  var handlerPreventDefault = globalThis.Event.prototype.preventDefault;
+  var scopedHandlers = (function() {
+    try { return compileHandlerFunction('o', 'with(o){return a}')(Object.create({ a: 1 })) === 1; }
+    catch (ex) { return false; }
+  })();
 
-  function bodyLoadIsWindowReflecting(ref) {
-    if (!ref || +formNodeType(ref) !== 1 || formNamespace(ref) !== XHTML_NS) return false;
+  function reflectsToWindow(ref, type) {
+    if (!windowHandlerTypes[type] || !ref || +formNodeType(ref) !== 1 || formNamespace(ref) !== XHTML_NS) return false;
     var name = nativeBodyLoadLocalName(ref);
     return name === 'body' || name === 'frameset';
-  }
-  function bodyLoadContentChanged(ref, source) {
-    if (!bodyLoadIsWindowReflecting(ref)) return;
-    var owner = nativeOwnerDocumentOfRef(ref);
-    var platform = owner && privateGet(documentPlatforms, owner);
-    if (platform) platform.setBodyLoadContent(source, ref);
   }
   function nativeOwnerDocumentOfRef(ref) {
     var root = ref;
@@ -6666,17 +6769,18 @@
     return privateGet(ownerDocuments, wrapNode(ref)) ||
       privateGet(ownerDocuments, wrapNode(root)) || document;
   }
-  function syncParsedBodyLoad() {
-    var platform = privateGet(documentPlatforms, document);
-    if (!platform) return;
-    var source = nativeTakeParsedBodyLoad(docRef);
-    if (source !== null) platform.setBodyLoadContent(source);
-  }
-  function loadTarget(node) {
-    var ref = privateGet(formRefs, node);
-    if (!bodyLoadIsWindowReflecting(ref)) return node;
+  function handlerPlatform(ref) {
     var owner = nativeOwnerDocumentOfRef(ref);
-    var platform = owner && privateGet(documentPlatforms, owner);
+    return owner && privateGet(documentPlatforms, owner);
+  }
+  function handlerState(mode, ref) {
+    var platform = handlerPlatform(ref);
+    return platform ? platform.bodyLoadState(mode, ref) : 'inactive';
+  }
+  function handlerTarget(node, type) {
+    var ref = privateGet(formRefs, node);
+    if (!reflectsToWindow(ref, type)) return node;
+    var platform = handlerPlatform(ref);
     return platform && platform.bodyLoadState('read', ref) !== 'inactive' ? platform.view : null;
   }
   function slotListener(target, type, listener, add) {
@@ -6685,106 +6789,124 @@
       if (add) eventCore.add(target, ref, type, listener);
       else eventCore.remove(target, ref, type, listener);
     } else {
-      applyDOMBrand(add ? loadListenerAdd : loadListenerRemove, target, [type, listener]);
+      applyDOMBrand(add ? windowListenerAdd : windowListenerRemove, target, [type, listener]);
     }
   }
-  function getHandlerSlot(target, type) {
-    var slot = target && privateGet(type === 'load' ? loadHandlerSlots : activationSlots[type], target);
+  function handlerSlot(target, type) {
+    var slots = target && privateGet(handlerSlots, target);
+    return (slots && slots[type]) || null;
+  }
+  function handlerValue(target, type) {
+    var slot = handlerSlot(target, type);
     if (!slot) return null;
-    return typeof slot.value === 'string' ? slot.compile(slot) : slot.value;
+    return typeof slot.value === 'string' ? slot.compile(slot, target, type) : slot.value;
   }
-  function compileWindowBodyLoad(slot) {
-    if (nativeBodyLoadState(docRef, 'read') !== 'allowed') return null;
-    return compileHandler(slot, 'onload');
-  }
-  function compileHandler(slot, name) {
+  function compileHandler(slot, target, type) {
+    var isWindow = target === bodyLoadWindow, element = slot.element, name = 'on' + type;
+    var state = isWindow ? nativeBodyLoadState(docRef, 'read') : handlerState('read', privateGet(formRefs, element));
+    if (state !== 'allowed') return null;
+    var params = isWindow && type === 'error' ? 'event, source, lineno, colno, error' : 'event';
     try {
-      slot.value = compileLoadFunction('event', slot.value);
-      gcDefineProperty(slot.value, 'name', { value: name, configurable: true });
-      return slot.value;
+      var handler = compileHandlerFunction(params, slot.value);
+      if (scopedHandlers && !isWindow) {
+        var form = element.form && element.form.nodeType === 1 ? element.form : {};
+        handler = compileHandlerFunction('__genetScope',
+          'with(__genetScope[0]){with(__genetScope[1]){with(__genetScope[2]){' +
+          'return function ' + name + '(' + params + '){\n' + slot.value + '\n};}}}')(
+          [nativeOwnerDocumentOfRef(privateGet(formRefs, element)) || {}, form, element]);
+      }
+      gcDefineProperty(handler, 'name', { value: name, configurable: true });
+      return slot.value = handler;
     } catch (error) {
       slot.value = null;
       if (reportListenerException) reportListenerException(error, undefined, name);
       return null;
     }
   }
-  function setHandlerSlot(target, value, compile, type) {
+  function setHandler(target, type, value, element) {
     if (!target) return;
-    var slots = type === 'load' ? loadHandlerSlots : activationSlots[type];
-    var slot = privateGet(slots, target);
+    var slots = privateGet(handlerSlots, target), slot = slots && slots[type];
     if (value === null) {
       if (slot) {
+        delete slots[type];
         slotListener(target, type, slot.listener, false);
-        privateDelete(slots, target);
       }
       return;
     }
+    if (!slots) privateSet(handlerSlots, target, slots = { __proto__: null });
     if (slot) {
-      slot.value = value;
-      slot.compile = compile;
+      slot.value = value; slot.element = element || null; slot.compile = compileHandler;
       return;
     }
     var listener = function(event) {
-      var handler = getHandlerSlot(target, type);
-      if (handler && applyDOMBrand(handler, this, [event]) === false) {
-        applyDOMBrand(loadPreventDefault, event, []);
+      drainHandlerChanges();
+      var handler = handlerValue(target, type);
+      if (typeof handler !== 'function') return;
+      var cancel = false;
+      if (type === 'error' && !privateGet(formRefs, target) && event && event.message !== undefined) {
+        cancel = applyDOMBrand(handler, this,
+          [event.message, event.filename, event.lineno, event.colno, event.error]) === true;
+      } else {
+        cancel = applyDOMBrand(handler, this, [event]) === false;
       }
+      if (cancel) applyDOMBrand(handlerPreventDefault, event, []);
     };
-    privateSet(slots, target, { value: value, compile: compile, listener: listener });
+    slots[type] = { value: value, element: element || null, compile: compileHandler, listener: listener };
     slotListener(target, type, listener, true);
   }
-  function clearContentBodyLoad(doc) {
+
+  function applyHandlerChange(line) {
+    var f = applyDOMBrand(formSplit, line, ['\t']), type = f[1].slice(2);
+    if (!handlerTypes[type]) return;
+    var element = nodeByRawId(f[0]), ref = element && privateGet(formRefs, element);
+    if (!ref || +formNodeType(ref) !== 1) return;
+    var target = handlerTarget(element, type);
+    if (!target) return;
+    if (f[2] === '0') { setHandler(target, type, null); return; }
+    var source = nativeReadContentAttribute(ref, '', f[1]);
+    if (source === null) return;
+    var state = handlerState('capture', ref);
+    if (state === 'blocked' || state === 'disabled') return;
+    setHandler(target, type, source, element);
+  }
+  var drainingHandlers = false;
+  function drainHandlerChanges() {
+    if (drainingHandlers || !takeHandlerChanges) return;
+    drainingHandlers = true;
+    try {
+      var changes = takeHandlerChanges();
+      if (!changes) return;
+      var lines = applyDOMBrand(formSplit, changes, ['\n']);
+      for (var i = 0; i < lines.length; i++) {
+        try { applyHandlerChange(lines[i]); }
+        catch (ex) { if (reportListenerException) reportListenerException(ex); }
+      }
+    } finally {
+      drainingHandlers = false;
+    }
+  }
+  eventCore.setHandlerSync(drainHandlerChanges);
+  function handlerAttributeMutated(name) {
+    if (name && (name[0] === 'o' || name[0] === 'O') && (name[1] === 'n' || name[1] === 'N')) drainHandlerChanges();
+  }
+  function drainHandlersOf(node) {
+    drainHandlerChanges();
+    var ref = privateGet(formRefs, node), platform = ref && handlerPlatform(ref);
+    if (platform && platform.drainHandlerChanges !== drainHandlerChanges) platform.drainHandlerChanges();
+  }
+  function clearContentHandlers(doc) {
     var platform = privateGet(documentPlatforms, doc);
-    if (!platform) return;
-    var slot = privateGet(loadHandlerSlots, platform.view);
-    if (slot && slot.compile) setHandlerSlot(platform.view, null, null, 'load');
+    var slots = platform && privateGet(handlerSlots, platform.view);
+    for (var type in slots) if (slots[type].element) setHandler(platform.view, type, null);
   }
 
   (function() {
-    function defineHandler(proto, type, resolveTarget) {
-      if (type === 'load' || activationSlots[type]) {
-        Object.defineProperty(proto, 'on' + type, {
-          configurable: true,
-          get: function() { return getHandlerSlot(resolveTarget ? resolveTarget(this) : this, type); },
-          set: function(value) {
-            setHandlerSlot(resolveTarget ? resolveTarget(this) : this,
-              typeof value === 'function' ? value : null, null, type);
-          },
-        });
-        return;
-      }
-      Object.defineProperty(proto, 'on' + type, {
-        configurable: true,
-        get: function() {
-          var t = resolveTarget ? resolveTarget(this) : this;
-          return (t && t.__handlers && t.__handlers[type]) || null;
-        },
-        set: function(v) {
-          var t = resolveTarget ? resolveTarget(this) : this;
-          if (!t) return;
-          if (!t.__handlers) t.__handlers = {};
-          t.__handlers[type] = (typeof v === 'function') ? v : null;
-          if (t.__handlers[type] && !(t.__handlerWrappers && t.__handlerWrappers[type])) {
-            if (!t.__handlerWrappers) t.__handlerWrappers = {};
-            var wrapper = function(event) {
-              var h = t.__handlers[type];
-              if (typeof h === 'function') { return h.call(this, event); }
-            };
-            t.__handlerWrappers[type] = wrapper;
-            t.addEventListener(type, wrapper);
-          }
-        },
-      });
-    }
-    function bodyReflectsToWindow(node) {
-      var nm = node.nodeName;
-      if (nm === 'BODY' || nm === 'FRAMESET') { return globalThis.window || globalThis; }
-      return node;
-    }
     var WINDOW_REFLECTING = [
       'load', 'unload', 'resize', 'scroll', 'blur', 'focus', 'error',
       'hashchange', 'popstate', 'beforeunload', 'pagehide', 'pageshow',
       'message', 'messageerror', 'offline', 'online', 'storage', 'languagechange',
+      'afterprint', 'beforeprint', 'rejectionhandled', 'unhandledrejection',
+      'pagereveal', 'pageswap',
     ];
     var ELEMENT_HANDLERS = [
       'click', 'dblclick', 'auxclick', 'contextmenu',
@@ -6793,27 +6915,46 @@
       'pointerenter', 'pointerleave', 'pointercancel', 'gotpointercapture', 'lostpointercapture',
       'keydown', 'keyup', 'keypress',
       'wheel',
-      'input', 'change', 'beforeinput', 'submit', 'reset', 'select', 'toggle',
-      'focusin', 'focusout',
+      'input', 'change', 'beforeinput', 'submit', 'reset', 'select', 'invalid',
+      'focusin', 'focusout', 'abort', 'cancel', 'close',
       'drag', 'dragstart', 'dragend', 'dragenter', 'dragover', 'dragleave', 'drop',
       'copy', 'cut', 'paste',
       'selectionchange', 'selectstart',
       'animationstart', 'animationiteration', 'animationend', 'animationcancel',
       'transitionstart', 'transitionrun', 'transitionend', 'transitioncancel',
-      'toggle',
+      'toggle', 'beforetoggle', 'beforematch', 'scrollend', 'slotchange', 'formdata',
+      'securitypolicyviolation', 'contextlost', 'contextrestored', 'cuechange',
+      'canplay', 'canplaythrough', 'durationchange', 'emptied', 'ended', 'loadeddata',
+      'loadedmetadata', 'loadstart', 'pause', 'play', 'playing', 'progress', 'ratechange',
+      'seeked', 'seeking', 'stalled', 'suspend', 'timeupdate', 'volumechange', 'waiting',
     ];
+    for (var w = 0; w < WINDOW_REFLECTING.length; w++) {
+      handlerTypes[WINDOW_REFLECTING[w]] = windowHandlerTypes[WINDOW_REFLECTING[w]] = true;
+    }
+    for (var h = 0; h < ELEMENT_HANDLERS.length; h++) handlerTypes[ELEMENT_HANDLERS[h]] = true;
+    function defineHandler(proto, type, resolveTarget) {
+      gcDefineProperty(proto, 'on' + type, {
+        configurable: true,
+        get: function() {
+          drainHandlersOf(this);
+          return handlerValue(resolveTarget ? resolveTarget(this, type) : this, type);
+        },
+        set: function(v) {
+          drainHandlersOf(this);
+          setHandler(resolveTarget ? resolveTarget(this, type) : this, type,
+            typeof v === 'function' || (v && typeof v === 'object') ? v : null);
+        },
+      });
+    }
     for (var i = 0; i < ELEMENT_HANDLERS.length; i++) {
       defineHandler(Node.prototype, ELEMENT_HANDLERS[i], null);
     }
     for (var j = 0; j < WINDOW_REFLECTING.length; j++) {
-      var type = WINDOW_REFLECTING[j];
-      defineHandler(Node.prototype, type, type === 'load' ? loadTarget : bodyReflectsToWindow);
+      defineHandler(Node.prototype, WINDOW_REFLECTING[j], handlerTarget);
     }
     var all = ELEMENT_HANDLERS.concat(WINDOW_REFLECTING);
-    for (var k = 0; k < all.length; k++) {
-      var name = all[k];
-      defineHandler(globalThis, name, name === 'load' ? function() { return bodyLoadWindow; } : null);
-    }
+    function ownWindow() { return bodyLoadWindow; }
+    for (var k = 0; k < all.length; k++) defineHandler(globalThis, all[k], ownWindow);
   })();
 
   var XML_TYPES = {
@@ -6822,9 +6963,8 @@
   };
   var nativeParseDocument = globalThis.__parseDocument;
   function parseDocument(source, type, response) {
-    var isHtml = type === 'text/html';
-    var doc = wrapNode(nativeParseDocument(String(source), isHtml ? 'html' : 'xml'));
-    if (doc) setDocumentMetadata(doc, isHtml, type, response);
+    var doc = wrapNode(nativeParseDocument(String(source), type));
+    if (doc) readDocumentFormat(doc, response);
     return doc;
   }
   if (globalThis.window === globalThis) globalThis.__domParseDocumentForFetch = function(source, type, url, lastModified) {
@@ -6834,18 +6974,29 @@
       lastModified: lastModified
     });
   };
+  var parserDocuments = globalThis.__agentTimers.domParserDocuments;
+  if (!parserDocuments) parserDocuments = globalThis.__agentTimers.domParserDocuments = new WeakMap();
   function DOMParser() {
     if (!(this instanceof DOMParser)) return new DOMParser();
+    privateSet(parserDocuments, this, document);
   }
   DOMParser.prototype.parseFromString = function(source, type) {
+    var creator = privateGet(parserDocuments, this);
+    if (!creator) throw new TypeError('Illegal DOMParser receiver');
     type = String(type);
     if (type !== 'text/html' && !XML_TYPES[type]) {
       throw new TypeError("DOMParser.parseFromString: unsupported type '" + type + "'");
     }
-    var doc = parseDocument(source, type);
+    var platform = privateGet(documentPlatforms, creator);
+    var response = {
+      url: documentURL.call(creator),
+      origin: platform ? platform.readOrigin() : 'null',
+      lastModified: undefined
+    };
+    var doc = parseDocument(source, type, response);
     if (!doc) {
-      var bad = wrapNode(__createDocument());
-      setDocumentMetadata(bad, false, type);
+      var bad = newDocument('xml', type);
+      readDocumentFormat(bad, response);
       var err = bad.createElementNS('http://www.mozilla.org/newlayout/xml/parsererror.xml', 'parsererror');
       err.textContent = 'XML parse error';
       bad.appendChild(err);
@@ -6873,6 +7024,29 @@
   function xmlAttribute(name, value) {
     return ' ' + name + '="' + xmlEscape(value, true) + '"';
   }
+  var xmlPatterns = null;
+  function xmlPattern(name) {
+    if (!xmlPatterns) {
+      var astral = '[\\uD800-\\uDB7F][\\uDC00-\\uDFFF]';
+      xmlPatterns = {
+        name: new RegExp('^(?:[' + NAME_START + ']|' + astral + ')(?:[' + NAME_CHAR + ']|' + astral + ')*$'),
+        forbidden: new RegExp('[\\0-\\x08\\x0B\\x0C\\x0E-\\x1F\\uFFFE\\uFFFF]|' +
+          '[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|(?:[^\\uD800-\\uDBFF]|^)[\\uDC00-\\uDFFF]')
+      };
+    }
+    return xmlPatterns[name];
+  }
+  function requireXml(state, holds, what) {
+    if (state.wellFormed && !holds) {
+      throw new DOMException('The ' + what + ' cannot be written as XML.', 'InvalidStateError');
+    }
+  }
+  function requireXmlName(state, name, what) {
+    requireXml(state, !state.wellFormed || (name.indexOf(':') === -1 && xmlPattern('name').test(name)), what);
+  }
+  function requireXmlText(state, text, what) {
+    requireXml(state, !state.wellFormed || !xmlPattern('forbidden').test(text), what);
+  }
   function assignXmlPrefix(scope, prefix, ns) {
     scope.delete(prefix);
     scope.set(prefix, ns);
@@ -6891,6 +7065,7 @@
   function serializeXmlElement(node, defaultNs, inheritedScope, state) {
     var ns = node.namespaceURI;
     var name = node.localName;
+    requireXmlName(state, name, 'element name');
     var scope = new Map(inheritedScope);
     var attrs = attributeRecords(node);
     var localPrefixes = new Set();
@@ -6898,7 +7073,12 @@
     for (var i = 0; i < attrs.length; i++) {
       var attr = attrs[i];
       attr.value = __getAttributeNS(node.__ref, nsArg(attr.ns), attr.local);
+      requireXmlName(state, attr.local, 'attribute name');
+      requireXml(state, attr.ns !== null || attr.local !== 'xmlns', 'attribute name');
+      requireXmlText(state, attr.value, 'attribute value');
       if (attr.ns !== XMLNS_NS) continue;
+      requireXml(state, attr.value !== XMLNS_NS && (attr.value !== '' || !attr.prefix),
+        'namespace declaration');
       if (!attr.prefix) {
         declaredDefault = attr.value;
       } else if (attr.value !== XML_NS && attr.local !== 'xml' && attr.local !== 'xmlns') {
@@ -6966,22 +7146,32 @@
     for (var k = 0; k < children.length; k++) out += serializeXml(children[k], defaultNs, scope, state);
     return out + '</' + name + '>';
   }
-  function quoteXmlDoctypeId(id) {
-    var delimiter = id.indexOf('"') === -1 ? '"' : "'";
-    return delimiter + id + delimiter;
-  }
   function serializeXml(node, defaultNs, scope, state) {
     switch (node.nodeType) {
       case 1: return serializeXmlElement(node, defaultNs, scope, state);
-      case 3: return xmlEscape(node.data, false);
-      case 4: return '<![CDATA[' + node.data + ']]>';
-      case 7: return '<?' + node.target + ' ' + node.data + '?>';
-      case 8: return '<!--' + node.data + '-->';
+      case 3:
+        requireXmlText(state, node.data, 'text');
+        return xmlEscape(node.data, false);
+      case 4:
+        requireXmlText(state, node.data, 'text');
+        return '<![CDATA[' + node.data + ']]>';
+      case 7:
+        requireXml(state, node.target.indexOf(':') === -1 && asciiLower(node.target) !== 'xml',
+          'instruction target');
+        requireXmlText(state, node.data, 'instruction');
+        return '<?' + node.target + ' ' + node.data + '?>';
+      case 8:
+        requireXml(state, !/--|-$/.test(node.data), 'comment');
+        requireXmlText(state, node.data, 'comment');
+        return '<!--' + node.data + '-->';
       case 10: {
+        requireXml(state, /^[ \r\nA-Za-z0-9\-'()+,.\/:=?;!*#@$_%]*$/.test(node.publicId), 'public identifier');
+        requireXml(state, !/"[^]*'|'[^]*"/.test(node.systemId), 'system identifier');
+        requireXmlText(state, node.systemId, 'system identifier');
         var doctype = '<!DOCTYPE ' + node.name;
-        if (node.publicId) doctype += ' PUBLIC ' + quoteXmlDoctypeId(node.publicId);
+        if (node.publicId) doctype += ' PUBLIC "' + node.publicId + '"';
         else if (node.systemId) doctype += ' SYSTEM';
-        if (node.systemId) doctype += ' ' + quoteXmlDoctypeId(node.systemId);
+        if (node.systemId) doctype += ' "' + node.systemId + '"';
         return doctype + '>';
       }
       case 9: case 11: {
@@ -6992,6 +7182,19 @@
       }
       default: return '';
     }
+  }
+  function serializeWellFormed(nodes) {
+    var state = { nextPrefix: 1, wellFormed: true };
+    var scope = new Map([['xml', XML_NS]]);
+    var out = '';
+    for (var i = 0; i < nodes.length; i++) out += serializeXml(nodes[i], null, scope, state);
+    return out;
+  }
+  function innerMarkup(node) {
+    var host = node.nodeType === 11 ? hostIncludingParent(node) || node : node;
+    if (isHtmlDocument(ownerDocumentOf(host))) return String(__getInnerHtml(node.__ref));
+    var contents = node.nodeType === 1 && node.namespaceURI === XHTML_NS && templateContentsOf(node);
+    return serializeWellFormed(rawChildNodes(contents || node));
   }
   XMLSerializer.prototype.serializeToString = function(node) {
     if (!privateSetHas(domNodes, node)) {
@@ -7039,7 +7242,7 @@
   });
   Object.defineProperty(ShadowRoot.prototype, 'innerHTML', {
     configurable: true,
-    get: function() { return String(__getInnerHtml(this.__ref)); },
+    get: function() { return innerMarkup(this); },
     set: function(value) {
       moSetInnerHtml(this.__ref, String(value));
       flushSlotChanges();
@@ -7156,6 +7359,22 @@
   }
   globalThis.__flushSlotChanges = flushSlotChanges;
 
+  function installLinkStyleInterface() {
+    ['HTMLStyleElement', 'HTMLLinkElement', 'SVGStyleElement', 'ProcessingInstruction'].forEach(function(name) {
+      var Interface = globalThis[name];
+      if (!Interface || !Interface.prototype) return;
+      Object.defineProperty(Interface.prototype, 'sheet', {
+        configurable: true, enumerable: true,
+        get: function() {
+          for (var i = 0, count = documentStyleSheets.length; i < count; i++) {
+            var sheet = documentStyleSheets.item(i);
+            if (sheet && sheet.ownerNode === this) return sheet;
+          }
+          return null;
+        }
+      });
+    });
+  }
   function installTemplateInterface() {
     var Template = globalThis.HTMLTemplateElement;
     if (!Template || !Template.prototype) return;
@@ -7165,7 +7384,7 @@
         var fragment = templateContentsOf(this);
         if (fragment && !ownerDocuments.get(fragment)) {
           var inertDocument = wrapNode(__templateOwnerDocument(fragment.__ref));
-          setDocumentMetadata(inertDocument, true, 'application/xml');
+          readDocumentFormat(inertDocument);
           ownerDocuments.set(fragment, inertDocument);
         }
         return fragment;
@@ -7175,7 +7394,7 @@
       configurable: true,
       get: function() {
         var fragment = this.content;
-        return fragment ? String(__getInnerHtml(fragment.__ref)) : '';
+        return fragment ? innerMarkup(fragment) : '';
       },
       set: function(html) {
         var fragment = this.content;
@@ -7258,7 +7477,7 @@
     try {
       for (;;) {
         var source = __docPumpStream(doc);
-        syncParsedBodyLoad();
+        drainHandlerChanges();
         if (source === null || source === undefined) return;
         if (++guard > 10000) return;
         if (source) {
@@ -7272,48 +7491,68 @@
   function reportScriptError(e) {
     try { console.error(String(e && e.stack ? e.stack : e)); } catch (ignored) {}
   }
+  function requireMarkupStream(doc) {
+    if (!isHtmlDocument(doc)) {
+      throw new DOMException('An XML document has no markup stream to write to.', 'InvalidStateError');
+    }
+  }
   Document.prototype.open = function() {
     if (arguments.length >= 2) {
       throw new DOMException('document.open(url, name, features) is not supported',
                              'NotSupportedError');
     }
+    requireMarkupStream(this);
+    drainHandlerChanges();
     __docOpen(this.__ref);
-    clearContentBodyLoad(this);
+    clearContentHandlers(this);
     __rebindDocument();
     __refreshNamedProperties();
     return this;
   };
   Document.prototype.close = function() {
-    pumpOpenStream(this.__ref);
-    __docClose(this.__ref);
+    requireMarkupStream(this);
+    closeMarkupStream(this);
+  };
+  function writeMarkupStream(doc, text) {
+    writeAndUpgrade(text, doc.__ref);
+    pumpOpenStream(doc.__ref);
     __rebindDocument();
     __refreshNamedProperties();
+  }
+  function closeMarkupStream(doc) {
+    pumpOpenStream(doc.__ref);
+    __docClose(doc.__ref);
+    __rebindDocument();
+    __refreshNamedProperties();
+  }
+  globalThis.__finishLoadedMarkup = function() {
+    clearContentHandlers(document);
+    __rebindDocument();
+    __refreshNamedProperties();
+    closeMarkupStream(document);
   };
   function writeAndUpgrade(text, ref) {
+    drainHandlerChanges();
     var created = __docWrite(text, ref);
-    if (created === 'o') clearContentBodyLoad(wrapNode(ref));
-    syncParsedBodyLoad();
+    if (created === 'o') clearContentHandlers(wrapNode(ref));
+    drainHandlerChanges();
     while (created === 'c') {
       __ceUpgradeParsed(String(__docWriteCreated()));
       created = __docWriteContinue();
-      syncParsedBodyLoad();
+      drainHandlerChanges();
     }
   }
   Document.prototype.write = function() {
     var text = '';
     for (var i = 0; i < arguments.length; i++) text += String(arguments[i]);
-    writeAndUpgrade(text, this.__ref);
-    pumpOpenStream(this.__ref);
-    __rebindDocument();
-    __refreshNamedProperties();
+    requireMarkupStream(this);
+    writeMarkupStream(this, text);
   };
   Document.prototype.writeln = function() {
     var text = '';
     for (var i = 0; i < arguments.length; i++) text += String(arguments[i]);
-    writeAndUpgrade(text + '\n', this.__ref);
-    pumpOpenStream(this.__ref);
-    __rebindDocument();
-    __refreshNamedProperties();
+    requireMarkupStream(this);
+    writeMarkupStream(this, text + '\n');
   };
   Object.defineProperty(Document.prototype, 'currentScript', {
     configurable: true,
@@ -7335,7 +7574,7 @@
     return n;
   };
   globalThis.__ceUpgradeParsed = function(ids) {
-    syncParsedBodyLoad();
+    drainHandlerChanges();
     return ceRunScoped(ceUpgradeParsed, null, [ids]);
   };
   function ceUpgradeParsed(ids) {
@@ -7350,6 +7589,7 @@
   };
 
   installSlotInterface();
+  installLinkStyleInterface();
   installTemplateInterface();
 
   globalThis.XMLSerializer = XMLSerializer;
@@ -7521,7 +7761,7 @@
     },
     hostChange: function(target) { return applyDOMBrand(dispatchNodeEvent,target,[privateEvent('change',userAgentEventPrototype,true,false,true,null)]); },
     hostComposition: function(target,details) { return applyDOMBrand(dispatchNodeEvent,target,[privateEvent(details.phase,userAgentEventPrototype,true,false,true,{__proto__:null,data:details.text})]); },
-    task: setTimeout,
+    task: queueTask,
     complete: function(operations) { if (formBindings) throw new TypeError('Form operations already installed'); nativeHostFormEdit=globalThis.__hostFormEdit; formBindings=operations; }
   };
   domRealmHooks = function(op, a, b, c, d) {

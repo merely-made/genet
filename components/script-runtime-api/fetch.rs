@@ -82,7 +82,6 @@ fn read_request<E: ScriptEngine>(
     let method = s(0, cx)?;
     let url = s(1, cx)?;
     let headers_flat = s(2, cx)?;
-    let body_str = s(3, cx)?;
     let cache = s(4, cx)?;
     let redirect = s(5, cx)?;
     let mode = s(6, cx)?;
@@ -97,7 +96,12 @@ fn read_request<E: ScriptEngine>(
     } else {
         referrer_policy
     };
-    let body = body_present.then(|| body_str.chars().map(|c| c as u8).collect::<Vec<u8>>());
+    let body = if body_present {
+        let bytes = cx.arg(base + 3);
+        Some(cx.copy_byte_array(&bytes)?)
+    } else {
+        None
+    };
     Ok(FetchRequest {
         method,
         url,
@@ -399,6 +403,7 @@ pub(crate) fn install_fetch_surface<E: ScriptEngine>(
     engine.set_function::<UrlWith>("__url_with", 3)?;
     engine.set_function::<ParseHttpDate>("__parse_http_date", 1)?;
     crate::text_encoding::install_text_encoding_surface(engine)?;
+    crate::text_bytes::install(engine)?;
     crate::form_data::install(engine)?;
     engine.eval(FETCH_BOOTSTRAP)?;
     Ok(())
@@ -470,7 +475,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
   var nativeU8Set = Uint8Array.prototype.set;
   var nativeJsonParse = JSON.parse;
   var nativeUrlParse = globalThis.__url_parse;
-  var nativeSetTimeout = setTimeout;
+  var queueTask = globalThis.__queueTask, cancelTask = globalThis.__cancelTask;
   var nativeFetchStart = globalThis.__fetch_start, nativeFetchSync = globalThis.__fetch_sync;
   var nativeFetchAbort = globalThis.__fetch_abort, nativeFetchPull = globalThis.__fetch_pull;
   var NativeWeakRef = typeof WeakRef === 'function' ? WeakRef : undefined;
@@ -729,46 +734,6 @@ const FETCH_BOOTSTRAP: &str = concat!(
     }, result.reject);
     return result.promise;
   }
-  function utf8Encode(s) {
-    var b = [];
-    for (var i = 0; i < s.length; i++) {
-      var c = s.charCodeAt(i);
-      if (c < 0x80) b.push(c);
-      else if (c < 0x800) b.push(0xC0 | (c >> 6), 0x80 | (c & 0x3F));
-      else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) {
-        var cp = 0x10000 + ((c & 0x3FF) << 10) + (s.charCodeAt(++i) & 0x3FF);
-        b.push(0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3F), 0x80 | ((cp >> 6) & 0x3F), 0x80 | (cp & 0x3F));
-      } else b.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 0x3F), 0x80 | (c & 0x3F));
-    }
-    return new Uint8Array(b);
-  }
-  function utf8Decode(bytes) {
-    var out = '', i = 0, n = bytes.length;
-    if (n >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) i = 3;
-    while (i < n) {
-      var b = bytes[i++];
-      if (b < 0x80) { out += String.fromCharCode(b); continue; }
-      var needed, cp, lower = 0x80, upper = 0xBF;
-      if (b >= 0xC2 && b <= 0xDF) { needed = 1; cp = b & 0x1F; }
-      else if (b >= 0xE0 && b <= 0xEF) { needed = 2; cp = b & 0x0F; if (b === 0xE0) lower = 0xA0; else if (b === 0xED) upper = 0x9F; }
-      else if (b >= 0xF0 && b <= 0xF4) { needed = 3; cp = b & 0x07; if (b === 0xF0) lower = 0x90; else if (b === 0xF4) upper = 0x8F; }
-      else { out += '�'; continue; }
-      var ok = true;
-      for (var k = 0; k < needed; k++) {
-        if (i >= n) { ok = false; break; }
-        var nb = bytes[i];
-        var lo = (k === 0) ? lower : 0x80, hi = (k === 0) ? upper : 0xBF;
-        if (nb < lo || nb > hi) { ok = false; break; }
-        cp = (cp << 6) | (nb & 0x3F); i++;
-      }
-      if (!ok) { out += '�'; continue; }
-      if (cp <= 0xFFFF) out += String.fromCharCode(cp);
-      else { cp -= 0x10000; out += String.fromCharCode(0xD800 + (cp >> 10), 0xDC00 + (cp & 0x3FF)); }
-    }
-    return out;
-  }
-
-  function bytesToBinaryString(bytes) { return FormOps.binary(bytes); }
   function binaryStringToBytes(s) {
     var b = new Uint8Array(s.length);
     for (var i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 0xFF;
@@ -780,7 +745,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
   var encApply = Reflect.apply;
   var encWeakMap = WeakMap, encWeakMapGet = WeakMap.prototype.get, encWeakMapSet = WeakMap.prototype.set;
   var encWeakSet = WeakSet, encWeakSetHas = WeakSet.prototype.has, encWeakSetAdd = WeakSet.prototype.add;
-  var encString = String, encStringFromCharCode = String.fromCharCode;
+  var encString = String, encWellFormed = String.prototype.toWellFormed;
   var encStringSlice = String.prototype.slice, encStringIndexOf = String.prototype.indexOf;
   var encCreate = encObject.create, encTypeErrorCtor = TypeError, encRangeErrorCtor = RangeError;
   var encCharCodeAt = String.prototype.charCodeAt, encArrayBuffer = ArrayBuffer;
@@ -861,21 +826,17 @@ const FETCH_BOOTSTRAP: &str = concat!(
     }
     throw encTypeError('TextDecoder input is not an ArrayBuffer or view');
   }
-  function encByteString(source) {
-    var buffer, offset, length;
+  function encBytes(source) {
+    var buffer, offset, length, shared = false;
     try {
-      if (source.kind === 'empty') return '';
+      if (source.kind === 'empty') return new encUint8Array(0);
       if (source.kind === 'buffer') {
         buffer = source.value; offset = 0;
         try { length = encApply(encArrayBufferLength, buffer, []); }
         catch (encDetachedBuffer) { length = 0; }
-        if (encSharedBufferLength) {
-          try { length = encApply(encSharedBufferLength, buffer, []); } catch (encNotSharedBuffer) {}
-        }
       } else {
         var view = source.value;
-        var tag = encApply(encTypedArrayTag, view, []);
-        if (tag === undefined) {
+        if (encApply(encTypedArrayTag, view, []) === undefined) {
           buffer = encApply(encDataBuffer, view, []);
           offset = encApply(encDataOffset, view, []);
           length = encApply(encDataLength, view, []);
@@ -885,68 +846,23 @@ const FETCH_BOOTSTRAP: &str = concat!(
           length = encApply(encTypedLength, view, []);
         }
       }
-    } catch (encDetachedView) { return ''; }
-    if (!length) return '';
-    var bytes = source.kind === 'view' && tag === 'Uint8Array'
-      ? view : new encUint8Array(buffer, offset, length);
-    if (length === 1) return encApply(encStringFromCharCode, undefined, [bytes[0]]);
-    var result = '', codes = encCreate(null), cap = 8192;
-    for (var i = 0; i < length; i++) {
-      codes[i % cap] = bytes[i];
-      if (i % cap === cap - 1 || i === length - 1) {
-        var count = i % cap + 1;
-        codes.length = count;
-        result += encApply(encStringFromCharCode, undefined, codes);
-        codes = encCreate(null);
+      if (encSharedBufferLength) {
+        try {
+          var size = encApply(encSharedBufferLength, buffer, []);
+          if (source.kind === 'buffer') length = size;
+          shared = true;
+        } catch (encNotSharedBuffer) {}
       }
-    }
-    return result;
+    } catch (encDetachedView) { return new encUint8Array(0); }
+    if (!length) return new encUint8Array(0);
+    var bytes = new encUint8Array(buffer, offset, length);
+    return shared ? Core.copyBytes(bytes) : bytes;
   }
   function encUSVString(value, defaultEmpty) {
     return encScalarString(defaultEmpty && value === undefined ? '' : encToString(value));
   }
-  function encScalarString(input) {
-    var output = '';
-    for (var i = 0; i < input.length; i++) {
-      var c = encApply(encCharCodeAt, input, [i]);
-      if (c >= 0xD800 && c <= 0xDBFF) {
-        if (i + 1 < input.length) {
-          var next = encApply(encCharCodeAt, input, [i + 1]);
-          if (next >= 0xDC00 && next <= 0xDFFF) { output += input[i] + input[++i]; continue; }
-        }
-        output += '\uFFFD';
-      } else if (c >= 0xDC00 && c <= 0xDFFF) output += '\uFFFD';
-      else output += input[i];
-    }
-    return output;
-  }
-  function encUtf8Bytes(input) {
-    var codes = encCreate(null), length = 0;
-    function put(a, b, c, d) {
-      codes[length++] = a;
-      if (b !== undefined) codes[length++] = b;
-      if (c !== undefined) codes[length++] = c;
-      if (d !== undefined) codes[length++] = d;
-    }
-    for (var i = 0; i < input.length; i++) {
-      var c = encApply(encCharCodeAt, input, [i]);
-      if (c >= 0xD800 && c <= 0xDBFF && i + 1 < input.length) {
-        var low = encApply(encCharCodeAt, input, [i + 1]);
-        if (low >= 0xDC00 && low <= 0xDFFF) {
-          c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);
-          i++;
-        }
-      }
-      if (c < 0x80) put(c);
-      else if (c < 0x800) put(0xC0 | (c >> 6), 0x80 | (c & 0x3F));
-      else if (c < 0x10000) put(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 0x3F), 0x80 | (c & 0x3F));
-      else put(0xF0 | (c >> 18), 0x80 | ((c >> 12) & 0x3F), 0x80 | ((c >> 6) & 0x3F), 0x80 | (c & 0x3F));
-    }
-    codes.length = length;
-    var bytes = new encUint8Array(length);
-    for (var j = 0; j < length; j++) bytes[j] = codes[j];
-    return bytes;
-  }
+  function encScalarString(input) { return encApply(encWellFormed, input, []); }
+  function encUtf8Bytes(input) { return Core.encodeText(input); }
   function TextEncoder() {
     if (!new.target) throw encTypeError("Constructor TextEncoder requires 'new'");
     encAdd(encoderBrands, this);
@@ -1051,7 +967,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
       if (!metadata) throw encTypeError('Illegal invocation');
       var source = encByteSource(input, true);
       var stream = encOptions(options, 'stream');
-      return encDecodeString(metadata, encByteString(source), stream);
+      return encDecodeString(metadata, encBytes(source), stream);
     }
   };
   encDefine(decoderOps.decode, 'length', { value: 0, configurable: true });
@@ -1177,8 +1093,8 @@ const FETCH_BOOTSTRAP: &str = concat!(
 
   function extractBody(v) {
     if (v == null) return { bytes: null, stream: null, type: null };
-    if (typeof v === 'string') return { bytes: utf8Encode(v), stream: null, type: 'text/plain;charset=UTF-8' };
-    if (v instanceof URLSearchParams) return { bytes: utf8Encode(v.toString()), stream: null, type: 'application/x-www-form-urlencoded;charset=UTF-8' };
+    if (typeof v === 'string') return { bytes: Core.encodeText(v), stream: null, type: 'text/plain;charset=UTF-8' };
+    if (v instanceof URLSearchParams) return { bytes: Core.encodeText(v.toString()), stream: null, type: 'application/x-www-form-urlencoded;charset=UTF-8' };
     if (FormOps.isBlob(v)) { var blob = FormOps.blob(v); return { bytes: blob.bytes, stream: null, type: blob.type || null }; }
     if (FormOps.isData(v)) { var r = serializeFormData(v); return { bytes: r.bytes, stream: null, type: r.type }; }
     if (ReadableOps.isReadable(v)) {
@@ -1187,11 +1103,11 @@ const FETCH_BOOTSTRAP: &str = concat!(
     }
     if (Core.isArrayBuffer(v)) return { bytes: Core.copyBytes(new Core.Uint8Array(v)), stream: null, type: null };
     if (Core.call(nativeArrayBufferIsView, ArrayBuffer, [v])) return { bytes: Core.copyBytes(v), stream: null, type: null };
-    return { bytes: utf8Encode(String(v)), stream: null, type: 'text/plain;charset=UTF-8' };
+    return { bytes: Core.encodeText(v), stream: null, type: 'text/plain;charset=UTF-8' };
   }
 
   function parseMultipart(bytes, boundary) {
-    var text = ''; for (var bi = 0; bi < Core.viewInfo(bytes).byteLength; bi++) text += Core.call(encStringFromCharCode, undefined, [bytes[bi]]);
+    var text = Core.binaryText(bytes);
     var fd = new FormData(), marker = '--' + boundary;
     var cursor = text.indexOf(marker);
     while (cursor >= 0) {
@@ -1203,14 +1119,14 @@ const FETCH_BOOTSTRAP: &str = concat!(
       if (next < 0) break;
       var sep = text.indexOf('\r\n\r\n', start);
       if (sep >= start && sep < next) {
-        var head = utf8Decode(Core.copyBytes(new Core.Uint8Array(Core.viewInfo(bytes).buffer, Core.viewInfo(bytes).byteOffset + start, sep - start)));
+        var head = Core.decodeText(Core.copyBytes(new Core.Uint8Array(Core.viewInfo(bytes).buffer, Core.viewInfo(bytes).byteOffset + start, sep - start)));
         var nameM = /(?:^|;)\s*name="([^"]*)"/i.exec(head);
         if (nameM) {
           var fileM = /(?:^|;)\s*filename="([^"]*)"/i.exec(head), ctM = /content-type:\s*([^\r\n]+)/i.exec(head);
           var payload = Core.copyBytes(new Core.Uint8Array(Core.viewInfo(bytes).buffer, Core.viewInfo(bytes).byteOffset + sep + 4, next - sep - 4));
           var name = nameM[1].replace(/%22/gi, '"').replace(/%0D/gi, '\r').replace(/%0A/gi, '\n');
           if (fileM) fd.append(name, FormOps.file(payload, fileM[1].replace(/%22/gi, '"').replace(/%0D/gi, '\r').replace(/%0A/gi, '\n'), ctM ? ctM[1].replace(/\s+$/, '').toLowerCase() : '', 0));
-          else fd.append(name, utf8Decode(payload));
+          else fd.append(name, Core.decodeFormText(payload));
         }
       }
       cursor = next + 2;
@@ -1226,7 +1142,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
     }
     if (ct.indexOf('application/x-www-form-urlencoded') === 0 || ct === '') {
       var fd = new FormData();
-      new URLSearchParams(utf8Decode(bytes)).forEach(function(val, key) { fd.append(key, val); });
+      new URLSearchParams('?' + Core.decodeFormText(bytes)).forEach(function(val, key) { fd.append(key, val); });
       return fd;
     }
     throw new TypeError('Unsupported content-type for formData(): ' + ct);
@@ -1234,10 +1150,10 @@ const FETCH_BOOTSTRAP: &str = concat!(
 
   var bodyMixin = Core.record();
   bodyMixin.text = function text() {
-    return consumeBody(this, utf8Decode);
+    return consumeBody(this, Core.decodeText);
   };
   bodyMixin.json = function json() {
-    return consumeBody(this, function (bytes) { return Core.call(nativeJsonParse, undefined, [utf8Decode(bytes)]); });
+    return consumeBody(this, function (bytes) { return Core.call(nativeJsonParse, undefined, [Core.decodeText(bytes)]); });
   };
   bodyMixin.arrayBuffer = function arrayBuffer() {
     return consumeBody(this, function (bytes) { return Core.viewInfo(bytes).buffer; });
@@ -1374,7 +1290,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
     ms = +ms;
     if (!(ms >= 0) || ms > 9007199254740991 || ms % 1 !== 0) throw new RangeError('Invalid abort timeout');
     var s = makeSignal();
-    Core.call(nativeSetTimeout, globalThis, [function() { signalAbort(s, new NativeDOMException("signal timed out", "TimeoutError")); }, ms]);
+    queueTask(function() { signalAbort(s, new NativeDOMException("signal timed out", "TimeoutError")); }, ms);
     return s;
   };
   AbortSignal.any = function(signals) {
@@ -1691,7 +1607,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
       }
       entry.started = true;
       var inline = Core.call(nativeFetchStart, undefined, [id, req.method, req.url, headersFlat(req.headers),
-        bytesToBinaryString(bytes), req.cache || 'default', req.redirect || 'follow',
+        bytes, req.cache || 'default', req.redirect || 'follow',
         req.mode || 'cors', referrer, req.referrerPolicy || '',
         req.credentials || 'same-origin', req.integrity || '', body.stream !== null ? '1' : '0']);
       if (inline && entryAt(id) === entry && !entry.settled) {
@@ -1946,13 +1862,13 @@ const FETCH_BOOTSTRAP: &str = concat!(
       lengthComputable: !!computable, loaded: loaded || 0, total: total || 0
     }));
   }
-  function xhrClearTimer(x) { if (x._timer !== null) { clearTimeout(x._timer); x._timer = null; } }
+  function xhrClearTimer(x) { if (x._timer !== null) { cancelTask(x._timer); x._timer = null; } }
   function xhrArmTimeout(x) {
     xhrClearTimer(x);
     if (!x._timeout || !x._sendFlag) return;
     var rem = x._timeout - (Date.now() - x._sendTime);
     if (rem < 0) rem = 0;
-    x._timer = setTimeout(function() {
+    x._timer = queueTask(function() {
       if (!x._sendFlag) return;
       x._timedOut = true;
       x._terminate();
@@ -2133,9 +2049,9 @@ const FETCH_BOOTSTRAP: &str = concat!(
     if (!headers.has('accept')) { flat.push('accept'); flat.push('*/*'); }
     for (var i = 0; i < headers._h.length; i++) { flat.push(headers._h[i][0]); flat.push(headers._h[i][1]); }
     var json = Core.call(nativeFetchSync, undefined, [x._method, x._url, flat.join('\n'),
-                            bodyBytes != null ? bytesToBinaryString(bodyBytes) : '',
+                            bodyBytes,
                             'default', 'follow', 'cors', xhrDocHref(), '',
-                            x._withCred ? 'include' : 'same-origin', '', bodyBytes !== null ? '1' : '0']);
+                            x._withCred ? 'include' : 'same-origin', '', bodyBytes != null ? '1' : '0']);
     var o = json ? JSON.parse(json) : { networkError: true };
     if (o.networkError) { xhrRequestError(x, 'error', true); return; }
     var res = responseFromOutcome(o);
@@ -2197,7 +2113,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
   }
   function xhrText(x) {
     if (!x._bytes || x._bytes.length === 0) return '';
-    return decodeXhrText(xhrMime(x).charset || '', bytesToBinaryString(x._bytes));
+    return decodeXhrText(xhrMime(x).charset || '', x._bytes);
   }
 
   function xhrGetter(name, fn) {
@@ -2255,7 +2171,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
     var v = null;
     if (t === 'arraybuffer') v = Core.viewInfo(Core.copyBytes(bytes)).buffer;
     else if (t === 'blob') v = FormOps.makeBlob(bytes, xhrMime(this).essence);
-    else if (t === 'json') { try { v = JSON.parse(utf8Decode(bytes)); } catch (e) { v = null; } }
+    else if (t === 'json') { try { v = JSON.parse(Core.decodeText(bytes)); } catch (e) { v = null; } }
     this._respObj = v;
     return v;
   });

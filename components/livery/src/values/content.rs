@@ -1,6 +1,6 @@
 use std::{fmt, str::FromStr};
 
-use super::ParseError;
+use super::{CounterStyleReference, ParseError};
 use cssparser::{Parser, ToCss, Token};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -17,13 +17,14 @@ pub enum ContentItem {
     Counter {
         name: String,
         separator: Option<String>,
+        style: CounterStyleReference,
     },
     Image(String),
 }
 
 impl Content {
     pub fn resolve(&self, attribute: impl FnMut(&str) -> Option<String>) -> Option<String> {
-        self.resolve_with_counters(attribute, |_, _| "0".into())
+        self.resolve_with_counters(attribute, |_, _, _| "0".into())
     }
 
     pub fn single_image(&self) -> Option<&str> {
@@ -53,7 +54,7 @@ impl Content {
     pub fn resolve_with_counters(
         &self,
         mut attribute: impl FnMut(&str) -> Option<String>,
-        mut counter: impl FnMut(&str, Option<&str>) -> String,
+        mut counter: impl FnMut(&str, Option<&str>, &CounterStyleReference) -> String,
     ) -> Option<String> {
         let Self::Items(items) = self else {
             return None;
@@ -64,7 +65,11 @@ impl Content {
                 .map(|item| match item {
                     ContentItem::Text(text) => text.clone(),
                     ContentItem::Attribute(name) => attribute(name).unwrap_or_default(),
-                    ContentItem::Counter { name, separator } => counter(name, separator.as_deref()),
+                    ContentItem::Counter {
+                        name,
+                        separator,
+                        style,
+                    } => counter(name, separator.as_deref(), style),
                     ContentItem::Image(_) => String::new(),
                 })
                 .collect(),
@@ -134,17 +139,20 @@ impl FromStr for Content {
                             } else {
                                 None
                             };
-                            if !p.is_exhausted() {
+                            let style = if p.is_exhausted() {
+                                CounterStyleReference::DECIMAL
+                            } else {
                                 p.expect_comma()?;
-                                p.expect_ident_matching("decimal")?;
-                            }
+                                CounterStyleReference::parse(p)?
+                            };
                             p.expect_exhausted()?;
                             Ok::<_, cssparser::ParseError<()>>(ContentItem::Counter {
                                 name: name.to_string(),
                                 separator,
+                                style,
                             })
                         })
-                        .map_err(|_| ParseError::expected("decimal counter() or counters()"))?;
+                        .map_err(|_| ParseError::expected("counter() or counters()"))?;
                     items.push(item);
                 },
                 _ => return Err(ParseError::expected("string or attr(identifier)")),
@@ -182,7 +190,11 @@ impl fmt::Display for Content {
                             Token::QuotedString(url.as_str().into()).to_css(f)?;
                             f.write_str(")")?;
                         },
-                        ContentItem::Counter { name, separator } => {
+                        ContentItem::Counter {
+                            name,
+                            separator,
+                            style,
+                        } => {
                             f.write_str(if separator.is_some() {
                                 "counters("
                             } else {
@@ -192,6 +204,9 @@ impl fmt::Display for Content {
                             if let Some(separator) = separator {
                                 f.write_str(", ")?;
                                 Token::QuotedString(separator.as_str().into()).to_css(f)?;
+                            }
+                            if *style != CounterStyleReference::DECIMAL {
+                                write!(f, ", {style}")?;
                             }
                             f.write_str(")")?;
                         },
@@ -238,7 +253,7 @@ mod tests {
         for invalid in [
             "",
             "none 'x'",
-            "counter(foo, upper-roman)",
+            "counter(foo, none)",
             "attr(x, y)",
         ] {
             assert!(invalid.parse::<Content>().is_err(), "{invalid}");
@@ -246,8 +261,8 @@ mod tests {
     }
 
     #[test]
-    fn decimal_counter_functions_parse_and_resolve_through_owner() {
-        let content: Content = r#"counter(chapter, decimal) "." counters(section, ".", decimal)"#
+    fn counter_functions_parse_and_resolve_through_owner() {
+        let content: Content = r#"counter(chapter, decimal) "." counters(section, ".", upper-roman)"#
             .parse()
             .unwrap();
         assert_eq!(content.to_string().parse::<Content>().unwrap(), content);
@@ -255,14 +270,14 @@ mod tests {
             content
                 .resolve_with_counters(
                     |_| None,
-                    |name, separator| match (name, separator) {
-                        ("chapter", None) => "2".into(),
-                        ("section", Some(".")) => "3.4".into(),
+                    |name, separator, style| match (name, separator, style.to_string().as_str()) {
+                        ("chapter", None, "decimal") => "2".into(),
+                        ("section", Some("."), "upper-roman") => "III.IV".into(),
                         _ => panic!("unexpected counter request"),
                     }
                 )
                 .as_deref(),
-            Some("2.3.4")
+            Some("2.III.IV")
         );
         for invalid in [
             "counter(none)",
@@ -270,7 +285,8 @@ mod tests {
             "counter(x,)",
             "counters(x)",
             "counters(x, '.') extra",
-            "counter(x, lower-alpha)",
+            "counter(x, '-')",
+            "counter(x, inherit)",
         ] {
             assert!(invalid.parse::<Content>().is_err(), "{invalid}");
         }

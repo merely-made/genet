@@ -1,10 +1,14 @@
+mod pseudo;
+
 use std::fmt;
+use std::sync::Arc;
 
 use cssparser::{BasicParseError, BasicParseErrorKind, Delimiter, Parser, SourcePosition, Token};
 
 use crate::PseudoClass;
 use crate::ast::{Combinator, Nth, NthKind, Selector, SelectorList, Simple};
 use crate::attr::{AttrOperator, Attribute, HTML_CASE_INSENSITIVE_ATTRIBUTES, ParsedCase};
+use pseudo::{parse_pseudo_class, parse_pseudo_element};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ParseErrorKind {
@@ -41,15 +45,44 @@ struct Failure {
 
 type Error = cssparser::ParseError<Failure>;
 
-#[derive(Clone, Copy, Default)]
-struct State {
+struct State<'a, P> {
+    parent: Option<&'a Arc<[Selector<P>]>>,
+    parent_in_has: Option<&'a Arc<[Selector<P>]>>,
     nested: bool,
+    in_has: bool,
     after_slotted: bool,
     after_part: bool,
     after_generated: bool,
 }
 
-impl State {
+impl<P> Clone for State<'_, P> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<P> Copy for State<'_, P> {}
+
+impl<'a, P> State<'a, P> {
+    fn new(
+        parent: Option<&'a Arc<[Selector<P>]>>,
+        parent_in_has: Option<&'a Arc<[Selector<P>]>>,
+    ) -> Self {
+        Self {
+            parent,
+            parent_in_has,
+            nested: false,
+            in_has: false,
+            after_slotted: false,
+            after_part: false,
+            after_generated: false,
+        }
+    }
+
+    fn nesting(self) -> Simple<P> {
+        Simple::Nesting(if self.in_has { self.parent_in_has } else { self.parent }.cloned())
+    }
+
     fn after_pseudo(self) -> bool {
         self.after_slotted || self.after_part || self.after_generated
     }
@@ -62,23 +95,65 @@ impl State {
     }
 }
 
+fn without<P: PseudoClass>(
+    list: &Arc<[Selector<P>]>,
+    excluded: impl Fn(&Selector<P>) -> bool,
+) -> Arc<[Selector<P>]> {
+    if list.iter().any(&excluded) {
+        list.iter()
+            .filter(|selector| !excluded(selector))
+            .cloned()
+            .collect()
+    } else {
+        list.clone()
+    }
+}
+
 impl<P: PseudoClass> SelectorList<P> {
     pub fn parse(source: &str) -> Result<Self, ParseError> {
         let mut input = Parser::new(source);
-        let parsed = parse_list(&mut input, State::default(), false);
-        parsed.map(Self).map_err(|error| match error.kind {
-            cssparser::ParseErrorKind::Custom(Failure { kind, line, column }) => {
-                ParseError { kind, line, column }
-            },
-            cssparser::ParseErrorKind::Basic(_) => {
-                let at = input.current_source_location();
-                ParseError {
-                    kind: ParseErrorKind::UnexpectedEnd,
-                    line: at.line,
-                    column: at.column,
-                }
-            },
+        let parsed = parse_list(&mut input, State::new(None, None), false);
+        parsed
+            .map(|list| Self(list.into()))
+            .map_err(|error| parse_error(&input, error))
+    }
+
+    pub fn parse_nested(source: &str, parent: &Self) -> Result<(Self, String), ParseError> {
+        let represented = without(&parent.0, Selector::ends_in_pseudo_element);
+        let in_has = without(&represented, |selector| {
+            selector.any_simple(&|simple| matches!(simple, Simple::Has(_)))
+        });
+        let state = State::new(Some(&represented), Some(&in_has));
+        let mut input = Parser::new(source);
+        let mut text = String::new();
+        parse_comma_separated(&mut input, false, |input| {
+            let (selector, source) = parse_relative(input, state, |state| {
+                state.nesting()
+            })?;
+            if !text.is_empty() {
+                text.push_str(", ");
+            }
+            text.push_str(&source);
+            Ok(selector)
         })
+        .map(|list| (Self(list.into()), text))
+        .map_err(|error| parse_error(&input, error))
+    }
+}
+
+fn parse_error(input: &Parser<'_>, error: Error) -> ParseError {
+    match error.kind {
+        cssparser::ParseErrorKind::Custom(Failure { kind, line, column }) => {
+            ParseError { kind, line, column }
+        },
+        cssparser::ParseErrorKind::Basic(_) => {
+            let at = input.current_source_location();
+            ParseError {
+                kind: ParseErrorKind::UnexpectedEnd,
+                line: at.line,
+                column: at.column,
+            }
+        },
     }
 }
 
@@ -114,15 +189,15 @@ fn basic<'i, T>(
     })
 }
 
-fn parse_list<'i, P: PseudoClass>(
+fn parse_comma_separated<'i, P>(
     input: &mut Parser<'i>,
-    state: State,
     forgiving: bool,
+    mut parse: impl FnMut(&mut Parser<'i>) -> Result<Selector<P>, Error>,
 ) -> Result<Vec<Selector<P>>, Error> {
     let mut list = Vec::new();
     loop {
         let parsed = input.parse_until_before(Delimiter::Comma, |input| {
-            let selector = parse_selector(input, state)?;
+            let selector = parse(input)?;
             basic(input, |input| input.expect_exhausted())?;
             Ok(selector)
         });
@@ -137,9 +212,73 @@ fn parse_list<'i, P: PseudoClass>(
     }
 }
 
+fn parse_list<'i, P: PseudoClass>(
+    input: &mut Parser<'i>,
+    state: State<'_, P>,
+    forgiving: bool,
+) -> Result<Vec<Selector<P>>, Error> {
+    parse_comma_separated(input, forgiving, |input| parse_selector(input, state))
+}
+
+fn parse_relative<'i, 'a, P: PseudoClass>(
+    input: &mut Parser<'i>,
+    state: State<'a, P>,
+    anchor: impl FnOnce(State<'a, P>) -> Simple<P>,
+) -> Result<(Selector<P>, String), Error> {
+    input.skip_whitespace();
+    let leading = input
+        .try_parse(|input| match parse_combinator(input) {
+            Some(combinator) => Ok(combinator),
+            None => Err(()),
+        })
+        .ok();
+    let start = input.position();
+    let mut selector = parse_selector(input, state)?;
+    let source = input.slice_from(start).trim();
+    let implied = if state.in_has {
+        true
+    } else {
+        !contains_nesting(&mut Parser::new(source))
+    };
+    let (combinator, symbol) = match leading {
+        Some(Combinator::Child) => (Combinator::Child, "& > "),
+        Some(Combinator::NextSibling) => (Combinator::NextSibling, "& + "),
+        Some(Combinator::LaterSibling) => (Combinator::LaterSibling, "& ~ "),
+        _ if implied => (Combinator::Descendant, "& "),
+        _ => return Ok((selector, source.to_owned())),
+    };
+    selector.compounds.push(vec![anchor(state)]);
+    selector.combinators.push(combinator);
+    Ok((
+        Selector::new(selector.compounds, selector.combinators),
+        format!("{symbol}{source}"),
+    ))
+}
+
+fn contains_nesting(input: &mut Parser<'_>) -> bool {
+    let mut found = false;
+    while let Ok(token) = input.next() {
+        match token {
+            Token::Delim('&') => found = true,
+            Token::Function(_)
+            | Token::ParenthesisBlock
+            | Token::SquareBracketBlock
+            | Token::CurlyBracketBlock => {
+                found |= input
+                    .parse_nested_block(|input| {
+                        Ok::<_, cssparser::ParseError<()>>(contains_nesting(input))
+                    })
+                    .unwrap_or(false);
+            },
+            _ => {},
+        }
+    }
+    found
+}
+
 fn parse_selector<'i, P: PseudoClass>(
     input: &mut Parser<'i>,
-    mut state: State,
+    mut state: State<'_, P>,
 ) -> Result<Selector<P>, Error> {
     let mut compounds = Vec::new();
     let mut combinators = Vec::new();
@@ -180,7 +319,7 @@ fn parse_combinator(input: &mut Parser<'_>) -> Option<Combinator> {
 
 fn parse_compound<'i, P: PseudoClass>(
     input: &mut Parser<'i>,
-    state: &mut State,
+    state: &mut State<'_, P>,
     compounds: &mut Vec<Vec<Simple<P>>>,
     combinators: &mut Vec<Combinator>,
 ) -> Result<(), Error> {
@@ -205,7 +344,10 @@ fn parse_compound<'i, P: PseudoClass>(
                 let attribute = input.parse_nested_block(parse_attribute)?;
                 simples.push(Simple::Attribute(attribute));
             },
-            Token::IDHash(_) | Token::Delim('.') | Token::SquareBracketBlock => {
+            Token::Delim('&') if !state.after_pseudo() => {
+                simples.push(state.nesting());
+            },
+            Token::IDHash(_) | Token::Delim('.' | '&') | Token::SquareBracketBlock => {
                 return Err(custom(input, ParseErrorKind::Misplaced));
             },
             Token::Colon => {
@@ -403,146 +545,4 @@ fn parse_attribute<'i>(input: &mut Parser<'i>) -> Result<Attribute, Error> {
         name_lower,
         operation,
     })
-}
-
-fn parse_pseudo_element<'i, P: PseudoClass>(
-    input: &mut Parser<'i>,
-    state: &mut State,
-    simples: &mut Vec<Simple<P>>,
-) -> Result<Combinator, Error> {
-    let start = input.position();
-    let name = match basic(input, |input| input.next_including_whitespace().cloned())? {
-        Token::Function(name) => name,
-        Token::Ident(name) => {
-            return Err(custom(
-                input,
-                ParseErrorKind::UnsupportedPseudo(format!("::{name}")),
-            ));
-        },
-        _ => return Err(unexpected(input, start)),
-    };
-    if state.nested || state.after_pseudo() {
-        return Err(custom(input, ParseErrorKind::Misplaced));
-    }
-    let nested = state.nest();
-    if name.eq_ignore_ascii_case("slotted") {
-        let inner = input.parse_nested_block(|input| parse_compound_only(input, nested))?;
-        simples.push(Simple::Slotted(Box::new(inner)));
-        state.after_slotted = true;
-        Ok(Combinator::SlotAssignment)
-    } else if name.eq_ignore_ascii_case("part") {
-        let names = input.parse_nested_block(|input| {
-            let mut names = vec![Box::<str>::from(&*basic(input, |input| {
-                input.expect_ident_cloned()
-            })?)];
-            while let Ok(name) = input.try_parse(|input| input.expect_ident_cloned()) {
-                names.push((&*name).into());
-            }
-            Ok(names)
-        })?;
-        simples.push(Simple::Part(names));
-        state.after_part = true;
-        Ok(Combinator::Part)
-    } else {
-        Err(custom(
-            input,
-            ParseErrorKind::UnsupportedPseudo(format!("::{name}()")),
-        ))
-    }
-}
-
-fn parse_compound_only<'i, P: PseudoClass>(
-    input: &mut Parser<'i>,
-    mut state: State,
-) -> Result<Selector<P>, Error> {
-    let mut compounds = Vec::new();
-    input.skip_whitespace();
-    parse_compound(input, &mut state, &mut compounds, &mut Vec::new())?;
-    input.skip_whitespace();
-    Ok(Selector::new(compounds, Vec::new()))
-}
-
-fn parse_pseudo_class<'i, P: PseudoClass>(
-    input: &mut Parser<'i>,
-    state: State,
-) -> Result<Simple<P>, Error> {
-    let start = input.position();
-    let unsupported = |input: &Parser<'i>, name: &str| {
-        custom(input, ParseErrorKind::UnsupportedPseudo(format!(":{name}")))
-    };
-    let edge = |kind| {
-        Simple::Nth(Nth {
-            kind,
-            a: 0,
-            b: 1,
-            of: Vec::new(),
-        })
-    };
-    match basic(input, |input| input.next_including_whitespace().cloned())? {
-        Token::Ident(name) => {
-            let lower = name.to_ascii_lowercase();
-            if state.after_slotted {
-                return Err(custom(input, ParseErrorKind::Misplaced));
-            }
-            let structural = match &*lower {
-                "root" => Some(Simple::Root),
-                "empty" => Some(Simple::Empty),
-                "scope" => Some(Simple::Scope),
-                "host" => Some(Simple::Host(None)),
-                "first-child" => Some(edge(NthKind::Child)),
-                "last-child" => Some(edge(NthKind::LastChild)),
-                "first-of-type" => Some(edge(NthKind::OfType)),
-                "last-of-type" => Some(edge(NthKind::LastOfType)),
-                "only-child" => Some(Simple::Only { of_type: false }),
-                "only-of-type" => Some(Simple::Only { of_type: true }),
-                _ => None,
-            };
-            match structural {
-                Some(_) if state.after_pseudo() => Err(custom(input, ParseErrorKind::Misplaced)),
-                Some(simple) => Ok(simple),
-                None => P::parse(&lower)
-                    .map(Simple::State)
-                    .ok_or_else(|| unsupported(input, &lower)),
-            }
-        },
-        Token::Function(name) => {
-            let lower = name.to_ascii_lowercase();
-            let nested = state.nest();
-            let nth = match &*lower {
-                "nth-child" => Some(NthKind::Child),
-                "nth-last-child" => Some(NthKind::LastChild),
-                "nth-of-type" => Some(NthKind::OfType),
-                "nth-last-of-type" => Some(NthKind::LastOfType),
-                _ => None,
-            };
-            if (nth.is_some() || lower == "host") && state.after_pseudo() {
-                return Err(custom(input, ParseErrorKind::Misplaced));
-            }
-            input.parse_nested_block(|input| {
-                if let Some(kind) = nth {
-                    let (a, b) = basic(input, cssparser::parse_nth)?;
-                    let of = if !kind.of_type()
-                        && input
-                            .try_parse(|input| input.expect_ident_matching("of"))
-                            .is_ok()
-                    {
-                        parse_list(input, nested, false)?
-                    } else {
-                        Vec::new()
-                    };
-                    return Ok(Simple::Nth(Nth { kind, a, b, of }));
-                }
-                match &*lower {
-                    "not" => Ok(Simple::Not(parse_list(input, nested, false)?)),
-                    "is" => Ok(Simple::Is(parse_list(input, nested, true)?)),
-                    "where" => Ok(Simple::Where(parse_list(input, nested, true)?)),
-                    "host" => Ok(Simple::Host(Some(Box::new(parse_compound_only(
-                        input, nested,
-                    )?)))),
-                    _ => Err(unsupported(input, &format!("{lower}()"))),
-                }
-            })
-        },
-        _ => Err(unexpected(input, start)),
-    }
 }

@@ -753,6 +753,7 @@ mod frame_composite_tests {
         renderer: &Renderer,
         test: &str,
         reference: &str,
+        extension: &str,
         test_script: Option<&str>,
     ) {
         use genet_document_resources::{ResourceResponse, ResourceResponseSnapshot};
@@ -768,11 +769,20 @@ mod frame_composite_tests {
             font,
             include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
         ).with_content_type("font/ttf"));
+        let url = format!("https://wpt.test/css/css-multicol/fixture.{extension}");
+        let content_type = crate::disk_content_type(std::path::Path::new(&url));
         let render = |html: &str, script: Option<&str>| {
-            let html = html.replace("<![CDATA[", "").replace("]]>", "");
-            let mut doc = genet_scripted::LiveryScriptedDocument::<E>::from_body(
-                &html, resources.clone(), "https://wpt.test/css/css-multicol/fixture.xht",
-            ).expect("load the multicolumn WPT fixture");
+            let options = genet_scripted::ScriptedDocumentOptions {
+                content_type: Some(content_type.into()),
+                ..Default::default()
+            };
+            let mut doc = genet_scripted::LiveryScriptedDocument::<E>::from_body_with_options(
+                html,
+                resources.clone(),
+                &url,
+                options,
+            )
+            .expect("load the multicolumn WPT fixture");
             if let Some(script) = script {
                 doc.evaluate(script)
                     .expect("observe balanced layout through the script engine");
@@ -797,8 +807,8 @@ mod frame_composite_tests {
         let test = include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-rule-groove-000.xht");
         let reference = include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-rule-groove-000-ref.xht");
         let script = Some("if (document.getElementById('test').getBoundingClientRect().height !== 50) throw Error('expected two balanced columns');");
-        scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(&renderer, test, reference, script);
-        scripted_multicolumn_matches_reference::<script_engine_nova::NovaEngine>(&renderer, test, reference, script);
+        scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(&renderer, test, reference, "xht", script);
+        scripted_multicolumn_matches_reference::<script_engine_nova::NovaEngine>(&renderer, test, reference, "xht", script);
     }
 
     #[test]
@@ -815,10 +825,10 @@ mod frame_composite_tests {
             ),
         ] {
             scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(
-                &renderer, test, reference, None,
+                &renderer, test, reference, "xht", None,
             );
             scripted_multicolumn_matches_reference::<script_engine_nova::NovaEngine>(
-                &renderer, test, reference, None,
+                &renderer, test, reference, "xht", None,
             );
         }
     }
@@ -837,10 +847,10 @@ mod frame_composite_tests {
                     $number, "-ref.html"
                 ));
                 scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(
-                    &renderer, test, reference, None,
+                    &renderer, test, reference, "html", None,
                 );
                 scripted_multicolumn_matches_reference::<script_engine_nova::NovaEngine>(
-                    &renderer, test, reference, None,
+                    &renderer, test, reference, "html", None,
                 );
             }};
         }
@@ -892,10 +902,10 @@ mod frame_composite_tests {
             wpt_pair!("multicol-breaking-nobackground-005"),
         ] {
             scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(
-                &renderer, test, reference, None,
+                &renderer, test, reference, "html", None,
             );
             scripted_multicolumn_matches_reference::<script_engine_nova::NovaEngine>(
-                &renderer, test, reference, None,
+                &renderer, test, reference, "html", None,
             );
         }
     }

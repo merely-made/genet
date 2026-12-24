@@ -99,8 +99,9 @@ impl Driver {
             Cmd::NewWindow(_) => {
                 let handle = id();
                 let wake = ScriptWake::new();
-                let proxy = events.create_proxy();
-                wake.set_callback(move |_| proxy.wake_up());
+                if let Some(frame_wake) = app.frame_wake.clone() {
+                    wake.set_callback(move |event| frame_wake.notify(event));
+                }
                 let engine = make_engine_with_wake(
                     app.config.engine,
                     self.fetcher.clone(),
@@ -266,7 +267,7 @@ impl Driver {
                     _ => {
                         return Err(error(
                             Code::UnableToCaptureScreen,
-                            "current frame did not reach the window",
+                            "the current frame could not be drawn",
                         ));
                     },
                 };

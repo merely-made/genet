@@ -4,9 +4,9 @@ use crate::media::ViewportSizes;
 
 use super::{ParseError, format_number};
 
-const RELATIVE_UNIT_COUNT: usize = 32;
+const RELATIVE_UNIT_COUNT: usize = 33;
 const MAX_CALC_RELATIVE_TERMS: usize = 8;
-const RELATIVE_INDEX_BITS: usize = 5;
+const RELATIVE_INDEX_BITS: usize = 6;
 const RELATIVE_LEN_SHIFT: usize = MAX_CALC_RELATIVE_TERMS * RELATIVE_INDEX_BITS;
 const RELATIVE_INDEX_MASK: u64 = (1 << RELATIVE_INDEX_BITS) - 1;
 
@@ -54,6 +54,7 @@ pub enum LengthUnit {
     Cqmax,
     Ch,
     Cap,
+    Ex,
 }
 
 const RELATIVE_UNITS: [LengthUnit; RELATIVE_UNIT_COUNT] = [
@@ -89,6 +90,7 @@ const RELATIVE_UNITS: [LengthUnit; RELATIVE_UNIT_COUNT] = [
     LengthUnit::Vw,
     LengthUnit::Ch,
     LengthUnit::Cap,
+    LengthUnit::Ex,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,6 +137,7 @@ pub struct RelativeLengthEnvironment {
     pub tree_counts: TreeCounts,
     pub ch_advance: Option<f32>,
     pub cap_height: Option<f32>,
+    pub x_height: Option<f32>,
 }
 
 impl RelativeLengthEnvironment {
@@ -149,6 +152,7 @@ impl RelativeLengthEnvironment {
             tree_counts: TreeCounts::Deferred,
             ch_advance: None,
             cap_height: None,
+            x_height: None,
         }
     }
 
@@ -163,6 +167,7 @@ impl RelativeLengthEnvironment {
             tree_counts: TreeCounts::Deferred,
             ch_advance: None,
             cap_height: None,
+            x_height: None,
         }
     }
 
@@ -185,6 +190,7 @@ impl RelativeLengthEnvironment {
             tree_counts: TreeCounts::Deferred,
             ch_advance: None,
             cap_height: None,
+            x_height: None,
         }
     }
 
@@ -208,6 +214,7 @@ impl RelativeLengthEnvironment {
             tree_counts: TreeCounts::Deferred,
             ch_advance: None,
             cap_height: None,
+            x_height: None,
         }
     }
 
@@ -231,13 +238,18 @@ impl RelativeLengthEnvironment {
         self
     }
 
+    pub const fn with_x_height(mut self, height: f32) -> Self {
+        self.x_height = Some(height);
+        self
+    }
+
     pub const fn uniform_viewport(width: f32, height: f32) -> Self {
         Self::viewport(ViewportSizes::uniform(width, height))
     }
 }
 
 impl LengthUnit {
-    const fn suffix(self) -> &'static str {
+    pub(crate) const fn suffix(self) -> &'static str {
         match self {
             Self::Px => "px",
             Self::Em => "em",
@@ -280,6 +292,7 @@ impl LengthUnit {
             Self::Cqmax => "cqmax",
             Self::Ch => "ch",
             Self::Cap => "cap",
+            Self::Ex => "ex",
         }
     }
 
@@ -291,6 +304,7 @@ impl LengthUnit {
                 Self::Rem => rem,
                 Self::Ch => em * 0.5,
                 Self::Cap => em * 0.7,
+                Self::Ex => em * 0.5,
                 Self::In => 96.0,
                 Self::Cm => 96.0 / 2.54,
                 Self::Mm => 96.0 / 25.4,
@@ -344,7 +358,7 @@ impl LengthUnit {
     pub const fn is_relative(self) -> bool {
         self.is_viewport_relative()
             || self.is_container_relative()
-            || matches!(self, Self::Ch | Self::Cap)
+            || matches!(self, Self::Ch | Self::Cap | Self::Ex)
     }
 
     const fn relative_index(self) -> Option<usize> {
@@ -413,6 +427,7 @@ impl LengthUnit {
             },
             Self::Ch => environment.ch_advance.map(|advance| advance * 100.0),
             Self::Cap => environment.cap_height.map(|height| height * 100.0),
+            Self::Ex => environment.x_height.map(|height| height * 100.0),
             _ => None,
         }
     }
@@ -549,6 +564,7 @@ impl FromStr for Length {
             ("vb", LengthUnit::Vb),
             ("px", LengthUnit::Px),
             ("em", LengthUnit::Em),
+            ("ex", LengthUnit::Ex),
             ("ch", LengthUnit::Ch),
             ("cap", LengthUnit::Cap),
             ("in", LengthUnit::In),
@@ -725,7 +741,7 @@ impl fmt::Display for CalcLengthPercentage {
         formatter.write_str("calc(")?;
         let mut wrote = false;
         for (value, unit) in [
-            (self.percentage * 100.0, "%"),
+            (super::percentage_number(self.percentage), "%"),
             (self.em, "em"),
             (self.px, "px"),
             (self.rem, "rem"),
@@ -842,7 +858,11 @@ impl fmt::Display for MathOperand {
         match self {
             Self::Number(value) => formatter.write_str(&format_number(*value)),
             Self::Length(length) => length.fmt(formatter),
-            Self::Percentage(value) => write!(formatter, "{}%", format_number(value * 100.0)),
+            Self::Percentage(value) => write!(
+                formatter,
+                "{}%",
+                format_number(super::percentage_number(*value))
+            ),
             Self::Angle(value) => write!(formatter, "{}rad", format_number(*value)),
             Self::Time(value) => write!(formatter, "{}ms", format_number(*value)),
             Self::RoundingStrategy(strategy) => strategy.fmt(formatter),
@@ -1409,7 +1429,7 @@ fn evaluated_bound(value: EvaluatedMath, none: f32) -> Option<f32> {
     }
 }
 
-const RELATIVE_AND_ABSOLUTE_UNITS: [LengthUnit; 41] = [
+const RELATIVE_AND_ABSOLUTE_UNITS: [LengthUnit; 42] = [
     LengthUnit::Px,
     LengthUnit::Em,
     LengthUnit::Rem,
@@ -1451,6 +1471,7 @@ const RELATIVE_AND_ABSOLUTE_UNITS: [LengthUnit; 41] = [
     LengthUnit::Cqmax,
     LengthUnit::Ch,
     LengthUnit::Cap,
+    LengthUnit::Ex,
 ];
 
 fn packed_value(words: &[u32], bit: usize, width: usize) -> u8 {
@@ -1682,7 +1703,11 @@ impl fmt::Display for LengthPercentage {
         match self {
             Self::Zero => formatter.write_str("0"),
             Self::Length(length) => length.fmt(formatter),
-            Self::Percentage(value) => write!(formatter, "{}%", format_number(value * 100.0)),
+            Self::Percentage(value) => write!(
+                formatter,
+                "{}%",
+                format_number(super::percentage_number(*value))
+            ),
             Self::Calc(calc) => calc.fmt(formatter),
             Self::Math(math) => math.fmt(formatter),
         }

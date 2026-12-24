@@ -248,14 +248,14 @@ seed_values = ["1", "1 / 2", "1 / 2 / 3", "1 / 2 / 3 / 4", "auto"]
 source = "css_grid_1"
 
 [shorthands.grid_template]
-longhands = ["grid-template-rows", "grid-template-columns"]
-grammar = "none | <track-list> / <track-list>"
+longhands = ["grid-template-rows", "grid-template-columns", "grid-template-areas"]
+grammar = "none | [ <'grid-template-rows'> / <'grid-template-columns'> ] | [ <line-names>? <string> <track-size>? <line-names>? ]+ [ / <explicit-track-list> ]?"
 seed_values = ["none", "100px 100px / 200px 200px", "auto / auto"]
 source = "css_grid_1"
 
 [shorthands.grid]
-longhands = ["grid-template-rows", "grid-template-columns", "grid-auto-flow"]
-grammar = "none | <track-list> / <track-list>"
+longhands = ["grid-template-rows", "grid-template-columns", "grid-template-areas", "grid-auto-rows", "grid-auto-columns", "grid-auto-flow"]
+grammar = "<'grid-template'> | <'grid-template-rows'> / [ auto-flow && dense? ] <'grid-auto-columns'>? | [ auto-flow && dense? ] <'grid-auto-rows'>? / <'grid-template-columns'>"
 seed_values = ["none", "100px 100px / 200px 200px", "150px 100px / 200px 300px"]
 source = "css_grid_1"
 
@@ -264,6 +264,12 @@ longhands = ["align-items", "justify-items"]
 grammar = "<alignment>{1,2}"
 seed_values = ["start", "center stretch", "stretch"]
 source = "css_box_alignment_3"
+
+[shorthands.list_style]
+longhands = ["list-style-position", "list-style-type"]
+grammar = "<'list-style-position'> || <'list-style-image'> || <'list-style-type'>"
+seed_values = ["none", "inside", "lower-roman inside", "outside none"]
+source = "css_lists_3"
 
 [shorthands.transition]
 longhands = ["transition-property", "transition-duration"]
@@ -966,6 +972,26 @@ animation = "discrete"
 source = "css_writing_modes_4"
 
 [[property]]
+name = "text-orientation"
+value_type = "text-orientation"
+inherited = true
+initial = "mixed"
+grammar = "mixed | upright | sideways"
+seed_values = ["mixed", "upright", "sideways"]
+animation = "discrete"
+source = "css_writing_modes_4"
+
+[[property]]
+name = "text-combine-upright"
+value_type = "text-combine-upright"
+inherited = true
+initial = "none"
+grammar = "none | all | [ digits <integer [2,4]>? ]"
+seed_values = ["none", "all", "digits 2"]
+animation = "discrete"
+source = "css_writing_modes_4"
+
+[[property]]
 name = "display"
 value_type = "display"
 inherited = false
@@ -1160,48 +1186,78 @@ name = "grid-auto-flow"
 value_type = "grid-auto-flow"
 inherited = false
 initial = "row"
-grammar = "row | column | dense"
+grammar = "[ row | column ] || dense"
 seed_values = ["row", "column", "row dense"]
 animation = "discrete"
 source = "css_grid_1"
 
 [[property]]
-name = "grid-column-end"
-value_type = "grid-placement"
+name = "grid-auto-columns"
+value_type = "grid-auto-tracks"
 inherited = false
 initial = "auto"
-grammar = "auto | <integer> | span <integer>"
+grammar = "<track-size>+"
+seed_values = ["auto", "100px", "min-content 1fr"]
+animation = "discrete"
+source = "css_grid_1"
+
+[[property]]
+name = "grid-auto-rows"
+value_type = "grid-auto-tracks"
+inherited = false
+initial = "auto"
+grammar = "<track-size>+"
+seed_values = ["auto", "100px", "min-content 1fr"]
+animation = "discrete"
+source = "css_grid_1"
+
+[[property]]
+name = "grid-column-end"
+value_type = "grid-line"
+inherited = false
+initial = "auto"
+grammar = "auto | <custom-ident> | [ <integer> && <custom-ident>? ] | [ span && [ <integer> || <custom-ident> ] ]"
 seed_values = ["auto", "2", "span 2"]
 animation = "discrete"
 source = "css_grid_1"
 
 [[property]]
 name = "grid-column-start"
-value_type = "grid-placement"
+value_type = "grid-line"
 inherited = false
 initial = "auto"
-grammar = "auto | <integer> | span <integer>"
+grammar = "auto | <custom-ident> | [ <integer> && <custom-ident>? ] | [ span && [ <integer> || <custom-ident> ] ]"
 seed_values = ["auto", "1", "span 2"]
 animation = "discrete"
 source = "css_grid_1"
 
 [[property]]
 name = "grid-row-end"
-value_type = "grid-placement"
+value_type = "grid-line"
 inherited = false
 initial = "auto"
-grammar = "auto | <integer> | span <integer>"
+grammar = "auto | <custom-ident> | [ <integer> && <custom-ident>? ] | [ span && [ <integer> || <custom-ident> ] ]"
 seed_values = ["auto", "2", "span 2"]
 animation = "discrete"
 source = "css_grid_1"
 
 [[property]]
 name = "grid-row-start"
-value_type = "grid-placement"
+value_type = "grid-line"
 inherited = false
 initial = "auto"
-grammar = "auto | <integer> | span <integer>"
+grammar = "auto | <custom-ident> | [ <integer> && <custom-ident>? ] | [ span && [ <integer> || <custom-ident> ] ]"
 seed_values = ["auto", "1", "span 2"]
+animation = "discrete"
+source = "css_grid_1"
+
+[[property]]
+name = "grid-template-areas"
+value_type = "grid-template-areas"
+inherited = false
+initial = "none"
+grammar = "none | <string>+"
+seed_values = ["none", "\"a b\"", "\"a a\" \"b .\""]
 animation = "discrete"
 source = "css_grid_1"
 
@@ -1210,7 +1266,7 @@ name = "grid-template-columns"
 value_type = "grid-template"
 inherited = false
 initial = "none"
-grammar = "none | <track-list>"
+grammar = "none | <track-list> | <auto-track-list> | subgrid <line-name-list>?"
 seed_values = ["none", "1fr 1fr", "100px 1fr"]
 animation = "by-computed-value"
 source = "css_grid_1"
@@ -1220,7 +1276,7 @@ name = "grid-template-rows"
 value_type = "grid-template"
 inherited = false
 initial = "none"
-grammar = "none | <track-list>"
+grammar = "none | <track-list> | <auto-track-list> | subgrid <line-name-list>?"
 seed_values = ["none", "auto auto", "40px 1fr"]
 animation = "by-computed-value"
 source = "css_grid_1"
@@ -1307,7 +1363,7 @@ value_type = "list-style-type"
 inherited = true
 initial = "disc"
 grammar = "<counter-style> | <string> | none"
-seed_values = ["disc", "decimal"]
+seed_values = ["disc", "decimal", "lower-roman", "symbols(cyclic \"*\" \"+\")"]
 animation = "discrete"
 source = "css_lists_3"
 
@@ -2669,27 +2725,6 @@ logical = true
 spec = "https://drafts.csswg.org/css-logical-props/#propdef-padding-inline-start"
 
 [[unimplemented]]
-name = "grid-auto-columns"
-group = "position"
-inherited = false
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-grid/#propdef-grid-auto-columns"
-
-[[unimplemented]]
-name = "grid-auto-rows"
-group = "position"
-inherited = false
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-grid/#propdef-grid-auto-rows"
-
-[[unimplemented]]
-name = "grid-template-areas"
-group = "position"
-inherited = false
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-grid/#propdef-grid-template-areas"
-
-[[unimplemented]]
 name = "max-block-size"
 group = "position"
 inherited = false
@@ -3058,11 +3093,6 @@ spec = "https://drafts.csswg.org/css-logical/#propdef-inset-block"
 name = "inset-inline"
 sub_properties = ["inset-inline-start", "inset-inline-end"]
 spec = "https://drafts.csswg.org/css-logical/#propdef-inset-inline"
-
-[[unimplemented_shorthand]]
-name = "list-style"
-sub_properties = ["list-style-position", "list-style-image", "list-style-type"]
-spec = "https://drafts.csswg.org/css-lists/#propdef-list-style"
 
 [[unimplemented_shorthand]]
 name = "margin-block"

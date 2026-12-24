@@ -173,7 +173,10 @@ fn linked_and_redirected_imported_sheets_keep_equal_authored_urls_distinct() {
             "{console:?}"
         );
         assert!(console[2].contains("url(icon.png)"), "{console:?}");
-        assert!(console[3].contains("url(icon.png)"), "{console:?}");
+        assert!(
+            console[3].contains("background-image: var(--image)") && !console[3].contains("cdn.test"),
+            "{console:?}"
+        );
     }
     assert_image_urls(
         &cssom,
@@ -205,7 +208,10 @@ fn linked_and_redirected_imported_sheets_keep_equal_authored_urls_distinct() {
             console[4].contains("https://cdn.test/c/icon.png"),
             "{console:?}"
         );
-        assert!(console[5].contains("url(icon.png)"), "{console:?}");
+        assert!(
+            console[5].contains("background-image: var(--image)") && !console[5].contains("cdn.test"),
+            "{console:?}"
+        );
     }
     assert_image_urls(
         &cssom,

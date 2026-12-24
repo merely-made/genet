@@ -43,9 +43,13 @@ landing notes and the Realms status history, is archived whole as
 ### Layout and styling
 
 - [Buckram remaining work](2026-12-07_buckram_remaining_plan.md): K6 fragmentation remainder, K7 sizing and Taffy block-dispatch deletion, Row 12 floats and shapes, fragment-plane deletion. Successor to the Buckram master and its lane program.
+- [Writing modes](2026-12-07_writing_modes_plan.md): logical layout end to end; vertical text shaping and orientation, principal writing mode, orthogonal sizing, native lanes in logical space, bidi controls. Rulings R1 to R5.
 - [Multicolumn continuation](2026-12-02_multicolumn_continuation_plan.md): live block and inline continuations, nested column sets, vertical tracks, `box-decoration-break`; spanners, tables and decoration joins open.
-- [Flex and grid remaining](2026-11-03_flex_grid_remaining_plan.md): Row 18, mixed-writing baselines, pseudo self-edges, shared metrics, grid tracks and areas.
-- [Generated text](2026-09-26_generated_text_plan.md): Row 17. Inline strings, attr and decimal counters done; list numbering, markers, other counter styles, quotes open.
+- [Flex and grid remaining](2026-11-03_flex_grid_remaining_plan.md): Row 18 flex: mixed-writing baselines, pseudo self-edges, shared metrics. Grid moved to the CSS grid plan.
+- [CSS grid](2026-12-08_css_grid_plan.md): grid value model, resolved values, the grid formatting context, subgrid, grid-lanes, and the harness reach (`<body onload>`, `document.fonts`) that blocks 421 grid testharness files; D1 to D7 ruled, G0 to G2 landed, G3 under way.
+- [CSS nesting, `:has()`, counter styles and stepped easing](2026-12-21_css_nesting_has_counters_easing_plan.md): implemented; `::marker` styling, `list-style-image`, `@supports`, `@layer` and animation iteration open.
+- [Generated text](2026-09-26_generated_text_plan.md): Row 17. Inline strings, attr and counters in every predefined and author style done; `::marker` styling, quotes and pseudo boxes open.
+- [Font faces](2026-12-23_font_faces_plan.md): under way. `@font-face` by the draft: descriptors, matching by ranges, a file per character range, loading on demand, the object model, the font properties Genet lacks, and drawing variable and synthesized fonts.
 - [Line box model](2026-09-25_line_box_model_plan.md): CSS 2.1 10.8 line boxes in Livery's line pass; Mere adoption pending.
 - [Livery line breaking](2026-10-02_livery_line_breaking_plan.md): S1.0 and S1.1 landed; later stages open.
 - [Shaping cost reduction](2026-11-01_shaping_cost_reduction_plan.md): cold-equivalence check and the long-buffer experiment open.
@@ -54,6 +58,7 @@ landing notes and the Realms status history, is archived whole as
 - [Page defaults](2026-12-14_page_defaults_plan.md): implemented, workspace gate open. Per-session paper and ink for unstyled top-level pages, independent `normal` resolution, and iframe colour correction for every host.
 - [CSS 3D transforms and first frame](2026-09-12_css_3d_transforms_and_first_frame_plan.md): T3 seam and Bench B accepted; general 3D, first-frame scaling and planar retention open.
 - [Capture style fixes](2026-12-01_capture_style_fixes_plan.md): `clip` and `@charset` fixed; hit testing and accessibility under `clip` (C2, S2) open.
+- [SVG](2026-12-23_svg_plan.md): plan only, nothing built; three questions for Mark open. Inline `svg`, SVG documents and SVG images through one scene, Netrender paint additions, SVG DOM and animation.
 - [Absolute CSS conformance ledger](2026-07-28_absolute_css_conformance_ledger.md): how the WPT-only CSS ledger joins two result maps; tools in [`docs/tools/`](../docs/tools/).
 
 ### DOM, scripting and the event model
@@ -62,7 +67,8 @@ landing notes and the Realms status history, is archived whole as
 - [Native event dispatch](2026-10-17_native_event_dispatch_plan.md): one dispatch algorithm for native and scripted input; phases 0 to 2 landed, 3 to 5 not started; per-listener microtask checkpoint for task-dispatched events (§8).
 - [Shadow DOM](2026-09-07_shadow_dom_plan.md): landed; `:host-context()`, adopted stylesheets, focus delegation open.
 - [Component model](2026-10-20_component_model_plan.md): reactions and registry validation landed; callback lookup, upgrade order, customized built-ins open.
-- [Parser and scripts](2026-11-03_parser_script_frontier_plan.md): async timing and XML/foreign-script ordering.
+- [XML documents](2026-12-22_xml_documents_plan.md): one XML reader for loaded pages, frames, `DOMParser` and fragments, chosen by content type; stylesheet owners and `xml-stylesheet`. Alternate sheets, `text/plain` and image documents open.
+- [Parser and scripts](2026-11-03_parser_script_frontier_plan.md): async timing (P1) and headed integration (P3). XML and foreign scripts (P2) are in the XML documents plan.
 - [Realms and document lifetime](2026-11-03_realms_frontier_plan.md): one runtime per agent, per-context realms; history, security and navigation choices open.
 - [iframes and nested browsing contexts](2026-09-08_iframes_plan.md): tree, resource route and composition landed; current status in the plan.
 - [Globals, clone and timing](2026-11-03_globals_clone_timing_frontier_plan.md): transfer custody, serialization, timing producers, cross-agent reach.

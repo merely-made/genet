@@ -147,6 +147,10 @@ pub trait LayoutDom {
         true
     }
 
+    fn is_html_document(&self) -> bool {
+        true
+    }
+
     fn quirks_mode(&self) -> QuirksMode {
         QuirksMode::NoQuirks
     }
@@ -231,11 +235,22 @@ pub trait LayoutDom {
 
     fn element_name(&self, id: Self::NodeId) -> Option<&QualName>;
 
+    fn processing_instruction_target(&self, _id: Self::NodeId) -> Option<&str> {
+        None
+    }
+
     fn attribute(&self, id: Self::NodeId, ns: &Namespace, local: &LocalName) -> Option<&str>;
 
     fn attributes(&self, id: Self::NodeId) -> impl Iterator<Item = AttributeView<'_>> + '_;
 
     fn text(&self, id: Self::NodeId) -> Option<&str>;
+
+    fn child_text_content(&self, id: Self::NodeId) -> String {
+        self.dom_children(id)
+            .filter(|child| self.kind(*child).is_text())
+            .filter_map(|child| self.text(child))
+            .collect()
+    }
 
     fn doctype_data(&self, _id: Self::NodeId) -> Option<DoctypeView<'_>> {
         None
@@ -553,6 +568,10 @@ pub enum NodeKind {
 impl NodeKind {
     pub fn is_document_fragment(self) -> bool {
         matches!(self, Self::DocumentFragment | Self::ShadowRoot)
+    }
+
+    pub fn is_text(self) -> bool {
+        matches!(self, Self::Text | Self::CdataSection)
     }
 }
 

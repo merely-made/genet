@@ -293,10 +293,6 @@ path = "components/livery/src/media.rs"
 reason = "Genet-shaped media environment and first-lane query evaluation. Existing source-size debt; a responsibility split must preserve MediaType, SystemPalette, ReducedMotion and existing module visibility."
 
 [[exception]]
-path = "components/livery/src/stylesheet.rs"
-reason = "Style rules joining selectors, media conditions, declarations, and cascade. Existing source-size debt; a responsibility split must preserve StylesheetDiagnostic, CssRule, CssomRuleKind and existing module visibility."
-
-[[exception]]
 path = "components/livery/src/values/calc.rs"
 reason = "Dimensional parsing and reduction for CSS math expressions. Existing source-size debt; a responsibility split must preserve Numeric, MathDimension, MathBuilder and existing module visibility."
 
@@ -311,10 +307,6 @@ reason = "Typed values used by Livery's first property lane. Existing source-siz
 [[exception]]
 path = "components/livery/src/values/property/animation.rs"
 reason = "Animation and transition values: durations and delays, animation names, the transition property list, and timing functions. Existing source-size debt; a responsibility split must preserve Duration, AnimationDelay, AnimationName and existing module visibility."
-
-[[exception]]
-path = "components/livery/src/values/property/backgrounds.rs"
-reason = "background- values: image, position, repeat, origin/clip box, and the size components, plus the shorthand that assembles them. Existing source-size debt; a responsibility split must preserve BackgroundImage, BackgroundPosition, PositionKeyword and existing module visibility."
 
 [[exception]]
 path = "components/livery/src/values/property/layout.rs"

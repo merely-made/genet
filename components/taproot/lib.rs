@@ -144,10 +144,7 @@ fn attr(dom: &ScriptedDom, node: NodeId, name: &str) -> Option<String> {
 }
 
 fn child_text(dom: &ScriptedDom, node: NodeId) -> String {
-    dom.dom_children(node)
-        .filter_map(|c| dom.text(c).map(str::to_string))
-        .collect::<Vec<_>>()
-        .join("")
+    dom.child_text_content(node)
 }
 
 #[cfg(any(test, feature = "estimated-probe-fixtures"))]

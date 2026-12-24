@@ -106,14 +106,14 @@ fn against_zero(value: CssLengthPercentage) -> CssLengthPercentage {
 
 pub(in crate::layout) fn basis_sensitive_roots<Id>(
     styles: &StylePlane<Id>,
-    layout: &LiveryLayout<Id>,
+    boxes: &buckram::CssBoxTree<Id>,
+    fragments: &FragmentTree,
     atomic: &AtomicLayoutPlane,
     viewport: (f32, f32),
 ) -> HashMap<BoxId, AtomicBasis>
 where
     Id: Copy + Eq + Hash,
 {
-    let boxes = layout.boxes();
     let mut bases = HashMap::new();
     for root in atomic.roots() {
         let BoxOrigin::Element(node) = boxes[root].origin else {
@@ -122,7 +122,7 @@ where
         let Some(style) = styles.get(node) else {
             continue;
         };
-        let Some(basis) = containing_basis(styles, layout, root, viewport) else {
+        let Some(basis) = containing_basis(styles, boxes, fragments, root, viewport) else {
             continue;
         };
         if boxes[root].replaced {
@@ -144,21 +144,20 @@ where
 
 pub(in crate::layout) fn containing_basis<Id>(
     styles: &StylePlane<Id>,
-    layout: &LiveryLayout<Id>,
+    boxes: &buckram::CssBoxTree<Id>,
+    tree: &FragmentTree,
     root: BoxId,
     viewport: (f32, f32),
 ) -> Option<AtomicBasis>
 where
     Id: Copy + Eq + Hash,
 {
-    let boxes = layout.boxes();
     let ContainingBlock::Box(block) = boxes[root].containing_block else {
         return Some(AtomicBasis {
             width: viewport.0,
             height: Some(viewport.1),
         });
     };
-    let tree = layout.fragments();
     let fragment = tree
         .fragment_ids_for_box(block)
         .first()
@@ -174,9 +173,10 @@ where
         },
         |style| content_box_size(style, fragment),
     );
-    let definite = style.is_some_and(
-        |style| matches!(style.height, CssSize::Value(value) if !value.has_percentage()),
-    );
+    let definite = style.is_some_and(|style| {
+        style.writing_mode.is_vertical()
+            || matches!(style.height, CssSize::Value(value) if !value.has_percentage())
+    });
     Some(AtomicBasis {
         width,
         height: definite.then_some(height),
@@ -204,6 +204,9 @@ where
         || matches!(style.display, CssDisplay::Table | CssDisplay::InlineTable)
     {
         return None;
+    }
+    if style.writing_mode.is_vertical() {
+        return Some(state.measure_intrinsic_width(root, AlgorithmAvailableSpace::MaxContent));
     }
     let min = state.measure_intrinsic_width(root, AlgorithmAvailableSpace::MinContent);
     let max = state.measure_intrinsic_width(root, AlgorithmAvailableSpace::MaxContent);
@@ -244,7 +247,7 @@ pub(in crate::layout) fn debug_assert_bases_held<Id>(
 {
     if cfg!(debug_assertions) {
         for (root, basis) in bases {
-            let held = containing_basis(styles, layout, *root, viewport);
+            let held = containing_basis(styles, layout.boxes(), layout.fragments(), *root, viewport);
             debug_assert!(
                 held.is_some_and(|held| (held.width - basis.width).abs() <= 0.5
                     && match (held.height, basis.height) {

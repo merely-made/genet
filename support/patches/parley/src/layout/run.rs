@@ -76,6 +76,14 @@ impl<'a, B: Brush> Run<'a, B> {
         &self.data.metrics
     }
 
+    pub fn orientation(&self) -> crate::GlyphOrientation {
+        self.data.orientation
+    }
+
+    pub fn baseline_shift(&self) -> f32 {
+        self.data.baseline_shift
+    }
+
     /// Returns the advance for the run.
     pub fn advance(&self) -> f32 {
         self.line_data

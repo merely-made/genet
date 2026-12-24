@@ -10,7 +10,7 @@
   var NativePromise = Promise, U8 = Uint8Array, F64 = Float64Array, U8C = Uint8ClampedArray;
   var fromCharCode = String.fromCharCode, btoa = globalThis.btoa;
   var EventTargetCtor = globalThis.EventTarget;
-  var setTimer = globalThis.setTimeout;
+  var queueTask = globalThis.__queueTask;
   var floor = Math.floor, ceil = Math.ceil, abs = Math.abs, min = Math.min;
   var wmGet = WeakMap.prototype.get, wmSet = WeakMap.prototype.set;
   function get(map, key) { return apply(wmGet, map, [key]); }
@@ -164,7 +164,7 @@
       var image = snapshot ? snapshot.id : canvasImage(rec, slot.width, slot.height);
       var blob = encodeBlob(image, type, quality);
       if (!blob) throw domError('EncodingError', 'The image could not be encoded.');
-      setTimer(function() { resolve(blob); }, 0);
+      queueTask(function() { resolve(blob); });
     });
   });
   ['contextlost', 'contextrestored'].forEach(function(type) {
@@ -250,7 +250,7 @@
         var type = arguments[1] === undefined ? 'image/png' : String(arguments[1]);
         blob = encodeBlob(canvasImage(rec, w, h), type, +arguments[2]);
       }
-      setTimer(function() { callback(blob); }, 0);
+      queueTask(function() { callback(blob); });
     });
 
     var placeholders = new WeakMap();
@@ -326,11 +326,11 @@
       if (FormOps && FormOps.isBlob(image)) {
         var blob = FormOps.blob(image), bytes = blob.bytes, mime = blob.type;
         return new NativePromise(function(resolve, reject) {
-          setTimer(function() {
+          queueTask(function() {
             var decoded = imageOp(IMG.DECODE, bytes, scratchBytes, mime);
             if (decoded === null) reject(domError('InvalidStateError', 'The image could not be decoded.'));
             else resolve({ id: +decoded, width: scratch[0], height: scratch[1], temp: true });
-          }, 0);
+          });
         });
       }
     }
@@ -379,7 +379,7 @@
         return;
       }
       var bitmap = cropped(source, rect, options);
-      setTimer(function() { resolve(bitmap); }, 0);
+      queueTask(function() { resolve(bitmap); });
     });
   }
   define(globalThis, 'createImageBitmap', {

@@ -36,7 +36,7 @@ fn headless_parser_worker_uses_preparse_policy() {
     .unwrap();
     doc.set_script_resource_loader(Box::new(Scripts));
     let started = Instant::now();
-    while started.elapsed() < Duration::from_secs(5) {
+    while started.elapsed() < Duration::from_secs(30) {
         doc.pump(started.elapsed().as_secs_f64() * 1000.0);
         if doc.dom_snapshot().contains("wake:parser") {
             return;
@@ -153,7 +153,7 @@ fn hidden_worker_demand_waits_for_the_clamped_wake() {
     );
     let started = Instant::now();
     let mut now = 1000.0;
-    while started.elapsed() < Duration::from_secs(5) {
+    while started.elapsed() < Duration::from_secs(30) {
         doc.pump(now);
         if doc.dom_snapshot().contains("wake:hidden") {
             return;

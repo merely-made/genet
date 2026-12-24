@@ -1,4 +1,6 @@
+use crate::document_format::{DocumentFormat, MarkupSyntax};
 use crate::form_encoding::{Encoding, UTF_8};
+use encoding_rs::DecoderResult;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EncodingConfidence {
@@ -47,6 +49,17 @@ impl Default for HtmlDecodeOptions {
 pub struct DecodedHtmlDocument {
     pub source: String,
     pub encoding: DocumentEncoding,
+    pub format: DocumentFormat,
+}
+
+impl DecodedHtmlDocument {
+    pub fn from_text(source: impl Into<String>, content_type: Option<&str>) -> Self {
+        Self {
+            source: source.into(),
+            encoding: DocumentEncoding::default(),
+            format: DocumentFormat::from_content_type(content_type),
+        }
+    }
 }
 
 pub fn decode_html_document(
@@ -55,12 +68,15 @@ pub fn decode_html_document(
     options: HtmlDecodeOptions,
 ) -> DecodedHtmlDocument {
     use EncodingConfidence::{Certain, Tentative};
+    let format = DocumentFormat::from_content_type(content_type);
     let (encoding, confidence) = if let Some((bom, _)) = Encoding::for_bom(bytes) {
         (bom, Certain)
     } else if let Some(overridden) = options.override_encoding {
         (overridden, Certain)
     } else if let Some(transport) = content_type.and_then(transport_encoding) {
         (transport, Certain)
+    } else if format.syntax == MarkupSyntax::Xml {
+        (unmarked_xml_encoding(bytes), Certain)
     } else if let Some(meta) = prescan(&bytes[..bytes.len().min(1024)]) {
         (meta, Tentative)
     } else if let Some(parent) = options.same_origin_parent_encoding.filter(|e| !is_utf16(e)) {
@@ -68,13 +84,48 @@ pub fn decode_html_document(
     } else {
         (options.fallback, Tentative)
     };
-    let (source, actual, _) = encoding.decode(bytes);
+    let source = if format.syntax == MarkupSyntax::Xml {
+        decode_xml(encoding, bytes)
+    } else {
+        encoding.decode(bytes).0.into_owned()
+    };
     DecodedHtmlDocument {
-        source: source.into_owned(),
+        source,
         encoding: DocumentEncoding {
-            encoding: actual,
+            encoding,
             confidence,
         },
+        format,
+    }
+}
+
+const MALFORMED_XML_BYTES: char = '\u{FFFF}';
+
+fn decode_xml(encoding: &'static Encoding, bytes: &[u8]) -> String {
+    let mut decoder = encoding.new_decoder_with_bom_removal();
+    let mut text = String::new();
+    let mut read = 0;
+    loop {
+        let needed = decoder.max_utf8_buffer_length_without_replacement(bytes.len() - read);
+        text.reserve(needed.unwrap_or(bytes.len()).max(16));
+        let (result, consumed) =
+            decoder.decode_to_string_without_replacement(&bytes[read..], &mut text, true);
+        read += consumed;
+        match result {
+            DecoderResult::InputEmpty => return text,
+            DecoderResult::OutputFull => {},
+            DecoderResult::Malformed(..) => {
+                text.push(MALFORMED_XML_BYTES);
+                return text;
+            },
+        }
+    }
+}
+fn unmarked_xml_encoding(bytes: &[u8]) -> &'static Encoding {
+    match bytes {
+        [0x00, b'<', 0x00, ..] => encoding_rs::UTF_16BE,
+        [b'<', 0x00, next, 0x00, ..] if *next != 0 => encoding_rs::UTF_16LE,
+        _ => xml_encoding(bytes).unwrap_or(UTF_8),
     }
 }
 fn is_utf16(encoding: &'static Encoding) -> bool {
@@ -421,6 +472,9 @@ fn xml_encoding(b: &[u8]) -> Option<&'static Encoding> {
     }
     None
 }
+
+#[cfg(test)]
+mod xml_tests;
 
 #[cfg(test)]
 mod tests {

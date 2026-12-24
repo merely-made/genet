@@ -2,7 +2,7 @@
   'use strict';
   var Core = globalThis.__streamsFetch.core, forms = globalThis.__formsPrivate;
   var events = globalThis.__eventCore, agent = globalThis.__agentTimers;
-  var trust = agent.domEventTrust, queue = globalThis.__hostTask, eventTask = agent.eventTask;
+  var trust = agent.domEventTrust, queue = globalThis.__queueTask, eventTask = agent.eventTask;
   var Target = EventTarget, Progress = ProgressEvent, Exception = DOMException;
   var packageBytes = globalThis.__fileReaderPackage;
   delete globalThis.__fileReaderPackage;

@@ -353,64 +353,6 @@ keyword_value! {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum FontFamily {
-    UserAgentDefault,
-    SystemUi,
-    Named(Box<str>),
-    List(Box<str>),
-}
-
-impl FromStr for FontFamily {
-    type Err = ParseError;
-
-    fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let input = input.trim();
-        if input.eq_ignore_ascii_case("system-ui") {
-            return Ok(Self::SystemUi);
-        }
-        if input.eq_ignore_ascii_case("depends-on-user-agent") {
-            return Ok(Self::UserAgentDefault);
-        }
-        if input.is_empty() {
-            return Err(ParseError::expected("a font family list"));
-        }
-        if input.contains(',') {
-            if split_top_level_commas(input)
-                .iter()
-                .any(|family| family.trim().is_empty())
-            {
-                return Err(ParseError::expected("a nonempty font family list"));
-            }
-            return Ok(Self::List(input.into()));
-        }
-        let unquoted = input
-            .strip_prefix('"')
-            .and_then(|value| value.strip_suffix('"'))
-            .or_else(|| {
-                input
-                    .strip_prefix('\'')
-                    .and_then(|value| value.strip_suffix('\''))
-            })
-            .unwrap_or(input);
-        Ok(Self::Named(unquoted.into()))
-    }
-}
-
-impl fmt::Display for FontFamily {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UserAgentDefault => formatter.write_str("depends-on-user-agent"),
-            Self::SystemUi => formatter.write_str("system-ui"),
-            Self::Named(name) if name.contains(char::is_whitespace) => {
-                write!(formatter, "\"{name}\"")
-            },
-            Self::Named(name) => formatter.write_str(name),
-            Self::List(source) => formatter.write_str(source),
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FontFeatureSetting {
     pub tag: [u8; 4],

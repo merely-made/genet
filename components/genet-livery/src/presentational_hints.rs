@@ -177,6 +177,8 @@ where
     }
 }
 
+mod list;
+
 fn collect_general_html_hints<D>(dom: &D, id: D::NodeId, hints: &mut PresentationalHints<D::NodeId>)
 where
     D: LayoutDom,
@@ -212,6 +214,7 @@ where
             collect_legacy_font_size_hint(dom, id, hints);
         },
         "hr" => collect_horizontal_rule_hints(dom, id, hints),
+        local @ ("ol" | "ul" | "li") => list::collect(dom, id, local, hints),
         _ => {},
     }
 }

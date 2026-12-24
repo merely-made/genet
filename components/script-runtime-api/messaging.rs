@@ -9,7 +9,7 @@ pub(crate) fn install_messaging_surface<E: ScriptEngine>(
 
 const MESSAGING_BOOTSTRAP: &str = r#"
 (function() {
-  var eventTask = globalThis.__agentTimers.eventTask;
+  var eventTask = globalThis.__agentTimers.eventTask, queueTask = globalThis.__queueTask;
   function defineTag(ctor, name) {
     if (typeof Symbol !== 'undefined' && Symbol.toStringTag) {
       ctor.prototype[Symbol.toStringTag] = name;
@@ -69,12 +69,12 @@ const MESSAGING_BOOTSTRAP: &str = r#"
   MessagePort.prototype.constructor = MessagePort;
 
   function deliver(port, event) {
-    setTimeout(function() {
+    queueTask(function() {
       eventTask(function() {
         if (port._closed) return;
         port.dispatchEvent(event);
       });
-    }, 0);
+    });
   }
   function enable(port) {
     if (port._enabled) return;
@@ -181,7 +181,7 @@ const MESSAGING_BOOTSTRAP: &str = r#"
     transfer: function(port) {
       if (port._transferred) throw dataClone("An already-transferred MessagePort");
       port._transferred = true;
-      setTimeout(function() { if (!port._crossAgent) port._transferred = false; }, 0);
+      queueTask(function() { if (!port._crossAgent) port._transferred = false; });
       return port;
     },
     serialize: function(port) {
@@ -242,12 +242,12 @@ const MESSAGING_BOOTSTRAP: &str = r#"
       (function(peer) {
         if (peer === self_ || peer._closed) return;
         var data = globalThis.__structuredClone(message);
-        setTimeout(function() {
+        queueTask(function() {
           eventTask(function() {
             if (peer._closed) return;
             peer.dispatchEvent(internalMessageEvent(data, { origin: originOfDocument() }));
           });
-        }, 0);
+        });
       })(peers[i]);
     }
   };
@@ -287,14 +287,14 @@ const MESSAGING_BOOTSTRAP: &str = r#"
     var id = String(nextMessageId++);
     __traceProtocol('post_message', 'enqueue', id);
     if (!targetOriginPermits(targetOrigin)) return;
-    setTimeout(function() {
+    queueTask(function() {
       eventTask(function() {
         __traceProtocol('post_message', 'deliver', id);
         dispatchEvent(internalMessageEvent(data, {
           origin: originOfDocument(), source: globalThis, ports: ports
         }));
       });
-    }, 0);
+    });
   };
 
   function targetOriginPermits(targetOrigin) {

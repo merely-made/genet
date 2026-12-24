@@ -14,7 +14,7 @@ use genet_static_dom::StaticDocument;
 #[cfg(feature = "livery")]
 use script_engine_api::RealmId;
 use script_engine_api::ScriptEngine;
-use script_runtime_api::{CookieProvider, Runtime, WebGlFactory};
+use script_runtime_api::{CookieProvider, DecodedHtmlDocument, Runtime, WebGlFactory};
 
 use crate::{ResourceFetcher, ScriptedDocumentOptions};
 use crate::capture::DomCaptureRecorder;
@@ -34,6 +34,7 @@ struct DocumentLifecycle {
     frozen: bool,
     hidden_deadline_ms: Option<f64>,
     last_pump_ms: Option<f64>,
+    host_origin_ms: Option<f64>,
 }
 
 impl DocumentLifecycle {
@@ -84,6 +85,11 @@ impl DocumentLifecycle {
                 true
             },
         }
+    }
+
+    fn admitted_time(&mut self, host_ms: f64, elapsed_ms: f64) -> Option<f64> {
+        let origin = *self.host_origin_ms.get_or_insert(host_ms - elapsed_ms);
+        self.allows_pump(host_ms).then(|| host_ms - origin)
     }
 
     fn hidden_wake_delay(&self, source_delay: f64) -> f64 {
@@ -276,11 +282,10 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
             decode_options,
         );
         let me = Self::build_encoded(
-            &decoded.source,
+            &decoded,
             Some((fetcher, &response.final_url)),
             None,
             options,
-            decoded.encoding,
             decode_options,
         )?;
         let _ = fragment;
@@ -338,21 +343,15 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         cookies: Option<Box<dyn CookieProvider>>,
         options: ScriptedDocumentOptions,
     ) -> Result<Self, String> {
-        Self::build_encoded(
-            html,
-            loader,
-            cookies,
-            options,
-            Default::default(),
-            Default::default(),
-        )
+        let decoded = DecodedHtmlDocument::from_text(html, options.content_type.as_deref());
+        Self::build_encoded(&decoded, loader, cookies, options, Default::default())
     }
+
     fn build_encoded(
-        html: &str,
+        decoded: &DecodedHtmlDocument,
         loader: Option<(&dyn ResourceFetcher, &str)>,
         cookies: Option<Box<dyn CookieProvider>>,
         options: ScriptedDocumentOptions,
-        encoding: script_runtime_api::DocumentEncoding,
         decode_options: script_runtime_api::HtmlDecodeOptions,
     ) -> Result<Self, String> {
         let sheets: Vec<String> = Vec::new();
@@ -368,7 +367,8 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
             rt.set_worker_process_launcher(launcher);
         }
         rt.set_validation_message_catalog(options.validation_message_catalog);
-        rt.set_document_encoding(encoding);
+        rt.set_document_encoding(decoded.encoding);
+        rt.set_document_format(decoded.format.clone());
         rt.set_html_decode_options(decode_options);
         if let Some((_, base)) = loader {
             let _ = rt.set_base_url(base);
@@ -394,7 +394,7 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
                 .map_err(|e| format!("dom capture init: {e}"))?
         };
 
-        rt.parse_document_interleaved(html, &DocumentScriptLoader { loader });
+        rt.parse_document_interleaved(&decoded.source, &DocumentScriptLoader { loader });
         rt.run_microtasks();
         if let Some(recorder) = capture.as_mut() {
             let host = rt.host().borrow();
@@ -423,9 +423,10 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
     }
 
     pub fn pump(&mut self, now_ms: f64) -> (usize, usize) {
-        if !self.lifecycle.allows_pump(now_ms) {
+        let elapsed_ms = self.rt.clock_elapsed_ms();
+        let Some(now_ms) = self.lifecycle.admitted_time(now_ms, elapsed_ms) else {
             return (0, 0);
-        }
+        };
         if let Err(error) = self.rt.run_timers(64, now_ms) {
             report_runtime_task_error(&mut self.rt, "timer task", error);
         }
@@ -762,11 +763,10 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         let final_address = NavigationFragment::response_address(url, &response.final_url);
         let navigation = NavigationFragment::parse(&final_address);
         let mut document = Self::build_encoded(
-            &decoded.source,
+            &decoded,
             fetcher,
             &navigation.script_visible_url,
             options,
-            decoded.encoding,
             decode_options,
             response_headers,
         )?;
@@ -869,12 +869,12 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         Fetch: ResourceFetcher + Send + Sync + 'static,
     {
         let navigation = NavigationFragment::parse(base_url);
+        let decoded = DecodedHtmlDocument::from_text(html, options.content_type.as_deref());
         let mut document = Self::build_encoded(
-            html,
+            &decoded,
             ScriptResourceBridge::new_with_generation(fetcher, wake, generation),
             &navigation.script_visible_url,
             options,
-            Default::default(),
             Default::default(),
             response_headers,
         )?;
@@ -906,29 +906,30 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         base_url: &str,
         options: ScriptedDocumentOptions,
     ) -> Result<Self, String> {
+        let decoded = DecodedHtmlDocument::from_text(html, options.content_type.as_deref());
         Self::build_encoded(
-            html,
+            &decoded,
             fetcher,
             base_url,
             options,
             Default::default(),
-            Default::default(),
             Vec::new(),
         )
     }
+
     fn build_encoded(
-        html: &str,
+        decoded: &DecodedHtmlDocument,
         fetcher: ScriptResourceBridge,
         base_url: &str,
         options: ScriptedDocumentOptions,
-        encoding: script_runtime_api::DocumentEncoding,
         decode_options: script_runtime_api::HtmlDecodeOptions,
         response_headers: Vec<(String, String)>,
     ) -> Result<Self, String> {
         let mut rt =
             Runtime::<E>::new().map_err(|error| format!("script runtime init: {error:?}"))?;
         rt.set_document_response_headers(response_headers);
-        rt.set_document_encoding(options.source_capture.as_ref().map_or(encoding, |capture| capture.document_encoding()));
+        rt.set_document_encoding(options.source_capture.as_ref().map_or(decoded.encoding, |capture| capture.document_encoding()));
+        rt.set_document_format(decoded.format.clone());
         rt.set_html_decode_options(decode_options);
         rt.set_validation_message_catalog(options.validation_message_catalog);
         rt.host().borrow_mut().window_metrics = options.window_metrics.clone();
@@ -994,10 +995,10 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         let loader: Option<(&dyn ResourceFetcher, &str)> = Some((&fetcher, base_url));
         let loader = DocumentScriptLoader { loader };
         if let Some(capture) = options.source_capture {
-            rt.parse_document_with_source_capture(html, &loader, capture)
+            rt.parse_document_with_source_capture(&decoded.source, &loader, capture)
                 .ok_or_else(|| "source capture does not match the mounted HTML".to_owned())?;
         } else {
-            rt.parse_document_interleaved(html, &loader);
+            rt.parse_document_interleaved(&decoded.source, &loader);
         }
         rt.run_microtasks();
 
@@ -1553,9 +1554,10 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     }
 
     pub fn pump(&mut self, now_ms: f64) -> (usize, usize) {
-        if !self.lifecycle.allows_pump(now_ms) {
+        let elapsed_ms = self.rt.clock_elapsed_ms();
+        let Some(now_ms) = self.lifecycle.admitted_time(now_ms, elapsed_ms) else {
             return (0, 0);
-        }
+        };
         let external = match self.bridge.pump(&mut self.rt) {
             Ok(count) => count,
             Err(error) => {
@@ -2194,9 +2196,9 @@ mod tests {
             "var canceled = requestAnimationFrame(function(){ console.log('canceled'); });\
              cancelAnimationFrame(canceled);\
              requestAnimationFrame(function(now) {\
-               console.log('first@' + now);\
+               console.log('first@' + (now >= 0 && now <= performance.now()));\
                Promise.resolve().then(function(){ console.log('microtask'); });\
-               requestAnimationFrame(function(next) { console.log('next@' + next); });\
+               requestAnimationFrame(function(next) { console.log('next@' + Math.round(next - now)); });\
              });\
              requestAnimationFrame(function(){ console.log('peer'); });",
         )
@@ -2207,7 +2209,7 @@ mod tests {
         );
         assert_eq!(doc.next_wake_delay(), Some(0.0));
         doc.pump(16.0);
-        assert_eq!(doc.console(), vec!["first@16", "microtask", "peer"]);
+        assert_eq!(doc.console(), vec!["first@true", "microtask", "peer"]);
         assert_eq!(
             doc.next_wake_delay(),
             Some(0.0),
@@ -2216,7 +2218,7 @@ mod tests {
         doc.pump(32.0);
         assert_eq!(
             doc.console(),
-            vec!["first@16", "microtask", "peer", "next@32"]
+            vec!["first@true", "microtask", "peer", "next@16"]
         );
         assert!(!doc.has_pending_work());
 
@@ -2226,18 +2228,31 @@ mod tests {
         assert_eq!(doc.next_wake_delay(), None, "hidden rAF does not wake");
         doc.pump(1000.0);
         doc.pump(2000.0);
-        assert_eq!(doc.console().last().map(String::as_str), Some("next@32"));
+        assert_eq!(doc.console().last().map(String::as_str), Some("next@16"));
         doc.set_hidden(false);
         assert_eq!(doc.next_wake_delay(), Some(0.0));
         doc.freeze();
         assert_eq!(doc.next_wake_delay(), None, "frozen work cannot wake");
         doc.pump(2016.0);
-        assert_eq!(doc.console().last().map(String::as_str), Some("next@32"));
+        assert_eq!(doc.console().last().map(String::as_str), Some("next@16"));
         doc.resume();
         assert_eq!(doc.next_wake_delay(), Some(0.0));
         doc.pump(2032.0);
         assert_eq!(doc.console().last().map(String::as_str), Some("resumed"));
         assert!(!doc.has_pending_work());
+    }
+
+    fn timers_ignore_how_long_the_host_has_run<E: ScriptEngine>() {
+        let mut doc = ScriptedDocument::<E>::parse(
+            "<body><script>setTimeout(() => console.log('done'), 100000);</script></body>",
+        )
+        .expect("runtime inits");
+        for now in [3_600_000.0, 3_650_000.0] {
+            doc.pump(now);
+            assert!(doc.console().is_empty());
+        }
+        doc.pump(3_700_000.0);
+        assert_eq!(doc.console(), vec!["done"]);
     }
 
     fn hidden_clamps_timers_frozen_stops_them<E: ScriptEngine>() {
@@ -2963,6 +2978,10 @@ mod tests {
         animation_frames_follow_visible_document_turn::<BoaEngine>();
     }
     #[test]
+    fn timers_ignore_how_long_the_host_has_run_on_boa() {
+        timers_ignore_how_long_the_host_has_run::<BoaEngine>();
+    }
+    #[test]
     fn hidden_clamps_timers_frozen_stops_them_on_boa() {
         hidden_clamps_timers_frozen_stops_them::<BoaEngine>();
     }
@@ -3079,6 +3098,10 @@ mod tests {
         #[test]
         fn animation_frames_follow_visible_document_turn_on_nova() {
             animation_frames_follow_visible_document_turn::<NovaEngine>();
+        }
+        #[test]
+        fn timers_ignore_how_long_the_host_has_run_on_nova() {
+            timers_ignore_how_long_the_host_has_run::<NovaEngine>();
         }
         #[test]
         fn lifecycle_wake_matches_task_delivery_on_nova() {
@@ -3432,6 +3455,19 @@ mod tests {
             );
             assert!(doc.dom_snapshot().contains("frame mutation"));
             assert_eq!(doc.next_wake_delay(), None);
+        }
+
+        fn live_timers_ignore_how_long_the_host_has_run<E: ScriptEngine>() {
+            let mut doc = LiveryScriptedDocument::<E>::parse(
+                "<body><script>setTimeout(() => console.log('done'), 100000);</script></body>",
+            )
+            .expect("live document");
+            for now in [3_600_000.0, 3_650_000.0] {
+                doc.pump(now);
+                assert!(doc.console().is_empty());
+            }
+            doc.pump(3_700_000.0);
+            assert_eq!(doc.console(), vec!["done"]);
         }
 
         fn live_lifecycle_wake_matches_delivery<E: ScriptEngine>() {
@@ -3883,6 +3919,10 @@ mod tests {
             animation_frame_mutation_renders::<BoaEngine>();
         }
         #[test]
+        fn live_timers_ignore_how_long_the_host_has_run_on_boa() {
+            live_timers_ignore_how_long_the_host_has_run::<BoaEngine>();
+        }
+        #[test]
         fn live_lifecycle_wake_matches_delivery_on_boa() {
             live_lifecycle_wake_matches_delivery::<BoaEngine>();
         }
@@ -3969,6 +4009,10 @@ mod tests {
             #[test]
             fn animation_frame_mutation_renders_on_nova() {
                 animation_frame_mutation_renders::<NovaEngine>();
+            }
+            #[test]
+            fn live_timers_ignore_how_long_the_host_has_run_on_nova() {
+                live_timers_ignore_how_long_the_host_has_run::<NovaEngine>();
             }
             #[test]
             fn live_lifecycle_wake_matches_delivery_on_nova() {

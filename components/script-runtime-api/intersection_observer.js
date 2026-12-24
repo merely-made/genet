@@ -1,5 +1,5 @@
 (function() {
-  var setTimeoutTask = globalThis.setTimeout;
+  var queueTask = globalThis.__queueTask;
   var reportException = globalThis.__reportListenerException;
   var now = globalThis.performance.now.bind(globalThis.performance);
   var geomIntersection = globalThis.__geomIntersection;
@@ -312,7 +312,7 @@
     }
     if (queued && !deliveryQueued) {
       deliveryQueued = true;
-      setTimeoutTask(deliver, 0);
+      queueTask(deliver);
     }
     return queued;
   };

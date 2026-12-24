@@ -99,6 +99,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         let mut committed = delta
             .as_ref()
             .map(|_| ScrollBatchDelta::new(self, patch.clone(), &batch));
+        work.restyled_nodes = patch.len();
         phase!("style swap", previous_styles.swap_patch(&mut patch));
         let BatchPlan { boxes, fragments } = match self.plan_scroll_batch(
             dom,
@@ -135,6 +136,15 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         if let Some(boxes) = boxes {
             self.buckram.replace_box_tree(boxes.into_tree());
         }
+        for node in batch.parent.into_iter().chain(patch.moved) {
+            for id in self.buckram.boxes().boxes_for_node(node) {
+                self.replay.forget(self.buckram.boxes(), *id);
+                if let Some(delta) = &mut committed {
+                    delta.forgotten.push(*id);
+                }
+            }
+        }
+        self.replay.forget_missing(self.buckram.boxes());
         applied?;
         self.borrowed_revision = super::scroll_batch_delta::next_revision();
         if let (Some(out), Some(mut commit)) = (delta, committed) {

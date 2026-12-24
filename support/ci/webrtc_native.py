@@ -37,7 +37,7 @@ def artifact(message):
 
 def prepare(env):
     command = ["cargo", "test", "-p", "genet-webrtc", "--test", "browser",
-               "--no-run", "--message-format=json", "--locked", "--offline", "-j1"]
+               "--no-run", "--message-format=json", "--offline", "-j1"]
     found = []
     with subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE,
                           text=True, encoding="utf-8") as process:

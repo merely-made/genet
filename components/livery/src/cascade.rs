@@ -10,7 +10,7 @@ use crate::values::{
     BackgroundPosition, BackgroundRepeat, BackgroundSize, BorderStyle, BorderWidth, BoxShadow,
     ColorScheme, ColumnCount, ColumnWidth, ComputedColor, Duration, FlexBasis, FlexDirection,
     FlexFactor, FlexWrap, FontFamily, FontFeatureSettings, FontSize, FontStyle,
-    FontVariantLigatures, FontWeight, Inset, LineHeight, Margin, Padding, Radius, SystemColor,
+    FontVariantLigatures, FontWeight, Inset, LineHeight, ListStylePosition, ListStyleType, Margin, Padding, Radius, SystemColor,
     TimingFunction, TransitionProperty, UsedColorContext,
 };
 use crate::{ComputedValues, PropertyId, PropertyValue, ShorthandId};
@@ -329,29 +329,13 @@ fn expand_grid_placement(
     important: bool,
 ) {
     let longhands = shorthand.metadata().longhands;
-    let parts = split_top_level(value, '/');
-    let parsed = if parts.is_empty() || parts.len() > longhands.len() {
-        None
-    } else {
-        parts
-            .iter()
-            .map(|part| part.trim().parse::<crate::values::GridPlacement>())
-            .collect::<Result<Vec<_>, _>>()
-            .ok()
+    let Some(lines) = crate::values::parse_placement(value, longhands.len()) else {
+        return invalid_shorthand(block, shorthand, value);
     };
-    let Some(mut placements) = parsed else {
-        block.errors.push(DeclarationError {
-            name: shorthand.metadata().name.to_owned(),
-            value: value.to_owned(),
-            kind: DeclarationErrorKind::InvalidValue,
-        });
-        return;
-    };
-    placements.resize(longhands.len(), crate::values::GridPlacement::Auto);
-    for (&property, placement) in longhands.iter().zip(placements) {
+    for (&property, line) in longhands.iter().zip(lines) {
         block.declarations.push(Declaration {
             property,
-            value: DeclaredValue::Value(PropertyValue::GridPlacement(placement)),
+            value: DeclaredValue::Value(PropertyValue::GridLine(line)),
             important,
         });
     }
@@ -363,50 +347,45 @@ fn expand_grid_template(
     value: &str,
     important: bool,
 ) {
-    use crate::values::{GridAutoFlow, GridTemplate};
-    let parts = split_top_level(value, '/');
-    let templates = match parts.as_slice() {
-        [only] if only.trim().eq_ignore_ascii_case("none") => {
-            Some((GridTemplate::None, GridTemplate::None))
-        },
-        [rows, columns] => rows
-            .trim()
-            .parse::<GridTemplate>()
-            .ok()
-            .zip(columns.trim().parse::<GridTemplate>().ok()),
-        _ => None,
+    use crate::values::{GridParts, GridTemplateParts};
+    let values = if shorthand == ShorthandId::Grid {
+        GridParts::parse(value).map(|grid| {
+            vec![
+                PropertyValue::GridTemplate(grid.template.rows),
+                PropertyValue::GridTemplate(grid.template.columns),
+                PropertyValue::GridTemplateAreas(grid.template.areas),
+                PropertyValue::GridAutoTracks(grid.auto_rows),
+                PropertyValue::GridAutoTracks(grid.auto_columns),
+                PropertyValue::GridAutoFlow(grid.auto_flow),
+            ]
+        })
+    } else {
+        GridTemplateParts::parse(value).map(|template| {
+            vec![
+                PropertyValue::GridTemplate(template.rows),
+                PropertyValue::GridTemplate(template.columns),
+                PropertyValue::GridTemplateAreas(template.areas),
+            ]
+        })
     };
-    let Some((rows, columns)) = templates else {
-        block.errors.push(DeclarationError {
-            name: shorthand.metadata().name.to_owned(),
-            value: value.to_owned(),
-            kind: DeclarationErrorKind::InvalidValue,
-        });
-        return;
+    let Some(values) = values else {
+        return invalid_shorthand(block, shorthand, value);
     };
-    let mut values = vec![
-        (
-            PropertyId::GridTemplateRows,
-            PropertyValue::GridTemplate(rows),
-        ),
-        (
-            PropertyId::GridTemplateColumns,
-            PropertyValue::GridTemplate(columns),
-        ),
-    ];
-    if shorthand == ShorthandId::Grid {
-        values.push((
-            PropertyId::GridAutoFlow,
-            PropertyValue::GridAutoFlow(GridAutoFlow::Row),
-        ));
-    }
-    for (property, value) in values {
+    for (&property, value) in shorthand.metadata().longhands.iter().zip(values) {
         block.declarations.push(Declaration {
             property,
             value: DeclaredValue::Value(value),
             important,
         });
     }
+}
+
+fn invalid_shorthand(block: &mut DeclarationBlock, shorthand: ShorthandId, value: &str) {
+    block.errors.push(DeclarationError {
+        name: shorthand.metadata().name.to_owned(),
+        value: value.to_owned(),
+        kind: DeclarationErrorKind::InvalidValue,
+    });
 }
 
 fn expand_place_items(block: &mut DeclarationBlock, value: &str, important: bool) {
@@ -584,6 +563,74 @@ fn expand_animation(block: &mut DeclarationBlock, value: &str, important: bool) 
         PropertyId::AnimationDelay,
         PropertyValue::AnimationDelay(delay.unwrap_or(AnimationDelay::ZERO)),
     );
+}
+
+fn expand_list_style(block: &mut DeclarationBlock, value: &str, important: bool) {
+    let Some((position, list_style_type)) = parse_list_style(value) else {
+        block.errors.push(DeclarationError {
+            name: "list-style".to_owned(),
+            value: value.to_owned(),
+            kind: DeclarationErrorKind::InvalidValue,
+        });
+        return;
+    };
+    for (property, value) in [
+        (
+            PropertyId::ListStylePosition,
+            PropertyValue::ListStylePosition(position),
+        ),
+        (
+            PropertyId::ListStyleType,
+            PropertyValue::ListStyleType(list_style_type),
+        ),
+    ] {
+        block.declarations.push(Declaration {
+            property,
+            value: DeclaredValue::Value(value),
+            important,
+        });
+    }
+}
+
+fn parse_list_style(value: &str) -> Option<(ListStylePosition, ListStyleType)> {
+    let mut position = None;
+    let mut list_style_type = None;
+    let mut image = false;
+    let mut nones = 0;
+    for component in split_components(value) {
+        if component.eq_ignore_ascii_case("none") {
+            nones += 1;
+        } else if let Ok(parsed) = component.parse::<ListStylePosition>() {
+            if position.replace(parsed).is_some() {
+                return None;
+            }
+        } else if let Ok(BackgroundImage::Url(_) | BackgroundImage::LinearGradient { .. }) =
+            component.parse::<BackgroundImage>()
+            && !image
+        {
+            image = true;
+        } else if let Ok(parsed) = component.parse::<ListStyleType>()
+            && list_style_type.is_none()
+        {
+            list_style_type = Some(parsed);
+        } else {
+            return None;
+        }
+    }
+    let free = usize::from(!image) + usize::from(list_style_type.is_none());
+    let empty = position.is_none() && list_style_type.is_none() && !image && nones == 0;
+    if nones > free || empty {
+        return None;
+    }
+    let default = if nones > 0 {
+        ListStyleType::None
+    } else {
+        ListStyleType::DISC
+    };
+    Some((
+        position.unwrap_or(ListStylePosition::Outside),
+        list_style_type.unwrap_or(default),
+    ))
 }
 
 fn expand_flex(block: &mut DeclarationBlock, value: &str, important: bool) {
@@ -1293,6 +1340,8 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
         expand_transition(block, value, important);
     } else if shorthand == ShorthandId::Animation {
         expand_animation(block, value, important);
+    } else if shorthand == ShorthandId::ListStyle {
+        expand_list_style(block, value, important);
     } else if matches!(
         shorthand,
         ShorthandId::Border

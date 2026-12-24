@@ -632,16 +632,73 @@ fn font_family_retains_an_ordered_css_family_list() {
     assert!(matches!(
         value,
         PropertyValue::FontFamily(FontFamily::List(source))
-            if source.as_ref() == "\"WOFF Test\", \"WOFF Test CFF Fallback\""
+            if source.as_ref() == "WOFF Test, WOFF Test CFF Fallback"
     ));
-    assert_eq!(
-        value.to_css_string(),
-        "\"WOFF Test\", \"WOFF Test CFF Fallback\""
-    );
+    assert_eq!(value.to_css_string(), "WOFF Test, WOFF Test CFF Fallback");
 
     let malformed = parse_declaration_block("font-family: primary,, fallback");
     assert!(malformed.declarations.is_empty());
     assert_eq!(malformed.errors.len(), 1);
+}
+
+#[test]
+fn font_family_names_follow_the_grammar_and_serialize_plainly() {
+    let parse = |source: &str| {
+        source
+            .parse::<FontFamily>()
+            .map(|family| family.to_string())
+            .ok()
+    };
+    for (source, expected) in [
+        ("Sans-Serif", "sans-serif"),
+        ("System-UI", "system-ui"),
+        ("generic( Kai )", "generic(kai)"),
+        ("emoji", "emoji"),
+        ("'Times New Roman'", "Times New Roman"),
+        ("Times  New\nRoman", "Times New Roman"),
+        (
+            "'34J', 'A  B', \"it's, so\"",
+            r#""34J", "A  B", "it's, so""#,
+        ),
+        (
+            r#""serif", "Inherit", "serif too", initial sans"#,
+            r#""serif", "Inherit", "serif too", initial sans"#,
+        ),
+        (r"\34 J, serif", r#""4J", serif"#),
+    ] {
+        assert_eq!(parse(source).as_deref(), Some(expected), "{source}");
+        assert_eq!(parse(expected).as_deref(), Some(expected), "{expected}");
+    }
+    for source in [
+        "",
+        "a,",
+        "cursive serif",
+        "'Lucida' Grande, serif",
+        "Red/Black",
+        "Ahem!",
+        "test@foo",
+        "#POUND",
+        "Hawaii 5-0",
+        "a, Initial, b",
+        "default",
+        "test'foo'",
+        "generic(serif)",
+    ] {
+        assert_eq!(parse(source), None, "{source}");
+    }
+}
+
+#[test]
+fn an_unclosed_string_ends_at_the_line_and_spoils_one_declaration() {
+    let block = parse_declaration_block(
+        "font-family: test'foo, Ahem;\n color: red; z-index: 1;\n top: 1px",
+    );
+    let names: Vec<_> = block
+        .declarations
+        .iter()
+        .map(|declaration| declaration.property.metadata().name)
+        .collect();
+    assert_eq!(names, ["z-index", "top"]);
 }
 
 #[test]
@@ -1060,7 +1117,8 @@ fn inheritance_and_css_wide_keywords_are_property_aware() {
 
 #[test]
 fn grid_placement_shorthands_expand_to_their_longhands() {
-    use livery::values::GridPlacement;
+    use livery::values::GridLine;
+    let line = |index| GridLine::Line { index, name: None };
     let placements = |css: &str| {
         let block = parse_declaration_block(css);
         assert!(block.errors.is_empty(), "{css}: {:?}", block.errors);
@@ -1068,50 +1126,60 @@ fn grid_placement_shorthands_expand_to_their_longhands() {
             .declarations
             .iter()
             .map(|declaration| {
-                let livery::cascade::DeclaredValue::Value(PropertyValue::GridPlacement(placement)) =
+                let livery::cascade::DeclaredValue::Value(PropertyValue::GridLine(placement)) =
                     &declaration.value
                 else {
                     panic!("{css}: not a grid placement");
                 };
-                (declaration.property.metadata().name, *placement)
+                (declaration.property.metadata().name, placement.clone())
             })
             .collect::<Vec<_>>()
     };
     assert_eq!(
         placements("grid-column: 1 / 2"),
-        vec![
-            ("grid-column-start", GridPlacement::Line(1)),
-            ("grid-column-end", GridPlacement::Line(2)),
-        ]
+        vec![("grid-column-start", line(1)), ("grid-column-end", line(2)),]
     );
     assert_eq!(
         placements("grid-row: span 2"),
         vec![
-            ("grid-row-start", GridPlacement::Span(2)),
-            ("grid-row-end", GridPlacement::Auto),
+            (
+                "grid-row-start",
+                GridLine::Span {
+                    count: 2,
+                    name: None
+                }
+            ),
+            ("grid-row-end", GridLine::Auto),
         ]
     );
     assert_eq!(
         placements("grid-area: 1 / 2 / 3 / 4"),
         vec![
-            ("grid-row-start", GridPlacement::Line(1)),
-            ("grid-column-start", GridPlacement::Line(2)),
-            ("grid-row-end", GridPlacement::Line(3)),
-            ("grid-column-end", GridPlacement::Line(4)),
+            ("grid-row-start", line(1)),
+            ("grid-column-start", line(2)),
+            ("grid-row-end", line(3)),
+            ("grid-column-end", line(4)),
         ]
     );
     assert_eq!(
         placements("grid-area: 2"),
         vec![
-            ("grid-row-start", GridPlacement::Line(2)),
-            ("grid-column-start", GridPlacement::Auto),
-            ("grid-row-end", GridPlacement::Auto),
-            ("grid-column-end", GridPlacement::Auto),
+            ("grid-row-start", line(2)),
+            ("grid-column-start", GridLine::Auto),
+            ("grid-row-end", GridLine::Auto),
+            ("grid-column-end", GridLine::Auto),
+        ]
+    );
+    assert_eq!(
+        placements("grid-row: main"),
+        vec![
+            ("grid-row-start", GridLine::Ident("main".into())),
+            ("grid-row-end", GridLine::Ident("main".into())),
         ]
     );
     for css in [
         "grid-column: 1 / 2 / 3",
-        "grid-row: florp",
+        "grid-row: 0",
         "grid-area: 1 / 2 / 3 / 4 / 5",
     ] {
         let block = parse_declaration_block(css);

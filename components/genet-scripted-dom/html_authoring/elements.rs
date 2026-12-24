@@ -5,7 +5,7 @@ use html5ever::tree_builder::{ElementOrigin, ElementSourceEvent};
 use super::*;
 use crate::{
     NodeId, ScriptedDom,
-    parser::{DocumentParser, DomAccess, ParsePause, ParserPolicy},
+    parser::{DomAccess, HtmlDocumentParser, ParsePause, ParserPolicy},
 };
 use layout_dom_api::{LayoutDom, NodeKind};
 
@@ -282,7 +282,7 @@ pub fn parse_script_free_html(decoded: Rc<MappedHtmlDocument>) -> ScriptFreeHtml
     let capture_elements = elements.clone();
     let capture_text = text_sources.clone();
     let source = decoded.clone();
-    let parser = DocumentParser::new(scratch.clone(), Rc::new(ParserPolicy::default()))
+    let parser = HtmlDocumentParser::new(scratch.clone(), Rc::new(ParserPolicy::default()))
         .with_token_source(move |token, metadata| {
             if let Some(record) = HtmlTokenRecord::observe(token, metadata) {
                 capture_tokens.borrow_mut().push(record);

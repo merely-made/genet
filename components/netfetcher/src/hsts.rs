@@ -10,7 +10,7 @@ pub trait HstsStore: Send + Sync {
 }
 
 struct Entry {
-    expiry: SystemTime,
+    expiry: Option<SystemTime>,
     include_subdomains: bool,
 }
 
@@ -33,7 +33,7 @@ impl HstsStore for InMemoryHsts {
             return false;
         };
         map.iter().any(|(domain, e)| {
-            e.expiry > now
+            e.expiry.is_none_or(|at| at > now)
                 && (host == *domain || (e.include_subdomains && is_subdomain(&host, domain)))
         })
     }
@@ -50,7 +50,7 @@ impl HstsStore for InMemoryHsts {
         map.insert(
             host,
             Entry {
-                expiry: SystemTime::now() + Duration::from_secs(max_age_secs),
+                expiry: SystemTime::now().checked_add(Duration::from_secs(max_age_secs)),
                 include_subdomains,
             },
         );
@@ -128,6 +128,15 @@ mod tests {
             &"http://api.example.org/".parse().unwrap(),
             &narrow
         ));
+    }
+
+    #[test]
+    fn an_age_past_the_end_of_the_clock_never_expires() {
+        let hsts = InMemoryHsts::new();
+        hsts.record("example.org", u64::MAX, false);
+        assert!(hsts.is_secure("example.org"));
+        hsts.record("example.org", 0, false);
+        assert!(!hsts.is_secure("example.org"));
     }
 
     #[test]

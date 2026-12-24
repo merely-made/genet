@@ -143,8 +143,8 @@ fn arg_string<E: ScriptEngine>(cx: &mut E::CallCx<'_>, index: usize) -> Result<S
 }
 
 fn arg_bytes<E: ScriptEngine>(cx: &mut E::CallCx<'_>, index: usize) -> Result<Vec<u8>, E::Error> {
-    let binary = arg_string::<E>(cx, index)?;
-    Ok(binary.chars().map(|ch| ch as u32 as u8).collect())
+    let bytes = cx.arg(index);
+    cx.copy_byte_array(&bytes)
 }
 
 struct XhrDecodeText;

@@ -36,6 +36,12 @@ files. The DOM node-model integration test evaluates this fixture's original
 inline script against an XHR response document. A navigated run must also
 exercise CDATA script loading and the active document's URL and MIME type.
 
+R1 progress, 2026-12-23: the response's content type now picks the parser of a
+frame or an in-page navigation and sets the new document's type and MIME type
+([XML documents plan](2026-12-22_xml_documents_plan.md),
+`components/script-runtime-api/tests/xml_navigables.rs`). The disk runner no
+longer skips XHTML files. The metadata of documents made by script is unchanged.
+
 ## Phase R2: retained documents and inherited bases
 
 Reproduce mutations through retained retired documents separately from already-landed reads, and history restoration of inherited effective bases independently of visible URL/security origin. Done when the selected lifecycle semantics preserve authority and isolation, same-origin/opaque-origin controls and borrowed getters remain correct, and both engines pass focused teardown, navigation and history controls with matched WPT accounting. Preserve borrowed Location entry-realm attribution and lazy-frame activation as separate lifecycle checks.

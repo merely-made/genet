@@ -42,7 +42,7 @@ fn split_after_tags(source: &str) -> Vec<String> {
     out
 }
 
-pub struct DocumentParser<A: DomAccess> {
+pub struct HtmlDocumentParser<A: DomAccess> {
     parser: driver::Parser<ScriptedTreeSink<A>>,
     policy: Rc<ParserPolicy>,
     pending: RefCell<VecDeque<SourceChunk>>,
@@ -57,7 +57,7 @@ struct BlockedWrite {
     tail: VecDeque<SourceChunk>,
 }
 
-impl<A: DomAccess> DocumentParser<A> {
+impl<A: DomAccess> HtmlDocumentParser<A> {
     pub fn new(access: A, policy: Rc<ParserPolicy>) -> Self {
         let sink = ScriptedTreeSink::new(access, Rc::clone(&policy));
         let parser = driver::parse_document(sink, ParseOpts::default());

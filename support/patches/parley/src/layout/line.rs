@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use crate::layout::Style;
+use crate::layout::cluster::Cluster;
 use crate::layout::data::BreakReason;
 use crate::layout::data::{LayoutItemKind, LineData};
 use crate::layout::glyph::Glyph;
@@ -222,6 +223,27 @@ impl<'a, B: Brush> GlyphRun<'a, B> {
         self.advance
     }
 
+    /// Returns an iterator over the clusters this run paints, in visual order. A cluster without
+    /// a glyph, such as the second letter of a ligature, comes with the glyph before it.
+    pub fn visual_clusters(&'a self) -> impl Iterator<Item = Cluster<'a, B>> + 'a + Clone {
+        let (start, end) = (self.glyph_start, self.glyph_start + self.glyph_count);
+        let mut next_glyph = 0;
+        self.run
+            .visual_clusters()
+            .map(move |cluster| {
+                let first_glyph = next_glyph;
+                next_glyph += cluster.glyphs().count();
+                if next_glyph == first_glyph {
+                    (first_glyph.saturating_sub(1), cluster)
+                } else {
+                    (first_glyph, cluster)
+                }
+            })
+            .skip_while(move |(glyph, _)| *glyph < start)
+            .take_while(move |(glyph, _)| *glyph < end)
+            .map(|(_, cluster)| cluster)
+    }
+
     /// Returns an iterator over the glyphs in the run.
     pub fn glyphs(&'a self) -> impl Iterator<Item = Glyph> + 'a + Clone {
         self.run
@@ -293,6 +315,7 @@ impl<'a, B: Brush> Iterator for GlyphRunIter<'a, B> {
                             advance += glyph.advance;
                         }
                         let style = run.layout.data.styles.get(style_index)?;
+                        let baseline_shift = run.data.baseline_shift;
                         let glyph_start = self.glyph_start;
                         self.glyph_start += glyph_count;
                         let offset = self.offset;
@@ -305,7 +328,7 @@ impl<'a, B: Brush> Iterator for GlyphRunIter<'a, B> {
                             offset: offset
                                 + self.line.data.metrics.inline_min_coord
                                 + self.line.data.metrics.offset,
-                            baseline: self.line.data.metrics.baseline,
+                            baseline: self.line.data.metrics.baseline + baseline_shift,
                             advance,
                         }));
                     }

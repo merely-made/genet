@@ -1,19 +1,4 @@
 use super::*;
-use crate::invalidation::{FormTrees, MutationDependency, for_each_mutation_dependency};
-
-pub(in crate::document) fn normalize_damage_roots<D>(dom: &D, roots: &mut Vec<D::NodeId>)
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    let candidates: HashSet<_> = roots.iter().copied().collect();
-    let mut seen = HashSet::with_capacity(candidates.len());
-    roots.retain(|root| {
-        seen.insert(*root)
-            && !std::iter::successors(dom.parent(*root), |node| dom.parent(*node))
-                .any(|ancestor| candidates.contains(&ancestor))
-    });
-}
 
 impl<D> LiveryDocument<D>
 where
@@ -32,66 +17,6 @@ where
 
     pub fn last_layout_damage(&self) -> Option<&LayoutDamage<D::NodeId>> {
         self.last_layout_damage.as_ref()
-    }
-
-    pub(in crate::document) fn record_full_layout_damage(&mut self, kind: LayoutDamageKind) {
-        self.style_only_damage = false;
-        self.last_layout_damage = Some(LayoutDamage {
-            kind,
-            roots: vec![self.dom.document()],
-            full_document: true,
-        });
-    }
-
-    pub(in crate::document) fn record_dom_layout_damage(
-        &mut self,
-        mutations: &[DomMutation<D::NodeId>],
-    ) {
-        self.style_only_damage &= mutations.iter().all(|mutation| {
-            matches!(mutation, DomMutation::AttributeChanged { name, .. }
-                if name.ns == Namespace::from("") && name.local == LocalName::from("style"))
-        });
-        let mut roots = Vec::new();
-        if self.layout_dirty
-            && let Some(previous) = &mut self.last_layout_damage
-        {
-            if previous.full_document {
-                return;
-            }
-            roots = std::mem::take(&mut previous.roots);
-            roots.retain(|root| self.dom.is_live(*root));
-        }
-        let mut form_trees = FormTrees::default();
-        for mutation in mutations {
-            for_each_mutation_dependency(&self.dom, mutation, &mut form_trees, |dependency| {
-                let node = match dependency {
-                    MutationDependency::Element(node)
-                    | MutationDependency::SemanticOwner(node)
-                    | MutationDependency::Tree(node) => node,
-                    MutationDependency::Structure { boundary, .. } => boundary,
-                    MutationDependency::Removed(_) => return,
-                };
-                if self.dom.is_live(node) {
-                    roots.push(self.formatting_damage_root(node));
-                }
-            });
-        }
-        normalize_damage_roots(&self.dom, &mut roots);
-        self.last_layout_damage = Some(LayoutDamage {
-            kind: LayoutDamageKind::Dom,
-            roots,
-            full_document: false,
-        });
-    }
-
-    pub(in crate::document) fn formatting_damage_root(&self, node: D::NodeId) -> D::NodeId {
-        if !self.dom.is_live(node) {
-            return self.dom.document();
-        }
-        let Some(layout) = self.layout.as_ref() else {
-            return self.dom.document();
-        };
-        formatting_damage_root(&self.dom, &layout.fragments, node)
     }
 
     pub(in crate::document) fn retain_layout_identity(&mut self) {
@@ -164,7 +89,7 @@ where
             && self
                 .layout
                 .as_ref()
-                .is_some_and(|layout| styles.differs_only_in_positioned_motion(&layout.styles))
+                .is_some_and(|layout| styles.differs_only_in_paint(&layout.styles))
         {
             self.layout
                 .as_mut()
@@ -285,31 +210,22 @@ where
             return self.paint_active_layout(width, height);
         }
 
-        let local_root = self.last_layout_damage.as_ref().and_then(|damage| {
-            (!viewport_changed
-                && damage.kind == LayoutDamageKind::Dom
-                && !damage.full_document
-                && damage.roots.len() == 1)
-                .then(|| damage.roots[0])
+        let local_damage = self.last_layout_damage.as_ref().filter(|damage| {
+            !viewport_changed && damage.kind == LayoutDamageKind::Dom && !damage.full_document
         });
+        let same_boxes = local_damage.is_some()
+            && !self.content_roots.is_empty()
+            && (self.layout.as_ref()).is_some_and(|layout| styles.keeps_layout(&layout.styles));
+        let local_roots = match local_damage {
+            Some(_) if same_boxes => self.content_roots.clone(),
+            Some(damage) if damage.roots.len() == 1 => damage.roots.clone(),
+            _ => Vec::new(),
+        };
         if self.transitions.is_empty()
             && self.keyframe_animation.is_none()
             && !self.style_set.has_container_queries()
-            && let (Some(root), Some(previous)) = (local_root, self.layout.as_mut())
-            && reformat_retained_root(
-                &self.dom,
-                &styles,
-                &previous.styles,
-                &mut previous.fragments,
-                root,
-                &mut self.text,
-                &crate::DocumentImageSources::new(
-                    &self.image_sources,
-                    self.style_set.document_base_url(),
-                ),
-                None,
-                &mut crate::BorrowedLayoutWork::default(),
-            )?
+            && !local_roots.is_empty()
+            && self.reformat_roots(&styles, same_boxes, &local_roots)?
         {
             let (content_width, content_height) = self.document_content_extent(
                 &styles,

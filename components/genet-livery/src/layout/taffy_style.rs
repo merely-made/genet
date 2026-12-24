@@ -4,7 +4,7 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
     let display = match computed.display {
         CssDisplay::None => Display::None,
         CssDisplay::Flex => Display::Flex,
-        CssDisplay::Grid | CssDisplay::InlineGrid => Display::Grid,
+        CssDisplay::Grid | CssDisplay::InlineGrid => Display::FlowRoot,
         CssDisplay::Table | CssDisplay::InlineTable | CssDisplay::TableRow => Display::Block,
         _ => Display::Block,
     };
@@ -130,17 +130,6 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
             flex_flow,
         )),
         justify_content: physical_flex_justify_content(computed, flex_flow),
-        grid_template_columns: grid_template(&computed.grid_template_columns, font_size),
-        grid_template_rows: grid_template(&computed.grid_template_rows, font_size),
-        grid_auto_flow: grid_auto_flow(computed.grid_auto_flow),
-        grid_column: Line {
-            start: grid_placement(computed.grid_column_start),
-            end: grid_placement(computed.grid_column_end),
-        },
-        grid_row: Line {
-            start: grid_placement(computed.grid_row_start),
-            end: grid_placement(computed.grid_row_end),
-        },
         ..Style::default()
     }
 }
@@ -317,6 +306,9 @@ pub(in crate::layout) fn enable_flex_grid_static_position_provider<Id, Context, 
         .then(|| element_origin_node(boxes[container].origin).and_then(|node| styles.get(node)))
         .flatten();
     let grid_flow = (inside == Some(DisplayInside::Grid)).then_some(boxes[container].flow);
+    if grid_flow.is_some() {
+        super::grid_input::lower_grid(tree, styles, boxes, container, container_node);
+    }
     let children = tree.children(container_node).to_vec();
     for child in children {
         let direct_child = tree.source(child).direct_box();
@@ -337,29 +329,6 @@ pub(in crate::layout) fn enable_flex_grid_static_position_provider<Id, Context, 
             tree.block_style(child).position,
             BuckramBlockPosition::Absolute | BuckramBlockPosition::Fixed
         ) {
-            if let Some(container_flow) = grid_flow {
-                let subject_alignment = tree.source(child).direct_box().and_then(|box_id| {
-                    let css_box = &boxes[box_id];
-                    css_box.origin.node().and_then(|node| {
-                        styles.get(node).map(|computed| {
-                            (css_box.flow, computed.align_self, computed.justify_self)
-                        })
-                    })
-                });
-                let style = tree.style_mut(child);
-                if !container_flow.is_horizontal() {
-                    map_vertical_grid_static_alignment(style, container_flow);
-                }
-                if let Some((subject_flow, align_self, justify_self)) = subject_alignment {
-                    map_grid_static_self_alignment(
-                        style,
-                        container_flow,
-                        subject_flow,
-                        align_self,
-                        justify_self,
-                    );
-                }
-            }
             tree.enable_flex_grid_static_position_provider(child);
             if grid_flow.is_some()
                 && tree.source(child).direct_box().is_some_and(|box_id| {
@@ -478,56 +447,6 @@ impl DirectBoxSource for Vec<BoxId> {
     }
 }
 
-pub(in crate::layout) fn map_vertical_grid_static_alignment(style: &mut Style, flow: FlowAxes) {
-    let align_self = style.align_self.take();
-    let justify_self = style.justify_self.take();
-    style.align_self = if flow.inline_start() == PhysicalSide::Bottom {
-        reverse_self_alignment(justify_self)
-    } else {
-        justify_self
-    };
-    style.justify_self = if flow.block_start() == PhysicalSide::Right {
-        reverse_self_alignment(align_self)
-    } else {
-        align_self
-    };
-}
-
-pub(in crate::layout) fn map_grid_static_self_alignment(
-    style: &mut Style,
-    container_flow: FlowAxes,
-    subject_flow: FlowAxes,
-    align_self: CssAlignment,
-    justify_self: CssAlignment,
-) {
-    if let Some(alignment) =
-        self_alignment_for_axis(align_self, subject_flow, container_flow.block_start())
-    {
-        set_physical_self_alignment(style, container_flow.block_start(), alignment);
-    }
-    if let Some(alignment) =
-        self_alignment_for_axis(justify_self, subject_flow, container_flow.inline_start())
-    {
-        set_physical_self_alignment(style, container_flow.inline_start(), alignment);
-    }
-}
-
-pub(in crate::layout) fn self_alignment_for_axis(
-    alignment: CssAlignment,
-    subject_flow: FlowAxes,
-    axis_side: PhysicalSide,
-) -> Option<AlignItems> {
-    let subject_side = match alignment {
-        CssAlignment::SelfStart => subject_side_on_axis(subject_flow, axis_side, true),
-        CssAlignment::SelfEnd => subject_side_on_axis(subject_flow, axis_side, false),
-        _ => return None,
-    };
-    Some(align_items(match subject_side {
-        PhysicalSide::Top | PhysicalSide::Left => CssAlignment::Start,
-        PhysicalSide::Right | PhysicalSide::Bottom => CssAlignment::End,
-    }))
-}
-
 pub(in crate::layout) fn subject_side_on_axis(
     subject_flow: FlowAxes,
     axis_side: PhysicalSide,
@@ -552,94 +471,6 @@ pub(in crate::layout) fn subject_side_on_axis(
 pub(in crate::layout) fn same_physical_axis(first: PhysicalSide, second: PhysicalSide) -> bool {
     matches!(first, PhysicalSide::Left | PhysicalSide::Right)
         == matches!(second, PhysicalSide::Left | PhysicalSide::Right)
-}
-
-pub(in crate::layout) fn set_physical_self_alignment(
-    style: &mut Style,
-    axis_side: PhysicalSide,
-    alignment: AlignItems,
-) {
-    match axis_side {
-        PhysicalSide::Left | PhysicalSide::Right => style.justify_self = Some(alignment),
-        PhysicalSide::Top | PhysicalSide::Bottom => style.align_self = Some(alignment),
-    }
-}
-
-pub(in crate::layout) fn reverse_self_alignment(
-    alignment: Option<AlignItems>,
-) -> Option<AlignItems> {
-    alignment.map(|mut alignment| {
-        alignment.keyword = match alignment.keyword {
-            AlignItemsKeyword::Start => AlignItemsKeyword::End,
-            AlignItemsKeyword::End => AlignItemsKeyword::Start,
-            AlignItemsKeyword::FlexStart => AlignItemsKeyword::FlexEnd,
-            AlignItemsKeyword::FlexEnd => AlignItemsKeyword::FlexStart,
-            AlignItemsKeyword::SelfStart => AlignItemsKeyword::SelfEnd,
-            AlignItemsKeyword::SelfEnd => AlignItemsKeyword::SelfStart,
-            AlignItemsKeyword::Normal
-            | AlignItemsKeyword::Center
-            | AlignItemsKeyword::Baseline
-            | AlignItemsKeyword::Stretch => alignment.keyword,
-        };
-        alignment
-    })
-}
-
-pub(in crate::layout) fn grid_auto_flow(value: CssGridAutoFlow) -> GridAutoFlow {
-    match value {
-        CssGridAutoFlow::Row => GridAutoFlow::Row,
-        CssGridAutoFlow::Column => GridAutoFlow::Column,
-        CssGridAutoFlow::RowDense => GridAutoFlow::RowDense,
-        CssGridAutoFlow::ColumnDense => GridAutoFlow::ColumnDense,
-    }
-}
-
-pub(in crate::layout) fn grid_placement(value: CssGridPlacement) -> GridPlacement {
-    match value {
-        CssGridPlacement::Auto => GridPlacement::Auto,
-        CssGridPlacement::Line(value) => line(value),
-        CssGridPlacement::Span(value) => span(value),
-    }
-}
-
-pub(in crate::layout) fn grid_template(
-    value: &CssGridTemplate,
-    em: f32,
-) -> Vec<GridTemplateComponent<String>> {
-    use livery::values::{GridTrackComponent, GridTrackSize};
-    use taffy::style::TrackSizingFunction;
-    let breadth = |track: CssGridTrack| -> TrackSizingFunction {
-        match track {
-            CssGridTrack::Auto => auto(),
-            CssGridTrack::MinContent => min_content(),
-            CssGridTrack::MaxContent => max_content(),
-            CssGridTrack::Length(value) => length(value.unit.to_px(value.value, em, 16.0)),
-            CssGridTrack::Percent(value) => percent(value),
-            CssGridTrack::Fr(value) => fr(value),
-        }
-    };
-    let size = |track: &GridTrackSize| match *track {
-        GridTrackSize::Breadth(value) => breadth(value),
-        GridTrackSize::MinMax(min, max) => {
-            taffy::style_helpers::minmax(breadth(min).min, breadth(max).max)
-        },
-    };
-    match value {
-        CssGridTemplate::None => Vec::new(),
-        CssGridTemplate::Tracks(tracks) => tracks
-            .iter()
-            .map(|track| GridTemplateComponent::Single(breadth(*track)))
-            .collect(),
-        CssGridTemplate::TrackList(tracks) => tracks
-            .iter()
-            .map(|track| match track {
-                GridTrackComponent::Single(track) => GridTemplateComponent::Single(size(track)),
-                GridTrackComponent::Repeat(count, tracks) => {
-                    taffy::style_helpers::repeat(*count, tracks.iter().map(size).collect())
-                },
-            })
-            .collect(),
-    }
 }
 
 pub(in crate::layout) fn self_alignment(value: CssAlignment, size: CssSize) -> Option<AlignItems> {

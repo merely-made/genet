@@ -584,7 +584,7 @@ fn same_link_owner_reinserted_after_parent_text_replacement_refetches_dependenci
 }
 
 #[test]
-fn uppercase_html_style_created_with_namespace_is_retained_and_edited() {
+fn an_html_element_named_in_capitals_is_not_a_style_element() {
     let fetcher = CountingFetcher::default();
     let mut runtime = Runtime::<BoaEngine>::new().expect("runtime");
     runtime.set_base_url(PAGE).unwrap();
@@ -608,16 +608,14 @@ fn uppercase_html_style_created_with_namespace_is_retained_and_edited() {
              style.textContent = '#card { color: blue; }';\
              console.log(getComputedStyle(card).color);",
         )
-        .expect("uppercase HTML style insertion and edit");
+        .expect("insert and edit an element named STYLE");
 
     assert_eq!(
         runtime.host().borrow().console,
-        vec!["rgb(0, 0, 0)", "rgb(255, 0, 0)", "rgb(0, 0, 255)"]
+        vec!["rgb(0, 0, 0)", "rgb(0, 0, 0)", "rgb(0, 0, 0)"]
     );
     assert!(fetcher.calls().is_empty());
-    let stylesheets = cssom.resource_set().unwrap().stylesheets;
-    assert_eq!(stylesheets.len(), 1);
-    assert!(stylesheets[0].text.contains("color: blue"));
+    assert!(cssom.resource_set().unwrap().stylesheets.is_empty());
 }
 
 #[test]

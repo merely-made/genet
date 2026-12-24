@@ -462,6 +462,11 @@ impl ScriptedDom {
             return id;
         }
         let id = self.push(crate::Node::new(NodeKind::Document));
+        let format = crate::document_format::DocumentFormat {
+            syntax: self.document_format(self.root).syntax,
+            content_type: "application/xml".into(),
+        };
+        self.set_document_format(id, format);
         self.template_document = Some(id);
         id
     }

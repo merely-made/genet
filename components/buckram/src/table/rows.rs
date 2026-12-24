@@ -782,7 +782,7 @@ pub fn align_table_cells(
     }
 
     let mut inline_offsets = Vec::with_capacity(grid.columns.len());
-    let mut cursor = inline_spacing;
+    let mut cursor = input.inline.inline_offset_start + inline_spacing;
     for size in &input.inline.column_sizes {
         inline_offsets.push(cursor);
         cursor += size + inline_spacing;

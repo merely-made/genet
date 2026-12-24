@@ -1,10 +1,14 @@
 use super::*;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-struct Shape(NodeKind, Option<QualName>);
+struct Shape(NodeKind, Option<QualName>, Option<String>);
 
 fn shape(dom: &ScriptedDom, node: NodeId) -> Shape {
-    Shape(dom.kind(node), dom.element_name(node).cloned())
+    Shape(
+        dom.kind(node),
+        dom.element_name(node).cloned(),
+        dom.processing_instruction_target(node).map(str::to_owned),
+    )
 }
 
 fn authored_key(dom: &ScriptedDom, node: NodeId) -> Option<String> {
@@ -242,8 +246,13 @@ fn compare_fields(
                 );
             }
         }
-    } else if matches!(next.kind(node), NodeKind::Text | NodeKind::Comment)
-        && old.text(previous) != next.text(node)
+    } else if matches!(
+        next.kind(node),
+        NodeKind::Text
+            | NodeKind::Comment
+            | NodeKind::CdataSection
+            | NodeKind::ProcessingInstruction
+    ) && old.text(previous) != next.text(node)
     {
         operations.push(
             Difference::Text {
@@ -259,6 +268,9 @@ fn fingerprint(dom: &ScriptedDom, node: NodeId) -> String {
     let mut fields = vec![format!("{:?}", dom.kind(node))];
     if let Some(name) = dom.element_name(node) {
         fields.push(format!("{name:?}"));
+    }
+    if let Some(target) = dom.processing_instruction_target(node) {
+        fields.push(target.to_owned());
     }
     fields.extend(
         dom.attributes(node)

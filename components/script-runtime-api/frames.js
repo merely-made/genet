@@ -4,7 +4,7 @@
   var deserializeRecord = __scDeserializeRecord;
   var Message = MessageEvent;
   var Port = MessagePort;
-  var schedule = setTimeout;
+  var queueTask = globalThis.__queueTask;
   var eventTask = globalThis.__agentTimers.eventTask;
   var dispatch = dispatchEvent;
   var trace = __traceProtocol;
@@ -12,6 +12,21 @@
   var parseURL = URL.parse;
   var globals = globalThis;
   var define = Object.defineProperty;
+  var steps = {
+    __proto__: null,
+    loadFrame: __loadFrameDocument, loadTop: __loadTopDocument,
+    completeDetachedLoad: __completeDetachedFrameLoad,
+    teardown: __runFrameTeardown, navigate: __runNavigations
+  };
+  delete globals.__loadFrameDocument;
+  delete globals.__loadTopDocument;
+  delete globals.__completeDetachedFrameLoad;
+  delete globals.__runFrameTeardown;
+  delete globals.__runNavigations;
+  define(globals, '__queueFrameStep', { configurable: true, value: function(name) {
+    var step = steps[name];
+    queueTask(function() { step(); });
+  }});
   define(globals, '__frameSameReceiver', { value: function(receiver, global) {
     return receiver === undefined || receiver === null ? undefined : receiver === global;
   }});
@@ -36,12 +51,12 @@
     var envelope = deserializeRecord(record);
     var id = ++nextMessage;
     trace('post_message', 'enqueue', id);
-    schedule(function() { eventTask(function() {
+    queueTask(function() { eventTask(function() {
       trace('post_message', 'deliver', id);
       var event = new Message('message', {ports:envelope.ports, source:source, origin:origin});
       define(event, 'data', {value:envelope.data, writable:true, enumerable:true, configurable:true});
       dispatch(event);
-    }); }, 0);
+    }); });
   }});
   define(globals, '__frameIsWindowView', { value: function (receiver, global, view) {
     return receiver === global || (view !== undefined && receiver === view);

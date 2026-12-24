@@ -183,13 +183,11 @@ genet-idb = { version = ">=0.1.0,<0.2.0", path = "components/genet-idb" }
 genet-presenter = { version = ">=0.3.0,<0.4.0", path = "components/genet-render-host" }
 netrender = { git = "https://github.com/merely-made/netrender.git", branch = "main", version = ">=0.3.0,<0.4.0", default-features = false }
 netrender_device = { git = "https://github.com/merely-made/netrender.git", branch = "main", version = ">=0.2.0,<0.3.0" }
-oxml = { version = "0.0.13", default-features = false }
 pbkdf2 = "0.13"
 peniko = "0.6"
 percent-encoding = "2.3"
 postcard = { version = "1.1.3", default-features = false, features = ["use-std"] }
 proc-macro2 = "1"
-quick-xml = "0.42"
 quote = "1"
 rand = "0.9"
 rangemap = "1.7.1"
@@ -198,7 +196,6 @@ rayon = "1"
 read-fonts = ">=0.47.0"
 regex = "1.12"
 resvg = { version = "0.47.0", default-features = false }
-roxmltree = { version = "0.21", default-features = false }
 rsa = { version = "0.9.10", features = ["sha1", "sha2"] }
 rustc-hash = "2.1.2"
 rustls = { version = "0.23.46", default-features = false, features = ["logging", "std", "tls12"] }
@@ -265,7 +262,6 @@ windows-sys = "0.61"
 winit = ">=0.31.0-beta.5"
 wio = "0.2"
 x25519-dalek = { version = "2.0.1", features = ["static_secrets"] }
-xml5ever = "0.40"
 yuv = { version = "0.8.14", features = ["rayon"] }
 zeroize = "1.8"
 

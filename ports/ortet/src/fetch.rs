@@ -534,6 +534,7 @@ mod tests {
                         std::thread::sleep(std::time::Duration::from_millis(2));
                     },Err(e)=>return Err(e.to_string()),
                 }};
+                stream.set_nonblocking(false).map_err(|e|e.to_string())?;
                 stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).map_err(|e|e.to_string())?;
                 stream.set_write_timeout(Some(std::time::Duration::from_secs(5))).map_err(|e|e.to_string())?;
                 log.push(t5_read_wire(&stream)?);

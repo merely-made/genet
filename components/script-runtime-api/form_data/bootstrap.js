@@ -2,7 +2,8 @@
   var Core = globalThis.__streamsFetch.core, DOM = globalThis.__formsDOM;
   delete globalThis.__formsDOM;
   var TE = Core.TypeError, DE = DOMException, N = Core.Number, Str = Core.String;
-  var parse = JSON.parse, charCode = String.prototype.charCodeAt, fromChar = String.fromCharCode;
+  var parse = JSON.parse, stringify = JSON.stringify, charCode = String.prototype.charCodeAt;
+  var joinBytes = Core.Uint8Array.prototype.join;
   var lower = String.prototype.toLowerCase, floor = Math.floor, ceil = Math.ceil, max = Math.max, min = Math.min, finite = isFinite;
   var nativeAllocate = __formFileAllocate, nativeReplace = __formFilesReplace, nativeFiles = __formFilesSnapshot;
   var nativeEntries = __formEntrySnapshot, nativeEncode = __formDataEncode;
@@ -20,33 +21,10 @@
   function remove(q, i) { for (var j = i; j + 1 < q.length; j++) q[j] = q[j + 1]; if (i < q.length) delete q[--q.length]; }
   function copyList(q) { var out = list(); for (var i = 0; i < q.length; i++) add(out, q[i]); return out; }
   function record(map, value, label) { if (!Core.has(map, value)) throw new TE('Illegal ' + label + ' receiver'); return Core.get(map, value); }
-  function usv(value) {
-    if (typeof value === 'symbol') throw new TE('Cannot convert a Symbol to a string');
-    var text = Str(value), out = '';
-    for (var i = 0; i < text.length; i++) {
-      var c = Core.call(charCode, text, [i]);
-      if (c >= 0xD800 && c <= 0xDBFF) {
-        var d = i + 1 < text.length ? Core.call(charCode, text, [i + 1]) : 0;
-        if (d >= 0xDC00 && d <= 0xDFFF) { out += Core.call(fromChar, undefined, [c, d]); i++; continue; }
-        c = 0xFFFD;
-      } else if (c >= 0xDC00 && c <= 0xDFFF) c = 0xFFFD;
-      out += Core.call(fromChar, undefined, [c]);
-    }
-    return out;
-  }
-  function quote(s) {
-    var out = '"';
-    for (var i = 0; i < s.length; i++) {
-      var c = Core.call(charCode, s, [i]);
-      if (c === 34) out += '\\"'; else if (c === 92) out += '\\\\';
-      else if (c < 32 || c >= 0xD800 && c <= 0xDFFF) {
-        var digits = '0123456789abcdef'; out += '\\u' + digits[(c >> 12) & 15] + digits[(c >> 8) & 15] + digits[(c >> 4) & 15] + digits[c & 15];
-      } else out += Core.call(fromChar, undefined, [c]);
-    }
-    return out + '"';
-  }
+  var usv = Core.scalarText, encodeString = Core.encodeText, decodeBytes = Core.decodeText;
+  function quote(s) { return stringify(s); }
   function bytesFromArray(a) { var out = new Core.Uint8Array(a.length); for (var i = 0; i < a.length; i++) out[i] = a[i]; return out; }
-  function bytesWire(bytes) { var out = '['; for (var i = 0, n = Core.viewInfo(bytes).byteLength; i < n; i++) out += (i ? ',' : '') + Str(bytes[i]); return out + ']'; }
+  function bytesWire(bytes) { return '[' + Core.call(joinBytes, bytes, [',']) + ']'; }
   function type(value) { var s = usv(value), valid = true; for (var i = 0; i < s.length; i++) { var c = Core.call(charCode, s, [i]); if (c < 32 || c > 126) valid = false; } return valid ? Core.call(lower, s, []) : ''; }
   function blobBytes(value) { return record(blobSlots, value, 'Blob').bytes; }
   function partBytes(part) {
@@ -54,35 +32,7 @@
     if (Core.isArrayBuffer(part)) return Core.copyBytes(new Core.Uint8Array(part));
     var view = false; try { Core.viewInfo(part); view = true; } catch (_) {}
     if (view) return Core.copyBytes(part);
-    return encodeString(usv(part));
-  }
-  function encodeString(text) {
-    var values = list();
-    for (var i = 0; i < text.length; i++) {
-      var c = Core.call(charCode, text, [i]);
-      if (c >= 0xD800 && c <= 0xDBFF) { var d = Core.call(charCode, text, [++i]); c = 0x10000 + ((c - 0xD800) << 10) + d - 0xDC00; }
-      if (c < 128) add(values, c);
-      else if (c < 2048) { add(values, 0xC0 | c >> 6); add(values, 0x80 | c & 63); }
-      else if (c < 65536) { add(values, 0xE0 | c >> 12); add(values, 0x80 | c >> 6 & 63); add(values, 0x80 | c & 63); }
-      else { add(values, 0xF0 | c >> 18); add(values, 0x80 | c >> 12 & 63); add(values, 0x80 | c >> 6 & 63); add(values, 0x80 | c & 63); }
-    }
-    return bytesFromArray(values);
-  }
-  function decodeBytes(bytes) {
-    var out = '', needed = 0, seen = 0, point = 0, low = 128, high = 191, first = true;
-    function emit(c) { if (first) { first = false; if (c === 0xFEFF) return; } out += c <= 65535 ? Core.call(fromChar, undefined, [c]) : Core.call(fromChar, undefined, [0xD800 + ((c - 65536) >> 10), 0xDC00 + ((c - 65536) & 1023)]); }
-    for (var i = 0; i < bytes.length; i++) {
-      var c = bytes[i];
-      if (needed === 0) {
-        if (c < 128) emit(c);
-        else if (c >= 194 && c <= 223) { needed = 1; point = c & 31; }
-        else if (c >= 224 && c <= 239) { needed = 2; point = c & 15; if (c === 224) low = 160; if (c === 237) high = 159; }
-        else if (c >= 240 && c <= 244) { needed = 3; point = c & 7; if (c === 240) low = 144; if (c === 244) high = 143; }
-        else emit(65533);
-      } else if (c < low || c > high) { needed = seen = point = 0; low = 128; high = 191; emit(65533); i--; }
-      else { low = 128; high = 191; point = (point << 6) | c & 63; if (++seen === needed) { emit(point); needed = seen = point = 0; } }
-    }
-    if (needed) emit(65533); return out;
+    return encodeString(part);
   }
   function initBlob(object, parts, options) {
     options = options == null ? Core.record() : options;
@@ -94,7 +44,7 @@
       while (!(step = it.next()).done) { var bytes = partBytes(step.value); add(chunks, bytes); total += Core.viewInfo(bytes).byteLength; }
     }
     var out = new Core.Uint8Array(total), offset = 0;
-    for (var i = 0; i < chunks.length; i++) { var bytes = chunks[i]; for (var j = 0; j < Core.viewInfo(bytes).byteLength; j++) out[offset++] = bytes[j]; }
+    for (var i = 0; i < chunks.length; i++) { Core.writeBytes(out, chunks[i], offset); offset += Core.viewInfo(chunks[i]).byteLength; }
     var state = Core.record(); state.bytes = out; state.type = options.type === undefined ? '' : type(options.type); Core.set(blobSlots, object, state);
   }
   function Blob(parts, options) { if (!new.target) throw new TE('Blob requires new'); initBlob(this, parts, options); }
@@ -310,7 +260,7 @@
   DOM.formPrototype.submit = function () { DOM.ref(this, 'form'); submit(this, null, true, 0, 0); };
   DOM.formPrototype.requestSubmit = function (submitter) { DOM.ref(this, 'form'); submitter = submitter == null ? null : submitter; validateSubmitter(this, submitter); submit(this, submitter, false, 0, 0); };
   var reset = DOM.formPrototype.reset, toggles = Core.sharedMap('forms.toggles');
-  var postEvent = globalThis.__hostTask, taskEvents = globalThis.__agentTimers.eventTask;
+  var postEvent = globalThis.__queueTask, taskEvents = globalThis.__agentTimers.eventTask;
   var getControl = globalThis.__formControlGet, setControl = globalThis.__formControlSet;
   Core.define(DOM.inputPrototype, 'indeterminate', {
     configurable: true, enumerable: true,
@@ -392,7 +342,7 @@
   Core.define(DOM.inputPrototype, 'files', { configurable: true, enumerable: true, get: function () { var state = refreshSelection(DOM.ref(this, 'input')); return state === null ? null : state.list; }, set: function (value) { var ref = DOM.ref(this, 'input'); if (value === null) return; var q = copyList(fileListValues(value)); if (nativeReplace(ref, value) === 'true') selectedState(ref).files = q; } });
   function encode(fd, encoding, kind) { record(fdSlots, fd, 'FormData'); var r = Core.call(parse, undefined, [nativeEncode(fd, encoding, kind)]); var result = Core.record(); result.bytes = bytesFromArray(r.bytes); result.type = r.type; return result; }
   var Ops = Core.record(); Ops.isBlob = function (x) { return Core.has(blobSlots, x); }; Ops.isFile = function (x) { return Core.has(fileSlots, x); }; Ops.isData = function (x) { return Core.has(fdSlots, x); }; Ops.isList = function (x) { return Core.has(listSlots, x); }; Ops.listValues = fileListValues; Ops.makeList = function (q) { var copy = list(); for (var i = 0; i < q.length; i++) add(copy, q[i]); return makeFileList(function () { return copy; }); };
-  Ops.blob = function (x) { var b = record(blobSlots, x, 'Blob'), out = Core.record(); out.bytes = Core.copyBytes(b.bytes); out.type = b.type; if (Core.has(fileSlots, x)) { var f = Core.get(fileSlots, x); out.name = f.name; out.lastModified = f.lastModified; } return out; }; Ops.file = fileFactory; Ops.makeBlob = blobFactory; Ops.Blob = Blob; Ops.File = File; Ops.FormData = FormData; Ops.encode = encode; Ops.usv = usv; Ops.bytes = bytesFromArray; Ops.binary = function(bytes) { var out = ''; for (var i = 0; i < bytes.length; i++) out += Core.call(fromChar, undefined, [bytes[i] & 255]); return out; };
+  Ops.blob = function (x) { var b = record(blobSlots, x, 'Blob'), out = Core.record(); out.bytes = Core.copyBytes(b.bytes); out.type = b.type; if (Core.has(fileSlots, x)) { var f = Core.get(fileSlots, x); out.name = f.name; out.lastModified = f.lastModified; } return out; }; Ops.file = fileFactory; Ops.makeBlob = blobFactory; Ops.Blob = Blob; Ops.File = File; Ops.FormData = FormData; Ops.encode = encode; Ops.usv = usv; Ops.bytes = bytesFromArray;
   Ops.private = function (kind, value, token) {
     if (kind === 'reject') throw new TE(value);
     if (kind === 'commitSelection') { selectedState(value).files = copyList(fileListValues(token)); return; }

@@ -47,6 +47,8 @@ where
         table_shadow: TableShadowLedger::default(),
         pending_tables: Vec::new(),
         pending_table_handoff: None,
+        reuse: None,
+        built_from: HashMap::new(),
     };
     let parent_font_size = inherited_font_size(boxes, styles, root_box);
     let Some(built) = state.build_box(

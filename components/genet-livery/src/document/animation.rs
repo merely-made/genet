@@ -99,7 +99,6 @@ where
         if sample_at_ms < animation.start_ms {
             return;
         }
-        let progress = animation.timing.sample(progress);
         let Some(base) = styles.get(animation.node).cloned() else {
             return;
         };
@@ -113,6 +112,7 @@ where
                     keyframes,
                     property,
                     progress,
+                    animation.timing,
                     base.get(property),
                     context,
                     source_url,
@@ -277,6 +277,7 @@ fn keyframe_value(
     keyframes: &Keyframes,
     property: PropertyId,
     progress: f32,
+    timing: TimingFunction,
     fallback: PropertyValue,
     context: livery::values::UsedColorContext,
     source_url: Option<&str>,
@@ -285,22 +286,17 @@ fn keyframe_value(
         .frames()
         .iter()
         .filter_map(|frame| {
-            frame
-                .declarations()
-                .declarations
-                .iter()
-                .rev()
-                .find(|declaration| declaration.property == property)
-                .and_then(|declaration| match &declaration.value {
-                    DeclaredValue::Value(value) => Some((
-                        frame.offset(),
-                        resolve_keyframe_color_value(value.clone(), context, source_url),
-                    )),
-                    _ => None,
-                })
+            match frame_value(frame, property)? {
+                DeclaredValue::Value(value) => Some((
+                    frame.offset(),
+                    resolve_keyframe_color_value(value.clone(), context, source_url),
+                    frame_timing(frame).unwrap_or(timing),
+                )),
+                _ => None,
+            }
         })
         .collect::<Vec<_>>();
-    let first_offset = samples.first().map(|(offset, _)| *offset)?;
+    let first_offset = samples.first().map(|(offset, _, _)| *offset)?;
     let mut samples = samples;
     if first_offset > 0.0 {
         samples.insert(
@@ -308,26 +304,45 @@ fn keyframe_value(
             (
                 0.0,
                 resolve_keyframe_color_value(fallback.clone(), context, None),
+                timing,
             ),
         );
     }
-    if samples.last().is_some_and(|(offset, _)| *offset < 1.0) {
-        samples.push((1.0, resolve_keyframe_color_value(fallback, context, None)));
-    }
-    if progress <= samples[0].0 {
-        return Some(samples[0].1.clone());
+    if samples.last().is_some_and(|(offset, _, _)| *offset < 1.0) {
+        samples.push((
+            1.0,
+            resolve_keyframe_color_value(fallback, context, None),
+            timing,
+        ));
     }
     for pair in samples.windows(2) {
-        let [(left_offset, left_value), (right_offset, right_value)] = pair else {
+        let [(left_offset, left_value, timing), (right_offset, right_value, _)] = pair else {
             continue;
         };
-        if progress <= *right_offset {
+        if progress < *right_offset {
             let span = (*right_offset - *left_offset).max(f32::EPSILON);
             let local = ((progress - *left_offset) / span).clamp(0.0, 1.0);
-            return Some(left_value.interpolate(right_value, local));
+            return Some(left_value.interpolate(right_value, timing.sample(local)));
         }
     }
-    samples.last().map(|(_, value)| value.clone())
+    samples.last().map(|(_, value, _)| value.clone())
+}
+
+fn frame_value(frame: &Keyframe, property: PropertyId) -> Option<&DeclaredValue> {
+    frame
+        .declarations()
+        .declarations
+        .iter()
+        .rev()
+        .find(|declaration| declaration.property == property)
+        .map(|declaration| &declaration.value)
+}
+
+fn frame_timing(frame: &Keyframe) -> Option<TimingFunction> {
+    match frame_value(frame, PropertyId::AnimationTimingFunction)? {
+        DeclaredValue::Value(PropertyValue::TimingFunction(timing)) => Some(*timing),
+        _ => None,
+    }
 }
 
 fn resolve_keyframe_color_value(

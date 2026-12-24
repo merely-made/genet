@@ -48,9 +48,9 @@ where
             None,
             &mut roots,
         );
-        Self {
-            tree: generate_box_tree(roots),
-        }
+        let mut tree = generate_box_tree(roots);
+        tree.set_initial_flow(crate::principal_flow::principal_flow(dom, styles));
+        Self { tree }
     }
 
     pub(crate) fn into_tree(self) -> CssBoxTree<Id> {
@@ -95,7 +95,7 @@ where
     pub(crate) fn reconcile_identifiers(
         &mut self,
         previous: &CssBoxTree<Id>,
-    ) -> std::collections::HashMap<buckram::BoxId, buckram::BoxId> {
+    ) -> buckram::IdMap<buckram::BoxId, buckram::BoxId> {
         self.tree.reconcile_identifiers(previous)
     }
 }
@@ -214,7 +214,7 @@ fn collect_on_this_stack<D>(
                 ),
             );
         },
-        NodeKind::Text => {
+        NodeKind::Text | NodeKind::CdataSection => {
             let preserves_whitespace = inherited.is_some_and(|style| {
                 matches!(
                     style.white_space_collapse,
@@ -425,7 +425,7 @@ fn float_side(float: ComputedFloat) -> FloatSide {
     }
 }
 
-fn flow_axes(computed: &ComputedValues) -> FlowAxes {
+pub(crate) fn flow_axes(computed: &ComputedValues) -> FlowAxes {
     let writing_mode = match computed.writing_mode {
         ComputedWritingMode::HorizontalTb => WritingMode::HorizontalTb,
         ComputedWritingMode::VerticalRl => WritingMode::VerticalRl,
@@ -600,7 +600,7 @@ mod tests {
         let child = find(&dom, dom.document(), "child").expect("child");
         let text = dom
             .dom_children(child)
-            .find(|node| dom.kind(*node) == NodeKind::Text)
+            .find(|node| dom.kind(*node).is_text())
             .expect("text");
         let expected = FlowAxes::new(WritingMode::SidewaysLr, Direction::Rtl);
 

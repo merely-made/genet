@@ -378,6 +378,25 @@ fn send_covers_every_data_kind<E: ScriptEngine>() {
     );
 }
 
+fn shared_memory_is_refused_before_it_is_counted<E: ScriptEngine>() {
+    let (mut rt, rec) = wired::<E>();
+    rt.eval("var ws = new WebSocket('ws://a.example/');")
+        .expect("setup");
+    rt.ws_open(only_id(&rec), "", "");
+    let refused = read(
+        &mut rt,
+        "(function() {
+           var shared = new SharedArrayBuffer(4), seen = [];
+           [new Uint8Array(shared), new DataView(shared)].forEach(function(view) {
+             try { ws.send(view); seen.push('sent'); } catch (error) { seen.push(error.name); }
+           });
+           return seen.concat(ws.bufferedAmount).join();
+         })()",
+    );
+    assert_eq!(refused, "TypeError,TypeError,0");
+    assert_eq!(rec.ops.borrow().len(), 1);
+}
+
 fn close_validates_code_and_reason<E: ScriptEngine>() {
     let (mut rt, rec) = wired::<E>();
     rt.eval("var ws = new WebSocket('ws://a.example/');")
@@ -557,6 +576,7 @@ both_engines! {
     open_message_and_close => (open_message_close_on_boa, open_message_close_on_nova),
     binary_messages_follow_binary_type => (binary_type_on_boa, binary_type_on_nova),
     send_covers_every_data_kind => (send_kinds_on_boa, send_kinds_on_nova),
+    shared_memory_is_refused_before_it_is_counted => (shared_memory_on_boa, shared_memory_on_nova),
     close_validates_code_and_reason => (close_validation_on_boa, close_validation_on_nova),
     close_with_no_code_sends_a_bare_frame => (close_bare_on_boa, close_bare_on_nova),
     a_failure_fires_error_then_close => (failure_order_on_boa, failure_order_on_nova),

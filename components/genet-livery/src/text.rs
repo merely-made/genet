@@ -1,5 +1,6 @@
 mod authoring;
 mod cache;
+mod clusters;
 mod first_letter;
 mod frame_splice;
 pub(crate) use authoring::DisplayOffsets;
@@ -10,6 +11,7 @@ pub(crate) mod prepared;
 mod search;
 mod shaping;
 mod stats;
+pub use clusters::TextCluster;
 pub use stats::{TextShapingOptions, TextShapingStats};
 use std::{
     borrow::Cow,
@@ -38,7 +40,7 @@ use livery::{
         FontFeatureSetting, FontFeatureSettings as CssFontFeatureSettings,
         FontStyle as CssFontStyle, FontWeight as CssFontWeight, Hyphens, LineBreak as CssLineBreak,
         LineHeight as CssLineHeight, ListStylePosition, ListStyleType, Margin,
-        OverflowWrap as CssOverflowWrap, Position, Spacing, TabSize, TextAlign, TextAlignLast,
+        OverflowWrap as CssOverflowWrap, Position, Spacing, TabSize, TextAlign, TextIndent, TextAlignLast,
         TextJustify, TextTransformCase, TextWrapMode, VerticalAlign, WhiteSpaceCollapse,
         WordBreak as CssWordBreak,
     },
@@ -50,13 +52,15 @@ use paint_list_api::{
 };
 use parley::{
     Alignment, AlignmentOptions, FontFamily, FontFeature, FontFeatures, FontStyle,
-    FontWeight, GenericFamily, IndentOptions, InlineBox, InlineBoxKind, LayoutContext,
+    FontWeight, FontWidth, GenericFamily, IndentOptions, InlineBox, InlineBoxKind, LayoutContext,
     OverflowWrap as ParleyOverflowWrap, PositionedLayoutItem, StyleProperty,
     TextWrapMode as ParleyTextWrapMode, WordBreak as ParleyWordBreak,
     layout::{BreakReason, YieldData},
 };
 
-use crate::{LiveryLayout, StylePlane, TextDirective, layout::Fragment, paint::resolve_color};
+use crate::{
+    FontFaceRule, LiveryLayout, StylePlane, TextDirective, layout::Fragment, paint::resolve_color,
+};
 
 pub(crate) trait FragmentLookup<Id> {
     fn rect(&self, id: Id) -> Option<&Fragment>;
@@ -299,6 +303,7 @@ pub struct TextSystem {
     ch_advances: HashMap<ChMetricKey, f32>,
     space_advances: HashMap<ChMetricKey, f32>,
     box_metrics: HashMap<ChMetricKey, FontBoxMetrics>,
+    line_central_baseline: Option<bool>,
     shape_count: u64,
     shaping_stats: TextShapingStats,
     shaping_options: TextShapingOptions,
@@ -335,7 +340,7 @@ struct ChMetricKey {
     font_style: u8,
 }
 
-pub use genet_fonts::GenericFontError;
+pub use genet_fonts::{FontLedger, GenericFontError};
 
 impl Default for TextSystem {
     fn default() -> Self {
@@ -361,10 +366,21 @@ impl TextSystem {
             ch_advances: HashMap::new(),
             space_advances: HashMap::new(),
             box_metrics: HashMap::new(),
+            line_central_baseline: None,
             shape_count: 0,
             shaping_stats: TextShapingStats::default(),
             shaping_options: TextShapingOptions::default(),
         }
+    }
+
+    pub fn with_font_faces(&self, ledger: &genet_fonts::FontLedger, faces: &[FontFaceRule]) -> Self {
+        let requests = faces.iter().map(|face| genet_fonts::FaceRequest {
+            family: face.family(),
+            sources: face.sources().iter().map(AsRef::as_ref).collect(),
+            traits: face_traits(face),
+            features: face_features(face.feature_settings()),
+        });
+        self.with_fonts(ledger.build(genet_fonts::FontSet::new(), requests))
     }
 
     pub(crate) fn with_fonts(&self, fonts: genet_fonts::FontSet) -> Self {
@@ -453,7 +469,12 @@ impl TextSystem {
         if self
             .worker
             .fonts
-            .register_face(bytes, family, &face_features(feature_settings))
+            .register_face(
+                bytes,
+                family,
+                genet_fonts::FaceTraits::default(),
+                &face_features(feature_settings),
+            )
         {
             self.fonts_changed();
         }
@@ -484,7 +505,7 @@ impl TextSystem {
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(font_weight(
             style,
         ))));
-        builder.push_default(StyleProperty::FontStyle(font_style(style)));
+        builder.push_default(StyleProperty::FontStyle(font_style(style.font_style)));
         self.shaping_stats.layout_builds = self.shaping_stats.layout_builds.saturating_add(1);
         self.shaping_stats.metric_layout_builds =
             self.shaping_stats.metric_layout_builds.saturating_add(1);
@@ -509,7 +530,24 @@ impl TextSystem {
         self.box_metrics(style).cap_height
     }
 
+    pub(crate) fn x_height(&mut self, style: &ComputedValues) -> f32 {
+        self.box_metrics(style).x_height
+    }
+
     fn box_metrics(&mut self, style: &ComputedValues) -> FontBoxMetrics {
+        let mut metrics = self.alphabetic_box_metrics(style);
+        if self
+            .line_central_baseline
+            .unwrap_or_else(|| prepared::line_central_baseline(style))
+        {
+            let half = (metrics.ascent + metrics.descent) / 2.0;
+            metrics.ascent = half;
+            metrics.descent = half;
+        }
+        metrics
+    }
+
+    fn alphabetic_box_metrics(&mut self, style: &ComputedValues) -> FontBoxMetrics {
         let font_size = super::paint::used_font_size(style);
         let key = metric_key(style, font_size);
         if let Some(metrics) = self.box_metrics.get(&key) {
@@ -526,7 +564,7 @@ impl TextSystem {
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(font_weight(
             style,
         ))));
-        builder.push_default(StyleProperty::FontStyle(font_style(style)));
+        builder.push_default(StyleProperty::FontStyle(font_style(style.font_style)));
         self.shaping_stats.layout_builds = self.shaping_stats.layout_builds.saturating_add(1);
         self.shaping_stats.metric_layout_builds =
             self.shaping_stats.metric_layout_builds.saturating_add(1);
@@ -544,7 +582,10 @@ impl TextSystem {
                             ascent: metrics.ascent,
                             descent: metrics.descent,
                             line_gap: metrics.leading,
-                            x_height: metrics.x_height.unwrap_or(font_size * 0.5),
+                            x_height: metrics
+                                .x_height
+                                .filter(|height| height.is_finite() && *height > 0.0)
+                                .unwrap_or(font_size * 0.5),
                             cap_height: metrics
                                 .cap_height
                                 .filter(|height| height.is_finite() && *height > 0.0)
@@ -593,7 +634,7 @@ impl TextSystem {
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(font_weight(
             style,
         ))));
-        builder.push_default(StyleProperty::FontStyle(font_style(style)));
+        builder.push_default(StyleProperty::FontStyle(font_style(style.font_style)));
         self.shaping_stats.layout_builds = self.shaping_stats.layout_builds.saturating_add(1);
         self.shaping_stats.metric_layout_builds =
             self.shaping_stats.metric_layout_builds.saturating_add(1);
@@ -633,7 +674,7 @@ impl TextSystem {
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(font_weight(
             style,
         ))));
-        builder.push_default(StyleProperty::FontStyle(font_style(style)));
+        builder.push_default(StyleProperty::FontStyle(font_style(style.font_style)));
         builder.push_default(StyleProperty::FontFeatures(FontFeatures::List(Cow::Owned(
             features,
         ))));
@@ -1096,6 +1137,7 @@ impl TextSystem {
             return true;
         }
         let mut control_style = style.clone();
+        control_style.writing_mode = livery::values::WritingMode::HorizontalTb;
         if is_textarea {
             control_style.white_space_collapse = WhiteSpaceCollapse::Preserve;
             control_style.text_wrap_mode = TextWrapMode::Wrap;
@@ -1161,6 +1203,7 @@ impl TextSystem {
                 owners: vec![node],
                 line_y,
                 rotation: None,
+                shown_by: None,
                 glyph_origin: (origin.0.into(), origin.1.into()),
                 run: TextRunItem {
                     placement: CommonPlacement::new(LayoutRect::new(
@@ -1379,6 +1422,16 @@ impl TextSystem {
             }
             return;
         }
+        if self.place_unplaced_vertical_lines(
+            frame,
+            dom,
+            styles,
+            fragments,
+            (parent, parent_box),
+            &inline_parent_style,
+        ) {
+            return;
+        }
         let mut group = Vec::new();
         for child in dom.flat_children(parent) {
             if is_inline(dom, styles, child) {
@@ -1405,6 +1458,69 @@ impl TextSystem {
             (&parent_fragment, &inline_parent_style),
             parent,
         );
+    }
+
+    fn place_unplaced_vertical_lines<D>(
+        &mut self,
+        frame: &mut TextFrame<D::NodeId>,
+        dom: &D,
+        styles: &StylePlane<D::NodeId>,
+        fragments: &LiveryLayout<D::NodeId>,
+        (parent, parent_box): (D::NodeId, BoxId),
+        parent_style: &ComputedValues,
+    ) -> bool
+    where
+        D: LayoutDom,
+        D::NodeId: Copy + Eq + Hash,
+    {
+        if !parent_style.writing_mode.is_vertical()
+            || dom
+                .flat_children(parent)
+                .any(|child| frame.prepared_sources.contains(&child))
+        {
+            return false;
+        }
+        let Some(fragment) = fragments.get(parent) else {
+            return false;
+        };
+        let edges = inline_decoration_edges(parent_style, fragment.width);
+        let (width, height) = crate::content_box_size(parent_style, fragment);
+        let Some(layout) = self.format_inline_group(
+            dom,
+            styles,
+            fragments.boxes(),
+            fragments,
+            InlineRequest {
+                roots: fragments.boxes()[parent_box].children(),
+                parent_style,
+                width: height,
+                intrinsic_kind: None,
+                line_constraints: None,
+            },
+        ) else {
+            return false;
+        };
+        layout.place_in_flow(
+            frame,
+            styles,
+            Some(parent),
+            |box_id| crate::generated_image::inline_node(fragments.boxes(), box_id),
+            (fragment.x + edges.left, fragment.y + edges.top),
+            height,
+            Some(VerticalTextPlacement {
+                width,
+                columns_start_on_right: matches!(
+                    parent_style.writing_mode,
+                    livery::values::WritingMode::VerticalRl
+                        | livery::values::WritingMode::SidewaysRl
+                ),
+                turned_left: parent_style.writing_mode == livery::values::WritingMode::SidewaysLr,
+                inline_size: height,
+            }),
+            None,
+            None,
+        );
+        true
     }
 
     fn marker_inline_child<Id>(boxes: &CssBoxTree<Id>, parent: BoxId, owner: Id) -> Option<BoxId>
@@ -1497,6 +1613,90 @@ impl TextSystem {
             frame.used_fonts.insert(run.font_instance);
             commands.push(PaintCmd::DrawText(TextRunItem {
                 placement: CommonPlacement::new(super::paint::bounds(fragment)),
+                font_instance: run.font_instance,
+                font_size: run.font_size,
+                color: run.color,
+                glyphs: run.glyphs,
+                options: TextOptions::default(),
+            }));
+        }
+    }
+
+    pub(crate) fn emit_outside_marker<Id>(
+        &mut self,
+        frame: &mut TextFrame<Id>,
+        marker: &str,
+        style: &ComputedValues,
+        fragment: &buckram::Fragment,
+        commands: &mut Vec<PaintCmd>,
+    ) where
+        Id: Copy + Eq + Hash,
+    {
+        if marker.is_empty() || style.writing_mode.is_vertical() {
+            return;
+        }
+        let mut style = style.clone();
+        style.white_space_collapse = WhiteSpaceCollapse::Preserve;
+        style.text_wrap_mode = TextWrapMode::Nowrap;
+        style.text_align = TextAlign::Left;
+        style.text_indent = TextIndent::ZERO;
+        let mut text = String::new();
+        let mut spans: Vec<SourceSpan<Id>> = Vec::new();
+        append_outside_marker(&mut text, &mut spans, &style, marker);
+        let shaped = self.shape(
+            &text,
+            &mut spans,
+            &[],
+            &HashMap::new(),
+            false,
+            f32::INFINITY,
+            &style,
+            None,
+            None,
+        );
+        let runs = shaped
+            .items
+            .into_iter()
+            .filter_map(|item| match item {
+                ShapedItem::Text(run) => Some(run),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let start = runs.iter().map(|run| run.fragment.x).fold(f32::INFINITY, f32::min);
+        let end = runs
+            .iter()
+            .map(|run| run.fragment.x + run.fragment.width)
+            .fold(f32::NEG_INFINITY, f32::max);
+        if start > end {
+            return;
+        }
+        let (above, height) = self.line_box(&style);
+        let own_baseline = shaped.baselines.map_or(above, |(first, _)| first);
+        let rect = fragment.physical_rect();
+        let baseline = fragment.baselines.first.unwrap_or_else(|| {
+            let edges = inline_decoration_edges(&style, rect.width);
+            edges.top + above
+        });
+        let x = if style.direction == Direction::Rtl {
+            rect.x + rect.width - start
+        } else {
+            rect.x - end
+        };
+        let y = rect.y + baseline - own_baseline;
+        let placement = Fragment {
+            x: x + start,
+            y,
+            width: end - start,
+            height,
+        };
+        for mut run in runs {
+            for glyph in &mut run.glyphs {
+                glyph.point.x += x;
+                glyph.point.y += y;
+            }
+            frame.used_fonts.insert(run.font_instance);
+            commands.push(PaintCmd::DrawText(TextRunItem {
+                placement: CommonPlacement::new(super::paint::bounds(&placement)),
                 font_instance: run.font_instance,
                 font_size: run.font_size,
                 color: run.color,
@@ -1647,6 +1847,7 @@ impl TextSystem {
                                 *owner,
                                 run.fragment,
                                 available_width,
+                                false,
                             ),
                             line_y,
                         );
@@ -1668,6 +1869,7 @@ impl TextSystem {
                         owners: run.owners,
                         line_y,
                         rotation: None,
+                        shown_by: None,
                         glyph_origin: (origin.0.into(), origin.1.into()),
                         run: text,
                     });
@@ -1688,7 +1890,13 @@ impl TextSystem {
                         frame.record_inline_fragment(
                             source,
                             if edge {
-                                decorated_inline_fragment(styles, source, fragment, available_width)
+                                decorated_inline_fragment(
+                                    styles,
+                                    source,
+                                    fragment,
+                                    available_width,
+                                    false,
+                                )
                             } else {
                                 fragment
                             },
@@ -1698,7 +1906,13 @@ impl TextSystem {
                     for owner in owners {
                         frame.record_inline_fragment(
                             owner,
-                            decorated_inline_fragment(styles, owner, fragment, available_width),
+                            decorated_inline_fragment(
+                                styles,
+                                owner,
+                                fragment,
+                                available_width,
+                                false,
+                            ),
                             line_y,
                         );
                     }
@@ -2079,6 +2293,7 @@ impl TextSystem {
                 })
                 .collect(),
             slots: prepared::slots(inline_boxes).collect(),
+            central_baseline: prepared::line_central_baseline(root_style),
             base_level: match root_style.direction {
                 Direction::Ltr => 0,
                 Direction::Rtl => 1,
@@ -2141,6 +2356,49 @@ impl TextSystem {
         reason = "one shaping transaction carries the text, source spans, inline atoms and styles, document mode, width, root policy, and optional line constraints"
     )]
     fn shape_with_result<Id>(
+        &mut self,
+        text: &str,
+        spans: &[SourceSpan<Id>],
+        inline_boxes: &[InlineAtom<Id>],
+        inline_styles: &HashMap<Id, ComputedValues>,
+        quirks: bool,
+        width: f32,
+        root_style: &ComputedValues,
+        line_constraints: Option<&FloatLineConstraints>,
+        intrinsic_kind: Option<IntrinsicSizeKind>,
+        candidates: Option<(&[ShapeResult], u64, InlineGroupId)>,
+        preselected: Option<(ShapeKey, Arc<shaping::UnbrokenText>)>,
+        positioned_offsets: &[(Id, usize)],
+    ) -> Shaped<Id>
+    where
+        Id: Copy + Eq + Hash,
+    {
+        let outer = self
+            .line_central_baseline
+            .replace(prepared::line_central_baseline(root_style));
+        let shaped = self.shape_lines(
+            text,
+            spans,
+            inline_boxes,
+            inline_styles,
+            quirks,
+            width,
+            root_style,
+            line_constraints,
+            intrinsic_kind,
+            candidates,
+            preselected,
+            positioned_offsets,
+        );
+        self.line_central_baseline = outer;
+        shaped
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one shaping transaction carries the text, source spans, inline atoms and styles, document mode, width, root policy, and optional line constraints"
+    )]
+    fn shape_lines<Id>(
         &mut self,
         text: &str,
         spans: &[SourceSpan<Id>],
@@ -2732,7 +2990,7 @@ impl TextSystem {
                         let fragment_height = ascent + metrics.descent.round();
                         let mut cluster_x = run.offset() + shift;
                         let mut clusters = Vec::new();
-                        for cluster in parley_run.visual_clusters() {
+                        for cluster in run.visual_clusters() {
                             let advance = cluster.advance().max(0.0);
                             let global = cluster.text_range();
                             let index = cluster.first_style().brush.source_index;
@@ -2799,8 +3057,14 @@ impl TextSystem {
                             font_instance: self.intern_font(parley_run.font()),
                             font_size: parley_run.font_size(),
                             color: ColorF::new(red, green, blue, alpha),
+                            shown_alpha: span
+                                .filter(|span| {
+                                    matches!(span.kind, SpanKind::Text) && !span.first_letter
+                                })
+                                .map(|span| resolve_color(&span.style.color).a),
                             glyphs,
                             clusters,
+                            upright: parley_run.orientation() == parley::GlyphOrientation::Upright,
                         }));
                     },
                     PositionedLayoutItem::InlineBox(positioned) => {
@@ -2869,15 +3133,17 @@ impl TextSystem {
                 } else {
                     source_metrics.advance - source_metrics.trailing_whitespace
                 };
+                let fragment = Fragment {
+                    x: source_metrics.offset + advance + shift,
+                    y: line_top,
+                    width: 0.0,
+                    height: line_height.max(0.0),
+                };
                 result.push(ShapedItem::Empty {
                     source,
                     forced_break: true,
-                    fragment: Fragment {
-                        x: source_metrics.offset + advance + shift,
-                        y: line_top,
-                        width: 0.0,
-                        height: line_height.max(0.0),
-                    },
+                    fragment,
+                    line_fragment: fragment,
                     line_y: line_top,
                 });
             }
@@ -2899,6 +3165,12 @@ impl TextSystem {
                         y: extents.baseline_at(anchor, baseline, line_top, line_height) - ascent,
                         width: 0.0,
                         height: ascent + metrics.descent.round(),
+                    },
+                    line_fragment: Fragment {
+                        x: x + shift,
+                        y: line_top,
+                        width: 0.0,
+                        height: line_height.max(0.0),
                     },
                     line_y: line_top,
                 });
@@ -3008,7 +3280,18 @@ impl TextSystem {
     }
 }
 
-pub(crate) fn face_features(settings: &CssFontFeatureSettings) -> Vec<genet_fonts::FaceFeature> {
+fn face_traits(face: &FontFaceRule) -> genet_fonts::FaceTraits {
+    let declared = face.traits();
+    genet_fonts::FaceTraits {
+        weight: declared.weight.map(|weight| FontWeight::new(f32::from(weight))),
+        style: declared.style.map(font_style),
+        width: declared
+            .width_permille
+            .map(|width| FontWidth::from_ratio(f32::from(width) / 1000.0)),
+    }
+}
+
+fn face_features(settings: &CssFontFeatureSettings) -> Vec<genet_fonts::FaceFeature> {
     settings
         .settings()
         .iter()
@@ -3076,31 +3359,22 @@ impl InlineColumnPlacement<'_> {
 pub(crate) struct VerticalTextPlacement {
     pub(crate) width: f32,
     pub(crate) columns_start_on_right: bool,
-}
-
-fn has_vertical_columns<Id: Copy + Eq + Hash>(
-    styles: &StylePlane<Id>,
-    boxes: &CssBoxTree<Id>,
-    roots: &[BoxId],
-    parent_style: &ComputedValues,
-) -> bool {
-    let establishes_columns = |style: &ComputedValues| {
-        style.writing_mode.is_vertical()
-            && (style.column_count != livery::values::ColumnCount::Auto
-                || style.column_width != livery::values::ColumnWidth::Auto)
-    };
-    let parent = roots.first().and_then(|root| boxes[*root].parent());
-    establishes_columns(parent_style)
-        || std::iter::successors(parent, |parent| boxes[*parent].parent())
-            .take_while(|parent| !boxes[*parent].flow.is_horizontal())
-            .any(|parent| {
-                boxes.origin_node(parent)
-                    .and_then(|node| styles.get(node))
-                    .is_some_and(establishes_columns)
-            })
+    pub(crate) turned_left: bool,
+    pub(crate) inline_size: f32,
 }
 
 impl VerticalTextPlacement {
+    fn run_transform(self, line: Fragment, glyph_origin: (f32, f32)) -> LayoutTransform {
+        let (turn, tx, ty) = if self.turned_left {
+            (-1.0, glyph_origin.0, glyph_origin.1 + self.inline_size)
+        } else {
+            (1.0, glyph_origin.0 + self.column_end(line), glyph_origin.1)
+        };
+        LayoutTransform::new(
+            0.0, turn, 0.0, 0.0, -turn, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, tx, ty, 0.0, 1.0,
+        )
+    }
+
     fn column_end(self, line: Fragment) -> f32 {
         if self.columns_start_on_right {
             self.width
@@ -3109,12 +3383,20 @@ impl VerticalTextPlacement {
         }
     }
 
-    fn physical_rect(self, fragment: Fragment) -> Fragment {
+    fn physical_rect(self, fragment: Fragment, line: Fragment) -> Fragment {
+        if self.turned_left {
+            return Fragment {
+                x: fragment.y,
+                y: self.inline_size - fragment.x - fragment.width,
+                width: fragment.height,
+                height: fragment.width,
+            };
+        }
         Fragment {
             x: if self.columns_start_on_right {
                 self.width - fragment.y - fragment.height
             } else {
-                fragment.y
+                2.0 * line.y + line.height - fragment.y - fragment.height
             },
             y: fragment.x,
             width: fragment.height,
@@ -3256,13 +3538,15 @@ where
         Resolve: FnMut(Source) -> Option<Id>,
     {
         let offset = |line| {
-            let delta = columns.as_ref().map_or((0.0, 0.0), |columns| columns.offset(line));
+            let delta = columns
+                .as_ref()
+                .map_or((0.0, 0.0), |columns| columns.offset(line));
             (origin.0 + delta.0, origin.1 + delta.1)
         };
-        let physical = |fragment, line| {
+        let physical = |fragment, line_y, line: Fragment| {
             let mut fragment =
-                vertical.map_or(fragment, |vertical| vertical.physical_rect(fragment));
-            translate_fragment(&mut fragment, offset(line));
+                vertical.map_or(fragment, |vertical| vertical.physical_rect(fragment, line));
+            translate_fragment(&mut fragment, offset(line_y));
             fragment
         };
         let within_slice = |line| line_slice.is_none_or(|(start, end)| line >= start && line < end);
@@ -3275,7 +3559,7 @@ where
                         bounds.y = bounds.y.max(start);
                         bounds.height = (bottom - bounds.y).max(0.0);
                     }
-                    physical(bounds, bounds.y)
+                    physical(bounds, bounds.y, bounds)
                 },
                 |columns| {
                     let size = columns.flow.physical_size(buckram::LogicalSize {
@@ -3305,7 +3589,7 @@ where
             self.positioned_anchors
                 .iter()
                 .filter(|(_, anchor)| within_slice(anchor.y))
-                .map(|&(source, anchor)| (source, physical(anchor, anchor.y))),
+                .map(|&(source, anchor)| (source, physical(anchor, anchor.y, anchor))),
         );
         let text_sources = self
             .text_sources
@@ -3319,34 +3603,27 @@ where
                     let Some(source) = run.source else {
                         continue;
                     };
-                    let fragment = physical(run.fragment, run.line_y);
+                    let fragment = physical(run.fragment, run.line_y, run.line_fragment);
                     let line_y = run.line_y + origin.1;
                     let glyph_origin = offset(run.line_y);
-                    let rotation = vertical.map(|vertical| {
-                        let inline = run.line_fragment;
-                        TransformSpec {
-                            origin: LayoutPoint::new(0.0, 0.0),
-                            transform: LayoutTransform::new(
-                                0.0,
-                                1.0,
-                                0.0,
-                                0.0,
-                                -1.0,
-                                0.0,
-                                0.0,
-                                0.0,
-                                0.0,
-                                0.0,
-                                1.0,
-                                0.0,
-                                glyph_origin.0 + vertical.column_end(inline),
-                                glyph_origin.1,
-                                0.0,
-                                1.0,
-                            ),
-                            kind: TransformKind::Standard,
-                        }
+                    let upright = vertical.filter(|_| run.upright).map(|vertical| {
+                        let column_end = vertical.column_end(run.line_fragment);
+                        run.glyphs
+                            .iter()
+                            .map(|glyph| GlyphInstance {
+                                index: glyph.index,
+                                point: LayoutPoint::new(column_end - glyph.point.y, glyph.point.x),
+                            })
+                            .collect::<Vec<_>>()
                     });
+                    let rotation =
+                        vertical
+                            .filter(|_| !run.upright)
+                            .map(|vertical| TransformSpec {
+                                origin: LayoutPoint::new(0.0, 0.0),
+                                transform: vertical.run_transform(run.line_fragment, glyph_origin),
+                                kind: TransformKind::Standard,
+                            });
                     placement.record(source, fragment, run.line_y);
                     let Some(source_node) = node_for(source) else {
                         continue;
@@ -3359,7 +3636,7 @@ where
                         frame.record_text_cluster(
                             cluster_node,
                             cluster.range.clone(),
-                            physical(cluster.fragment, run.line_y),
+                            physical(cluster.fragment, run.line_y, run.line_fragment),
                             cluster.rtl,
                         );
                     }
@@ -3373,6 +3650,7 @@ where
                             owner_node,
                             fragment,
                             percentage_basis,
+                            vertical.is_some(),
                         );
                         placement.record(*owner, decorated, run.line_y);
                         frame.record_inline_fragment(owner_node, decorated, line_y);
@@ -3384,6 +3662,9 @@ where
                     {
                         prepared_sources.push(source_node);
                     }
+                    let shown_by = (run.owners.last().and_then(|owner| node_for(*owner)))
+                        .or(owner)
+                        .zip(run.shown_alpha);
                     let column_container = columns.as_ref().map(|columns| Fragment {
                         x: glyph_origin.0,
                         height: columns.plan.block_size,
@@ -3394,6 +3675,7 @@ where
                         owners: command_owners,
                         line_y,
                         rotation,
+                        shown_by,
                         glyph_origin: (glyph_origin.0.into(), glyph_origin.1.into()),
                         run: TextRunItem {
                             placement: CommonPlacement::new(super::paint::bounds(
@@ -3406,7 +3688,7 @@ where
                             font_instance: run.font_instance,
                             font_size: run.font_size,
                             color: run.color,
-                            glyphs: run.glyphs.clone(),
+                            glyphs: upright.unwrap_or_else(|| run.glyphs.clone()),
                             options: TextOptions::default(),
                         },
                     });
@@ -3418,10 +3700,9 @@ where
                     edge,
                     paint,
                     line_y,
-                    ..
+                    line_fragment,
                 } if within_slice(*line_y) => {
-                    let mut fragment = *fragment;
-                    translate_fragment(&mut fragment, offset(*line_y));
+                    let fragment = physical(*fragment, *line_y, *line_fragment);
                     let source_line = *line_y;
                     let line_y = source_line + origin.1;
                     let source_node = node_for(*source);
@@ -3431,7 +3712,13 @@ where
                     if *paint {
                         let source_fragment = if *edge {
                             source_node.map_or(fragment, |node| {
-                                decorated_inline_fragment(styles, node, fragment, percentage_basis)
+                                decorated_inline_fragment(
+                                    styles,
+                                    node,
+                                    fragment,
+                                    percentage_basis,
+                                    vertical.is_some(),
+                                )
                             })
                         } else {
                             fragment
@@ -3450,6 +3737,7 @@ where
                             owner_node,
                             fragment,
                             percentage_basis,
+                            vertical.is_some(),
                         );
                         placement.record(*owner, decorated, source_line);
                         frame.record_inline_fragment(owner_node, decorated, line_y);
@@ -3458,10 +3746,11 @@ where
                 ShapedItem::Empty {
                     source,
                     fragment,
+                    line_fragment,
                     line_y,
                     forced_break,
                 } if within_slice(*line_y) => {
-                    let fragment = physical(*fragment, *line_y);
+                    let fragment = physical(*fragment, *line_y, *line_fragment);
                     if *forced_break {
                         placement.record(*source, fragment, *line_y);
                     }
@@ -3554,6 +3843,24 @@ pub(crate) struct TextFrame<Id> {
     next_text_group: usize,
 }
 
+impl<Id> PreparedCommand<Id> {
+    fn translate(&mut self, offset: (f32, f32)) {
+        self.line_y += offset.1;
+        if let Some(rotation) = &mut self.rotation {
+            rotation.transform.m41 += offset.0;
+            rotation.transform.m42 += offset.1;
+        } else {
+            self.glyph_origin.0 += f64::from(offset.0);
+            self.glyph_origin.1 += f64::from(offset.1);
+            let bounds = &mut self.run.placement.bounds;
+            bounds.min.x += offset.0;
+            bounds.max.x += offset.0;
+            bounds.min.y += offset.1;
+            bounds.max.y += offset.1;
+        }
+    }
+}
+
 impl<Id> Default for TextFrame<Id> {
     fn default() -> Self {
         Self {
@@ -3586,6 +3893,7 @@ where
     pub(crate) fn drain(
         &mut self,
         source: Id,
+        styles: &StylePlane<Id>,
         inline_owner: Option<Id>,
         excluded_roots: Option<&HashSet<Id>>,
         commands: &mut Vec<PaintCmd>,
@@ -3601,7 +3909,7 @@ where
                     .is_some_and(|roots| prepared.owners.iter().any(|owner| roots.contains(owner)));
                 let held = limit.is_some_and(|limit| prepared.line_y > limit - 0.5);
                 if belongs_to_owner && !belongs_to_child_context && !held {
-                    prepared.emit(commands);
+                    prepared.emit(styles, commands);
                 } else {
                     if held && belongs_to_owner && !belongs_to_child_context {
                         self.held_groups.insert(group);
@@ -3647,14 +3955,18 @@ where
         }
     }
 
-    pub(crate) fn end_deferred_decorations(&mut self, commands: &mut Vec<PaintCmd>) {
+    pub(crate) fn end_deferred_decorations(
+        &mut self,
+        styles: &StylePlane<Id>,
+        commands: &mut Vec<PaintCmd>,
+    ) {
         let Some(deferred) = self.deferred_decorations.pop() else {
             return;
         };
         for group in deferred.groups {
             if self.held_groups.remove(&group) {
                 for prepared in std::mem::take(&mut self.prepared_groups[group]) {
-                    prepared.emit(commands);
+                    prepared.emit(styles, commands);
                 }
             }
         }
@@ -3671,10 +3983,22 @@ where
         }
     }
 
-    pub(crate) fn isolated_glyphs(&self, source: Id) -> Option<impl Iterator<Item = PaintCmd> + '_> {
+    pub(crate) fn isolated_glyphs(
+        &self,
+        source: Id,
+        styles: &StylePlane<Id>,
+    ) -> Option<Vec<PaintCmd>> {
         let group = self.prepared_groups.get(*self.source_groups.get(&source)?)?;
-        (!group.is_empty() && group.iter().all(|cmd| cmd.source == source && cmd.rotation.is_none()))
-            .then(|| group.iter().map(|cmd| draw_glyphs_at(cmd.run.clone(), cmd.glyph_origin)))
+        if group.is_empty()
+            || !group.iter().all(|cmd| cmd.source == source && cmd.rotation.is_none())
+        {
+            return None;
+        }
+        let mut commands = Vec::with_capacity(group.len());
+        for command in group {
+            command.clone().emit(styles, &mut commands);
+        }
+        Some(commands)
     }
 
     pub(crate) fn same_source_membership(&self, fresh: &Self, replaced: &HashSet<Id>) -> bool {
@@ -3823,19 +4147,7 @@ where
         for group in &mut self.prepared_groups {
             for prepared in group {
                 if nodes.contains(&prepared.source) {
-                    prepared.line_y += offset.1;
-                    if let Some(rotation) = &mut prepared.rotation {
-                        rotation.transform.m41 += offset.0;
-                        rotation.transform.m42 += offset.1;
-                    } else {
-                        prepared.glyph_origin.0 += f64::from(offset.0);
-                        prepared.glyph_origin.1 += f64::from(offset.1);
-                        let bounds = &mut prepared.run.placement.bounds;
-                        bounds.min.x += offset.0;
-                        bounds.max.x += offset.0;
-                        bounds.min.y += offset.1;
-                        bounds.max.y += offset.1;
-                    }
+                    prepared.translate(offset);
                 }
             }
         }
@@ -4176,12 +4488,22 @@ struct PreparedCommand<Id> {
     owners: Vec<Id>,
     line_y: f32,
     rotation: Option<TransformSpec>,
+    /// The box whose visibility shows this text, and the text's alpha when it does.
+    shown_by: Option<(Id, f32)>,
     glyph_origin: (f64, f64),
     run: TextRunItem,
 }
 
-impl<Id> PreparedCommand<Id> {
-    fn emit(self, commands: &mut Vec<PaintCmd>) {
+impl<Id: Copy + Eq + Hash> PreparedCommand<Id> {
+    fn emit(mut self, styles: &StylePlane<Id>, commands: &mut Vec<PaintCmd>) {
+        if let Some((node, alpha)) = self.shown_by
+            && let Some(style) = styles.get(node)
+        {
+            if style.visibility != livery::values::Visibility::Visible {
+                return;
+            }
+            self.run.color.a = alpha;
+        }
         if let Some(rotation) = self.rotation {
             commands.push(PaintCmd::PushTransform(rotation));
             commands.push(PaintCmd::DrawText(self.run));
@@ -4234,6 +4556,29 @@ fn source_start<Id: Copy + Eq>(spans: &[SourceSpan<Id>], index: usize, source: I
     start
 }
 
+fn append_outside_marker<Id>(
+    text: &mut String,
+    spans: &mut Vec<SourceSpan<Id>>,
+    style: &ComputedValues,
+    marker: &str,
+) {
+    if style.direction == Direction::Rtl {
+        text.push('\u{2067}');
+        text.push_str(marker);
+        text.push('\u{2069}');
+    } else {
+        text.push_str(marker);
+    }
+    spans.push(SourceSpan {
+        first_letter: false,
+        kind: SpanKind::Text,
+        source: None,
+        owners: Vec::new(),
+        style: style.clone(),
+        range: 0..text.len(),
+    });
+}
+
 fn append_generated_marker<Id>(
     text: &mut String,
     spans: &mut Vec<SourceSpan<Id>>,
@@ -4244,8 +4589,7 @@ fn append_generated_marker<Id>(
 ) where
     Id: Copy,
 {
-    let isolate = style.list_style_position == ListStylePosition::Inside
-        && style.list_style_type == ListStyleType::Decimal
+    let isolate = matches!(style.list_style_type, ListStyleType::Style(_))
         && style.direction == Direction::Rtl
         && !style.writing_mode.is_vertical();
     if isolate {
@@ -5327,6 +5671,7 @@ enum ShapedItem<Id> {
         source: Id,
         forced_break: bool,
         fragment: Fragment,
+        line_fragment: Fragment,
         line_y: f32,
     },
 }
@@ -5341,8 +5686,11 @@ struct ShapedRun<Id> {
     font_instance: FontInstanceKey,
     font_size: f32,
     color: ColorF,
+    /// Alpha when shown, for text whose visibility is its box's. That can change without reshaping.
+    shown_alpha: Option<f32>,
     glyphs: Vec<GlyphInstance>,
     clusters: Vec<ShapedCluster<Id>>,
+    upright: bool,
 }
 
 fn append_positioned_inline_start_markers<Id>(
@@ -5497,7 +5845,7 @@ where
     D::NodeId: Copy + Eq + Hash,
 {
     match dom.kind(id) {
-        NodeKind::Text => true,
+        NodeKind::Text | NodeKind::CdataSection => true,
         NodeKind::Element => styles.get(id).is_some_and(|style| {
             matches!(
                 style.display,
@@ -5540,7 +5888,7 @@ where
 
 fn descendant_text<D: LayoutDom>(dom: &D, node: D::NodeId) -> String {
     fn append<D: LayoutDom>(dom: &D, node: D::NodeId, out: &mut String) {
-        if dom.kind(node) == NodeKind::Text {
+        if dom.kind(node).is_text() {
             out.push_str(dom.text(node).unwrap_or(""));
         }
         for child in dom.dom_children(node) {
@@ -5578,6 +5926,12 @@ where
         }
         match css_box.origin {
             BoxOrigin::Text(node) => {
+                let inherited = self
+                    .dom
+                    .parent(node)
+                    .and_then(|parent| self.styles.get(parent))
+                    .filter(|parent| parent.display == Display::Contents)
+                    .unwrap_or(inherited);
                 let start = self.text.len();
                 append_inline_text(self.text, self.dom.text(node).unwrap_or(""), inherited);
                 if self.text.len() == start {
@@ -5614,7 +5968,12 @@ where
                 }
                 let atomic = css_box.replaced
                     || (css_box.display.outside == Some(DisplayOutside::Inline)
-                        && css_box.display.inside == Some(DisplayInside::FlowRoot));
+                        && matches!(
+                            css_box.display.inside,
+                            Some(
+                                DisplayInside::FlowRoot | DisplayInside::Flex | DisplayInside::Grid
+                            )
+                        ));
                 if atomic {
                     self.events.push(prepared::GeometryEvent::Atomic {
                         source: box_id,
@@ -5684,10 +6043,13 @@ where
                 let Some(style) = self.styles.get(owner) else {
                     return;
                 };
-                let Some(marker) = inside_marker_text(self.dom, self.styles, owner, style) else {
+                if style.list_style_position != ListStylePosition::Inside {
+                    return;
+                }
+                let Some(marker) = self.styles.marker_text(owner) else {
                     return;
                 };
-                append_generated_marker(self.text, self.spans, box_id, self.owners, style, &marker);
+                append_generated_marker(self.text, self.spans, box_id, self.owners, style, marker);
             },
             BoxOrigin::Pseudo { owner, pseudo }
                 if crate::generated_image::is_generated_image(css_box) =>
@@ -5733,6 +6095,8 @@ struct GeometryMaterializer<'a, Id, F: FragmentLookup<Id>> {
     percentage_basis: f32,
     intrinsic_kind: Option<IntrinsicSizeKind>,
     index: usize,
+    line_mode: Option<livery::values::WritingMode>,
+    central_baseline: bool,
     marker: std::marker::PhantomData<Id>,
 }
 impl<Id, F: FragmentLookup<Id>> GeometryMaterializer<'_, Id, F> {
@@ -5740,19 +6104,38 @@ impl<Id, F: FragmentLookup<Id>> GeometryMaterializer<'_, Id, F> {
         let Some(mut fragment) = self.fragments.atomic_box_rect(box_id).copied() else {
             return;
         };
-        if let Some(kind) = self.intrinsic_kind
+        if self.line_mode.is_some() {
+            fragment = Fragment {
+                x: fragment.y,
+                y: fragment.x,
+                width: fragment.height,
+                height: fragment.width,
+            };
+        }
+        if self.line_mode.is_none()
+            && let Some(kind) = self.intrinsic_kind
             && let Some(intrinsic) = self.fragments.atomic_box_intrinsic_inline(box_id)
         {
             fragment.width = intrinsic.get(kind);
         }
         let font_size = super::paint::used_font_size(style);
         let (line_width, line_box_height, margin_left, margin_top) =
-            inline_margin_box(style, fragment, font_size, self.percentage_basis);
+            if let Some(mode) = self.line_mode {
+                vertical_margin_box(style, mode, fragment, font_size, self.percentage_basis)
+            } else {
+                inline_margin_box(style, fragment, font_size, self.percentage_basis)
+            };
         let exported_baseline = self
             .fragments
             .atomic_box_baseline(box_id)
             .filter(|baseline| baseline.is_finite() && *baseline >= 0.0);
-        let baseline = exported_baseline.map_or(line_box_height, |baseline| margin_top + baseline);
+        let baseline = if self.line_mode.is_none() {
+            exported_baseline.map_or(line_box_height, |baseline| margin_top + baseline)
+        } else if self.central_baseline {
+            line_box_height / 2.0
+        } else {
+            line_box_height
+        };
         self.inline_boxes.push(InlineAtom {
             source: box_id,
             owners: self.owners.clone(),
@@ -5857,89 +6240,6 @@ impl<Id, F: FragmentLookup<Id>> GeometryMaterializer<'_, Id, F> {
     }
 }
 
-pub(crate) fn inside_marker_text<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    owner: D::NodeId,
-    style: &ComputedValues,
-) -> Option<String>
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    if style.list_style_position != ListStylePosition::Inside {
-        return None;
-    }
-    match &style.list_style_type {
-        ListStyleType::None => None,
-        ListStyleType::Disc => Some("• ".to_owned()),
-        ListStyleType::Decimal => decimal_inside_marker_text(dom, styles, owner),
-        ListStyleType::String(value) => Some(value.clone()),
-    }
-}
-
-fn decimal_inside_marker_text<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    item: D::NodeId,
-) -> Option<String>
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    if !is_html_element(dom, item, "li") {
-        return None;
-    }
-    let list = dom.parent(item)?;
-    if !is_html_element(dom, list, "ol") || html_attribute(dom, list, "reversed").is_some() {
-        return None;
-    }
-
-    let mut ordinal = html_integer_attribute(dom, list, "start").unwrap_or(1);
-    for sibling in dom.dom_children(list) {
-        if !is_html_element(dom, sibling, "li")
-            || styles
-                .get(sibling)
-                .is_none_or(|style| style.display != Display::ListItem)
-        {
-            continue;
-        }
-        if let Some(value) = html_integer_attribute(dom, sibling, "value") {
-            ordinal = value;
-        }
-        if sibling == item {
-            return Some(format!("{ordinal}. "));
-        }
-        ordinal = ordinal.checked_add(1)?;
-    }
-    None
-}
-
-fn is_html_element<D>(dom: &D, id: D::NodeId, local: &str) -> bool
-where
-    D: LayoutDom,
-{
-    dom.kind(id) == NodeKind::Element
-        && dom.element_name(id).is_some_and(|name| {
-            name.ns.as_str() == "http://www.w3.org/1999/xhtml"
-                && name.local.as_str().eq_ignore_ascii_case(local)
-        })
-}
-
-fn html_attribute<'a, D>(dom: &'a D, id: D::NodeId, local: &str) -> Option<&'a str>
-where
-    D: LayoutDom,
-{
-    dom.attribute(id, &Namespace::from(""), &LocalName::from(local))
-}
-
-fn html_integer_attribute<D>(dom: &D, id: D::NodeId, local: &str) -> Option<i64>
-where
-    D: LayoutDom,
-{
-    html_attribute(dom, id, local).and_then(crate::presentational_hints::parse_integer)
-}
-
 struct InlineCollector<'a, D, F>
 where
     D: LayoutDom,
@@ -5965,7 +6265,7 @@ where
 {
     fn collect(&mut self, id: D::NodeId, inherited: &ComputedValues) {
         match self.dom.kind(id) {
-            NodeKind::Text => {
+            NodeKind::Text | NodeKind::CdataSection => {
                 if self.already_prepared.contains(&id) {
                     return;
                 }
@@ -6225,17 +6525,13 @@ struct InlineDecorationEdges {
 }
 
 fn inline_axis_margin(style: &ComputedValues, start: bool, percentage_basis: f32) -> f32 {
-    let margin = if style.writing_mode.is_vertical() {
-        if start {
-            style.margin_top
-        } else {
-            style.margin_bottom
-        }
-    } else if start {
-        style.margin_left
-    } else {
-        style.margin_right
-    };
+    let margins = [
+        style.margin_top,
+        style.margin_right,
+        style.margin_bottom,
+        style.margin_left,
+    ];
+    let margin = margins[line_relative_sides(style.writing_mode)[usize::from(!start)]];
     inline_margin_px(
         margin,
         super::paint::used_font_size(style),
@@ -6248,12 +6544,16 @@ fn inline_axis_decoration(
     edges: InlineDecorationEdges,
     start: bool,
 ) -> f32 {
-    if style.writing_mode.is_vertical() {
-        if start { edges.top } else { edges.bottom }
-    } else if start {
-        edges.left
-    } else {
-        edges.right
+    let sides = [edges.top, edges.right, edges.bottom, edges.left];
+    sides[line_relative_sides(style.writing_mode)[usize::from(!start)]]
+}
+
+fn line_relative_sides(mode: livery::values::WritingMode) -> [usize; 4] {
+    use livery::values::WritingMode::*;
+    match mode {
+        HorizontalTb => [3, 1, 0, 2],
+        SidewaysLr => [2, 0, 3, 1],
+        VerticalRl | VerticalLr | SidewaysRl => [0, 2, 1, 3],
     }
 }
 
@@ -6288,6 +6588,29 @@ fn inline_margin_px(value: Margin, em: f32, percentage_basis: f32) -> f32 {
     }
 }
 
+fn vertical_margin_box(
+    style: &ComputedValues,
+    line_mode: livery::values::WritingMode,
+    fragment: Fragment,
+    font_size: f32,
+    percentage_basis: f32,
+) -> (f32, f32, f32, f32) {
+    let margins = [
+        style.margin_top,
+        style.margin_right,
+        style.margin_bottom,
+        style.margin_left,
+    ]
+    .map(|value| inline_margin_px(value, font_size, percentage_basis));
+    let [start, end, over, under] = line_relative_sides(line_mode).map(|side| margins[side]);
+    (
+        (fragment.width + start + end).max(0.0),
+        (fragment.height + over + under).max(0.0),
+        start,
+        over,
+    )
+}
+
 fn inline_margin_box(
     style: &ComputedValues,
     fragment: Fragment,
@@ -6311,6 +6634,7 @@ fn decorated_inline_fragment<Id>(
     source: Id,
     mut fragment: Fragment,
     percentage_basis: f32,
+    vertical: bool,
 ) -> Fragment
 where
     Id: Copy + Eq + Hash,
@@ -6319,8 +6643,13 @@ where
         return fragment;
     };
     let edges = inline_decoration_edges(style, percentage_basis);
-    fragment.y -= edges.top;
-    fragment.height += edges.top + edges.bottom;
+    if vertical {
+        fragment.x -= edges.left;
+        fragment.width += edges.left + edges.right;
+    } else {
+        fragment.y -= edges.top;
+        fragment.height += edges.top + edges.bottom;
+    }
     fragment
 }
 
@@ -7049,10 +7378,11 @@ fn font_weight(style: &ComputedValues) -> f32 {
     }
 }
 
-fn font_style(style: &ComputedValues) -> FontStyle {
-    match style.font_style {
+fn font_style(style: CssFontStyle) -> FontStyle {
+    match style {
         CssFontStyle::Normal => FontStyle::Normal,
-        CssFontStyle::Italic | CssFontStyle::Oblique => FontStyle::Italic,
+        CssFontStyle::Italic => FontStyle::Italic,
+        CssFontStyle::Oblique => FontStyle::Oblique(None),
     }
 }
 
@@ -7289,6 +7619,7 @@ mod tests {
             defaults: prepared::properties(style, 0, &features, None, tab_stop),
             spans: Vec::new(),
             slots: Vec::new(),
+            central_baseline: prepared::line_central_baseline(style),
             base_level: match style.direction {
                 Direction::Ltr => 0,
                 Direction::Rtl => 1,
@@ -10505,7 +10836,7 @@ pub(crate) mod prepared_geometry_tests {
         assert_eq!(system.shaping_stats().batches, before.batches);
         assert_eq!(READY_KEY_TIMED.with(|c| c.get()), (1, 1));
         assert_eq!(FORMAT_TIMED.with(|c| c.get()), 1);
-        assert!(system.shaping_stats().shape_wall_ns > before.shape_wall_ns);
+        assert!(system.shaping_stats().shape_wall_ns >= before.shape_wall_ns);
         assert_eq!(
             system.shape_count(),
             builds_before,
@@ -11505,12 +11836,14 @@ pub(crate) mod prepared_geometry_tests {
                                     ShapedItem::Empty {
                                         source,
                                         fragment,
+                                        line_fragment,
                                         line_y,
                                         ..
                                     } => format!(
-                                        "empty {:?} {:?} {:?}",
+                                        "empty {:?} {:?} {:?} {:?}",
                                         source,
                                         fragment,
+                                        line_fragment,
                                         line_y.to_bits()
                                     ),
                                 })

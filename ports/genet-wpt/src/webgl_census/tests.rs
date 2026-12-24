@@ -18,7 +18,7 @@ fn control_page(engine: Engine, html: &str, install_reporter: bool) -> Value {
     let mut capture = KhronosCapture::default();
     let outcome = run_test_with_capture(
         &harness_source(),
-        html,
+        &DecodedHtmlDocument::from_text(html, None),
         &loader,
         Some(url.as_str()),
         None,
@@ -27,7 +27,6 @@ fn control_page(engine: Engine, html: &str, install_reporter: bool) -> Value {
         None,
         engine,
         StyleRoute::Livery,
-        Default::default(),
         install_reporter.then_some(&mut capture),
     );
     record(

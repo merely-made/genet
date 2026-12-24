@@ -7,7 +7,7 @@ use genet_document_resources::{
     RetainedResourceResolution,
 };
 use genet_livery::{
-    CssomRuleKind, Device, IncrementalStyle, InlineShorthandExpansion, InteractionStates,
+    CssomRuleKind, Device, FontFaceRule, FontLedger, IncrementalStyle, InlineShorthandExpansion, InteractionStates,
     LayoutError, LiveryLayout, LiveryPaintList, RestyleStats, RuleMutationError, StylePlane,
     StyleSet, TextDirective, TextRange, TextSelection, TextSystem, ViewportSizes,
     canonicalize_specified_value, classify_specified_shorthand, content_box_size,
@@ -29,7 +29,7 @@ use script_engine_api::ScriptEngine;
 use script_runtime_api::{
     ComputedStyleHandler, ElementMetrics, GeometryHandler, HostState, IntersectionReport, IntersectionRequest, InlineStyleHandler, InlineStyleValueResult, MediaQueryHandler,
     Runtime, SelectionHandler, SharedHost, StyleSheetHandler, StyleSheetImportOwner,
-    StyleSheetImportRule, StyleSheetMutationError, StyleSheetRule, StyleSheetRuleKind,
+    StyleSheetImportRule, StyleSheetMutationError, StyleSheetRule, StyleSheetRuleKind, StyleSheetRulePart,
 };
 
 fn trusted_canvas_textures(host: &HostState) -> HashMap<NodeId, u64> {
@@ -75,7 +75,8 @@ struct LiveryState {
     frame: Option<LiveFrame>,
     text: TextSystem,
     image_sources: HashMap<String, Vec<u8>>,
-    font_sources: HashMap<String, Vec<u8>>,
+    fonts: FontLedger,
+    font_faces: Vec<FontFaceRule>,
     scroll: (f32, f32),
     element_scroll: HashMap<NodeId, (f32, f32)>,
     selection_anchor: Option<(NodeId, usize)>,
@@ -163,6 +164,18 @@ impl LiveryState {
         self.frame = None;
     }
 
+    fn rebuild_fonts(&mut self) {
+        self.font_faces = self.styles.font_faces().to_vec();
+        self.text = self.text.with_font_faces(&self.fonts, &self.font_faces);
+        self.invalidate_frame();
+    }
+
+    fn follow_font_faces(&mut self) {
+        if self.font_faces != self.styles.font_faces() {
+            self.rebuild_fonts();
+        }
+    }
+
     fn device_moved(&mut self) {
         self.device_changed = true;
         self.invalidate_frame();
@@ -189,20 +202,13 @@ fn resource_ledgers(
 
 fn replace_resource_ledger(state: &mut LiveryState, resources: &ResolvedDocumentResources) {
     let (images, fonts) = resource_ledgers(resources);
-    let images_changed = state.image_sources != images;
-    let fonts_changed = state.font_sources != fonts;
-    if !images_changed && !fonts_changed {
-        return;
+    if state.image_sources != images {
+        state.image_sources = images;
+        state.invalidate_frame();
     }
-    state.image_sources = images;
-    if fonts_changed {
-        state.font_sources = fonts;
-        state.text = TextSystem::new();
-        for bytes in state.font_sources.values().cloned() {
-            state.text.register_font_bytes(bytes);
-        }
+    if state.fonts.replace_sources(fonts) {
+        state.rebuild_fonts();
     }
-    state.invalidate_frame();
 }
 
 fn refresh_layout(
@@ -311,6 +317,11 @@ fn refresh_layout(
 }
 
 fn synchronize_live_styles(host: &HostState, state: &mut LiveryState) {
+    follow_live_sheets(host, state);
+    state.follow_font_faces();
+}
+
+fn follow_live_sheets(host: &HostState, state: &mut LiveryState) {
     if state.live_sheets.is_none() {
         return;
     }
@@ -423,7 +434,8 @@ impl LiveryCssom {
             frame: None,
             text: TextSystem::new(),
             image_sources: HashMap::new(),
-            font_sources: HashMap::new(),
+            fonts: FontLedger::new(),
+            font_faces: Vec::new(),
             scroll: (0.0, 0.0),
             element_scroll: HashMap::new(),
             selection_anchor: None,
@@ -576,7 +588,8 @@ impl LiveryCssom {
             frame: None,
             text: TextSystem::new(),
             image_sources: HashMap::new(),
-            font_sources: HashMap::new(),
+            fonts: FontLedger::new(),
+            font_faces: Vec::new(),
             scroll: (0.0, 0.0),
             element_scroll: HashMap::new(),
             selection_anchor: None,
@@ -1082,7 +1095,7 @@ fn utf16_to_byte(text: &str, offset: usize) -> usize {
 }
 
 fn first_text(dom: &ScriptedDom, node: NodeId) -> Option<NodeId> {
-    if matches!(dom.kind(node), NodeKind::Text) {
+    if dom.kind(node).is_text() {
         return Some(node);
     }
     dom.dom_children(node)
@@ -1090,7 +1103,7 @@ fn first_text(dom: &ScriptedDom, node: NodeId) -> Option<NodeId> {
 }
 
 fn last_text(dom: &ScriptedDom, node: NodeId) -> Option<NodeId> {
-    if matches!(dom.kind(node), NodeKind::Text) {
+    if dom.kind(node).is_text() {
         return Some(node);
     }
     let children: Vec<NodeId> = dom.dom_children(node).collect();
@@ -1106,7 +1119,7 @@ fn resolve_text_point(
     offset: usize,
     start_side: bool,
 ) -> Option<(NodeId, usize)> {
-    if matches!(dom.kind(node), NodeKind::Text) {
+    if dom.kind(node).is_text() {
         return Some((node, utf16_to_byte(dom.text(node).unwrap_or(""), offset)));
     }
     let children: Vec<NodeId> = dom.dom_children(node).collect();
@@ -1328,7 +1341,17 @@ impl InlineStyleHandler for LiveryInlineStyle {
     }
 
     fn shorthands(&self) -> Vec<String> {
-        vec!["flex".to_string(), "flex-flow".to_string()]
+        [
+            "flex",
+            "flex-flow",
+            "grid",
+            "grid-template",
+            "grid-area",
+            "grid-row",
+            "grid-column",
+        ]
+        .map(String::from)
+        .to_vec()
     }
 
     fn reconstruct_shorthand(
@@ -1362,7 +1385,14 @@ struct LiveryComputedStyle {
 fn needs_used_values(property: &str) -> bool {
     matches!(
         property.to_ascii_lowercase().as_str(),
-        "width" | "height" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left"
+        "width"
+            | "height"
+            | "margin-top"
+            | "margin-right"
+            | "margin-bottom"
+            | "margin-left"
+            | "grid-template-columns"
+            | "grid-template-rows"
     )
 }
 
@@ -1506,9 +1536,12 @@ impl ComputedStyleHandler for LiveryComputedStyle {
         };
         let child_base_url = host.child_document_base_url(context);
         let child_images = DocumentImageSources::new(image_sources, child_base_url.as_deref());
-        let sheets = inline_stylesheets(&scoped);
-        let sheet_refs = sheets.iter().map(String::as_str).collect::<Vec<_>>();
-        let child_styles = StyleSet::cambium(&sheet_refs);
+        let child_resources = ResolvedDocumentResources::resolve(
+            &scoped,
+            child_base_url.as_deref(),
+            &NoResourceFetch,
+        );
+        let child_styles = StyleSet::cambium_resources(&child_resources.stylesheets);
         let child_device = Device::screen(width, height);
         let child_interactions = InteractionStates::default();
         let child_plane =
@@ -1562,6 +1595,10 @@ impl LayoutDom for ScopedDom<'_> {
         self.dom.is_live(id)
     }
 
+    fn is_html_document(&self) -> bool {
+        self.dom.document_format(self.document).is_html()
+    }
+
     fn quirks_mode(&self) -> QuirksMode {
         self.dom.quirks_mode_of(self.document)
     }
@@ -1594,6 +1631,10 @@ impl LayoutDom for ScopedDom<'_> {
         self.dom.element_name(id)
     }
 
+    fn processing_instruction_target(&self, id: Self::NodeId) -> Option<&str> {
+        self.dom.processing_instruction_target(id)
+    }
+
     fn attribute(
         &self,
         id: Self::NodeId,
@@ -1621,35 +1662,6 @@ fn owning_document(dom: &ScriptedDom, mut node: NodeId) -> Option<NodeId> {
     }
 }
 
-fn inline_stylesheets(dom: &impl LayoutDom) -> Vec<String> {
-    fn text_content<D: LayoutDom>(dom: &D, node: D::NodeId, output: &mut String) {
-        if dom.kind(node) == NodeKind::Text {
-            output.push_str(dom.text(node).unwrap_or(""));
-        }
-        for child in dom.dom_children(node) {
-            text_content(dom, child, output);
-        }
-    }
-
-    fn collect<D: LayoutDom>(dom: &D, node: D::NodeId, output: &mut Vec<String>) {
-        if dom
-            .element_name(node)
-            .is_some_and(|name| name.local.as_str() == "style")
-        {
-            let mut sheet = String::new();
-            text_content(dom, node, &mut sheet);
-            output.push(sheet);
-        }
-        for child in dom.dom_children(node) {
-            collect(dom, child, output);
-        }
-    }
-
-    let mut sheets = Vec::new();
-    collect(dom, dom.document(), &mut sheets);
-    sheets
-}
-
 struct LiveryStyleSheets {
     state: Rc<RefCell<LiveryState>>,
     host: Weak<RefCell<HostState>>,
@@ -1670,6 +1682,19 @@ impl LiveryStyleSheets {
 
     fn author_index_by_key(&self, key: &str) -> Option<usize> {
         self.state.borrow().author_index_for_key(key)
+    }
+
+    fn mutate<T>(
+        &self,
+        mutation: impl FnOnce(&mut StyleSet) -> Result<T, RuleMutationError>,
+    ) -> Result<T, StyleSheetMutationError> {
+        let mut state = self.state.borrow_mut();
+        let result = mutation(&mut state.styles);
+        if result.is_ok() {
+            state.session.invalidate();
+            state.invalidate_frame();
+        }
+        result.map_err(mutation_error)
     }
 }
 
@@ -1695,13 +1720,7 @@ impl StyleSheetHandler for LiveryStyleSheets {
         let sheet = self
             .author_index(sheet)
             .ok_or(StyleSheetMutationError::IndexSize)?;
-        let mut state = self.state.borrow_mut();
-        let result = state.styles.insert_cssom_rule(sheet, rule, index);
-        if result.is_ok() {
-            state.session.invalidate();
-            state.invalidate_frame();
-        }
-        result.map_err(mutation_error)
+        self.mutate(|styles| styles.insert_cssom_rule(sheet, &[], rule, index))
     }
 
     fn delete_rule(&self, sheet: usize, index: usize) -> Result<(), StyleSheetMutationError> {
@@ -1709,13 +1728,7 @@ impl StyleSheetHandler for LiveryStyleSheets {
         let sheet = self
             .author_index(sheet)
             .ok_or(StyleSheetMutationError::IndexSize)?;
-        let mut state = self.state.borrow_mut();
-        let result = state.styles.delete_cssom_rule(sheet, index);
-        if result.is_ok() {
-            state.session.invalidate();
-            state.invalidate_frame();
-        }
-        result.map_err(mutation_error)
+        self.mutate(|styles| styles.delete_cssom_rule(sheet, &[], index))
     }
 
     fn sheet_key(&self, sheet: usize) -> Option<String> {
@@ -1732,6 +1745,7 @@ impl StyleSheetHandler for LiveryStyleSheets {
     fn insert_rule_by_key(
         &self,
         key: &str,
+        group: &[usize],
         rule: &str,
         index: usize,
     ) -> Result<usize, StyleSheetMutationError> {
@@ -1739,27 +1753,47 @@ impl StyleSheetHandler for LiveryStyleSheets {
         let sheet = self
             .author_index_by_key(key)
             .ok_or(StyleSheetMutationError::IndexSize)?;
-        let mut state = self.state.borrow_mut();
-        let result = state.styles.insert_cssom_rule(sheet, rule, index);
-        if result.is_ok() {
-            state.session.invalidate();
-            state.invalidate_frame();
-        }
-        result.map_err(mutation_error)
+        self.mutate(|styles| styles.insert_cssom_rule(sheet, group, rule, index))
     }
 
-    fn delete_rule_by_key(&self, key: &str, index: usize) -> Result<(), StyleSheetMutationError> {
+    fn delete_rule_by_key(
+        &self,
+        key: &str,
+        group: &[usize],
+        index: usize,
+    ) -> Result<(), StyleSheetMutationError> {
         self.synchronize();
         let sheet = self
             .author_index_by_key(key)
             .ok_or(StyleSheetMutationError::IndexSize)?;
+        self.mutate(|styles| styles.delete_cssom_rule(sheet, group, index))
+    }
+
+    fn set_rule_text_by_key(
+        &self,
+        key: &str,
+        path: &[usize],
+        part: StyleSheetRulePart,
+        text: &str,
+    ) -> bool {
+        self.synchronize();
+        let Some(sheet) = self.author_index_by_key(key) else {
+            return false;
+        };
         let mut state = self.state.borrow_mut();
-        let result = state.styles.delete_cssom_rule(sheet, index);
-        if result.is_ok() {
+        let changed = match part {
+            StyleSheetRulePart::Selector => {
+                state.styles.set_cssom_selector_text(sheet, path, text)
+            },
+            StyleSheetRulePart::Declarations => {
+                state.styles.set_cssom_declaration_text(sheet, path, text)
+            },
+        };
+        if changed {
             state.session.invalidate();
             state.invalidate_frame();
         }
-        result.map_err(mutation_error)
+        changed
     }
 
     fn owner_node_by_key(&self, key: &str) -> Option<u64> {
@@ -1775,6 +1809,16 @@ impl StyleSheetHandler for LiveryStyleSheets {
                     .then(|| sheet.owner_node())
                     .flatten()
             })
+    }
+
+    fn location_by_key(&self, key: &str) -> Option<String> {
+        self.synchronize();
+        let sheet = self.author_index_by_key(key)?;
+        let state = self.state.borrow();
+        let sheet = state.styles.author_sheets().get(sheet)?;
+        (sheet.owner() != genet_document_resources::StylesheetOwner::Inline)
+            .then(|| sheet.requested_url().map(str::to_owned))
+            .flatten()
     }
 
     fn import_rule_by_key(&self, key: &str, index: usize) -> Option<StyleSheetImportRule> {
@@ -1810,12 +1854,14 @@ impl StyleSheetHandler for LiveryStyleSheets {
         let rule = self.state.borrow().styles.cssom_rule(sheet, path)?;
         let kind = match rule.kind {
             CssomRuleKind::Style => StyleSheetRuleKind::Style,
+            CssomRuleKind::NestedDeclarations => StyleSheetRuleKind::NestedDeclarations,
             CssomRuleKind::Import => StyleSheetRuleKind::Import,
             CssomRuleKind::FontFace => StyleSheetRuleKind::FontFace,
             CssomRuleKind::Media => StyleSheetRuleKind::Media,
             CssomRuleKind::Container => StyleSheetRuleKind::Container,
             CssomRuleKind::Keyframes => StyleSheetRuleKind::Keyframes,
             CssomRuleKind::Keyframe => StyleSheetRuleKind::Keyframe,
+            CssomRuleKind::CounterStyle => StyleSheetRuleKind::CounterStyle,
         };
         Some(StyleSheetRule {
             kind,
@@ -1834,6 +1880,7 @@ fn mutation_error(error: RuleMutationError) -> StyleSheetMutationError {
     match error {
         RuleMutationError::IndexSize => StyleSheetMutationError::IndexSize,
         RuleMutationError::Syntax(message) => StyleSheetMutationError::Syntax(message),
+        RuleMutationError::Hierarchy => StyleSheetMutationError::Hierarchy,
     }
 }
 
@@ -2857,7 +2904,7 @@ mod tests {
         assert_eq!(
             runtime.host().borrow().console,
             vec![
-                "4|true|1|.root|red|.root { color:red; }",
+                "4|true|1|.root|red|.root { color: red; }",
                 "true|screen|1|true|.media",
                 "true|(width > 10px)|1|green",
                 "true|pulse|2|true|from|0",

@@ -30,7 +30,6 @@ impl ReadyState {
 pub struct MarkupState {
     pub(crate) body_load_scripting_disabled: bool,
     pub(crate) body_load_inline_blocked: bool,
-    pub(crate) parsed_body_load: Option<String>,
     pub ready_state: ReadyState,
     pub parser_active: bool,
     pub current_script: Option<NodeId>,
@@ -89,22 +88,13 @@ fn write_pump(host: &mut HostState) -> bool {
 }
 
 fn with_parked<R>(host: &mut HostState, stream: &OpenStream, f: impl FnOnce() -> R) -> R {
-    let old_body_load = super::body_load::parser_value(&host.dom);
     *stream.cell.borrow_mut() = std::mem::replace(&mut host.dom, ScriptedDom::new());
     let out = f();
     host.dom = std::mem::replace(&mut *stream.cell.borrow_mut(), ScriptedDom::new());
     let (open, anchor, form) = stream.parser.parser_guard();
     host.dom.set_parser_guard(open, anchor, form);
-    record_parser_body_load(host, old_body_load);
-    out
-}
-
-fn record_parser_body_load(host: &mut HostState, old: Option<(NodeId, String)>) {
     super::body_load::capture_policy(host);
-    let new = super::body_load::parser_value(&host.dom).filter(|value| old.as_ref() != Some(value));
-    if let Some((_, source)) = new {
-        host.markup.parsed_body_load = Some(source);
-    }
+    out
 }
 
 fn open_stream_pump(host: &mut HostState) -> Option<String> {
@@ -132,13 +122,12 @@ pub(crate) fn open_stream_close(host: &mut HostState) {
         return;
     };
     let OpenStream { cell, parser } = stream;
-    let old_body_load = super::body_load::parser_value(&host.dom);
     *cell.borrow_mut() = std::mem::replace(&mut host.dom, ScriptedDom::new());
     parser.end();
     host.dom = std::mem::replace(&mut *cell.borrow_mut(), ScriptedDom::new());
     host.dom.set_parsing(false);
     host.markup.current_script = None;
-    record_parser_body_load(host, old_body_load);
+    super::body_load::capture_policy(host);
 }
 
 pub(crate) fn open_stream_abort(host: &mut HostState) {
@@ -150,6 +139,21 @@ pub(crate) fn open_stream_abort(host: &mut HostState) {
     host.dom = std::mem::replace(&mut *cell.borrow_mut(), ScriptedDom::new());
     host.dom.set_parsing(false);
     host.markup.current_script = None;
+}
+
+pub(crate) fn script_source(dom: &ScriptedDom, node: NodeId) -> Option<String> {
+    let read = |namespace: &str, name: &str| {
+        dom.attribute(node, &Namespace::from(namespace), &LocalName::from(name))
+    };
+    let svg = dom
+        .element_name(node)
+        .is_some_and(|name| name.ns.as_str() == "http://www.w3.org/2000/svg");
+    let value = if svg {
+        read("", "href").or_else(|| read("http://www.w3.org/1999/xlink", "href"))
+    } else {
+        read("", "src")
+    };
+    value.filter(|value| !value.is_empty()).map(str::to_owned)
 }
 
 fn script_prepare_gate(
@@ -164,11 +168,8 @@ fn script_prepare_gate(
         dom.attribute(node, &html, &LocalName::from(name))
             .map(str::to_owned)
     };
-    let text: String = dom
-        .dom_children(node)
-        .filter_map(|c| dom.text(c))
-        .collect::<String>();
-    let src = attr("src").filter(|s| !s.is_empty());
+    let text = dom.child_text_content(node);
+    let src = script_source(dom, node);
     if src.is_none() && text.is_empty() {
         return None;
     }
@@ -577,7 +578,7 @@ pub(crate) fn install<E: ScriptEngine>(
     engine.set_function::<NextPreparedScript>("__nextPreparedScript", 0)?;
     engine.set_function::<PrepareScriptEnd>("__prepareScriptEnd", 1)?;
     engine.set_function::<CopyScriptStarted>("__copyScriptStarted", 2)?;
-    engine.set_function::<ParseOuterHtmlFragment>("__parseOuterHtmlFragment", 4)?;
+    engine.set_function::<ParseOuterHtmlFragment>("__parseOuterHtmlFragment", 5)?;
     Ok(())
 }
 
@@ -597,17 +598,22 @@ impl<E: ScriptEngine> NativeFn<E> for ParseOuterHtmlFragment {
         let source = cx.value_to_dom_string(&source_value)?;
         let mode_value = cx.arg(3);
         let mode = cx.value_to_string(&mode_value)?;
+        let scripts = cx.arg(4);
+        let runnable = cx.value_to_string(&scripts)? == "runnable";
         let quirks_mode = document.with_dom(|dom| dom.quirks_mode_of(document.id()));
         let fragment = context.with_host(|host| {
-            let fragment = host.dom.parse_dom_fragment(
+            let parsed = host.dom.parse_dom_fragment(
                 context.id(),
                 &source,
                 quirks_mode,
                 mode != "xml",
                 mode == "html-scripting",
             )?;
-            mark_subtree_scripts_started(host, fragment);
-            Some(fragment)
+            if !runnable {
+                mark_subtree_scripts_started(host, parsed.root);
+            }
+            host.markup.already_started.extend(parsed.open_script);
+            Some(parsed.root)
         });
         match fragment {
             Some(fragment) => reflect_pinned::<E>(cx, fragment.raw()),

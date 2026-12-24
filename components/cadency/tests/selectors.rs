@@ -123,6 +123,14 @@ impl Element for El {
     fn next_sibling_element(&self) -> Option<Self> {
         self.sibling(1)
     }
+    fn first_child_element(&self) -> Option<Self> {
+        self.node().children.first().map(|id| self.at(*id))
+    }
+    fn first_shadow_child_element(&self) -> Option<Self> {
+        (0..self.0.0.len())
+            .find(|id| self.0.0[*id].shadow_host == Some(self.1))
+            .map(|id| self.at(id))
+    }
     fn is_root(&self) -> bool {
         self.node().parent.is_none() && self.node().shadow_host.is_none()
     }
@@ -396,8 +404,13 @@ fn everything_else_is_a_parse_error() {
         "[svg|href]",
         "*|",
         "|",
-        ":has(li)",
-        "li:has(> b)",
+        ":has()",
+        ":has",
+        ":has(li, )",
+        ":has(:has(li))",
+        ":has(::before)",
+        "::part(a):has(b)",
+        "&li",
         ":bogus",
         ":nth-child()",
         ":nth-child(x)",
@@ -637,4 +650,168 @@ fn index_facts_read_off_the_parsed_form() {
     assert_eq!(deps("[data-key='a+b'] .label"), (false, false));
     assert_eq!(deps(":is(p:empty) b"), (false, true));
     assert_eq!(deps("li:only-of-type"), (false, true));
+}
+
+fn relational_tree() -> El {
+    let mut dom = Dom::default();
+    let html = dom.add(None, "html", &[]);
+    let main = dom.add(Some(html), "main", &[("class", "a")]);
+    let section = dom.add(Some(main), "section", &[("class", "b")]);
+    dom.add(Some(section), "p", &[("class", "c")]);
+    dom.add(Some(main), "aside", &[("class", "d")]);
+    let nav = dom.add(Some(main), "nav", &[]);
+    let list = dom.add(Some(nav), "ul", &[]);
+    dom.add(Some(list), "li", &[("class", "e")]);
+    El(Rc::new(dom), html)
+}
+
+fn matched(list: &List, root: &El) -> Vec<&'static str> {
+    (0..root.0.0.len())
+        .filter(|id| list.matches(&root.at(*id), None))
+        .map(|id| root.0.0[id].name)
+        .collect()
+}
+
+#[test]
+fn has_matches_relative_to_its_anchor() {
+    let root = relational_tree();
+    for (selector, expected) in [
+        (":has(.c)", vec!["html", "main", "section"]),
+        (":has(> .c)", vec!["section"]),
+        (":has(> section > .c)", vec!["main"]),
+        (":has(section .c)", vec!["html", "main"]),
+        ("section:has(+ .d)", vec!["section"]),
+        ("section:has(+ nav)", vec![]),
+        ("section:has(~ nav)", vec!["section"]),
+        ("section:has(~ nav .e)", vec!["section"]),
+        ("section:has(~ nav > .e)", vec![]),
+        ("section:has(+ aside + nav > ul > li)", vec!["section"]),
+        (":has(html)", vec![]),
+        ("main:not(:has(.missing))", vec!["main"]),
+        (":has(.missing, .d) > nav", vec!["nav"]),
+        (":has(:is(:has(*), .c))", vec!["html", "main", "section"]),
+    ] {
+        let list = List::parse(selector).unwrap();
+        assert_eq!(matched(&list, &root), expected, "{selector}");
+    }
+}
+
+#[test]
+fn nested_selectors_resolve_against_their_parent() {
+    let root = relational_tree();
+    let parent = List::parse("main, #missing").unwrap();
+    for (selector, text, expected) in [
+        (".c", "& .c", vec!["p"]),
+        ("> .d", "& > .d", vec!["aside"]),
+        ("&.a", "&.a", vec!["main"]),
+        ("html &", "html &", vec!["main"]),
+        (":has(&)", ":has(&)", vec!["html"]),
+        (".c, + .x, html > &", "& .c, & + .x, html > &", vec!["main", "p"]),
+        (":is(!& .foo, .b)", ":is(!& .foo, .b)", vec!["section"]),
+    ] {
+        let (list, actual) = List::parse_nested(selector, &parent).unwrap();
+        assert_eq!(actual, text);
+        assert_eq!(matched(&list, &root), expected, "{selector}");
+    }
+    let (child, _) = List::parse_nested("> section", &parent).unwrap();
+    let (grandchild, _) = List::parse_nested("&:has(~ nav) > p", &child).unwrap();
+    assert_eq!(matched(&grandchild, &root), ["p"]);
+    assert_eq!(child.selectors()[0].specificity(), 1 << 20 | 1);
+
+    let (inside_has, _) =
+        List::parse_nested(":has(> &)", &List::parse("section:has(p), .d").unwrap()).unwrap();
+    assert_eq!(matched(&inside_has, &root), ["main"]);
+    let (inside_has, _) =
+        List::parse_nested(":has(> &)", &List::parse("section:has(p)").unwrap()).unwrap();
+    assert!(matched(&inside_has, &root).is_empty());
+
+    let (hover, _) = List::parse_nested("&.x", &List::parse(".card").unwrap()).unwrap();
+    assert_eq!(hover.selectors()[0].subject_key(), Key::Class("x"));
+    let (bare, _) = List::parse_nested("&:hover", &List::parse(".card").unwrap()).unwrap();
+    assert_eq!(bare.selectors()[0].subject_key(), Key::Class("card"));
+}
+
+#[test]
+fn an_unnested_nesting_selector_is_the_scope_without_specificity() {
+    let root = relational_tree();
+    let list = List::parse("& > .d").unwrap();
+    assert!(list.matches_scoped(&root.at(4), None, Some(&root.at(1))));
+    assert!(!list.matches_scoped(&root.at(4), None, Some(&root)));
+    assert_eq!(List::parse("&").unwrap().selectors()[0].specificity(), 0);
+}
+
+#[test]
+fn relational_dependencies_name_their_anchor_and_what_they_read() {
+    let root = relational_tree();
+    let dependencies =
+        List::parse("main:not(:has(> .c:hover)) p, :has(~ [Data-x])").unwrap().relational_dependencies();
+    let [first, second] = &dependencies[..] else {
+        panic!("{dependencies:?}");
+    };
+    assert!(first.may_anchor(&root.at(1)) && !first.may_anchor(&root.at(2)));
+    assert!(first.reads_attribute_change("class", Some("b"), Some("b c")) && first.reads_state());
+    assert!(!first.reads_attribute_change("class", Some("c"), Some("c d")));
+    assert!(first.reads_attribute_change("class", Some("C"), Some("c")));
+    assert!(!first.reads_attribute_change("id", None, Some("c")) && !first.leads_to_siblings());
+    assert!(second.may_anchor(&root.at(2)) && second.leads_to_siblings());
+    assert!(second.reads_attribute_change("data-x", None, Some(""))
+        && !second.reads_attribute_change("class", None, Some("data-x")));
+}
+
+#[test]
+fn repeated_parent_references_cost_the_same_at_every_depth() {
+    let mut dom = Dom::default();
+    let mut last = dom.add(None, "div", &[]);
+    for _ in 0..70 {
+        last = dom.add(Some(last), "div", &[]);
+    }
+    let last = El(Rc::new(dom), last);
+    for (nested, reaches) in [
+        ("&&", true),
+        ("&:is(&, &)", true),
+        ("& &", true),
+        ("& > &", true),
+        ("&:has(&, &)", false),
+    ] {
+        let mut list = List::parse("div:not(:has(.x))").unwrap();
+        for _ in 0..60 {
+            list = List::parse_nested(nested, &list).unwrap().0;
+        }
+        assert_eq!(list.matches(&last, None), reaches, "{nested}");
+        assert!(list.relational_dependencies().len() < 400, "{nested}");
+        assert!(list.selectors()[0].depends_on_structure());
+    }
+}
+
+#[test]
+fn an_anchor_known_only_through_is_or_root_stays_selective() {
+    let root = relational_tree();
+    let anchors = |selector: &str| {
+        let dependencies = List::parse(selector).unwrap().relational_dependencies();
+        (0..8)
+            .filter(|id| dependencies[0].may_anchor(&root.at(*id)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(anchors(":is(.a, .b):has(p)"), [1, 2]);
+    assert_eq!(anchors(":where(nav):has(p)"), [5]);
+    assert_eq!(anchors(":root:has(p)"), [0]);
+    assert_eq!(anchors("main:is(.x, :hover):has(p)"), [1]);
+}
+
+#[test]
+fn a_host_anchor_searches_its_shadow_tree() {
+    let mut dom = Dom::default();
+    let body = dom.add(None, "body", &[]);
+    let host = dom.add(Some(body), "x-card", &[]);
+    dom.add(Some(body), "u", &[]);
+    dom.add(Some(host), "b", &[]);
+    dom.add_shadow(host, "i", &[]);
+    let host = El(Rc::new(dom), host);
+    assert!(List::parse(":host:has(> i)").unwrap().matches(&host, Some(&host)));
+    assert!(!List::parse(":host:has(b)").unwrap().matches(&host, Some(&host)));
+    assert!(!List::parse(":host:has(~ u)").unwrap().matches(&host, Some(&host)));
+    assert!(List::parse("x-card:has(~ u)").unwrap().matches(&host, None));
+    let (nested, _) = List::parse_nested("&", &List::parse(":host, b").unwrap()).unwrap();
+    assert_eq!(nested.selectors()[0].reach(), Reach::Host);
+    assert!(nested.matches(&host, Some(&host)));
 }

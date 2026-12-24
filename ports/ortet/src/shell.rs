@@ -8,7 +8,7 @@ use document_session_api::session_engine::{
 };
 use genet_documents::{LiveryDocumentSession, LiverySessionEngine};
 #[cfg(feature = "scripted")]
-use genet_documents::{ScriptWake, ScriptWakeEvent, ScriptedSessionEngine};
+use genet_documents::{ScriptWake, ScriptedSessionEngine};
 #[cfg(not(feature = "scripted"))]
 #[derive(Clone, Default)]
 struct ScriptWake;
@@ -33,8 +33,10 @@ use crate::args::{Action, Config};
 use crate::fetch::OrtetFetcher;
 use crate::mutate::MutationPlan;
 use crate::receipt;
-use crate::timing::{FrameTiming, Phase, TimingLog, TimingSummary, json_string};
+use crate::timing::{FrameTiming, PageClock, Phase, TimingLog, TimingSummary, json_string};
 mod authoring_guides;
+#[cfg(feature = "scripted")]
+mod frame_wake;
 mod nested_scroll;
 #[cfg(test)]
 mod nested_scroll_tests;
@@ -44,6 +46,8 @@ mod webdriver;
 mod root_scroll;
 #[cfg(test)]
 mod root_scroll_tests;
+#[cfg(feature = "scripted")]
+use frame_wake::FrameWake;
 use presenter::Presenter;
 #[cfg(feature = "scripted")]
 use presenter::{GraphicsSlots, WebGlSlot};
@@ -464,7 +468,7 @@ struct Ortet {
     mutations_missed: u64,
     mutation_unsupported: Option<String>,
     timing: TimingLog,
-    start: Instant,
+    page_clock: PageClock,
     capture: Option<(std::path::PathBuf, u64)>,
     live_nodes_first: Option<usize>,
     live_nodes_last: Option<usize>,
@@ -475,6 +479,8 @@ struct Ortet {
     matched_heading: Option<String>,
     #[cfg(feature = "scripted")]
     wake: ScriptWake,
+    #[cfg(feature = "scripted")]
+    frame_wake: Option<FrameWake>,
     #[cfg(feature = "scripted")]
     last_external_generation: Option<u64>,
 }
@@ -525,7 +531,7 @@ impl Ortet {
             modifiers: SessionModifiers::default(),
             cursor: (0.0, 0.0),
             pointer_captured: false,
-            start,
+            page_clock: PageClock::start(),
             capture: None,
             live_nodes_first: None,
             live_nodes_last: None,
@@ -536,6 +542,8 @@ impl Ortet {
             failure: None,
             #[cfg(feature = "scripted")]
             wake,
+            #[cfg(feature = "scripted")]
+            frame_wake: None,
             #[cfg(feature = "scripted")]
             last_external_generation: None,
         };
@@ -1042,7 +1050,7 @@ impl Ortet {
         if !self.prepare_presenter(event_loop) {
             return;
         }
-        let now_ms = self.start.elapsed().as_secs_f64() * 1000.0;
+        let now_ms = self.page_clock.elapsed_ms();
         let outcome = self.session_driver().pump(now_ms);
         self.present_driver_outcome(&outcome);
         self.drain_accessibility_actions();
@@ -1138,6 +1146,26 @@ impl Ortet {
             None
         };
 
+        let presented = captured.as_ref().map_or(view, |captured| &captured.view);
+        #[cfg(feature = "scripted")]
+        let composed = if matches!(self.webdriver_capture, Some(webdriver::Capture::Requested)) {
+            let composed = receipt::composed_frame(host, presented, self.width, self.height);
+            if host.core().device_failure().is_some() {
+                self.request_redraw();
+                return;
+            }
+            let (view, pixels) = composed.map_or_else(
+                |error| (None, Err(error)),
+                |(view, pixels)| (Some(view), Ok(pixels)),
+            );
+            self.webdriver_capture = Some(webdriver::Capture::Ready(pixels));
+            view
+        } else {
+            None
+        };
+        #[cfg(feature = "scripted")]
+        let presented = composed.as_ref().unwrap_or(presented);
+
         let _ = phase.lap();
         let frame = match host.acquire_status() {
             SurfaceAcquire::Frame(frame) => frame,
@@ -1160,21 +1188,6 @@ impl Ortet {
         let target = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let presented = captured.as_ref().map_or(view, |captured| &captured.view);
-        #[cfg(feature = "scripted")]
-        let driver_frame = if matches!(self.webdriver_capture, Some(webdriver::Capture::Requested)) {
-            match receipt::composed_frame(host, presented, self.width, self.height) {
-                Ok(capture) => Some(capture),
-                Err(error) => {
-                    self.webdriver_capture = Some(webdriver::Capture::Ready(Err(error)));
-                    None
-                }
-            }
-        } else {
-            None
-        };
-        #[cfg(feature = "scripted")]
-        let presented = driver_frame.as_ref().map_or(presented, |(view, _)| view);
         host.renderer().compose_external_texture(
             presented,
             &target,
@@ -1189,10 +1202,6 @@ impl Ortet {
             return;
         }
         host.queue().present(frame);
-        #[cfg(feature = "scripted")]
-        if let Some((_, pixels)) = driver_frame {
-            self.webdriver_capture = Some(webdriver::Capture::Ready(Ok(pixels)));
-        }
         timing.present_us = phase.lap();
         timing.total_us = crate::timing::elapsed_us(frame_started.elapsed());
         self.timing.push(timing);
@@ -1256,9 +1265,9 @@ impl ApplicationHandler for Ortet {
                     let outcome = self.session_driver().install(page, address);
                     self.present_driver_outcome(&outcome);
                     self.mutations = MutationPlan::resolve_for_session(&self.config.mutations, self.session.as_ref());
-                    self.start = Instant::now();
+                    self.page_clock = PageClock::start();
                     if self.receipt_deadline.is_some() {
-                        self.receipt_deadline = Some(self.start + self.config.receipt_timeout);
+                        self.receipt_deadline = Some(Instant::now() + self.config.receipt_timeout);
                     }
                 }
                 Err(error) => { self.failure = Some(error); event_loop.exit(); return; }
@@ -1273,45 +1282,13 @@ impl ApplicationHandler for Ortet {
             self.logical_size().1
         );
         #[cfg(feature = "scripted")]
-        self.wake.set_callback({
-            let wake_window = window.clone();
-            move |event| {
-                match event {
-                    ScriptWakeEvent::Wake {
-                        source,
-                        generation,
-                        resource,
-                    } => {
-                        if let Some(resource) = resource {
-                            eprintln!(
-                                "ortet: receipt wake source={source} generation={generation} resource={resource}"
-                            );
-                        } else {
-                            eprintln!(
-                                "ortet: receipt wake source={source} generation={generation}"
-                            );
-                        }
-                        wake_window.request_redraw();
-                    },
-                    ScriptWakeEvent::Stale {
-                        source,
-                        generation,
-                        active_generation,
-                        resource,
-                    } => {
-                        if let Some(resource) = resource {
-                            eprintln!(
-                                "ortet: receipt stale-completion dropped source={source} generation={generation} active={active_generation} resource={resource}"
-                            );
-                        } else {
-                            eprintln!(
-                                "ortet: receipt stale-completion dropped source={source} generation={generation} active={active_generation}"
-                            );
-                        }
-                    },
-                }
-            }
-        });
+        {
+            let frame_wake = self
+                .frame_wake
+                .get_or_insert_with(|| FrameWake::new(event_loop.create_proxy()))
+                .clone();
+            self.wake.set_callback(move |event| frame_wake.notify(event));
+        }
         let (logical_width, logical_height) = self.logical_size();
         let _ = self.driver_frame(logical_width, logical_height);
         let initial = self
@@ -1338,6 +1315,13 @@ impl ApplicationHandler for Ortet {
         if let Some(window) = self.window.as_ref() {
             window.set_visible(true);
             window.request_redraw();
+        }
+    }
+
+    #[cfg(feature = "scripted")]
+    fn proxy_wake_up(&mut self, _event_loop: &dyn ActiveEventLoop) {
+        if self.frame_wake.as_ref().is_some_and(FrameWake::take) {
+            self.request_redraw();
         }
     }
 

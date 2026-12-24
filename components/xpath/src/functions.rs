@@ -2,21 +2,29 @@ use crate::ast::CoreFunction;
 use crate::context::EvaluationCtx;
 use crate::eval::try_extract_nodeset;
 use crate::value::{NodeSet, parse_number_from_string};
-use crate::{Document, Dom, Element, Error, Node, Value};
+use crate::{Document, Dom, Element, Error, Node, ProcessingInstruction, Value};
 
 fn local_name<N: Node>(node: &N) -> Option<String> {
     node.as_element()
         .map(|element| element.local_name().to_string())
+        .or_else(|| instruction_target(node))
+}
+
+fn instruction_target<N: Node>(node: &N) -> Option<String> {
+    node.as_processing_instruction()
+        .map(|instruction| instruction.target())
 }
 
 fn name<N: Node>(node: &N) -> Option<String> {
-    node.as_element().map(|element| {
-        if let Some(prefix) = element.prefix().as_ref() {
-            format!("{}:{}", prefix, element.local_name())
-        } else {
-            element.local_name().to_string()
-        }
-    })
+    node.as_element()
+        .map(|element| {
+            if let Some(prefix) = element.prefix().as_ref() {
+                format!("{}:{}", prefix, element.local_name())
+            } else {
+                element.local_name().to_string()
+            }
+        })
+        .or_else(|| instruction_target(node))
 }
 
 fn namespace_uri<N: Node>(node: &N) -> Option<String> {

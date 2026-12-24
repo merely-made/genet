@@ -3,7 +3,7 @@ use layout_dom_api::{LayoutDomMut, QualName, ShadowRootInit, ShadowRootMode, Slo
 
 use super::*;
 
-mod harness;
+pub(super) mod harness;
 mod splice;
 mod text_edits;
 mod timing;

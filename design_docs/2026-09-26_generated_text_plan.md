@@ -208,6 +208,12 @@ integration, reversed counters, custom or additional built-in counter styles,
 style containment, counter animation, integer calculations, unsupported pseudo
 box shapes, full WPT and headed visual/assistive-technology acceptance remain
 open. The existing list-marker renderer is not replaced or claimed covered.
+
+**2026-12-21:** the implicit `list-item` counter, HTML list attributes, reversed counters, all
+predefined and author counter styles and the marker renderer were replaced by
+[the nesting, `:has()`, counter style and easing plan](2026-12-21_css_nesting_has_counters_easing_plan.md).
+`::marker` styling and the other items above stay open.
+
 Counter-lane builds use the shared `C:/t/cargo-targets/genet` target; parent
 integration reuses the existing repository target as noted above. No isolated
 target, Cargo home or worktree was created by this lane.

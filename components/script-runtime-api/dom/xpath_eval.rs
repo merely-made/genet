@@ -24,6 +24,7 @@ struct XPathTree {
 struct XPathNodeData {
     kind: NodeKind,
     name: Option<QualName>,
+    target: Option<String>,
     attrs: Vec<usize>,
     text: Option<String>,
     parent: Option<usize>,
@@ -132,6 +133,7 @@ impl XPathTree {
             nodes.push(XPathNodeData {
                 kind: dom.kind(id),
                 name: dom.element_name(id).cloned(),
+                target: dom.processing_instruction_target(id).map(str::to_string),
                 attrs: attr_ids,
                 text: dom.text(id).map(str::to_string),
                 parent,
@@ -259,7 +261,7 @@ impl xpath::Node for XPathNode {
     }
 
     fn is_text(&self) -> bool {
-        self.node_data().is_some_and(|d| d.kind == NodeKind::Text)
+        self.node_data().is_some_and(|d| d.kind.is_text())
     }
 
     fn text_content(&self) -> String {
@@ -403,7 +405,9 @@ impl xpath::Node for XPathNode {
 
 impl xpath::ProcessingInstruction for XPathNode {
     fn target(&self) -> String {
-        String::new()
+        self.node_data()
+            .and_then(|data| data.target.clone())
+            .unwrap_or_default()
     }
 }
 

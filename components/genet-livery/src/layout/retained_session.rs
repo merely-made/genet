@@ -1,4 +1,5 @@
 use super::*;
+use super::scroll_batch_delta::ReplacedSubtree;
 use layout_dom_api::DomMutation;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -15,6 +16,8 @@ pub struct BorrowedLayoutWork {
     pub rewritten_slots: usize,
     pub positioned_box_visits: usize,
     pub formatted_fragments: usize,
+    /// Nodes whose resolved style changed, if the general route ran.
+    pub restyled_nodes: usize,
     pub splice_refusal: Option<BoxSpliceRefusal>,
 }
 
@@ -29,6 +32,8 @@ pub enum BorrowedLayoutRoute {
     ScrollBatchRefused,
     TextRoot,
     ScrollBatch,
+    /// Only the changed boxes were laid out; the rest answered from last time.
+    Changed,
 }
 
 impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
@@ -124,6 +129,64 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             work.route = BorrowedLayoutRoute::ViewportChanged;
             return Ok(false);
         }
+        let retained = self.relayout_by_route(
+            dom,
+            cascade,
+            previous_styles,
+            restyled,
+            viewport,
+            mutations,
+            text,
+            images,
+            work,
+            delta.as_deref_mut(),
+        )?;
+        if retained {
+            return Ok(true);
+        }
+        let refused = work.route;
+        let changed = self.relayout_changed(
+            dom,
+            cascade,
+            previous_styles,
+            restyled,
+            viewport,
+            mutations,
+            text,
+            images,
+            work,
+            delta.as_deref_mut(),
+        )?;
+        work.route = if changed {
+            self.borrowed_revision = scroll_batch_delta::next_revision();
+            if let Some(Some(delta)) = delta {
+                delta.next_revision = self.borrowed_revision;
+            }
+            BorrowedLayoutRoute::Changed
+        } else {
+            refused
+        };
+        Ok(changed)
+    }
+
+    /// The narrow routes: one formatting root's text, or a batch of placed rows.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "borrowed layout and its caller-owned inputs"
+    )]
+    pub(in crate::layout) fn relayout_by_route<D: LayoutDom<NodeId = Id>>(
+        &mut self,
+        dom: &D,
+        cascade: &StylePlane<Id>,
+        previous_styles: &mut StylePlane<Id>,
+        restyled: Option<&HashSet<Id>>,
+        viewport: ViewportSizes,
+        mutations: &[DomMutation<Id>],
+        text: &mut TextSystem,
+        images: &dyn crate::ImageSourceLookup,
+        work: &mut BorrowedLayoutWork,
+        mut delta: Option<&mut Option<ScrollBatchDelta<Id>>>,
+    ) -> Result<bool, LayoutError> {
         let Some(owner) = text_mutation_owner(dom, mutations) else {
             work.route = BorrowedLayoutRoute::ScrollBatchRefused;
             let retained = self.relayout_scroll_batch(
@@ -143,7 +206,13 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             }
             return Ok(retained);
         };
-        if cascade != &*previous_styles {
+        if let Some(restyled) = restyled {
+            let changed = previous_styles.changed_patch(cascade, restyled, false, text, viewport);
+            if changed.is_none_or(|(patch, _)| patch.len() > 0) {
+                work.route = BorrowedLayoutRoute::StyleChanged;
+                return Ok(false);
+            }
+        } else if cascade != &*previous_styles {
             let mut resolved = cascade.clone();
             resolved.resolve_ch_lengths(text, viewport);
             if resolved != *previous_styles {
@@ -164,12 +233,16 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             images,
             Some(mutations),
             work,
+            delta.as_deref_mut(),
         )?;
         if retained {
             work.route = BorrowedLayoutRoute::TextRoot;
             self.borrowed_revision = scroll_batch_delta::next_revision();
             if let Some(edit) = &mut work.text_paint_edit {
                 edit.next_revision = self.borrowed_revision;
+            }
+            if let Some(Some(delta)) = delta {
+                delta.next_revision = self.borrowed_revision;
             }
         }
         Ok(retained)
@@ -189,7 +262,7 @@ where
         let node = match mutation {
             DomMutation::CharacterDataChanged { node }
                 if dom.is_live(*node)
-                    && dom.kind(*node) == NodeKind::Text
+                    && dom.kind(*node).is_text()
                     && dom.assigned_slot(*node).is_none() =>
             {
                 text = true;
@@ -259,6 +332,7 @@ pub(crate) fn reformat_retained_root<D>(
     images: &dyn crate::ImageSourceLookup,
     text_mutations: Option<&[DomMutation<D::NodeId>]>,
     work: &mut BorrowedLayoutWork,
+    delta: Option<&mut Option<ScrollBatchDelta<D::NodeId>>>,
 ) -> Result<bool, LayoutError>
 where
     D: LayoutDom,
@@ -334,6 +408,16 @@ where
     let order = (!stable_order).then(|| text_sources_in_flat_tree_order(dom));
     let stable_extent =
         reuse_boxes && clipped_root_extent_unchanged(styles, previous, &local, root);
+    let committed = delta.filter(|_| reuse_boxes).map(|out| {
+        let mut delta = ScrollBatchDelta::of_styles(previous, Default::default());
+        delta.subtrees.push(ReplacedSubtree::TextRoot {
+            node: root,
+            local: local.clone(),
+            replaced: replaced.clone(),
+            order: order.clone(),
+        });
+        (out, delta)
+    });
     let retained = previous.replace_reconciled_local_formatting_subtree_from(
         &mut local,
         root,
@@ -342,6 +426,9 @@ where
         reuse_boxes,
     );
     if retained {
+        if let Some((out, delta)) = committed {
+            *out = Some(delta);
+        }
         work.reused_text_boxes = reuse_boxes;
         work.reused_text_source_order = stable_order;
         work.document_scroll_extent_unchanged = stable_extent;
@@ -387,7 +474,7 @@ fn clipped_root_extent_unchanged<Id: Copy + Eq + Hash>(
 
 pub(in crate::layout) fn text_sources_in_flat_tree_order<D: LayoutDom>(dom: &D) -> Vec<D::NodeId> {
     fn visit<D: LayoutDom>(dom: &D, node: D::NodeId, sources: &mut Vec<D::NodeId>) {
-        if dom.kind(node) == NodeKind::Text || dom.form_control_state(node).is_some() {
+        if dom.kind(node).is_text() || dom.form_control_state(node).is_some() {
             sources.push(node);
         }
         for child in dom.flat_children(node) {

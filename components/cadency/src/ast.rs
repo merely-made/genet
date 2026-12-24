@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::attr::Attribute;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -64,6 +66,9 @@ pub enum Simple<P> {
     Not(Vec<Selector<P>>),
     Is(Vec<Selector<P>>),
     Where(Vec<Selector<P>>),
+    Has(Vec<Selector<P>>),
+    Anchor,
+    Nesting(Option<Arc<[Selector<P>]>>),
     Host(Option<Box<Selector<P>>>),
     Slotted(Box<Selector<P>>),
     Part(Vec<Box<str>>),
@@ -92,6 +97,8 @@ pub struct Selector<P> {
     pub(crate) compounds: Vec<Vec<Simple<P>>>,
     pub(crate) combinators: Vec<Combinator>,
     specificity: u32,
+    pub(crate) nests_host: bool,
+    pub(crate) expansion: u32,
 }
 
 const MAX_10BIT: u32 = (1 << 10) - 1;
@@ -127,12 +134,28 @@ fn max_specificity<P>(list: &[Selector<P>]) -> Counts {
     Counts::unpack(list.iter().map(|s| s.specificity).max().unwrap_or(0))
 }
 
+impl<P> Simple<P> {
+    pub(crate) fn arguments(&self) -> &[Selector<P>] {
+        match self {
+            Self::Not(list) | Self::Is(list) | Self::Where(list) | Self::Has(list) => list,
+            Self::Nesting(Some(list)) => list,
+            Self::Nth(nth) => &nth.of,
+            Self::Host(Some(inner)) | Self::Slotted(inner) => std::slice::from_ref(inner),
+            _ => &[],
+        }
+    }
+}
+
 impl<P> Selector<P> {
     pub(crate) fn new(compounds: Vec<Vec<Simple<P>>>, combinators: Vec<Combinator>) -> Self {
         let mut counts = Counts::default();
         for simple in compounds.iter().flatten() {
             match simple {
-                Simple::Universal | Simple::NoNamespace | Simple::Where(_) => {},
+                Simple::Universal
+                | Simple::NoNamespace
+                | Simple::Where(_)
+                | Simple::Anchor
+                | Simple::Nesting(None) => {},
                 Simple::LocalName { .. } | Simple::Part(_) | Simple::Generated(_) => {
                     counts.element += 1
                 },
@@ -148,7 +171,10 @@ impl<P> Selector<P> {
                     counts.class += 1;
                     counts.add(max_specificity(&nth.of));
                 },
-                Simple::Not(list) | Simple::Is(list) => counts.add(max_specificity(list)),
+                Simple::Not(list) | Simple::Is(list) | Simple::Has(list) => {
+                    counts.add(max_specificity(list))
+                },
+                Simple::Nesting(Some(list)) => counts.add(max_specificity(list)),
                 Simple::Host(inner) => {
                     counts.class += 1;
                     if let Some(inner) = inner {
@@ -161,10 +187,24 @@ impl<P> Selector<P> {
                 },
             }
         }
+        let nests_host = compounds[0].iter().any(|simple| {
+            matches!(simple, Simple::Nesting(Some(list))
+                if list.iter().any(|s| s.names_host() || s.nests_host))
+        });
+        let expansion = compounds.iter().flatten().fold(0_u32, |total, simple| {
+            simple
+                .arguments()
+                .iter()
+                .fold(total.saturating_add(1), |total, s| {
+                    total.saturating_add(s.expansion)
+                })
+        });
         Self {
             compounds,
             combinators,
             specificity: counts.pack(),
+            nests_host,
+            expansion,
         }
     }
 
@@ -183,17 +223,27 @@ impl<P> Selector<P> {
         })
     }
 
+    pub(crate) fn ends_in_pseudo_element(&self) -> bool {
+        self.subject()
+            .iter()
+            .any(|s| matches!(s, Simple::Generated(_) | Simple::Slotted(_) | Simple::Part(_)))
+    }
+
     pub fn reach(&self) -> Reach {
         let subject = self.subject();
         if subject.iter().any(|s| matches!(s, Simple::Slotted(_))) {
             Reach::Slotted
         } else if subject.iter().any(|s| matches!(s, Simple::Part(_))) {
             Reach::Part
-        } else if subject.iter().any(|s| matches!(s, Simple::Host(_))) {
+        } else if self.names_host() || self.nests_host {
             Reach::Host
         } else {
             Reach::Inner
         }
+    }
+
+    pub(crate) fn names_host(&self) -> bool {
+        self.subject().iter().any(|s| matches!(s, Simple::Host(_)))
     }
 
     pub fn subject_key(&self) -> Key<'_> {
@@ -219,31 +269,42 @@ impl<P> Selector<P> {
         }) {
             return Key::LocalName(lower);
         }
+        for simple in self.subject() {
+            if let Simple::Nesting(Some(list)) = simple
+                && let [parent] = &**list
+            {
+                return parent.subject_key();
+            }
+        }
         Key::Universal
     }
 
-    fn any_simple(&self, test: &impl Fn(&Simple<P>) -> bool) -> bool {
-        self.compounds.iter().flatten().any(|simple| {
-            test(simple)
-                || match simple {
-                    Simple::Not(list) | Simple::Is(list) | Simple::Where(list) => {
-                        list.iter().any(|s| s.any_simple(test))
-                    },
-                    Simple::Nth(nth) => nth.of.iter().any(|s| s.any_simple(test)),
-                    Simple::Host(Some(inner)) | Simple::Slotted(inner) => inner.any_simple(test),
-                    _ => false,
-                }
+    pub(crate) fn any_simple(&self, test: &impl Fn(&Simple<P>) -> bool) -> bool {
+        self.any(&mut Vec::new(), &|selector| {
+            selector.compounds.iter().flatten().any(test)
         })
     }
 
     fn any_combinator(&self, test: &impl Fn(Combinator) -> bool) -> bool {
-        self.combinators.iter().any(|c| test(*c))
-            || self.compounds.iter().flatten().any(|simple| match simple {
-                Simple::Not(list) | Simple::Is(list) | Simple::Where(list) => {
-                    list.iter().any(|s| s.any_combinator(test))
-                },
-                Simple::Nth(nth) => nth.of.iter().any(|s| s.any_combinator(test)),
-                _ => false,
+        self.any(&mut Vec::new(), &|selector| {
+            selector.combinators.iter().any(|c| test(*c))
+        })
+    }
+
+    fn any(
+        &self,
+        visited: &mut Vec<*const Selector<P>>,
+        test: &impl Fn(&Selector<P>) -> bool,
+    ) -> bool {
+        test(self)
+            || self.compounds.iter().flatten().any(|simple| {
+                if let Simple::Nesting(Some(parents)) = simple {
+                    if visited.contains(&parents.as_ptr()) {
+                        return false;
+                    }
+                    visited.push(parents.as_ptr());
+                }
+                simple.arguments().iter().any(|s| s.any(visited, test))
             })
     }
 
@@ -253,7 +314,7 @@ impl<P> Selector<P> {
     }
 
     pub fn depends_on_structure(&self) -> bool {
-        self.any_simple(&|s| matches!(s, Simple::Empty | Simple::Nth(_) | Simple::Only { .. }))
+        self.any_simple(&|s| matches!(s, Simple::Empty | Simple::Nth(_) | Simple::Only { .. } | Simple::Has(_)))
     }
 
     pub fn depends_on_text_content(&self) -> bool {
@@ -268,7 +329,7 @@ impl<P> Selector<P> {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct SelectorList<P>(pub(crate) Vec<Selector<P>>);
+pub struct SelectorList<P>(pub(crate) Arc<[Selector<P>]>);
 
 impl<P> SelectorList<P> {
     pub fn selectors(&self) -> &[Selector<P>] {

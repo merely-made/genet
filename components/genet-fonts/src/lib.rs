@@ -7,7 +7,7 @@ pub use outline::{GlyphOutline, GlyphOutlines, OutlineLimits};
 pub use parley;
 pub use run::{RunFont, RunGlyph, RunMetrics, RunShaper, RunStyle, ShapedRun, ink_bounds};
 
-use parley::FontContext;
+use parley::{FontContext, FontStyle, FontWeight, FontWidth};
 use parley::fontique::{
     Blob, Collection, CollectionOptions, FontInfoOverride, GenericFamily, SourceCache,
 };
@@ -18,6 +18,13 @@ use std::sync::Arc;
 pub struct FaceFeature {
     pub tag: [u8; 4],
     pub value: u16,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FaceTraits {
+    pub weight: Option<FontWeight>,
+    pub style: Option<FontStyle>,
+    pub width: Option<FontWidth>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,17 +116,29 @@ impl FontSet {
         true
     }
 
-    pub fn register_face(&mut self, bytes: Vec<u8>, family: &str, features: &[FaceFeature]) -> bool {
+    pub fn register_face(
+        &mut self,
+        bytes: Vec<u8>,
+        family: &str,
+        traits: FaceTraits,
+        features: &[FaceFeature],
+    ) -> bool {
         let Some(bytes) = normalized_font_bytes(bytes) else {
             return false;
         };
-        self.context.collection.register_fonts(
+        let registered = self.context.collection.register_fonts(
             Blob::new(Arc::new(bytes)),
             Some(FontInfoOverride {
                 family_name: Some(family),
-                ..Default::default()
+                width: traits.width,
+                style: traits.style,
+                weight: traits.weight,
+                axes: None,
             }),
         );
+        if registered.is_empty() {
+            return false;
+        }
         self.face_features
             .insert(family.to_ascii_lowercase(), features.into());
         self.bump();
@@ -153,7 +172,7 @@ impl FontSet {
 }
 
 pub fn normalized_font_bytes(bytes: Vec<u8>) -> Option<Vec<u8>> {
-    if bytes.starts_with(b"wOF2") {
+    if bytes.starts_with(b"wOF2") || bytes.starts_with(b"wOFF") {
         #[cfg(not(target_arch = "wasm32"))]
         {
             fontsan::process(&bytes).ok()

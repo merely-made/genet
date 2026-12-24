@@ -76,6 +76,7 @@ impl InMemoryCookieJar {
         let Ok(mut jar) = self.cookies.lock() else {
             return;
         };
+        jar.retain(|c| !expired(c, now));
         for r in records {
             let expiry = r
                 .expires
@@ -83,19 +84,21 @@ impl InMemoryCookieJar {
             if expiry.is_some_and(|e| e <= now) {
                 continue;
             }
-            jar.retain(|c| !(c.name == r.name && c.domain == r.domain && c.path == r.path));
-            jar.push(StoredCookie {
-                name: r.name,
-                value: r.value,
-                domain: r.domain,
-                host_only: r.host_only,
-                path: r.path,
-                secure: r.secure,
-                http_only: r.http_only,
-                same_site: r.same_site,
-                expiry,
-                created: now,
-            });
+            store(
+                &mut jar,
+                StoredCookie {
+                    name: r.name,
+                    value: r.value,
+                    domain: r.domain,
+                    host_only: r.host_only,
+                    path: r.path,
+                    secure: r.secure,
+                    http_only: r.http_only,
+                    same_site: r.same_site,
+                    expiry,
+                    created: now,
+                },
+            );
         }
     }
 
@@ -209,6 +212,7 @@ impl CookieStore for InMemoryCookieJar {
         };
         let path = parsed
             .path()
+            .filter(|path| path.starts_with('/'))
             .map(str::to_owned)
             .unwrap_or_else(|| default_path(url));
         let name = parsed.name();
@@ -245,14 +249,39 @@ impl CookieStore for InMemoryCookieJar {
         let Ok(mut jar) = self.cookies.lock() else {
             return;
         };
-        jar.retain(|c| {
-            !(c.name == stored.name && c.domain == stored.domain && c.path == stored.path)
-        });
-        if expiry.is_some_and(|e| e <= now) {
+        jar.retain(|c| !expired(c, now));
+        if !stored.secure
+            && url.scheme() != "https"
+            && jar.iter().any(|held| overlays_secure(&stored, held))
+        {
             return;
         }
-        jar.push(stored);
+        store(&mut jar, stored);
+        jar.retain(|c| !expired(c, now));
     }
+}
+
+fn store(jar: &mut Vec<StoredCookie>, mut cookie: StoredCookie) {
+    let old = jar.iter_mut().find(|c| {
+        c.name == cookie.name
+            && c.domain == cookie.domain
+            && c.host_only == cookie.host_only
+            && c.path == cookie.path
+    });
+    match old {
+        Some(old) => {
+            cookie.created = old.created;
+            *old = cookie;
+        },
+        None => jar.push(cookie),
+    }
+}
+
+fn overlays_secure(new: &StoredCookie, held: &StoredCookie) -> bool {
+    held.secure
+        && held.name == new.name
+        && (domain_matches(&held.domain, &new.domain) || domain_matches(&new.domain, &held.domain))
+        && path_matches(&new.path, &held.path)
 }
 
 fn expired(c: &StoredCookie, now: OffsetDateTime) -> bool {
@@ -532,6 +561,113 @@ mod tests {
             jar.cookies_for(&url("https://example.org/"), ss()),
             vec!["id=abc"]
         );
+    }
+
+    #[test]
+    fn http_cannot_overwrite_a_secure_cookie() {
+        let https = url("https://example.org/");
+        let sub = url("https://sub.example.org/");
+        let jar = InMemoryCookieJar::new();
+        jar.set_cookie(&https, "id=secret; Secure");
+        jar.set_cookie(&sub, "sub=secret; Secure");
+
+        jar.set_cookie(&url("http://example.org/"), "id=plain");
+        jar.set_cookie(&url("http://sub.example.org/"), "id=plain");
+        jar.set_cookie(
+            &url("http://sub.example.org/"),
+            "sub=plain; Domain=example.org",
+        );
+        for unusable in ["Path=", "Path=login", "Domain=example.org; Path="] {
+            jar.set_cookie(
+                &url("http://example.org/login/form"),
+                &format!("id=plain; {unusable}"),
+            );
+        }
+        assert_eq!(jar.cookies_for(&https, ss()), vec!["id=secret"]);
+        assert_eq!(jar.cookies_for(&sub, ss()), vec!["sub=secret"]);
+
+        jar.set_cookie(&https, "id=public");
+        assert_eq!(jar.cookies_for(&https, ss()), vec!["id=public"]);
+    }
+
+    #[test]
+    fn a_path_that_is_empty_or_relative_means_the_default_path() {
+        for unusable in ["Path=", "Path=elsewhere"] {
+            let jar = InMemoryCookieJar::new();
+            jar.set_cookie(
+                &url("https://example.org/login/form"),
+                &format!("id=1; {unusable}"),
+            );
+            assert_eq!(jar.all_records()[0].path, "/login", "{unusable}");
+        }
+    }
+
+    #[test]
+    fn http_cannot_delete_a_secure_cookie() {
+        let https = url("https://example.org/");
+        let jar = InMemoryCookieJar::new();
+        jar.set_cookie(&https, "id=secret; Secure");
+        jar.set_cookie(&url("http://example.org/"), "id=; Max-Age=0");
+        assert_eq!(jar.cookies_for(&https, ss()), vec!["id=secret"]);
+    }
+
+    #[test]
+    fn http_may_reuse_a_secure_name_only_outside_its_path() {
+        let http = url("http://example.org/");
+        let jar = InMemoryCookieJar::new();
+        jar.set_cookie(
+            &url("https://example.org/"),
+            "id=secret; Secure; Path=/login",
+        );
+        for path in ["/", "/foo", "/login", "/login/en"] {
+            jar.set_cookie(&http, &format!("id={path}; Path={path}"));
+        }
+        let mut paths: Vec<String> = jar.all_records().into_iter().map(|c| c.value).collect();
+        paths.sort();
+        assert_eq!(paths, ["/", "/foo", "secret"]);
+    }
+
+    #[test]
+    fn an_expired_secure_cookie_no_longer_protects_its_name() {
+        let http = url("http://example.org/");
+        let jar = InMemoryCookieJar::new();
+        jar.set_cookie(&url("https://example.org/"), "a=1; Secure");
+        jar.set_cookie(&http, "b=1");
+        jar.cookies.lock().unwrap()[0].expiry = Some(OffsetDateTime::UNIX_EPOCH);
+        jar.set_cookie(&http, "a=2");
+        assert_eq!(jar.cookies_for(&http, ss()), vec!["b=1", "a=2"]);
+    }
+
+    #[test]
+    fn a_replaced_cookie_keeps_its_place_in_creation_order() {
+        let u = url("https://example.org/");
+        let jar = InMemoryCookieJar::new();
+        jar.set_cookie(&u, "a=1");
+        jar.set_cookie(&u, "b=1");
+        jar.set_cookie(&u, "a=2");
+        assert_eq!(jar.cookies_for(&u, ss()), vec!["a=2", "b=1"]);
+
+        let restored = InMemoryCookieJar::new();
+        restored.load_records(jar.all_records());
+        assert_eq!(restored.cookies_for(&u, ss()), vec!["a=2", "b=1"]);
+    }
+
+    #[test]
+    fn host_only_and_domain_cookies_stay_separate_through_a_reload() {
+        let u = url("https://example.org/");
+        let jar = InMemoryCookieJar::new();
+        jar.set_cookie(&u, "id=host");
+        jar.set_cookie(&u, "id=domain; Domain=example.org");
+
+        let restored = InMemoryCookieJar::new();
+        restored.load_records(jar.all_records());
+        for jar in [&jar, &restored] {
+            assert_eq!(jar.cookies_for(&u, ss()), vec!["id=host", "id=domain"]);
+            assert_eq!(
+                jar.cookies_for(&url("https://sub.example.org/"), ss()),
+                vec!["id=domain"]
+            );
+        }
     }
 
     #[test]

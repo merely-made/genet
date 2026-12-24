@@ -15,10 +15,6 @@ path = "lib.rs"
 
 [dependencies]
 html5ever = { workspace = true }
-oxml = { workspace = true }
-quick-xml = { workspace = true }
-roxmltree = { workspace = true, features = ["positions"] }
-xml5ever = { workspace = true }
 layout_dom_api = { workspace = true }
 
 [lints]

@@ -15,6 +15,8 @@ pub(in crate::layout) struct InlineBuildState<'a, D: LayoutDom> {
         Vec<Option<AlgorithmNodeId>>,
         Vec<DetachedTablePart>,
     )>,
+    pub(in crate::layout) reuse: Option<&'a Reuse<'a>>,
+    pub(in crate::layout) built_from: HashMap<BoxId, BuiltFrom>,
 }
 
 impl<D> InlineBuildState<'_, D>
@@ -41,6 +43,12 @@ where
         parent_font_size: f32,
         containing_size: (Option<f32>, Option<f32>),
     ) -> Result<Option<AlgorithmNodeId>, LayoutError> {
+        let built_from = BuiltFrom {
+            containing_size,
+            containing_flow: self.boxes.containing_flow(box_id),
+            parent_font_size,
+        };
+        self.built_from.insert(box_id, built_from);
         match self.boxes[box_id].origin {
             BoxOrigin::Element(node) => {
                 let computed = self
@@ -73,7 +81,10 @@ where
                         name.ns.as_str() == "http://www.w3.org/1999/xhtml"
                             && name.local.as_str().eq_ignore_ascii_case("textarea")
                     });
-                let children = if projected_textarea {
+                let stand_in = self
+                    .reuse
+                    .and_then(|reuse| reuse.stand_in(box_id, built_from));
+                let children = if projected_textarea || stand_in.is_some() {
                     Vec::new()
                 } else {
                     self.build_children(
@@ -108,13 +119,15 @@ where
                         containing_size.0.unwrap_or(0.0),
                     )
                 });
-                taffy_style.item_is_replaced = replaced_size.is_some() && children.is_empty();
+                let childless = children.is_empty() && stand_in.is_none();
+                let replaced_size = replaced_size.filter(|_| childless);
+                taffy_style.item_is_replaced = replaced_size.is_some();
                 let block_style =
                     to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
-                let kind = algorithm_kind(&self.boxes[box_id], children.is_empty());
+                let kind = algorithm_kind(&self.boxes[box_id], childless);
                 let dom_node = node;
                 let node =
-                    if let Some((width, height)) = replaced_size.filter(|_| children.is_empty()) {
+                    if let Some((width, height)) = replaced_size {
                         self.tree.new_leaf_with_context_and_block_style(
                             block_style,
                             taffy_style,
@@ -131,6 +144,7 @@ where
                                 placement_constraints: None,
                                 prepared: None,
                                 shape_error: None,
+                                marker_line: None,
                             },
                             vec![box_id],
                         )
@@ -143,6 +157,10 @@ where
                             vec![box_id],
                         )
                     };
+                if let Some((replay, rounding)) = stand_in {
+                    self.tree.stand_in(node, replay, rounding);
+                }
+                let kind = self.tree.kind(node);
                 enable_flex_grid_static_position_provider(
                     &mut self.tree,
                     self.styles,
@@ -300,7 +318,7 @@ where
                         &children,
                         vec![box_id],
                     );
-                    if let Some(width) = wrapper_grid_width.and_then(Dimension::into_option) {
+                    if let Some(width) = wrapper_grid_width.and_then(definite_px) {
                         self.tree.set_table_wrapper_inline_size(node, width);
                     }
                     enable_flex_grid_static_position_provider(
@@ -329,7 +347,8 @@ where
                     );
                 }
                 let pseudo_style = positioned_pseudo_style(&self.boxes[box_id], self.styles);
-                let computed = pseudo_style.or(inherited)
+                let computed = pseudo_style
+                    .or(inherited)
                     .cloned()
                     .unwrap_or_else(|| self.styles.initial_style());
                 let computed = match computed.display {
@@ -939,7 +958,8 @@ where
                         .node()
                         .and_then(|node| self.styles.get(node))
                         .is_some_and(|style| {
-                            (parent_style.writing_mode.is_vertical() || style.writing_mode.is_vertical())
+                            (parent_style.writing_mode.is_vertical()
+                                || style.writing_mode.is_vertical())
                                 && style.display == CssDisplay::Inline
                                 && matches!(
                                     style.position,
@@ -1019,6 +1039,45 @@ where
         roots.is_empty()
     }
 
+    fn is_lone_outside_marker(&self, roots: &[BoxId]) -> bool {
+        let [root] = roots else {
+            return false;
+        };
+        let BoxOrigin::Pseudo {
+            owner,
+            pseudo: buckram::PseudoElement::Marker,
+        } = self.boxes[*root].origin
+        else {
+            return false;
+        };
+        let mut item = *root;
+        while !matches!(self.boxes[item].origin, BoxOrigin::Element(node) if node == owner) {
+            let Some(parent) = self.boxes[item].parent() else {
+                return false;
+            };
+            item = parent;
+        }
+        let in_flow = self.boxes[item]
+            .children()
+            .iter()
+            .filter(|child| {
+                let child = &self.boxes[**child];
+                child.float == buckram::FloatSide::None
+                    && matches!(
+                        child.positioning,
+                        PositioningScheme::Static
+                            | PositioningScheme::Relative
+                            | PositioningScheme::Sticky
+                    )
+            })
+            .count();
+        in_flow == 1
+            && self.styles.marker_text(owner).is_some_and(|marker| !marker.is_empty())
+            && self.styles.get(owner).is_some_and(|style| {
+                style.list_style_position == livery::values::ListStylePosition::Outside
+            })
+    }
+
     pub(in crate::layout) fn build_inline_group(
         &mut self,
         owner: Option<BoxId>,
@@ -1042,8 +1101,7 @@ where
             .map_or(FlowAxes::HORIZONTAL_LTR, |root| self.boxes[*root].flow);
         let containing_flow = roots
             .first()
-            .and_then(|root| self.boxes[*root].parent())
-            .map_or(flow, |parent| self.boxes[parent].flow);
+            .map_or(flow, |root| self.boxes.containing_flow(*root));
         let prepared =
             self.text_batch
                 .collect(self.dom, self.styles, self.boxes, roots, parent_style);
@@ -1067,8 +1125,13 @@ where
                 placement_constraints: None,
                 prepared: None,
                 shape_error: None,
+                marker_line: self.is_lone_outside_marker(roots).then_some(0.0),
             },
-            roots.iter().copied().filter(|root| self.boxes[*root].positioning.is_in_flow()).collect(),
+            roots
+                .iter()
+                .copied()
+                .filter(|root| self.boxes[*root].positioning.is_in_flow())
+                .collect(),
         );
         self.text_batch.push(node, prepared);
         if vertical_text {

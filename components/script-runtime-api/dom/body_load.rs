@@ -16,12 +16,6 @@ pub(super) fn document_body(dom: &ScriptedDom, document: NodeId) -> Option<NodeI
     html_child(dom, root, &["body", "frameset"])
 }
 
-pub(super) fn parser_value(dom: &ScriptedDom) -> Option<(NodeId, String)> {
-    let body = document_body(dom, dom.document())?;
-    let value = dom.attribute(body, &Namespace::from(""), &LocalName::from("onload"))?;
-    Some((body, value.to_owned()))
-}
-
 fn directive<'a>(policy: &'a str, name: &str) -> Option<&'a str> {
     policy.split(';').find_map(|value| {
         let value = value.trim_ascii();
@@ -155,16 +149,3 @@ impl<E: ScriptEngine> NativeFn<E> for BodyLoadState {
     }
 }
 
-pub(super) struct TakeParsedBodyLoad;
-impl<E: ScriptEngine> NativeFn<E> for TakeParsedBodyLoad {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let Some(owner) = active_owner::<E>(cx)? else {
-            return Ok(cx.make_null());
-        };
-        let source = owner.host().borrow_mut().markup.parsed_body_load.take();
-        match source {
-            Some(source) => cx.make_string(&source),
-            None => Ok(cx.make_null()),
-        }
-    }
-}

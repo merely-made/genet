@@ -4226,7 +4226,7 @@ fn t5_scripted_redirected_subresource_base<E:script_engine_api::ScriptEngine+'st
     let mut s=engine.spawn(&SessionSpawnRequest::new("https://forms.test/source").with_body(&fetch.inner.initial).with_viewport(480,480)).unwrap();
     t5_script_drain(&mut *s);fetch.seen.lock().unwrap().clear();
     t5_script_click::<E>(&mut s,"b",[6.0,6.0]);t5_script_drain(&mut *s);
-    assert_eq!(fetch.inner.requests.lock().unwrap().len(),1,"one submission transport");
+    assert_eq!(fetch.inner.requests.lock().unwrap().iter().filter(|request|request.mode=="navigate").count(),1,"one submission transport");
     assert!(s.clip().unwrap().text.contains("FINAL"));
     assert_eq!(t5_address_absent(&*s),Some("https://forms.test/final/index.html".into()));
     let seen=fetch.seen.lock().unwrap().clone();

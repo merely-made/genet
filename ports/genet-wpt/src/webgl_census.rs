@@ -8,6 +8,7 @@ use genet_render_host::{
     RenderCore,
     webgl::{WebGlHost, WebGlImages},
 };
+use genet_scripted_dom::html_encoding::DecodedHtmlDocument;
 use netrender::NetrenderOptions;
 use script_runtime_api::WebGlFactory;
 use serde_json::{Value, json};
@@ -107,7 +108,7 @@ fn run_served(
     let mut capture = KhronosCapture::default();
     let outcome = run_test_with_capture(
         testharness,
-        &page.document.source,
+        &page.document,
         &loader,
         Some(&page.final_url),
         Some(Box::new(fetch)),
@@ -116,7 +117,6 @@ fn run_served(
         Some(webgl_factory()),
         engine,
         StyleRoute::Livery,
-        page.document.encoding,
         Some(&mut capture),
     );
     CaseReports::from_capture(outcome, capture, &page.document.source)
@@ -133,7 +133,7 @@ fn run_disk(testharness: &str, rel: &str, profile: &str, engine: Engine) -> Opti
     let root = wpt_root().join("webgl/tests");
     let test_path = root.join(rel);
     let base_dir = test_path.parent().expect("test directory");
-    let html = fs::read_to_string(&test_path).ok()?;
+    let html = DecodedHtmlDocument::from_text(fs::read_to_string(&test_path).ok()?, None);
     let mut url = url::Url::from_file_path(&test_path).expect("absolute test path");
     url.query_pairs_mut()
         .append_pair("webglVersion", profile)
@@ -151,10 +151,9 @@ fn run_disk(testharness: &str, rel: &str, profile: &str, engine: Engine) -> Opti
         Some(webgl_factory()),
         engine,
         StyleRoute::Livery,
-        Default::default(),
         Some(&mut capture),
     );
-    Some(CaseReports::from_capture(outcome, capture, &html))
+    Some(CaseReports::from_capture(outcome, capture, &html.source))
 }
 
 #[test]

@@ -97,13 +97,7 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlGet {
                 return dom.option_text(node.id());
             }
             if key == "defaultValue" {
-                let mut value = String::new();
-                for child in dom.dom_children(node.id()) {
-                    if matches!(dom.kind(child), NodeKind::Text | NodeKind::CdataSection) {
-                        value.push_str(dom.text(child).unwrap_or(""));
-                    }
-                }
-                return Some(value);
+                return Some(dom.child_text_content(node.id()));
             }
             if key.starts_with("selection") && !dom.form_control_selection_applies(node.id()) {
                 return None;

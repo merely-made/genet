@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use genet_livery::Device;
 use genet_scripted::LiveryCssom;
 use genet_scripted_dom::NodeId as DomNodeId;
+use genet_scripted_dom::html_encoding::DecodedHtmlDocument;
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace};
 use livery::media::{Device as MediaDevice, MediaQueryList};
@@ -166,6 +167,10 @@ pub trait ScriptSrcLoader {
         None
     }
 
+    fn stylesheet_route(&self) -> Option<Box<dyn ScriptResourceLoader>> {
+        self.resource_route()
+    }
+
     fn document_response_headers(&self) -> Vec<(String, String)> {
         Vec::new()
     }
@@ -197,7 +202,8 @@ impl ScriptSrcLoader for DiskLoader<'_> {
             self.server_handler.set(true);
             return None;
         }
-        let path = resolve(src, self.base_dir, self.tests_root)?;
+        let local = disk_origin_path(src);
+        let path = resolve(local.as_deref().unwrap_or(src), self.base_dir, self.tests_root)?;
         read_lossy(&path)
     }
 
@@ -217,9 +223,7 @@ struct DiskResources {
 impl ScriptResourceLoader for DiskResources {
     fn load(&self, url: &str) -> Option<String> {
         let bare = url.split(['#', '?']).next().unwrap_or(url).trim();
-        let local = bare
-            .strip_prefix("http://web-platform.test/")
-            .map(|path| format!("/{path}"));
+        let local = disk_origin_path(bare);
         let bare = local.as_deref().unwrap_or(bare);
         if let Some(stem) = bare.strip_suffix(".any.worker.js") {
             let source = resolve(&format!("{stem}.any.js"), &self.base_dir, &self.tests_root)?;
@@ -230,6 +234,22 @@ impl ScriptResourceLoader for DiskResources {
         let path = resolve(bare, &self.base_dir, &self.tests_root)?;
         read_lossy(&path)
     }
+
+    fn load_bytes(&self, url: &str) -> Option<Vec<u8>> {
+        let bare = url.split(['#', '?']).next().unwrap_or(url).trim();
+        let local = disk_origin_path(bare);
+        let path = resolve(
+            local.as_deref().unwrap_or(bare),
+            &self.base_dir,
+            &self.tests_root,
+        )?;
+        fs::read(path).ok()
+    }
+}
+
+fn disk_origin_path(url: &str) -> Option<String> {
+    url.strip_prefix("http://web-platform.test/")
+        .map(|path| format!("/{path}"))
 }
 
 fn read_lossy(path: &Path) -> Option<String> {
@@ -396,9 +416,9 @@ fn run_test_with_webgl_and_style(
     engine: Engine,
     style: StyleRoute,
 ) -> HarnessOutcome {
-    run_test_with_encoding_and_style(
+    run_document(
         testharness_js,
-        html,
+        &DecodedHtmlDocument::from_text(html, None),
         loader,
         base_url,
         handler,
@@ -407,14 +427,13 @@ fn run_test_with_webgl_and_style(
         webgl,
         engine,
         style,
-        Default::default(),
     )
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn run_test_with_encoding_and_style(
+pub fn run_document(
     testharness_js: &str,
-    html: &str,
+    document: &DecodedHtmlDocument,
     loader: &dyn ScriptSrcLoader,
     base_url: Option<&str>,
     handler: Option<Box<dyn FetchHandler>>,
@@ -423,11 +442,10 @@ pub fn run_test_with_encoding_and_style(
     webgl: Option<WebGlFactory>,
     engine: Engine,
     style: StyleRoute,
-    encoding: script_runtime_api::DocumentEncoding,
 ) -> HarnessOutcome {
     run_test_with_capture(
         testharness_js,
-        html,
+        document,
         loader,
         base_url,
         handler,
@@ -436,7 +454,6 @@ pub fn run_test_with_encoding_and_style(
         webgl,
         engine,
         style,
-        encoding,
         None,
     )
 }
@@ -447,7 +464,7 @@ pub(crate) use khronos::KhronosCapture;
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_test_with_capture(
     testharness_js: &str,
-    html: &str,
+    document: &DecodedHtmlDocument,
     loader: &dyn ScriptSrcLoader,
     base_url: Option<&str>,
     handler: Option<Box<dyn FetchHandler>>,
@@ -456,7 +473,6 @@ pub(crate) fn run_test_with_capture(
     webgl: Option<WebGlFactory>,
     engine: Engine,
     style: StyleRoute,
-    encoding: script_runtime_api::DocumentEncoding,
     capture: Option<&mut KhronosCapture>,
 ) -> HarnessOutcome {
     let route = loader.resource_route();
@@ -464,7 +480,7 @@ pub(crate) fn run_test_with_capture(
     match engine {
         Engine::Boa => run_with::<script_engine_boa::BoaEngine>(
             testharness_js,
-            html,
+            document,
             loader,
             base_url,
             handler,
@@ -473,12 +489,11 @@ pub(crate) fn run_test_with_capture(
             webgl,
             style,
             route,
-            encoding,
             capture,
         ),
         Engine::Nova => run_with::<script_engine_nova::NovaEngine>(
             testharness_js,
-            html,
+            document,
             loader,
             base_url,
             handler,
@@ -487,7 +502,6 @@ pub(crate) fn run_test_with_capture(
             webgl,
             style,
             route,
-            encoding,
             capture,
         ),
     }
@@ -521,6 +535,7 @@ impl NovaHarnessTemplate {
             script_runtime_api::SharedClock::skipping(),
         )
         .map_err(|e| format!("runtime init: {e:?}"))?;
+        rt.hold_timers();
         rt.load_testharness(testharness_js)
             .map_err(|e| format!("testharness load: {e:?}"))?;
         Ok(Self {
@@ -563,8 +578,8 @@ impl NovaHarnessTemplate {
         webgl: Option<WebGlFactory>,
         style: StyleRoute,
     ) -> HarnessOutcome {
-        self.run_test_with_encoding_and_style(
-            html,
+        self.run_document(
+            &DecodedHtmlDocument::from_text(html, None),
             loader,
             base_url,
             handler,
@@ -572,13 +587,13 @@ impl NovaHarnessTemplate {
             completion,
             webgl,
             style,
-            Default::default(),
         )
     }
+
     #[allow(clippy::too_many_arguments)]
-    pub fn run_test_with_encoding_and_style(
+    pub fn run_document(
         &mut self,
-        html: &str,
+        document: &DecodedHtmlDocument,
         loader: &dyn ScriptSrcLoader,
         base_url: Option<&str>,
         handler: Option<Box<dyn FetchHandler>>,
@@ -586,13 +601,12 @@ impl NovaHarnessTemplate {
         completion: Option<&dyn CompletionSource>,
         webgl: Option<WebGlFactory>,
         style: StyleRoute,
-        encoding: script_runtime_api::DocumentEncoding,
     ) -> HarnessOutcome {
         let route = loader.resource_route();
-        if html_requests_long_timeout(html) {
+        if requests_long_timeout(document) {
             return run_with::<script_engine_nova::NovaEngine>(
                 &self.testharness_js,
-                html,
+                document,
                 loader,
                 base_url,
                 handler,
@@ -601,7 +615,6 @@ impl NovaHarnessTemplate {
                 webgl,
                 style,
                 route,
-                encoding,
                 None,
             );
         }
@@ -609,19 +622,8 @@ impl NovaHarnessTemplate {
             Ok(rt) => rt,
             Err(e) => return HarnessOutcome::Threw(format!("runtime snapshot clone: {e:?}")),
         };
-        if looks_like_xml(html) {
-            let doc = parse_doc(html);
-            let mut scripts = Vec::new();
-            collect_scripts(&doc, doc.document(), loader, &mut scripts);
-            let test_src = scripts.join("\n;\n");
-            rt.load_dom(&doc);
-            rt.set_document_encoding(encoding);
-            prepare_runtime(&mut rt, base_url, handler, websocket, webgl, route);
-            return run_loaded_with(&mut rt, &test_src, completion, style);
-        }
-        rt.set_document_encoding(encoding);
         prepare_runtime(&mut rt, base_url, handler, websocket, webgl, route);
-        run_parsed_with(&mut rt, html, loader, completion, style)
+        run_parsed_with(&mut rt, document, loader, completion, style)
     }
 
     pub fn run_test(
@@ -669,7 +671,7 @@ impl NovaHarnessTemplate {
 #[allow(clippy::too_many_arguments)]
 fn run_with<E: ScriptEngine>(
     testharness_js: &str,
-    html: &str,
+    document: &DecodedHtmlDocument,
     loader: &dyn ScriptSrcLoader,
     base_url: Option<&str>,
     handler: Option<Box<dyn FetchHandler>>,
@@ -678,7 +680,6 @@ fn run_with<E: ScriptEngine>(
     webgl: Option<WebGlFactory>,
     style: StyleRoute,
     route: Option<Box<dyn ScriptResourceLoader>>,
-    encoding: script_runtime_api::DocumentEncoding,
     mut capture: Option<&mut KhronosCapture>,
 ) -> HarnessOutcome {
     let mut rt = match Runtime::<E>::with_clock(
@@ -687,19 +688,10 @@ fn run_with<E: ScriptEngine>(
         Ok(rt) => rt,
         Err(e) => return HarnessOutcome::Threw(format!("runtime init: {e:?}")),
     };
-    let xml_scripts = if looks_like_xml(html) {
-        let doc = parse_doc(html);
-        let mut scripts = Vec::new();
-        collect_scripts(&doc, doc.document(), loader, &mut scripts);
-        rt.load_dom(&doc);
-        Some(scripts.join("\n;\n"))
-    } else {
-        if html_requests_long_timeout(html) {
-            load_long_timeout_metadata(&mut rt);
-        }
-        None
-    };
-    rt.set_document_encoding(encoding);
+    rt.hold_timers();
+    if requests_long_timeout(document) {
+        load_long_timeout_metadata(&mut rt);
+    }
     prepare_runtime(&mut rt, base_url, handler, websocket, webgl, route);
     if let Err(e) = rt.load_testharness(testharness_js) {
         return HarnessOutcome::Threw(format!("testharness load: {e:?}"));
@@ -710,11 +702,7 @@ fn run_with<E: ScriptEngine>(
         probe.result = Some(Err(message.clone()));
         return HarnessOutcome::Threw(message);
     }
-    let outcome = if let Some(test_src) = xml_scripts {
-        run_loaded_with(&mut rt, &test_src, completion, style)
-    } else {
-        run_parsed_with(&mut rt, html, loader, completion, style)
-    };
+    let outcome = run_parsed_with(&mut rt, document, loader, completion, style);
     if let Some(probe) = capture {
         probe.read(&mut rt);
     }
@@ -787,10 +775,23 @@ impl Drop for RenderSession {
 }
 
 impl RenderSession {
-    fn new<E: ScriptEngine>(rt: &mut Runtime<E>, _style: StyleRoute) -> Result<Self, String> {
-        let cssom = LiveryCssom::install_over_parse(
+    fn new<E: ScriptEngine>(
+        rt: &mut Runtime<E>,
+        _style: StyleRoute,
+        loader: Option<&dyn ScriptSrcLoader>,
+    ) -> Result<Self, String> {
+        let document_url = rt
+            .host()
+            .borrow()
+            .document_base_url()
+            .unwrap_or_else(|| "about:blank".to_owned());
+        let cssom = LiveryCssom::install_live(
             rt,
-            "about:blank",
+            crate::sheet_fetch::StylesheetRoute(
+                loader.and_then(|loader| loader.stylesheet_route()),
+            ),
+            document_url,
+            genet_document_resources::ResourceLimits::default(),
             Device::screen(VIEWPORT_W, VIEWPORT_H),
         );
         cssom
@@ -843,8 +844,7 @@ impl RenderSession {
 fn process_testdriver_actions<E: ScriptEngine>(
     rt: &mut Runtime<E>,
     render: &RenderSession,
-    now_ms: &mut f64,
-    virtual_clock: bool,
+    mut virtual_ms: Option<&mut f64>,
 ) -> Result<usize, String> {
     let json = match rt.eval("String(typeof __tdTake === 'function' ? __tdTake() : '')") {
         Ok(v) => rt
@@ -894,10 +894,15 @@ fn process_testdriver_actions<E: ScriptEngine>(
         for event in tick.events {
             dispatch_input_event(rt, render, &event, &mut touch_targets, &mut keys)?;
         }
-        if virtual_clock {
-            *now_ms += tick.duration_ms as f64;
-        }
-        render.turn(rt, *now_ms)?;
+        let frame_ms = match virtual_ms.as_deref_mut() {
+            Some(now_ms) => {
+                *now_ms += tick.duration_ms as f64;
+                rt.clock().skip(tick.duration_ms as f64);
+                *now_ms
+            },
+            None => rt.clock_elapsed_ms(),
+        };
+        render.turn(rt, frame_ms)?;
     }
     settle(rt, None)?;
     Ok(1)
@@ -1079,56 +1084,40 @@ fn dispatch_input_event<E: ScriptEngine>(
     Ok(())
 }
 
-fn run_loaded_with<E: ScriptEngine>(
-    rt: &mut Runtime<E>,
-    test_src: &str,
-    completion: Option<&dyn CompletionSource>,
-    style: StyleRoute,
-) -> HarnessOutcome {
-    let render = match RenderSession::new(rt, style) {
-        Ok(render) => render,
-        Err(error) => return HarnessOutcome::Threw(error),
-    };
-    let timer_origin_ms = rt.clock_elapsed_ms();
-    if let Err(e) = rt.begin_loaded_testharness(test_src) {
-        return HarnessOutcome::Threw(truncate(&format!("{e:?}"), 200));
-    }
-    rt.run_microtasks();
-    match completion {
-        None => drive_virtual(rt, &render),
-        Some(cs) => drive_wall(rt, &render, cs, timer_origin_ms),
-    }
-}
-
 fn run_parsed_with<E: ScriptEngine>(
     rt: &mut Runtime<E>,
-    html: &str,
+    document: &DecodedHtmlDocument,
     loader: &dyn ScriptSrcLoader,
     completion: Option<&dyn CompletionSource>,
     style: StyleRoute,
 ) -> HarnessOutcome {
-    let render = match RenderSession::new(rt, style) {
+    let render = match RenderSession::new(rt, style, Some(loader)) {
         Ok(render) => render,
         Err(error) => return HarnessOutcome::Threw(error),
     };
+    rt.set_document_encoding(document.encoding);
+    rt.set_document_format(document.format.clone());
     rt.set_document_response_headers(loader.document_response_headers());
     let parser_loader = HarnessParserLoader { inner: loader };
-    let timer_origin_ms = rt.clock_elapsed_ms();
-    if let Err(e) = rt.begin_parsed_testharness(html, &parser_loader) {
+    match completion {
+        None => rt.hold_timers(),
+        Some(_) => rt.resume_timers(),
+    }
+    if let Err(e) = rt.begin_parsed_testharness(&document.source, &parser_loader) {
         return HarnessOutcome::Threw(truncate(&format!("{e:?}"), 200));
     }
     rt.run_microtasks();
     match completion {
         None => drive_virtual(rt, &render),
-        Some(cs) => drive_wall(rt, &render, cs, timer_origin_ms),
+        Some(cs) => drive_wall(rt, &render, cs),
     }
 }
 
 fn drive_virtual<E: ScriptEngine>(rt: &mut Runtime<E>, render: &RenderSession) -> HarnessOutcome {
     let start = Instant::now();
     let clock = rt.clock();
-    let mut now_ms = 0.0f64;
-    let mut skipped_ms = 0.0f64;
+    let mut now_ms = rt.timer_time_ms();
+    let mut skipped_ms = now_ms;
     let mut turns = 0u64;
     let mut stop_reason = "harness-incomplete";
     loop {
@@ -1151,12 +1140,10 @@ fn drive_virtual<E: ScriptEngine>(rt: &mut Runtime<E>, render: &RenderSession) -
             Err(error) => return HarnessOutcome::Threw(format!("runtime turn: {error:?}")),
         };
         let labelled = process_testdriver_labels(rt, render);
-        let before_actions = now_ms;
-        let acted = match process_testdriver_actions(rt, render, &mut now_ms, true) {
+        let acted = match process_testdriver_actions(rt, render, Some(&mut now_ms)) {
             Ok(work) => work + labelled,
             Err(error) => return HarnessOutcome::Threw(error),
         };
-        clock.skip(now_ms - before_actions);
         let worked = rt.pump_workers() + rt.pump_canvas_loss();
         let rtc_work = rt.pump_webrtc(64);
         let rtc_live = rt.pending_webrtc() != 0;
@@ -1216,7 +1203,6 @@ fn drive_wall<E: ScriptEngine>(
     rt: &mut Runtime<E>,
     render: &RenderSession,
     cs: &dyn CompletionSource,
-    timer_origin_ms: f64,
 ) -> HarnessOutcome {
     let start = Instant::now();
     let deadline = drive_deadline();
@@ -1275,7 +1261,7 @@ fn drive_wall<E: ScriptEngine>(
             return HarnessOutcome::Threw(error);
         }
         let clock = rt.clock_elapsed_ms();
-        let fired = match rt.run_timers(TIMER_BUDGET, clock - timer_origin_ms) {
+        let fired = match rt.run_timers(TIMER_BUDGET, clock) {
             Ok(value) => value,
             Err(error) => return HarnessOutcome::Threw(format!("runtime turn: {error:?}")),
         };
@@ -1283,8 +1269,7 @@ fn drive_wall<E: ScriptEngine>(
             Ok(value) => value,
             Err(error) => return HarnessOutcome::Threw(format!("runtime turn: {error:?}")),
         };
-        let mut wall_now = clock;
-        let acted = match process_testdriver_actions(rt, render, &mut wall_now, false) {
+        let acted = match process_testdriver_actions(rt, render, None) {
             Ok(work) => work + process_testdriver_labels(rt, render),
             Err(error) => return HarnessOutcome::Threw(error),
         };
@@ -1431,7 +1416,7 @@ fn finish_drive<E: ScriptEngine>(rt: &Runtime<E>, stop_reason: &'static str) -> 
 
 #[cfg(all(test, feature = "webgl-tests"))]
 pub(crate) fn declares_wpt_harness(html: &str) -> bool {
-    let document = parse_doc(html);
+    let document = StaticDocument::parse(html);
     let mut pending = vec![document.document()];
     let namespace = Namespace::default();
     let src = LocalName::from("src");
@@ -1451,13 +1436,13 @@ pub(crate) fn declares_wpt_harness(html: &str) -> bool {
 }
 
 fn load_long_timeout_metadata<E: ScriptEngine>(rt: &mut Runtime<E>) {
-    rt.load_dom(&parse_doc(
+    rt.load_dom(&StaticDocument::parse(
         "<!doctype html><meta name=\"timeout\" content=\"long\">",
     ));
 }
 
-fn html_requests_long_timeout(html: &str) -> bool {
-    let document = parse_doc(html);
+fn requests_long_timeout(document: &DecodedHtmlDocument) -> bool {
+    let document = parse_doc(document);
     let mut pending = vec![document.document()];
     while let Some(node) = pending.pop() {
         if document
@@ -1477,7 +1462,11 @@ fn html_requests_long_timeout(html: &str) -> bool {
 
 #[cfg(test)]
 mod timeout_metadata_tests {
-    use super::html_requests_long_timeout;
+    use super::DecodedHtmlDocument;
+
+    fn html_requests_long_timeout(html: &str) -> bool {
+        super::requests_long_timeout(&DecodedHtmlDocument::from_text(html, None))
+    }
 
     #[test]
     fn timeout_metadata_uses_first_real_meta_element() {
@@ -1499,62 +1488,11 @@ mod timeout_metadata_tests {
     }
 }
 
-fn collect_scripts<D: LayoutDom>(
-    dom: &D,
-    node: D::NodeId,
-    loader: &dyn ScriptSrcLoader,
-    out: &mut Vec<String>,
-) {
-    if dom
-        .element_name(node)
-        .is_some_and(|q| q.local.as_str() == "script")
-    {
-        match dom.attribute(node, &Namespace::default(), &LocalName::from("src")) {
-            Some(src) if is_testdriver_vendor_src(src) => {
-                out.push(TESTDRIVER_VENDOR_JS.to_string());
-            },
-            Some(src) if !is_harness_src(src) => {
-                if let Some(text) = loader.load_script(src) {
-                    out.push(text);
-                }
-            },
-            Some(_) => {},
-            None => {
-                let mut text = String::new();
-                for child in dom.dom_children(node) {
-                    if let Some(t) = dom.text(child) {
-                        text.push_str(t);
-                    }
-                }
-                if !text.trim().is_empty() {
-                    out.push(text);
-                }
-            },
-        }
-    }
-    for child in dom.dom_children(node) {
-        collect_scripts(dom, child, loader, out);
-    }
-}
-
-fn looks_like_xml(html: &str) -> bool {
-    let head = html.trim_start();
-    if head.starts_with("<?xml") {
-        return true;
-    }
-    let mut end = head.len().min(512);
-    while end > 0 && !head.is_char_boundary(end) {
-        end -= 1;
-    }
-    let head = &head[..end];
-    head.starts_with("<svg") && head.contains("xmlns:")
-}
-
-fn parse_doc(html: &str) -> StaticDocument {
-    if looks_like_xml(html) {
-        StaticDocument::parse_xml(html)
+pub(crate) fn parse_doc(document: &DecodedHtmlDocument) -> StaticDocument {
+    if document.format.is_html() {
+        StaticDocument::parse(&document.source)
     } else {
-        StaticDocument::parse(html)
+        StaticDocument::parse_xml(&document.source)
     }
 }
 
@@ -1700,23 +1638,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn disk_origin_urls_resolve_under_the_tests_root() {
+        let root = Path::new("root");
+        let local = disk_origin_path("http://web-platform.test/css/a/support/m.js").unwrap();
+        assert_eq!(
+            resolve(&local, Path::new("root/css/a"), root),
+            Some(root.join("css/a/support/m.js"))
+        );
+        assert_eq!(disk_origin_path("http://example.test/m.js"), None);
+    }
+
+    #[test]
     fn only_https_named_tests_are_served_over_https() {
         assert!(super::served_over_https("http://web-platform.test/WebCryptoAPI/digest/digest.https.any.html"));
         assert!(super::served_over_https("http://web-platform.test:8000/a/b.https.any.worker.html?1-10"));
         assert!(!super::served_over_https("http://web-platform.test/WebCryptoAPI/historical.any.html"));
         assert!(!super::served_over_https("http://web-platform.test/x.https/plain.html"));
         assert!(!super::served_over_https("http://web-platform.test/plain.html?x.https.y"));
-    }
-
-    #[test]
-    fn the_xml_probe_survives_a_multibyte_char_at_the_cut() {
-        let mut html = "x".repeat(511);
-        html.push('\u{fffd}');
-        html.push_str("<svg xmlns:h=\"y\">");
-        assert!(!looks_like_xml(&html));
-        assert!(looks_like_xml(
-            "<svg xmlns:h=\"http://www.w3.org/1999/xhtml\"></svg>"
-        ));
     }
 
     #[test]
@@ -1740,37 +1678,26 @@ mod tests {
     }
 
     #[test]
-    fn xml_prologue_and_bare_namespaced_svg_are_recognized_as_xml() {
-        assert!(looks_like_xml(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg/>"
-        ));
-        assert!(looks_like_xml(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\"\n     xmlns:h=\"http://www.w3.org/1999/xhtml\">"
-        ));
-        assert!(!looks_like_xml("<!doctype html><html><body></body></html>"));
-        assert!(!looks_like_xml(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"
-        ));
-    }
-
-    #[test]
     fn namespaced_svg_script_includes_resolve_through_xml_parsing() {
         let wpt = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt");
         let testharness_js =
             fs::read_to_string(wpt.join("tests/resources/testharness.js")).expect("harness");
         let tests_root = wpt.join("tests");
         let test_path = tests_root.join("svg/painting/parsing/fill-valid.svg");
-        let html = fs::read_to_string(&test_path).expect("test svg");
+        let svg = fs::read_to_string(&test_path).expect("test svg");
         let base_dir = test_path.parent().unwrap().to_path_buf();
         let loader = DiskLoader::new(base_dir.as_path(), tests_root.as_path());
-        let results = unwrap_ran(run_test(
+        let results = unwrap_ran(run_document(
             &testharness_js,
-            &html,
+            &DecodedHtmlDocument::from_text(svg, Some("image/svg+xml")),
             &loader,
             None,
             None,
             None,
+            None,
+            None,
             Engine::Boa,
+            StyleRoute::Livery,
         ));
         assert!(
             !results.is_empty(),
@@ -1860,7 +1787,11 @@ late.step_timeout(function() {
           }, 'a served timer receives its full delay');
         </script>"#;
         let results = unwrap_ran(run_parsed_with(
-            &mut rt, page, &EmptyLoader, Some(&completions), StyleRoute::Livery,
+            &mut rt,
+            &DecodedHtmlDocument::from_text(page, None),
+            &EmptyLoader,
+            Some(&completions),
+            StyleRoute::Livery,
         ));
         assert_eq!(results.len(), 1);
         assert!(results[0].passed(), "{results:?}");
@@ -1964,7 +1895,7 @@ test(function() {
             script_runtime_api::SharedClock::skipping(),
         )
         .expect("runtime");
-        let render = RenderSession::new(&mut rt, StyleRoute::Livery).expect("render session");
+        let render = RenderSession::new(&mut rt, StyleRoute::Livery, None).expect("render session");
         rt.parse_document_interleaved_with(
             "<div id='box' style='width:10px;height:10px'></div>",
             &HarnessParserLoader {

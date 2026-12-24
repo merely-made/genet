@@ -7,6 +7,8 @@ use genet_livery::{
     table_block::TableBlockSkip,
     table_shadow::{TableShadowLedger, TableShadowSkip},
 };
+use genet_scripted_dom::document_format::DocumentFormat;
+use genet_scripted_dom::html_encoding::{DecodedHtmlDocument, decode_html_document};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName};
 use script_engine_api::ScriptEngine;
@@ -32,6 +34,7 @@ mod conformance;
 mod harness;
 mod manifest;
 mod render;
+mod sheet_fetch;
 mod test262;
 mod testdriver;
 #[cfg(all(test, feature = "webgl-tests"))]
@@ -102,14 +105,18 @@ fn is_html(path: &Path) -> bool {
     )
 }
 
+fn disk_content_type(path: &Path) -> &'static str {
+    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    match extension.to_ascii_lowercase().as_str() {
+        "xht" | "xhtm" | "xhtml" => "application/xhtml+xml",
+        "xml" => "application/xml",
+        "svg" => "image/svg+xml",
+        _ => "text/html",
+    }
+}
+
 fn is_xml_path(path: &Path) -> bool {
-    matches!(
-        path.extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_ascii_lowercase())
-            .as_deref(),
-        Some("xht" | "xhtml" | "xml")
-    )
+    !DocumentFormat::from_content_type(Some(disk_content_type(path))).is_html()
 }
 
 fn classify(path: &Path, contents: &str, has_references: bool) -> Kind {
@@ -299,13 +306,8 @@ fn smoke_test(test: &TestCase) -> (Kind, Outcome) {
         TestHtml::ReadError => return (kind, Outcome::ReadError),
     };
 
-    let is_xml = is_xml_path(&test.path);
     let result = panic::catch_unwind(AssertUnwindSafe(|| {
-        let document = if is_xml {
-            StaticDocument::parse_xml(&html)
-        } else {
-            StaticDocument::parse(&html)
-        };
+        let document = harness::parse_doc(&html);
         let sheets = genet_document_resources::ResolvedDocumentResources::discover(&document, None)
             .stylesheets
             .into_iter()
@@ -866,7 +868,7 @@ fn setup_server(args: &Args) -> Option<net::ServerCtx> {
 }
 
 enum TestHtml {
-    Html(String),
+    Html(DecodedHtmlDocument),
     Skip(&'static str),
     ReadError,
 }
@@ -951,58 +953,37 @@ fn synthesize_worker_wrapper(test: &TestCase) -> Option<String> {
 }
 
 fn load_test_document_disk(test: &TestCase) -> TestHtml {
-    load_test_document_disk_encoded(test).0
-}
-fn load_test_document_disk_encoded(
-    test: &TestCase,
-) -> (TestHtml, script_runtime_api::DocumentEncoding) {
-    let encoding = script_runtime_api::DocumentEncoding::default();
     if is_any_js(&test.path) {
-        return (
-            match variant_global(test) {
-                VariantGlobal::Unhostable(reason) => TestHtml::Skip(reason),
-                VariantGlobal::DedicatedWorker => match synthesize_worker_wrapper(test) {
-                    Some(h) => TestHtml::Html(h),
-                    None => TestHtml::Skip("dedicated-worker-unsupported"),
-                },
-                VariantGlobal::Window => {
-                    match synthesize_any_js(&test.path, Some(test.name()), test.long_timeout) {
-                        Some(h) => TestHtml::Html(h),
-                        None => TestHtml::Skip("non-window-global"),
-                    }
-                },
+        let synthesized = match variant_global(test) {
+            VariantGlobal::Unhostable(reason) => return TestHtml::Skip(reason),
+            VariantGlobal::DedicatedWorker => {
+                synthesize_worker_wrapper(test).ok_or("dedicated-worker-unsupported")
             },
-            encoding,
-        );
+            VariantGlobal::Window => {
+                synthesize_any_js(&test.path, Some(test.name()), test.long_timeout)
+                    .ok_or("non-window-global")
+            },
+        };
+        return match synthesized {
+            Ok(html) => TestHtml::Html(DecodedHtmlDocument::from_text(html, None)),
+            Err(reason) => TestHtml::Skip(reason),
+        };
     }
     let Ok(bytes) = fs::read(&test.path) else {
-        return (TestHtml::ReadError, encoding);
+        return TestHtml::ReadError;
     };
-    if is_xml_path(&test.path) {
-        return (
-            TestHtml::Html(String::from_utf8_lossy(&bytes).into_owned()),
-            encoding,
-        );
-    }
-    let decoded =
-        genet_scripted_dom::html_encoding::decode_html_document(&bytes, None, Default::default());
-    (TestHtml::Html(decoded.source), decoded.encoding)
+    TestHtml::Html(decode_html_document(
+        &bytes,
+        Some(disk_content_type(&test.path)),
+        Default::default(),
+    ))
 }
 
 fn build_test_html_disk(test: &TestCase) -> TestHtml {
-    build_test_html_disk_encoded(test).0
-}
-fn build_test_html_disk_encoded(
-    test: &TestCase,
-) -> (TestHtml, script_runtime_api::DocumentEncoding) {
     if test.kind != Kind::Testharness {
-        return (TestHtml::Skip("non-testharness"), Default::default());
+        return TestHtml::Skip("non-testharness");
     }
-    let ext = test.path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    if ext.eq_ignore_ascii_case("xhtml") || ext.eq_ignore_ascii_case("xht") {
-        return (TestHtml::Skip("xhtml"), Default::default());
-    }
-    load_test_document_disk_encoded(test)
+    load_test_document_disk(test)
 }
 
 fn dump(tests: &[TestCase], args: &Args) {

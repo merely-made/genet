@@ -19,8 +19,8 @@ $backdropCompletion = 'Ortet backdrop blur receipt complete'
 New-Item -ItemType Directory -Path $artifact -Force | Out-Null
 
 function Source-Identity {
-    $metadataText = cargo metadata --format-version 1 --locked --offline
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve locked graph.' }
+    $metadataText = cargo metadata --format-version 1 --offline
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the dependency graph.' }
     $metadataText | Set-Content (Join-Path $artifact 'cargo-metadata.json')
     $metadata = ($metadataText -join [Environment]::NewLine) | ConvertFrom-Json
     $roots = @($repo)
@@ -135,7 +135,7 @@ try {
     $env:GENET_SOURCE_REVISION=(git rev-parse HEAD).Trim(); $address=([Uri]::new($fixture)).AbsoluteUri
     $filterAddress=([Uri]::new($filterFixture)).AbsoluteUri
     $backdropAddress=([Uri]::new($backdropFixture)).AbsoluteUri
-    cargo build -p ortet --features scripted-nova --locked --offline -j $BuildJobs
+    cargo build -p ortet --features scripted-nova --offline -j $BuildJobs
     if ($LASTEXITCODE -ne 0) { throw 'native Ortet build failed' }
     $exe=Join-Path $target 'debug\ortet.exe'; if (!(Test-Path $exe)) { throw 'ortet.exe missing' }
     foreach($engine in @('bole','vano')) {

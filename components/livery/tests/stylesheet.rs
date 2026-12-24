@@ -3,7 +3,7 @@ use livery::{
     cascade::{DeclaredValue, Origin, parse_declaration_block},
     media::Device,
     stylesheet::{ContainerSnapshot, CssRule, Stylesheet},
-    values::{ContainerType, WritingMode},
+    values::{ContainerType, FontStyle, WritingMode},
 };
 
 #[test]
@@ -16,7 +16,7 @@ fn stylesheet_parser_recovers_rules_and_media_groups() {
             .wide { width: 42rem; }
         }
         @supports (display: grid) { .future { display: block; } }
-        :not( { color: red; }
+        :not() { color: red; }
         footer { display: block; }
         "#,
         Origin::Author,
@@ -105,23 +105,120 @@ fn stylesheet_retains_bounded_font_face_descriptors() {
     assert_eq!(face.family(), "test-face");
     assert_eq!(face.sources(), [Box::<str>::from("/fonts/test.ttf")]);
     assert_eq!(face.feature_settings().to_string(), "\"liga\" off");
-    assert!(face.is_host_loadable());
+    assert_eq!(face.traits(), Default::default());
     assert_eq!(sheet.rules().len(), 1);
     assert!(matches!(sheet.items()[0], CssRule::FontFace(_)));
 }
 
 #[test]
-fn font_face_with_unimplemented_descriptors_is_retained_but_not_host_loadable() {
+fn font_face_descriptors_declare_weight_style_and_width() {
+    let face = |descriptors: &str| {
+        let source = format!("@font-face {{ font-family: f; src: url(f.ttf); {descriptors} }}");
+        let sheet = Stylesheet::parse(&source, Origin::Author);
+        assert!(sheet.diagnostics().is_empty(), "{:?}", sheet.diagnostics());
+        sheet.font_faces()[0].clone()
+    };
+    for (descriptors, weight, style, width) in [
+        ("", None, None, None),
+        (
+            "font-weight: bold; font-style: italic",
+            Some(700),
+            Some(FontStyle::Italic),
+            None,
+        ),
+        (
+            "font-weight: 350; font-weight: heavy",
+            Some(350),
+            None,
+            None,
+        ),
+        (
+            "font-weight: 100 900; font-stretch: 62.5%",
+            None,
+            None,
+            Some(625),
+        ),
+        (
+            "font-width: condensed; font-style: oblique 10deg 20deg",
+            None,
+            Some(FontStyle::Oblique),
+            Some(750),
+        ),
+        (
+            "font-style: italic 10deg; font-weight: bolder",
+            None,
+            None,
+            None,
+        ),
+        (
+            "font-weight: bold; font-weight: auto; font-display: swap; made-up: 1",
+            None,
+            None,
+            None,
+        ),
+    ] {
+        let traits = face(descriptors).traits();
+        assert_eq!(
+            (traits.weight, traits.style, traits.width_permille),
+            (weight, style, width),
+            "{descriptors}"
+        );
+    }
+}
+
+#[test]
+fn font_face_sources_skip_formats_that_cannot_be_read() {
     let sheet = Stylesheet::parse(
-        "@font-face { font-family: styled-face; src: url('/fonts/test.ttf'); \
-         font-style: italic; }",
+        "@font-face { font-family: f; src: url(a.eot) format('embedded-opentype'), \
+         url('b,(.woff') format(WOFF), local(c), url(d.svg#d) format(\"svg\"), \
+         URL( data:font/ttf;base64,AA== ), url(e.ttf) }",
         Origin::Author,
     );
+    let sources: Vec<_> = sheet.font_faces()[0]
+        .sources()
+        .iter()
+        .map(|url| &**url)
+        .collect();
+    assert_eq!(sources, ["b,(.woff", "data:font/ttf;base64,AA==", "e.ttf"]);
+}
 
-    assert!(sheet.diagnostics().is_empty(), "{:?}", sheet.diagnostics());
-    assert_eq!(sheet.font_faces().len(), 1);
-    assert!(!sheet.font_faces()[0].is_host_loadable());
-    assert!(matches!(sheet.items()[0], CssRule::FontFace(_)));
+#[test]
+fn font_face_descriptors_that_do_not_parse_leave_the_earlier_ones() {
+    let sheet = Stylesheet::parse(
+        "@font-face { font-family: f; src: url(good.ttf); src: nonsense; src: url(late.ttf) !important; \
+         font-family: g ! IMPORTANT; font-weight: 700; font-weight: 300 !important }",
+        Origin::Author,
+    );
+    let face = &sheet.font_faces()[0];
+    assert_eq!(face.family(), "f");
+    assert_eq!(face.sources(), [Box::<str>::from("good.ttf")]);
+    assert_eq!(face.traits().weight, Some(700));
+}
+
+#[test]
+fn font_face_rules_read_back_what_they_declare() {
+    let source = r#"@font-face { font-family: "a\"b 1"; src: url("x\"y\\z.ttf") }"#;
+    let sheet = Stylesheet::parse(source, Origin::Author);
+    let rule = sheet.items()[0].cssom_rule();
+    let again = Stylesheet::parse(&rule.css_text, Origin::Author);
+    let (first, second) = (&sheet.font_faces()[0], &again.font_faces()[0]);
+    assert_eq!(first.family(), "a\"b 1");
+    assert_eq!(first.family(), second.family());
+    assert_eq!(first.sources(), second.sources());
+}
+
+#[test]
+fn font_face_rules_keep_their_descriptors_in_the_object_model() {
+    let sheet = Stylesheet::parse(
+        "@font-face { font-family: f; src: url(f.ttf); font-weight: 700; unicode-range: U+41; \
+         font-weight: 300; nonsense: 1 }",
+        Origin::Author,
+    );
+    let rule = sheet.items()[0].cssom_rule();
+    assert_eq!(
+        rule.style_text.as_deref(),
+        Some("font-family: f; src: url(\"f.ttf\"); unicode-range: U+41; font-weight: 300;")
+    );
 }
 
 #[test]
@@ -155,6 +252,20 @@ fn statement_at_rules_do_not_take_later_rules_with_them() {
     assert_eq!(sheet.diagnostics().len(), 1);
     assert_eq!(sheet.diagnostics()[0].message, "unsupported at-rule");
     assert_eq!(sheet.diagnostics()[0].prelude, "@layer base, theme");
+}
+
+#[test]
+fn html_comment_marks_are_ignored_between_top_level_rules_only() {
+    let sheet = Stylesheet::parse(
+        "<!-- <!-- a { color: red } --> b { color: red } <!--\n@media all { --> c { color: red } } -->",
+        Origin::Author,
+    );
+    let selectors: Vec<_> = sheet
+        .rules()
+        .iter()
+        .map(|rule| rule.selector_text().to_owned())
+        .collect();
+    assert_eq!(selectors, ["a", "b"]);
 }
 
 #[test]
@@ -206,7 +317,7 @@ fn object_model_retains_top_level_rule_identity() {
         panic!("expected a media rule");
     };
     assert_eq!(media.condition(), "(min-width: 700px)");
-    assert_eq!(media.rules().len(), 2);
+    assert_eq!(media.children().len(), 2);
     assert!(matches!(sheet.items()[2], CssRule::Keyframes(_)));
     assert_eq!(sheet.rules().len(), 4);
     assert_eq!(sheet.keyframes().len(), 1);
@@ -225,7 +336,7 @@ fn container_rules_retain_boolean_size_queries_and_names() {
         panic!("expected container rule");
     };
     assert_eq!(container.query().name(), Some("sidebar"));
-    assert_eq!(container.rules().len(), 1);
+    assert_eq!(container.children().len(), 1);
     assert_eq!(sheet.rules().len(), 1);
 
     let snapshot = ContainerSnapshot {

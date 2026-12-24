@@ -169,7 +169,7 @@ impl Driver {
             .min()
     }
     pub(super) fn service(&mut self, app: &mut Ortet, events: &dyn ActiveEventLoop) {
-        let now_ms = app.start.elapsed().as_secs_f64() * 1000.0;
+        let now_ms = app.page_clock.elapsed_ms();
         for page in self.parked.values_mut() {
             page.session.pump(now_ms);
             if let Some(address) = page.session.current_address() {

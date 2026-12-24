@@ -3,8 +3,9 @@ use std::collections::VecDeque;
 
 use std::rc::Rc;
 
+pub use genet_scripted_dom::document_format::{DocumentFormat, MarkupSyntax};
 pub use genet_scripted_dom::html_encoding::{
-    DocumentEncoding, EncodingConfidence, HtmlDecodeOptions,
+    DecodedHtmlDocument, DocumentEncoding, EncodingConfidence, HtmlDecodeOptions,
 };
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::LayoutDom;
@@ -57,6 +58,7 @@ mod selector;
 mod streams;
 mod structured_clone;
 mod subtle;
+mod text_bytes;
 mod text_encoding;
 mod timing;
 mod webgl;
@@ -78,6 +80,7 @@ pub use dom::{
     ComputedStyleHandler, CookieProvider, InlineStyleHandler, InlineStyleValueResult,
     ElementMetrics, GeometryHandler, IntersectionReport, IntersectionRequest, MediaQueryHandler, SelectionHandler, StyleSheetHandler, StyleSheetImportOwner,
     StyleSheetImportRule, StyleSheetMutationError, StyleSheetRule, StyleSheetRuleKind,
+    StyleSheetRulePart,
 };
 pub use fetch::{FetchHandler, FetchOutcome, FetchRequest};
 pub use harness::{HarnessCompletion, TestResult};
@@ -482,6 +485,7 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__idbPoll",
     "__canvas2dLoss",
     "__imgBirths",
+    "__queueFrameStep",
 ];
 const AGENT_TASK_HOOKS: &[&str] = &[
     "__runTimers", "__nextTimerDelay", "__runOneAnimationFrameCallback",
@@ -519,6 +523,8 @@ fn capture_task_hooks<E: ScriptEngine>(
 }
 
 pub(crate) const BOOTSTRAP_HANDOFFS: &str = concat!(
+    "delete globalThis.__queueTask;",
+    "delete globalThis.__cancelTask;",
     "delete globalThis.__agentTimers.eventTask;",
     "delete globalThis.__agentTimers.eventHasListeners;",
     "delete globalThis.__agentTimers.reportException;",
@@ -567,7 +573,7 @@ pub(crate) fn capture_task_hooks_from_call<E: ScriptEngine>(
 #[derive(Default)]
 pub(crate) struct AgentState {
     pub(crate) clock: timing::SharedClock,
-    pub(crate) clock_base: f64,
+    pub(crate) timer_time: timing::TimerTime,
     pub(crate) task_hooks: std::collections::BTreeMap<(RealmId, &'static str), Rc<dyn std::any::Any>>,
     pub(crate) dom_adoption: dom::adoption::AgentDomState,
     pub(crate) events: Rc<RefCell<genet_events::Registry>>,
@@ -713,7 +719,23 @@ impl<E: ScriptEngine> Runtime<E> {
 
     pub fn clock_elapsed_ms(&self) -> f64 {
         let agent = self.agent.borrow();
-        agent.clock.now_ms() - agent.clock_base
+        agent.timer_time.elapsed_ms(&agent.clock)
+    }
+
+    pub fn timer_time_ms(&self) -> f64 {
+        let mut agent = self.agent.borrow_mut();
+        let agent = &mut *agent;
+        agent.timer_time.read(&agent.clock, 0.0)
+    }
+
+    pub fn hold_timers(&mut self) {
+        self.agent.borrow_mut().timer_time.hold();
+    }
+
+    pub fn resume_timers(&mut self) {
+        let mut agent = self.agent.borrow_mut();
+        let agent = &mut *agent;
+        agent.timer_time.resume(&agent.clock);
     }
 
     pub(crate) fn new_worker(clock: SharedClock) -> Result<Self, E::Error> {
@@ -731,7 +753,7 @@ impl<E: ScriptEngine> Runtime<E> {
         let agent = Rc::new(RefCell::new(AgentState::default()));
         {
             let mut agent = agent.borrow_mut();
-            agent.clock_base = clock.now_ms();
+            agent.timer_time = timing::TimerTime::starting(&clock);
             agent.clock = clock;
         }
         host.borrow_mut().agent = Rc::downgrade(&agent);
@@ -2064,6 +2086,13 @@ impl<E: ScriptEngine> Runtime<E> {
         let document = host.dom.document();
         host.dom.set_document_encoding(document, encoding);
     }
+
+    pub fn set_document_format(&mut self, format: DocumentFormat) {
+        let mut host = self.host.borrow_mut();
+        let document = host.dom.document();
+        host.dom.set_document_format(document, format);
+    }
+
     pub fn set_html_decode_options(&mut self, options: HtmlDecodeOptions) {
         self.host.borrow_mut().dom.set_html_decode_options(options);
     }
@@ -2164,7 +2193,7 @@ impl<E: ScriptEngineSnapshot> Runtime<E> {
             let donor = self.agent.borrow();
             let mut fresh = agent.borrow_mut();
             fresh.clock = donor.clock.clone();
-            fresh.clock_base = donor.clock_base;
+            fresh.timer_time = donor.timer_time.continued(&donor.clock);
             install_date_source(&mut engine, &donor.clock);
         }
         {
@@ -2278,6 +2307,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
 
     engine.eval(EVENT_LOOP_BOOTSTRAP)?;
     timing::install_clock(engine)?;
+    engine.eval(include_str!("timers.js"))?;
     events::install(engine)?;
     engine.eval(EVENT_TARGET_BOOTSTRAP)?;
 
@@ -2312,6 +2342,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     timing::install_timing_surface(engine, scope == GlobalScopeKind::Window)?;
     if scope == GlobalScopeKind::Window {
         engine.eval(include_str!("intersection_observer.js"))?;
+        engine.eval(include_str!("font_loading.js"))?;
     }
     messaging::install_messaging_surface(engine)?;
     crypto::install_crypto_surface(engine)?;
@@ -2332,17 +2363,12 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
 const EVENT_LOOP_BOOTSTRAP: &str = r#"
 (function() {
   'use strict';
-  var apply = Reflect.apply;
-  var timerNumber = Number;
-  var push = Array.prototype.push;
-  var splice = Array.prototype.splice;
-  var ownerGlobal = globalThis;
   var state = globalThis.__agentTimers;
   if (!state) {
     var queue = Object.create(null);
     queue.length = 0;
     state = globalThis.__agentTimers = {
-      timers: queue, nextId: 1, now: 0, domNodes: new WeakSet(),
+      timers: queue, nextId: 1, timerLevel: 0, domNodes: new WeakSet(),
       domWrappers: new WeakMap(), domWrapperGroups: new WeakMap(), domOwners: new WeakMap(),
       domDocumentMetadata: new WeakMap(),
       domXPathResults: new WeakMap(),
@@ -2353,27 +2379,7 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
       domValidityCreators: new WeakMap(), domInvalidEventCreators: new WeakMap()
     };
   }
-  var timers = state.timers;
   var realm = globalThis.__realmId || 0;
-  function schedule(cb, delay, repeat) {
-    var d = +delay || 0; if (d < 0) d = 0;
-    var id = state.nextId++;
-    apply(push, timers, [{ id: id, cb: cb, global: ownerGlobal, delay: d, at: state.now + d, seq: id, realm: realm, repeat: !!repeat }]);
-    return id;
-  }
-  globalThis.setTimeout = function(cb, delay) { return schedule(cb, delay, false); };
-  globalThis.setInterval = function(cb, delay) { return schedule(cb, delay, true); };
-  globalThis.clearTimeout = function(id) {
-    for (var i = 0; i < timers.length; i++) {
-      if (timers[i].id === id && timers[i].realm === realm) { apply(splice, timers, [i, 1]); return; }
-    }
-  };
-  globalThis.clearInterval = globalThis.clearTimeout;
-  var hostTaskId = {};
-  globalThis.__hostTask = function(cb) {
-    var seq = state.nextId++;
-    apply(push, timers, [{ id: hostTaskId, cb: cb, global: ownerGlobal, delay: 0, at: state.now, seq: seq, realm: realm, repeat: false }]);
-  };
   (function() {
     var OP = Object.prototype, define = Object.defineProperty;
     var getDesc = Object.getOwnPropertyDescriptor, getProto = Object.getPrototypeOf;
@@ -2407,10 +2413,6 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
     method('__lookupGetter__', lookup('get'));
     method('__lookupSetter__', lookup('set'));
   })();
-  Object.defineProperty(globalThis, '__queueTask', { configurable: true, value: function(cb) {
-    var seq = state.nextId++;
-    apply(push, timers, [{ id: {}, cb: cb, global: ownerGlobal, delay: 0, at: state.now, seq: seq, realm: realm, repeat: false }]);
-  } });
   if (typeof globalThis.escape !== 'function') {
     var ESCAPE_OK = /[A-Za-z0-9@*_+\-.\/]/;
     globalThis.escape = function(s) {
@@ -2436,67 +2438,6 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
       return out;
     };
   }
-  if (typeof globalThis.btoa !== 'function') {
-    var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-    globalThis.btoa = function(s) {
-      s = String(s); var out = '';
-      for (var i = 0; i < s.length; i += 3) {
-        var c0 = s.charCodeAt(i);
-        var c1 = i + 1 < s.length ? s.charCodeAt(i + 1) : 0;
-        var c2 = i + 2 < s.length ? s.charCodeAt(i + 2) : 0;
-        if (c0 > 255 || c1 > 255 || c2 > 255) throw new RangeError("btoa: code unit out of range");
-        var n = (c0 << 16) | (c1 << 8) | c2;
-        out += B64.charAt((n >> 18) & 63) + B64.charAt((n >> 12) & 63);
-        out += (i + 1 < s.length) ? B64.charAt((n >> 6) & 63) : '=';
-        out += (i + 2 < s.length) ? B64.charAt(n & 63) : '=';
-      }
-      return out;
-    };
-    globalThis.atob = function(s) {
-      s = String(s).replace(/[ \t\n\f\r]/g, '');
-      if (s.length % 4 === 1) throw new RangeError("atob: invalid length");
-      s = s.replace(/=+$/, '');
-      var out = '', buf = 0, bits = 0;
-      for (var i = 0; i < s.length; i++) {
-        var idx = B64.indexOf(s.charAt(i));
-        if (idx < 0) throw new RangeError("atob: invalid character");
-        buf = (buf << 6) | idx; bits += 6;
-        if (bits >= 8) { bits -= 8; out += String.fromCharCode((buf >> bits) & 0xFF); }
-      }
-      return out;
-    };
-  }
-  globalThis.__runTimers = function(budget, nowMs) {
-    budget = timerNumber(budget);
-    var realtime = (nowMs !== undefined);
-    if (realtime) nowMs = timerNumber(nowMs);
-    if (realtime && nowMs > state.now) state.now = nowMs;
-    var fired = 0;
-    while (fired < budget) {
-      var pending = globalThis.__pending;
-      if (!realtime && ((pending && Object.keys(pending).length > 0) || state.rawInFlight > 0)) break;
-      var idx = -1, bestKey = 0, bestSeq = 0;
-      for (var i = 0; i < timers.length; i++) {
-        var t = timers[i];
-        if (realtime && t.at > state.now) continue;
-        var key = realtime ? t.at : t.delay;
-        if (idx < 0 || key < bestKey || (key === bestKey && t.seq < bestSeq)) { idx = i; bestKey = key; bestSeq = t.seq; }
-      }
-      if (idx < 0) break;
-      var due = apply(splice, timers, [idx, 1])[0];
-      if (due.at > state.now) state.now = due.at;
-      fired++;
-      if (due.repeat) { due.at = state.now + due.delay; due.seq = state.nextId++; apply(push, timers, [due]); }
-      if (typeof globalThis.__traceProtocol === 'function') globalThis.__traceProtocol('timer_realm', 'performed', 'realm=' + due.realm + ';sequence=' + due.seq);
-      var reportTimerException = state.taskHooks[due.realm].__reportTaskException;
-      try { apply(due.cb, due.global, []); }
-      catch (ex) { reportTimerException(ex); }
-      var p = globalThis.__pending;
-      if ((p && Object.keys(p).length > 0) || state.rawInFlight > 0) break;
-    }
-    return fired;
-  };
-  globalThis.__virtualNow = function() { return state.now; };
   globalThis.queueMicrotask = function(callback) {
     if (typeof callback !== 'function') {
       throw new TypeError('queueMicrotask: callback is not callable');
@@ -2506,18 +2447,13 @@ const EVENT_LOOP_BOOTSTRAP: &str = r#"
       try { callback(); } catch (ex) { reportMicrotaskException(ex); }
     });
   };
-  globalThis.__nextTimerDelay = function() {
-    var best = -1;
-    for (var i = 0; i < timers.length; i++) {
-      var d = timers[i].at - state.now; if (d < 0) d = 0;
-      if (best < 0 || d < best) best = d;
-    }
-    return best;
-  };
 })();
 "#;
 
-const EVENT_TARGET_BOOTSTRAP: &str = include_str!("event_target.js");
+const EVENT_TARGET_BOOTSTRAP: &str = concat!(
+    include_str!("event_target.js"),
+    include_str!("event_exceptions.js"),
+);
 
 fn js_str(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
@@ -2736,16 +2672,16 @@ const SCROLL_BOOTSTRAP: &str = r#"
 
 const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
 (function() {
-  var nextMessageId = 1;
+  var nextMessageId = 1, queueTask = globalThis.__queueTask;
   globalThis.postMessage = function(data) {
     var event = new Event('message');
     var id = String(nextMessageId++);
     event.data = data;
     __traceProtocol('post_message', 'enqueue', id);
-    setTimeout(function() {
+    queueTask(function() {
       __traceProtocol('post_message', 'deliver', id);
       dispatchEvent(event);
-    }, 0);
+    });
   };
   globalThis.parent = globalThis;
   globalThis.top = globalThis;
@@ -2860,6 +2796,7 @@ const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
   rafContext.id = 0;
   rafContext.realm = globalThis.__realmId || 0;
   rafContext.global = globalThis;
+  rafContext.time = globalThis.__realmClock.at;
   rafState.animationContexts[rafState.animationContexts.length++] = rafContext;
   if (rafState.animationPass === undefined) rafState.animationPass = null;
   if (rafState.cancelRealm === undefined) {
@@ -2931,7 +2868,7 @@ const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
         delete context.callbacks[handle];
         rafTrace('animation_frame_realm', 'performed', 'realm=' + context.realm + ';handle=' + handle);
         var reportFrameException = rafState.taskHooks[context.realm].__reportTaskException;
-        try { rafApply(callback, context.global, [now]); }
+        try { rafApply(callback, context.global, [context.time(now)]); }
         catch (ex) { reportFrameException(ex); }
         return 1;
       }
@@ -3259,7 +3196,8 @@ mod tests {
                       requestAnimationFrame(function(){ console.log('two'); }); \
                       c3 = requestAnimationFrame(function(){ console.log('canceled'); });";
 
-        let mut rt = Runtime::<E>::new().expect("runtime");
+        let clock = SharedClock::from_reader(0.0, || 0.0);
+        let mut rt = Runtime::<E>::with_clock(clock).expect("runtime");
         rt.eval(script).expect("schedule");
         assert!(rt.has_animation_frame_callbacks().unwrap());
 

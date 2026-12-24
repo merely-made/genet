@@ -1,4 +1,4 @@
-use super::frame::normalize_damage_roots;
+use super::damage::normalize_damage_roots;
 use super::*;
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{LayoutDomMut, QualName};
@@ -137,6 +137,156 @@ fn pending_batches_merge_and_removal_damages_the_former_parent() {
         document.last_layout_damage().unwrap().roots,
         vec![s1, stage]
     );
+}
+
+/// Moves every box, retitles the first `named`, and compares with a fresh document.
+fn labels_changed_while_boxes_move(named: usize, edit_text: bool) -> u64 {
+    const LABELS: &str = "html, body { margin: 0; } \
+        #stage { position: relative; width: 200px; height: 200px; } \
+        .box { position: absolute; left: 0; top: 0; width: 20px; height: 20px; background-color: rgb(1, 2, 3); } \
+        .round { position: absolute; left: 0; top: 0; width: 20px; height: 20px; background-color: rgb(4, 5, 6); border-radius: 10px; } \
+        .label { position: absolute; left: 0; top: 100%; width: 60px; height: 12px; overflow: hidden; }";
+    let style = |x: usize| format!("transform: translate({x}px, 0px) scale(1); z-index: {x};");
+    let page = |shift: usize, renamed: usize| {
+        let boxes = (0..6).map(|index| {
+            let class = if index < renamed { "round" } else { "box" };
+            let label = if index < renamed { "New name" } else { "Old" };
+            let style = style(index * 25 + shift);
+            format!("<div class={class} style=\"{style}\"><div class=label>{label}</div></div>")
+        });
+        let boxes: String = boxes.collect();
+        let page = format!("<html><body><div id=stage>{boxes}</div></body></html>");
+        let mut dom = ScriptedDom::from_serialized_document(&page);
+        dom.drain_mutations(&mut Vec::new());
+        let sheet = StyleSet::cambium(&[LABELS]);
+        LiveryDocument::new(dom, sheet, Device::screen(200.0, 200.0))
+    };
+    let mut document = page(0, 0);
+    document.frame(200, 200).expect("initial frame");
+    let before = document.retained_root_relayout_generation;
+    let boxes: Vec<_> = {
+        let dom = document.dom();
+        dom.flat_children(by_id(dom, "stage")).collect()
+    };
+    document.mutate_dom(|dom| {
+        for (index, node) in boxes.iter().enumerate() {
+            dom.set_attribute(*node, attr("style"), &style(index * 25 + 3));
+            if index < named {
+                let label = dom.dom_children(*node).next().expect("a label");
+                dom.set_attribute(*node, attr("class"), "round");
+                let text = dom.dom_children(label).next().expect("its text");
+                dom.set_text_content(if edit_text { text } else { label }, "New name");
+            }
+        }
+    });
+    let paint = document.frame(200, 200).expect("moved frame");
+    let fresh = page(3, named).frame(200, 200).expect("fresh frame");
+    assert_eq!(
+        format!("{:?}", paint_list_api::PaintList::commands(&paint)),
+        format!("{:?}", paint_list_api::PaintList::commands(&fresh)),
+        "{named} new labels paint like a fresh document",
+    );
+    document.retained_root_relayout_generation - before
+}
+
+#[test]
+fn changed_labels_are_laid_out_alone_while_every_box_moves() {
+    for edit_text in [false, true] {
+        for named in [1, 3, 6] {
+            assert_eq!(labels_changed_while_boxes_move(named, edit_text), 1);
+        }
+    }
+}
+
+fn labelled_roots(css: &str, text: &str) -> LiveryDocument<ScriptedDom> {
+    let root = format!(
+        "<div class=parent><div class=root><div class=label>{text}</div><div>x</div></div></div>"
+    );
+    let page = format!("<html><body><div id=stage>{root}{root}</div></body></html>");
+    let mut dom = ScriptedDom::from_serialized_document(&page);
+    dom.drain_mutations(&mut Vec::new());
+    let stage = "html, body { margin: 0; } \
+        #stage { position: relative; width: 200px; height: 200px; } \
+        .root { background-color: rgb(1, 2, 3); } .label { background-color: rgb(4, 5, 6); }";
+    let sheet = StyleSet::cambium(&[stage, css]);
+    LiveryDocument::new(dom, sheet, Device::screen(200.0, 200.0))
+}
+
+fn edited_labels_match_a_fresh_document(css: &str) -> u64 {
+    let roots = |document: &LiveryDocument<ScriptedDom>| -> Vec<NodeId> {
+        let dom = document.dom();
+        dom.dom_children(by_id(dom, "stage"))
+            .filter_map(|parent| dom.dom_children(parent).next())
+            .collect()
+    };
+    let drawn = |document: &mut LiveryDocument<ScriptedDom>| {
+        let paint = document.frame(200, 200).expect("a frame");
+        let layout = &document.layout.as_ref().expect("a layout").fragments;
+        let tracks: Vec<_> = roots(document)
+            .into_iter()
+            .map(|root| layout.grid_geometry(root))
+            .collect();
+        (
+            format!("{:?}", paint_list_api::PaintList::commands(&paint)),
+            format!("{tracks:?}"),
+        )
+    };
+    let mut document = labelled_roots(css, "word");
+    drawn(&mut document);
+    let before = document.retained_root_relayout_generation;
+    let texts: Vec<_> = roots(&document)
+        .into_iter()
+        .map(|root| {
+            let dom = document.dom();
+            let label = dom.dom_children(root).next().expect("a label");
+            dom.dom_children(label).next().expect("its text")
+        })
+        .collect();
+    document.mutate_dom(|dom| {
+        for text in texts {
+            dom.set_text_content(text, "word word");
+        }
+    });
+    let edited = drawn(&mut document);
+    let fresh = drawn(&mut labelled_roots(css, "word word"));
+    assert_eq!(edited, fresh, "{css}");
+    document.retained_root_relayout_generation - before
+}
+
+#[test]
+fn roots_holding_vertical_text_are_laid_out_alone_only_at_a_fixed_size() {
+    let vertical = "writing-mode: vertical-rl;";
+    let placed = "position: absolute; width: 60px;";
+    for (css, laid_out_alone) in [
+        (format!(".root {{ {placed} height: 60px; }}"), 1),
+        (format!(".root {{ {placed} height: 60px; {vertical} }}"), 1),
+        (
+            format!(".parent {{ height: 0; }} .root {{ {placed} {vertical} }}"),
+            0,
+        ),
+        (
+            format!(".parent {{ height: 0; }} .root {{ {placed} }} .label {{ {vertical} }}"),
+            0,
+        ),
+        (format!(".root {{ width: 60px; {vertical} }}"), 0),
+        (
+            format!(".root {{ width: 60px; height: 60px; {vertical} }}"),
+            1,
+        ),
+    ] {
+        assert_eq!(
+            edited_labels_match_a_fresh_document(&css),
+            laid_out_alone,
+            "{css}"
+        );
+    }
+}
+
+#[test]
+fn a_positioned_grid_laid_out_alone_reports_its_new_tracks() {
+    let css = ".root { position: absolute; width: 90px; height: 60px; display: grid; \
+        grid-template-columns: auto 1fr; }";
+    assert_eq!(edited_labels_match_a_fresh_document(css), 1);
 }
 
 fn sibling_batch_millis(count: usize) -> u128 {

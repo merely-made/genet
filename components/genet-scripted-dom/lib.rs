@@ -21,6 +21,9 @@ use fragment_strings::{
 };
 mod custom_elements;
 pub use custom_elements::{CustomElementState, ReactionCandidate};
+mod event_handler_attributes;
+pub use event_handler_attributes::HandlerAttributeChange;
+
 mod forms;
 mod forms_validation;
 pub use forms::{FormControlValueError, activation};
@@ -30,6 +33,7 @@ pub use forms_editing::{
     FormEditCommand, FormEditOutcome, form_edit_byte_offset_from_utf16,
     form_edit_utf16_offset_from_byte,
 };
+pub mod document_format;
 pub mod form_encoding;
 pub mod html_authoring;
 pub mod source_reconcile;
@@ -82,6 +86,12 @@ impl std::fmt::Display for NodeIdentityError {
     }
 }
 impl std::error::Error for NodeIdentityError {}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ParsedFragment {
+    pub root: NodeId,
+    pub open_script: Option<NodeId>,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub struct CapturedNodeId {
@@ -282,8 +292,10 @@ pub struct ScriptedDom {
     template_content_owners: std::collections::HashMap<u64, NodeId>,
     template_document: Option<NodeId>,
     document_modes: std::collections::HashMap<u64, QuirksMode>,
+    document_formats: std::collections::HashMap<u64, document_format::DocumentFormat>,
     reaction_recording: bool,
     reaction_candidates: Vec<ReactionCandidate>,
+    handler_attribute_changes: Vec<HandlerAttributeChange>,
     arena_id: u32,
 }
 
@@ -394,10 +406,12 @@ impl ScriptedDom {
             slot_changes: Vec::new(),
             reaction_recording: false,
             reaction_candidates: Vec::new(),
+            handler_attribute_changes: Vec::new(),
             template_contents: std::collections::HashMap::new(),
             template_content_owners: std::collections::HashMap::new(),
             template_document: None,
             document_modes: std::collections::HashMap::new(),
+            document_formats: std::collections::HashMap::new(),
             arena_id,
         };
         dom.root = dom.try_push(Node::new(NodeKind::Document))?;
@@ -887,6 +901,22 @@ impl ScriptedDom {
         }
     }
 
+    pub fn document_format(&self, document: NodeId) -> document_format::DocumentFormat {
+        self.try_index(document)
+            .and_then(|key| self.document_formats.get(&key).cloned())
+            .unwrap_or_default()
+    }
+
+    pub fn set_document_format(
+        &mut self,
+        document: NodeId,
+        format: document_format::DocumentFormat,
+    ) {
+        if let Some(key) = self.try_index(document) {
+            self.document_formats.insert(key, format);
+        }
+    }
+
     pub fn create_text_data(&mut self, data: CharacterData) -> NodeId {
         self.try_create_text_data(data)
             .expect("scripted-dom node identity allocation failed")
@@ -1015,7 +1045,14 @@ impl ScriptedDom {
     }
 
     pub fn from_serialized_document(html: &str) -> Self {
-        let src = StaticDocument::parse(html);
+        Self::from_document_source(html, document_format::DocumentFormat::default())
+    }
+
+    pub fn from_document_source(source: &str, format: document_format::DocumentFormat) -> Self {
+        let src = match format.syntax {
+            document_format::MarkupSyntax::Html => StaticDocument::parse(source),
+            document_format::MarkupSyntax::Xml => return parser::parse_xml_document(source, format),
+        };
         let mut dom = Self::new();
         let children: Vec<StaticNodeId> = src.dom_children(src.document()).collect();
         for child in children {
@@ -1025,7 +1062,18 @@ impl ScriptedDom {
         }
         let root = dom.root;
         dom.set_quirks_mode(root, LayoutDom::quirks_mode(&src));
+        dom.set_document_format(root, format);
         dom.mutations.clear();
+        dom
+    }
+
+    pub fn from_decoded_document(
+        decoded: &html_encoding::DecodedHtmlDocument,
+        options: html_encoding::HtmlDecodeOptions,
+    ) -> Self {
+        let mut dom = Self::from_document_source(&decoded.source, decoded.format.clone());
+        dom.set_document_encoding(dom.root, decoded.encoding);
+        dom.set_html_decode_options(options);
         dom
     }
 
@@ -1069,6 +1117,7 @@ impl ScriptedDom {
         scripting: bool,
     ) -> Option<NodeId> {
         self.parse_fragment_input(context, source, quirks_mode, is_html, scripting, false)
+            .map(|parsed| parsed.root)
     }
 
     fn replace_html(&mut self, node: NodeId, html: &str) {
@@ -1143,14 +1192,15 @@ impl ScriptedDom {
         quirks_mode: QuirksMode,
         is_html: bool,
         scripting: bool,
-    ) -> Option<NodeId> {
+    ) -> Option<ParsedFragment> {
         if !is_html {
-            return self.parse_markup_fragment(
+            return self.parse_fragment_input(
                 context,
                 &String::from_utf16(units).ok()?,
                 quirks_mode,
                 false,
                 scripting,
+                false,
             );
         }
         self.parse_fragment_input(
@@ -1171,7 +1221,7 @@ impl ScriptedDom {
         is_html: bool,
         scripting: bool,
         encoded: bool,
-    ) -> Option<NodeId> {
+    ) -> Option<ParsedFragment> {
         let context_node = self.node(context);
         let name = context_node
             .name
@@ -1227,13 +1277,21 @@ impl ScriptedDom {
                     namespaces.entry(prefix).or_insert(attribute.value);
                 }
             }
-            StaticDocument::parse_xml_fragment(source, namespaces)?
+            StaticDocument::parse_xml_fragment(source, namespaces).ok()?
         };
-        let root = parsed.document_element()?;
-        let fragment = self.create_fragment();
+        let root = if is_html {
+            parsed.document_element()?
+        } else {
+            parsed.document()
+        };
+        let mut fragment = ParsedFragment {
+            root: self.create_fragment(),
+            open_script: None,
+        };
         for child in parsed.dom_children(root) {
-            let copied = self.copy_fragment_node_with(&parsed, child, encoded);
-            self.attach_silent(fragment, copied);
+            let copied =
+                self.copy_fragment_node_with(&parsed, child, encoded, &mut fragment.open_script);
+            self.attach_silent(fragment.root, copied);
         }
         Some(fragment)
     }
@@ -1360,6 +1418,7 @@ impl ScriptedDom {
         self.prune_template_tables();
         let nodes = &self.nodes;
         self.document_modes.retain(|key, _| nodes.contains_key(key));
+        self.document_formats.retain(|key, _| nodes.contains_key(key));
         self.checked_radios
             .retain(|id| nodes.contains_key(&id.raw()));
         pruned
@@ -1465,7 +1524,7 @@ impl ScriptedDom {
     }
 
     fn copy_fragment_node(&mut self, src: &StaticDocument, sid: StaticNodeId) -> NodeId {
-        self.copy_fragment_node_with(src, sid, false)
+        self.copy_fragment_node_with(src, sid, false, &mut None)
     }
 
     fn copy_fragment_node_with(
@@ -1473,6 +1532,7 @@ impl ScriptedDom {
         src: &StaticDocument,
         sid: StaticNodeId,
         encoded: bool,
+        open_script: &mut Option<NodeId>,
     ) -> NodeId {
         let key = |text: &str| {
             if encoded {
@@ -1518,7 +1578,9 @@ impl ScriptedDom {
                             && entry.name.local.as_str() == "selected"
                     });
                 }
-                self.push(node)
+                let id = self.push(node);
+                self.record_handler_attributes_of(id);
+                id
             },
             kind @ (NodeKind::Text | NodeKind::Comment | NodeKind::CdataSection) => {
                 let mut node = Node::new(kind);
@@ -1526,11 +1588,8 @@ impl ScriptedDom {
                 self.push(node)
             },
             NodeKind::ProcessingInstruction => {
-                let target = src
-                    .element_name(sid)
-                    .map(|q| q.local.as_str().to_string())
-                    .unwrap_or_default();
-                self.create_processing_instruction(&target, src.text(sid).unwrap_or(""))
+                let target = src.processing_instruction_target(sid).unwrap_or_default();
+                self.create_processing_instruction(target, src.text(sid).unwrap_or(""))
             },
             NodeKind::Doctype => match src.doctype_data(sid) {
                 Some(d) => self.create_doctype(d.name, d.public_id, d.system_id),
@@ -1540,13 +1599,13 @@ impl ScriptedDom {
         };
         let children: Vec<StaticNodeId> = src.dom_children(sid).collect();
         for child in children {
-            let copied = self.copy_fragment_node_with(src, child, encoded);
+            let copied = self.copy_fragment_node_with(src, child, encoded, open_script);
             self.attach_silent(new, copied);
         }
         if let Some(contents) = src.template_contents(sid) {
             let dst_contents = self.ensure_template_contents(new);
             for child in src.dom_children(contents).collect::<Vec<_>>() {
-                let copied = self.copy_fragment_node_with(src, child, encoded);
+                let copied = self.copy_fragment_node_with(src, child, encoded, open_script);
                 self.attach_silent(dst_contents, copied);
             }
         }
@@ -1554,13 +1613,16 @@ impl ScriptedDom {
             let init = src.shadow_init(sid).unwrap_or_default();
             let dst_root = self.install_shadow_root(new, init, true);
             for child in src.dom_children(root).collect::<Vec<_>>() {
-                let copied = self.copy_fragment_node_with(src, child, encoded);
+                let copied = self.copy_fragment_node_with(src, child, encoded, open_script);
                 self.attach_silent(dst_root, copied);
             }
             self.reassign_slots(dst_root);
         }
         if self.node(new).form_control.is_some() {
             self.reset_form_control(new);
+        }
+        if src.unclosed_script() == Some(sid) {
+            *open_script = Some(new);
         }
         new
     }
@@ -1656,6 +1718,12 @@ impl LayoutDom for ScriptedDom {
         self.root
     }
 
+    fn is_html_document(&self) -> bool {
+        self.document_formats
+            .get(&self.index(self.root))
+            .is_none_or(document_format::DocumentFormat::is_html)
+    }
+
     fn quirks_mode(&self) -> QuirksMode {
         self.quirks_mode_of(self.root)
     }
@@ -1732,9 +1800,17 @@ impl LayoutDom for ScriptedDom {
 
     fn element_name(&self, id: NodeId) -> Option<&QualName> {
         let node = self.node(id);
-        (node.kind != NodeKind::Attribute)
+        (node.kind == NodeKind::Element)
             .then_some(node.scalar_name.as_deref().or(node.name.as_ref()))
             .flatten()
+    }
+
+    fn processing_instruction_target(&self, id: NodeId) -> Option<&str> {
+        let node = self.node(id);
+        (node.kind == NodeKind::ProcessingInstruction)
+            .then_some(node.name.as_ref())
+            .flatten()
+            .map(|name| name.local.as_str())
     }
 
     fn attribute(&self, id: NodeId, ns: &Namespace, local: &LocalName) -> Option<&str> {

@@ -6,7 +6,7 @@ mod response;
 use genet_static_dom::StaticDocument;
 use script_engine_api::ScriptEngine;
 use script_engine_boa::BoaEngine;
-use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, Runtime};
+use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, Runtime, SharedClock};
 
 #[derive(Default)]
 struct Echo {
@@ -393,7 +393,8 @@ fn abort_runs_the_error_steps_and_resets_to_unsent() {
 
 #[test]
 fn a_timeout_fires_the_timeout_event() {
-    let mut rt = Runtime::<BoaEngine>::new().unwrap();
+    let clock = SharedClock::from_reader(0.0, || 0.0);
+    let mut rt = Runtime::<BoaEngine>::with_clock(clock).unwrap();
     rt.set_fetch_handler(Box::new(NeverAnswers));
     rt.eval(
         r#"var log = [];

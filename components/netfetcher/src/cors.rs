@@ -252,7 +252,7 @@ pub trait PreflightCache: Send + Sync {
 
 #[derive(Default)]
 pub struct InMemoryPreflightCache {
-    entries: Mutex<HashMap<String, SystemTime>>,
+    entries: Mutex<HashMap<String, Option<SystemTime>>>,
 }
 
 impl InMemoryPreflightCache {
@@ -267,7 +267,7 @@ impl PreflightCache for InMemoryPreflightCache {
             .lock()
             .ok()
             .and_then(|m| m.get(key).copied())
-            .is_some_and(|expiry| expiry > SystemTime::now())
+            .is_some_and(|expiry| expiry.is_none_or(|at| at > SystemTime::now()))
     }
     fn store(&self, key: &str, max_age_secs: u64) {
         if max_age_secs == 0 {
@@ -276,7 +276,7 @@ impl PreflightCache for InMemoryPreflightCache {
         if let Ok(mut m) = self.entries.lock() {
             m.insert(
                 key.to_owned(),
-                SystemTime::now() + Duration::from_secs(max_age_secs),
+                SystemTime::now().checked_add(Duration::from_secs(max_age_secs)),
             );
         }
     }
@@ -532,6 +532,14 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn a_preflight_answer_past_the_end_of_the_clock_never_expires() {
+        let cache = InMemoryPreflightCache::new();
+        cache.store("key", u64::MAX);
+        assert!(cache.check("key"));
+        assert!(!cache.check("another key"));
     }
 
     #[test]

@@ -1,10 +1,13 @@
 #![forbid(unsafe_code)]
 
+mod id_hash;
 mod block;
 mod box_tree;
 mod flow;
 mod fragment_tree;
 mod fragmentation;
+mod grid;
+mod grid_geometry;
 mod multicol;
 mod intrinsic;
 mod positioning;
@@ -12,6 +15,7 @@ mod sticky;
 mod table;
 mod taffy_adapter;
 
+pub use id_hash::{IdMap, IdSet};
 pub use block::{
     BlockBoxSizing, BlockContainingBlock, BlockCornerRadii, BlockCornerRadius, BlockDeferral,
     BlockDimensions, BlockFormattingContext, BlockMarginCollapse, BlockMarginState, BlockPlacement,
@@ -31,6 +35,15 @@ pub use flow::{
     Direction, FlowAxes, LogicalAxis, LogicalOffset, LogicalRect, LogicalSides, LogicalSize,
     PhysicalOffset, PhysicalRect, PhysicalSide, PhysicalSides, PhysicalSize, WritingMode,
 };
+pub use grid::{
+    Available, CalcSlot, ContainerFrame, ContentAlignment, ContentPosition, GridAreas,
+    GridAutoFlow, GridAxis, GridChild, GridContainerInput, GridItemInput, GridLayout, GridLength,
+    GridName, GridOutcome, GridPlacement, GridRequest, GridTemplate, ItemBox, ItemMeasure,
+    ItemOutput, LinePair, MAX_GRID_TRACKS, MaxTrackBreadth, MinTrackBreadth, NamedArea, PerAxis,
+    PlacedItem, PositionedArea, RepeatCount, Repetition, SelfAlignment, SelfPosition, SizeQuery,
+    TemplateEntry, TrackSize, layout_grid,
+};
+pub use grid_geometry::{GridAxisGeometry, GridGeometry};
 pub use fragment_tree::{
     Baselines, Fragment, FragmentId, FragmentTree, LayoutIdentityMap, LayoutResult, StaticPosition,
     StaticPositionSource,
@@ -94,5 +107,5 @@ pub use table::{
 pub use taffy_adapter::{
     AlgorithmAvailableSpace, AlgorithmCore, AlgorithmKind, AlgorithmLayout, AlgorithmNodeId,
     AlgorithmSize, AlgorithmTree, BlockAlgorithm, FragmentationDispatch,
-    FragmentationOutput,
+    FragmentationOutput, NodeReplay, NodeRounding,
 };

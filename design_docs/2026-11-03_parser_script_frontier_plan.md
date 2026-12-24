@@ -20,6 +20,10 @@ Reproduce `execution-timing/112.html` and adjacent async/defer mutation cases on
 
 The historical runner explicitly preserves parse-then-run for XML because xml5ever lacks an equivalent pause driver. Foreign-namespace scripts were collected until the next pause rather than executed exactly at their end tag. First reproduce both current routes with ordering and negative controls, then decide the parser/driver seam with its owner. Done when the chosen XML and foreign-script scope executes at the required observable point on both engines, correctly handles document lifecycle and resource errors, and has matched HTML/XML and SVG regressions. If capability or parser architecture requires a design fork, record the precise checkpoint rather than simulate success.
 
+### P2 progress, 2026-12-23
+
+The [XML documents plan](2026-12-22_xml_documents_plan.md) carries this out. A page with an XML content type has its own parser, which pauses at the end tag of each HTML or SVG `script` in the same `ParsePause` protocol as the HTML parser, so parse-then-run is gone from the runtime and the WPT runner. Error pages, encoding, limits and the matched comparison are recorded there. SVG `script` inside an HTML page runs before the next HTML script (`tests/parser_script_interleaving.rs`), through the older path that collects foreign scripts until the next pause; that path has not changed.
+
 ## Phase P3: browsing-context and headed integration boundaries
 
 `document.open(url, name, features)` delegates to `window.open`; the original lane reported refusal. Confirm current implementation and place missing behavior with the navigation/realms owner. Establish a scripted headed witness that visibly depends on interleaved external and inline scripts, ordering and a completion signal, with exact source, engine, host and viewport recorded; script-free Ortet is only a control. Keep external module loading and async/defer stream scheduling separate from the bounded blocking-classic receipt in the Realms inventory.

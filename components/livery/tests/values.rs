@@ -520,6 +520,15 @@ fn catalog_property_values_round_trip() {
     assert_round_trip::<AnimationName>("fade");
     assert_round_trip::<TimingFunction>("ease-in-out");
     assert_round_trip::<TimingFunction>("cubic-bezier(0, 1, 1, 0)");
+    for source in [
+        "steps(1, start)",
+        "steps(3)",
+        "steps(2, jump-start)",
+        "steps(2, jump-none)",
+        "steps(2, jump-both)",
+    ] {
+        assert_round_trip::<TimingFunction>(source);
+    }
     assert_round_trip::<TransitionProperty>("opacity");
     assert_round_trip::<TransitionProperty>("background-color");
     assert_round_trip::<TransitionProperty>("color");
@@ -1354,5 +1363,52 @@ fn absolute_css_length_units_round_trip_and_resolve() {
         assert_eq!(length.unit, unit);
         assert!((unit.to_px(length.value, 16.0, 16.0) - expected_px).abs() < 0.001);
         assert_eq!(length.to_string(), source);
+    }
+}
+
+#[test]
+fn step_easing_parses_every_position_and_rejects_impossible_counts() {
+    for (source, expected) in [
+        ("step-start", "steps(1, start)"),
+        ("STEP-END", "steps(1)"),
+        ("steps( 2, end )", "steps(2)"),
+        ("steps(2, jump-end)", "steps(2)"),
+        ("steps(calc(5 / 2), start)", "steps(3, start)"),
+        ("steps(calc(-10), start)", "steps(1, start)"),
+        ("steps(calc(1), jump-none)", "steps(2, jump-none)"),
+    ] {
+        assert_eq!(
+            source.parse::<TimingFunction>().unwrap().to_string(),
+            expected,
+            "{source}"
+        );
+    }
+    for source in [
+        "steps(0)",
+        "steps(-1, start)",
+        "steps(1, jump-none)",
+        "steps(1.5)",
+        "steps(1e2)",
+        "steps(2, middle)",
+        "steps(2, start, end)",
+        "steps()",
+        "steps(calc(0/0))",
+    ] {
+        assert!(source.parse::<TimingFunction>().is_err(), "{source}");
+    }
+}
+
+#[test]
+fn step_easing_jumps_where_its_position_says() {
+    for (source, expected) in [
+        ("steps(2, start)", [0.5, 0.5, 1.0, 1.0, 1.0]),
+        ("steps(2, end)", [0.0, 0.0, 0.5, 0.5, 1.0]),
+        ("steps(2, jump-none)", [0.0, 0.0, 1.0, 1.0, 1.0]),
+        ("steps(3, jump-both)", [0.25, 0.25, 0.5, 0.75, 1.0]),
+    ] {
+        let easing = source.parse::<TimingFunction>().unwrap();
+        for (progress, expected) in [0.0, 0.25, 0.5, 0.75, 1.0].into_iter().zip(expected) {
+            assert_eq!(easing.sample(progress), expected, "{source} at {progress}");
+        }
     }
 }

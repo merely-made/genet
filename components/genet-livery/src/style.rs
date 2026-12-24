@@ -7,9 +7,11 @@ use std::{
 
 mod batch_patch;
 mod page;
-pub use page::{PageColors, PageDefaults};
 pub(crate) use batch_patch::StylePatch;
+pub use page::{PageColors, PageDefaults};
 mod counters;
+mod resolved_grid;
+pub(crate) use resolved_grid::resolved_track_list;
 #[cfg(test)]
 mod used_color_tests;
 pub(crate) use counters::resolve as resolve_counters;
@@ -27,13 +29,14 @@ use livery::{
     },
     custom::CustomProperties,
     media::{Device, ViewportSizes},
-    selector::SelectorKey,
+    selector::{RelationalDependency, SelectorKey},
     stylesheet::{
         ContainerSnapshot, CssomRule, FontFaceRule, Keyframes, RuleMutationError, StyleRule,
         Stylesheet, StylesheetDiagnostic,
     },
     values::{
         BackgroundImage, BorderStyle, BorderWidth, BoxShadow, ColumnWidth, ComputedColor,
+        CounterStyles,
         FlexBasis, FontSize, Length, LengthPercentage, LengthUnit, LineHeight, Margin, Padding,
         Position, Size, SystemColor, TreeCounts, UsedColorContext,
     },
@@ -44,10 +47,11 @@ use crate::{
     PresentationalHintDiagnostic, PresentationalHintProvider, PresentationalHints, SelectorTree,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UsedValueContext {
     pub border_box: (f32, f32),
     pub containing_inline_size: Option<f32>,
+    pub grid: Option<buckram::GridGeometry>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -97,6 +101,10 @@ impl AuthorStylesheet {
 
     pub fn source_url(&self) -> Option<&str> {
         self.source_url.as_deref()
+    }
+
+    pub fn requested_url(&self) -> Option<&str> {
+        self.requested_url.as_deref()
     }
 
     pub fn media(&self) -> Option<&str> {
@@ -234,9 +242,11 @@ pub struct StyleSet {
     document_base_url: Option<String>,
     rules: Vec<StyleRule>,
     index: SelectorIndex,
+    relational: Vec<RelationalDependency>,
     rule_sheets: Vec<Option<usize>>,
     font_faces: Vec<FontFaceRule>,
     keyframes: Vec<SourcedKeyframes>,
+    counter_styles: Arc<CounterStyles>,
     diagnostics: Vec<StylesheetDiagnostic>,
     generation: u64,
 }
@@ -421,7 +431,19 @@ impl StyleSet {
                         }),
                 );
         }
+        self.counter_styles = CounterStyles::with_rules(
+            self.ua
+                .counter_styles()
+                .iter()
+                .chain(self.authors.iter().flat_map(|sheet| sheet.counter_styles())),
+        );
         self.index = SelectorIndex::build(&self.rules);
+        self.relational.clear();
+        for dependency in self.rules.iter().flat_map(StyleRule::relational_dependencies) {
+            if !self.relational.contains(&dependency) {
+                self.relational.push(dependency);
+            }
+        }
         self.generation = self.generation.saturating_add(1);
     }
 
@@ -468,14 +490,10 @@ impl StyleSet {
                 CssomRule::import(&import.authored_url, import.media.as_deref())
             });
         }
-        let mut rule = parent
+        parent
             .items()
             .get(first.saturating_sub(parent.imports.len()))?
-            .cssom_rule();
-        for child in rest {
-            rule = rule.children.get(*child)?.clone();
-        }
-        Some(rule)
+            .cssom_rule_at(rest)
     }
 
     pub fn cssom_import_rule(&self, sheet: usize, index: usize) -> Option<CssomImportRule> {
@@ -510,6 +528,10 @@ impl StyleSet {
         self.generation
     }
 
+    pub(crate) fn relational_dependencies(&self) -> &[RelationalDependency] {
+        &self.relational
+    }
+
     pub(crate) fn has_sibling_dependencies(&self) -> bool {
         self.rules.iter().any(StyleRule::has_sibling_dependency)
     }
@@ -541,10 +563,6 @@ impl StyleSet {
             .get_mut(sheet)
             .ok_or(RuleMutationError::IndexSize)?;
         let inserted = target.insert_rule(rule, index)?;
-        if target.media.is_some() {
-            target.stylesheet =
-                std::mem::take(&mut target.stylesheet).with_document_media(target.media.as_deref());
-        }
         self.rebuild();
         Ok(inserted)
     }
@@ -552,22 +570,64 @@ impl StyleSet {
     pub fn insert_cssom_rule(
         &mut self,
         sheet: usize,
+        group: &[usize],
         rule: &str,
         index: usize,
     ) -> Result<usize, RuleMutationError> {
-        let import_count = self
-            .authors
-            .get(sheet)
-            .ok_or(RuleMutationError::IndexSize)?
-            .imports
-            .len();
-        if index < import_count {
-            return Err(RuleMutationError::Syntax(
+        let (target, import_count, group) = self.cssom_group(sheet, group)?;
+        let local = index.checked_sub(import_count).ok_or_else(|| {
+            RuleMutationError::Syntax(
                 "inserting before a retained @import rule is not supported".to_owned(),
-            ));
+            )
+        })?;
+        target.insert_rule_in(&group, rule, local)?;
+        self.rebuild();
+        Ok(index)
+    }
+
+    fn cssom_group(
+        &mut self,
+        sheet: usize,
+        path: &[usize],
+    ) -> Result<(&mut Stylesheet, usize, Vec<usize>), RuleMutationError> {
+        let target = self
+            .authors
+            .get_mut(sheet)
+            .ok_or(RuleMutationError::IndexSize)?;
+        let import_count = target.imports.len();
+        let Some((first, rest)) = path.split_first() else {
+            return Ok((&mut target.stylesheet, import_count, Vec::new()));
+        };
+        let first = first
+            .checked_sub(import_count)
+            .ok_or(RuleMutationError::IndexSize)?;
+        let group = std::iter::once(first).chain(rest.iter().copied()).collect();
+        Ok((&mut target.stylesheet, 0, group))
+    }
+
+    pub fn set_cssom_selector_text(&mut self, sheet: usize, path: &[usize], text: &str) -> bool {
+        let changed = self
+            .cssom_group(sheet, path)
+            .is_ok_and(|(target, _, path)| target.set_selector_text(&path, text));
+        if changed {
+            self.rebuild();
         }
-        self.insert_author_rule(sheet, rule, index.saturating_sub(import_count))
-            .map(|inserted| inserted.saturating_add(import_count))
+        changed
+    }
+
+    pub fn set_cssom_declaration_text(
+        &mut self,
+        sheet: usize,
+        path: &[usize],
+        text: &str,
+    ) -> bool {
+        let changed = self
+            .cssom_group(sheet, path)
+            .is_ok_and(|(target, _, path)| target.set_declaration_text(&path, text));
+        if changed {
+            self.rebuild();
+        }
+        changed
     }
 
     pub fn delete_author_rule(
@@ -587,20 +647,18 @@ impl StyleSet {
     pub fn delete_cssom_rule(
         &mut self,
         sheet: usize,
+        group: &[usize],
         index: usize,
     ) -> Result<(), RuleMutationError> {
-        let import_count = self
-            .authors
-            .get(sheet)
-            .ok_or(RuleMutationError::IndexSize)?
-            .imports
-            .len();
-        if index < import_count {
-            return Err(RuleMutationError::Syntax(
+        let (target, import_count, group) = self.cssom_group(sheet, group)?;
+        let local = index.checked_sub(import_count).ok_or_else(|| {
+            RuleMutationError::Syntax(
                 "deleting a retained @import rule is not supported".to_owned(),
-            ));
-        }
-        self.delete_author_rule(sheet, index.saturating_sub(import_count))
+            )
+        })?;
+        target.delete_rule_in(&group, local)?;
+        self.rebuild();
+        Ok(())
     }
 
     pub fn rules(&self) -> &[StyleRule] {
@@ -609,6 +667,10 @@ impl StyleSet {
 
     pub fn font_faces(&self) -> &[FontFaceRule] {
         &self.font_faces
+    }
+
+    pub fn counter_styles(&self) -> &CounterStyles {
+        &self.counter_styles
     }
 
     pub fn diagnostics(&self) -> &[StylesheetDiagnostic] {
@@ -639,6 +701,7 @@ use explanation::{ExplanationProbe, with_source_url};
 pub struct StylePlane<Id> {
     values: HashMap<Id, ComputedValues>,
     generated: HashMap<(Id, buckram::PseudoElement), (ComputedValues, String)>,
+    markers: HashMap<Id, String>,
     first_letter: HashMap<Id, FirstLetterCascade>,
     custom: HashMap<Id, CustomProperties>,
     inline_diagnostics: HashMap<Id, Vec<DeclarationError>>,
@@ -665,7 +728,7 @@ where
 {
     fn eq(&self, other: &Self) -> bool {
         self.values == other.values
-            && self.generated == other.generated
+            && self.same_generated_text(other)
             && self.first_letter == other.first_letter
             && self.custom == other.custom
             && self.inline_diagnostics == other.inline_diagnostics
@@ -682,6 +745,7 @@ impl<Id> Default for StylePlane<Id> {
         Self {
             values: HashMap::new(),
             generated: HashMap::new(),
+            markers: HashMap::new(),
             first_letter: HashMap::new(),
             custom: HashMap::new(),
             inline_diagnostics: HashMap::new(),
@@ -726,6 +790,14 @@ where
                 BackgroundImage::Url(url) => Some(url.as_ref()),
                 _ => None,
             })
+    }
+
+    fn same_generated_text(&self, other: &Self) -> bool {
+        self.generated == other.generated && self.markers == other.markers
+    }
+
+    pub fn marker_text(&self, id: Id) -> Option<&str> {
+        self.markers.get(&id).map(String::as_str)
     }
 
     pub fn generated_text(&self, id: Id, pseudo: buckram::PseudoElement) -> Option<&str> {
@@ -776,7 +848,7 @@ where
     pub(crate) fn differs_only_in_background_color(&self, previous: &Self) -> bool {
         let mut changed = false;
         let only_background = self.values.len() == previous.values.len()
-            && self.generated == previous.generated
+            && self.same_generated_text(previous)
             && self.first_letter == previous.first_letter
             && self.custom == previous.custom
             && self.inline_diagnostics == previous.inline_diagnostics
@@ -793,16 +865,22 @@ where
         only_background && changed
     }
 
-    pub(crate) fn differs_only_in_positioned_motion(&self, previous: &Self) -> bool {
-        use livery::values::{Transform, TransformStyle, ZIndex};
+    pub(crate) fn differs_only_in_paint(&self, previous: &Self) -> bool {
+        self.keeps_layout(previous) && self.values != previous.values
+    }
+
+    /// Whether boxes laid out with `previous` are also right for these styles.
+    pub(crate) fn keeps_layout(&self, previous: &Self) -> bool {
+        use livery::values::{Transform, TransformStyle, Visibility, ZIndex};
 
         let two_dimensional = |transform: &Transform| {
             matches!(transform, Transform::Functions(functions)
                 if !functions.is_empty() && functions.iter().all(|function| !function.is_3d()))
         };
-        let mut changed = false;
-        let only_motion = self.values.len() == previous.values.len()
-            && self.generated == previous.generated
+        let keeps_boxes =
+            |visibility: Visibility| matches!(visibility, Visibility::Visible | Visibility::Hidden);
+        self.values.len() == previous.values.len()
+            && self.same_generated_text(previous)
             && self.first_letter == previous.first_letter
             && self.custom == previous.custom
             && self.inline_diagnostics == previous.inline_diagnostics
@@ -814,9 +892,28 @@ where
                 if current == previous {
                     return true;
                 }
-                changed = true;
-                if !matches!(current.position, Position::Absolute | Position::Fixed)
-                    || current.transform_style != TransformStyle::Flat
+                let mut normalized = previous.clone();
+                normalized.background_color = current.background_color.clone();
+                if self.first_letter.is_empty()
+                    && keeps_boxes(current.visibility)
+                    && keeps_boxes(previous.visibility)
+                {
+                    normalized.visibility = current.visibility;
+                }
+                if normalized == *current {
+                    return true;
+                }
+                if !matches!(current.position, Position::Absolute | Position::Fixed) {
+                    return false;
+                }
+                normalized.border_top_left_radius = current.border_top_left_radius;
+                normalized.border_top_right_radius = current.border_top_right_radius;
+                normalized.border_bottom_right_radius = current.border_bottom_right_radius;
+                normalized.border_bottom_left_radius = current.border_bottom_left_radius;
+                if normalized == *current {
+                    return true;
+                }
+                if current.transform_style != TransformStyle::Flat
                     || !two_dimensional(&current.transform)
                     || !two_dimensional(&previous.transform)
                     || !matches!(current.z_index, ZIndex::Integer(_))
@@ -824,12 +921,10 @@ where
                 {
                     return false;
                 }
-                let mut normalized = previous.clone();
                 normalized.transform = current.transform.clone();
                 normalized.z_index = current.z_index;
                 normalized == *current
-            });
-        only_motion && changed
+            })
     }
 
     pub(crate) fn only_positioned_insets_changed(&self, previous: &Self) -> Option<Id>
@@ -837,7 +932,7 @@ where
         Id: Copy,
     {
         if self.values.len() != previous.values.len()
-            || self.generated != previous.generated
+            || !self.same_generated_text(previous)
             || self.first_letter != previous.first_letter
             || self.custom != previous.custom
             || self.inline_diagnostics != previous.inline_diagnostics
@@ -874,7 +969,7 @@ where
         Id: Copy,
     {
         if self.values.len() != previous.values.len()
-            || self.generated != previous.generated
+            || !self.same_generated_text(previous)
             || self.first_letter != previous.first_letter
             || self.custom != previous.custom
             || self.inline_diagnostics != previous.inline_diagnostics
@@ -981,6 +1076,7 @@ where
             used_size.map(|border_box| UsedValueContext {
                 border_box,
                 containing_inline_size: None,
+                grid: None,
             }),
         )
     }
@@ -1001,7 +1097,14 @@ where
         }
         let property = PropertyId::from_css_name(&property_name)?;
         let property = property.to_physical(values.writing_mode, values.direction);
-        if let Some(used) = used
+        if let Some(grid) = used.as_ref().and_then(|used| used.grid.as_ref()) {
+            match property {
+                PropertyId::GridTemplateColumns => return Some(resolved_track_list(&grid.columns)),
+                PropertyId::GridTemplateRows => return Some(resolved_track_list(&grid.rows)),
+                _ => {},
+            }
+        }
+        if let Some(used) = &used
             && box_is_unadorned(values)
         {
             let value = match property {
@@ -1065,6 +1168,9 @@ where
                 (_, "nowrap") => direction,
                 _ => format!("{direction} {wrap}"),
             });
+        }
+        if let Some(grid) = livery::values::computed_grid_shorthand(values, shorthand) {
+            return Some(grid);
         }
         if !matches!(
             shorthand,
@@ -1133,9 +1239,13 @@ where
     }
 
     pub(crate) fn uses_counters(&self) -> bool {
-        self.generated
+        self.values
             .values()
-            .any(|(style, _)| style.content.has_counters())
+            .any(|style| style.display == livery::values::Display::ListItem)
+            || self
+                .generated
+                .values()
+                .any(|(style, _)| style.content.has_counters())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1145,6 +1255,7 @@ where
     pub(crate) fn remove(&mut self, id: Id) {
         self.invalidate_used_colors();
         self.generated.retain(|(owner, _), _| *owner != id);
+        self.markers.remove(&id);
         self.first_letter.remove(&id);
         self.values.remove(&id);
         self.custom.remove(&id);
@@ -1181,6 +1292,7 @@ where
         };
         self.values.retain(|id, _| keep(*id));
         self.generated.retain(|(id, _), _| keep(*id));
+        self.markers.retain(|id, _| keep(*id));
         self.first_letter.retain(|id, _| keep(*id));
         self.custom.retain(|id, _| keep(*id));
         self.inline_diagnostics.retain(|id, _| keep(*id));
@@ -1205,9 +1317,10 @@ where
     }
 
     fn used_color_context_for(&self, values: &ComputedValues) -> UsedColorContext {
-        let scheme = values
-            .color_scheme
-            .used_scheme(self.color_context.preferred_scheme(), self.color_context.normal_scheme());
+        let scheme = values.color_scheme.used_scheme(
+            self.color_context.preferred_scheme(),
+            self.color_context.normal_scheme(),
+        );
         let palette = self.color_context.palette();
         let inherited_foreground = palette.get(scheme, SystemColor::CanvasText);
         let foreground = values.color.resolve_used(UsedColorContext::with_palette(
@@ -1280,7 +1393,7 @@ where
         None,
         &scopes,
     );
-    resolve_counters(dom, &mut plane);
+    resolve_counters(dom, style_set.counter_styles(), &mut plane);
     plane
 }
 
@@ -1316,7 +1429,14 @@ where
 {
     let selector_tree = SelectorTree::new(dom, states);
     let scopes = tree_scopes(dom, style_set);
-    let mut plane = page::prepare(&selector_tree, style_set, device, hints, Some(containers), &scopes);
+    let mut plane = page::prepare(
+        &selector_tree,
+        style_set,
+        device,
+        hints,
+        Some(containers),
+        &scopes,
+    );
     resolve_subtree_with_containers(
         &selector_tree,
         style_set,
@@ -1330,7 +1450,7 @@ where
         Some(containers),
         &scopes,
     );
-    resolve_counters(dom, &mut plane);
+    resolve_counters(dom, style_set.counter_styles(), &mut plane);
     plane
 }
 
@@ -1768,13 +1888,30 @@ where
         plane.legacy_descendant_alignment.remove(&id);
     }
     let element = selector_tree.element(id).expect("element kind has adapter");
-    let candidates = containers.and_then(|map| map.get(&id)).map_or(&[][..], Vec::as_slice);
-    let page::Matches { matched, matched_custom, rule_candidates } =
-        page::collect(selector_tree, style_set, device, id, plane, hints, containers, scopes);
+    let candidates = containers
+        .and_then(|map| map.get(&id))
+        .map_or(&[][..], Vec::as_slice);
+    let page::Matches {
+        matched,
+        matched_custom,
+        rule_candidates,
+    } = page::collect(
+        selector_tree,
+        style_set,
+        device,
+        id,
+        plane,
+        hints,
+        containers,
+        scopes,
+    );
     if let Some(page) = &mut plane.page {
         page.observe(id, &matched);
     }
-    let explained = plane.explanation_probe.as_ref().filter(|probe| probe.node == id)
+    let explained = plane
+        .explanation_probe
+        .as_ref()
+        .filter(|probe| probe.node == id)
         .map(|_| matched.clone());
     let (mut computed, custom, mut explicit_inheritance) = cascade_reporting_logical_properties(
         parent,
@@ -1830,7 +1967,8 @@ where
                     host,
                     Some(*selector_pseudo),
                 ),
-                style_set, position as usize,
+                style_set,
+                position as usize,
             ));
             pseudo_custom.extend(rule.matched_custom_declarations_scoped_for_pseudo(
                 &element,
@@ -2051,6 +2189,18 @@ fn resolve_font_metrics(computed: &mut ComputedValues, parent: Option<&ComputedV
         .flex_basis
         .resolve_font_relative(font_size, 16.0)
         .computed_value();
+    for template in [
+        &mut computed.grid_template_rows,
+        &mut computed.grid_template_columns,
+    ] {
+        *template = template.resolve_font_relative(font_size, 16.0);
+    }
+    for tracks in [
+        &mut computed.grid_auto_rows,
+        &mut computed.grid_auto_columns,
+    ] {
+        *tracks = tracks.resolve_font_relative(font_size, 16.0);
+    }
 }
 
 fn resolve_length_percentage(value: LengthPercentage, em: f32, percentage_basis: f32) -> f32 {
@@ -2096,7 +2246,7 @@ fn box_is_unadorned(values: &ComputedValues) -> bool {
         .any(|style| style != BorderStyle::None)
 }
 
-fn used_px(value: f32) -> String {
+pub(super) fn used_px(value: f32) -> String {
     let value = (value * 10_000.0).round() / 10_000.0;
     if value == 0.0 {
         "0px".to_string()
@@ -2140,7 +2290,7 @@ fn serialize_four_sides(sides: &[String]) -> String {
     sides[..count].join(" ")
 }
 
-fn used_margin(margin: Margin, values: &ComputedValues, context: UsedValueContext) -> Option<f32> {
+fn used_margin(margin: Margin, values: &ComputedValues, context: &UsedValueContext) -> Option<f32> {
     let Margin::Value(value) = margin else {
         return None;
     };

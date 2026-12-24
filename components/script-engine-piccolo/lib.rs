@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use gc_arena::lock::RefLock;
 use gc_arena::{Collect, Gc, GcWeak, Rootable};
+use didgeridoo::memory::Counted;
 use didgeridoo::userdata::UserDataInner;
 use didgeridoo::{
     drive, Callback, CallbackReturn, Closure, Context, DriveError, DriveLimits, Error, Executor, IntoValue, Lua, Singleton,
@@ -17,13 +18,13 @@ use script_engine_api::{
 #[derive(Collect)]
 #[collect(no_drop)]
 struct ReflectorCache<'gc> {
-    map: Gc<'gc, RefLock<HashMap<u64, GcWeak<'gc, UserDataInner<'gc>>>>>,
+    map: Gc<'gc, Counted<RefLock<HashMap<u64, GcWeak<'gc, UserDataInner<'gc>>>>>>,
 }
 
 impl<'gc> Singleton<'gc> for ReflectorCache<'gc> {
     fn create(ctx: Context<'gc>) -> Self {
         ReflectorCache {
-            map: Gc::new(&ctx, RefLock::new(HashMap::new())),
+            map: ctx.alloc(RefLock::new(HashMap::new())),
         }
     }
 }
@@ -152,9 +153,9 @@ impl CallCx for PiccoloCallCx<'_> {
             return Ok(ctx.stash(Value::UserData(ud)));
         }
         let ud = UserData::new_static(&ctx, data);
-        cache
-            .map
-            .borrow_mut(&ctx)
+        Counted::write(&ctx, cache.map)
+            .unlock()
+            .borrow_mut()
             .insert(data, Gc::downgrade(ud.into_inner()));
         Ok(ctx.stash(Value::UserData(ud)))
     }
@@ -414,7 +415,7 @@ impl ScriptEngine for PiccoloEngine {
     fn drain_dead_reflectors(&mut self) -> Vec<ReflectorData> {
         self.lua.enter(|ctx| {
             let cache = ctx.singleton::<Rootable![ReflectorCache<'_>]>();
-            let mut map = cache.map.borrow_mut(&ctx);
+            let mut map = Counted::write(&ctx, cache.map).unlock().borrow_mut();
             let mut dead = Vec::new();
             map.retain(|&data, weak| {
                 if weak.upgrade(&ctx).is_some() {

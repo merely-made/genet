@@ -14,7 +14,7 @@ use document_session_api::{
     DocumentA11yState, DocumentA11ySupport, DocumentA11yToggled,
 };
 use genet_livery::LiveryLayout;
-use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
+use layout_dom_api::{LayoutDom, LocalName, Namespace};
 
 use crate::render::ScrollOffsets;
 
@@ -137,7 +137,7 @@ fn native_checked<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<bool> {
 fn descendant_text<D: LayoutDom>(dom: &D, node: D::NodeId) -> String {
     dom.dom_children(node)
         .map(|child| {
-            if dom.kind(child) == NodeKind::Text {
+            if dom.kind(child).is_text() {
                 dom.text(child).unwrap_or("").to_owned()
             } else {
                 descendant_text(dom, child)
@@ -1146,7 +1146,7 @@ mod tests {
             .expect("button");
         assert_eq!(button.name.as_deref(), Some("[Save]"));
         fn collect<D: LayoutDom>(dom: &D, node: D::NodeId) -> String {
-            if dom.kind(node) == NodeKind::Text {
+            if dom.kind(node).is_text() {
                 return dom.text(node).unwrap_or_default().to_owned();
             }
             dom.dom_children(node)

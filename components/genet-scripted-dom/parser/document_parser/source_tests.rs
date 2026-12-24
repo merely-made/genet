@@ -94,7 +94,7 @@ impl DomAccess for Arena {
 fn source_chunk_origins_survive_script_pause_reclaim_and_a_written_open_tag() {
     let records = Rc::new(RefCell::new(Vec::new()));
     let capture = records.clone();
-    let parser = DocumentParser::new(
+    let parser = HtmlDocumentParser::new(
         Arena(RefCell::new(ScriptedDom::new())),
         Rc::new(ParserPolicy::default()),
     )
@@ -126,7 +126,7 @@ fn source_chunk_origins_survive_script_pause_reclaim_and_a_written_open_tag() {
 fn record_tokens(source: &str, write: Option<&str>) -> Vec<HtmlTokenRecord> {
     let records = Rc::new(RefCell::new(Vec::new()));
     let capture = records.clone();
-    let parser = DocumentParser::new(
+    let parser = HtmlDocumentParser::new(
         Arena(RefCell::new(ScriptedDom::new())),
         Rc::new(ParserPolicy::default()),
     )

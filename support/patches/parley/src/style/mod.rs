@@ -119,6 +119,8 @@ pub enum StyleProperty<'a, B: Brush> {
     OverflowWrap(OverflowWrap),
     /// Control over non-"emergency" line-breaking.
     TextWrapMode(TextWrapMode),
+    TextOrientation(crate::TextOrientation),
+    CentralBaseline(Option<bool>),
 }
 
 /// Unresolved styles.
@@ -172,6 +174,8 @@ pub struct TextStyle<'family, 'settings, B: Brush> {
     pub overflow_wrap: OverflowWrap,
     /// Control over non-"emergency" line-breaking.
     pub text_wrap_mode: TextWrapMode,
+    pub text_orientation: crate::TextOrientation,
+    pub central_baseline: Option<bool>,
 }
 
 impl<B: Brush> Default for TextStyle<'static, 'static, B> {
@@ -201,6 +205,8 @@ impl<B: Brush> Default for TextStyle<'static, 'static, B> {
             word_break: WordBreak::default(),
             overflow_wrap: OverflowWrap::default(),
             text_wrap_mode: TextWrapMode::default(),
+            text_orientation: crate::TextOrientation::default(),
+            central_baseline: None,
         }
     }
 }

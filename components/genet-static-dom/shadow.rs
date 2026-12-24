@@ -19,8 +19,7 @@ impl ShadowTables {
 
 impl StaticDocument {
     pub(crate) fn realize_declarative_shadow_roots(&mut self) {
-        let mut templates = Vec::new();
-        self.collect_declarative_templates(self.document, &mut templates);
+        let templates = self.declarative_templates();
         if templates.is_empty() {
             return;
         }
@@ -33,16 +32,17 @@ impl StaticDocument {
         }
     }
 
-    fn collect_declarative_templates(&self, node: StaticNodeId, out: &mut Vec<StaticNodeId>) {
-        if self.declarative_shadow_init(node).is_some() {
-            out.push(node);
+    fn declarative_templates(&self) -> Vec<StaticNodeId> {
+        let mut found = Vec::new();
+        let mut pending = vec![self.document];
+        while let Some(node) = pending.pop() {
+            if self.declarative_shadow_init(node).is_some() {
+                found.push(node);
+            }
+            pending.extend(self.template_contents(node));
+            pending.extend(self.nodes[node.0].children.iter().rev());
         }
-        for child in self.nodes[node.0].children.clone() {
-            self.collect_declarative_templates(child, out);
-        }
-        if let Some(contents) = self.template_contents(node) {
-            self.collect_declarative_templates(contents, out);
-        }
+        found
     }
 
     fn declarative_shadow_init(&self, node: StaticNodeId) -> Option<ShadowRootInit> {
@@ -110,8 +110,7 @@ impl StaticDocument {
         let StaticNodeKind::ShadowRoot { host, init } = self.nodes[root.0].kind.clone() else {
             return;
         };
-        let mut slots = Vec::new();
-        self.collect_slots(root, &mut slots);
+        let slots = self.slots_under(root);
         if slots.is_empty() {
             return;
         }
@@ -121,7 +120,9 @@ impl StaticDocument {
         for child in self.nodes[host.0].children.clone() {
             if !matches!(
                 self.nodes[child.0].kind,
-                StaticNodeKind::Element { .. } | StaticNodeKind::Text(_)
+                StaticNodeKind::Element { .. }
+                    | StaticNodeKind::Text(_)
+                    | StaticNodeKind::CdataSection(_)
             ) {
                 continue;
             }
@@ -141,16 +142,20 @@ impl StaticDocument {
         }
     }
 
-    fn collect_slots(&self, root: StaticNodeId, out: &mut Vec<StaticNodeId>) {
-        for child in &self.nodes[root.0].children {
-            let StaticNodeKind::Element { name, .. } = &self.nodes[child.0].kind else {
+    fn slots_under(&self, root: StaticNodeId) -> Vec<StaticNodeId> {
+        let mut slots = Vec::new();
+        let mut pending: Vec<StaticNodeId> = self.nodes[root.0].children.clone();
+        pending.reverse();
+        while let Some(node) = pending.pop() {
+            let StaticNodeKind::Element { name, .. } = &self.nodes[node.0].kind else {
                 continue;
             };
             if name.local.as_str() == "slot" {
-                out.push(*child);
+                slots.push(node);
             }
-            self.collect_slots(*child, out);
+            pending.extend(self.nodes[node.0].children.iter().rev());
         }
+        slots
     }
 
     fn attribute_value(&self, id: StaticNodeId, local: &str) -> Option<&str> {

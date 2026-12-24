@@ -564,6 +564,10 @@ fn reftest_renderer_accepts_only_the_owned_lane() {
     assert_eq!(ReftestRenderer::parse("boa"), None);
 }
 
+fn needs_script(html: &str) -> bool {
+    crate::reftest::needs_script(html, false)
+}
+
 #[test]
 fn a_document_without_script_still_runs() {
     assert!(!needs_script("<p>hello</p>"));

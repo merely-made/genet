@@ -42,7 +42,7 @@ pub(super) fn process_redirect(
     origin_tainted: &mut bool,
     referrer_policy: &mut ReferrerPolicy,
 ) -> RedirectStep {
-    if !(300..400).contains(&status) {
+    if !matches!(status, 301 | 302 | 303 | 307 | 308) {
         return RedirectStep::Fallthrough;
     }
     let location = header_val(raw_headers, "location").map(str::to_owned);
@@ -126,6 +126,9 @@ pub(super) fn process_redirect(
                             | "content-location"
                     )
                 });
+            }
+            if crosses {
+                base_headers.retain(|(k, _)| !k.eq_ignore_ascii_case("authorization"));
             }
             *current_url = next;
             if resolve_mixed_content(

@@ -9,6 +9,7 @@ struct Entry {
     legacy_alignment: Option<LegacyDescendantAlignment>,
     explicit_inheritance: bool,
     first_letter: Option<FirstLetterCascade>,
+    marker: Option<String>,
 }
 
 type GeneratedKey<Id> = (Id, buckram::PseudoElement);
@@ -24,6 +25,23 @@ pub(crate) struct StylePatch<Id> {
     entries: Vec<(Id, Option<Entry>)>,
     generated: Vec<(GeneratedKey<Id>, Option<(ComputedValues, String)>)>,
     pub(crate) moved: Option<Id>,
+}
+
+impl<Id> Default for StylePatch<Id> {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            generated: Vec::new(),
+            moved: None,
+        }
+    }
+}
+
+impl<Id> StylePatch<Id> {
+    /// How many styles the patch changes.
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len() + self.generated.len()
+    }
 }
 
 impl<Id: Copy + Eq + Hash> StylePlane<Id> {
@@ -112,6 +130,80 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         })
     }
 
+    /// Everything that moved `self` to the resolved `cascade`, and the nodes
+    /// whose change reaches layout. `None` when a value needs a container.
+    pub(crate) fn changed_patch(
+        &self,
+        cascade: &Self,
+        restyled: &HashSet<Id>,
+        structural: bool,
+        text: &mut crate::TextSystem,
+        viewport: ViewportSizes,
+    ) -> Option<(StylePatch<Id>, HashSet<Id>)> {
+        if self.color_context != cascade.color_context {
+            return None;
+        }
+        let mut nodes = restyled.clone();
+        if structural {
+            let entered = cascade.values.keys().filter(|id| !self.values.contains_key(id));
+            let left = self.values.keys().filter(|id| !cascade.values.contains_key(id));
+            nodes.extend(entered.chain(left).copied());
+        }
+        let mut entries = Vec::new();
+        let mut reached = HashSet::new();
+        for id in &nodes {
+            let new = match cascade.values.get(id) {
+                Some(values) => Some(cascade.resolved_entry(*id, values, text, viewport)?),
+                None => None,
+            };
+            match (self.values.get(id), &new) {
+                (None, None) => continue,
+                (Some(old), Some(new)) => match self.classify(*id, old, new) {
+                    Some(Change::None) => continue,
+                    Some(Change::Paint) => {},
+                    Some(Change::Insets) | None => {
+                        reached.insert(*id);
+                    },
+                },
+                (None, Some(_)) => {
+                    reached.insert(*id);
+                },
+                (Some(_), None) => {},
+            }
+            entries.push((*id, new));
+        }
+        let mut previous_generated = self
+            .generated
+            .iter()
+            .filter(|((owner, _), _)| nodes.contains(owner))
+            .collect::<HashMap<_, _>>();
+        let mut generated = Vec::new();
+        for (key, (style, content)) in &cascade.generated {
+            if !nodes.contains(&key.0) {
+                continue;
+            }
+            let mut style = style.clone();
+            resolve_ch(&mut style, text, viewport);
+            let entry = (style, content.clone());
+            if previous_generated.remove(key) != Some(&entry) {
+                reached.insert(key.0);
+                generated.push((*key, Some(entry)));
+            }
+        }
+        for (key, _) in previous_generated {
+            if cascade.values.contains_key(&key.0) {
+                reached.insert(key.0);
+            }
+            generated.push((*key, None));
+        }
+        let patch = StylePatch {
+            entries,
+            generated,
+            moved: None,
+        };
+        Some((patch, reached))
+    }
+
     pub(crate) fn swap_patch(&mut self, patch: &mut StylePatch<Id>) {
         self.invalidate_used_colors();
         for (id, entry) in &mut patch.entries {
@@ -137,6 +229,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             || self.legacy_descendant_alignment.get(&id) != new.legacy_alignment.as_ref()
             || self.explicit_inheritance.contains(&id) != new.explicit_inheritance
             || self.first_letter.get(&id) != new.first_letter.as_ref()
+            || self.markers.get(&id) != new.marker.as_ref()
         {
             return None;
         }
@@ -179,6 +272,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             legacy_alignment: self.legacy_descendant_alignment.get(&id).copied(),
             explicit_inheritance: self.explicit_inheritance.contains(&id),
             first_letter: self.first_letter.get(&id).cloned(),
+            marker: self.markers.get(&id).cloned(),
         })
     }
 
@@ -192,6 +286,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             legacy_alignment: self.legacy_descendant_alignment.remove(&id),
             explicit_inheritance: self.explicit_inheritance.remove(&id),
             first_letter: self.first_letter.remove(&id),
+            marker: self.markers.remove(&id),
         };
         Some(entry)
     }
@@ -216,6 +311,9 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         if let Some(first_letter) = entry.first_letter {
             self.first_letter.insert(id, first_letter);
         }
+        if let Some(marker) = entry.marker {
+            self.markers.insert(id, marker);
+        }
     }
 }
 
@@ -227,6 +325,7 @@ pub(super) fn resolve_ch(
     let environment = livery::values::RelativeLengthEnvironment::viewport(viewport)
         .with_vertical_writing(values.writing_mode.is_vertical())
         .with_ch_advance(text.ch_advance(values))
-        .with_cap_height(text.cap_height(values));
+        .with_cap_height(text.cap_height(values))
+        .with_x_height(text.x_height(values));
     let _ = resolve_relative_lengths(values, environment);
 }

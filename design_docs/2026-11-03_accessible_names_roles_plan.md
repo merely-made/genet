@@ -42,6 +42,8 @@ Links: area accessibility · summary Recognise graphics roles in the shared prod
 
 ## Findings and progress
 
+2026-12-24: The web platform's own tests, with main 3cfa35775e7 and with the three commits described below. `accname`: 447 of 484 checks pass, 436 before. The pages `comp_label`, `comp_host_language_label` and `comp_name_from_content` need more than the runner's 15 seconds on a busy machine and ran with `--timeout 200 --drive-deadline 180`. Nothing got worse. Open there: alternative text of generated content and its counters (18 checks of `comp_name_from_content`, and six on counters), `::marker` (8), `aria-owns` (3) and slots (2). `html-aam`: 9 of 158, 6 before. The rest of `html-aam` and all of `wai-aria` ask for an element's role, which the runner can't answer until `get_computed_role` exists (item 2). `a11y/web_platform_tests.rs` reads the same role pages and compares every marked element.
+
 2026-12-24: Taproot finds a control by role, name and state, and uses it as a person would. This is CF9 of Cambium's `2026-12-22_conformance_plan.md`. The October 21 contract below stands: what is published, coordinates and whether an action is admitted come from the host.
 
 - A `Locator` (`components/taproot/locator.rs`) names a surface, a role, a name (whole, or contained in any case), an authored key, states, what it lies in, and which one of several. A script writes it as `button "Save" [disabled] in dialog "Settings"`. An element that says its contents, such as a status or a list item, is found by its words when it has no name.

@@ -50,6 +50,26 @@ fn cycles_and_recipient_intrinsics<E: ScriptEngine>() {
     );
 }
 
+fn views_keep_their_kind<E: ScriptEngine>() {
+    let mut runtime = with_child::<E>();
+    check(
+        &mut runtime,
+        r#"
+        var kinds = Object.getOwnPropertyNames(globalThis).filter(function(name) {
+            return /^((Big)?(Int|Uint|Float)\d+(Clamped)?Array|DataView)$/.test(name);
+        });
+        var lost = kinds.filter(function(name) {
+            var view = new globalThis[name](new ArrayBuffer(24), 8, 1);
+            var copy = child.__scDeserializeRecord(__scSerializeRecord(view));
+            return !(copy instanceof child[name]) || copy.byteOffset !== 8
+                || copy.byteLength !== view.byteLength;
+        });
+        if (kinds.length < 12 || lost.length) throw new Error(kinds.length + ' ' + lost.join(','));
+        true
+    "#,
+    );
+}
+
 fn buffers_preserve_aliases_and_bytes<E: ScriptEngine>() {
     let mut runtime = with_child::<E>();
     check(
@@ -277,6 +297,10 @@ macro_rules! backend {
             #[test]
             fn cycles_and_recipient_intrinsics() {
                 super::cycles_and_recipient_intrinsics::<$engine>();
+            }
+            #[test]
+            fn views_keep_their_kind() {
+                super::views_keep_their_kind::<$engine>();
             }
             #[test]
             fn buffers_preserve_aliases_and_bytes() {

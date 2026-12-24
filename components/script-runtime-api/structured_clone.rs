@@ -105,7 +105,7 @@ const STRUCTURED_CLONE_BOOTSTRAP: &str = r#"
     SyntaxError: 1, TypeError: 1, URIError: 1
   };
   var VIEWS = ['Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array',
-               'Int32Array', 'Uint32Array', 'Float32Array', 'Float64Array',
+               'Int32Array', 'Uint32Array', 'Float16Array', 'Float32Array', 'Float64Array',
                'BigInt64Array', 'BigUint64Array', 'DataView'];
   var viewConstructors = objectCreate(null), errorConstructors = objectCreate(null);
   for (var vi = 0; vi < VIEWS.length; vi++) viewConstructors[VIEWS[vi]] = globalThis[VIEWS[vi]];

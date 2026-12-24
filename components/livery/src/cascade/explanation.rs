@@ -1,4 +1,5 @@
-use super::{DeclaredValue, MatchedDeclaration, Priority, resolve_pending};
+use super::pending::resolve_pending;
+use super::{DeclaredValue, MatchedDeclaration, Priority};
 use crate::{PropertyId, custom::CustomProperties};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

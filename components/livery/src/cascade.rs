@@ -1,18 +1,15 @@
 use crate::css_source::split_top_level;
-use std::{cmp::Ordering, fmt};
+use std::{cmp::Ordering, fmt, sync::Arc};
 
-use crate::custom::{
-    CustomDeclaration, CustomDeclaredValue, CustomProperties, contains_var, substitute,
-};
+use crate::custom::{CustomDeclaration, CustomDeclaredValue, CustomProperties, contains_var};
 use crate::media::{Device, NormalScheme, SystemPalette};
 use crate::values::{
-    AnimationName, BackgroundAttachment, BackgroundBox, BackgroundImage,
-    BackgroundPosition, BackgroundRepeat, BackgroundSize, BorderStyle, BorderWidth, BoxShadow,
-    ColorScheme, ColumnCount, ColumnWidth, ComputedColor, Delay, Duration, FlexBasis, FlexDirection,
-    FlexFactor, FlexWrap, Inset, ListStylePosition, ListStyleType, Margin, Overflow, Padding, Radius, SystemColor,
-    TimingFunction, UsedColorContext,
+    AnimationName, BackgroundAttachment, BackgroundBox, BackgroundImage, BackgroundPosition,
+    BackgroundRepeat, BackgroundSize, BorderStyle, BorderWidth, ColorScheme, ColumnCount,
+    ColumnWidth, ComputedColor, Delay, Duration, FlexBasis, FlexDirection, FlexFactor, FlexWrap,
+    Inset, ListStylePosition, ListStyleType, Margin, Padding, Radius, TimingFunction,
 };
-use crate::{ComputedValues, PropertyId, PropertySet, PropertyValue, ShorthandId};
+use crate::{ComputedValues, PropertyId, PropertyValue, ShorthandId};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColorComputeContext {
@@ -1250,13 +1247,17 @@ impl Specificity {
 
 mod explanation;
 mod font;
-mod transition;
 mod outline;
-pub(crate) use outline::outline_parts;
+mod pending;
+mod run;
+mod transition;
 pub use explanation::{
     CandidateExplanation, CascadeExplanation, CascadeLoss, DeclarationOccurrence, ValueSource,
     explain_cascade,
 };
+pub(crate) use outline::outline_parts;
+pub(crate) use pending::ParsedTexts;
+pub use run::cascade_reporting_inheritance;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MatchedDeclaration {
@@ -1265,7 +1266,7 @@ pub struct MatchedDeclaration {
     pub layer: CascadeLayer,
     pub specificity: Specificity,
     pub source_order: u64,
-    pub source_url: Option<String>,
+    pub source_url: Option<Arc<str>>,
     pub occurrence: Option<DeclarationOccurrence>,
 }
 
@@ -1364,14 +1365,8 @@ pub fn cascade_with_color_context(
     declarations: impl IntoIterator<Item = MatchedDeclaration>,
     color_context: ColorComputeContext,
 ) -> ComputedValues {
-    cascade_with_custom_context(
-        parent,
-        None,
-        declarations,
-        std::iter::empty(),
-        color_context,
-    )
-    .0
+    let declarations: Vec<_> = declarations.into_iter().collect();
+    run(parent, None, &declarations, &[], color_context).0
 }
 
 pub fn cascade_with_custom(
@@ -1380,39 +1375,24 @@ pub fn cascade_with_custom(
     declarations: impl IntoIterator<Item = MatchedDeclaration>,
     custom_declarations: impl IntoIterator<Item = MatchedCustomDeclaration>,
 ) -> (ComputedValues, CustomProperties) {
-    cascade_with_custom_context(
+    let declarations: Vec<_> = declarations.into_iter().collect();
+    let custom_declarations: Vec<_> = custom_declarations.into_iter().collect();
+    let context = ColorComputeContext::default();
+    run(
         parent,
         parent_custom,
-        declarations,
-        custom_declarations,
-        ColorComputeContext::default(),
+        &declarations,
+        &custom_declarations,
+        context,
     )
 }
 
-pub fn cascade_with_custom_context(
+fn run(
     parent: Option<&ComputedValues>,
     parent_custom: Option<&CustomProperties>,
-    declarations: impl IntoIterator<Item = MatchedDeclaration>,
-    custom_declarations: impl IntoIterator<Item = MatchedCustomDeclaration>,
+    declarations: &[MatchedDeclaration],
+    custom_declarations: &[MatchedCustomDeclaration],
     color_context: ColorComputeContext,
-) -> (ComputedValues, CustomProperties) {
-    cascade_with_custom_context_and_image_resolver(
-        parent,
-        parent_custom,
-        declarations,
-        custom_declarations,
-        color_context,
-        |url, _| url.to_owned(),
-    )
-}
-
-pub fn cascade_with_custom_context_and_image_resolver(
-    parent: Option<&ComputedValues>,
-    parent_custom: Option<&CustomProperties>,
-    declarations: impl IntoIterator<Item = MatchedDeclaration>,
-    custom_declarations: impl IntoIterator<Item = MatchedCustomDeclaration>,
-    color_context: ColorComputeContext,
-    resolve_image_url: impl Fn(&str, Option<&str>) -> String,
 ) -> (ComputedValues, CustomProperties) {
     let (computed, custom, _) = cascade_reporting_inheritance(
         parent,
@@ -1420,199 +1400,9 @@ pub fn cascade_with_custom_context_and_image_resolver(
         declarations,
         custom_declarations,
         color_context,
-        resolve_image_url,
+        |url, _| url.to_owned(),
     );
     (computed, custom)
-}
-
-pub fn cascade_reporting_inheritance(
-    parent: Option<&ComputedValues>,
-    parent_custom: Option<&CustomProperties>,
-    declarations: impl IntoIterator<Item = MatchedDeclaration>,
-    custom_declarations: impl IntoIterator<Item = MatchedCustomDeclaration>,
-    color_context: ColorComputeContext,
-    resolve_image_url: impl Fn(&str, Option<&str>) -> String,
-) -> (ComputedValues, CustomProperties, PropertySet) {
-    let mut custom_winners: std::collections::BTreeMap<String, (Priority, CustomDeclaredValue)> =
-        std::collections::BTreeMap::new();
-    for matched in custom_declarations {
-        let priority = Priority::from_parts(
-            matched.declaration.important,
-            matched.origin,
-            matched.layer,
-            matched.specificity,
-            matched.source_order,
-        );
-        let entry = custom_winners.entry(matched.declaration.name);
-        match entry {
-            std::collections::btree_map::Entry::Vacant(vacant) => {
-                vacant.insert((priority, matched.declaration.value));
-            },
-            std::collections::btree_map::Entry::Occupied(mut occupied) => {
-                if priority >= occupied.get().0 {
-                    occupied.insert((priority, matched.declaration.value));
-                }
-            },
-        }
-    }
-    let custom = crate::custom::resolve_custom_map(
-        parent_custom,
-        custom_winners
-            .into_iter()
-            .map(|(name, (_, value))| (name, value)),
-    );
-
-    let mut winners = (0..PropertyId::ALL.len())
-        .map(|_| None)
-        .collect::<Vec<Option<(Priority, DeclaredValue, Option<String>)>>>();
-    for matched in declarations {
-        let index = matched.declaration.property as usize;
-        let priority = Priority::new(&matched);
-        let replace = winners[index]
-            .as_ref()
-            .is_none_or(|(current, _, _)| priority >= *current);
-        if replace {
-            winners[index] = Some((priority, matched.declaration.value, matched.source_url));
-        }
-    }
-
-    let initial = ComputedValues::default();
-    let mut result = parent.map(ComputedValues::for_child).unwrap_or_default();
-    let mut taken = match parent {
-        Some(_) => PropertySet::inherited(),
-        None => PropertySet::default(),
-    };
-    for (index, winner) in winners.into_iter().enumerate() {
-        let Some((_, value, source_url)) = winner else {
-            continue;
-        };
-        let property = PropertyId::ALL[index];
-        let value = match value {
-            DeclaredValue::Pending(pending) => resolve_pending(&pending, property, &custom),
-            other => other,
-        };
-        match value {
-            DeclaredValue::Value(mut value) => {
-                taken.remove(property);
-                if let PropertyValue::BackgroundImage(BackgroundImage::Url(url)) = &mut value {
-                    *url = resolve_image_url(url, source_url.as_deref()).into_boxed_str();
-                }
-                if let PropertyValue::Content(content) = &mut value {
-                    content.map_image_urls(|url| resolve_image_url(url, source_url.as_deref()));
-                }
-                result
-                    .set(property, value)
-                    .unwrap_or_else(|_| panic!("generated value type mismatch for {property:?}"));
-            },
-            DeclaredValue::Initial => {
-                taken.remove(property);
-                result.copy_property_from(property, &initial);
-            },
-            DeclaredValue::Inherit => {
-                if parent.is_some() {
-                    taken.insert(property);
-                }
-                result.copy_property_from(property, parent.unwrap_or(&initial));
-            },
-            DeclaredValue::Unset => {
-                if property.metadata().inherited {
-                    result.copy_property_from(property, parent.unwrap_or(&initial));
-                } else {
-                    result.copy_property_from(property, &initial);
-                }
-            },
-            DeclaredValue::Pending(_) => unreachable!("pending values resolve above"),
-        }
-    }
-    resolve_computed_colors(&mut result, parent, color_context);
-    [result.overflow_x, result.overflow_y] =
-        Overflow::computed_pair([result.overflow_x, result.overflow_y]);
-    (result, custom, taken)
-}
-
-fn resolve_computed_colors(
-    result: &mut ComputedValues,
-    parent: Option<&ComputedValues>,
-    color_context: ColorComputeContext,
-) {
-    let scheme = result
-        .color_scheme
-        .used_scheme(color_context.preferred_scheme, color_context.normal_scheme);
-    let initial_foreground = color_context.palette.get(scheme, SystemColor::CanvasText);
-    let inherited_foreground = parent
-        .map(|style| {
-            style.color.resolve_used(UsedColorContext::with_palette(
-                initial_foreground,
-                color_context.palette,
-                scheme,
-            ))
-        })
-        .unwrap_or(initial_foreground);
-    let used = UsedColorContext::with_palette(inherited_foreground, color_context.palette, scheme);
-
-    result.color = ComputedColor::Absolute(result.color.resolve_used(used));
-
-    for &property in PropertyId::ALL {
-        if property == PropertyId::Color {
-            continue;
-        }
-        let value = resolve_property_system_colors(result.get(property), used);
-        result
-            .set(property, value)
-            .expect("generated property read and write types agree");
-    }
-}
-
-fn resolve_property_system_colors(
-    value: PropertyValue,
-    context: UsedColorContext,
-) -> PropertyValue {
-    match value {
-        PropertyValue::Color(color) => PropertyValue::Color(color.resolve_system_colors(context)),
-        PropertyValue::AutoColor(color) => {
-            PropertyValue::AutoColor(color.map(|color| color.resolve_system_colors(context)))
-        },
-        PropertyValue::BackgroundImage(BackgroundImage::LinearGradient { from, to }) => {
-            PropertyValue::BackgroundImage(BackgroundImage::LinearGradient {
-                from: from.resolve_system_colors(context),
-                to: to.resolve_system_colors(context),
-            })
-        },
-        PropertyValue::BoxShadow(BoxShadow::Value(mut shadow)) => {
-            shadow.color = shadow.color.resolve_system_colors(context);
-            PropertyValue::BoxShadow(BoxShadow::Value(shadow))
-        },
-        value => value,
-    }
-}
-
-fn resolve_pending(
-    pending: &PendingSubstitution,
-    property: PropertyId,
-    custom: &CustomProperties,
-) -> DeclaredValue {
-    let Ok(substituted) = substitute(&pending.raw, custom) else {
-        return DeclaredValue::Unset;
-    };
-    match pending.from_shorthand {
-        None => DeclaredValue::parse(property, &substituted).unwrap_or(DeclaredValue::Unset),
-        Some(shorthand) => {
-            let reparsed =
-                parse_declaration_block(&format!("{}: {}", shorthand.metadata().name, substituted));
-            match reparsed
-                .declarations
-                .into_iter()
-                .find(|declaration| declaration.property == property)
-            {
-                Some(Declaration {
-                    value: DeclaredValue::Pending(_),
-                    ..
-                })
-                | None => DeclaredValue::Unset,
-                Some(declaration) => declaration.value,
-            }
-        },
-    }
 }
 
 impl fmt::Display for Origin {

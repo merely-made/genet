@@ -54,6 +54,7 @@ landing notes and the Realms status history, is archived whole as
 - [CSS nesting, `:has()`, counter styles and stepped easing](2026-12-21_css_nesting_has_counters_easing_plan.md): implemented; `::marker` styling, `list-style-image`, `@supports`, `@layer` and animation iteration open.
 - [Generated text](2026-09-26_generated_text_plan.md): Row 17. Inline strings, attr and counters in every predefined and author style done; `::marker` styling, quotes and pseudo boxes open.
 - [CSS values](2026-12-23_css_values_plan.md): under way. One path for every value from tokens to computed text: computed lengths, interpolation, easing and transitions written; transitions on live pages, math everywhere, refusal of unknown values and the missing properties open.
+- [Single cascade](2026-12-24_single_cascade_plan.md): one cascade run for each element instead of two, with logical properties settled inside it, built; matching still copies declarations.
 - [Font faces](2026-12-23_font_faces_plan.md): under way. `@font-face` by the draft: descriptors, matching by ranges, a file per character range, loading on demand, the rule's object model and the font properties written; `document.fonts` over the same faces and drawing variable and synthesized fonts open.
 - [Line box model](2026-09-25_line_box_model_plan.md): CSS 2.1 10.8 line boxes in Livery's line pass; Mere adoption pending.
 - [Livery line breaking](2026-10-02_livery_line_breaking_plan.md): S1.0 and S1.1 landed; later stages open.

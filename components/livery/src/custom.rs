@@ -1,6 +1,57 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::fmt;
+use std::ops::Deref;
+use std::sync::Arc;
 
-pub type CustomProperties = BTreeMap<String, String>;
+use crate::cascade::ParsedTexts;
+
+#[derive(Clone, Default)]
+pub struct CustomProperties(Option<Arc<Shared>>);
+
+struct Shared {
+    values: BTreeMap<String, String>,
+    parsed: ParsedTexts,
+}
+
+impl CustomProperties {
+    pub(crate) fn parsed_texts(&self) -> Option<&ParsedTexts> {
+        self.0.as_deref().map(|shared| &shared.parsed)
+    }
+}
+
+impl From<BTreeMap<String, String>> for CustomProperties {
+    fn from(values: BTreeMap<String, String>) -> Self {
+        Self((!values.is_empty()).then(|| {
+            let parsed = ParsedTexts::default();
+            Arc::new(Shared { values, parsed })
+        }))
+    }
+}
+
+impl Deref for CustomProperties {
+    type Target = BTreeMap<String, String>;
+
+    fn deref(&self) -> &Self::Target {
+        static NONE: BTreeMap<String, String> = BTreeMap::new();
+        self.0.as_deref().map_or(&NONE, |shared| &shared.values)
+    }
+}
+
+impl PartialEq for CustomProperties {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(one), Some(other)) if Arc::ptr_eq(one, other) => true,
+            _ => **self == **other,
+        }
+    }
+}
+
+impl fmt::Debug for CustomProperties {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        (**self).fmt(formatter)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CustomDeclaration {
@@ -194,94 +245,144 @@ fn split_var_arguments(arguments: &str) -> (&str, Option<&str>) {
     (arguments, None)
 }
 
-pub fn resolve_custom_map(
+pub(crate) fn resolve_custom_map<'a>(
     parent: Option<&CustomProperties>,
-    winners: impl IntoIterator<Item = (String, CustomDeclaredValue)>,
+    winners: impl IntoIterator<Item = (&'a str, &'a CustomDeclaredValue)>,
 ) -> CustomProperties {
-    let mut resolved: CustomProperties = parent.cloned().unwrap_or_default();
-    let mut raws: BTreeMap<String, String> = BTreeMap::new();
+    let mut names = Names {
+        inherited: parent.cloned().unwrap_or_default(),
+        declared: BTreeMap::new(),
+        settled: BTreeMap::new(),
+        open: Vec::new(),
+    };
     for (name, value) in winners {
         match value {
             CustomDeclaredValue::Value(raw) => {
-                resolved.remove(&name);
-                raws.insert(name, raw);
+                names.declared.insert(name, raw);
             },
             CustomDeclaredValue::Initial => {
-                resolved.remove(&name);
-                raws.remove(&name);
+                names.settled.insert(name, None);
             },
-            CustomDeclaredValue::Inherit | CustomDeclaredValue::Unset => {
-                raws.remove(&name);
-                match parent.and_then(|parent| parent.get(&name)) {
-                    Some(value) => {
-                        resolved.insert(name, value.clone());
-                    },
-                    None => {
-                        resolved.remove(&name);
-                    },
-                }
-            },
+            CustomDeclaredValue::Inherit | CustomDeclaredValue::Unset => {},
+        }
+    }
+    while let Some((name, raw)) = names.declared.pop_first() {
+        names.settle(name, raw);
+    }
+    let Names {
+        inherited,
+        mut settled,
+        ..
+    } = names;
+    settled.retain(|name, value| inherited.get(*name).map(String::as_str) != value.as_deref());
+    if settled.is_empty() {
+        return inherited;
+    }
+    let mut values = BTreeMap::clone(&inherited);
+    for (name, value) in settled {
+        match value {
+            Some(value) => values.insert(name.to_owned(), value.into_owned()),
+            None => values.remove(name),
+        };
+    }
+    values.into()
+}
+
+struct Names<'a> {
+    inherited: CustomProperties,
+    declared: BTreeMap<&'a str, &'a str>,
+    settled: BTreeMap<&'a str, Option<Cow<'a, str>>>,
+    open: Vec<&'a str>,
+}
+
+impl<'a> Names<'a> {
+    fn look_up(&mut self, name: &str) -> Option<String> {
+        if let Some(settled) = self.settled.get(name) {
+            return settled.as_deref().map(str::to_owned);
+        }
+        if let Some(start) = self.open.iter().position(|open| *open == name) {
+            let cycle = self.open[start..].iter().map(|member| (*member, None));
+            self.settled.extend(cycle);
+            return None;
+        }
+        match self.declared.remove_entry(name) {
+            Some((name, raw)) => self.settle(name, raw).map(str::to_owned),
+            None => self.inherited.get(name).cloned(),
         }
     }
 
-    let names: Vec<String> = raws.keys().cloned().collect();
-    let mut state = ResolutionState {
-        raws,
-        resolved,
-        invalid: BTreeSet::new(),
-        visiting: Vec::new(),
-    };
-    for name in names {
-        resolve_name(&name, &mut state);
-    }
-    state.resolved
-}
-
-struct ResolutionState {
-    raws: BTreeMap<String, String>,
-    resolved: CustomProperties,
-    invalid: BTreeSet<String>,
-    visiting: Vec<String>,
-}
-
-fn resolve_name(name: &str, state: &mut ResolutionState) -> Option<String> {
-    if let Some(done) = state.resolved.get(name) {
-        return Some(done.clone());
-    }
-    if state.invalid.contains(name) {
-        return None;
-    }
-    if let Some(position) = state.visiting.iter().position(|active| active == name) {
-        let (invalid, visiting) = (&mut state.invalid, &state.visiting);
-        for member in &visiting[position..] {
-            invalid.insert(member.clone());
-        }
-        return None;
-    }
-    let raw = state.raws.get(name).cloned()?;
-    if state.visiting.len() >= REFERENCE_DEPTH_LIMIT {
-        state.invalid.insert(name.to_owned());
-        return None;
-    }
-    state.visiting.push(name.to_owned());
-    let mut budget = SUBSTITUTION_BUDGET;
-    let outcome = substitute_with(
-        &raw,
-        &mut |reference| resolve_name(reference, state),
-        &mut budget,
-    );
-    state.visiting.pop();
-    if state.invalid.contains(name) {
-        return None;
-    }
-    match outcome {
-        Ok(value) => {
-            state.resolved.insert(name.to_owned(), value.clone());
-            Some(value)
-        },
-        Err(SubstitutionError) => {
-            state.invalid.insert(name.to_owned());
+    fn settle(&mut self, name: &'a str, raw: &'a str) -> Option<&str> {
+        let value = if self.open.len() >= REFERENCE_DEPTH_LIMIT {
             None
-        },
+        } else if !contains_var(raw) {
+            Some(Cow::Borrowed(raw))
+        } else {
+            self.open.push(name);
+            let mut budget = SUBSTITUTION_BUDGET;
+            let mut look_up = |reference: &str| self.look_up(reference);
+            let value = substitute_with(raw, &mut look_up, &mut budget);
+            self.open.pop();
+            value.ok().map(Cow::Owned)
+        };
+        self.settled.entry(name).or_insert(value).as_deref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn declared<'a>(
+        values: &'a [(&'a str, CustomDeclaredValue)],
+    ) -> Vec<(&'a str, &'a CustomDeclaredValue)> {
+        values.iter().map(|(name, value)| (*name, value)).collect()
+    }
+
+    fn value(text: &str) -> CustomDeclaredValue {
+        CustomDeclaredValue::Value(text.to_owned())
+    }
+
+    fn is_shared(one: &CustomProperties, other: &CustomProperties) -> bool {
+        Arc::ptr_eq(one.0.as_ref().unwrap(), other.0.as_ref().unwrap())
+    }
+
+    #[test]
+    fn a_child_that_changes_nothing_shares_its_parents_map() {
+        let root = [
+            ("--gap", value("4px")),
+            ("--wide", value("calc(2 * var(--gap))")),
+        ];
+        let parent = resolve_custom_map(None, declared(&root));
+        assert_eq!(parent["--wide"], "calc(2 * 4px)");
+        for same in [
+            vec![],
+            declared(&root),
+            declared(&[
+                ("--gap", CustomDeclaredValue::Inherit),
+                ("--none", CustomDeclaredValue::Initial),
+            ]),
+        ] {
+            assert!(is_shared(&resolve_custom_map(Some(&parent), same), &parent));
+        }
+        let own = [("--gap", value("5px"))];
+        let child = resolve_custom_map(Some(&parent), declared(&own));
+        assert_eq!(
+            (&*child["--gap"], &*child["--wide"]),
+            ("5px", "calc(2 * 4px)")
+        );
+        assert_eq!(parent["--gap"], "4px");
+        assert_ne!(child, parent);
+    }
+
+    #[test]
+    fn a_circle_of_names_counts_as_unset() {
+        let circle = [
+            ("--one", value("var(--two, 1px)")),
+            ("--two", value("var(--one, 2px)")),
+            ("--out", value("var(--one, 3px)")),
+        ];
+        let resolved = resolve_custom_map(None, declared(&circle));
+        assert_eq!(resolved.keys().collect::<Vec<_>>(), ["--out"]);
+        assert_eq!(resolved["--out"], "3px");
     }
 }

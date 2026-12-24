@@ -3,7 +3,7 @@ use std::{fmt, str::FromStr};
 use cssparser::{Parser, Token};
 
 use super::layers::BlendMode;
-use super::{Color, ColorSpace, parse};
+use super::{Color, ColorSpace, SystemColor, parse};
 use crate::values::{ParseError, format_number};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -73,6 +73,21 @@ impl SpecifiedColor {
         match self {
             Self::Absolute(color) => Some(*color),
             _ => self.to_string().parse::<Color>().ok(),
+        }
+    }
+
+    pub(super) fn names_system_color(&self) -> bool {
+        match self {
+            Self::Keyword(name) => SystemColor::from_css_name(name).is_some(),
+            Self::Absolute(color) => matches!(color, Color::System(_)),
+            Self::Relative(RelativeForm { origin, .. })
+            | Self::Alpha(AlphaForm { origin, .. })
+            | Self::Contrast(ContrastForm { origin }) => origin.names_system_color(),
+            Self::Mix(form) => form
+                .operands
+                .iter()
+                .any(|operand| operand.color.names_system_color()),
+            Self::Layers(form) => form.layers.iter().any(Self::names_system_color),
         }
     }
 }

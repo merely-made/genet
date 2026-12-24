@@ -149,21 +149,16 @@ where
             let mark = sources.style_set.place_mark(&element, &rule_candidates);
             self.plane.set_place_mark(id, mark);
         }
-        let explained = self
-            .plane
-            .explanation_probe
-            .as_ref()
-            .filter(|probe| probe.node == id)
-            .map(|_| matched.clone());
         let (mut computed, custom, taken) = cascade_reporting_logical_properties(
             inherited.style,
             inherited.custom,
-            matched,
-            matched_custom,
+            &matched,
+            &matched_custom,
             self.plane.color_context,
         );
-        if let Some((probe, declarations)) = self.plane.explanation_probe.as_mut().zip(explained) {
-            probe.record(declarations, &computed, &custom, inherited.style.is_some());
+        let probe = self.plane.explanation_probe.as_mut();
+        if let Some(probe) = probe.filter(|probe| probe.node == id) {
+            probe.record(matched, &computed, &custom, inherited.style.is_some());
         }
         let environment = self.environment(computed.writing_mode, counts, inherited.containers);
         let is_root = self.plane.root_element == Some(id);
@@ -283,8 +278,8 @@ where
             let (mut style, _, taken) = cascade_reporting_logical_properties(
                 inherited.style,
                 inherited.custom,
-                rules.matched,
-                rules.custom,
+                &rules.matched,
+                &rules.custom,
                 self.plane.color_context,
             );
             explicit_inheritance |= inherits_explicitly(taken);

@@ -43,9 +43,12 @@ impl PropertySet {
     }
 
     pub fn iter(self) -> impl Iterator<Item = PropertyId> {
-        PropertyId::ALL
-            .iter()
-            .copied()
-            .filter(move |property| self.contains(*property))
+        self.0.into_iter().enumerate().flat_map(|(word, mut left)| {
+            std::iter::from_fn(move || {
+                let bit = left.trailing_zeros() as usize;
+                left &= left.wrapping_sub(1);
+                (bit < WORD).then(|| PropertyId::ALL[word * WORD + bit])
+            })
+        })
     }
 }

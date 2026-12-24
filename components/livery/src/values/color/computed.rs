@@ -52,11 +52,10 @@ impl ComputedColor {
         }
     }
 
-    pub fn resolve_system_colors(&self, context: UsedColorContext) -> Self {
+    pub(crate) fn resolve_system_colors(&mut self, context: UsedColorContext) {
         match self {
-            Self::Absolute(_) | Self::CurrentColor => self.clone(),
-            Self::System(system) => Self::Absolute(context.system_color(*system)),
-            Self::Expression(expression) => {
+            Self::System(system) => *self = Self::Absolute(context.system_color(*system)),
+            Self::Expression(expression) if expression.names_system_color() => {
                 let mut css = expression.to_string();
                 for system in SystemColor::all() {
                     replace_keyword(
@@ -65,10 +64,11 @@ impl ComputedColor {
                         &context.system_color(system).to_string(),
                     );
                 }
-                css.parse::<Self>().expect(
+                *self = css.parse().expect(
                     "a validated specified color stays valid after system colors become absolute",
-                )
+                );
             },
+            Self::Absolute(_) | Self::CurrentColor | Self::Expression(_) => {},
         }
     }
 

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use livery::PropertyValue;
 use livery::cascade::{
     CascadeLayer, DeclarationErrorKind, MatchedCustomDeclaration, MatchedDeclaration, Origin,
@@ -174,12 +176,11 @@ fn var_detection_ignores_quoted_text_and_other_identifiers() {
 
 #[test]
 fn substitute_reports_unresolvable_and_malformed_references() {
-    let map = CustomProperties::new();
+    let map = CustomProperties::default();
     assert!(substitute("var(--missing)", &map).is_err());
     assert!(substitute("var(notdashed)", &map).is_err());
     assert!(substitute("var(--x", &map).is_err());
-    let mut map = CustomProperties::new();
-    map.insert("--x".to_owned(), "7px".to_owned());
+    let map = CustomProperties::from(BTreeMap::from([("--x".to_owned(), "7px".to_owned())]));
     assert_eq!(
         substitute("calc(var(--x) * 2)", &map).unwrap(),
         "calc(7px * 2)"

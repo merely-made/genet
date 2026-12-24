@@ -856,26 +856,45 @@ fn generate(db: &Database) -> String {
          \x20       writing_mode: crate::values::WritingMode,\n\
          \x20       direction: crate::values::Direction,\n\
          \x20   ) -> Self {\n\
-         \x20       let metadata = self.metadata();\n\
-         \x20       let Some(group) = metadata.logical_group else { return self };\n\
-         \x20       if let Some(axis) = metadata.logical_axis {\n\
-         \x20           let target = axis.to_physical(writing_mode);\n\
-         \x20           return Self::ALL.iter().copied().find(|candidate| {\n\
-         \x20               let candidate = candidate.metadata();\n\
-         \x20               candidate.logical_group == Some(group)\n\
-         \x20                   && candidate.physical_axis == Some(target)\n\
-         \x20           }).expect(\"validated logical axis target\");\n\
-         \x20       }\n\
-         \x20       if let Some(side) = metadata.logical_side {\n\
-         \x20           let target = side.to_physical(writing_mode, direction);\n\
-         \x20           return Self::ALL.iter().copied().find(|candidate| {\n\
-         \x20               let candidate = candidate.metadata();\n\
-         \x20               candidate.logical_group == Some(group)\n\
-         \x20                   && candidate.physical_side == Some(target)\n\
-         \x20           }).expect(\"validated logical side target\");\n\
-         \x20       }\n\
-         \x20       self\n\
-         \x20   }\n\n\
+         \x20       match self {\n",
+    );
+    for property in &db.property {
+        let (reads, variant, targets): (_, fn(&str) -> &'static str, &[&str]) =
+            if let Some(axis) = &property.logical_axis {
+                let reads = format!("{}.to_physical(writing_mode)", logical_axis_variant(axis));
+                (reads, physical_axis_variant, &["horizontal", "vertical"])
+            } else if let Some(side) = &property.logical_side {
+                let side = logical_side_variant(side);
+                let reads = format!("{side}.to_physical(writing_mode, direction)");
+                (reads, physical_side_variant, &["top", "right", "bottom", "left"])
+            } else {
+                continue;
+            };
+        out.push_str(&format!(
+            "            Self::{} => match {reads} {{\n",
+            rust_name(&property.name)
+        ));
+        for target in targets {
+            let physical = db
+                .property
+                .iter()
+                .find(|candidate| {
+                    candidate.logical_group == property.logical_group
+                        && [&candidate.physical_axis, &candidate.physical_side]
+                            .into_iter()
+                            .any(|held| held.as_deref() == Some(*target))
+                })
+                .expect("validated logical target");
+            out.push_str(&format!(
+                "                {} => Self::{},\n",
+                variant(target),
+                rust_name(&physical.name)
+            ));
+        }
+        out.push_str("            },\n");
+    }
+    out.push_str(
+        "            _ => self,\n        }\n    }\n\n\
          \x20   pub const fn is_logical(self) -> bool {\n\
          \x20       let metadata = self.metadata();\n\
          \x20       metadata.logical_axis.is_some() || metadata.logical_side.is_some()\n\
@@ -954,18 +973,12 @@ fn generate(db: &Database) -> String {
             initial_expression(property)
         ));
     }
-    out.push_str("        }\n    }\n}\n\nimpl ComputedValues {\n    pub fn for_child(parent: &Self) -> Self {\n        let initial = Self::default();\n        Self {\n");
+    out.push_str("        }\n    }\n}\n\nimpl ComputedValues {\n    pub fn initial() -> &'static Self {\n        static INITIAL: std::sync::LazyLock<ComputedValues> =\n            std::sync::LazyLock::new(ComputedValues::default);\n        &INITIAL\n    }\n\n    pub fn for_child(parent: &Self) -> Self {\n        let initial = Self::initial();\n        Self {\n");
     for property in &db.property {
         let field = rust_field(&property.name);
-        if property.inherited {
-            if value_type_is_copy(&property.value_type) {
-                out.push_str(&format!("            {field}: parent.{field},\n"));
-            } else {
-                out.push_str(&format!("            {field}: parent.{field}.clone(),\n"));
-            }
-        } else {
-            out.push_str(&format!("            {field}: initial.{field},\n"));
-        }
+        let source = if property.inherited { "parent" } else { "initial" };
+        let read = if value_type_is_copy(&property.value_type) { "" } else { ".clone()" };
+        out.push_str(&format!("            {field}: {source}.{field}{read},\n"));
     }
     out.push_str("        }\n    }\n\n    pub fn set(&mut self, property: PropertyId, value: PropertyValue) -> Result<(), PropertyValue> {\n        match (property, value) {\n");
     for property in &db.property {
@@ -1045,6 +1058,38 @@ fn generate(db: &Database) -> String {
             "box-shadow" => out.push_str(&format!(
                 "        if let crate::values::BoxShadow::Value(shadow) = &mut self.{field} {{\n\
                  \x20           shadow.color = crate::values::ComputedColor::Absolute(shadow.color.resolve_used(context));\n\
+                 \x20       }}\n"
+            )),
+            _ => {},
+        }
+    }
+    out.push_str(
+        "    }\n\n\
+         \x20   pub(crate) fn resolve_system_colors_in_place(\n\
+         \x20       &mut self,\n\
+         \x20       context: crate::values::UsedColorContext,\n\
+         \x20   ) {\n",
+    );
+    for property in &db.property {
+        let field = rust_field(&property.name);
+        match property.value_type.as_str() {
+            "color" if property.name != "color" => out.push_str(&format!(
+                "        self.{field}.resolve_system_colors(context);\n"
+            )),
+            "auto-color" => out.push_str(&format!(
+                "        if let crate::values::AutoColor::Color(color) = &mut self.{field} {{\n\
+                 \x20           color.resolve_system_colors(context);\n\
+                 \x20       }}\n"
+            )),
+            "background-image" => out.push_str(&format!(
+                "        if let crate::values::BackgroundImage::LinearGradient {{ from, to }} = &mut self.{field} {{\n\
+                 \x20           from.resolve_system_colors(context);\n\
+                 \x20           to.resolve_system_colors(context);\n\
+                 \x20       }}\n"
+            )),
+            "box-shadow" => out.push_str(&format!(
+                "        if let crate::values::BoxShadow::Value(shadow) = &mut self.{field} {{\n\
+                 \x20           shadow.color.resolve_system_colors(context);\n\
                  \x20       }}\n"
             )),
             _ => {},

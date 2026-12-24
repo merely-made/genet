@@ -79,8 +79,8 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         let (mut style, _, _) = cascade_reporting_logical_properties(
             Some(inherited),
             self.custom.get(&parent),
-            rule.declarations.clone(),
-            rule.custom.clone(),
+            &rule.declarations,
+            &rule.custom,
             self.color_context,
         );
         if style.float != Float::None {

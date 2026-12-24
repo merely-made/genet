@@ -8,8 +8,8 @@ The first lane was Cambium structural UI. Fullweb documents run on Livery too
 since the Stylo route was deleted on 2026-08-21. Selector parsing and matching
 come from the `cadency` crate.
 
-The 87-property native lane catalog generates concrete property metadata and a
-typed `ComputedValues`. The current ratchet adds box geometry (`right`,
+The catalog in `properties.toml`, 205 properties today, generates concrete property
+metadata and a typed `ComputedValues`. The current ratchet adds box geometry (`right`,
 `bottom`, min/max sizing, `box-sizing`, and `aspect-ratio`), corner radii,
 visibility and pointer-event state, text alignment and spacing, box shadows,
 two-stop linear-gradient and raster `data:` backgrounds, bounded opacity,
@@ -27,3 +27,23 @@ shorthand parsing, selector matching, cascade ordering and inheritance, and
 media evaluation on a Genet-shaped `Device`. Cambium lane integration lives in
 the separate `genet-livery` crate: a `LayoutDom` adapter, concrete style plane,
 and standalone Taffy box path with neutral paint emission.
+
+## The cascade
+
+`cascade::cascade_reporting_inheritance` makes one element's computed style from the
+declarations that match it, in one run:
+
+1. The custom properties that win are resolved against the parent's. When nothing differs,
+   the element shares its parent's map.
+2. For each property the winning declaration is noted by its position. No declaration is
+   copied.
+3. `writing-mode` and `direction` come first, because they decide which physical property a
+   logical one stands for. A logical winner is then offered to its physical property, and
+   the usual order decides between the two.
+4. Each winner sets its property: to a value, to the initial or the parent's value, or to a
+   text with `var()` in it, which is put together and parsed at this point. Parsed texts
+   stay with the custom property map, so elements that share a map parse a text once.
+5. Colours are computed last, `color` before the others, and then the two overflow values.
+
+It returns the style, the custom properties, and the set of properties that came from the
+parent. Restyling uses that set to see which changes reach an element's children.

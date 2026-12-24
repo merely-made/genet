@@ -69,7 +69,7 @@ pub struct AuthorStylesheet {
     document_order: u64,
     owner: StylesheetOwner,
     owner_node: Option<u64>,
-    source_url: Option<String>,
+    source_url: Option<Arc<str>>,
     requested_url: Option<String>,
     content_type: Option<String>,
     media: Option<String>,
@@ -87,7 +87,7 @@ impl AuthorStylesheet {
             document_order: sheet.document_order,
             owner: sheet.owner,
             owner_node: sheet.owner_node,
-            source_url: sheet.source_url.clone(),
+            source_url: sheet.source_url.as_deref().map(Arc::from),
             requested_url: sheet.requested_url.clone(),
             content_type: sheet.content_type.clone(),
             media: sheet.media.clone(),
@@ -143,7 +143,7 @@ impl AuthorStylesheet {
             && source.owner != StylesheetOwner::Imported
             && self.owner == source.owner
             && self.owner_node == source.owner_node
-            && self.source_url == source.source_url
+            && self.source_url() == source.source_url.as_deref()
             && self.requested_url == source.requested_url
             && self.content_type == source.content_type
             && self.media == source.media
@@ -246,7 +246,7 @@ pub struct StyleSet {
     pub(crate) page_defaults: Option<PageDefaults>,
     ua: Stylesheet,
     authors: Vec<AuthorStylesheet>,
-    document_base_url: Option<String>,
+    document_base_url: Option<Arc<str>>,
     rules: Vec<StyleRule>,
     index: SelectorIndex,
     positional: positional::PositionalRules,
@@ -345,7 +345,7 @@ impl StyleSet {
             document_base_url: author_sheets
                 .iter()
                 .filter(|sheet| sheet.owner == StylesheetOwner::Inline)
-                .find_map(|sheet| sheet.source_url.clone()),
+                .find_map(|sheet| sheet.source_url.as_deref().map(Arc::from)),
             ..Self::default()
         };
         let cssom_keys = cssom_keys(author_sheets);
@@ -1399,51 +1399,18 @@ fn generated_content_attribute<D: LayoutDom>(dom: &D, id: D::NodeId, name: &str)
 fn cascade_reporting_logical_properties(
     parent: Option<&ComputedValues>,
     parent_custom: Option<&CustomProperties>,
-    matched: Vec<MatchedDeclaration>,
-    matched_custom: Vec<MatchedCustomDeclaration>,
+    matched: &[MatchedDeclaration],
+    matched_custom: &[MatchedCustomDeclaration],
     color_context: ColorComputeContext,
 ) -> (ComputedValues, CustomProperties, PropertySet) {
-    let (logical, _, taken_as_logical) = cascade_reporting_inheritance(
+    cascade_reporting_inheritance(
         parent,
         parent_custom,
-        matched.clone(),
-        matched_custom.clone(),
-        color_context,
-        |url, base| resolve_url(base, url),
-    );
-    let logical_values = PropertyId::ALL
-        .iter()
-        .copied()
-        .filter(|property| property.is_logical())
-        .map(|property| (property, logical.get(property)))
-        .collect::<Vec<_>>();
-    let mapped = matched.into_iter().map(|mut declaration| {
-        let property = declaration
-            .declaration
-            .property
-            .to_physical(logical.writing_mode, logical.direction);
-        if property != declaration.declaration.property {
-            declaration.declaration.property = property;
-        }
-        declaration
-    });
-    let (mut computed, custom, mut taken) = cascade_reporting_inheritance(
-        parent,
-        parent_custom,
-        mapped,
+        matched,
         matched_custom,
         color_context,
         |url, base| resolve_url(base, url),
-    );
-    for (property, value) in logical_values {
-        computed
-            .set(property, value)
-            .expect("generated logical property read and write types agree");
-        if taken_as_logical.contains(property) {
-            taken.insert(property);
-        }
-    }
-    (computed, custom, taken)
+    )
 }
 
 #[cfg(test)]
@@ -1457,8 +1424,8 @@ fn cascade_with_logical_properties(
     let (computed, custom, _) = cascade_reporting_logical_properties(
         parent,
         parent_custom,
-        matched,
-        matched_custom,
+        &matched,
+        &matched_custom,
         color_context,
     );
     (computed, custom)

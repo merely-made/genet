@@ -3,10 +3,11 @@ use livery::cascade::{CascadeExplanation, DeclarationOccurrence, explain_cascade
 use super::*;
 
 impl StyleSet {
-    fn source_url_for_rule(&self, position: usize) -> Option<&str> {
+    fn source_url_for_rule(&self, position: usize) -> Option<&Arc<str>> {
         let sheet = self.rule_sheets.get(position).copied().flatten()?;
         let author = self.authors.get(sheet)?;
-        author.source_url().or(self.document_base_url.as_deref())
+        let own = author.source_url.as_ref();
+        own.or(self.document_base_url.as_ref())
     }
 }
 
@@ -18,7 +19,7 @@ pub(super) fn with_source_url(
     let source_url = style_set.source_url_for_rule(index);
     let sheet = style_set.rule_sheets[index].map(|id| &style_set.authors[id]);
     for (expanded, declaration) in declarations.iter_mut().enumerate() {
-        declaration.source_url = source_url.map(str::to_owned);
+        declaration.source_url = source_url.cloned();
         if let Some(sheet) = sheet
             && let Some(occurrence) = style_set.rules[index].authored_occurrence(expanded)
         {

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use genet_document_resources::ResolvedStylesheet;
 use layout_dom_api::LayoutDomMut;
 use livery::css_source::{DraftDiagnostic, stylesheet_draft_diagnostics};
@@ -7,7 +9,7 @@ use super::StyleSet;
 impl StyleSet {
     pub fn set_document_base_url(&mut self, base_url: Option<&str>) {
         if self.document_base_url.as_deref() != base_url {
-            self.document_base_url = base_url.map(str::to_owned);
+            self.document_base_url = base_url.map(Arc::from);
             self.rebuild();
         }
     }
@@ -23,7 +25,7 @@ impl StyleSet {
                 sheet_id: sheet.sheet_id,
                 owner: sheet.owner,
                 owner_node: sheet.owner_node,
-                source_url: sheet.source_url.clone(),
+                source_url: sheet.source_url().map(str::to_owned),
                 requested_url: sheet.requested_url.clone(),
                 content_type: sheet.content_type.clone(),
                 media: sheet.media.clone(),

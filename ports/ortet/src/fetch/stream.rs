@@ -2,9 +2,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use genet_host_api::{
-    ResourceFetchEvent, ResourceFetchSink, ResourceFetchStream, ResourceRequest,
-};
+use genet_host_api::{ResourceFetchEvent, ResourceFetchSink, ResourceFetchStream, ResourceRequest};
 use tokio::sync::{Semaphore, mpsc};
 use tokio::time::Instant;
 
@@ -175,7 +173,9 @@ mod tests {
             let _permit = permits.acquire().await.unwrap();
             order.borrow_mut().push("script");
         };
-        block_on(async { tokio::join!(stream("first"), stream("second"), stream("third"), blocking) });
+        block_on(async {
+            tokio::join!(stream("first"), stream("second"), stream("third"), blocking)
+        });
         assert_eq!(*order.borrow(), ["first", "script", "second", "third"]);
     }
 

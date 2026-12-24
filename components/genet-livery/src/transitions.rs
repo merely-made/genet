@@ -146,8 +146,8 @@ impl<Id: Copy + Eq + Hash> StyleChange<'_, Id> {
             return None;
         }
         let mut next = Vec::from_iter(display);
-        let changes = may_transition(style)
-            && self.before.is_some_and(|(_, before)| before != style);
+        let changes =
+            may_transition(style) && self.before.is_some_and(|(_, before)| before != style);
         if changes || !running.is_empty() {
             for &property in PropertyId::ALL {
                 if property != PropertyId::Display
@@ -211,8 +211,12 @@ impl<Id: Copy + Eq + Hash> StyleChange<'_, Id> {
 fn may_transition(style: &ComputedValues) -> bool {
     let durations = style.transition_duration.items().iter();
     let delays = style.transition_delay.items().iter();
-    durations.map(|time| time.milliseconds()).any(|time| time > 0.0)
-        || delays.map(|time| time.milliseconds()).any(|time| time > 0.0)
+    durations
+        .map(|time| time.milliseconds())
+        .any(|time| time > 0.0)
+        || delays
+            .map(|time| time.milliseconds())
+            .any(|time| time > 0.0)
 }
 
 #[derive(Clone, Debug)]

@@ -129,7 +129,12 @@ impl FromStr for BorderWidth {
             "thin" => Ok(Self::Thin),
             "medium" => Ok(Self::Medium),
             "thick" => Ok(Self::Thick),
-            _ => input.parse::<Length>().map(Self::Length),
+            _ => match input.parse::<Length>()? {
+                length if length.value < 0.0 => {
+                    Err(ParseError::expected("a width that is not negative"))
+                },
+                length => Ok(Self::Length(length)),
+            },
         }
     }
 }

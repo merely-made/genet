@@ -25,6 +25,10 @@ landing notes and the Realms status history, is archived whole as
   censuses by files: the subtest total grew once large files stopped timing
   out. Largest gaps: canvas and OffscreenCanvas, server-dependent
   referrer/CSP/mixed-content, navigation and iframes, encoding, editing.
+- **Web tests.** They live in [paredros](https://github.com/merely-made/paredros),
+  cloned beside Genet. `genet-wpt` looks there, or in `--tests-root` or
+  `GENET_WPT_TESTS_ROOT`, and prints and saves the tests' commit. Single files
+  that code embeds are in [`tests/fixtures/wpt/`](../tests/fixtures/wpt/README.md).
 - **GPU.** Device-loss recovery works end to end; the contract is
   [`components/genet-render-host/DEVICE_RECOVERY.md`](../components/genet-render-host/DEVICE_RECOVERY.md).
 - **Boundary.** Cambium, Pelt and Genet's upper application components live
@@ -96,7 +100,7 @@ landing notes and the Realms status history, is archived whole as
 ### Hosts, reader and architecture
 
 - [Ortet](2026-09-03_ortet_founding_plan.md): the raw reference host; O0 to O5 native landed; browser-hosted scripting open.
-- [Host contract ownership](2026-08-14_web_platform_host_contract_plan.md): Genet owns retained session contracts; S2 to S5 need a consumer-side refresh.
+- [Host contract and document diagnostics](2026-08-14_web_platform_host_contract_plan.md#document-session-contract) covers retained session answers, link activation and Gemtext inspection. S2 to S5 need a consumer-side refresh.
 - [Fleece preservation contract](2026-09-05_fleece_preservation_contract_plan.md): Web Annotation profile and standards gates open.
 - [Architecture audit follow-through](2026-11-03_architecture_audit_followthrough_plan.md) and [reduction follow-through](2026-11-03_architecture_reduction_followthrough_plan.md): remaining reduction gates and contracts.
 
@@ -105,6 +109,7 @@ landing notes and the Realms status history, is archived whole as
 - [Web platform WPT census](2026-09-06_web_platform_wpt_census.md): census method and the September baselines.
 - [WebGL conformance census](2026-12-10_webgl_conformance_census.md): matched Linux hardware results, clean regressions and case routing, plus the historical disk survey.
 - [Standards-to-features ledger](2026-09-07_standards_to_features_ledger.md): standards mapped to Genet features.
+- [Web tests move to paredros](2026-12-23_web_tests_move_plan.md): the web tests leave Genet for a repository shared with Mere, so cargo stops copying them for every commit; landed, two small points open.
 
 ## Outside this tree
 
@@ -287,6 +292,13 @@ the plans retired that day; open items were carried to a live plan first.
   edited compiles whatever the crate looks like when the compiler reaches it,
   and the resulting binary is not a baseline. See the cheap-globals plan's
   Findings and the MutationObserver plan's Progress.
+- **Compare web test pages at one device pixel per CSS pixel.** WPT's pictures
+  are made for that size. On a Retina display Ortet draws two, so an enlarged
+  PNG gets soft edges that a reference made of plain boxes doesn't have: 224
+  tests of turned, absolutely positioned boxes failed on that fringe alone.
+  Start Ortet with `--device-pixel-ratio 1` (for wptrunner
+  `--binary-arg=--device-pixel-ratio --binary-arg=1`), and compare only runs
+  made at the same ratio. Runs on the M4 before 2026-12-24 were made at two.
 - **A per-mutation walk over a script-created population is quadratic.** The
   bootstrap's mutation funnel runs on every DOM change, so anything hung off it
   must be indexed by the node it concerns, not scanned. The Selection and Range

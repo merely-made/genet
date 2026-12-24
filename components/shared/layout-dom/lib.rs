@@ -1,5 +1,9 @@
 #![deny(unsafe_code)]
 
+mod focus;
+
+pub use focus::{PageFocus, flat_parent};
+
 use std::fmt::Debug;
 use std::hash::Hash;
 use std::ops::ControlFlow;

@@ -473,6 +473,7 @@ fn scroll_step_under_a_sibling_combinator_sheet() {
         &strip_markup(),
         ".row + .row { color: #008000; } .row + .row > span { width: 3px; }",
     );
-    let (stats, _) = scroll_step(&mut fixture, MOVE_TOP, None);
-    assert!(stats.restyled_elements >= fixture.subtree_elements("root"));
+    let (stats, row) = scroll_step(&mut fixture, MOVE_TOP, None);
+    // The strip, the new row, and the row that is now first.
+    assert_eq!(stats.restyled_elements, 1 + 2 * row);
 }

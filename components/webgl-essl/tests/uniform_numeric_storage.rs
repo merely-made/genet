@@ -6,8 +6,10 @@ use webgl_essl::{CompileError, LinkedCompileError, compile, compile_artifact, co
 
 #[test]
 fn pinned_boolean_uniforms_have_integer_storage_and_boolean_reflection() {
-    let vertex = include_str!("../../../tests/wpt/webgl/tests/resources/boolUniformShader.vert");
-    let fragment = include_str!("../../../tests/wpt/webgl/tests/resources/noopUniformShader.frag");
+    let vertex =
+        include_str!("../../../tests/fixtures/wpt/webgl/tests/resources/boolUniformShader.vert");
+    let fragment =
+        include_str!("../../../tests/fixtures/wpt/webgl/tests/resources/noopUniformShader.frag");
     let linked = compile_linked(vertex, fragment).expect("pinned ESSL 100 boolean uniforms");
     let module = validated_wgsl(&linked.vertex_wgsl);
     let members = uniform_members(&module);
@@ -212,9 +214,10 @@ fn unsigned_uniforms_use_unsigned_lanes_through_the_linked_block() {
 
 #[test]
 fn pinned_unsigned_uniform_shader_links_with_its_runner_fragment() {
-    let vertex = include_str!("../../../tests/wpt/webgl/tests/resources/uintUniformShader.vert");
+    let vertex =
+        include_str!("../../../tests/fixtures/wpt/webgl/tests/resources/uintUniformShader.vert");
     let fragment =
-        include_str!("../../../tests/wpt/webgl/tests/resources/noopUniformShaderES3.frag");
+        include_str!("../../../tests/fixtures/wpt/webgl/tests/resources/noopUniformShaderES3.frag");
     let linked = compile_linked(vertex, fragment).expect("pinned ESSL 300 unsigned uniforms");
     assert_eq!(
         linked

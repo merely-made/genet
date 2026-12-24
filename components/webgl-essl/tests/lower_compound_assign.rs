@@ -136,14 +136,15 @@ void main() {
 
 #[test]
 fn exact_ogles_chained_swizzle_assignment_and_increment_link() {
-    let vertex =
-        include_str!("../../../tests/wpt/webgl/tests/conformance/ogles/GL/default/default.vert");
+    let vertex = include_str!(
+        "../../../tests/fixtures/wpt/webgl/tests/conformance/ogles/GL/default/default.vert"
+    );
     for fragment in [
         include_str!(
-            "../../../tests/wpt/webgl/tests/conformance/ogles/GL/build/CorrectSwizzle1_frag.frag"
+            "../../../tests/fixtures/wpt/webgl/tests/conformance/ogles/GL/build/CorrectSwizzle1_frag.frag"
         ),
         include_str!(
-            "../../../tests/wpt/webgl/tests/conformance/ogles/GL/build/CorrectSwizzle2_frag.frag"
+            "../../../tests/fixtures/wpt/webgl/tests/conformance/ogles/GL/build/CorrectSwizzle2_frag.frag"
         ),
     ] {
         webgl_essl::compile_linked(vertex, fragment).unwrap();

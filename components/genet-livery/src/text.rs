@@ -7070,7 +7070,7 @@ mod tests {
 
     #[test]
     fn explicit_generic_font_shapes_without_system_and_invalid_replace_preserves_face() {
-        let bytes = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec();
+        let bytes = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec();
         let mut system = TextSystem::new();
         system.worker.fonts = genet_fonts::FontSet::without_system_fonts();
         assert!(system.shape_native_overlay("real text", 300.0).is_none());
@@ -8978,7 +8978,7 @@ mod tests {
             font_size: 16.0,
             line_height: 20.0,
         };
-        let ahem = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+        let ahem = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
         let line_box = shape_fixture_stream(
             text,
             &mut spans,
@@ -9733,8 +9733,9 @@ mod tests {
                 range: split..rtl_text.len(),
             },
         ];
-        let arabic_font =
-            include_bytes!("../../../tests/wpt/tests/fonts/noto/NotoNaskhArabic-regular.woff2");
+        let arabic_font = include_bytes!(
+            "../../../tests/fixtures/wpt/tests/fonts/noto/NotoNaskhArabic-regular.woff2"
+        );
         let rtl_stream = shape_fixture_stream(
             rtl_text,
             &mut rtl_spans,
@@ -9791,7 +9792,8 @@ mod tests {
                 range: following_start..ligature_text.len(),
             },
         ];
-        let lato_font = include_bytes!("../../../tests/wpt/tests/fonts/Lato-Medium-Liga.ttf");
+        let lato_font =
+            include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Lato-Medium-Liga.ttf");
         let ligature_stream = shape_fixture_stream_with_font_face(
             ligature_text,
             &mut ligature_spans,
@@ -10935,19 +10937,21 @@ pub(crate) mod prepared_geometry_tests {
                     let mut system = TextSystem::new();
                     system
                         .register_generic_font_bytes(
-                            include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+                            include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf")
+                                .to_vec(),
                             "monospace",
                         )
                         .unwrap();
                     let fallback = include_bytes!(
-                        "../../../tests/wpt/tests/fonts/noto/NotoSansDevanagari-Regular.ttf"
+                        "../../../tests/fixtures/wpt/tests/fonts/noto/NotoSansDevanagari-Regular.ttf"
                     );
                     system.register_font_bytes(fallback.to_vec());
                     let mut actual = TextSystem::new();
                     actual.key_seed = system.key_seed.clone();
                     actual
                         .register_generic_font_bytes(
-                            include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+                            include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf")
+                                .to_vec(),
                             "monospace",
                         )
                         .unwrap();
@@ -11145,7 +11149,7 @@ pub(crate) mod prepared_geometry_tests {
     fn ready_keys_match_independent_original_requests_after_font_registration() {
         use std::hash::{Hash, Hasher};
         type Node = <StaticDocument as LayoutDom>::NodeId;
-        let font = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec();
+        let font = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec();
         for (markup, css) in [
             (
                 "<div><span id=a>eligible hello world</span></div>",
@@ -11246,7 +11250,7 @@ pub(crate) mod prepared_geometry_tests {
                 for generation in 0..2 {
                     if generation == 1 {
                         let replacement = include_bytes!(
-                            "../../../tests/wpt/tests/fonts/CanvasTest-ascent256.ttf"
+                            "../../../tests/fixtures/wpt/tests/fonts/CanvasTest-ascent256.ttf"
                         )
                         .to_vec();
                         for system in [&mut reference, &mut actual] {

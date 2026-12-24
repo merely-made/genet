@@ -145,6 +145,10 @@ where
         if let Some(page) = &mut self.plane.page {
             page.observe(id, &matched);
         }
+        if let Some(element) = sources.tree.element(id) {
+            let mark = sources.style_set.place_mark(&element, &rule_candidates);
+            self.plane.set_place_mark(id, mark);
+        }
         let explained = self
             .plane
             .explanation_probe

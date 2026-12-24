@@ -1,5 +1,5 @@
 use cadency::{AttrOperation, CaseSensitivity, Element, NamespaceConstraint, PseudoClass, SelectorList};
-use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
+use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind, PageFocus};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ValidityPseudo {
@@ -9,13 +9,24 @@ pub enum ValidityPseudo {
     UserInvalid,
 }
 
-impl PseudoClass for ValidityPseudo {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StatePseudo {
+    Focus,
+    FocusVisible,
+    FocusWithin,
+    Validity(ValidityPseudo),
+}
+
+impl PseudoClass for StatePseudo {
     fn parse(name: &str) -> Option<Self> {
         Some(match name {
-            "valid" => Self::Valid,
-            "invalid" => Self::Invalid,
-            "user-valid" => Self::UserValid,
-            "user-invalid" => Self::UserInvalid,
+            "focus" => Self::Focus,
+            "focus-visible" => Self::FocusVisible,
+            "focus-within" => Self::FocusWithin,
+            "valid" => Self::Validity(ValidityPseudo::Valid),
+            "invalid" => Self::Validity(ValidityPseudo::Invalid),
+            "user-valid" => Self::Validity(ValidityPseudo::UserValid),
+            "user-invalid" => Self::Validity(ValidityPseudo::UserInvalid),
             _ => return None,
         })
     }
@@ -45,7 +56,7 @@ impl SelectorDom for genet_scripted_dom::ScriptedDom {
     }
 }
 
-pub type Selectors = SelectorList<ValidityPseudo>;
+pub type Selectors = SelectorList<StatePseudo>;
 
 pub fn parse(input: &str) -> Result<Selectors, cadency::ParseError> {
     Selectors::parse(input)
@@ -62,29 +73,41 @@ fn scope_element<D: SelectorDom>(dom: &D, scope: D::NodeId) -> Option<D::NodeId>
 pub fn matches<D: SelectorDom>(
     selectors: &Selectors,
     dom: &D,
+    focus: &PageFocus<D::NodeId>,
     node: D::NodeId,
     html_document: bool,
 ) -> bool {
-    let element = DomElement { dom, id: node, html_document };
+    let element = DomElement {
+        dom,
+        focus,
+        id: node,
+        html_document,
+    };
     selectors.matches_scoped(&element, None, Some(&element))
 }
 
 pub fn query_all<D: SelectorDom>(
     selectors: &Selectors,
     dom: &D,
+    focus: &PageFocus<D::NodeId>,
     scope: D::NodeId,
     html_document: bool,
 ) -> Vec<D::NodeId> {
-    let scope_element = scope_element(dom, scope).map(|id| DomElement { dom, id, html_document });
+    let element = |id| DomElement {
+        dom,
+        focus,
+        id,
+        html_document,
+    };
+    let scope_element = scope_element(dom, scope).map(element);
     let mut out = Vec::new();
     let mut stack: Vec<_> = dom.dom_children(scope).collect();
     stack.reverse();
     while let Some(id) = stack.pop() {
-        if dom.element_name(id).is_some() {
-            let element = DomElement { dom, id, html_document };
-            if selectors.matches_scoped(&element, None, scope_element.as_ref()) {
-                out.push(id);
-            }
+        if dom.element_name(id).is_some()
+            && selectors.matches_scoped(&element(id), None, scope_element.as_ref())
+        {
+            out.push(id);
         }
         let children: Vec<_> = dom.dom_children(id).collect();
         stack.extend(children.into_iter().rev());
@@ -95,18 +118,24 @@ pub fn query_all<D: SelectorDom>(
 pub fn query_first<D: SelectorDom>(
     selectors: &Selectors,
     dom: &D,
+    focus: &PageFocus<D::NodeId>,
     scope: D::NodeId,
     html_document: bool,
 ) -> Option<D::NodeId> {
-    let scope_element = scope_element(dom, scope).map(|id| DomElement { dom, id, html_document });
+    let element = |id| DomElement {
+        dom,
+        focus,
+        id,
+        html_document,
+    };
+    let scope_element = scope_element(dom, scope).map(element);
     let mut stack: Vec<_> = dom.dom_children(scope).collect();
     stack.reverse();
     while let Some(id) = stack.pop() {
-        if dom.element_name(id).is_some() {
-            let element = DomElement { dom, id, html_document };
-            if selectors.matches_scoped(&element, None, scope_element.as_ref()) {
-                return Some(id);
-            }
+        if dom.element_name(id).is_some()
+            && selectors.matches_scoped(&element(id), None, scope_element.as_ref())
+        {
+            return Some(id);
         }
         let children: Vec<_> = dom.dom_children(id).collect();
         stack.extend(children.into_iter().rev());
@@ -116,18 +145,19 @@ pub fn query_first<D: SelectorDom>(
 
 struct DomElement<'a, D: SelectorDom> {
     dom: &'a D,
+    focus: &'a PageFocus<D::NodeId>,
     id: D::NodeId,
     html_document: bool,
 }
 
 impl<D: SelectorDom> Clone for DomElement<'_, D> {
     fn clone(&self) -> Self {
-        Self { dom: self.dom, id: self.id, html_document: self.html_document }
+        Self { ..*self }
     }
 }
 
 impl<D: SelectorDom> Element for DomElement<'_, D> {
-    type PseudoClass = ValidityPseudo;
+    type PseudoClass = StatePseudo;
 
     fn is_same(&self, other: &Self) -> bool { self.id == other.id }
     fn parent_element(&self) -> Option<Self> {
@@ -241,7 +271,12 @@ impl<D: SelectorDom> Element for DomElement<'_, D> {
         })
     }
     fn matches_pseudo_class(&self, pseudo: &Self::PseudoClass) -> bool {
-        matches_validity_pseudo(self.dom, self.id, *pseudo)
+        match *pseudo {
+            StatePseudo::Focus => self.focus.has(self.id),
+            StatePseudo::FocusVisible => self.focus.shows(self.id),
+            StatePseudo::FocusWithin => self.focus.is_within(self.id),
+            StatePseudo::Validity(validity) => matches_validity_pseudo(self.dom, self.id, validity),
+        }
     }
     fn parent_node_is_shadow_root(&self) -> bool {
         self.dom.parent(self.id).is_some_and(|parent| self.dom.kind(parent) == NodeKind::ShadowRoot)
@@ -494,7 +529,7 @@ mod tests {
         dom.set_inner_html(body, &"<i></i>".repeat(500));
         let counted = CountingDom { dom, child_walks: Cell::new(0) };
         let selectors = parse("i").expect("selector");
-        let matched = query_all(&selectors, &counted, body, true);
+        let matched = query_all(&selectors, &counted, &PageFocus::default(), body, true);
         assert_eq!(matched.len(), 500);
         assert_eq!(counted.child_walks.get(), 501);
     }

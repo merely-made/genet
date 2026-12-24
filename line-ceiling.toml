@@ -5,8 +5,8 @@ path = "support/patches/"
 reason = "Imported upstream crates with local integration patches; retain upstream source layout."
 
 [[exclude]]
-path = "tests/wpt/"
-reason = "Imported Web Platform Tests and harness sources; preserve the upstream conformance corpus."
+path = "tests/fixtures/wpt/"
+reason = "Single web test files that code embeds, copied unchanged from paredros."
 
 [[exclude]]
 path = "tests/blink_perf_tests/"

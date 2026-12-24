@@ -12,7 +12,7 @@ fn layout(text: &str, policy: TextOrientation) -> parley::Layout<()> {
     let mut font_context = FontContext::new();
     font_context.collection.register_fonts(
         Blob::new(Arc::new(
-            include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+            include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec(),
         )),
         Some(FontInfoOverride {
             family_name: Some("ahem"),
@@ -155,7 +155,7 @@ fn a_sideways_span_on_a_central_line_shifts_its_alphabetic_baseline() {
     let mut font_context = FontContext::new();
     font_context.collection.register_fonts(
         Blob::new(Arc::new(
-            include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+            include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec(),
         )),
         Some(FontInfoOverride {
             family_name: Some("ahem"),
@@ -185,7 +185,7 @@ fn an_upright_span_on_an_alphabetic_line_lifts_to_its_central_baseline() {
     let mut font_context = FontContext::new();
     font_context.collection.register_fonts(
         Blob::new(Arc::new(
-            include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+            include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec(),
         )),
         Some(FontInfoOverride {
             family_name: Some("ahem"),

@@ -197,7 +197,10 @@ fn insets_of_sticky_boxes_measure_the_scrollport() {
     };
     for (scheme, css) in [
         (inner, ".inflow { overflow: hidden }"),
-        (outer, ".abspos { height: 200px; width: 400px; overflow: hidden }"),
+        (
+            outer,
+            ".abspos { height: 200px; width: 400px; overflow: hidden }",
+        ),
     ] {
         check_values_are_absolute(scheme, css);
         check(
@@ -231,7 +234,8 @@ fn insets_of_positioned_boxes_reach_from_the_containing_block_to_the_margin() {
             [px(1.0), px(width - 2.0), px(height - 1.0), px(2.0)]
         });
         check(scheme, "", "", |starts| {
-            let along = |start: bool, from: f32, size: f32| px(if start { from } else { size - from });
+            let along =
+                |start: bool, from: f32, size: f32| px(if start { from } else { size - from });
             [
                 along(starts[0], static_y, height),
                 along(starts[1], static_x, width),

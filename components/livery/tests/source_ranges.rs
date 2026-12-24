@@ -115,7 +115,7 @@ fn walk_wpt(directory: &Path, files: &mut usize) {
 
 #[test]
 fn wpt_css_ranges_are_ordered_in_bounds_and_reparse() {
-    let wpt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt");
+    let wpt = genet_web_tests::suite_root().unwrap_or_else(|error| panic!("{error}"));
     let mut files = 0;
     walk_wpt(&wpt, &mut files);
     assert!(files >= 570, "tested only {files} CSS fixtures");

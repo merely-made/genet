@@ -90,7 +90,7 @@ fn cached_fixture(system: &mut super::TextSystem, text: &str) {
 
 #[test]
 fn direct_font_registration_invalidates_cached_shapes() {
-    let bytes = include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec();
+    let bytes = include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec();
     let mut system = super::TextSystem::new();
     cached_fixture(&mut system, "before");
     let generation = system.font_generation;

@@ -1,3 +1,4 @@
+use layout_dom_api::{LayoutDom, LocalName, Namespace};
 use script_engine_api::ScriptEngineLive;
 use script_runtime_api::{FormKeyModifiers, NoScriptLoader, Runtime};
 
@@ -297,8 +298,83 @@ fn autofocus_explicit<E: ScriptEngineLive>() {
     assert_eq!(eval(&mut rt, "document.activeElement===a"), "true");
 }
 
+/// What has the focus, with a `+` where a page shows it.
+fn shown<E: ScriptEngineLive>(rt: &mut Runtime<E>) -> String {
+    eval(
+        rt,
+        "(document.activeElement.id||'body')+(document.querySelector(':focus-visible')?'+':'')",
+    )
+}
+
+fn press<E: ScriptEngineLive>(rt: &mut Runtime<E>, id: &str) -> String {
+    let node = {
+        let host = rt.host().borrow();
+        let id = Some(id);
+        let name = (Namespace::default(), LocalName::from("id"));
+        let mut open = vec![host.dom.document()];
+        loop {
+            let node = open.pop().expect("a named element");
+            if host.dom.attribute(node, &name.0, &name.1) == id {
+                break node;
+            }
+            open.extend(host.dom.dom_children(node));
+        }
+    };
+    rt.dispatch_pointer_focus(node.raw()).unwrap();
+    shown(rt)
+}
+
+fn cue<E: ScriptEngineLive>() {
+    let mut rt = fixture::<E>();
+    assert_eq!(shown(&mut rt), "body");
+    assert_eq!(press(&mut rt, "b"), "b");
+    assert_eq!(press(&mut rt, "a"), "a+");
+    assert_eq!(press(&mut rt, "c"), "c");
+    let key = |rt: &mut Runtime<E>, key: &str, modifiers| {
+        rt.dispatch_focused_key(key, true, false, modifiers)
+            .unwrap();
+        shown(rt)
+    };
+    let ctrl = FormKeyModifiers {
+        ctrl: true,
+        ..Default::default()
+    };
+    assert_eq!(key(&mut rt, "Control", Default::default()), "c");
+    assert_eq!(key(&mut rt, "y", ctrl), "c", "a shortcut");
+    eval(&mut rt, "c.onkeydown = e => e.preventDefault()");
+    assert_eq!(key(&mut rt, "y", Default::default()), "c+");
+    assert_eq!(press(&mut rt, "c"), "c+", "it stays where it was");
+    assert_eq!(press(&mut rt, "b"), "b");
+
+    eval(&mut rt, "h.tabIndex = -1; h.focus()");
+    assert_eq!(
+        shown(&mut rt),
+        "h",
+        "a script carries on what the press began"
+    );
+    eval(&mut rt, "h.focus({ focusVisible: true })");
+    assert_eq!(shown(&mut rt), "h+", "also where it has the focus already");
+    eval(&mut rt, "a.focus({ focusVisible: false })");
+    assert_eq!(shown(&mut rt), "a");
+    assert_eq!(
+        eval(
+            &mut rt,
+            "String(a.matches(':focus') && !a.matches(':FOCUS-VISIBLE'))"
+        ),
+        "true"
+    );
+    eval(&mut rt, "a.blur()");
+    assert_eq!(shown(&mut rt), "body");
+    tab(&mut rt, false);
+    assert_eq!(shown(&mut rt), "c+");
+}
+
 macro_rules! cases {
     ($engine:ty) => {
+        #[test]
+        fn focus_shows_after_keys_and_not_after_presses() {
+            cue::<$engine>()
+        }
         #[test]
         fn autofocus_uses_insertion_order_before_animation_callbacks() {
             autofocus_order::<$engine>()

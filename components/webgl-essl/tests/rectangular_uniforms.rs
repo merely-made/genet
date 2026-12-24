@@ -5,12 +5,13 @@ use webgl_essl::validate::ShaderStage;
 use webgl_essl::{CompileError, compile, compile_artifact, compile_linked};
 
 const FRAGMENT: &str =
-    include_str!("../../../tests/wpt/webgl/tests/resources/noopUniformShaderES3.frag");
+    include_str!("../../../tests/fixtures/wpt/webgl/tests/resources/noopUniformShaderES3.frag");
 
 #[test]
 fn pinned_rectangular_uniforms_have_the_emitted_column_major_layout() {
-    let vertex =
-        include_str!("../../../tests/wpt/webgl/tests/resources/matForWebGL2UniformShader.vert");
+    let vertex = include_str!(
+        "../../../tests/fixtures/wpt/webgl/tests/resources/matForWebGL2UniformShader.vert"
+    );
     let linked = compile_linked(vertex, FRAGMENT).expect("pinned rectangular uniform shader pair");
     let vertex = validated_wgsl(&linked.vertex_wgsl);
     validated_wgsl(&linked.fragment_wgsl);

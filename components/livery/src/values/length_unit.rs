@@ -191,11 +191,7 @@ impl LengthUnit {
         self as u8 >= Self::Vw as u8
     }
 
-    pub(super) fn resolve(
-        self,
-        value: f32,
-        environment: RelativeLengthEnvironment,
-    ) -> Option<f32> {
+    pub(super) fn resolve(self, value: f32, environment: RelativeLengthEnvironment) -> Option<f32> {
         if self.is_absolute() {
             return Some(self.to_px(value, 0.0, 0.0));
         }

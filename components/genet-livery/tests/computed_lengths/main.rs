@@ -292,7 +292,10 @@ fn percentages_of_relative_offsets_leave_out_the_padding() {
     );
     let corner = |id: &str| {
         let dom = page.0.dom();
-        let [x, y, ..] = page.0.fragment_rect(named(dom, dom.document(), id).unwrap()).unwrap();
+        let [x, y, ..] = page
+            .0
+            .fragment_rect(named(dom, dom.document(), id).unwrap())
+            .unwrap();
         (x, y)
     };
     let (outer, tall) = (corner("outer"), corner("tall"));

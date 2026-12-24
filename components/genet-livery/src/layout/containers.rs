@@ -1,7 +1,5 @@
 use super::{transaction::lay_out_settled, *};
-use crate::{
-    style::{ContainerSizes, resolve_styles_in},
-};
+use crate::style::{ContainerSizes, resolve_styles_in};
 
 const MAX_ROUNDS: usize = 8;
 

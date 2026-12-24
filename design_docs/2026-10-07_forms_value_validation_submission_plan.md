@@ -2482,8 +2482,8 @@ stops before an Enter is delivered. The error is consistent with its first call,
 `form.text.focus()`. Moving that file needs focus() and send_keys, which is separate work.
 
 **Instrument notes.** Three capture attempts failed before the counted one, and each is kept
-under `failed-attempt-{1,2,3}/`. In order: the runner needs cwd at the repo root to find
-`tests/wpt/meta/MANIFEST.json`; on Windows, `terminate()` orphans wptserve's spawned children,
+under `failed-attempt-{1,2,3}/`. In order: the runner needed cwd at the repo root to find
+`tests/wpt/meta/MANIFEST.json` (it now finds paredros from any folder); on Windows, `terminate()` orphans wptserve's spawned children,
 which keep 18800, so teardown now ends the whole tree; and `genet-wpt` server mode needs
 `--features netfetch`, which is not a default feature, so a plain `cargo build -p genet-wpt`
 yields a binary that refuses `--server-base` (exit 2). The counted capture's first row (Boa

@@ -3,7 +3,7 @@ use std::hash::Hash;
 
 use document_session_api::{DocumentA11yNode, DocumentA11yNodeId, DocumentA11yProjection};
 use genet_livery::LiveryLayout;
-use layout_dom_api::{DomMutation, LayoutDom, NodeKind};
+use layout_dom_api::{DomMutation, LayoutDom, NodeKind, flat_parent};
 
 use super::name::{Names, REFERENCE_ATTRIBUTES};
 use super::pass::Pass;
@@ -114,15 +114,6 @@ where
     Names::new(dom)
         .with_generated(style.generated)
         .with_rendered(style.rendered)
-}
-
-fn flat_parent<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<D::NodeId> {
-    if !dom.has_shadow_trees() {
-        return dom.parent(node);
-    }
-    dom.assigned_slot(node)
-        .or_else(|| dom.parent(node))
-        .or_else(|| dom.shadow_host(node))
 }
 
 fn in_native_table<D: LayoutDom>(dom: &D, node: D::NodeId) -> bool {

@@ -10,10 +10,10 @@
   var domRealmHooks, formBindings, privateValidateForm;
   var hostFocusedRef = null, publishFocus = globalThis.__publishFocus;
   delete globalThis.__publishFocus;
-  function setFocusRef(ref) {
+  function setFocusRef(ref, shows) {
     if (!ref) focusedChild = null;
     hostFocusedRef = ref;
-    publishFocus(ref || docRef);
+    publishFocus(ref || docRef, shows);
   }
   var focusParent = globalThis.__parentNode, focusType = globalThis.__nodeType;
   var focusBody = globalThis.__documentBody, focusRoot = globalThis.__documentElement;
@@ -7796,14 +7796,17 @@
   function blurElement(ref, element) {
     if (currentFocus() === ref || projectedFocus(docRef) === element) changeFocus(null, 'script');
   }
-  function changeFocus(next, source, force, child) {
+  function changeFocus(next, source, force, child, shows) {
     var platform = privateGet(documentPlatforms, document);
     if (next) {
       var owner = focusPlatform(next);
-      if (owner && owner !== platform) return owner.changeFocus(next, source, force, child);
+      if (owner && owner !== platform) return owner.changeFocus(next, source, force, child, shows);
     }
     var old = currentFocus(), oldChild = focusedChild;
-    if (old === next && oldChild === (child || null)) return true;
+    if (old === next && oldChild === (child || null)) {
+      if (next && shows !== undefined) setFocusRef(next, shows);
+      return true;
+    }
     var turn = ++focusGeneration;
     if (formBindings) formBindings.blur();
     setFocusRef(null);
@@ -7827,7 +7830,7 @@
         !nativeControlGet(next, force ? 'focus:available' : 'focus:current')) return false;
     forcedFocus = !!force;
     focusedChild = child || null;
-    setFocusRef(next);
+    setFocusRef(next, shows);
     if (child) return true;
     fireFocus(next, 'focus', oldChild ? null : old, false, source);
     if (turn !== focusGeneration || currentFocus() !== next) return false;
@@ -7841,10 +7844,14 @@
       return ref;
     }
     focusPrototype.focus = function(options) {
-      var ref = focusRef(this);
-      if (options != null) { void options.preventScroll; void options.focusVisible; }
+      var ref = focusRef(this), shows, stays = false;
+      if (options != null) {
+        shows = options.focusVisible;
+        if (shows !== undefined) shows = !!shows;
+        stays = !!options.preventScroll;
+      }
       var next = nativeControlGet(ref, 'focus:resolve');
-      if (next) changeFocus(next, 'script');
+      if (next && changeFocus(next, 'script', false, null, shows) && !stays) nativeControlGet(next, 'focus:show');
     };
     focusPrototype.blur = function() {
       var ref = focusRef(this);
@@ -7932,7 +7939,8 @@
           if (!formBindings.key(wrapNode(target),b)) return false;
           var details = applyDOMBrand(formParse,undefined,[b]);
           if (details.down && details.key === 'Tab' && !details.alt && !details.ctrl && !details.meta) {
-            changeFocus(nativeControlGet(currentFocus() || docRef,details.shift ? 'focus:previous' : 'focus:next'));
+            var tabbed = nativeControlGet(currentFocus() || docRef,details.shift ? 'focus:previous' : 'focus:next');
+            if (changeFocus(tabbed) && tabbed) nativeControlGet(tabbed,'focus:show');
           }
           return true;
         }

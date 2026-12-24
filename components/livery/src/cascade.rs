@@ -1197,6 +1197,8 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
             | ShorthandId::ColumnRule
     ) {
         expand_border(block, shorthand, value, important);
+    } else if shorthand == ShorthandId::Outline {
+        outline::expand_outline(block, value, important);
     } else if matches!(
         shorthand,
         ShorthandId::GridRow | ShorthandId::GridColumn | ShorthandId::GridArea
@@ -1249,6 +1251,8 @@ impl Specificity {
 mod explanation;
 mod font;
 mod transition;
+mod outline;
+pub(crate) use outline::outline_parts;
 pub use explanation::{
     CandidateExplanation, CascadeExplanation, CascadeLoss, DeclarationOccurrence, ValueSource,
     explain_cascade,
@@ -1565,6 +1569,9 @@ fn resolve_property_system_colors(
 ) -> PropertyValue {
     match value {
         PropertyValue::Color(color) => PropertyValue::Color(color.resolve_system_colors(context)),
+        PropertyValue::AutoColor(color) => {
+            PropertyValue::AutoColor(color.map(|color| color.resolve_system_colors(context)))
+        },
         PropertyValue::BackgroundImage(BackgroundImage::LinearGradient { from, to }) => {
             PropertyValue::BackgroundImage(BackgroundImage::LinearGradient {
                 from: from.resolve_system_colors(context),

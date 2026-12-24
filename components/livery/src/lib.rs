@@ -24,7 +24,11 @@ pub fn canonicalize_specified_longhand(name: &str, value: &str) -> Option<String
         "inherit" => Some("inherit".to_string()),
         "unset" => Some("unset".to_string()),
         _ => {
-            if property.metadata().value_type == ValueType::Color {
+            let value_type = property.metadata().value_type;
+            if value_type == ValueType::AutoColor && value.trim().eq_ignore_ascii_case("auto") {
+                return Some("auto".to_string());
+            }
+            if matches!(value_type, ValueType::Color | ValueType::AutoColor) {
                 return value
                     .parse::<values::SpecifiedColor>()
                     .ok()
@@ -76,6 +80,7 @@ pub fn specified_shorthand_longhands(name: &str) -> Option<Vec<&'static str>> {
             | ShorthandId::FontVariant
             | ShorthandId::FontSynthesis
             | ShorthandId::Transition
+            | ShorthandId::Outline
     )
     .then(|| {
         shorthand
@@ -141,6 +146,13 @@ pub fn classify_specified_shorthand(name: &str, value: &str) -> InlineShorthandE
             name: longhand_name,
             value,
         });
+    }
+    // A script reads the color back as it was written.
+    if name == "outline"
+        && let Some([color, ..]) = cascade::outline_parts(value)
+        && let Some(color) = canonicalize_specified_longhand(components[0].name, color)
+    {
+        components[0].value = color;
     }
     InlineShorthandExpansion::Expanded(components)
 }
@@ -219,6 +231,19 @@ pub fn reconstruct_specified_shorthand(
             behavior: values[4].parse().ok()?,
         }
         .serialize(),
+        "outline" => {
+            let said: Vec<_> = values
+                .iter()
+                .zip(["auto", "none", "medium"])
+                .filter(|(value, initial)| value != initial)
+                .map(|(value, _)| value.as_str())
+                .collect();
+            Some(if said.is_empty() {
+                "none".to_owned()
+            } else {
+                said.join(" ")
+            })
+        },
         "flex-flow" => {
             let direction = &values[0];
             let wrap = &values[1];

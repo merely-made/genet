@@ -732,9 +732,9 @@ mod frame_composite_tests {
     }
 
     fn groove_differs_from_solid<E: script_engine_api::ScriptEngine>(renderer: &Renderer) {
-        let groove = include_str!("../../../tests/wpt/tests/css/CSS2/borders/groove-default.html");
+        let groove = include_str!("../../../tests/fixtures/wpt/tests/css/CSS2/borders/groove-default.html");
         let solid =
-            include_str!("../../../tests/wpt/tests/css/CSS2/borders/groove-ridge-default-notref.html");
+            include_str!("../../../tests/fixtures/wpt/tests/css/CSS2/borders/groove-ridge-default-notref.html");
         let groove = scripted_wpt_pixels::<E>(renderer, groove);
         let solid = scripted_wpt_pixels::<E>(renderer, solid);
         assert!(groove != solid, "groove must differ from the WPT's solid reference");
@@ -761,11 +761,11 @@ mod frame_composite_tests {
         let font = "https://wpt.test/fonts/Ahem.ttf";
         resources.insert(css, ResourceResponse::new(
             css,
-            include_bytes!("../../../tests/wpt/tests/fonts/ahem.css").to_vec(),
+            include_bytes!("../../../tests/fixtures/wpt/tests/fonts/ahem.css").to_vec(),
         ).with_content_type("text/css"));
         resources.insert(font, ResourceResponse::new(
             font,
-            include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+            include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec(),
         ).with_content_type("font/ttf"));
         let url = format!("https://wpt.test/css/css-multicol/fixture.{extension}");
         let content_type = crate::disk_content_type(std::path::Path::new(&url));
@@ -802,8 +802,8 @@ mod frame_composite_tests {
     #[test]
     fn multicolumn_groove_wpt_renders_on_bole_and_vano() {
         let renderer = Renderer::boot().expect("wgpu device");
-        let test = include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-rule-groove-000.xht");
-        let reference = include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-rule-groove-000-ref.xht");
+        let test = include_str!("../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-rule-groove-000.xht");
+        let reference = include_str!("../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-rule-groove-000-ref.xht");
         let script = Some("if (document.getElementById('test').getBoundingClientRect().height !== 50) throw Error('expected two balanced columns');");
         scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(&renderer, test, reference, "xht", script);
         scripted_multicolumn_matches_reference::<script_engine_nova::NovaEngine>(&renderer, test, reference, "xht", script);
@@ -814,12 +814,12 @@ mod frame_composite_tests {
         let renderer = Renderer::boot().expect("wgpu device");
         for (test, reference) in [
             (
-                include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-fill-000.xht"),
-                include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-fill-000-ref.xht"),
+                include_str!("../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-fill-000.xht"),
+                include_str!("../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-fill-000-ref.xht"),
             ),
             (
-                include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-nested-column-rule-001.xht"),
-                include_str!("../../../tests/wpt/tests/css/css-multicol/multicol-nested-column-rule-001-ref.xht"),
+                include_str!("../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-nested-column-rule-001.xht"),
+                include_str!("../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-nested-column-rule-001-ref.xht"),
             ),
         ] {
             scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(
@@ -837,11 +837,11 @@ mod frame_composite_tests {
         macro_rules! check {
             ($number:literal) => {{
                 let test = include_str!(concat!(
-                    "../../../tests/wpt/tests/css/css-multicol/multicol-rule-nested-balancing-",
+                    "../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-rule-nested-balancing-",
                     $number, ".html"
                 ));
                 let reference = include_str!(concat!(
-                    "../../../tests/wpt/tests/css/css-multicol/multicol-rule-nested-balancing-",
+                    "../../../tests/fixtures/wpt/tests/css/css-multicol/multicol-rule-nested-balancing-",
                     $number, "-ref.html"
                 ));
                 scripted_multicolumn_matches_reference::<script_engine_boa::BoaEngine>(
@@ -877,8 +877,8 @@ mod frame_composite_tests {
         macro_rules! wpt_pair {
             ($stem:literal) => {
                 (
-                    include_str!(concat!("../../../tests/wpt/tests/css/css-multicol/", $stem, ".html")),
-                    include_str!(concat!("../../../tests/wpt/tests/css/css-multicol/", $stem, "-ref.html")),
+                    include_str!(concat!("../../../tests/fixtures/wpt/tests/css/css-multicol/", $stem, ".html")),
+                    include_str!(concat!("../../../tests/fixtures/wpt/tests/css/css-multicol/", $stem, "-ref.html")),
                 )
             };
         }

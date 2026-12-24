@@ -6,7 +6,7 @@ use genet_static_dom::StaticDocument;
 use layout_dom_api::LayoutDom;
 use livery::values::{Length, LengthPercentage, Size};
 
-const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
 
 struct HostFixture {
     dom: StaticDocument,

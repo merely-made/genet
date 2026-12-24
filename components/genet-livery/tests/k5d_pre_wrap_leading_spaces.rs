@@ -30,7 +30,7 @@ fn pre_wrap_leading_space_keeps_its_break_before_a_full_width_word() {
     );
     session.install_font(
         "/fonts/Ahem.ttf",
-        include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+        include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec(),
     );
     let frame = session.frame(320, 240).expect("frame");
     let target = find(session.dom(), session.dom().document(), "target").expect("target");

@@ -187,7 +187,7 @@ conformance claim. No percentage is reported.
 | Item | Value |
 |---|---|
 | genet commit | `2c47cff7627`, clean tree |
-| WPT tree | `tests/wpt/tests` as vendored at that commit |
+| WPT tree | `tests/wpt/tests` as vendored at that commit (now `wpt/tests` in paredros) |
 | `MANIFEST.json` SHA-256 prefix | `d5ec5be9bf1a75ed` |
 | Runner | `genet-wpt` release, `--features netfetch`, SHA-256 `a362fa85878ec3c211a1301a205b9777d3e70cd6f026bb76614e15449dbd3477` |
 | Lane | `testharness`, engine Boa, renderer Livery, disk mode |
@@ -484,7 +484,7 @@ README.
 | Item | Value |
 |---|---|
 | genet commit | `5af76a0cb8c`, clean worktree at `C:/t/genet-5af76a0` |
-| WPT tree | `tests/wpt/tests` at that commit |
+| WPT tree | `tests/wpt/tests` at that commit (now `wpt/tests` in paredros) |
 | `MANIFEST.json` SHA-256 prefix | `d5ec5be9bf1a75ed` (same WPT tree as the 2026-09-06 census) |
 | Runner | `genet-wpt` release, built `CARGO_TARGET_DIR=C:/t/lane8b-target cargo build --release -p genet-wpt`, SHA-256 `107d7782ac5becb46b1fb18382214f8cf9652d8c108b5513c5cfa230396d5fa6` |
 | Lane | `reftest`, engine Boa, renderer Livery |

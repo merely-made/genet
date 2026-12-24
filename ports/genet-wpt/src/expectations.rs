@@ -259,6 +259,7 @@ pub(crate) struct ResultFileMetadata<'a> {
     pub(crate) subset: &'a str,
     pub(crate) manifest_sha256: Option<&'a str>,
     pub(crate) runner_sha256: Option<&'a str>,
+    pub(crate) tests_commit: Option<&'a str>,
     pub(crate) policy: ExpectationPolicy,
 }
 
@@ -311,6 +312,7 @@ pub(crate) fn finish_expectations(args: &Args, command: &str, actuals: &[ActualR
                 subset: &args.subset,
                 manifest_sha256: provenance.as_ref().map(|(manifest, _)| manifest.as_str()),
                 runner_sha256: provenance.as_ref().map(|(_, runner)| runner.as_str()),
+                tests_commit: args.tests_commit.as_deref(),
                 policy: args.expectation_policy,
             },
             actuals,
@@ -394,6 +396,7 @@ pub(crate) fn write_expectations(
         "subset": metadata.subset.trim_matches('/').replace('\\', "/"),
         "manifest_sha256": metadata.manifest_sha256,
         "runner_sha256": metadata.runner_sha256,
+        "tests_commit": metadata.tests_commit,
         "policy": metadata.policy.label(),
         "tests": tests,
     });

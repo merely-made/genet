@@ -688,6 +688,7 @@ addEventListener('load',function(){for(var i=0;i<complete.length;i++)complete[i]
             command: "testharness".into(),
             subset: String::new(),
             tests_root: env!("CARGO_MANIFEST_DIR").into(),
+            tests_commit: None,
             manifest: None,
             verbose: false,
             engine,

@@ -65,9 +65,7 @@ where
             .unwrap_or_else(|error| panic!("{css}: {error}"))
             .resolve_relative_lengths(PAGE)
     };
-    read(from)
-        .interpolate(&read(to), progress)
-        .to_string()
+    read(from).interpolate(&read(to), progress).to_string()
 }
 
 #[test]
@@ -514,7 +512,9 @@ fn a_transform_may_turn_round_any_number_of_times() {
     for turn in 0..200 {
         let end = &ends[(turn + 1) % 2];
         transform = transform.between(end, 0.4).expect("a transform between");
-        matrix = matrix.interpolate(&whole(end), 0.4).expect("a matrix between");
+        matrix = matrix
+            .interpolate(&whole(end), 0.4)
+            .expect("a matrix between");
         for (cell, expected) in whole(&transform).0.iter().zip(matrix.0) {
             assert!((cell - expected).abs() < 1e-2, "{turn}: {cell} {expected}");
         }

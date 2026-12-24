@@ -1,6 +1,7 @@
 use livery::media::SystemPalette;
 use livery::values::{
-    BackgroundImage, BoxShadow, Color, ColorScheme, ComputedColor, SystemColor, UsedColorContext,
+    AutoColor, BackgroundImage, BoxShadow, Color, ColorScheme, ComputedColor, SystemColor,
+    UsedColorContext,
 };
 use livery::{ComputedValues, PropertyId, PropertyValue, ValueType};
 
@@ -13,6 +14,14 @@ fn former_all_property_projection(
         let value = match result.get(property) {
             PropertyValue::Color(color) => {
                 PropertyValue::Color(ComputedColor::Absolute(color.resolve_used(context)))
+            },
+            PropertyValue::AutoColor(color) => {
+                let used = if property == PropertyId::OutlineColor {
+                    color.used_outline(source.outline_style, &source.accent_color, context)
+                } else {
+                    color.used_accent(context)
+                };
+                PropertyValue::AutoColor(AutoColor::Color(ComputedColor::Absolute(used)))
             },
             PropertyValue::BackgroundImage(BackgroundImage::LinearGradient { from, to }) => {
                 PropertyValue::BackgroundImage(BackgroundImage::LinearGradient {

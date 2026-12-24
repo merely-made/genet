@@ -118,7 +118,9 @@ where
         let BoxOrigin::Element(node) = boxes[id].origin else {
             return None;
         };
-        let style = styles.get(node).filter(|style| is_scroll_container(style))?;
+        let style = styles
+            .get(node)
+            .filter(|style| is_scroll_container(style))?;
         let fragment = fragments.fragments_for_box(id).next()?;
         let (width, height) = content_box_size(style, fragment);
         Some(PhysicalSize { width, height })
@@ -223,10 +225,12 @@ where
         style.padding_bottom,
         style.padding_left,
     ];
-    let paddings = fragment.and_then(|fragment| fragment.used_padding()).map_or_else(
-        || paddings.map(|padding| length_percentage_px(padding.0, em, basis.inline)),
-        |padding| [padding.top, padding.right, padding.bottom, padding.left],
-    );
+    let paddings = fragment
+        .and_then(|fragment| fragment.used_padding())
+        .map_or_else(
+            || paddings.map(|padding| length_percentage_px(padding.0, em, basis.inline)),
+            |padding| [padding.top, padding.right, padding.bottom, padding.left],
+        );
 
     Some(UsedValueContext {
         border_box: fragment.map_or((0.0, 0.0), |fragment| (fragment.width, fragment.height)),

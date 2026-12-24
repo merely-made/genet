@@ -6,10 +6,11 @@ use webgl_essl::{
 };
 
 const VERTEX: &str = "#version 300 es\nvoid main() { gl_Position = vec4(0.0); }";
-const GENERATED: &str =
-    include_str!("../../../tests/wpt/webgl/tests/js/tests/tex-image-and-sub-image-utils.js");
+const GENERATED: &str = include_str!(
+    "../../../tests/fixtures/wpt/webgl/tests/js/tests/tex-image-and-sub-image-utils.js"
+);
 const FETCH_PAGE: &str = include_str!(
-    "../../../tests/wpt/webgl/tests/conformance2/textures/misc/texel-fetch-undefined.html"
+    "../../../tests/fixtures/wpt/webgl/tests/conformance2/textures/misc/texel-fetch-undefined.html"
 );
 
 #[test]

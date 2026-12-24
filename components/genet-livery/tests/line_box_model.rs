@@ -33,7 +33,7 @@ fn measure(doctype: &str, inner: &str) -> (f32, Option<f32>) {
     );
     session.install_font(
         "/fonts/Ahem.ttf",
-        include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+        include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec(),
     );
     session.frame(320, 240).expect("frame");
     let rect = |id| {

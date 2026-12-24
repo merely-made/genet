@@ -27,8 +27,8 @@ Form-associated custom elements touch the
 copied into it.
 
 Behaviour comes from HTML §4.13 (custom elements) and the DOM standard, with
-member shapes taken from the vendored WebIDL
-`tests/wpt/tests/interfaces/{html,dom,wai-aria,cssom}.idl`. The vendored WPT
+member shapes taken from the WebIDL in paredros,
+`wpt/tests/interfaces/{html,dom,wai-aria,cssom}.idl`. Its WPT
 directories `dom`, `html/dom`, `custom-elements` and `shadow-dom` measure the
 work. No source is copied from another engine.
 

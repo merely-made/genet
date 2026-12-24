@@ -165,7 +165,11 @@ fn every_element_and_pseudo_element_has_its_own_transitions() {
 fn going_back_takes_as_long_as_it_took_to_get_there() {
     let css = |width: u32| format!("#a {{ transition: width 100ms linear; width: {width}px }}");
     let mut run = Run::new("<div id=a></div>", &css(0));
-    run.follows(&css(100), PropertyId::Width, &[(0.0, "0px"), (20.0, "20px")]);
+    run.follows(
+        &css(100),
+        PropertyId::Width,
+        &[(0.0, "0px"), (20.0, "20px")],
+    );
     run.follows(
         &css(0),
         PropertyId::Width,
@@ -183,7 +187,11 @@ fn going_back_takes_as_long_as_it_took_to_get_there() {
 fn a_new_target_starts_from_the_current_value() {
     let css = |width: u32| format!("#a {{ transition: width 100ms linear; width: {width}px }}");
     let mut run = Run::new("<div id=a></div>", &css(0));
-    run.follows(&css(100), PropertyId::Width, &[(0.0, "0px"), (50.0, "50px")]);
+    run.follows(
+        &css(100),
+        PropertyId::Width,
+        &[(0.0, "0px"), (50.0, "50px")],
+    );
     run.follows(
         &css(250),
         PropertyId::Width,

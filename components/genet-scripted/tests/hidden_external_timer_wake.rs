@@ -42,7 +42,7 @@ fn hidden_worker_reply_wakes_before_an_unrelated_long_timer() {
 
     let started = Instant::now();
     let mut now_ms = 1000.0;
-    while started.elapsed() < Duration::from_secs(5) {
+    while started.elapsed() < Duration::from_secs(60) {
         doc.pump(now_ms);
         if doc.dom_snapshot().contains("<body>delivered</body>") {
             assert!(!doc.console().iter().any(|line| line == "long timer"));

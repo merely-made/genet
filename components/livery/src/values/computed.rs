@@ -234,7 +234,10 @@ impl ResolveViewport for BoxShadow {
             Self::Value(value) => Self::Value(BoxShadowValue {
                 offset_x: value.offset_x.resolve_relative(environment),
                 offset_y: value.offset_y.resolve_relative(environment),
-                blur_radius: value.blur_radius.resolve_relative(environment).not_negative(),
+                blur_radius: value
+                    .blur_radius
+                    .resolve_relative(environment)
+                    .not_negative(),
                 spread_radius: value.spread_radius.resolve_relative(environment),
                 color: value.color.clone(),
                 inset: value.inset,
@@ -248,9 +251,7 @@ impl ResolveViewport for FontSize {
 
     fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
         match *self {
-            Self::Value(value) => {
-                Self::Value(value.resolve_relative(environment).not_negative())
-            },
+            Self::Value(value) => Self::Value(value.resolve_relative(environment).not_negative()),
             value => value,
         }
     }
@@ -262,9 +263,7 @@ impl ResolveViewport for Gap {
     fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
         match *self {
             Self::Normal => Self::Normal,
-            Self::Length(value) => {
-                Self::Length(value.resolve_relative(environment).not_negative())
-            },
+            Self::Length(value) => Self::Length(value.resolve_relative(environment).not_negative()),
         }
     }
 }
@@ -296,9 +295,7 @@ impl ResolveViewport for LineHeight {
 
     fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
         match *self {
-            Self::Value(value) => {
-                Self::Value(value.resolve_relative(environment).not_negative())
-            },
+            Self::Value(value) => Self::Value(value.resolve_relative(environment).not_negative()),
             value => value,
         }
     }
@@ -339,9 +336,7 @@ impl ResolveViewport for Size {
             Self::FitContent(value) => {
                 Self::FitContent(value.resolve_relative(environment).not_negative())
             },
-            Self::Value(value) => {
-                Self::Value(value.resolve_relative(environment).not_negative())
-            },
+            Self::Value(value) => Self::Value(value.resolve_relative(environment).not_negative()),
             value => value,
         }
     }

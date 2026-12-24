@@ -22,8 +22,16 @@ impl<E: ScriptEngine> NativeFn<E> for PublishFocus {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let value = cx.arg(0);
         if let Some(node) = cx.owned_node(&value)? {
+            let shows = cx.arg(1);
+            let shows = cx.value_to_string(&shows)?;
             node.with_host(|host| {
                 host.focused_node = (node.id() != host.dom.document()).then_some(node.id());
+                if let Some(id) = host.focused_node {
+                    let scope =
+                        genet_events::focus::FocusScope::new(&host.dom, host.dom.document());
+                    host.focus_cue
+                        .moved(scope.takes_text(id), shows.parse().ok());
+                }
             });
         }
         Ok(cx.make_null())
@@ -39,6 +47,10 @@ impl<E: ScriptEngine> NativeFn<E> for FormControlGet {
         };
         let key_value = cx.arg(1);
         let key = cx.value_to_string(&key_value)?;
+        if key == "focus:show" {
+            node.with_host(|host| host.focus_to_show = Some(node.id()));
+            return Ok(cx.make_null());
+        }
         if let Some(action) = key.strip_prefix("focus:") {
             let target = node.with_dom(|dom| {
                 let scope = genet_events::focus::FocusScope::new(dom, dom.document());

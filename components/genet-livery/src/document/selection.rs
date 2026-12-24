@@ -226,7 +226,8 @@ where
             return ClickOutcome::None;
         }
         let focus_target = self.focusable_ancestor(target);
-        let focused = focus_target.is_some_and(|id| self.focus(id));
+        self.set_focus(focus_target, false);
+        let focused = focus_target.is_some();
         let href = self.link_ancestor(target);
         if let Some(href) = href {
             if let Some(fragment) = href

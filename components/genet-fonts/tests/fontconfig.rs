@@ -4,8 +4,8 @@ use genet_fonts::{FontSet, GlyphOutlines, RunShaper, RunStyle, ShapedRun};
 use std::fs;
 use std::process::Command;
 
-const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
-const CANVAS: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/CanvasTest.ttf");
+const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
+const CANVAS: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/CanvasTest.ttf");
 const ALIAS: &str = "Configured Alias";
 
 #[test]

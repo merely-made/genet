@@ -11,7 +11,9 @@ use livery::{
     values::{LineHeight, TreeCounts},
 };
 
+mod places;
 mod relational;
+use places::Places;
 use relational::RelationalHints;
 
 use crate::style::{
@@ -182,10 +184,10 @@ where
         let was_unstyled = self.plane.page_is_unstyled();
         let shared_root = has_elements_beside_the_root(dom)
             .then(|| self.plane.root_style().cloned());
-        let sibling_dependencies = style_set.has_sibling_dependencies();
         let structural_dependencies = style_set.has_structural_dependencies();
         let text_dependencies = style_set.depends_on_text_content();
         let mut roots = Vec::new();
+        let mut places = Places::new(dom, style_set);
         let mut inline_roots = Vec::new();
         let mut style_tested = None;
         let mut form_trees = FormTrees::default();
@@ -220,14 +222,14 @@ where
             };
             for_each_mutation_dependency(dom, mutation, &mut form_trees, |dependency| {
                 relational.collect(mutation, &dependency, |anchor| {
-                    push_element_hint(dom, &mut roots, anchor, sibling_dependencies);
+                    places.element(dom, &mut roots, anchor);
                 });
                 match dependency {
                     MutationDependency::Element(node) if inline_style == Some(node) => {
                         inline_roots.push(node);
                     },
                     MutationDependency::Element(node) => {
-                        push_element_hint(dom, &mut roots, node, sibling_dependencies);
+                        places.element(dom, &mut roots, node);
                     },
                     MutationDependency::SemanticOwner(node) | MutationDependency::Tree(node) => {
                         push_root(dom, &mut roots, node);
@@ -239,11 +241,14 @@ where
                     } => {
                         if kind == StructureKind::Text {
                             if text_dependencies && dom.parent(node).is_some() {
-                                push_element_hint(dom, &mut roots, boundary, sibling_dependencies);
+                                places.children(dom, &mut roots, boundary);
                             }
-                        } else if structural_dependencies {
-                            push_element_hint(dom, &mut roots, boundary, sibling_dependencies);
-                        } else if matches!(
+                            return;
+                        }
+                        if structural_dependencies {
+                            places.children(dom, &mut roots, boundary);
+                        }
+                        if (places.checked || !structural_dependencies) && matches!(
                             kind,
                             StructureKind::Inserted
                                 | StructureKind::Replaced
@@ -259,9 +264,9 @@ where
             });
         }
         for node in state_nodes {
-            push_element_hint(dom, &mut roots, node, sibling_dependencies);
+            places.element(dom, &mut roots, node);
             relational.collect_state(node, |anchor| {
-                push_element_hint(dom, &mut roots, anchor, sibling_dependencies);
+                places.element(dom, &mut roots, anchor);
             });
         }
 
@@ -274,15 +279,11 @@ where
         });
         roots.retain(|id| dom.is_live(*id));
         inline_roots.retain(|id| dom.is_live(*id));
+        let selector_tree = SelectorTree::new(dom, states);
+        let (moved, asked) = places.changed(&selector_tree, style_set, &self.plane, &roots);
+        inline_roots.extend(moved);
         let may_stop = inline_style_roots(&mut roots, inline_roots);
         coalesce_roots(dom, &mut roots, &may_stop);
-        let selector_tree = SelectorTree::for_roots(
-            dom,
-            states,
-            &roots,
-            sibling_dependencies || structural_dependencies,
-        );
-        let selector_elements = selector_tree.len();
         let context = (!roots.is_empty()).then(|| SubtreeStyleContext::new(dom, style_set, &roots));
         let mut restyled_elements = 0;
         let mut descended = HashSet::new();
@@ -347,7 +348,7 @@ where
             snapshots: self.snapshots.len(),
             hints: roots.len(),
             restyled_elements,
-            selector_elements,
+            selector_elements: asked + restyled_elements,
             total_elements: total,
             full_document: total > 0 && restyled_elements >= total,
             stylesheet_invalidated: false,
@@ -587,25 +588,6 @@ where
             });
     }
     snapshots.into_values().collect()
-}
-
-fn push_element_hint<D>(
-    dom: &D,
-    roots: &mut Vec<D::NodeId>,
-    node: D::NodeId,
-    sibling_dependencies: bool,
-) where
-    D: LayoutDom,
-{
-    if !dom.is_live(node) {
-        return;
-    }
-    let root = if sibling_dependencies {
-        dom.parent(node).unwrap_or(node)
-    } else {
-        node
-    };
-    push_root(dom, roots, root);
 }
 
 fn for_each_validity_dependent<D: LayoutDom>(

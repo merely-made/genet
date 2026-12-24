@@ -41,7 +41,6 @@ mod testdriver;
 mod webgl_census;
 mod worker_helper;
 
-const DEFAULT_TESTS_ROOT: &str = "tests/wpt/tests";
 const VIEWPORT_W: f32 = 800.0;
 const VIEWPORT_H: f32 = 600.0;
 const REFTEST_W: u32 = 800;
@@ -448,13 +447,16 @@ fn main() {
 }
 
 fn real_main() {
-    let args = match parse_args() {
+    let mut args = match parse_args() {
         Ok(a) => a,
         Err(msg) => {
             eprintln!("{msg}");
             std::process::exit(2);
         },
     };
+    if !matches!(args.command.as_str(), "test262-one" | "testharness-one") {
+        args.tests_commit = announce_tests(Path::new(&args.tests_root));
+    }
 
     harness::set_drive_deadline_secs(args.drive_deadline_secs);
     harness::set_harness_gc(args.harness_gc);
@@ -582,6 +584,22 @@ fn real_main() {
         other => {
             eprintln!("unknown command: {other}\n{}", usage());
             std::process::exit(2);
+        },
+    }
+}
+
+fn announce_tests(tests_root: &Path) -> Option<String> {
+    match genet_web_tests::commit(tests_root) {
+        Ok(commit) => {
+            eprintln!("web tests: {} at commit {commit}", tests_root.display());
+            Some(commit)
+        },
+        Err(error) => {
+            eprintln!(
+                "web tests: {}, commit unknown ({error})",
+                tests_root.display()
+            );
+            None
         },
     }
 }

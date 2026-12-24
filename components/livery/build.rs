@@ -250,8 +250,11 @@ fn value_type_path(value_type: &str) -> &'static str {
         "opacity" => "crate::values::Opacity",
         "filter" => "crate::values::Filter",
         "backdrop-filter" => "crate::values::BackdropFilter",
+        "auto-color" => "crate::values::AutoColor",
         "order" => "crate::values::Order",
         "orphans" => "crate::values::Orphans",
+        "outline-offset" => "crate::values::OutlineOffset",
+        "outline-style" => "crate::values::OutlineStyle",
         "overflow" => "crate::values::Overflow",
         "padding" => "crate::values::Padding",
         "pointer-events" => "crate::values::PointerEvents",
@@ -317,6 +320,7 @@ fn value_type_is_copy(value_type: &str) -> bool {
             | "grid-template"
             | "grid-template-areas"
             | "list-style-type"
+            | "auto-color"
             | "content"
             | "counter-reset"
             | "counter-increment"
@@ -430,6 +434,9 @@ fn initial_expression(property: &Property) -> &'static str {
         ("backdrop-filter", "none") => "crate::values::BackdropFilter::None",
         ("order", "0") => "crate::values::Order::ZERO",
         ("orphans", "2") => "crate::values::Orphans(2)",
+        ("auto-color", "auto") => "crate::values::AutoColor::Auto",
+        ("outline-offset", "0") => "crate::values::OutlineOffset::ZERO",
+        ("outline-style", "none") => "crate::values::OutlineStyle::None",
         ("overflow", "visible") => "crate::values::Overflow::Visible",
         ("padding", "0") => "crate::values::Padding::ZERO",
         ("pointer-events", "auto") => "crate::values::PointerEvents::Auto",
@@ -1020,6 +1027,15 @@ fn generate(db: &Database) -> String {
             "color" => out.push_str(&format!(
                 "        self.{field} = crate::values::ComputedColor::Absolute(self.{field}.resolve_used(context));\n"
             )),
+            "auto-color" => {
+                let used = match property.name.as_str() {
+                    "outline-color" => "used_outline(self.outline_style, &self.accent_color, context)",
+                    _ => "used_accent(context)",
+                };
+                out.push_str(&format!(
+                    "        self.{field} = crate::values::AutoColor::Color(crate::values::ComputedColor::Absolute(self.{field}.{used}));\n"
+                ));
+            },
             "background-image" => out.push_str(&format!(
                 "        if let crate::values::BackgroundImage::LinearGradient {{ from, to }} = &mut self.{field} {{\n\
                  \x20           *from = crate::values::ComputedColor::Absolute(from.resolve_used(context));\n\

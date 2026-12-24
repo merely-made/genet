@@ -42,7 +42,11 @@ impl TransformMix {
     }
 
     fn nearer(&self) -> &[TransformFunction] {
-        if self.progress < 0.5 { &self.from } else { &self.to }
+        if self.progress < 0.5 {
+            &self.from
+        } else {
+            &self.to
+        }
     }
 
     pub(super) fn functions(&self) -> impl Iterator<Item = &TransformFunction> {

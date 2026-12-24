@@ -113,6 +113,10 @@ pub struct ProvenanceSummary {
     pub testharness_runner_sha256: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reftest_runner_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub testharness_tests_commit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reftest_tests_commit: Option<String>,
     pub inputs_pinned: bool,
 }
 
@@ -155,6 +159,7 @@ struct ResultFile {
     subset: Option<String>,
     manifest_sha256: Option<String>,
     runner_sha256: Option<String>,
+    tests_commit: Option<String>,
     tests: BTreeMap<String, serde_json::Value>,
 }
 
@@ -172,6 +177,7 @@ pub struct ReportInputs<'a> {
 struct LoadedLane {
     records: BTreeMap<String, ResultRecord>,
     runner_sha256: Option<String>,
+    tests_commit: Option<String>,
     inputs_pinned: bool,
 }
 
@@ -244,6 +250,8 @@ pub fn build_report(
             manifest_sha256: inputs.manifest_sha256.to_string(),
             testharness_runner_sha256: testharness_loaded.runner_sha256,
             reftest_runner_sha256: reftest_loaded.runner_sha256,
+            testharness_tests_commit: testharness_loaded.tests_commit,
+            reftest_tests_commit: reftest_loaded.tests_commit,
             inputs_pinned,
         },
         manifest,
@@ -305,6 +313,7 @@ fn load_lane_results(
     }
     let mut records = BTreeMap::new();
     let mut runner_sha256: Option<String> = None;
+    let mut tests_commit: Option<String> = None;
     let mut inputs_pinned = true;
     for path in paths {
         let text = fs::read_to_string(path)
@@ -373,17 +382,20 @@ fn load_lane_results(
         }
         if let Some(file_runner) = file.runner_sha256.as_deref() {
             validate_sha256("runner_sha256", file_runner, path)?;
-            match runner_sha256.as_deref() {
-                Some(previous) if previous != file_runner => {
+        }
+        for (what, seen, found) in [
+            ("runner", &mut runner_sha256, file.runner_sha256),
+            ("tests commit", &mut tests_commit, file.tests_commit),
+        ] {
+            match (seen.as_deref(), found) {
+                (Some(previous), Some(found)) if previous != found => {
                     return Err(format!(
-                        "{} records runner {}, but another {} input records {}",
+                        "{} records {what} {found}, but another {} input records {previous}",
                         path.display(),
-                        file_runner,
                         lane.command(),
-                        previous
                     ));
                 },
-                None => runner_sha256 = Some(file_runner.to_string()),
+                (None, Some(found)) => *seen = Some(found),
                 _ => {},
             }
         }
@@ -445,6 +457,7 @@ fn load_lane_results(
     Ok(LoadedLane {
         records,
         runner_sha256,
+        tests_commit,
         inputs_pinned,
     })
 }
@@ -803,6 +816,8 @@ impl ConformanceReport {
              WPT manifest changed: {}\n\
              testharness runner changed: {}\n\
              reftest runner changed: {}\n\
+             testharness tests commit changed: {}\n\
+             reftest tests commit changed: {}\n\
              manifest variants: {:+}\n\
              testharness passing subtests: {:+}\n\
              testharness total subtests observed: {:+}\n\
@@ -819,6 +834,13 @@ impl ConformanceReport {
             ),
             yes_no(
                 self.provenance.reftest_runner_sha256 != baseline.provenance.reftest_runner_sha256
+            ),
+            yes_no(
+                self.provenance.testharness_tests_commit
+                    != baseline.provenance.testharness_tests_commit
+            ),
+            yes_no(
+                self.provenance.reftest_tests_commit != baseline.provenance.reftest_tests_commit
             ),
             signed_delta(self.manifest.total, baseline.manifest.total),
             signed_delta(current_subtests.passed, baseline_subtests.passed),
@@ -877,6 +899,7 @@ mod tests {
     const MANIFEST_SHA256: &str =
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const RUNNER_SHA256: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const TESTS_COMMIT: &str = "cccccccccccccccccccccccccccccccccccccccc";
 
     fn manifest_test(url: &str, source_path: &str, kind: TestKind) -> ManifestTest {
         ManifestTest {
@@ -906,6 +929,7 @@ mod tests {
                 "subset": "css",
                 "manifest_sha256": MANIFEST_SHA256,
                 "runner_sha256": RUNNER_SHA256,
+                "tests_commit": TESTS_COMMIT,
                 "tests": tests,
             }))
             .expect("serialize fixture"),
@@ -1109,6 +1133,26 @@ mod tests {
         )
         .expect("identical overlap is safe");
         assert_eq!(report.testharness.observed_tests, 1);
+        assert_eq!(
+            report.provenance.testharness_tests_commit.as_deref(),
+            Some(TESTS_COMMIT)
+        );
+        assert_eq!(
+            report.provenance.reftest_tests_commit.as_deref(),
+            Some(TESTS_COMMIT)
+        );
+
+        let text = fs::read_to_string(&harness_b).unwrap();
+        fs::write(&harness_b, text.replace(TESTS_COMMIT, &"d".repeat(40))).unwrap();
+        let error = build_report(
+            &tests,
+            inputs(
+                std::slice::from_ref(&reftest),
+                &[harness_a.clone(), harness_b.clone()],
+            ),
+        )
+        .expect_err("one lane, two copies of the tests");
+        assert!(error.contains("records tests commit dddd"), "{error}");
 
         write_results(
             &harness_b,
@@ -1149,6 +1193,8 @@ mod tests {
                 manifest_sha256: MANIFEST_SHA256.into(),
                 testharness_runner_sha256: Some(RUNNER_SHA256.into()),
                 reftest_runner_sha256: Some(RUNNER_SHA256.into()),
+                testharness_tests_commit: Some(TESTS_COMMIT.into()),
+                reftest_tests_commit: Some(TESTS_COMMIT.into()),
                 inputs_pinned: true,
             },
             manifest: ManifestSummary {

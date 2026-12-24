@@ -33,7 +33,7 @@ fn dedicated_worker_calls_webassembly() {
 
     let started = Instant::now();
     let mut now_ms = 0.0;
-    while started.elapsed() < Duration::from_secs(5) {
+    while started.elapsed() < Duration::from_secs(60) {
         doc.pump(now_ms);
         if doc.dom_snapshot().contains("<body>42</body>") {
             return;

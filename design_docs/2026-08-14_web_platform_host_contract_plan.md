@@ -3,14 +3,16 @@
 **Moved 2026-12-07** from `docs/` when the two doc homes were merged. Plans it cites as parents or siblings that finished are now in `archive_docs/2026-12-07/`; the Buckram master is succeeded by the [Buckram remaining plan](2026-12-07_buckram_remaining_plan.md).
 
 **Date:** 2026-08-14  
-**Status:** active; S0 and S1 landed; S2 is implemented locally through the
-policy and Weld adapter boundary, with rendered prompts and headed proof open
-**Owners (reconciled 2026-09-05):** Genet's `document-session-api` owns
-retained document-session, accessibility, capability and capture contracts.
-Mere's `inker` owns surface orchestration and the `WebSurface` vocabulary;
-hosts apply graph, profile, policy, and presentation effects.
+**Status 2026-12-16.** Active. S0 and S1 landed. S2 reached the local policy
+and Weld adapter boundary. Rendered prompts and headed proof remain open.
+The [document session contract](#document-session-contract) is planned.
+Both [first proofs](#first-proofs) are open.
 
-**Current ownership note, 2026-09-05.** The S0-S5 status and test counts below
+Genet owns `document-session-api`. Inker selects and adapts presentations.
+Webcue carries controls and observations. The application host owns policy,
+acquisition, history, graph changes and placement.
+
+**Historical scope, 2026-09-05.** The S0-S5 status and test counts below
 are their dated implementation records, last updated here in August. Before
 resuming an open S gate, refresh the corresponding Mere/Turnstone consumer
 and its current receipt. The September platform split moved Inker, its
@@ -18,7 +20,7 @@ surface adapters and application policy out of Genet; it did not move the
 engine-facing session API out. Inker re-exports that API, so an `inker::`
 import alone no longer identifies the implementation owner. Source anchors:
 `components/shared/document-session-api/src/lib.rs` in this repository and
-`mere/crates/inker/inker/src/{lib,surface_engine}.rs`. The split is recorded in
+`inker/crates/inker/inker/src/{lib,surface_engine}.rs`. The split is recorded in
 `mere/design_docs/mere_docs/implementation_strategy/2026-09-02_platform_boundary_and_repository_topology_plan.md`.
 
 ## Registry boundary, 2026-10-22
@@ -167,6 +169,121 @@ example:
 `Partial` names the missing semantic field or lifecycle. A handler existing is
 not sufficient evidence for `Supported`; a headed or protocol receipt must
 exercise both request and answer paths.
+
+## Document session contract
+
+This section defines the shared meaning of a host request. The proposed
+interfaces extend [DocumentSession](../components/shared/document-session-api/src/session_engine.rs).
+Each engine answers from its own document model. A host control, an
+accessibility client and a permitted script can ask the same question.
+
+The host opens a session with the address, media type, available source and
+viewport. It services resource requests, delivers results or failures, and
+retires the session on replacement or close.
+
+| Host request | Answer |
+|---|---|
+| Describe the presentation | Identify the engine and representation. Report support per operation, with reasons for partial or unavailable support. The active adapter can narrow the offer. |
+| Show this view | Prepare a frame for the viewport or explain the failure. The presenter reports changed, reusable or pending frames. Only the receiver can confirm presentation. |
+| Read the document | Return a field with coverage or a semantic projection with local target IDs, revision and advertised actions. A live target expires with its session. Durable anchors require separate source evidence. |
+| Handle input or an action | Revalidate the target, dispatch once and report the effect. Navigation and submission are requests for host policy. |
+| Report changes and pending work | Invalidate obsolete observations. Identify changed capabilities, pending microtasks, external work and the next timer so the host can schedule another turn or sleep. |
+
+Find, selection, editing, capture and script evaluation are independently
+advertised operations. Reading headings requires neither a DOM nor script
+execution. The five identity scopes above still govern host effects.
+
+### Diagnostic answers
+
+The layer that can establish a fact reports it. The caller must be able to
+choose its next action from the typed result alone. Keep an explanatory
+message for people and backend traces for debugging.
+
+| Owner | Fact it can establish | Where the host receives it |
+|---|---|---|
+| Inker routing | A candidate is absent, disabled or skipped for a known reason | Route decision, including any fallback |
+| Adapter | An operation or argument cannot cross this binding | Effective capability and explicit refusal at admission |
+| Document engine | A target changed, an action is unavailable, layout is pending or a field has limited coverage | Direct session result in Genet's vocabulary |
+| Webcue | A publication expired, the mailbox is full, the installation retired or the executor was lost | Immediate protocol error or the accepted request's terminal result |
+| Application host | Policy allowed, denied or deferred a requested effect | Host decision associated with the originating request or input |
+
+Preserve the operation, responsible layer, typed reason and applicable
+identity through each adapter. A Cue publication key scopes a delivered
+snapshot. The engine checks its own projection revision and local node ID.
+A session-local content revision identifies the inspected content, even
+for a reader with no editable source. It advances on content replacement,
+independently of layout and semantic publication. The host discards answers
+whose installation or content revision has expired.
+
+### First proofs
+
+The Rust names below are proposed. Start in `document-session-api`, then
+extend Webcue, then exercise both adapters. Resolve a single copy of each
+shared contract in the receiving tests. Companion plans are
+`wgpu-cue/design_docs/2026-12-04_public-engine-adapters_plan.md` under
+“Document operations” and
+`inker/design_docs/inker_docs/implementation_strategy/2026-10-28_presentation_engines_plan.md`
+under Q4 and Q5.
+
+#### 1. Activate one retained HTML link
+
+Add `DocumentSession::resolve_click(revision, target)` in
+`session_engine.rs`. The inputs are the projection revision and
+`DocumentA11yNodeId`. Return a checked `DocumentA11yClickTarget` in logical
+viewport coordinates or a typed `DocumentIssue`. Implement the checks in
+[Livery](../components/genet-documents/src/engines/livery.rs) against the
+current projection and hit geometry. Resolution is a read.
+
+| Document answer | Host behavior |
+|---|---|
+| Current point at the requested revision | Use the shared pointer path. Report the actual press and release effects, including ignored or cancelled input. |
+| `TargetChanged` | Refresh the projection. Discard the old action. |
+| `ActionUnavailable(reason)` | Withdraw the action for this target. |
+| `GeometryPending` | Wait for the identified layout work, then resolve against a fresh observation. |
+| `Failed(reason)` | Report the failure, including an indeterminate legacy refusal. |
+
+Check revision and identity before action availability. Only report pending
+when the engine knows layout is outstanding. Preserve working
+`accessibility_click_target` implementations by validating the returned
+revision. A legacy `None` or `false` alone establishes neither staleness
+nor pending work. Report an unsupported binding at admission.
+
+Use a held page at `https://held.test/start` containing
+`<a href="/next">Next</a>`. Exercise the public `GenetSurface` in
+`components/genet-cue-host/tests/retained.rs` and the Inker receiver in Q4.
+Enable semantics, prepare layout, locate the advertised link by role and
+name, and activate it using its own publication, revision and target.
+
+**Done when** both adapters deliver one navigation request for
+`https://held.test/next` and the host applies policy once. Reuse of the
+retired publication fails before input. With a live publication, exercise
+changed target, unavailable action and known pending layout separately.
+Each refusal produces zero pointer or navigation effects. Use controlled
+session tests for states the live fixture cannot produce. Record native
+adapter execution separately from those tests.
+
+#### 2. Inspect Gemtext headings
+
+Expose the current content revision for readers that offer inspection.
+Add `DocumentSession::inspect_field(field, expected_revision)` for a read
+of one field. Return `DocumentIssue::ContentChanged` on mismatch. Start
+with `Headings`. Return ordered heading levels and text. Keep the
+painted-element `ContentReport.outline` independent. A report can cover
+links while leaving headings unexamined.
+
+The proposed `Inspection` carries the requested field, content revision and
+one of `Complete(value)`, `Partial(value, reason)` or `Unavailable(reason)`.
+Give unexamined fields the last result by default. Use a reason code such
+as `IncompleteSource` or `FieldNotExposed` and explanatory detail for limited
+coverage. Only `Complete([])` establishes absence. Execution failure is a
+separate `DocumentIssue`. Readers can retain partial evidence with its limits.
+Callers deciding absence must use the covered field read. The original
+`inspect()` report alone cannot establish coverage.
+
+**Done when** the session API tests distinguish all three coverage states
+and the real Inker Q5 fixtures give the same answers directly and through
+Cue. Title and link reads retain their existing values. A host can tell an
+empty heading list from an omitted field without reading diagnostic text.
 
 ## GUI consequences for Turnstone
 
@@ -331,3 +448,24 @@ is inferred from another engine or from a registered-but-unobserved callback.
   or an existing canonical address.
 - Do not build separate ingestion paths for downloads and drag/drop; return to
   the normal address/import pipeline.
+
+## Decisions
+
+- **web_platform_host_contract D1 (Mark, 2026-12-16).** “I'd like to
+  formalize the contract, including the diagnostics, and use those two
+  cases as the first proofs.” Outcome *new*. Begin with retained HTML link
+  activation and Gemtext heading coverage.
+  Links: area Document sessions · governs document-session-api · summary Use link activation and heading inspection to prove the document answers.
+
+## Findings
+
+- 2026-12-16. The [session contract](../components/shared/document-session-api/src/session_engine.rs)
+  routes clicks through pointer input. Livery deliberately returns `false`
+  for `Click` on the non-pointer path. [GenetSurface::semantic_action](../components/genet-cue-host/src/lib.rs)
+  takes that path and maps every refusal to `Stale`. The existing native
+  retained test exercises focus and stale reuse. The link case needs its own proof.
+
+## Progress
+
+- 2026-12-16. Defined the planned document answers and the first two
+  cross-repository checks. Both await implementation and execution.

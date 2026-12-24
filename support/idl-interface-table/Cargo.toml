@@ -14,5 +14,8 @@ path = "src/lib.rs"
 name = "genet-idl-interface-table"
 path = "src/main.rs"
 
+[dependencies]
+genet-web-tests = { path = "../web-tests" }
+
 [lints]
 workspace = true

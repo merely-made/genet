@@ -203,7 +203,11 @@ fn undefined_and_infinite_results_end_at_the_range() {
         let number = text.trim_end_matches('s').parse::<f32>().expect(&text);
         assert!(number.is_finite(), "{name}: {value}: {text}");
         assert!(
-            if positive { number > PLENTY } else { number < -PLENTY },
+            if positive {
+                number > PLENTY
+            } else {
+                number < -PLENTY
+            },
             "{name}: {value}: {text}"
         );
     }

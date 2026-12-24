@@ -1,4 +1,18 @@
 use super::*;
+use layout_dom_api::PageFocus;
+
+/// What the page has focused, when `selector` asks for it.
+fn focus_for(selector: &str, host: &HostState) -> PageFocus<NodeId> {
+    let asks = selector
+        .as_bytes()
+        .windows(6)
+        .any(|part| part.eq_ignore_ascii_case(b":focus"));
+    if asks {
+        host.page_focus()
+    } else {
+        PageFocus::default()
+    }
+}
 
 pub(crate) struct RemoveAttribute;
 impl<E: ScriptEngine> NativeFn<E> for RemoveAttribute {
@@ -34,7 +48,9 @@ impl<E: ScriptEngine> NativeFn<E> for Matches {
         };
         let html_v = cx.arg(2);
         let html = cx.value_to_string(&html_v)? == "true";
-        let matched = id.with_dom(|dom| crate::selector::matches(&selectors, dom, id.id(), html));
+        let matched = id.with_host(|host| {
+            crate::selector::matches(&selectors, &host.dom, &focus_for(&sel, host), id.id(), html)
+        });
         cx.make_string(if matched { "true" } else { "false" })
     }
 }
@@ -54,7 +70,15 @@ impl<E: ScriptEngine> NativeFn<E> for QuerySelector {
         };
         let html_v = cx.arg(2);
         let html = cx.value_to_string(&html_v)? == "true";
-        match id.with_dom(|dom| crate::selector::query_first(&selectors, dom, id.id(), html)) {
+        match id.with_host(|host| {
+            crate::selector::query_first(
+                &selectors,
+                &host.dom,
+                &focus_for(&sel, host),
+                id.id(),
+                html,
+            )
+        }) {
             Some(node) => reflect_pinned::<E>(cx, node.raw() as u64),
             None => Ok(cx.make_null()),
         }
@@ -77,7 +101,9 @@ impl<E: ScriptEngine> NativeFn<E> for QuerySelectorAll {
         let html_v = cx.arg(2);
         let html = cx.value_to_string(&html_v)? == "true";
         let append = cx.arg(3);
-        let nodes = id.with_dom(|dom| crate::selector::query_all(&selectors, dom, id.id(), html));
+        let nodes = id.with_host(|host| {
+            crate::selector::query_all(&selectors, &host.dom, &focus_for(&sel, host), id.id(), html)
+        });
         let mut reflectors = Vec::with_capacity(nodes.len());
         for node in nodes {
             reflectors.push(reflect_pinned::<E>(cx, node.raw() as u64)?);

@@ -10,6 +10,7 @@ pub enum StatePseudoClass {
     Active,
     Focus,
     FocusWithin,
+    FocusVisible,
     Disabled,
     Checked,
     Valid,
@@ -25,6 +26,7 @@ impl cadency::PseudoClass for StatePseudoClass {
             "active" => Self::Active,
             "focus" => Self::Focus,
             "focus-within" => Self::FocusWithin,
+            "focus-visible" => Self::FocusVisible,
             "disabled" => Self::Disabled,
             "checked" => Self::Checked,
             "valid" => Self::Valid,
@@ -98,6 +100,13 @@ impl SelectorList {
 
     pub fn has_structural_dependency(&self) -> bool {
         self.structural_dependency
+    }
+
+    pub(crate) fn place_reaches_descendants(&self) -> bool {
+        self.selectors
+            .selectors()
+            .iter()
+            .any(cadency::Selector::place_reaches_descendants)
     }
 
     pub(crate) fn depends_on_text_content(&self) -> bool {

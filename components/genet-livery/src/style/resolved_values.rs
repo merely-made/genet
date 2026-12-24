@@ -1,8 +1,8 @@
 use livery::{
     ShorthandId,
     values::{
-        BorderWidth, ColumnWidth, Display, FlexBasis, Inset, Length, LengthPercentage, LengthUnit,
-        LineHeight, Margin, Spacing, Transform,
+        AutoColor, BorderWidth, ColumnWidth, Display, FlexBasis, Inset, Length, LengthPercentage,
+        LengthUnit, LineHeight, Margin, OutlineOffset, OutlineStyle, Spacing, Transform,
     },
 };
 
@@ -75,7 +75,10 @@ where
         }
         let property = PropertyId::from_css_name(&property_name)?;
         let property = property.to_physical(values.writing_mode, values.direction);
-        if let Some(value) = used.as_ref().and_then(|used| used_text(used, values, property)) {
+        if let Some(value) = used
+            .as_ref()
+            .and_then(|used| used_text(used, values, property))
+        {
             return Some(value);
         }
         let em = crate::paint::used_font_size(values);
@@ -128,8 +131,17 @@ where
             },
             _ => {},
         }
+        let value = match values.get(property) {
+            PropertyValue::AutoColor(AutoColor::Auto)
+                if property == PropertyId::OutlineColor
+                    && values.outline_style != OutlineStyle::Auto =>
+            {
+                PropertyValue::Color(ComputedColor::CURRENT_COLOR)
+            },
+            value => value,
+        };
         Some(computed_value_css(resolve_property_used_colors(
-            values.get(property),
+            value,
             self.used_color_context_for(values),
         )))
     }
@@ -192,10 +204,16 @@ fn used_text(
     let size = used.sized_box(values.box_sizing);
     let value = match property {
         PropertyId::GridTemplateColumns => {
-            return used.grid.as_ref().map(|grid| resolved_track_list(&grid.columns));
+            return used
+                .grid
+                .as_ref()
+                .map(|grid| resolved_track_list(&grid.columns));
         },
         PropertyId::GridTemplateRows => {
-            return used.grid.as_ref().map(|grid| resolved_track_list(&grid.rows));
+            return used
+                .grid
+                .as_ref()
+                .map(|grid| resolved_track_list(&grid.rows));
         },
         PropertyId::Width => size?.0,
         PropertyId::Height => size?.1,
@@ -228,6 +246,10 @@ pub(super) fn used_px(value: f32) -> String {
 fn computed_value_css(value: PropertyValue) -> String {
     match value {
         PropertyValue::BorderWidth(BorderWidth::Length(Length {
+            value,
+            unit: LengthUnit::Px,
+        }))
+        | PropertyValue::OutlineOffset(OutlineOffset::Length(Length {
             value,
             unit: LengthUnit::Px,
         })) => used_px(value),

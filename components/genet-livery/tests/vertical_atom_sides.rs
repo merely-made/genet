@@ -8,7 +8,7 @@ use layout_dom_api::LayoutDom;
 use livery::media::Device;
 
 fn ahem_text_system() -> TextSystem {
-    let ahem = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+    let ahem = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
     let mut text = TextSystem::new();
     for generic in ["serif", "sans-serif", "monospace", "system-ui"] {
         text.register_generic_font_bytes(ahem.to_vec(), generic)

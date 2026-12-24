@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import vm from 'node:vm';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const harness = readFileSync(resolve(root, 'tests/wpt/tests/third_party/test262/harness/doneprintHandle.js'), 'utf8');
+const harness = readFileSync(resolve(root, 'tests/fixtures/wpt/tests/third_party/test262/harness/doneprintHandle.js'), 'utf8');
 const bootstrap = readFileSync(resolve(root, 'ports/genet-wpt/src/test262_completion.js'), 'utf8');
 
 function scenario(body) {

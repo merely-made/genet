@@ -320,7 +320,7 @@ All 2026-09-25, except where an entry gives its own date.
   `line-height: normal` its extent therefore carries the rounding of ascent
   and descent, while the line box rounds the line gap on its own. At 11, 12
   and 13px Arial the fragment was 13, 15 and 16 in line boxes of 12, 14 and
-  15. Lato (`tests/wpt/tests/fonts/Lato-Medium.ttf`) overhung at 14 of the 33
+  15. Lato (`tests/fixtures/wpt/tests/fonts/Lato-Medium.ttf`) overhung at 14 of the 33
   sizes from 8 to 40px. The fragment also took the whole line box's height at
   the offset of its own baseline. So text beside a taller box reported the
   line box (16px text beside a 32px span: 37 at 0), and raised text left it

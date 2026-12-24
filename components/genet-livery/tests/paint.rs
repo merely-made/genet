@@ -2131,7 +2131,7 @@ fn shared_inline_group_height_contains_its_painted_lines() {
         ]),
         Device::screen(320.0, 240.0),
     );
-    let ahem = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+    let ahem = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
     document
         .replace_generic_font_resources(
             ["serif", "sans-serif", "monospace", "system-ui"]

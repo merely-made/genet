@@ -50,6 +50,7 @@ pub use numeric::Numeric;
 pub(crate) use numeric::NumericKind;
 pub use property::BackdropFilter;
 pub(crate) use property::{serialized_family_name, single_family_name};
+pub use property::{AutoColor, OutlineOffset, OutlineStyle};
 pub use property::{
     Alignment, AnimationName, AnimationPlayState, AspectRatio, BackfaceVisibility,
     BackgroundAttachment, BackgroundBox, BackgroundImage, BackgroundPosition, BackgroundRepeat,

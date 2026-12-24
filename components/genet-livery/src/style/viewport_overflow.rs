@@ -12,6 +12,12 @@ impl<Id: Eq + Hash> StylePlane<Id> {
         self.viewport_overflow.as_ref().map(|(_, own)| *own)
     }
 
+    pub fn viewport_scroll_axes(&self) -> (bool, bool) {
+        let scrolls = |overflow| !matches!(overflow, Overflow::Hidden | Overflow::Clip);
+        self.viewport_overflow()
+            .map_or((true, true), |[x, y]| (scrolls(x), scrolls(y)))
+    }
+
     pub(super) fn as_computed(&self, id: Id) -> Option<Cow<'_, ComputedValues>> {
         let values = self.values.get(&id)?;
         let Some((_, own)) = (self.viewport_overflow.as_ref()).filter(|(giver, _)| *giver == id)
@@ -120,7 +126,7 @@ mod tests {
         );
     }
 
-    fn giver(css: &str) -> (Option<&'static str>, Overflow) {
+    fn page(css: &str) -> (StaticDocument, StylePlane<genet_static_dom::StaticNodeId>) {
         let dom = StaticDocument::parse("<html><body><p>text</p></body></html>");
         let styles = resolve_styles(
             &dom,
@@ -128,6 +134,28 @@ mod tests {
             &Device::screen(800.0, 600.0),
             &InteractionStates::default(),
         );
+        (dom, styles)
+    }
+
+    #[test]
+    fn the_viewport_scrolls_unless_the_page_hides_what_overflows() {
+        for (css, axes) in [
+            ("", (true, true)),
+            ("html { overflow: auto; }", (true, true)),
+            ("html { overflow: hidden; }", (false, false)),
+            ("html { overflow: clip; }", (false, false)),
+            ("body { overflow-y: hidden; }", (true, false)),
+            (
+                "html { overflow: scroll; } body { overflow: hidden; }",
+                (true, true),
+            ),
+        ] {
+            assert_eq!(page(css).1.viewport_scroll_axes(), axes, "{css}");
+        }
+    }
+
+    fn giver(css: &str) -> (Option<&'static str>, Overflow) {
+        let (dom, styles) = page(css);
         let root = document_element(&dom).unwrap();
         let body = html_body(&dom, root).unwrap();
         let giver = styles

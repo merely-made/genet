@@ -57,7 +57,9 @@ fn only_a_font_the_host_adds_is_known_by_its_own_name() {
             let session = livery(&mut session);
             let mut resources = session.resource_set().clone();
             resources.resources.push(host_font(address));
-            session.replace_resource_bytes(resources).expect("the same sheets");
+            session
+                .replace_resource_bytes(resources)
+                .expect("the same sheets");
         }
         let _ = session.frame(320, 240);
         let document = livery(&mut session).document();

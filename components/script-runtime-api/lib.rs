@@ -7,8 +7,9 @@ pub use genet_scripted_dom::document_format::{DocumentFormat, MarkupSyntax};
 pub use genet_scripted_dom::html_encoding::{
     DecodedHtmlDocument, DocumentEncoding, EncodingConfidence, HtmlDecodeOptions,
 };
+use genet_events::focus::FocusScope;
 use genet_scripted_dom::{NodeId, ScriptedDom};
-use layout_dom_api::LayoutDom;
+use layout_dom_api::{LayoutDom, PageFocus};
 use script_engine_api::{
     CallCx, MAIN_REALM, NativeFn, RealmError, RealmId, ReflectorData, ScriptEngine,
     ScriptEngineSnapshot, WasmInstallError,
@@ -206,6 +207,9 @@ pub struct HostState {
     pub scroll_into_view: Option<NodeId>,
     pub dom: ScriptedDom,
     pub(crate) focused_node: Option<NodeId>,
+    pub(crate) focus_cue: genet_events::focus::FocusCue,
+    /// What got the focus and has to be scrolled into view with the next layout.
+    pub focus_to_show: Option<NodeId>,
     pub pins: genet_scripted_dom::Pins,
     pub tree_roots: std::collections::HashMap<NodeId, NodeId>,
     pub tree_root_epoch: u64,
@@ -305,6 +309,13 @@ fn freeze_document_base(fallback: &str, href: &str) -> String {
 }
 
 impl HostState {
+    pub fn page_focus(&self) -> PageFocus<NodeId> {
+        self.focused_node
+            .filter(|&id| FocusScope::new(&self.dom, self.dom.document()).available(id))
+            .map(|id| PageFocus::on(&self.dom, id, self.focus_cue.shows()))
+            .unwrap_or_default()
+    }
+
     pub fn fallback_base_url(&self) -> Option<&str> {
         let is_about = self
             .base_url
@@ -2618,6 +2629,7 @@ fn write_scroll<E: ScriptEngine>(cx: &mut E::CallCx<'_>, scroll: (f32, f32)) {
             let mut host = host.borrow_mut();
             host.viewport_scroll = scroll;
             host.scroll_into_view = None;
+            host.focus_to_show = None;
         }
     }
 }
@@ -3619,18 +3631,12 @@ mod tests {
         gc_tick_collects_unpinned_nodes::<script_engine_boa::BoaEngine>();
     }
 
-    fn testharness_loads<E: ScriptEngine>() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../tests/wpt/tests/resources/testharness.js"
-        );
-        let Ok(src) = std::fs::read_to_string(path) else {
-            eprintln!("skipping testharness_loads: not found at {path}");
-            return;
-        };
+    const TESTHARNESS_JS: &str =
+        include_str!("../../tests/fixtures/wpt/tests/resources/testharness.js");
 
+    fn testharness_loads<E: ScriptEngine>() {
         let mut rt = Runtime::<E>::new().expect("runtime");
-        rt.eval(&src).expect("testharness.js evaluates");
+        rt.eval(TESTHARNESS_JS).expect("testharness.js evaluates");
         rt.eval(
             "if (typeof test !== 'function') throw new Error('test missing');\
              if (typeof async_test !== 'function') throw new Error('async_test missing');\
@@ -3646,19 +3652,10 @@ mod tests {
     }
 
     fn testharness_results<E: ScriptEngine>() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../tests/wpt/tests/resources/testharness.js"
-        );
-        let Ok(harness) = std::fs::read_to_string(path) else {
-            eprintln!("skipping testharness_results: not found at {path}");
-            return;
-        };
-
         let mut rt = Runtime::<E>::new().expect("runtime");
         let results = rt
             .run_testharness(
-                &harness,
+                TESTHARNESS_JS,
                 "test(function(){ assert_true(true); }, 'pass-test');\
                  test(function(){ assert_true(false, 'boom'); }, 'fail-test');",
             )

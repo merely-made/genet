@@ -326,6 +326,9 @@ fn resolve_keyframe_color_value(
         PropertyValue::Color(color) => PropertyValue::Color(
             livery::values::ComputedColor::Absolute(color.resolve_used(context)),
         ),
+        PropertyValue::AutoColor(color) => PropertyValue::AutoColor(
+            color.map(|color| livery::values::ComputedColor::Absolute(color.resolve_used(context))),
+        ),
         PropertyValue::BackgroundImage(livery::values::BackgroundImage::LinearGradient {
             from,
             to,

@@ -171,6 +171,11 @@ Each phase is done when its line holds.
 - **Math may pass through anything, a result may not.** Infinity and `NaN` are allowed inside an expression. A
   result that is `NaN` becomes 0, and lengths end at 33,554,432px either way, so layout never sees an infinite
   number. The same holds for colours, angles and times.
+- **Math isn't the only way to a huge length.** `width: 3e38%`, `aspect-ratio: 1e38 / 1`, `line-height: 3e38` and
+  `grid-template-rows: 1e-38fr` hold no math and still crashed layout or gave endless boxes. A probe set one
+  extreme value per page: 37 of 843 pages failed. Percentages, ratios and line heights now end at the same limit
+  wherever they become a length, and grid shares out space among its tracks in f64.
+  `genet-livery/tests/extreme_values.rs` keeps the probe, one page per property.
 - **`hsl()` and `hwb()` go to sRGB directly.** The way through XYZ lost enough to print 127 for 128.
 - **A container can change its size without a restyle.** A kept layout then held lengths of the old size. It
   now compares the containers' sizes with the ones its styles were made with, and refuses.

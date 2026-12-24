@@ -7,7 +7,9 @@ use super::*;
 use crate::{IncrementalStyle, InteractionStates, StyleSet, resolve_styles};
 
 mod grids;
+mod splices;
 mod timing;
+mod window_overflow;
 
 const WIDTH: f32 = 400.0;
 const HEIGHT: f32 = 300.0;

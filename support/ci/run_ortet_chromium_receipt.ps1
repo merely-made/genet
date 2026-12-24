@@ -18,7 +18,7 @@ $target = Join-Path $artifact 'target'
 if (-not (Test-Path $ChromePath)) { throw "Chrome was not found at $ChromePath." }
 New-Item -ItemType Directory -Path $artifact -Force | Out-Null
 Copy-Item (Join-Path $repo 'ports\ortet\tests\web\receipt.html') (Join-Path $artifact 'receipt.html') -Force
-Copy-Item (Join-Path $repo 'tests\wpt\tests\fonts\Ahem.ttf') (Join-Path $artifact 'Ahem.ttf') -Force
+Copy-Item (Join-Path $repo 'tests\fixtures\wpt\tests\fonts\Ahem.ttf') (Join-Path $artifact 'Ahem.ttf') -Force
 
 Push-Location $repo
 $previousTargetDir = $env:CARGO_TARGET_DIR

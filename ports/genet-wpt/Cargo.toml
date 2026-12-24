@@ -15,6 +15,7 @@ name = "genet-wpt"
 path = "src/main.rs"
 
 [dependencies]
+genet-web-tests = { path = "../../support/web-tests" }
 genet-static-dom = { path = "../../components/genet-static-dom" }
 genet-document-resources = { path = "../../components/genet-document-resources" }
 genet-livery = { path = "../../components/genet-livery", default-features = false }

@@ -636,7 +636,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("assert.js"), "").unwrap();
         fs::write(dir.join("sta.js"), "").unwrap();
-        fs::write(dir.join("doneprintHandle.js"), include_str!("../../../tests/wpt/tests/third_party/test262/harness/doneprintHandle.js")).unwrap();
+        fs::write(dir.join("doneprintHandle.js"), include_str!("../../../tests/fixtures/wpt/tests/third_party/test262/harness/doneprintHandle.js")).unwrap();
         let harness = test262::Harness::load(&dir).unwrap();
         (dir, harness)
     }
@@ -666,7 +666,7 @@ mod tests {
             "/*---\nnegative:\n  phase: runtime\n  type: SyntaxError\n---*/\nlet = ;", T262::Fail);
         check_both(&harness, &path,
             "/*---\nnegative:\n  phase: runtime\n  type: TypeError\n---*/\nthrow {name:'TypeError', constructor:TypeError};", T262::Fail);
-        fs::write(dir.join("sta.js"), include_str!("../../../tests/wpt/tests/third_party/test262/harness/sta.js")).unwrap();
+        fs::write(dir.join("sta.js"), include_str!("../../../tests/fixtures/wpt/tests/third_party/test262/harness/sta.js")).unwrap();
         let error_harness = test262::Harness::load(&dir).unwrap();
         check_both(&error_harness, &path,
             "/*---\nnegative:\n  phase: runtime\n  type: Test262Error\n---*/\nthrow new Test262Error();", T262::Pass);
@@ -674,7 +674,7 @@ mod tests {
             "/*---\nnegative:\n  phase: runtime\n  type: Test262Error\n---*/\nif (!Object.prototype.hasOwnProperty.call(Test262Error, 'thrower') || Object.getPrototypeOf(Test262Error) !== Function.prototype) throw new TypeError('constructor shape'); Test262Error.thrower();", T262::Pass);
         check_both(&error_harness, &path,
             "/*---\nnegative:\n  phase: runtime\n  type: Test262Error\n---*/\nthrow {__proto__: Test262Error.prototype, constructor: Test262Error, name: 'Test262Error'};", T262::Fail);
-        fs::write(dir.join("assert.js"), include_str!("../../../tests/wpt/tests/third_party/test262/harness/assert.js")).unwrap();
+        fs::write(dir.join("assert.js"), include_str!("../../../tests/fixtures/wpt/tests/third_party/test262/harness/assert.js")).unwrap();
         let assert_harness = test262::Harness::load(&dir).unwrap();
         check_both(&assert_harness, &path,
             "/*---\nnegative:\n  phase: runtime\n  type: Test262Error\n---*/\ntry { assert.throws(Test262Error, () => { throw new Test262Error(); }); } catch (_) { throw new TypeError('assert.throws changed'); } throw new Test262Error.prototype.constructor();", T262::Pass);
@@ -742,11 +742,11 @@ mod tests {
     #[test]
     fn circular_dynamic_import_uses_entry_module_identity() {
         let (dir, _) = fixture("circular-import");
-        fs::write(dir.join("assert.js"), include_str!("../../../tests/wpt/tests/third_party/test262/harness/assert.js")).unwrap();
-        fs::write(dir.join("verify-dfs-a_FIXTURE.js"), include_str!("../../../tests/wpt/tests/third_party/test262/test/language/module-code/verify-dfs-a_FIXTURE.js")).unwrap();
-        fs::write(dir.join("verify-dfs-b_FIXTURE.js"), include_str!("../../../tests/wpt/tests/third_party/test262/test/language/module-code/verify-dfs-b_FIXTURE.js")).unwrap();
+        fs::write(dir.join("assert.js"), include_str!("../../../tests/fixtures/wpt/tests/third_party/test262/harness/assert.js")).unwrap();
+        fs::write(dir.join("verify-dfs-a_FIXTURE.js"), include_str!("../../../tests/fixtures/wpt/tests/third_party/test262/test/language/module-code/verify-dfs-a_FIXTURE.js")).unwrap();
+        fs::write(dir.join("verify-dfs-b_FIXTURE.js"), include_str!("../../../tests/fixtures/wpt/tests/third_party/test262/test/language/module-code/verify-dfs-b_FIXTURE.js")).unwrap();
         let harness = test262::Harness::load(&dir).unwrap();
-        let source = include_str!("../../../tests/wpt/tests/third_party/test262/test/language/module-code/verify-dfs.js");
+        let source = include_str!("../../../tests/fixtures/wpt/tests/third_party/test262/test/language/module-code/verify-dfs.js");
         check_both(&harness, &dir.join("verify-dfs.js"), source, T262::Pass);
     }
 

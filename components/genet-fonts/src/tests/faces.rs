@@ -4,10 +4,12 @@ use parley::{FontFeature, FontVariation, setting::Tag};
 const FEATURES: &[u8] = include_bytes!(
     "../../../../tests/fixtures/wpt/tests/css/css-fonts/support/fonts/FontWithFancyFeatures.otf"
 );
-const INTER: &[u8] =
-    include_bytes!("../../../../tests/fixtures/wpt/tests/css/css-fonts/support/fonts/Inter-VF.subset.ttf");
-const COLLECTION: &[u8] =
-    include_bytes!("../../../../tests/fixtures/wpt/tests/css/css-fonts/variations/resources/ahem.ttc");
+const INTER: &[u8] = include_bytes!(
+    "../../../../tests/fixtures/wpt/tests/css/css-fonts/support/fonts/Inter-VF.subset.ttf"
+);
+const COLLECTION: &[u8] = include_bytes!(
+    "../../../../tests/fixtures/wpt/tests/css/css-fonts/variations/resources/ahem.ttc"
+);
 
 fn request<'a>(family: &'a str, urls: &[&'a str]) -> FaceRequest<'a> {
     FaceRequest {

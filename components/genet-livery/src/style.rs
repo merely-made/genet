@@ -7,11 +7,13 @@ use std::{
 
 mod batch_patch;
 mod page;
+mod positional;
 pub(crate) use batch_patch::StylePatch;
 pub use page::{PageColors, PageDefaults};
 mod counters;
 mod first_letter;
 mod lengths;
+pub(crate) use lengths::whole_line_width;
 mod named_rules;
 mod resolved_grid;
 mod resolved_values;
@@ -247,6 +249,7 @@ pub struct StyleSet {
     document_base_url: Option<String>,
     rules: Vec<StyleRule>,
     index: SelectorIndex,
+    positional: positional::PositionalRules,
     relational: Vec<RelationalDependency>,
     rule_sheets: Vec<Option<usize>>,
     named: NamedRules,
@@ -411,6 +414,7 @@ impl StyleSet {
         }
         self.named = named.finish();
         self.index = SelectorIndex::build(&self.rules);
+        self.positional = positional::PositionalRules::of(&self.rules);
         self.relational.clear();
         for dependency in self.rules.iter().flat_map(StyleRule::relational_dependencies) {
             if !self.relational.contains(&dependency) {
@@ -503,14 +507,6 @@ impl StyleSet {
 
     pub(crate) fn relational_dependencies(&self) -> &[RelationalDependency] {
         &self.relational
-    }
-
-    pub(crate) fn has_sibling_dependencies(&self) -> bool {
-        self.rules.iter().any(StyleRule::has_sibling_dependency)
-    }
-
-    pub(crate) fn has_structural_dependencies(&self) -> bool {
-        self.rules.iter().any(StyleRule::has_structural_dependency)
     }
 
     pub(crate) fn depends_on_text_content(&self) -> bool {
@@ -667,6 +663,7 @@ pub struct StylePlane<Id> {
     presentational_hint_diagnostics: HashMap<Id, Vec<PresentationalHintDiagnostic>>,
     legacy_descendant_alignment: HashMap<Id, LegacyDescendantAlignment>,
     explicit_inheritance: HashSet<Id>,
+    place_marks: HashMap<Id, u64>,
     explanation_probe: Option<ExplanationProbe<Id>>,
     page: Option<page::PageMatch<Id>>,
     root_element: Option<Id>,
@@ -710,6 +707,7 @@ impl<Id> Default for StylePlane<Id> {
             presentational_hint_diagnostics: HashMap::new(),
             legacy_descendant_alignment: HashMap::new(),
             explicit_inheritance: HashSet::new(),
+            place_marks: HashMap::new(),
             explanation_probe: None,
             page: None,
             root_element: None,
@@ -798,7 +796,7 @@ where
     }
 
     /// Whether boxes laid out with `previous` are also right for these styles.
-    pub(crate) fn keeps_layout(&self, previous: &Self) -> bool {
+    pub fn keeps_layout(&self, previous: &Self) -> bool {
         use livery::values::{Transform, TransformStyle, Visibility, ZIndex};
 
         let two_dimensional = |transform: &Transform| {
@@ -823,6 +821,11 @@ where
                 let mut normalized = previous.clone();
                 normalized.background_color = current.background_color.clone();
                 normalized.opacity = current.opacity;
+                normalized.accent_color = current.accent_color.clone();
+                normalized.outline_color = current.outline_color.clone();
+                normalized.outline_style = current.outline_style;
+                normalized.outline_width = current.outline_width;
+                normalized.outline_offset = current.outline_offset;
                 if self.first_letter.is_empty()
                     && keeps_boxes(current.visibility)
                     && keeps_boxes(previous.visibility)
@@ -1031,7 +1034,10 @@ where
         Id: Copy,
     {
         self.invalidate_used_colors();
-        self.generated.retain(|(owner, _), _| *owner != id);
+        use buckram::PseudoElement::{After, Before, Marker};
+        for pseudo in [Before, After, Marker] {
+            self.generated.remove(&(id, pseudo));
+        }
         self.markers.remove(&id);
         self.first_letter.remove(&id);
         self.values.remove(&id);
@@ -1044,6 +1050,7 @@ where
         for pseudo in settle::TARGETS {
             self.ancestor_lengths.remove(&(id, pseudo));
         }
+        self.place_marks.remove(&id);
     }
 
     pub(crate) fn insert_element(
@@ -1083,6 +1090,7 @@ where
         self.explicit_inheritance.retain(|id| keep(*id));
         self.needed_lengths.retain(|id, _| keep(*id));
         self.ancestor_lengths.retain(|(id, _), _| keep(*id));
+        self.place_marks.retain(|id, _| keep(*id));
     }
 
     fn with_color_context(color_context: ColorComputeContext) -> Self {
@@ -1120,6 +1128,9 @@ fn resolve_property_used_colors(value: PropertyValue, context: UsedColorContext)
         PropertyValue::Color(color) => {
             PropertyValue::Color(ComputedColor::Absolute(color.resolve_used(context)))
         },
+        PropertyValue::AutoColor(color) => PropertyValue::AutoColor(
+            color.map(|color| ComputedColor::Absolute(color.resolve_used(context))),
+        ),
         PropertyValue::BackgroundImage(BackgroundImage::LinearGradient { from, to }) => {
             PropertyValue::BackgroundImage(BackgroundImage::LinearGradient {
                 from: ComputedColor::Absolute(from.resolve_used(context)),

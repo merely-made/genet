@@ -20,7 +20,8 @@ impl AspectRatio {
             Self::Auto => return None,
             Self::Ratio { width, height } | Self::AutoRatio { width, height } => width / height,
         };
-        (ratio.is_finite() && ratio > 0.0).then(|| ratio.clamp(NARROWEST_RATIO, 1.0 / NARROWEST_RATIO))
+        (ratio.is_finite() && ratio > 0.0)
+            .then(|| ratio.clamp(NARROWEST_RATIO, 1.0 / NARROWEST_RATIO))
     }
 
     pub const fn uses_natural_ratio(self) -> bool {

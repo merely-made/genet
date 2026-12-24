@@ -24,7 +24,7 @@ pub(super) const CSS: &str = "html, body { margin: 0; padding: 0; font: 10px mon
     .row:nth-child(odd) { background-color: #eee; } .focus { background-color: yellow; } .wide { width: 120px; }";
 
 pub(in crate::layout) fn ahem_text_system() -> TextSystem {
-    let ahem = include_bytes!("../../../../../tests/wpt/tests/fonts/Ahem.ttf");
+    let ahem = include_bytes!("../../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
     let mut text = TextSystem::new();
     for generic in ["serif", "sans-serif", "monospace", "system-ui"] {
         text.register_generic_font_bytes(ahem.to_vec(), generic)

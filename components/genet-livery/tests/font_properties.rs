@@ -54,7 +54,9 @@ fn lines<S: AsRef<str>>(faces: &str, text: &str, styles: &[S]) -> Vec<Line> {
                 .commands()
                 .iter()
                 .filter_map(|command| match command {
-                    PaintCmd::DrawText(run) if (run.color.r * 255.0).round() == (index + 1) as f32 => {
+                    PaintCmd::DrawText(run)
+                        if (run.color.r * 255.0).round() == (index + 1) as f32 =>
+                    {
                         Some(&run.glyphs)
                     },
                     _ => None,
@@ -167,7 +169,11 @@ fn kerning_follows_the_direction_of_the_run() {
     );
     let glyphs = lines.iter().map(|line| &line.glyphs[..]);
     let expected: [&[u32]; 6] = [&[1, 61], &[60, 61], &[60, 1], &[60, 61], &[1, 61], &[60, 1]];
-    assert!(glyphs.clone().eq(expected), "{:?}", glyphs.collect::<Vec<_>>());
+    assert!(
+        glyphs.clone().eq(expected),
+        "{:?}",
+        glyphs.collect::<Vec<_>>()
+    );
 }
 
 #[test]

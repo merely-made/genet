@@ -2,6 +2,8 @@ use super::*;
 #[cfg(feature = "livery")]
 mod find;
 #[cfg(feature = "livery")]
+mod focus;
+#[cfg(feature = "livery")]
 mod page_defaults;
 #[cfg(feature = "livery")]
 #[path = "tests/text_input.rs"]
@@ -1346,10 +1348,9 @@ fn livery_session_rejects_inaccessible_native_text_value_replacements_and_text_e
         SessionEffect::Ignored,
         "a disabled submit control cannot retain an Enter submit target"
     );
-    let mut focusable = Vec::new();
-    session.collect_focusable(session.document().dom().document(), &mut focusable);
+    let dom = session.document().dom();
     assert!(
-        !focusable.contains(&disabled_submit),
+        !genet_events::focus::FocusScope::new(dom, dom.document()).focusable(disabled_submit),
         "a disabled tabindex submit control stays out of sequential focus"
     );
     session.focused_node = None;
@@ -2870,8 +2871,7 @@ fn engine_side_changes_do_not_advance_the_dom_mutation_count() {
             .as_any_ref()
             .downcast_ref::<LiveryDocumentSession>()
             .expect("retained livery session");
-        let (base, pending) = concrete.document().dom().pending_mutations();
-        base + pending.len() as u64
+        concrete.document().dom().page_changes()
     }
 
     let image = image::RgbaImage::from_pixel(2, 3, image::Rgba([0, 0, 255, 255]));
@@ -2936,6 +2936,19 @@ fn engine_side_changes_do_not_advance_the_dom_mutation_count() {
     session.input(SessionInput::Text("ab".into()));
     let _ = session.frame(320, 240);
     let typed = count(session.as_ref());
+    {
+        let concrete = session
+            .as_any_ref()
+            .downcast_ref::<LiveryDocumentSession>()
+            .unwrap();
+        let field = concrete.focused_node.unwrap();
+        let state = concrete.document().dom().form_control_state(field);
+        assert_eq!(
+            state.unwrap().value,
+            "ab",
+            "positive control: the text reached the field"
+        );
+    }
     let probe = session
         .apply_host_mutations(&[document_session_api::session_engine::HostMutation::node(
             {

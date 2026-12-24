@@ -8,7 +8,7 @@ use paint_list_api::{
     PathItem,
 };
 
-const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
 const AHEM_CAP: f32 = 0.8;
 const FACE: &str = "face:6162";
 const FACE_RULE: &str = "height: round(nearest, max(8px, 1cap), 1px); width: auto; \

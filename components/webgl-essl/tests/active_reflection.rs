@@ -159,9 +159,11 @@ fn builtin_fragment_output_is_not_a_user_binding() {
 
 #[test]
 fn imported_integer_array_shader_has_real_array_storage_and_canonical_names() {
-    let vertex =
-        include_str!("../../../tests/wpt/webgl/tests/resources/intArrayUniformShader.vert");
-    let fragment = include_str!("../../../tests/wpt/webgl/tests/resources/noopUniformShader.frag");
+    let vertex = include_str!(
+        "../../../tests/fixtures/wpt/webgl/tests/resources/intArrayUniformShader.vert"
+    );
+    let fragment =
+        include_str!("../../../tests/fixtures/wpt/webgl/tests/resources/noopUniformShader.frag");
     let linked = compile_linked(vertex, fragment).expect("pinned resource shader pair");
     let uniforms = &linked.reflection.active_uniforms;
     assert_eq!(

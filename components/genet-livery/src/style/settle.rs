@@ -40,7 +40,9 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
     }
 
     fn depends_on_containers(&self) -> bool {
-        self.needed_lengths.values().any(|needed| needed.containers())
+        self.needed_lengths
+            .values()
+            .any(|needed| needed.containers())
     }
 
     pub(crate) fn waits_for_containers(&self) -> bool {
@@ -102,7 +104,9 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
     }
 
     pub(crate) fn ancestor_lengths_of(&self, target: StyleTarget<Id>) -> &[(PropertyId, Id)] {
-        self.ancestor_lengths.get(&target).map_or(&[], Vec::as_slice)
+        self.ancestor_lengths
+            .get(&target)
+            .map_or(&[], Vec::as_slice)
     }
 
     fn declarer(&self, id: Id, property: PropertyId) -> Id {
@@ -208,11 +212,10 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
     ) {
         let waits = self.waits_for_containers_at(id);
         let resolve = |style: &mut ComputedValues, containers: &[ContainerSnapshot]| {
-            style.resolve_relative_lengths_in_place(
-                environment
-                    .with_containers(containers)
-                    .with_vertical_writing(style.writing_mode.is_vertical()),
-            );
+            let environment = environment
+                .with_containers(containers)
+                .with_vertical_writing(style.writing_mode.is_vertical());
+            lengths::resolve(style, environment);
         };
         let mut own: Option<Vec<ContainerSnapshot>> = None;
         if let Some(style) = self.values.get_mut(&id) {
@@ -224,7 +227,11 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             {
                 let unknown = FontLengths::UNKNOWN;
                 let snapshot = container_snapshot(style, *size, unknown, unknown);
-                own = Some(std::iter::once(snapshot).chain(outer.iter().cloned()).collect());
+                own = Some(
+                    std::iter::once(snapshot)
+                        .chain(outer.iter().cloned())
+                        .collect(),
+                );
             }
         }
         let around = own.as_deref().unwrap_or(outer);

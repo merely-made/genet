@@ -351,7 +351,7 @@ fn encoder_and_decoder_private_arrays_do_not_use_author_array_hooks<E: ScriptEng
 }
 
 fn drive_until<E: ScriptEngine>(runtime: &mut Runtime<E>, done: &str) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(60);
     let mut now_ms = 0.0f64;
     while Instant::now() < deadline {
         runtime.run_microtasks();

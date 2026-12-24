@@ -4,13 +4,13 @@ use livery::{
     ComputedValues, PropertyId,
     media::ViewportSizes,
     values::{
-        ColumnWidth, FontFeatureSettings, FontLength, FontLengths, FontSize, FontVariationSettings,
-        Length, LengthPercentage, LengthUnit, LineHeight, MissingLengths,
-        RelativeLengthEnvironment,
+        BorderStyle, BorderWidth, ColumnWidth, FontFeatureSettings, FontLength, FontLengths,
+        FontSize, FontVariationSettings, Length, LengthPercentage, LengthUnit, LineHeight,
+        MissingLengths, RelativeLengthEnvironment,
     },
 };
 
-use crate::{TextSystem, paint::used_font_size};
+use crate::{TextSystem, layout::border_width_px, paint::used_font_size};
 
 static INITIAL: LazyLock<ComputedValues> = LazyLock::new(ComputedValues::default);
 
@@ -179,15 +179,7 @@ pub(super) fn compute(
     compute_font_traits(computed, parent);
     compute_font_size(computed, parent, root, &mut passes);
     compute_line_height(computed, parent, root, &mut passes);
-    passes.run(
-        computed,
-        Font::OWN,
-        root.font(),
-        Unknown::Keep,
-        |own, environment| {
-            own.resolve_relative_lengths_in_place(environment);
-        },
-    );
+    passes.run(computed, Font::OWN, root.font(), Unknown::Keep, resolve);
     if let ColumnWidth::Length(length) = computed.column_width {
         computed.column_width = ColumnWidth::Length(match absolute_px(length) {
             Some(px) => LengthPercentage::Length(Length::px(px.max(0.0))),
@@ -196,6 +188,26 @@ pub(super) fn compute(
     }
     computed.flex_basis = computed.flex_basis.computed_value();
     passes.missing
+}
+
+pub(super) fn resolve(computed: &mut ComputedValues, environment: RelativeLengthEnvironment<'_>) {
+    computed.resolve_relative_lengths_in_place(environment);
+    let known = !matches!(
+        computed.outline_width,
+        BorderWidth::Length(length) if length.unit != LengthUnit::Px
+    );
+    if known {
+        let width = border_width_px(BorderStyle::Solid, computed.outline_width, 0.0);
+        computed.outline_width = BorderWidth::Length(Length::px(whole_line_width(width)));
+    }
+}
+
+pub(crate) fn whole_line_width(width: f32) -> f32 {
+    if width > 0.0 {
+        width.floor().max(1.0)
+    } else {
+        0.0
+    }
 }
 
 fn compute_font_traits(computed: &mut ComputedValues, parent: &ComputedValues) {
@@ -276,7 +288,9 @@ fn compute_line_height(
     if let LineHeight::Value(value) = computed.line_height {
         let size = used_font_size(computed);
         computed.line_height = LineHeight::Value(LengthPercentage::Length(Length::px(
-            value.to_px(size, used_font_size(root.outside()), size).max(0.0),
+            value
+                .to_px(size, used_font_size(root.outside()), size)
+                .max(0.0),
         )));
     }
 }
@@ -293,15 +307,7 @@ pub(super) fn measure(
         text: Some(text),
         missing: MissingLengths::default(),
     };
-    passes.run(
-        computed,
-        Font::OWN,
-        root.font(),
-        Unknown::Keep,
-        |own, environment| {
-            own.resolve_relative_lengths_in_place(environment);
-        },
-    );
+    passes.run(computed, Font::OWN, root.font(), Unknown::Keep, resolve);
 }
 
 pub(super) fn is_open(style: &ComputedValues, property: PropertyId) -> bool {

@@ -45,73 +45,31 @@ where
         self.scroll_by(dx, dy)
     }
 
+    /// Scrolls whatever holds `node`, and then the page, no further than it takes to show it.
     pub fn scroll_accessible_node_into_view(&mut self, node: D::NodeId) -> bool {
-        let Some(layout) = self.layout.as_ref() else {
+        let reveal = self.layout.as_ref().and_then(|layout| {
+            crate::reveal(
+                &self.dom,
+                &layout.styles,
+                &layout.fragments,
+                &self.nested_scroll,
+                node,
+                self.scroll,
+                (layout.viewport.0 as f32, layout.viewport.1 as f32),
+            )
+        });
+        let Some(reveal) = reveal else {
             return false;
         };
-        if layout.fragments.get(node).is_none() {
-            return false;
+        let changed = reveal.nested.last().map(|&(id, _)| id);
+        if reveal.nested.len() > 1 {
+            self.retained_nested_paint = None;
         }
-
-        let mut active_scrollports = Vec::new();
-        let mut parent = self.dom.parent(node);
-        while let Some(ancestor) = parent {
-            if self
-                .nested_scroll
-                .get(&ancestor)
-                .is_some_and(|&(x, y)| x != 0.0 || y != 0.0)
-            {
-                active_scrollports.push(ancestor);
-            }
-            parent = self.dom.parent(ancestor);
+        self.nested_scroll.extend(reveal.nested);
+        if let Some(id) = changed {
+            self.nested_scroll_changed(id);
         }
-
-        let mut last_changed = None;
-        for scrollport in active_scrollports {
-            let Some(style) = layout.styles.get(scrollport) else {
-                continue;
-            };
-            let Some(container) = layout.fragments.get(scrollport) else {
-                continue;
-            };
-            let Some(target) = layout.fragments.get(node) else {
-                continue;
-            };
-            let current = self
-                .nested_scroll
-                .get(&scrollport)
-                .copied()
-                .unwrap_or_default();
-            let target_ancestor_scroll = self.ancestor_scroll(node);
-            let container_ancestor_scroll = self.ancestor_scroll(scrollport);
-            let local_x =
-                target.x - container.x - (target_ancestor_scroll.0 - container_ancestor_scroll.0);
-            let local_y =
-                target.y - container.y - (target_ancestor_scroll.1 - container_ancestor_scroll.1);
-            let (max_x, max_y) = self.scroll_extent(layout, scrollport);
-            let next = (
-                if self.scrolls_x(style) {
-                    reveal_scroll_offset(current.0, local_x, target.width, container.width, max_x)
-                } else {
-                    current.0
-                },
-                if self.scrolls_y(style) {
-                    reveal_scroll_offset(current.1, local_y, target.height, container.height, max_y)
-                } else {
-                    current.1
-                },
-            );
-            if next != current {
-                self.nested_scroll.insert(scrollport, next);
-                if last_changed.replace(scrollport).is_some() {
-                    self.retained_nested_paint = None;
-                }
-            }
-        }
-        if let Some(scrollport) = last_changed {
-            self.nested_scroll_changed(scrollport);
-        }
-        last_changed.is_some()
+        self.scroll_by(reveal.page.0, reveal.page.1) || changed.is_some()
     }
 
     pub fn accessible_pointer_target(&self, node: D::NodeId) -> Option<(f32, f32)> {
@@ -255,7 +213,7 @@ where
                 self.nested_scroll.remove(&node);
                 continue;
             };
-            if !self.is_scroll_container(style) {
+            if !crate::is_scroll_container(style) {
                 self.nested_scroll.remove(&node);
                 continue;
             }
@@ -300,53 +258,9 @@ where
         layout: &LayoutState<D::NodeId>,
         node: D::NodeId,
     ) -> (f32, f32) {
-        let Some(container) = layout.fragments.get(node) else {
-            return (0.0, 0.0);
-        };
-        let mut extent = (0.0_f32, 0.0_f32);
-        if let Some(lines) = layout.fragments.inline_scroll_bounds(node) {
-            extent.0 = extent.0.max(lines.x + lines.width - container.x);
-            extent.1 = extent.1.max(lines.y + lines.height - container.y);
-        }
-        for child in self.dom.dom_children(node) {
-            self.extend_nested_extent(child, node, layout, &mut extent);
-        }
-        (
-            (extent.0 - container.width).max(0.0),
-            (extent.1 - container.height).max(0.0),
-        )
-    }
-
-    pub(in crate::document) fn extend_nested_extent(
-        &self,
-        id: D::NodeId,
-        container: D::NodeId,
-        layout: &LayoutState<D::NodeId>,
-        extent: &mut (f32, f32),
-    ) {
-        let style = layout.styles.get(id);
-        if style.is_some_and(|style| style.display == livery::values::Display::None) {
-            return;
-        }
-        if let Some(container) = layout.fragments.get(container) {
-            for fragment in layout.fragments.fragments_for_node(id) {
-                extent.0 = extent.0.max(fragment.x + fragment.width - container.x);
-                extent.1 = extent.1.max(fragment.y + fragment.height - container.y);
-            }
-        }
-        if style.is_some_and(|style| self.clips_content(style)) {
-            return;
-        }
-        if let (Some(container), Some(lines)) = (
-            layout.fragments.get(container),
-            layout.fragments.inline_scroll_bounds(id),
-        ) {
-            extent.0 = extent.0.max(lines.x + lines.width - container.x);
-            extent.1 = extent.1.max(lines.y + lines.height - container.y);
-        }
-        for child in self.dom.dom_children(id) {
-            self.extend_nested_extent(child, container, layout, extent);
-        }
+        crate::scroll_metrics(&self.dom, &layout.styles, &layout.fragments, node)
+            .unwrap_or_default()
+            .max_offset()
     }
 
     pub(in crate::document) fn is_scroll_container(&self, style: &livery::ComputedValues) -> bool {
@@ -369,11 +283,7 @@ where
         &self,
         layout: &LayoutState<D::NodeId>,
     ) -> (bool, bool) {
-        let scrolls = |overflow| !matches!(overflow, Overflow::Hidden | Overflow::Clip);
-        layout
-            .styles
-            .viewport_overflow()
-            .map_or((true, true), |[x, y]| (scrolls(x), scrolls(y)))
+        layout.styles.viewport_scroll_axes()
     }
 
     pub(in crate::document) fn ancestor_scroll(&self, id: D::NodeId) -> (f32, f32) {
@@ -401,22 +311,4 @@ fn intersect_viewport_rect(left: [f32; 4], right: [f32; 4]) -> Option<[f32; 4]> 
         && intersection[0] < intersection[2]
         && intersection[1] < intersection[3])
         .then_some(intersection)
-}
-
-fn reveal_scroll_offset(
-    current: f32,
-    target_start: f32,
-    target_extent: f32,
-    viewport_extent: f32,
-    max: f32,
-) -> f32 {
-    let target_end = target_start + target_extent;
-    let next = if target_start < 0.0 {
-        current + target_start
-    } else if target_end > viewport_extent {
-        current + target_end - viewport_extent
-    } else {
-        current
-    };
-    next.clamp(0.0, max)
 }

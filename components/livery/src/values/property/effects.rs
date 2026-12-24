@@ -14,7 +14,11 @@ impl Opacity {
 
     pub fn value(self) -> f32 {
         let value = self.0.value();
-        if value.is_nan() { 0.0 } else { value.clamp(0.0, 1.0) }
+        if value.is_nan() {
+            0.0
+        } else {
+            value.clamp(0.0, 1.0)
+        }
     }
 }
 
@@ -44,7 +48,11 @@ impl ResolveViewport for Opacity {
 
 impl Interpolate for Opacity {
     fn between(&self, to: &Self, progress: f64) -> Option<Self> {
-        Some(Self::from_value(weighted(self.value(), to.value(), progress)))
+        Some(Self::from_value(weighted(
+            self.value(),
+            to.value(),
+            progress,
+        )))
     }
 }
 

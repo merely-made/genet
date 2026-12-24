@@ -7,6 +7,7 @@ use super::{
 
 mod animation;
 mod aspect_ratio;
+mod auto_color;
 mod easing;
 mod backgrounds;
 mod clip;
@@ -15,6 +16,7 @@ mod containment;
 mod grid;
 mod layout;
 mod effects;
+mod outline;
 mod time;
 mod transform;
 mod transition;
@@ -24,6 +26,7 @@ mod writing;
 
 pub use animation::*;
 pub use aspect_ratio::*;
+pub use auto_color::*;
 pub use easing::*;
 pub use backgrounds::*;
 pub use clip::*;
@@ -32,6 +35,7 @@ pub use containment::*;
 pub use grid::*;
 pub use layout::*;
 pub use effects::*;
+pub use outline::*;
 pub use time::*;
 pub use transform::*;
 pub use transition::*;

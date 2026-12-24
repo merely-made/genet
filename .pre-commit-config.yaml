@@ -1,24 +1,46 @@
+# house hooks --no-decisions --bans .
 fail_fast: true
+default_install_hook_types: [pre-commit, post-commit, pre-push]
+default_stages: [pre-commit]
 repos:
   - repo: local
     hooks:
       - id: line-ceiling
         name: line ceiling
-        entry: line-ceiling
-        language: rust
-        exclude: '^(?:support/patches(?:/|$)|tests/wpt(?:/|$)|tests/blink_perf_tests(?:/|$)|components/genet\-scripted\-dom/forms_directionality_data\.rs(?:/|$)|components/script\-runtime\-api/dom/html_interfaces_generated\.rs(?:/|$))'
+        entry: house line-ceiling
+        language: system
         types: [text]
         always_run: true
-        additional_dependencies: ["cli:https://github.com/merely-made/eidetic:line-ceiling-v0.0.2:line-ceiling"]
       - id: clippy
         name: clippy
         entry: cargo clippy --all-targets
         language: system
-        files: '(^|/)(Cargo\.(toml|lock)|[^/]+\.rs)$'
+        files: '(^|/)(Cargo\.toml|rust-toolchain\.toml|[^/]+\.rs)$'
         pass_filenames: false
       - id: convergence
         name: convergence
         entry: house convergence
         language: system
+        files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
+        pass_filenames: false
+      - id: record-resolved
+        name: record resolved versions
+        entry: house resolved record
+        language: system
         pass_filenames: false
         always_run: true
+        stages: [post-commit]
+      - id: cycles
+        name: repository cycles
+        entry: house cycles --pushed
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+      - id: push-resolved
+        name: push resolved versions
+        entry: house resolved push
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

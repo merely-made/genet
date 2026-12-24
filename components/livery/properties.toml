@@ -67,6 +67,9 @@ url = "https://www.w3.org/TR/css-transforms-1/#transform-property"
 [sources.css_transitions_1]
 url = "https://www.w3.org/TR/css-transitions-1/"
 
+[sources.css_transitions_2]
+url = "https://www.w3.org/TR/css-transitions-2/"
+
 [sources.css_animations_1]
 url = "https://www.w3.org/TR/css-animations-1/"
 
@@ -292,26 +295,15 @@ seed_values = ["none", "inside", "lower-roman inside", "outside none"]
 source = "css_lists_3"
 
 [shorthands.transition]
-longhands = ["transition-property", "transition-duration"]
-grammar = "[ none | all | opacity | background-color | color | border-top-color | border-bottom-color | border-top-style | border-bottom-style | border-left-style | border-right-style | border-radius | transform | background-position | box-shadow | background-image | background-repeat ] || <time>"
+longhands = ["transition-property", "transition-duration", "transition-timing-function", "transition-delay", "transition-behavior"]
+grammar = "<single-transition>#"
 seed_values = [
     "opacity 100ms",
-    "background-color 100ms",
-    "color 100ms",
-    "border-top-color 100ms",
-    "border-bottom-color 100ms",
-    "border-radius 100ms",
-    "transform 100ms",
-    "background-position 100ms",
-    "box-shadow 100ms",
-    "background-image 100ms",
-    "border-top-style 100ms",
-    "border-bottom-style 100ms",
-    "border-left-style 100ms",
-    "border-right-style 100ms",
-    "background-repeat 100ms",
+    "none",
+    "1s -3s cubic-bezier(0, -2, 1, 3) top",
+    "opacity 100ms ease-in, width 2s 1s, display 1s allow-discrete",
 ]
-source = "css_transitions_1"
+source = "css_transitions_2"
 
 [shorthands.animation]
 longhands = ["animation-name", "animation-duration", "animation-timing-function", "animation-delay"]
@@ -359,7 +351,7 @@ inherited = false
 initial = "none"
 grammar = "none | linear-gradient(<color>, <color>) | url(<image>)"
 seed_values = ["none", "linear-gradient(red, blue)", "url(data:image/png;base64,seed)"]
-animation = "discrete"
+animation = "by-computed-value"
 source = "css_backgrounds_3"
 
 [[property]]
@@ -957,7 +949,7 @@ inherited = false
 initial = "none"
 grammar = "none | <length>{1,2}"
 seed_values = ["none", "300px", "300px 150px"]
-animation = "discrete"
+animation = "by-computed-value"
 source = "css_sizing_4"
 partial = "bounded physical substitute-size pair for positioned size containment; auto and general normal-flow substitution remain deferred"
 
@@ -1364,7 +1356,7 @@ inherited = false
 initial = "auto"
 grammar = "<track-size>+"
 seed_values = ["auto", "100px", "min-content 1fr"]
-animation = "discrete"
+animation = "by-computed-value"
 source = "css_grid_1"
 
 [[property]]
@@ -1374,7 +1366,7 @@ inherited = false
 initial = "auto"
 grammar = "<track-size>+"
 seed_values = ["auto", "100px", "min-content 1fr"]
-animation = "discrete"
+animation = "by-computed-value"
 source = "css_grid_1"
 
 [[property]]
@@ -1662,7 +1654,7 @@ inherited = false
 initial = "none"
 grammar = "none | polygon(<length-percentage>{2}#{3,})"
 seed_values = ["none", "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)", "polygon(0px 50%, 50% 0px, 100% 50%, 50% 100%)"]
-animation = "discrete"
+animation = "by-computed-value"
 source = "css_masking_1"
 partial = "none and polygon() with three or more comma-separated length-percentage coordinate pairs; URL, reference-box, inset, circle, ellipse, path, fill rules, animation, and clip-rule controls remain deferred"
 
@@ -1710,7 +1702,7 @@ source = "css_overflow_3"
 name = "row-gap"
 value_type = "gap"
 inherited = false
-initial = "0"
+initial = "normal"
 grammar = "normal | <length-percentage>"
 seed_values = ["0", "px", "percentage"]
 animation = "by-computed-value"
@@ -1856,7 +1848,7 @@ inherited = true
 initial = "visible"
 grammar = "visible | hidden | collapse"
 seed_values = ["visible", "hidden"]
-animation = "discrete"
+animation = "by-computed-value"
 source = "css_ui_4"
 
 [[property]]
@@ -2080,27 +2072,47 @@ source = "css_transforms_2"
 
 [[property]]
 name = "transition-duration"
-value_type = "duration"
+value_type = "duration-list"
 inherited = false
 initial = "0s"
-grammar = "<time>"
-seed_values = ["0s", "100ms"]
-animation = "discrete"
+grammar = "<time [0s,∞]>#"
+seed_values = ["0s", "100ms", "1s, 200ms"]
+animation = "none"
 source = "css_transitions_1"
 
 [[property]]
+name = "transition-timing-function"
+value_type = "timing-function-list"
+inherited = false
+initial = "ease"
+grammar = "<easing-function>#"
+seed_values = ["ease", "linear, steps(2)", "cubic-bezier(0, -2, 1, 3)"]
+animation = "none"
+source = "css_transitions_1"
+
+[[property]]
+name = "transition-behavior"
+value_type = "transition-behavior-list"
+inherited = false
+initial = "normal"
+grammar = "<transition-behavior-value>#"
+seed_values = ["normal", "allow-discrete", "normal, allow-discrete"]
+animation = "none"
+source = "css_transitions_2"
+
+[[property]]
 name = "transition-delay"
-value_type = "duration"
+value_type = "delay-list"
 inherited = false
 initial = "0s"
-grammar = "<time>"
-seed_values = ["0s", "100ms"]
-animation = "discrete"
+grammar = "<time>#"
+seed_values = ["0s", "-500ms", "1s, 2s"]
+animation = "none"
 source = "css_transitions_1"
 
 [[property]]
 name = "animation-delay"
-value_type = "animation-delay"
+value_type = "delay"
 inherited = false
 initial = "0s"
 grammar = "<time>"
@@ -2116,7 +2128,7 @@ inherited = false
 initial = "0s"
 grammar = "<time>"
 seed_values = ["0s", "100ms"]
-animation = "discrete"
+animation = "none"
 source = "css_animations_1"
 
 [[property]]
@@ -2126,7 +2138,7 @@ inherited = false
 initial = "none"
 grammar = "none | <custom-ident>"
 seed_values = ["none", "identifier"]
-animation = "discrete"
+animation = "none"
 source = "css_animations_1"
 
 [[property]]
@@ -2136,7 +2148,7 @@ inherited = false
 initial = "linear"
 grammar = "<easing-function>"
 seed_values = ["linear", "ease", "cubic-bezier(0, 1, 1, 0)"]
-animation = "discrete"
+animation = "none"
 source = "css_animations_1"
 
 [[property]]
@@ -2146,7 +2158,7 @@ inherited = false
 initial = "running"
 grammar = "running | paused"
 seed_values = ["running", "paused"]
-animation = "discrete"
+animation = "none"
 source = "css_animations_1"
 partial = "one animation's play state; comma-separated animation lists remain deferred, matching animation-name/animation-delay"
 
@@ -2155,26 +2167,9 @@ name = "transition-property"
 value_type = "transition-property"
 inherited = false
 initial = "all"
-grammar = "none | all | opacity | background-color | color | border-top-color | border-bottom-color | background-image | border-top-style | border-bottom-style | border-left-style | border-right-style | background-repeat | opacity, background-color | opacity, color | background-color, color | opacity, background-color, color"
-seed_values = [
-    "all",
-    "opacity",
-    "background-color",
-    "color",
-    "border-top-color",
-    "border-bottom-color",
-    "background-image",
-    "border-top-style",
-    "border-bottom-style",
-    "border-left-style",
-    "border-right-style",
-    "background-repeat",
-    "opacity, background-color",
-    "opacity, color",
-    "background-color, color",
-    "opacity, background-color, color",
-]
-animation = "discrete"
+grammar = "none | <single-transition-property>#"
+seed_values = ["all", "none", "opacity", "width, margin, --size", "opacity, all"]
+animation = "none"
 source = "css_transitions_1"
 
 [[property]]
@@ -2647,7 +2642,7 @@ inherited = false
 initial = "auto"
 grammar = "auto | rect([<length> | auto]{4})"
 seed_values = ["auto", "rect(0px, 0px, 0px, 0px)", "rect(auto, 10px, 20px, auto)"]
-animation = "discrete"
+animation = "by-computed-value"
 source = "css_masking_1"
 partial = "auto and rect() with four comma- or space-separated <length> | auto edges; paint clips absolutely positioned boxes and their in-flow descendants; no animation"
 
@@ -3019,20 +3014,6 @@ group = "ui"
 inherited = false
 animation = "none"
 spec = "https://drafts.csswg.org/css-animations-2/#propdef-animation-timeline"
-
-[[unimplemented]]
-name = "transition-behavior"
-group = "ui"
-inherited = false
-animation = "none"
-spec = "https://drafts.csswg.org/css-transitions-2/#transition-behavior-property"
-
-[[unimplemented]]
-name = "transition-timing-function"
-group = "ui"
-inherited = false
-animation = "none"
-spec = "https://drafts.csswg.org/css-transitions/#propdef-transition-timing-function"
 
 [[unimplemented]]
 name = "user-select"

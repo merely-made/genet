@@ -1,6 +1,5 @@
 use super::*;
 use crate::values::LengthUnit;
-use crate::values::property::grid::is_negative;
 
 const STEP: f32 = 1.2;
 
@@ -80,7 +79,7 @@ impl FromStr for FontSize {
             return Ok(size);
         }
         let value = input.trim().parse::<LengthPercentage>()?;
-        if is_negative(value) {
+        if value.is_negative() {
             Err(ParseError::expected("a non-negative font size"))
         } else {
             Ok(Self::Value(value))
@@ -99,11 +98,8 @@ impl fmt::Display for FontSize {
 }
 
 impl Interpolate for FontSize {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        match (self.resolved_px(), other.resolved_px()) {
-            (Some(from), Some(to)) => Self::px(between(from, to, progress).max(0.0)),
-            _ if progress < 0.5 => *self,
-            _ => *other,
-        }
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        let (from, to) = self.resolved_px().zip(to.resolved_px())?;
+        Some(Self::px(weighted(from, to, progress).max(0.0)))
     }
 }

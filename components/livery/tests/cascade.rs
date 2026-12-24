@@ -5,7 +5,7 @@ use livery::cascade::{
 use livery::custom::CustomDeclaredValue;
 use livery::values::{
     Color, FlexDirection, FlexWrap, FontFamily, FontFeatureSettings, FontVariantLigatures,
-    FontWeight, Length, LengthPercentage, Margin, Overflow, Size, TextWrapMode, TransitionProperty,
+    FontWeight, Length, LengthPercentage, Margin, Overflow, Size, TextWrapMode,
     VerticalAlign, WhiteSpaceCollapse,
 };
 
@@ -169,6 +169,33 @@ fn expanded_css_values(css: &str) -> Vec<(String, String)> {
             (name, value.to_css_string())
         })
         .collect()
+}
+
+#[test]
+fn overflow_on_one_axis_decides_what_the_other_computes_to() {
+    for (css, x, y) in [
+        ("overflow: visible", "visible", "visible"),
+        ("overflow: clip visible", "clip", "visible"),
+        ("overflow-x: hidden", "hidden", "auto"),
+        ("overflow-y: scroll", "auto", "scroll"),
+        ("overflow: clip auto", "hidden", "auto"),
+        ("overflow: scroll hidden", "scroll", "hidden"),
+    ] {
+        let block = parse_declaration_block(css);
+        let declarations = block.declarations.into_iter().enumerate();
+        let matched = declarations.map(|(order, declaration)| MatchedDeclaration {
+            declaration,
+            origin: Origin::Author,
+            layer: CascadeLayer::Unlayered,
+            specificity: Specificity(0),
+            source_order: order as u64,
+            source_url: None,
+            occurrence: None,
+        });
+        let computed = cascade(None, matched);
+        assert_eq!(computed.overflow_x.to_string(), x, "{css}");
+        assert_eq!(computed.overflow_y.to_string(), y, "{css}");
+    }
 }
 
 #[test]
@@ -679,194 +706,6 @@ fn vertical_align_accepts_keyword_and_offset_forms() {
             VerticalAlign::Length(LengthPercentage::Length(length))
         )) if length.value == -2.0
     ));
-}
-
-#[test]
-fn transition_shorthand_expands_to_the_opacity_clock_controls() {
-    let block = parse_declaration_block("transition: opacity 100ms");
-    assert!(block.errors.is_empty(), "{:?}", block.errors);
-    assert_eq!(block.declarations.len(), 2);
-    assert_eq!(
-        block.declarations[0].property.metadata().name,
-        "transition-property"
-    );
-    assert_eq!(
-        block.declarations[1].property.metadata().name,
-        "transition-duration"
-    );
-}
-
-#[test]
-fn transition_shorthand_accepts_the_bounded_background_color_lane() {
-    let block = parse_declaration_block("transition: background-color 100ms");
-    assert!(block.errors.is_empty(), "{:?}", block.errors);
-    assert!(matches!(
-        block
-            .declarations
-            .first()
-            .map(|declaration| &declaration.value),
-        Some(livery::cascade::DeclaredValue::Value(
-            PropertyValue::TransitionProperty(TransitionProperty::BackgroundColor)
-        ))
-    ));
-}
-
-#[test]
-fn transition_shorthand_accepts_the_bounded_border_top_color_lane() {
-    let block = parse_declaration_block("transition: border-top-color 100ms");
-    assert!(block.errors.is_empty(), "{:?}", block.errors);
-    assert!(matches!(
-        block
-            .declarations
-            .first()
-            .map(|declaration| &declaration.value),
-        Some(livery::cascade::DeclaredValue::Value(
-            PropertyValue::TransitionProperty(TransitionProperty::BorderTopColor)
-        ))
-    ));
-}
-
-#[test]
-fn transition_shorthand_accepts_the_bounded_border_bottom_color_lane() {
-    let block = parse_declaration_block("transition: border-bottom-color 100ms");
-    assert!(block.errors.is_empty(), "{:?}", block.errors);
-    assert!(matches!(
-        block
-            .declarations
-            .first()
-            .map(|declaration| &declaration.value),
-        Some(livery::cascade::DeclaredValue::Value(
-            PropertyValue::TransitionProperty(TransitionProperty::BorderBottomColor)
-        ))
-    ));
-}
-
-#[test]
-fn transition_shorthand_accepts_the_bounded_background_position_lane() {
-    let block = parse_declaration_block("transition: background-position 100ms");
-    assert!(block.errors.is_empty(), "{:?}", block.errors);
-    assert!(matches!(
-        block
-            .declarations
-            .first()
-            .map(|declaration| &declaration.value),
-        Some(livery::cascade::DeclaredValue::Value(
-            PropertyValue::TransitionProperty(TransitionProperty::BackgroundPosition)
-        ))
-    ));
-}
-
-#[test]
-fn transition_shorthand_accepts_the_bounded_box_shadow_lane() {
-    let block = parse_declaration_block("transition: box-shadow 100ms");
-    assert!(block.errors.is_empty(), "{:?}", block.errors);
-    assert!(matches!(
-        block
-            .declarations
-            .first()
-            .map(|declaration| &declaration.value),
-        Some(livery::cascade::DeclaredValue::Value(
-            PropertyValue::TransitionProperty(TransitionProperty::BoxShadow)
-        ))
-    ));
-}
-
-#[test]
-fn transition_shorthand_accepts_the_bounded_background_image_lane() {
-    let block = parse_declaration_block("transition: background-image 100ms");
-    assert!(block.errors.is_empty(), "{:?}", block.errors);
-    assert!(matches!(
-        block
-            .declarations
-            .first()
-            .map(|declaration| &declaration.value),
-        Some(livery::cascade::DeclaredValue::Value(
-            PropertyValue::TransitionProperty(TransitionProperty::BackgroundImage)
-        ))
-    ));
-}
-
-#[test]
-fn transition_shorthand_accepts_the_bounded_border_style_lane() {
-    let block = parse_declaration_block("transition: border-top-style 100ms");
-    assert!(block.errors.is_empty(), "{:?}", block.errors);
-    assert!(matches!(
-        block
-            .declarations
-            .first()
-            .map(|declaration| &declaration.value),
-        Some(livery::cascade::DeclaredValue::Value(
-            PropertyValue::TransitionProperty(TransitionProperty::BorderTopStyle)
-        ))
-    ));
-}
-
-#[test]
-fn transition_shorthand_accepts_the_bounded_background_repeat_lane() {
-    let block = parse_declaration_block("transition: background-repeat 100ms");
-    assert!(block.errors.is_empty(), "{:?}", block.errors);
-    assert!(matches!(
-        block
-            .declarations
-            .first()
-            .map(|declaration| &declaration.value),
-        Some(livery::cascade::DeclaredValue::Value(
-            PropertyValue::TransitionProperty(TransitionProperty::BackgroundRepeat)
-        ))
-    ));
-}
-
-#[test]
-fn transition_shorthand_merges_the_bounded_two_property_list() {
-    let block = parse_declaration_block("transition: opacity 100ms, background-color 100ms");
-    assert!(block.errors.is_empty(), "{:?}", block.errors);
-    assert!(matches!(
-        block
-            .declarations
-            .first()
-            .map(|declaration| &declaration.value),
-        Some(livery::cascade::DeclaredValue::Value(
-            PropertyValue::TransitionProperty(TransitionProperty::OpacityAndBackgroundColor)
-        ))
-    ));
-}
-
-#[test]
-fn transition_shorthand_merges_the_bounded_three_property_list() {
-    let block =
-        parse_declaration_block("transition: color 100ms, opacity 100ms, background-color 100ms");
-    assert!(block.errors.is_empty(), "{:?}", block.errors);
-    assert!(matches!(
-        block
-            .declarations
-            .first()
-            .map(|declaration| &declaration.value),
-        Some(livery::cascade::DeclaredValue::Value(
-            PropertyValue::TransitionProperty(
-                TransitionProperty::OpacityAndBackgroundColorAndColor
-            )
-        ))
-    ));
-}
-
-#[test]
-fn transition_shorthand_preserves_a_side_color_list() {
-    let block = parse_declaration_block(
-        "transition: opacity 100ms, border-left-color 100ms, border-right-color 100ms",
-    );
-    assert!(block.errors.is_empty(), "{:?}", block.errors);
-    let Some(livery::cascade::DeclaredValue::Value(PropertyValue::TransitionProperty(property))) =
-        block
-            .declarations
-            .first()
-            .map(|declaration| &declaration.value)
-    else {
-        panic!("expected transition-property declaration");
-    };
-    assert_eq!(
-        property.to_string(),
-        "opacity, border-left-color, border-right-color"
-    );
 }
 
 #[test]

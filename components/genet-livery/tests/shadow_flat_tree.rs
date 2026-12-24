@@ -181,7 +181,7 @@ fn a_shadow_tree_styles_itself_and_the_document_does_not_reach_in() {
     );
     assert_eq!(
         styles.computed_style(light, "font-weight").as_deref(),
-        Some("bold")
+        Some("700")
     );
 }
 

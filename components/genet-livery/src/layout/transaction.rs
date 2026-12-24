@@ -768,6 +768,8 @@ pub(in crate::layout) fn collect_atomic_fragments(
                 height: static_computed.height,
             },
             containing_block_area: tree.grid_positioned_area(node),
+            used_margins: tree.used_margins(node),
+            used_padding: tree.used_padding(node),
         });
     }
     for child in tree.children(node) {
@@ -797,12 +799,15 @@ pub(in crate::layout) fn merge_atomic_subtrees<Id>(
             continue;
         };
         let final_root = root_fragment.physical_rect();
-        let local_root = subtree
+        let own = subtree
             .fragments
             .iter()
-            .find_map(|candidate| (candidate.box_id == subtree.root).then_some(candidate.fragment))
-            .unwrap_or_default();
+            .find(|candidate| candidate.box_id == subtree.root);
+        let local_root = own.map(|own| own.fragment).unwrap_or_default();
         let offset = (final_root.x - local_root.x, final_root.y - local_root.y);
+        if let Some(own) = own {
+            fragments.record_used_edges(root_id, own.used_margins, own.used_padding);
+        }
 
         let grids = subtree.tables.keys().copied().collect::<HashSet<_>>();
         for atomic_fragment in &subtree.fragments {
@@ -909,7 +914,9 @@ pub(in crate::layout) fn append_atomic_fragment<Id>(
     }
     output.fragments.push(
         TreeFragment::from_horizontal_physical(box_id, rect)
-            .with_baselines(Baselines::synthesized_from_block_end(rect.height)),
+            .with_baselines(Baselines::synthesized_from_block_end(rect.height))
+            .with_used_margins(atomic_fragment.used_margins)
+            .with_used_padding(atomic_fragment.used_padding),
         parent,
         parent,
     );

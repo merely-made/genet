@@ -1,6 +1,5 @@
-use super::grid::is_negative;
 use super::*;
-use crate::values::{Interpolate, LengthUnit};
+use crate::values::Interpolate;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct TextTransform {
@@ -303,6 +302,24 @@ pub enum VerticalAlign {
     Length(LengthPercentage),
 }
 
+impl VerticalAlign {
+    pub(crate) fn shift(self) -> Option<LengthPercentage> {
+        match self {
+            Self::Baseline => Some(LengthPercentage::ZERO),
+            Self::Length(shift) => Some(shift),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn shifted(shift: LengthPercentage) -> Self {
+        if shift.is_zero_length() {
+            Self::Baseline
+        } else {
+            Self::Length(shift)
+        }
+    }
+}
+
 impl FromStr for VerticalAlign {
     type Err = ParseError;
 
@@ -377,7 +394,7 @@ impl FromStr for LineHeight {
             return Ok(Self::Number(number));
         }
         let value = input.parse::<LengthPercentage>()?;
-        if is_negative(value) {
+        if value.is_negative() {
             Err(ParseError::expected("a non-negative line height"))
         } else {
             Ok(Self::Value(value))
@@ -396,22 +413,15 @@ impl fmt::Display for LineHeight {
 }
 
 impl Interpolate for LineHeight {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        let between = |from: f32, to: f32| (from + (to - from) * progress).max(0.0);
-        match (*self, *other) {
-            (Self::Number(from), Self::Number(to)) => Self::Number(between(from, to)),
-            (
-                Self::Value(LengthPercentage::Length(Length {
-                    value: from,
-                    unit: LengthUnit::Px,
-                })),
-                Self::Value(LengthPercentage::Length(Length {
-                    value: to,
-                    unit: LengthUnit::Px,
-                })),
-            ) => Self::Value(LengthPercentage::Length(Length::px(between(from, to)))),
-            _ if progress < 0.5 => *self,
-            _ => *other,
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        match (*self, *to) {
+            (Self::Number(from), Self::Number(to)) => {
+                Some(Self::Number(weighted(from, to, progress).max(0.0)))
+            },
+            (Self::Value(from), Self::Value(to)) => from
+                .between(&to, progress)
+                .map(|value| Self::Value(value.not_negative())),
+            _ => None,
         }
     }
 }

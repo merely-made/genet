@@ -1,6 +1,5 @@
 use super::{transaction::lay_out_settled, *};
 use crate::{
-    principal_flow::propagate_viewport_overflow,
     style::{ContainerSizes, resolve_styles_in},
 };
 
@@ -67,7 +66,6 @@ where
     if current.waits_for_containers() {
         current.resolve_containers(dom, viewport, &ContainerSizes::new());
     }
-    propagate_viewport_overflow(dom, &mut current);
     if !in_rounds {
         return Ok(current);
     }
@@ -83,7 +81,7 @@ where
         if known.as_ref() == Some(&sizes) {
             break;
         }
-        let mut next = resolve_styles_in(
+        let next = resolve_styles_in(
             dom,
             style_set,
             device,
@@ -91,7 +89,6 @@ where
             Some(&sizes),
             text.as_deref_mut(),
         );
-        propagate_viewport_overflow(dom, &mut next);
         let unchanged = next == current;
         current = next;
         if unchanged {
@@ -120,7 +117,6 @@ where
     if settled.waits_for_containers() {
         let mut fallback = settled.clone();
         fallback.resolve_containers(dom, viewport, &ContainerSizes::new());
-        propagate_viewport_overflow(dom, &mut fallback);
         let sizes = measured_containers(
             dom,
             &fallback,
@@ -130,7 +126,6 @@ where
         )?;
         settled.resolve_containers(dom, viewport, &sizes);
     }
-    propagate_viewport_overflow(dom, &mut settled);
     Ok(settled)
 }
 

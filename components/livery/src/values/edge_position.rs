@@ -4,7 +4,9 @@ use std::str::FromStr;
 use cssparser::Parser;
 
 use super::read::{attempt, named, value, whole};
-use super::{Interpolate, LengthPercentage, ParseError, RelativeLengthEnvironment, ResolveViewport};
+use super::{
+    Interpolate, LengthPercentage, ParseError, RelativeLengthEnvironment, ResolveViewport,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EdgeOffset {
@@ -35,13 +37,6 @@ impl EdgeOffset {
 
     pub(crate) fn computed(self, environment: RelativeLengthEnvironment) -> Self {
         Self::Offset(self.length_percentage().resolve_relative(environment))
-    }
-
-    pub(crate) fn between(self, to: Self, progress: f32) -> Self {
-        Self::Offset(
-            self.length_percentage()
-                .between(to.length_percentage(), progress),
-        )
     }
 
     pub(crate) fn write(
@@ -199,11 +194,19 @@ impl ResolveViewport for EdgePosition {
     }
 }
 
+impl Interpolate for EdgeOffset {
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        self.length_percentage()
+            .between(&to.length_percentage(), progress)
+            .map(Self::Offset)
+    }
+}
+
 impl Interpolate for EdgePosition {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        Self {
-            x: self.x.between(other.x, progress),
-            y: self.y.between(other.y, progress),
-        }
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        Some(Self {
+            x: self.x.between(&to.x, progress)?,
+            y: self.y.between(&to.y, progress)?,
+        })
     }
 }

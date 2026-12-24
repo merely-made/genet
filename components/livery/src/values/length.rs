@@ -3,8 +3,9 @@ use std::{fmt, str::FromStr};
 use cssparser::Token;
 
 use super::{
-    LengthUnit, ParseError, RelativeLengthEnvironment, format_number,
+    Interpolate, LengthUnit, ParseError, RelativeLengthEnvironment, format_number,
     read::{attempt, whole},
+    weighted,
 };
 
 const MAX_CALC_RELATIVE_TERMS: usize = 8;
@@ -65,6 +66,23 @@ impl Length {
             .map_or(self, Self::px)
     }
 
+    pub(crate) fn not_negative(self) -> Self {
+        if self.value < 0.0 { Self::ZERO } else { self }
+    }
+}
+
+impl Interpolate for Length {
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        let unit = match (self, to) {
+            (from, to) if from.unit == to.unit || to.value == 0.0 => from.unit,
+            (from, to) if from.value == 0.0 => to.unit,
+            _ => return None,
+        };
+        Some(Self {
+            value: weighted(self.value, to.value, progress),
+            unit,
+        })
+    }
 }
 
 impl FromStr for Length {
@@ -108,7 +126,56 @@ pub struct CalcLengthPercentage {
     pub(crate) relative_values: [f32; MAX_CALC_RELATIVE_TERMS],
 }
 
+impl From<Length> for CalcLengthPercentage {
+    fn from(Length { value, unit }: Length) -> Self {
+        let mut calc = Self::default();
+        match unit {
+            LengthUnit::Em => calc.em = value,
+            LengthUnit::Rem => calc.rem = value,
+            unit if unit.is_relative() => {
+                calc.add_relative(unit, value)
+                    .expect("one atomic length has one relative term");
+            },
+            unit => calc.px = unit.to_px(value, 0.0, 0.0),
+        }
+        calc
+    }
+}
+
 impl CalcLengthPercentage {
+    pub(super) fn scale(self, factor: f32) -> Option<Self> {
+        let mut value = Self {
+            percentage: self.percentage * factor,
+            px: self.px * factor,
+            em: self.em * factor,
+            rem: self.rem * factor,
+            ..self
+        };
+        value.scale_relative(factor);
+        value.is_finite().then_some(value)
+    }
+
+    pub(super) fn plus(self, other: Self) -> Option<Self> {
+        let mut value = Self {
+            percentage: self.percentage + other.percentage,
+            px: self.px + other.px,
+            em: self.em + other.em,
+            rem: self.rem + other.rem,
+            ..Self::default()
+        };
+        value.add_relative_terms(self).ok()?;
+        value.add_relative_terms(other).ok()?;
+        value.is_finite().then_some(value)
+    }
+
+    fn is_finite(self) -> bool {
+        self.percentage.is_finite()
+            && self.px.is_finite()
+            && self.em.is_finite()
+            && self.rem.is_finite()
+            && self.relative_is_finite()
+    }
+
     pub(crate) fn add_relative(&mut self, unit: LengthUnit, value: f32) -> Result<(), ()> {
         debug_assert!(unit.is_relative(), "only relative units enter the relative calc table");
         let len = self.relative_len();
@@ -1140,50 +1207,78 @@ impl LengthPercentage {
         }
     }
 
-    pub fn interpolate(self, other: Self, progress: f32) -> Self {
-        self.between(other, progress.clamp(0.0, 1.0))
+    fn sum(self) -> Option<CalcLengthPercentage> {
+        match self {
+            Self::Zero => Some(CalcLengthPercentage::default()),
+            Self::Length(length) => Some(length.into()),
+            Self::Percentage(percentage) => Some(CalcLengthPercentage {
+                percentage,
+                ..CalcLengthPercentage::default()
+            }),
+            Self::Calc(calc) => Some(calc),
+            Self::Math(_) => None,
+        }
     }
 
-    pub(crate) fn between(self, other: Self, progress: f32) -> Self {
-        match (self, other) {
-            (Self::Zero, Self::Zero) => Self::ZERO,
-            (Self::Length(from), Self::Length(to)) if from.unit == to.unit => {
-                Self::Length(Length {
-                    value: from.value + (to.value - from.value) * progress,
-                    unit: from.unit,
-                })
+    pub(crate) fn is_negative(self) -> bool {
+        match self {
+            Self::Length(length) => length.value < 0.0,
+            Self::Percentage(percentage) => percentage < 0.0,
+            Self::Zero | Self::Calc(_) | Self::Math(_) => false,
+        }
+    }
+
+    pub(crate) fn not_negative(self) -> Self {
+        match self {
+            Self::Length(length) => Self::Length(length.not_negative()),
+            Self::Percentage(percentage) if percentage < 0.0 => Self::Percentage(0.0),
+            Self::Calc(calc) if calc.is_length() => {
+                Self::Length(Length::px(calc.px).not_negative())
             },
+            value => value,
+        }
+    }
+}
+
+impl Interpolate for LengthPercentage {
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        match (*self, *to) {
+            (from, to) if from == to || progress == 0.0 => return Some(from),
+            (_, to) if progress == 1.0 => return Some(to),
             (Self::Percentage(from), Self::Percentage(to)) => {
-                Self::Percentage(from + (to - from) * progress)
+                return Some(Self::Percentage(weighted(from, to, progress)));
             },
-            (Self::Zero, Self::Length(to)) | (Self::Length(to), Self::Zero) => {
-                let unit = to.unit;
-                let target = to.value;
-                let (from, to) = if matches!(self, Self::Zero) {
-                    (0.0, target)
-                } else {
-                    (target, 0.0)
-                };
-                Self::Length(Length {
-                    value: from + (to - from) * progress,
-                    unit,
-                })
-            },
-            (Self::Zero, Self::Percentage(to)) | (Self::Percentage(to), Self::Zero) => {
-                let (from, to) = if matches!(self, Self::Zero) {
-                    (0.0, to)
-                } else {
-                    (to, 0.0)
-                };
-                Self::Percentage(from + (to - from) * progress)
-            },
-            _ => {
-                if progress < 0.5 {
-                    self
-                } else {
-                    other
+            (Self::Length(from), Self::Length(to)) => {
+                if let Some(length) = from.between(&to, progress) {
+                    return Some(Self::Length(length));
                 }
             },
+            _ => {},
+        }
+        let (from, to) = (self.sum()?, to.sum()?);
+        let mixed = from
+            .scale((1.0 - progress) as f32)?
+            .plus(to.scale(progress as f32)?)?;
+        Some(Self::from(CalcLengthPercentage {
+            percentage: weighted(from.percentage, to.percentage, progress),
+            px: weighted(from.px, to.px, progress),
+            ..mixed
+        }))
+    }
+}
+
+impl From<CalcLengthPercentage> for LengthPercentage {
+    fn from(calc: CalcLengthPercentage) -> Self {
+        let percentage = CalcLengthPercentage {
+            percentage: calc.percentage,
+            ..CalcLengthPercentage::default()
+        };
+        if calc.is_length() {
+            Self::Length(Length::px(calc.px))
+        } else if calc == percentage {
+            Self::Percentage(calc.percentage)
+        } else {
+            Self::Calc(calc)
         }
     }
 }

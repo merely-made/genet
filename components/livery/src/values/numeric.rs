@@ -10,6 +10,7 @@ pub(crate) enum NumericKind {
     Number,
     Percentage,
     Angle,
+    Time,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -20,10 +21,18 @@ enum Unit {
     Gradian,
     Radian,
     Turn,
+    Second,
+    Millisecond,
 }
 
 impl Unit {
-    const ANGLES: [Self; 4] = [Self::Degree, Self::Gradian, Self::Radian, Self::Turn];
+    const fn of(kind: NumericKind) -> &'static [Self] {
+        match kind {
+            NumericKind::Number | NumericKind::Percentage => &[],
+            NumericKind::Angle => &[Self::Degree, Self::Gradian, Self::Radian, Self::Turn],
+            NumericKind::Time => &[Self::Second, Self::Millisecond],
+        }
+    }
 
     const fn suffix(self) -> &'static str {
         match self {
@@ -33,6 +42,8 @@ impl Unit {
             Self::Gradian => "grad",
             Self::Radian => "rad",
             Self::Turn => "turn",
+            Self::Second => "s",
+            Self::Millisecond => "ms",
         }
     }
 }
@@ -57,6 +68,10 @@ impl Numeric {
         Self::plain(number, Unit::Degree)
     }
 
+    pub const fn seconds(number: f32) -> Self {
+        Self::plain(number, Unit::Second)
+    }
+
     const fn plain(number: f32, unit: Unit) -> Self {
         Self {
             number,
@@ -75,8 +90,9 @@ impl Numeric {
 
     pub fn value(self) -> f32 {
         match self.unit {
-            Unit::Number | Unit::Degree => self.number,
+            Unit::Number | Unit::Degree | Unit::Second => self.number,
             Unit::Percent => self.number / 100.0,
+            Unit::Millisecond => self.number / 1_000.0,
             angle => calc::angle_degrees(self.number, angle.suffix()).unwrap_or(f32::NAN),
         }
     }
@@ -86,6 +102,13 @@ impl Numeric {
             Unit::Radian => self.number,
             Unit::Turn => self.number * std::f32::consts::TAU,
             _ => self.value().to_radians(),
+        }
+    }
+
+    pub fn milliseconds(self) -> f32 {
+        match self.unit {
+            Unit::Millisecond => self.number,
+            _ => self.value() * 1_000.0,
         }
     }
 
@@ -119,6 +142,7 @@ impl Numeric {
         match self.unit {
             Unit::Number => Self::number(clamp(self.number, 1.0)),
             Unit::Percent => Self::percent(clamp(self.number, 100.0)),
+            Unit::Second | Unit::Millisecond => Self::seconds(clamp(self.value(), 1.0)),
             _ => Self::degrees(clamp(self.value(), 1.0)),
         }
     }
@@ -138,6 +162,7 @@ impl Numeric {
                     NumericKind::Number => Self::number(value),
                     NumericKind::Percentage => Self::percent(percentage_number(value)),
                     NumericKind::Angle => Self::degrees(value),
+                    NumericKind::Time => Self::seconds(value),
                 };
                 return Some(Self {
                     math: true,
@@ -149,9 +174,9 @@ impl Numeric {
                 let number = parser.slice_from(start).strip_suffix('%')?;
                 Self::percent(number.parse().ok()?)
             },
-            (Token::Dimension { value, unit, .. }, NumericKind::Angle) => {
-                let known = |known: &Unit| known.suffix().eq_ignore_ascii_case(&unit);
-                Self::plain(value, Unit::ANGLES.into_iter().find(known)?)
+            (Token::Dimension { value, unit, .. }, kind) => {
+                let named = |known: &&Unit| known.suffix().eq_ignore_ascii_case(&unit);
+                Self::plain(value, *Unit::of(kind).iter().find(named)?)
             },
             _ => return None,
         };

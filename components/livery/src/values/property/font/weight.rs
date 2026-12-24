@@ -76,8 +76,8 @@ impl fmt::Display for FontWeight {
 }
 
 impl Interpolate for FontWeight {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        let (from, to) = (self.value(400.0), other.value(400.0));
-        Self::number(between(from, to, progress).clamp(*WEIGHTS.start(), *WEIGHTS.end()))
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        let weight = weighted(self.value(400.0), to.value(400.0), progress);
+        Some(Self::number(weight.clamp(*WEIGHTS.start(), *WEIGHTS.end())))
     }
 }

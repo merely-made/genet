@@ -369,18 +369,11 @@ where
         &self,
         layout: &LayoutState<D::NodeId>,
     ) -> (bool, bool) {
-        let Some(source) =
-            crate::principal_flow::viewport_overflow_source(&self.dom, &layout.styles)
-        else {
-            return (true, true);
-        };
-        let Some(style) = layout.styles.get(source) else {
-            return (true, true);
-        };
-        (
-            !matches!(style.overflow_x, Overflow::Hidden | Overflow::Clip),
-            !matches!(style.overflow_y, Overflow::Hidden | Overflow::Clip),
-        )
+        let scrolls = |overflow| !matches!(overflow, Overflow::Hidden | Overflow::Clip);
+        layout
+            .styles
+            .viewport_overflow()
+            .map_or((true, true), |[x, y]| (scrolls(x), scrolls(y)))
     }
 
     pub(in crate::document) fn ancestor_scroll(&self, id: D::NodeId) -> (f32, f32) {

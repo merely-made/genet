@@ -85,29 +85,6 @@ impl ComputedColor {
             Self::CurrentColor | Self::System(_) | Self::Expression(_) => None,
         }
     }
-
-    pub fn interpolate(&self, other: &Self, progress: f32) -> Self {
-        match (self, other) {
-            (Self::Absolute(from), Self::Absolute(to)) => {
-                Self::Absolute(from.interpolate(*to, progress))
-            },
-            _ if progress.clamp(0.0, 1.0) < 0.5 => self.clone(),
-            _ => other.clone(),
-        }
-    }
-
-    pub fn interpolate_used(
-        &self,
-        other: &Self,
-        from_context: UsedColorContext,
-        to_context: UsedColorContext,
-        progress: f32,
-    ) -> Self {
-        Self::Absolute(
-            self.resolve_used(from_context)
-                .interpolate(other.resolve_used(to_context), progress),
-        )
-    }
 }
 
 impl From<Color> for ComputedColor {

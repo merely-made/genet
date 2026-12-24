@@ -180,10 +180,10 @@ fn level_2_primitives_interpolate() {
     let Transform::Functions(middle) = from.interpolate(&to, 0.5) else {
         panic!("none");
     };
-    assert!(matches!(
-        middle.as_slice(),
-        [TransformFunction::Rotate3D([1.0, 1.0, 0.0], _)]
-    ));
+    let [TransformFunction::Rotate3D([x, y, 0.0], _)] = middle.as_slice() else {
+        panic!("expected one turn, got {middle:?}");
+    };
+    assert!((x - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6 && x == y);
     let other = "rotate3d(0, 1, 0, 90deg)".parse::<Transform>().expect("c");
     assert_eq!(
         from.interpolate(&other, 0.4).to_string(),
@@ -260,7 +260,7 @@ fn individual_translate_rotate_and_scale_carry_three_components() {
     assert!("1 2 3 4".parse::<Scale>().is_err());
 
     assert_eq!(
-        Translate::interpolate_value(
+        Translate::interpolate(
             &"0px 0px 0px".parse().expect("from"),
             &"10px 20px 30px".parse().expect("to"),
             0.5
@@ -269,10 +269,10 @@ fn individual_translate_rotate_and_scale_carry_three_components() {
         "5px 10px 15px"
     );
     assert_eq!(
-        Scale::uniform(1.0).interpolate_value(&Scale::factors_of([3.0, 5.0, 1.0]), 0.5),
+        Scale::uniform(1.0).interpolate(&Scale::factors_of([3.0, 5.0, 1.0]), 0.5),
         Scale::factors_of([2.0, 3.0, 1.0])
     );
-    let mixed = Rotate::interpolate_value(
+    let mixed = Rotate::interpolate(
         &"x 0deg".parse().expect("from"),
         &"y 90deg".parse().expect("to"),
         0.4,

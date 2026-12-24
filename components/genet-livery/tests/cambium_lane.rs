@@ -44,7 +44,7 @@ fn cambium_catalog_resolves_through_the_layout_dom_boundary() {
 
     assert_eq!(
         computed.width,
-        Size::Value(LengthPercentage::Length(Length::rem(42.0)))
+        Size::Value(LengthPercentage::Length(Length::px(672.0)))
     );
     assert_eq!(computed.color, "#202733".parse::<Color>().unwrap());
 }
@@ -195,7 +195,7 @@ fn viewport_units_resolve_from_the_current_device_before_layout() {
 
     assert_eq!(
         plane.computed_style(box_node, "width").as_deref(),
-        Some("calc(70px)")
+        Some("70px")
     );
     assert_eq!(
         plane.computed_style(box_node, "font-size").as_deref(),
@@ -227,7 +227,7 @@ fn viewport_units_resolve_from_the_current_device_before_layout() {
     );
     assert_eq!(
         narrower.computed_style(box_node, "width").as_deref(),
-        Some("calc(20px)")
+        Some("20px")
     );
 }
 

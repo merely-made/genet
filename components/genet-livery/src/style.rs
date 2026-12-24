@@ -15,6 +15,7 @@ mod lengths;
 mod named_rules;
 mod resolved_grid;
 mod settle;
+mod viewport_overflow;
 mod walk;
 use first_letter::FirstLetterCascade;
 pub use named_rules::ActiveFontFaces;
@@ -22,6 +23,7 @@ pub(crate) use walk::{
     ContainerSizes, Inherited, Sources, Walk, container_snapshot, document_styles,
 };
 use named_rules::NamedRules;
+use viewport_overflow::ViewportOverflow;
 pub(crate) use resolved_grid::resolved_track_list;
 #[cfg(test)]
 mod used_color_tests;
@@ -48,7 +50,7 @@ use livery::{
     values::{
         BackgroundImage, BorderWidth, BoxShadow, BoxSizing, ColumnWidth, ComputedColor, Direction,
         FlexBasis, Length, LengthPercentage, LengthUnit, Margin, MissingLengths, Position,
-        SystemColor, TransformBox, TreeCounts, UsedColorContext, WritingMode,
+        Spacing, SystemColor, TransformBox, TreeCounts, UsedColorContext, WritingMode,
     },
 };
 
@@ -56,6 +58,7 @@ use crate::{
     CAMBIUM_UA_DEFAULTS, InteractionStates, LegacyDescendantAlignment,
     PresentationalHintDiagnostic, PresentationalHintProvider, PresentationalHints, SelectorTree,
 };
+use crate::transitions::StyleTarget;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UsedValueContext {
@@ -719,6 +722,7 @@ pub struct StylePlane<Id> {
     explanation_probe: Option<ExplanationProbe<Id>>,
     page: Option<page::PageMatch<Id>>,
     root_element: Option<Id>,
+    viewport_overflow: Option<ViewportOverflow<Id>>,
     needed_lengths: HashMap<Id, MissingLengths>,
     measured: bool,
     contained: bool,
@@ -740,6 +744,7 @@ where
             && self.legacy_descendant_alignment == other.legacy_descendant_alignment
             && self.explicit_inheritance == other.explicit_inheritance
             && self.page == other.page
+            && self.viewport_overflow == other.viewport_overflow
             && self.color_context == other.color_context
     }
 }
@@ -759,6 +764,7 @@ impl<Id> Default for StylePlane<Id> {
             explanation_probe: None,
             page: None,
             root_element: None,
+            viewport_overflow: None,
             needed_lengths: HashMap::new(),
             measured: true,
             contained: true,
@@ -790,10 +796,32 @@ where
         })
     }
 
-    pub(crate) fn background_image_urls(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn styles(&self) -> impl Iterator<Item = &ComputedValues> {
         self.values
             .values()
             .chain(self.generated.values().map(|(style, _)| style))
+    }
+
+    pub(crate) fn style_of(&self, (id, pseudo): StyleTarget<Id>) -> Option<&ComputedValues> {
+        match pseudo {
+            None => self.values.get(&id),
+            Some(pseudo) => self.generated_style(id, pseudo),
+        }
+    }
+
+    pub(crate) fn style_of_mut(
+        &mut self,
+        (id, pseudo): StyleTarget<Id>,
+    ) -> Option<&mut ComputedValues> {
+        self.invalidate_used_colors();
+        match pseudo {
+            None => self.values.get_mut(&id),
+            Some(pseudo) => self.generated.get_mut(&(id, pseudo)).map(|(style, _)| style),
+        }
+    }
+
+    pub(crate) fn background_image_urls(&self) -> impl Iterator<Item = &str> {
+        self.styles()
             .filter_map(|style| match &style.background_image {
                 BackgroundImage::Url(url) => Some(url.as_ref()),
                 _ => None,
@@ -1029,12 +1057,12 @@ where
         self.used_colors.take();
     }
 
-    pub(crate) fn resolve_used_color_value(&self, id: Id, value: PropertyValue) -> PropertyValue {
-        if let Some(context) = self.used_color_context(id) {
-            resolve_property_used_colors(value, context)
-        } else {
-            value
-        }
+    pub(crate) fn used_color_value(
+        &self,
+        style: &ComputedValues,
+        property: PropertyId,
+    ) -> PropertyValue {
+        resolve_property_used_colors(style.get(property), self.used_color_context_for(style))
     }
 
     pub fn custom_properties(&self, id: Id) -> Option<&CustomProperties> {
@@ -1055,7 +1083,7 @@ where
             return self.custom_properties(id)?.get(property).cloned();
         }
         let property_name = property.to_ascii_lowercase();
-        let values = self.get(id)?;
+        let values = &*self.as_computed(id)?;
         if let Some(shorthand) = ShorthandId::from_css_name(&property_name) {
             return self.computed_box_shorthand(values, shorthand);
         }
@@ -1121,6 +1149,12 @@ where
             && length.value == 0.0
         {
             return Some("0px".to_owned());
+        }
+        if property == PropertyId::WordSpacing && values.word_spacing == Spacing::Normal {
+            return Some("0px".to_owned());
+        }
+        if property == PropertyId::LetterSpacing && values.letter_spacing.is_zero() {
+            return Some("normal".to_owned());
         }
         Some(computed_value_css(resolve_property_used_colors(
             values.get(property),

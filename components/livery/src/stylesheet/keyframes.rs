@@ -46,14 +46,14 @@ impl Keyframes {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Keyframe {
-    offset: f32,
+    offset: f64,
     declarations: DeclarationBlock,
     key_text: String,
     declaration_text: String,
 }
 
 impl Keyframe {
-    pub fn offset(&self) -> f32 {
+    pub fn offset(&self) -> f64 {
         self.offset
     }
 
@@ -86,13 +86,13 @@ pub(super) fn keyframes_name(prelude: &str) -> Option<&str> {
     (parts.next().is_none() && !name.is_empty()).then_some(name)
 }
 
-fn keyframe_offset(prelude: &str) -> Option<f32> {
+fn keyframe_offset(prelude: &str) -> Option<f64> {
     match prelude.trim().to_ascii_lowercase().as_str() {
         "from" => Some(0.0),
         "to" => Some(1.0),
         value => value
             .strip_suffix('%')
-            .and_then(|value| value.trim().parse::<f32>().ok())
+            .and_then(|value| value.trim().parse::<f64>().ok())
             .filter(|value| value.is_finite() && (0.0..=100.0).contains(value))
             .map(|value| value / 100.0),
     }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::values::Quaternion;
 
 const X: [f32; 3] = [1.0, 0.0, 0.0];
 const Y: [f32; 3] = [0.0, 1.0, 0.0];
@@ -117,27 +118,21 @@ impl ResolveViewport for Rotate {
 }
 
 impl Interpolate for Rotate {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
         let still = |turn: Option<Turn>| {
             turn.map(|turn| Turn {
                 degrees: 0.0,
                 ..turn
             })
         };
-        let ends = match (*self, *other) {
-            (Self::None, Self::None) => return Self::None,
+        let (from, to) = match (*self, *to) {
+            (Self::None, Self::None) => None,
             (Self::None, to) => still(to.turn()).zip(to.turn()),
             (from, Self::None) => from.turn().zip(still(from.turn())),
             (from, to) => from.turn().zip(to.turn()),
-        };
-        match ends {
-            Some((from, to)) => {
-                let turn = from.towards(to, progress);
-                Self::around(turn.axis, Numeric::degrees(turn.degrees))
-            },
-            None if progress < 0.5 => *self,
-            None => *other,
-        }
+        }?;
+        let turn = from.towards(to, progress);
+        Some(Self::around(turn.axis, Numeric::degrees(turn.degrees)))
     }
 }
 
@@ -148,21 +143,20 @@ pub(super) struct Turn {
 }
 
 impl Turn {
-    pub(super) fn towards(self, to: Self, progress: f32) -> Self {
-        let axis = match (normalized(self.axis), normalized(to.axis)) {
-            (Some(from), Some(target)) if from == target => Some(self.axis),
-            (None, None) => Some(Z),
-            (_, None) => Some(self.axis),
-            (None, _) => Some(to.axis),
-            _ if self.degrees == 0.0 && to.degrees == 0.0 => Some(Z),
-            _ if self.degrees == 0.0 => Some(to.axis),
-            _ if to.degrees == 0.0 => Some(self.axis),
+    pub(super) fn towards(self, to: Self, progress: f64) -> Self {
+        let axis = match (unit_axis(self.axis), unit_axis(to.axis)) {
+            (Some(from), Some(target)) if same_direction(from, target) => Some(from),
+            (None, None) => Some(Z.map(f64::from)),
+            (Some(axis), None) | (None, Some(axis)) => Some(axis),
+            _ if self.degrees == 0.0 && to.degrees == 0.0 => Some(Z.map(f64::from)),
+            (_, axis) if self.degrees == 0.0 => axis,
+            (axis, _) if to.degrees == 0.0 => axis,
             _ => None,
         };
         match axis {
             Some(axis) => Self {
-                axis,
-                degrees: between(self.degrees, to.degrees, progress),
+                axis: axis.map(|part| part as f32),
+                degrees: weighted(self.degrees, to.degrees, progress),
             },
             None => Quaternion::from(self)
                 .slerp(Quaternion::from(to), progress)
@@ -171,47 +165,35 @@ impl Turn {
     }
 }
 
-fn normalized(axis: [f32; 3]) -> Option<[f32; 3]> {
-    let length = axis.iter().map(|part| part * part).sum::<f32>().sqrt();
+fn unit_axis(axis: [f32; 3]) -> Option<[f64; 3]> {
+    let axis = axis.map(f64::from);
+    let length = axis.iter().map(|part| part * part).sum::<f64>().sqrt();
     (length.is_finite() && length > 0.0).then(|| axis.map(|part| part / length))
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Quaternion([f32; 4]);
-
-impl Quaternion {
-    fn slerp(self, to: Self, progress: f32) -> Self {
-        let mut from = self.0;
-        let mut cosine = from.iter().zip(to.0).map(|(a, b)| a * b).sum::<f32>();
-        if cosine < 0.0 {
-            from = from.map(|part| -part);
-            cosine = -cosine;
-        }
-        if cosine >= 1.0 {
-            return self;
-        }
-        let half = cosine.acos();
-        let ahead = (progress * half).sin() / (1.0 - cosine * cosine).sqrt();
-        let behind = (progress * half).cos() - cosine * ahead;
-        Self(std::array::from_fn(|part| {
-            from[part] * behind + to.0[part] * ahead
-        }))
-    }
+fn same_direction(one: [f64; 3], other: [f64; 3]) -> bool {
+    let cosine = one.iter().zip(other).map(|(a, b)| a * b).sum::<f64>();
+    (cosine - 1.0).abs() < 1e-9
 }
 
 impl From<Turn> for Quaternion {
     fn from(turn: Turn) -> Self {
-        let [x, y, z] = normalized(turn.axis).unwrap_or(Z);
-        let (sine, cosine) = (turn.degrees.to_radians() / 2.0).sin_cos();
+        let [x, y, z] = unit_axis(turn.axis).unwrap_or(Z.map(f64::from));
+        let (sine, cosine) = (f64::from(turn.degrees).to_radians() / 2.0).sin_cos();
         Self([x * sine, y * sine, z * sine, cosine])
     }
 }
 
 impl From<Quaternion> for Turn {
     fn from(Quaternion([x, y, z, cosine]): Quaternion) -> Self {
+        let length = [x, y, z].iter().map(|part| part * part).sum::<f64>().sqrt();
         Self {
-            axis: normalized([x, y, z]).unwrap_or(Z),
-            degrees: 2.0 * cosine.clamp(-1.0, 1.0).acos().to_degrees(),
+            axis: if length > 0.0 {
+                [x, y, z].map(|part| (part / length) as f32)
+            } else {
+                Z
+            },
+            degrees: (2.0 * cosine.clamp(-1.0, 1.0).acos().to_degrees()) as f32,
         }
     }
 }

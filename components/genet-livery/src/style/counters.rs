@@ -160,9 +160,7 @@ pub(crate) fn resolve<D: LayoutDom>(
     }
     plane.invalidate_used_colors();
     let measures = plane
-        .values
-        .values()
-        .chain(plane.generated.values().map(|(style, _)| style))
+        .styles()
         .any(|style| has_unstarted_reversed(&style.counter_reset));
     let mut resolver = Resolver {
         dom,

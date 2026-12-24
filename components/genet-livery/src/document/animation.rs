@@ -24,63 +24,50 @@ where
             return false;
         }
         self.clock_ms = start_ms;
-        self.transitions
-            .retain(|transition| transition.property != PropertyId::Opacity);
-        self.transitions.push(PropertyTransition {
+        let opacity =
+            |value: f32| PropertyValue::Opacity(Opacity::from_value(value.clamp(0.0, 1.0)));
+        self.transitions.play(
             node,
-            property: PropertyId::Opacity,
-            from: PropertyValue::Opacity(Opacity::from_value(from.clamp(0.0, 1.0))),
-            to: PropertyValue::Opacity(Opacity::from_value(to.clamp(0.0, 1.0))),
+            PropertyId::Opacity,
+            [opacity(from), opacity(to)],
             start_ms,
             duration_ms,
-            automatic: false,
-        });
+        );
+        if let Some(layout) = self.layout.as_mut() {
+            layout.sampled = false;
+        }
         self.cached = None;
         true
     }
 
     pub fn pump(&mut self, now_ms: f64) -> bool {
-        if (self.transitions.is_empty() && self.keyframe_animation.is_none()) || !now_ms.is_finite()
-        {
+        if !now_ms.is_finite() || now_ms <= self.clock_ms {
             return false;
         }
-        let next = now_ms.max(self.clock_ms);
-        let changed = next != self.clock_ms;
-        self.clock_ms = next;
-        if changed {
-            self.cached = None;
-            self.layout_dirty = true;
+        let moves = !self.settled();
+        self.clock_ms = now_ms;
+        if moves {
+            self.mark_layout_dirty();
         }
-        changed
+        moves
     }
 
     pub fn settled(&self) -> bool {
-        let transitions_settled = self
-            .transitions
-            .iter()
-            .all(|transition| self.clock_ms >= transition.start_ms + transition.duration_ms);
+        let transitions_settled = self.transitions.settled(self.clock_ms);
         let keyframe_settled = self.keyframe_animation.as_ref().is_none_or(|animation| {
             animation.paused || self.clock_ms >= animation.start_ms + animation.duration_ms
         });
         transitions_settled && keyframe_settled
     }
 
-    pub(in crate::document) fn apply_transitions(&self, styles: &mut StylePlane<D::NodeId>) {
-        for transition in &self.transitions {
-            let progress = if transition.duration_ms == 0.0 {
-                1.0
-            } else {
-                ((self.clock_ms - transition.start_ms) / transition.duration_ms).clamp(0.0, 1.0)
-                    as f32
-            };
-            let value = transition.from.interpolate(&transition.to, progress);
-            if let Some(style) = styles.get_mut(transition.node) {
-                let _ = style.set(transition.property, value);
-            }
-        }
+    pub(in crate::document) fn animate(&self, styles: &mut StylePlane<D::NodeId>) {
+        styles.take_overflow_back();
+        self.transitions.apply(styles, self.clock_ms);
+        self.apply_keyframe_animation(styles);
+        styles.give_overflow_to_viewport(&self.dom);
     }
 
-    pub(in crate::document) fn apply_keyframe_animation(&self, styles: &mut StylePlane<D::NodeId>) {
+    fn apply_keyframe_animation(&self, styles: &mut StylePlane<D::NodeId>) {
         let Some(animation) = self.keyframe_animation.as_ref() else {
             return;
         };
@@ -97,7 +84,7 @@ where
         let progress = if animation.duration_ms == 0.0 {
             1.0
         } else {
-            ((sample_at_ms - animation.start_ms) / animation.duration_ms).clamp(0.0, 1.0) as f32
+            ((sample_at_ms - animation.start_ms) / animation.duration_ms).clamp(0.0, 1.0)
         };
         if sample_at_ms < animation.start_ms {
             return;
@@ -119,7 +106,7 @@ where
                     styles.recomputed_with(&self.dom, animation.node, viewport, values)?;
                 Some(ComputedFrame {
                     offset: frame.offset(),
-                    timing: frame_timing(frame).unwrap_or(animation.timing),
+                    timing: frame_timing(frame).unwrap_or_else(|| animation.timing.clone()),
                     properties,
                     style,
                 })
@@ -132,7 +119,7 @@ where
                     &frames,
                     property,
                     progress,
-                    animation.timing,
+                    &animation.timing,
                     base.get(property),
                     context,
                     source_url,
@@ -193,7 +180,7 @@ where
                     name.to_string(),
                     duration_ms,
                     f64::from(style.animation_delay.milliseconds()),
-                    style.animation_timing_function,
+                    style.animation_timing_function.clone(),
                     style.animation_play_state == AnimationPlayState::Paused,
                 ));
             }
@@ -203,76 +190,26 @@ where
             .find_map(|child| self.find_keyframe_animation(child, styles))
     }
 
-    pub(in crate::document) fn finish_completed_transitions(&mut self) {
-        let clock_ms = self.clock_ms;
-        let mut finished = Vec::new();
-        self.transitions.retain(|transition| {
-            let done =
-                transition.automatic && clock_ms >= transition.start_ms + transition.duration_ms;
-            if done {
-                finished.push(transition.clone());
-            }
-            !done
-        });
-        if let Some(layout) = self.layout.as_mut() {
-            for transition in finished {
-                if let Some(style) = layout.styles.get_mut(transition.node) {
-                    let _ = style.set(transition.property, transition.to);
-                }
-            }
-        }
-    }
-
     pub(in crate::document) fn schedule_transitions(&mut self, styles: &StylePlane<D::NodeId>) {
         let Some(layout) = self.layout.as_ref().or(self.identity_source.as_ref()) else {
             return;
         };
-        let mut scheduled = Vec::new();
-        for &property in TransitionProperty::TRANSITIONABLE {
-            if self
-                .transitions
-                .iter()
-                .any(|transition| transition.property == property)
-            {
-                continue;
-            }
-            if let Some(transition) =
-                self.find_property_transition(self.dom.document(), &layout.styles, styles, property)
-            {
-                scheduled.push(transition);
-            }
-        }
-        self.transitions.extend(scheduled);
-    }
-
-    pub(in crate::document) fn find_property_transition(
-        &self,
-        id: D::NodeId,
-        previous: &StylePlane<D::NodeId>,
-        styles: &StylePlane<D::NodeId>,
-        property: PropertyId,
-    ) -> Option<PropertyTransition<D::NodeId>> {
-        if let (Some(old), Some(new)) = (previous.get(id), styles.get(id)) {
-            let duration_ms = f64::from(new.transition_duration.milliseconds());
-            if duration_ms > 0.0 && new.transition_property.includes_property(property) {
-                let from = previous.resolve_used_color_value(id, old.get(property));
-                let to = styles.resolve_used_color_value(id, new.get(property));
-                if from != to {
-                    return Some(PropertyTransition {
-                        node: id,
-                        property,
-                        from,
-                        to,
-                        start_ms: self.clock_ms,
-                        duration_ms,
-                        automatic: true,
-                    });
-                }
-            }
-        }
-        self.dom
-            .dom_children(id)
-            .find_map(|child| self.find_property_transition(child, previous, styles, property))
+        let animated = self.keyframe_animation.as_ref().and_then(|animation| {
+            let (keyframes, _) = self.style_set.keyframes(&animation.name, &self.device)?;
+            Some((animation.node, keyframe_properties(keyframes)))
+        });
+        self.transitions.update(
+            &self.dom,
+            &layout.styles,
+            styles,
+            self.clock_ms,
+            |(node, pseudo), property| {
+                pseudo.is_none()
+                    && animated.as_ref().is_some_and(|(animated, properties)| {
+                        *animated == node && properties.contains(&property)
+                    })
+            },
+        );
     }
 }
 
@@ -294,7 +231,7 @@ fn keyframe_properties(keyframes: &Keyframes) -> Vec<PropertyId> {
 }
 
 struct ComputedFrame {
-    offset: f32,
+    offset: f64,
     timing: TimingFunction,
     properties: Vec<PropertyId>,
     style: ComputedValues,
@@ -303,8 +240,8 @@ struct ComputedFrame {
 fn keyframe_value(
     frames: &[ComputedFrame],
     property: PropertyId,
-    progress: f32,
-    timing: TimingFunction,
+    progress: f64,
+    timing: &TimingFunction,
     fallback: PropertyValue,
     context: livery::values::UsedColorContext,
     source_url: Option<&str>,
@@ -317,7 +254,7 @@ fn keyframe_value(
             (
                 frame.offset,
                 resolve_keyframe_color_value(value, context, source_url),
-                frame.timing,
+                &frame.timing,
             )
         })
         .collect::<Vec<_>>();
@@ -345,7 +282,7 @@ fn keyframe_value(
             continue;
         };
         if progress < *right_offset {
-            let span = (*right_offset - *left_offset).max(f32::EPSILON);
+            let span = (*right_offset - *left_offset).max(f64::EPSILON);
             let local = ((progress - *left_offset) / span).clamp(0.0, 1.0);
             return Some(left_value.interpolate(right_value, timing.sample(local)));
         }
@@ -376,7 +313,7 @@ fn frame_value(frame: &Keyframe, property: PropertyId) -> Option<&DeclaredValue>
 
 fn frame_timing(frame: &Keyframe) -> Option<TimingFunction> {
     match frame_value(frame, PropertyId::AnimationTimingFunction)? {
-        DeclaredValue::Value(PropertyValue::TimingFunction(timing)) => Some(*timing),
+        DeclaredValue::Value(PropertyValue::TimingFunction(timing)) => Some(timing.computed()),
         _ => None,
     }
 }

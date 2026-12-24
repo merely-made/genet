@@ -100,8 +100,8 @@ impl fmt::Display for FontWidth {
 }
 
 impl Interpolate for FontWidth {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        let percent = between(self.percent(), other.percent(), progress);
-        Self::Percentage(Numeric::percent(percent.max(0.0)))
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        let percent = weighted(self.percent(), to.percent(), progress);
+        Some(Self::Percentage(Numeric::percent(percent.max(0.0))))
     }
 }

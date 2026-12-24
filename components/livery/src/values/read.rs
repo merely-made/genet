@@ -58,6 +58,18 @@ pub(crate) fn value<T: FromStr>(parser: &mut Parser<'_>) -> Option<T> {
     attempt(parser, |parser| component(parser)?.parse().ok())
 }
 
+pub(crate) fn take<T>(
+    slot: &mut Option<T>,
+    parser: &mut Parser<'_>,
+    read: impl FnOnce(&mut Parser<'_>) -> Option<T>,
+) -> bool {
+    if slot.is_some() {
+        return false;
+    }
+    *slot = attempt(parser, read);
+    slot.is_some()
+}
+
 pub(crate) struct Arguments<'p, 'i> {
     parser: &'p mut Parser<'i>,
     started: bool,

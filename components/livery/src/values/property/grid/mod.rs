@@ -5,6 +5,7 @@ use cssparser::{Parser, Token};
 use super::{LengthPercentage, ParseError};
 
 mod areas;
+mod interpolation;
 mod line;
 mod shorthand;
 mod track;
@@ -75,12 +76,4 @@ pub(super) fn length_percentage<'i>(input: &mut Parser<'i>) -> TokenResult<Lengt
         .trim()
         .parse::<LengthPercentage>()
         .or_else(|_| invalid())
-}
-
-pub(super) fn is_negative(value: LengthPercentage) -> bool {
-    match value {
-        LengthPercentage::Length(length) => length.value < 0.0,
-        LengthPercentage::Percentage(percentage) => percentage < 0.0,
-        _ => false,
-    }
 }

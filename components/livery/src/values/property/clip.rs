@@ -1,6 +1,8 @@
 use std::{fmt, str::FromStr};
 
-use super::super::{Interpolate, Length, ParseError, RelativeLengthEnvironment, ResolveViewport};
+use super::super::{
+    Interpolate, Length, ParseError, RelativeLengthEnvironment, ResolveViewport,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ClipEdge {
@@ -162,4 +164,34 @@ impl ResolveViewport for Clip {
     }
 }
 
-impl Interpolate for Clip {}
+impl Interpolate for ClipEdge {
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        match (self, to) {
+            (Self::Auto, Self::Auto) => Some(Self::Auto),
+            (Self::Length(from), Self::Length(to)) => from.between(to, progress).map(Self::Length),
+            _ => None,
+        }
+    }
+}
+
+impl Interpolate for Clip {
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        let edges = |clip: &Self| match *clip {
+            Self::Auto => None,
+            Self::Rect {
+                top,
+                right,
+                bottom,
+                left,
+            } => Some([top, right, bottom, left]),
+        };
+        let (from, to) = edges(self).zip(edges(to))?;
+        let edge = |index: usize| from[index].between(&to[index], progress);
+        Some(Self::Rect {
+            top: edge(0)?,
+            right: edge(1)?,
+            bottom: edge(2)?,
+            left: edge(3)?,
+        })
+    }
+}

@@ -1,4 +1,5 @@
 use std::ops::RangeInclusive;
+use std::sync::Arc;
 
 use cssparser::Parser;
 
@@ -12,6 +13,7 @@ use crate::values::{
 mod function;
 mod keywords;
 mod list;
+mod mix;
 mod origin;
 mod perspective;
 mod rotate;
@@ -21,6 +23,7 @@ mod translate;
 pub use function::TransformFunction;
 pub use keywords::{BackfaceVisibility, TransformBox, TransformStyle};
 pub use list::Transform;
+pub use mix::TransformMix;
 pub use origin::TransformOrigin;
 pub use perspective::Perspective;
 pub use rotate::Rotate;
@@ -28,10 +31,6 @@ pub use scale::Scale;
 pub use translate::Translate;
 
 const ANY: RangeInclusive<f32> = f32::NEG_INFINITY..=f32::INFINITY;
-
-fn between(from: f32, to: f32, progress: f32) -> f32 {
-    from + (to - from) * progress
-}
 
 fn read_angle(parser: &mut Parser<'_>) -> Option<Numeric> {
     Numeric::read(parser, NumericKind::Angle, &ANY)

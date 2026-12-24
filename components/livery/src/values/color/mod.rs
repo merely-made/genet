@@ -17,7 +17,7 @@ pub use specified::SpecifiedColor;
 
 use space::Components;
 
-use super::{ParseError, format_number};
+use super::{Interpolate, ParseError, format_number};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SystemColor {
@@ -228,32 +228,6 @@ impl Color {
         Some((channel(red), channel(green), channel(blue), channel(alpha)))
     }
 
-    pub fn interpolate(self, other: Self, progress: f32) -> Self {
-        let progress = progress.clamp(0.0, 1.0);
-        if progress <= 0.0 {
-            return self;
-        }
-        if progress >= 1.0 {
-            return other;
-        }
-        if self.is_unresolved() || other.is_unresolved() {
-            return self;
-        }
-        mix::mix(
-            ColorSpace::Srgb,
-            HueInterpolation::Shorter,
-            &self,
-            Some(f64::from(1.0 - progress) as f32 * 100.0),
-            &other,
-            Some(progress * 100.0),
-        )
-        .map(|mixed| match (self.is_legacy(), other.is_legacy()) {
-            (true, true) => mixed.as_legacy(),
-            _ => mixed,
-        })
-        .unwrap_or(self)
-    }
-
     fn is_legacy(self) -> bool {
         matches!(self, Self::Absolute { legacy: true, .. })
     }
@@ -284,6 +258,25 @@ impl Color {
         right_percentage: Option<f32>,
     ) -> Option<Self> {
         mix::mix(space, hue, &left, left_percentage, &right, right_percentage)
+    }
+}
+
+impl Interpolate for Color {
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        if self.is_unresolved() || to.is_unresolved() {
+            return None;
+        }
+        match progress {
+            0.0 => return Some(*self),
+            1.0 => return Some(*to),
+            _ if self == to => return Some(*self),
+            _ => {},
+        }
+        if self.is_legacy() && to.is_legacy() {
+            mix::between(ColorSpace::Srgb, *self, *to, progress).map(Self::as_legacy)
+        } else {
+            mix::between(ColorSpace::Oklab, *self, *to, progress)
+        }
     }
 }
 

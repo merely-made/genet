@@ -1,7 +1,7 @@
 use genet_livery::{Device, InteractionStates, LiveryDocument, StyleSet, resolve_styles};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::LayoutDom;
-use paint_list_api::{ColorF, PaintCmd, PaintList};
+use paint_list_api::{PaintCmd, PaintList};
 
 const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
 const FEATURES: &[u8] = include_bytes!(
@@ -13,7 +13,7 @@ const LIBERTINE: &[u8] = include_bytes!(
 const VARIABLE: &[u8] = include_bytes!(
     "../../../tests/wpt/tests/css/css-fonts/support/fonts/RobotoExtremo-VF.subset.ttf"
 );
-const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz\u{bf}";
 
 struct Line {
     glyphs: Vec<u32>,
@@ -50,12 +50,13 @@ fn lines<S: AsRef<str>>(faces: &str, text: &str, styles: &[S]) -> Vec<Line> {
     let frame = page.frame(2000, 200).expect("frame");
     (0..styles.len())
         .map(|index| {
-            let color = ColorF::new((index + 1) as f32 / 255.0, 0.0, 0.0, 1.0);
             let glyphs = frame
                 .commands()
                 .iter()
                 .filter_map(|command| match command {
-                    PaintCmd::DrawText(run) if run.color == color => Some(&run.glyphs),
+                    PaintCmd::DrawText(run) if (run.color.r * 255.0).round() == (index + 1) as f32 => {
+                        Some(&run.glyphs)
+                    },
                     _ => None,
                 })
                 .flatten()
@@ -137,7 +138,7 @@ fn each_variant_is_the_feature_it_names() {
         LETTERS,
         &styles,
     );
-    assert_eq!(lines[0].glyphs.len(), LETTERS.len());
+    assert_eq!(lines[0].glyphs.len(), LETTERS.chars().count());
     for (index, (named, _)) in pairs.iter().enumerate() {
         assert_eq!(
             lines[1 + 2 * index].glyphs,

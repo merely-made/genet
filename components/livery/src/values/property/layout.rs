@@ -59,6 +59,20 @@ keyword_value! {
     }
 }
 
+impl Overflow {
+    pub(crate) fn computed_pair(axes: [Self; 2]) -> [Self; 2] {
+        let scrolls = |axis| !matches!(axis, Self::Visible | Self::Clip);
+        if scrolls(axes[0]) == scrolls(axes[1]) {
+            return axes;
+        }
+        axes.map(|axis| match axis {
+            Self::Visible => Self::Auto,
+            Self::Clip => Self::Hidden,
+            axis => axis,
+        })
+    }
+}
+
 keyword_value! {
     pub enum Position {
         Static => "static",
@@ -96,32 +110,12 @@ pub enum BorderWidth {
 }
 
 impl BorderWidth {
-    pub fn interpolate(self, other: Self, progress: f32) -> Self {
-        let progress = progress.clamp(0.0, 1.0);
-        match (self, other) {
-            (Self::Length(from), Self::Length(to)) if from.unit == to.unit => {
-                Self::Length(Length {
-                    value: from.value + (to.value - from.value) * progress,
-                    unit: from.unit,
-                })
-            },
-            (from, to) => match (from.computed_px(), to.computed_px()) {
-                (Some(from), Some(to)) => Self::Length(Length::px(from + (to - from) * progress)),
-                _ if progress < 0.5 => from,
-                _ => to,
-            },
-        }
-    }
-
-    fn computed_px(self) -> Option<f32> {
+    pub(crate) fn length(self) -> Length {
         match self {
-            Self::Thin => Some(1.0),
-            Self::Medium => Some(3.0),
-            Self::Thick => Some(5.0),
-            Self::Length(length) if length.unit == crate::values::LengthUnit::Px => {
-                Some(length.value)
-            },
-            _ => None,
+            Self::Thin => Length::px(1.0),
+            Self::Medium => Length::px(3.0),
+            Self::Thick => Length::px(5.0),
+            Self::Length(length) => length,
         }
     }
 }
@@ -160,6 +154,14 @@ pub enum Size {
     Value(LengthPercentage),
 }
 
+fn not_negative(input: &str) -> Result<LengthPercentage, ParseError> {
+    let value = input.parse::<LengthPercentage>()?;
+    if value.is_negative() {
+        return Err(ParseError::expected("a non-negative length or percentage"));
+    }
+    Ok(value)
+}
+
 impl FromStr for Size {
     type Err = ParseError;
 
@@ -181,11 +183,9 @@ impl FromStr for Size {
             && input[..12].eq_ignore_ascii_case("fit-content(")
             && input.ends_with(')')
         {
-            return input[12..input.len() - 1]
-                .parse::<LengthPercentage>()
-                .map(Self::FitContent);
+            return not_negative(&input[12..input.len() - 1]).map(Self::FitContent);
         }
-        input.parse::<LengthPercentage>().map(Self::Value)
+        not_negative(input).map(Self::Value)
     }
 }
 
@@ -213,46 +213,19 @@ pub enum FlexBasis {
 }
 
 impl FlexBasis {
-    fn clamp_definite_nonnegative(self) -> Self {
-        let Self::Value(value) = self else {
-            return self;
-        };
-        let value = match value {
-            LengthPercentage::Length(length) if length.unit == crate::values::LengthUnit::Px => {
-                LengthPercentage::Length(Length::px(length.value.max(0.0)))
-            },
-            LengthPercentage::Calc(calc)
-                if calc.percentage == 0.0
-                    && calc.em == 0.0
-                    && calc.rem == 0.0
-                    && !calc.has_unresolved_relative() =>
-            {
-                LengthPercentage::Length(Length::px(calc.px.max(0.0)))
-            },
-            value => value,
-        };
-        Self::Value(value)
-    }
-
     pub fn resolve_font_relative(self, em: f32, rem: f32) -> Self {
-        let Self::Value(value) = self else {
-            return self;
-        };
-        Self::Value(value.resolve_font_relative(em, rem)).clamp_definite_nonnegative()
+        match self {
+            Self::Value(value) => {
+                Self::Value(value.resolve_font_relative(em, rem).not_negative())
+            },
+            keyword => keyword,
+        }
     }
 
     pub fn resolve_relative(self, environment: RelativeLengthEnvironment) -> Self {
-        let Self::Value(value) = self else {
-            return self;
-        };
-        Self::Value(value.resolve_relative(environment)).clamp_definite_nonnegative()
-    }
-
-    pub fn interpolate(self, other: Self, progress: f32) -> Self {
-        match (self, other) {
-            (Self::Value(from), Self::Value(to)) => Self::Value(from.interpolate(to, progress)),
-            (from, _) if progress.clamp(0.0, 1.0) < 0.5 => from,
-            (_, to) => to,
+        match self {
+            Self::Value(value) => Self::Value(value.resolve_relative(environment).not_negative()),
+            keyword => keyword,
         }
     }
 
@@ -294,15 +267,10 @@ impl FromStr for FlexBasis {
         }
 
         let value = input.parse::<LengthPercentage>()?;
-        match value {
-            LengthPercentage::Length(length) if length.value < 0.0 => {
-                Err(ParseError::expected("a non-negative flex basis"))
-            },
-            LengthPercentage::Percentage(value) if value < 0.0 => {
-                Err(ParseError::expected("a non-negative flex basis"))
-            },
-            value => Ok(Self::Value(value)),
+        if value.is_negative() {
+            return Err(ParseError::expected("a non-negative flex basis"));
         }
+        Ok(Self::Value(value))
     }
 }
 
@@ -358,10 +326,6 @@ pub struct Radius(pub LengthPercentage);
 
 impl Radius {
     pub const ZERO: Self = Self(LengthPercentage::ZERO);
-
-    pub fn interpolate(self, other: Self, progress: f32) -> Self {
-        Self(self.0.interpolate(other.0, progress))
-    }
 }
 
 impl FromStr for Radius {
@@ -369,14 +333,7 @@ impl FromStr for Radius {
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
         let value = input.parse::<LengthPercentage>()?;
-        let negative = match value {
-            LengthPercentage::Zero => false,
-            LengthPercentage::Length(length) => length.value < 0.0,
-            LengthPercentage::Percentage(value) => value < 0.0,
-            LengthPercentage::Calc(calc) => calc.px < 0.0 || calc.em < 0.0 || calc.rem < 0.0,
-            LengthPercentage::Math(_) => false,
-        };
-        if negative {
+        if value.is_negative() {
             return Err(ParseError::expected("a non-negative border radius"));
         }
         Ok(Self(value))
@@ -407,14 +364,7 @@ impl FromStr for Gap {
             return Ok(Self::Normal);
         }
         let value = input.parse::<LengthPercentage>()?;
-        let negative = match value {
-            LengthPercentage::Zero => false,
-            LengthPercentage::Length(length) => length.value < 0.0,
-            LengthPercentage::Percentage(value) => value < 0.0,
-            LengthPercentage::Calc(calc) => calc.px < 0.0 || calc.em < 0.0 || calc.rem < 0.0,
-            LengthPercentage::Math(_) => false,
-        };
-        if negative {
+        if value.is_negative() {
             return Err(ParseError::expected("a non-negative gap"));
         }
         Ok(Self::Length(value))
@@ -483,6 +433,10 @@ impl FlexFactor {
     pub const ZERO: Self = Self(0.0);
     pub const ONE: Self = Self(1.0);
 
+    pub(crate) fn new(value: f32) -> Self {
+        Self(value.max(0.0))
+    }
+
     pub const fn value(self) -> f32 {
         self.0
     }
@@ -514,6 +468,10 @@ pub struct Order(i32);
 impl Order {
     pub const ZERO: Self = Self(0);
 
+    pub(crate) const fn new(value: i32) -> Self {
+        Self(value)
+    }
+
     pub const fn value(self) -> i32 {
         self.0
     }
@@ -541,6 +499,19 @@ impl fmt::Display for Order {
 pub enum Spacing {
     Normal,
     Length(LengthPercentage),
+}
+
+impl Spacing {
+    pub(crate) fn amount(self) -> LengthPercentage {
+        match self {
+            Self::Normal => LengthPercentage::ZERO,
+            Self::Length(amount) => amount,
+        }
+    }
+
+    pub fn is_zero(self) -> bool {
+        self.amount().is_zero_length()
+    }
 }
 
 impl FromStr for Spacing {
@@ -581,14 +552,7 @@ impl FromStr for Padding {
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
         let value = input.parse::<LengthPercentage>()?;
-        let negative = match value {
-            LengthPercentage::Zero => false,
-            LengthPercentage::Length(length) => length.value < 0.0,
-            LengthPercentage::Percentage(value) => value < 0.0,
-            LengthPercentage::Calc(_) => false,
-            LengthPercentage::Math(_) => false,
-        };
-        if negative {
+        if value.is_negative() {
             return Err(ParseError::expected("a non-negative padding"));
         }
         Ok(Self(value))

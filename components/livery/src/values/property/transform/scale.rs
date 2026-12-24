@@ -93,20 +93,16 @@ impl ResolveViewport for Scale {
 }
 
 impl Interpolate for Scale {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
         const STILL: Option<[f32; 3]> = Some([1.0; 3]);
-        let ends = match (*self, *other) {
-            (Self::None, Self::None) => return Self::None,
+        let (from, to) = match (*self, *to) {
+            (Self::None, Self::None) => None,
             (Self::None, to) => STILL.zip(to.factors()),
             (from, Self::None) => from.factors().zip(STILL),
             (from, to) => from.factors().zip(to.factors()),
-        };
-        match ends {
-            Some((from, to)) => Self::factors_of(std::array::from_fn(|axis| {
-                between(from[axis], to[axis], progress)
-            })),
-            None if progress < 0.5 => *self,
-            None => *other,
-        }
+        }?;
+        Some(Self::factors_of(std::array::from_fn(|axis| {
+            weighted(from[axis], to[axis], progress)
+        })))
     }
 }

@@ -6,11 +6,11 @@ use crate::custom::{
 };
 use crate::media::{Device, NormalScheme, SystemPalette};
 use crate::values::{
-    AnimationDelay, AnimationName, BackgroundAttachment, BackgroundBox, BackgroundImage,
+    AnimationName, BackgroundAttachment, BackgroundBox, BackgroundImage,
     BackgroundPosition, BackgroundRepeat, BackgroundSize, BorderStyle, BorderWidth, BoxShadow,
-    ColorScheme, ColumnCount, ColumnWidth, ComputedColor, Duration, FlexBasis, FlexDirection,
-    FlexFactor, FlexWrap, Inset, ListStylePosition, ListStyleType, Margin, Padding, Radius, SystemColor,
-    TimingFunction, TransitionProperty, UsedColorContext,
+    ColorScheme, ColumnCount, ColumnWidth, ComputedColor, Delay, Duration, FlexBasis, FlexDirection,
+    FlexFactor, FlexWrap, Inset, ListStylePosition, ListStyleType, Margin, Overflow, Padding, Radius, SystemColor,
+    TimingFunction, UsedColorContext,
 };
 use crate::{ComputedValues, PropertyId, PropertyValue, ShorthandId};
 
@@ -420,82 +420,6 @@ fn expand_place_items(block: &mut DeclarationBlock, value: &str, important: bool
     }
 }
 
-fn expand_transition(block: &mut DeclarationBlock, value: &str, important: bool) {
-    let mut property = None;
-    let mut duration = None;
-    for item in split_top_level(value, ',') {
-        let Some((item_property, item_duration)) = parse_transition_item(item) else {
-            block.errors.push(DeclarationError {
-                name: "transition".to_owned(),
-                value: value.to_owned(),
-                kind: DeclarationErrorKind::InvalidValue,
-            });
-            return;
-        };
-        if duration
-            .is_some_and(|current: Duration| current.milliseconds() != item_duration.milliseconds())
-        {
-            block.errors.push(DeclarationError {
-                name: "transition".to_owned(),
-                value: value.to_owned(),
-                kind: DeclarationErrorKind::InvalidValue,
-            });
-            return;
-        }
-        duration = Some(item_duration);
-        property = Some(merge_transition_properties(property, item_property));
-    }
-    let Some(duration) = duration else {
-        block.errors.push(DeclarationError {
-            name: "transition".to_owned(),
-            value: value.to_owned(),
-            kind: DeclarationErrorKind::InvalidValue,
-        });
-        return;
-    };
-    block.declarations.push(Declaration {
-        property: PropertyId::TransitionProperty,
-        value: DeclaredValue::Value(PropertyValue::TransitionProperty(
-            property.unwrap_or(TransitionProperty::All),
-        )),
-        important,
-    });
-    block.declarations.push(Declaration {
-        property: PropertyId::TransitionDuration,
-        value: DeclaredValue::Value(PropertyValue::Duration(duration)),
-        important,
-    });
-}
-
-fn parse_transition_item(input: &str) -> Option<(TransitionProperty, Duration)> {
-    let mut property = None;
-    let mut duration = None;
-    for component in split_components(input) {
-        if property.is_none()
-            && let Ok(parsed) = component.parse::<TransitionProperty>()
-        {
-            property = Some(parsed);
-        } else if duration.is_none()
-            && let Ok(parsed) = component.parse::<Duration>()
-        {
-            duration = Some(parsed);
-        } else {
-            return None;
-        }
-    }
-    Some((property.unwrap_or(TransitionProperty::All), duration?))
-}
-
-fn merge_transition_properties(
-    current: Option<TransitionProperty>,
-    next: TransitionProperty,
-) -> TransitionProperty {
-    let Some(current) = current else {
-        return next;
-    };
-    current.merge(next)
-}
-
 fn expand_animation(block: &mut DeclarationBlock, value: &str, important: bool) {
     let mut name = None;
     let mut duration = None;
@@ -507,7 +431,7 @@ fn expand_animation(block: &mut DeclarationBlock, value: &str, important: bool) 
         {
             duration = Some(parsed);
         } else if delay.is_none()
-            && let Ok(parsed) = component.parse::<AnimationDelay>()
+            && let Ok(parsed) = component.parse::<Delay>()
         {
             delay = Some(parsed);
         } else if timing.is_none()
@@ -560,7 +484,7 @@ fn expand_animation(block: &mut DeclarationBlock, value: &str, important: bool) 
     push(
         block,
         PropertyId::AnimationDelay,
-        PropertyValue::AnimationDelay(delay.unwrap_or(AnimationDelay::ZERO)),
+        PropertyValue::Delay(delay.unwrap_or(Delay::ZERO)),
     );
 }
 
@@ -1137,13 +1061,17 @@ fn expand_white_space(block: &mut DeclarationBlock, value: &str, important: bool
     push_longhand(block, "text-wrap-mode", wrap, important);
 }
 
-fn expand_font_shorthand(
+fn expand_typed_shorthand(
     block: &mut DeclarationBlock,
     shorthand: ShorthandId,
     value: &str,
     important: bool,
 ) {
-    let Some(longhands) = font::expand(shorthand, value) else {
+    let longhands = match shorthand {
+        ShorthandId::Transition => value.parse().ok().map(transition::longhands),
+        _ => font::expand(shorthand, value),
+    };
+    let Some(longhands) = longhands else {
         block.errors.push(DeclarationError {
             name: shorthand.metadata().name.to_owned(),
             value: value.to_owned(),
@@ -1255,8 +1183,6 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
     } else if expand_box_shorthand(block, shorthand, value, important) {
     } else if shorthand == ShorthandId::Background {
         expand_background(block, value, important);
-    } else if shorthand == ShorthandId::Transition {
-        expand_transition(block, value, important);
     } else if shorthand == ShorthandId::Animation {
         expand_animation(block, value, important);
     } else if shorthand == ShorthandId::ListStyle {
@@ -1284,9 +1210,12 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
         expand_white_space(block, value, important);
     } else if matches!(
         shorthand,
-        ShorthandId::Font | ShorthandId::FontVariant | ShorthandId::FontSynthesis
+        ShorthandId::Font
+            | ShorthandId::FontVariant
+            | ShorthandId::FontSynthesis
+            | ShorthandId::Transition
     ) {
-        expand_font_shorthand(block, shorthand, value, important);
+        expand_typed_shorthand(block, shorthand, value, important);
     } else if shorthand == ShorthandId::Flex {
         expand_flex(block, value, important);
     } else if shorthand == ShorthandId::FlexFlow {
@@ -1319,6 +1248,7 @@ impl Specificity {
 
 mod explanation;
 mod font;
+mod transition;
 pub use explanation::{
     CandidateExplanation, CascadeExplanation, CascadeLoss, DeclarationOccurrence, ValueSource,
     explain_cascade,
@@ -1582,6 +1512,8 @@ pub fn cascade_reporting_explicit_inheritance(
         }
     }
     resolve_computed_colors(&mut result, parent, color_context);
+    [result.overflow_x, result.overflow_y] =
+        Overflow::computed_pair([result.overflow_x, result.overflow_y]);
     (result, custom, explicit_inheritance)
 }
 

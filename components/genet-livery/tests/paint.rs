@@ -1867,38 +1867,38 @@ fn overflow_clips_wrap_descendants_and_nest() {
 }
 
 #[test]
-fn overflow_clips_only_the_non_visible_axis() {
-    let list = render(
-        r#"<html><body><div class="outer"><div class="child"></div></div></body></html>"#,
-        ".outer { width: 40px; height: 20px; overflow-x: hidden; overflow-y: visible; \
-                  background-color: red; } \
-         .child { width: 80px; height: 40px; background-color: blue; }",
-        1,
-    );
-    let clip = list
-        .commands()
-        .iter()
-        .find_map(|command| match command {
+fn overflow_clips_both_axes_unless_one_is_clip_beside_visible() {
+    let clip_of = |overflow: &str| {
+        let css = format!(
+            ".outer {{ width: 40px; height: 20px; overflow: {overflow}; background-color: red; }} \
+             .child {{ width: 80px; height: 40px; background-color: blue; }}"
+        );
+        let list = render(
+            r#"<html><body><div class="outer"><div class="child"></div></div></body></html>"#,
+            &css,
+            1,
+        );
+        let clip = list.commands().iter().find_map(|command| match command {
             PaintCmd::PushClip(clip) => Some(clip),
             _ => None,
-        })
-        .expect("x overflow establishes a clip");
-    let ClipKind::Rect(rect) = &clip.kind else {
-        panic!("overflow uses a rectangular clip")
-    };
-
-    let outer = list
-        .commands()
-        .iter()
-        .find_map(|command| match command {
+        });
+        let ClipKind::Rect(rect) = &clip.expect("overflow establishes a clip").kind else {
+            panic!("overflow uses a rectangular clip")
+        };
+        let outer = list.commands().iter().find_map(|command| match command {
             PaintCmd::DrawRect(rect) if rect.color == ColorF::new(1.0, 0.0, 0.0, 1.0) => {
                 Some(rect.placement.bounds)
             },
             _ => None,
-        })
-        .expect("outer box paints");
-    assert_eq!((rect.min.x, rect.max.x), (outer.min.x, outer.max.x));
-    assert_eq!((rect.min.y, rect.max.y), (0.0, 240.0));
+        });
+        let outer = outer.expect("outer box paints");
+        assert_eq!((rect.min.x, rect.max.x), (outer.min.x, outer.max.x));
+        ((rect.min.y, rect.max.y), (outer.min.y, outer.max.y))
+    };
+    let (clip, _) = clip_of("clip visible");
+    assert_eq!(clip, (0.0, 240.0));
+    let (clip, outer) = clip_of("hidden visible");
+    assert_eq!(clip, outer);
 }
 
 #[test]
@@ -3092,5 +3092,31 @@ fn element_clip_wraps_filter_inside_group_opacity_and_keeps_overflow_inside() {
                 .iter()
                 .any(|layer| matches!(layer.clip, netrender::SceneClip::Path(_))),
         "scene layers: {layers:#?}"
+    );
+}
+
+#[test]
+fn positioned_texts_in_the_same_place_all_paint() {
+    let list = render(
+        "<body><p class=a>12</p><p class=b>12</p><p class=c>12</p></body>",
+        "p { position: absolute; top: 0; left: 0; margin: 0 } \
+         .a { color: #ff0000 } .b { color: #00ff00 } .c { color: #0000ff }",
+        1,
+    );
+    let colors = list
+        .commands()
+        .iter()
+        .filter_map(|command| match command {
+            PaintCmd::DrawText(run) => Some(run.color),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        colors,
+        [
+            ColorF::new(1.0, 0.0, 0.0, 1.0),
+            ColorF::new(0.0, 1.0, 0.0, 1.0),
+            ColorF::new(0.0, 0.0, 1.0, 1.0),
+        ]
     );
 }

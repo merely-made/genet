@@ -1,6 +1,7 @@
 use cssparser::Token;
 
 use super::*;
+use crate::values::read::take;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FontParts {
@@ -265,18 +266,6 @@ impl FromStr for FontSynthesisParts {
         })
         .ok_or_else(|| ParseError::expected("none, or what a font may be synthesized for"))
     }
-}
-
-fn take<T>(
-    slot: &mut Option<T>,
-    parser: &mut Parser<'_>,
-    read: impl FnOnce(&mut Parser<'_>) -> Option<T>,
-) -> bool {
-    if slot.is_some() {
-        return false;
-    }
-    *slot = attempt(parser, read);
-    slot.is_some()
 }
 
 fn accept<T: Copy + FromStr + PartialEq>(slot: &mut T, normal: T, keyword: &str) -> bool {

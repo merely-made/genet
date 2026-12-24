@@ -1,6 +1,15 @@
+use std::{ops::RangeInclusive, sync::Arc};
+
+use cssparser::{ParseError as SyntaxError, Parser, Token, match_ignore_ascii_case};
+
 use super::*;
-use crate::css_source::split_top_level;
-use crate::values::calc::parse_number;
+use crate::values::integer::Integer;
+use crate::values::numeric::{Numeric, NumericKind};
+use crate::values::read::{Arguments, attempt, keyword, whole};
+use crate::values::{RelativeLengthEnvironment, ResolveViewport};
+
+const ANY: RangeInclusive<f32> = f32::MIN / 100.0..=f32::MAX / 100.0;
+const SHARE: RangeInclusive<f32> = 0.0..=1.0;
 
 keyword_value! {
     pub enum StepPosition {
@@ -14,152 +23,284 @@ keyword_value! {
 }
 
 impl StepPosition {
-    fn minimum_steps(self) -> u32 {
-        if self == Self::JumpNone { 2 } else { 1 }
+    const fn counts(self) -> RangeInclusive<i32> {
+        if matches!(self, Self::JumpNone) {
+            2..=i32::MAX
+        } else {
+            1..=i32::MAX
+        }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ControlPoint {
+    output: Numeric,
+    inputs: [Option<Numeric>; 2],
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum TimingFunction {
     Linear,
     Ease,
     EaseIn,
     EaseOut,
     EaseInOut,
-    CubicBezier(f32, f32, f32, f32),
-    Steps(u32, StepPosition),
+    CubicBezier([Numeric; 4]),
+    Steps(Integer, StepPosition),
+    Points(Arc<[ControlPoint]>),
 }
 
 impl FromStr for TimingFunction {
     type Err = ParseError;
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let input = input.trim();
-        let lowered = input.to_ascii_lowercase();
-        match lowered.as_str() {
-            "linear" => return Ok(Self::Linear),
-            "ease" => return Ok(Self::Ease),
-            "ease-in" => return Ok(Self::EaseIn),
-            "ease-out" => return Ok(Self::EaseOut),
-            "ease-in-out" => return Ok(Self::EaseInOut),
-            "step-start" => return Ok(Self::Steps(1, StepPosition::Start)),
-            "step-end" => return Ok(Self::Steps(1, StepPosition::End)),
-            _ => {},
+        whole(input, Self::read).ok_or_else(|| ParseError::expected("an easing function"))
+    }
+}
+
+impl TimingFunction {
+    pub(crate) fn read(parser: &mut Parser<'_>) -> Option<Self> {
+        attempt(parser, |parser| match parser.next().ok()?.clone() {
+            Token::Ident(name) => Some(match_ignore_ascii_case! { &name,
+                "linear" => Self::Linear,
+                "ease" => Self::Ease,
+                "ease-in" => Self::EaseIn,
+                "ease-out" => Self::EaseOut,
+                "ease-in-out" => Self::EaseInOut,
+                "step-start" => Self::Steps(Integer::Plain(1), StepPosition::Start),
+                "step-end" => Self::Steps(Integer::Plain(1), StepPosition::End),
+                _ => return None,
+            }),
+            Token::Function(name) => parser
+                .parse_nested_block(|block| {
+                    Self::with_arguments(&name, block)
+                        .ok_or_else(SyntaxError::<()>::unexpected_token)
+                })
+                .ok(),
+            _ => None,
+        })
+    }
+
+    fn with_arguments(name: &str, block: &mut Parser<'_>) -> Option<Self> {
+        let mut arguments = Arguments::new(block);
+        let value = match_ignore_ascii_case! { name,
+            "cubic-bezier" => {
+                let mut next = |allowed: &RangeInclusive<f32>| {
+                    arguments.next(|parser| Numeric::read(parser, NumericKind::Number, allowed))
+                };
+                Self::CubicBezier([next(&SHARE)?, next(&ANY)?, next(&SHARE)?, next(&ANY)?])
+            },
+            "steps" => {
+                let count = arguments.next(|parser| Integer::read(parser, &(1..=i32::MAX)))?;
+                let position = arguments.optional(keyword)?.unwrap_or(StepPosition::End);
+                let enough = match count {
+                    Integer::Plain(count) => position.counts().contains(&count),
+                    Integer::Math(_) => true,
+                };
+                enough.then_some(Self::Steps(count, position))?
+            },
+            "linear" => {
+                let mut points = vec![arguments.next(ControlPoint::read)?];
+                while let Some(point) = arguments.optional(ControlPoint::read)? {
+                    points.push(point);
+                }
+                (points.len() > 1).then(|| Self::Points(points.into()))?
+            },
+            _ => return None,
+        };
+        block.is_exhausted().then_some(value)
+    }
+
+    pub fn computed(&self) -> Self {
+        match self {
+            Self::CubicBezier([x1, y1, x2, y2]) => Self::CubicBezier([
+                x1.computed(&SHARE),
+                y1.computed(&ANY),
+                x2.computed(&SHARE),
+                y2.computed(&ANY),
+            ]),
+            Self::Steps(count, position) => {
+                Self::Steps(count.computed(&position.counts()), *position)
+            },
+            Self::Points(points) => Self::Points(ControlPoint::in_order(points)),
+            keyword => keyword.clone(),
         }
-        let (name, arguments) = lowered
-            .strip_suffix(')')
-            .and_then(|value| value.split_once('('))
-            .ok_or_else(|| ParseError::expected("an easing keyword or function"))?;
-        let arguments = split_top_level(arguments, ',');
-        match name {
-            "cubic-bezier" => parse_cubic_bezier(&arguments),
-            "steps" => parse_steps(&arguments),
-            _ => Err(ParseError::expected("cubic-bezier() or steps()")),
+    }
+
+    pub fn sample(&self, progress: f64) -> f64 {
+        let progress = progress.clamp(0.0, 1.0);
+        match self {
+            Self::Linear => progress,
+            Self::Ease => cubic_bezier(progress, [0.25, 0.1, 0.25, 1.0]),
+            Self::EaseIn => cubic_bezier(progress, [0.42, 0.0, 1.0, 1.0]),
+            Self::EaseOut => cubic_bezier(progress, [0.0, 0.0, 0.58, 1.0]),
+            Self::EaseInOut => cubic_bezier(progress, [0.42, 0.0, 0.58, 1.0]),
+            Self::CubicBezier(points) => {
+                cubic_bezier(progress, points.map(|point| f64::from(point.value())))
+            },
+            Self::Steps(count, position) => step(progress, count.value(), *position),
+            Self::Points(points) => ControlPoint::along(points, progress),
         }
     }
 }
 
-fn parse_cubic_bezier(arguments: &[&str]) -> Result<TimingFunction, ParseError> {
-    let [x1, y1, x2, y2] = arguments else {
-        return Err(ParseError::expected("four cubic-bezier numbers"));
-    };
-    let coordinate = |source: &str| -> Result<(f32, bool), ParseError> {
-        let source = source.trim();
-        if let Ok(value) = source.parse::<f32>() {
-            return Ok((value, false));
-        }
-        parse_number(source).map(|value| (value, true))
-    };
-    let horizontal = |source: &str| -> Result<f32, ParseError> {
-        let (value, computed) = coordinate(source)?;
-        let clamped = value.clamp(0.0, 1.0);
-        if value == clamped || computed {
-            Ok(clamped)
-        } else {
-            Err(ParseError::expected("a cubic-bezier x from zero to one"))
-        }
-    };
-    let vertical = |source: &str| -> Result<f32, ParseError> {
-        let (value, _) = coordinate(source)?;
-        value
-            .is_finite()
-            .then_some(value)
-            .ok_or_else(|| ParseError::expected("a finite cubic-bezier y"))
-    };
-    Ok(TimingFunction::CubicBezier(
-        horizontal(x1)?,
-        vertical(y1)?,
-        horizontal(x2)?,
-        vertical(y2)?,
-    ))
+impl ResolveViewport for TimingFunction {
+    const RESOLVES_RELATIVE: bool = true;
+
+    fn resolve_relative_lengths(&self, _environment: RelativeLengthEnvironment) -> Self {
+        self.computed()
+    }
 }
 
-fn parse_steps(arguments: &[&str]) -> Result<TimingFunction, ParseError> {
-    let (count, position) = match arguments {
-        [count] => (*count, StepPosition::End),
-        [count, position] => (*count, position.parse::<StepPosition>()?),
-        _ => return Err(ParseError::expected("a step count and an optional position")),
-    };
-    let count = count.trim();
-    let minimum = position.minimum_steps();
-    let steps = if let Ok(steps) = count.parse::<i64>() {
-        u32::try_from(steps.min(i64::from(i32::MAX)))
-            .ok()
-            .filter(|steps| *steps >= minimum)
-            .ok_or_else(|| ParseError::expected("a positive step count"))?
-    } else {
-        if !count.contains('(') {
-            return Err(ParseError::expected("an integer step count"));
+impl ControlPoint {
+    fn read(parser: &mut Parser<'_>) -> Option<Self> {
+        let number = |parser: &mut Parser<'_>, kind| {
+            attempt(parser, |parser| Numeric::read(parser, kind, &ANY))
+        };
+        let inputs = |parser: &mut Parser<'_>| {
+            let first = number(parser, NumericKind::Percentage);
+            [
+                first,
+                first.and_then(|_| number(parser, NumericKind::Percentage)),
+            ]
+        };
+        if let Some(output) = number(parser, NumericKind::Number) {
+            return Some(Self {
+                output,
+                inputs: inputs(parser),
+            });
         }
-        let steps = (parse_number(count)? + 0.5).floor();
-        if steps.is_nan() {
-            return Err(ParseError::expected("a step count"));
+        let inputs = inputs(parser);
+        inputs[0]?;
+        Some(Self {
+            output: number(parser, NumericKind::Number)?,
+            inputs,
+        })
+    }
+
+    fn in_order(points: &[Self]) -> Arc<[Self]> {
+        let mut points = points
+            .iter()
+            .flat_map(|point| {
+                let output = point.output.computed(&ANY);
+                let [first, second] = point
+                    .inputs
+                    .map(|input| input.map(|input| f64::from(input.computed(&ANY).amount())));
+                [
+                    Some((output, first)),
+                    second.map(|input| (output, Some(input))),
+                ]
+            })
+            .flatten()
+            .collect::<Vec<_>>();
+        if let Some((_, first)) = points.first_mut() {
+            first.get_or_insert(0.0);
         }
-        (steps.clamp(minimum as f32, i32::MAX as f32) as u32).max(minimum)
-    };
-    Ok(TimingFunction::Steps(steps, position))
+        if let Some((_, last)) = points.last_mut() {
+            last.get_or_insert(100.0);
+        }
+        let mut reached = f64::MIN;
+        for input in points.iter_mut().filter_map(|(_, input)| input.as_mut()) {
+            reached = reached.max(*input);
+            *input = reached;
+        }
+        let mut start = 0.0;
+        let mut index = 0;
+        while index < points.len() {
+            if let Some(input) = points[index].1 {
+                start = input;
+                index += 1;
+                continue;
+            }
+            let run = points[index..]
+                .iter()
+                .position(|(_, input)| input.is_some())
+                .unwrap_or(points.len() - index);
+            let end = points
+                .get(index + run)
+                .and_then(|(_, input)| *input)
+                .unwrap_or(start);
+            for (step, (_, input)) in points[index..index + run].iter_mut().enumerate() {
+                *input = Some(start + (end - start) * (step + 1) as f64 / (run + 1) as f64);
+            }
+            index += run;
+        }
+        points
+            .into_iter()
+            .map(|(output, input)| Self {
+                output,
+                inputs: [input.map(|input| Numeric::percent(input as f32)), None],
+            })
+            .collect()
+    }
+
+    fn input(&self) -> f64 {
+        self.inputs[0].map_or(0.0, |input| f64::from(input.amount()) / 100.0)
+    }
+
+    fn output(&self) -> f64 {
+        f64::from(self.output.value())
+    }
+
+    fn along(points: &[Self], progress: f64) -> f64 {
+        let after = points.partition_point(|point| point.input() <= progress);
+        if let Some(point) = after.checked_sub(1).map(|index| &points[index])
+            && point.input() == progress
+        {
+            return point.output();
+        }
+        let start = after.saturating_sub(1).min(points.len().saturating_sub(2));
+        let [from, to] = &points[start..start + 2] else {
+            return progress;
+        };
+        let span = to.input() - from.input();
+        if span == 0.0 {
+            return if after == 0 { from } else { to }.output();
+        }
+        from.output() + (to.output() - from.output()) * (progress - from.input()) / span
+    }
+}
+
+impl fmt::Display for ControlPoint {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.output.fmt(formatter)?;
+        for input in self.inputs.iter().flatten() {
+            write!(formatter, " {input}")?;
+        }
+        Ok(())
+    }
 }
 
 impl fmt::Display for TimingFunction {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
+        match self {
             Self::Linear => formatter.write_str("linear"),
             Self::Ease => formatter.write_str("ease"),
             Self::EaseIn => formatter.write_str("ease-in"),
             Self::EaseOut => formatter.write_str("ease-out"),
             Self::EaseInOut => formatter.write_str("ease-in-out"),
-            Self::CubicBezier(x1, y1, x2, y2) => write!(
-                formatter,
-                "cubic-bezier({}, {}, {}, {})",
-                format_number(x1),
-                format_number(y1),
-                format_number(x2),
-                format_number(y2)
-            ),
+            Self::CubicBezier([x1, y1, x2, y2]) => {
+                write!(formatter, "cubic-bezier({x1}, {y1}, {x2}, {y2})")
+            },
             Self::Steps(count, StepPosition::End | StepPosition::JumpEnd) => {
                 write!(formatter, "steps({count})")
             },
             Self::Steps(count, position) => write!(formatter, "steps({count}, {position})"),
+            Self::Points(points) => {
+                formatter.write_str("linear(")?;
+                for (index, point) in points.iter().enumerate() {
+                    if index > 0 {
+                        formatter.write_str(", ")?;
+                    }
+                    point.fmt(formatter)?;
+                }
+                formatter.write_str(")")
+            },
         }
     }
 }
 
-impl TimingFunction {
-    pub fn sample(self, progress: f32) -> f32 {
-        let progress = progress.clamp(0.0, 1.0);
-        match self {
-            Self::Linear => progress,
-            Self::Ease => cubic_bezier(progress, 0.25, 0.1, 0.25, 1.0),
-            Self::EaseIn => cubic_bezier(progress, 0.42, 0.0, 1.0, 1.0),
-            Self::EaseOut => cubic_bezier(progress, 0.0, 0.0, 0.58, 1.0),
-            Self::EaseInOut => cubic_bezier(progress, 0.42, 0.0, 0.58, 1.0),
-            Self::CubicBezier(x1, y1, x2, y2) => cubic_bezier(progress, x1, y1, x2, y2),
-            Self::Steps(count, position) => step(progress, count, position),
-        }
-    }
-}
-
-fn step(progress: f32, count: u32, position: StepPosition) -> f32 {
+fn step(progress: f64, count: i32, position: StepPosition) -> f64 {
     let count = f64::from(count);
     let (offset, jumps) = match position {
         StepPosition::JumpStart | StepPosition::Start => (1.0, count),
@@ -167,20 +308,19 @@ fn step(progress: f32, count: u32, position: StepPosition) -> f32 {
         StepPosition::JumpNone => (0.0, count - 1.0),
         StepPosition::JumpBoth => (1.0, count + 1.0),
     };
-    let current = (f64::from(progress) * count).floor() + offset;
-    (current.min(jumps) / jumps) as f32
+    let current = (progress * count).floor() + offset;
+    current.min(jumps) / jumps
 }
 
-fn cubic_bezier(progress: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
+fn cubic_bezier(progress: f64, [x1, y1, x2, y2]: [f64; 4]) -> f64 {
     if progress <= 0.0 {
         return 0.0;
     }
     if progress >= 1.0 {
         return 1.0;
     }
-    let mut low = 0.0;
-    let mut high = 1.0;
-    for _ in 0..16 {
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..40 {
         let middle = (low + high) * 0.5;
         if bezier_axis(middle, x1, x2) < progress {
             low = middle;
@@ -191,7 +331,7 @@ fn cubic_bezier(progress: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
     bezier_axis((low + high) * 0.5, y1, y2)
 }
 
-fn bezier_axis(t: f32, first: f32, second: f32) -> f32 {
+fn bezier_axis(t: f64, first: f64, second: f64) -> f64 {
     let inverse = 1.0 - t;
     3.0 * inverse * inverse * t * first + 3.0 * inverse * t * t * second + t * t * t
 }

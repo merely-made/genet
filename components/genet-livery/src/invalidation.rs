@@ -4,7 +4,12 @@ use std::{
 };
 
 use layout_dom_api::{DomMutation, LayoutDom, LocalName, Namespace, NodeKind, QualName};
-use livery::{ComputedValues, custom::CustomProperties, media::Device, values::TreeCounts};
+use livery::{
+    ComputedValues,
+    custom::CustomProperties,
+    media::Device,
+    values::{LineHeight, TreeCounts},
+};
 
 mod relational;
 use relational::RelationalHints;
@@ -12,7 +17,7 @@ use relational::RelationalHints;
 use crate::style::{
     Inherited, SubtreeStyleContext, Walk, children_inherit_explicitly, resolve_styles_in,
 };
-use crate::text::FontState;
+use crate::text::{FontKey, FontState};
 use crate::{
     InteractionStates, PresentationalHints, SelectorTree, StylePlane, StyleSet, TextSystem,
     placement::flat_parent_element,
@@ -173,9 +178,10 @@ where
             );
         }
 
+        let gave_overflow = self.plane.take_overflow_back();
         let was_unstyled = self.plane.page_is_unstyled();
         let shared_root = has_elements_beside_the_root(dom)
-            .then(|| self.plane.root_style().map(ComputedValues::for_child));
+            .then(|| self.plane.root_style().cloned());
         let sibling_dependencies = style_set.has_sibling_dependencies();
         let structural_dependencies = style_set.has_structural_dependencies();
         let text_dependencies = style_set.depends_on_text_content();
@@ -313,8 +319,10 @@ where
             }
         }
 
-        let root_changed = shared_root
-            .is_some_and(|root| root != self.plane.root_style().map(ComputedValues::for_child));
+        let root_changed = shared_root.is_some_and(|old| {
+            let new = self.plane.root_style();
+            old.as_ref().map(RootLengths::of) != new.map(RootLengths::of)
+        });
         if root_changed || was_unstyled != self.plane.page_is_unstyled() {
             return self.full_update(dom, style_set, device, states, text, false, false);
         }
@@ -326,6 +334,11 @@ where
             )
                 .iter()
                 .any(|owner| !restyled.contains(owner));
+        self.plane.give_overflow_to_viewport(dom);
+        let gives_overflow = self.plane.overflow_giver();
+        if gives_overflow != gave_overflow {
+            restyled.extend(gave_overflow.into_iter().chain(gives_overflow));
+        }
         self.stylesheet_generation = generation;
         self.interaction_generation = states.generation();
         self.device = Some(*device);
@@ -849,6 +862,15 @@ where
     walk.plane
         .insert_element(root, resolved.computed, resolved.custom);
     (cascaded, !unchanged)
+}
+
+#[derive(PartialEq)]
+struct RootLengths<'a>(FontKey, &'a LineHeight);
+
+impl<'a> RootLengths<'a> {
+    fn of(style: &'a ComputedValues) -> Self {
+        Self(FontKey::of(style), &style.line_height)
+    }
 }
 
 fn has_elements_beside_the_root<D: LayoutDom>(dom: &D) -> bool {

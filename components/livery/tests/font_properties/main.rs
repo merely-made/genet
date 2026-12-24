@@ -518,8 +518,8 @@ fn an_alias_names_the_same_property() {
 
 #[test]
 fn font_values_interpolate_as_numbers_and_stay_in_range() {
-    let weight = |from: FontWeight, to: FontWeight, progress: f32| {
-        from.interpolate_value(&to, progress).value(400.0)
+    let weight = |from: FontWeight, to: FontWeight, progress: f64| {
+        from.interpolate(&to, progress).value(400.0)
     };
     assert_eq!(weight(FontWeight::Normal, FontWeight::Bold, 0.5), 550.0);
     assert_eq!(
@@ -531,22 +531,22 @@ fn font_values_interpolate_as_numbers_and_stay_in_range() {
         1000.0
     );
 
-    let width = |from: &str, to: &str, progress: f32| {
+    let width = |from: &str, to: &str, progress: f64| {
         let (from, to) = (
             FontWidth::parse_css(from).unwrap(),
             FontWidth::parse_css(to).unwrap(),
         );
-        from.interpolate_value(&to, progress).to_css_string()
+        from.interpolate(&to, progress).to_css_string()
     };
     assert_eq!(width("normal", "ultra-expanded", 0.25), "125%");
     assert_eq!(width("ultra-condensed", "normal", -2.0), "0%");
 
-    let style = |from: &str, to: &str, progress: f32| {
+    let style = |from: &str, to: &str, progress: f64| {
         let (from, to) = (
             FontStyle::parse_css(from).unwrap(),
             FontStyle::parse_css(to).unwrap(),
         );
-        from.interpolate_value(&to, progress).to_css_string()
+        from.interpolate(&to, progress).to_css_string()
     };
     assert_eq!(style("normal", "oblique 20deg", 0.5), "oblique 10deg");
     assert_eq!(

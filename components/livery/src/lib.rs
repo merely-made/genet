@@ -72,6 +72,7 @@ pub fn specified_shorthand_longhands(name: &str) -> Option<Vec<&'static str>> {
             | ShorthandId::Font
             | ShorthandId::FontVariant
             | ShorthandId::FontSynthesis
+            | ShorthandId::Transition
     )
     .then(|| {
         shorthand
@@ -207,6 +208,14 @@ pub fn reconstruct_specified_shorthand(
             .map(|lines| values::serialize_placement(&lines)),
         "grid-template" | "grid" => reconstruct_grid(&name, &values),
         "font" | "font-variant" | "font-synthesis" => reconstruct_font(&name, &values),
+        "transition" => values::TransitionParts {
+            property: values[0].parse().ok()?,
+            duration: values[1].parse().ok()?,
+            timing: values[2].parse().ok()?,
+            delay: values[3].parse().ok()?,
+            behavior: values[4].parse().ok()?,
+        }
+        .serialize(),
         "flex-flow" => {
             let direction = &values[0];
             let wrap = &values[1];

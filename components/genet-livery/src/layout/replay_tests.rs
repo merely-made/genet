@@ -20,7 +20,8 @@ const CSS: &str = "html, body { margin: 0; padding: 0; font: 10px monospace; } \
     .badge { position: absolute; right: 2px; top: 1px; width: 20px; height: 6px; } \
     .holds { position: relative; } .tall { padding-top: 7px; } .flex { display: flex; } \
     .hot { background-color: yellow; } .big { font-size: 13px; } \
-    .loose { line-height: 1.37; } .grow { flex: 1; } .gone { display: none; } .open { display: contents; }";
+    .loose { line-height: 1.37; } .grow { flex: 1; } .gone { display: none; } .open { display: contents; } \
+    .hides { overflow: hidden; } .scrolls { overflow: scroll; }";
 
 struct Page {
     dom: ScriptedDom,
@@ -201,6 +202,31 @@ fn text_in(dom: &ScriptedDom, id: &str) -> NodeId {
         pending.extend(children.into_iter().rev());
     }
     panic!("no text in {id}")
+}
+
+#[test]
+fn the_viewport_follows_the_overflow_of_html_and_body() {
+    use livery::values::Overflow::{Hidden, Scroll};
+
+    let html = list_html(8).replace("<html><body>", "<html id=root><body id=sheet>");
+    let mut page = Page::new(&html);
+    for (id, class, expected) in [
+        ("sheet", "hides", Some([Hidden; 2])),
+        ("r3", "row hot", Some([Hidden; 2])),
+        ("root", "scrolls", Some([Scroll; 2])),
+        ("root", "hides", Some([Hidden; 2])),
+        ("sheet", "scrolls", Some([Hidden; 2])),
+        ("root", "", Some([Scroll; 2])),
+        ("sheet", "", None),
+    ] {
+        let laid_out = page.change(|dom| {
+            let node = by_id(dom, id);
+            dom.set_attribute(node, attr("class"), class);
+        });
+        assert!(laid_out, "{id}.{class}: {:?}", page.work.route);
+        assert_eq!(page.styles.viewport_overflow(), expected, "{id}.{class}");
+        page.equals_a_full_layout();
+    }
 }
 
 fn set_text(dom: &mut ScriptedDom, id: &str, value: &str) {

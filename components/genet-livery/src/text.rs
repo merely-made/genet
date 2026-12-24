@@ -7,7 +7,7 @@ mod frame_splice;
 mod metrics;
 pub(crate) use authoring::DisplayOffsets;
 pub(crate) use cache::ShapeKey;
-use fonts::FontKey;
+pub(crate) use fonts::FontKey;
 use metrics::FontBoxMetrics;
 pub(crate) use metrics::FontState;
 #[cfg(all(feature = "parallel-text", not(target_arch = "wasm32")))]

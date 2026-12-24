@@ -1,8 +1,8 @@
 use std::{fmt, str::FromStr};
 
 use super::{
-    ComputedColor, Length, LengthPercentage, MathLengthPercentage, ParseError,
-    RelativeLengthEnvironment, UsedColorContext, format_number, keyword_value,
+    Color, ComputedColor, Length, LengthPercentage, MathLengthPercentage, ParseError,
+    RelativeLengthEnvironment, format_number, keyword_value, weighted,
 };
 
 mod animation;
@@ -15,7 +15,9 @@ mod containment;
 mod grid;
 mod layout;
 mod effects;
+mod time;
 mod transform;
+mod transition;
 mod font;
 mod typography;
 mod writing;
@@ -30,7 +32,9 @@ pub use containment::*;
 pub use grid::*;
 pub use layout::*;
 pub use effects::*;
+pub use time::*;
 pub use transform::*;
+pub use transition::*;
 pub use font::*;
 pub(crate) use font::{serialized_family_name, single_family_name};
 pub use typography::*;

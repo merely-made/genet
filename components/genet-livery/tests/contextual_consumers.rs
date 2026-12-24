@@ -231,7 +231,7 @@ fn contextual_transition_interpolates_numeric_endpoints() {
             height: 30px;
             color: red;
             background-color: currentcolor;
-            transition: all 100ms;
+            transition: all 100ms linear;
         }
         #card:hover { background-color: blue; }
     "#]);

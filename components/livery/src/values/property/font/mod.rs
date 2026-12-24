@@ -32,7 +32,3 @@ pub use variants::{
 };
 pub use weight::FontWeight;
 pub use width::{FontWidth, FontWidthKeyword};
-
-fn between(from: f32, to: f32, progress: f32) -> f32 {
-    from + (to - from) * progress
-}

@@ -289,9 +289,7 @@ impl PlacementState {
                         fragments.viewport.0 as i32,
                         fragments.viewport.1 as i32,
                     );
-                    if let Some(clip) = paint::descendant_clip(style, fragment, viewport)
-                        && crate::principal_flow::viewport_overflow_source(dom, styles) != Some(id)
-                    {
+                    if let Some(clip) = paint::descendant_clip(style, fragment, viewport) {
                         next.clips.push(GeometryClip { plane, clip });
                     }
                 }

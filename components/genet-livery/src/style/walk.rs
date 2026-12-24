@@ -411,6 +411,7 @@ where
     walk_document(sources, &mut plane, text);
     let counter_styles = sources.style_set.counter_styles(sources.device);
     resolve_counters(sources.tree.dom(), &counter_styles, &mut plane);
+    plane.give_overflow_to_viewport(sources.tree.dom());
     plane
 }
 

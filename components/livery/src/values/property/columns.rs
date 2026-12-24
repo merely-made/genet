@@ -191,6 +191,16 @@ macro_rules! positive_integer {
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
         pub struct $name(pub u32);
 
+        impl $name {
+            pub(crate) const fn new(count: u32) -> Self {
+                Self(count)
+            }
+
+            pub(crate) const fn value(self) -> u32 {
+                self.0
+            }
+        }
+
         impl FromStr for $name {
             type Err = ParseError;
             fn from_str(input: &str) -> Result<Self, Self::Err> {

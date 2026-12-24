@@ -53,7 +53,7 @@ fn computes(name: &str, cases: &[(&str, &str)]) {
     }
 }
 
-fn halfway<T>(from: &str, to: &str, progress: f32) -> String
+fn halfway<T>(from: &str, to: &str, progress: f64) -> String
 where
     T: std::str::FromStr<Err = livery::values::ParseError>
         + std::fmt::Display
@@ -66,7 +66,7 @@ where
             .resolve_relative_lengths(PAGE)
     };
     read(from)
-        .interpolate_value(&read(to), progress)
+        .interpolate(&read(to), progress)
         .to_string()
 }
 
@@ -409,7 +409,7 @@ fn individual_transforms_interpolate_past_their_ends() {
     );
     assert_eq!(
         halfway::<Rotate>("none", "7 -8 9 400grad", 0.25),
-        "7 -8 9 90deg"
+        "0.502571 -0.574367 0.646162 90deg"
     );
     assert_eq!(halfway::<Scale>("none", "4 3 2", -1.0), "-2 -1 0");
     assert_eq!(halfway::<Scale>("26 17 9", "2 1", 0.5), "14 9 5");

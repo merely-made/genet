@@ -225,6 +225,8 @@ struct AtomicFragment {
     fragment: Fragment,
     static_fragment: Fragment,
     containing_block_area: Option<PhysicalRect>,
+    used_margins: PhysicalSides<f32>,
+    used_padding: Option<PhysicalSides<f32>>,
 }
 
 #[derive(Clone, Debug, Default)]

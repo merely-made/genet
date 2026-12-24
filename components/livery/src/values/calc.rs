@@ -18,19 +18,7 @@ impl Numeric {
         match (self, other) {
             (Self::Number(left), Self::Number(right)) => finite(left + right).map(Self::Number),
             (Self::LengthPercentage(left), Self::LengthPercentage(right)) => {
-                let mut value = CalcLengthPercentage {
-                    percentage: left.percentage + right.percentage,
-                    px: left.px + right.px,
-                    em: left.em + right.em,
-                    rem: left.rem + right.rem,
-                    ..CalcLengthPercentage::default()
-                };
-                value.add_relative_terms(left)?;
-                value.add_relative_terms(right)?;
-                value
-                    .is_finite()
-                    .then_some(Self::LengthPercentage(value))
-                    .ok_or(())
+                left.plus(right).map(Self::LengthPercentage).ok_or(())
             },
             _ => Err(()),
         }
@@ -45,7 +33,7 @@ impl Numeric {
             (Self::Number(left), Self::Number(right)) => finite(left * right).map(Self::Number),
             (Self::Number(number), Self::LengthPercentage(value))
             | (Self::LengthPercentage(value), Self::Number(number)) => {
-                value.scale(number).map(Self::LengthPercentage)
+                value.scale(number).map(Self::LengthPercentage).ok_or(())
             },
             (Self::LengthPercentage(_), Self::LengthPercentage(_)) => Err(()),
         }
@@ -67,30 +55,10 @@ impl Numeric {
         }
         match self {
             Self::Number(value) => finite(value * factor).map(Self::Number),
-            Self::LengthPercentage(value) => value.scale(factor).map(Self::LengthPercentage),
+            Self::LengthPercentage(value) => {
+                value.scale(factor).map(Self::LengthPercentage).ok_or(())
+            },
         }
-    }
-}
-
-impl CalcLengthPercentage {
-    fn scale(self, factor: f32) -> Result<Self, ()> {
-        let mut value = Self {
-            percentage: self.percentage * factor,
-            px: self.px * factor,
-            em: self.em * factor,
-            rem: self.rem * factor,
-            ..self
-        };
-        value.scale_relative(factor);
-        value.is_finite().then_some(value).ok_or(())
-    }
-
-    fn is_finite(self) -> bool {
-        self.percentage.is_finite()
-            && self.px.is_finite()
-            && self.em.is_finite()
-            && self.rem.is_finite()
-            && self.relative_is_finite()
     }
 }
 
@@ -109,7 +77,7 @@ fn parse_one<'i>(input: &mut Parser<'i>) -> Result<Numeric, cssparser::ParseErro
             value, ref unit, ..
         } if value.is_finite() => {
             let unit = LengthUnit::from_name(unit).ok_or_else(|| parse_error())?;
-            Ok(Numeric::LengthPercentage(length_term(value, unit)))
+            Ok(Numeric::LengthPercentage(Length { value, unit }.into()))
         },
         &Token::Percentage { unit_value, .. } if unit_value.is_finite() => {
             Ok(Numeric::LengthPercentage(CalcLengthPercentage {
@@ -122,29 +90,6 @@ fn parse_one<'i>(input: &mut Parser<'i>) -> Result<Numeric, cssparser::ParseErro
             input.parse_nested_block(parse_sum)
         },
         _ => Err(cssparser::ParseError::unexpected_token()),
-    }
-}
-
-fn length_term(value: f32, unit: LengthUnit) -> CalcLengthPercentage {
-    match unit {
-        LengthUnit::Em => CalcLengthPercentage {
-            em: value,
-            ..CalcLengthPercentage::default()
-        },
-        LengthUnit::Rem => CalcLengthPercentage {
-            rem: value,
-            ..CalcLengthPercentage::default()
-        },
-        unit if unit.is_relative() => {
-            let mut calc = CalcLengthPercentage::default();
-            calc.add_relative(unit, value)
-                .expect("one atomic length has one relative term");
-            calc
-        },
-        unit => CalcLengthPercentage {
-            px: unit.to_px(value, 0.0, 0.0),
-            ..CalcLengthPercentage::default()
-        },
     }
 }
 
@@ -784,16 +729,12 @@ pub(super) fn parse_angle(source: &str) -> Result<f32, ParseError> {
         .ok_or_else(|| ParseError::expected("a finite bounded CSS angle expression"))
 }
 
-pub(super) fn parse_time(source: &str) -> Result<f32, ParseError> {
-    resolve_constant_math(parse_math_dimension(source, MathDimension::Time)?)
-        .ok_or_else(|| ParseError::expected("a finite bounded CSS time expression"))
-}
-
 pub(super) fn parse_unbounded(source: &str, kind: NumericKind) -> Option<f32> {
     let expected = match kind {
         NumericKind::Number => MathDimension::Number,
         NumericKind::Percentage => MathDimension::Length,
         NumericKind::Angle => MathDimension::Angle,
+        NumericKind::Time => MathDimension::Time,
     };
     let builder = MathBuilder {
         unbounded: true,
@@ -808,6 +749,7 @@ pub(super) fn parse_unbounded(source: &str, kind: NumericKind) -> Option<f32> {
         NumericKind::Percentage if value.has_length() => return None,
         NumericKind::Percentage => value.resolved_percentage(1.0),
         NumericKind::Angle => resolve_constant_math(value).map(rounded_degrees),
+        NumericKind::Time => resolve_constant_math(value).map(|time| time / 1_000.0),
     };
     Some(result.unwrap_or(f32::NAN))
 }

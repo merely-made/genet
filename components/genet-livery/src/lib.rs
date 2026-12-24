@@ -28,6 +28,7 @@ mod table_wrapper;
 mod text;
 mod text_fragment;
 mod transform_context;
+mod transitions;
 mod translated_geometry;
 
 pub(crate) const TABLE_LAYOUT: bool = !cfg!(feature = "without-table-layout");

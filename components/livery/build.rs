@@ -165,7 +165,8 @@ fn option_variant(value: Option<&String>, variant: fn(&str) -> &'static str) -> 
 fn value_type_path(value_type: &str) -> &'static str {
     match value_type {
         "alignment" => "crate::values::Alignment",
-        "animation-delay" => "crate::values::AnimationDelay",
+        "delay" => "crate::values::Delay",
+        "delay-list" => "crate::values::CommaList<crate::values::Delay>",
         "animation-name" => "crate::values::AnimationName",
         "animation-play-state" => "crate::values::AnimationPlayState",
         "timing-function" => "crate::values::TimingFunction",
@@ -205,6 +206,7 @@ fn value_type_path(value_type: &str) -> &'static str {
         "direction" => "crate::values::Direction",
         "display" => "crate::values::Display",
         "duration" => "crate::values::Duration",
+        "duration-list" => "crate::values::CommaList<crate::values::Duration>",
         "empty-cells" => "crate::values::EmptyCells",
         "font-family" => "crate::values::FontFamily",
         "font-feature-settings" => "crate::values::FontFeatureSettings",
@@ -280,6 +282,8 @@ fn value_type_path(value_type: &str) -> &'static str {
         "transform-origin" => "crate::values::TransformOrigin",
         "transform-style" => "crate::values::TransformStyle",
         "translate" => "crate::values::Translate",
+        "timing-function-list" => "crate::values::CommaList<crate::values::TimingFunction>",
+        "transition-behavior-list" => "crate::values::CommaList<crate::values::TransitionBehavior>",
         "transition-property" => "crate::values::TransitionProperty",
         "visibility" => "crate::values::Visibility",
         "widows" => "crate::values::Widows",
@@ -318,6 +322,12 @@ fn value_type_is_copy(value_type: &str) -> bool {
             | "counter-set"
             | "transform"
             | "filter"
+            | "delay-list"
+            | "duration-list"
+            | "timing-function"
+            | "timing-function-list"
+            | "transition-behavior-list"
+            | "transition-property"
     )
 }
 
@@ -327,7 +337,8 @@ fn initial_expression(property: &Property) -> &'static str {
         ("alignment", "normal") => "crate::values::Alignment::Normal",
         ("alignment", "start") => "crate::values::Alignment::Start",
         ("alignment", "stretch") => "crate::values::Alignment::Stretch",
-        ("animation-delay", "0s") => "crate::values::AnimationDelay::ZERO",
+        ("delay", "0s") => "crate::values::Delay::ZERO",
+        ("delay-list", "0s") => "crate::values::CommaList::one(crate::values::Delay::ZERO)",
         ("animation-name", "none") => "crate::values::AnimationName::None",
         ("animation-play-state", "running") => "crate::values::AnimationPlayState::Running",
         ("timing-function", "linear") => "crate::values::TimingFunction::Linear",
@@ -370,6 +381,7 @@ fn initial_expression(property: &Property) -> &'static str {
         ("direction", "ltr") => "crate::values::Direction::Ltr",
         ("display", "inline") => "crate::values::Display::Inline",
         ("duration", "0s") => "crate::values::Duration::ZERO",
+        ("duration-list", "0s") => "crate::values::CommaList::one(crate::values::Duration::ZERO)",
         ("empty-cells", "show") => "crate::values::EmptyCells::Show",
         ("font-family", "depends-on-user-agent") => "crate::values::FontFamily::UserAgentDefault",
         ("font-feature-settings", "normal") => "crate::values::FontFeatureSettings::Normal",
@@ -448,7 +460,9 @@ fn initial_expression(property: &Property) -> &'static str {
         ("transform-origin", "50% 50%") => "crate::values::TransformOrigin::CENTER",
         ("transform-style", "flat") => "crate::values::TransformStyle::Flat",
         ("translate", "none") => "crate::values::Translate::None",
-        ("transition-property", "all") => "crate::values::TransitionProperty::All",
+        ("timing-function-list", "ease") => "crate::values::CommaList::one(crate::values::TimingFunction::Ease)",
+        ("transition-behavior-list", "normal") => "crate::values::CommaList::one(crate::values::TransitionBehavior::Normal)",
+        ("transition-property", "all") => "crate::values::TransitionProperty::ALL",
         ("visibility", "visible") => "crate::values::Visibility::Visible",
         ("widows", "2") => "crate::values::Widows(2)",
         ("vertical-align", "baseline") => "crate::values::VerticalAlign::Baseline",
@@ -1081,13 +1095,13 @@ fn generate(db: &Database) -> String {
 
     out.push_str(
         "impl PropertyValue {\n\
-         \x20   pub fn interpolate(&self, other: &Self, progress: f32) -> Self {\n\
+         \x20   pub fn interpolate(&self, other: &Self, progress: f64) -> Self {\n\
          \x20       match (self, other) {\n",
     );
     for value_type in &value_types {
         let variant = rust_name(value_type);
         out.push_str(&format!(
-            "            (Self::{variant}(a), Self::{variant}(b)) => Self::{variant}(crate::values::Interpolate::interpolate_value(a, b, progress)),\n"
+            "            (Self::{variant}(a), Self::{variant}(b)) => Self::{variant}(crate::values::Interpolate::interpolate(a, b, progress)),\n"
         ));
     }
     out.push_str(
@@ -1098,6 +1112,19 @@ fn generate(db: &Database) -> String {
          \x20                   other.clone()\n\
          \x20               }\n\
          \x20           },\n\
+         \x20       }\n\
+         \x20   }\n\n\
+         \x20   pub fn interpolates_with(&self, other: &Self) -> bool {\n\
+         \x20       match (self, other) {\n",
+    );
+    for value_type in &value_types {
+        let variant = rust_name(value_type);
+        out.push_str(&format!(
+            "            (Self::{variant}(a), Self::{variant}(b)) => crate::values::Interpolate::between(a, b, 0.5).is_some(),\n"
+        ));
+    }
+    out.push_str(
+        "            _ => false,\n\
          \x20       }\n\
          \x20   }\n\
          }\n\n",
@@ -1117,6 +1144,16 @@ fn generate(db: &Database) -> String {
             "            PropertyId::{variant} => PropertyValue::{value_variant}(self.{field}{read}),\n",
             variant = rust_name(&property.name),
             value_variant = rust_name(&property.value_type),
+            field = rust_field(&property.name),
+        ));
+    }
+    out.push_str(
+        "        }\n    }\n\n    pub fn has_same(&self, other: &Self, property: PropertyId) -> bool {\n        match property {\n",
+    );
+    for property in &db.property {
+        out.push_str(&format!(
+            "            PropertyId::{variant} => self.{field} == other.{field},\n",
+            variant = rust_name(&property.name),
             field = rust_field(&property.name),
         ));
     }

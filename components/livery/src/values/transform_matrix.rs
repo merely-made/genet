@@ -49,25 +49,6 @@ impl Matrix2D {
     ) -> Option<Self> {
         Matrix3D::from_functions(functions, em, reference_box)?.to_matrix_2d()
     }
-
-    pub(crate) fn from_absolute_functions(
-        functions: &[TransformFunction],
-        em: f32,
-    ) -> Option<Self> {
-        if functions.iter().any(|function| function.has_percentage()) {
-            return None;
-        }
-        Self::from_functions(functions, em, (0.0, 0.0))
-    }
-
-    pub fn interpolate(self, other: Self, progress: f32) -> Option<Self> {
-        if !self.is_finite() || !other.is_finite() {
-            return None;
-        }
-        let from = Decomposed2D::from(self);
-        let to = Decomposed2D::from(other);
-        Some(from.interpolate(to, progress).into())
-    }
 }
 
 impl std::fmt::Display for Matrix2D {
@@ -111,7 +92,6 @@ impl Transform {
         };
         matrix.map_or_else(|| self.to_string(), |matrix| matrix.to_string())
     }
-
 }
 
 impl Matrix3D {
@@ -133,10 +113,7 @@ pub struct Matrix3D(pub [f32; 16]);
 
 impl Matrix3D {
     pub const IDENTITY: Self = Self([
-        1.0, 0.0, 0.0, 0.0,
-        0.0, 1.0, 0.0, 0.0,
-        0.0, 0.0, 1.0, 0.0,
-        0.0, 0.0, 0.0, 1.0,
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
     ]);
 
     pub const fn at(&self, row: usize, column: usize) -> f32 {
@@ -263,9 +240,7 @@ impl Matrix3D {
 impl From<Matrix2D> for Matrix3D {
     fn from(matrix: Matrix2D) -> Self {
         Self([
-            matrix.a, matrix.b, 0.0, 0.0,
-            matrix.c, matrix.d, 0.0, 0.0,
-            0.0, 0.0, 1.0, 0.0,
+            matrix.a, matrix.b, 0.0, 0.0, matrix.c, matrix.d, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0,
             matrix.e, matrix.f, 0.0, 1.0,
         ])
     }
@@ -290,164 +265,5 @@ impl Matrix3D {
             formatter.write_str(&format_number(*value))?;
         }
         formatter.write_str(")")
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Decomposed2D {
-    translate: (f32, f32),
-    scale: (f32, f32),
-    angle: f32,
-    inner: (f32, f32, f32, f32),
-}
-
-impl Decomposed2D {
-    fn interpolate(self, other: Self, progress: f32) -> Self {
-        let scalar = |from: f32, to: f32| from + (to - from) * progress;
-        let mut scale = self.scale;
-        let mut angle = self.angle;
-        let mut other_angle = other.angle;
-
-        if (scale.0 < 0.0 && other.scale.1 < 0.0) || (scale.1 < 0.0 && other.scale.0 < 0.0) {
-            scale.0 = -scale.0;
-            scale.1 = -scale.1;
-            angle += if angle < 0.0 {
-                std::f32::consts::PI
-            } else {
-                -std::f32::consts::PI
-            };
-        }
-
-        if angle == 0.0 {
-            angle = std::f32::consts::TAU;
-        }
-        if other_angle == 0.0 {
-            other_angle = std::f32::consts::TAU;
-        }
-        if (angle - other_angle).abs() > std::f32::consts::PI {
-            if angle > other_angle {
-                angle -= std::f32::consts::TAU;
-            } else {
-                other_angle -= std::f32::consts::TAU;
-            }
-        }
-
-        Self {
-            translate: (
-                scalar(self.translate.0, other.translate.0),
-                scalar(self.translate.1, other.translate.1),
-            ),
-            scale: (
-                scalar(scale.0, other.scale.0),
-                scalar(scale.1, other.scale.1),
-            ),
-            angle: scalar(angle, other_angle),
-            inner: (
-                scalar(self.inner.0, other.inner.0),
-                scalar(self.inner.1, other.inner.1),
-                scalar(self.inner.2, other.inner.2),
-                scalar(self.inner.3, other.inner.3),
-            ),
-        }
-    }
-}
-
-impl From<Matrix2D> for Decomposed2D {
-    fn from(matrix: Matrix2D) -> Self {
-        let mut row0x = matrix.a;
-        let mut row0y = matrix.b;
-        let mut row1x = matrix.c;
-        let mut row1y = matrix.d;
-        let mut scale = (row0x.hypot(row0y), row1x.hypot(row1y));
-
-        if row0x * row1y - row0y * row1x < 0.0 {
-            if row0x < row1y {
-                scale.0 = -scale.0;
-            } else {
-                scale.1 = -scale.1;
-            }
-        }
-        if scale.0 != 0.0 {
-            row0x /= scale.0;
-            row0y /= scale.0;
-        }
-        if scale.1 != 0.0 {
-            row1x /= scale.1;
-            row1y /= scale.1;
-        }
-
-        let angle = row0y.atan2(row0x);
-        if angle != 0.0 {
-            let sin = -row0y;
-            let cos = row0x;
-            let m11 = row0x;
-            let m12 = row0y;
-            let m21 = row1x;
-            let m22 = row1y;
-            row0x = cos * m11 + sin * m21;
-            row0y = cos * m12 + sin * m22;
-            row1x = -sin * m11 + cos * m21;
-            row1y = -sin * m12 + cos * m22;
-        }
-
-        Self {
-            translate: (matrix.e, matrix.f),
-            scale,
-            angle,
-            inner: (row0x, row0y, row1x, row1y),
-        }
-    }
-}
-
-impl From<Decomposed2D> for Matrix2D {
-    fn from(decomposed: Decomposed2D) -> Self {
-        let mut matrix = Matrix2D::new(
-            decomposed.inner.0,
-            decomposed.inner.1,
-            decomposed.inner.2,
-            decomposed.inner.3,
-            decomposed.translate.0,
-            decomposed.translate.1,
-        );
-        let (sin, cos) = decomposed.angle.sin_cos();
-        matrix = matrix.multiply(Matrix2D::new(cos, sin, -sin, cos, 0.0, 0.0));
-        matrix.a *= decomposed.scale.0;
-        matrix.b *= decomposed.scale.0;
-        matrix.c *= decomposed.scale.1;
-        matrix.d *= decomposed.scale.1;
-        matrix
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn close(actual: Matrix2D, expected: Matrix2D) {
-        for (actual, expected) in [
-            (actual.a, expected.a),
-            (actual.b, expected.b),
-            (actual.c, expected.c),
-            (actual.d, expected.d),
-            (actual.e, expected.e),
-            (actual.f, expected.f),
-        ] {
-            assert!((actual - expected).abs() < 0.0001, "{actual} != {expected}");
-        }
-    }
-
-    #[test]
-    fn decomposition_round_trips_affine_matrices() {
-        let matrix = Matrix2D::new(1.2, 0.5, -0.25, 0.8, 12.0, -4.0);
-        close(Decomposed2D::from(matrix).into(), matrix);
-    }
-
-    #[test]
-    fn decomposition_interpolates_translation_scale_and_rotation() {
-        let from = Matrix2D::new(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
-        let to = Matrix2D::new(0.0, 2.0, -2.0, 0.0, 20.0, 4.0);
-        let middle = from.interpolate(to, 0.5).expect("decomposed matrix");
-        let root = 0.5_f32.sqrt() * 1.5;
-        close(middle, Matrix2D::new(root, root, -root, root, 10.0, 2.0));
     }
 }

@@ -1382,6 +1382,7 @@ impl InlineStyleHandler for LiveryInlineStyle {
             "font",
             "font-variant",
             "font-synthesis",
+            "transition",
         ]
         .map(String::from)
         .to_vec()

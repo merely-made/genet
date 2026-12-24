@@ -43,8 +43,8 @@ impl ResolveViewport for Opacity {
 }
 
 impl Interpolate for Opacity {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        Self::from_value(self.value() + (other.value() - self.value()) * progress)
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        Some(Self::from_value(weighted(self.value(), to.value(), progress)))
     }
 }
 
@@ -315,73 +315,46 @@ pub struct BoxShadowValue {
     pub color: ComputedColor,
 }
 
-impl BoxShadow {
-    pub fn interpolate(&self, other: &Self, progress: f32) -> Self {
-        let progress = progress.clamp(0.0, 1.0);
-        let value = match (self, other) {
-            (Self::Value(from), Self::Value(to)) if from.inset == to.inset => {
-                interpolate_box_shadow_value(from, to, progress).map(Self::Value)
-            },
-            _ => None,
-        };
-        value.unwrap_or_else(|| {
-            if progress < 0.5 {
-                self.clone()
-            } else {
-                other.clone()
-            }
-        })
+impl BoxShadowValue {
+    fn unseen(&self) -> Self {
+        Self {
+            inset: self.inset,
+            offset_x: Length::ZERO,
+            offset_y: Length::ZERO,
+            blur_radius: Length::ZERO,
+            spread_radius: Length::ZERO,
+            color: ComputedColor::Absolute(Color::TRANSPARENT),
+        }
     }
+}
 
-    pub fn interpolate_used(
-        &self,
-        other: &Self,
-        from_context: UsedColorContext,
-        to_context: UsedColorContext,
-        progress: f32,
-    ) -> Self {
-        let progress = progress.clamp(0.0, 1.0);
-        let value = match (self, other) {
-            (Self::Value(from), Self::Value(to)) if from.inset == to.inset => {
-                interpolate_box_shadow_value(from, to, progress).map(|mut value| {
-                    value.color =
-                        from.color
-                            .interpolate_used(&to.color, from_context, to_context, progress);
-                    Self::Value(value)
-                })
-            },
-            _ => None,
-        };
-        value.unwrap_or_else(|| {
-            if progress < 0.5 {
-                self.clone()
-            } else {
-                other.clone()
-            }
+impl Interpolate for BoxShadowValue {
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        (self.inset == to.inset).then_some(())?;
+        Some(Self {
+            inset: self.inset,
+            offset_x: self.offset_x.between(&to.offset_x, progress)?,
+            offset_y: self.offset_y.between(&to.offset_y, progress)?,
+            blur_radius: self
+                .blur_radius
+                .between(&to.blur_radius, progress)?
+                .not_negative(),
+            spread_radius: self.spread_radius.between(&to.spread_radius, progress)?,
+            color: self.color.between(&to.color, progress)?,
         })
     }
 }
 
-fn interpolate_length(from: Length, to: Length, progress: f32) -> Option<Length> {
-    (from.unit == to.unit).then_some(Length {
-        value: from.value + (to.value - from.value) * progress,
-        unit: from.unit,
-    })
-}
-
-fn interpolate_box_shadow_value(
-    from: &BoxShadowValue,
-    to: &BoxShadowValue,
-    progress: f32,
-) -> Option<BoxShadowValue> {
-    Some(BoxShadowValue {
-        inset: from.inset,
-        offset_x: interpolate_length(from.offset_x, to.offset_x, progress)?,
-        offset_y: interpolate_length(from.offset_y, to.offset_y, progress)?,
-        blur_radius: interpolate_length(from.blur_radius, to.blur_radius, progress)?,
-        spread_radius: interpolate_length(from.spread_radius, to.spread_radius, progress)?,
-        color: from.color.interpolate(&to.color, progress),
-    })
+impl Interpolate for BoxShadow {
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        match (self, to) {
+            (Self::Value(from), Self::Value(to)) => from.between(to, progress),
+            (Self::None, Self::Value(to)) => to.unseen().between(to, progress),
+            (Self::Value(from), Self::None) => from.between(&from.unseen(), progress),
+            (Self::None, Self::None) => None,
+        }
+        .map(Self::Value)
+    }
 }
 
 impl FromStr for BoxShadow {

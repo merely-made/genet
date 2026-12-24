@@ -178,7 +178,7 @@ fn css_transition_opacity_uses_the_retained_clock() {
         .unwrap();
     let styles = StyleSet::cambium(&[r#"
         .fade { display: block; width: 100px; height: 20px; opacity: 0;
-                transition: opacity 100ms; }
+                transition: opacity 100ms linear; }
         .fade:hover { opacity: 1; }
     "#]);
     let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
@@ -228,7 +228,7 @@ fn css_transition_all_animates_opacity_and_background_color() {
         .unwrap();
     let styles = StyleSet::cambium(&[r#"
         .fade { display: block; width: 100px; height: 20px; opacity: 0;
-                background-color: red; transition: all 100ms; }
+                background-color: red; transition: all 100ms linear; }
         .fade:hover { opacity: 1; background-color: blue; }
     "#]);
     let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
@@ -306,7 +306,7 @@ fn css_transition_explicit_pair_animates_opacity_and_background_color() {
     let styles = StyleSet::cambium(&[r#"
         .fade { display: block; width: 100px; height: 20px; opacity: 0;
                 background-color: red;
-                transition: opacity 100ms, background-color 100ms; }
+                transition: opacity 100ms linear, background-color 100ms linear; }
         .fade:hover { opacity: 1; background-color: blue; }
     "#]);
     let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
@@ -357,7 +357,7 @@ fn css_transition_color_uses_the_retained_clock() {
         .unwrap();
     let styles = StyleSet::cambium(&[r#"
         .label { display: block; width: 100px; height: 20px; color: red;
-                 transition: color 100ms; }
+                 transition: color 100ms linear; }
         .label:hover { color: blue; }
     "#]);
     let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
@@ -400,7 +400,7 @@ fn css_transition_three_property_list_shares_the_retained_clock() {
     let styles = StyleSet::cambium(&[r#"
         .label { display: block; width: 100px; height: 20px; opacity: 0;
                  background-color: red; color: red;
-                 transition: opacity 100ms, background-color 100ms, color 100ms; }
+                 transition: opacity 100ms linear, background-color 100ms linear, color 100ms linear; }
         .label:hover { opacity: 1; background-color: blue; color: blue; }
     "#]);
     let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
@@ -456,7 +456,7 @@ fn css_transition_border_top_color_uses_the_retained_clock() {
     let styles = StyleSet::cambium(&[r#"
         .card { display: block; width: 100px; height: 20px; border-top-width: 4px;
                 border-top-style: solid; border-top-color: red;
-                transition: border-top-color 100ms; }
+                transition: border-top-color 100ms linear; }
         .card:hover { border-top-color: blue; }
     "#]);
     let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
@@ -506,7 +506,7 @@ fn css_transition_border_bottom_color_uses_the_retained_clock() {
     let styles = StyleSet::cambium(&[r#"
         .card { display: block; width: 100px; height: 20px; border-bottom-width: 4px;
                 border-bottom-style: solid; border-bottom-color: red;
-                transition: border-bottom-color 100ms; }
+                transition: border-bottom-color 100ms linear; }
         .card:hover { border-bottom-color: blue; }
     "#]);
     let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
@@ -557,7 +557,7 @@ fn css_transition_border_left_and_right_colors_use_the_retained_clock() {
         .card { display: block; width: 100px; height: 20px;
                 border-left-width: 4px; border-left-style: solid; border-left-color: red;
                 border-right-width: 4px; border-right-style: solid; border-right-color: red;
-                transition: all 100ms; }
+                transition: all 100ms linear; }
         .card:hover { border-left-color: blue; border-right-color: blue; }
     "#]);
     let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
@@ -605,7 +605,7 @@ fn css_transition_border_radius_uses_the_retained_clock() {
     let styles = StyleSet::cambium(&[r#"
         .card { display: block; width: 100px; height: 20px;
                 border: 4px solid red; border-radius: 0;
-                transition: border-radius 100ms; }
+                transition: border-radius 100ms linear; }
         .card:hover { border-radius: 20px; }
     "#]);
     let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
@@ -648,7 +648,7 @@ fn css_transition_transform_uses_the_retained_clock() {
     let styles = StyleSet::cambium(&[r#"
         .card { display: block; width: 100px; height: 20px;
                 transform: translate(0px, 0px);
-                transition: transform 100ms; }
+                transition: transform 100ms linear; }
         .card:hover { transform: translate(20px, 4px); }
     "#]);
     let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
@@ -692,7 +692,7 @@ fn css_transition_transform_decomposes_mismatched_function_lists() {
     let styles = StyleSet::cambium(&[r#"
         .card { display: block; width: 100px; height: 20px;
                 transform: translate(20px, 4px);
-                transition: transform 100ms; }
+                transition: transform 100ms linear; }
         .card:hover { transform: scale(2); }
     "#]);
     let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
@@ -730,7 +730,7 @@ fn css_transition_transform_resolves_percentage_translation_at_paint() {
     let styles = StyleSet::cambium(&[r#"
         .card { display: block; width: 100px; height: 20px;
                 transform: translate(0%, 0%);
-                transition: transform 100ms; }
+                transition: transform 100ms linear; }
         .card:hover { transform: translate(50%, 100%); }
     "#]);
     let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
@@ -778,7 +778,7 @@ fn css_transition_background_position_uses_the_retained_clock() {
         .card {{ display: block; width: 80px; height: 40px;
                   background-repeat: no-repeat; background-position: left top;
                   background-image: url({data_uri});
-                  transition: background-position 100ms; }}
+                  transition: background-position 100ms linear; }}
         .card:hover {{ background-position: right bottom; }}
         "#
     )]);
@@ -840,7 +840,7 @@ fn css_transition_background_repeat_switches_at_the_retained_midpoint() {
         .card {{ display: block; width: 80px; height: 40px;
                   background-position: left top; background-repeat: no-repeat;
                   background-image: url({data_uri});
-                  transition: background-repeat 100ms; }}
+                  transition: background-repeat 100ms linear allow-discrete; }}
         .card:hover {{ background-repeat: repeat; }}
         "#
     )]);
@@ -886,7 +886,7 @@ fn css_transition_background_image_interpolates_gradient_stops() {
         body { margin: 0; }
         .card { display: block; width: 80px; height: 40px;
                 background-image: linear-gradient(red, blue);
-                transition: background-image 100ms; }
+                transition: background-image 100ms linear; }
         .card:hover { background-image: linear-gradient(white, black); }
     "#]);
     let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
@@ -949,7 +949,7 @@ fn css_transition_box_shadow_uses_the_retained_clock() {
         .unwrap();
     let styles = StyleSet::cambium(&[r#"
         .card { display: block; width: 100px; height: 20px; background-color: white;
-                box-shadow: 0 0 0 red; transition: box-shadow 100ms; }
+                box-shadow: 0 0 0 red; transition: box-shadow 100ms linear; }
         .card:hover { box-shadow: 20px 4px 10px blue; }
     "#]);
     let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
@@ -1004,7 +1004,7 @@ fn css_transition_border_widths_use_the_retained_clock() {
         .unwrap();
     let styles = StyleSet::cambium(&[r#"
         .card { display: block; width: 100px; height: 20px; border: 2px solid red;
-                transition: all 100ms; }
+                transition: all 100ms linear; }
         .card:hover { border-top-width: 10px; border-right-width: 10px;
                       border-bottom-width: 10px; border-left-width: 10px; }
     "#]);
@@ -1055,7 +1055,7 @@ fn css_transition_border_styles_switches_at_the_retained_midpoint() {
         .unwrap();
     let styles = StyleSet::cambium(&[r#"
         .card { display: block; width: 100px; height: 20px; border: 4px solid red;
-                transition: all 100ms; }
+                transition: all 100ms linear allow-discrete; }
         .card:hover { border-top-style: dashed; border-right-style: dotted;
                       border-bottom-style: double; border-left-style: groove; }
     "#]);

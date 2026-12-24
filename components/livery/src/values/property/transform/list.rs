@@ -1,3 +1,4 @@
+use super::mix::TransformMix;
 use super::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -17,51 +18,42 @@ impl Transform {
     pub const fn is_none(&self) -> bool {
         matches!(self, Self::None)
     }
+}
 
-    pub fn resolve_lengths(&mut self, em: f32, rem: f32) {
-        if let Self::Functions(functions) = self {
-            for function in functions {
-                *function = function.map_lengths(|length| length.resolve_font_relative(em, rem));
-            }
+impl Interpolate for Transform {
+    fn between(&self, other: &Self, progress: f64) -> Option<Self> {
+        if self.is_none() && other.is_none() {
+            return None;
         }
-    }
-
-    pub fn interpolate(&self, other: &Self, progress: f32) -> Self {
-        if matches!((self, other), (Self::None, Self::None)) {
-            return Self::None;
-        }
-        let from = self.functions().unwrap_or(&[]);
-        let to = other.functions().unwrap_or(&[]);
+        let from = self.functions().unwrap_or_default();
+        let to = other.functions().unwrap_or_default();
         let mut functions = Vec::with_capacity(from.len().max(to.len()));
         for index in 0..from.len().max(to.len()) {
-            let pair = match (from.get(index), to.get(index)) {
-                (Some(from), Some(to)) => (*from, *to),
-                (Some(from), None) => (*from, from.identity()),
-                (None, Some(to)) => (to.identity(), *to),
+            let function = match (from.get(index).cloned(), to.get(index).cloned()) {
+                (Some(from), Some(to)) => from.towards(to, progress),
+                (Some(from), None) => {
+                    let still = from.identity();
+                    from.towards(still, progress)
+                },
+                (None, Some(to)) => to.identity().towards(to, progress),
                 (None, None) => break,
             };
-            if let Some(function) = pair.0.towards(pair.1, progress) {
+            if let Some(function) = function {
                 functions.push(function);
                 continue;
             }
-            let rest = |functions: &[TransformFunction]| {
-                Matrix2D::from_absolute_functions(functions.get(index..).unwrap_or_default(), 16.0)
-            };
-            return match rest(from)
-                .zip(rest(to))
-                .and_then(|(from, to)| from.interpolate(to, progress))
-            {
-                Some(matrix) => {
-                    functions.push(TransformFunction::Matrix(matrix));
-                    Self::Functions(functions)
-                },
-                None if progress < 0.5 => self.clone(),
-                None => other.clone(),
-            };
+            functions.push(TransformMix::between(
+                from.get(index..).unwrap_or_default(),
+                to.get(index..).unwrap_or_default(),
+                progress,
+            )?);
+            break;
         }
-        Self::Functions(functions)
+        Some(Self::Functions(functions))
     }
+}
 
+impl Transform {
     fn read(parser: &mut Parser<'_>) -> Option<Self> {
         if named(parser, &[("none", ())]).is_some() {
             return Some(Self::None);
@@ -106,15 +98,9 @@ impl ResolveViewport for Transform {
             Self::Functions(functions) => Self::Functions(
                 functions
                     .iter()
-                    .map(|function| function.computed(environment))
+                    .map(|function| function.clone().computed(environment))
                     .collect(),
             ),
         }
-    }
-}
-
-impl Interpolate for Transform {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        self.interpolate(other, progress)
     }
 }

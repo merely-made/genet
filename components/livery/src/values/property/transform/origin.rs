@@ -79,11 +79,11 @@ impl ResolveViewport for TransformOrigin {
 }
 
 impl Interpolate for TransformOrigin {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        Self {
-            x: self.x.between(other.x, progress),
-            y: self.y.between(other.y, progress),
-            z: self.z.between(other.z, progress),
-        }
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        Some(Self {
+            x: self.x.between(&to.x, progress)?,
+            y: self.y.between(&to.y, progress)?,
+            z: self.z.between(&to.z, progress)?,
+        })
     }
 }

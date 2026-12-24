@@ -79,13 +79,9 @@ impl fmt::Display for FontStyle {
 }
 
 impl Interpolate for FontStyle {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        match (self.oblique_angle(), other.oblique_angle()) {
-            (Some(from), Some(to)) => {
-                Self::at(between(from, to, progress).clamp(*ANGLES.start(), *ANGLES.end()))
-            },
-            _ if progress < 0.5 => *self,
-            _ => *other,
-        }
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        let (from, to) = self.oblique_angle().zip(to.oblique_angle())?;
+        let angle = weighted(from, to, progress);
+        Some(Self::at(angle.clamp(*ANGLES.start(), *ANGLES.end())))
     }
 }

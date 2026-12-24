@@ -16,10 +16,10 @@ use super::prepared::{Property, PropertyRef};
 use super::*;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) struct FontKey(Vec<Property>);
+pub(crate) struct FontKey(Vec<Property>);
 
 impl FontKey {
-    pub(super) fn of(style: &ComputedValues) -> Self {
+    pub(crate) fn of(style: &ComputedValues) -> Self {
         let mut properties = Vec::with_capacity(9);
         visit(style, |property| properties.push(property.owned()));
         Self(properties)

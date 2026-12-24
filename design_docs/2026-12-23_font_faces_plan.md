@@ -2,8 +2,8 @@
 
 **Status (2026-12-23): under way.** Follows the web font work in
 [XML documents](2026-12-22_xml_documents_plan.md), which loads fonts by the family a rule declares. The rule
-model, the matching and the font set are written and under test on the `conformance` branch. The hosts'
-loading, the object model, the font properties and drawing are open.
+model, matching, loading on demand, the object model of a rule and the font properties are written.
+`document.fonts` over the same faces, `text-rendering` and drawing are open.
 
 ## Outcome
 
@@ -71,6 +71,7 @@ pub struct FaceDeclaration {
     pub ascent: Option<f32>,
     pub descent: Option<f32>,
     pub line_gap: Option<f32>,
+    pub language_system: Option<Tag>,   // font-language-override
 }
 ```
 
@@ -142,11 +143,25 @@ is rebuilt.
 
 - `font-display` is read and kept but doesn't time anything: text shows in the next font until a file
   arrives.
-- `font-palette`, `@font-palette-values`, `@font-feature-values`, and the `left` and `right` keywords the
-  draft adds to `font-style`.
+- `font-palette`, `@font-palette-values`, `@font-feature-values`, `font-size-adjust`, `font-variant-emoji`, and
+  the `left` and `right` keywords the draft adds to `font-style`.
+- Synthesized small capitals and synthesized super- and subscript positions.
+- An element's `lang` reaches neither CSS nor the shaper, so a font's language-specific glyphs appear only
+  through `font-language-override`. It needs the content language as an inherited computed value.
+- `document.fonts` still keeps its own list of faces and its own descriptor tables. A face from a URL never
+  loads through `FontFace.load()`.
+- Canvas text knows only italic, weight, width and features, and doesn't see the page's faces.
+- Documents without scripts fetch every declared font up front.
 - A disabled sheet still declares its rules, because `disabled` isn't modelled on sheets yet.
 - `local()` finds an installed font by its PostScript or full name among families whose name begins the wanted
   one. A font such as `HiraMaruPro-W4`, whose family is named otherwise, stays unfound.
 - `sign()`, `abs()`, `infinity` and `NaN` in `calc()`. Livery stores a math expression in 8 leaves and 24
   operations of 5 bits, and every operation code is taken. That needs a different storage and belongs to a
   piece on CSS values.
+
+## Progress
+
+- 2026-12-23: descriptors, matching, coverage, metrics, features and variations per face, on-demand loading
+  for live pages, and named rules under conditions. `CSSFontFaceRule.style` is a `CSSFontFaceDescriptors`
+  object over the same parser. Fourteen font properties, with `font`, `font-variant` and `font-synthesis`
+  as full shorthands. Every setting reaches the shaper in the order the draft gives.

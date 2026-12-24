@@ -92,30 +92,26 @@ impl FontVariationSettings {
 }
 
 impl Interpolate for FontVariationSettings {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        let (from, to) = (self.clone().computed(), other.clone().computed());
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        let (from, to) = (self.clone().computed(), to.clone().computed());
         let same_axes = from.settings().len() == to.settings().len()
             && from
                 .settings()
                 .iter()
                 .zip(to.settings())
                 .all(|(from, to)| from.tag == to.tag);
-        if !same_axes {
-            return if progress < 0.5 { from } else { to };
-        }
-        if from == Self::Normal {
-            return from;
-        }
-        Self::Settings(
-            from.settings()
-                .iter()
-                .zip(to.settings())
-                .map(|(from, to)| FontVariationSetting {
-                    tag: from.tag,
-                    value: between(from.value, to.value, progress),
-                })
-                .collect(),
-        )
+        (same_axes && from != Self::Normal).then(|| {
+            Self::Settings(
+                from.settings()
+                    .iter()
+                    .zip(to.settings())
+                    .map(|(from, to)| FontVariationSetting {
+                        tag: from.tag,
+                        value: weighted(from.value, to.value, progress),
+                    })
+                    .collect(),
+            )
+        })
     }
 }
 

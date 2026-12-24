@@ -25,6 +25,7 @@ enum Change {
 pub(crate) struct StylePatch<Id> {
     entries: Vec<(Id, Option<Entry>)>,
     generated: Vec<(GeneratedKey<Id>, Option<(ComputedValues, String)>)>,
+    viewport_overflow: Option<Option<ViewportOverflow<Id>>>,
     pub(crate) moved: Option<Id>,
 }
 
@@ -33,6 +34,7 @@ impl<Id> Default for StylePatch<Id> {
         Self {
             entries: Vec::new(),
             generated: Vec::new(),
+            viewport_overflow: None,
             moved: None,
         }
     }
@@ -41,7 +43,7 @@ impl<Id> Default for StylePatch<Id> {
 impl<Id> StylePatch<Id> {
     /// How many styles the patch changes.
     pub(crate) fn len(&self) -> usize {
-        self.entries.len() + self.generated.len()
+        self.entries.len() + self.generated.len() + usize::from(self.viewport_overflow.is_some())
     }
 }
 
@@ -126,6 +128,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         Some(StylePatch {
             entries,
             generated,
+            viewport_overflow: self.viewport_overflow_after(cascade),
             moved,
         })
     }
@@ -145,8 +148,14 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         }
         let mut nodes = restyled.clone();
         if structural {
-            let entered = cascade.values.keys().filter(|id| !self.values.contains_key(id));
-            let left = self.values.keys().filter(|id| !cascade.values.contains_key(id));
+            let entered = cascade
+                .values
+                .keys()
+                .filter(|id| !self.values.contains_key(id));
+            let left = self
+                .values
+                .keys()
+                .filter(|id| !cascade.values.contains_key(id));
             nodes.extend(entered.chain(left).copied());
         }
         let mut entries = Vec::new();
@@ -198,6 +207,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         let patch = StylePatch {
             entries,
             generated,
+            viewport_overflow: self.viewport_overflow_after(cascade),
             moved: None,
         };
         Some((patch, reached))
@@ -205,6 +215,9 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
 
     pub(crate) fn swap_patch(&mut self, patch: &mut StylePatch<Id>) {
         self.invalidate_used_colors();
+        if let Some(record) = &mut patch.viewport_overflow {
+            std::mem::swap(record, &mut self.viewport_overflow);
+        }
         for (id, entry) in &mut patch.entries {
             let previous = self.take_entry(*id);
             if let Some(entry) = entry.take() {

@@ -2,6 +2,7 @@ use cssparser::{ParseError as CssParseError, Parser};
 
 use super::Color;
 use super::space::{ColorSpace, Components, normalize_hue};
+use crate::values::weighted;
 
 type Failure = CssParseError<()>;
 
@@ -140,6 +141,30 @@ pub fn mix(
     )
 }
 
+pub(super) fn between(space: ColorSpace, from: Color, to: Color, progress: f64) -> Option<Color> {
+    let mixed = mix_pair(
+        space,
+        HueInterpolation::Shorter,
+        convert_to_space(from, space)?,
+        convert_to_space(to, space)?,
+        progress,
+    );
+    match mixed {
+        Color::Absolute {
+            space: ColorSpace::Oklab,
+            components,
+            alpha,
+            legacy,
+        } => Some(Color::Absolute {
+            space,
+            components: Components(components.0.clamp(0.0, 1.0), components.1, components.2),
+            alpha,
+            legacy,
+        }),
+        mixed => Some(mixed),
+    }
+}
+
 pub(super) fn mix_many(
     space: ColorSpace,
     hue_method: HueInterpolation,
@@ -167,12 +192,15 @@ pub(super) fn mix_many(
     let mut combined_weight = weights[0];
     for ((color, _), weight) in items.iter().skip(1).zip(weights.iter().skip(1)) {
         let total = combined_weight + *weight;
-        let progress = if total == 0.0 { 0.5 } else { *weight / total };
+        let progress = if total == 0.0 {
+            0.5
+        } else {
+            f64::from(*weight) / f64::from(total)
+        };
         accumulated = mix_pair(
             space,
             hue_method,
             accumulated,
-            1.0 - progress,
             convert_to_space(*color, space)?,
             progress,
         );
@@ -233,9 +261,8 @@ fn mix_pair(
     space: ColorSpace,
     hue_method: HueInterpolation,
     left: Color,
-    left_weight: f32,
     right: Color,
-    right_weight: f32,
+    progress: f64,
 ) -> Color {
     let (left_components, left_alpha) = left
         .to_space(space)
@@ -269,12 +296,15 @@ fn mix_pair(
 
         if hue_index == Some(index) {
             let (left_hue, right_hue) = hue_method.adjust(left_value, right_value);
-            *output = normalize_hue(left_hue * left_weight + right_hue * right_weight);
+            *output = normalize_hue(weighted(left_hue, right_hue, progress));
         } else {
             let mixed_alpha =
-                left_alpha_resolved * left_weight + right_alpha_resolved * right_weight;
-            let premultiplied = left_value * left_alpha_resolved * left_weight
-                + right_value * right_alpha_resolved * right_weight;
+                weighted(left_alpha_resolved, right_alpha_resolved, progress).clamp(0.0, 1.0);
+            let premultiplied = weighted(
+                left_value * left_alpha_resolved,
+                right_value * right_alpha_resolved,
+                progress,
+            );
             *output = if mixed_alpha == 0.0 {
                 0.0
             } else {
@@ -286,7 +316,7 @@ fn mix_pair(
     let alpha = if left_alpha.is_nan() && right_alpha.is_nan() {
         f32::NAN
     } else {
-        left_alpha_resolved * left_weight + right_alpha_resolved * right_weight
+        weighted(left_alpha_resolved, right_alpha_resolved, progress)
     };
 
     Color::Absolute {

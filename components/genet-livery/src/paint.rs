@@ -1278,7 +1278,6 @@ where
             if !paints_as_inline
                 && let Some(fragment) = fragments.get(id)
                 && let Some(clip) = descendant_clip(style, fragment, list.viewport)
-                && crate::principal_flow::viewport_overflow_source(dom, styles) != Some(id)
             {
                 list.commands.edit().push(PaintCmd::PushClip(clip));
                 clips_descendants += 1;
@@ -2526,7 +2525,6 @@ struct StackingItem<Id> {
     pseudo: Option<buckram::PseudoElement>,
     level: i32,
     positioned_descendants: Option<HashSet<Id>>,
-    covered_inline: bool,
     ancestor_scopes: Vec<StackingScope>,
 }
 
@@ -2735,14 +2733,12 @@ fn collect_stacking_items<D>(
                     pseudo: Some(pseudo),
                     level: positioned_pseudo_order(style).level(),
                     positioned_descendants: None,
-                    covered_inline: false,
                     ancestor_scopes: scopes.to_vec(),
                 });
             }
         };
     add_pseudo(items, buckram::PseudoElement::Before, ancestor_scopes);
-    let children = order_modified_children(dom, styles, parent);
-    for (index, child) in children.iter().copied().enumerate() {
+    for child in order_modified_children(dom, styles, parent) {
         let mut positioned_parent = positioned_ancestor;
         if let Some(order) =
             stacking_order(dom, styles, child, is_blockified_item(fragments, child))
@@ -2761,10 +2757,6 @@ fn collect_stacking_items<D>(
                 pseudo: None,
                 level: order.level(),
                 positioned_descendants: positioned.then(HashSet::new),
-                covered_inline: positioned
-                    && positioned_inline_overlay_is_covered(
-                        dom, styles, fragments, &children, index, child,
-                    ),
                 ancestor_scopes: ancestor_scopes.clone(),
             });
             if !positioned {
@@ -2787,10 +2779,6 @@ fn collect_stacking_items<D>(
                     fragments
                         .get(child)
                         .and_then(|fragment| descendant_clip(style, fragment, viewport))
-                        .filter(|_| {
-                            crate::principal_flow::viewport_overflow_source(dom, styles)
-                                != Some(child)
-                        })
                 }
             },
             NodeKind::Text | NodeKind::CdataSection => continue,
@@ -2836,9 +2824,6 @@ fn emit_stacking_items<'items, D>(
 {
     let mut open: Option<&'items [StackingScope]> = None;
     for item in items {
-        if item.covered_inline {
-            continue;
-        }
         let reuse = open.is_some_and(|current| scope_stacks_match(current, &item.ancestor_scopes));
         if !reuse {
             if let Some(current) = open {
@@ -3158,92 +3143,6 @@ fn emit_normal_children<'a, D>(
         scroll_offsets,
         deferred_collapsed,
     );
-}
-
-fn positioned_inline_overlay_is_covered<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    fragments: &LiveryLayout<D::NodeId>,
-    siblings: &[D::NodeId],
-    index: usize,
-    child: D::NodeId,
-) -> bool
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    let Some(style) = styles.get(child) else {
-        return false;
-    };
-    if !matches!(style.position, Position::Absolute | Position::Fixed) {
-        return false;
-    }
-    if fragments.table_paint_for_node(child).is_some() {
-        return false;
-    }
-    if subtree_has_visible_box_decoration(dom, styles, child) {
-        return false;
-    }
-    let Some(fragment) = fragments.get(child) else {
-        return false;
-    };
-    siblings[index.saturating_add(1)..].iter().any(|later| {
-        let Some(later_style) = styles.get(*later) else {
-            return false;
-        };
-        if later_style.display == Display::None
-            || !matches!(later_style.position, Position::Absolute | Position::Fixed)
-            || !has_text_descendant(dom, *later)
-        {
-            return false;
-        }
-        let Some(later_fragment) = fragments.get(*later) else {
-            return false;
-        };
-        same_fragment(fragment, later_fragment)
-    })
-}
-
-fn subtree_has_visible_box_decoration<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    id: D::NodeId,
-) -> bool
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    if dom.kind(id) == NodeKind::Element {
-        let Some(style) = styles.get(id) else {
-            return false;
-        };
-        if style.display == Display::None || style.visibility != Visibility::Visible {
-            return false;
-        }
-        if has_visible_box_decoration(style) {
-            return true;
-        }
-    }
-    dom.flat_children(id)
-        .any(|child| subtree_has_visible_box_decoration(dom, styles, child))
-}
-
-fn has_text_descendant<D>(dom: &D, id: D::NodeId) -> bool
-where
-    D: LayoutDom,
-    D::NodeId: Copy,
-{
-    dom.kind(id).is_text() && dom.text(id).is_some_and(|text| !text.trim().is_empty())
-        || dom
-            .flat_children(id)
-            .any(|child| has_text_descendant(dom, child))
-}
-
-fn same_fragment(left: &Fragment, right: &Fragment) -> bool {
-    (left.x - right.x).abs() <= 0.5
-        && (left.y - right.y).abs() <= 0.5
-        && (left.width - right.width).abs() <= 0.5
-        && (left.height - right.height).abs() <= 0.5
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

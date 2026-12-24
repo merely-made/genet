@@ -25,3 +25,18 @@ impl Fragment {
         self.used_padding
     }
 }
+
+impl FragmentTree {
+    pub fn record_used_edges(
+        &mut self,
+        id: FragmentId,
+        margins: PhysicalSides<f32>,
+        padding: Option<PhysicalSides<f32>>,
+    ) {
+        let slot = self.slots.get(&id).copied();
+        if let Some(fragment) = slot.and_then(|slot| self.fragments.get_mut(slot)) {
+            fragment.used_margins = Some(margins);
+            fragment.used_padding = padding;
+        }
+    }
+}

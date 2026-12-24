@@ -301,14 +301,6 @@ path = "components/livery/src/values/length.rs"
 reason = "Length. Existing source-size debt; a responsibility split must preserve LengthUnit, ContainerAxisSize, TreeCounts and existing module visibility."
 
 [[exception]]
-path = "components/livery/src/values/mod.rs"
-reason = "Typed values used by Livery's first property lane. Existing source-size debt; a responsibility split must preserve ParseError, CssValue, ResolveViewport and existing module visibility."
-
-[[exception]]
-path = "components/livery/src/values/property/animation.rs"
-reason = "Animation and transition values: durations and delays, animation names, the transition property list, and timing functions. Existing source-size debt; a responsibility split must preserve Duration, AnimationDelay, AnimationName and existing module visibility."
-
-[[exception]]
 path = "components/livery/src/values/property/layout.rs"
 reason = "Box and layout values: sizing, flex and grid vocabulary, aspect ratio, radii, gaps and spacing, ordering, padding, decoration lines, border width, and stacking level. Existing source-size debt; a responsibility split must preserve GridAutoFlow, ListStyleType, BorderWidth and existing module visibility."
 

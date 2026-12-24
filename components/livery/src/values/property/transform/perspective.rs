@@ -61,11 +61,12 @@ impl ResolveViewport for Perspective {
 }
 
 impl Interpolate for Perspective {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        match (*self, *other) {
-            (Self::Depth(from), Self::Depth(to)) => Self::Depth(from.between(to, progress)),
-            _ if progress < 0.5 => *self,
-            _ => *other,
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        match (*self, *to) {
+            (Self::Depth(from), Self::Depth(to)) => from
+                .between(&to, progress)
+                .map(|depth| Self::Depth(depth.not_negative())),
+            _ => None,
         }
     }
 }

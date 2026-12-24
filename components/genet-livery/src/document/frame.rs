@@ -59,7 +59,6 @@ where
         if self.follow_font_faces() {
             self.record_full_layout_damage(LayoutDamageKind::Resource);
         }
-        self.finish_completed_transitions();
         let style_span = crate::phase::span(crate::phase::Phase::Style);
         self.style_session.update_with_text_system(
             &self.dom,
@@ -255,8 +254,9 @@ where
         }
 
         self.retain_layout_identity();
-        self.apply_transitions(&mut styles);
-        self.apply_keyframe_animation(&mut styles);
+        if !self.transitions.is_empty() || self.keyframe_animation.is_some() {
+            self.animate(&mut styles);
+        }
         let (styles, mut fragments) = layout_with_text_system(
             &self.dom,
             &styles,
@@ -293,6 +293,7 @@ where
             fragments,
             content_width,
             content_height,
+            sampled: true,
         });
         self.layout_dirty = false;
         self.layout_generation = self.layout_generation.saturating_add(1);
@@ -355,9 +356,10 @@ where
         layout: &'a LayoutState<D::NodeId>,
     ) -> Cow<'a, StylePlane<D::NodeId>> {
         let mut styles = Cow::Borrowed(&layout.styles);
-        if !self.transitions.is_empty() || self.keyframe_animation.is_some() {
-            self.apply_transitions(styles.to_mut());
-            self.apply_keyframe_animation(styles.to_mut());
+        if !layout.sampled
+            && (!self.transitions.is_empty() || self.keyframe_animation.is_some())
+        {
+            self.animate(styles.to_mut());
         }
         styles
     }

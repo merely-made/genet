@@ -3,8 +3,8 @@ use std::{fmt, str::FromStr};
 use cssparser::{Parser, Token};
 
 use super::{
-    GridIdent, LengthPercentage, ParseError, TokenResult, custom_ident, invalid, is_negative,
-    length_percentage, parse_whole, write_ident,
+    GridIdent, LengthPercentage, ParseError, TokenResult, custom_ident, invalid, length_percentage,
+    parse_whole, write_ident,
 };
 use crate::values::format_number;
 
@@ -78,7 +78,7 @@ impl TrackBreadth {
             return Ok(breadth);
         }
         let value = length_percentage(input)?;
-        if is_negative(value) {
+        if value.is_negative() {
             return invalid();
         }
         Ok(Self::LengthPercentage(value))
@@ -89,7 +89,7 @@ impl TrackBreadth {
     fn resolve_font_relative(self, em: f32, rem: f32) -> Self {
         match self {
             Self::LengthPercentage(value) => {
-                Self::LengthPercentage(non_negative(value.resolve_font_relative(em, rem)))
+                Self::LengthPercentage(value.resolve_font_relative(em, rem).not_negative())
             },
             breadth => breadth,
         }
@@ -98,19 +98,10 @@ impl TrackBreadth {
     fn resolve_relative(self, environment: crate::values::RelativeLengthEnvironment) -> Self {
         match self {
             Self::LengthPercentage(value) => {
-                Self::LengthPercentage(non_negative(value.resolve_relative(environment)))
+                Self::LengthPercentage(value.resolve_relative(environment).not_negative())
             },
             breadth => breadth,
         }
-    }
-}
-
-fn non_negative(value: LengthPercentage) -> LengthPercentage {
-    match value {
-        LengthPercentage::Length(length) if length.value < 0.0 && !length.unit.is_relative() => {
-            LengthPercentage::Length(crate::values::Length::px(0.0))
-        },
-        value => value,
     }
 }
 
@@ -123,7 +114,7 @@ impl TrackSize {
                 max.resolve_font_relative(em, rem),
             ),
             Self::FitContent(limit) => {
-                Self::FitContent(non_negative(limit.resolve_font_relative(em, rem)))
+                Self::FitContent(limit.resolve_font_relative(em, rem).not_negative())
             },
         }
     }
@@ -136,7 +127,7 @@ impl TrackSize {
                 max.resolve_relative(environment),
             ),
             Self::FitContent(limit) => {
-                Self::FitContent(non_negative(limit.resolve_relative(environment)))
+                Self::FitContent(limit.resolve_relative(environment).not_negative())
             },
         }
     }
@@ -168,7 +159,7 @@ impl TrackSize {
                     Ok(Self::MinMax(min, TrackBreadth::parse(input)?))
                 } else if name.eq_ignore_ascii_case("fit-content") {
                     let limit = length_percentage(input)?;
-                    if is_negative(limit) {
+                    if limit.is_negative() {
                         return invalid();
                     }
                     Ok(Self::FitContent(limit))

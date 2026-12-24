@@ -4043,6 +4043,7 @@ mod tests {
         #[derive(Clone)]
         struct LiveryFixtureFetcher {
             resources: std::collections::BTreeMap<String, Vec<u8>>,
+            asked: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
         }
 
         impl LiveryFixtureFetcher {
@@ -4051,7 +4052,8 @@ mod tests {
                 let mut resources = std::collections::BTreeMap::new();
                 resources.insert(
                     "https://f4.test/route/theme.css".to_string(),
-                    b".card { color: rgb(0, 0, 255); } .floor { height: 600px; }".to_vec(),
+                    b".card { color: rgb(0, 0, 255); font-family: F4; } .floor { height: 600px; }"
+                        .to_vec(),
                 );
                 resources.insert("https://f4.test/route/first.png".to_string(), image.clone());
                 resources.insert(
@@ -4063,7 +4065,10 @@ mod tests {
                     image.clone(),
                 );
                 resources.insert("https://f4.test/route/font-b.woff2".to_string(), image);
-                Self { resources }
+                Self {
+                    resources,
+                    asked: Default::default(),
+                }
             }
         }
 
@@ -4076,6 +4081,7 @@ mod tests {
             }
 
             fn fetch(&self, url: &str) -> Option<Vec<u8>> {
+                self.asked.lock().unwrap().push(url.to_owned());
                 self.resources.get(url).cloned()
             }
         }
@@ -4102,9 +4108,11 @@ mod tests {
                   });
                 </script>
                 </body></html>"#;
+            let fetcher = LiveryFixtureFetcher::new();
+            let asked = fetcher.asked.clone();
             let mut document = LiveryScriptedDocument::<BoaEngine>::from_body(
                 html,
-                LiveryFixtureFetcher::new(),
+                fetcher,
                 "https://f4.test/route/index.html",
             )
             .expect("Livery scripted document builds");
@@ -4134,9 +4142,10 @@ mod tests {
                 .map(|resource| resource.resolved_url.as_str())
                 .collect::<Vec<_>>();
             assert!(urls.contains(&"https://f4.test/route/second.png"));
-            assert!(urls.contains(&"https://f4.test/route/font-b.woff2"));
             assert!(!urls.contains(&"https://f4.test/route/first.png"));
-            assert!(!urls.contains(&"https://f4.test/route/font-a.woff2"));
+            let asked = asked.lock().unwrap();
+            assert!(asked.iter().any(|url| url == "https://f4.test/route/font-b.woff2"));
+            assert!(!asked.iter().any(|url| url == "https://f4.test/route/font-a.woff2"));
         }
 
         #[test]

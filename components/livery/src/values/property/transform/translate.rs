@@ -7,11 +7,19 @@ pub enum Translate {
 }
 
 impl Translate {
-    const STILL: Self = Self::Values(
-        LengthPercentage::ZERO,
-        LengthPercentage::ZERO,
-        LengthPercentage::ZERO,
-    );
+    fn still(self) -> Self {
+        let still = |axis: LengthPercentage| {
+            if axis.has_percentage() {
+                LengthPercentage::Percentage(0.0)
+            } else {
+                LengthPercentage::ZERO
+            }
+        };
+        match self {
+            Self::None => Self::None,
+            Self::Values(x, y, z) => Self::Values(still(x), still(y), still(z)),
+        }
+    }
 
     pub fn to_matrix_3d(self, em: f32, reference_box: (f32, f32)) -> Option<Matrix3D> {
         let Self::Values(x, y, z) = self else {
@@ -90,20 +98,19 @@ impl ResolveViewport for Translate {
 }
 
 impl Interpolate for Translate {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        let (from, to) = match (*self, *other) {
-            (Self::None, Self::None) => return Self::None,
-            (Self::None, to) => (Self::STILL, to),
-            (from, Self::None) => (from, Self::STILL),
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        let (from, to) = match (*self, *to) {
+            (Self::None, to) => (to.still(), to),
+            (from, Self::None) => (from, from.still()),
             ends => ends,
         };
-        let (Self::Values(fx, fy, fz), Self::Values(tx, ty, tz)) = (from, to) else {
-            return from;
+        let (Self::Values(x, y, z), Self::Values(next_x, next_y, next_z)) = (from, to) else {
+            return None;
         };
-        Self::Values(
-            fx.between(tx, progress),
-            fy.between(ty, progress),
-            fz.between(tz, progress),
-        )
+        Some(Self::Values(
+            x.between(&next_x, progress)?,
+            y.between(&next_y, progress)?,
+            z.between(&next_z, progress)?,
+        ))
     }
 }

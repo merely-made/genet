@@ -1,10 +1,11 @@
 use cssparser::match_ignore_ascii_case;
 
+use super::mix::TransformMix;
 use super::rotate::Turn;
 use super::translate::translation;
 use super::*;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TransformFunction {
     Translate(LengthPercentage, Option<LengthPercentage>),
     TranslateX(LengthPercentage),
@@ -27,6 +28,7 @@ pub enum TransformFunction {
     Perspective(Option<LengthPercentage>),
     Matrix(Matrix2D),
     Matrix3D(Matrix3D),
+    Mix(Arc<TransformMix>),
 }
 
 const ONE: Numeric = Numeric::number(1.0);
@@ -34,7 +36,10 @@ const LEVEL: Numeric = Numeric::degrees(0.0);
 const STILL: LengthPercentage = LengthPercentage::ZERO;
 
 impl TransformFunction {
-    pub const fn is_3d(&self) -> bool {
+    pub fn is_3d(&self) -> bool {
+        if let Self::Mix(mix) = self {
+            return mix.functions().any(Self::is_3d);
+        }
         matches!(
             self,
             Self::TranslateZ(_)
@@ -162,8 +167,9 @@ impl TransformFunction {
         }
     }
 
-    pub(crate) fn has_percentage(self) -> bool {
-        match self {
+    pub(crate) fn has_percentage(&self) -> bool {
+        match *self {
+            Self::Mix(ref mix) => mix.functions().any(Self::has_percentage),
             Self::Translate(x, y) => {
                 x.has_percentage() || y.is_some_and(LengthPercentage::has_percentage)
             },
@@ -174,7 +180,7 @@ impl TransformFunction {
         }
     }
 
-    pub(crate) fn to_matrix_3d(self, em: f32, reference_box: (f32, f32)) -> Option<Matrix3D> {
+    pub(crate) fn to_matrix_3d(&self, em: f32, reference_box: (f32, f32)) -> Option<Matrix3D> {
         let matrix = if let Some(([x, y, z], _)) = self.translation() {
             translation(x, y, z, em, reference_box)
         } else if let Some(([x, y, z], _)) = self.scaling() {
@@ -183,7 +189,7 @@ impl TransformFunction {
             let [x, y, z] = turn.axis;
             Matrix3D::rotation(x, y, z, turn.degrees.to_radians()).unwrap_or(Matrix3D::IDENTITY)
         } else {
-            match self {
+            match *self {
                 Self::Skew(x, y) => skewing(x, y.unwrap_or(LEVEL)),
                 Self::SkewX(x) => skewing(x, LEVEL),
                 Self::SkewY(y) => skewing(LEVEL, y),
@@ -193,14 +199,15 @@ impl TransformFunction {
                 }),
                 Self::Matrix(matrix) => matrix.into(),
                 Self::Matrix3D(matrix) => matrix,
+                Self::Mix(ref mix) => mix.matrix(em, reference_box)?,
                 _ => return None,
             }
         };
         matrix.is_finite().then_some(matrix)
     }
 
-    fn translation(self) -> Option<([LengthPercentage; 3], bool)> {
-        Some(match self {
+    fn translation(&self) -> Option<([LengthPercentage; 3], bool)> {
+        Some(match *self {
             Self::Translate(x, y) => ([x, y.unwrap_or(STILL), STILL], false),
             Self::TranslateX(x) => ([x, STILL, STILL], false),
             Self::TranslateY(y) => ([STILL, y, STILL], false),
@@ -210,8 +217,8 @@ impl TransformFunction {
         })
     }
 
-    fn scaling(self) -> Option<([f32; 3], bool)> {
-        let (factors, solid) = match self {
+    fn scaling(&self) -> Option<([f32; 3], bool)> {
+        let (factors, solid) = match *self {
             Self::Scale(x, y) => ([x, y.unwrap_or(x), ONE], false),
             Self::ScaleX(x) => ([x, ONE, ONE], false),
             Self::ScaleY(y) => ([ONE, y, ONE], false),
@@ -222,8 +229,16 @@ impl TransformFunction {
         Some((factors.map(Numeric::value), solid))
     }
 
-    fn turn(self) -> Option<Turn> {
-        let (axis, angle) = match self {
+    fn matrix(&self) -> Option<Matrix3D> {
+        match *self {
+            Self::Matrix(matrix) => Some(matrix.into()),
+            Self::Matrix3D(matrix) => Some(matrix),
+            _ => None,
+        }
+    }
+
+    fn turn(&self) -> Option<Turn> {
+        let (axis, angle) = match *self {
             Self::Rotate(angle) | Self::RotateZ(angle) => ([0.0, 0.0, 1.0], angle),
             Self::RotateX(angle) => ([1.0, 0.0, 0.0], angle),
             Self::RotateY(angle) => ([0.0, 1.0, 0.0], angle),
@@ -236,8 +251,8 @@ impl TransformFunction {
         })
     }
 
-    pub(super) fn identity(self) -> Self {
-        match self {
+    pub(super) fn identity(&self) -> Self {
+        match *self {
             Self::Translate(_, y) => Self::Translate(STILL, y.map(|_| STILL)),
             Self::TranslateX(_) => Self::TranslateX(STILL),
             Self::TranslateY(_) => Self::TranslateY(STILL),
@@ -257,28 +272,28 @@ impl TransformFunction {
             Self::SkewX(_) => Self::SkewX(LEVEL),
             Self::SkewY(_) => Self::SkewY(LEVEL),
             Self::Perspective(_) => Self::Perspective(None),
-            Self::Matrix(_) => Self::Matrix(Matrix2D::IDENTITY),
+            Self::Matrix(_) | Self::Mix(_) => Self::Matrix(Matrix2D::IDENTITY),
             Self::Matrix3D(_) => Self::Matrix3D(Matrix3D::IDENTITY),
         }
     }
 
-    pub(super) fn towards(self, to: Self, progress: f32) -> Option<Self> {
-        let length = |from: LengthPercentage, to| from.between(to, progress);
+    pub(super) fn towards(self, to: Self, progress: f64) -> Option<Self> {
+        let length = |from: LengthPercentage, to| from.between(&to, progress);
         let factor = |from: Numeric, to: Numeric| {
-            Numeric::number(between(from.value(), to.value(), progress))
+            Numeric::number(weighted(from.value(), to.value(), progress))
         };
         let angle = |from: Numeric, to: Numeric| {
-            Numeric::degrees(between(from.value(), to.value(), progress))
+            Numeric::degrees(weighted(from.value(), to.value(), progress))
         };
         Some(match (self, to) {
             (Self::Translate(from, None), Self::Translate(to, None)) => {
-                Self::Translate(length(from, to), None)
+                Self::Translate(length(from, to)?, None)
             },
             (Self::Scale(from, None), Self::Scale(to, None)) => Self::Scale(factor(from, to), None),
             (Self::Skew(from, None), Self::Skew(to, None)) => Self::Skew(angle(from, to), None),
-            (Self::TranslateX(from), Self::TranslateX(to)) => Self::TranslateX(length(from, to)),
-            (Self::TranslateY(from), Self::TranslateY(to)) => Self::TranslateY(length(from, to)),
-            (Self::TranslateZ(from), Self::TranslateZ(to)) => Self::TranslateZ(length(from, to)),
+            (Self::TranslateX(from), Self::TranslateX(to)) => Self::TranslateX(length(from, to)?),
+            (Self::TranslateY(from), Self::TranslateY(to)) => Self::TranslateY(length(from, to)?),
+            (Self::TranslateZ(from), Self::TranslateZ(to)) => Self::TranslateZ(length(from, to)?),
             (Self::ScaleX(from), Self::ScaleX(to)) => Self::ScaleX(factor(from, to)),
             (Self::ScaleY(from), Self::ScaleY(to)) => Self::ScaleY(factor(from, to)),
             (Self::ScaleZ(from), Self::ScaleZ(to)) => Self::ScaleZ(factor(from, to)),
@@ -292,7 +307,6 @@ impl TransformFunction {
                 angle(fx, tx),
                 Some(angle(fy.unwrap_or(LEVEL), ty.unwrap_or(LEVEL))),
             ),
-            (Self::Matrix(from), Self::Matrix(to)) => Self::Matrix(from.interpolate(to, progress)?),
             (Self::Perspective(from), Self::Perspective(to)) => {
                 Self::Perspective(depth_between(from, to, progress)?)
             },
@@ -300,9 +314,13 @@ impl TransformFunction {
         })
     }
 
-    fn towards_relative(self, to: Self, progress: f32) -> Option<Self> {
+    fn towards_relative(self, to: Self, progress: f64) -> Option<Self> {
+        if let Some((from, to)) = self.matrix().zip(to.matrix()) {
+            return from.interpolate(&to, progress).map(Self::from);
+        }
         if let Some(((from, solid), (to, solid_too))) = self.translation().zip(to.translation()) {
-            let [x, y, z] = std::array::from_fn(|axis| from[axis].between(to[axis], progress));
+            let axis = |axis: usize| from[axis].between(&to[axis], progress);
+            let [x, y, z] = [axis(0)?, axis(1)?, axis(2)?];
             return Some(if solid || solid_too {
                 Self::Translate3D(x, y, z)
             } else {
@@ -311,7 +329,7 @@ impl TransformFunction {
         }
         if let Some(((from, solid), (to, solid_too))) = self.scaling().zip(to.scaling()) {
             let [x, y, z] = std::array::from_fn(|axis| {
-                Numeric::number(between(from[axis], to[axis], progress))
+                Numeric::number(weighted(from[axis], to[axis], progress))
             });
             return Some(if solid || solid_too {
                 Self::Scale3D(x, y, z)
@@ -325,6 +343,14 @@ impl TransformFunction {
     }
 }
 
+impl From<Matrix3D> for TransformFunction {
+    fn from(matrix: Matrix3D) -> Self {
+        matrix
+            .to_matrix_2d()
+            .map_or(Self::Matrix3D(matrix), Self::Matrix)
+    }
+}
+
 fn skewing(x: Numeric, y: Numeric) -> Matrix3D {
     Matrix2D::new(1.0, y.radians().tan(), x.radians().tan(), 1.0, 0.0, 0.0).into()
 }
@@ -332,7 +358,7 @@ fn skewing(x: Numeric, y: Numeric) -> Matrix3D {
 fn depth_between(
     from: Option<LengthPercentage>,
     to: Option<LengthPercentage>,
-    progress: f32,
+    progress: f64,
 ) -> Option<Option<LengthPercentage>> {
     let pull = |depth: Option<LengthPercentage>| match depth {
         None => Some(0.0),
@@ -341,7 +367,7 @@ fn depth_between(
             .map(|depth| 1.0 / f64::from(depth.max(1.0))),
     };
     let (from, to) = (pull(from)?, pull(to)?);
-    let pull = from + (to - from) * f64::from(progress);
+    let pull = from + (to - from) * progress;
     Some((pull > 0.0).then(|| LengthPercentage::Length(Length::px((1.0 / pull) as f32))))
 }
 
@@ -387,6 +413,7 @@ impl fmt::Display for TransformFunction {
             Self::Perspective(Some(depth)) => write!(formatter, "perspective({depth})"),
             Self::Matrix(matrix) => matrix.fmt(formatter),
             Self::Matrix3D(matrix) => matrix.write_3d(formatter),
+            Self::Mix(mix) => mix.fmt(formatter),
         }
     }
 }

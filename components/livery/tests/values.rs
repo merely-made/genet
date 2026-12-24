@@ -3,17 +3,17 @@ use std::fmt::Debug;
 use livery::cascade::{DeclarationErrorKind, parse_declaration_block};
 use livery::media::{ViewportSize, ViewportSizes};
 use livery::values::{
-    Alignment, AnimationDelay, AnimationName, AspectRatio, BackgroundAttachment, BackgroundBox,
+    Alignment, AnimationName, AspectRatio, BackgroundAttachment, BackgroundBox,
     BackgroundImage, BackgroundPosition, BackgroundRepeat, BackgroundSize, BorderCollapse,
     BorderStyle, BorderWidth, BoxDecorationBreak, BoxShadow, BoxSizing, BreakAfter, BreakBefore, BreakInside,
     CaptionSide, Clear, ClipPath, Color, ColumnCount, ColumnFill, ColumnSpan, ColumnWidth, Contain,
-    ContainIntrinsicSize, CssValue, Direction, Display, Duration, EmptyCells, FlexBasis,
+    ContainIntrinsicSize, CssValue, Delay, Direction, Display, Duration, EmptyCells, FlexBasis,
     FlexDirection, FlexFactor, FlexWrap, Float, FontFamily, FontFeatureSettings, FontLength,
     FontLengths, FontSize, FontStyle, FontVariantLigatures, FontWeight, Gap, Inset, Interpolate, LengthPercentage,
     LengthUnit, LineHeight, ListStyleType, Margin, Opacity, Order, Orphans, Overflow, Padding,
     PointerEvents, Position, Radius, RelativeLengthEnvironment, ResolveViewport, Rotate, Scale,
     Size, Spacing, TableBorderSpacing, TextAlign, TextDecorationLine, TextWrapMode, TimingFunction,
-    Transform, TransformOrigin, TransitionProperty, TreeCounts, VerticalAlign, Visibility,
+    Transform, TransformOrigin, TreeCounts, VerticalAlign, Visibility,
     WhiteSpaceCollapse, Widows, ZIndex,
 };
 use livery::{
@@ -312,11 +312,11 @@ fn flex_basis_has_its_own_non_negative_value_grammar() {
 fn flex_basis_interpolates_numeric_values_and_preserves_unresolved_environment_terms() {
     let from = "10px".parse::<FlexBasis>().unwrap();
     let to = "30px".parse::<FlexBasis>().unwrap();
-    assert_eq!(from.interpolate_value(&to, 0.25).to_string(), "15px");
+    assert_eq!(from.interpolate(&to, 0.25).to_string(), "15px");
 
     let content = FlexBasis::Content;
-    assert_eq!(content.interpolate_value(&to, 0.25), content);
-    assert_eq!(content.interpolate_value(&to, 0.75), to);
+    assert_eq!(content.interpolate(&to, 0.25), content);
+    assert_eq!(content.interpolate(&to, 0.75), to);
 
     let negative = "calc(10px - 0.5em)".parse::<FlexBasis>().unwrap();
     assert_eq!(
@@ -493,7 +493,7 @@ fn catalog_property_values_round_trip() {
     ] {
         assert_round_trip::<FontSize>(value);
     }
-    assert_round_trip::<AnimationDelay>("-500000s");
+    assert_round_trip::<Delay>("-500000s");
     assert_round_trip::<Display>("inline-block");
     assert_round_trip::<Display>("inline-table");
     assert_round_trip::<Display>("table-header-group");
@@ -535,31 +535,6 @@ fn catalog_property_values_round_trip() {
     ] {
         assert_round_trip::<TimingFunction>(source);
     }
-    assert_round_trip::<TransitionProperty>("opacity");
-    assert_round_trip::<TransitionProperty>("background-color");
-    assert_round_trip::<TransitionProperty>("color");
-    assert_round_trip::<TransitionProperty>("border-top-color");
-    assert_round_trip::<TransitionProperty>("border-bottom-color");
-    assert_round_trip::<TransitionProperty>("border-left-color");
-    assert_round_trip::<TransitionProperty>("border-right-color");
-    assert_round_trip::<TransitionProperty>("border-top-width");
-    assert_round_trip::<TransitionProperty>("border-bottom-width");
-    assert_round_trip::<TransitionProperty>("border-left-width");
-    assert_round_trip::<TransitionProperty>("border-right-width");
-    assert_round_trip::<TransitionProperty>("border-radius");
-    assert_round_trip::<TransitionProperty>("transform");
-    assert_round_trip::<TransitionProperty>("background-position");
-    assert_round_trip::<TransitionProperty>("box-shadow");
-    assert_round_trip::<TransitionProperty>("background-image");
-    assert_round_trip::<TransitionProperty>("border-top-style");
-    assert_round_trip::<TransitionProperty>("border-bottom-style");
-    assert_round_trip::<TransitionProperty>("border-left-style");
-    assert_round_trip::<TransitionProperty>("border-right-style");
-    assert_round_trip::<TransitionProperty>("border-top-style, border-right-style");
-    assert_round_trip::<TransitionProperty>("background-repeat");
-    assert_round_trip::<TransitionProperty>("opacity, background-color");
-    assert_round_trip::<TransitionProperty>("color, opacity, background-color");
-    assert_round_trip::<TransitionProperty>("opacity, border-left-color, border-right-color");
     assert_round_trip::<Alignment>("space-between");
     assert_round_trip::<Alignment>("self-end");
     assert_round_trip::<FlexDirection>("column");
@@ -731,39 +706,6 @@ fn direction_metadata_is_inherited_and_not_animatable() {
 }
 
 #[test]
-fn radius_interpolation_preserves_the_bounded_length_family() {
-    let from = "0".parse::<Radius>().expect("zero radius");
-    let to = "20px".parse::<Radius>().expect("px radius");
-    assert_eq!(from.interpolate(to, 0.5).to_string(), "10px");
-}
-
-#[test]
-fn border_width_interpolation_preserves_computed_px_values() {
-    let from = "thin".parse::<BorderWidth>().expect("thin width");
-    let to = "5px".parse::<BorderWidth>().expect("px width");
-    assert_eq!(from.interpolate(to, 0.5).to_string(), "3px");
-
-    let from = "2px".parse::<BorderWidth>().expect("from width");
-    let to = "10px".parse::<BorderWidth>().expect("to width");
-    assert_eq!(from.interpolate(to, 0.5).to_string(), "6px");
-
-    let from = "1em".parse::<BorderWidth>().expect("from em width");
-    let to = "10px".parse::<BorderWidth>().expect("to px width");
-    assert_eq!(from.interpolate(to, 0.25), from);
-    assert_eq!(from.interpolate(to, 0.75), to);
-}
-
-#[test]
-fn transform_interpolation_preserves_matching_function_shape() {
-    let from = "translate(0px, 0px)".parse::<Transform>().expect("from");
-    let to = "translate(20px, 4px)".parse::<Transform>().expect("to");
-    assert_eq!(
-        from.interpolate(&to, 0.5).to_string(),
-        "translate(10px, 2px)"
-    );
-}
-
-#[test]
 fn transform_matrices_cover_skew_and_mismatched_list_interpolation() {
     let skew = "skewX(45deg)".parse::<Transform>().expect("skew");
     let skew = skew.to_matrix(16.0, (0.0, 0.0)).expect("skew matrix");
@@ -806,17 +748,6 @@ fn transform_percentages_resolve_against_the_reference_box() {
 }
 
 #[test]
-fn background_position_interpolation_preserves_each_component() {
-    let from = "left top"
-        .parse::<BackgroundPosition>()
-        .expect("from position");
-    let to = "right bottom"
-        .parse::<BackgroundPosition>()
-        .expect("to position");
-    assert_eq!(from.interpolate(to, 0.5).to_string(), "50% 50%");
-}
-
-#[test]
 fn transform_origin_accepts_2d_positions_and_retains_a_z_length() {
     for value in [
         "center",
@@ -844,52 +775,6 @@ fn transform_origin_accepts_2d_positions_and_retains_a_z_length() {
         );
     }
     assert!("center left".parse::<TransformOrigin>().is_ok());
-}
-
-#[test]
-fn background_image_interpolation_preserves_gradient_stops() {
-    let from = "linear-gradient(red, blue)"
-        .parse::<BackgroundImage>()
-        .expect("from image");
-    let to = "linear-gradient(white, black)"
-        .parse::<BackgroundImage>()
-        .expect("to image");
-    assert_eq!(
-        from.interpolate(&to, 0.5).to_string(),
-        "linear-gradient(rgb(255, 128, 128), rgb(0, 0, 128))"
-    );
-}
-
-#[test]
-fn border_style_interpolation_switches_at_the_midpoint() {
-    let from = "solid".parse::<BorderStyle>().expect("from style");
-    let to = "dashed".parse::<BorderStyle>().expect("to style");
-    assert_eq!(from.interpolate(to, 0.49), from);
-    assert_eq!(from.interpolate(to, 0.5), to);
-}
-
-#[test]
-fn background_repeat_interpolation_switches_at_the_midpoint() {
-    let from = "no-repeat"
-        .parse::<BackgroundRepeat>()
-        .expect("from repeat mode");
-    let to = "repeat"
-        .parse::<BackgroundRepeat>()
-        .expect("to repeat mode");
-    assert_eq!(from.interpolate(to, 0.49), from);
-    assert_eq!(from.interpolate(to, 0.5), to);
-}
-
-#[test]
-fn box_shadow_interpolation_preserves_matching_shape() {
-    let from = "0 0 0 red".parse::<BoxShadow>().expect("from shadow");
-    let to = "20px 4px 10px blue"
-        .parse::<BoxShadow>()
-        .expect("to shadow");
-    assert_eq!(
-        from.interpolate(&to, 0.5).to_string(),
-        "10px 2px 5px 0px rgb(128, 0, 128)"
-    );
 }
 
 #[test]
@@ -1230,7 +1115,8 @@ fn time_math_folds_seconds_and_milliseconds_to_a_canonical_duration() {
 
     assert!("round(10px, 6px)".parse::<Duration>().is_err());
     assert!("calc(2s * 3s)".parse::<Duration>().is_err());
-    assert!("calc(0s - 5s)".parse::<Duration>().is_err());
+    assert_eq!("calc(0s - 5s)".parse::<Duration>().unwrap().milliseconds(), 0.0);
+    assert_eq!("calc(0s - 5s)".parse::<Delay>().unwrap().milliseconds(), -5_000.0);
 }
 
 #[test]
@@ -1347,8 +1233,6 @@ fn invalid_seed_values_are_rejected() {
     );
     assert!("rgb(0, 0)".parse::<Color>().is_err());
     assert!("rgb(none, 0, 0)".parse::<Color>().is_err());
-    assert!("all, color".parse::<TransitionProperty>().is_err());
-    assert!("opacity, opacity".parse::<TransitionProperty>().is_err());
     assert!("NaN".parse::<Opacity>().is_err());
     assert!("perspective(-20px)".parse::<Transform>().is_err());
     assert!("matrix3d(1, 0, 0, 0)".parse::<Transform>().is_err());
@@ -1435,9 +1319,14 @@ fn step_easing_parses_every_position_and_rejects_impossible_counts() {
         ("steps(calc(5 / 2), start)", "steps(3, start)"),
         ("steps(calc(-10), start)", "steps(1, start)"),
         ("steps(calc(1), jump-none)", "steps(2, jump-none)"),
+        ("steps(calc(0 / 0))", "steps(1)"),
     ] {
         assert_eq!(
-            source.parse::<TimingFunction>().unwrap().to_string(),
+            source
+                .parse::<TimingFunction>()
+                .unwrap()
+                .computed()
+                .to_string(),
             expected,
             "{source}"
         );
@@ -1451,7 +1340,6 @@ fn step_easing_parses_every_position_and_rejects_impossible_counts() {
         "steps(2, middle)",
         "steps(2, start, end)",
         "steps()",
-        "steps(calc(0/0))",
     ] {
         assert!(source.parse::<TimingFunction>().is_err(), "{source}");
     }

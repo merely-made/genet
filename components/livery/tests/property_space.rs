@@ -106,7 +106,7 @@ fn aliases_resolve_to_their_canonical_entry() {
 
 #[test]
 fn generated_interpolation_dispatches_by_family() {
-    use livery::values::{Color, ComputedColor, Display, Opacity};
+    use livery::values::{Color, ComputedColor, Display, Interpolate, Opacity};
     use livery::{ComputedValues, PropertyValue};
 
     let from = PropertyValue::Color(ComputedColor::from("#000000".parse::<Color>().unwrap()));
@@ -115,8 +115,8 @@ fn generated_interpolation_dispatches_by_family() {
     assert_eq!(
         mid,
         PropertyValue::Color(ComputedColor::from(Color::interpolate(
-            "#000000".parse().unwrap(),
-            "#0000ff".parse().unwrap(),
+            &"#000000".parse().unwrap(),
+            &"#0000ff".parse().unwrap(),
             0.5
         )))
     );
@@ -138,19 +138,43 @@ fn generated_interpolation_dispatches_by_family() {
     assert_eq!(style.get(PropertyId::Opacity), value);
 }
 
-#[test]
-fn transition_property_generic_membership_matches_the_flags() {
-    use livery::values::TransitionProperty;
+fn example_of(seed: &'static str) -> &'static str {
+    match seed {
+        "hex" => "#123456",
+        "px" => "12px",
+        "em" => "2em",
+        "rem" => "3rem",
+        "percentage" => "25%",
+        "number" => "0.5",
+        "integer" => "3",
+        "translate()" => "translate(5px)",
+        seed => seed,
+    }
+}
 
-    let list: TransitionProperty = "opacity, border-radius".parse().unwrap();
-    assert!(list.includes_property(PropertyId::Opacity));
-    assert!(list.includes_property(PropertyId::BorderTopLeftRadius));
-    assert!(!list.includes_property(PropertyId::Color));
-    assert!(!list.includes_property(PropertyId::Width));
-    let all: TransitionProperty = "all".parse().unwrap();
-    assert!(
-        TransitionProperty::TRANSITIONABLE
+#[test]
+fn the_animation_class_of_a_property_is_what_its_values_do() {
+    use livery::{AnimationClass, PropertyValue};
+
+    for &property in PropertyId::ALL {
+        let metadata = property.metadata();
+        let values = metadata
+            .seed_values
             .iter()
-            .all(|&property| all.includes_property(property))
-    );
+            .chain([&metadata.initial])
+            .filter_map(|css| PropertyValue::parse(property, example_of(css)).ok())
+            .collect::<Vec<_>>();
+        let joined = values
+            .iter()
+            .any(|from| values.iter().any(|to| from.interpolates_with(to)));
+        match metadata.animation {
+            AnimationClass::ByComputedValue => {
+                assert!(joined, "{} never interpolates", metadata.name);
+            },
+            AnimationClass::Discrete => {
+                assert!(!joined, "{} interpolates", metadata.name);
+            },
+            AnimationClass::None => {},
+        }
+    }
 }

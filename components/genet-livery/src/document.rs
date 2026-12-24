@@ -14,7 +14,6 @@ use livery::{
     stylesheet::{Keyframe, Keyframes},
     values::{
         AnimationName, AnimationPlayState, ColorScheme, Opacity, Overflow, TimingFunction,
-        TransitionProperty,
     },
 };
 use paint_list_api::DeviceIntSize;
@@ -28,6 +27,7 @@ use crate::{
         resolve_container_query_styles, resolve_container_query_styles_with_text_system,
     },
     resolve_styles,
+    transitions::Transitions,
 };
 
 mod animation;
@@ -88,17 +88,7 @@ struct LayoutState<Id> {
     fragments: LiveryLayout<Id>,
     content_width: f32,
     content_height: f32,
-}
-
-#[derive(Clone)]
-struct PropertyTransition<Id> {
-    node: Id,
-    property: PropertyId,
-    from: PropertyValue,
-    to: PropertyValue,
-    start_ms: f64,
-    duration_ms: f64,
-    automatic: bool,
+    sampled: bool,
 }
 
 #[derive(Clone)]
@@ -142,7 +132,7 @@ where
     scroll: (f32, f32),
     focused_chain: Vec<D::NodeId>,
     clock_ms: f64,
-    transitions: Vec<PropertyTransition<D::NodeId>>,
+    transitions: Transitions<D::NodeId>,
     keyframe_animation: Option<KeyframeAnimation<D::NodeId>>,
     nested_scroll: HashMap<D::NodeId, (f32, f32)>,
     retained_nested_paint: Option<nested_scroll::RetainedNestedPaint>,
@@ -264,7 +254,7 @@ where
             scroll: (0.0, 0.0),
             focused_chain: Vec::new(),
             clock_ms: 0.0,
-            transitions: Vec::new(),
+            transitions: Transitions::default(),
             keyframe_animation: None,
             nested_scroll: HashMap::new(),
             retained_nested_paint: None,
@@ -344,8 +334,6 @@ where
 
         self.record_dom_layout_damage(mutations);
         self.mark_layout_dirty();
-        self.transitions.clear();
-        self.keyframe_animation = None;
         let was_unstyled = self.style_session.styles().page_is_unstyled();
         let stats = self.style_session.update_with_text_system(
             &self.dom,

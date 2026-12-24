@@ -1,4 +1,4 @@
-use livery::values::{Color, ColorSpace, CssValue, HueInterpolation};
+use livery::values::{Color, ColorSpace, CssValue, HueInterpolation, Interpolate};
 
 fn parse(css: &str) -> Color {
     css.parse::<Color>()
@@ -485,18 +485,19 @@ fn serialization_is_stable_under_reparse() {
 fn interpolation_stays_in_the_legacy_form() {
     let from = parse("#ff0000");
     let to = parse("#0000ff");
-    let mid = from.interpolate(to, 0.5);
+    let mid = from.interpolate(&to, 0.5);
     assert_eq!(mid.to_css_string(), "rgb(128, 0, 128)");
-    assert_eq!(from.interpolate(to, 0.0), from);
-    assert_eq!(from.interpolate(to, 1.0), to);
+    assert_eq!(from.interpolate(&to, 0.0), from);
+    assert_eq!(from.interpolate(&to, 1.0), to);
 }
 
 #[test]
 fn interpolating_an_unresolved_endpoint_is_discrete() {
     let current = parse("currentcolor");
     let red = parse("red");
-    assert_eq!(current.interpolate(red, 0.5), current);
-    assert_eq!(red.interpolate(current, 0.5), red);
+    assert_eq!(current.between(&red, 0.5), None);
+    assert_eq!(current.interpolate(&red, 0.4), current);
+    assert_eq!(current.interpolate(&red, 0.5), red);
 }
 
 #[test]

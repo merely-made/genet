@@ -10,62 +10,6 @@ pub enum BackgroundImage {
     Url(Box<str>),
 }
 
-impl BackgroundImage {
-    pub fn interpolate(&self, other: &Self, progress: f32) -> Self {
-        let progress = progress.clamp(0.0, 1.0);
-        let value = match (self, other) {
-            (
-                Self::LinearGradient { from, to },
-                Self::LinearGradient {
-                    from: other_from,
-                    to: other_to,
-                },
-            ) => Some(Self::LinearGradient {
-                from: from.interpolate(other_from, progress),
-                to: to.interpolate(other_to, progress),
-            }),
-            _ => None,
-        };
-        value.unwrap_or_else(|| {
-            if progress < 0.5 {
-                self.clone()
-            } else {
-                other.clone()
-            }
-        })
-    }
-
-    pub fn interpolate_used(
-        &self,
-        other: &Self,
-        from_context: UsedColorContext,
-        to_context: UsedColorContext,
-        progress: f32,
-    ) -> Self {
-        let progress = progress.clamp(0.0, 1.0);
-        let value = match (self, other) {
-            (
-                Self::LinearGradient { from, to },
-                Self::LinearGradient {
-                    from: other_from,
-                    to: other_to,
-                },
-            ) => Some(Self::LinearGradient {
-                from: from.interpolate_used(other_from, from_context, to_context, progress),
-                to: to.interpolate_used(other_to, from_context, to_context, progress),
-            }),
-            _ => None,
-        };
-        value.unwrap_or_else(|| {
-            if progress < 0.5 {
-                self.clone()
-            } else {
-                other.clone()
-            }
-        })
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BackgroundPosition {
     pub x: LengthPercentage,
@@ -77,13 +21,6 @@ impl BackgroundPosition {
         x: LengthPercentage::ZERO,
         y: LengthPercentage::ZERO,
     };
-
-    pub fn interpolate(self, other: Self, progress: f32) -> Self {
-        Self {
-            x: self.x.interpolate(other.x, progress),
-            y: self.y.interpolate(other.y, progress),
-        }
-    }
 }
 
 fn position_component(input: &str, horizontal: bool) -> Result<LengthPercentage, ParseError> {
@@ -266,14 +203,6 @@ impl BackgroundRepeat {
     pub const fn new(x: RepeatStyle, y: RepeatStyle) -> Self {
         Self { x, y }
     }
-
-    pub fn interpolate(self, other: Self, progress: f32) -> Self {
-        if progress.clamp(0.0, 1.0) < 0.5 {
-            self
-        } else {
-            other
-        }
-    }
 }
 
 impl FromStr for BackgroundRepeat {
@@ -373,20 +302,12 @@ pub enum BackgroundSizeComponent {
 }
 
 impl BackgroundSizeComponent {
-    fn interpolate(self, other: Self, progress: f32) -> Option<Self> {
-        match (self, other) {
-            (Self::Auto, Self::Auto) => Some(Self::Auto),
-            (Self::Value(from), Self::Value(to)) => {
-                Some(Self::Value(from.interpolate(to, progress)))
-            },
-            _ => None,
-        }
-    }
-
     fn resolve_relative(self, environment: RelativeLengthEnvironment) -> Self {
         match self {
             Self::Auto => Self::Auto,
-            Self::Value(value) => Self::Value(value.resolve_relative(environment)),
+            Self::Value(value) => {
+                Self::Value(value.resolve_relative(environment).not_negative())
+            },
         }
     }
 }
@@ -400,12 +321,7 @@ impl FromStr for BackgroundSizeComponent {
             return Ok(Self::Auto);
         }
         let value = input.parse::<LengthPercentage>()?;
-        let negative = match value {
-            LengthPercentage::Length(length) => length.value < 0.0,
-            LengthPercentage::Percentage(percentage) => percentage < 0.0,
-            _ => false,
-        };
-        if negative {
+        if value.is_negative() {
             return Err(ParseError::expected("a non-negative background-size"));
         }
         Ok(Self::Value(value))
@@ -436,26 +352,6 @@ impl BackgroundSize {
         width: BackgroundSizeComponent::Auto,
         height: BackgroundSizeComponent::Auto,
     };
-
-    pub fn interpolate(self, other: Self, progress: f32) -> Self {
-        let progress = progress.clamp(0.0, 1.0);
-        if let (
-            Self::Explicit {
-                width: from_width,
-                height: from_height,
-            },
-            Self::Explicit {
-                width: to_width,
-                height: to_height,
-            },
-        ) = (self, other)
-            && let Some(width) = from_width.interpolate(to_width, progress)
-            && let Some(height) = from_height.interpolate(to_height, progress)
-        {
-            return Self::Explicit { width, height };
-        }
-        if progress < 0.5 { self } else { other }
-    }
 
     pub fn resolve_relative(self, environment: RelativeLengthEnvironment) -> Self {
         match self {

@@ -1,16 +1,32 @@
 use std::hash::Hash;
 
 use document_session_api::{
-    DocumentA11yBounds, DocumentA11yNode, DocumentA11yNodeId, DocumentA11yRole,
+    DocumentA11yBounds, DocumentA11yNode, DocumentA11yNodeId, DocumentA11yRole as Role,
 };
 use genet_livery::LiveryLayout;
 use layout_dom_api::{LayoutDom, NodeKind};
 
-use super::{
-    AncestorScroll, aria_number, aria_true, document_role, name, neutral_actions,
-    neutral_heading_level, neutral_node_id, neutral_state, text_control_value,
-};
+use super::attributes::{Attributes, aria_true, html_tag};
+use super::element::{Around, Element, Said};
+use super::name::{self, NamedBy};
+use super::words::{WordBoxes, says_something};
+use super::{document_role, neutral_node_id, relations, sets};
 use crate::render::ScrollOffsets;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct AncestorScroll {
+    offset: (f32, f32),
+    active: bool,
+}
+
+impl AncestorScroll {
+    pub(super) fn including(self, (x, y): (f32, f32)) -> Self {
+        Self {
+            offset: (self.offset.0 + x, self.offset.1 + y),
+            active: self.active || x != 0.0 || y != 0.0,
+        }
+    }
+}
 
 pub(super) struct Pass<'a, D: LayoutDom> {
     pub(super) dom: &'a D,
@@ -18,15 +34,32 @@ pub(super) struct Pass<'a, D: LayoutDom> {
     pub(super) scroll_offsets: Option<&'a ScrollOffsets<D::NodeId>>,
     pub(super) names: &'a name::Names<'a, D>,
     pub(super) focus: Option<D::NodeId>,
+    pub(super) words: WordBoxes<D::NodeId>,
 }
 
-pub(super) type Key<Id> = (Id, AncestorScroll);
+/// Where a node was found and what it was read with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Found<Id> {
+    pub(super) dom: Id,
+    pub(super) scroll: AncestorScroll,
+    pub(super) around: Around,
+    /// What it means for the nodes in it.
+    pub(super) within: Around,
+}
 
 impl<D> Pass<'_, D>
 where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
+    /// The whole page, children before their parents.
+    pub(super) fn page(&self) -> (Vec<DocumentA11yNode>, Vec<Found<D::NodeId>>) {
+        let (mut nodes, mut found) = (Vec::new(), Vec::new());
+        let nowhere = (AncestorScroll::default(), Around::default());
+        self.walk(self.dom.document(), nowhere, None, &mut nodes, &mut found);
+        (nodes, found)
+    }
+
     pub(super) fn projected(&self, node: D::NodeId) -> bool {
         self.dom.kind(node) == NodeKind::Document
             || (self.fragments.get(node).is_some() && self.names.rendered(node))
@@ -42,44 +75,89 @@ where
     pub(super) fn walk(
         &self,
         node: D::NodeId,
-        inherited: AncestorScroll,
+        (scroll, around): (AncestorScroll, Around),
         parent: Option<DocumentA11yNodeId>,
         out: &mut Vec<DocumentA11yNode>,
-        keys: &mut Vec<Key<D::NodeId>>,
+        found: &mut Vec<Found<D::NodeId>>,
     ) -> Vec<DocumentA11yNodeId> {
-        if aria_true(self.dom, node, "aria-hidden") {
+        if !self.is_read(node) {
             return Vec::new();
         }
-        let id = self
-            .projected(node)
-            .then(|| neutral_node_id(self.dom, node));
-        let child_scroll = inherited.including(self.own_scroll(node));
-        let children = self
-            .dom
-            .flat_children(node)
-            .filter(|child| self.dom.kind(*child) == NodeKind::Element)
-            .flat_map(|child| self.walk(child, child_scroll, id.or(parent), out, keys))
-            .collect::<Vec<_>>();
-        let Some(id) = id else {
+        let id = neutral_node_id(self.dom, node);
+        let read = self.read(node, scroll, around);
+        let inner = scroll.including(self.own_scroll(node));
+        let (within, owner) = match &read {
+            Some((_, within)) => (*within, Some(id)),
+            None => (self.through(node, around), parent),
+        };
+        let mut children = Vec::new();
+        for child in self.dom.flat_children(node) {
+            children.extend(self.walk(child, (inner, within), owner, out, found));
+        }
+        let Some((read, _)) = read else {
             return children;
         };
-        out.push(self.node(node, id, inherited, parent, children));
-        keys.push((node, inherited));
+        out.push(DocumentA11yNode {
+            parent,
+            children,
+            ..read
+        });
+        found.push(Found {
+            dom: node,
+            scroll,
+            around,
+            within,
+        });
         vec![id]
     }
 
-    pub(super) fn children(&self, node: D::NodeId) -> Vec<DocumentA11yNodeId> {
+    /// Whether a node and what is in it can be part of what is read.
+    pub(super) fn is_read(&self, node: D::NodeId) -> bool {
+        match self.dom.kind(node) {
+            NodeKind::Document | NodeKind::Text => true,
+            NodeKind::Element => !aria_true(self.dom, node, "aria-hidden"),
+            _ => false,
+        }
+    }
+
+    /// A node on its own, and what it means for the nodes in it. None when it isn't published.
+    pub(super) fn read(
+        &self,
+        node: D::NodeId,
+        scroll: AncestorScroll,
+        around: Around,
+    ) -> Option<(DocumentA11yNode, Around)> {
+        if self.dom.kind(node).is_text() {
+            return self.words(node, scroll, around).map(|word| (word, around));
+        }
+        self.projected(node)
+            .then(|| self.element(node, scroll, around))
+    }
+
+    /// What an element that isn't published means for the nodes in it.
+    pub(super) fn through(&self, node: D::NodeId, around: Around) -> Around {
+        match around.words == Said::InAName && self.names.is_left_out(node) {
+            true => around.left_out(),
+            false => around,
+        }
+    }
+
+    /// The published nodes right below one that means `within` for them.
+    pub(super) fn children(&self, node: D::NodeId, within: Around) -> Vec<DocumentA11yNodeId> {
         let mut out = Vec::new();
         for child in self.dom.flat_children(node) {
-            if self.dom.kind(child) != NodeKind::Element
-                || aria_true(self.dom, child, "aria-hidden")
-            {
+            if !self.is_read(child) {
                 continue;
             }
-            if self.projected(child) {
+            let published = if self.dom.kind(child).is_text() {
+                self.is_word(child, within)
+            } else {
+                self.projected(child)
+            };
+            if published {
                 out.push(neutral_node_id(self.dom, child));
             } else {
-                out.extend(self.children(child));
+                out.extend(self.children(child, self.through(child, within)));
             }
         }
         out
@@ -88,58 +166,113 @@ where
     pub(super) fn bounds(
         &self,
         node: D::NodeId,
-        inherited: AncestorScroll,
+        scroll: AncestorScroll,
     ) -> Option<DocumentA11yBounds> {
-        let mut pieces = self.fragments.outer_box_fragments(node);
-        let first = pieces.next()?;
-        let (mut x, mut y) = (first.x, first.y);
-        let (mut right, mut bottom) = (x + first.width, y + first.height);
-        for part in pieces {
-            x = x.min(part.x);
-            y = y.min(part.y);
-            right = right.max(part.x + part.width);
-            bottom = bottom.max(part.y + part.height);
-        }
-        let (scroll_x, scroll_y) = inherited.offset;
-        Some(DocumentA11yBounds {
-            x: x - scroll_x,
-            y: y - scroll_y,
-            width: right - x,
-            height: bottom - y,
-        })
+        let (scroll_x, scroll_y) = scroll.offset;
+        let pieces = self.fragments.outer_box_fragments(node);
+        let pieces = pieces.map(|piece| DocumentA11yBounds {
+            x: piece.x,
+            y: piece.y,
+            width: piece.width,
+            height: piece.height,
+        });
+        self.words
+            .of(self.dom, self.fragments, node)
+            .or_else(|| pieces.reduce(around_both))
+            .map(|bounds| DocumentA11yBounds {
+                x: bounds.x - scroll_x,
+                y: bounds.y - scroll_y,
+                ..bounds
+            })
     }
 
-    pub(super) fn node(
+    fn element(
         &self,
         node: D::NodeId,
-        id: DocumentA11yNodeId,
-        inherited: AncestorScroll,
-        parent: Option<DocumentA11yNodeId>,
-        children: Vec<DocumentA11yNodeId>,
-    ) -> DocumentA11yNode {
+        scroll: AncestorScroll,
+        around: Around,
+    ) -> (DocumentA11yNode, Around) {
         let dom = self.dom;
+        let attrs = Attributes::of(dom, node);
+        let around = match self.names.own_labels.contains(&node) {
+            true => Around {
+                words: around.words.max(Said::InAName),
+                ..around
+            },
+            false if self.names.hidden(node) => around.left_out(),
+            false => around,
+        };
+        let (name, named_by) = self.names.said(node).unzip();
         let role = match document_role(dom, node) {
-            DocumentA11yRole::Heading { level: 0 } => DocumentA11yRole::Heading {
-                level: neutral_heading_level(dom, node),
+            Role::Heading { level: 0 } => Role::Heading {
+                level: attrs
+                    .place("aria-level")
+                    .map_or(2, |level| u8::try_from(level).unwrap_or(u8::MAX)),
+            },
+            Role::Unknown
+                if named_by != Some(NamedBy::Title)
+                    && name.as_deref().is_some_and(says_something)
+                    && self.is_a_line_of_words(node, around) =>
+            {
+                Role::Label
             },
             role => role,
         };
-        let state = neutral_state(dom, node, self.focus);
-        DocumentA11yNode {
-            id,
-            parent,
-            children,
-            role,
-            name: self.names.name(node),
+        let element = Element::new(dom, node, attrs, role);
+        let attrs = &element.attrs;
+        let state = element.state(self.focus, around);
+        let [numeric_value, numeric_minimum, numeric_maximum] = element.numbers();
+        let read = DocumentA11yNode {
+            name,
             description: self.names.description(node),
-            value: text_control_value(dom, node),
-            numeric_value: aria_number(dom, node, "aria-valuenow"),
-            numeric_minimum: aria_number(dom, node, "aria-valuemin"),
-            numeric_maximum: aria_number(dom, node, "aria-valuemax"),
-            table: super::grid::table_properties(dom, node),
-            bounds: self.bounds(node, inherited),
+            value: element.value(self.names),
+            numeric_value,
+            numeric_minimum,
+            numeric_maximum,
+            placeholder: attrs
+                .words("placeholder")
+                .filter(|_| matches!(html_tag(dom, node), Some("input" | "textarea")))
+                .or_else(|| attrs.words("aria-placeholder")),
+            role_description: attrs
+                .words("aria-roledescription")
+                .filter(|_| role != Role::Unknown),
+            key_shortcuts: attrs.words("aria-keyshortcuts"),
+            language: attrs.get("lang").map(|tag| tag.trim().to_owned()),
+            table: super::grid::table_properties(
+                attrs,
+                matches!(html_tag(dom, node), Some("td" | "th")),
+            ),
+            set: sets::authored(attrs, role),
+            bounds: self.bounds(node, scroll),
             state,
-            actions: neutral_actions(dom, node, role, state, inherited.active),
-        }
+            actions: element.actions(state, scroll.active),
+            ..DocumentA11yNode::new(neutral_node_id(dom, node), role)
+        };
+        (read, element.around(around, named_by))
     }
+}
+
+/// The box that holds two others.
+pub(super) fn around_both(
+    one: DocumentA11yBounds,
+    other: DocumentA11yBounds,
+) -> DocumentA11yBounds {
+    let (x, y) = (one.x.min(other.x), one.y.min(other.y));
+    let right = (one.x + one.width).max(other.x + other.width);
+    let bottom = (one.y + one.height).max(other.y + other.height);
+    DocumentA11yBounds {
+        x,
+        y,
+        width: right - x,
+        height: bottom - y,
+    }
+}
+
+/// Fills in what a page says about its nodes only as a whole.
+pub(super) fn relate<D>(names: &name::Names<'_, D>, nodes: &mut [DocumentA11yNode])
+where
+    D: LayoutDom,
+{
+    sets::fill(nodes);
+    relations::fill(names, nodes);
 }

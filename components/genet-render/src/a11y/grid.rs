@@ -1,25 +1,12 @@
 use std::collections::HashSet;
 
-#[cfg(feature = "accesskit")]
-use accesskit::{Node as AccessNode, SortDirection};
-use document_session_api::{
-    DocumentA11yCount, DocumentA11yRole, DocumentA11ySort, DocumentA11yTable,
-};
-use layout_dom_api::{LayoutDom, LocalName, Namespace};
+use document_session_api::{DocumentA11yRole, DocumentA11ySort, DocumentA11yTable};
+use layout_dom_api::LayoutDom;
 
-const HTML: &str = "http://www.w3.org/1999/xhtml";
+use super::attributes::{Attributes, attr, html_tag};
+
 const MAX_COLSPAN: u32 = 1000;
 const MAX_ROWSPAN: u32 = 65534;
-
-fn attr<'a, D: LayoutDom>(dom: &'a D, node: D::NodeId, name: &str) -> Option<&'a str> {
-    dom.attribute(node, &Namespace::default(), &LocalName::from(name))
-}
-
-pub(super) fn html_tag<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<&str> {
-    dom.element_name(node)
-        .filter(|name| name.ns.as_str() == HTML)
-        .map(|name| name.local.as_str())
-}
 
 fn row_table<D: LayoutDom>(dom: &D, row: D::NodeId) -> Option<D::NodeId> {
     let parent = dom.parent(row)?;
@@ -57,62 +44,32 @@ fn native_span(value: Option<&str>, max: u32) -> u32 {
         .map_or(1, |span| span.clamp(1, u64::from(max)) as u32)
 }
 
-fn aria_integer<D: LayoutDom>(dom: &D, node: D::NodeId, name: &str) -> Option<i64> {
-    attr(dom, node, name).and_then(|value| value.trim().parse().ok())
-}
+const SORTS: &[(&str, DocumentA11ySort)] = &[
+    ("none", DocumentA11ySort::None),
+    ("ascending", DocumentA11ySort::Ascending),
+    ("descending", DocumentA11ySort::Descending),
+    ("other", DocumentA11ySort::Other),
+];
 
-fn aria_count<D: LayoutDom>(dom: &D, node: D::NodeId, name: &str) -> Option<DocumentA11yCount> {
-    match aria_integer(dom, node, name)? {
-        -1 => Some(DocumentA11yCount::Unknown),
-        count if count >= 0 => Some(DocumentA11yCount::Known(
-            u32::try_from(count).unwrap_or(u32::MAX),
-        )),
-        _ => None,
-    }
-}
-
-fn aria_index<D: LayoutDom>(dom: &D, node: D::NodeId, name: &str) -> Option<u32> {
-    aria_integer(dom, node, name)
-        .filter(|index| *index >= 1)
-        .map(|index| u32::try_from(index).unwrap_or(u32::MAX))
-}
-
-fn aria_span<D: LayoutDom>(dom: &D, node: D::NodeId, name: &str) -> Option<u32> {
-    aria_integer(dom, node, name)
-        .filter(|span| *span >= 0)
-        .map(|span| u32::try_from(span.max(1)).unwrap_or(u32::MAX))
-}
-
-fn aria_sort<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<DocumentA11ySort> {
-    let value = attr(dom, node, "aria-sort")?.trim();
-    [
-        ("none", DocumentA11ySort::None),
-        ("ascending", DocumentA11ySort::Ascending),
-        ("descending", DocumentA11ySort::Descending),
-        ("other", DocumentA11ySort::Other),
-    ]
-    .into_iter()
-    .find(|(token, _)| value.eq_ignore_ascii_case(token))
-    .map(|(_, sort)| sort)
-}
-
-pub(super) fn table_properties<D: LayoutDom>(dom: &D, node: D::NodeId) -> DocumentA11yTable {
-    let native = matches!(html_tag(dom, node), Some("td" | "th"));
+/// `native` for a cell of an HTML table, whose spans are HTML's own.
+pub(super) fn table_properties(attrs: &Attributes<'_>, native: bool) -> DocumentA11yTable {
     let span = |native_name, max, aria_name| {
         if native {
-            attr(dom, node, native_name).map(|value| native_span(Some(value), max))
+            attrs
+                .get(native_name)
+                .map(|value| native_span(Some(value), max))
         } else {
-            aria_span(dom, node, aria_name)
+            attrs.span(aria_name)
         }
     };
     DocumentA11yTable {
-        row_count: aria_count(dom, node, "aria-rowcount"),
-        column_count: aria_count(dom, node, "aria-colcount"),
-        row_index: aria_index(dom, node, "aria-rowindex"),
-        column_index: aria_index(dom, node, "aria-colindex"),
+        row_count: attrs.count("aria-rowcount"),
+        column_count: attrs.count("aria-colcount"),
+        row_index: attrs.index("aria-rowindex"),
+        column_index: attrs.index("aria-colindex"),
         row_span: span("rowspan", MAX_ROWSPAN, "aria-rowspan"),
         column_span: span("colspan", MAX_COLSPAN, "aria-colspan"),
-        sort: aria_sort(dom, node),
+        sort: attrs.one_of("aria-sort", SORTS),
     }
 }
 
@@ -226,40 +183,5 @@ pub(super) fn native_cell_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> Docume
     match super::document_role(dom, table) {
         DocumentA11yRole::Grid | DocumentA11yRole::TreeGrid => DocumentA11yRole::GridCell,
         _ => DocumentA11yRole::Cell,
-    }
-}
-
-#[cfg(feature = "accesskit")]
-pub(super) fn lower_table(access: &mut AccessNode, table: &DocumentA11yTable) {
-    let known = |count: Option<DocumentA11yCount>| match count? {
-        DocumentA11yCount::Known(count) => Some(count as usize),
-        DocumentA11yCount::Unknown => None,
-    };
-    if let Some(count) = known(table.row_count) {
-        access.set_row_count(count);
-    }
-    if let Some(count) = known(table.column_count) {
-        access.set_column_count(count);
-    }
-    if let Some(index) = table.row_index {
-        access.set_row_index((index as usize).saturating_sub(1));
-    }
-    if let Some(index) = table.column_index {
-        access.set_column_index((index as usize).saturating_sub(1));
-    }
-    if let Some(span) = table.row_span {
-        access.set_row_span(span as usize);
-    }
-    if let Some(span) = table.column_span {
-        access.set_column_span(span as usize);
-    }
-    let sort = match table.sort {
-        Some(DocumentA11ySort::Ascending) => Some(SortDirection::Ascending),
-        Some(DocumentA11ySort::Descending) => Some(SortDirection::Descending),
-        Some(DocumentA11ySort::Other) => Some(SortDirection::Other),
-        Some(DocumentA11ySort::None) | None => None,
-    };
-    if let Some(sort) = sort {
-        access.set_sort_direction(sort);
     }
 }

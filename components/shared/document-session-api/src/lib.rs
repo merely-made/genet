@@ -16,11 +16,12 @@ pub use text_input::{SessionTextInputRect, SessionTextInputState};
 
 pub use a11y::{
     A11yCapability, DocumentA11yAction, DocumentA11yActionData, DocumentA11yActionRequest,
-    DocumentA11yBounds, DocumentA11yClickTarget, DocumentA11yCount, DocumentA11yHasPopup,
-    DocumentA11yLive, DocumentA11yNode, DocumentA11yNodeId, DocumentA11yOrientation,
-    DocumentA11yPoint, DocumentA11yProjection, DocumentA11yRole, DocumentA11ySort,
-    DocumentA11yState, DocumentA11ySupport, DocumentA11ySupportError, DocumentA11yTable,
-    DocumentA11yToggled,
+    DocumentA11yAutoComplete, DocumentA11yBounds, DocumentA11yClickTarget, DocumentA11yCount,
+    DocumentA11yCurrent, DocumentA11yHasPopup, DocumentA11yInvalid, DocumentA11yLive,
+    DocumentA11yNode, DocumentA11yNodeId, DocumentA11yOrientation, DocumentA11yPoint,
+    DocumentA11yProjection, DocumentA11yRelations, DocumentA11yRole, DocumentA11ySet,
+    DocumentA11ySort, DocumentA11yState, DocumentA11ySupport, DocumentA11ySupportError,
+    DocumentA11yTable, DocumentA11yToggled,
 };
 pub use capabilities::{
     CapabilityStatus, DocumentCapabilities, DocumentCapabilityStatus, WebFeatureStatus,

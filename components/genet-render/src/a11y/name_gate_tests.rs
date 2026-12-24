@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use genet_scripted_dom::ScriptedDom;
 use layout_dom_api::{LayoutDom, LayoutDomMut, NodeKind};
 
-use super::{Names, attr, flat};
+use super::{Ask, Names, attr, flat};
 
 const CORPUS: &[&str] = &[
     "<button title=Tip>Save</button><button title=Tip></button><button>Plain</button>",
@@ -34,10 +34,11 @@ fn description_with_recompute<D: LayoutDom>(names: &Names<D>, node: D::NodeId) -
     {
         return names.description(node);
     }
-    if names
-        .compute(node, false, true, false, false, &mut HashSet::new())
-        .is_some()
-    {
+    let ask = Ask {
+        suppress_title: true,
+        ..Ask::default()
+    };
+    if names.compute(node, ask, &mut HashSet::new()).is_some() {
         return attr(names.dom, node, "title").map(flat);
     }
     None

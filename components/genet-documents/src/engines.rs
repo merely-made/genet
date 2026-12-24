@@ -92,17 +92,8 @@ fn with_validation_alert(
     };
     root_node.children.push(id);
     nodes.push(DocumentA11yNode {
-        id,
         parent: Some(root),
-        children: Vec::new(),
-        role: DocumentA11yRole::Alert,
         name: Some(message.to_owned()),
-        description: None,
-        value: None,
-        numeric_value: None,
-        numeric_minimum: None,
-        numeric_maximum: None,
-        table: Default::default(),
         bounds: bounds.map(|[x, y, width, height]| DocumentA11yBounds {
             x,
             y,
@@ -111,9 +102,10 @@ fn with_validation_alert(
         }),
         state: DocumentA11yState {
             live: Some(DocumentA11yLive::Assertive),
+            atomic: true,
             ..DocumentA11yState::default()
         },
-        actions: Vec::new(),
+        ..DocumentA11yNode::new(id, DocumentA11yRole::Alert)
     });
     DocumentA11yProjection::new(0, projection.support().clone(), root, nodes)
 }

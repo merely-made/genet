@@ -1,70 +1,9 @@
 use document_session_api::DocumentA11yRole;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 
-pub(super) const ARIA_ROLES: &[(&str, DocumentA11yRole)] = &[
-    ("document", DocumentA11yRole::Document),
-    ("article", DocumentA11yRole::Article),
-    ("region", DocumentA11yRole::Region),
-    ("group", DocumentA11yRole::Group),
-    ("navigation", DocumentA11yRole::Navigation),
-    ("main", DocumentA11yRole::Main),
-    ("heading", DocumentA11yRole::Heading { level: 0 }),
-    ("paragraph", DocumentA11yRole::Paragraph),
-    ("link", DocumentA11yRole::Link),
-    ("button", DocumentA11yRole::Button),
-    ("textbox", DocumentA11yRole::TextField),
-    ("checkbox", DocumentA11yRole::CheckBox),
-    ("radio", DocumentA11yRole::RadioButton),
-    ("radiogroup", DocumentA11yRole::RadioGroup),
-    ("switch", DocumentA11yRole::Switch),
-    ("combobox", DocumentA11yRole::ComboBox),
-    ("listbox", DocumentA11yRole::ListBox),
-    ("option", DocumentA11yRole::ListBoxOption),
-    ("list", DocumentA11yRole::List),
-    ("listitem", DocumentA11yRole::ListItem),
-    ("table", DocumentA11yRole::Table),
-    ("row", DocumentA11yRole::Row),
-    ("cell", DocumentA11yRole::Cell),
-    ("grid", DocumentA11yRole::Grid),
-    ("treegrid", DocumentA11yRole::TreeGrid),
-    ("columnheader", DocumentA11yRole::ColumnHeader),
-    ("rowheader", DocumentA11yRole::RowHeader),
-    ("gridcell", DocumentA11yRole::GridCell),
-    ("image", DocumentA11yRole::Image),
-    ("img", DocumentA11yRole::Image),
-    ("form", DocumentA11yRole::Form),
-    ("dialog", DocumentA11yRole::Dialog),
-    ("alert", DocumentA11yRole::Alert),
-    ("menu", DocumentA11yRole::Menu),
-    ("menubar", DocumentA11yRole::MenuBar),
-    ("menuitem", DocumentA11yRole::MenuItem),
-    ("menuitemcheckbox", DocumentA11yRole::MenuItemCheckBox),
-    ("menuitemradio", DocumentA11yRole::MenuItemRadio),
-    ("tablist", DocumentA11yRole::TabList),
-    ("tab", DocumentA11yRole::Tab),
-    ("tabpanel", DocumentA11yRole::TabPanel),
-    ("tree", DocumentA11yRole::Tree),
-    ("treeitem", DocumentA11yRole::TreeItem),
-    ("slider", DocumentA11yRole::Slider),
-    ("spinbutton", DocumentA11yRole::SpinButton),
-    ("status", DocumentA11yRole::Status),
-    ("log", DocumentA11yRole::Log),
-    ("note", DocumentA11yRole::Note),
-    ("separator", DocumentA11yRole::Splitter),
-    ("toolbar", DocumentA11yRole::Toolbar),
-    ("progressbar", DocumentA11yRole::ProgressIndicator),
-];
-
-pub(super) fn aria_token(role: DocumentA11yRole) -> Option<&'static str> {
-    let kind = std::mem::discriminant(&role);
-    ARIA_ROLES
-        .iter()
-        .find(|(_, known)| std::mem::discriminant(known) == kind)
-        .map(|(token, _)| *token)
-}
-
+/// Whether a role says something here. `none` doesn't.
 pub(super) fn modelled(token: &str) -> bool {
-    ARIA_ROLES.iter().any(|(known, _)| *known == token)
+    DocumentA11yRole::from_aria(token).is_some()
 }
 
 pub const ARIA_1_2_ROLES: &[&str] = &[
@@ -171,9 +110,10 @@ pub(super) fn explicit_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<St
 
 pub(super) fn document_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> DocumentA11yRole {
     if let Some(role) = explicit_role(dom, node)
-        && let Some((_, known)) = ARIA_ROLES.iter().find(|(token, _)| *token == role)
+        .as_deref()
+        .and_then(DocumentA11yRole::from_aria)
     {
-        return *known;
+        return role;
     }
     if dom.element_name(node).is_some_and(|name| {
         name.ns.as_str() == "http://www.w3.org/1999/xhtml"
@@ -269,14 +209,14 @@ mod tests {
         );
         assert_eq!(role_of("<div id=t role='none grid'></div>"), Unknown);
         assert_eq!(role_of("<div id=t role='foo button'></div>"), Button);
-        assert_eq!(role_of("<div id=t role=marquee></div>"), Unknown);
-        assert_eq!(role_of("<div id=t role='marquee grid'></div>"), Unknown);
+        assert_eq!(role_of("<div id=t role=subscript></div>"), Unknown);
+        assert_eq!(role_of("<div id=t role='subscript grid'></div>"), Unknown);
         assert_eq!(
             role_of("<h3 id=t role='presentation button'>h</h3>"),
             Heading { level: 3 }
         );
         assert_eq!(
-            role_of("<button id=t role='Marquee grid'>b</button>"),
+            role_of("<button id=t role='Subscript grid'>b</button>"),
             Button
         );
     }

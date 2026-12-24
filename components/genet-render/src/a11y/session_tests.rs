@@ -8,7 +8,7 @@ use genet_livery::{
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{DomMutation, LayoutDom, LayoutDomMut};
 
-use super::session::Refusal;
+use super::batch::Refusal;
 use super::table_fixture::*;
 use super::{A11ySession, A11yStyleQueries, A11yUpdate, document_a11y_projection_with_style};
 
@@ -86,7 +86,14 @@ impl Host {
         (mutations, fragments)
     }
 
-    fn frame_with(
+    /// Whether a text node is laid out and not hidden.
+    pub(super) fn paints(&self, text: NodeId) -> bool {
+        let holder = self.dom.parent(text).expect("a holder");
+        Self::layout(&self.dom, &self.style).get(text).is_some()
+            && rendered_visible(&self.dom, self.style.styles(), holder)
+    }
+
+    pub(super) fn frame_with(
         &mut self,
         edit: impl FnOnce(&mut ScriptedDom),
         restyled: bool,
@@ -326,7 +333,9 @@ fn a_kept_write_reports_the_node_and_the_names_it_feeds() {
     let [_, changed, _, _] = parts(host.admitted(|dom| {
         dom.set_attribute(target, attr("aria-label"), "Renamed");
     }));
-    let mut expected = vec![node_id(&host.dom, target), node_id(&host.dom, row)];
+    // The words in it aren't its name any more, so they are read by themselves.
+    let words = host.dom.dom_children(target).next().expect("words");
+    let mut expected = [target, row, words].map(|node| node_id(&host.dom, node));
     expected.sort();
     assert_eq!(changed, expected);
     let [_, changed, _, _] = parts(host.admitted(|dom| {
@@ -432,11 +441,18 @@ fn refuses_when_scroll_offsets_change() {
 
 #[test]
 fn refuses_other_mutations() {
+    let mut host = host_with(|dom| append_html(dom, "<input id=box type=checkbox>"));
+    let checkbox = by_id(&host.dom, "box");
+    host.refused(Refusal::UnsupportedMutation, |dom| {
+        dom.set_form_control_checked(checkbox, true);
+    });
+}
+
+#[test]
+fn a_changed_text_is_read_again() {
     let mut host = host();
     let text = dom_text(&host.dom, cell(&host.dom, FIRST, 1));
-    host.refused(Refusal::UnsupportedMutation, |dom| {
-        dom.set_text(text, "edited")
-    });
+    host.admitted(|dom| dom.set_text(text, "edited"));
 }
 
 fn dom_text(dom: &ScriptedDom, node: NodeId) -> NodeId {
@@ -513,13 +529,14 @@ fn refuses_a_change_inside_a_label() {
 }
 
 #[test]
-fn refuses_a_change_inside_aria_hidden() {
+fn a_change_inside_aria_hidden_changes_nothing() {
     let mut host =
         host_with(|dom| append_html(dom, "<div aria-hidden=true><span id=inner>x</span></div>"));
-    host.refused(Refusal::ChangeInsideAriaHidden, |dom| {
+    let update = host.admitted(|dom| {
         let inner = by_id(dom, "inner");
         dom.set_attribute(inner, attr("class"), "y");
     });
+    assert_eq!(parts(update).map(|ids| ids.len()), [0; 4]);
 }
 
 #[test]
@@ -544,30 +561,39 @@ fn refuses_an_insertion_under_a_shadow_host() {
 }
 
 #[test]
-fn refuses_a_kept_node_that_stops_rendering() {
+fn a_kept_node_that_is_hidden_and_shown_goes_and_comes_alone() {
     let mut host = host();
     let target = cell(&host.dom, FIRST, 1);
-    host.refused(Refusal::ProjectionChanged, |dom| {
-        dom.set_attribute(target, attr("style"), "left: 95px; visibility: hidden");
-    });
+    let style = |visibility| format!("left: 95px; visibility: {visibility}");
+    let hidden = host.admitted(|dom| dom.set_attribute(target, attr("style"), &style("hidden")));
+    let shown = host.admitted(|dom| dom.set_attribute(target, attr("style"), &style("visible")));
+    let ([_, _, removed, _], [added, ..]) = (parts(hidden), parts(shown));
+    assert_eq!(
+        (removed.len(), &removed),
+        (2, &added),
+        "the cell and what is in it"
+    );
 }
 
 #[test]
-fn refuses_a_kept_node_inserted_again() {
+fn a_row_that_goes_to_another_place_is_neither_removed_nor_added() {
     let mut host = host();
-    host.refused(Refusal::Reinserted, |dom| {
-        let strip = by_id(dom, "strip");
-        let row = by_id(dom, &format!("r{FIRST}"));
-        dom.insert_before(strip, row, None);
-    });
+    let row = by_id(&host.dom, &format!("r{FIRST}"));
+    for before in [None, Some(cell(&host.dom, FIRST + 1, 0))] {
+        let strip = by_id(&host.dom, "strip");
+        let before = before.and_then(|cell| host.dom.parent(cell));
+        let update = host.admitted(|dom| dom.insert_before(strip, row, before));
+        let [added, changed, removed, _] = parts(update);
+        assert_eq!((added.len(), changed.len(), removed.len()), (0, 1, 0));
+    }
 }
 
 #[test]
 fn a_rebuild_leaves_the_session_patchable() {
-    let mut host = host();
+    let mut host = host_with(|dom| append_html(dom, "<input id=box type=checkbox>"));
     host.refused(Refusal::UnsupportedMutation, |dom| {
-        let text = dom_text(dom, cell(dom, FIRST, 1));
-        dom.set_text(text, "edited");
+        let checkbox = by_id(dom, "box");
+        dom.set_form_control_checked(checkbox, true);
     });
     host.admitted(|dom| scroll_down(dom, FIRST));
 }

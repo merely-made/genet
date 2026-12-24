@@ -1,26 +1,43 @@
+#[cfg(feature = "accesskit")]
+use std::collections::HashSet;
 use std::hash::Hash;
 
 #[cfg(feature = "accesskit")]
-pub use document_session_api::a11y::{accesskit_aria_role, accesskit_role_token};
-
+use accesskit::{NodeId as AccessNodeId, TreeId, TreeInfo, TreeUpdate};
 #[cfg(feature = "accesskit")]
-use accesskit::{
-    Action, HasPopup, Live, Node as AccessNode, NodeId as AccessNodeId, Orientation, Rect, Role,
-    Toggled, TreeId, TreeInfo, TreeUpdate,
-};
+pub use document_session_api::a11y::{accesskit_aria_role, accesskit_name, accesskit_role_token};
+#[cfg(feature = "accesskit")]
+use document_session_api::a11y::accesskit_node;
 use document_session_api::{
-    A11yCapability, DocumentA11yAction, DocumentA11yHasPopup, DocumentA11yLive, DocumentA11yNode,
-    DocumentA11yNodeId, DocumentA11yOrientation, DocumentA11yProjection, DocumentA11yRole,
-    DocumentA11yState, DocumentA11ySupport, DocumentA11yToggled,
+    A11yCapability, DocumentA11yNode, DocumentA11yNodeId, DocumentA11yProjection,
+    DocumentA11ySupport,
 };
 use genet_livery::LiveryLayout;
-use layout_dom_api::{LayoutDom, LocalName, Namespace};
+use layout_dom_api::LayoutDom;
 
 use crate::render::ScrollOffsets;
 
 #[cfg(all(test, feature = "accesskit"))]
 #[path = "a11y/grid_tests.rs"]
 mod grid_tests;
+#[cfg(all(test, feature = "accesskit"))]
+#[path = "a11y/test_page.rs"]
+mod test_page;
+#[cfg(all(test, feature = "accesskit"))]
+#[path = "a11y/element_tests.rs"]
+mod element_tests;
+#[cfg(all(test, feature = "accesskit"))]
+#[path = "a11y/random_tests.rs"]
+mod random_tests;
+#[cfg(all(test, feature = "accesskit"))]
+#[path = "a11y/relations_tests.rs"]
+mod relations_tests;
+#[cfg(all(test, feature = "accesskit"))]
+#[path = "a11y/sets_tests.rs"]
+mod sets_tests;
+#[cfg(all(test, feature = "accesskit"))]
+#[path = "a11y/words_tests.rs"]
+mod words_tests;
 #[cfg(test)]
 #[path = "a11y/measure_tests.rs"]
 mod measure_tests;
@@ -42,229 +59,22 @@ fn access_id<D: LayoutDom>(dom: &D, node: D::NodeId) -> AccessNodeId {
     AccessNodeId(dom.opaque_id(node))
 }
 
+mod attributes;
+mod batch;
+mod controls;
+mod element;
 mod grid;
+mod name;
 mod pass;
+mod relations;
 mod roles;
 mod session;
+mod sets;
+mod words;
+use controls::{descendant_text, text_control_value};
+use roles::document_role;
 pub use roles::{ARIA_1_2_ROLES, first_role_token};
-use roles::{aria_token, document_role};
 pub use session::{A11ySession, A11yUpdate};
-
-mod name;
-fn text_control_value<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<String> {
-    let name = dom.element_name(node)?;
-    if name.ns.as_str() != "http://www.w3.org/1999/xhtml" {
-        return None;
-    }
-    let state = dom.form_control_state(node);
-    match name.local.as_str() {
-        "textarea" => Some(state.map_or_else(|| descendant_text(dom, node), |state| state.value)),
-        "input" => {
-            let input_type = dom
-                .attribute(node, &Namespace::default(), &LocalName::from("type"))
-                .map(str::to_ascii_lowercase)
-                .filter(|value| {
-                    matches!(
-                        value.as_str(),
-                        "button"
-                            | "checkbox"
-                            | "color"
-                            | "date"
-                            | "datetime-local"
-                            | "email"
-                            | "file"
-                            | "hidden"
-                            | "image"
-                            | "month"
-                            | "number"
-                            | "password"
-                            | "radio"
-                            | "range"
-                            | "reset"
-                            | "search"
-                            | "submit"
-                            | "tel"
-                            | "text"
-                            | "time"
-                            | "url"
-                            | "week"
-                    )
-                })
-                .unwrap_or_else(|| "text".to_owned());
-            matches!(
-                input_type.as_str(),
-                "text" | "search" | "email" | "url" | "tel"
-            )
-            .then(|| {
-                state.map_or_else(
-                    || {
-                        dom.attribute(node, &Namespace::default(), &LocalName::from("value"))
-                            .map(str::to_owned)
-                            .unwrap_or_else(|| descendant_text(dom, node))
-                    },
-                    |state| state.value,
-                )
-            })
-        },
-        _ => None,
-    }
-}
-
-fn native_checked<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<bool> {
-    let Some(name) = dom.element_name(node) else {
-        return None;
-    };
-    if name.ns.as_str() != "http://www.w3.org/1999/xhtml"
-        || !name.local.as_str().eq_ignore_ascii_case("input")
-    {
-        return None;
-    }
-    let kind = dom
-        .attribute(node, &Namespace::default(), &LocalName::from("type"))
-        .filter(|value| !value.is_empty())
-        .unwrap_or("text");
-    matches!(kind.to_ascii_lowercase().as_str(), "checkbox" | "radio").then(|| {
-        dom.form_control_state(node).map_or_else(
-            || {
-                dom.attribute(node, &Namespace::default(), &LocalName::from("checked"))
-                    .is_some()
-            },
-            |state| state.checked,
-        )
-    })
-}
-
-fn descendant_text<D: LayoutDom>(dom: &D, node: D::NodeId) -> String {
-    dom.dom_children(node)
-        .map(|child| {
-            if dom.kind(child).is_text() {
-                dom.text(child).unwrap_or("").to_owned()
-            } else {
-                descendant_text(dom, child)
-            }
-        })
-        .collect()
-}
-
-fn aria_number<D: LayoutDom>(dom: &D, node: D::NodeId, name: &str) -> Option<f64> {
-    dom.attribute(node, &Namespace::default(), &LocalName::from(name))
-        .and_then(|value| value.trim().parse::<f64>().ok())
-}
-
-fn aria_true<D: LayoutDom>(dom: &D, node: D::NodeId, name: &str) -> bool {
-    dom.attribute(node, &Namespace::default(), &LocalName::from(name))
-        .is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
-}
-
-fn aria_bool<D: LayoutDom>(dom: &D, node: D::NodeId, name: &str) -> Option<bool> {
-    dom.attribute(node, &Namespace::default(), &LocalName::from(name))
-        .and_then(|value| match value.trim().to_ascii_lowercase().as_str() {
-            "true" => Some(true),
-            "false" => Some(false),
-            _ => None,
-        })
-}
-
-fn aria_toggled<D: LayoutDom>(dom: &D, node: D::NodeId, name: &str) -> Option<DocumentA11yToggled> {
-    dom.attribute(node, &Namespace::default(), &LocalName::from(name))
-        .and_then(|value| match value.trim().to_ascii_lowercase().as_str() {
-            "true" => Some(DocumentA11yToggled::On),
-            "false" => Some(DocumentA11yToggled::Off),
-            "mixed" => Some(DocumentA11yToggled::Mixed),
-            _ => None,
-        })
-}
-
-fn aria_orientation<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<DocumentA11yOrientation> {
-    dom.attribute(
-        node,
-        &Namespace::default(),
-        &LocalName::from("aria-orientation"),
-    )
-    .and_then(|value| match value.trim().to_ascii_lowercase().as_str() {
-        "horizontal" => Some(DocumentA11yOrientation::Horizontal),
-        "vertical" => Some(DocumentA11yOrientation::Vertical),
-        _ => None,
-    })
-}
-
-fn aria_has_popup<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<DocumentA11yHasPopup> {
-    dom.attribute(
-        node,
-        &Namespace::default(),
-        &LocalName::from("aria-haspopup"),
-    )
-    .and_then(|value| match value.trim().to_ascii_lowercase().as_str() {
-        "true" | "menu" => Some(DocumentA11yHasPopup::Menu),
-        "listbox" => Some(DocumentA11yHasPopup::ListBox),
-        "tree" => Some(DocumentA11yHasPopup::Tree),
-        "grid" => Some(DocumentA11yHasPopup::Grid),
-        "dialog" => Some(DocumentA11yHasPopup::Dialog),
-        "false" | "none" | "" => None,
-        _ => None,
-    })
-}
-
-fn is_disabled<D: LayoutDom>(dom: &D, node: D::NodeId) -> bool {
-    aria_true(dom, node, "aria-disabled")
-        || dom
-            .attribute(node, &Namespace::default(), &LocalName::from("disabled"))
-            .is_some()
-}
-
-fn aria_live<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<DocumentA11yLive> {
-    dom.attribute(node, &Namespace::default(), &LocalName::from("aria-live"))
-        .and_then(|value| match value.trim().to_ascii_lowercase().as_str() {
-            "off" => Some(DocumentA11yLive::Off),
-            "polite" => Some(DocumentA11yLive::Polite),
-            "assertive" => Some(DocumentA11yLive::Assertive),
-            _ => None,
-        })
-}
-
-fn is_content_editable<D: LayoutDom>(dom: &D, node: D::NodeId) -> bool {
-    dom.attribute(
-        node,
-        &Namespace::default(),
-        &LocalName::from("contenteditable"),
-    )
-    .is_some_and(|value| {
-        let value = value.trim();
-        value.is_empty()
-            || value.eq_ignore_ascii_case("true")
-            || value.eq_ignore_ascii_case("plaintext-only")
-    })
-}
-
-fn has_tabindex<D: LayoutDom>(dom: &D, node: D::NodeId) -> bool {
-    dom.attribute(node, &Namespace::default(), &LocalName::from("tabindex"))
-        .is_some_and(|value| value.trim().parse::<i32>().is_ok())
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct AncestorScroll {
-    offset: (f32, f32),
-    active: bool,
-}
-
-impl AncestorScroll {
-    fn including(self, (x, y): (f32, f32)) -> Self {
-        Self {
-            offset: (self.offset.0 + x, self.offset.1 + y),
-            active: self.active || x != 0.0 || y != 0.0,
-        }
-    }
-}
-
-fn is_native_control<D: LayoutDom>(dom: &D, node: D::NodeId) -> bool {
-    matches!(
-        dom.element_name(node).map(|name| name.local.as_str()),
-        Some("button" | "input" | "select" | "textarea")
-    ) || (dom.element_name(node).map(|name| name.local.as_str()) == Some("a")
-        && dom
-            .attribute(node, &Namespace::default(), &LocalName::from("href"))
-            .is_some())
-}
 
 #[cfg(feature = "accesskit")]
 pub fn accesskit_tree<D>(
@@ -342,275 +152,26 @@ where
 }
 
 #[cfg(feature = "accesskit")]
-fn accesskit_role(role: DocumentA11yRole) -> Role {
-    match role {
-        DocumentA11yRole::Window => Role::Window,
-        DocumentA11yRole::Document => Role::Document,
-        DocumentA11yRole::Article => Role::Article,
-        DocumentA11yRole::Region => Role::Region,
-        DocumentA11yRole::Group => Role::Group,
-        DocumentA11yRole::Navigation => Role::Navigation,
-        DocumentA11yRole::Main => Role::Main,
-        DocumentA11yRole::Heading { .. } => Role::Heading,
-        DocumentA11yRole::Paragraph => Role::Paragraph,
-        DocumentA11yRole::StaticText => Role::TextRun,
-        DocumentA11yRole::Link => Role::Link,
-        DocumentA11yRole::Button => Role::Button,
-        DocumentA11yRole::TextField => Role::TextInput,
-        DocumentA11yRole::CheckBox => Role::CheckBox,
-        DocumentA11yRole::RadioButton => Role::RadioButton,
-        DocumentA11yRole::ComboBox => Role::ComboBox,
-        DocumentA11yRole::List => Role::List,
-        DocumentA11yRole::ListItem => Role::ListItem,
-        DocumentA11yRole::Table => Role::Table,
-        DocumentA11yRole::Row => Role::Row,
-        DocumentA11yRole::Cell => Role::Cell,
-        DocumentA11yRole::Grid => Role::Grid,
-        DocumentA11yRole::TreeGrid => Role::TreeGrid,
-        DocumentA11yRole::ColumnHeader => Role::ColumnHeader,
-        DocumentA11yRole::RowHeader => Role::RowHeader,
-        DocumentA11yRole::GridCell => Role::GridCell,
-        DocumentA11yRole::Image => Role::Image,
-        DocumentA11yRole::Form => Role::Form,
-        DocumentA11yRole::Dialog => Role::Dialog,
-        DocumentA11yRole::Alert => Role::Alert,
-        DocumentA11yRole::Menu => Role::Menu,
-        DocumentA11yRole::MenuBar => Role::MenuBar,
-        DocumentA11yRole::MenuItem => Role::MenuItem,
-        DocumentA11yRole::TabList => Role::TabList,
-        DocumentA11yRole::Tab => Role::Tab,
-        DocumentA11yRole::TabPanel => Role::TabPanel,
-        DocumentA11yRole::Tree => Role::Tree,
-        DocumentA11yRole::TreeItem => Role::TreeItem,
-        DocumentA11yRole::Slider => Role::Slider,
-        DocumentA11yRole::SpinButton => Role::SpinButton,
-        DocumentA11yRole::Splitter => Role::Splitter,
-        DocumentA11yRole::Toolbar => Role::Toolbar,
-        DocumentA11yRole::ProgressIndicator => Role::ProgressIndicator,
-        DocumentA11yRole::Label => Role::Label,
-        DocumentA11yRole::Status => Role::Status,
-        DocumentA11yRole::Log => Role::Log,
-        DocumentA11yRole::Note => Role::Note,
-        DocumentA11yRole::RadioGroup => Role::RadioGroup,
-        DocumentA11yRole::Switch => Role::Switch,
-        DocumentA11yRole::ListBox => Role::ListBox,
-        DocumentA11yRole::ListBoxOption => Role::ListBoxOption,
-        DocumentA11yRole::MenuItemCheckBox => Role::MenuItemCheckBox,
-        DocumentA11yRole::MenuItemRadio => Role::MenuItemRadio,
-        DocumentA11yRole::Unknown => Role::GenericContainer,
-    }
-}
-
-#[cfg(feature = "accesskit")]
 pub fn accesskit_tree_from_projection(projection: DocumentA11yProjection) -> TreeUpdate {
-    let root_id = AccessNodeId(projection.root().get());
+    let known: HashSet<_> = projection.nodes().iter().map(|node| node.id).collect();
+    let id = |node: DocumentA11yNodeId| AccessNodeId(node.get());
+    let published = |node| known.contains(&node).then(|| id(node));
     let nodes = projection
         .nodes()
         .iter()
-        .map(|node| {
-            let mut access = AccessNode::new(accesskit_role(node.role));
-            if let DocumentA11yRole::Heading { level } = node.role
-                && level > 0
-            {
-                access.set_level(usize::from(level) - 1);
-            }
-            document_session_api::a11y::lower_accesskit_text(&mut access, node);
-            if node.state.disabled {
-                access.set_disabled();
-            }
-            if node.state.hidden {
-                access.set_hidden();
-            }
-            if node.state.read_only {
-                access.set_read_only();
-            }
-            if node.state.required {
-                access.set_required();
-            }
-            if let Some(selected) = node.state.selected {
-                access.set_selected(selected);
-            }
-            if let Some(expanded) = node.state.expanded {
-                access.set_expanded(expanded);
-            }
-            if let Some(toggled) = node.state.toggled {
-                access.set_toggled(match toggled {
-                    DocumentA11yToggled::On => Toggled::True,
-                    DocumentA11yToggled::Off => Toggled::False,
-                    DocumentA11yToggled::Mixed => Toggled::Mixed,
-                });
-            } else if let Some(checked) = node.state.checked {
-                access.set_toggled(if checked {
-                    Toggled::True
-                } else {
-                    Toggled::False
-                });
-            }
-            if let Some(live) = node.state.live {
-                access.set_live(match live {
-                    DocumentA11yLive::Off => Live::Off,
-                    DocumentA11yLive::Polite => Live::Polite,
-                    DocumentA11yLive::Assertive => Live::Assertive,
-                });
-            }
-            if let Some(orientation) = node.state.orientation {
-                access.set_orientation(match orientation {
-                    DocumentA11yOrientation::Horizontal => Orientation::Horizontal,
-                    DocumentA11yOrientation::Vertical => Orientation::Vertical,
-                });
-            }
-            if let Some(has_popup) = node.state.has_popup {
-                access.set_has_popup(match has_popup {
-                    DocumentA11yHasPopup::Menu => HasPopup::Menu,
-                    DocumentA11yHasPopup::ListBox => HasPopup::Listbox,
-                    DocumentA11yHasPopup::Tree => HasPopup::Tree,
-                    DocumentA11yHasPopup::Grid => HasPopup::Grid,
-                    DocumentA11yHasPopup::Dialog => HasPopup::Dialog,
-                });
-            }
-            if let Some(value) = node.numeric_value {
-                access.set_numeric_value(value);
-            }
-            if let Some(value) = node.numeric_minimum {
-                access.set_min_numeric_value(value);
-            }
-            if let Some(value) = node.numeric_maximum {
-                access.set_max_numeric_value(value);
-            }
-            grid::lower_table(&mut access, &node.table);
-            if let Some(bounds) = node.bounds {
-                access.set_bounds(Rect::new(
-                    bounds.x as f64,
-                    bounds.y as f64,
-                    (bounds.x + bounds.width) as f64,
-                    (bounds.y + bounds.height) as f64,
-                ));
-            }
-            access.set_children(
-                node.children
-                    .iter()
-                    .map(|id| AccessNodeId(id.get()))
-                    .collect::<Vec<_>>(),
-            );
-            for action in &node.actions {
-                access.add_action(match action {
-                    DocumentA11yAction::Click => Action::Click,
-                    DocumentA11yAction::Focus => Action::Focus,
-                    DocumentA11yAction::SetValue => Action::SetValue,
-                    DocumentA11yAction::ScrollIntoView => Action::ScrollIntoView,
-                    DocumentA11yAction::Increment => Action::Increment,
-                    DocumentA11yAction::Decrement => Action::Decrement,
-                });
-            }
-            (AccessNodeId(node.id.get()), access)
-        })
+        .map(|node| (id(node.id), accesskit_node(node, published)))
         .collect();
-    let focus = projection
-        .nodes()
-        .iter()
-        .find(|node| node.state.focused)
-        .map_or(root_id, |node| AccessNodeId(node.id.get()));
+    let mut focused = projection.nodes().iter().filter(|node| node.state.focused);
     TreeUpdate {
         nodes,
-        tree: Some(TreeInfo::new(root_id)),
+        tree: Some(TreeInfo::new(id(projection.root()))),
         tree_id: TreeId::ROOT,
-        focus,
+        focus: id(focused.next().map_or(projection.root(), |node| node.id)),
     }
 }
 
 fn neutral_node_id<D: LayoutDom>(dom: &D, node: D::NodeId) -> DocumentA11yNodeId {
     DocumentA11yNodeId::new(dom.opaque_id(node))
-}
-
-fn neutral_heading_level<D: LayoutDom>(dom: &D, node: D::NodeId) -> u8 {
-    aria_number(dom, node, "aria-level")
-        .and_then(|level| u8::try_from(level as i64).ok())
-        .filter(|level| *level > 0)
-        .unwrap_or(0)
-}
-
-fn neutral_state<D: LayoutDom>(
-    dom: &D,
-    node: D::NodeId,
-    focus: Option<D::NodeId>,
-) -> DocumentA11yState {
-    let read_only = aria_true(dom, node, "aria-readonly")
-        || dom
-            .attribute(node, &Namespace::default(), &LocalName::from("readonly"))
-            .is_some();
-    let disabled = is_disabled(dom, node);
-    let editable = !disabled
-        && !read_only
-        && (is_content_editable(dom, node) || text_control_value(dom, node).is_some());
-    let multiline = is_content_editable(dom, node)
-        || dom
-            .element_name(node)
-            .is_some_and(|name| name.local.as_str() == "textarea");
-    let toggled =
-        aria_toggled(dom, node, "aria-checked").or_else(|| aria_toggled(dom, node, "aria-pressed"));
-    let live = aria_live(dom, node);
-    let orientation = aria_orientation(dom, node);
-    let has_popup = aria_has_popup(dom, node);
-    DocumentA11yState {
-        disabled,
-        selected: aria_bool(dom, node, "aria-selected"),
-        expanded: aria_bool(dom, node, "aria-expanded"),
-        checked: aria_bool(dom, node, "aria-checked").or_else(|| native_checked(dom, node)),
-        toggled,
-        focused: focus.is_some_and(|focused| focused == node),
-        editable,
-        multiline,
-        read_only,
-        required: aria_true(dom, node, "aria-required")
-            || dom
-                .attribute(node, &Namespace::default(), &LocalName::from("required"))
-                .is_some(),
-        live,
-        orientation,
-        has_popup,
-        ..DocumentA11yState::default()
-    }
-}
-
-fn neutral_actions<D: LayoutDom>(
-    dom: &D,
-    node: D::NodeId,
-    role: DocumentA11yRole,
-    state: DocumentA11yState,
-    blocked: bool,
-) -> Vec<DocumentA11yAction> {
-    let semantic_control = is_native_control(dom, node)
-        || matches!(
-            role,
-            DocumentA11yRole::Button
-                | DocumentA11yRole::CheckBox
-                | DocumentA11yRole::RadioButton
-                | DocumentA11yRole::Switch
-                | DocumentA11yRole::ComboBox
-                | DocumentA11yRole::Tab
-                | DocumentA11yRole::MenuItem
-                | DocumentA11yRole::MenuItemCheckBox
-                | DocumentA11yRole::MenuItemRadio
-                | DocumentA11yRole::Slider
-                | DocumentA11yRole::SpinButton
-                | DocumentA11yRole::TextField
-                | DocumentA11yRole::Link
-        );
-    let focusable = semantic_control || has_tabindex(dom, node) || is_content_editable(dom, node);
-    let mut actions = Vec::new();
-    if !state.disabled && blocked {
-        actions.push(DocumentA11yAction::ScrollIntoView);
-    }
-    if !state.disabled && !blocked && (semantic_control || is_content_editable(dom, node)) {
-        actions.push(DocumentA11yAction::Click);
-    }
-    if !state.disabled && focusable {
-        actions.push(DocumentA11yAction::Focus);
-    }
-    if text_control_value(dom, node).is_some() && !state.disabled && !state.read_only && !blocked {
-        actions.push(DocumentA11yAction::SetValue);
-    }
-    actions
 }
 
 pub fn document_a11y_projection<D>(
@@ -729,23 +290,17 @@ fn projection_with_names<D: LayoutDom>(
 where
     D::NodeId: Copy + Eq + Hash,
 {
-    let pass = pass::Pass {
+    let (mut nodes, _) = pass::Pass {
         dom,
         fragments,
         scroll_offsets,
         names,
         focus,
-    };
-    let root = dom.document();
-    let mut nodes = Vec::new();
-    pass.walk(
-        root,
-        AncestorScroll::default(),
-        None,
-        &mut nodes,
-        &mut Vec::new(),
-    );
-    projection_from(revision, neutral_node_id(dom, root), nodes)
+        words: Default::default(),
+    }
+    .page();
+    pass::relate(names, &mut nodes);
+    projection_from(revision, neutral_node_id(dom, dom.document()), nodes)
 }
 
 fn projection_from(
@@ -755,7 +310,7 @@ fn projection_from(
 ) -> DocumentA11yProjection {
     let support = DocumentA11ySupport::new(
         A11yCapability::Partial,
-        ["Laid-out element roles and states are exposed; custom leaves, standalone text nodes, and the complete accessible-name algorithm are not yet included."],
+        ["The roles, states, relations and words of what is laid out are exposed; custom leaves, `aria-owns` and the complete accessible-name algorithm are not yet included."],
     )
     .expect("partial projections carry an explicit limitation");
     DocumentA11yProjection::new(revision, support, root, nodes)
@@ -768,7 +323,9 @@ mod tests {
     use genet_scripted_dom::ScriptedDom;
     use layout_dom_api::{LayoutDom, LayoutDomMut, NodeKind, QualName};
 
-    use super::{accesskit_tree, accesskit_tree_with_scroll, document_a11y_projection};
+    use super::{
+        accesskit_name, accesskit_tree, accesskit_tree_with_scroll, document_a11y_projection,
+    };
     use crate::{ScrollOffsets, fragments_from_scripted_dom};
 
     const SHEET: &[&str] = &["div { display: block; }"];
@@ -1375,7 +932,7 @@ mod tests {
 
         let focusable = nodes_for("<div tabindex=\"0\">Focus only</div>")
             .into_iter()
-            .find(|node| node.role() == Role::GenericContainer)
+            .find(|node| node.role() == Role::Label)
             .expect("focusable div");
         assert!(focusable.supports_action(Action::Focus));
         assert!(!focusable.supports_action(Action::Click));
@@ -1397,9 +954,9 @@ mod tests {
 
         let anchor = nodes
             .iter()
-            .find(|node| node.label() == Some("Named anchor"))
+            .find(|node| accesskit_name(node) == Some("Named anchor"))
             .expect("anchor without href");
-        assert_eq!(anchor.role(), Role::GenericContainer);
+        assert_eq!(anchor.role(), Role::Label);
         assert!(!anchor.supports_action(Action::Click));
         assert!(!anchor.supports_action(Action::Focus));
     }
@@ -1408,7 +965,7 @@ mod tests {
     fn contenteditable_nodes_are_clickable_and_focusable() {
         let editor = with_role(
             "<div role=\"textbox\" contenteditable>Notes</div>",
-            Role::TextInput,
+            Role::MultilineTextInput,
         );
         assert!(editor.supports_action(Action::Click));
         assert!(editor.supports_action(Action::Focus));
@@ -1448,7 +1005,7 @@ mod tests {
         );
         assert_eq!(
             nodes.iter().filter(|node| node.value().is_some()).count(),
-            3
+            4
         );
         assert_eq!(nodes.iter().filter(|node| node.is_read_only()).count(), 2);
     }
@@ -1662,6 +1219,6 @@ mod tests {
         let aria = "<div role=heading aria-level=3>Deep</div>";
         assert_eq!(with_role(aria, Role::Heading).level(), Some(2));
         let unset = "<div role=heading>Plain</div>";
-        assert_eq!(with_role(unset, Role::Heading).level(), None);
+        assert_eq!(with_role(unset, Role::Heading).level(), Some(1));
     }
 }

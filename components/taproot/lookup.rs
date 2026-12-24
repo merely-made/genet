@@ -99,7 +99,7 @@ impl SemanticLookup for DocumentLookup<'_> {
             if let Some(semantic) = nodes.get(&self.dom.opaque_id(node)) {
                 result.push(SemanticNode {
                     target: SemanticTarget::Dom(node),
-                    role: super::projection::role_token(semantic.role),
+                    role: semantic.role.token(),
                     name: semantic.name.as_deref(),
                     hidden: semantic.state.hidden,
                     authored_key: ["data-key", "data-tabkey", "id"]
@@ -162,7 +162,7 @@ impl<F: Fn(u64) -> Option<NodeId>> SemanticLookup for AccessKitLookup<'_, F> {
                 target: (self.dom_target)(id.0)
                     .map_or(SemanticTarget::Contributed(id.0), SemanticTarget::Dom),
                 role: document_session_api::a11y::accesskit_role_token(node.role()),
-                name: node.label(),
+                name: document_session_api::a11y::accesskit_name(node),
                 hidden: false,
                 authored_key: self.authored_key.and_then(|key| key(id.0)),
                 opaque_address: None,

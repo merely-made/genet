@@ -1,15 +1,14 @@
 use std::collections::HashMap;
 
 use accesskit::{
-    Action, ActionData, HasPopup, Live, Node as AccessNode, NodeId as AccessNodeId, Orientation,
-    Role, SortDirection, Toggled, TreeId, TreeInfo, TreeUpdate,
+    Action, ActionData, Node as AccessNode, NodeId as AccessNodeId, Role, TreeId, TreeInfo,
+    TreeUpdate,
 };
+use document_session_api::a11y::accesskit_node;
 use document_session_api::session_engine::DocumentSession;
 use document_session_api::{
-    DocumentA11yAction, DocumentA11yActionData, DocumentA11yActionRequest, DocumentA11yCount,
-    DocumentA11yHasPopup, DocumentA11yLive, DocumentA11yNode, DocumentA11yNodeId,
-    DocumentA11yOrientation, DocumentA11yProjection, DocumentA11yRole, DocumentA11ySort,
-    DocumentA11yState, DocumentA11yTable, DocumentA11yToggled,
+    DocumentA11yAction, DocumentA11yActionData, DocumentA11yActionRequest, DocumentA11yNodeId,
+    DocumentA11yProjection,
 };
 use genet_winit_host::A11yActionRequest;
 use netrender::Scene;
@@ -103,7 +102,7 @@ impl Accessibility {
                         actions: node.actions.clone(),
                     },
                 );
-                (host_id, lower_node(node, &ids))
+                (host_id, accesskit_node(node, |id| ids.get(&id).copied()))
             })
             .collect();
         self.revision = Some(projection.revision());
@@ -214,200 +213,15 @@ fn document_action_data(data: Option<&ActionData>) -> Option<DocumentA11yActionD
     }
 }
 
-fn lower_node(
-    node: &DocumentA11yNode,
-    ids: &HashMap<DocumentA11yNodeId, AccessNodeId>,
-) -> AccessNode {
-    let mut access = AccessNode::new(role(node.role, node.state));
-    if let DocumentA11yRole::Heading { level } = node.role
-        && level > 0
-    {
-        access.set_level(usize::from(level) - 1);
-    }
-    document_session_api::a11y::lower_accesskit_text(&mut access, node);
-    if node.state.disabled {
-        access.set_disabled();
-    }
-    if node.state.hidden {
-        access.set_hidden();
-    }
-    if node.state.read_only {
-        access.set_read_only();
-    }
-    if node.state.required {
-        access.set_required();
-    }
-    if let Some(selected) = node.state.selected {
-        access.set_selected(selected);
-    }
-    if let Some(expanded) = node.state.expanded {
-        access.set_expanded(expanded);
-    }
-    if let Some(toggled) = node.state.toggled {
-        access.set_toggled(match toggled {
-            DocumentA11yToggled::On => Toggled::True,
-            DocumentA11yToggled::Off => Toggled::False,
-            DocumentA11yToggled::Mixed => Toggled::Mixed,
-        });
-    } else if let Some(checked) = node.state.checked {
-        access.set_toggled(if checked {
-            Toggled::True
-        } else {
-            Toggled::False
-        });
-    }
-    if let Some(live) = node.state.live {
-        access.set_live(match live {
-            DocumentA11yLive::Off => Live::Off,
-            DocumentA11yLive::Polite => Live::Polite,
-            DocumentA11yLive::Assertive => Live::Assertive,
-        });
-    }
-    if let Some(orientation) = node.state.orientation {
-        access.set_orientation(match orientation {
-            DocumentA11yOrientation::Horizontal => Orientation::Horizontal,
-            DocumentA11yOrientation::Vertical => Orientation::Vertical,
-        });
-    }
-    if let Some(has_popup) = node.state.has_popup {
-        access.set_has_popup(match has_popup {
-            DocumentA11yHasPopup::Menu => HasPopup::Menu,
-            DocumentA11yHasPopup::ListBox => HasPopup::Listbox,
-            DocumentA11yHasPopup::Tree => HasPopup::Tree,
-            DocumentA11yHasPopup::Grid => HasPopup::Grid,
-            DocumentA11yHasPopup::Dialog => HasPopup::Dialog,
-        });
-    }
-    if let Some(value) = node.numeric_value {
-        access.set_numeric_value(value);
-    }
-    if let Some(value) = node.numeric_minimum {
-        access.set_min_numeric_value(value);
-    }
-    if let Some(value) = node.numeric_maximum {
-        access.set_max_numeric_value(value);
-    }
-    lower_table(&mut access, &node.table);
-    if let Some(bounds) = node.bounds {
-        access.set_bounds(accesskit::Rect::new(
-            bounds.x as f64,
-            bounds.y as f64,
-            (bounds.x + bounds.width) as f64,
-            (bounds.y + bounds.height) as f64,
-        ));
-    }
-    access.set_children(
-        node.children
-            .iter()
-            .filter_map(|child| ids.get(child).copied())
-            .collect::<Vec<_>>(),
-    );
-    for action in &node.actions {
-        access.add_action(match action {
-            DocumentA11yAction::Click => Action::Click,
-            DocumentA11yAction::Focus => Action::Focus,
-            DocumentA11yAction::SetValue => Action::SetValue,
-            DocumentA11yAction::ScrollIntoView => Action::ScrollIntoView,
-            DocumentA11yAction::Increment => Action::Increment,
-            DocumentA11yAction::Decrement => Action::Decrement,
-        });
-    }
-    access
-}
-
-fn lower_table(access: &mut AccessNode, table: &DocumentA11yTable) {
-    let known = |count: Option<DocumentA11yCount>| match count? {
-        DocumentA11yCount::Known(count) => Some(count as usize),
-        DocumentA11yCount::Unknown => None,
-    };
-    if let Some(count) = known(table.row_count) {
-        access.set_row_count(count);
-    }
-    if let Some(count) = known(table.column_count) {
-        access.set_column_count(count);
-    }
-    if let Some(index) = table.row_index {
-        access.set_row_index((index as usize).saturating_sub(1));
-    }
-    if let Some(index) = table.column_index {
-        access.set_column_index((index as usize).saturating_sub(1));
-    }
-    if let Some(span) = table.row_span {
-        access.set_row_span(span as usize);
-    }
-    if let Some(span) = table.column_span {
-        access.set_column_span(span as usize);
-    }
-    match table.sort {
-        Some(DocumentA11ySort::Ascending) => access.set_sort_direction(SortDirection::Ascending),
-        Some(DocumentA11ySort::Descending) => access.set_sort_direction(SortDirection::Descending),
-        Some(DocumentA11ySort::Other) => access.set_sort_direction(SortDirection::Other),
-        Some(DocumentA11ySort::None) | None => {},
-    }
-}
-
-fn role(role: DocumentA11yRole, state: DocumentA11yState) -> Role {
-    match role {
-        DocumentA11yRole::Window => Role::Window,
-        DocumentA11yRole::Document | DocumentA11yRole::Article => Role::Document,
-        DocumentA11yRole::Region | DocumentA11yRole::Group => Role::Group,
-        DocumentA11yRole::Navigation => Role::Navigation,
-        DocumentA11yRole::Main => Role::Main,
-        DocumentA11yRole::Heading { .. } => Role::Heading,
-        DocumentA11yRole::Paragraph => Role::Paragraph,
-        DocumentA11yRole::StaticText => Role::TextRun,
-        DocumentA11yRole::Link => Role::Link,
-        DocumentA11yRole::Button => Role::Button,
-        DocumentA11yRole::TextField if state.multiline => Role::MultilineTextInput,
-        DocumentA11yRole::TextField => Role::TextInput,
-        DocumentA11yRole::CheckBox => Role::CheckBox,
-        DocumentA11yRole::RadioButton => Role::RadioButton,
-        DocumentA11yRole::RadioGroup => Role::RadioGroup,
-        DocumentA11yRole::Switch => Role::Switch,
-        DocumentA11yRole::ComboBox => Role::ComboBox,
-        DocumentA11yRole::List => Role::List,
-        DocumentA11yRole::ListItem => Role::ListItem,
-        DocumentA11yRole::ListBox => Role::ListBox,
-        DocumentA11yRole::ListBoxOption => Role::ListBoxOption,
-        DocumentA11yRole::Table => Role::Table,
-        DocumentA11yRole::Row => Role::Row,
-        DocumentA11yRole::Cell => Role::Cell,
-        DocumentA11yRole::Grid => Role::Grid,
-        DocumentA11yRole::TreeGrid => Role::TreeGrid,
-        DocumentA11yRole::ColumnHeader => Role::ColumnHeader,
-        DocumentA11yRole::RowHeader => Role::RowHeader,
-        DocumentA11yRole::GridCell => Role::GridCell,
-        DocumentA11yRole::Image => Role::Image,
-        DocumentA11yRole::Form => Role::Form,
-        DocumentA11yRole::Dialog => Role::Dialog,
-        DocumentA11yRole::Alert => Role::Alert,
-        DocumentA11yRole::Menu => Role::Menu,
-        DocumentA11yRole::MenuBar => Role::MenuBar,
-        DocumentA11yRole::MenuItem => Role::MenuItem,
-        DocumentA11yRole::MenuItemCheckBox => Role::MenuItemCheckBox,
-        DocumentA11yRole::MenuItemRadio => Role::MenuItemRadio,
-        DocumentA11yRole::TabList => Role::TabList,
-        DocumentA11yRole::Tab => Role::Tab,
-        DocumentA11yRole::TabPanel => Role::TabPanel,
-        DocumentA11yRole::Tree => Role::Tree,
-        DocumentA11yRole::TreeItem => Role::TreeItem,
-        DocumentA11yRole::Slider => Role::Slider,
-        DocumentA11yRole::SpinButton => Role::SpinButton,
-        DocumentA11yRole::Splitter => Role::Splitter,
-        DocumentA11yRole::Toolbar => Role::Toolbar,
-        DocumentA11yRole::ProgressIndicator => Role::ProgressIndicator,
-        DocumentA11yRole::Label => Role::Label,
-        DocumentA11yRole::Status => Role::Status,
-        DocumentA11yRole::Log => Role::Log,
-        DocumentA11yRole::Note => Role::Note,
-        DocumentA11yRole::Unknown => Role::Unknown,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use accesskit::{HasPopup, Live, Orientation, SortDirection, Toggled};
     use document_session_api::session_engine::{SessionEngine, SessionSpawnRequest};
+    use document_session_api::{
+        DocumentA11yHasPopup, DocumentA11yLive, DocumentA11yNode, DocumentA11yOrientation,
+        DocumentA11yRole, DocumentA11yState,
+    };
     use genet_documents::LiverySessionEngine;
     use genet_host_api::ResourceFetcher;
 
@@ -497,61 +311,33 @@ mod tests {
             root,
             vec![
                 DocumentA11yNode {
-                    id: root,
-                    parent: None,
                     children: vec![checkbox, slider],
-                    role: DocumentA11yRole::Document,
-                    description: None,
-                    name: None,
-                    value: None,
-                    numeric_value: None,
-                    numeric_minimum: None,
-                    numeric_maximum: None,
-                    table: Default::default(),
-                    bounds: None,
-                    state: DocumentA11yState::default(),
-                    actions: Vec::new(),
+                    ..DocumentA11yNode::new(root, DocumentA11yRole::Document)
                 },
                 DocumentA11yNode {
-                    id: checkbox,
                     parent: Some(root),
-                    children: Vec::new(),
-                    role: DocumentA11yRole::CheckBox,
                     description: Some("Receive updates".into()),
                     name: Some("Subscribe".into()),
-                    value: None,
-                    numeric_value: None,
-                    numeric_minimum: None,
-                    numeric_maximum: None,
-                    table: Default::default(),
-                    bounds: None,
                     state: DocumentA11yState {
                         checked: Some(true),
                         selected: Some(false),
                         live: Some(DocumentA11yLive::Polite),
                         ..DocumentA11yState::default()
                     },
-                    actions: Vec::new(),
+                    ..DocumentA11yNode::new(checkbox, DocumentA11yRole::CheckBox)
                 },
                 DocumentA11yNode {
-                    id: slider,
                     parent: Some(root),
-                    children: Vec::new(),
-                    role: DocumentA11yRole::Slider,
-                    description: None,
                     name: Some("Volume".into()),
-                    value: None,
                     numeric_value: Some(4.0),
                     numeric_minimum: Some(0.0),
                     numeric_maximum: Some(10.0),
-                    table: Default::default(),
-                    bounds: None,
                     state: DocumentA11yState {
                         orientation: Some(DocumentA11yOrientation::Horizontal),
                         has_popup: Some(DocumentA11yHasPopup::Dialog),
                         ..DocumentA11yState::default()
                     },
-                    actions: Vec::new(),
+                    ..DocumentA11yNode::new(slider, DocumentA11yRole::Slider)
                 },
             ],
         );

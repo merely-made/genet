@@ -6,7 +6,7 @@ use document_session_api::{
 use genet_scripted_dom::ScriptedDom;
 use layout_dom_api::{LayoutDom, LayoutDomMut, LocalName, Namespace};
 
-use super::session::Refusal;
+use super::batch::Refusal;
 use super::session_tests::{Host, append_html, host_with};
 use super::table_fixture::{attr, by_id, table_dom};
 use super::{accesskit_tree_from_projection, document_a11y_projection};

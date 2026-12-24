@@ -1,12 +1,22 @@
 use std::collections::{HashMap, HashSet};
 
-use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
+use document_session_api::DocumentA11yRole;
+use layout_dom_api::{LayoutDom, NodeKind, flat_parent};
+
+use super::attributes::{HTML, attr, flat};
+use super::relations::RELATIONS;
 
 pub(super) struct Names<'a, D: LayoutDom> {
-    dom: &'a D,
-    ids: HashMap<D::NodeId, HashMap<String, D::NodeId>>,
+    pub(super) dom: &'a D,
+    /// All elements there are, rendered or not.
+    pub(super) elements: Vec<D::NodeId>,
+    ids: HashMap<D::NodeId, HashMap<&'a str, D::NodeId>>,
     labels: Vec<(D::NodeId, D::NodeId)>,
     referrers: Vec<(D::NodeId, D::NodeId)>,
+    /// The nodes that name others by id.
+    pub(super) relating: Vec<D::NodeId>,
+    /// The nodes that say what an item they lie in is called, so that nobody has to read them.
+    pub(super) own_labels: HashSet<D::NodeId>,
     generated: Option<&'a dyn Fn(D::NodeId) -> (String, String)>,
     rendered: Option<&'a dyn Fn(D::NodeId) -> bool>,
 }
@@ -37,10 +47,6 @@ pub(super) const NAME_FROM_CONTENTS: &[&str] = &[
     "treeitem",
 ];
 
-fn attr<'a, D: LayoutDom>(dom: &'a D, node: D::NodeId, name: &str) -> Option<&'a str> {
-    dom.attribute(node, &Namespace::default(), &LocalName::from(name))
-}
-
 fn default_button_name(kind: &str) -> &'static str {
     match kind {
         "submit" => "Submit",
@@ -50,40 +56,66 @@ fn default_button_name(kind: &str) -> &'static str {
     }
 }
 
-fn flat(text: &str) -> String {
-    text.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
+/// Who says what a node is called.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NamedBy {
+    Author,
+    Contents,
+    /// A heading, a caption or a tooltip. It doesn't get into the names around the node, its
+    /// contents do.
+    Title,
+}
+
+/// How a name is asked for. By default it is the node's own.
+#[derive(Clone, Copy, Default)]
+struct Ask {
+    /// Another node named this one.
+    referenced: bool,
+    suppress_title: bool,
+    include_hidden: bool,
+    /// The node is in the one that gets the name.
+    descendant: bool,
 }
 
 impl<'a, D: LayoutDom> Names<'a, D> {
     pub(super) fn new(dom: &'a D) -> Self {
         let mut names = Self {
             dom,
+            elements: Vec::new(),
             ids: HashMap::new(),
             labels: Vec::new(),
             referrers: Vec::new(),
+            relating: Vec::new(),
+            own_labels: HashSet::new(),
             generated: None,
             rendered: None,
         };
-        let no_ns = Namespace::default();
-        let [id_name, labelledby, describedby] =
-            ["id", LABELLEDBY, DESCRIBEDBY].map(LocalName::from);
         let mut pending = vec![(dom.document(), dom.document())];
         while let Some((node, tree)) = pending.pop() {
-            if let Some(id) = dom.attribute(node, &no_ns, &id_name) {
-                names
-                    .ids
-                    .entry(tree)
-                    .or_default()
-                    .entry(id.to_owned())
-                    .or_insert(node);
+            if dom.kind(node) == NodeKind::Element {
+                names.elements.push(node);
+            }
+            let (mut refers, mut relates) = (false, false);
+            for attribute in dom.attributes(node) {
+                let name = attribute.name.local.as_str();
+                if !attribute.name.ns.as_str().is_empty() {
+                    continue;
+                }
+                if name == "id" {
+                    let ids = names.ids.entry(tree).or_default();
+                    ids.entry(attribute.value).or_insert(node);
+                }
+                refers |= name == LABELLEDBY || name == DESCRIBEDBY;
+                relates |= RELATIONS.contains(&name);
+            }
+            if refers {
+                names.referrers.push((node, tree));
+            }
+            if relates {
+                names.relating.push(node);
             }
             if names.tag(node) == Some("label") {
                 names.labels.push((node, tree));
-            }
-            if dom.attribute(node, &no_ns, &labelledby).is_some()
-                || dom.attribute(node, &no_ns, &describedby).is_some()
-            {
-                names.referrers.push((node, tree));
             }
             if let Some(root) = dom
                 .has_shadow_trees()
@@ -92,10 +124,31 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             {
                 pending.push((root, root));
             }
-            let children: Vec<_> = dom.dom_children(node).collect();
-            pending.extend(children.into_iter().rev().map(|child| (child, tree)));
+            let from = pending.len();
+            pending.extend(dom.dom_children(node).map(|child| (child, tree)));
+            pending[from..].reverse();
         }
+        names.own_labels = names.find_own_labels();
         names
+    }
+
+    fn find_own_labels(&self) -> HashSet<D::NodeId> {
+        let mut own = HashSet::new();
+        for (item, _) in &self.referrers {
+            let labels = self.references(*item, LABELLEDBY);
+            if labels.is_empty() || !self.content_allowed(*item) {
+                continue;
+            }
+            let inside = |label: &D::NodeId| {
+                let mut at = flat_parent(self.dom, *label);
+                while let Some(node) = at.filter(|node| node != item) {
+                    at = flat_parent(self.dom, node);
+                }
+                at.is_some()
+            };
+            own.extend(labels.into_iter().filter(inside));
+        }
+        own
     }
 
     pub(super) fn with_generated(
@@ -126,12 +179,9 @@ impl<'a, D: LayoutDom> Names<'a, D> {
     }
 
     fn content_barred(&self, node: D::NodeId) -> Option<bool> {
-        use document_session_api::DocumentA11yRole as Role;
-        if super::roles::explicit_role(self.dom, node).as_deref() == Some("alertdialog") {
-            return Some(true);
-        }
+        use DocumentA11yRole as Role;
         match super::document_role(self.dom, node) {
-            Role::Dialog | Role::Article => Some(true),
+            Role::AlertDialog | Role::Article | Role::Dialog => Some(true),
             Role::Group | Role::Table | Role::Grid | Role::TreeGrid => Some(false),
             _ => None,
         }
@@ -144,7 +194,7 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             }
             if matches!(
                 super::document_role(self.dom, child),
-                document_session_api::DocumentA11yRole::Heading { .. }
+                DocumentA11yRole::Heading { .. }
             ) {
                 return Some(child);
             }
@@ -160,11 +210,12 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             .filter(|r| NAME_FROM_CONTENTS.contains(&r.as_str()) || super::roles::modelled(r));
         let token = explicit
             .as_deref()
-            .or_else(|| super::aria_token(super::document_role(self.dom, node)));
+            .or_else(|| super::document_role(self.dom, node).aria_token());
         token.is_some_and(|token| NAME_FROM_CONTENTS.contains(&token))
     }
 
-    fn has_direct_text(&self, node: D::NodeId) -> bool {
+    /// Whether an element has words that don't lie in another element.
+    pub(super) fn has_direct_text(&self, node: D::NodeId) -> bool {
         let text = |s: &str| !flat(s).is_empty();
         self.dom
             .flat_children(node)
@@ -215,7 +266,7 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         self.ids.get(&tree)?.get(id).copied()
     }
 
-    fn references(&self, node: D::NodeId, attribute: &str) -> Vec<D::NodeId> {
+    pub(super) fn references(&self, node: D::NodeId, attribute: &str) -> Vec<D::NodeId> {
         let mut seen = HashSet::new();
         let tree = self.tree(node);
         attr(self.dom, node, attribute)
@@ -248,9 +299,42 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         out
     }
 
+    #[cfg(test)]
     pub(super) fn name(&self, node: D::NodeId) -> Option<String> {
-        self.compute(node, false, false, false, false, &mut HashSet::new())
-            .map(|s| flat(&s))
+        self.said(node).map(|(name, _)| name)
+    }
+
+    /// What a node is called, and who says so.
+    pub(super) fn said(&self, node: D::NodeId) -> Option<(String, NamedBy)> {
+        if self.hidden(node) {
+            return None;
+        }
+        let mut visited = HashSet::from([node]);
+        let ask = Ask::default();
+        if let Some(given) = self.given(node, ask, false, &mut visited) {
+            return given.map(|name| (flat(&name), NamedBy::Author));
+        }
+        if let Some(title) = self.own_title(node, ask, &mut visited) {
+            return title.map(|name| (flat(&name), NamedBy::Title));
+        }
+        if let Some(contents) = self.contents(node, ask, &mut visited) {
+            return Some((flat(&contents), NamedBy::Contents));
+        }
+        attr(self.dom, node, "title").map(|title| (flat(title), NamedBy::Title))
+    }
+
+    /// Whether the names around a node do without the words in it.
+    pub(super) fn is_left_out(&self, node: D::NodeId) -> bool {
+        self.hidden(node)
+            || matches!(self.said(node), Some((_, NamedBy::Author)))
+            || self
+                .value(node)
+                .is_some_and(|value| value != super::descendant_text(self.dom, node))
+    }
+
+    /// What a field or a select box holds, in words.
+    pub(super) fn value(&self, node: D::NodeId) -> Option<String> {
+        self.embedded_value(node, false, &mut HashSet::from([node]))
     }
 
     pub(super) fn description(&self, node: D::NodeId) -> Option<String> {
@@ -260,15 +344,8 @@ impl<'a, D: LayoutDom> Names<'a, D> {
                 references
                     .into_iter()
                     .map(|target| {
-                        self.compute(
-                            target,
-                            true,
-                            false,
-                            self.hidden(target),
-                            false,
-                            &mut HashSet::new(),
-                        )
-                        .unwrap_or_default()
+                        self.compute(target, self.reference(target), &mut HashSet::new())
+                            .unwrap_or_default()
                     })
                     .collect::<Vec<_>>()
                     .join(" "),
@@ -279,15 +356,27 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             return Some(flat(description));
         }
         let title = attr(self.dom, node, "title")?;
-        self.compute(node, false, true, false, false, &mut HashSet::new())
+        let ask = Ask {
+            suppress_title: true,
+            ..Ask::default()
+        };
+        self.compute(node, ask, &mut HashSet::new())
             .map(|_| flat(title))
+    }
+
+    fn reference(&self, target: D::NodeId) -> Ask {
+        Ask {
+            referenced: true,
+            include_hidden: self.hidden(target),
+            ..Ask::default()
+        }
     }
 
     pub(super) fn rendered(&self, node: D::NodeId) -> bool {
         self.rendered.is_none_or(|rendered| rendered(node))
     }
 
-    fn hidden(&self, node: D::NodeId) -> bool {
+    pub(super) fn hidden(&self, node: D::NodeId) -> bool {
         attr(self.dom, node, "hidden").is_some()
             || attr(self.dom, node, "aria-hidden").is_some_and(|s| s.eq_ignore_ascii_case("true"))
             || (self.dom.kind(node) == NodeKind::Element && !self.rendered(node))
@@ -300,7 +389,7 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         combobox: bool,
         out: &mut Vec<D::NodeId>,
     ) -> bool {
-        use document_session_api::DocumentA11yRole as Role;
+        use DocumentA11yRole as Role;
         let mut has_options = false;
         for child in self.dom.flat_children(node) {
             if native {
@@ -341,11 +430,11 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         include_hidden: bool,
         visited: &mut HashSet<D::NodeId>,
     ) -> Option<String> {
-        use document_session_api::DocumentA11yRole as Role;
+        use DocumentA11yRole as Role;
         let native = self
             .dom
             .element_name(node)
-            .is_some_and(|name| name.ns.as_str() == "http://www.w3.org/1999/xhtml");
+            .is_some_and(|name| name.ns.as_str() == HTML);
         let mut role = super::document_role(self.dom, node);
         if native {
             match self.tag(node) {
@@ -364,11 +453,11 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             }
         }
         match role {
-            Role::TextField | Role::ComboBox => {
+            Role::TextField | Role::SearchBox | Role::ComboBox => {
                 if let Some(value) = super::text_control_value(self.dom, node) {
                     return Some(value);
                 }
-                if role == Role::TextField {
+                if role != Role::ComboBox {
                     return (self.tag(node) != Some("input"))
                         .then(|| super::descendant_text(self.dom, node));
                 }
@@ -395,8 +484,12 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             options
                 .into_iter()
                 .map(|option| {
-                    self.compute(option, false, false, include_hidden, true, visited)
-                        .unwrap_or_default()
+                    let ask = Ask {
+                        include_hidden,
+                        descendant: true,
+                        ..Ask::default()
+                    };
+                    self.compute(option, ask, visited).unwrap_or_default()
                 })
                 .collect::<Vec<_>>()
                 .join(" "),
@@ -406,27 +499,16 @@ impl<'a, D: LayoutDom> Names<'a, D> {
     fn compute(
         &self,
         node: D::NodeId,
-        referenced: bool,
-        suppress_title: bool,
-        include_hidden: bool,
-        descendant: bool,
+        ask: Ask,
         visited: &mut HashSet<D::NodeId>,
     ) -> Option<String> {
-        if !include_hidden && self.hidden(node) {
+        if !ask.include_hidden && self.hidden(node) {
             return None;
         }
         if !visited.insert(node) {
             return None;
         }
-        let result = self.compute_inner(
-            node,
-            referenced,
-            suppress_title,
-            include_hidden,
-            descendant,
-            referenced || descendant,
-            visited,
-        );
+        let result = self.compute_inner(node, ask, ask.referenced || ask.descendant, visited);
         visited.remove(&node);
         result
     }
@@ -434,163 +516,186 @@ impl<'a, D: LayoutDom> Names<'a, D> {
     fn compute_inner(
         &self,
         node: D::NodeId,
-        referenced: bool,
-        suppress_title: bool,
-        include_hidden: bool,
-        descendant: bool,
+        ask: Ask,
         embedded: bool,
         visited: &mut HashSet<D::NodeId>,
     ) -> Option<String> {
         if self.dom.kind(node).is_text() {
             return self.dom.text(node).map(str::to_owned);
         }
-        if !referenced {
+        if let Some(given) = self.given(node, ask, embedded, visited) {
+            return given;
+        }
+        if !ask.referenced
+            && !ask.descendant
+            && let Some(title) = self.own_title(node, ask, visited)
+        {
+            return title;
+        }
+        self.contents(node, ask, visited).or_else(|| {
+            let title = attr(self.dom, node, "title").filter(|_| !ask.suppress_title);
+            title.map(str::to_owned)
+        })
+    }
+
+    /// The name that a node gets without asking what is in it, where that settles the name.
+    fn given(
+        &self,
+        node: D::NodeId,
+        ask: Ask,
+        embedded: bool,
+        visited: &mut HashSet<D::NodeId>,
+    ) -> Option<Option<String>> {
+        if !ask.referenced {
             let references = self.references(node, LABELLEDBY);
             if !references.is_empty() {
-                return Some(
-                    references
-                        .into_iter()
-                        .map(|target| {
-                            if target == node {
-                                self.compute_inner(
-                                    target,
-                                    true,
-                                    suppress_title,
-                                    self.hidden(target),
-                                    false,
-                                    embedded,
-                                    visited,
-                                )
-                            } else {
-                                self.compute(
-                                    target,
-                                    true,
-                                    false,
-                                    self.hidden(target),
-                                    false,
-                                    visited,
-                                )
-                            }
-                            .unwrap_or_default()
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                );
-            }
-        }
-        if embedded {
-            if let Some(value) = self.embedded_value(node, include_hidden, visited) {
-                return Some(value);
-            }
-        }
-        if let Some(label) = attr(self.dom, node, "aria-label").filter(|s| !flat(s).is_empty()) {
-            return Some(label.to_owned());
-        }
-        if self.labelable(node) {
-            let labels: Vec<_> = self
-                .labels
-                .iter()
-                .filter(|(label, tree)| {
-                    if let Some(target) = attr(self.dom, *label, LABEL_FOR) {
-                        self.element_by_id(*tree, target) == Some(node)
+                let mut names = Vec::new();
+                for target in references {
+                    let name = if target == node {
+                        let ask = Ask {
+                            suppress_title: ask.suppress_title,
+                            ..self.reference(target)
+                        };
+                        self.compute_inner(target, ask, embedded, visited)
                     } else {
-                        self.first_control(*label) == Some(node)
-                    }
-                })
-                .map(|(label, _)| *label)
-                .collect();
-            if !labels.is_empty() {
-                return Some(
-                    labels
-                        .into_iter()
-                        .map(|label| {
-                            self.compute(label, true, false, self.hidden(label), false, visited)
-                                .unwrap_or_default()
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                );
-            }
-        }
-        let root = !referenced && !descendant;
-        let barred = root.then(|| self.content_barred(node)).flatten();
-        if root && self.tag(node) == Some("table") {
-            if let Some(caption) = self.caption(node) {
-                let text = self
-                    .compute(caption, true, false, false, false, visited)
-                    .unwrap_or_default();
-                if !flat(&text).is_empty() {
-                    return Some(text);
+                        self.compute(target, self.reference(target), visited)
+                    };
+                    names.push(name.unwrap_or_default());
                 }
+                return Some(Some(names.join(" ")));
             }
         }
-        if barred == Some(true) {
-            if let Some(heading) = self.first_heading(node) {
-                let text = self
-                    .compute(heading, false, false, false, false, visited)
-                    .unwrap_or_default();
-                if !flat(&text).is_empty() {
-                    return Some(text);
-                }
-            }
+        if embedded && let Some(value) = self.embedded_value(node, ask.include_hidden, visited) {
+            return Some(Some(value));
         }
-        if self.tag(node) == Some("img") {
-            if let Some(alt) = attr(self.dom, node, "alt") {
-                return Some(alt.to_owned());
-            }
+        let own = |name: &str| attr(self.dom, node, name).filter(|s| !flat(s).is_empty());
+        if let Some(label) = own("aria-label") {
+            return Some(Some(label.to_owned()));
         }
-        if self.tag(node) == Some("option") {
-            if let Some(label) = attr(self.dom, node, "label").filter(|s| !flat(s).is_empty()) {
-                return Some(label.to_owned());
-            }
+        if let Some(labels) = self.native_labels(node, visited) {
+            return Some(Some(labels));
         }
+        if self.tag(node) == Some("img")
+            && let Some(alt) = attr(self.dom, node, "alt")
+        {
+            return Some(Some(alt.to_owned()));
+        }
+        if self.tag(node) == Some("option")
+            && let Some(label) = own("label")
+        {
+            return Some(Some(label.to_owned()));
+        }
+        let title = || own("title").map(|title| (!ask.suppress_title).then(|| title.to_owned()));
         if let Some(kind) = self.button_input(node) {
-            let source = |name: &str| attr(self.dom, node, name).filter(|s| !flat(s).is_empty());
-            let native = if kind == "image" { source("alt") } else { None };
-            if let Some(text) = native.or_else(|| source("value")) {
-                return Some(text.to_owned());
-            }
-            if let Some(title) = source("title") {
-                return (!suppress_title).then(|| title.to_owned());
-            }
-            return Some(default_button_name(kind).to_owned());
+            let native = if kind == "image" { own("alt") } else { None };
+            return native
+                .or_else(|| own("value"))
+                .map(|text| Some(text.to_owned()))
+                .or_else(title)
+                .or_else(|| Some(Some(default_button_name(kind).to_owned())));
         }
-        if root && self.tag(node) == Some("abbr") {
-            if let Some(title) = attr(self.dom, node, "title").filter(|s| !flat(s).is_empty()) {
-                return (!suppress_title).then(|| title.to_owned());
+        None
+    }
+
+    /// What a node is called when it is asked itself.
+    fn own_title(
+        &self,
+        node: D::NodeId,
+        ask: Ask,
+        visited: &mut HashSet<D::NodeId>,
+    ) -> Option<Option<String>> {
+        if let Some(title) = self.title_in(node, visited) {
+            return Some(Some(title));
+        }
+        let title = attr(self.dom, node, "title").filter(|title| !flat(title).is_empty())?;
+        (self.tag(node) == Some("abbr")).then(|| (!ask.suppress_title).then(|| title.to_owned()))
+    }
+
+    /// What the `label` elements of a control say.
+    fn native_labels(&self, node: D::NodeId, visited: &mut HashSet<D::NodeId>) -> Option<String> {
+        if !self.labelable(node) {
+            return None;
+        }
+        let labels: Vec<_> = self
+            .labels
+            .iter()
+            .filter(|(label, tree)| {
+                if let Some(target) = attr(self.dom, *label, LABEL_FOR) {
+                    self.element_by_id(*tree, target) == Some(node)
+                } else {
+                    self.first_control(*label) == Some(node)
+                }
+            })
+            .map(|(label, _)| *label)
+            .collect();
+        let mut names = Vec::new();
+        for label in &labels {
+            let name = self.compute(*label, self.reference(*label), visited);
+            names.push(name.unwrap_or_default());
+        }
+        (!names.is_empty()).then(|| names.join(" "))
+    }
+
+    /// The caption of a table, or the first heading of what isn't named by all it holds.
+    fn title_in(&self, node: D::NodeId, visited: &mut HashSet<D::NodeId>) -> Option<String> {
+        let says = |name: &String| !flat(name).is_empty();
+        if self.tag(node) == Some("table")
+            && let Some(caption) = self.caption(node)
+        {
+            let ask = Ask {
+                referenced: true,
+                ..Ask::default()
+            };
+            let name = self.compute(caption, ask, visited).filter(says);
+            if name.is_some() {
+                return name;
             }
         }
-        let content = if barred.is_some()
-            || (root && !self.content_allowed(node) && !self.has_direct_text(node))
+        if self.content_barred(node) != Some(true) {
+            return None;
+        }
+        let heading = self.first_heading(node)?;
+        self.compute(heading, Ask::default(), visited).filter(says)
+    }
+
+    /// What is in a node, where that is a name.
+    fn contents(
+        &self,
+        node: D::NodeId,
+        ask: Ask,
+        visited: &mut HashSet<D::NodeId>,
+    ) -> Option<String> {
+        let root = !ask.referenced && !ask.descendant;
+        let nameless = (root
+            && (self.content_barred(node).is_some()
+                || (!self.content_allowed(node) && !self.has_direct_text(node))))
             || matches!(self.tag(node), Some("input" | "textarea" | "select"))
-            || super::document_role(self.dom, node)
-                == document_session_api::DocumentA11yRole::TextField
+            || matches!(
+                super::document_role(self.dom, node),
+                DocumentA11yRole::TextField | DocumentA11yRole::SearchBox
+            )
             || self.dom.kind(node) == NodeKind::Document
-            || (!referenced
+            || (!ask.referenced
                 && matches!(
                     self.tag(node),
                     Some("html" | "body" | "main" | "article" | "nav" | "form")
-                )) {
-            String::new()
-        } else {
-            let (before, after) = self.generated.map(|f| f(node)).unwrap_or_default();
-            let children = self
-                .dom
-                .flat_children(node)
-                .map(|child| {
-                    self.compute(child, referenced, false, include_hidden, true, visited)
-                        .unwrap_or_default()
-                })
-                .collect::<String>();
-            format!("{before}{children}{after}")
-        };
-        if (descendant && !content.is_empty()) || !flat(&content).is_empty() {
-            return Some(content);
+                ));
+        if nameless {
+            return None;
         }
-        if !suppress_title {
-            return attr(self.dom, node, "title").map(str::to_owned);
+        let (before, after) = self.generated.map(|f| f(node)).unwrap_or_default();
+        let mut contents = before;
+        for child in self.dom.flat_children(node) {
+            let ask = Ask {
+                suppress_title: false,
+                descendant: true,
+                ..ask
+            };
+            contents += &self.compute(child, ask, visited).unwrap_or_default();
         }
-        None
+        contents += &after;
+        let says = (ask.descendant && !contents.is_empty()) || !flat(&contents).is_empty();
+        says.then_some(contents)
     }
 }
 

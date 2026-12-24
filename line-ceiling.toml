@@ -541,10 +541,6 @@ path = "ports/genet-wpt/src/tests.rs"
 reason = "Src tests. Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
 
 [[exception]]
-path = "ports/ortet/src/a11y.rs"
-reason = "Ortet's accessibility custody. Existing source-size debt; a responsibility split must preserve PublishedNode, RoutedAction, Accessibility and existing module visibility."
-
-[[exception]]
 path = "ports/ortet/src/fetch.rs"
 reason = "Ortet's fetch seam: two lanes and a scheme split between them. Existing source-size debt; a responsibility split must preserve FetchLane, OrtetFetcher, RemoteFetcher and existing module visibility."
 

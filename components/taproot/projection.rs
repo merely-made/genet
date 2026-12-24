@@ -1,4 +1,4 @@
-use document_session_api::{DocumentA11yProjection, DocumentA11yRole};
+use document_session_api::DocumentA11yProjection;
 
 use super::*;
 
@@ -28,66 +28,6 @@ pub fn matching_prefer_exact_with_projection(
             _ => None,
         })
         .collect()
-}
-
-pub fn role_token(role: DocumentA11yRole) -> Option<&'static str> {
-    use DocumentA11yRole::*;
-    Some(match role {
-        Window => "window",
-        Document => "document",
-        Article => "article",
-        Region => "region",
-        Group => "group",
-        Navigation => "navigation",
-        Main => "main",
-        Heading { .. } => "heading",
-        Paragraph => "paragraph",
-        StaticText => "text",
-        Link => "link",
-        Button => "button",
-        TextField => "textbox",
-        CheckBox => "checkbox",
-        RadioButton => "radio",
-        RadioGroup => "radiogroup",
-        Switch => "switch",
-        ComboBox => "combobox",
-        List => "list",
-        ListItem => "listitem",
-        ListBox => "listbox",
-        ListBoxOption => "option",
-        Table => "table",
-        Row => "row",
-        Cell => "cell",
-        Grid => "grid",
-        TreeGrid => "treegrid",
-        ColumnHeader => "columnheader",
-        RowHeader => "rowheader",
-        GridCell => "gridcell",
-        Image => "img",
-        Form => "form",
-        Dialog => "dialog",
-        Alert => "alert",
-        Menu => "menu",
-        MenuBar => "menubar",
-        MenuItem => "menuitem",
-        MenuItemCheckBox => "menuitemcheckbox",
-        MenuItemRadio => "menuitemradio",
-        TabList => "tablist",
-        Tab => "tab",
-        TabPanel => "tabpanel",
-        Tree => "tree",
-        TreeItem => "treeitem",
-        Slider => "slider",
-        SpinButton => "spinbutton",
-        Splitter => "separator",
-        Toolbar => "toolbar",
-        ProgressIndicator => "progressbar",
-        Label => "label",
-        Status => "status",
-        Log => "log",
-        Note => "note",
-        Unknown => return None,
-    })
 }
 
 #[cfg(test)]

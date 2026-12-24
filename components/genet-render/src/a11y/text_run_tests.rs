@@ -1,35 +1,23 @@
 use accesskit::Role;
 use accesskit_consumer::Tree;
 
+use document_session_api::DocumentA11yRole;
+
 use super::*;
 
 fn projection(name: Option<&str>, value: Option<&str>) -> TreeUpdate {
     let root = DocumentA11yNodeId::new(1);
     let child = DocumentA11yNodeId::new(2);
     let document = DocumentA11yNode {
-        id: root,
-        parent: None,
         children: vec![child],
-        role: DocumentA11yRole::Document,
         name: Some("Node view".into()),
-        description: None,
-        value: None,
-        numeric_value: None,
-        numeric_minimum: None,
-        numeric_maximum: None,
-        table: Default::default(),
-        bounds: None,
-        state: Default::default(),
-        actions: vec![],
+        ..DocumentA11yNode::new(root, DocumentA11yRole::Document)
     };
     let run = DocumentA11yNode {
-        id: child,
         parent: Some(root),
-        children: vec![],
-        role: DocumentA11yRole::StaticText,
         name: name.map(str::to_owned),
         value: value.map(str::to_owned),
-        ..document.clone()
+        ..DocumentA11yNode::new(child, DocumentA11yRole::StaticText)
     };
     let support = DocumentA11ySupport::new(A11yCapability::Partial, ["Static text only"]).unwrap();
     accesskit_tree_from_projection(DocumentA11yProjection::new(

@@ -17,10 +17,7 @@ pub use lookup::{
 };
 
 mod projection;
-pub use projection::{
-    matching_prefer_exact_with_projection, matching_with_projection,
-    role_token as document_role_token,
-};
+pub use projection::{matching_prefer_exact_with_projection, matching_with_projection};
 
 pub struct ProbeSurface<'a> {
     pub name: &'static str,

@@ -1,12 +1,24 @@
 #[cfg(feature = "accesskit")]
+mod accesskit_node;
+#[cfg(feature = "accesskit")]
 mod accesskit_text;
 #[cfg(feature = "accesskit")]
-pub use accesskit_text::lower_accesskit_text;
+pub use accesskit_node::accesskit_node;
 
 #[cfg(feature = "accesskit")]
 mod accesskit_roles;
 #[cfg(feature = "accesskit")]
-pub use accesskit_roles::{accesskit_aria_role, accesskit_role_token};
+pub use accesskit_roles::{
+    accesskit_aria_role, accesskit_name, accesskit_role, accesskit_role_token,
+};
+
+mod properties;
+mod roles;
+pub use properties::{
+    DocumentA11yAutoComplete, DocumentA11yCurrent, DocumentA11yInvalid, DocumentA11yRelations,
+    DocumentA11ySet,
+};
+pub use roles::DocumentA11yRole;
 
 use serde::{Deserialize, Serialize};
 
@@ -36,64 +48,6 @@ pub struct DocumentA11yBounds {
     pub y: f32,
     pub width: f32,
     pub height: f32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum DocumentA11yRole {
-    Window,
-    Document,
-    Article,
-    Region,
-    Group,
-    Navigation,
-    Main,
-    Heading { level: u8 },
-    Paragraph,
-    StaticText,
-    Link,
-    Button,
-    TextField,
-    CheckBox,
-    RadioButton,
-    RadioGroup,
-    Switch,
-    ComboBox,
-    List,
-    ListItem,
-    ListBox,
-    ListBoxOption,
-    Table,
-    Row,
-    Cell,
-    Grid,
-    TreeGrid,
-    ColumnHeader,
-    RowHeader,
-    GridCell,
-    Image,
-    Form,
-    Dialog,
-    Alert,
-    Menu,
-    MenuBar,
-    MenuItem,
-    MenuItemCheckBox,
-    MenuItemRadio,
-    TabList,
-    Tab,
-    TabPanel,
-    Tree,
-    TreeItem,
-    Slider,
-    SpinButton,
-    Splitter,
-    Toolbar,
-    ProgressIndicator,
-    Label,
-    Status,
-    Log,
-    Note,
-    Unknown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,6 +95,21 @@ pub struct DocumentA11yState {
     pub live: Option<DocumentA11yLive>,
     pub orientation: Option<DocumentA11yOrientation>,
     pub has_popup: Option<DocumentA11yHasPopup>,
+    /// Whether a live region is read as a whole when a part of it changes.
+    #[serde(default)]
+    pub atomic: bool,
+    #[serde(default)]
+    pub modal: bool,
+    #[serde(default)]
+    pub busy: bool,
+    #[serde(default)]
+    pub multiselectable: bool,
+    #[serde(default)]
+    pub invalid: Option<DocumentA11yInvalid>,
+    #[serde(default)]
+    pub current: Option<DocumentA11yCurrent>,
+    #[serde(default)]
+    pub autocomplete: Option<DocumentA11yAutoComplete>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,10 +181,59 @@ pub struct DocumentA11yNode {
     pub numeric_minimum: Option<f64>,
     pub numeric_maximum: Option<f64>,
     #[serde(default)]
+    pub numeric_step: Option<f64>,
+    /// The step of Page Up and Page Down.
+    #[serde(default)]
+    pub numeric_jump: Option<f64>,
+    #[serde(default)]
+    pub placeholder: Option<String>,
+    #[serde(default)]
+    pub role_description: Option<String>,
+    #[serde(default)]
+    pub key_shortcuts: Option<String>,
+    /// The language of the node and what is in it, as a BCP 47 tag.
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
     pub table: DocumentA11yTable,
+    #[serde(default)]
+    pub set: DocumentA11ySet,
+    #[serde(default)]
+    pub relations: DocumentA11yRelations,
     pub bounds: Option<DocumentA11yBounds>,
     pub state: DocumentA11yState,
     pub actions: Vec<DocumentA11yAction>,
+}
+
+impl DocumentA11yNode {
+    /// A node that says only what it is. Naming the rest over `..Self::new(id, role)` keeps
+    /// compiling when a node learns to say more.
+    pub fn new(id: DocumentA11yNodeId, role: DocumentA11yRole) -> Self {
+        Self {
+            id,
+            parent: None,
+            children: Vec::new(),
+            role,
+            name: None,
+            description: None,
+            value: None,
+            numeric_value: None,
+            numeric_minimum: None,
+            numeric_maximum: None,
+            numeric_step: None,
+            numeric_jump: None,
+            placeholder: None,
+            role_description: None,
+            key_shortcuts: None,
+            language: None,
+            table: DocumentA11yTable::default(),
+            set: DocumentA11ySet::default(),
+            relations: DocumentA11yRelations::default(),
+            bounds: None,
+            state: DocumentA11yState::default(),
+            actions: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -335,25 +353,15 @@ mod tests {
 
     fn document_node(id: u64) -> DocumentA11yNode {
         DocumentA11yNode {
-            id: DocumentA11yNodeId::new(id),
-            parent: None,
-            children: Vec::new(),
-            role: DocumentA11yRole::Document,
-            description: None,
             name: Some("Example".into()),
-            value: None,
-            numeric_value: None,
-            numeric_minimum: None,
-            numeric_maximum: None,
-            table: DocumentA11yTable::default(),
             bounds: Some(DocumentA11yBounds {
                 x: 0.0,
                 y: 0.0,
                 width: 800.0,
                 height: 600.0,
             }),
-            state: DocumentA11yState::default(),
             actions: vec![DocumentA11yAction::Focus],
+            ..DocumentA11yNode::new(DocumentA11yNodeId::new(id), DocumentA11yRole::Document)
         }
     }
 

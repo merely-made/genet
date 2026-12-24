@@ -77,10 +77,10 @@ fn a11y_stage_breakdown() {
         projected
             .iter()
             .map(|n| {
-                let role = document_role(&dom, *n);
-                let state = neutral_state(&dom, *n, None);
-                let numbers = aria_number(&dom, *n, "aria-valuenow");
-                (role, neutral_actions(&dom, *n, role, state, false), numbers)
+                let attrs = attributes::Attributes::of(&dom, *n);
+                let element = element::Element::new(&dom, *n, attrs, document_role(&dom, *n));
+                let state = element.state(None, element::Around::default());
+                (element.actions(state, false), element.numbers())
             })
             .collect::<Vec<_>>()
     });

@@ -1,6 +1,6 @@
 use std::{collections::HashMap, hash::Hash};
 
-use layout_dom_api::{LayoutDom, NodeKind};
+use layout_dom_api::{LayoutDom, NodeKind, flat_parent};
 use livery::values::{Display, Matrix3D, Visibility};
 use paint_list_api::{ClipKind, ClipSpec, DeviceIntSize, PathCommand, PlaneTransform, TransformSpec};
 
@@ -328,12 +328,6 @@ fn spec_matrix(spec: &TransformSpec) -> Matrix3D {
         matrix.m31, matrix.m32, matrix.m33, matrix.m34,
         matrix.m41 + spec.origin.x, matrix.m42 + spec.origin.y, matrix.m43, matrix.m44,
     ])
-}
-
-pub(crate) fn flat_parent<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<D::NodeId> {
-    dom.assigned_slot(node)
-        .or_else(|| dom.parent(node))
-        .or_else(|| dom.shadow_host(node))
 }
 
 pub(crate) fn project_quad(plane: &PlaneTransform, [x0, y0, x1, y1]: [f32; 4]) -> Option<[[f32; 2]; 4]> {

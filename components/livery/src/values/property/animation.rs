@@ -222,6 +222,11 @@ impl FromStr for TransitionProperty {
                 "border-left-style" => 262144,
                 "border-right-style" => 524288,
                 "background-repeat" => 1048576,
+                "outline-color" => 2097152,
+                "outline-style" => 4194304,
+                "outline-width" => 8388608,
+                "outline-offset" => 16777216,
+                "accent-color" => 33554432,
                 _ => return Err(ParseError::expected("a bounded transition-property list")),
             };
             if flags & bit != 0 {
@@ -291,6 +296,11 @@ impl fmt::Display for TransitionProperty {
                     (262144, "border-left-style"),
                     (524288, "border-right-style"),
                     (1048576, "background-repeat"),
+                    (2097152, "outline-color"),
+                    (4194304, "outline-style"),
+                    (8388608, "outline-width"),
+                    (16777216, "outline-offset"),
+                    (33554432, "accent-color"),
                 ] {
                     if flags & bit == 0 {
                         continue;
@@ -450,6 +460,11 @@ impl TransitionProperty {
         crate::PropertyId::BoxShadow,
         crate::PropertyId::BackgroundImage,
         crate::PropertyId::BackgroundRepeat,
+        crate::PropertyId::OutlineColor,
+        crate::PropertyId::OutlineStyle,
+        crate::PropertyId::OutlineWidth,
+        crate::PropertyId::OutlineOffset,
+        crate::PropertyId::AccentColor,
     ];
 
     pub fn includes_property(self, property: crate::PropertyId) -> bool {
@@ -479,6 +494,11 @@ impl TransitionProperty {
             P::BoxShadow => self.includes_box_shadow(),
             P::BackgroundImage => self.includes_background_image(),
             P::BackgroundRepeat => self.includes_background_repeat(),
+            P::OutlineColor => self.includes_flag(2097152),
+            P::OutlineStyle => self.includes_flag(4194304),
+            P::OutlineWidth => self.includes_flag(8388608),
+            P::OutlineOffset => self.includes_flag(16777216),
+            P::AccentColor => self.includes_flag(33554432),
             _ => false,
         }
     }

@@ -1339,7 +1339,18 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             self.rt.finish_host_input();
         }
     }
+    /// A press on `node`: what can have the focus there gets it, and otherwise nothing has it.
     pub fn focus_host_node(&mut self, node: NodeId) -> bool {
+        self.rt.note_focus_press(node);
+        let target = self.with_dom(|dom| {
+            genet_events::focus::FocusScope::new(dom, dom.document()).pointer(node)
+        });
+        if target.is_none() {
+            self.clear_host_focus();
+        }
+        target.is_some_and(|node| self.move_focus_to(node))
+    }
+    fn move_focus_to(&mut self, node: NodeId) -> bool {
         if !self.host_focus_is_current(node) { self.clear_host_focus(); return false; }
         if self.rt.focused_node() == Some(node) { return true; }
         self.clear_host_focus_step();
@@ -1422,7 +1433,12 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
                 })
         });
         if let Some(node) = next {
-            self.focus_host_node(node)
+            self.rt.note_focus_key(node);
+            let moved = self.move_focus_to(node);
+            if moved {
+                self.rt.host().borrow_mut().focus_to_show = Some(node);
+            }
+            moved
         } else {
             self.clear_host_focus();
             false
@@ -1477,14 +1493,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
 
     pub fn click_at_result(&mut self, x: f32, y: f32) -> ScriptedClick {
         if let Some(node) = self.click_target_at(x, y) {
-            let target = self.with_dom(|dom| {
-                genet_events::focus::FocusScope::new(dom, dom.document()).pointer(node)
-            });
-            if let Some(node) = target {
-                let _ = self.focus_host_node(node);
-            } else {
-                self.clear_host_focus();
-            }
+            let _ = self.focus_host_node(node);
         }
         let outcome = self.cssom.click_at_result(&mut self.rt, x, y);
         self.drain_validation_reports();

@@ -3,6 +3,7 @@ use crate::{
     dom::{adoption, reflect_pinned},
     form_data,
 };
+use genet_events::focus::FocusScope;
 use genet_scripted_dom::{FormEditCommand, FormEditOutcome, FormImplicitSubmission, NodeId};
 use layout_dom_api::{LayoutDom, LocalName, Namespace};
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
@@ -461,24 +462,53 @@ impl<E: ScriptEngine> crate::Runtime<E> {
         );
         self.private_form_host(raw_node_id, "formKeyRaw", &text)
     }
+    /// A press on `node` is about to move the focus.
+    pub fn note_focus_press(&mut self, node: NodeId) {
+        let Some((_, host)) = adoption::owner_host(&self.host, node) else { return };
+        let mut host = host.borrow_mut();
+        let target = FocusScope::new(&host.dom, host.dom.document()).pointer(node);
+        if target != host.focused_node {
+            host.focus_cue.press(target.is_some());
+        }
+    }
+
+    /// The focus moves from the keyboard, or stays and is used from there.
+    pub fn note_focus_key(&mut self, node: NodeId) {
+        if let Some((_, host)) = adoption::owner_host(&self.host, node) {
+            host.borrow_mut().focus_cue.key();
+        }
+    }
+
+    fn note_key(&mut self, raw: u64, key: &str, down: bool, modifiers: FormKeyModifiers) {
+        let shortcut = modifiers.alt
+            || modifiers.ctrl
+            || modifiers.meta
+            || matches!(key, "Alt" | "Control" | "Meta" | "Shift" | "Unidentified");
+        if down && !shortcut {
+            self.note_focus_key(NodeId::from_raw(raw));
+        }
+    }
+
     pub fn dispatch_host_key_step(&mut self, raw: u64, key: &str, down: bool, repeat: bool, modifiers: FormKeyModifiers) -> Result<bool, E::Error> {
+        self.note_key(raw, key, down, modifiers);
         let details = key_details(key, down, repeat, modifiers);
         Ok(self.private_form_host_result(raw, "hostKeyRaw", &details, false)?.is_some_and(|value| value != "false"))
     }
 
     pub fn focused_node(&self) -> Option<NodeId> {
         let host = self.host.borrow();
-        host.focused_node.filter(|&id| {
-            genet_events::focus::FocusScope::new(&host.dom, host.dom.document()).available(id)
-        })
+        host.focused_node
+            .filter(|&id| FocusScope::new(&host.dom, host.dom.document()).available(id))
     }
 
     pub fn dispatch_focused_key(&mut self, key: &str, down: bool, repeat: bool, modifiers: FormKeyModifiers) -> Result<bool, E::Error> {
         let raw = self.host.borrow().dom.document().raw();
+        self.note_key(raw, key, down, modifiers);
         self.private_form_host(raw, "focusKey", &key_details(key, down, repeat, modifiers))
     }
 
     pub fn dispatch_pointer_focus(&mut self, raw: u64) -> Result<bool, E::Error> {
+        self.note_focus_press(NodeId::from_raw(raw));
         self.private_form_host(raw, "focusPointer", "")
     }
 }

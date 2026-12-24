@@ -30,6 +30,14 @@ where
         });
     }
 
+    /// A state such as `:focus` changed. That restyles, and lays out only if a style asks for it.
+    pub(in crate::document) fn record_state_damage(&mut self) {
+        let style_only = self.style_only_damage;
+        self.record_full_layout_damage(LayoutDamageKind::Interaction);
+        self.style_only_damage = style_only;
+        self.mark_layout_dirty();
+    }
+
     pub(in crate::document) fn record_dom_layout_damage(
         &mut self,
         mutations: &[DomMutation<D::NodeId>],

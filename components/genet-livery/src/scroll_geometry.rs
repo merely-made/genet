@@ -50,6 +50,80 @@ where
     sum
 }
 
+/// How far everything around a node has to scroll to show it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reveal<Id> {
+    /// The new offset of each scroll container that has to move, from the inside out.
+    pub nested: Vec<(Id, (f32, f32))>,
+    /// How far the page moves then. It may not have that much left to scroll.
+    pub page: (f32, f32),
+}
+
+/// Shows `node` in every scroll container around it and in the page, `viewport` large and scrolled
+/// by `scroll`, with as little movement as that takes.
+pub fn reveal<D>(
+    dom: &D,
+    styles: &StylePlane<D::NodeId>,
+    fragments: &LiveryLayout<D::NodeId>,
+    offsets: &HashMap<D::NodeId, (f32, f32)>,
+    node: D::NodeId,
+    scroll: (f32, f32),
+    viewport: (f32, f32),
+) -> Option<Reveal<D::NodeId>>
+where
+    D: LayoutDom,
+    D::NodeId: Copy + Eq + Hash,
+{
+    let target = fragments.get(node)?;
+    let (mut x, mut y) = (target.x, target.y);
+    let mut nested = Vec::new();
+    let mut parent = dom.parent(node);
+    while let Some(id) = parent {
+        parent = dom.parent(id);
+        // The root's own overflow is the page's.
+        let scrolls =
+            parent != Some(dom.document()) && styles.get(id).is_some_and(is_scroll_container);
+        let (true, Some(area), Some(metrics)) = (
+            scrolls,
+            fragments.get(id),
+            scroll_metrics(dom, styles, fragments, id),
+        ) else {
+            continue;
+        };
+        let now = offsets.get(&id).copied().unwrap_or_default();
+        let (left, top) = (area.x + metrics.border[3], area.y + metrics.border[0]);
+        let max = metrics.max_offset();
+        let by_x = nearest(x - now.0 - left, target.width, metrics.client.0);
+        let by_y = nearest(y - now.1 - top, target.height, metrics.client.1);
+        let next = (
+            (now.0 + by_x).clamp(0.0, max.0),
+            (now.1 + by_y).clamp(0.0, max.1),
+        );
+        if next != now {
+            nested.push((id, next));
+        }
+        x -= next.0;
+        y -= next.1;
+    }
+    let page = (
+        nearest(x - scroll.0, target.width, viewport.0),
+        nearest(y - scroll.1, target.height, viewport.1),
+    );
+    Some(Reveal { nested, page })
+}
+
+/// How far to scroll so that a box from `start`, `extent` long, shows in an area `room` long, as
+/// CSSOM View's `nearest` has it: what covers the whole area stays, and what is longer than the
+/// area shows as much of itself as fits.
+fn nearest(start: f32, extent: f32, room: f32) -> f32 {
+    let end = start + extent - room;
+    match (start < 0.0, end > 0.0) {
+        (true, false) => start.max(end),
+        (false, true) => end.min(start),
+        _ => 0.0,
+    }
+}
+
 pub fn inline_boxes<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,

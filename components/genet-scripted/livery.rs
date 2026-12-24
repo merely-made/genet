@@ -125,6 +125,7 @@ struct LiveFrame {
     fragments: LiveryLayout<NodeId>,
     content_extent: (f32, f32),
     cursor: u64,
+    interactions: u64,
     shifts: HashMap<NodeId, (f32, f32)>,
 }
 
@@ -249,10 +250,12 @@ fn refresh_layout(
         session.update(&host.dom, styles, device, interactions, &pending[start..]);
     }
     state.mutation_cursor = end;
+    let interactions = state.interactions.generation();
+    let laid_out = |frame: &LiveFrame| frame.cursor == end && frame.viewport == viewport;
     if state
         .frame
         .as_ref()
-        .is_some_and(|frame| frame.cursor == end && frame.viewport == viewport)
+        .is_some_and(|frame| laid_out(frame) && frame.interactions == interactions)
     {
         return Ok(());
     }
@@ -277,6 +280,15 @@ fn refresh_layout(
             &document_images,
         )?
     };
+    if let Some(frame) = state.frame.as_mut()
+        && laid_out(frame)
+        && styles.keeps_layout(&frame.styles)
+    {
+        frame.styles = styles;
+        frame.interactions = interactions;
+        state.cached_frame = None;
+        return Ok(());
+    }
     let (styles, fragments) = {
         let document_base_url = state.styles.document_base_url().map(str::to_owned);
         let viewport_sizes = state.device.viewport_sizes;
@@ -311,12 +323,14 @@ fn refresh_layout(
         fragments,
         content_extent,
         cursor: end,
+        interactions,
         shifts: scroll_shifts(&host.dom, &state.element_scroll),
     });
     Ok(())
 }
 
 fn synchronize_live_styles(host: &HostState, state: &mut LiveryState) {
+    state.interactions.set_focus(&host.page_focus());
     follow_live_sheets(host, state);
     state.follow_font_faces();
 }
@@ -689,6 +703,9 @@ impl LiveryCssom {
         let end = base.saturating_add(pending.len() as u64);
         let mut state = self.state.borrow_mut();
         refresh_layout(&host, &mut state, viewport)?;
+        if let Some(node) = host.focus_to_show.take() {
+            show_focus(&host, &mut state, node);
+        }
 
         host.flush_canvases();
         let LiveryState { cached_frame, image_sources, render_generation, .. } = &mut *state;
@@ -1960,16 +1977,50 @@ impl LiveryGeometry {
         &self,
         read: impl FnOnce(&HostState, &mut LiveryState) -> R,
     ) -> Option<R> {
-        let host = self.host.upgrade()?;
-        let host = host.borrow();
+        let owner = self.host.upgrade()?;
+        let host = owner.borrow();
         let mut state = self.state.borrow_mut();
         let viewport = (
             (state.device.viewport_width.max(1.0)) as u32,
             (state.device.viewport_height.max(1.0)) as u32,
         );
         refresh_layout(&host, &mut state, viewport).ok()?;
+        if let Some(node) = host.focus_to_show {
+            show_focus(&host, &mut state, node);
+            drop(host);
+            let host = &mut *owner.borrow_mut();
+            host.focus_to_show = None;
+            host.viewport_scroll = state.scroll;
+        }
+        let host = owner.borrow();
         Some(read(&host, &mut state))
     }
+}
+
+/// Scrolls what holds the focused `node`, and the page, until it shows.
+fn show_focus(host: &HostState, state: &mut LiveryState, node: NodeId) {
+    let Some(frame) = state.frame.as_mut() else {
+        return;
+    };
+    let viewport = (frame.viewport.0 as f32, frame.viewport.1 as f32);
+    let Some(shown) = genet_livery::reveal(
+        &host.dom,
+        &frame.styles,
+        &frame.fragments,
+        &state.element_scroll,
+        node,
+        state.scroll,
+        viewport,
+    ) else {
+        return;
+    };
+    if !shown.nested.is_empty() {
+        state.element_scroll.extend(shown.nested);
+        frame.shifts = scroll_shifts(&host.dom, &state.element_scroll);
+        state.cached_frame = None;
+    }
+    let (x, y) = state.scroll;
+    set_viewport_scroll(state, x + shown.page.0, y + shown.page.1);
 }
 
 fn viewport_metrics(state: &LiveryState) -> Option<ElementMetrics> {

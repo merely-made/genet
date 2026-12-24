@@ -39,6 +39,7 @@ mod author_sheets;
 mod page_defaults;
 mod authoring_reads;
 mod authored_events;
+mod focus;
 pub use authored_events::{AuthoredDispatchRefusal, AuthoredDocumentCallback, DeferredDocumentWork};
 mod nested_scroll;
 mod root_scroll;
@@ -490,6 +491,7 @@ impl<Fetch> LiverySessionEngine<Fetch> {
             doc,
             address: navigation.script_visible_url.clone(),
             focused_node: None,
+            focus_cue: Default::default(),
             editor: None,
             pending_key_text: None,
             editor_drag: None,
@@ -591,6 +593,7 @@ pub struct LiveryDocumentSession {
     pub(crate) doc: genet_livery::LiveryDocument<genet_scripted_dom::ScriptedDom>,
     address: String,
     pub(crate) focused_node: Option<genet_scripted_dom::NodeId>,
+    focus_cue: genet_events::focus::FocusCue,
     pub(crate) editor: Option<EditableControl>,
     pending_key_text: Option<bool>,
     editor_drag: Option<EditableDrag>,
@@ -1077,7 +1080,7 @@ impl LiveryDocumentSession {
         }
         self.editor_drag = None;
         if self.is_disabled_control(node) {
-            self.focused_node = None;
+            self.set_focused(None);
             self.active_form = None;
             self.editor = None;
             return;
@@ -1086,7 +1089,7 @@ impl LiveryDocumentSession {
             self.doc
                 .mutate_dom(|dom| dom.begin_form_control_user_edit(node));
         }
-        self.focused_node = Some(node);
+        self.set_focused(Some(node));
         if !self.editable_is_writable(node) {
             self.active_form = None;
             self.editor = None;
@@ -1205,6 +1208,7 @@ impl LiveryDocumentSession {
         }
         self.activate_hit(x, y);
         let click = self.doc.click_at(x, y);
+        self.show_focus();
         self.resolve_click(click, submit)
     }
 
@@ -1212,6 +1216,7 @@ impl LiveryDocumentSession {
         if !self.doc.dom().is_live(target) { return SessionClick::Handled; }
         self.activate_node(Some(target));
         let click = self.doc.click_on_node(target);
+        self.show_focus();
         self.resolve_click(click, submit)
     }
 
@@ -1232,23 +1237,27 @@ impl LiveryDocumentSession {
     fn activate_node(&mut self, node: Option<genet_scripted_dom::NodeId>) {
         let Some(hit) = node else {
             self.commit_active_edit();
-            self.focused_node = None;
+            self.note_press(None);
+            self.set_focused(None);
             self.editor = None;
             self.active_form = None;
             return;
         };
         if let Some((node, kind)) = self.editable_ancestor(hit) {
+            self.note_press(Some(node));
             self.activate_editable(node, kind);
             return;
         }
         self.commit_active_edit();
-        self.focused_node = self.ancestor_matching(hit, |node, tag| {
+        let target = self.ancestor_matching(hit, |node, tag| {
             !self.is_disabled_control(node)
                 && (tag.eq_ignore_ascii_case("button")
                     || tag.eq_ignore_ascii_case("select")
                     || tag.eq_ignore_ascii_case("a") && self.attribute(node, "href").is_some()
                     || self.attribute(node, "tabindex").is_some())
         });
+        self.note_press(target);
+        self.set_focused(target);
         self.editor = None;
         self.active_form = self.focused_node.and_then(|node| self.form_ancestor(node));
     }
@@ -1423,26 +1432,6 @@ impl LiveryDocumentSession {
         })
     }
 
-    pub(crate) fn collect_focusable(
-        &self,
-        node: genet_scripted_dom::NodeId,
-        out: &mut Vec<genet_scripted_dom::NodeId>,
-    ) {
-        if let Some(tag) = self.tag(node)
-            && !self.is_disabled_control(node)
-            && (matches!(
-                tag.to_ascii_lowercase().as_str(),
-                "button" | "input" | "select" | "textarea"
-            ) || tag.eq_ignore_ascii_case("a") && self.attribute(node, "href").is_some()
-                || self.attribute(node, "tabindex").is_some())
-        {
-            out.push(node);
-        }
-        for child in self.doc.dom().dom_children(node) {
-            self.collect_focusable(child, out);
-        }
-    }
-
     pub fn resource_set(&self) -> &ResolvedDocumentResources {
         &self.resources
     }
@@ -1606,6 +1595,12 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
 
     fn frame(&mut self, width: u32, height: u32) -> Scene {
         self.text_input_zoom = None;
+        if self
+            .focused_node
+            .is_some_and(|node| !self.doc.dom().is_live(node))
+        {
+            self.set_focused(None);
+        }
         let (css_width, css_height) = self.css_viewport(width, height);
         let mut list = match self.doc.frame(css_width, css_height) {
             Ok(list) => list,
@@ -1656,9 +1651,6 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
         if self.editor.as_ref().is_some_and(|editor| !self.editable_is_writable(editor.node)) {
             self.editor = None;
             self.editor_drag = None;
-        }
-        if self.focused_node.is_some_and(|node| !self.doc.dom().is_live(node)) {
-            self.focused_node = None;
         }
         if let Some(editor) = self.editor.as_ref() {
             let editing = self.doc.dom().form_control_editing_value(editor.node);
@@ -1823,16 +1815,10 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
         self.activate_hit(x, y);
         if self.editor.is_some() {
             self.doc.select_text_range(None);
-            if self.begin_editor_selection(x, y) {
-                return SessionClick::Handled;
-            }
-            let _ = self.doc.click_at(x, y);
+            let _ = self.begin_editor_selection(x, y);
             return SessionClick::Handled;
         }
         if self.doc.begin_text_selection(x, y) {
-            SessionClick::Handled
-        } else if self.editor.is_some() {
-            let _ = self.doc.click_at(x, y);
             SessionClick::Handled
         } else if self.pressed_submit.is_some() || self.focused_node.is_some() {
             SessionClick::Handled
@@ -1874,13 +1860,13 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
                 let position = self.submit_position(submit, x, y);
                 if self.events.is_some() && let Some(target) = self.doc.hit_test(x, y) {
                     return self.authored_click(target, |session| {
-                        if !session.doc.dom().is_live(target) { return SessionClick::Handled; }
-                        let _ = session.doc.click_on_node(target);
+                        if !session.doc.dom().is_live(target) {
+                            return SessionClick::Handled;
+                        }
                         session.activate_node(Some(target));
                         session.submit_click(submit, position)
                     });
                 }
-                let _ = self.doc.click_at(x, y);
                 self.activate_hit(x, y);
                 self.submit_click(submit, position)
             } else if released_submit.is_some() || pressed_submit.is_some() {
@@ -1904,6 +1890,7 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
             self.pending_key_text = None;
             return SessionEffect::Ignored;
         }
+        self.note_key(&key, modifiers);
         let unmodified = !modifiers.control && !modifiers.meta && !modifiers.alt;
         self.pending_key_text = match &key {
             SessionKey::Character(_) | SessionKey::Space => Some(!self.editor.as_ref().is_some_and(|editor| editor.composition.is_some())),
@@ -1943,6 +1930,8 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
                         Ok(genet_scripted_dom::FormImplicitSubmission::SubmitForm) => self.submit_form(form, None, (0, 0)),
                         _ => SessionClick::Handled,
                     };
+                    self.effect_for_click(click)
+                } else if unmodified && let Some(click) = self.follow_focused_link() {
                     self.effect_for_click(click)
                 } else {
                     SessionEffect::Ignored
@@ -2010,7 +1999,7 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
             self.editor_drag = None;
             self.pressed_target = None;
             self.pressed_submit = None;
-            self.focused_node = None;
+            self.set_focused(None);
             self.editor = None;
             self.active_form = None;
         }
@@ -2018,44 +2007,8 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
 
     fn focus_move(&mut self, direction: SessionFocusDirection) -> bool {
         self.pending_key_text = None;
-        let mut focusable = Vec::new();
-        self.collect_focusable(self.doc.dom().document(), &mut focusable);
-        if focusable.is_empty() {
-            return false;
-        }
-        let current = self
-            .focused_node
-            .and_then(|focused| focusable.iter().position(|node| *node == focused));
-        let next = match direction {
-            SessionFocusDirection::Forward => {
-                current.map_or(0, |index| (index + 1) % focusable.len())
-            },
-            SessionFocusDirection::Backward => current.map_or(focusable.len() - 1, |index| {
-                index.checked_sub(1).unwrap_or(focusable.len() - 1)
-            }),
-        };
-        let node = focusable[next];
-        if self.focused_node.is_some_and(|focused| focused != node) {
-            self.commit_active_edit();
-        }
-        if self.is_disabled_control(node) {
-            self.focused_node = None;
-            self.editor = None;
-            self.active_form = None;
-            return false;
-        }
-        let Some([x, y, width, height]) = self.doc.fragment_rect(node) else {
-            return false;
-        };
-        let _ = self.doc.click_at(x + width * 0.5, y + height * 0.5);
-        if let Some(kind) = self.editable_kind(node) {
-            self.activate_editable(node, kind);
-        } else {
-            self.focused_node = Some(node);
-            self.editor = None;
-            self.active_form = self.form_ancestor(node);
-        }
-        true
+        self.next_focusable(direction)
+            .is_some_and(|node| self.focus_without_press(node))
     }
 
     fn cancel_input(&mut self) -> bool {
@@ -2292,17 +2245,7 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
         }
         match request.action {
             DocumentA11yAction::Click => false,
-            DocumentA11yAction::Focus => {
-                let Some([x, y, width, height]) = self.doc.fragment_rect(dom_node) else {
-                    return false;
-                };
-                self.activate_hit(x + width * 0.5, y + height * 0.5);
-                self.focused_node == Some(dom_node)
-                    || self
-                        .editor
-                        .as_ref()
-                        .is_some_and(|editor| editor.node == dom_node)
-            },
+            DocumentA11yAction::Focus => self.focus_without_press(dom_node),
             DocumentA11yAction::SetValue => {
                 let Some(document_session_api::DocumentA11yActionData::Value(value)) =
                     request.data.as_ref()
@@ -2312,7 +2255,9 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
                 self.replace_accessible_text_value(request.target.get(), value)
             },
             DocumentA11yAction::ScrollIntoView => {
-                self.scroll_accessible_node_into_view(request.target.get())
+                // What shows already needs no scrolling, and that is no refusal.
+                self.doc.scroll_accessible_node_into_view(dom_node);
+                self.doc.fragment_rect(dom_node).is_some()
             },
             DocumentA11yAction::Increment | DocumentA11yAction::Decrement => false,
         }

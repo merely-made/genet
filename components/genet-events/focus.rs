@@ -7,6 +7,38 @@ pub struct FocusScope<'a> {
     root: NodeId,
 }
 
+/// Whether the focus shows, as `:focus-visible` asks. It always does where a person types.
+/// Elsewhere it does unless a press put it there and no key was pressed since.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FocusCue {
+    pressed: bool,
+    shows: bool,
+}
+
+impl FocusCue {
+    /// A press is about to move the focus, to something that can have it or away from everything.
+    pub fn press(&mut self, on_focusable: bool) {
+        self.pressed = on_focusable;
+    }
+
+    /// A key was pressed that is no shortcut, or something else that is no press moves the focus.
+    pub fn key(&mut self) {
+        *self = Self {
+            pressed: false,
+            shows: true,
+        };
+    }
+
+    /// Another element has the focus now. `asked` is what a script wants of it.
+    pub fn moved(&mut self, takes_text: bool, asked: Option<bool>) {
+        self.shows = asked.unwrap_or(takes_text || !self.pressed);
+    }
+
+    pub fn shows(self) -> bool {
+        self.shows
+    }
+}
+
 impl<'a> FocusScope<'a> {
     pub fn new(dom: &'a ScriptedDom, root: NodeId) -> Self {
         Self { dom, root }
@@ -60,6 +92,21 @@ impl<'a> FocusScope<'a> {
                 _ => false,
             }
     }
+    /// Whether a person types into `id`.
+    pub fn takes_text(&self, id: NodeId) -> bool {
+        const OTHERS: [&str; 10] = [
+            "button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset",
+            "submit",
+        ];
+        self.editable(id)
+            || match self.tag(id) {
+                "textarea" => true,
+                "input" => !self.attr(id, "type").is_some_and(|kind| {
+                    OTHERS.iter().any(|other| kind.eq_ignore_ascii_case(other))
+                }),
+                _ => false,
+            }
+    }
     pub fn tab_index(&self, id: NodeId) -> i32 {
         self.explicit(id).unwrap_or_else(|| match self.tag(id) {
             "a" | "area" | "button" | "frame" | "iframe" | "input" | "object" | "select"
@@ -69,10 +116,7 @@ impl<'a> FocusScope<'a> {
         })
     }
     fn parent(&self, id: NodeId) -> Option<NodeId> {
-        self.dom
-            .assigned_slot_of(id)
-            .or_else(|| self.dom.parent(id))
-            .or_else(|| self.dom.shadow_host_of(id))
+        layout_dom_api::flat_parent(self.dom, id)
     }
     fn hidden(&self, id: NodeId) -> bool {
         self.attr(id, "hidden").is_some()

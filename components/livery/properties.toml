@@ -173,6 +173,12 @@ grammar = "<line-width> || <line-style> || <color>"
 seed_values = ["px", "solid", "hex"]
 source = "css_backgrounds_3"
 
+[shorthands.outline]
+longhands = ["outline-color", "outline-style", "outline-width"]
+grammar = "<outline-width> || <outline-style> || <outline-color>"
+seed_values = ["px", "solid", "hex", "auto"]
+source = "css_ui_4"
+
 [shorthands.border_color]
 longhands = ["border-top-color", "border-right-color", "border-bottom-color", "border-left-color"]
 grammar = "<color>, one to four values"
@@ -730,6 +736,56 @@ animation = "by-computed-value"
 source = "css_backgrounds_3"
 logical_group = "border-width"
 physical_side = "top"
+
+[[property]]
+name = "accent-color"
+value_type = "auto-color"
+inherited = true
+initial = "auto"
+grammar = "auto | <color>"
+seed_values = ["auto", "hex"]
+animation = "by-computed-value"
+source = "css_ui_4"
+
+[[property]]
+name = "outline-color"
+value_type = "auto-color"
+inherited = false
+initial = "auto"
+grammar = "auto | <color>"
+seed_values = ["auto", "hex"]
+animation = "by-computed-value"
+source = "css_ui_4"
+
+[[property]]
+name = "outline-style"
+value_type = "outline-style"
+inherited = false
+initial = "none"
+grammar = "auto | none | dotted | dashed | solid | double | groove | ridge | inset | outset"
+seed_values = ["auto", "solid"]
+animation = "discrete"
+source = "css_ui_4"
+
+[[property]]
+name = "outline-width"
+value_type = "border-width"
+inherited = false
+initial = "medium"
+grammar = "<line-width>"
+seed_values = ["px"]
+animation = "by-computed-value"
+source = "css_ui_4"
+
+[[property]]
+name = "outline-offset"
+value_type = "outline-offset"
+inherited = false
+initial = "0"
+grammar = "<length> | inset"
+seed_values = ["px", "inset"]
+animation = "by-computed-value"
+source = "css_ui_4"
 
 [[property]]
 name = "border-collapse"
@@ -2665,34 +2721,6 @@ animation = "by-computed-value"
 spec = "https://drafts.csswg.org/css-overflow/#propdef-overflow-clip-margin"
 
 [[unimplemented]]
-name = "outline-color"
-group = "outline"
-inherited = false
-animation = "by-computed-value"
-spec = "https://drafts.csswg.org/css-ui/#propdef-outline-color"
-
-[[unimplemented]]
-name = "outline-offset"
-group = "outline"
-inherited = false
-animation = "by-computed-value"
-spec = "https://drafts.csswg.org/css-ui/#propdef-outline-offset"
-
-[[unimplemented]]
-name = "outline-style"
-group = "outline"
-inherited = false
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-ui/#propdef-outline-style"
-
-[[unimplemented]]
-name = "outline-width"
-group = "outline"
-inherited = false
-animation = "by-computed-value"
-spec = "https://drafts.csswg.org/css-ui/#propdef-outline-width"
-
-[[unimplemented]]
 name = "padding-block-end"
 group = "padding"
 inherited = false
@@ -3113,11 +3141,6 @@ spec = "https://drafts.fxtf.org/css-masking/#propdef-mask"
 name = "mask-position"
 sub_properties = ["mask-position-x", "mask-position-y"]
 spec = "https://drafts.csswg.org/css-masks-4/#the-mask-position"
-
-[[unimplemented_shorthand]]
-name = "outline"
-sub_properties = ["outline-color", "outline-style", "outline-width"]
-spec = "https://drafts.csswg.org/css-ui/#propdef-outline"
 
 [[unimplemented_shorthand]]
 name = "padding-block"

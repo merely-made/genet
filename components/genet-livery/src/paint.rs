@@ -47,6 +47,7 @@ mod table_pieces;
 use table_pieces::{emit_table_backgrounds, emit_collapsed_table_borders};
 mod legacy_clip;
 mod nested_scroll;
+mod outline;
 mod canvas_slots;
 mod embedded;
 use embedded::record_frame_slot;
@@ -561,6 +562,7 @@ pub(crate) struct PaintBuilder<'a> {
     image_sources: &'a dyn crate::ImageSourceLookup,
     document_base_url: Option<&'a str>,
     backdrop: BackdropPaint,
+    outlines: Vec<PaintCmd>,
 }
 
 impl Deref for PaintBuilder<'_> {
@@ -842,6 +844,7 @@ where
         image_sources,
         document_base_url,
         backdrop: BackdropPaint::default(),
+        outlines: Vec::new(),
     };
     let mut text_frame = fragments
         .text_frame()
@@ -954,6 +957,7 @@ fn emit_node<D>(
             }));
         }
     }
+    let outlines = list.outlines.len();
     let Some((inherited, clips_descendants)) = begin_node(
         dom,
         styles,
@@ -1022,6 +1026,7 @@ fn emit_node<D>(
     for _ in 0..clips_descendants {
         list.commands.edit().push(PaintCmd::PopClip);
     }
+    list.draw_outlines(outlines);
     if combined_layer {
         list.commands.edit().push(PaintCmd::PopLayer);
     } else {
@@ -1242,26 +1247,9 @@ where
                     emit_inline_element_decoration(text.frame, fragments, id, style, list);
                 }
                 emit_inline_replaced_image(dom, styles, text.frame, fragments, id, style, list);
-            } else if !fragments.table_paint_manages_node(id)
-                && let Some(first) = fragments.principal_fragment(id)
-            {
-                let tree = fragments.fragments();
-                let in_column = |piece: &buckram::Fragment| {
-                    piece
-                        .fragmentainer()
-                        .and_then(|id| tree.fragmentainer(id))
-                        .is_some_and(|fragmentainer| {
-                            fragmentainer.kind() == buckram::FragmentainerKind::Column
-                        })
-                };
-                let continued = in_column(first)
-                    .then(|| tree.fragments_for_box(first.box_id()).skip(1))
-                    .into_iter()
-                    .flatten()
-                    .filter(|piece| in_column(piece));
-                for fragment in std::iter::once(first)
-                    .chain(continued)
-                    .filter(|fragment| paintable_fragment(fragment))
+            } else if !fragments.table_paint_manages_node(id) {
+                for fragment in
+                    box_pieces(fragments, id).filter(|fragment| paintable_fragment(fragment))
                 {
                     emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
                     if !background_propagated {
@@ -1274,6 +1262,7 @@ where
                     }
                 }
             }
+            list.add_outline(text.frame, fragments, id, style, paints_as_inline);
             emit_canvas_contents(dom, fragments, id, style, scope.external_textures, list);
             if !paints_as_inline
                 && let Some(fragment) = fragments.get(id)
@@ -1381,6 +1370,28 @@ where
         _ => scope.inherited,
     };
     Some((inherited, clips_descendants))
+}
+
+/// The principal box of a node, with its continuations in the columns after the first.
+fn box_pieces<Id: Copy + Eq + Hash>(
+    fragments: &LiveryLayout<Id>,
+    id: Id,
+) -> impl Iterator<Item = &buckram::Fragment> {
+    let tree = fragments.fragments();
+    let in_column = |piece: &buckram::Fragment| {
+        piece
+            .fragmentainer()
+            .and_then(|id| tree.fragmentainer(id))
+            .is_some_and(|fragmentainer| fragmentainer.kind() == buckram::FragmentainerKind::Column)
+    };
+    let first = fragments.principal_fragment(id);
+    let continued = first
+        .filter(|first| in_column(first))
+        .map(|first| tree.fragments_for_box(first.box_id()).skip(1))
+        .into_iter()
+        .flatten()
+        .filter(move |piece| in_column(piece));
+    first.into_iter().chain(continued)
 }
 
 fn emit_canvas_contents<D>(
@@ -2507,7 +2518,10 @@ where
 }
 
 fn has_visible_box_decoration(style: &ComputedValues) -> bool {
-    if has_background(style) || matches!(style.box_shadow, CssBoxShadow::Value(_)) {
+    if has_background(style)
+        || matches!(style.box_shadow, CssBoxShadow::Value(_))
+        || outline::is_visible(style)
+    {
         return true;
     }
     let em = used_font_size(style);
@@ -2679,6 +2693,7 @@ fn emit_children_in_stacking_order<D>(
         external_textures,
     );
 
+    let outlines = list.outlines.len();
     emit_normal_children(
         dom,
         styles,
@@ -2698,6 +2713,7 @@ fn emit_children_in_stacking_order<D>(
     );
 
     record_text_paint_slot(dom, parent, TextPaintPhase::AfterContent, list);
+    list.draw_outlines(outlines);
 
     emit_stacking_items(
         dom,
@@ -2866,6 +2882,7 @@ fn emit_stacking_items<'items, D>(
             if let Some(clip) = &clip {
                 list.commands.edit().push(PaintCmd::PushClip(clip.clone()));
             }
+            let outlines = list.outlines.len();
             emit_normal_node(
                 dom,
                 styles,
@@ -2883,6 +2900,7 @@ fn emit_stacking_items<'items, D>(
                 scroll_offsets,
                 None,
             );
+            list.draw_outlines(outlines);
             if clip.is_some() {
                 list.commands.edit().push(PaintCmd::PopClip);
             }
@@ -2973,6 +2991,7 @@ fn emit_positioned_pseudo<Id: Copy + Eq + Hash>(
         },
         list.commands.edit(),
     );
+    list.draw_outline(style, fragment);
     if layer {
         list.commands.edit().push(PaintCmd::PopLayer);
     }
@@ -3021,6 +3040,7 @@ fn emit_normal_node<'a, D>(
     else {
         return;
     };
+    let outlines = list.outlines.len();
     record_host_leaf_slot(dom, styles, fragments, id, list);
     let scroll_start = list.commands.len();
     let scroll_transform = scroll_offsets.get(&id).copied().and_then(scroll_spec);
@@ -3070,6 +3090,9 @@ fn emit_normal_node<'a, D>(
         );
     }
     record_text_paint_slot(dom, id, TextPaintPhase::AfterContent, list);
+    if scroll_transform.is_some() || clips_descendants > 0 {
+        list.draw_outlines(outlines);
+    }
     if scroll_transform.is_some() {
         list.commands.edit().push(PaintCmd::PopTransform);
     }

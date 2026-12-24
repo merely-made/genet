@@ -273,6 +273,7 @@ pub struct ScriptedDom {
     mutations: Vec<DomMutation<NodeId>>,
     reconcile_observation: Option<source_reconcile::ReconcileObservation>,
     mutation_base: u64,
+    page_changes: u64,
     observed: Vec<ObservedMutation>,
     observing: bool,
     parsing: bool,
@@ -390,6 +391,7 @@ impl ScriptedDom {
             mutations: Vec::new(),
             reconcile_observation: None,
             mutation_base: 0,
+            page_changes: 0,
             observed: Vec::new(),
             observing: false,
             parsing: false,
@@ -603,6 +605,12 @@ impl ScriptedDom {
 
     pub fn pending_mutations(&self) -> (u64, &[DomMutation<NodeId>]) {
         (self.mutation_base, &self.mutations)
+    }
+
+    /// How often the page's tree, attributes and text have changed. What a person enters, checks
+    /// or selects is the state of a control and not counted.
+    pub fn page_changes(&self) -> u64 {
+        self.page_changes + changes_to_the_page(&self.mutations)
     }
 
     pub fn set_observing(&mut self, on: bool) {
@@ -2178,8 +2186,22 @@ impl LayoutDomMut for ScriptedDom {
         self.mutation_base = self
             .mutation_base
             .saturating_add(self.mutations.len() as u64);
+        self.page_changes += changes_to_the_page(&self.mutations);
         out.append(&mut self.mutations);
     }
+}
+
+fn changes_to_the_page(mutations: &[DomMutation<NodeId>]) -> u64 {
+    let of_a_control = |mutation: &&DomMutation<NodeId>| {
+        matches!(
+            mutation,
+            DomMutation::FormControlStateChanged { .. }
+                | DomMutation::FormControlInteractionStateChanged { .. }
+                | DomMutation::OptionStateChanged { .. }
+                | DomMutation::FormControlCustomValidityChanged { .. }
+        )
+    };
+    (mutations.len() - mutations.iter().filter(of_a_control).count()) as u64
 }
 
 #[cfg(test)]

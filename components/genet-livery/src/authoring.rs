@@ -1,7 +1,7 @@
 use std::{collections::HashMap, hash::Hash};
 
 use document_session_api::authoring_reads::{AuthoringQuad, BoxQuads};
-use layout_dom_api::LayoutDom;
+use layout_dom_api::{LayoutDom, flat_parent};
 use livery::values::Margin;
 use paint_list_api::PlaneTransform;
 
@@ -122,12 +122,12 @@ where
     }
 
     fn under_hit(&self, text: D::NodeId, hit: D::NodeId) -> bool {
-        let mut parent = placement::flat_parent(self.dom, text);
+        let mut parent = flat_parent(self.dom, text);
         while let Some(node) = parent {
             if node == hit {
                 return true;
             }
-            parent = placement::flat_parent(self.dom, node);
+            parent = flat_parent(self.dom, node);
         }
         false
     }
@@ -155,12 +155,12 @@ where
 
     fn text_style(&self, node: D::NodeId) -> Option<&livery::ComputedValues> {
         self.styles.get(node).or_else(|| {
-            let mut parent = placement::flat_parent(self.dom, node);
+            let mut parent = flat_parent(self.dom, node);
             while let Some(id) = parent {
                 if let Some(style) = self.styles.get(id) {
                     return Some(style);
                 }
-                parent = placement::flat_parent(self.dom, id);
+                parent = flat_parent(self.dom, id);
             }
             None
         })

@@ -321,3 +321,56 @@ fn document_does_not_reach_window_for_load() {
     let path = build_path(&t.dom, TargetKey::Node(t.inner), Some(1), "load", true);
     assert!(!path.items.iter().any(|p| p.target == TargetKey::Window(1)));
 }
+
+#[test]
+fn the_focus_shows_unless_a_press_put_it_there() {
+    use crate::focus::FocusCue;
+    let mut cue = FocusCue::default();
+    cue.moved(false, None);
+    assert!(cue.shows(), "a script moved it before anyone did anything");
+    cue.press(true);
+    cue.moved(false, None);
+    assert!(!cue.shows());
+    cue.moved(false, None);
+    assert!(!cue.shows(), "a script carries on what the press began");
+    cue.moved(true, None);
+    assert!(cue.shows(), "where a person types it always does");
+    cue.moved(false, None);
+    assert!(!cue.shows());
+    cue.key();
+    assert!(cue.shows());
+    cue.moved(false, None);
+    assert!(cue.shows());
+    cue.moved(true, Some(false));
+    assert!(!cue.shows(), "a script may ask for either");
+    cue.press(false);
+    cue.moved(false, None);
+    assert!(
+        cue.shows(),
+        "the last press was on nothing that can have it"
+    );
+}
+
+#[test]
+fn text_is_typed_into_fields_and_editable_elements() {
+    let mut dom = ScriptedDom::new();
+    let attr = |name: &str| QualName::new(None, Namespace::from(""), LocalName::from(name));
+    for (tag, name, value, takes) in [
+        ("input", "type", "", true),
+        ("input", "type", "Search", true),
+        ("input", "type", "datetime-local", true),
+        ("input", "type", "nonsense", true),
+        ("input", "type", "CHECKBOX", false),
+        ("input", "type", "range", false),
+        ("textarea", "id", "a", true),
+        ("select", "id", "b", false),
+        ("div", "contenteditable", "", true),
+        ("div", "contenteditable", "false", false),
+        ("button", "tabindex", "0", false),
+    ] {
+        let node = el(&mut dom, tag);
+        dom.set_attribute(node, attr(name), value);
+        let scope = crate::focus::FocusScope::new(&dom, dom.document());
+        assert_eq!(scope.takes_text(node), takes, "{tag} {name}={value}");
+    }
+}

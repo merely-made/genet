@@ -35,10 +35,10 @@ use livery::{
         Stylesheet, StylesheetDiagnostic,
     },
     values::{
-        BackgroundImage, BorderStyle, BorderWidth, BoxShadow, ColumnWidth, ComputedColor,
-        CounterStyles,
-        FlexBasis, FontSize, Length, LengthPercentage, LengthUnit, LineHeight, Margin, Padding,
-        Position, Size, SystemColor, TreeCounts, UsedColorContext,
+        AutoColor, BackgroundImage, BorderStyle, BorderWidth, BoxShadow, ColumnWidth,
+        ComputedColor, CounterStyles, FlexBasis, FontSize, Length, LengthPercentage, LengthUnit,
+        LineHeight, Margin, OutlineOffset, OutlineStyle, Padding, Position, Size, SystemColor,
+        TreeCounts, UsedColorContext,
     },
 };
 
@@ -865,12 +865,8 @@ where
         only_background && changed
     }
 
-    pub(crate) fn differs_only_in_paint(&self, previous: &Self) -> bool {
-        self.keeps_layout(previous) && self.values != previous.values
-    }
-
     /// Whether boxes laid out with `previous` are also right for these styles.
-    pub(crate) fn keeps_layout(&self, previous: &Self) -> bool {
+    pub fn keeps_layout(&self, previous: &Self) -> bool {
         use livery::values::{Transform, TransformStyle, Visibility, ZIndex};
 
         let two_dimensional = |transform: &Transform| {
@@ -894,6 +890,11 @@ where
                 }
                 let mut normalized = previous.clone();
                 normalized.background_color = current.background_color.clone();
+                normalized.accent_color = current.accent_color.clone();
+                normalized.outline_color = current.outline_color.clone();
+                normalized.outline_style = current.outline_style;
+                normalized.outline_width = current.outline_width;
+                normalized.outline_offset = current.outline_offset;
                 if self.first_letter.is_empty()
                     && keeps_boxes(current.visibility)
                     && keeps_boxes(previous.visibility)
@@ -1140,8 +1141,17 @@ where
         {
             return Some("0px".to_owned());
         }
+        let value = match values.get(property) {
+            PropertyValue::AutoColor(AutoColor::Auto)
+                if property == PropertyId::OutlineColor
+                    && values.outline_style != OutlineStyle::Auto =>
+            {
+                PropertyValue::Color(ComputedColor::CURRENT_COLOR)
+            },
+            value => value,
+        };
         Some(computed_value_css(resolve_property_used_colors(
-            values.get(property),
+            value,
             self.used_color_context_for(values),
         )))
     }
@@ -1337,6 +1347,9 @@ fn resolve_property_used_colors(value: PropertyValue, context: UsedColorContext)
         PropertyValue::Color(color) => {
             PropertyValue::Color(ComputedColor::Absolute(color.resolve_used(context)))
         },
+        PropertyValue::AutoColor(color) => PropertyValue::AutoColor(
+            color.map(|color| ComputedColor::Absolute(color.resolve_used(context))),
+        ),
         PropertyValue::BackgroundImage(BackgroundImage::LinearGradient { from, to }) => {
             PropertyValue::BackgroundImage(BackgroundImage::LinearGradient {
                 from: ComputedColor::Absolute(from.resolve_used(context)),
@@ -2173,6 +2186,13 @@ fn resolve_font_metrics(computed: &mut ComputedValues, parent: Option<&ComputedV
         });
     }
     computed.transform.resolve_lengths(font_size, 16.0);
+    computed.outline_width = BorderWidth::Length(Length::px(whole_line_width(
+        crate::layout::border_width_px(BorderStyle::Solid, computed.outline_width, font_size),
+    )));
+    if let OutlineOffset::Length(length) = computed.outline_offset {
+        computed.outline_offset =
+            OutlineOffset::Length(Length::px(length.unit.to_px(length.value, font_size, 16.0)));
+    }
 
     if let LineHeight::Value(value) = computed.line_height {
         computed.line_height = LineHeight::Value(LengthPercentage::Length(Length::px(
@@ -2200,6 +2220,15 @@ fn resolve_font_metrics(computed: &mut ComputedValues, parent: Option<&ComputedV
         &mut computed.grid_auto_columns,
     ] {
         *tracks = tracks.resolve_font_relative(font_size, 16.0);
+    }
+}
+
+/// A line is a whole number of pixels wide, and at least one if it is there at all.
+pub(crate) fn whole_line_width(width: f32) -> f32 {
+    if width > 0.0 {
+        width.floor().max(1.0)
+    } else {
+        0.0
     }
 }
 
@@ -2258,6 +2287,10 @@ pub(super) fn used_px(value: f32) -> String {
 fn computed_value_css(value: PropertyValue) -> String {
     match value {
         PropertyValue::BorderWidth(BorderWidth::Length(Length {
+            value,
+            unit: LengthUnit::Px,
+        }))
+        | PropertyValue::OutlineOffset(OutlineOffset::Length(Length {
             value,
             unit: LengthUnit::Px,
         })) => used_px(value),

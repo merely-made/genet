@@ -10,7 +10,6 @@ use livery::media::{Device, SystemPalette};
 use livery::{AnimationClass, PropertyId};
 use livery::{
     PropertyValue,
-    selector::StatePseudoClass,
     stylesheet::{Keyframe, Keyframes},
     values::{
         AnimationName, AnimationPlayState, ColorScheme, Opacity, Overflow, TimingFunction,
@@ -35,6 +34,7 @@ mod author_sheets;
 mod authoring;
 mod colors;
 mod damage;
+mod focus;
 #[cfg(test)]
 mod damage_tests;
 mod frame;
@@ -140,7 +140,6 @@ where
     style_only_damage: bool,
     viewport: (u32, u32),
     scroll: (f32, f32),
-    focused_chain: Vec<D::NodeId>,
     clock_ms: f64,
     transitions: Vec<PropertyTransition<D::NodeId>>,
     keyframe_animation: Option<KeyframeAnimation<D::NodeId>>,
@@ -261,7 +260,6 @@ where
             style_only_damage: false,
             viewport,
             scroll: (0.0, 0.0),
-            focused_chain: Vec::new(),
             clock_ms: 0.0,
             transitions: Vec::new(),
             keyframe_animation: None,
@@ -445,54 +443,6 @@ where
             width,
             height,
         ])
-    }
-
-    fn focus(&mut self, id: D::NodeId) -> bool {
-        for old in self.focused_chain.drain(..) {
-            self.interactions.set(old, StatePseudoClass::Focus, false);
-            self.interactions
-                .set(old, StatePseudoClass::FocusWithin, false);
-        }
-        self.interactions.set(id, StatePseudoClass::Focus, true);
-        let mut chain = vec![id];
-        let mut parent = self.dom.parent(id);
-        while let Some(ancestor) = parent {
-            if self.dom.kind(ancestor) == NodeKind::Element {
-                self.interactions
-                    .set(ancestor, StatePseudoClass::FocusWithin, true);
-                chain.push(ancestor);
-            }
-            parent = self.dom.parent(ancestor);
-        }
-        self.focused_chain = chain;
-        self.record_full_layout_damage(LayoutDamageKind::Interaction);
-        self.retain_layout_identity();
-        true
-    }
-
-    fn focusable_ancestor(&self, mut id: D::NodeId) -> Option<D::NodeId> {
-        loop {
-            if self.is_focusable(id) {
-                return Some(id);
-            }
-            id = self.dom.parent(id)?;
-        }
-    }
-
-    fn is_focusable(&self, id: D::NodeId) -> bool {
-        if self.dom.kind(id) != NodeKind::Element {
-            return false;
-        }
-        let Some(name) = self.dom.element_name(id) else {
-            return false;
-        };
-        let local = name.local.as_str();
-        local.eq_ignore_ascii_case("a") && self.attribute(id, "href").is_some()
-            || matches!(
-                local.to_ascii_lowercase().as_str(),
-                "button" | "input" | "select" | "textarea"
-            )
-            || self.attribute(id, "tabindex").is_some()
     }
 
     fn node_contains(&self, node: D::NodeId, ancestor: D::NodeId) -> bool {

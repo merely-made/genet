@@ -194,6 +194,10 @@ where
             }
             !done
         });
+        if !finished.is_empty() {
+            // Text was laid out in a colour in between, whatever the styles say from here on.
+            self.record_full_layout_damage(LayoutDamageKind::Interaction);
+        }
         if let Some(layout) = self.layout.as_mut() {
             for transition in finished {
                 if let Some(style) = layout.styles.get_mut(transition.node) {
@@ -353,6 +357,9 @@ fn resolve_keyframe_color_value(
     match value {
         PropertyValue::Color(color) => PropertyValue::Color(
             livery::values::ComputedColor::Absolute(color.resolve_used(context)),
+        ),
+        PropertyValue::AutoColor(color) => PropertyValue::AutoColor(
+            color.map(|color| livery::values::ComputedColor::Absolute(color.resolve_used(context))),
         ),
         PropertyValue::BackgroundImage(livery::values::BackgroundImage::LinearGradient {
             from,

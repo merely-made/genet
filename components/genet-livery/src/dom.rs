@@ -4,7 +4,7 @@ use std::{
     fmt,
 };
 
-use layout_dom_api::{LayoutDom, NodeKind};
+use layout_dom_api::{LayoutDom, NodeKind, PageFocus};
 use livery::selector::{
     AttrOperation, CaseSensitivity, Element, NamespaceConstraint, StatePseudoClass,
 };
@@ -46,6 +46,23 @@ where
             self.changed.insert(id, self.generation);
         }
         changed
+    }
+
+    /// Moves `:focus` and what goes with it to where `focus` has it.
+    pub fn set_focus(&mut self, focus: &PageFocus<Id>) -> bool {
+        use StatePseudoClass::{Focus, FocusVisible, FocusWithin};
+
+        let before = self.generation;
+        let within =
+            |(id, states): (&Id, &HashSet<_>)| states.contains(&FocusWithin).then_some(*id);
+        let mut touched: Vec<Id> = self.states.iter().filter_map(within).collect();
+        touched.extend(focus.around());
+        for id in touched {
+            self.set(id, Focus, focus.has(id));
+            self.set(id, FocusVisible, focus.shows(id));
+            self.set(id, FocusWithin, focus.is_within(id));
+        }
+        self.generation != before
     }
 
     pub fn matches(&self, id: Id, state: StatePseudoClass) -> bool {

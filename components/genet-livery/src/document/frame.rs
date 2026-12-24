@@ -89,7 +89,7 @@ where
             && self
                 .layout
                 .as_ref()
-                .is_some_and(|layout| styles.differs_only_in_paint(&layout.styles))
+                .is_some_and(|layout| styles.keeps_layout(&layout.styles))
         {
             self.layout
                 .as_mut()

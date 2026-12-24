@@ -82,7 +82,8 @@ pub use presentational_hints::{
     PresentationalHintProvider, PresentationalHints,
 };
 pub use scroll_geometry::{
-    ScrollMetrics, ancestor_scroll, inline_boxes, is_scroll_container, scroll_metrics,
+    Reveal, ScrollMetrics, ancestor_scroll, inline_boxes, is_scroll_container, reveal,
+    scroll_metrics,
 };
 pub use livery::values::Color;
 pub use style::{
@@ -106,6 +107,7 @@ div, blockquote, h1, h2, h3, h4, h5, h6, p, ul, ol, menu, pre {
     display: block;
 }
 li { display: list-item; }
+:focus-visible { outline: auto; }
 hr {
     display: block;
     color: gray;

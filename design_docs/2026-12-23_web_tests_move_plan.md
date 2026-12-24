@@ -1,13 +1,13 @@
 # Web tests move to paredros
 
-**Status (2026-12-23): in progress.** The shared repository
-[`paredros`](https://github.com/merely-made/paredros) exists and holds the tests.
-Genet and Mere still read their old copies.
+**Status (2026-12-24): in progress.** Genet and Mere read the tests from
+[`paredros`](https://github.com/merely-made/paredros), and Genet no longer holds
+them. Cargo's checkout after the move is still to be measured (P4).
 
 ## Outcome
 
 A new Genet commit stops holding up every other cargo build on a machine. Cargo's
-copy of it holds about 3,400 files instead of 188,500, because the web tests live
+copy of it holds about 3,500 files instead of 188,700, because the web tests live
 in `paredros`, cloned beside Genet. The runner, the tests, the scripts and the
 docs read them there.
 
@@ -115,6 +115,10 @@ Done when:
 - **2026-12-23. Windows clones changed the W3C files' line endings.** The clones
   Mere reads on O-PC were written with CRLF in about 8,700 files that upstream
   stores with LF. Paredros writes upstream's bytes on every machine.
+- **2026-12-24. The line endings changed no count, but the old path did.** Mere's
+  old default path to its suites had `..` in it, and the harness builds each test's
+  address from that path, so 23 of the 414 RDF 1.1 evaluation tests failed. They
+  pass from paredros, and from the old clones too when the path has no `..`.
 - **2026-12-23. `script-runtime-api` had two tests that passed when
   `testharness.js` was missing** (`components/script-runtime-api/lib.rs`). They now
   embed the fixture. No other Genet test skips for a missing test file.
@@ -136,3 +140,10 @@ Done when:
 - 2026-12-23. P1 done. On T-PC one runner scored six folder and command pairs, the
   script tests on both engines, the same from both copies, file by file. A laptop
   sample and a WebGL slice are in the receipts.
+- 2026-12-24. P2: Genet reads paredros. The sampled folders give the same result
+  for every file on O-PC and T-PC, except one page that takes as long as the
+  runner's limit. Only tests, the runner and scripts changed, no library code.
+  Every test program that the change edits passes on Windows and Linux.
+- 2026-12-24. P3 done with Mere's `939dd0fb9`. Every count is the same but the 23
+  above. W3C's microdata and RDFa tests are not in paredros, so on a machine
+  without them those two tests now fail instead of passing.

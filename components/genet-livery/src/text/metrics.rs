@@ -1,4 +1,22 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use livery::values::FontLength;
+
 use super::*;
+
+const WATER: char = '\u{6c34}';
+
+static NEXT_TEXT_SYSTEM: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct FontState {
+    system: u64,
+    generation: u64,
+}
+
+pub(super) fn next_text_system() -> u64 {
+    NEXT_TEXT_SYSTEM.fetch_add(1, Ordering::Relaxed)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct FontBoxMetrics {
@@ -36,6 +54,24 @@ impl FontBoxMetrics {
 }
 
 impl TextSystem {
+    pub(crate) fn font_state(&self) -> FontState {
+        FontState {
+            system: self.id,
+            generation: self.font_generation,
+        }
+    }
+
+    pub(crate) fn font_length(&mut self, style: &ComputedValues, length: FontLength) -> f32 {
+        match length {
+            FontLength::Size => crate::paint::used_font_size(style),
+            FontLength::LineHeight => used_line_height(style, self.alphabetic_box_metrics(style)),
+            FontLength::ZeroAdvance => self.ch_advance(style),
+            FontLength::CapHeight => self.alphabetic_box_metrics(style).cap_height,
+            FontLength::XHeight => self.alphabetic_box_metrics(style).x_height,
+            FontLength::IdeographAdvance => self.unit_advance(WATER, 1.0, style),
+        }
+    }
+
     fn sample(
         &mut self,
         text: &str,
@@ -62,24 +98,37 @@ impl TextSystem {
         layout
     }
 
-    pub(crate) fn ch_advance(&mut self, style: &ComputedValues) -> f32 {
-        let key = FontKey::of(style);
-        if let Some(advance) = self.ch_advances.get(&key) {
+    pub(super) fn ch_advance(&mut self, style: &ComputedValues) -> f32 {
+        self.unit_advance('0', 0.5, style)
+    }
+
+    fn unit_advance(&mut self, character: char, share: f32, style: &ComputedValues) -> f32 {
+        self.cached_advance(character, share, style, |text| {
+            let layout = text.sample(character.encode_utf8(&mut [0; 4]), style, None);
+            first_run(&layout, |run| {
+                run.glyphs()
+                    .all(|glyph| glyph.id != 0)
+                    .then(|| run.advance())
+            })
+        })
+    }
+
+    fn cached_advance(
+        &mut self,
+        character: char,
+        share: f32,
+        style: &ComputedValues,
+        measure: impl FnOnce(&mut Self) -> Option<f32>,
+    ) -> f32 {
+        let key = (FontKey::of(style), character);
+        if let Some(advance) = self.advances.get(&key) {
             return *advance;
         }
-        let advance = first_run(&self.sample("0", style, None), |run| Some(run.advance()))
+        let advance = measure(self)
             .filter(|advance| advance.is_finite() && *advance > 0.0)
-            .unwrap_or(crate::paint::used_font_size(style) * 0.5);
-        self.ch_advances.insert(key, advance);
+            .unwrap_or(crate::paint::used_font_size(style) * share);
+        self.advances.insert(key, advance);
         advance
-    }
-
-    pub(crate) fn cap_height(&mut self, style: &ComputedValues) -> f32 {
-        self.box_metrics(style).cap_height
-    }
-
-    pub(crate) fn x_height(&mut self, style: &ComputedValues) -> f32 {
-        self.box_metrics(style).x_height
     }
 
     pub(super) fn box_metrics(&mut self, style: &ComputedValues) -> FontBoxMetrics {
@@ -132,20 +181,14 @@ impl TextSystem {
     }
 
     pub(super) fn space_advance(&mut self, style: &ComputedValues) -> f32 {
-        let key = FontKey::of(style);
-        if let Some(advance) = self.space_advances.get(&key) {
-            return *advance;
-        }
-        let advance = first_run(&self.sample("0 0", style, None), |run| {
-            run.run()
-                .clusters()
-                .find(|cluster| cluster.text_range() == (1..2))
-                .map(|cluster| cluster.advance())
+        self.cached_advance(' ', 0.5, style, |text| {
+            first_run(&text.sample("0 0", style, None), |run| {
+                run.run()
+                    .clusters()
+                    .find(|cluster| cluster.text_range() == (1..2))
+                    .map(|cluster| cluster.advance())
+            })
         })
-        .filter(|advance| advance.is_finite() && *advance > 0.0)
-        .unwrap_or(crate::paint::used_font_size(style) * 0.5);
-        self.space_advances.insert(key, advance);
-        advance
     }
 
     pub(super) fn character_advance(&mut self, character: char, style: &ComputedValues) -> f32 {

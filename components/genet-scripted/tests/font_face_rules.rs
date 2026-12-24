@@ -77,7 +77,7 @@ fn a_rule_takes_only_descriptors_that_parse<E: ScriptEngine>() {
             "100 900|condensed|condensed|oblique 10deg|5",
             "condensed",
             "||||2",
-            "@font-face { font-family: Other; src: local(x), url(\"y.woff2\") format(\"woff2\"); }",
+            "@font-face { font-family: Other; src: local(\"x\"), url(\"y.woff2\") format(\"woff2\"); }",
         ]
     );
 }

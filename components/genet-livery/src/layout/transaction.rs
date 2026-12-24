@@ -1,4 +1,4 @@
-use super::*;
+use super::{containers::settled_styles, *};
 
 pub fn layout<D>(
     dom: &D,
@@ -10,11 +10,9 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    taffy_style::reset_calc_scratch();
     let image_sources = HashMap::new();
     let viewport = ViewportSizes::uniform(viewport_width, viewport_height);
-    let resolved =
-        resolve_container_relative_styles_with_images(dom, styles, viewport, &image_sources)?;
+    let resolved = settled_styles(dom, styles, viewport, &image_sources, None)?;
     layout_impl(
         dom,
         &resolved,
@@ -65,7 +63,7 @@ where
     Ok(used_context_from_layout(dom, &resolved, &fragments, node))
 }
 
-fn used_context_from_layout<D>(
+pub(crate) fn used_context_from_layout<D>(
     dom: &D,
     styles: &StylePlane<D::NodeId>,
     fragments: &LiveryLayout<D::NodeId>,
@@ -106,19 +104,29 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    taffy_style::reset_calc_scratch();
-    let styles = resolve_container_relative_styles_with_text(
-        dom,
-        styles,
-        viewport,
-        image_sources,
-        Some(text),
-    )?;
+    let styles = settled_styles(dom, styles, viewport, image_sources, Some(text))?;
     let viewport_size = (viewport_width, viewport_height);
-    let boxes = GeneratedBoxTree::from_dom(dom, &styles);
+    let fragments = lay_out_settled(dom, &styles, viewport_size, text, image_sources)?;
+    Ok((styles, fragments))
+}
+
+pub(in crate::layout) fn lay_out_settled<D>(
+    dom: &D,
+    styles: &StylePlane<D::NodeId>,
+    viewport_size: (f32, f32),
+    text: &mut TextSystem,
+    image_sources: &dyn crate::ImageSourceLookup,
+) -> Result<LiveryLayout<D::NodeId>, LayoutError>
+where
+    D: LayoutDom,
+    D::NodeId: Copy + Eq + Hash,
+{
+    taffy_style::reset_calc_scratch();
+    let (viewport_width, viewport_height) = viewport_size;
+    let boxes = GeneratedBoxTree::from_dom(dom, styles);
     let atomic = layout_atomic_subtrees(
         dom,
-        &styles,
+        styles,
         &boxes,
         viewport_width,
         viewport_height,
@@ -129,7 +137,7 @@ where
     )?;
     let mut fragments = layout_inline_groups(
         dom,
-        &styles,
+        styles,
         boxes,
         viewport_size,
         text,
@@ -137,14 +145,14 @@ where
         image_sources,
     )?;
     let bases = basis_sensitive_roots(
-        &styles,
+        styles,
         fragments.boxes(),
         fragments.fragments(),
         &atomic,
         viewport_size,
     );
     if !bases.is_empty() {
-        let boxes = GeneratedBoxTree::from_dom(dom, &styles);
+        let boxes = GeneratedBoxTree::from_dom(dom, styles);
         let contributions = bases
             .keys()
             .filter_map(|root| {
@@ -160,7 +168,7 @@ where
             .collect();
         let atomic = layout_atomic_subtrees(
             dom,
-            &styles,
+            styles,
             &boxes,
             viewport_width,
             viewport_height,
@@ -174,19 +182,19 @@ where
         )?;
         fragments = layout_inline_groups(
             dom,
-            &styles,
+            styles,
             boxes,
             viewport_size,
             text,
             &atomic,
             image_sources,
         )?;
-        debug_assert_bases_held(&styles, &fragments, &bases, viewport_size);
+        debug_assert_bases_held(styles, &fragments, &bases, viewport_size);
         #[cfg(test)]
         note_basis_pass();
     }
-    fragments.prepare_atomic_inline_text(dom, &styles, text, None);
-    Ok((styles, fragments))
+    fragments.prepare_atomic_inline_text(dom, styles, text, None);
+    Ok(fragments)
 }
 
 pub(in crate::layout) fn layout_impl<D>(
@@ -200,6 +208,7 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
+    taffy_style::reset_calc_scratch();
     let boxes = GeneratedBoxTree::from_dom(dom, styles);
     let mut state = BuildState {
         dom,

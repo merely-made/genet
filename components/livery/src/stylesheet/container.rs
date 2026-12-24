@@ -1,6 +1,9 @@
-use crate::media::Device;
+use std::cell::Cell;
+
+use crate::media::{Device, ViewportSizes};
 use crate::values::{
-    ContainerType, LengthPercentage, RelativeLengthEnvironment, WritingMode,
+    ContainerAxisSize, ContainerType, FontLengths, LengthPercentage, MissingLengths,
+    RelativeLengthEnvironment, WritingMode,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -51,17 +54,30 @@ impl ContainerQuery {
         &self.css_text
     }
 
+    pub fn relative_lengths(&self) -> MissingLengths {
+        let missing = Cell::new(MissingLengths::default());
+        let environment = RelativeLengthEnvironment::viewport(ViewportSizes::uniform(0.0, 0.0));
+        self.condition.measure(environment.noting(&missing));
+        missing.get()
+    }
+
     pub fn matches(&self, containers: &[ContainerSnapshot], device: &Device) -> bool {
         let required = required_container_axes(&self.condition);
-        let Some(container) = containers.iter().find(|container| {
+        let queried = containers.iter().position(|container| {
             self.name
                 .as_ref()
                 .is_none_or(|name| container.names.iter().any(|candidate| candidate == name))
                 && container.supports(required)
-        }) else {
-            return false;
-        };
-        self.condition.matches(container, device)
+        });
+        queried.is_some_and(|index| {
+            let container = &containers[index];
+            let environment = RelativeLengthEnvironment::viewport(device.viewport_sizes)
+                .with_containers(&containers[index + 1..])
+                .with_vertical_writing(container.writing_mode.is_vertical())
+                .with_font(container.font.assumed())
+                .with_root_font(container.root_font.assumed());
+            self.condition.matches(container, environment)
+        })
     }
 }
 
@@ -72,8 +88,24 @@ pub struct ContainerSnapshot {
     pub writing_mode: WritingMode,
     pub width: f32,
     pub height: f32,
-    pub inline_size: f32,
-    pub block_size: f32,
+    pub font: FontLengths,
+    pub root_font: FontLengths,
+}
+
+impl RelativeLengthEnvironment<'_> {
+    pub fn with_containers(mut self, nearest_first: &[ContainerSnapshot]) -> Self {
+        let size = |axis: ContainerAxis| {
+            nearest_first
+                .iter()
+                .find(|container| container.supports(axis_bit(axis)))
+                .map_or(ContainerAxisSize::Fallback, |container| {
+                    ContainerAxisSize::Size(container.size(axis))
+                })
+        };
+        self.container_width = size(ContainerAxis::Width);
+        self.container_height = size(ContainerAxis::Height);
+        self
+    }
 }
 
 impl ContainerSnapshot {
@@ -91,6 +123,18 @@ impl ContainerSnapshot {
         };
         let supported = axis_bit(ContainerAxis::Inline) | inline_physical;
         axes & !supported == 0
+    }
+
+    fn size(&self, axis: ContainerAxis) -> f32 {
+        let vertical = self.writing_mode.is_vertical();
+        match axis {
+            ContainerAxis::Width => self.width,
+            ContainerAxis::Height => self.height,
+            ContainerAxis::Inline if vertical => self.height,
+            ContainerAxis::Inline => self.width,
+            ContainerAxis::Block if vertical => self.width,
+            ContainerAxis::Block => self.height,
+        }
     }
 }
 
@@ -111,33 +155,50 @@ fn required_container_axes(condition: &ContainerCondition) -> u8 {
 }
 
 impl ContainerCondition {
-    fn matches(&self, container: &ContainerSnapshot, device: &Device) -> bool {
+    fn measure(&self, environment: RelativeLengthEnvironment) {
         match self {
-            Self::Feature(feature) => feature.matches(container, device),
-            Self::Not(condition) => !condition.matches(container, device),
+            Self::Feature(feature) => {
+                let _ = feature.value.resolve_relative(environment);
+            },
+            Self::Not(condition) => condition.measure(environment),
+            Self::And(conditions) | Self::Or(conditions) => {
+                for condition in conditions {
+                    condition.measure(environment);
+                }
+            },
+        }
+    }
+
+    fn matches(
+        &self,
+        container: &ContainerSnapshot,
+        environment: RelativeLengthEnvironment,
+    ) -> bool {
+        match self {
+            Self::Feature(feature) => feature.matches(container, environment),
+            Self::Not(condition) => !condition.matches(container, environment),
             Self::And(conditions) => conditions
                 .iter()
-                .all(|condition| condition.matches(container, device)),
+                .all(|condition| condition.matches(container, environment)),
             Self::Or(conditions) => conditions
                 .iter()
-                .any(|condition| condition.matches(container, device)),
+                .any(|condition| condition.matches(container, environment)),
         }
     }
 }
 
 impl ContainerFeature {
-    fn matches(&self, container: &ContainerSnapshot, device: &Device) -> bool {
-        let actual = match self.axis {
-            ContainerAxis::Width => container.width,
-            ContainerAxis::Height => container.height,
-            ContainerAxis::Inline => container.inline_size,
-            ContainerAxis::Block => container.block_size,
-        };
-        let expected = self
-            .value
-            .resolve_relative(RelativeLengthEnvironment::viewport(device.viewport_sizes))
-            .resolve_font_relative(16.0, 16.0)
-            .to_px(16.0, 16.0, 0.0);
+    fn matches(
+        &self,
+        container: &ContainerSnapshot,
+        environment: RelativeLengthEnvironment,
+    ) -> bool {
+        let actual = container.size(self.axis);
+        let expected = self.value.resolve_relative(environment).to_px(
+            FontLengths::INITIAL_SIZE,
+            FontLengths::INITIAL_SIZE,
+            0.0,
+        );
         match self.comparison {
             ContainerComparison::Less => actual < expected,
             ContainerComparison::LessEqual => actual <= expected,

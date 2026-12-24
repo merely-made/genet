@@ -178,21 +178,16 @@ fn scroll_batch_release_breakdown() {
         let mut plane = cascade.clone();
         clone.push(started.elapsed());
         let started = Instant::now();
-        plane.resolve_ch_lengths(&mut text, viewport);
+        plane.measure_fonts(&mut text, viewport);
         ch.push(started.elapsed());
         let started = Instant::now();
-        resolve_relative_subtree(
-            &dom,
-            dom.document(),
-            &mut plane,
-            livery::values::RelativeLengthEnvironment::container_fallback(viewport),
-        );
+        plane.resolve_containers(&dom, viewport, &crate::style::ContainerSizes::new());
         relative.push(started.elapsed());
     }
     for (name, samples) in [
         ("  plane clone", clone),
-        ("  ch lengths", ch),
-        ("  relative walk", relative),
+        ("  font lengths", ch),
+        ("  containers", relative),
     ] {
         eprintln!("{name:>16} {:>9.1} us", median(samples).as_secs_f64() * 1e6);
     }

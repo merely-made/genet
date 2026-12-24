@@ -8,6 +8,7 @@ struct Entry {
     hint_diagnostics: Option<Vec<PresentationalHintDiagnostic>>,
     legacy_alignment: Option<LegacyDescendantAlignment>,
     explicit_inheritance: bool,
+    needed_lengths: Option<MissingLengths>,
     first_letter: Option<FirstLetterCascade>,
     marker: Option<String>,
 }
@@ -105,8 +106,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             if !nodes.contains(&key.0) {
                 continue;
             }
-            let mut style = style.clone();
-            resolve_ch(&mut style, text, viewport);
+            let style = cascade.resolved_pseudo_style(key.0, style, text, viewport);
             let entry = (style, content.clone());
             let previous = previous_generated.remove(key);
             if kept(&key.0) {
@@ -182,8 +182,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             if !nodes.contains(&key.0) {
                 continue;
             }
-            let mut style = style.clone();
-            resolve_ch(&mut style, text, viewport);
+            let style = cascade.resolved_pseudo_style(key.0, style, text, viewport);
             let entry = (style, content.clone());
             if previous_generated.remove(key) != Some(&entry) {
                 reached.insert(key.0);
@@ -257,12 +256,12 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         text: &mut crate::TextSystem,
         viewport: ViewportSizes,
     ) -> Option<Entry> {
-        let mut values = values.clone();
-        resolve_ch(&mut values, text, viewport);
-        let fallback = livery::values::RelativeLengthEnvironment::container_fallback(viewport)
-            .with_vertical_writing(values.writing_mode.is_vertical());
-        if resolve_relative_lengths(&mut values, fallback) {
+        if self.waits_for_containers_at(id) {
             return None;
+        }
+        let mut values = values.clone();
+        if self.waits_for_fonts_at(id) {
+            lengths::measure(&mut values, self.root_for(id), viewport, text);
         }
         Some(Entry {
             values,
@@ -271,9 +270,25 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             hint_diagnostics: self.presentational_hint_diagnostics.get(&id).cloned(),
             legacy_alignment: self.legacy_descendant_alignment.get(&id).copied(),
             explicit_inheritance: self.explicit_inheritance.contains(&id),
+            needed_lengths: self.needed_lengths.get(&id).copied(),
             first_letter: self.first_letter.get(&id).cloned(),
             marker: self.markers.get(&id).cloned(),
         })
+    }
+
+    fn resolved_pseudo_style(
+        &self,
+        id: Id,
+        style: &ComputedValues,
+        text: &mut crate::TextSystem,
+        viewport: ViewportSizes,
+    ) -> ComputedValues {
+        let mut style = style.clone();
+        if self.waits_for_fonts_at(id) {
+            let root = lengths::Root::Other(self.root_style());
+            lengths::measure(&mut style, root, viewport, text);
+        }
+        style
     }
 
     fn take_entry(&mut self, id: Id) -> Option<Entry> {
@@ -285,6 +300,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             hint_diagnostics: self.presentational_hint_diagnostics.remove(&id),
             legacy_alignment: self.legacy_descendant_alignment.remove(&id),
             explicit_inheritance: self.explicit_inheritance.remove(&id),
+            needed_lengths: self.needed_lengths.remove(&id),
             first_letter: self.first_letter.remove(&id),
             marker: self.markers.remove(&id),
         };
@@ -308,6 +324,9 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         if entry.explicit_inheritance {
             self.explicit_inheritance.insert(id);
         }
+        if let Some(needed) = entry.needed_lengths {
+            self.needed_lengths.insert(id, needed);
+        }
         if let Some(first_letter) = entry.first_letter {
             self.first_letter.insert(id, first_letter);
         }
@@ -315,17 +334,4 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             self.markers.insert(id, marker);
         }
     }
-}
-
-pub(super) fn resolve_ch(
-    values: &mut ComputedValues,
-    text: &mut crate::TextSystem,
-    viewport: ViewportSizes,
-) {
-    let environment = livery::values::RelativeLengthEnvironment::viewport(viewport)
-        .with_vertical_writing(values.writing_mode.is_vertical())
-        .with_ch_advance(text.ch_advance(values))
-        .with_cap_height(text.cap_height(values))
-        .with_x_height(text.x_height(values));
-    let _ = resolve_relative_lengths(values, environment);
 }

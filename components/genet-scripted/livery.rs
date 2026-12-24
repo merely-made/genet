@@ -9,13 +9,13 @@ use genet_document_resources::{
 use genet_livery::{
     ActiveFontFaces, CssomRuleKind, Device, FontLedger, IncrementalStyle, InlineShorthandExpansion, InteractionStates,
     LayoutError, LiveryLayout, LiveryPaintList, RestyleStats, RuleMutationError, StylePlane,
-    StyleSet, TextDirective, TextRange, TextSelection, TextSystem, ViewportSizes,
+    StyleSet, TextDirective, TextRange, TextSelection, TextSystem, UsedValueContext, ViewportSizes,
     canonicalize_specified_value, classify_specified_shorthand, content_box_size,
     IntersectionFrame, MarginValue, Margins, inline_boxes, is_scroll_container, scroll_metrics,
     emit_paint_list_with_text_system_scrolled_with_images_and_external_textures_with_document_base,
     DocumentImageSources, ImagePixels, ImageSourceLookup, hit_test_with_scroll,
     is_implemented_shorthand, layout_with_text_system, reconstruct_specified_shorthand,
-    resolve_container_query_styles_with_images, resolve_styles,
+    resolve_container_query_styles_with_text_system, resolve_styles,
     specified_shorthand_longhands, used_value_context_with_text_system,
 };
 use genet_scripted_dom::{NodeId, ScriptedDom};
@@ -264,9 +264,17 @@ fn lay_out(
             device,
             interactions,
             session,
+            text,
             ..
         } = &mut *state;
-        session.update(&host.dom, styles, device, interactions, &pending[start..]);
+        session.update_with_text_system(
+            &host.dom,
+            styles,
+            device,
+            interactions,
+            &pending[start..],
+            text,
+        );
     }
     state.mutation_cursor = end;
     if state
@@ -284,16 +292,18 @@ fn lay_out(
             device,
             interactions,
             session,
+            text,
             image_sources,
             ..
         } = &mut *state;
         let document_images = DocumentImageSources::new(image_sources, document_base_url.as_deref());
-        resolve_container_query_styles_with_images(
+        resolve_container_query_styles_with_text_system(
             &host.dom,
             session.styles(),
             styles,
             device,
             interactions,
+            text,
             &document_images,
         )?
     };
@@ -1405,27 +1415,6 @@ struct LiveryComputedStyle {
     state: Rc<RefCell<LiveryState>>,
 }
 
-fn needs_used_values(property: &str) -> bool {
-    matches!(
-        property.to_ascii_lowercase().as_str(),
-        "width"
-            | "height"
-            | "margin-top"
-            | "margin-right"
-            | "margin-bottom"
-            | "margin-left"
-            | "padding-top"
-            | "padding-right"
-            | "padding-bottom"
-            | "padding-left"
-            | "transform"
-            | "transform-origin"
-            | "perspective-origin"
-            | "grid-template-columns"
-            | "grid-template-rows"
-    )
-}
-
 impl ComputedStyleHandler for LiveryComputedStyle {
     fn computed_value(&self, node: u64, property: &str) -> Option<String> {
         let host = self.host.upgrade()?;
@@ -1449,23 +1438,31 @@ impl ComputedStyleHandler for LiveryComputedStyle {
             image_sources,
             ..
         } = &mut *state;
-        session.update(&host.dom, styles, device, interactions, &pending[start..]);
+        session.update_with_text_system(
+            &host.dom,
+            styles,
+            device,
+            interactions,
+            &pending[start..],
+            text,
+        );
         let node = NodeId::from_raw(node);
         let document_images =
             DocumentImageSources::new(image_sources, document_base_url.as_deref());
-        let container_resolved = resolve_container_query_styles_with_images(
+        let container_resolved = resolve_container_query_styles_with_text_system(
             &host.dom,
             session.styles(),
             styles,
             device,
             interactions,
+            text,
             &document_images,
         )
         .ok();
         let computed_styles = container_resolved
             .as_ref()
             .unwrap_or_else(|| session.styles());
-        let used = needs_used_values(property)
+        let used = UsedValueContext::answers(property)
             .then(|| {
                 used_value_context_with_text_system(
                     &host.dom,
@@ -1509,17 +1506,25 @@ impl ComputedStyleHandler for LiveryComputedStyle {
             image_sources,
             ..
         } = &mut *state;
-        session.update(&host.dom, styles, device, interactions, &pending[start..]);
+        session.update_with_text_system(
+            &host.dom,
+            styles,
+            device,
+            interactions,
+            &pending[start..],
+            text,
+        );
         *mutation_cursor = end;
 
         let document_images =
             DocumentImageSources::new(image_sources, document_base_url.as_deref());
-        let primary = resolve_container_query_styles_with_images(
+        let primary = resolve_container_query_styles_with_text_system(
             &host.dom,
             session.styles(),
             styles,
             device,
             interactions,
+            text,
             &document_images,
         )
         .ok();
@@ -1542,7 +1547,7 @@ impl ComputedStyleHandler for LiveryComputedStyle {
         let node = NodeId::from_raw(node);
         let document = owning_document(&host.dom, node)?;
         if document == host.dom.document() {
-            let used = needs_used_values(property)
+            let used = UsedValueContext::answers(property)
                 .then(|| {
                     used_value_context_with_text_system(
                         &host.dom,
@@ -1576,16 +1581,17 @@ impl ComputedStyleHandler for LiveryComputedStyle {
         let child_interactions = InteractionStates::default();
         let child_plane =
             resolve_styles(&scoped, &child_styles, &child_device, &child_interactions);
-        let child_plane = resolve_container_query_styles_with_images(
+        let child_plane = resolve_container_query_styles_with_text_system(
             &scoped,
             &child_plane,
             &child_styles,
             &child_device,
             &child_interactions,
+            text,
             &child_images,
         )
         .ok()?;
-        let used = needs_used_values(property)
+        let used = UsedValueContext::answers(property)
             .then(|| {
                 used_value_context_with_text_system(
                     &scoped,
@@ -3226,7 +3232,7 @@ mod tests {
 
         assert_eq!(
             runtime.host().borrow().console,
-            vec!["10px", "4.5px", "20px", "0.5", "2.3561945rad"]
+            vec!["10px", "4.5px", "20px", "0.5", "135deg"]
         );
     }
 

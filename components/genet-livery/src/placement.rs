@@ -336,6 +336,11 @@ pub(crate) fn flat_parent<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<D::N
         .or_else(|| dom.shadow_host(node))
 }
 
+pub(crate) fn flat_parent_element<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<D::NodeId> {
+    std::iter::successors(flat_parent(dom, node), |id| flat_parent(dom, *id))
+        .find(|id| dom.kind(*id) == NodeKind::Element)
+}
+
 pub(crate) fn project_quad(plane: &PlaneTransform, [x0, y0, x1, y1]: [f32; 4]) -> Option<[[f32; 2]; 4]> {
     Some([
         plane.project_point([x0, y0])?,

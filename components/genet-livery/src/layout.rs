@@ -8,8 +8,9 @@ use std::{
 use buckram::{
     AlgorithmAvailableSpace, AlgorithmKind, AlgorithmNodeId, AlgorithmSize, AlgorithmTree,
     Baselines, BlockBoxSizing, BlockCornerRadii, BlockCornerRadius, BlockDeferral, BlockDimensions,
-    BlockPosition as BuckramBlockPosition, BlockSizeValue, BlockStyle, BoxId, BoxOrigin, ClearSide,
-    CollapsedBorderGeometry, ContainingBlock, CssBox, DisplayInside, DisplayOutside,
+    BlockPosition as BuckramBlockPosition, BlockSizeValue, BlockStyle, BoxGeneration, BoxId,
+    BoxOrigin, ClearSide, CollapsedBorderGeometry, ContainingBlock, CssBox, DisplayInside,
+    DisplayOutside, DisplayRole,
     FloatContextProvenance, FloatLineConstraints, FloatReferenceBox, FloatSide, FlowAxes,
     FlowLength, FlowLengthAuto, FormattingContextKind, Fragment as TreeFragment, FragmentDraftTree,
     FragmentId, FragmentTree, InternalTableRole, IntrinsicSizeCache, IntrinsicSizeKind,
@@ -25,7 +26,6 @@ use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 use livery::{
     ComputedValues,
     media::{Device, ViewportSizes},
-    stylesheet::ContainerSnapshot,
     values::{
         Alignment as CssAlignment, BorderCollapse, BorderStyle, BorderWidth,
         BoxSizing as CssBoxSizing, CaptionSide, Clear as CssClear, ColumnCount, ColumnFill,
@@ -33,8 +33,8 @@ use livery::{
         Display as CssDisplay, FlexBasis as CssFlexBasis, FlexDirection as CssFlexDirection,
         FlexWrap as CssFlexWrap, Float as CssFloat, FontSize, Gap as CssGap, Inset, Length,
         LengthPercentage as CssLengthPercentage, LineHeight, Margin, Overflow as CssOverflow,
-        Position as CssPosition, Radius, RelativeLengthEnvironment,
-        ShapeOutside as CssShapeOutside, Size as CssSize, VerticalAlign, WhiteSpaceCollapse,
+        Position as CssPosition, Radius, ShapeOutside as CssShapeOutside, Size as CssSize,
+        VerticalAlign, WhiteSpaceCollapse,
         WritingMode as CssWritingMode,
     },
 };
@@ -51,7 +51,6 @@ use taffy::{
 use crate::{
     InteractionStates, LegacyDescendantAlignment, StylePlane, StyleSet, TextSystem,
     box_tree::GeneratedBoxTree,
-    style::resolve_styles_with_containers,
     table_block::{
         CellBlockInput, CellFormatter, buckram_table_block, cell_content_block_size,
         commit_table_block, table_block_inputs, verify_table_block,
@@ -69,6 +68,7 @@ use crate::{
 mod atomic_basis;
 mod build_block;
 mod build_inline;
+mod containers;
 mod generated_image;
 mod grid_geometry;
 mod grid_input;
@@ -109,6 +109,9 @@ pub(crate) use atomic_basis::basis_passes;
 use atomic_basis::*;
 use build_block::*;
 use build_inline::*;
+pub use containers::{
+    resolve_container_query_styles, resolve_container_query_styles_with_text_system,
+};
 use positioned::*;
 use replay::*;
 use retained::*;
@@ -129,6 +132,7 @@ pub(crate) use taffy_style::{
 pub use hit_testing::{hit_test, hit_test_all_with_scroll, hit_test_with_scroll};
 pub(crate) use hit_testing::{order_modified_children, z_index_stacking_level};
 pub(crate) use tables::TablePaintModel;
+pub(crate) use transaction::used_context_from_layout;
 
 pub(crate) type Fragment = PhysicalRect;
 
@@ -975,298 +979,6 @@ fn positioned_intrinsic_sizes<Context, Source>(
 
 type ResolvedLayout<Id> = (StylePlane<Id>, LiveryLayout<Id>);
 
-#[derive(Clone, Copy, Debug, Default)]
-struct ContainerBases {
-    width: Option<f32>,
-    height: Option<f32>,
-    inline: Option<f32>,
-    block: Option<f32>,
-}
-
-pub fn resolve_container_relative_styles<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    viewport: ViewportSizes,
-) -> Result<StylePlane<D::NodeId>, LayoutError>
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    resolve_container_relative_styles_with_images(dom, styles, viewport, &HashMap::new())
-}
-
-pub fn resolve_container_query_styles<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    style_set: &StyleSet,
-    device: &Device,
-    interactions: &InteractionStates<D::NodeId>,
-) -> Result<StylePlane<D::NodeId>, LayoutError>
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    resolve_container_query_styles_with_images(
-        dom,
-        styles,
-        style_set,
-        device,
-        interactions,
-        &HashMap::new(),
-    )
-}
-
-pub fn resolve_container_query_styles_with_images<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    style_set: &StyleSet,
-    device: &Device,
-    interactions: &InteractionStates<D::NodeId>,
-    image_sources: &dyn crate::ImageSourceLookup,
-) -> Result<StylePlane<D::NodeId>, LayoutError>
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    if !style_set.has_container_queries() {
-        return resolve_container_relative_styles_with_images(
-            dom,
-            styles,
-            device.viewport_sizes,
-            image_sources,
-        );
-    }
-    let mut current = styles.clone();
-    for _ in 0..8 {
-        let resolved = resolve_container_relative_styles_with_images(
-            dom,
-            &current,
-            device.viewport_sizes,
-            image_sources,
-        )?;
-        let fragments = layout_impl(
-            dom,
-            &resolved,
-            device.viewport_width,
-            device.viewport_height,
-            image_sources,
-        )?;
-        let containers = container_snapshots(dom, &resolved, &fragments);
-        let next =
-            resolve_styles_with_containers(dom, style_set, device, interactions, &containers);
-        if next == current {
-            return Ok(resolved);
-        }
-        current = next;
-    }
-    resolve_container_relative_styles_with_images(
-        dom,
-        &current,
-        device.viewport_sizes,
-        image_sources,
-    )
-}
-
-fn container_snapshots<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    fragments: &LiveryLayout<D::NodeId>,
-) -> HashMap<D::NodeId, Vec<ContainerSnapshot>>
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    let mut snapshots = HashMap::new();
-    collect_container_snapshots(dom, dom.document(), styles, fragments, &[], &mut snapshots);
-    snapshots
-}
-
-fn collect_container_snapshots<D>(
-    dom: &D,
-    id: D::NodeId,
-    styles: &StylePlane<D::NodeId>,
-    fragments: &LiveryLayout<D::NodeId>,
-    ancestors: &[ContainerSnapshot],
-    snapshots: &mut HashMap<D::NodeId, Vec<ContainerSnapshot>>,
-) where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    let mut descendants = ancestors.to_vec();
-    if dom.kind(id) == NodeKind::Element {
-        snapshots.insert(id, ancestors.to_vec());
-        if let (Some(style), Some(fragment)) = (styles.get(id), fragments.get(id))
-            && style.container_type != ContainerType::Normal
-        {
-            let (width, height) = content_box_size(style, fragment);
-            let (inline_size, block_size) = if style.writing_mode.is_vertical() {
-                (height, width)
-            } else {
-                (width, height)
-            };
-            descendants.insert(
-                0,
-                ContainerSnapshot {
-                    names: style.container_name.names().to_vec(),
-                    container_type: style.container_type,
-                    writing_mode: style.writing_mode,
-                    width,
-                    height,
-                    inline_size,
-                    block_size,
-                },
-            );
-        }
-    }
-    for child in dom.flat_children(id) {
-        collect_container_snapshots(dom, child, styles, fragments, &descendants, snapshots);
-    }
-}
-
-fn resolve_container_relative_styles_with_images<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    viewport: ViewportSizes,
-    image_sources: &dyn crate::ImageSourceLookup,
-) -> Result<StylePlane<D::NodeId>, LayoutError>
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    resolve_container_relative_styles_with_text(dom, styles, viewport, image_sources, None)
-}
-
-fn resolve_container_relative_styles_with_text<D>(
-    dom: &D,
-    styles: &StylePlane<D::NodeId>,
-    viewport: ViewportSizes,
-    image_sources: &dyn crate::ImageSourceLookup,
-    mut text: Option<&mut TextSystem>,
-) -> Result<StylePlane<D::NodeId>, LayoutError>
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    let mut fallback = styles.clone();
-    if let Some(text) = text.as_deref_mut() {
-        fallback.resolve_ch_lengths(text, viewport);
-    }
-    let changed = resolve_relative_subtree(
-        dom,
-        dom.document(),
-        &mut fallback,
-        RelativeLengthEnvironment::container_fallback(viewport),
-    );
-    crate::principal_flow::propagate_viewport_overflow(dom, &mut fallback);
-    if !changed {
-        return Ok(fallback);
-    }
-    let fragments = layout_impl(
-        dom,
-        &fallback,
-        viewport.dynamic.width,
-        viewport.dynamic.height,
-        image_sources,
-    )?;
-
-    let mut resolved = styles.clone();
-    if let Some(text) = text {
-        resolved.resolve_ch_lengths(text, viewport);
-    }
-    resolve_container_subtree(
-        dom,
-        dom.document(),
-        &mut resolved,
-        &fragments,
-        viewport,
-        ContainerBases::default(),
-    );
-    crate::principal_flow::propagate_viewport_overflow(dom, &mut resolved);
-    Ok(resolved)
-}
-
-fn resolve_relative_subtree<D>(
-    dom: &D,
-    id: D::NodeId,
-    styles: &mut StylePlane<D::NodeId>,
-    environment: RelativeLengthEnvironment,
-) -> bool
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    let environment = environment.with_vertical_writing(
-        styles
-            .get(id)
-            .is_some_and(|style| style.writing_mode.is_vertical()),
-    );
-    let mut changed = styles.resolve_relative_lengths(id, environment);
-    for child in dom.flat_children(id) {
-        changed |= resolve_relative_subtree(dom, child, styles, environment);
-    }
-    changed
-}
-
-#[allow(clippy::too_many_arguments)]
-fn resolve_container_subtree<D>(
-    dom: &D,
-    id: D::NodeId,
-    styles: &mut StylePlane<D::NodeId>,
-    fragments: &LiveryLayout<D::NodeId>,
-    viewport: ViewportSizes,
-    bases: ContainerBases,
-) where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    let vertical_writing = styles
-        .get(id)
-        .is_some_and(|style| style.writing_mode.is_vertical());
-    let _ = styles.resolve_relative_lengths(
-        id,
-        RelativeLengthEnvironment::container_axes(
-            viewport,
-            bases.width,
-            bases.height,
-            bases.inline,
-            bases.block,
-            vertical_writing,
-        ),
-    );
-
-    let mut next = bases;
-    if let (Some(style), Some(fragment)) = (styles.get(id), fragments.get(id)) {
-        let (width, height) = content_box_size(style, fragment);
-        let vertical = style.writing_mode.is_vertical();
-        let (inline_size, block_size) = if vertical {
-            (height, width)
-        } else {
-            (width, height)
-        };
-        match style.container_type {
-            ContainerType::Normal => {},
-            ContainerType::InlineSize => {
-                next.inline = Some(inline_size);
-                if vertical {
-                    next.height = Some(height);
-                } else {
-                    next.width = Some(width);
-                }
-            },
-            ContainerType::Size => {
-                next.width = Some(width);
-                next.height = Some(height);
-                next.inline = Some(inline_size);
-                next.block = Some(block_size);
-            },
-        }
-    }
-
-    for child in dom.flat_children(id) {
-        resolve_container_subtree(dom, child, styles, fragments, viewport, next);
-    }
-}
-
 pub fn content_box_size(style: &ComputedValues, fragment: &TreeFragment) -> (f32, f32) {
     fragment_edges(style, fragment).content_size((fragment.width, fragment.height))
 }
@@ -1302,6 +1014,12 @@ impl FragmentEdges {
 pub fn fragment_edges(style: &ComputedValues, fragment: &TreeFragment) -> FragmentEdges {
     let em = crate::paint::used_font_size(style);
     let pad = |value| length_percentage_px(value, em, fragment.width);
+    let padding = fragment.used_padding().unwrap_or_else(|| PhysicalSides {
+        top: pad(style.padding_top.0),
+        right: pad(style.padding_right.0),
+        bottom: pad(style.padding_bottom.0),
+        left: pad(style.padding_left.0),
+    });
     let mut edges = FragmentEdges {
         border: [
             border_width_px(style.border_top_style, style.border_top_width, em),
@@ -1309,12 +1027,7 @@ pub fn fragment_edges(style: &ComputedValues, fragment: &TreeFragment) -> Fragme
             border_width_px(style.border_bottom_style, style.border_bottom_width, em),
             border_width_px(style.border_left_style, style.border_left_width, em),
         ],
-        padding: [
-            pad(style.padding_top.0),
-            pad(style.padding_right.0),
-            pad(style.padding_bottom.0),
-            pad(style.padding_left.0),
-        ],
+        padding: [padding.top, padding.right, padding.bottom, padding.left],
     };
     for (side, present) in fragment.decoration_edges().into_iter().enumerate() {
         if !present {
@@ -2031,7 +1744,8 @@ where
                     let id = output.fragments.push(
                         fragment
                             .with_baselines(fragment_baselines(tree, boxes, node, box_id, rect))
-                            .with_used_margins(tree.used_margins(node)),
+                            .with_used_margins(tree.used_margins(node))
+                            .with_used_padding(tree.used_padding(node)),
                         parent,
                         parent,
                     );
@@ -2323,7 +2037,8 @@ where
                     let mut fragment =
                         TreeFragment::from_physical_with_logical(box_id, piece, logical, flow)
                             .with_baselines(baselines)
-                            .with_used_margins(tree.used_margins(node));
+                            .with_used_margins(tree.used_margins(node))
+                            .with_used_padding(tree.used_padding(node));
                     let (resumed_ancestor, split_ancestor) = tree.column_slice(node);
                     if boxes.origin_node(box_id)
                         .and_then(|node| styles.get(node))
@@ -2354,7 +2069,8 @@ where
                     output.fragments.push(
                         fragment_for_box(boxes, box_id, rect, relative_rect, cursor.containing)
                             .with_baselines(baselines)
-                            .with_used_margins(tree.used_margins(node)),
+                            .with_used_margins(tree.used_margins(node))
+                            .with_used_padding(tree.used_padding(node)),
                         parent,
                         parent,
                     )

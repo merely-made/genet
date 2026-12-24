@@ -108,7 +108,7 @@ fn parse_one<'i>(input: &mut Parser<'i>) -> Result<Numeric, cssparser::ParseErro
         &Token::Dimension {
             value, ref unit, ..
         } if value.is_finite() => {
-            let unit = match_ignore_ascii_case(unit).ok_or_else(|| parse_error())?;
+            let unit = LengthUnit::from_name(unit).ok_or_else(|| parse_error())?;
             Ok(Numeric::LengthPercentage(length_term(value, unit)))
         },
         &Token::Percentage { unit_value, .. } if unit_value.is_finite() => {
@@ -125,96 +125,6 @@ fn parse_one<'i>(input: &mut Parser<'i>) -> Result<Numeric, cssparser::ParseErro
     }
 }
 
-fn match_ignore_ascii_case(unit: &str) -> Option<LengthUnit> {
-    if unit.eq_ignore_ascii_case("px") {
-        Some(LengthUnit::Px)
-    } else if unit.eq_ignore_ascii_case("em") {
-        Some(LengthUnit::Em)
-    } else if unit.eq_ignore_ascii_case("rem") {
-        Some(LengthUnit::Rem)
-    } else if unit.eq_ignore_ascii_case("ch") {
-        Some(LengthUnit::Ch)
-    } else if unit.eq_ignore_ascii_case("cap") {
-        Some(LengthUnit::Cap)
-    } else if unit.eq_ignore_ascii_case("ex") {
-        Some(LengthUnit::Ex)
-    } else if unit.eq_ignore_ascii_case("in") {
-        Some(LengthUnit::In)
-    } else if unit.eq_ignore_ascii_case("cm") {
-        Some(LengthUnit::Cm)
-    } else if unit.eq_ignore_ascii_case("mm") {
-        Some(LengthUnit::Mm)
-    } else if unit.eq_ignore_ascii_case("q") {
-        Some(LengthUnit::Q)
-    } else if unit.eq_ignore_ascii_case("pt") {
-        Some(LengthUnit::Pt)
-    } else if unit.eq_ignore_ascii_case("pc") {
-        Some(LengthUnit::Pc)
-    } else if unit.eq_ignore_ascii_case("vw") {
-        Some(LengthUnit::Vw)
-    } else if unit.eq_ignore_ascii_case("vh") {
-        Some(LengthUnit::Vh)
-    } else if unit.eq_ignore_ascii_case("vi") {
-        Some(LengthUnit::Vi)
-    } else if unit.eq_ignore_ascii_case("vb") {
-        Some(LengthUnit::Vb)
-    } else if unit.eq_ignore_ascii_case("vmin") {
-        Some(LengthUnit::Vmin)
-    } else if unit.eq_ignore_ascii_case("vmax") {
-        Some(LengthUnit::Vmax)
-    } else if unit.eq_ignore_ascii_case("svw") {
-        Some(LengthUnit::Svw)
-    } else if unit.eq_ignore_ascii_case("svh") {
-        Some(LengthUnit::Svh)
-    } else if unit.eq_ignore_ascii_case("svi") {
-        Some(LengthUnit::Svi)
-    } else if unit.eq_ignore_ascii_case("svb") {
-        Some(LengthUnit::Svb)
-    } else if unit.eq_ignore_ascii_case("svmin") {
-        Some(LengthUnit::Svmin)
-    } else if unit.eq_ignore_ascii_case("svmax") {
-        Some(LengthUnit::Svmax)
-    } else if unit.eq_ignore_ascii_case("lvw") {
-        Some(LengthUnit::Lvw)
-    } else if unit.eq_ignore_ascii_case("lvh") {
-        Some(LengthUnit::Lvh)
-    } else if unit.eq_ignore_ascii_case("lvi") {
-        Some(LengthUnit::Lvi)
-    } else if unit.eq_ignore_ascii_case("lvb") {
-        Some(LengthUnit::Lvb)
-    } else if unit.eq_ignore_ascii_case("lvmin") {
-        Some(LengthUnit::Lvmin)
-    } else if unit.eq_ignore_ascii_case("lvmax") {
-        Some(LengthUnit::Lvmax)
-    } else if unit.eq_ignore_ascii_case("dvw") {
-        Some(LengthUnit::Dvw)
-    } else if unit.eq_ignore_ascii_case("dvh") {
-        Some(LengthUnit::Dvh)
-    } else if unit.eq_ignore_ascii_case("dvi") {
-        Some(LengthUnit::Dvi)
-    } else if unit.eq_ignore_ascii_case("dvb") {
-        Some(LengthUnit::Dvb)
-    } else if unit.eq_ignore_ascii_case("dvmin") {
-        Some(LengthUnit::Dvmin)
-    } else if unit.eq_ignore_ascii_case("dvmax") {
-        Some(LengthUnit::Dvmax)
-    } else if unit.eq_ignore_ascii_case("cqw") {
-        Some(LengthUnit::Cqw)
-    } else if unit.eq_ignore_ascii_case("cqh") {
-        Some(LengthUnit::Cqh)
-    } else if unit.eq_ignore_ascii_case("cqi") {
-        Some(LengthUnit::Cqi)
-    } else if unit.eq_ignore_ascii_case("cqb") {
-        Some(LengthUnit::Cqb)
-    } else if unit.eq_ignore_ascii_case("cqmin") {
-        Some(LengthUnit::Cqmin)
-    } else if unit.eq_ignore_ascii_case("cqmax") {
-        Some(LengthUnit::Cqmax)
-    } else {
-        None
-    }
-}
-
 fn length_term(value: f32, unit: LengthUnit) -> CalcLengthPercentage {
     match unit {
         LengthUnit::Em => CalcLengthPercentage {
@@ -225,26 +135,16 @@ fn length_term(value: f32, unit: LengthUnit) -> CalcLengthPercentage {
             rem: value,
             ..CalcLengthPercentage::default()
         },
-        LengthUnit::Px => CalcLengthPercentage {
-            px: value,
-            ..CalcLengthPercentage::default()
-        },
         unit if unit.is_relative() => {
             let mut calc = CalcLengthPercentage::default();
             calc.add_relative(unit, value)
                 .expect("one atomic length has one relative term");
             calc
         },
-        LengthUnit::In
-        | LengthUnit::Cm
-        | LengthUnit::Mm
-        | LengthUnit::Q
-        | LengthUnit::Pt
-        | LengthUnit::Pc => CalcLengthPercentage {
+        unit => CalcLengthPercentage {
             px: unit.to_px(value, 0.0, 0.0),
             ..CalcLengthPercentage::default()
         },
-        _ => unreachable!("all relative units are handled above"),
     }
 }
 
@@ -465,7 +365,7 @@ fn parse_general_one<'i>(
         &Token::Dimension {
             value, ref unit, ..
         } if value.is_finite() => {
-            if let Some(unit) = match_ignore_ascii_case(unit) {
+            if let Some(unit) = LengthUnit::from_name(unit) {
                 builder
                     .operand(MathOperand::Length(Length { value, unit }))
                     .map_err(|()| parse_error())

@@ -2217,7 +2217,9 @@ impl LayoutPartialTree for AlgorithmRun<'_> {
     }
 
     fn set_unrounded_layout(&mut self, node_id: NodeId, layout: &Layout) {
-        self.tree.nodes[AlgorithmNodeId::from_taffy(node_id).index()].unrounded_layout = *layout;
+        let node = &mut self.tree.nodes[AlgorithmNodeId::from_taffy(node_id).index()];
+        node.unrounded_layout = *layout;
+        node.has_used_edges = true;
     }
 
     fn resolve_calc_value(&self, value: *const (), basis: f32) -> f32 {

@@ -58,8 +58,7 @@ pub use layout::{
     LayoutError, LiveryLayout, ScrollBatchDelta, content_box_size, estimated_used_value_context,
     fragment_edges, hit_test, hit_test_all_with_scroll, hit_test_with_scroll, layout,
     layout_with_text_system, resolve_container_query_styles,
-    resolve_container_query_styles_with_images, resolve_container_relative_styles,
-    used_value_context_with_text_system,
+    resolve_container_query_styles_with_text_system, used_value_context_with_text_system,
 };
 pub use livery::media::{ColorScheme, Device, NormalScheme, ViewportSize, ViewportSizes};
 pub use livery::selector::StatePseudoClass;

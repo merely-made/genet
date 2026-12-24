@@ -3,7 +3,7 @@ use livery::{
     cascade::{DeclaredValue, Origin, parse_declaration_block},
     media::Device,
     stylesheet::{ContainerSnapshot, CssRule, Stylesheet},
-    values::{ContainerType, WritingMode},
+    values::{ContainerType, FontLengths, WritingMode},
 };
 
 #[test]
@@ -214,8 +214,8 @@ fn container_rules_retain_boolean_size_queries_and_names() {
         writing_mode: WritingMode::HorizontalTb,
         width: 320.0,
         height: 240.0,
-        inline_size: 320.0,
-        block_size: 240.0,
+        font: FontLengths::UNKNOWN,
+        root_font: FontLengths::UNKNOWN,
     };
     assert!(container.query().matches(
         std::slice::from_ref(&snapshot),
@@ -228,6 +228,68 @@ fn container_rules_retain_boolean_size_queries_and_names() {
         }],
         &Device::screen(800.0, 600.0)
     ));
+}
+
+#[test]
+fn a_container_condition_measures_with_the_queried_container() {
+    let device = Device::screen(800.0, 600.0);
+    let container = |container_type, writing_mode, width, height, size| ContainerSnapshot {
+        names: Vec::new(),
+        container_type,
+        writing_mode,
+        width,
+        height,
+        font: FontLengths::of_size(size),
+        root_font: FontLengths::of_size(10.0),
+    };
+    let horizontal = WritingMode::HorizontalTb;
+    let nearest_first = [
+        container(ContainerType::Size, horizontal, 40.0, 30.0, 40.0),
+        container(ContainerType::InlineSize, horizontal, 80.0, 90.0, 16.0),
+        container(ContainerType::Size, horizontal, 100.0, 400.0, 16.0),
+    ];
+    for (condition, holds) in [
+        ("(width = 1em)", true),
+        ("(width = 4rem)", true),
+        ("(width = 50cqw)", true),
+        ("(width = 10cqh)", true),
+        ("(width = 50cqi)", true),
+        ("(width = 10cqb)", true),
+        ("(width = 100cqw)", false),
+        ("(width = 5vw)", true),
+    ] {
+        let sheet = Stylesheet::parse(
+            &format!("@container {condition} {{ p {{ width: 1px }} }}"),
+            Origin::Author,
+        );
+        let CssRule::Container(rule) = &sheet.items()[0] else {
+            panic!("expected container rule");
+        };
+        assert_eq!(rule.query().matches(&nearest_first, &device), holds, "{condition}");
+    }
+    let vertical = [
+        ContainerSnapshot {
+            writing_mode: WritingMode::VerticalRl,
+            ..nearest_first[0].clone()
+        },
+        nearest_first[1].clone(),
+        nearest_first[2].clone(),
+    ];
+    for (condition, holds) in [
+        ("(inline-size = 30px)", true),
+        ("(block-size = 40px)", true),
+        ("(width = 10cqi)", true),
+        ("(width = 50cqb)", true),
+    ] {
+        let sheet = Stylesheet::parse(
+            &format!("@container {condition} {{ p {{ width: 1px }} }}"),
+            Origin::Author,
+        );
+        let CssRule::Container(rule) = &sheet.items()[0] else {
+            panic!("expected container rule");
+        };
+        assert_eq!(rule.query().matches(&vertical, &device), holds, "{condition}");
+    }
 }
 
 #[test]

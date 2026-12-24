@@ -63,7 +63,7 @@ pub fn explain_element_cascade<D>(
     style_set: &StyleSet,
     device: &Device,
     states: &InteractionStates<D::NodeId>,
-    containers: Option<&HashMap<D::NodeId, Vec<ContainerSnapshot>>>,
+    containers: Option<&HashMap<D::NodeId, (f32, f32)>>,
     node: D::NodeId,
     property: PropertyId,
 ) -> Option<CascadeExplanation>
@@ -74,27 +74,20 @@ where
     if !dom.is_live(node) || dom.kind(node) != NodeKind::Element {
         return None;
     }
-    let hints = PresentationalHints::from_html_dom(dom);
-    let selector_tree = SelectorTree::new(dom, states);
-    let scopes = tree_scopes(dom, style_set);
-    let mut plane = page::prepare(&selector_tree, style_set, device, &hints, containers, &scopes);
+    let sources = Sources {
+        tree: &SelectorTree::new(dom, states),
+        style_set,
+        device,
+        hints: &PresentationalHints::from_html_dom(dom),
+        scopes: &tree_scopes(dom, style_set),
+        containers,
+    };
+    let mut plane = page::prepare(sources);
     plane.explanation_probe = Some(ExplanationProbe {
         node,
         property,
         explanation: None,
     });
-    resolve_subtree_with_containers(
-        &selector_tree,
-        style_set,
-        device,
-        dom.document(),
-        None,
-        None,
-        TreeCounts::Deferred,
-        &mut plane,
-        &hints,
-        containers,
-        &scopes,
-    );
+    walk::walk_document(sources, &mut plane, None);
     plane.explanation_probe?.explanation
 }

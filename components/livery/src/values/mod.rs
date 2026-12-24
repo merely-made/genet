@@ -7,7 +7,9 @@ mod content;
 mod counter_style;
 mod counters;
 pub(crate) mod edge_position;
+mod environment;
 mod length;
+mod length_unit;
 mod logical;
 mod numeric;
 mod property;
@@ -26,10 +28,12 @@ pub use counter_style::{
 };
 pub use counters::{CounterIncrement, CounterInstance, CounterOperation, CounterReset, CounterSet, CounterStart};
 pub use edge_position::{EdgeOffset, EdgePosition};
-pub use length::{
-    CalcLengthPercentage, ContainerAxisSize, Length, LengthPercentage, LengthUnit,
-    MathLengthPercentage, RelativeLengthEnvironment, TreeCounts,
+pub use environment::{
+    ContainerAxisSize, FontLength, FontLengths, MissingLengths, RelativeLengthEnvironment,
+    TreeCounts,
 };
+pub use length::{CalcLengthPercentage, Length, LengthPercentage, MathLengthPercentage};
+pub use length_unit::LengthUnit;
 pub use logical::{LogicalAxis, LogicalSide, PhysicalAxis, PhysicalSide};
 pub use numeric::Numeric;
 pub(crate) use numeric::NumericKind;

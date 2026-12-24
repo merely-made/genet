@@ -15,4 +15,13 @@ impl Fragment {
     pub fn used_margins(&self) -> Option<PhysicalSides<f32>> {
         self.used_margins
     }
+
+    pub fn with_used_padding(mut self, padding: Option<PhysicalSides<f32>>) -> Self {
+        self.used_padding = padding;
+        self
+    }
+
+    pub fn used_padding(&self) -> Option<PhysicalSides<f32>> {
+        self.used_padding
+    }
 }

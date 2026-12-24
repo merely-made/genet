@@ -82,30 +82,24 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
     }
 
     pub(crate) fn page_nodes_changed<D: LayoutDom<NodeId = Id>>(&self, dom: &D) -> bool {
-        self.page
-            .as_ref()
-            .is_some_and(|p| (p.root, p.body) != elements(dom))
+        let (root, body) = elements(dom);
+        self.root_element != root || self.page.as_ref().is_some_and(|page| page.body != body)
     }
 }
 
-pub(super) fn prepare<D, P>(
-    tree: &SelectorTree<'_, D>,
-    set: &StyleSet,
-    device: &Device,
-    hints: &P,
-    containers: Option<&HashMap<D::NodeId, Vec<ContainerSnapshot>>>,
-    scopes: &TreeScopes<D::NodeId>,
-) -> StylePlane<D::NodeId>
+pub(super) fn prepare<D, P>(sources: Sources<'_, D, P>) -> StylePlane<D::NodeId>
 where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
     P: PresentationalHintProvider<D::NodeId>,
 {
+    let device = sources.device;
     let mut plane = StylePlane::with_color_context(ColorComputeContext::from_device(device));
-    let Some(defaults) = set.page_defaults else {
+    let (root, body) = elements(sources.tree.dom());
+    plane.root_element = root;
+    if sources.style_set.page_defaults.is_none() {
         return plane;
-    };
-    let (root, body) = elements(tree.dom());
+    }
     let mut page = PageMatch {
         root,
         body,
@@ -114,26 +108,35 @@ where
         body_color: false,
     };
     for id in [root, body].into_iter().flatten() {
-        let declarations = collect(tree, set, device, id, &mut plane, hints, containers, scopes);
+        let declarations = collect(sources, id, &[], &mut plane);
         page.observe(id, &declarations.matched);
     }
     plane.page = Some(page);
-    if plane.page_is_unstyled() {
-        let mut palette = device.system_palette;
-        for (scheme, colors) in [
-            (ColorScheme::Light, defaults.light),
-            (ColorScheme::Dark, defaults.dark),
-        ] {
-            palette.set(scheme, SystemColor::Canvas, colors.paper);
-            palette.set(scheme, SystemColor::CanvasText, colors.ink);
-        }
-        plane.color_context = ColorComputeContext::new(
-            device.preferred_color_scheme(),
-            NormalScheme::HostPreference,
-            palette,
-        );
-    }
+    plane.color_context = color_context(sources, plane.page_is_unstyled());
     plane
+}
+
+pub(super) fn color_context<D: LayoutDom, P>(
+    sources: Sources<'_, D, P>,
+    page_is_unstyled: bool,
+) -> ColorComputeContext {
+    let device = sources.device;
+    let Some(defaults) = sources.style_set.page_defaults.filter(|_| page_is_unstyled) else {
+        return ColorComputeContext::from_device(device);
+    };
+    let mut palette = device.system_palette;
+    for (scheme, colors) in [
+        (ColorScheme::Light, defaults.light),
+        (ColorScheme::Dark, defaults.dark),
+    ] {
+        palette.set(scheme, SystemColor::Canvas, colors.paper);
+        palette.set(scheme, SystemColor::CanvasText, colors.ink);
+    }
+    ColorComputeContext::new(
+        device.preferred_color_scheme(),
+        NormalScheme::HostPreference,
+        palette,
+    )
 }
 
 pub(super) struct Matches {
@@ -142,26 +145,26 @@ pub(super) struct Matches {
     pub rule_candidates: Vec<u32>,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn collect<D, P>(
-    selector_tree: &SelectorTree<'_, D>,
-    style_set: &StyleSet,
-    device: &Device,
+    sources: Sources<'_, D, P>,
     id: D::NodeId,
+    containers: &[ContainerSnapshot],
     plane: &mut StylePlane<D::NodeId>,
-    hints: &P,
-    containers: Option<&HashMap<D::NodeId, Vec<ContainerSnapshot>>>,
-    scopes: &TreeScopes<D::NodeId>,
 ) -> Matches
 where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
     P: PresentationalHintProvider<D::NodeId>,
 {
+    let Sources {
+        tree: selector_tree,
+        style_set,
+        device,
+        hints,
+        scopes,
+        ..
+    } = sources;
     let element = selector_tree.element(id).expect("element kind has adapter");
-    let candidates = containers
-        .and_then(|containers| containers.get(&id))
-        .map_or(&[][..], Vec::as_slice);
     let mut matched = Vec::new();
     let mut matched_custom = Vec::new();
     let mut rule_candidates = Vec::new();
@@ -179,12 +182,12 @@ where
         for &position in &rule_candidates {
             let rule = &style_set.rules[position as usize];
             matched.extend(with_source_url(
-                rule.matched_declarations_with_containers(&element, device, candidates),
+                rule.matched_declarations_with_containers(&element, device, containers),
                 style_set,
                 position as usize,
             ));
             matched_custom.extend(
-                rule.matched_custom_declarations_with_containers(&element, device, candidates),
+                rule.matched_custom_declarations_with_containers(&element, device, containers),
             );
         }
     } else {
@@ -203,12 +206,12 @@ where
             }
             let host = rule_scope.and_then(|(_, host)| selector_tree.element(host));
             matched.extend(with_source_url(
-                rule.matched_declarations_scoped(&element, device, candidates, same_scope, host),
+                rule.matched_declarations_scoped(&element, device, containers, same_scope, host),
                 style_set,
                 index,
             ));
             matched_custom.extend(rule.matched_custom_declarations_scoped(
-                &element, device, candidates, same_scope, host,
+                &element, device, containers, same_scope, host,
             ));
         }
     }

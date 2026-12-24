@@ -10,9 +10,17 @@ mod page;
 pub(crate) use batch_patch::StylePatch;
 pub use page::{PageColors, PageDefaults};
 mod counters;
+mod first_letter;
+mod lengths;
 mod named_rules;
 mod resolved_grid;
+mod settle;
+mod walk;
+use first_letter::FirstLetterCascade;
 pub use named_rules::ActiveFontFaces;
+pub(crate) use walk::{
+    ContainerSizes, Inherited, Sources, Walk, container_snapshot, document_styles,
+};
 use named_rules::NamedRules;
 pub(crate) use resolved_grid::resolved_track_list;
 #[cfg(test)]
@@ -38,9 +46,9 @@ use livery::{
         Stylesheet, StylesheetDiagnostic,
     },
     values::{
-        BackgroundImage, BorderWidth, BoxShadow, BoxSizing, ColumnWidth, ComputedColor, FlexBasis,
-        FontFeatureSettings, FontSize, FontVariationSettings, Length, LengthPercentage, LengthUnit,
-        LineHeight, Margin, Position, SystemColor, TransformBox, TreeCounts, UsedColorContext,
+        BackgroundImage, BorderWidth, BoxShadow, BoxSizing, ColumnWidth, ComputedColor, Direction,
+        FlexBasis, Length, LengthPercentage, LengthUnit, Margin, MissingLengths, Position,
+        SystemColor, TransformBox, TreeCounts, UsedColorContext, WritingMode,
     },
 };
 
@@ -58,6 +66,29 @@ pub struct UsedValueContext {
 }
 
 impl UsedValueContext {
+    pub fn answers(property: &str) -> bool {
+        PropertyId::from_css_name(&property.to_ascii_lowercase()).is_some_and(|property| {
+            matches!(
+                property.to_physical(WritingMode::HorizontalTb, Direction::Ltr),
+                PropertyId::Width
+                    | PropertyId::Height
+                    | PropertyId::MarginTop
+                    | PropertyId::MarginRight
+                    | PropertyId::MarginBottom
+                    | PropertyId::MarginLeft
+                    | PropertyId::PaddingTop
+                    | PropertyId::PaddingRight
+                    | PropertyId::PaddingBottom
+                    | PropertyId::PaddingLeft
+                    | PropertyId::Transform
+                    | PropertyId::TransformOrigin
+                    | PropertyId::PerspectiveOrigin
+                    | PropertyId::GridTemplateColumns
+                    | PropertyId::GridTemplateRows
+            )
+        })
+    }
+
     pub fn content_box(&self) -> (f32, f32) {
         self.edges.content_size(self.border_box)
     }
@@ -543,6 +574,13 @@ impl StyleSet {
         self.rules.iter().any(StyleRule::has_container_query)
     }
 
+    fn container_query_lengths(&self) -> MissingLengths {
+        self.rules
+            .iter()
+            .map(StyleRule::container_query_lengths)
+            .fold(MissingLengths::default(), MissingLengths::union)
+    }
+
     pub fn insert_author_rule(
         &mut self,
         sheet: usize,
@@ -680,16 +718,12 @@ pub struct StylePlane<Id> {
     explicit_inheritance: HashSet<Id>,
     explanation_probe: Option<ExplanationProbe<Id>>,
     page: Option<page::PageMatch<Id>>,
+    root_element: Option<Id>,
+    needed_lengths: HashMap<Id, MissingLengths>,
+    measured: bool,
+    contained: bool,
     color_context: ColorComputeContext,
     used_colors: OnceLock<Arc<Self>>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct FirstLetterCascade {
-    declarations: Vec<MatchedDeclaration>,
-    custom: Vec<MatchedCustomDeclaration>,
-    device: Device,
-    tree_counts: TreeCounts,
 }
 
 impl<Id> PartialEq for StylePlane<Id>
@@ -724,6 +758,10 @@ impl<Id> Default for StylePlane<Id> {
             explicit_inheritance: HashSet::new(),
             explanation_probe: None,
             page: None,
+            root_element: None,
+            needed_lengths: HashMap::new(),
+            measured: true,
+            contained: true,
             color_context: ColorComputeContext::default(),
             used_colors: OnceLock::new(),
         }
@@ -786,33 +824,6 @@ where
         pseudo: buckram::PseudoElement,
     ) -> Option<&ComputedValues> {
         self.generated.get(&(id, pseudo)).map(|(style, _)| style)
-    }
-
-    pub(crate) fn has_first_letter(&self, id: Id) -> bool {
-        self.first_letter.contains_key(&id)
-    }
-
-    pub(crate) fn first_letter_style(
-        &self,
-        origin: Id,
-        parent: Id,
-        inherited: &ComputedValues,
-    ) -> Option<ComputedValues> {
-        let rule = self.first_letter.get(&origin)?;
-        let (mut style, _, _) = cascade_reporting_logical_properties(
-            Some(inherited),
-            self.custom.get(&parent),
-            rule.declarations.clone(),
-            rule.custom.clone(),
-            self.color_context,
-        );
-        if style.float != livery::values::Float::None {
-            return None;
-        }
-        resolve_viewport_units(&mut style, &rule.device, rule.tree_counts);
-        resolve_font_metrics(&mut style, Some(inherited));
-        style.resolve_used_colors_in_place(self.used_color_context_for(&style));
-        Some(style)
     }
 
     pub(crate) fn differs_only_in_background_color(&self, previous: &Self) -> bool {
@@ -1171,29 +1182,6 @@ where
         self.values.get_mut(&id)
     }
 
-    pub(crate) fn resolve_relative_lengths(
-        &mut self,
-        id: Id,
-        environment: livery::values::RelativeLengthEnvironment,
-    ) -> bool {
-        self.invalidate_used_colors();
-        self.values
-            .get_mut(&id)
-            .is_some_and(|computed| resolve_relative_lengths(computed, environment))
-    }
-
-    pub(crate) fn resolve_ch_lengths(
-        &mut self,
-        text: &mut crate::TextSystem,
-        viewport: ViewportSizes,
-    ) {
-        self.invalidate_used_colors();
-        let generated = self.generated.values_mut().map(|(style, _)| style);
-        for computed in self.values.values_mut().chain(generated) {
-            batch_patch::resolve_ch(computed, text, viewport);
-        }
-    }
-
     pub fn inline_diagnostics(&self, id: Id) -> &[DeclarationError] {
         self.inline_diagnostics.get(&id).map_or(&[], Vec::as_slice)
     }
@@ -1237,6 +1225,7 @@ where
         self.presentational_hint_diagnostics.remove(&id);
         self.legacy_descendant_alignment.remove(&id);
         self.explicit_inheritance.remove(&id);
+        self.needed_lengths.remove(&id);
     }
 
     pub(crate) fn insert_element(
@@ -1274,6 +1263,7 @@ where
             .retain(|id, _| keep(*id));
         self.legacy_descendant_alignment.retain(|id, _| keep(*id));
         self.explicit_inheritance.retain(|id| keep(*id));
+        self.needed_lengths.retain(|id, _| keep(*id));
     }
 
     fn with_color_context(color_context: ColorComputeContext) -> Self {
@@ -1335,8 +1325,7 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let hints = PresentationalHints::from_html_dom(dom);
-    resolve_styles_with_presentational_hints(dom, style_set, device, states, &hints)
+    resolve_styles_in(dom, style_set, device, states, None, None)
 }
 
 pub fn resolve_styles_with_presentational_hints<D, P>(
@@ -1351,84 +1340,40 @@ where
     D::NodeId: Copy + Eq + Hash,
     P: PresentationalHintProvider<D::NodeId>,
 {
-    let selector_tree = SelectorTree::new(dom, states);
-    let scopes = tree_scopes(dom, style_set);
-    let mut plane = page::prepare(&selector_tree, style_set, device, hints, None, &scopes);
-    resolve_subtree_with_containers(
-        &selector_tree,
+    let sources = Sources {
+        tree: &SelectorTree::new(dom, states),
         style_set,
         device,
-        dom.document(),
-        None,
-        None,
-        TreeCounts::Deferred,
-        &mut plane,
         hints,
-        None,
-        &scopes,
-    );
-    resolve_counters(dom, &style_set.counter_styles(device), &mut plane);
-    plane
+        scopes: &tree_scopes(dom, style_set),
+        containers: None,
+    };
+    document_styles(sources, None)
 }
 
-pub(crate) fn resolve_styles_with_containers<D>(
+pub(crate) fn resolve_styles_in<D>(
     dom: &D,
     style_set: &StyleSet,
     device: &Device,
     states: &InteractionStates<D::NodeId>,
-    containers: &HashMap<D::NodeId, Vec<ContainerSnapshot>>,
+    containers: Option<&ContainerSizes<D::NodeId>>,
+    text: Option<&mut crate::TextSystem>,
 ) -> StylePlane<D::NodeId>
 where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let hints = PresentationalHints::from_html_dom(dom);
-    resolve_styles_with_containers_and_presentational_hints(
-        dom, style_set, device, states, &hints, containers,
-    )
-}
-
-pub(crate) fn resolve_styles_with_containers_and_presentational_hints<D, P>(
-    dom: &D,
-    style_set: &StyleSet,
-    device: &Device,
-    states: &InteractionStates<D::NodeId>,
-    hints: &P,
-    containers: &HashMap<D::NodeId, Vec<ContainerSnapshot>>,
-) -> StylePlane<D::NodeId>
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-    P: PresentationalHintProvider<D::NodeId>,
-{
-    let selector_tree = SelectorTree::new(dom, states);
-    let scopes = tree_scopes(dom, style_set);
-    let mut plane = page::prepare(
-        &selector_tree,
+    let sources = Sources {
+        tree: &SelectorTree::new(dom, states),
         style_set,
         device,
-        hints,
-        Some(containers),
-        &scopes,
-    );
-    resolve_subtree_with_containers(
-        &selector_tree,
-        style_set,
-        device,
-        dom.document(),
-        None,
-        None,
-        TreeCounts::Deferred,
-        &mut plane,
-        hints,
-        Some(containers),
-        &scopes,
-    );
-    resolve_counters(dom, &style_set.counter_styles(device), &mut plane);
-    plane
+        hints: &PresentationalHints::from_html_dom(dom),
+        scopes: &tree_scopes(dom, style_set),
+        containers,
+    };
+    document_styles(sources, text)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) struct TreeScopes<Id> {
     rule: Vec<Option<(u64, Id)>>,
 }
@@ -1477,104 +1422,6 @@ where
         })
         .collect();
     TreeScopes { rule }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn resolve_subtree<D>(
-    selector_tree: &SelectorTree<'_, D>,
-    style_set: &StyleSet,
-    device: &Device,
-    id: D::NodeId,
-    parent: Option<&ComputedValues>,
-    parent_custom: Option<&CustomProperties>,
-    context: &SubtreeStyleContext<D::NodeId>,
-    plane: &mut StylePlane<D::NodeId>,
-) -> usize
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    resolve_subtree_with_containers(
-        selector_tree,
-        style_set,
-        device,
-        id,
-        parent,
-        parent_custom,
-        context
-            .counts
-            .get(&id)
-            .copied()
-            .unwrap_or(TreeCounts::Deferred),
-        plane,
-        &context.hints,
-        None,
-        &context.scopes,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn resolve_root_element<D>(
-    selector_tree: &SelectorTree<'_, D>,
-    style_set: &StyleSet,
-    device: &Device,
-    id: D::NodeId,
-    parent: Option<&ComputedValues>,
-    parent_custom: Option<&CustomProperties>,
-    context: &SubtreeStyleContext<D::NodeId>,
-    plane: &mut StylePlane<D::NodeId>,
-) -> (ComputedValues, CustomProperties)
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    plane.invalidate_used_colors();
-    resolve_element(
-        selector_tree,
-        style_set,
-        device,
-        id,
-        parent,
-        parent_custom,
-        context
-            .counts
-            .get(&id)
-            .copied()
-            .unwrap_or(TreeCounts::Deferred),
-        plane,
-        &context.hints,
-        None,
-        &context.scopes,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn resolve_root_children<D>(
-    selector_tree: &SelectorTree<'_, D>,
-    style_set: &StyleSet,
-    device: &Device,
-    id: D::NodeId,
-    computed: &ComputedValues,
-    custom: &CustomProperties,
-    context: &SubtreeStyleContext<D::NodeId>,
-    plane: &mut StylePlane<D::NodeId>,
-) -> usize
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    resolve_children(
-        selector_tree,
-        style_set,
-        device,
-        id,
-        Some(computed),
-        Some(custom),
-        plane,
-        &context.hints,
-        None,
-        &context.scopes,
-    )
 }
 
 pub(crate) fn children_inherit_explicitly<D>(
@@ -1652,6 +1499,26 @@ pub(crate) struct SubtreeStyleContext<Id: Eq + Hash> {
 }
 
 impl<Id: Copy + Eq + Hash> SubtreeStyleContext<Id> {
+    pub(crate) fn sources<'a, D: LayoutDom<NodeId = Id>>(
+        &'a self,
+        tree: &'a SelectorTree<'a, D>,
+        style_set: &'a StyleSet,
+        device: &'a Device,
+    ) -> Sources<'a, D, PresentationalHints<Id>> {
+        Sources {
+            tree,
+            style_set,
+            device,
+            hints: &self.hints,
+            scopes: &self.scopes,
+            containers: None,
+        }
+    }
+
+    pub(crate) fn counts_of(&self, id: Id) -> TreeCounts {
+        self.counts.get(&id).copied().unwrap_or(TreeCounts::Deferred)
+    }
+
     pub(crate) fn new<D: LayoutDom<NodeId = Id>>(
         dom: &D,
         style_set: &StyleSet,
@@ -1672,43 +1539,6 @@ impl<Id: Copy + Eq + Hash> SubtreeStyleContext<Id> {
             counts,
         }
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn resolve_subtree_with_containers<D, P>(
-    selector_tree: &SelectorTree<'_, D>,
-    style_set: &StyleSet,
-    device: &Device,
-    id: D::NodeId,
-    parent: Option<&ComputedValues>,
-    parent_custom: Option<&CustomProperties>,
-    tree_counts: TreeCounts,
-    plane: &mut StylePlane<D::NodeId>,
-    hints: &P,
-    containers: Option<&HashMap<D::NodeId, Vec<ContainerSnapshot>>>,
-    scopes: &TreeScopes<D::NodeId>,
-) -> usize
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-    P: PresentationalHintProvider<D::NodeId>,
-{
-    crate::with_recursion_stack(move || {
-        plane.invalidate_used_colors();
-        resolve_subtree_on_this_stack(
-            selector_tree,
-            style_set,
-            device,
-            id,
-            parent,
-            parent_custom,
-            tree_counts,
-            plane,
-            hints,
-            containers,
-            scopes,
-        )
-    })
 }
 
 fn element_local_name<D>(dom: &D, id: D::NodeId) -> Option<std::borrow::Cow<'_, str>>
@@ -1734,294 +1564,6 @@ fn generated_content_attribute<D: LayoutDom>(dom: &D, id: D::NodeId, name: &str)
     };
     dom.attribute(id, &Namespace::default(), &LocalName::from(name))
         .map(str::to_owned)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn resolve_subtree_on_this_stack<D, P>(
-    selector_tree: &SelectorTree<'_, D>,
-    style_set: &StyleSet,
-    device: &Device,
-    id: D::NodeId,
-    parent: Option<&ComputedValues>,
-    parent_custom: Option<&CustomProperties>,
-    tree_counts: TreeCounts,
-    plane: &mut StylePlane<D::NodeId>,
-    hints: &P,
-    containers: Option<&HashMap<D::NodeId, Vec<ContainerSnapshot>>>,
-    scopes: &TreeScopes<D::NodeId>,
-) -> usize
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-    P: PresentationalHintProvider<D::NodeId>,
-{
-    if selector_tree.dom().kind(id) == NodeKind::Element {
-        let (computed, custom) = resolve_element(
-            selector_tree,
-            style_set,
-            device,
-            id,
-            parent,
-            parent_custom,
-            tree_counts,
-            plane,
-            hints,
-            containers,
-            scopes,
-        );
-        let resolved = 1 + resolve_children(
-            selector_tree,
-            style_set,
-            device,
-            id,
-            Some(&computed),
-            Some(&custom),
-            plane,
-            hints,
-            containers,
-            scopes,
-        );
-        plane.values.insert(id, computed);
-        plane.custom.insert(id, custom);
-        resolved
-    } else {
-        resolve_children(
-            selector_tree,
-            style_set,
-            device,
-            id,
-            parent,
-            parent_custom,
-            plane,
-            hints,
-            containers,
-            scopes,
-        )
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn resolve_children<D, P>(
-    selector_tree: &SelectorTree<'_, D>,
-    style_set: &StyleSet,
-    device: &Device,
-    id: D::NodeId,
-    parent: Option<&ComputedValues>,
-    parent_custom: Option<&CustomProperties>,
-    plane: &mut StylePlane<D::NodeId>,
-    hints: &P,
-    containers: Option<&HashMap<D::NodeId, Vec<ContainerSnapshot>>>,
-    scopes: &TreeScopes<D::NodeId>,
-) -> usize
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-    P: PresentationalHintProvider<D::NodeId>,
-{
-    let mut resolved = 0;
-    for (child, child_counts) in cascade_children(selector_tree.dom(), id) {
-        resolved += resolve_subtree_with_containers(
-            selector_tree,
-            style_set,
-            device,
-            child,
-            parent,
-            parent_custom,
-            child_counts,
-            plane,
-            hints,
-            containers,
-            scopes,
-        );
-    }
-    resolved
-}
-
-#[allow(clippy::too_many_arguments)]
-fn resolve_element<D, P>(
-    selector_tree: &SelectorTree<'_, D>,
-    style_set: &StyleSet,
-    device: &Device,
-    id: D::NodeId,
-    parent: Option<&ComputedValues>,
-    parent_custom: Option<&CustomProperties>,
-    tree_counts: TreeCounts,
-    plane: &mut StylePlane<D::NodeId>,
-    hints: &P,
-    containers: Option<&HashMap<D::NodeId, Vec<ContainerSnapshot>>>,
-    scopes: &TreeScopes<D::NodeId>,
-) -> (ComputedValues, CustomProperties)
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-    P: PresentationalHintProvider<D::NodeId>,
-{
-    if let Some(alignment) = hints.descendant_alignment_for(id) {
-        plane.legacy_descendant_alignment.insert(id, alignment);
-    } else {
-        plane.legacy_descendant_alignment.remove(&id);
-    }
-    let element = selector_tree.element(id).expect("element kind has adapter");
-    let candidates = containers
-        .and_then(|map| map.get(&id))
-        .map_or(&[][..], Vec::as_slice);
-    let page::Matches {
-        matched,
-        matched_custom,
-        rule_candidates,
-    } = page::collect(
-        selector_tree,
-        style_set,
-        device,
-        id,
-        plane,
-        hints,
-        containers,
-        scopes,
-    );
-    if let Some(page) = &mut plane.page {
-        page.observe(id, &matched);
-    }
-    let explained = plane
-        .explanation_probe
-        .as_ref()
-        .filter(|probe| probe.node == id)
-        .map(|_| matched.clone());
-    let (mut computed, custom, mut explicit_inheritance) = cascade_reporting_logical_properties(
-        parent,
-        parent_custom,
-        matched,
-        matched_custom,
-        plane.color_context,
-    );
-    if let Some((probe, declarations)) = plane.explanation_probe.as_mut().zip(explained) {
-        probe.record(declarations, &computed, &custom, parent.is_some());
-    }
-    resolve_viewport_units(&mut computed, device, tree_counts);
-    resolve_font_metrics(&mut computed, parent);
-    if !crate::TABLE_LAYOUT {
-        flatten_table_display(&mut computed);
-    }
-    use livery::selector::GeneratedPseudo::{After, Before, FirstLetter};
-    let mut pseudos = [
-        (
-            Before,
-            Some(buckram::PseudoElement::Before),
-            Vec::new(),
-            Vec::new(),
-        ),
-        (
-            After,
-            Some(buckram::PseudoElement::After),
-            Vec::new(),
-            Vec::new(),
-        ),
-        (FirstLetter, None, Vec::new(), Vec::new()),
-    ];
-    let element_scope = selector_tree
-        .dom()
-        .containing_shadow_root(id)
-        .map(|root| selector_tree.dom().opaque_id(root));
-    for &position in &rule_candidates {
-        let rule = &style_set.rules[position as usize];
-        if !rule.has_generated_pseudo() {
-            continue;
-        }
-        let scope = scopes.scope_of(position as usize);
-        let same_scope =
-            rule.origin() == Origin::UserAgent || scope.map(|(root, _)| root) == element_scope;
-        let host = scope.and_then(|(_, host)| selector_tree.element(host));
-        for (selector_pseudo, _, pseudo_matched, pseudo_custom) in &mut pseudos {
-            pseudo_matched.extend(with_source_url(
-                rule.matched_declarations_scoped_for_pseudo(
-                    &element,
-                    device,
-                    candidates,
-                    same_scope,
-                    host,
-                    Some(*selector_pseudo),
-                ),
-                style_set,
-                position as usize,
-            ));
-            pseudo_custom.extend(rule.matched_custom_declarations_scoped_for_pseudo(
-                &element,
-                device,
-                candidates,
-                same_scope,
-                host,
-                Some(*selector_pseudo),
-            ));
-        }
-    }
-    for (_, box_pseudo, mut pseudo_matched, pseudo_custom) in pseudos {
-        let Some(box_pseudo) = box_pseudo else {
-            plane.first_letter.remove(&id);
-            pseudo_matched.retain(|matched| {
-                let property = matched.declaration.property;
-                property.metadata().name.starts_with("font-")
-                    || matches!(
-                        property,
-                        PropertyId::Color
-                            | PropertyId::LineHeight
-                            | PropertyId::LetterSpacing
-                            | PropertyId::WordSpacing
-                            | PropertyId::Float
-                    )
-            });
-            if !pseudo_matched.is_empty() {
-                plane.first_letter.insert(
-                    id,
-                    FirstLetterCascade {
-                        declarations: pseudo_matched,
-                        custom: pseudo_custom,
-                        device: *device,
-                        tree_counts,
-                    },
-                );
-            }
-            continue;
-        };
-        plane.generated.remove(&(id, box_pseudo));
-        if pseudo_matched.is_empty() && pseudo_custom.is_empty() {
-            continue;
-        }
-        let (mut pseudo_style, _, pseudo_inheritance) = cascade_reporting_logical_properties(
-            Some(&computed),
-            Some(&custom),
-            pseudo_matched,
-            pseudo_custom,
-            plane.color_context,
-        );
-        explicit_inheritance |= pseudo_inheritance;
-        resolve_viewport_units(&mut pseudo_style, device, tree_counts);
-        resolve_font_metrics(&mut pseudo_style, Some(&computed));
-        let inline = pseudo_style.display == livery::values::Display::Inline
-            && pseudo_style.position == Position::Static
-            && pseudo_style.float == livery::values::Float::None;
-        let positioned = matches!(pseudo_style.position, Position::Absolute | Position::Fixed)
-            && matches!(
-                pseudo_style.display,
-                livery::values::Display::Inline | livery::values::Display::Block
-            )
-            && pseudo_style.content.single_image().is_none();
-        if computed.display != livery::values::Display::None
-            && (inline || positioned)
-            && let Some(text) = pseudo_style
-                .content
-                .resolve(|name| generated_content_attribute(selector_tree.dom(), id, name))
-        {
-            plane
-                .generated
-                .insert((id, box_pseudo), (pseudo_style, text));
-        }
-    }
-    if explicit_inheritance {
-        plane.explicit_inheritance.insert(id);
-    } else {
-        plane.explicit_inheritance.remove(&id);
-    }
-    (computed, custom)
 }
 
 fn cascade_reporting_logical_properties(
@@ -2103,91 +1645,6 @@ fn flatten_table_display(computed: &mut ComputedValues) {
         Display::TableColumn | Display::TableColumnGroup => Display::None,
         other => other,
     };
-}
-
-fn resolve_viewport_units(computed: &mut ComputedValues, device: &Device, tree_counts: TreeCounts) {
-    let environment = livery::values::RelativeLengthEnvironment::viewport(device.viewport_sizes)
-        .with_vertical_writing(computed.writing_mode.is_vertical())
-        .with_tree_counts(tree_counts);
-    let _ = resolve_relative_lengths(computed, environment);
-}
-
-fn resolve_relative_lengths(
-    computed: &mut ComputedValues,
-    environment: livery::values::RelativeLengthEnvironment,
-) -> bool {
-    computed.resolve_relative_lengths_in_place(environment)
-}
-
-fn resolve_font_metrics(computed: &mut ComputedValues, parent: Option<&ComputedValues>) {
-    let parent_size = parent.map_or(16.0, crate::paint::used_font_size);
-    let parent_weight = parent.map_or(400.0, |style| style.font_weight.value(400.0));
-    let font_size = computed.font_size.used_px(parent_size, 16.0);
-    computed.font_size = FontSize::px(font_size);
-    computed.font_weight = computed.font_weight.computed(parent_weight);
-    computed.font_width = computed.font_width.computed();
-    computed.font_style = computed.font_style.computed();
-    computed.font_feature_settings =
-        std::mem::replace(&mut computed.font_feature_settings, FontFeatureSettings::Normal)
-            .computed();
-    computed.font_variation_settings = std::mem::replace(
-        &mut computed.font_variation_settings,
-        FontVariationSettings::Normal,
-    )
-    .computed();
-    if let ColumnWidth::Length(length) = computed.column_width {
-        let resolved = length.resolve_font_relative(font_size, 16.0);
-        computed.column_width = ColumnWidth::Length(match resolved {
-            LengthPercentage::Zero => LengthPercentage::Length(Length::ZERO),
-            LengthPercentage::Length(length) if length.value < 0.0 => {
-                LengthPercentage::Length(Length::ZERO)
-            },
-            resolved => resolved,
-        });
-    }
-    computed.transform.resolve_lengths(font_size, 16.0);
-
-    if let LineHeight::Value(value) = computed.line_height {
-        computed.line_height = LineHeight::Value(LengthPercentage::Length(Length::px(
-            resolve_length_percentage(value, font_size, font_size).max(0.0),
-        )));
-    }
-    for spacing in [&mut computed.letter_spacing, &mut computed.word_spacing] {
-        if let livery::values::Spacing::Length(value) = *spacing {
-            *spacing =
-                livery::values::Spacing::Length(value.resolve_font_relative(font_size, 16.0));
-        }
-    }
-    computed.flex_basis = computed
-        .flex_basis
-        .resolve_font_relative(font_size, 16.0)
-        .computed_value();
-    for template in [
-        &mut computed.grid_template_rows,
-        &mut computed.grid_template_columns,
-    ] {
-        *template = template.resolve_font_relative(font_size, 16.0);
-    }
-    for tracks in [
-        &mut computed.grid_auto_rows,
-        &mut computed.grid_auto_columns,
-    ] {
-        *tracks = tracks.resolve_font_relative(font_size, 16.0);
-    }
-}
-
-fn resolve_length_percentage(value: LengthPercentage, em: f32, percentage_basis: f32) -> f32 {
-    match value {
-        LengthPercentage::Zero => 0.0,
-        LengthPercentage::Length(length) => length.unit.to_px(length.value, em, 16.0),
-        LengthPercentage::Percentage(value) => percentage_basis * value,
-        LengthPercentage::Calc(calc) => {
-            percentage_basis * calc.percentage + calc.px + calc.em * em + calc.rem * 16.0
-        },
-        LengthPercentage::Math(math) => {
-            LengthPercentage::Math(math).to_px(em, 16.0, percentage_basis)
-        },
-    }
 }
 
 pub(super) fn used_px(value: f32) -> String {

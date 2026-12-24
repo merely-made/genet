@@ -214,7 +214,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             }
         } else if cascade != &*previous_styles {
             let mut resolved = cascade.clone();
-            resolved.resolve_ch_lengths(text, viewport);
+            resolved.measure_fonts(text, viewport);
             if resolved != *previous_styles {
                 work.route = BorrowedLayoutRoute::StyleChanged;
                 return Ok(false);

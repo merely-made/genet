@@ -12,12 +12,21 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
     }
 
     pub fn used_margins(&self, id: AlgorithmNodeId) -> PhysicalSides<f32> {
-        let margin = self.nodes[id.index()].final_layout.margin;
-        PhysicalSides {
-            top: margin.top,
-            right: margin.right,
-            bottom: margin.bottom,
-            left: margin.left,
-        }
+        physical_sides(self.nodes[id.index()].final_layout.margin)
+    }
+
+    pub fn used_padding(&self, id: AlgorithmNodeId) -> Option<PhysicalSides<f32>> {
+        let node = &self.nodes[id.index()];
+        node.has_used_edges
+            .then(|| physical_sides(node.unrounded_layout.padding))
+    }
+}
+
+fn physical_sides(rect: taffy::Rect<f32>) -> PhysicalSides<f32> {
+    PhysicalSides {
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        left: rect.left,
     }
 }

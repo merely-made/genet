@@ -1,3 +1,5 @@
+use livery::ComputedValues;
+
 use super::*;
 
 impl<D> LiveryDocument<D>
@@ -106,11 +108,28 @@ where
         let Some(context) = styles.used_color_context(animation.node) else {
             return;
         };
+        let frames = keyframes
+            .frames()
+            .iter()
+            .filter_map(|frame| {
+                let values = frame_values(frame);
+                let properties = values.iter().map(|(property, _)| *property).collect();
+                let viewport = self.device.viewport_sizes;
+                let style =
+                    styles.recomputed_with(&self.dom, animation.node, viewport, values)?;
+                Some(ComputedFrame {
+                    offset: frame.offset(),
+                    timing: frame_timing(frame).unwrap_or(animation.timing),
+                    properties,
+                    style,
+                })
+            })
+            .collect::<Vec<_>>();
         let updates = keyframe_properties(keyframes)
             .into_iter()
             .filter_map(|property| {
                 keyframe_value(
-                    keyframes,
+                    &frames,
                     property,
                     progress,
                     animation.timing,
@@ -274,8 +293,15 @@ fn keyframe_properties(keyframes: &Keyframes) -> Vec<PropertyId> {
     properties
 }
 
+struct ComputedFrame {
+    offset: f32,
+    timing: TimingFunction,
+    properties: Vec<PropertyId>,
+    style: ComputedValues,
+}
+
 fn keyframe_value(
-    keyframes: &Keyframes,
+    frames: &[ComputedFrame],
     property: PropertyId,
     progress: f32,
     timing: TimingFunction,
@@ -283,18 +309,16 @@ fn keyframe_value(
     context: livery::values::UsedColorContext,
     source_url: Option<&str>,
 ) -> Option<PropertyValue> {
-    let samples = keyframes
-        .frames()
+    let samples = frames
         .iter()
-        .filter_map(|frame| {
-            match frame_value(frame, property)? {
-                DeclaredValue::Value(value) => Some((
-                    frame.offset(),
-                    resolve_keyframe_color_value(value.clone(), context, source_url),
-                    frame_timing(frame).unwrap_or(timing),
-                )),
-                _ => None,
-            }
+        .filter(|frame| frame.properties.contains(&property))
+        .map(|frame| {
+            let value = frame.style.get(property);
+            (
+                frame.offset,
+                resolve_keyframe_color_value(value, context, source_url),
+                frame.timing,
+            )
         })
         .collect::<Vec<_>>();
     let first_offset = samples.first().map(|(offset, _, _)| *offset)?;
@@ -327,6 +351,17 @@ fn keyframe_value(
         }
     }
     samples.last().map(|(_, value, _)| value.clone())
+}
+
+fn frame_values(frame: &Keyframe) -> Vec<(PropertyId, PropertyValue)> {
+    let mut values = Vec::new();
+    for declaration in &frame.declarations().declarations {
+        values.retain(|(property, _)| *property != declaration.property);
+        if let DeclaredValue::Value(value) = &declaration.value {
+            values.push((declaration.property, value.clone()));
+        }
+    }
+    values
 }
 
 fn frame_value(frame: &Keyframe, property: PropertyId) -> Option<&DeclaredValue> {

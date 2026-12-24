@@ -1,17 +1,22 @@
 use super::*;
 
 impl<Id: Copy + Eq + Hash> IncrementalStyle<Id> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the inputs of a cascade and what made it necessary"
+    )]
     pub(super) fn full_update<D: LayoutDom<NodeId = Id>>(
         &mut self,
         dom: &D,
         style_set: &StyleSet,
         device: &Device,
         states: &InteractionStates<Id>,
+        text: Option<&mut TextSystem>,
         stylesheet_invalidated: bool,
         device_invalidated: bool,
     ) -> RestyleStats {
         self.restyled = None;
-        self.plane = resolve_styles(dom, style_set, device, states);
+        self.plane = resolve_styles_in(dom, style_set, device, states, None, text);
         self.initialized = true;
         self.force_full = false;
         self.stylesheet_generation = style_set.generation();

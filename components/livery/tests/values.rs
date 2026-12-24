@@ -8,8 +8,8 @@ use livery::values::{
     BorderStyle, BorderWidth, BoxDecorationBreak, BoxShadow, BoxSizing, BreakAfter, BreakBefore, BreakInside,
     CaptionSide, Clear, ClipPath, Color, ColumnCount, ColumnFill, ColumnSpan, ColumnWidth, Contain,
     ContainIntrinsicSize, CssValue, Direction, Display, Duration, EmptyCells, FlexBasis,
-    FlexDirection, FlexFactor, FlexWrap, Float, FontFamily, FontFeatureSettings, FontSize,
-    FontStyle, FontVariantLigatures, FontWeight, Gap, Inset, Interpolate, LengthPercentage,
+    FlexDirection, FlexFactor, FlexWrap, Float, FontFamily, FontFeatureSettings, FontLength,
+    FontLengths, FontSize, FontStyle, FontVariantLigatures, FontWeight, Gap, Inset, Interpolate, LengthPercentage,
     LengthUnit, LineHeight, ListStyleType, Margin, Opacity, Order, Orphans, Overflow, Padding,
     PointerEvents, Position, Radius, RelativeLengthEnvironment, ResolveViewport, Rotate, Scale,
     Size, Spacing, TableBorderSpacing, TextAlign, TextDecorationLine, TextWrapMode, TimingFunction,
@@ -386,11 +386,14 @@ fn ch_lengths_wait_for_the_resolved_font_advance() {
         .parse::<LengthPercentage>()
         .expect("ch calc");
 
-    assert_eq!(value.to_string(), "calc(1px + 2ch)");
+    assert_eq!(value.to_string(), "calc(2ch + 1px)");
     let unresolved = value.resolve_relative(RelativeLengthEnvironment::viewport(viewport));
-    assert_eq!(unresolved.to_string(), "calc(1px + 2ch)");
+    assert_eq!(unresolved.to_string(), "calc(2ch + 1px)");
     let resolved = unresolved
-        .resolve_relative(RelativeLengthEnvironment::viewport(viewport).with_ch_advance(12.0));
+        .resolve_relative(
+            RelativeLengthEnvironment::viewport(viewport)
+                .with_font(FontLengths::UNKNOWN.with(FontLength::ZeroAdvance, 12.0)),
+        );
     assert!((resolved.to_px(16.0, 16.0, 0.0) - 25.0).abs() < 0.001);
 }
 
@@ -956,7 +959,7 @@ fn viewport_tiers_and_logical_axes_resolve_from_distinct_device_metrics() {
         .parse::<LengthPercentage>()
         .expect("tiered viewport calc")
         .resolve_relative(environment);
-    assert_eq!(calc.to_string(), "calc(11.5px)");
+    assert_eq!(calc.to_string(), "11.5px");
 
     let vertical = environment.with_vertical_writing(true);
     for (source, expected) in [
@@ -1002,16 +1005,10 @@ fn container_units_resolve_each_axis_or_fall_back_to_the_small_viewport() {
         .parse::<LengthPercentage>()
         .expect("container fallback calc")
         .resolve_relative(RelativeLengthEnvironment::container_fallback(viewport));
-    assert_eq!(fallback.to_string(), "calc(28px)");
+    assert_eq!(fallback.to_string(), "28px");
 
-    let vertical = RelativeLengthEnvironment::container_axes(
-        viewport,
-        Some(500.0),
-        Some(300.0),
-        Some(300.0),
-        Some(500.0),
-        true,
-    );
+    let vertical = RelativeLengthEnvironment::containers(viewport, Some(500.0), Some(300.0))
+        .with_vertical_writing(true);
     for (source, expected) in [
         ("10cqw", 50.0),
         ("10cqh", 30.0),
@@ -1178,6 +1175,31 @@ fn stepped_math_preserves_dimensions_and_sign_rules() {
         .parse::<LengthPercentage>()
         .expect("percentage step");
     assert!((mixed.to_px(16.0, 16.0, 225.0) - 3.0).abs() < 0.001);
+}
+
+#[test]
+fn math_without_a_finite_result_still_gives_a_length() {
+    const LARGEST: f32 = 33_554_432.0;
+    for (source, expected) in [
+        ("mod(18px, 100%)", 0.0),
+        ("rem(18px, 100%)", 0.0),
+        ("round(18px, 100%)", 0.0),
+        ("max(10px, mod(18px, 100%))", 0.0),
+        ("clamp(1px, mod(18px, 100%), 9px)", 0.0),
+        ("max(10px, 10px / (100% / 1px))", LARGEST),
+        ("min(10px, -10px / (100% / 1px))", -LARGEST),
+        ("max(100% / (100% / 1px), 1px)", 0.0),
+        ("round(100% + 5px, 1px / (100% / 1px))", 0.0),
+        ("round(up, 100% + 5px, 1px / (100% / 1px))", LARGEST),
+        ("round(down, 100% - 5px, 1px / (100% / 1px))", -LARGEST),
+        ("round(5px / (100% / 1px), 5px)", LARGEST),
+        ("mod(100% + 5px, 1px / (100% / 1px))", 5.0),
+        ("mod(100% - 5px, 1px / (100% / 1px))", 0.0),
+        ("rem(100% - 5px, 1px / (100% / 1px))", -5.0),
+    ] {
+        let value = source.parse::<LengthPercentage>().expect(source);
+        assert_eq!(value.to_px(16.0, 16.0, 0.0), expected, "{source}");
+    }
 }
 
 #[test]

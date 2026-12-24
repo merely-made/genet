@@ -9,6 +9,7 @@ pub(crate) use authoring::DisplayOffsets;
 pub(crate) use cache::ShapeKey;
 use fonts::FontKey;
 use metrics::FontBoxMetrics;
+pub(crate) use metrics::FontState;
 #[cfg(all(feature = "parallel-text", not(target_arch = "wasm32")))]
 mod parallel;
 pub(crate) mod prepared;
@@ -300,11 +301,11 @@ pub struct TextSystem {
     parallel: parallel::ParallelShaping,
     cache: cache::ShapeCache,
     key_seed: std::collections::hash_map::RandomState,
+    id: u64,
     font_generation: u64,
     fonts: HashMap<FontInstanceKey, FontResource>,
     font_keys: HashMap<(u64, u32), FontInstanceKey>,
-    ch_advances: HashMap<FontKey, f32>,
-    space_advances: HashMap<FontKey, f32>,
+    advances: HashMap<(FontKey, char), f32>,
     box_metrics: HashMap<FontKey, FontBoxMetrics>,
     line_central_baseline: Option<bool>,
     shape_count: u64,
@@ -332,11 +333,11 @@ impl TextSystem {
             parallel: parallel::ParallelShaping::default(),
             cache: cache::ShapeCache::default(),
             key_seed: std::collections::hash_map::RandomState::new(),
+            id: metrics::next_text_system(),
             font_generation: 0,
             fonts: HashMap::new(),
             font_keys: HashMap::new(),
-            ch_advances: HashMap::new(),
-            space_advances: HashMap::new(),
+            advances: HashMap::new(),
             box_metrics: HashMap::new(),
             line_central_baseline: None,
             shape_count: 0,
@@ -448,8 +449,7 @@ impl TextSystem {
 
     fn fonts_changed(&mut self) {
         self.invalidate_shapes();
-        self.ch_advances.clear();
-        self.space_advances.clear();
+        self.advances.clear();
         self.box_metrics.clear();
     }
 
@@ -10867,8 +10867,7 @@ pub(crate) mod prepared_geometry_tests {
             old_after.metric_layout_builds - old_before.metric_layout_builds,
             current_after.metric_layout_builds - current_before.metric_layout_builds
         );
-        assert_eq!(old.ch_advances, current.ch_advances);
-        assert_eq!(old.space_advances, current.space_advances);
+        assert_eq!(old.advances, current.advances);
         assert_eq!(
             old_after.cache_hits - old_before.cache_hits,
             current_after.cache_hits - current_before.cache_hits
@@ -11031,15 +11030,9 @@ pub(crate) mod prepared_geometry_tests {
                         )
                         .unwrap();
                     assert_eq!(system.font_generation, actual.font_generation);
-                    assert_eq!(system.ch_advances, actual.ch_advances);
-                    assert_eq!(system.space_advances, actual.space_advances);
-                    for (left, right) in [
-                        (&system.ch_advances, &actual.ch_advances),
-                        (&system.space_advances, &actual.space_advances),
-                    ] {
-                        for (key, value) in left {
-                            assert_eq!(value.to_bits(), right[key].to_bits());
-                        }
+                    assert_eq!(system.advances, actual.advances);
+                    for (key, value) in &system.advances {
+                        assert_eq!(value.to_bits(), actual.advances[key].to_bits());
                     }
                     assert_eq!(
                         system.shaping_stats.layout_builds,
@@ -11318,16 +11311,9 @@ pub(crate) mod prepared_geometry_tests {
                         b.hash(&mut bh);
                         assert_eq!(ah.finish(), bh.finish());
                     }
-                    assert_eq!(reference.ch_advances, actual.ch_advances);
-                    assert_eq!(reference.space_advances, actual.space_advances);
-                    for (left, right) in [
-                        (&reference.ch_advances, &actual.ch_advances),
-                        (&reference.space_advances, &actual.space_advances),
-                    ] {
-                        assert_eq!(left.len(), right.len());
-                        for (key, value) in left {
-                            assert_eq!(value.to_bits(), right[key].to_bits());
-                        }
+                    assert_eq!(reference.advances, actual.advances);
+                    for (key, value) in &reference.advances {
+                        assert_eq!(value.to_bits(), actual.advances[key].to_bits());
                     }
                     assert_eq!(
                         reference.shaping_stats.metric_layout_builds,

@@ -1,471 +1,16 @@
 use std::{fmt, str::FromStr};
 
-use crate::media::ViewportSizes;
+use cssparser::Token;
 
-use super::{ParseError, format_number};
+use super::{
+    LengthUnit, ParseError, RelativeLengthEnvironment, format_number,
+    read::{attempt, whole},
+};
 
-const RELATIVE_UNIT_COUNT: usize = 33;
 const MAX_CALC_RELATIVE_TERMS: usize = 8;
-const RELATIVE_INDEX_BITS: usize = 6;
-const RELATIVE_LEN_SHIFT: usize = MAX_CALC_RELATIVE_TERMS * RELATIVE_INDEX_BITS;
-const RELATIVE_INDEX_MASK: u64 = (1 << RELATIVE_INDEX_BITS) - 1;
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-#[repr(u8)]
-pub enum LengthUnit {
-    Px,
-    Em,
-    Rem,
-    In,
-    Cm,
-    Mm,
-    Q,
-    Pt,
-    Pc,
-    Vw,
-    Vh,
-    Vi,
-    Vb,
-    Vmin,
-    Vmax,
-    Svw,
-    Svh,
-    Svi,
-    Svb,
-    Svmin,
-    Svmax,
-    Lvw,
-    Lvh,
-    Lvi,
-    Lvb,
-    Lvmin,
-    Lvmax,
-    Dvw,
-    Dvh,
-    Dvi,
-    Dvb,
-    Dvmin,
-    Dvmax,
-    Cqw,
-    Cqh,
-    Cqi,
-    Cqb,
-    Cqmin,
-    Cqmax,
-    Ch,
-    Cap,
-    Ex,
-}
-
-const RELATIVE_UNITS: [LengthUnit; RELATIVE_UNIT_COUNT] = [
-    LengthUnit::Cqb,
-    LengthUnit::Cqh,
-    LengthUnit::Cqi,
-    LengthUnit::Cqmax,
-    LengthUnit::Cqmin,
-    LengthUnit::Cqw,
-    LengthUnit::Dvb,
-    LengthUnit::Dvh,
-    LengthUnit::Dvi,
-    LengthUnit::Dvmax,
-    LengthUnit::Dvmin,
-    LengthUnit::Dvw,
-    LengthUnit::Lvb,
-    LengthUnit::Lvh,
-    LengthUnit::Lvi,
-    LengthUnit::Lvmax,
-    LengthUnit::Lvmin,
-    LengthUnit::Lvw,
-    LengthUnit::Svb,
-    LengthUnit::Svh,
-    LengthUnit::Svi,
-    LengthUnit::Svmax,
-    LengthUnit::Svmin,
-    LengthUnit::Svw,
-    LengthUnit::Vb,
-    LengthUnit::Vh,
-    LengthUnit::Vi,
-    LengthUnit::Vmax,
-    LengthUnit::Vmin,
-    LengthUnit::Vw,
-    LengthUnit::Ch,
-    LengthUnit::Cap,
-    LengthUnit::Ex,
-];
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ContainerAxisSize {
-    Deferred,
-    Fallback,
-    Size(f32),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum TreeCounts {
-    Deferred,
-    Counts { index: u32, count: u32 },
-}
-
-impl TreeCounts {
-    pub const fn new(index: u32, count: u32) -> Self {
-        Self::Counts { index, count }
-    }
-
-    const fn index(self) -> Option<f32> {
-        match self {
-            Self::Deferred => None,
-            Self::Counts { index, .. } => Some(index as f32),
-        }
-    }
-
-    const fn count(self) -> Option<f32> {
-        match self {
-            Self::Deferred => None,
-            Self::Counts { count, .. } => Some(count as f32),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RelativeLengthEnvironment {
-    pub viewport: ViewportSizes,
-    pub container_width: ContainerAxisSize,
-    pub container_height: ContainerAxisSize,
-    pub container_inline: ContainerAxisSize,
-    pub container_block: ContainerAxisSize,
-    pub vertical_writing: bool,
-    pub tree_counts: TreeCounts,
-    pub ch_advance: Option<f32>,
-    pub cap_height: Option<f32>,
-    pub x_height: Option<f32>,
-}
-
-impl RelativeLengthEnvironment {
-    pub const fn viewport(viewport: ViewportSizes) -> Self {
-        Self {
-            viewport,
-            container_width: ContainerAxisSize::Deferred,
-            container_height: ContainerAxisSize::Deferred,
-            container_inline: ContainerAxisSize::Deferred,
-            container_block: ContainerAxisSize::Deferred,
-            vertical_writing: false,
-            tree_counts: TreeCounts::Deferred,
-            ch_advance: None,
-            cap_height: None,
-            x_height: None,
-        }
-    }
-
-    pub const fn container_fallback(viewport: ViewportSizes) -> Self {
-        Self {
-            viewport,
-            container_width: ContainerAxisSize::Fallback,
-            container_height: ContainerAxisSize::Fallback,
-            container_inline: ContainerAxisSize::Fallback,
-            container_block: ContainerAxisSize::Fallback,
-            vertical_writing: false,
-            tree_counts: TreeCounts::Deferred,
-            ch_advance: None,
-            cap_height: None,
-            x_height: None,
-        }
-    }
-
-    pub fn containers(
-        viewport: ViewportSizes,
-        inline_size: Option<f32>,
-        block_size: Option<f32>,
-    ) -> Self {
-        Self {
-            viewport,
-            container_width: inline_size
-                .map_or(ContainerAxisSize::Fallback, ContainerAxisSize::Size),
-            container_height: block_size
-                .map_or(ContainerAxisSize::Fallback, ContainerAxisSize::Size),
-            container_inline: inline_size
-                .map_or(ContainerAxisSize::Fallback, ContainerAxisSize::Size),
-            container_block: block_size
-                .map_or(ContainerAxisSize::Fallback, ContainerAxisSize::Size),
-            vertical_writing: false,
-            tree_counts: TreeCounts::Deferred,
-            ch_advance: None,
-            cap_height: None,
-            x_height: None,
-        }
-    }
-
-    pub fn container_axes(
-        viewport: ViewportSizes,
-        width: Option<f32>,
-        height: Option<f32>,
-        inline: Option<f32>,
-        block: Option<f32>,
-        vertical_writing: bool,
-    ) -> Self {
-        let axis =
-            |size: Option<f32>| size.map_or(ContainerAxisSize::Fallback, ContainerAxisSize::Size);
-        Self {
-            viewport,
-            container_width: axis(width),
-            container_height: axis(height),
-            container_inline: axis(inline),
-            container_block: axis(block),
-            vertical_writing,
-            tree_counts: TreeCounts::Deferred,
-            ch_advance: None,
-            cap_height: None,
-            x_height: None,
-        }
-    }
-
-    pub const fn with_vertical_writing(mut self, vertical_writing: bool) -> Self {
-        self.vertical_writing = vertical_writing;
-        self
-    }
-
-    pub const fn with_tree_counts(mut self, tree_counts: TreeCounts) -> Self {
-        self.tree_counts = tree_counts;
-        self
-    }
-
-    pub const fn with_ch_advance(mut self, advance: f32) -> Self {
-        self.ch_advance = Some(advance);
-        self
-    }
-
-    pub const fn with_cap_height(mut self, height: f32) -> Self {
-        self.cap_height = Some(height);
-        self
-    }
-
-    pub const fn with_x_height(mut self, height: f32) -> Self {
-        self.x_height = Some(height);
-        self
-    }
-
-    pub const fn uniform_viewport(width: f32, height: f32) -> Self {
-        Self::viewport(ViewportSizes::uniform(width, height))
-    }
-}
-
-impl LengthUnit {
-    pub(crate) const fn suffix(self) -> &'static str {
-        match self {
-            Self::Px => "px",
-            Self::Em => "em",
-            Self::Rem => "rem",
-            Self::In => "in",
-            Self::Cm => "cm",
-            Self::Mm => "mm",
-            Self::Q => "q",
-            Self::Pt => "pt",
-            Self::Pc => "pc",
-            Self::Vw => "vw",
-            Self::Vh => "vh",
-            Self::Vi => "vi",
-            Self::Vb => "vb",
-            Self::Vmin => "vmin",
-            Self::Vmax => "vmax",
-            Self::Svw => "svw",
-            Self::Svh => "svh",
-            Self::Svi => "svi",
-            Self::Svb => "svb",
-            Self::Svmin => "svmin",
-            Self::Svmax => "svmax",
-            Self::Lvw => "lvw",
-            Self::Lvh => "lvh",
-            Self::Lvi => "lvi",
-            Self::Lvb => "lvb",
-            Self::Lvmin => "lvmin",
-            Self::Lvmax => "lvmax",
-            Self::Dvw => "dvw",
-            Self::Dvh => "dvh",
-            Self::Dvi => "dvi",
-            Self::Dvb => "dvb",
-            Self::Dvmin => "dvmin",
-            Self::Dvmax => "dvmax",
-            Self::Cqw => "cqw",
-            Self::Cqh => "cqh",
-            Self::Cqi => "cqi",
-            Self::Cqb => "cqb",
-            Self::Cqmin => "cqmin",
-            Self::Cqmax => "cqmax",
-            Self::Ch => "ch",
-            Self::Cap => "cap",
-            Self::Ex => "ex",
-        }
-    }
-
-    pub const fn to_px(self, value: f32, em: f32, rem: f32) -> f32 {
-        value
-            * match self {
-                Self::Px => 1.0,
-                Self::Em => em,
-                Self::Rem => rem,
-                Self::Ch => em * 0.5,
-                Self::Cap => em * 0.7,
-                Self::Ex => em * 0.5,
-                Self::In => 96.0,
-                Self::Cm => 96.0 / 2.54,
-                Self::Mm => 96.0 / 25.4,
-                Self::Q => 96.0 / 101.6,
-                Self::Pt => 96.0 / 72.0,
-                Self::Pc => 16.0,
-                unit if unit.is_relative() => {
-                    panic!("environment-relative length must be resolved before px consumption")
-                },
-                _ => panic!("unknown CSS length unit"),
-            }
-    }
-
-    pub const fn is_viewport_relative(self) -> bool {
-        matches!(
-            self,
-            Self::Vw
-                | Self::Vh
-                | Self::Vi
-                | Self::Vb
-                | Self::Vmin
-                | Self::Vmax
-                | Self::Svw
-                | Self::Svh
-                | Self::Svi
-                | Self::Svb
-                | Self::Svmin
-                | Self::Svmax
-                | Self::Lvw
-                | Self::Lvh
-                | Self::Lvi
-                | Self::Lvb
-                | Self::Lvmin
-                | Self::Lvmax
-                | Self::Dvw
-                | Self::Dvh
-                | Self::Dvi
-                | Self::Dvb
-                | Self::Dvmin
-                | Self::Dvmax
-        )
-    }
-
-    pub const fn is_container_relative(self) -> bool {
-        matches!(
-            self,
-            Self::Cqw | Self::Cqh | Self::Cqi | Self::Cqb | Self::Cqmin | Self::Cqmax
-        )
-    }
-
-    pub const fn is_absolute(self) -> bool {
-        !self.is_relative() && !matches!(self, Self::Em | Self::Rem)
-    }
-
-    pub const fn is_relative(self) -> bool {
-        self.is_viewport_relative()
-            || self.is_container_relative()
-            || matches!(self, Self::Ch | Self::Cap | Self::Ex)
-    }
-
-    const fn relative_index(self) -> Option<usize> {
-        let mut index = 0;
-        while index < RELATIVE_UNIT_COUNT {
-            if RELATIVE_UNITS[index] as u8 == self as u8 {
-                return Some(index);
-            }
-            index += 1;
-        }
-        None
-    }
-
-    fn relative_basis(self, environment: RelativeLengthEnvironment) -> Option<f32> {
-        let viewport = environment.viewport;
-        match self {
-            Self::Vw | Self::Lvw => Some(viewport.large.width),
-            Self::Vh | Self::Lvh => Some(viewport.large.height),
-            Self::Vi | Self::Lvi => Some(viewport_inline(viewport.large, environment)),
-            Self::Vb | Self::Lvb => Some(viewport_block(viewport.large, environment)),
-            Self::Vmin | Self::Lvmin => Some(viewport.large.width.min(viewport.large.height)),
-            Self::Vmax | Self::Lvmax => Some(viewport.large.width.max(viewport.large.height)),
-            Self::Svw => Some(viewport.small.width),
-            Self::Svh => Some(viewport.small.height),
-            Self::Svi => Some(viewport_inline(viewport.small, environment)),
-            Self::Svb => Some(viewport_block(viewport.small, environment)),
-            Self::Svmin => Some(viewport.small.width.min(viewport.small.height)),
-            Self::Svmax => Some(viewport.small.width.max(viewport.small.height)),
-            Self::Dvw => Some(viewport.dynamic.width),
-            Self::Dvh => Some(viewport.dynamic.height),
-            Self::Dvi => Some(viewport_inline(viewport.dynamic, environment)),
-            Self::Dvb => Some(viewport_block(viewport.dynamic, environment)),
-            Self::Dvmin => Some(viewport.dynamic.width.min(viewport.dynamic.height)),
-            Self::Dvmax => Some(viewport.dynamic.width.max(viewport.dynamic.height)),
-            Self::Cqw => container_axis(environment.container_width, viewport.small.width),
-            Self::Cqh => container_axis(environment.container_height, viewport.small.height),
-            Self::Cqi => container_axis(
-                environment.container_inline,
-                viewport_inline(viewport.small, environment),
-            ),
-            Self::Cqb => container_axis(
-                environment.container_block,
-                viewport_block(viewport.small, environment),
-            ),
-            Self::Cqmin => {
-                let inline = container_axis(
-                    environment.container_inline,
-                    viewport_inline(viewport.small, environment),
-                )?;
-                let block = container_axis(
-                    environment.container_block,
-                    viewport_block(viewport.small, environment),
-                )?;
-                Some(inline.min(block))
-            },
-            Self::Cqmax => {
-                let inline = container_axis(
-                    environment.container_inline,
-                    viewport_inline(viewport.small, environment),
-                )?;
-                let block = container_axis(
-                    environment.container_block,
-                    viewport_block(viewport.small, environment),
-                )?;
-                Some(inline.max(block))
-            },
-            Self::Ch => environment.ch_advance.map(|advance| advance * 100.0),
-            Self::Cap => environment.cap_height.map(|height| height * 100.0),
-            Self::Ex => environment.x_height.map(|height| height * 100.0),
-            _ => None,
-        }
-    }
-}
-
-fn viewport_inline(
-    viewport: crate::media::ViewportSize,
-    environment: RelativeLengthEnvironment,
-) -> f32 {
-    if environment.vertical_writing {
-        viewport.height
-    } else {
-        viewport.width
-    }
-}
-
-fn viewport_block(
-    viewport: crate::media::ViewportSize,
-    environment: RelativeLengthEnvironment,
-) -> f32 {
-    if environment.vertical_writing {
-        viewport.width
-    } else {
-        viewport.height
-    }
-}
-
-fn container_axis(axis: ContainerAxisSize, fallback: f32) -> Option<f32> {
-    match axis {
-        ContainerAxisSize::Deferred => None,
-        ContainerAxisSize::Fallback => Some(fallback),
-        ContainerAxisSize::Size(value) => Some(value),
-    }
-}
+const RELATIVE_UNIT_BITS: usize = 6;
+const RELATIVE_LEN_SHIFT: usize = MAX_CALC_RELATIVE_TERMS * RELATIVE_UNIT_BITS;
+const RELATIVE_UNIT_MASK: u64 = (1 << RELATIVE_UNIT_BITS) - 1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Length {
@@ -516,8 +61,8 @@ impl Length {
 
     pub fn resolve_relative(self, environment: RelativeLengthEnvironment) -> Self {
         self.unit
-            .relative_basis(environment)
-            .map_or(self, |basis| Self::px(self.value * basis / 100.0))
+            .resolve(self.value, environment)
+            .map_or(self, Self::px)
     }
 
 }
@@ -526,66 +71,19 @@ impl FromStr for Length {
     type Err = ParseError;
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let input = input.trim();
-        if input == "0" || input == "+0" || input == "-0" {
-            return Ok(Self::ZERO);
-        }
-        let lower = input.to_ascii_lowercase();
-        for (suffix, unit) in [
-            ("cqmin", LengthUnit::Cqmin),
-            ("cqmax", LengthUnit::Cqmax),
-            ("dvmin", LengthUnit::Dvmin),
-            ("dvmax", LengthUnit::Dvmax),
-            ("lvmin", LengthUnit::Lvmin),
-            ("lvmax", LengthUnit::Lvmax),
-            ("svmin", LengthUnit::Svmin),
-            ("svmax", LengthUnit::Svmax),
-            ("vmin", LengthUnit::Vmin),
-            ("vmax", LengthUnit::Vmax),
-            ("cqw", LengthUnit::Cqw),
-            ("cqh", LengthUnit::Cqh),
-            ("cqi", LengthUnit::Cqi),
-            ("cqb", LengthUnit::Cqb),
-            ("dvw", LengthUnit::Dvw),
-            ("dvh", LengthUnit::Dvh),
-            ("dvi", LengthUnit::Dvi),
-            ("dvb", LengthUnit::Dvb),
-            ("lvw", LengthUnit::Lvw),
-            ("lvh", LengthUnit::Lvh),
-            ("lvi", LengthUnit::Lvi),
-            ("lvb", LengthUnit::Lvb),
-            ("rem", LengthUnit::Rem),
-            ("svw", LengthUnit::Svw),
-            ("svh", LengthUnit::Svh),
-            ("svi", LengthUnit::Svi),
-            ("svb", LengthUnit::Svb),
-            ("vw", LengthUnit::Vw),
-            ("vh", LengthUnit::Vh),
-            ("vi", LengthUnit::Vi),
-            ("vb", LengthUnit::Vb),
-            ("px", LengthUnit::Px),
-            ("em", LengthUnit::Em),
-            ("ex", LengthUnit::Ex),
-            ("ch", LengthUnit::Ch),
-            ("cap", LengthUnit::Cap),
-            ("in", LengthUnit::In),
-            ("cm", LengthUnit::Cm),
-            ("mm", LengthUnit::Mm),
-            ("pt", LengthUnit::Pt),
-            ("pc", LengthUnit::Pc),
-            ("q", LengthUnit::Q),
-        ] {
-            if let Some(number) = lower.strip_suffix(suffix) {
-                let value = number
-                    .trim()
-                    .parse::<f32>()
-                    .map_err(|_| ParseError::expected("a finite CSS length"))?;
-                if value.is_finite() {
-                    return Ok(Self { value, unit });
-                }
-            }
-        }
-        Err(ParseError::expected("a CSS length"))
+        whole(input, |parser| {
+            attempt(parser, |parser| match parser.next().ok()? {
+                &Token::Number { value: 0.0, .. } => Some(Self::ZERO),
+                Token::Dimension { value, unit, .. } if value.is_finite() => {
+                    LengthUnit::from_name(unit).map(|unit| Self {
+                        value: *value,
+                        unit,
+                    })
+                },
+                _ => None,
+            })
+        })
+        .ok_or(ParseError::expected("a CSS length"))
     }
 }
 
@@ -612,11 +110,9 @@ pub struct CalcLengthPercentage {
 
 impl CalcLengthPercentage {
     pub(crate) fn add_relative(&mut self, unit: LengthUnit, value: f32) -> Result<(), ()> {
-        let index = unit
-            .relative_index()
-            .expect("only relative units enter the relative calc table");
+        debug_assert!(unit.is_relative(), "only relative units enter the relative calc table");
         let len = self.relative_len();
-        if let Some(position) = (0..len).position(|stored| self.relative_index_at(stored) == index)
+        if let Some(position) = (0..len).position(|stored| self.relative_unit(stored) == unit)
         {
             self.relative_values[position] += value;
             if self.relative_values[position] == 0.0 {
@@ -631,14 +127,14 @@ impl CalcLengthPercentage {
             return Err(());
         }
         let insert_at = (0..len)
-            .find(|stored| self.relative_index_at(*stored) >= index)
+            .find(|stored| self.relative_unit(*stored) as u8 >= unit as u8)
             .unwrap_or(len);
         for position in (insert_at..len).rev() {
-            self.set_relative_index(position + 1, self.relative_index_at(position));
+            self.set_relative_unit(position + 1, self.relative_unit(position));
         }
         self.relative_values
             .copy_within(insert_at..len, insert_at + 1);
-        self.set_relative_index(insert_at, index);
+        self.set_relative_unit(insert_at, unit);
         self.relative_values[insert_at] = value;
         self.set_relative_len(len + 1);
         Ok(())
@@ -666,10 +162,7 @@ impl CalcLengthPercentage {
 
     fn relative_terms(self) -> impl Iterator<Item = (LengthUnit, f32)> {
         let len = self.relative_len();
-        (0..len).map(move |position| {
-            let index = self.relative_index_at(position);
-            (RELATIVE_UNITS[index], self.relative_values[position])
-        })
+        (0..len).map(move |position| (self.relative_unit(position), self.relative_values[position]))
     }
 
     fn relative_len(self) -> usize {
@@ -681,15 +174,16 @@ impl CalcLengthPercentage {
         self.set_relative_meta(indices | ((len as u64) << RELATIVE_LEN_SHIFT));
     }
 
-    fn relative_index_at(self, position: usize) -> usize {
-        ((self.relative_meta() >> (position * RELATIVE_INDEX_BITS)) & RELATIVE_INDEX_MASK) as usize
+    fn relative_unit(self, position: usize) -> LengthUnit {
+        let code = (self.relative_meta() >> (position * RELATIVE_UNIT_BITS)) & RELATIVE_UNIT_MASK;
+        LengthUnit::from_code(code as u8)
     }
 
-    fn set_relative_index(&mut self, position: usize, index: usize) {
-        let shift = position * RELATIVE_INDEX_BITS;
+    fn set_relative_unit(&mut self, position: usize, unit: LengthUnit) {
+        let shift = position * RELATIVE_UNIT_BITS;
         let mut meta = self.relative_meta();
-        meta &= !(RELATIVE_INDEX_MASK << shift);
-        meta |= (index as u64) << shift;
+        meta &= !(RELATIVE_UNIT_MASK << shift);
+        meta |= u64::from(unit as u8) << shift;
         self.set_relative_meta(meta);
     }
 
@@ -704,29 +198,45 @@ impl CalcLengthPercentage {
     fn remove_relative(&mut self, position: usize) {
         let len = self.relative_len();
         for stored in position + 1..len {
-            self.set_relative_index(stored - 1, self.relative_index_at(stored));
+            self.set_relative_unit(stored - 1, self.relative_unit(stored));
         }
         self.relative_values
             .copy_within(position + 1..len, position);
-        self.set_relative_index(len - 1, 0);
+        self.set_relative_unit(len - 1, LengthUnit::Px);
         self.relative_values[len - 1] = 0.0;
         self.set_relative_len(len - 1);
     }
 
     fn resolve_relative(mut self, environment: RelativeLengthEnvironment) -> Self {
+        for (unit, value) in [
+            (LengthUnit::Em, &mut self.em),
+            (LengthUnit::Rem, &mut self.rem),
+        ] {
+            if *value != 0.0
+                && let Some(px) = unit.resolve(*value, environment)
+            {
+                self.px += px;
+                *value = 0.0;
+            }
+        }
         let mut position = 0;
         while position < self.relative_len() {
-            let index = self.relative_index_at(position);
-            let unit = RELATIVE_UNITS[index];
             let value = self.relative_values[position];
-            if let Some(basis) = unit.relative_basis(environment) {
-                self.px += value * basis / 100.0;
+            if let Some(px) = self.relative_unit(position).resolve(value, environment) {
+                self.px += px;
                 self.remove_relative(position);
             } else {
                 position += 1;
             }
         }
         self
+    }
+
+    fn is_length(self) -> bool {
+        self.percentage == 0.0
+            && self.em == 0.0
+            && self.rem == 0.0
+            && !self.has_unresolved_relative()
     }
 
     pub(super) fn has_unresolved_relative(self) -> bool {
@@ -736,40 +246,29 @@ impl CalcLengthPercentage {
 
 impl fmt::Display for CalcLengthPercentage {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut lengths = [
+            (LengthUnit::Em, self.em),
+            (LengthUnit::Px, self.px),
+            (LengthUnit::Rem, self.rem),
+        ]
+        .into_iter()
+        .chain(self.relative_terms())
+        .map(|(unit, value)| (unit.suffix(), value))
+        .collect::<Vec<_>>();
+        lengths.sort_by_key(|(unit, _)| *unit);
+        let terms = std::iter::once(("%", super::percentage_number(self.percentage)))
+            .chain(lengths)
+            .filter(|(_, value)| *value != 0.0);
         formatter.write_str("calc(")?;
         let mut wrote = false;
-        for (value, unit) in [
-            (super::percentage_number(self.percentage), "%"),
-            (self.em, "em"),
-            (self.px, "px"),
-            (self.rem, "rem"),
-        ] {
-            if value == 0.0 {
-                continue;
-            }
-            if wrote {
-                formatter.write_str(if value.is_sign_negative() {
-                    " - "
-                } else {
-                    " + "
-                })?;
-            } else if value.is_sign_negative() {
-                formatter.write_str("-")?;
-            }
-            write!(formatter, "{}{}", format_number(value.abs()), unit)?;
-            wrote = true;
-        }
-        for (unit, value) in self.relative_terms() {
-            if wrote {
-                formatter.write_str(if value.is_sign_negative() {
-                    " - "
-                } else {
-                    " + "
-                })?;
-            } else if value.is_sign_negative() {
-                formatter.write_str("-")?;
-            }
-            write!(formatter, "{}{}", format_number(value.abs()), unit.suffix())?;
+        for (unit, value) in terms {
+            formatter.write_str(match (wrote, value.is_sign_negative()) {
+                (true, true) => " - ",
+                (true, false) => " + ",
+                (false, true) => "-",
+                (false, false) => "",
+            })?;
+            write!(formatter, "{}{unit}", format_number(value.abs()))?;
             wrote = true;
         }
         if !wrote {
@@ -1050,7 +549,7 @@ impl MathLengthPercentage {
             MATH_NONE => MathOperand::None,
             unit => MathOperand::Length(Length {
                 value: self.leaf_values[index],
-                unit: RELATIVE_AND_ABSOLUTE_UNITS[usize::from(unit)],
+                unit: LengthUnit::from_code(unit),
             }),
         }
     }
@@ -1156,6 +655,7 @@ impl MathLengthPercentage {
             | MathOperand::SiblingIndex
             | MathOperand::SiblingCount => None,
         })
+        .filter(|value| value.is_finite())
     }
 
     pub(super) fn resolved_percentage(self, percentage_basis: f32) -> Option<f32> {
@@ -1170,6 +670,7 @@ impl MathLengthPercentage {
             | MathOperand::SiblingIndex
             | MathOperand::SiblingCount => None,
         })
+        .filter(|value| value.is_finite())
     }
 
     fn specified_absolute_px(self) -> Option<f32> {
@@ -1195,10 +696,11 @@ impl MathLengthPercentage {
             | MathOperand::SiblingIndex
             | MathOperand::SiblingCount => None,
         })
+        .filter(|value| value.is_finite())
     }
 
     fn to_px(self, em: f32, rem: f32, percentage_basis: f32) -> f32 {
-        self.evaluate(|operand| match operand {
+        let value = self.evaluate(|operand| match operand {
             MathOperand::Number(value) => Some(EvaluatedMath::Value(value)),
             MathOperand::Length(length) => Some(EvaluatedMath::Value(length.unit.to_px(
                 length.value,
@@ -1212,14 +714,14 @@ impl MathLengthPercentage {
             MathOperand::RoundingStrategy(strategy) => Some(EvaluatedMath::Strategy(strategy)),
             MathOperand::None => Some(EvaluatedMath::None),
             MathOperand::SiblingIndex | MathOperand::SiblingCount => None,
-        })
-        .unwrap_or_else(|| {
+        });
+        within_layout(value.unwrap_or_else(|| {
             panic!(
                 "validated math must evaluate after all bases are supplied: {}",
                 self.expression_string()
                     .unwrap_or_else(|| "invalid postfix program".to_owned())
             )
-        })
+        }))
     }
 
     fn evaluate(
@@ -1248,23 +750,13 @@ impl MathLengthPercentage {
                             let minimum = evaluated_bound(stack[start], f32::NEG_INFINITY)?;
                             let value = evaluated_value(stack[start + 1])?;
                             let maximum = evaluated_bound(stack[start + 2], f32::INFINITY)?;
-                            EvaluatedMath::Value(value.min(maximum).max(minimum))
+                            EvaluatedMath::Value(greater(lesser(value, maximum), minimum))
                         },
                         MathOperation::Round => {
                             let strategy = evaluated_strategy(stack[start])?;
                             let value = evaluated_value(stack[start + 1])?;
-                            let step = evaluated_value(stack[start + 2])?.abs();
-                            if step == 0.0 {
-                                return None;
-                            }
-                            let quotient = value / step;
-                            let rounded = match strategy {
-                                RoundingStrategy::Nearest => (quotient + 0.5).floor(),
-                                RoundingStrategy::Up => quotient.ceil(),
-                                RoundingStrategy::Down => quotient.floor(),
-                                RoundingStrategy::ToZero => quotient.trunc(),
-                            };
-                            EvaluatedMath::Value(rounded * step)
+                            let step = evaluated_value(stack[start + 2])?;
+                            EvaluatedMath::Value(rounded(strategy, value, step))
                         },
                         MathOperation::Sin
                         | MathOperation::Cos
@@ -1298,17 +790,11 @@ impl MathLengthPercentage {
                                 MathOperation::Add => left + right,
                                 MathOperation::Subtract => left - right,
                                 MathOperation::Multiply => left * right,
-                                MathOperation::Divide if right != 0.0 => left / right,
-                                MathOperation::Divide => return None,
-                                MathOperation::Min => left.min(right),
-                                MathOperation::Max => left.max(right),
-                                MathOperation::Mod if right != 0.0 => {
-                                    left - right * (left / right).floor()
-                                },
-                                MathOperation::Rem if right != 0.0 => {
-                                    left - right * (left / right).trunc()
-                                },
-                                MathOperation::Mod | MathOperation::Rem => return None,
+                                MathOperation::Divide => left / right,
+                                MathOperation::Min => lesser(left, right),
+                                MathOperation::Max => greater(left, right),
+                                MathOperation::Mod => modulus(left, right),
+                                MathOperation::Rem => left % right,
                                 MathOperation::Atan2 => left.atan2(right),
                                 MathOperation::Pow => left.powf(right),
                                 MathOperation::Hypot => left.hypot(right),
@@ -1337,8 +823,7 @@ impl MathLengthPercentage {
         if len != 1 {
             return None;
         }
-        let value = evaluated_value(stack[0])?;
-        value.is_finite().then_some(value)
+        evaluated_value(stack[0])
     }
 
     fn expression_string(self) -> Option<String> {
@@ -1419,6 +904,60 @@ impl MathLengthPercentage {
     }
 }
 
+const LARGEST_LAYOUT_LENGTH: f32 = (1 << 25) as f32;
+
+fn within_layout(value: f32) -> f32 {
+    if value.is_nan() {
+        0.0
+    } else {
+        value.clamp(-LARGEST_LAYOUT_LENGTH, LARGEST_LAYOUT_LENGTH)
+    }
+}
+
+fn lesser(left: f32, right: f32) -> f32 {
+    if left.is_nan() || right.is_nan() {
+        f32::NAN
+    } else {
+        left.min(right)
+    }
+}
+
+fn greater(left: f32, right: f32) -> f32 {
+    -lesser(-left, -right)
+}
+
+fn rounded(strategy: RoundingStrategy, value: f32, step: f32) -> f32 {
+    let step = step.abs();
+    if step.is_infinite() && value.is_finite() {
+        return match strategy {
+            RoundingStrategy::Up if value > 0.0 => f32::INFINITY,
+            RoundingStrategy::Down if value < 0.0 => f32::NEG_INFINITY,
+            _ => 0.0_f32.copysign(value),
+        };
+    }
+    if value.is_infinite() && step.is_finite() && step != 0.0 {
+        return value;
+    }
+    let quotient = value / step;
+    step * match strategy {
+        RoundingStrategy::Nearest => (quotient + 0.5).floor(),
+        RoundingStrategy::Up => quotient.ceil(),
+        RoundingStrategy::Down => quotient.floor(),
+        RoundingStrategy::ToZero => quotient.trunc(),
+    }
+}
+
+fn modulus(value: f32, step: f32) -> f32 {
+    if step.is_infinite() && value.is_finite() {
+        return if value == 0.0 || (value < 0.0) == (step < 0.0) {
+            value
+        } else {
+            f32::NAN
+        };
+    }
+    value - step * (value / step).floor()
+}
+
 fn evaluated_value(value: EvaluatedMath) -> Option<f32> {
     match value {
         EvaluatedMath::Value(value) => Some(value),
@@ -1440,51 +979,6 @@ fn evaluated_bound(value: EvaluatedMath, none: f32) -> Option<f32> {
         EvaluatedMath::Strategy(_) => None,
     }
 }
-
-const RELATIVE_AND_ABSOLUTE_UNITS: [LengthUnit; 42] = [
-    LengthUnit::Px,
-    LengthUnit::Em,
-    LengthUnit::Rem,
-    LengthUnit::In,
-    LengthUnit::Cm,
-    LengthUnit::Mm,
-    LengthUnit::Q,
-    LengthUnit::Pt,
-    LengthUnit::Pc,
-    LengthUnit::Vw,
-    LengthUnit::Vh,
-    LengthUnit::Vi,
-    LengthUnit::Vb,
-    LengthUnit::Vmin,
-    LengthUnit::Vmax,
-    LengthUnit::Svw,
-    LengthUnit::Svh,
-    LengthUnit::Svi,
-    LengthUnit::Svb,
-    LengthUnit::Svmin,
-    LengthUnit::Svmax,
-    LengthUnit::Lvw,
-    LengthUnit::Lvh,
-    LengthUnit::Lvi,
-    LengthUnit::Lvb,
-    LengthUnit::Lvmin,
-    LengthUnit::Lvmax,
-    LengthUnit::Dvw,
-    LengthUnit::Dvh,
-    LengthUnit::Dvi,
-    LengthUnit::Dvb,
-    LengthUnit::Dvmin,
-    LengthUnit::Dvmax,
-    LengthUnit::Cqw,
-    LengthUnit::Cqh,
-    LengthUnit::Cqi,
-    LengthUnit::Cqb,
-    LengthUnit::Cqmin,
-    LengthUnit::Cqmax,
-    LengthUnit::Ch,
-    LengthUnit::Cap,
-    LengthUnit::Ex,
-];
 
 fn packed_value(words: &[u32], bit: usize, width: usize) -> u8 {
     let word = bit / u32::BITS as usize;
@@ -1546,14 +1040,7 @@ impl LengthPercentage {
             Self::Length(length) if length.unit.is_absolute() => {
                 Some(length.unit.to_px(length.value, 0.0, 0.0))
             },
-            Self::Calc(calc)
-                if calc.percentage == 0.0
-                    && calc.em == 0.0
-                    && calc.rem == 0.0
-                    && !calc.has_unresolved_relative() =>
-            {
-                Some(calc.px)
-            },
+            Self::Calc(calc) if calc.is_length() => Some(calc.px),
             Self::Length(_) | Self::Percentage(_) | Self::Calc(_) | Self::Math(_) => None,
         }
     }
@@ -1590,7 +1077,7 @@ impl LengthPercentage {
                     rem: 0.0,
                     ..calc
                 };
-                if resolved.percentage == 0.0 && !resolved.has_unresolved_relative() {
+                if resolved.is_length() {
                     Self::Length(Length::px(resolved.px))
                 } else {
                     Self::Calc(resolved)
@@ -1617,7 +1104,14 @@ impl LengthPercentage {
     pub fn resolve_relative(self, environment: RelativeLengthEnvironment) -> Self {
         match self {
             Self::Length(length) => Self::Length(length.resolve_relative(environment)),
-            Self::Calc(calc) => Self::Calc(calc.resolve_relative(environment)),
+            Self::Calc(calc) => {
+                let resolved = calc.resolve_relative(environment);
+                if resolved.is_length() {
+                    Self::Length(Length::px(resolved.px))
+                } else {
+                    Self::Calc(resolved)
+                }
+            },
             Self::Math(math) => {
                 let resolved = math.resolve_relative(environment);
                 resolved

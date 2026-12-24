@@ -61,25 +61,26 @@ where
         }
         self.finish_completed_transitions();
         let style_span = crate::phase::span(crate::phase::Phase::Style);
-        self.style_session.update(
+        self.style_session.update_with_text_system(
             &self.dom,
             &self.style_set,
             &self.device,
             &self.interactions,
             &[],
+            &mut self.text,
         );
-        let mut styles = resolve_container_query_styles_with_images(
+        let mut styles = resolve_container_query_styles_with_text_system(
             &self.dom,
             self.style_session.styles(),
             &self.style_set,
             &self.device,
             &self.interactions,
+            &mut self.text,
             &crate::DocumentImageSources::new(
                 &self.image_sources,
                 self.style_set.document_base_url(),
             ),
         )?;
-        styles.resolve_ch_lengths(&mut self.text, self.device.viewport_sizes);
         self.schedule_transitions(&styles);
         self.schedule_keyframe_animation(&styles);
         drop(style_span);

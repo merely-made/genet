@@ -1,5 +1,7 @@
-use super::*;
 use livery::values::NormalScheme;
+
+use super::*;
+use crate::layout::{estimated_used_value_context, used_context_from_layout};
 
 impl<D> LiveryDocument<D>
 where
@@ -29,11 +31,7 @@ where
     ) -> T {
         let resolved;
         let container_resolved;
-        let plane = match self
-            .layout
-            .as_ref()
-            .filter(|_| !self.layout_dirty || self.page_defaults().is_none())
-        {
+        let plane = match self.current_layout() {
             Some(layout) => &layout.styles,
             None => {
                 resolved =
@@ -50,6 +48,34 @@ where
             },
         };
         read(plane)
+    }
+
+    fn current_layout(&self) -> Option<&LayoutState<D::NodeId>> {
+        self.layout
+            .as_ref()
+            .filter(|_| !self.layout_dirty || self.page_defaults().is_none())
+    }
+
+    pub fn computed_style(&self, node: D::NodeId, property: &str) -> Option<String> {
+        self.with_current_styles(|styles| {
+            let used = crate::UsedValueContext::answers(property)
+                .then(|| match self.current_layout() {
+                    Some(layout) => {
+                        used_context_from_layout(&self.dom, styles, &layout.fragments, node)
+                    },
+                    None => estimated_used_value_context(
+                        &self.dom,
+                        styles,
+                        self.device.viewport_width,
+                        self.device.viewport_height,
+                        node,
+                    )
+                    .ok()
+                    .flatten(),
+                })
+                .flatten();
+            styles.computed_style_with_used_values(node, property, used)
+        })
     }
 
     pub fn apply_frame_slot(&mut self, slot: &crate::FrameSlot) {

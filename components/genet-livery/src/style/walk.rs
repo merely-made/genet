@@ -1,0 +1,440 @@
+use livery::{
+    selector::GeneratedPseudo,
+    values::{
+        ContainerType, Display, Float, MissingLengths, RelativeLengthEnvironment, WritingMode,
+    },
+};
+
+use super::{lengths::Root, *};
+use crate::TextSystem;
+
+pub(crate) type ContainerSizes<Id> = HashMap<Id, (f32, f32)>;
+
+pub(crate) struct Sources<'a, D: LayoutDom, P> {
+    pub(crate) tree: &'a SelectorTree<'a, D>,
+    pub(crate) style_set: &'a StyleSet,
+    pub(crate) device: &'a Device,
+    pub(crate) hints: &'a P,
+    pub(crate) scopes: &'a TreeScopes<D::NodeId>,
+    pub(crate) containers: Option<&'a ContainerSizes<D::NodeId>>,
+}
+
+impl<D: LayoutDom, P> Clone for Sources<'_, D, P> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<D: LayoutDom, P> Copy for Sources<'_, D, P> {}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Inherited<'a> {
+    pub(crate) style: Option<&'a ComputedValues>,
+    pub(crate) custom: Option<&'a CustomProperties>,
+    pub(crate) containers: &'a [ContainerSnapshot],
+}
+
+pub(crate) struct Resolved {
+    pub(crate) computed: ComputedValues,
+    pub(crate) custom: CustomProperties,
+    containers: Option<Vec<ContainerSnapshot>>,
+}
+
+impl Resolved {
+    pub(crate) fn inherited<'a>(&'a self, outer: &'a [ContainerSnapshot]) -> Inherited<'a> {
+        Inherited {
+            style: Some(&self.computed),
+            custom: Some(&self.custom),
+            containers: self.containers.as_deref().unwrap_or(outer),
+        }
+    }
+}
+
+struct PseudoRules {
+    pseudo: GeneratedPseudo,
+    matched: Vec<MatchedDeclaration>,
+    custom: Vec<MatchedCustomDeclaration>,
+}
+
+pub(crate) struct Walk<'a, D: LayoutDom, P> {
+    sources: Sources<'a, D, P>,
+    pub(crate) plane: &'a mut StylePlane<D::NodeId>,
+    text: Option<&'a mut TextSystem>,
+    query_lengths: MissingLengths,
+}
+
+impl<'a, D, P> Walk<'a, D, P>
+where
+    D: LayoutDom,
+    D::NodeId: Copy + Eq + Hash,
+    P: PresentationalHintProvider<D::NodeId>,
+{
+    pub(crate) fn new(
+        sources: Sources<'a, D, P>,
+        plane: &'a mut StylePlane<D::NodeId>,
+        text: Option<&'a mut TextSystem>,
+    ) -> Self {
+        plane.invalidate_used_colors();
+        plane.measured &= text.is_some();
+        plane.contained &= sources.containers.is_some();
+        let query_lengths = match sources.containers {
+            Some(_) => sources.style_set.container_query_lengths(),
+            None => MissingLengths::default(),
+        };
+        Self {
+            sources,
+            plane,
+            text,
+            query_lengths,
+        }
+    }
+
+    pub(crate) fn dom(&self) -> &'a D {
+        self.sources.tree.dom()
+    }
+
+    pub(crate) fn subtree(
+        &mut self,
+        id: D::NodeId,
+        inherited: Inherited<'_>,
+        counts: TreeCounts,
+    ) -> usize {
+        crate::with_recursion_stack(|| {
+            if self.dom().kind(id) != NodeKind::Element {
+                return self.children(id, inherited);
+            }
+            let resolved = self.element(id, inherited, counts);
+            let below = self.children(id, resolved.inherited(inherited.containers));
+            self.plane.values.insert(id, resolved.computed);
+            self.plane.custom.insert(id, resolved.custom);
+            1 + below
+        })
+    }
+
+    pub(crate) fn children(&mut self, id: D::NodeId, inherited: Inherited<'_>) -> usize {
+        cascade_children(self.dom(), id)
+            .into_iter()
+            .map(|(child, counts)| self.subtree(child, inherited, counts))
+            .sum()
+    }
+
+    pub(crate) fn element(
+        &mut self,
+        id: D::NodeId,
+        inherited: Inherited<'_>,
+        counts: TreeCounts,
+    ) -> Resolved {
+        let sources = self.sources;
+        match sources.hints.descendant_alignment_for(id) {
+            Some(alignment) => {
+                self.plane.legacy_descendant_alignment.insert(id, alignment);
+            },
+            None => {
+                self.plane.legacy_descendant_alignment.remove(&id);
+            },
+        }
+        let page::Matches {
+            matched,
+            matched_custom,
+            rule_candidates,
+        } = page::collect(sources, id, inherited.containers, self.plane);
+        if let Some(page) = &mut self.plane.page {
+            page.observe(id, &matched);
+        }
+        let explained = self
+            .plane
+            .explanation_probe
+            .as_ref()
+            .filter(|probe| probe.node == id)
+            .map(|_| matched.clone());
+        let (mut computed, custom, explicit_inheritance) = cascade_reporting_logical_properties(
+            inherited.style,
+            inherited.custom,
+            matched,
+            matched_custom,
+            self.plane.color_context,
+        );
+        if let Some((probe, declarations)) = self.plane.explanation_probe.as_mut().zip(explained) {
+            probe.record(declarations, &computed, &custom, inherited.style.is_some());
+        }
+        let environment = self.environment(computed.writing_mode, counts, inherited.containers);
+        let is_root = self.plane.root_element == Some(id);
+        let root = if is_root {
+            Root::Itself
+        } else {
+            Root::Other(self.plane.root_style())
+        };
+        let mut needed = lengths::compute(
+            &mut computed,
+            inherited.style,
+            root,
+            environment,
+            self.text.as_deref_mut(),
+        );
+        if !crate::TABLE_LAYOUT {
+            flatten_table_display(&mut computed);
+        }
+        if is_root {
+            self.plane.values.insert(id, computed.clone());
+        }
+        let containers = self.own_container(id, &computed).map(|own| {
+            std::iter::once(own)
+                .chain(inherited.containers.iter().cloned())
+                .collect()
+        });
+        let resolved = Resolved {
+            computed,
+            custom,
+            containers,
+        };
+        let (pseudo_needed, pseudo_inheritance) = self.pseudo_elements(
+            id,
+            resolved.inherited(inherited.containers),
+            counts,
+            &rule_candidates,
+        );
+        needed = needed.union(pseudo_needed);
+        if needed.any() {
+            self.plane.needed_lengths.insert(id, needed);
+        } else {
+            self.plane.needed_lengths.remove(&id);
+        }
+        if explicit_inheritance || pseudo_inheritance {
+            self.plane.explicit_inheritance.insert(id);
+        } else {
+            self.plane.explicit_inheritance.remove(&id);
+        }
+        resolved
+    }
+
+    fn environment(
+        &self,
+        writing_mode: WritingMode,
+        counts: TreeCounts,
+        containers: &[ContainerSnapshot],
+    ) -> RelativeLengthEnvironment<'static> {
+        let environment = RelativeLengthEnvironment::viewport(self.sources.device.viewport_sizes)
+            .with_vertical_writing(writing_mode.is_vertical())
+            .with_tree_counts(counts);
+        match self.sources.containers {
+            Some(_) => environment.with_containers(containers),
+            None => environment,
+        }
+    }
+
+    fn own_container(
+        &mut self,
+        id: D::NodeId,
+        computed: &ComputedValues,
+    ) -> Option<ContainerSnapshot> {
+        if computed.container_type == ContainerType::Normal {
+            return None;
+        }
+        let size = *self.sources.containers?.get(&id)?;
+        let font = lengths::font_lengths(
+            computed,
+            self.query_lengths.font(),
+            self.text.as_deref_mut(),
+        );
+        let root_font = lengths::font_lengths(
+            self.plane.root_style().unwrap_or(computed),
+            self.query_lengths.root_font(),
+            self.text.as_deref_mut(),
+        );
+        Some(container_snapshot(computed, size, font, root_font))
+    }
+
+    fn pseudo_elements(
+        &mut self,
+        id: D::NodeId,
+        inherited: Inherited<'_>,
+        counts: TreeCounts,
+        rule_candidates: &[u32],
+    ) -> (MissingLengths, bool) {
+        let mut needed = MissingLengths::default();
+        let mut explicit_inheritance = false;
+        for rules in self.pseudo_rules(id, inherited.containers, rule_candidates) {
+            let pseudo = match rules.pseudo {
+                GeneratedPseudo::Before => buckram::PseudoElement::Before,
+                GeneratedPseudo::After => buckram::PseudoElement::After,
+                GeneratedPseudo::FirstLetter => {
+                    let environment =
+                        self.environment(WritingMode::HorizontalTb, counts, inherited.containers);
+                    self.plane
+                        .set_first_letter(id, rules.matched, rules.custom, environment);
+                    continue;
+                },
+            };
+            self.plane.generated.remove(&(id, pseudo));
+            if rules.matched.is_empty() && rules.custom.is_empty() {
+                continue;
+            }
+            let (mut style, _, inherits_explicitly) = cascade_reporting_logical_properties(
+                inherited.style,
+                inherited.custom,
+                rules.matched,
+                rules.custom,
+                self.plane.color_context,
+            );
+            explicit_inheritance |= inherits_explicitly;
+            let environment = self.environment(style.writing_mode, counts, inherited.containers);
+            let root = Root::Other(self.plane.root_style());
+            needed = needed.union(lengths::compute(
+                &mut style,
+                inherited.style,
+                root,
+                environment,
+                self.text.as_deref_mut(),
+            ));
+            let generates_boxes = inherited
+                .style
+                .is_some_and(|style| style.display != Display::None);
+            if generates_boxes
+                && has_generated_box(&style)
+                && let Some(text) = style
+                    .content
+                    .resolve(|name| generated_content_attribute(self.dom(), id, name))
+            {
+                self.plane.generated.insert((id, pseudo), (style, text));
+            }
+        }
+        (needed, explicit_inheritance)
+    }
+
+    fn pseudo_rules(
+        &self,
+        id: D::NodeId,
+        containers: &[ContainerSnapshot],
+        rule_candidates: &[u32],
+    ) -> [PseudoRules; 3] {
+        let Sources {
+            tree,
+            style_set,
+            device,
+            scopes,
+            ..
+        } = self.sources;
+        let mut pseudos = [
+            GeneratedPseudo::Before,
+            GeneratedPseudo::After,
+            GeneratedPseudo::FirstLetter,
+        ]
+        .map(|pseudo| PseudoRules {
+            pseudo,
+            matched: Vec::new(),
+            custom: Vec::new(),
+        });
+        let element = tree.element(id).expect("element kind has adapter");
+        let element_scope = tree
+            .dom()
+            .containing_shadow_root(id)
+            .map(|root| tree.dom().opaque_id(root));
+        for &position in rule_candidates {
+            let rule = &style_set.rules[position as usize];
+            if !rule.has_generated_pseudo() {
+                continue;
+            }
+            let scope = scopes.scope_of(position as usize);
+            let same_scope =
+                rule.origin() == Origin::UserAgent || scope.map(|(root, _)| root) == element_scope;
+            let host = scope.and_then(|(_, host)| tree.element(host));
+            for rules in &mut pseudos {
+                rules.matched.extend(with_source_url(
+                    rule.matched_declarations_scoped_for_pseudo(
+                        &element,
+                        device,
+                        containers,
+                        same_scope,
+                        host,
+                        Some(rules.pseudo),
+                    ),
+                    style_set,
+                    position as usize,
+                ));
+                rules
+                    .custom
+                    .extend(rule.matched_custom_declarations_scoped_for_pseudo(
+                        &element,
+                        device,
+                        containers,
+                        same_scope,
+                        host,
+                        Some(rules.pseudo),
+                    ));
+            }
+        }
+        pseudos
+    }
+}
+
+fn has_generated_box(style: &ComputedValues) -> bool {
+    match style.position {
+        Position::Absolute | Position::Fixed => {
+            matches!(style.display, Display::Inline | Display::Block)
+                && style.content.single_image().is_none()
+        },
+        position => {
+            style.display == Display::Inline
+                && position == Position::Static
+                && style.float == Float::None
+        },
+    }
+}
+
+pub(crate) fn container_snapshot(
+    style: &ComputedValues,
+    (width, height): (f32, f32),
+    font: livery::values::FontLengths,
+    root_font: livery::values::FontLengths,
+) -> ContainerSnapshot {
+    ContainerSnapshot {
+        names: style.container_name.names().to_vec(),
+        container_type: style.container_type,
+        writing_mode: style.writing_mode,
+        width,
+        height,
+        font,
+        root_font,
+    }
+}
+
+pub(crate) fn document_styles<D, P>(
+    sources: Sources<'_, D, P>,
+    text: Option<&mut TextSystem>,
+) -> StylePlane<D::NodeId>
+where
+    D: LayoutDom,
+    D::NodeId: Copy + Eq + Hash,
+    P: PresentationalHintProvider<D::NodeId>,
+{
+    let mut plane = page::prepare(sources);
+    walk_document(sources, &mut plane, text);
+    let counter_styles = sources.style_set.counter_styles(sources.device);
+    resolve_counters(sources.tree.dom(), &counter_styles, &mut plane);
+    plane
+}
+
+pub(super) fn walk_document<D, P>(
+    sources: Sources<'_, D, P>,
+    plane: &mut StylePlane<D::NodeId>,
+    mut text: Option<&mut TextSystem>,
+) where
+    D: LayoutDom,
+    D::NodeId: Copy + Eq + Hash,
+    P: PresentationalHintProvider<D::NodeId>,
+{
+    let assumed = plane.page_is_unstyled();
+    let mut walk = |plane: &mut StylePlane<D::NodeId>| {
+        let document = sources.tree.dom().document();
+        Walk::new(sources, plane, text.as_deref_mut()).subtree(
+            document,
+            Inherited::default(),
+            TreeCounts::Deferred,
+        );
+    };
+    walk(plane);
+    if plane.page_is_unstyled() != assumed {
+        plane.color_context = page::color_context(sources, plane.page_is_unstyled());
+        walk(plane);
+    }
+}

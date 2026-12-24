@@ -130,25 +130,40 @@ fn relative_and_ch_length_resolution_refresh_non_color_paint_fields() {
         plane.with_used_colors().get(1).unwrap().width,
         "10vw".parse().unwrap()
     );
-    let viewport = Device::screen(800.0, 600.0).viewport_sizes;
-    assert!(plane.resolve_relative_lengths(
-        1,
-        livery::values::RelativeLengthEnvironment::viewport(viewport)
-    ));
+    assert!(
+        plane
+            .get_mut(1)
+            .unwrap()
+            .resolve_relative_lengths_in_place(
+                livery::values::RelativeLengthEnvironment::viewport(viewport())
+            )
+    );
     assert_eq!(
         plane.with_used_colors().get(1).unwrap().width,
         "80px".parse().unwrap()
     );
-    plane.get_mut(1).unwrap().width = "2ch".parse().unwrap();
+}
+
+fn viewport() -> livery::media::ViewportSizes {
+    Device::screen(800.0, 600.0).viewport_sizes
+}
+
+#[test]
+fn measuring_fonts_refreshes_the_painted_styles() {
+    let dom = genet_static_dom::StaticDocument::parse("<div id=target></div>");
+    let sheet = StyleSet::cambium(&["#target { width: 2ch }"]);
+    let device = Device::screen(800.0, 600.0);
+    let mut plane = resolve_styles(&dom, &sheet, &device, &InteractionStates::default());
+    let id = target(&dom, &plane);
     assert_eq!(
-        plane.with_used_colors().get(1).unwrap().width,
+        plane.with_used_colors().get(id).unwrap().width,
         "2ch".parse().unwrap()
     );
-    plane.resolve_ch_lengths(&mut crate::TextSystem::new(), viewport);
-    assert_ne!(plane.get(1).unwrap().width, "2ch".parse().unwrap());
+    plane.measure_fonts(&mut crate::TextSystem::new(), viewport());
+    assert_ne!(plane.get(id).unwrap().width, "2ch".parse().unwrap());
     assert_eq!(
-        plane.with_used_colors().get(1).unwrap().width,
-        plane.get(1).unwrap().width
+        plane.with_used_colors().get(id).unwrap().width,
+        plane.get(id).unwrap().width
     );
 }
 
@@ -184,19 +199,18 @@ fn incremental_cascade_refreshes_colors_and_generated_styles() {
             .generated_text(id, buckram::PseudoElement::Before),
         Some("first")
     );
-    let tree = SelectorTree::new(&dom, &states);
-    resolve_subtree_with_containers(
-        &tree,
-        &after,
-        &device,
+    let sources = Sources {
+        tree: &SelectorTree::new(&dom, &states),
+        style_set: &after,
+        device: &device,
+        hints: &PresentationalHints::from_html_dom(&dom),
+        scopes: &tree_scopes(&dom, &after),
+        containers: None,
+    };
+    Walk::new(sources, &mut plane, None).subtree(
         dom.document(),
-        None,
-        None,
+        Inherited::default(),
         TreeCounts::Deferred,
-        &mut plane,
-        &PresentationalHints::from_html_dom(&dom),
-        None,
-        &tree_scopes(&dom, &after),
     );
     let used = plane.with_used_colors();
     assert_eq!(

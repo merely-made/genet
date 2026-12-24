@@ -8,6 +8,7 @@ use crate::cascade::{
 use crate::css_comments::CommentMap;
 use crate::media::{Device, MediaParseError, MediaQueryList};
 use crate::selector::{Element, RelationalDependency, SelectorList, SelectorParseError};
+use crate::values::MissingLengths;
 
 #[derive(Debug)]
 pub enum StyleRuleError {
@@ -186,6 +187,16 @@ impl StyleRule {
         self.conditions
             .iter()
             .any(|condition| matches!(condition, RuleCondition::Container(_)))
+    }
+
+    pub fn container_query_lengths(&self) -> MissingLengths {
+        self.conditions
+            .iter()
+            .filter_map(|condition| match condition {
+                RuleCondition::Container(query) => Some(query.relative_lengths()),
+                RuleCondition::Media(_) => None,
+            })
+            .fold(MissingLengths::default(), MissingLengths::union)
     }
 
     pub fn source_order(&self) -> u64 {

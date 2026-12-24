@@ -4,16 +4,19 @@ use std::{
 };
 
 use layout_dom_api::{DomMutation, LayoutDom, LocalName, Namespace, NodeKind, QualName};
-use livery::{ComputedValues, custom::CustomProperties, media::Device};
+use livery::{ComputedValues, custom::CustomProperties, media::Device, values::TreeCounts};
 
 mod relational;
 use relational::RelationalHints;
 
 use crate::style::{
-    SubtreeStyleContext, children_inherit_explicitly, resolve_root_children, resolve_root_element,
-    resolve_subtree,
+    Inherited, SubtreeStyleContext, Walk, children_inherit_explicitly, resolve_styles_in,
 };
-use crate::{InteractionStates, SelectorTree, StylePlane, StyleSet, resolve_styles};
+use crate::text::FontState;
+use crate::{
+    InteractionStates, PresentationalHints, SelectorTree, StylePlane, StyleSet, TextSystem,
+    placement::flat_parent_element,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AttributeSnapshot {
@@ -47,6 +50,7 @@ pub struct IncrementalStyle<Id> {
     stylesheet_generation: u64,
     interaction_generation: u64,
     device: Option<Device>,
+    fonts: Option<FontState>,
     snapshots: Vec<ElementSnapshot<Id>>,
     last_stats: RestyleStats,
     restyled: Option<HashSet<Id>>,
@@ -61,6 +65,7 @@ impl<Id> Default for IncrementalStyle<Id> {
             stylesheet_generation: 0,
             interaction_generation: 0,
             device: None,
+            fonts: None,
             snapshots: Vec::new(),
             last_stats: RestyleStats::default(),
             restyled: None,
@@ -107,6 +112,40 @@ where
     where
         D: LayoutDom<NodeId = Id>,
     {
+        self.update_measuring(dom, style_set, device, states, mutations, None)
+    }
+
+    pub fn update_with_text_system<D>(
+        &mut self,
+        dom: &D,
+        style_set: &StyleSet,
+        device: &Device,
+        states: &InteractionStates<Id>,
+        mutations: &[DomMutation<Id>],
+        text: &mut TextSystem,
+    ) -> RestyleStats
+    where
+        D: LayoutDom<NodeId = Id>,
+    {
+        self.update_measuring(dom, style_set, device, states, mutations, Some(text))
+    }
+
+    fn update_measuring<D>(
+        &mut self,
+        dom: &D,
+        style_set: &StyleSet,
+        device: &Device,
+        states: &InteractionStates<Id>,
+        mutations: &[DomMutation<Id>],
+        mut text: Option<&mut TextSystem>,
+    ) -> RestyleStats
+    where
+        D: LayoutDom<NodeId = Id>,
+    {
+        let fonts = text.as_deref().map(TextSystem::font_state);
+        let fonts_changed =
+            fonts.is_some() && fonts != self.fonts && self.plane.depends_on_fonts();
+        self.fonts = fonts;
         let state_nodes: Vec<_> = states
             .changed_since(self.interaction_generation)
             .filter(|id| dom.is_live(*id))
@@ -116,12 +155,27 @@ where
         let generation = style_set.generation();
         let stylesheet_invalidated = self.initialized && generation != self.stylesheet_generation;
         let device_invalidated = self.initialized && self.device != Some(*device);
-        if !self.initialized || self.force_full || stylesheet_invalidated || device_invalidated
-            || (!mutations.is_empty() && self.plane.page_nodes_changed(dom)) {
-            return self.full_update(dom, style_set, device, states, stylesheet_invalidated, device_invalidated);
+        if !self.initialized
+            || self.force_full
+            || stylesheet_invalidated
+            || device_invalidated
+            || fonts_changed
+            || (!mutations.is_empty() && self.plane.page_nodes_changed(dom))
+        {
+            return self.full_update(
+                dom,
+                style_set,
+                device,
+                states,
+                text,
+                stylesheet_invalidated,
+                device_invalidated,
+            );
         }
 
         let was_unstyled = self.plane.page_is_unstyled();
+        let shared_root = has_elements_beside_the_root(dom)
+            .then(|| self.plane.root_style().map(ComputedValues::for_child));
         let sibling_dependencies = style_set.has_sibling_dependencies();
         let structural_dependencies = style_set.has_structural_dependencies();
         let text_dependencies = style_set.depends_on_text_content();
@@ -226,45 +280,43 @@ where
         let context = (!roots.is_empty()).then(|| SubtreeStyleContext::new(dom, style_set, &roots));
         let mut restyled_elements = 0;
         let mut descended = HashSet::new();
-        for root in roots.iter().copied() {
-            if !descended.is_empty() && under_any(dom, root, &descended) {
-                continue;
-            }
-            let (parent, parent_custom) = inherited_parent(dom, &self.plane, root);
-            let context = context.as_ref().expect("nonempty restyle roots");
-            if may_stop.contains(&root) {
-                let (cascaded, descends) = restyle_inline_style_root(
-                    dom,
-                    &selector_tree,
-                    style_set,
-                    device,
-                    root,
-                    (parent.as_ref(), parent_custom.as_ref()),
-                    context,
-                    &mut self.plane,
-                    &mut restyled,
-                );
-                restyled_elements += cascaded;
-                if descends {
-                    descended.insert(root);
+        if let Some(context) = &context {
+            let sources = context.sources(&selector_tree, style_set, device);
+            let mut walk = Walk::new(sources, &mut self.plane, text.as_deref_mut());
+            for root in roots.iter().copied() {
+                if !descended.is_empty() && under_any(dom, root, &descended) {
+                    continue;
                 }
-                continue;
+                let (parent, parent_custom) = inherited_parent(dom, walk.plane, root);
+                let inherited = Inherited {
+                    style: parent.as_ref(),
+                    custom: parent_custom.as_ref(),
+                    containers: &[],
+                };
+                let counts = context.counts_of(root);
+                if may_stop.contains(&root) {
+                    let (cascaded, descends) = restyle_inline_style_root(
+                        &mut walk,
+                        root,
+                        inherited,
+                        counts,
+                        &mut restyled,
+                    );
+                    restyled_elements += cascaded;
+                    if descends {
+                        descended.insert(root);
+                    }
+                    continue;
+                }
+                remove_subtree(dom, walk.plane, root, &mut restyled);
+                restyled_elements += walk.subtree(root, inherited, counts);
             }
-            remove_subtree(dom, &mut self.plane, root, &mut restyled);
-            restyled_elements += resolve_subtree(
-                &selector_tree,
-                style_set,
-                device,
-                root,
-                parent.as_ref(),
-                parent_custom.as_ref(),
-                context,
-                &mut self.plane,
-            );
         }
 
-        if was_unstyled != self.plane.page_is_unstyled() {
-            return self.full_update(dom, style_set, device, states, false, false);
+        let root_changed = shared_root
+            .is_some_and(|root| root != self.plane.root_style().map(ComputedValues::for_child));
+        if root_changed || was_unstyled != self.plane.page_is_unstyled() {
+            return self.full_update(dom, style_set, device, states, text, false, false);
         }
         let counted_elsewhere = !(mutations.is_empty() && roots.is_empty())
             && crate::style::resolve_counters(
@@ -766,57 +818,44 @@ where
     may_stop
 }
 
-#[allow(clippy::too_many_arguments)]
 fn restyle_inline_style_root<D>(
-    dom: &D,
-    selector_tree: &SelectorTree<'_, D>,
-    style_set: &StyleSet,
-    device: &Device,
+    walk: &mut Walk<'_, D, PresentationalHints<D::NodeId>>,
     root: D::NodeId,
-    (parent, parent_custom): (Option<&ComputedValues>, Option<&CustomProperties>),
-    context: &SubtreeStyleContext<D::NodeId>,
-    plane: &mut StylePlane<D::NodeId>,
+    inherited: Inherited<'_>,
+    counts: TreeCounts,
     restyled: &mut HashSet<D::NodeId>,
 ) -> (usize, bool)
 where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let old_inherited = plane.get(root).map(ComputedValues::for_child);
-    let old_custom = plane.custom_properties(root).cloned();
-    plane.remove(root);
+    let dom = walk.dom();
+    let old_inherited = walk.plane.get(root).map(ComputedValues::for_child);
+    let old_custom = walk.plane.custom_properties(root).cloned();
+    walk.plane.remove(root);
     restyled.insert(root);
-    let (computed, custom) = resolve_root_element(
-        selector_tree,
-        style_set,
-        device,
-        root,
-        parent,
-        parent_custom,
-        context,
-        plane,
-    );
+    let resolved = walk.element(root, inherited, counts);
     let mut cascaded = 1;
-    let unchanged = old_inherited.is_some_and(|old| old == ComputedValues::for_child(&computed))
-        && old_custom.as_ref() == Some(&custom)
-        && !children_inherit_explicitly(dom, plane, root);
+    let unchanged = old_inherited
+        .is_some_and(|old| old == ComputedValues::for_child(&resolved.computed))
+        && old_custom.as_ref() == Some(&resolved.custom)
+        && !children_inherit_explicitly(dom, walk.plane, root);
     if !unchanged {
         for child in dom.flat_children(root) {
-            remove_subtree(dom, plane, child, restyled);
+            remove_subtree(dom, walk.plane, child, restyled);
         }
-        cascaded += resolve_root_children(
-            selector_tree,
-            style_set,
-            device,
-            root,
-            &computed,
-            &custom,
-            context,
-            plane,
-        );
+        cascaded += walk.children(root, resolved.inherited(inherited.containers));
     }
-    plane.insert_element(root, computed, custom);
+    walk.plane
+        .insert_element(root, resolved.computed, resolved.custom);
     (cascaded, !unchanged)
+}
+
+fn has_elements_beside_the_root<D: LayoutDom>(dom: &D) -> bool {
+    dom.dom_children(dom.document())
+        .filter(|id| dom.kind(*id) == NodeKind::Element)
+        .nth(1)
+        .is_some()
 }
 
 fn inherited_parent<D>(
@@ -827,14 +866,10 @@ fn inherited_parent<D>(
 where
     D: LayoutDom,
 {
-    let mut parent = dom.parent(root);
-    while let Some(id) = parent {
-        if dom.kind(id) == NodeKind::Element {
-            return (plane.get(id).cloned(), plane.custom_properties(id).cloned());
-        }
-        parent = dom.parent(id);
+    match flat_parent_element(dom, root) {
+        Some(id) => (plane.get(id).cloned(), plane.custom_properties(id).cloned()),
+        None => (None, None),
     }
-    (None, None)
 }
 
 fn remove_subtree<D>(

@@ -501,7 +501,7 @@ impl<Context, Source> AlgorithmTree<Context, Source> {
             }
             let mut layout = replay.layout;
             layout.location = taffy::Point { x: at[0], y: at[1] };
-            run.tree.nodes[node.index()].unrounded_layout = layout;
+            run.set_unrounded_layout(node.into_taffy(), &layout);
             round_layout(run, parent.into_taffy());
             run.tree.propagate_baselines();
         });

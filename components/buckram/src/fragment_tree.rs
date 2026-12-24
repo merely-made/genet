@@ -77,6 +77,7 @@ pub struct Fragment {
     flow: FlowAxes,
     physical_rect: PhysicalRect,
     used_margins: Option<PhysicalSides<f32>>,
+    used_padding: Option<PhysicalSides<f32>>,
 }
 
 impl Fragment {
@@ -100,6 +101,7 @@ impl Fragment {
             flow: FlowAxes::HORIZONTAL_LTR,
             physical_rect: rect,
             used_margins: None,
+            used_padding: None,
         }
     }
 
@@ -127,6 +129,7 @@ impl Fragment {
             flow,
             physical_rect: flow.physical_rect(logical_rect, containing_block),
             used_margins: None,
+            used_padding: None,
         }
     }
 
@@ -154,6 +157,7 @@ impl Fragment {
             flow,
             physical_rect,
             used_margins: None,
+            used_padding: None,
         }
     }
 

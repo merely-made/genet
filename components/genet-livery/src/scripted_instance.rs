@@ -8,9 +8,8 @@ use crate::{
     emit_paint_list_with_text_system_scrolled_with_images_and_external_textures_with_document_base,
     estimated_used_value_context, hit_test, hit_test_with_scroll, inline_boxes, layout,
     layout_with_text_system, rendered_generated_text, rendered_visible,
-    resolve_container_query_styles, resolve_container_query_styles_with_images,
-    resolve_container_relative_styles, resolve_styles, scroll_metrics,
-    used_value_context_with_text_system,
+    resolve_container_query_styles, resolve_container_query_styles_with_text_system,
+    resolve_styles, scroll_metrics, used_value_context_with_text_system,
 };
 
 type Doc = LiveryDocument<Dom>;
@@ -90,8 +89,7 @@ pub fn scripted_dom_instances() -> usize {
         estimated_used_value_context::<Dom> as *const (),
         used_value_context_with_text_system::<Dom> as *const (),
         resolve_container_query_styles::<Dom> as *const (),
-        resolve_container_query_styles_with_images::<Dom> as *const (),
-        resolve_container_relative_styles::<Dom> as *const (),
+        resolve_container_query_styles_with_text_system::<Dom> as *const (),
         hit_test::<Dom> as *const (),
         hit_test_with_scroll::<Dom> as *const (),
         emit_paint_list::<Dom> as *const (),

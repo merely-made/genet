@@ -25,7 +25,7 @@ use crate::{
     emit_paint_list_with_text_system_scrolled_with_images_and_document_base, hit_test_with_scroll,
     layout::{
         StickyScrollport, formatting_damage_root, layout_with_text_system, reformat_retained_root,
-        resolve_container_query_styles, resolve_container_query_styles_with_images,
+        resolve_container_query_styles, resolve_container_query_styles_with_text_system,
     },
     resolve_styles,
 };
@@ -347,12 +347,13 @@ where
         self.transitions.clear();
         self.keyframe_animation = None;
         let was_unstyled = self.style_session.styles().page_is_unstyled();
-        let stats = self.style_session.update(
+        let stats = self.style_session.update_with_text_system(
             &self.dom,
             &self.style_set,
             &self.device,
             &self.interactions,
             mutations,
+            &mut self.text,
         );
         if was_unstyled != self.style_session.styles().page_is_unstyled() {
             self.record_full_layout_damage(LayoutDamageKind::Device);
@@ -384,10 +385,6 @@ where
 
     pub fn style_set(&self) -> &StyleSet {
         &self.style_set
-    }
-
-    pub fn computed_style(&self, node: D::NodeId, property: &str) -> Option<String> {
-        self.with_current_styles(|plane| plane.computed_style(node, property))
     }
 
     pub fn retained_layout(&self) -> Option<&LiveryLayout<D::NodeId>> {

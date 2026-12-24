@@ -336,10 +336,13 @@ fn depth_between(
 ) -> Option<Option<LengthPercentage>> {
     let pull = |depth: Option<LengthPercentage>| match depth {
         None => Some(0.0),
-        Some(depth) => depth.absolute_px().map(|depth| 1.0 / depth.max(1.0)),
+        Some(depth) => depth
+            .absolute_px()
+            .map(|depth| 1.0 / f64::from(depth.max(1.0))),
     };
-    let pull = between(pull(from)?, pull(to)?, progress);
-    Some((pull > 0.0).then(|| LengthPercentage::Length(Length::px(1.0 / pull))))
+    let (from, to) = (pull(from)?, pull(to)?);
+    let pull = from + (to - from) * f64::from(progress);
+    Some((pull > 0.0).then(|| LengthPercentage::Length(Length::px((1.0 / pull) as f32))))
 }
 
 impl fmt::Display for TransformFunction {

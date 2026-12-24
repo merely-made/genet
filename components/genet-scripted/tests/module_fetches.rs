@@ -95,17 +95,18 @@ fn waiting_takes_one_answer_and_leaves_the_others() {
 }
 
 #[test]
-fn a_full_bridge_says_so_until_an_answer_is_taken() {
-    let mut host = Host::new(&[("1", "text/plain", "one")]);
+fn waiting_reaches_a_request_past_the_limit() {
+    let mut host = Host::new(&[("1", "text/plain", "one"), ("2", "text/plain", "two")]);
     host.limit = 1;
     let bridge = ScriptResourceBridge::new(host, ScriptWake::new());
-    assert!(bridge.can_start());
     start(&bridge, 1, "https://site.test/1");
-    assert!(!bridge.can_start());
-    assert!(!bridge.wait(1).unwrap().network_error);
-    assert!(bridge.can_start());
+    start(&bridge, 2, "https://site.test/2");
+    assert_eq!(bridge.wait(2).unwrap().body, b"two");
+    assert_eq!(bridge.wait(1).unwrap().body, b"one");
     bridge.close();
-    assert!(bridge.can_start(), "a closed bridge fails at once");
+    let request = FetchRequest::plain_get("https://site.test/1");
+    let refused = FetchHandler::start(&bridge, 3, request);
+    assert!(refused.is_some_and(|outcome| outcome.network_error));
 }
 
 struct Streams(&'static [&'static str]);

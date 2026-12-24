@@ -1,7 +1,8 @@
 # CSS values
 
-**Status (2026-12-23): under way.** Phases 1 to 4 are written on the `conformance` branch, with the font
-properties of [Font faces](2026-12-23_font_faces_plan.md). Phases 5 to 9 are open.
+**Status (2026-12-24): under way.** Phases 1 to 4 are on `main`, with the font properties of
+[Font faces](2026-12-23_font_faces_plan.md). Phases 5 to 9 are open. Drawing comes after them
+([SVG](2026-12-23_svg_plan.md), D3).
 
 ## Outcome
 
@@ -52,12 +53,13 @@ Reading the code found the reasons:
 | Relative lengths to pixels | `ResolveViewport`, called through the generated `ComputedValues::resolve_relative_lengths_in_place` |
 | The order of that, per element | `genet-livery/src/style/lengths.rs` |
 | Moving between two values | `Interpolate`, implemented once per value type in `livery/src/values/` |
-| Used values for scripts | `UsedValueContext` in `genet-livery/src/style.rs`, from the retained layout |
+| Used values for scripts | `genet-livery/src/layout/used_values.rs`, written by `style/resolved_values.rs` |
 
 `RelativeLengthEnvironment` holds what a relative length may ask for: the viewport, the two container axes,
 the writing mode, the element's place among its siblings, its font and the root's font. A length that asks
 for something unknown stays as it is and is noted, so a later pass can finish it once containers or fonts
-have been measured.
+have been measured. An inherited length belongs to the element that declared it: it is finished there and
+copied down, so a parent's `2ch` keeps the parent's `ch` (`genet-livery/src/style/settle.rs`).
 
 An element is computed in this order: font properties, `font-size`, `line-height`, then everything else. On
 the root element `lh` and `rlh` use the initial font inside those two, and `rem` inside `line-height` is the
@@ -117,15 +119,22 @@ Each phase is done when its line holds.
    tables. Easing functions take math, and `linear()` takes points.
 4. **Transitions in documents without scripts.** Several elements, pseudo-elements and properties move at once.
    They turn around midway with a shortened duration, survive DOM changes, and end when the box goes away.
-5. **Transitions on live pages.** A style change is one flush: update the cascade, compare, start or turn
-   transitions, restyle what moves. Animated values enter the cascade, so children inherit them and `em`
-   lengths follow an animated font size. The page's own clock drives them, and the events fire.
+5. **One style session for every page.** Pages with and without scripts use the same one, and a style change
+   is one flush: update the cascade, compare, start or turn transitions, restyle what moves, lay out what
+   changed. Animated values enter the cascade, so children inherit them, `em` lengths follow an animated font
+   size, and containers see an animated width. The session keeps the container sizes of the last layout, so
+   one container unit no longer costs a full cascade and two more layouts per frame. Used values, geometry
+   and sticky boxes on live pages come from its one layout. The page's own clock drives it, and the events fire.
 6. **Typed readers everywhere.** Nothing in `livery/src/values/` splits text by hand or parses a number from
    it. Math is accepted wherever the grammar has a number, integer, length, percentage, angle or time.
-7. **Math expressions without limits.** Today an expression holds at most eight leaves and 24 steps, and there
-   is no code left for `sign()`, `infinity` or `NaN`.
-8. **Text and refusal.** Computed text exists for every shorthand. An unknown property or value leaves no trace
-   in a style object.
+7. **Math expressions without limits.** Today an expression holds at most eight leaves and 24 steps, longer
+   ones are refused, and there is no code left for `sign()`. Lengths made of `min()`, `max()` or `clamp()`
+   don't interpolate. A division of two dimensions is worked out while parsing, with 16px fonts and a
+   100px viewport. `sibling-index()` works in few places. Text such as `calc(pi * 1%)` changes when it is read
+   back.
+8. **Text and refusal.** Computed text exists for every shorthand, `margin`, `padding` and `inset` among them.
+   `min-width: auto` reads `0px` outside flex and grid. Computed `display` is a block for floats, positioned
+   boxes and flex or grid items. An unknown property or value leaves no trace in a style object.
 9. **Missing properties**, each with the behaviour behind it. In order of failing WPT tests: `outline`,
    `view-transition-name`, `will-change`, `line-clamp`, `zoom`, `content-visibility`, `object-fit`,
    `image-rendering`, `mix-blend-mode`, `text-emphasis`, `text-decoration`'s longhands, `text-shadow`.
@@ -157,7 +166,35 @@ Each phase is done when its line holds.
 - **Livery's initial `animation-timing-function` is `linear`.** The standard says `ease`. This changes with the
   animation work.
 
+### 2026-12-24
+
+- **Math may pass through anything, a result may not.** Infinity and `NaN` are allowed inside an expression. A
+  result that is `NaN` becomes 0, and lengths end at 33,554,432px either way, so layout never sees an infinite
+  number. The same holds for colours, angles and times.
+- **`hsl()` and `hwb()` go to sRGB directly.** The way through XYZ lost enough to print 127 for 128.
+- **A container can change its size without a restyle.** A kept layout then held lengths of the old size. It
+  now compares the containers' sizes with the ones its styles were made with, and refuses.
+- **What follows a flex or grid box stayed in place when that box changed its height**, on pages without
+  scripts. Every layout now publishes all of its fragments, and unchanged boxes keep their identifiers.
+- **Colours and opacity repaint without a layout.** A frame compares its styles with those of the last layout and
+  lays out only when something other than paint changed.
+- **Used margins, paddings and insets come from one place**, for relative, sticky, absolute and fixed boxes and in
+  every writing mode. Percentages in a relative box's insets are taken from the content box of its container.
+- **A sticky box stops at every scroll container**, `overflow: hidden` included.
+- **A computed size waits for its web font.** `getComputedStyle` measured `ch` and `ex` in the fallback font when a
+  page asked before the file had arrived. Whatever lays out a live page has to fetch the fonts it asked for and
+  lay out again.
+- **`vertical-align-sub-001` and `-super-001` fail** without the painter's old rule. That stays: red pixels at
+  antialiased edges are a smaller fault than missing text.
+- **`fieldset` and `dialog` are inline boxes** until pages get the standard's default styles, so they are no size
+  containers yet.
+- **Two limits stay for now.** Without a text system, `font-size` and `line-height` in font or container units keep
+  an assumed size. `vw` and `vh` follow the device the styles were made for, not the size given to a later layout.
+
 ## Progress
 
 - 2026-12-23: phases 1 to 4 written and under test, together with `transform` and its individual properties,
   `transform-box`, the perspective properties and `aspect-ratio`.
+- 2026-12-24: two adversarial reviews, of the values and of styles and layout, and their fixes. What they found
+  and this didn't fix is in phases 5 and 7. Of the rows in WPT's interpolation tables that Livery can read,
+  2,063 match and 198 differ.

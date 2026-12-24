@@ -3,15 +3,15 @@ use genet_static_dom::StaticDocument;
 use layout_dom_api::LayoutDom;
 use paint_list_api::{PaintCmd, PaintList};
 
-const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
 const FEATURES: &[u8] = include_bytes!(
-    "../../../tests/wpt/tests/css/css-fonts/support/fonts/FontWithFancyFeatures.otf"
+    "../../../tests/fixtures/wpt/tests/css/css-fonts/support/fonts/FontWithFancyFeatures.otf"
 );
 const LIBERTINE: &[u8] = include_bytes!(
-    "../../../tests/wpt/tests/css/css-fonts/support/fonts/LinLibertine_Re-4.7.5.woff"
+    "../../../tests/fixtures/wpt/tests/css/css-fonts/support/fonts/LinLibertine_Re-4.7.5.woff"
 );
 const VARIABLE: &[u8] = include_bytes!(
-    "../../../tests/wpt/tests/css/css-fonts/support/fonts/RobotoExtremo-VF.subset.ttf"
+    "../../../tests/fixtures/wpt/tests/css/css-fonts/support/fonts/RobotoExtremo-VF.subset.ttf"
 );
 const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz\u{bf}";
 

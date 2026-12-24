@@ -659,7 +659,7 @@ fn moving_an_image_into_and_out_of_shadow_dom_updates_resource_ledger() {
 
 #[test]
 fn a_font_is_acquired_once_text_needs_it() {
-    const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+    const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
     let address = |name: &str| format!("https://example.test/docs/{name}");
     let fetcher = CountingFetcher::default();
     fetcher.miss(&address("gone"));
@@ -714,7 +714,7 @@ fn a_font_is_acquired_once_text_needs_it() {
 
 #[test]
 fn a_computed_size_waits_for_the_font_it_depends_on() {
-    const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+    const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
     let address = "https://example.test/docs/square";
     let fetcher = CountingFetcher::default();
     fetcher.add(address, AHEM.to_vec());

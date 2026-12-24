@@ -68,7 +68,10 @@ headers-first runtime hooks. Each reader pull permits one delivery of at most
 16 KiB. The host can retain the remainder of one decoded transport chunk and
 keeps its existing deadline, decoded-body cap, and concurrency policy.
 Aborting the signal drops the host transfer, and bodyless responses settle
-without an open stream.
+without an open stream. Since 2026-12-24 a stream takes its place among the
+host's concurrent fetches only while a step is on the network, and its
+deadline counts only that time
+([F12](2026-10-20_fetch_request_security_plan.md#f12-requests-past-the-hosts-limit-failed-2026-12-24)).
 
 On 2026-11-22, a native loopback HTTP fixture held the final byte until
 script consumed the first. Both pre-fix controls at `109238e1a49` stalled.

@@ -1,6 +1,6 @@
 # Font faces
 
-**Status (2026-12-23): under way.** Follows the web font work in
+**Status (2026-12-24): under way.** Follows the web font work in
 [XML documents](2026-12-22_xml_documents_plan.md), which loads fonts by the family a rule declares. The rule
 model, matching, loading on demand, the object model of a rule and the font properties are written.
 `document.fonts` over the same faces, `text-rendering` and drawing are open.
@@ -94,6 +94,10 @@ An oblique request takes the normal face, slanted, before an italic one. The dra
 while synthesis is allowed. With synthesis off, WPT (`italic-oblique-fallback.html`, csswg #9389) still
 puts italic last, and the draft's step 4 doesn't. WPT's order is used for both.
 
+With `font-synthesis-style: oblique-only`, italic text takes an upright face before a slanted one. When a
+family has slanted faces only, the search starts at the default angle of 14 degrees. The draft doesn't cover
+this case, WPT's `oblique-last-resort-weight-selection.html` does.
+
 ### Loading
 
 A face whose file hasn't arrived takes part in matching as an awaited face. When text needs a character
@@ -155,9 +159,7 @@ is rebuilt.
 - A disabled sheet still declares its rules, because `disabled` isn't modelled on sheets yet.
 - `local()` finds an installed font by its PostScript or full name among families whose name begins the wanted
   one. A font such as `HiraMaruPro-W4`, whose family is named otherwise, stays unfound.
-- `sign()`, `abs()`, `infinity` and `NaN` in `calc()`. Livery stores a math expression in 8 leaves and 24
-  operations of 5 bits, and every operation code is taken. That needs a different storage and belongs to a
-  piece on CSS values.
+- `sign()` in `calc()`, which needs the new storage of [CSS values](2026-12-23_css_values_plan.md), phase 7.
 
 ## Progress
 
@@ -165,3 +167,5 @@ is rebuilt.
   for live pages, and named rules under conditions. `CSSFontFaceRule.style` is a `CSSFontFaceDescriptors`
   object over the same parser. Fourteen font properties, with `font`, `font-variant` and `font-synthesis`
   as full shorthands. Every setting reaches the shaper in the order the draft gives.
+- 2026-12-24: `font-kerning` belongs to the run. It means `vkrn` where glyphs stand upright in vertical text and
+  `kern` everywhere else. A computed length in font units waits for the web font it is measured in.

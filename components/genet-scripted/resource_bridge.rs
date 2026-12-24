@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, Runtime, ScriptResourceLoader};
@@ -10,6 +10,9 @@ use genet_host_api::{
     DocumentFetchKind, DocumentFetchResult, ResourceFetchEvent, ResourceFetchResponse,
     ResourceFetchStream,
 };
+
+mod fetch_queue;
+use fetch_queue::FetchQueue;
 
 #[derive(Clone, Default)]
 pub struct ScriptWake {
@@ -187,14 +190,11 @@ impl ScriptWake {
     }
 }
 
-struct Completion {
-    id: u64,
-    outcome: FetchOutcome,
-    _reservation: FetchReservation,
-}
-
 enum QueuedFetch {
-    Buffered(Completion),
+    Buffered {
+        id: u64,
+        outcome: FetchOutcome,
+    },
     Streaming {
         id: u64,
         requested_url: Arc<str>,
@@ -205,8 +205,7 @@ enum QueuedFetch {
 impl QueuedFetch {
     fn id(&self) -> u64 {
         match self {
-            Self::Buffered(completion) => completion.id,
-            Self::Streaming { id, .. } => *id,
+            Self::Buffered { id, .. } | Self::Streaming { id, .. } => *id,
         }
     }
 }
@@ -214,15 +213,6 @@ impl QueuedFetch {
 struct OpenStream {
     control: Option<Arc<dyn ResourceFetchStream>>,
     awaiting: bool,
-    reservation: FetchReservation,
-}
-
-struct FetchReservation(Arc<AtomicUsize>);
-
-impl Drop for FetchReservation {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
-    }
 }
 
 #[derive(Default)]
@@ -265,9 +255,7 @@ impl Completions {
 struct BridgeState {
     fetcher: Arc<dyn ResourceFetcher + Send + Sync>,
     completions: Arc<Completions>,
-    active: AtomicUsize,
-    admitted: Arc<AtomicUsize>,
-    admission_limit: usize,
+    queue: Arc<FetchQueue>,
     closed: AtomicBool,
     wake: ScriptWake,
     generation: u64,
@@ -277,31 +265,85 @@ impl BridgeState {
     fn lock_completions(&self) -> MutexGuard<'_, CompletionState> {
         self.completions.lock()
     }
+}
 
-    fn try_reserve(&self) -> Option<FetchReservation> {
-        if self.closed.load(Ordering::Acquire) {
-            return None;
+impl Drop for BridgeState {
+    fn drop(&mut self) {
+        if !*self.closed.get_mut() {
+            self.wake.unregister_generation(self.generation);
         }
-        let mut current = self.admitted.load(Ordering::Acquire);
-        loop {
-            if current >= self.admission_limit {
-                return None;
+        self.queue.withdraw_all();
+    }
+}
+
+struct PageAnswer {
+    bridge: Weak<BridgeState>,
+    id: u64,
+    url: String,
+    outcome: Option<FetchOutcome>,
+}
+
+impl PageAnswer {
+    fn give(mut self, outcome: FetchOutcome) {
+        self.outcome = Some(outcome);
+    }
+}
+
+impl Drop for PageAnswer {
+    fn drop(&mut self) {
+        let Some(bridge) = self.bridge.upgrade() else {
+            return;
+        };
+        let outcome = self.outcome.take();
+        let mut completions = bridge.lock_completions();
+        let late = completions.closed && outcome.is_some();
+        let wanted = completions.buffering.remove(&self.id);
+        if wanted {
+            completions.queue.push_back(QueuedFetch::Buffered {
+                id: self.id,
+                outcome: outcome.unwrap_or_else(FetchOutcome::network_error),
+            });
+        }
+        drop(completions);
+        if wanted || late {
+            bridge.completions.arrived.notify_all();
+            let url = std::mem::take(&mut self.url);
+            bridge
+                .wake
+                .notify_source("fetch", bridge.generation, Some(url));
+        }
+    }
+}
+
+struct WorkerAnswer {
+    bridge: Weak<BridgeState>,
+    url: String,
+    outcome: Option<FetchOutcome>,
+    complete: Option<Box<dyn FnOnce(FetchOutcome) + Send>>,
+}
+
+impl WorkerAnswer {
+    fn give(mut self, outcome: FetchOutcome) {
+        self.outcome = Some(outcome);
+    }
+}
+
+impl Drop for WorkerAnswer {
+    fn drop(&mut self) {
+        let Some(bridge) = self.bridge.upgrade() else {
+            return;
+        };
+        let outcome = self.outcome.take();
+        if !bridge.closed.load(Ordering::Acquire) {
+            if let Some(complete) = self.complete.take() {
+                complete(outcome.unwrap_or_else(FetchOutcome::network_error));
             }
-            match self.admitted.compare_exchange_weak(
-                current,
-                current + 1,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
-                Ok(_) => {
-                    let reservation = FetchReservation(Arc::clone(&self.admitted));
-                    if self.closed.load(Ordering::Acquire) {
-                        return None;
-                    }
-                    return Some(reservation);
-                },
-                Err(actual) => current = actual,
-            }
+        } else if outcome.is_some() {
+            let active = bridge.wake.active_generation();
+            let url = std::mem::take(&mut self.url);
+            bridge
+                .wake
+                .stale("worker", bridge.generation, active, Some(url));
         }
     }
 }
@@ -323,15 +365,13 @@ impl ScriptResourceBridge {
     where
         F: ResourceFetcher + Send + Sync + 'static,
     {
-        let admission_limit = fetcher.max_concurrent_fetches();
+        let queue = FetchQueue::new(fetcher.max_concurrent_fetches());
         wake.register_generation(generation);
         Self {
             state: Arc::new(BridgeState {
                 fetcher: Arc::new(fetcher),
                 completions: Arc::default(),
-                active: AtomicUsize::new(0),
-                admitted: Arc::new(AtomicUsize::new(0)),
-                admission_limit,
+                queue,
                 closed: AtomicBool::new(false),
                 wake,
                 generation,
@@ -349,7 +389,8 @@ impl ScriptResourceBridge {
 
     pub fn has_pending(&self) -> bool {
         let completions = self.state.lock_completions();
-        self.state.active.load(Ordering::Acquire) != 0
+        !self.state.queue.is_idle()
+            || !completions.buffering.is_empty()
             || !completions.queue.is_empty()
             || completions.streams.values().any(|stream| stream.awaiting)
     }
@@ -362,9 +403,11 @@ impl ScriptResourceBridge {
         let mut completions = self.state.lock_completions();
         completions.closed = true;
         completions.queue.clear();
+        completions.buffering.clear();
         let streams = std::mem::take(&mut completions.streams);
         drop(completions);
         self.state.completions.arrived.notify_all();
+        self.state.queue.withdraw_all();
         drop(streams);
     }
 
@@ -380,10 +423,7 @@ impl ScriptResourceBridge {
         let mut failures = Vec::new();
         for completion in completions {
             let (id, result) = match completion {
-                QueuedFetch::Buffered(completion) => (
-                    completion.id,
-                    runtime.settle_fetch(completion.id, completion.outcome),
-                ),
+                QueuedFetch::Buffered { id, outcome } => (id, runtime.settle_fetch(id, outcome)),
                 QueuedFetch::Streaming {
                     id,
                     requested_url,
@@ -470,22 +510,13 @@ impl ScriptResourceBridge {
         }
     }
 
-    fn try_start_stream(
-        &self,
-        id: u64,
-        request: &FetchRequest,
-        reservation: FetchReservation,
-    ) -> Option<FetchReservation> {
+    fn start_stream(&self, id: u64, request: &FetchRequest) -> bool {
         let mut completions = self.state.lock_completions();
-        if completions.closed {
-            return None;
-        }
         completions.streams.insert(
             id,
             OpenStream {
                 control: None,
                 awaiting: true,
-                reservation,
             },
         );
         drop(completions);
@@ -516,72 +547,15 @@ impl ScriptResourceBridge {
             }),
         );
 
-        match control {
-            Some(control) => {
-                let mut completions = self.state.lock_completions();
-                if let Some(stream) = completions.streams.get_mut(&id) {
-                    stream.control = Some(control);
-                }
-                None
-            },
-            None => self
-                .state
-                .lock_completions()
-                .streams
-                .remove(&id)
-                .map(|stream| stream.reservation),
+        let started = control.is_some();
+        let mut completions = self.state.lock_completions();
+        if let Some(stream) = completions.streams.get_mut(&id) {
+            stream.control = control;
         }
-    }
-
-    fn start_fetch_with(
-        &self,
-        id: u64,
-        request: FetchRequest,
-        spawn: impl FnOnce(Box<dyn FnOnce() + Send + 'static>) -> std::io::Result<()>,
-    ) -> Option<FetchOutcome> {
-        let Some(reservation) = self.state.try_reserve() else {
-            return Some(FetchOutcome::network_error());
-        };
-        let Some(reservation) = self.try_start_stream(id, &request, reservation) else {
-            return None;
-        };
-        self.state.active.fetch_add(1, Ordering::AcqRel);
-        self.state.lock_completions().buffering.insert(id);
-        let state = Arc::clone(&self.state);
-        let work = Box::new(move || {
-            let outcome = Self {
-                state: Arc::clone(&state),
-            }
-            .outcome(&request);
-            let resource = request.url.clone();
-            let mut completions = state.lock_completions();
-            completions.buffering.remove(&id);
-            if completions.closed || state.closed.load(Ordering::Acquire) {
-                drop(completions);
-                state.active.fetch_sub(1, Ordering::AcqRel);
-                state
-                    .wake
-                    .notify_source("fetch", state.generation, Some(resource));
-                return;
-            }
-            completions.queue.push_back(QueuedFetch::Buffered(Completion {
-                id,
-                outcome,
-                _reservation: reservation,
-            }));
-            state.active.fetch_sub(1, Ordering::AcqRel);
-            drop(completions);
-            state.completions.arrived.notify_all();
-            state
-                .wake
-                .notify_source("fetch", state.generation, Some(resource));
-        });
-        if spawn(work).is_err() {
-            self.state.active.fetch_sub(1, Ordering::AcqRel);
-            self.state.lock_completions().buffering.remove(&id);
-            return Some(FetchOutcome::network_error());
+        if !started {
+            completions.streams.remove(&id);
         }
-        None
+        started
     }
 }
 
@@ -599,7 +573,7 @@ impl ResourceFetcher for ScriptResourceBridge {
     }
 
     fn max_concurrent_fetches(&self) -> usize {
-        self.state.admission_limit
+        self.state.queue.limit()
     }
 
     fn fetch_request(
@@ -627,23 +601,35 @@ impl ResourceFetcher for ScriptResourceBridge {
 
 impl FetchHandler for ScriptResourceBridge {
     fn start(&self, id: u64, request: FetchRequest) -> Option<FetchOutcome> {
-        self.start_fetch_with(id, request, |work| {
-            std::thread::Builder::new()
-                .name("genet-script-fetch".to_owned())
-                .spawn(move || work())
-                .map(|_| ())
-        })
+        if self.state.closed.load(Ordering::Acquire) {
+            return Some(FetchOutcome::network_error());
+        }
+        if self.start_stream(id, &request) {
+            return None;
+        }
+        self.state.lock_completions().buffering.insert(id);
+        let answer = PageAnswer {
+            bridge: Arc::downgrade(&self.state),
+            id,
+            url: request.url.clone(),
+            outcome: None,
+        };
+        let fetcher = Arc::clone(&self.state.fetcher);
+        self.state.queue.submit(Some(id), move |slot| {
+            let response = fetcher.fetch_request(&request);
+            drop(slot);
+            answer.give(Self::response_outcome(&request.url, response));
+        });
+        None
     }
 
     fn cancel(&self, id: u64) {
         let mut completions = self.state.lock_completions();
+        completions.buffering.remove(&id);
+        completions.queue.retain(|answer| answer.id() != id);
         let stream = completions.streams.remove(&id);
-        if stream.is_some() {
-            completions.queue.retain(|completion| {
-                !matches!(completion, QueuedFetch::Streaming { id: queued, .. } if *queued == id)
-            });
-        }
         drop(completions);
+        self.state.queue.withdraw(id);
         drop(stream);
     }
 
@@ -661,13 +647,6 @@ impl FetchHandler for ScriptResourceBridge {
         if let Some(control) = control {
             control.request_chunk();
         }
-    }
-
-    fn can_start(&self) -> bool {
-        let limit = self.state.admission_limit;
-        limit == 0
-            || self.state.closed.load(Ordering::Acquire)
-            || self.state.admitted.load(Ordering::Acquire) < limit
     }
 
     fn wait(&self, id: u64) -> Option<FetchOutcome> {
@@ -691,7 +670,7 @@ impl FetchHandler for ScriptResourceBridge {
             };
             drop(completions);
             let (requested_url, event) = match arrival {
-                QueuedFetch::Buffered(completion) => return Some(completion.outcome),
+                QueuedFetch::Buffered { outcome, .. } => return Some(outcome),
                 QueuedFetch::Streaming {
                     requested_url,
                     event,
@@ -790,49 +769,22 @@ impl ScriptResourceLoader for ScriptResourceBridge {
         request: FetchRequest,
         complete: Box<dyn FnOnce(FetchOutcome) + Send>,
     ) -> Option<FetchRequest> {
-        let Some(reservation) = self.state.try_reserve() else {
+        if self.state.closed.load(Ordering::Acquire) {
             complete(FetchOutcome::network_error());
             return None;
-        };
-        self.state.active.fetch_add(1, Ordering::AcqRel);
-        let state = Arc::clone(&self.state);
-        let completion = Arc::new(Mutex::new(Some(complete)));
-        let worker_completion = Arc::clone(&completion);
-        let spawned = std::thread::Builder::new()
-            .name("genet-worker-resource".to_owned())
-            .spawn(move || {
-                let _reservation = reservation;
-                let resource = request.url.clone();
-                let outcome = Self {
-                    state: Arc::clone(&state),
-                }
-                .outcome(&request);
-                state.active.fetch_sub(1, Ordering::AcqRel);
-                if state.closed.load(Ordering::Acquire) {
-                    let active = state.wake.active_generation();
-                    state
-                        .wake
-                        .stale("worker", state.generation, active, Some(resource));
-                    return;
-                }
-                if let Some(complete) = worker_completion
-                    .lock()
-                    .expect("worker completion mutex poisoned")
-                    .take()
-                {
-                    complete(outcome);
-                }
-            });
-        if spawned.is_err() {
-            self.state.active.fetch_sub(1, Ordering::AcqRel);
-            if let Some(complete) = completion
-                .lock()
-                .expect("worker completion mutex poisoned")
-                .take()
-            {
-                complete(FetchOutcome::network_error());
-            }
         }
+        let answer = WorkerAnswer {
+            bridge: Arc::downgrade(&self.state),
+            url: request.url.clone(),
+            outcome: None,
+            complete: Some(complete),
+        };
+        let fetcher = Arc::clone(&self.state.fetcher);
+        self.state.queue.submit(None, move |slot| {
+            let response = fetcher.fetch_request(&request);
+            answer.give(Self::response_outcome(&request.url, response));
+            drop(slot);
+        });
         None
     }
 }
@@ -914,8 +866,10 @@ mod tests {
         changed.notify_all();
     }
 
+    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(5);
+
     #[test]
-    fn page_admission_bounds_workers_and_queued_completions_until_pump() {
+    fn page_fetches_past_the_limit_wait_for_their_turn() {
         let (host, entered) = blocking_host();
         let (woke_tx, woke_rx) = mpsc::channel();
         let wake = ScriptWake::new();
@@ -923,72 +877,96 @@ mod tests {
             let _ = woke_tx.send(());
         });
         let bridge = ScriptResourceBridge::new(host.clone(), wake);
-        assert!(FetchHandler::start(&bridge, 1, FetchRequest::plain_get("https://fixture.test/one")).is_none());
-        entered.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
-        assert!(FetchHandler::start(&bridge, 2, FetchRequest::plain_get("https://fixture.test/two"))
-            .unwrap().network_error);
+        let start = |id: u64| {
+            let request = FetchRequest::plain_get(format!("https://fixture.test/{id}"));
+            FetchHandler::start(&bridge, id, request)
+        };
+        for id in 1..=5 {
+            assert!(start(id).is_none());
+        }
+        entered.recv_timeout(PATIENCE).unwrap();
         assert_eq!(host.calls.load(Ordering::Acquire), 1);
+        FetchHandler::cancel(&bridge, 1);
+        FetchHandler::cancel(&bridge, 3);
         release(&host);
-        woke_rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
-        assert_eq!(bridge.state.admitted.load(Ordering::Acquire), 1);
-        assert!(FetchHandler::start(&bridge, 3, FetchRequest::plain_get("https://fixture.test/three"))
-            .unwrap().network_error, "unconsumed completion still holds admission");
+        for _ in 0..3 {
+            woke_rx.recv_timeout(PATIENCE).unwrap();
+        }
+        assert_eq!(host.calls.load(Ordering::Acquire), 4);
         let mut runtime = Runtime::<script_engine_boa::BoaEngine>::new().unwrap();
-        assert_eq!(bridge.pump(&mut runtime).unwrap(), 1);
-        assert_eq!(bridge.state.admitted.load(Ordering::Acquire), 0);
-        assert!(FetchHandler::start(&bridge, 4, FetchRequest::plain_get("https://fixture.test/four")).is_none());
-        entered.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
-        woke_rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+        assert!(bridge.has_pending());
+        assert_eq!(bridge.pump(&mut runtime).unwrap(), 3);
+        assert!(!bridge.has_pending());
         bridge.close();
-        assert_eq!(host.calls.load(Ordering::Acquire), 2);
-        assert_eq!(bridge.state.admitted.load(Ordering::Acquire), 0);
+        assert!(start(6).unwrap().network_error);
+        assert!(!bridge.has_pending());
+        assert!(woke_rx.try_recv().is_err());
     }
 
     #[test]
-    fn worker_admission_refuses_inline_without_falling_back_to_sync_fetch() {
+    fn worker_fetches_past_the_limit_wait_for_their_turn() {
         let (host, entered) = blocking_host();
         let bridge = ScriptResourceBridge::new(host.clone(), ScriptWake::new());
-        let (completed_tx, completed_rx) = mpsc::channel();
-        assert!(ScriptResourceLoader::start(
-            &bridge,
-            1,
-            FetchRequest::plain_get("https://fixture.test/worker-one"),
-            Box::new(move |outcome| completed_tx.send(outcome).unwrap()),
-        ).is_none());
-        entered.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
-        let (refused_tx, refused_rx) = mpsc::channel();
-        assert!(ScriptResourceLoader::start(
-            &bridge,
-            2,
-            FetchRequest::plain_get("https://fixture.test/worker-two"),
-            Box::new(move |outcome| refused_tx.send(outcome).unwrap()),
-        ).is_none());
-        assert!(refused_rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap().network_error);
+        let (completed, answers) = mpsc::channel();
+        for id in 1..=3 {
+            let completed = completed.clone();
+            let started = ScriptResourceLoader::start(
+                &bridge,
+                id,
+                FetchRequest::plain_get(format!("https://fixture.test/{id}")),
+                Box::new(move |outcome| completed.send((id, outcome.network_error)).unwrap()),
+            );
+            assert!(started.is_none());
+        }
+        entered.recv_timeout(PATIENCE).unwrap();
+        assert!(answers.try_recv().is_err());
         assert_eq!(host.calls.load(Ordering::Acquire), 1);
         release(&host);
-        assert!(!completed_rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap().network_error);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while bridge.state.admitted.load(Ordering::Acquire) != 0
-            && std::time::Instant::now() < deadline
-        {
-            std::thread::sleep(std::time::Duration::from_millis(1));
+        for id in 1..=3 {
+            assert_eq!(answers.recv_timeout(PATIENCE).unwrap(), (id, false));
         }
-        assert_eq!(bridge.state.admitted.load(Ordering::Acquire), 0);
+        assert_eq!(host.calls.load(Ordering::Acquire), 3);
     }
 
     #[test]
-    fn page_spawn_failure_releases_reservation_without_panicking() {
-        let bridge = ScriptResourceBridge::new(
-            Fixture { calls: Arc::new(AtomicUsize::new(0)) },
-            ScriptWake::new(),
-        );
-        let outcome = bridge.start_fetch_with(
-            1,
-            FetchRequest::plain_get("https://fixture.test/fail"),
-            |_work| Err(std::io::Error::other("injected thread refusal")),
-        );
-        assert!(outcome.unwrap().network_error);
-        assert_eq!(bridge.state.admitted.load(Ordering::Acquire), 0);
+    fn waiting_fetches_end_with_their_page() {
+        let (host, entered) = blocking_host();
+        let wake = ScriptWake::new();
+        let bridge = ScriptResourceBridge::new_with_generation(host.clone(), wake.clone(), 1);
+        for id in 1..=3 {
+            let request = FetchRequest::plain_get(format!("https://fixture.test/{id}"));
+            assert!(FetchHandler::start(&bridge, id, request).is_none());
+        }
+        entered.recv_timeout(PATIENCE).unwrap();
+        assert_eq!(wake.active_generation(), 1);
+        drop(bridge);
+        assert_eq!(wake.active_generation(), 0);
+        release(&host);
+        assert!(entered.recv_timeout(std::time::Duration::from_millis(50)).is_err());
+        assert_eq!(host.calls.load(Ordering::Acquire), 1);
+    }
+
+    #[test]
+    fn a_fetcher_that_panics_answers_with_a_network_error() {
+        struct Panics;
+        impl ResourceFetcher for Panics {
+            fn fetch(&self, _: &str) -> Option<Vec<u8>> {
+                None
+            }
+            fn fetch_request(&self, _: &FetchRequest) -> Option<ResourceFetchResponse> {
+                panic!("injected fetcher failure")
+            }
+        }
+        let bridge = ScriptResourceBridge::new(Panics, ScriptWake::new());
+        let request = FetchRequest::plain_get("https://fixture.test/fail");
+        assert!(FetchHandler::start(&bridge, 1, request).is_none());
+        let start = std::time::Instant::now();
+        while bridge.state.lock_completions().queue.is_empty() {
+            assert!(start.elapsed() < PATIENCE);
+            std::thread::yield_now();
+        }
+        let mut runtime = Runtime::<script_engine_boa::BoaEngine>::new().unwrap();
+        assert_eq!(bridge.pump(&mut runtime).unwrap(), 1);
         assert!(!bridge.has_pending());
     }
 
@@ -1471,15 +1449,13 @@ mod tests {
             .state
             .lock_completions()
             .queue
-            .push_back(QueuedFetch::Buffered(Completion {
+            .push_back(QueuedFetch::Buffered {
                 id: 1,
                 outcome: FetchOutcome::network_error(),
-                _reservation: bridge.state.try_reserve().unwrap(),
-            }));
+            });
         assert!(bridge.has_pending());
         bridge.close();
         assert!(!bridge.has_pending());
-        assert_eq!(bridge.state.admitted.load(Ordering::Acquire), 0);
     }
 
     #[test]

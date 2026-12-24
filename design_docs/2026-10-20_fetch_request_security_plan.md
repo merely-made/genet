@@ -17,6 +17,9 @@ November comparisons with their exact sources and host configurations.
 read other sites' private answers by choosing its own referrer
 ([F11](#f11-the-network-layer-took-a-pages-origin-from-its-referrer-2026-12-23)).
 
+**2026-12-24.** Requests past the host's limit wait for their turn. They failed until then
+([F12](#f12-requests-past-the-hosts-limit-failed-2026-12-24)).
+
 Mark's brief, 2026-10-20 (ledger, "Conformance targets, 2026-10-20"): asked
 which conformance targets get briefed next against the 2026-09-29 Vano census
 (33,824 of 144,238 subtests passing), he answered **"Fetch and request security
@@ -379,6 +382,31 @@ Left open:
 - `SessionDocumentRequest` has no origin, so top-level navigations keep the old reading.
 - netfetcher serves a cached response before any CORS check. Hosts have no HTTP cache
   today. The test runner shares one.
+
+### F12. Requests past the host's limit failed (2026-12-24)
+
+`ResourceFetchPolicy` lets six fetches run at once. The bridge between a page and its host
+answered every further one with a network error. A page that started twelve `fetch()` calls
+or twelve `XMLHttpRequest`s together lost six of them. Browsers let them wait.
+
+The bridge has a queue now (`genet-scripted/resource_bridge/fetch_queue.rs`), shared by a
+page and its workers. A request gives its turn back as soon as its answer has arrived, not
+when the page takes the answer. `FetchHandler::wait` blocks the page's thread for one answer,
+and the request behind it may still be in the queue. Whatever happens to a request, a panic
+in the host among them, it is answered once. `can_start` is always true for this bridge.
+
+Ortet had the same fault from the other side. A streamed response held one of the six
+permits until its end, also while it waited for the page to ask for more. A script that
+blocks the parser is fetched on the page's own thread. With six images open in front of it,
+each side waited for the other until the script's 15 seconds were over, and the script was
+lost. A stream now holds a permit only while it is on the network. Streams also take turns
+among themselves first, so a blocking fetch has at most six of their steps ahead of it.
+
+This refines a rule of the
+[architecture audit](2026-11-03_architecture_audit_followthrough_plan.md), that waiting for
+admission counts against the deadline. It still does for a blocking fetch. For a stream the
+15 seconds count its time on the network only. Otherwise the last images of a long page
+would fail for having waited. The permits stay shared, and so does the cap on decoded bytes.
 
 ## Rulings (Mark's answers, 2026-10-20; unnumbered until Mark numbers them)
 

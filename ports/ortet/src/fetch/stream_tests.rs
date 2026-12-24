@@ -1,4 +1,6 @@
+use super::stream::MAX_STREAM_CHUNK;
 use super::*;
+use genet_host_api::ResourceFetchEvent;
 use genet_scripted::LiveryScriptedDocument;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -486,4 +488,99 @@ fn native_fetch_live_clone_cancel_leaves_survivor_bole() {
 #[test]
 fn native_fetch_live_clone_cancel_leaves_survivor_vano() {
     live_clone_cancel_leaves_survivor::<script_engine_nova::NovaEngine>();
+}
+
+fn small_answers(count: usize) -> (String, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base_url = format!("http://{}/", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        for _ in 0..count {
+            accept_request(&listener)
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                .unwrap();
+        }
+    });
+    (base_url, server)
+}
+
+fn narrow_network() -> OrtetFetcher {
+    OrtetFetcher::with_network_policy(ResourceFetchPolicy {
+        max_concurrent_fetches: 2,
+        ..ResourceFetchPolicy::default()
+    })
+    .unwrap()
+}
+
+#[test]
+fn answers_nobody_reads_leave_the_network_to_others() {
+    let (base_url, server) = small_answers(6);
+    let fetcher = narrow_network();
+    let (events, delivered) = mpsc::channel();
+    let streams = (0..5)
+        .map(|stream| {
+            let events = std::sync::Mutex::new(events.clone());
+            let request = ResourceRequest::plain_get(format!("{base_url}{stream}"));
+            let deliver = Box::new(move |event| {
+                let _ = events.lock().unwrap().send((stream, event));
+            });
+            fetcher.start_streaming_fetch(&request, deliver).unwrap()
+        })
+        .collect::<Vec<_>>();
+    let next = || delivered.recv_timeout(Duration::from_secs(5)).unwrap();
+    for _ in &streams {
+        assert!(matches!(next(), (_, ResourceFetchEvent::Start(_))));
+    }
+    let start = Instant::now();
+    assert_eq!(
+        fetcher.fetch(&format!("{base_url}script")).as_deref(),
+        Some(&b"ok"[..])
+    );
+    assert!(start.elapsed() < Duration::from_secs(5));
+    for (id, stream) in streams.iter().enumerate().rev() {
+        stream.request_chunk();
+        assert!(matches!(next(), (from, ResourceFetchEvent::Chunk(bytes)) if from == id && bytes == b"ok"));
+        stream.request_chunk();
+        assert!(matches!(next(), (from, ResourceFetchEvent::Close) if from == id));
+    }
+    server.join().unwrap();
+}
+
+fn more_requests_than_the_limit<E: script_engine_api::ScriptEngine>() {
+    let (base_url, server) = small_answers(24);
+    let mut document =
+        LiveryScriptedDocument::<E>::from_body("", narrow_network(), &base_url).unwrap();
+    document
+        .evaluate(
+            r#"
+            const all = start => Promise.all(Array.from({length: 12}, (_, i) => start(i)));
+            const load = i => new Promise((done, failed) => {
+                const request = new XMLHttpRequest();
+                request.open('GET', '/request' + i);
+                request.onload = () => done(request.responseText);
+                request.onerror = failed;
+                request.send();
+            });
+            (async () => {
+                const responses = await all(i => fetch('/fetch' + i));
+                const loaded = await all(load);
+                const bodies = await Promise.all(responses.map(response => response.text()));
+                console.log([...bodies, ...loaded].every(body => body === 'ok') + ':24');
+            })().catch(error => console.log('unexpected:' + error));
+            "#,
+        )
+        .unwrap();
+    wait_for(&mut document, "true:24");
+    assert!(!document.has_external_work());
+    server.join().unwrap();
+}
+
+#[test]
+fn more_requests_than_the_limit_bole() {
+    more_requests_than_the_limit::<script_engine_boa::BoaEngine>();
+}
+
+#[cfg(all(feature = "scripted-nova", target_pointer_width = "64"))]
+#[test]
+fn more_requests_than_the_limit_vano() {
+    more_requests_than_the_limit::<script_engine_nova::NovaEngine>();
 }

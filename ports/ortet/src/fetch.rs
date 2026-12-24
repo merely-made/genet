@@ -2,10 +2,12 @@ use std::sync::Arc;
 
 use genet_documents::LocalFetcher;
 use genet_host_api::{
-    DocumentFetchKind, DocumentFetchResult, ResourceFetchEvent, ResourceFetchPolicy,
-    ResourceFetchResponse, ResourceFetchSink, ResourceFetchStream, ResourceFetcher,
-    ResourceRequest, ResourceResponse,
+    DocumentFetchKind, DocumentFetchResult, ResourceFetchPolicy, ResourceFetchResponse,
+    ResourceFetchSink, ResourceFetchStream, ResourceFetcher, ResourceRequest,
+    ResourceResponse,
 };
+
+mod stream;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FetchLane {
@@ -120,6 +122,7 @@ pub struct RemoteFetcher {
     context: Arc<netfetcher::FetchContext>,
     policy: ResourceFetchPolicy,
     permits: Arc<tokio::sync::Semaphore>,
+    stream_turns: Arc<tokio::sync::Semaphore>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -172,6 +175,7 @@ impl RemoteFetcher {
             ),
             policy,
             permits: Arc::new(tokio::sync::Semaphore::new(policy.max_concurrent_fetches)),
+            stream_turns: Arc::new(tokio::sync::Semaphore::new(policy.max_concurrent_fetches)),
         })
     }
 }
@@ -300,108 +304,6 @@ fn response_metadata(response: &netfetcher::Response, requested_url: &str) -> Re
         }
         .into(),
         redirected: response.url_list.len() > 1,
-    }
-}
-
-const MAX_STREAM_CHUNK: usize = 16 * 1024;
-
-struct RemoteStream {
-    demand: tokio::sync::mpsc::Sender<()>,
-    task: tokio::task::AbortHandle,
-}
-
-impl ResourceFetchStream for RemoteStream {
-    fn request_chunk(&self) {
-        let _ = self.demand.try_send(());
-    }
-}
-
-impl Drop for RemoteStream {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
-impl RemoteFetcher {
-    fn start_streaming(
-        &self,
-        request: &ResourceRequest,
-        deliver: ResourceFetchSink,
-    ) -> Arc<dyn ResourceFetchStream> {
-        let (demand, mut pulls) = tokio::sync::mpsc::channel(1);
-        let context = Arc::clone(&self.context);
-        let permits = Arc::clone(&self.permits);
-        let policy = self.policy;
-        let wire = netfetcher::Request::from_host(request);
-        let requested_url = request.url.clone();
-        let head = request.method.eq_ignore_ascii_case("HEAD");
-        let task = self.runtime.spawn(async move {
-            let mut started = false;
-            let result = tokio::time::timeout(policy.timeout, async {
-                if policy.max_concurrent_fetches == 0 {
-                    return Err(NativeFetchFailure::NoAdmissionCapacity);
-                }
-                let wire = wire.ok_or(NativeFetchFailure::InvalidRequest)?;
-                let _permit = permits
-                    .acquire()
-                    .await
-                    .map_err(|_| NativeFetchFailure::NoAdmissionCapacity)?;
-                let mut response = netfetcher::fetch(wire, &context).await;
-                if response.is_network_error() {
-                    return Err(NativeFetchFailure::Network);
-                }
-                let metadata = response_metadata(&response, &requested_url);
-                if head || matches!(metadata.status, 101 | 103 | 204 | 205 | 304) {
-                    deliver(ResourceFetchEvent::Settle(Some(metadata)));
-                    return Ok(());
-                }
-
-                deliver(ResourceFetchEvent::Start(metadata));
-                started = true;
-                let mut total = 0;
-                let mut remaining = None;
-                while pulls.recv().await.is_some() {
-                    let mut bytes = match remaining.take() {
-                        Some(bytes) => bytes,
-                        None => loop {
-                            match response.body.next_chunk().await {
-                                None => {
-                                    deliver(ResourceFetchEvent::Close);
-                                    return Ok(());
-                                },
-                                Some(Err(_)) => return Err(NativeFetchFailure::Body),
-                                Some(Ok(bytes)) if bytes.is_empty() => continue,
-                                Some(Ok(bytes)) => {
-                                    if bytes.len() > policy.max_response_bytes - total {
-                                        return Err(NativeFetchFailure::ResponseTooLarge);
-                                    }
-                                    total += bytes.len();
-                                    break bytes;
-                                },
-                            }
-                        },
-                    };
-                    let chunk = bytes.split_to(bytes.len().min(MAX_STREAM_CHUNK));
-                    if !bytes.is_empty() {
-                        remaining = Some(bytes);
-                    }
-                    deliver(ResourceFetchEvent::Chunk(chunk.to_vec()));
-                }
-                Ok(())
-            })
-            .await;
-            if !matches!(result, Ok(Ok(()))) {
-                deliver(if started {
-                    ResourceFetchEvent::Error
-                } else {
-                    ResourceFetchEvent::Settle(None)
-                });
-            }
-        });
-        Arc::new(RemoteStream {
-            demand,
-            task: task.abort_handle(),
-        })
     }
 }
 

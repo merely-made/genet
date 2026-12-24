@@ -5,7 +5,7 @@ use layout_dom_api::{LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind, Qu
 
 mod insets;
 
-const AHEM: &[u8] = include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf");
+const AHEM: &[u8] = include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
 
 fn named<D: LayoutDom>(dom: &D, at: D::NodeId, id: &str) -> Option<D::NodeId>
 where

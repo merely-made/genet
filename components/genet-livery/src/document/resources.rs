@@ -99,7 +99,7 @@ mod tests {
     use super::*;
     use crate::{Device, LiveryPaintList, StyleSet};
 
-    const AHEM: &[u8] = include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf");
+    const AHEM: &[u8] = include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
 
     fn draws_ahem(list: &LiveryPaintList) -> bool {
         list.fonts().iter().any(|font| font.data.as_slice() == AHEM)

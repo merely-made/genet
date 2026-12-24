@@ -4,7 +4,7 @@ use genet_document_resources::{ResourceResponse, ResourceResponseSnapshot};
 use genet_scripted::{LiveryScriptedDocument, ScriptedDocumentOptions};
 use script_engine_api::ScriptEngine;
 
-const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
 
 fn console<E: ScriptEngine>(script: &str) -> Vec<String> {
     let url = "https://example.test/square.ttf".to_owned();

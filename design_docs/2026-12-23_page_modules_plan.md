@@ -1,17 +1,18 @@
 # Page modules plan: module scripts, `import()`, import maps and WebAssembly modules
 
-**Status (2026-12-23).** In progress. P1 and P2 are done; P4 and P5 are next, then P3 and P6.
+**Status (2026-12-23).** In progress. P1, P2, P4 and P5 are done; P3 is next, then P6.
+[Receipts](archive_docs/receipts/2026-12-23_page_modules_plan_receipts.md).
 
-Genet runs a parser-inserted `<script type=module>` of the top document and its
-static imports, once. Everything else about modules on pages is missing:
+Before this plan, Genet ran a parser-inserted `<script type=module>` of the top document
+and its static imports, once. Everything else about modules on pages was missing:
 
-- `import()` works only while the module script that calls it is being loaded.
-  Later calls, and calls from classic scripts, event handlers and timers, fail.
-- Module scripts that script inserts, and module scripts in frames, never run.
-- There is no import map, no `import.meta.resolve`, no JSON, text or CSS module,
-  and WebAssembly files can't be imported.
-- A module's thrown value reaches `window.onerror` as a message string.
-- Each document load evaluates a shared dependency again for every module script.
+- `import()` worked only while the module script that called it was being loaded.
+  Later calls, and calls from classic scripts, event handlers and timers, failed.
+- Module scripts that script inserts, and module scripts in frames, never ran.
+- There was no import map, no `import.meta.resolve`, no JSON, text or CSS module,
+  and WebAssembly files couldn't be imported.
+- A module's thrown value reached `window.onerror` as a message string.
+- Each document load evaluated a shared dependency again for every module script.
 
 The [WebAssembly pages plan](2026-11-25_webassembly_pages_plan.md) left ES module
 integration out (its D1). Mark asked for WebAssembly standards work on 2026-12-23,
@@ -88,9 +89,8 @@ wait for an event. Everything else starts a fetch and runs as a task.
 
 Takes up phase P1 of the [parser and script plan](2026-11-03_parser_script_frontier_plan.md)
 and the script part of phase P2 in the [fetch plan](2026-10-20_fetch_request_security_plan.md).
-It comes after P4 and P5, because the `conformance` branch already has event handler
-attributes on every element (`onload`, `onerror`) and changes the same files. This phase
-builds on that once it is on main.
+It comes after P4 and P5, because it builds on the event handler attributes (`onload`,
+`onerror` on every element) that reached main on 2026-12-23.
 
 **Done-conditions:**
 - Inserted module scripts and module scripts in frames run.
@@ -126,6 +126,10 @@ CSS modules wait for constructed style sheets, which Genet doesn't have. Until t
 
 **Done-conditions:**
 - `new Worker(url, { type: "module" })` and `import()` in classic and module workers.
+- `importScripts` asks as the worker's own site, and hides the errors of another site's
+  scripts.
+- One way to run modules: the resolver functions are gone from `script-engine-api` and both
+  adapters.
 - The `workers/modules` map loses no pass on either engine.
 
 ## Findings
@@ -160,6 +164,60 @@ CSS modules wait for constructed style sheets, which Genet doesn't have. Until t
 - (2026-12-23) `with { type: "css" }` fails with a `TypeError`, as an unknown type does. A
   CSS module's default export is a constructed style sheet, and Genet has none:
   `CSSStyleSheet` exists there without a constructor.
+- (2026-12-23) Both engines broke a module that was running when the host linked to it.
+  Bole stopped with an assertion, and Vano set the module up again and lost its values. A
+  WebAssembly file and a script that import each other get there. Fixed in both engines,
+  and the shared tests cover it.
+- (2026-12-23) The official `wasm/webapi/esm-integration` files are older than the proposal
+  in places. They expect exported globals as `WebAssembly.Global` objects, where the text
+  says plain values that stay current, and a `LinkError` for a script value that is read too
+  early, where it says `ReferenceError`. Genet follows the text.
+- (2026-12-23) A module from another site can't change the referrer of its imports, because
+  the `Referrer-Policy` header is filtered out of a CORS response before the loader sees it.
+  Requests also don't say what they are for, so a server can't tell a JSON request from a
+  script. P3 gives requests a destination, which settles both.
+- (2026-12-23) Genet has no `innerText`. Setting it adds a plain property. Two import map
+  tests write their script text that way.
+- (2026-12-23) The language suite runner gave `import()` a loader only in module tests. In
+  plain scripts it had none, so about 300 files on each engine failed whatever the engine
+  did. Scripts load their modules through the page loader there now. A `SyntaxError` while a
+  dependency loads belongs to the resolution phase, as the suite's rules say. In the module
+  folders of the language suite 332 more files pass on Vano than before this work, and 310 on
+  Bole. None is lost.
+- (2026-12-23) About 600 short scripts and modules, run on both engines, found faults that no
+  official file covers. On Vano a module whose only `await` was a top-level `for await`, and a
+  block that declared a function twice, ended the page's process. A function that only
+  assigned to `arguments`, or named it in some patterns, had no arguments object. On Bole a
+  module that ended with `export { a }` and no semicolon was refused, and so was an async
+  arrow function as the default export. A direct `eval` could not see `arguments`, and the
+  computed name of a class method could not use a closure. On Vano a function declared in a
+  block was not visible after the block (section B.3.2 of the language standard). All of these
+  are fixed in the engines. Still open: Bole reads every `async(` as the start of an arrow
+  function.
+- (2026-12-23) Lists from `getElementsByTagName`, `getElementsByClassName` and `children`
+  walked the whole page for every element that was read. The official harness loops over
+  `getElementsByTagName("script")` whenever a check fails and the engine has `error.stack`,
+  so one SVG file with 456 checks never finished on Bole, and stopped finishing on Vano when
+  it got `error.stack`. A list keeps its elements now until the page's structure changes, or
+  a `class` attribute for a list by class. The tests are in
+  `script-runtime-api/tests/element_lists.rs`.
+- (2026-12-24) The constructors of the HTML element interfaces were ordinary functions, so
+  both engines read `prototype` from the new target before the checks for its definition.
+  Five official checks of that order passed on Vano only because it couldn't call a proxy,
+  and failed once it could. They are classes now that extend each other, so
+  `Object.getPrototypeOf(HTMLDivElement)` is `HTMLElement`. The tests are in
+  `script-runtime-api/tests/custom_element_reactions.rs`.
+- (2026-12-24) Three files in `html/dom/render-blocking` lost 9 checks from disk and 6 from the
+  test server. They ask whether a module script is still loading when the first frame comes.
+  Module scripts in those pages used to never load, so the answer was yes for the wrong reason.
+  Now they run, and the parser waits for them. P3 loads them beside the parser.
+- (2026-12-24) Two files in `the-script-element/css-module` lost 3 checks. They passed because
+  a style sheet failed as JavaScript. Now `"css"` is refused as a module type that isn't
+  allowed, which is what the standard says for a page without CSS modules.
+- (2026-12-23) Both adapters still have the older way in: `eval_module`, `observe_module` and
+  `set_owned_module_resolver`, each with its own cache. Module tests of the language suite,
+  `ScriptedDocument::evaluate_module` and `genet-scripted-worker` use it. P6 moves them to
+  the page loader and removes it.
 
 ## Progress
 
@@ -187,3 +245,14 @@ CSS modules wait for constructed style sheets, which Genet doesn't have. Until t
   `genet-scripted`), a module's file is asked for before the script runs
   (`pending_script_adoption.rs`), and pages with module scripts need an address
   (`parser_script_interleaving.rs`).
+- (2026-12-24) What still fails in `import-maps` and `the-script-element/module`, from the test
+  server: on Vano 33 files need P3, 16 need P6, 26 need something else and 1 only runs out of
+  time on a busy machine. On Bole it is 36, 16, 26 and 2. Imports inside strings that become
+  scripts (`setTimeout`, `eval`, `Function`), `import defer`, Content Security Policy and module
+  preloading are most of the 26. The receipts have the list.
+- (2026-12-23) P4 done. `modules/content.rs` decides what a response is from its MIME type and
+  the `type` attribute, and makes the module.
+- (2026-12-23) P5 done. `genet-wasm/src/bootstrap_modules.js` writes the text for a WebAssembly
+  file, with its imports as `import` statements and its exports as bindings. A global that
+  another WebAssembly file imports arrives as the global itself, not as its value. The page
+  tests are `tests/module_types.rs` and `tests/wasm_modules.rs`.

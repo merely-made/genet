@@ -1,40 +1,35 @@
 # WebAssembly pages plan: the `WebAssembly` object in documents and workers
 
-**Status (2026-11-29).** P1 through P6 landed. Bole and Vano expose
-`WebAssembly` in scripted pages, iframes, replacement documents and dedicated
-workers. The genet-wpt runner enables it on both engines. The streaming APIs
-read the whole response body. The November disk-mode `wasm/webapi` maps record
-492/562 passing subtests on each engine. On Windows loopback HTTP, the
-worker-location control passed on both engines. With the two JS engine crates
-at `opt-level=2`, both engines passed all 22 `contenttype.any.js` assertions
-in the window and dedicated worker twice at the original WPT timeout. The
-unoptimized MIME worker still reached that timeout. Finding 13 lists the
-other server cases.
+**Status (2026-12-23).** P1 through P10 are done. Scripted pages, iframes, replacement
+documents and dedicated workers have the WebAssembly 3.0 JavaScript interface on both
+engines. Calls can wait for promises (JSPI) on wasmi. Wasmtime is a second runtime behind a
+cargo feature that is off by default. A `WebAssembly.Module` can be copied and sent to
+frames and workers. WebAssembly files as ES modules are phase P5 of the
+[page modules plan](2026-12-23_page_modules_plan.md).
 
-The remaining implementation and verification work is recorded in [Findings](#findings).
+What is left, with the finding that explains it:
 
-- Finding 13 identifies three additional worker failures whose cause is still
-  unconfirmed. The `importScripts` lexical-binding failure (7) is fixed.
-- Resizing the older of two empty resizable Wasm memories can resize the
-  newer one (15). The i32 Memory and Table interfaces also accept BigInt
-  arguments where they should throw (9).
-- Cross-realm constructor and `window.open` settings-object tests remain
-  unresolved (10). Seventeen Bole WPT expectation files drifted independently
-  of Annex B and need a comparison on an idle machine (8).
+- Shared memory needs `SharedArrayBuffer` over foreign memory in both engines. wasmi has no
+  threads, and Wasmtime's interpreter has no shared memory.
+- JSPI on Wasmtime needs a change in Wasmtime (18).
+- The streaming calls read the whole body before they compile (12).
+- The `window.open` settings-object tests remain unresolved (10).
+- Seventeen Bole WPT expectation files drifted independently of Annex B and need a
+  comparison on an idle machine (8).
 
-The [open questions](#open-questions) are whether to take up JSPI or the
-js-string builtins, whether to propose a zero-page growth hook to wasmi, and
-whether Genet keeps one Wasm runtime (moved here 2026-12-08). The
+The [open questions](#open-questions) are whether to propose a zero-page growth hook to
+wasmi, and which runtime is the default. The
 [archived object plan](archive_docs/2026-11-25/2026-11-22_webassembly_object_plan.md)
-records the original design and standalone measurements.
+records the original design and standalone measurements, and the
+[receipts](archive_docs/receipts/2026-11-25_webassembly_pages_plan_receipts.md) hold the
+counts for P7 to P10.
 
 **Not here:**
-- **Blocked on wasmi.** Exception handling and GC types: wasmi 2.0.3 implements neither.
-  Shared memory: wasmi has no threads.
-- **Left out by D1.** JSPI, the js-string builtins and ES module integration.
 - **Engine-level work.** Bounding plain script on Vano or Bole.
 - **A browser build of Genet,** where the page's own `WebAssembly` is the backend
   (the old plan's D2).
+- **Content Security Policy** for WebAssembly (`wasm-unsafe-eval`), which belongs to the
+  [fetch plan](2026-10-20_fetch_request_security_plan.md).
 
 ## Constraints
 
@@ -111,6 +106,44 @@ records the original design and standalone measurements.
 - The shared conformance tests cover both features.
 - The `wasm_jsapi` count is re-read and recorded.
 
+### P7. A seam under the object, and Wasmtime as a second runtime
+
+Open question 4 described this shape. The phase adds the seam and the second runtime and
+leaves the default alone.
+
+**Done-conditions:**
+- `genet-wasm`'s handle tables, import plan and natives work on neutral types over a `Runtime`
+  trait. wasmi is one implementation, and nothing outside its module names `wasmi::`.
+- The cargo feature `wasmtime` adds a second implementation for native hosts. It is off by
+  default. An embedder chooses with `use_wasm_runtime`, and genet-wpt with `--wasm-runtime`.
+- The shared tests run on each runtime a build has.
+- `wasm/jsapi`, `wasm/webapi` and `wasm/core` lose no pass on either engine.
+
+### P8. WebAssembly 3.0 in script
+
+**Done-conditions:**
+- `Tag`, `Exception` and `JSTag`; garbage-collected objects and typed references as values;
+  the js-string builtins, imported string constants and the compile options that name them.
+- A name appears in script only where the runtime can back it.
+- The type errors that Finding 9 left open are thrown.
+- The shared tests cover each of these.
+
+### P9. Promise integration
+
+**Done-conditions:**
+- `WebAssembly.Suspending`, `WebAssembly.promising` and `WebAssembly.SuspendError` on a
+  runtime that can pause a call, with several paused calls that finish in any order.
+- A paused call that can never go on is let go.
+
+### P10. Copying and sending modules
+
+**Done-conditions:**
+- `structuredClone` and `postMessage` take a `WebAssembly.Module`, and the copy keeps its
+  compile options. Frames, workers and message ports of the same site get it.
+- A receiver on another site gets a `messageerror` event. History, IndexedDB and transfer
+  lists refuse a module.
+- The `wasm/serialization` and `safe-passing-of-structured-data` maps lose no pass.
+
 ## Decisions
 
 - **D1. Lane scope (Mark, 2026-11-25):** Evidence: the open items of the archived plan (its
@@ -173,10 +206,10 @@ records the original design and standalone measurements.
 
 ## Open questions
 
-1. **JSPI.** wasmi's resumable calls already suspend the wasm stack at an import, which is the hard
-   part of promise integration. Whether to take JSPI up is open.
-2. **The js-string builtins.** They are a compile option backed by host imports. Whether to take
-   them up is open.
+1. **JSPI.** Taken up on 2026-12-23 as P9. Mark asked for standards conformance work that day and
+   said "webassembly-oriented things were my first thought". This lane read that as lifting the
+   limit D1 set. wasmi's resumable calls carry it.
+2. **The js-string builtins.** Taken up on 2026-12-23 as part of P8, on the same reading.
 3. **D7 of the archived plan.** A grow by zero pages from wasm still can't be seen. The fix needs a
    change in wasmi (Findings 1). Whether to propose that change upstream is Mark's call.
 4. **One Wasm runtime.** Moved here from the live authoring plan by its D43 (2026-12-08). Wasmtime
@@ -188,7 +221,9 @@ records the original design and standalone measurements.
    plan timed wasmi at 115 to 121 ms, Wasmtime's compiler at 44 ms and Pulley at 336 ms on its
    guests (`2026-11-21_guest_runtime_plan.md` L367). Recommended when it was raised: no swap. If
    those features are wanted, `genet-wasm` gains a backend seam with Wasmtime as a second backend
-   for native hosts, and wasmi stays for a browser-hosted build.
+   for native hosts, and wasmi stays for a browser-hosted build. **2026-12-23:** P7 built the seam and the
+   second backend. What Mark still has to choose is the default for native hosts. Finding 17
+   compares the two.
 
 ## Findings
 
@@ -250,7 +285,8 @@ records the original design and standalone measurements.
    1066 on both engines. This checkout's `wasm/jsapi` has no tests that use `address` or SIMD, so
    the new paths are covered by the shared tests in `conformance/wide.rs` alone. An i32 `Memory` or
    `Table` still takes a BigInt for `initial`, `delta` and `index`, where the spec says `TypeError`.
-   No test checks this, so it is left open.
+   No test checks this, so it is left open. **2026-12-23:** they throw now, and a shared test
+   checks it.
 10. 2026-11-25: WebAssembly in frame realms made no difference to genet-wpt's `wasm/jsapi`
     results.
     - **`proto-from-ctor-realm.html`:** still errors. On Nova, `bindOther.call(proxy)` throws before
@@ -293,7 +329,8 @@ records the original design and standalone measurements.
       The checked-in `wasm_webapi_*` maps hold disk results. The November 28
       and 29 Windows loopback runs below cover the MIME fixture.
     - **Lost in workers, likely from Findings 7.** Three "Empty module" subtests in
-      `instantiateStreaming.any.worker.html`. Not confirmed.
+      `instantiateStreaming.any.worker.html`. Not confirmed. **2026-12-23:** all 25 of its checks
+      pass on both engines.
 14. 2026-11-25: Vano's `FinalizationRegistry` loses a held value when exactly two cells are
     queued. The cleanup job pops one value and then tests `queue.len() == 1`. That calls only the
     popped value and drops the one left
@@ -314,6 +351,11 @@ records the original design and standalone measurements.
       resizing the older one resizes the newer one's memory.
     - Telling them apart needs the hook to carry a key for each buffer, which means a change in
       both forks.
+    - **2026-12-23:** fixed. An empty memory's buffer points at an address that belongs to that
+      memory alone, and the hook compares addresses. Both engines used to replace the address of
+      an empty host buffer with a shared one, and keep it now. Resizing an empty `ArrayBuffer`
+      that script had made could grow an empty Wasm memory as well, on Vano only with the same
+      maximum.
 16. 2026-11-25: P4's held counts, after a forced collection:
     - Modules compiled, instantiated and dropped in rounds of 50, and fresh objects passed as
       externrefs in rounds of 50, both return to zero wrappers, buffers, handles and externs. The
@@ -323,6 +365,39 @@ records the original design and standalone measurements.
     - A buffer keeps its memory's bytes after the `Memory` and its instance are gone.
     - Externrefs that enter a long-lived instance stay until its group dies and the store resets
       (D6).
+17. 2026-12-23: what each runtime can do. wasmi 2.0.6 has no exceptions, garbage-collected types,
+    typed function references or threads, and it can pause a call. Wasmtime 51 has everything in
+    WebAssembly 3.0, and can't pause a call the way JSPI needs (18). So `Tag`, `Exception` and
+    `JSTag` exist only on Wasmtime, and `Suspending`, `promising` and `SuspendError` only on wasmi.
+    Pulley, Wasmtime's interpreter, can't use shared memories.
+18. 2026-12-23: Wasmtime 51 parks a core call only through `call_async`, and that future borrows the
+    whole store until it finishes. Script could then neither touch the instance nor start a second
+    call. Values that a parked stack holds are scanned for garbage collection only inside component
+    tasks. A thread for each call doesn't help, because the store saves and restores its state in
+    stack order. Wasmtime's own stack switching runs only on x86_64 Unix. JSPI there needs an
+    upstream change.
+19. 2026-12-23: Wasmtime meters fuel only when its engine was made with metering on. An embedder
+    that wants a budget has to set it before a page makes its first WebAssembly object. The shared
+    fuel test does that now.
+20. 2026-12-23: `Exception.prototype.getArg` with an index that isn't an unsigned 32-bit integer,
+    such as `NaN` or `-1`, throws a `RangeError` in our copy of the official tests and a `TypeError`
+    in the specification and in the current upstream test. Genet follows the specification, so
+    `exception/getArg` keeps one failing check.
+21. 2026-12-23: Vano's `Function.prototype.bind` and constructor check didn't accept a proxy for a
+    function, so `proto-from-ctor-realm.html` (10) stopped with an error after 11 checks. Vano
+    takes such proxies since the same day. All 120 checks of the file pass on both engines.
+22. 2026-12-23: an official test (`share-module-cross-origin-fails.sub.html`) expects that a frame
+    on another origin of the same site can't receive a module. Another one
+    (`window-similar-but-cross-origin-success.sub.html`) expects that it can. The HTML standard
+    groups agents by site, so Genet lets it. A page that asks for its own group with
+    `Origin-Agent-Cluster` isn't told apart yet.
+23. 2026-12-23: on Vano, a call into Wasm read two of its arguments again after script had run: the
+    function that reaches script, and the object that marks a trap. A collection in between moves
+    or frees what they point at. A page could then crash the engine, get another function in place
+    of its import, or see a trap as a normal return. It showed as one check of
+    `js-string/basic.any.worker.html` that failed now and then on Wasmtime. Both runtimes had it
+    before this work. The call holds both values now, and a shared test collects in the middle of
+    a call.
 
 ## Progress
 
@@ -394,3 +469,14 @@ records the original design and standalone measurements.
   [Build, controls and repeat receipts](../../../testing/genet/served-workers-98661f21722/README.md).
 - 2026-12-08: open question 4, one Wasm runtime, moved here from the live authoring plan (its D43),
   with the evidence and the recommendation made when it was raised.
+- 2026-12-23: P7 done. `genet-wasm/src/runtime/` holds the `Runtime` trait with `wasmi/` and
+  `wasmtime/` under it. An engine bridge passes plain arguments and gets plain values back, so most
+  natives are written once for both engines. The shared tests run on each runtime a build has.
+- 2026-12-23: P8 done. Calls that pass plain numbers no longer go through a value table. The
+  `wasm_jsapi` and `wasm_webapi` pins moved up and lost nothing.
+- 2026-12-23: P9 done on wasmi. A paused call keeps its instance alive and is dropped with it.
+- 2026-12-23: P10 done. `structured_clone.rs` gives serializers the kind of target they write for,
+  and `agent_cluster.rs` names the site of a page or worker. A frame that can't read a message gets
+  `messageerror`; before, `postMessage` threw at the sender.
+- 2026-12-23: a page can catch a stack overflow on Bole as a `RangeError`, as on Vano. The
+  `wasm/core` tests that recurse without end need it.

@@ -13,6 +13,10 @@ server-mode WPT files. P3 Fetch Metadata and P4 Fetch API residuals remain
 open. CSP has its own lane. [Progress](#progress) records the October and
 November comparisons with their exact sources and host configurations.
 
+**2026-12-23.** Every request names the page it comes from. Until then a page could
+read other sites' private answers by choosing its own referrer
+([F11](#f11-the-network-layer-took-a-pages-origin-from-its-referrer-2026-12-23)).
+
 Mark's brief, 2026-10-20 (ledger, "Conformance targets, 2026-10-20"): asked
 which conformance targets get briefed next against the 2026-09-29 Vano census
 (33,824 of 144,238 subtests passing), he answered **"Fetch and request security
@@ -342,6 +346,40 @@ P0 result against its done-conditions (server mode, matched maps, both engines):
   `a_referrer_over_4096_bytes_is_cut_to_its_origin`, genet-wpt
   `the_initial_document_keeps_the_final_responses_headers`.
 
+### F11. The network layer took a page's origin from its referrer (2026-12-23)
+
+`netfetcher::Request::from_host` read the origin of a request out of its `referrer`,
+and a page chooses its own referrer. Tried before the change, with a page on one site, a
+server on another and `netfetcher::fetch` between them:
+
+- `fetch(url, { referrer: '' })` left the request without an origin. netfetcher takes
+  that as the host asking for itself, skips CORS, and the page read the body.
+- `fetch(url, { referrer: url, credentials: 'include' })` claimed the other site's
+  origin. The page read what that site shows its signed-in user.
+- Writing `'navigate'` to `request.mode` after construction turned the check off too.
+- `__fetch_start`, `__fetch_sync` and `__websocket_connect` were visible to pages. A
+  direct `__fetch_start` call returned the body of an opaque response.
+- `new Worker(url)` accepted another site's script and ran it as that site.
+
+`ResourceRequest` has an `origin` now. The runtime fills it in from the frame tree in
+`script-runtime-api/request_client.rs`, for `fetch()`, XHR, WebSocket, modules, frames,
+forms and workers. An empty origin still means that the host asks for itself. `"null"`
+is an opaque origin, which no CORS check mistakes for a site. A page's `referrer`
+follows the Fetch standard: an address of another site becomes the page's own, and one
+that doesn't parse is a `TypeError`. The natives behind these calls are gone from the
+global before page script runs. A page from the network can't ask for `file:` addresses.
+
+Hosts that build a `ResourceRequest` for a page should set `origin`. Without it they
+get the old reading of the referrer.
+
+Left open:
+- `importScripts` still asks as the host. It needs opaque scripts with muted errors,
+  which come with the worker phase of the
+  [page modules plan](2026-12-23_page_modules_plan.md).
+- `SessionDocumentRequest` has no origin, so top-level navigations keep the old reading.
+- netfetcher serves a cached response before any CORS check. Hosts have no HTTP cache
+  today. The test runner shares one.
+
 ## Rulings (Mark's answers, 2026-10-20; unnumbered until Mark numbers them)
 
 Asked the phase order, with the census-versus-server-mode evidence, Mark:
@@ -621,3 +659,8 @@ records the setter and getter coverage that preceded this work.
   assertions unrun. Both files reached the harness deadline. The match used
   the same corpus, lock, `netfetch` runner options, and isolated WPT server.
   Nested and lazy iframe acquisition and generated WPT completion remain open.
+- **2026-12-23** Requests carry their page's origin (F11). The tests are
+  `script-runtime-api/tests/request_origin.rs` on both engines, three in netfetcher, and
+  `a_page_cannot_read_another_site_by_changing_its_request` in
+  `ports/genet-wpt/tests/fetch_netfetcher.rs`, which runs a page against a real server.
+  Worker processes speak protocol version 23.

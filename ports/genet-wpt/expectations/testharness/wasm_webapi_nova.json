@@ -4,7 +4,7 @@
   "manifest_sha256": "d5ec5be9bf1a75ed00d7e7ab28afe8a694a55e11682ba74305874d70b18dd422",
   "policy": "exact",
   "renderer": "livery",
-  "runner_sha256": "07aa60e4a9860f0e3a8f728648f36f2e93810bb4ffd19b025f23f85506f1787c",
+  "runner_sha256": "c5b9fc8c30d9038e979572b67b63d1654e8c9d1bdc593c72dc71f6930c4ab1c1",
   "subset": "wasm/webapi",
   "tests": {
     "wasm/webapi/abort.any.html": {
@@ -20,7 +20,7 @@
         },
         {
           "name": "compileStreaming() asynchronously racing with abort should succeed or reject with AbortError",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "instantiateStreaming() on an already-aborted request should reject with AbortError",
@@ -32,10 +32,10 @@
         },
         {
           "name": "instantiateStreaming() asynchronously racing with abort should succeed or reject with AbortError",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 2,
+      "subtests_passed": 4,
       "subtests_total": 6
     },
     "wasm/webapi/abort.any.worker.html": {
@@ -116,7 +116,7 @@
       "subtests_total": 4
     },
     "wasm/webapi/contenttype.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Response with no Content-Type: compileStreaming",
@@ -184,30 +184,30 @@
         },
         {
           "name": "Response with Content-Type \"application/wasm\": compileStreaming",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Response with Content-Type \"application/wasm\": instantiateStreaming",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Response with Content-Type \"APPLICATION/wasm\": compileStreaming",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Response with Content-Type \"APPLICATION/wasm\": instantiateStreaming",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Response with Content-Type \"APPLICATION/WASM\": compileStreaming",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Response with Content-Type \"APPLICATION/WASM\": instantiateStreaming",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 16,
+      "subtests_passed": 22,
       "subtests_total": 22
     },
     "wasm/webapi/contenttype.any.worker.html": {
@@ -384,29 +384,36 @@
       "subtests_total": 8
     },
     "wasm/webapi/esm-integration/execute-start.tentative.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Importing a WebAssembly module should execute the start function.",
+          "status": "pass"
+        }
+      ],
+      "subtests_passed": 1,
+      "subtests_total": 1
+    },
+    "wasm/webapi/esm-integration/exported-names.tentative.html": {
+      "status": "fail",
+      "subtests": [
+        {
+          "name": "Exported names from a WebAssembly module",
           "status": "fail"
         }
       ],
       "subtests_passed": 0,
       "subtests_total": 1
     },
-    "wasm/webapi/esm-integration/exported-names.tentative.html": {
-      "reason": "harness-timeout",
-      "status": "error"
-    },
     "wasm/webapi/esm-integration/invalid-bytecode.tentative.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Test that imports of invalid WebAssembly modules leads to WebAssembly.CompileError on window.",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/webapi/esm-integration/js-wasm-cycle-errors.tentative.html": {
@@ -421,56 +428,62 @@
       "subtests_total": 1
     },
     "wasm/webapi/esm-integration/js-wasm-cycle.tentative.html": {
-      "reason": "harness-timeout",
+      "reason": "harness-error",
       "status": "error"
     },
     "wasm/webapi/esm-integration/module-parse-error.tentative.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Test that imports of invalid WebAssembly modules leads to WebAssembly.CompileError on window.",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/webapi/esm-integration/resolve-export.tentative.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Re-export of missing Wasm export should result in SyntaxError.",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/webapi/esm-integration/reuse-wasm-loaded-as-classic-script.tentative.html": {
-      "reason": "harness-timeout",
-      "status": "error",
+      "status": "pass",
       "subtests": [
         {
           "name": "Reuse Wasm loaded as classic script",
-          "status": "timeout"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/webapi/esm-integration/script-src-allows-source-phase-wasm.tentative.html": {
-      "reason": "harness-timeout",
-      "status": "error"
+      "status": "pass",
+      "subtests": [
+        {
+          "name": "Source phase imports allowed by CSP",
+          "status": "pass"
+        }
+      ],
+      "subtests_passed": 1,
+      "subtests_total": 1
     },
     "wasm/webapi/esm-integration/script-src-allows-wasm.tentative.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Importing a WebAssembly module should be allowed by script-src CSP.",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/webapi/esm-integration/script-src-blocks-wasm.tentative.sub.html": {
@@ -497,11 +510,18 @@
       "subtests_total": 1
     },
     "wasm/webapi/esm-integration/source-phase-import-non-UTF8.tentative.html": {
-      "reason": "harness-timeout",
-      "status": "error"
+      "status": "pass",
+      "subtests": [
+        {
+          "name": "Import a Wasm module that cannot be encoded in UTF-8",
+          "status": "pass"
+        }
+      ],
+      "subtests_passed": 1,
+      "subtests_total": 1
     },
     "wasm/webapi/esm-integration/source-phase-js-string.tentative.html": {
-      "reason": "harness-timeout",
+      "reason": "harness-error",
       "status": "error"
     },
     "wasm/webapi/esm-integration/source-phase-preload.tentative.html": {
@@ -521,37 +541,58 @@
       "subtests_total": 2
     },
     "wasm/webapi/esm-integration/source-phase.tentative.html": {
-      "reason": "harness-timeout",
-      "status": "error"
+      "status": "pass",
+      "subtests": [
+        {
+          "name": "Source phase imports",
+          "status": "pass"
+        }
+      ],
+      "subtests_passed": 1,
+      "subtests_total": 1
     },
     "wasm/webapi/esm-integration/wasm-import-wasm-export.tentative.html": {
-      "reason": "harness-timeout",
-      "status": "error"
+      "status": "pass",
+      "subtests": [
+        {
+          "name": "Check import and export between WebAssembly modules",
+          "status": "pass"
+        }
+      ],
+      "subtests_passed": 1,
+      "subtests_total": 1
     },
     "wasm/webapi/esm-integration/wasm-import.tentative.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Invalid imports for WebAssembly modules should error.",
+          "status": "pass"
+        }
+      ],
+      "subtests_passed": 1,
+      "subtests_total": 1
+    },
+    "wasm/webapi/esm-integration/wasm-js-cycle.tentative.html": {
+      "status": "fail",
+      "subtests": [
+        {
+          "name": "Check bindings in JavaScript and WebAssembly cycle (Wasm higher)",
           "status": "fail"
         }
       ],
       "subtests_passed": 0,
       "subtests_total": 1
     },
-    "wasm/webapi/esm-integration/wasm-js-cycle.tentative.html": {
-      "reason": "harness-timeout",
-      "status": "error"
-    },
     "wasm/webapi/esm-integration/wasm-to-wasm-link-error.tentative.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Link errors for imports between WebAssembly modules should be reported.",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/webapi/esm-integration/worker-import-source-phase.tentative.html": {
@@ -588,26 +629,25 @@
       "subtests_total": 1
     },
     "wasm/webapi/esm-integration/worklet-import-source-phase.tentative.https.html": {
-      "reason": "harness-timeout",
-      "status": "error",
+      "status": "fail",
       "subtests": [
         {
           "name": "Import a source phase module to a worklet",
-          "status": "not-run"
+          "status": "fail"
         }
       ],
       "subtests_passed": 0,
       "subtests_total": 1
     },
     "wasm/webapi/historical.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "historical",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/webapi/historical.any.worker.html": {
@@ -2393,15 +2433,15 @@
       "subtests": [
         {
           "name": "compileStreaming using resolved response",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "compileStreaming using resolved response and check instantiate",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "compileStreaming using promise response from fetch and check instantiate",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "compileStreaming raise error if wrong mime type",
@@ -2444,7 +2484,7 @@
           "status": "pass"
         }
       ],
-      "subtests_passed": 9,
+      "subtests_passed": 12,
       "subtests_total": 13
     },
     "wasm/webapi/wasm_stream_compile_test.any.worker.html": {
@@ -2511,15 +2551,15 @@
       "subtests": [
         {
           "name": "instantiateStreaming using resolved response",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "instantiateStreaming using resolved response and check instantiate",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "instantiateStreaming using promise response from fetch and check instantiate",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "instantiateStreaming raise error if wrong mime type",
@@ -2562,7 +2602,7 @@
           "status": "pass"
         }
       ],
-      "subtests_passed": 9,
+      "subtests_passed": 12,
       "subtests_total": 13
     },
     "wasm/webapi/wasm_stream_instantiate_test.any.worker.html": {

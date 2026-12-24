@@ -4,7 +4,7 @@
   "manifest_sha256": "d5ec5be9bf1a75ed00d7e7ab28afe8a694a55e11682ba74305874d70b18dd422",
   "policy": "exact",
   "renderer": "livery",
-  "runner_sha256": "07aa60e4a9860f0e3a8f728648f36f2e93810bb4ffd19b025f23f85506f1787c",
+  "runner_sha256": "c5b9fc8c30d9038e979572b67b63d1654e8c9d1bdc593c72dc71f6930c4ab1c1",
   "subset": "wasm/jsapi",
   "tests": {
     "wasm/jsapi/constructor/compile.any.html": {
@@ -4298,25 +4298,25 @@
       "subtests_total": 62
     },
     "wasm/jsapi/esm-integration/exports.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Exported names from a WebAssembly module",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/exports.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Exported names from a WebAssembly module",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/exports.tentative.any.worker.html": {
@@ -4331,33 +4331,33 @@
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/global-exports-live-bindings.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Local mutable global exports should be live bindings",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Dep module mutable global exports should be live bindings",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 2,
       "subtests_total": 2
     },
     "wasm/jsapi/esm-integration/global-exports-live-bindings.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Local mutable global exports should be live bindings",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Dep module mutable global exports should be live bindings",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 2,
       "subtests_total": 2
     },
     "wasm/jsapi/esm-integration/global-exports-live-bindings.tentative.any.worker.html": {
@@ -4376,57 +4376,57 @@
       "subtests_total": 2
     },
     "wasm/jsapi/esm-integration/global-exports.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "WebAssembly module global values should be unwrapped when importing in ESM integration",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly mutable global values should be unwrapped when importing in ESM integration",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly local global values should be unwrapped when exporting in ESM integration",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly module globals from imported WebAssembly modules should be unwrapped",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly should properly handle all global types",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 5,
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/global-exports.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "WebAssembly module global values should be unwrapped when importing in ESM integration",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly mutable global values should be unwrapped when importing in ESM integration",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly local global values should be unwrapped when exporting in ESM integration",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly module globals from imported WebAssembly modules should be unwrapped",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly should properly handle all global types",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 5,
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/global-exports.tentative.any.worker.html": {
@@ -4457,25 +4457,25 @@
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/js-wasm-cycle.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Check bindings in JavaScript and WebAssembly cycle (JS higher)",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/js-wasm-cycle.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Check bindings in JavaScript and WebAssembly cycle (JS higher)",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/js-wasm-cycle.tentative.any.worker.html": {
@@ -4490,57 +4490,57 @@
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/mutable-global-sharing.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "WebAssembly modules should export shared mutable globals with correct initial values",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Wasm-to-Wasm mutable global sharing is live",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Multiple JavaScript imports return the same WebAssembly module instance",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "v128 globals should work correctly in WebAssembly-to-WebAssembly imports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "v128 global mutations should work correctly between WebAssembly modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 5,
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/mutable-global-sharing.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "WebAssembly modules should export shared mutable globals with correct initial values",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Wasm-to-Wasm mutable global sharing is live",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Multiple JavaScript imports return the same WebAssembly module instance",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "v128 globals should work correctly in WebAssembly-to-WebAssembly imports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "v128 global mutations should work correctly between WebAssembly modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 5,
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/mutable-global-sharing.tentative.any.worker.html": {
@@ -4571,41 +4571,41 @@
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/namespace-instance.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "WebAssembly.namespaceInstance() should return the underlying instance with shared state",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.namespaceInstance() should throw TypeError for non-WebAssembly namespaces",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.namespaceInstance() should work correctly with multiple modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 3,
       "subtests_total": 3
     },
     "wasm/jsapi/esm-integration/namespace-instance.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "WebAssembly.namespaceInstance() should return the underlying instance with shared state",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.namespaceInstance() should throw TypeError for non-WebAssembly namespaces",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.namespaceInstance() should work correctly with multiple modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 3,
       "subtests_total": 3
     },
     "wasm/jsapi/esm-integration/namespace-instance.tentative.any.worker.html": {
@@ -4617,41 +4617,41 @@
         },
         {
           "name": "WebAssembly.namespaceInstance() should throw TypeError for non-WebAssembly namespaces",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "WebAssembly.namespaceInstance() should work correctly with multiple modules",
           "status": "fail"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 3
     },
     "wasm/jsapi/esm-integration/reserved-import-names.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "wasm: reserved import names should cause WebAssembly.LinkError",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "wasm-js: reserved import names should cause WebAssembly.LinkError",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "wasm: reserved export names should cause WebAssembly.LinkError",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "wasm-js: reserved export names should cause WebAssembly.LinkError",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "wasm-js: reserved module names should cause WebAssembly.LinkError",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 5,
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/reserved-import-names.tentative.any.worker.html": {
@@ -4682,36 +4682,36 @@
       "subtests_total": 5
     },
     "wasm/jsapi/esm-integration/resolve-export.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "ResolveExport on invalid re-export from WebAssembly",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/resolve-export.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "ResolveExport on invalid re-export from WebAssembly",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/resolve-export.tentative.any.worker.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "ResolveExport on invalid re-export from WebAssembly",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/source-phase-string-builtins.tentative.any.html": {
@@ -4772,41 +4772,41 @@
       "subtests_total": 3
     },
     "wasm/jsapi/esm-integration/source-phase-string-constants.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "String constants from wasm:js/string-constants should be supported in source phase imports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Source phase import should properly expose string constants exports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Source phase import should handle string constants import reflection correctly",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 3,
       "subtests_total": 3
     },
     "wasm/jsapi/esm-integration/source-phase-string-constants.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "String constants from wasm:js/string-constants should be supported in source phase imports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Source phase import should properly expose string constants exports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Source phase import should handle string constants import reflection correctly",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 3,
       "subtests_total": 3
     },
     "wasm/jsapi/esm-integration/source-phase-string-constants.tentative.any.worker.html": {
@@ -4829,33 +4829,33 @@
       "subtests_total": 3
     },
     "wasm/jsapi/esm-integration/source-phase.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Source phase imports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Source phase identities",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 2,
       "subtests_total": 2
     },
     "wasm/jsapi/esm-integration/source-phase.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Source phase imports",
-          "status": "fail"
+          "status": "pass"
         },
         {
           "name": "Source phase identities",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 2,
       "subtests_total": 2
     },
     "wasm/jsapi/esm-integration/source-phase.tentative.any.worker.html": {
@@ -4907,25 +4907,25 @@
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/string-constants.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "String constants from wasm:js/string-constants should be supported in ESM integration",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/string-constants.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "String constants from wasm:js/string-constants should be supported in ESM integration",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/string-constants.tentative.any.worker.html": {
@@ -4940,25 +4940,25 @@
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/v128-tdz.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "v128 global exports should cause TDZ errors",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/v128-tdz.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "v128 global exports should cause TDZ errors",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/v128-tdz.tentative.any.worker.html": {
@@ -4973,25 +4973,25 @@
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/wasm-import-wasm-export.tentative.any.html": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Check import and export between WebAssembly modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/wasm-import-wasm-export.tentative.any.js": {
-      "status": "fail",
+      "status": "pass",
       "subtests": [
         {
           "name": "Check import and export between WebAssembly modules",
-          "status": "fail"
+          "status": "pass"
         }
       ],
-      "subtests_passed": 0,
+      "subtests_passed": 1,
       "subtests_total": 1
     },
     "wasm/jsapi/esm-integration/wasm-import-wasm-export.tentative.any.worker.html": {

@@ -16,7 +16,7 @@ impl<'a, D: LayoutDom> RelationalHints<'a, D> {
         states: &'a InteractionStates<D::NodeId>,
     ) -> Self {
         Self {
-            tree: SelectorTree::for_roots(dom, states, &[], false),
+            tree: SelectorTree::new(dom, states),
             dependencies: style_set.relational_dependencies(),
         }
     }

@@ -317,6 +317,35 @@ impl<P> Selector<P> {
         self.any_simple(&|s| matches!(s, Simple::Empty | Simple::Nth(_) | Simple::Only { .. } | Simple::Has(_)))
     }
 
+    /// Whether a match can turn on the place of an ancestor among its siblings.
+    pub fn place_reaches_descendants(&self) -> bool {
+        let sibling = |c: &Combinator| matches!(c, Combinator::NextSibling | Combinator::LaterSibling);
+        let near = self
+            .combinators
+            .iter()
+            .position(|combinator| !sibling(combinator))
+            .unwrap_or(self.combinators.len());
+        let positional = |selector: &Selector<P>| {
+            selector.depends_on_siblings() || selector.depends_on_structure()
+        };
+        self.combinators[near..].iter().any(sibling)
+            || self.compounds.iter().enumerate().any(|(index, compound)| {
+                compound.iter().any(|simple| {
+                    let arguments = simple.arguments();
+                    if index > near {
+                        matches!(
+                            simple,
+                            Simple::Empty | Simple::Nth(_) | Simple::Only { .. } | Simple::Has(_)
+                        ) || arguments.iter().any(positional)
+                    } else if matches!(simple, Simple::Nesting(_)) {
+                        arguments.iter().any(positional)
+                    } else {
+                        arguments.iter().any(Self::place_reaches_descendants)
+                    }
+                })
+            })
+    }
+
     pub fn depends_on_text_content(&self) -> bool {
         self.any_simple(&|s| matches!(s, Simple::Empty))
     }

@@ -174,6 +174,29 @@ impl StyleRule {
         self.selectors.has_structural_dependency() || self.tree_counting
     }
 
+    /// Whether the place of an ancestor among its siblings can decide a match.
+    pub fn place_reaches_descendants(&self) -> bool {
+        self.selectors.place_reaches_descendants()
+    }
+
+    /// Whether the declarations read `sibling-index()` or `sibling-count()`.
+    pub fn counts_siblings(&self) -> bool {
+        self.tree_counting
+    }
+
+    /// The specificity the selectors match with, conditions aside.
+    pub fn selector_specificity<E>(
+        &self,
+        element: &E,
+        pseudo: Option<crate::selector::GeneratedPseudo>,
+    ) -> Option<Specificity>
+    where
+        E: Element<PseudoClass = crate::selector::StatePseudoClass>,
+    {
+        self.selectors
+            .matching_specificity_for_pseudo(element, true, None, pseudo)
+    }
+
     pub fn depends_on_text_content(&self) -> bool {
         self.selectors.depends_on_text_content()
     }

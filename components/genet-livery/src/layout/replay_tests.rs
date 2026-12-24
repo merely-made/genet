@@ -7,6 +7,7 @@ use super::*;
 use crate::{IncrementalStyle, InteractionStates, StyleSet, resolve_styles};
 
 mod grids;
+mod splices;
 mod timing;
 
 const WIDTH: f32 = 400.0;

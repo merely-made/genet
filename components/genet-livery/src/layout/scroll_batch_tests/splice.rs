@@ -186,7 +186,7 @@ fn a_strip_beside_table_parts_regenerates() {
 }
 
 #[test]
-fn an_entering_text_root_regenerates_and_the_route_refuses() {
+fn an_entering_text_root_is_refused_before_any_box_is_made() {
     let mut session = Session::new(&table_html(FIRST));
     take_box_splices();
     session.refused(|dom| {
@@ -194,10 +194,7 @@ fn an_entering_text_root_regenerates_and_the_route_refuses() {
         let strip = by_id(dom, "rows");
         dom.append_child(strip, text);
     });
-    assert_eq!(
-        take_box_splices(),
-        regenerated(BoxSpliceRefusal::EnteringRoot)
-    );
+    assert_eq!(take_box_splices(), []);
 }
 
 #[test]
@@ -211,24 +208,19 @@ fn an_entering_row_without_a_box_regenerates_and_the_route_refuses() {
     });
     assert_eq!(
         take_box_splices(),
-        regenerated(BoxSpliceRefusal::Buckram(
-            ChildSpliceRefusal::NotOneOutOfFlowBox
-        ))
+        regenerated(BoxSpliceRefusal::Buckram(ChildSpliceRefusal::NotOneBlock))
     );
 }
 
 #[test]
-fn an_in_flow_child_of_the_strip_regenerates_and_the_route_refuses() {
+fn an_in_flow_child_of_the_strip_splices_and_the_route_refuses() {
     let lead = "<div style=\"height: 4px\"></div>";
     let mut session = Session::new(&table_with(FIRST, "", lead));
     take_box_splices();
     session.refused(|dom| {
         insert_row(dom, FIRST + WINDOW, None);
     });
-    assert_eq!(
-        take_box_splices(),
-        regenerated(BoxSpliceRefusal::Buckram(ChildSpliceRefusal::InFlowSibling))
-    );
+    assert_eq!(take_box_splices(), spliced(1));
 }
 
 #[test]

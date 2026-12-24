@@ -82,6 +82,13 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         }) {
             return Ok(false);
         }
+        if !batch.inserted.iter().all(|root| {
+            cascade
+                .get(*root)
+                .is_some_and(|style| matches!(style.position, CssPosition::Absolute))
+        }) {
+            return Ok(false);
+        }
         let Some(mut patch) = phase!(
             "style patch",
             previous_styles.scroll_batch_patch(

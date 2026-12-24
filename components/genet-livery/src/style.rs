@@ -7,6 +7,7 @@ use std::{
 
 mod batch_patch;
 mod page;
+mod positional;
 pub(crate) use batch_patch::StylePatch;
 pub use page::{PageColors, PageDefaults};
 mod counters;
@@ -242,6 +243,7 @@ pub struct StyleSet {
     document_base_url: Option<String>,
     rules: Vec<StyleRule>,
     index: SelectorIndex,
+    positional: positional::PositionalRules,
     relational: Vec<RelationalDependency>,
     rule_sheets: Vec<Option<usize>>,
     font_faces: Vec<FontFaceRule>,
@@ -438,6 +440,7 @@ impl StyleSet {
                 .chain(self.authors.iter().flat_map(|sheet| sheet.counter_styles())),
         );
         self.index = SelectorIndex::build(&self.rules);
+        self.positional = positional::PositionalRules::of(&self.rules);
         self.relational.clear();
         for dependency in self.rules.iter().flat_map(StyleRule::relational_dependencies) {
             if !self.relational.contains(&dependency) {
@@ -530,14 +533,6 @@ impl StyleSet {
 
     pub(crate) fn relational_dependencies(&self) -> &[RelationalDependency] {
         &self.relational
-    }
-
-    pub(crate) fn has_sibling_dependencies(&self) -> bool {
-        self.rules.iter().any(StyleRule::has_sibling_dependency)
-    }
-
-    pub(crate) fn has_structural_dependencies(&self) -> bool {
-        self.rules.iter().any(StyleRule::has_structural_dependency)
     }
 
     pub(crate) fn depends_on_text_content(&self) -> bool {
@@ -708,6 +703,7 @@ pub struct StylePlane<Id> {
     presentational_hint_diagnostics: HashMap<Id, Vec<PresentationalHintDiagnostic>>,
     legacy_descendant_alignment: HashMap<Id, LegacyDescendantAlignment>,
     explicit_inheritance: HashSet<Id>,
+    place_marks: HashMap<Id, u64>,
     explanation_probe: Option<ExplanationProbe<Id>>,
     page: Option<page::PageMatch<Id>>,
     color_context: ColorComputeContext,
@@ -752,6 +748,7 @@ impl<Id> Default for StylePlane<Id> {
             presentational_hint_diagnostics: HashMap::new(),
             legacy_descendant_alignment: HashMap::new(),
             explicit_inheritance: HashSet::new(),
+            place_marks: HashMap::new(),
             explanation_probe: None,
             page: None,
             color_context: ColorComputeContext::default(),
@@ -1252,9 +1249,15 @@ where
         self.values.is_empty()
     }
 
-    pub(crate) fn remove(&mut self, id: Id) {
+    pub(crate) fn remove(&mut self, id: Id)
+    where
+        Id: Copy,
+    {
         self.invalidate_used_colors();
-        self.generated.retain(|(owner, _), _| *owner != id);
+        use buckram::PseudoElement::{After, Before, Marker};
+        for pseudo in [Before, After, Marker] {
+            self.generated.remove(&(id, pseudo));
+        }
         self.markers.remove(&id);
         self.first_letter.remove(&id);
         self.values.remove(&id);
@@ -1263,6 +1266,7 @@ where
         self.presentational_hint_diagnostics.remove(&id);
         self.legacy_descendant_alignment.remove(&id);
         self.explicit_inheritance.remove(&id);
+        self.place_marks.remove(&id);
     }
 
     pub(crate) fn insert_element(
@@ -1300,6 +1304,7 @@ where
             .retain(|id, _| keep(*id));
         self.legacy_descendant_alignment.retain(|id, _| keep(*id));
         self.explicit_inheritance.retain(|id| keep(*id));
+        self.place_marks.retain(|id, _| keep(*id));
     }
 
     fn with_color_context(color_context: ColorComputeContext) -> Self {
@@ -1908,6 +1913,7 @@ where
     if let Some(page) = &mut plane.page {
         page.observe(id, &matched);
     }
+    plane.set_place_mark(id, style_set.place_mark(&element, &rule_candidates));
     let explained = plane
         .explanation_probe
         .as_ref()

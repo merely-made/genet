@@ -298,14 +298,59 @@ fn an_index_past_the_children_is_refused() {
     assert_refused(tree, strip, 2, row(2), ChildSpliceRefusal::Index);
 }
 
-#[test]
-fn an_in_flow_sibling_is_refused() {
-    let static_child = element(
-        60,
+fn in_flow(node: u8) -> BoxTreeInput<u8> {
+    element(
+        node,
         DisplayRole::BLOCK_FLOW,
         PositioningScheme::Static,
         Vec::new(),
-    );
+    )
+}
+
+fn list(display: DisplayRole, nodes: &[u8]) -> CssBoxTree<u8> {
+    let children = nodes.iter().copied().map(in_flow).collect();
+    generate_box_tree([element(STRIP, display, PositioningScheme::Static, children)])
+}
+
+#[test]
+fn an_in_flow_block_joins_and_leaves_a_list_of_blocks() {
+    let displays = [
+        DisplayInside::Flow,
+        DisplayInside::Flex,
+        DisplayInside::Grid,
+    ];
+    for inside in displays {
+        let display = DisplayRole {
+            inside: Some(inside),
+            ..DisplayRole::BLOCK_FLOW
+        };
+        let previous = list(display, &[61, 63]);
+        let mut spliced = previous.clone();
+        let strip = strip_of(&spliced);
+        spliced
+            .insert_generated_child(strip, 1, in_flow(62))
+            .unwrap();
+        assert_same_tree(
+            &spliced,
+            &regenerated(&previous, list(display, &[61, 62, 63])),
+        );
+        let leaving = [spliced.principal_box(61).unwrap()].into_iter().collect();
+        assert!(spliced.outlives_children(strip, &leaving));
+        assert!(spliced.remove_subtree(spliced.principal_box(61).unwrap()));
+        assert_same_tree(&spliced, &regenerated(&previous, list(display, &[62, 63])));
+        let all = spliced[strip].children().iter().copied().collect();
+        assert_eq!(
+            spliced.outlives_children(strip, &all),
+            inside != DisplayInside::Flow,
+            "an empty flow parent formats inline content"
+        );
+    }
+}
+
+#[test]
+fn an_inline_sibling_is_refused() {
+    let static_child =
+        BoxTreeInput::text(BoxOrigin::Text(60), FlowAxes::HORIZONTAL_LTR, false, false);
     let tree = document(
         &[1],
         DisplayRole::BLOCK_FLOW,
@@ -313,11 +358,11 @@ fn an_in_flow_sibling_is_refused() {
         vec![static_child],
     );
     let strip = strip_of(&tree);
-    assert_refused(tree, strip, 1, row(2), ChildSpliceRefusal::InFlowSibling);
+    assert_refused(tree, strip, 1, row(2), ChildSpliceRefusal::InlineSibling);
 }
 
 #[test]
-fn an_in_flow_child_is_refused() {
+fn the_first_in_flow_child_is_refused() {
     let tree = plain(&[1]);
     let strip = strip_of(&tree);
     let in_flow = element(
@@ -331,7 +376,7 @@ fn an_in_flow_child_is_refused() {
         strip,
         1,
         in_flow,
-        ChildSpliceRefusal::NotOneOutOfFlowBox,
+        ChildSpliceRefusal::FirstInFlowBlock,
     );
 }
 
@@ -341,13 +386,7 @@ fn a_child_generating_no_box_is_refused() {
     let strip = strip_of(&tree);
     let mut hidden = row(2);
     hidden.display.generation = BoxGeneration::None;
-    assert_refused(
-        tree,
-        strip,
-        1,
-        hidden,
-        ChildSpliceRefusal::NotOneOutOfFlowBox,
-    );
+    assert_refused(tree, strip, 1, hidden, ChildSpliceRefusal::NotOneBlock);
 }
 
 #[test]

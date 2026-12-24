@@ -57,7 +57,7 @@ landing notes and the Realms status history, is archived whole as
 - [Single cascade](2026-12-24_single_cascade_plan.md): one cascade run for each element instead of two, with logical properties settled inside it, built; matching still copies declarations.
 - [Font faces](2026-12-23_font_faces_plan.md): under way. `@font-face` by the draft: descriptors, matching by ranges, a file per character range, loading on demand, the rule's object model and the font properties written; `document.fonts` over the same faces and drawing variable and synthesized fonts open.
 - [Line box model](2026-09-25_line_box_model_plan.md): CSS 2.1 10.8 line boxes in Livery's line pass; Mere adoption pending.
-- [Livery line breaking](2026-10-02_livery_line_breaking_plan.md): S1.0 and S1.1 landed; later stages open.
+- [Livery line breaking](2026-10-02_livery_line_breaking_plan.md): S1.0 and S1.1 landed, and five faults at the end of a line fixed ahead of S1.2; later stages open.
 - [Shaping cost reduction](2026-11-01_shaping_cost_reduction_plan.md): cold-equivalence check and the long-buffer experiment open.
 - [Common-script font fallback](2026-09-04_common_script_font_fallback_plan.md): Windows accepted; other platforms, consumer pins and upstream disposition open.
 - [Contextual color](2026-07-28_livery_contextual_color_computation_plan.md): C0 to C3 and retained paint-view reuse landed; native receiving tracked in Turnstone.

@@ -4,10 +4,12 @@ mod clusters;
 mod first_letter;
 mod fonts;
 mod frame_splice;
+mod lines;
 mod metrics;
 pub(crate) use authoring::DisplayOffsets;
 pub(crate) use cache::ShapeKey;
 pub(crate) use fonts::FontKey;
+use lines::{LineIndent, break_inline_lines};
 use metrics::FontBoxMetrics;
 pub(crate) use metrics::FontState;
 #[cfg(all(feature = "parallel-text", not(target_arch = "wasm32")))]
@@ -55,11 +57,10 @@ use paint_list_api::{
     TransformSpec,
 };
 use parley::{
-    Alignment, AlignmentOptions, FontFamily, FontFeature, FontFeatures, FontStyle,
-    FontWeight, GenericFamily, IndentOptions, InlineBox, InlineBoxKind, LayoutContext,
+    Alignment, AlignmentOptions, FontFamily, FontFeature, FontFeatures, FontStyle, FontWeight,
+    GenericFamily, IndentOptions, InlineBox, InlineBoxKind, LayoutContext,
     OverflowWrap as ParleyOverflowWrap, PositionedLayoutItem, StyleProperty,
-    TextWrapMode as ParleyTextWrapMode, WordBreak as ParleyWordBreak,
-    layout::{BreakReason, YieldData},
+    TextWrapMode as ParleyTextWrapMode, WordBreak as ParleyWordBreak, layout::BreakReason,
 };
 
 use crate::{
@@ -140,79 +141,6 @@ pub struct TextSelection<Id> {
     pub source_nodes: Vec<Id>,
     pub rects: Vec<TextRect>,
     pub text: String,
-}
-
-fn break_inline_lines(
-    layout: &mut parley::Layout<Brush>,
-    width: f32,
-    wraps: bool,
-    constraints: Option<&FloatLineConstraints>,
-) {
-    if !width.is_finite() || width <= 0.0 {
-        layout.break_all_lines(None);
-        return;
-    }
-    let Some(constraints) = constraints else {
-        layout.break_all_lines(wraps.then_some(width));
-        return;
-    };
-    let layout_max_advance = if wraps { width } else { f32::INFINITY };
-
-    {
-        let mut breaker = layout.break_lines();
-        breaker
-            .state_mut()
-            .set_layout_max_advance(layout_max_advance);
-        'lines: loop {
-            let mut line_top = breaker.committed_y() as f32;
-            let mut available = constraints.horizontal_physical_space(line_top, 0.0);
-            for _ in 0..32 {
-                {
-                    let state = breaker.state_mut();
-                    state.set_line_x(available.inline_start);
-                    state.set_line_y(f64::from(line_top));
-                    state.set_line_max_advance(if wraps {
-                        available.inline_size
-                    } else {
-                        f32::INFINITY
-                    });
-                }
-                let Some(yielded) = breaker.break_next() else {
-                    break 'lines;
-                };
-                let YieldData::LineBreak(line) = yielded else {
-                    debug_assert!(false, "in-flow inline layout yielded a non-line break");
-                    break 'lines;
-                };
-
-                let spanning =
-                    constraints.horizontal_physical_space(line_top, line.line_height.max(0.0));
-                if ((spanning.inline_start - available.inline_start).abs() > 0.01
-                    || (spanning.inline_size - available.inline_size).abs() > 0.01)
-                    && breaker.revert()
-                {
-                    available = spanning;
-                    continue;
-                }
-
-                let content_advance = line.advance - line.trailing_whitespace;
-                if content_advance > available.inline_size + 0.01
-                    && let Some(next_top) = constraints.next_wider_block_start(
-                        line_top,
-                        line.line_height.max(0.0),
-                        content_advance,
-                    )
-                    && breaker.revert()
-                {
-                    line_top = next_top;
-                    available =
-                        constraints.horizontal_physical_space(line_top, line.line_height.max(0.0));
-                    continue;
-                }
-                break;
-            }
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -2310,23 +2238,29 @@ impl TextSystem {
             )
         };
         let font_size = super::paint::used_font_size(root_style);
-        let text_indent = root_style
-            .text_indent
-            .length
-            .to_px(font_size, font_size, width)
-            - first_hanging_advance;
+        let indent = LineIndent {
+            amount: root_style
+                .text_indent
+                .length
+                .to_px(font_size, font_size, width)
+                - first_hanging_advance,
+            each_line: root_style.text_indent.each_line,
+            hanging: root_style.text_indent.hanging,
+        };
         layout.set_text_indent(
-            text_indent,
+            indent.amount,
             IndentOptions {
-                each_line: root_style.text_indent.each_line,
-                hanging: root_style.text_indent.hanging,
+                each_line: indent.each_line,
+                hanging: indent.hanging,
             },
         );
         self.shaping_stats.line_breaks = self.shaping_stats.line_breaks.saturating_add(1);
         break_inline_lines(
             &mut layout,
+            inline_boxes,
             width,
             root_style.text_wrap_mode == TextWrapMode::Wrap,
+            indent,
             line_constraints,
         );
         #[cfg(test)]
@@ -2510,14 +2444,6 @@ impl TextSystem {
                         )
                         .inline_size
                 });
-                let scope_line = previous_break.is_none()
-                    || (root_style.text_indent.each_line
-                        && previous_break == Some(BreakReason::Explicit));
-                let indent = if scope_line ^ root_style.text_indent.hanging {
-                    text_indent
-                } else {
-                    0.0
-                };
                 let line_alignment = match line.break_reason() {
                     BreakReason::None | BreakReason::Explicit => {
                         last_line_alignment(root_style, alignment).unwrap_or(alignment)
@@ -2526,7 +2452,7 @@ impl TextSystem {
                 };
                 non_wrapping_line_shift(
                     &source_metrics,
-                    indent,
+                    indent.after(previous_break),
                     available,
                     line_alignment,
                     root_style.direction == Direction::Rtl,

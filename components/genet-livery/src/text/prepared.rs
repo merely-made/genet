@@ -45,6 +45,7 @@ pub(super) struct Span {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum SlotKind {
     InFlow,
+    Empty,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Slot {
@@ -227,7 +228,11 @@ pub(super) fn slots<Id>(atoms: &[InlineAtom<Id>]) -> impl Iterator<Item = Slot> 
         .enumerate()
         .filter(|(_, atom)| !atom.marker)
         .map(|(index, atom)| Slot {
-            kind: SlotKind::InFlow,
+            kind: if atom.empty_line {
+                SlotKind::Empty
+            } else {
+                SlotKind::InFlow
+            },
             id: u64::try_from(index).unwrap_or(u64::MAX),
             index: atom.index,
             width: atom.line_width.to_bits(),
@@ -303,6 +308,7 @@ impl ShapeInput {
                 id: slot.id,
                 kind: match slot.kind {
                     SlotKind::InFlow => InlineBoxKind::InFlow,
+                    SlotKind::Empty => InlineBoxKind::CustomOutOfFlow,
                 },
                 index: slot.index,
                 width: f32::from_bits(slot.width),

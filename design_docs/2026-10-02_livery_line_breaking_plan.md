@@ -3,7 +3,10 @@
 **Status:** S1.0–S1.1 landed on main, 2026-10-03. Mark ruled "Plan Stage 1
 now". Stage 0 (non-wrapping lines follow `text-align`) landed on main as
 `6fca091dc26`. This lane stops after S1.1, before S1.2. The bidi-level source
-is ruled: Livery runs its own UAX#9 pass (ruling 5).
+is ruled: Livery runs its own UAX#9 pass (ruling 5). On 2026-12-24 five faults of
+today's breaker were fixed ahead of S1.2, with Parley unpatched (Findings,
+[receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-10-02_livery_line_breaking_plan_receipts.md)).
+S1.2 has not started.
 
 ## Why
 
@@ -317,8 +320,14 @@ wherever today's output is correct, with a fault-sensitive control.
 #### Phase S1.2: the Livery breaker
 
 - **The breaker.** Greedy line fitting over the S1.1 stream. It covers:
-  - float bands, porting the `BreakerState` loop at `text.rs:111-183`,
+  - float bands, porting the `BreakerState` loop in `text/lines.rs`,
     including moving a line down to a wider band;
+  - the 1/64 px a line may be longer than its box, with alignment on the box's
+    own width, and no line made by an empty inline element (Findings,
+    2026-12-24);
+  - the edges of inline elements (padding, border, margin) as part of the text
+    beside them. Parley still sees them as boxes a line may break at, so `</code>`
+    with padding can leave a comma alone on the next line;
   - `text-indent`, including each-line and hanging;
   - hanging punctuation as today;
   - min- and max-content from the same rules.
@@ -418,6 +427,36 @@ a fixture that compares each run's computed level parity with `Run::is_rtl`
 and fails on any disagreement.
 
 ## Findings
+
+### 2026-12-24 five faults at the end of a line
+
+The code is `components/genet-livery/src/text/lines.rs`, the tests are
+`components/genet-livery/tests/line_fit.rs`.
+
+- **A box sized for its words could still wrap them.** Flex items, floats and
+  inline blocks take the width of their longest line. Layout adds padding and
+  border to that width and takes them off again in f32, so what is left can be a
+  few millionths of a pixel less than the text. Parley compares without a margin,
+  and the last word went to a second line. At 120 font sizes, 39 of 360 such boxes
+  wrapped. In Turnstone the button "All sites" was drawn two lines high.
+- **Livery gives every line 1/64 px more** (`break_inline_lines`), then tells
+  Parley the box's own width for alignment (`BreakLines::set_prior_line_width`,
+  an upstream method). Right-aligned, centred and justified lines stay exactly
+  where they were. WebKit adds one layout unit, also 1/64 px, for the same reason
+  (`LineBuilder::availableWidth`). Parley stays unpatched, as ruling 2 asks.
+- **A box of width 0 didn't break its text at all**, because 0 counted as "no
+  limit". Each word now gets a line of its own.
+- **A word broke at an empty inline element** (`foo<span></span>bar`) when the
+  line height was explicit. The element is among Parley's items then, for its line
+  height, and Parley may end a line at any box in the text. It is now a
+  `CustomOutOfFlow` box: Parley stops there and Livery puts it on the line, so it
+  can't end one. That is the sense of the ruling of 2026-10-22 on such elements
+  (`ba7e5287153`).
+- **A picture or inline block wider than its line pushed the next thing down.**
+  Behind it, a `<br>` made an extra empty line, and a space began the next line.
+  Such a line now takes the length it needs, and what takes no room stays on it.
+- **A line beside floats could try bands without end** in theory. It settles after
+  32.
 
 ### 2026-10-08 bounded S1.1 lookup repair (qualified locally)
 
@@ -546,6 +585,10 @@ The original findings below are dated 2026-10-02, verified at Genet
 
 ## Progress
 
+- 2026-12-24: five faults at the end of a line fixed ahead of S1.2, in
+  `text/lines.rs`, which holds what `break_inline_lines` was in `text.rs`. In 17
+  folders of rendering tests 11 more files pass (10 in `css-text`, 1 in
+  `css-multicol`) and none is lost. Numbers in the receipts.
 - 2026-10-02: Stage 0 landed as `6fca091dc26` ("livery: non-wrapping lines
   follow text-align"). `css_text_lane::text_align_places_non_wrapping_lines`
   fails without it and passes with it; text-align WPT went from 50 to 53

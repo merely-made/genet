@@ -168,7 +168,7 @@ fn authored_references_determine_cli_and_report_counts() {
     fs::create_dir_all(root.join("resources")).unwrap();
     fs::copy(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/wpt/tests/resources/testharness.js"),
+            .join("../../tests/fixtures/wpt/tests/resources/testharness.js"),
         root.join("resources/testharness.js"),
     )
     .unwrap();

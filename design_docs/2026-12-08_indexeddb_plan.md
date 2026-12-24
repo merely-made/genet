@@ -19,7 +19,7 @@ selected").
   assertions on Bole and 10 of 1,700 on Vano. The 2026-12-07 upstream run
   (WPT `4683b81f`) scored 0%.
 - No IndexedDB interface exists. `indexedDB` is undefined in every global.
-- WPT corpus: 231 entries in `tests/wpt/tests/IndexedDB`, most `.any.js`
+- WPT corpus: 231 entries in paredros's `wpt/tests/IndexedDB`, most `.any.js`
   (window and dedicated-worker variants), helpers in `resources/support.js`.
 
 ## What exists to build on (verified 2026-12-08)

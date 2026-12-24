@@ -102,6 +102,13 @@ impl SelectorList {
         self.structural_dependency
     }
 
+    pub(crate) fn place_reaches_descendants(&self) -> bool {
+        self.selectors
+            .selectors()
+            .iter()
+            .any(cadency::Selector::place_reaches_descendants)
+    }
+
     pub(crate) fn depends_on_text_content(&self) -> bool {
         self.selectors
             .selectors()

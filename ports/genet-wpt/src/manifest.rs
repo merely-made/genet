@@ -617,7 +617,9 @@ mod tests {
     #[test]
     #[ignore = "loads the real ~39MB MANIFEST.json"]
     fn real_manifest_enumerates_sanely() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt/meta/MANIFEST.json");
+        let path = genet_web_tests::suite_root()
+            .unwrap_or_else(|error| panic!("{error}"))
+            .join("meta/MANIFEST.json");
         let m = Manifest::load(&path).expect("load real manifest");
         let tests = m.tests();
         assert!(

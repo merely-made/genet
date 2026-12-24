@@ -2,8 +2,10 @@ use layout_dom_api::DomMutation;
 
 use super::replay_damage::{Damage, boxes_below, boxes_reached_by, damage};
 use super::retained_session::text_sources_in_flat_tree_order;
-use super::scroll_batch::phase;
+use super::scroll_batch::{ScrollBatch, phase};
+use super::scroll_batch_boxes::splice_boxes;
 use super::scroll_batch_delta::ReplacedSubtree;
+use super::scroll_batch_shape::scroll_batch_shape;
 use super::*;
 
 /// Passes tried before giving up: each miss lays out one more level for real.
@@ -51,6 +53,10 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             return Ok(false);
         }
         let damage = damage(dom, mutations);
+        let batch = damage
+            .structural
+            .then(|| scroll_batch_shape(dom, self, mutations))
+            .flatten();
         let Some((mut patch, restyled_boxes)) = phase!(
             "style patch",
             previous_styles.changed_patch(cascade, restyled, damage.structural, text, viewport)
@@ -67,6 +73,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             dom,
             previous_styles,
             &damage,
+            batch.as_ref(),
             &restyled_boxes,
             text,
             images,
@@ -90,6 +97,7 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         dom: &D,
         styles: &StylePlane<Id>,
         damage: &Damage<Id>,
+        batch: Option<&ScrollBatch<Id>>,
         restyled: &HashSet<Id>,
         text: &mut TextSystem,
         images: &dyn crate::ImageSourceLookup,
@@ -112,8 +120,16 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
         // An older copy of the page is cheaper to replace than to bring up to date.
         *delta = None;
         let mut laid_out = HashSet::new();
+        // Only the new nodes' styles may shape boxes, or the old boxes would not do.
+        let batch = batch.filter(|batch| restyled.is_subset(&batch.entered));
+        let spliced = batch.and_then(|batch| self.spliced_boxes(dom, styles, batch, work));
         let boxes = if reuse_boxes {
             GeneratedBoxTree::from_tree(self.buckram.take_box_tree())
+        } else if let Some((boxes, inserted)) = spliced {
+            for root in inserted {
+                laid_out.extend(super::scroll_batch_admit::box_subtree(&boxes, root));
+            }
+            boxes
         } else {
             let mut boxes = phase!("box tree", GeneratedBoxTree::from_dom(dom, styles));
             phase!(
@@ -170,6 +186,23 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
             self.commit_pass(dom, styles, boxes, pass, &region, damage.structural, text)
         );
         Ok(true)
+    }
+
+    /// The box tree with the batch's children in place, and the new ones' boxes.
+    fn spliced_boxes<D: LayoutDom<NodeId = Id>>(
+        &self,
+        dom: &D,
+        styles: &StylePlane<Id>,
+        batch: &ScrollBatch<Id>,
+        work: &mut BorrowedLayoutWork,
+    ) -> Option<(GeneratedBoxTree<Id>, Vec<BoxId>)> {
+        let mut boxes = phase!(
+            "box copy",
+            GeneratedBoxTree::from_tree(self.buckram.boxes().clone())
+        );
+        let spliced = phase!("box splice", splice_boxes(dom, styles, batch, &mut boxes));
+        work.splice_refusal = spliced.as_ref().err().copied();
+        Some((boxes, spliced.ok()?))
     }
 
     /// Lays out only the smallest boxes that hold the change. `false` when one of

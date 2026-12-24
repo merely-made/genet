@@ -119,7 +119,7 @@ Done when `IntersectionObserver` and `IntersectionObserverEntry` exist per the I
 ## Findings
 
 - **F1 (2026-10-20).** Main's ignored `Cargo.lock`, copied into this worktree, passes `cargo metadata --locked --offline` at `16b971188f3`. The out-of-step state reported earlier on 2026-10-20 is no longer present.
-- **F2 (2026-10-20).** The hr-time text, read at w3c.github.io/hr-time, says three things: the time origin of a Window is when navigation started, a worker's is when it runs, and time origins that can exchange messages share one monotonic clock. Coarsening is "100 microseconds, or a higher implementation-defined value" (5 µs when cross-origin isolated), so a coarser host profile conforms. The spec says nothing about system sleep. Only the WebIDL is vendored (`tests/wpt/tests/interfaces/{hr-time,performance-timeline,intersection-observer}.idl`).
+- **F2 (2026-10-20).** The hr-time text, read at w3c.github.io/hr-time, says three things: the time origin of a Window is when navigation started, a worker's is when it runs, and time origins that can exchange messages share one monotonic clock. Coarsening is "100 microseconds, or a higher implementation-defined value" (5 µs when cross-origin isolated), so a coarser host profile conforms. The spec says nothing about system sleep. Only the WebIDL is here to read (`wpt/tests/interfaces/{hr-time,performance-timeline,intersection-observer}.idl` in paredros).
 - **F3 (2026-10-20).** The scripted tier has no element geometry API (see Assessment). This is the largest prerequisite for IntersectionObserver, and it is ruled into this lane as phase G.
 
 ## Progress

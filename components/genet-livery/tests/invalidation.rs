@@ -116,8 +116,8 @@ fn class_snapshot_restyles_one_branch_and_preserves_sibling_matching() {
         .find(|attribute| attribute.name.local.as_str() == "class")
         .expect("class snapshot");
     assert_eq!(class.old_value.as_deref(), Some("off"));
-    assert_eq!(stats.hints, 1);
-    assert_eq!(stats.restyled_elements, 5);
+    assert_eq!(stats.hints, 2, "the target and the sibling after it");
+    assert_eq!(stats.restyled_elements, 4);
     assert!(stats.restyled_elements < stats.total_elements);
     assert!(!stats.full_document);
     assert_eq!(
@@ -211,7 +211,7 @@ fn interaction_state_restyles_only_the_stateful_subtree() {
 }
 
 #[test]
-fn structural_selector_restyles_its_parent_after_insert_and_remove() {
+fn structural_selector_restyles_what_changed_place_after_insert_and_remove() {
     let mut dom = ScriptedDom::from_serialized_document(
         "<html><body><ul id='list'><li id='first'></li></ul><aside></aside></body></html>",
     );
@@ -232,8 +232,8 @@ fn structural_selector_restyles_its_parent_after_insert_and_remove() {
     dom.drain_mutations(&mut mutations);
     let inserted = session.update(&dom, &styles, &device, &states, &mutations);
 
-    assert_eq!(inserted.hints, 1);
-    assert_eq!(inserted.restyled_elements, 3);
+    assert_eq!(inserted.hints, 2);
+    assert_eq!(inserted.restyled_elements, 2);
     assert!(inserted.restyled_elements < inserted.total_elements);
     assert_eq!(
         session.styles().computed_style(first, "color"),
@@ -251,7 +251,7 @@ fn structural_selector_restyles_its_parent_after_insert_and_remove() {
     let removed = session.update(&dom, &styles, &device, &states, &mutations);
 
     assert_eq!(removed.hints, 1);
-    assert_eq!(removed.restyled_elements, 2);
+    assert_eq!(removed.restyled_elements, 1);
     assert!(removed.restyled_elements < removed.total_elements);
     assert_eq!(
         session.styles().computed_style(first, "color"),

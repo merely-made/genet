@@ -237,7 +237,7 @@ fn by_id(dom: &ScriptedDom, id: &str) -> NodeId {
 }
 
 fn bind_ahem_generics(document: &mut LiveryDocument<ScriptedDom>) {
-    let ahem = include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf");
+    let ahem = include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
     document
         .replace_generic_font_resources(
             ["serif", "sans-serif", "monospace", "system-ui"]
@@ -2819,7 +2819,7 @@ fn form_control_paint_document(
     );
     document.set_font_resource(
         "/forms-ahem.ttf",
-        include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+        include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec(),
     );
     document
 }
@@ -4351,7 +4351,7 @@ fn a_line_ending_in_a_break_has_height_even_when_empty() {
 
 #[test]
 fn generic_font_ledger_survives_rebuild_and_invalid_batch_is_atomic() {
-    let bytes = include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec();
+    let bytes = include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec();
     let dom =
         ScriptedDom::from_serialized_document("<html><body><p>Real generic text</p></body></html>");
     let mut document = LiveryDocument::new(
@@ -4757,7 +4757,7 @@ fn shaping_benchmark_real_fixtures_are_ready_and_equivalent() {
         );
         document.set_font_resource(
             "fixture.ttf",
-            include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+            include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec(),
         );
         crate::layout::FIXTURE_GATE.with(|c| c.set((0, 0, 0)));
         crate::layout::INPUT_OWNERSHIP.with(|c| c.set((0, 0)));

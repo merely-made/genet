@@ -15,9 +15,7 @@ fn a_splice_refusal_after_one_insertion_restores_the_original_tree() {
     });
     assert_eq!(
         session.work.splice_refusal,
-        Some(BoxSpliceRefusal::Buckram(
-            ChildSpliceRefusal::NotOneOutOfFlowBox
-        ))
+        Some(BoxSpliceRefusal::Buckram(ChildSpliceRefusal::NotOneBlock))
     );
     assert!(session.work.rewritten_slots > previous.len());
     assert!(same_box_tree(session.layout.boxes(), &previous));

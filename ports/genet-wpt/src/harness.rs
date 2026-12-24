@@ -1679,7 +1679,7 @@ mod tests {
 
     #[test]
     fn namespaced_svg_script_includes_resolve_through_xml_parsing() {
-        let wpt = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt");
+        let wpt = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/wpt");
         let testharness_js =
             fs::read_to_string(wpt.join("tests/resources/testharness.js")).expect("harness");
         let tests_root = wpt.join("tests");
@@ -1759,11 +1759,7 @@ late.step_timeout(function() {
 </script>"#;
 
     fn real_testharness_source() -> String {
-        let root = std::env::var_os("GENET_WPT_TESTS_ROOT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt/tests")
-            });
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/wpt/tests");
         fs::read_to_string(root.join("resources/testharness.js")).expect("real WPT harness")
     }
 
@@ -1963,7 +1959,7 @@ test(function() {
 
     #[test]
     fn animationevent_types_survives_the_rendering_session() {
-        let wpt = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt");
+        let wpt = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/wpt");
         let testharness_js =
             fs::read_to_string(wpt.join("tests/resources/testharness.js")).expect("harness");
         let test_path = wpt.join("tests/css/css-animations/animationevent-types.html");
@@ -2006,7 +2002,7 @@ test(function() {
 
     #[test]
     fn test_driver_action_sequence_synthesizes_a_click() {
-        let wpt = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt");
+        let wpt = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/wpt");
         let testharness_js =
             fs::read_to_string(wpt.join("tests/resources/testharness.js")).expect("harness");
         let tests_root = wpt.join("tests");
@@ -2055,7 +2051,8 @@ async_test(function(t) {
 
     #[test]
     fn test_driver_chained_keys_finish_before_virtual_timeout() {
-        let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt/tests");
+        let tests =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/wpt/tests");
         let harness = fs::read_to_string(tests.join("resources/testharness.js")).unwrap();
         let loader = DiskLoader::new(&tests, &tests);
         let html = r#"<!DOCTYPE html>
@@ -2079,7 +2076,7 @@ promise_test(async () => {
 
     #[test]
     fn test_driver_bless_clicks_the_inserted_button() {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt/tests");
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/wpt/tests");
         let harness = fs::read_to_string(root.join("resources/testharness.js")).expect("harness");
         let loader = DiskLoader::new(&root, &root);
         let html = r#"<!doctype html><body>
@@ -2105,7 +2102,7 @@ promise_test(async function() {
 
     #[test]
     fn test_driver_get_computed_label_reads_the_projection() {
-        let wpt = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt");
+        let wpt = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/wpt");
         let testharness_js =
             fs::read_to_string(wpt.join("tests/resources/testharness.js")).expect("harness");
         let tests_root = wpt.join("tests");
@@ -2167,7 +2164,7 @@ promise_test(async () => {
 
     #[test]
     fn a_touch_action_produces_a_touchevent_whose_cancelable_respects_passive() {
-        let wpt = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt");
+        let wpt = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/wpt");
         let testharness_js =
             fs::read_to_string(wpt.join("tests/resources/testharness.js")).expect("harness");
         let tests_root = wpt.join("tests");

@@ -1,0 +1,11 @@
+[package]
+rust-version = "1.97.1"
+name = "genet-web-tests"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "Finds the web tests, which live in the paredros repository beside Genet."
+
+[lints]
+workspace = true

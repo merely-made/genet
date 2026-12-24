@@ -124,7 +124,7 @@ class WorkerTests(unittest.TestCase):
         with (patch.object(census, 'check_mount'), patch.dict(os.environ, {census.ATTEMPT: "99"}),
               patch.object(census.subprocess, 'Popen', side_effect=launch) as mock,
               redirect_stdout(io.StringIO())):
-            census.census(self.args, corpus)
+            census.census(self.args, corpus, 'control')
             return mock.call_count
 
     def test_kill_partial_record_resume_and_host_vs_gl_errors(self):

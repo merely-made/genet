@@ -34,8 +34,8 @@ other.
 
 ## What was run
 
-- Suite: the import under `tests/wpt/webgl/tests`, upstream commit
-  `eeeb0204fc38` (`tests/wpt/webgl/tools/COMMIT`), every page reachable from
+- Suite: the import now in paredros's `wpt/webgl/tests`, upstream commit
+  `eeeb0204fc38` (`wpt/webgl/tools/COMMIT`), every page reachable from
   `00_test_list.txt`: 2,939 pages.
 - Genet `c1d4e56e68b`, release test build, `--features webgl-tests`. The tree
   also held another lane's uncommitted DOM edits under

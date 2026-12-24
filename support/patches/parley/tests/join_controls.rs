@@ -39,7 +39,8 @@ fn join_controls_keep_the_selected_face_and_do_not_receive_letter_spacing() {
     let mut font_context = FontContext::new();
     font_context.collection.register_fonts(
         Blob::new(Arc::new(
-            include_bytes!("../../../../tests/wpt/tests/fonts/Lato-Medium-Liga.ttf").to_vec(),
+            include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Lato-Medium-Liga.ttf")
+                .to_vec(),
         )),
         Some(FontInfoOverride {
             family_name: Some("face"),

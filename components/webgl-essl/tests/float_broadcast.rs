@@ -5,17 +5,19 @@ use webgl_essl::{CompileError, compile, compile_artifact, compile_linked, link_c
 #[test]
 fn pinned_uniform_location_setup_shaders_compile_and_link() {
     let shared_fragment =
-        include_str!("../../../tests/wpt/webgl/tests/resources/fragmentShader.frag");
+        include_str!("../../../tests/fixtures/wpt/webgl/tests/resources/fragmentShader.frag");
     let noop_fragment =
-        include_str!("../../../tests/wpt/webgl/tests/resources/noopUniformShader.frag");
+        include_str!("../../../tests/fixtures/wpt/webgl/tests/resources/noopUniformShader.frag");
     let cases: [(&str, &str, &[&str]); 3] = [
         (
-            include_str!("../../../tests/wpt/webgl/tests/resources/vertexShader.vert"),
+            include_str!("../../../tests/fixtures/wpt/webgl/tests/resources/vertexShader.vert"),
             shared_fragment,
             &["u_modelViewProjMatrix"],
         ),
         (
-            include_str!("../../../tests/wpt/webgl/tests/resources/structUniformShader.vert"),
+            include_str!(
+                "../../../tests/fixtures/wpt/webgl/tests/resources/structUniformShader.vert"
+            ),
             shared_fragment,
             &[
                 "u_modelViewProjMatrix",
@@ -25,7 +27,9 @@ fn pinned_uniform_location_setup_shaders_compile_and_link() {
             ],
         ),
         (
-            include_str!("../../../tests/wpt/webgl/tests/resources/floatUniformShader.vert"),
+            include_str!(
+                "../../../tests/fixtures/wpt/webgl/tests/resources/floatUniformShader.vert"
+            ),
             noop_fragment,
             &["fval", "fval2", "fval3", "fval4"],
         ),

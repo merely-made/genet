@@ -1,6 +1,5 @@
 import { readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { setTimeout as pause } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { BrowserUnavailable, launchReference } from "./webgl_reference_browser.mjs";
@@ -218,9 +217,8 @@ async function main() {
     const server = new URL(args["server-base"]);
     const parent = new URL("/common/blank.html", server);
     const manifest = JSON.parse(await readFile(join(out, "manifest.json"), "utf8"));
-    const suiteManifest = await readFile(fileURLToPath(new URL(
-        "../../../tests/wpt/webgl/tests/00_test_list.txt", import.meta.url,
-    )), "utf8");
+    const suite = (await readFile(join(out, "aliases.txt"), "utf8")).trim().slice("/webgl/, ".length);
+    const suiteManifest = await readFile(join(suite, "00_test_list.txt"), "utf8");
     const servedManifest = await fetch(new URL("/webgl/00_test_list.txt", server), { redirect: "error" });
     if (!servedManifest.ok || (await servedManifest.text()).replaceAll("\r\n", "\n") !== suiteManifest.replaceAll("\r\n", "\n")) {
         throw new Error("the served manifest does not match the local pinned import");

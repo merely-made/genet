@@ -28,7 +28,7 @@ use crate::net::{self, ServerCtx};
 const GL_CLEAR: &str = "conformance/rendering/gl-clear.html";
 
 fn wpt_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt")
+    genet_web_tests::suite_root().unwrap_or_else(|error| panic!("{error}"))
 }
 
 fn harness_source() -> String {
@@ -171,6 +171,7 @@ fn webgl_conformance_census() {
         .unwrap_or(10);
     set_drive_deadline_secs(deadline);
     crate::worker_helper::announce_if_missing();
+    crate::announce_tests(&wpt_root());
     let server = std::env::var("GENET_WEBGL_CENSUS_SERVER_BASE")
         .ok()
         .map(connect_server);

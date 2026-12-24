@@ -98,7 +98,7 @@ fn font_ledger_rebuild_preserves_cumulative_shaping_observations() {
     assert_eq!(before.worker_scratch_slots, 2);
     doc.set_font_resource(
         "fixture.ttf",
-        include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+        include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec(),
     );
     let after = doc.text_system().shaping_stats();
     assert_eq!(after.retained_entries, 0);
@@ -185,8 +185,9 @@ fn font_output(doc: &mut LiveryDocument<ScriptedDom>) -> (String, Vec<Vec<u8>>) 
 
 #[test]
 fn font_generation_invalidates_shapes() {
-    let ahem = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec();
-    let lato = include_bytes!("../../../tests/wpt/tests/fonts/Lato-Medium-Liga.ttf").to_vec();
+    let ahem = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec();
+    let lato =
+        include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Lato-Medium-Liga.ttf").to_vec();
     assert_ne!(ahem, lato);
     let css = "@font-face { font-family: Fixture; src: url('fixture.ttf'); } body { font: 20px Fixture; }";
     let mut doc = font_document(css);
@@ -245,7 +246,8 @@ fn font_generation_invalidates_shapes() {
 
 #[test]
 fn face_feature_changes_match_fresh_shaping() {
-    let font = include_bytes!("../../../tests/wpt/tests/fonts/Lato-Medium-Liga.ttf").to_vec();
+    let font =
+        include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Lato-Medium-Liga.ttf").to_vec();
     let face_on = "@font-face { font-family: Fixture; src: url('fixture.ttf'); font-feature-settings: 'liga' 1; }";
     let face_off = "@font-face { font-family: Fixture; src: url('fixture.ttf'); font-feature-settings: 'liga' 0; }";
     let body = "body { font: 20px Fixture; }";

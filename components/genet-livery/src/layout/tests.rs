@@ -3312,7 +3312,7 @@ fn live_used_values_match_shaped_text_and_loaded_image_fragments() {
     );
     let images = HashMap::from([(
         "fixture.png".to_string(),
-        include_bytes!("../../../../tests/wpt/webgl/tests/resources/3x3.png").to_vec(),
+        include_bytes!("../../../../tests/fixtures/wpt/webgl/tests/resources/3x3.png").to_vec(),
     )]);
     let mut retained_text = ahem_text_system();
     let (_, retained) = layout_with_text_system(
@@ -3756,7 +3756,7 @@ fn k4c5b_text_path_automatic_tables_are_buckram_owned() {
 fn a_root_element_table_with_a_negative_margin_cell_does_not_panic() {
     let source = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../tests/wpt/tests/css/CSS2/css21-errata/s-11-1-1b-005.html"
+        "/../../tests/fixtures/wpt/tests/css/CSS2/css21-errata/s-11-1-1b-005.html"
     ))
     .expect("in-repo WPT corpus file");
     let style_start = source.find("<style>").expect("style open") + "<style>".len();
@@ -5130,7 +5130,7 @@ fn live_empty_clearance_keeps_its_following_margin_chain_in_buckram() {
 }
 
 fn ahem_text_system() -> TextSystem {
-    let ahem = include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf");
+    let ahem = include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
     let mut text = TextSystem::new();
     for generic in ["serif", "sans-serif", "monospace", "system-ui"] {
         text.register_generic_font_bytes(ahem.to_vec(), generic)

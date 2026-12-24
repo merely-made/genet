@@ -20,7 +20,8 @@ fn parallel_shape_matches_serial() {
         });
         doc.set_font_resource(
             "fixture.ttf",
-            include_bytes!("../../../../tests/wpt/tests/fonts/Lato-Medium-Liga.ttf").to_vec(),
+            include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Lato-Medium-Liga.ttf")
+                .to_vec(),
         );
         doc
     };
@@ -34,8 +35,9 @@ fn parallel_shape_matches_serial() {
                 .unwrap(),
         )));
         for font in [
-            include_bytes!("../../../../tests/wpt/tests/fonts/Lato-Medium-Liga.ttf").as_slice(),
-            include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf").as_slice(),
+            include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Lato-Medium-Liga.ttf")
+                .as_slice(),
+            include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").as_slice(),
         ] {
             serial.set_font_resource("fixture.ttf", font.to_vec());
             parallel.set_font_resource("fixture.ttf", font.to_vec());
@@ -121,8 +123,9 @@ fn parallel_shape_accepts_non_sync_dom() {
 #[test]
 fn parallel_shape_font_snapshots_match() {
     use std::sync::Arc;
-    let ahem = include_bytes!("../../../../tests/wpt/tests/fonts/Ahem.ttf").to_vec();
-    let lato = include_bytes!("../../../../tests/wpt/tests/fonts/Lato-Medium-Liga.ttf").to_vec();
+    let ahem = include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec();
+    let lato =
+        include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Lato-Medium-Liga.ttf").to_vec();
     let html = "<html><body><p>office e\u{301} 漢字 🦀 one</p><p>office e\u{301} 漢字 🦀 two</p><p>office e\u{301} 漢字 🦀 three</p></body></html>";
     let css = "@font-face { font-family: Fixture; src: url('fixture.ttf'); font-feature-settings: 'liga' 0; } body { font: 20px Fixture, sans-serif; } p { margin: 0; }";
     let options = genet_livery::TextShapingOptions {

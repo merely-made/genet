@@ -9,8 +9,9 @@ fn main() {
                 .canonicalize()
                 .expect("repository root")
         });
-    let wpt = repo.join("tests/wpt/tests");
-    let generated = match genet_idl_interface_table::generate(&wpt) {
+    let generated = match genet_web_tests::tests_root()
+        .and_then(|wpt| genet_idl_interface_table::generate(&wpt))
+    {
         Ok(g) => g,
         Err(e) => {
             eprintln!("generate: {e}");

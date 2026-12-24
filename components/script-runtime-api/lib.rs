@@ -3631,18 +3631,12 @@ mod tests {
         gc_tick_collects_unpinned_nodes::<script_engine_boa::BoaEngine>();
     }
 
-    fn testharness_loads<E: ScriptEngine>() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../tests/wpt/tests/resources/testharness.js"
-        );
-        let Ok(src) = std::fs::read_to_string(path) else {
-            eprintln!("skipping testharness_loads: not found at {path}");
-            return;
-        };
+    const TESTHARNESS_JS: &str =
+        include_str!("../../tests/fixtures/wpt/tests/resources/testharness.js");
 
+    fn testharness_loads<E: ScriptEngine>() {
         let mut rt = Runtime::<E>::new().expect("runtime");
-        rt.eval(&src).expect("testharness.js evaluates");
+        rt.eval(TESTHARNESS_JS).expect("testharness.js evaluates");
         rt.eval(
             "if (typeof test !== 'function') throw new Error('test missing');\
              if (typeof async_test !== 'function') throw new Error('async_test missing');\
@@ -3658,19 +3652,10 @@ mod tests {
     }
 
     fn testharness_results<E: ScriptEngine>() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../tests/wpt/tests/resources/testharness.js"
-        );
-        let Ok(harness) = std::fs::read_to_string(path) else {
-            eprintln!("skipping testharness_results: not found at {path}");
-            return;
-        };
-
         let mut rt = Runtime::<E>::new().expect("runtime");
         let results = rt
             .run_testharness(
-                &harness,
+                TESTHARNESS_JS,
                 "test(function(){ assert_true(true); }, 'pass-test');\
                  test(function(){ assert_true(false, 'boom'); }, 'fail-test');",
             )

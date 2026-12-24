@@ -84,7 +84,6 @@ where
 
 pub struct SelectorTree<'a, D: LayoutDom> {
     dom: &'a D,
-    identities: HashMap<D::NodeId, Box<u64>>,
     states: &'a InteractionStates<D::NodeId>,
     places: RefCell<HashMap<D::NodeId, SiblingPlace<D::NodeId>>>,
 }
@@ -115,55 +114,8 @@ impl<Id> Default for SiblingPlace<Id> {
 
 impl<'a, D: LayoutDom> SelectorTree<'a, D> {
     pub fn new(dom: &'a D, states: &'a InteractionStates<D::NodeId>) -> Self {
-        Self::for_roots(dom, states, &[dom.document()], true)
-    }
-
-    pub(crate) fn for_roots(
-        dom: &'a D,
-        states: &'a InteractionStates<D::NodeId>,
-        roots: &[D::NodeId],
-        include_siblings: bool,
-    ) -> Self {
-        let mut included = HashSet::new();
-        let mut pending = roots.to_vec();
-        while let Some(id) = pending.pop() {
-            if !dom.is_live(id) || !included.insert(id) {
-                continue;
-            }
-            pending.extend(dom.dom_children(id));
-            if let Some(shadow) = dom.shadow_root(id) {
-                pending.push(shadow);
-            }
-        }
-        for root in roots {
-            if !dom.is_live(*root) {
-                continue;
-            }
-            let mut ancestor = ascend(dom, *root);
-            while let Some(id) = ancestor {
-                included.insert(id);
-                ancestor = ascend(dom, id);
-            }
-        }
-        if include_siblings {
-            let neighborhood: Vec<_> = included.iter().copied().collect();
-            let mut parents = HashSet::new();
-            for id in neighborhood {
-                if let Some(parent) = dom.parent(id)
-                    && parents.insert(parent)
-                {
-                    included.extend(dom.dom_children(parent));
-                }
-            }
-        }
-        let identities = included
-            .into_iter()
-            .filter(|id| dom.kind(*id) == NodeKind::Element)
-            .map(|id| (id, Box::new(dom.opaque_id(id))))
-            .collect();
         Self {
             dom,
-            identities,
             states,
             places: RefCell::default(),
         }
@@ -207,17 +159,9 @@ impl<'a, D: LayoutDom> SelectorTree<'a, D> {
         self.dom
     }
 
-    pub(crate) fn len(&self) -> usize {
-        self.identities.len()
-    }
-
     pub fn element(&self, id: D::NodeId) -> Option<ElementRef<'_, 'a, D>> {
         (self.dom.kind(id) == NodeKind::Element).then_some(ElementRef { tree: self, id })
     }
-}
-
-fn ascend<D: LayoutDom>(dom: &D, id: D::NodeId) -> Option<D::NodeId> {
-    dom.parent(id).or_else(|| dom.shadow_host(id))
 }
 
 pub struct ElementRef<'tree, 'dom, D: LayoutDom> {

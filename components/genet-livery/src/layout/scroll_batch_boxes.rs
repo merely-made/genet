@@ -149,6 +149,50 @@ impl<Id: Copy + Eq + Hash> LiveryLayout<Id> {
     }
 }
 
+/// Brings `boxes` up to date with the batch's children instead of generating it
+/// again. An error leaves it as it was.
+pub(super) fn splice_boxes<Id: Copy + Eq + Hash, D: LayoutDom<NodeId = Id>>(
+    dom: &D,
+    styles: &StylePlane<Id>,
+    batch: &ScrollBatch<Id>,
+    boxes: &mut GeneratedBoxTree<Id>,
+) -> Result<Vec<BoxId>, BoxSpliceRefusal> {
+    let parent = batch.parent.ok_or(BoxSpliceRefusal::ParentBox)?;
+    #[cfg(debug_assertions)]
+    let regenerated = {
+        let mut regenerated = GeneratedBoxTree::from_dom(dom, styles);
+        regenerated.reconcile_identifiers(boxes);
+        regenerated
+    };
+    let mut inserted = Vec::new();
+    let tree = boxes.tree_mut();
+    let staged = stage_box_splice(dom, styles, batch, parent, tree, &mut inserted, None).and_then(
+        |leaving| {
+            let parent_box = tree
+                .principal_box(parent)
+                .ok_or(BoxSpliceRefusal::ParentBox)?;
+            tree.outlives_children(parent_box, &leaving.iter().copied().collect())
+                .then_some(leaving)
+                .ok_or(BoxSpliceRefusal::LeavingRoot)
+        },
+    );
+    match staged {
+        Ok(leaving) => {
+            remove_roots(boxes, leaving);
+            #[cfg(debug_assertions)]
+            assert!(
+                same_box_tree(boxes, &regenerated),
+                "a spliced box tree equals its regeneration"
+            );
+            Ok(inserted)
+        },
+        Err(reason) => {
+            remove_roots(boxes, inserted);
+            Err(reason)
+        },
+    }
+}
+
 fn remove_roots<Id: Copy + Eq + Hash>(boxes: &mut GeneratedBoxTree<Id>, roots: Vec<BoxId>) {
     for root in roots {
         assert!(boxes.tree_mut().remove_subtree(root), "staged root is live");

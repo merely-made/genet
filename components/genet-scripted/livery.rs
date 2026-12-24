@@ -2456,10 +2456,12 @@ mod tests {
         fn fetch(&self, url: &str) -> Option<Vec<u8>> {
             match url {
                 "https://example.test/parent/poster.png" => Some(
-                    include_bytes!("../../tests/wpt/webgl/tests/extra/sample-100.png").to_vec(),
+                    include_bytes!("../../tests/fixtures/wpt/webgl/tests/extra/sample-100.png")
+                        .to_vec(),
                 ),
                 "https://cdn.example.test/child/poster.png" => Some(
-                    include_bytes!("../../tests/wpt/webgl/tests/resources/3x3.png").to_vec(),
+                    include_bytes!("../../tests/fixtures/wpt/webgl/tests/resources/3x3.png")
+                        .to_vec(),
                 ),
                 _ => None,
             }
@@ -3181,13 +3183,13 @@ mod tests {
             state
                 .text
                 .register_generic_font_bytes(
-                    include_bytes!("../../tests/wpt/tests/fonts/Ahem.ttf").to_vec(),
+                    include_bytes!("../../tests/fixtures/wpt/tests/fonts/Ahem.ttf").to_vec(),
                     "monospace",
                 )
                 .expect("registered test font");
             state.image_sources.insert(
                 "fixture.png".to_string(),
-                include_bytes!("../../tests/wpt/webgl/tests/resources/3x3.png").to_vec(),
+                include_bytes!("../../tests/fixtures/wpt/webgl/tests/resources/3x3.png").to_vec(),
             );
         }
         let _ = cssom.frame(&mut runtime, 320, 240).expect("retained frame");

@@ -152,7 +152,7 @@ fn xml_serializer_preserves_namespace_bindings<E: ScriptEngine>() {
 }
 
 const XHTML_SERIALIZATION_WPT: &str =
-    include_str!("../../../../tests/wpt/tests/domparsing/xml-serialization.xhtml");
+    include_str!("../../../../tests/fixtures/wpt/tests/domparsing/xml-serialization.xhtml");
 
 struct XhtmlSerializationResponse;
 
@@ -200,7 +200,7 @@ fn xhtml_xml_serialization_fixture<E: ScriptEngine>() {
 
     let results = runtime
         .run_testharness(
-            include_str!("../../../../tests/wpt/tests/resources/testharness.js"),
+            include_str!("../../../../tests/fixtures/wpt/tests/resources/testharness.js"),
             r#"
         test(function() {
           assert_equals(window.document.contentType, 'text/html');

@@ -4,8 +4,8 @@ use genet_document_resources::{ResourceResponse, ResourceResponseSnapshot};
 use genet_scripted::{LiveryScriptedDocument, ScriptedDocumentOptions};
 use script_engine_api::ScriptEngine;
 
-const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
-const GENTIUM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/GentiumPlus-R.woff");
+const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
+const GENTIUM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/GentiumPlus-R.woff");
 
 fn console<E: ScriptEngine>(source: &str) -> Vec<String> {
     let mut resources = ResourceResponseSnapshot::default();

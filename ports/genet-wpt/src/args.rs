@@ -4,6 +4,7 @@ pub(crate) struct Args {
     pub(crate) command: String,
     pub(crate) subset: String,
     pub(crate) tests_root: String,
+    pub(crate) tests_commit: Option<String>,
     pub(crate) manifest: Option<PathBuf>,
     pub(crate) verbose: bool,
     pub(crate) engine: harness::Engine,
@@ -39,7 +40,7 @@ pub(crate) struct Args {
 pub(crate) fn parse_args() -> Result<Args, String> {
     let mut command = None;
     let mut subset = None;
-    let mut tests_root = DEFAULT_TESTS_ROOT.to_string();
+    let mut tests_root = None;
     let mut manifest = None;
     let mut verbose = false;
     let mut engine = harness::Engine::default();
@@ -77,7 +78,7 @@ pub(crate) fn parse_args() -> Result<Args, String> {
                 manifest = Some(PathBuf::from(it.next().ok_or("--manifest needs a path")?));
             },
             "--tests-root" => {
-                tests_root = it.next().ok_or("--tests-root needs a value")?;
+                tests_root = Some(it.next().ok_or("--tests-root needs a value")?);
             },
             "--engine" => {
                 let v = it.next().ok_or("--engine needs a value (boa | nova)")?;
@@ -212,10 +213,16 @@ pub(crate) fn parse_args() -> Result<Args, String> {
             _ => return Err(format!("unexpected argument: {arg}\n{}", usage())),
         }
     }
+    let command = command.ok_or_else(usage)?;
+    let tests_root = match tests_root {
+        Some(root) => root,
+        None => genet_web_tests::tests_root()?.display().to_string(),
+    };
     Ok(Args {
-        command: command.ok_or(usage())?,
+        command,
         subset: subset.unwrap_or_default(),
         tests_root,
+        tests_commit: None,
         manifest,
         verbose,
         engine,
@@ -266,7 +273,8 @@ Usage:
 
 Options:
     --manifest <path>    use this WPT manifest for discovery and result provenance
-    --tests-root <dir>   tests root (default: tests/wpt/tests)
+    --tests-root <dir>   tests root (default: $GENET_WPT_TESTS_ROOT, then
+                         paredros/wpt/tests beside Genet's main checkout)
     --timeout <secs>     per-test worker timeout (default: 30) for `test262` and
                          for the `testharness` worker subprocesses
     --drive-deadline <secs>

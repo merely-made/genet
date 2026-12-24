@@ -75,7 +75,7 @@ runner, never the census.
 
 The server is not the gap. This box already has everything `wpt serve` needs:
 the WPT hosts entries (`www1`, `www2`, the punycode IDN host), Python 3.11,
-the certificate store under `tests/wpt/tests/tools/certs`, and `wpt serve`
+the certificate store under `wpt/tests/tools/certs` in paredros, and `wpt serve`
 answers on http 8000, https 8443/8444, ws, wss and h2 9000 (probed with `curl`
 against `www1.web-platform.test` on both schemes, 2026-10-20).
 

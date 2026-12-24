@@ -13,12 +13,9 @@ Cargo.lock
 /dist/scripted-workers/
 /components/script-engine-boa/target
 /probes/*/target
-/tests/wpt/reftests-report/report.html
 /python/_virtualenv*
 /python/_venv*
 /python/tidy/servo_tidy.egg-info
-/tests/wpt/sync
-/tests/wpt/**/**/.cache/
 /tests/dromaeo/dromaeo
 *.pkl
 *.pyc

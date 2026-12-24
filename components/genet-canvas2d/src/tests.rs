@@ -6,7 +6,7 @@ use genet_fonts::FontSet;
 use std::f64::consts::TAU;
 use std::sync::Arc;
 
-const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+const AHEM: &[u8] = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
 
 fn context(w: u32, h: u32) -> Context2d {
     let mut fonts = FontSet::without_system_fonts();

@@ -131,7 +131,8 @@ mod tests {
         };
         font_context.collection.register_fonts(
             Blob::new(Arc::new(
-                include_bytes!("../../../../tests/wpt/tests/fonts/Lato-Medium.ttf").to_vec(),
+                include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Lato-Medium.ttf")
+                    .to_vec(),
             )),
             Some(FontInfoOverride {
                 family_name: Some("face"),

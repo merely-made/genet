@@ -65,7 +65,8 @@ fn segoe_ui_symbol_bytes() -> Vec<u8> {
 #[cfg(windows)]
 #[test]
 fn common_script_fallback_diagnostic_records_effective_script_and_selected_faces() {
-    const PRIMARY: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Lato-Medium-Liga.ttf");
+    const PRIMARY: &[u8] =
+        include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Lato-Medium-Liga.ttf");
     let secondary = segoe_ui_symbol_bytes();
     const TARGET: char = '\u{25be}';
     const CONTROL: char = 'f';
@@ -231,7 +232,8 @@ fn common_script_fallback_diagnostic_records_effective_script_and_selected_faces
 #[cfg(windows)]
 #[test]
 fn common_symbols_use_their_own_system_fallback_queries() {
-    const PRIMARY: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Lato-Medium-Liga.ttf");
+    const PRIMARY: &[u8] =
+        include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Lato-Medium-Liga.ttf");
     const FIRST: char = '\u{25be}';
     const SECOND: char = '\u{25b8}';
     let primary = FontRef::new(PRIMARY).expect("Lato fixture parses");
@@ -332,7 +334,7 @@ fn font_feature_precedence_reaches_parley_with_authored_face_aliases() {
     );
     session.set_font_resource(
         "/fonts/Lato-Medium-Liga.ttf",
-        include_bytes!("../../../tests/wpt/tests/fonts/Lato-Medium-Liga.ttf").to_vec(),
+        include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Lato-Medium-Liga.ttf").to_vec(),
     );
     let frame = session.frame(320, 400).expect("font feature frame");
     let color = |channel: u8| {
@@ -386,7 +388,7 @@ fn join_controls_and_presentation_ligatures_keep_the_face_line_metrics() {
     );
     session.set_font_resource(
         "/fonts/Lato-Medium-Liga.ttf",
-        include_bytes!("../../../tests/wpt/tests/fonts/Lato-Medium-Liga.ttf").to_vec(),
+        include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Lato-Medium-Liga.ttf").to_vec(),
     );
     session.frame(320, 240).expect("line metric frame");
     let height = |id| {

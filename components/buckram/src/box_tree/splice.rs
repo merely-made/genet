@@ -4,8 +4,11 @@ use super::*;
 pub enum ChildSpliceRefusal {
     Parent,
     Index,
-    InFlowSibling,
-    NotOneOutOfFlowBox,
+    /// A sibling is inline or anonymous, so the new child could be wrapped with it.
+    InlineSibling,
+    /// The parent's first in-flow block changes how it formats its content.
+    FirstInFlowBlock,
+    NotOneBlock,
     AncestorContext,
     NodeHasBoxes,
 }
@@ -67,41 +70,37 @@ where
         let Some(parent_box) = self.contains_box(parent).then(|| &self[parent]) else {
             return Err(ChildSpliceRefusal::Parent);
         };
-        let display = parent_box.display;
-        if display.generation != BoxGeneration::Normal
-            || display.outside != Some(DisplayOutside::Block)
-            || !matches!(
-                display.inside,
-                Some(DisplayInside::Flow | DisplayInside::FlowRoot)
-            )
-            || display.internal_table.is_some()
-            || display.list_item
-            || parent_box.replaced
-        {
+        if !parent_box.holds_plain_children() {
             return Err(ChildSpliceRefusal::Parent);
         }
+        let items = parent_box.children_are_items();
+        let formats_blocks = parent_box.formatting_context == Some(FormattingContextKind::Block);
         if index > parent_box.children.len() {
             return Err(ChildSpliceRefusal::Index);
         }
         if !parent_box
             .children
             .iter()
-            .all(|child| is_out_of_flow(self[*child].positioning))
+            .all(|child| self[*child].is_plain_child())
         {
-            return Err(ChildSpliceRefusal::InFlowSibling);
+            return Err(ChildSpliceRefusal::InlineSibling);
         }
         self.check_ancestor_context(parent)?;
-        let mut protos = normalize_input(input, false, FloatContextProvenance::Block);
+        let mut protos = normalize_input(input, items, FloatContextProvenance::Block);
         let proto = match protos.pop() {
             Some(proto)
                 if protos.is_empty()
                     && matches!(proto.origin, BoxOrigin::Element(_))
-                    && is_out_of_flow(proto.positioning) =>
+                    && (is_out_of_flow(proto.positioning)
+                        || proto.is_in_flow_block() && proto.display.internal_table.is_none()) =>
             {
                 proto
             },
-            _ => return Err(ChildSpliceRefusal::NotOneOutOfFlowBox),
+            _ => return Err(ChildSpliceRefusal::NotOneBlock),
         };
+        if proto.is_in_flow_block() && !items && !formats_blocks {
+            return Err(ChildSpliceRefusal::FirstInFlowBlock);
+        }
         if self.proto_has_boxes(&proto) {
             return Err(ChildSpliceRefusal::NodeHasBoxes);
         }
@@ -121,6 +120,24 @@ where
         #[cfg(any(debug_assertions, test))]
         self.assert_invariants();
         Ok(id)
+    }
+
+    /// Whether `parent` keeps the boxes it has when `leaving`, some of its children, go.
+    pub fn outlives_children(&self, parent: BoxId, leaving: &IdSet<BoxId>) -> bool {
+        let parent_box = &self[parent];
+        let in_flow = |id: &&BoxId| {
+            let child = &self[**id];
+            child.positioning.is_in_flow() && child.float == FloatSide::None
+        };
+        let mut children = parent_box.children.iter();
+        parent_box.holds_plain_children()
+            && children.clone().all(|child| self[*child].is_plain_child())
+            && (parent_box.children_are_items()
+                || !children
+                    .clone()
+                    .filter(in_flow)
+                    .any(|id| leaving.contains(id))
+                || children.any(|id| in_flow(&id) && !leaving.contains(id)))
     }
 
     fn check_ancestor_context(&self, parent: BoxId) -> Result<(), ChildSpliceRefusal> {
@@ -191,6 +208,43 @@ where
             current = css_box.parent;
         }
         state
+    }
+}
+
+impl<Id> CssBox<Id> {
+    fn holds_plain_children(&self) -> bool {
+        self.display.generation == BoxGeneration::Normal
+            && self.display.outside == Some(DisplayOutside::Block)
+            && matches!(
+                self.display.inside,
+                Some(
+                    DisplayInside::Flow
+                        | DisplayInside::FlowRoot
+                        | DisplayInside::Flex
+                        | DisplayInside::Grid
+                )
+            )
+            && self.display.internal_table.is_none()
+            && !self.display.list_item
+            && !self.replaced
+    }
+
+    fn children_are_items(&self) -> bool {
+        matches!(
+            self.display.inside,
+            Some(DisplayInside::Flex | DisplayInside::Grid)
+        )
+    }
+
+    /// A child that no wrapper box holds and that needs none.
+    fn is_plain_child(&self) -> bool {
+        is_out_of_flow(self.positioning)
+            || matches!(
+                self.origin,
+                BoxOrigin::Element(_) | BoxOrigin::Pseudo { .. }
+            ) && self.display.internal_table.is_none()
+                && (self.float != FloatSide::None
+                    || self.display.outside == Some(DisplayOutside::Block))
     }
 }
 

@@ -2,13 +2,7 @@ use std::{path::PathBuf, process::Command};
 
 #[test]
 fn isolated_workers_report_real_harness_results_on_both_engines() {
-    let root = std::env::var_os("GENET_WPT_TESTS_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt/tests"));
-    assert!(
-        root.join("resources/testharness.js").is_file(),
-        "set GENET_WPT_TESTS_ROOT to the vendored WPT corpus"
-    );
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/wpt/tests");
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/reporting.html");
     for engine in ["boa", "nova"] {
         for gc in [true, false] {

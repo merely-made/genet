@@ -1,22 +1,12 @@
-use std::path::PathBuf;
-
 use script_engine_api::ScriptEngine;
 use script_runtime_api::Runtime;
 
-fn harness_source() -> String {
-    let root = std::env::var_os("GENET_WPT_TESTS_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt/tests"));
-    let path = root.join("resources/testharness.js");
-    std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("WPT harness required at {}: {error}", path.display()))
-}
+const HARNESS: &str = include_str!("../../../tests/fixtures/wpt/tests/resources/testharness.js");
 
 fn normal_completion_and_reset<E: ScriptEngine>() {
-    let source = harness_source();
     let mut runtime = Runtime::<E>::new().expect("runtime");
     let results = runtime
-        .run_testharness(&source, "test(function(){assert_true(true);}, 'complete');")
+        .run_testharness(HARNESS, "test(function(){assert_true(true);}, 'complete');")
         .expect("normal test");
     assert_eq!(results.len(), 1);
     assert!(results[0].passed());
@@ -24,7 +14,7 @@ fn normal_completion_and_reset<E: ScriptEngine>() {
 
     let results = runtime
         .run_testharness(
-            &source,
+            HARNESS,
             "setup({explicit_done:true,explicit_timeout:true});test(function(){assert_true(true);},'awaiting done');",
         )
         .expect("uncompleted test");
@@ -44,7 +34,7 @@ fn timeout_after_passing_assertion<E: ScriptEngine>() {
     let mut runtime = Runtime::<E>::new().expect("runtime");
     let results = runtime
         .run_testharness(
-            &harness_source(),
+            HARNESS,
             "setup({explicit_done:true,timeout_multiplier:0.001});test(function(){assert_true(true);},'pass before timeout');",
         )
         .expect("timed-out harness");
@@ -63,7 +53,7 @@ fn error_after_passing_assertion<E: ScriptEngine>() {
     let mut runtime = Runtime::<E>::new().expect("runtime");
     let results = runtime
         .run_testharness(
-            &harness_source(),
+            HARNESS,
             "setup({explicit_done:true});test(function(){assert_true(true);return 1;},'pass with invalid returned value');done();",
         )
         .expect("errored harness");
@@ -82,7 +72,7 @@ fn captured_completion_sink<E: ScriptEngine>() {
     let mut runtime = Runtime::<E>::new().expect("runtime");
     let results = runtime
         .run_testharness(
-            &harness_source(),
+            HARNESS,
             "__reportHarnessCompletion=function(){throw new Error('replaced completion sink');};__clearHarnessResults=function(){throw new Error('replaced clear sink');};__reportResult=function(){throw new Error('replaced result sink');};test(function(){assert_true(true);},'captured sinks');",
         )
         .expect("captured bridge");
@@ -101,7 +91,7 @@ fn final_result_order<E: ScriptEngine>() {
     let mut runtime = Runtime::<E>::new().expect("runtime");
     let results = runtime
         .run_testharness(
-            &harness_source(),
+            HARNESS,
             "var first=async_test('declared first');setTimeout(first.step_func_done(function(){assert_true(true);}),1);test(function(){assert_true(true);},'completed first');",
         )
         .expect("out-of-order assertions");

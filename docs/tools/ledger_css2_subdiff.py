@@ -1,8 +1,12 @@
-import json, os, glob, collections
+import json, os, glob, collections, sys
+from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parents[2] / "support/web-tests"))
+from web_tests import tests_root
 
 SP = os.environ.get("LEDGER_OUT", "./target/ledger-reftest")
 DIR = os.environ.get("LEDGER_DIR", "css_CSS2")
-TESTS_ROOT = os.environ.get("WPT_TESTS_ROOT", "tests/wpt/tests")
+TESTS_ROOT = os.environ.get("WPT_TESTS_ROOT") or tests_root()
 
 def status(v):
     return v if isinstance(v, str) else v.get("status")

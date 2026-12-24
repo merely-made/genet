@@ -479,8 +479,10 @@ mod tests {
     #[test]
     #[ignore = "reads a real test262 file"]
     fn real_test262_parses() {
-        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/wpt/tests/third_party/test262/test/language/types/boolean");
+        let suite = genet_web_tests::tests_root()
+            .unwrap_or_else(|error| panic!("{error}"))
+            .join("third_party/test262");
+        let p = suite.join("test/language/types/boolean");
         let file = fs::read_dir(&p)
             .unwrap()
             .filter_map(Result::ok)
@@ -489,8 +491,9 @@ mod tests {
             .expect("a boolean test");
         let src = fs::read_to_string(&file).unwrap();
         let _ = parse_meta(&src);
-        let harness = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/wpt/tests/third_party/test262/harness");
-        assert!(Harness::load(&harness).is_ok(), "harness loads");
+        assert!(
+            Harness::load(&suite.join("harness")).is_ok(),
+            "harness loads"
+        );
     }
 }

@@ -268,16 +268,16 @@ impl<E: ScriptEngine> NativeFn<E> for GetTextContent {
     }
 }
 
-fn collect_matching_elements(
+fn collect_elements(
     dom: &ScriptedDom,
     root: NodeId,
-    matches: impl Fn(&QualName) -> bool,
+    matches: impl Fn(NodeId) -> bool,
 ) -> Vec<NodeId> {
     let mut pending: Vec<_> = dom.dom_children(root).collect();
     pending.reverse();
     let mut out = Vec::new();
     while let Some(node) = pending.pop() {
-        if dom.kind(node) == NodeKind::Element && dom.qualified_node_name_key(node).is_some_and(&matches) {
+        if dom.kind(node) == NodeKind::Element && matches(node) {
             out.push(node);
         }
         let start = pending.len();
@@ -285,6 +285,16 @@ fn collect_matching_elements(
         pending[start..].reverse();
     }
     out
+}
+
+fn collect_matching_elements(
+    dom: &ScriptedDom,
+    root: NodeId,
+    matches: impl Fn(&QualName) -> bool,
+) -> Vec<NodeId> {
+    collect_elements(dom, root, |node| {
+        dom.qualified_node_name_key(node).is_some_and(&matches)
+    })
 }
 
 fn collect_by_tag(dom: &ScriptedDom, root: NodeId, tag: &str, html: bool) -> Vec<NodeId> {
@@ -308,6 +318,41 @@ fn collect_by_tag(dom: &ScriptedDom, root: NodeId, tag: &str, html: bool) -> Vec
     })
 }
 
+fn collect_by_class(dom: &ScriptedDom, root: NodeId, wanted: &str, quirks: bool) -> Vec<NodeId> {
+    let wanted: Vec<_> = wanted.split_ascii_whitespace().collect();
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let class = QualName::new(None, Namespace::from(""), LocalName::from("class"));
+    let same = |a: &str, b: &str| if quirks { a.eq_ignore_ascii_case(b) } else { a == b };
+    collect_elements(dom, root, |node| {
+        dom.attribute_key(node, &class.ns, &class.local)
+            .is_some_and(|value| {
+                wanted.iter().all(|wanted| {
+                    value
+                        .split_ascii_whitespace()
+                        .any(|name| same(name, wanted))
+                })
+            })
+    })
+}
+
+fn append_each<E: ScriptEngine>(
+    cx: &mut E::CallCx<'_>,
+    nodes: Vec<NodeId>,
+    append: &E::Value,
+) -> Result<E::Value, E::Error> {
+    let mut reflectors = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        reflectors.push(reflect_pinned::<E>(cx, node.raw() as u64)?);
+    }
+    let this = cx.undefined();
+    for reference in reflectors {
+        E::call_from_call(cx, append, &this, &[reference])?;
+    }
+    Ok(cx.undefined())
+}
+
 pub(crate) struct ElementsByTagNameNs;
 impl<E: ScriptEngine> NativeFn<E> for ElementsByTagNameNs {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -326,57 +371,82 @@ impl<E: ScriptEngine> NativeFn<E> for ElementsByTagNameNs {
             })
         });
         let append = cx.arg(3);
-        let mut reflectors = Vec::with_capacity(nodes.len());
-        for node in nodes {
-            reflectors.push(reflect_pinned::<E>(cx, node.raw() as u64)?);
-        }
-        let this = cx.undefined();
-        for reference in reflectors {
-            E::call_from_call(cx, &append, &this, &[reference])?;
-        }
-        Ok(cx.undefined())
+        append_each::<E>(cx, nodes, &append)
     }
 }
 
-pub(crate) struct ElementsByTagNameCount;
-impl<E: ScriptEngine> NativeFn<E> for ElementsByTagNameCount {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let scope = cx.arg(0);
-        let Some(root) = cx.owned_node(&scope)? else {
-            return cx.make_string("0");
-        };
-        let tag_v = cx.arg(1);
-        let tag = cx.key_from_value(&tag_v)?;
-        let mode = cx.arg(2);
-        let html = cx.key_from_value(&mode)? == "true";
-        let n = root.with_dom(|dom| collect_by_tag(dom, root.id(), &tag, html).len());
-        cx.make_string(&n.to_string())
-    }
-}
-
-pub(crate) struct ElementsByTagNameItem;
-impl<E: ScriptEngine> NativeFn<E> for ElementsByTagNameItem {
+pub(crate) struct ElementsByTagName;
+impl<E: ScriptEngine> NativeFn<E> for ElementsByTagName {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let scope = cx.arg(0);
         let Some(root) = cx.owned_node(&scope)? else {
             return Ok(cx.undefined());
         };
-        let tag_v = cx.arg(1);
-        let tag = cx.key_from_value(&tag_v)?;
-        let i_v = cx.arg(2);
-        let i = cx
-            .value_to_string(&i_v)?
-            .parse::<usize>()
-            .unwrap_or(usize::MAX);
-        let mode = cx.arg(3);
+        let tag = cx.arg(1);
+        let tag = cx.key_from_value(&tag)?;
+        let mode = cx.arg(2);
         let html = cx.key_from_value(&mode)? == "true";
-        match root.with_dom(|dom| {
-            collect_by_tag(dom, root.id(), &tag, html).get(i).copied()
-        })
-        {
-            Some(node) => reflect_pinned::<E>(cx, node.raw() as u64),
-            None => Ok(cx.undefined()),
-        }
+        let nodes = root.with_dom(|dom| collect_by_tag(dom, root.id(), &tag, html));
+        let append = cx.arg(3);
+        append_each::<E>(cx, nodes, &append)
+    }
+}
+
+pub(crate) struct ElementsByClassName;
+impl<E: ScriptEngine> NativeFn<E> for ElementsByClassName {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let scope = cx.arg(0);
+        let Some(root) = cx.owned_node(&scope)? else {
+            return Ok(cx.undefined());
+        };
+        let names = cx.arg(1);
+        let names = cx.key_from_value(&names)?;
+        let mode = cx.arg(2);
+        let quirks = cx.key_from_value(&mode)? == "true";
+        let nodes = root.with_dom(|dom| collect_by_class(dom, root.id(), &names, quirks));
+        let append = cx.arg(3);
+        append_each::<E>(cx, nodes, &append)
+    }
+}
+
+pub(crate) struct ChildElements;
+impl<E: ScriptEngine> NativeFn<E> for ChildElements {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let scope = cx.arg(0);
+        let Some(parent) = cx.owned_node(&scope)? else {
+            return Ok(cx.undefined());
+        };
+        let which = cx.arg(1);
+        let which = cx.key_from_value(&which)?;
+        let nodes = parent.with_dom(|dom| {
+            let mut elements = dom
+                .dom_children(parent.id())
+                .filter(|child| dom.kind(*child) == NodeKind::Element);
+            match which.as_str() {
+                "first" => elements.next().into_iter().collect(),
+                "last" => elements.last().into_iter().collect(),
+                _ => elements.collect(),
+            }
+        });
+        let append = cx.arg(2);
+        append_each::<E>(cx, nodes, &append)
+    }
+}
+
+pub(crate) struct ElementListVersion;
+impl<E: ScriptEngine> NativeFn<E> for ElementListVersion {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let scope = cx.arg(0);
+        let Some(root) = cx.owned_node(&scope)? else {
+            return Ok(cx.undefined());
+        };
+        let attribute = cx.arg(1);
+        let class = cx.key_from_value(&attribute)? == "class";
+        let version = root.with_dom(|dom| {
+            let class = if class { dom.class_epoch() } else { 0 };
+            format!("{}:{}:{class}", dom.arena_id(), dom.structure_epoch())
+        });
+        cx.make_string(&version)
     }
 }
 

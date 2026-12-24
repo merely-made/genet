@@ -106,6 +106,7 @@ discrete_interpolation!(
     TextTransform,
     TextWrapMode,
     TimingFunction,
+    TouchAction,
     TransformBox,
     TransformStyle,
     TransitionBehavior,

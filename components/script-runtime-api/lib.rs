@@ -31,6 +31,7 @@ trait OwnerResolvedCx: script_engine_api::CallCx {
 }
 impl<T: script_engine_api::CallCx + ?Sized> OwnerResolvedCx for T {}
 
+mod agent_cluster;
 mod autofocus;
 mod checkpoint;
 mod source_capture;
@@ -48,11 +49,15 @@ mod harness;
 mod indexeddb;
 pub use indexeddb::{FileStorage, StoragePartitioning};
 mod messaging;
+mod mime;
+mod modules;
 mod window_geometry;
 pub use window_geometry::{SharedWindowMetrics, WindowMetrics};
 pub mod parse;
 mod platform;
 mod policy;
+mod request_client;
+mod scripts;
 mod secure_context;
 mod selector;
 mod streams;
@@ -73,6 +78,8 @@ mod worker;
 mod worker_process;
 #[cfg(not(target_arch = "wasm32"))]
 mod worker_wire;
+
+use modules::Delivery;
 
 pub use crypto::RandomSource;
 pub use dom::markup_insertion::{MarkupState, ReadyState};
@@ -234,6 +241,7 @@ pub struct HostState {
     pub(crate) text_decoders: text_encoding::DecoderRegistry,
     pub(crate) crypto_keys: subtle::KeyRegistry,
     pub(crate) secure_context: secure_context::SecureContext,
+    pub(crate) agent_cluster: Option<String>,
     pub script_loader: Option<std::rc::Rc<dyn ScriptResourceLoader>>,
     workers: Vec<worker::WorkerHandle>,
     worker_policy: WorkerPolicy,
@@ -246,6 +254,8 @@ pub struct HostState {
     worker_spawn: Option<fn(worker::WorkerBoot)>,
     worker_link: Option<std::rc::Rc<RefCell<worker::WorkerLink>>>,
     pub markup: dom::markup_insertion::MarkupState,
+    pub(crate) modules: modules::ModuleState,
+    pub(crate) scripts: scripts::ScriptState,
     pending_trace: Vec<PendingTraceEvent>,
 }
 
@@ -458,6 +468,15 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__reportListenerException",
     "__reportTaskException",
     "__reportScriptException",
+    "__scriptErrorReporter",
+    "__scriptPrepare",
+    "__scriptExecute",
+    "__queueScriptError",
+    "__importMetaResolve",
+    "__moduleMake",
+    "__moduleMade",
+    modules::STEP,
+    modules::STEP_AS_TASK,
     "__fetchSettle",
     "__fetchFail",
     "__fetchStartStream",
@@ -530,6 +549,8 @@ pub(crate) const BOOTSTRAP_HANDOFFS: &str = concat!(
     "delete globalThis.__agentTimers.reportException;",
     "delete globalThis.__agentTimers.geometry;",
     "delete globalThis.__agentTimers.makeStringList;",
+    "delete globalThis.__moduleAcceptWasm;",
+    "delete globalThis.__moduleCluster;",
 );
 
 fn restored_task_hooks<E: ScriptEngine>(
@@ -586,6 +607,7 @@ pub(crate) struct AgentState {
     pub(crate) event_task_depth: std::cell::Cell<u32>,
     pub(crate) performing_microtask_checkpoint: std::cell::Cell<bool>,
     pub(crate) frames: crate::frames::FrameState,
+    pub(crate) modules: modules::AgentModules,
     pub(crate) validation_message_catalog: ValidationMessageCatalog,
     pub(crate) next_validation_report_sequence: u64,
     pub(crate) child_host_initializer: Option<Rc<dyn Fn(RealmId, &SharedHost)>>,
@@ -688,15 +710,16 @@ fn install_date_source<E: ScriptEngine>(engine: &mut E, clock: &SharedClock) {
     engine.set_date_source(Rc::new(move || clock.epoch_now_ms()));
 }
 
-pub(crate) const WASM_STREAMING: &str = include_str!("wasm_streaming.js");
+pub(crate) const WASM_PAGE_BOOTSTRAP: &str =
+    concat!(include_str!("wasm_streaming.js"), include_str!("modules/wasm.js"));
 
 fn install_webassembly<E: ScriptEngine>(engine: &mut E, realm: RealmId) -> Result<(), String> {
     match engine.install_webassembly(realm) {
         Ok(()) => {
             if realm == MAIN_REALM {
-                engine.eval(WASM_STREAMING).map(drop).map_err(|e| engine.describe_error(&e))
+                engine.eval(WASM_PAGE_BOOTSTRAP).map(drop).map_err(|e| engine.describe_error(&e))
             } else {
-                engine.eval_in_realm(realm, WASM_STREAMING).map(drop).map_err(|e| e.to_string())
+                engine.eval_in_realm(realm, WASM_PAGE_BOOTSTRAP).map(drop).map_err(|e| e.to_string())
             }
         },
         Err(WasmInstallError::Unsupported) => Ok(()),
@@ -756,6 +779,7 @@ impl<E: ScriptEngine> Runtime<E> {
             agent.timer_time = timing::TimerTime::starting(&clock);
             agent.clock = clock;
         }
+        modules::set_import_handler(&mut engine, &agent);
         host.borrow_mut().agent = Rc::downgrade(&agent);
         agent.borrow_mut().register(MAIN_REALM, host.clone());
         engine.set_host_data(host.clone());
@@ -798,6 +822,10 @@ impl<E: ScriptEngine> Runtime<E> {
             capture_task_hooks(&mut engine, MAIN_REALM, AGENT_TASK_HOOKS)
                 .map_err(|e| engine.eval(&format!("throw new Error({})", js_str(&e.to_string()))).err().expect("error construction"))?,
         );
+        if scope == GlobalScopeKind::Worker {
+            install_webassembly(&mut engine, MAIN_REALM)
+                .map_err(|e| engine.eval(&format!("throw new Error({})", js_str(&e))).err().expect("error construction"))?;
+        }
         engine.eval(&format!("{BOOTSTRAP_HANDOFFS} delete globalThis.__agentTimers"))?;
         {
             let mut agent = agent.borrow_mut();
@@ -818,8 +846,6 @@ impl<E: ScriptEngine> Runtime<E> {
         };
         if scope == GlobalScopeKind::Window {
             runtime.open_top_realm()?;
-        } else if let Err(message) = install_webassembly(&mut runtime.engine, MAIN_REALM) {
-            return Err(runtime.engine_error(&message));
         }
         Ok(runtime)
     }
@@ -1945,29 +1971,47 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     pub fn settle_fetch(&mut self, id: u64, outcome: FetchOutcome) -> Result<(), RealmError> {
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::Outcome(outcome));
+        }
         let json = fetch::encode_outcome(&outcome);
         self.deliver_fetch_completion(id, "__fetchSettle", Some(&json), true)
     }
 
     pub fn fail_fetch(&mut self, id: u64, message: &str) -> Result<(), RealmError> {
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::Outcome(FetchOutcome::network_error()));
+        }
         self.deliver_fetch_completion(id, "__fetchFail", Some(message), true)
     }
 
     pub fn start_stream(&mut self, id: u64, meta: FetchOutcome) -> Result<(), RealmError> {
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::Head(meta));
+        }
         let json = fetch::encode_outcome(&meta);
         self.deliver_fetch_completion(id, "__fetchStartStream", Some(&json), false)
     }
 
     pub fn push_chunk(&mut self, id: u64, bytes: &[u8]) -> Result<(), RealmError> {
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::Bytes(bytes));
+        }
         let binary: String = bytes.iter().map(|byte| char::from(*byte)).collect();
         self.deliver_fetch_completion(id, "__fetchPushChunk", Some(&binary), false)
     }
 
     pub fn close_stream(&mut self, id: u64) -> Result<(), RealmError> {
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::End);
+        }
         self.deliver_fetch_completion(id, "__fetchClose", None, true)
     }
 
     pub fn error_stream(&mut self, id: u64) -> Result<(), RealmError> {
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::Outcome(FetchOutcome::network_error()));
+        }
         self.deliver_fetch_completion(id, "__fetchError", None, true)
     }
 
@@ -1976,6 +2020,7 @@ impl<E: ScriptEngine> Runtime<E> {
             .chain(self.child_hosts().keys().copied())
             .collect::<Vec<_>>();
         for realm in realms {
+            self.fail_module_fetches(realm);
             match self.call_event_task(realm, "__fetchFailAll", &[message]) {
                 Ok(_) => self.agent.borrow_mut().fetch_realms.retain(|_, owner| *owner != realm),
                 Err(error) => {
@@ -2007,7 +2052,8 @@ impl<E: ScriptEngine> Runtime<E> {
         let value = self.call_task(realm, "__fetchPendingCount", &[])?;
         self.engine.value_to_string(&value)
             .map_err(|e| RealmError::Engine(self.engine.describe_error(&e)))?
-            .parse()
+            .parse::<usize>()
+            .map(|count| count + self.pending_module_fetches(realm))
             .map_err(|_| RealmError::Refused("private fetch pending hook returned an invalid count"))
     }
 
@@ -2025,6 +2071,9 @@ impl<E: ScriptEngine> Runtime<E> {
             .is_some_and(|owner| *owner != realm)
         {
             return Err(RealmError::Refused("fetch belongs to another realm"));
+        }
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::Outcome(outcome));
         }
         let json = fetch::encode_outcome(&outcome);
         let result = self.call_event_task(realm, "__fetchSettle", &[&id.to_string(), &json]);
@@ -2048,6 +2097,9 @@ impl<E: ScriptEngine> Runtime<E> {
             .is_some_and(|owner| *owner != realm)
         {
             return Err(RealmError::Refused("fetch belongs to another realm"));
+        }
+        if modules::owns_fetch(id) {
+            return self.deliver_to_module(id, Delivery::Outcome(FetchOutcome::network_error()));
         }
         let result = self.call_event_task(realm, "__fetchFail", &[&id.to_string(), message]);
         self.perform_microtask_checkpoint();
@@ -2196,6 +2248,7 @@ impl<E: ScriptEngineSnapshot> Runtime<E> {
             fresh.timer_time = donor.timer_time.continued(&donor.clock);
             install_date_source(&mut engine, &donor.clock);
         }
+        modules::set_import_handler(&mut engine, &agent);
         {
             let donor = self.agent.borrow();
             let mut fresh = agent.borrow_mut();
@@ -2306,9 +2359,11 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     engine.eval(VIEWPORT_BOOTSTRAP)?;
 
     engine.eval(EVENT_LOOP_BOOTSTRAP)?;
+    engine.eval(include_str!("dom_exception.js"))?;
     timing::install_clock(engine)?;
     engine.eval(include_str!("timers.js"))?;
     events::install(engine)?;
+    scripts::install(engine)?;
     engine.eval(EVENT_TARGET_BOOTSTRAP)?;
 
     engine.set_function::<TraceProtocol>("__traceProtocol", 3)?;
@@ -2349,6 +2404,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     worker::install_worker_surface(engine)?;
 
     platform::install_platform_surface(engine)?;
+    modules::install(engine)?;
     indexeddb::install_indexeddb_surface(engine)?;
     streams::finish_streams_install(engine)?;
     engine.eval("delete globalThis.__eventCore")?;
@@ -2883,37 +2939,6 @@ const SHELL_GLOBALS_BOOTSTRAP: &str = r#"
     }
     return false;
   };
-
-  var CODES = {
-    IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4,
-    InvalidCharacterError: 5, NoModificationAllowedError: 7, NotFoundError: 8,
-    NotSupportedError: 9, InUseAttributeError: 10, InvalidStateError: 11,
-    SyntaxError: 12, InvalidModificationError: 13, NamespaceError: 14,
-    InvalidAccessError: 15, TypeMismatchError: 17, SecurityError: 18,
-    NetworkError: 19, AbortError: 20, URLMismatchError: 21,
-    QuotaExceededError: 22, TimeoutError: 23, InvalidNodeTypeError: 24,
-    DataCloneError: 25
-  };
-  function DOMException(message, name) {
-    this.message = message === undefined ? '' : String(message);
-    this.name = name === undefined ? 'Error' : String(name);
-    this.code = CODES[this.name] || 0;
-  }
-  DOMException.prototype = Object.create(Error.prototype);
-  DOMException.prototype.constructor = DOMException;
-  DOMException.prototype.toString = function() { return this.name + ': ' + this.message; };
-  var LEGACY = {
-    INDEX_SIZE_ERR: 1, HIERARCHY_REQUEST_ERR: 3, WRONG_DOCUMENT_ERR: 4,
-    INVALID_CHARACTER_ERR: 5, NO_MODIFICATION_ALLOWED_ERR: 7, NOT_FOUND_ERR: 8,
-    NOT_SUPPORTED_ERR: 9, INUSE_ATTRIBUTE_ERR: 10, INVALID_STATE_ERR: 11,
-    SYNTAX_ERR: 12, INVALID_MODIFICATION_ERR: 13, NAMESPACE_ERR: 14,
-    INVALID_ACCESS_ERR: 15, TYPE_MISMATCH_ERR: 17, SECURITY_ERR: 18,
-    NETWORK_ERR: 19, ABORT_ERR: 20, URL_MISMATCH_ERR: 21,
-    QUOTA_EXCEEDED_ERR: 22, TIMEOUT_ERR: 23, INVALID_NODE_TYPE_ERR: 24,
-    DATA_CLONE_ERR: 25
-  };
-  for (var k in LEGACY) { DOMException[k] = DOMException.prototype[k] = LEGACY[k]; }
-  globalThis.DOMException = DOMException;
 })();
 "#;
 

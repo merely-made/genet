@@ -41,6 +41,21 @@ pub fn resolve_href(base: &str, href: &str) -> String {
     resolve_pathlike(base, href)
 }
 
+pub(crate) fn document_url(address: &str) -> String {
+    #[cfg(any(unix, windows))]
+    if is_windows_drive(address) || !has_scheme(address) {
+        let end = address.find(['?', '#']).unwrap_or(address.len());
+        let (path, rest) = address.split_at(end);
+        let file = std::path::absolute(path)
+            .ok()
+            .and_then(|path| url::Url::from_file_path(path).ok());
+        if let Some(file) = file {
+            return format!("{file}{rest}");
+        }
+    }
+    address.to_owned()
+}
+
 fn is_windows_drive(s: &str) -> bool {
     let bytes = s.as_bytes();
     bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'

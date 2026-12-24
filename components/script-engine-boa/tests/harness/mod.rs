@@ -1,13 +1,15 @@
 use script_engine_api::ScriptEngine;
 use script_engine_boa::BoaEngine;
 
-use super::conformance::Harness;
+use super::conformance::{Harness, runtime};
 
 pub struct Bole(pub BoaEngine);
 
 impl Harness for Bole {
-    fn new() -> Self {
+    fn after(source: &str) -> Self {
         let mut engine = BoaEngine::new().unwrap();
+        engine.eval(source).unwrap();
+        engine.use_wasm_runtime(runtime()).unwrap();
         engine.install_webassembly().unwrap();
         Self(engine)
     }

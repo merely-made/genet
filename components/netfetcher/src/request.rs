@@ -67,7 +67,12 @@ impl Request {
         } else {
             Some(Url::parse(&host.referrer).ok()?)
         };
-        request.origin = request.referrer.as_ref().map(Url::origin);
+        request.origin = if host.origin.is_empty() {
+            request.referrer.as_ref().map(Url::origin)
+        } else {
+            let page = Url::parse(&host.origin);
+            Some(page.map_or_else(|_| Origin::new_opaque(), |page| page.origin()))
+        };
         request.referrer_policy = match host.referrer_policy.as_str() {
             "" => ReferrerPolicy::Empty,
             "no-referrer" => ReferrerPolicy::NoReferrer,
@@ -290,6 +295,23 @@ mod host_request_mapping {
         ))
         .unwrap();
         assert!(!plain.upgrade_insecure_requests && !plain.block_all_mixed_content);
+    }
+
+    #[test]
+    fn a_stated_origin_wins_over_the_referrer() {
+        let mut host = genet_host_api::ResourceRequest::plain_get("https://other.test/data");
+        let origin = |host: &genet_host_api::ResourceRequest| {
+            let request = Request::from_host(host).expect("supported host request");
+            request.origin
+        };
+        assert_eq!(origin(&host), None);
+        let page = Url::parse("https://page.test/").unwrap().origin();
+        host.origin = "https://page.test".into();
+        assert_eq!(origin(&host), Some(page.clone()));
+        host.referrer = "https://other.test/".into();
+        assert_eq!(origin(&host), Some(page));
+        host.origin = "null".into();
+        assert!(origin(&host).is_some_and(|origin| !origin.is_tuple()));
     }
 
     #[test]

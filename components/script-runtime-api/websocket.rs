@@ -43,7 +43,7 @@ impl<E: ScriptEngine> NativeFn<E> for WsConnect {
         let id = arg_u64::<E>(cx, 0)?;
         let url = arg_string::<E>(cx, 1)?;
         let flat = arg_string::<E>(cx, 2)?;
-        let origin = arg_string::<E>(cx, 3)?;
+        let origin = crate::request_client::current_origin::<E>(cx);
         let protocols: Vec<String> = if flat.is_empty() {
             Vec::new()
         } else {
@@ -111,7 +111,7 @@ impl<E: ScriptEngine> NativeFn<E> for WsClose {
 pub(crate) fn install_websocket_surface<E: ScriptEngine>(
     engine: &mut crate::Surface<'_, '_, E>,
 ) -> Result<(), crate::SurfaceError<E::Error>> {
-    engine.set_function::<WsConnect>("__websocket_connect", 4)?;
+    engine.set_function::<WsConnect>("__websocket_connect", 3)?;
     engine.set_function::<WsSendText>("__websocket_send_text", 2)?;
     engine.set_function::<WsSendBinary>("__websocket_send_binary", 2)?;
     engine.set_function::<WsClose>("__websocket_close", 3)?;
@@ -317,10 +317,7 @@ const WEBSOCKET_BOOTSTRAP: &str = r#"
     this._binaryType = 'blob';
     sockets[this._id] = this;
 
-    var pageOrigin = '';
-    try { pageOrigin = (typeof location !== 'undefined' && location.origin) ? location.origin : ''; }
-    catch (e) { pageOrigin = ''; }
-    var answer = __websocket_connect(String(this._id), this._url, list.join('\n'), pageOrigin);
+    var answer = __websocket_connect(String(this._id), this._url, list.join('\n'));
     if (answer === 'no-handler') {
       var self = this;
       queueTask(function() { fail(self); });

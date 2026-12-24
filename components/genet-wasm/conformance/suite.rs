@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use genet_wasm::RuntimeKind;
+
 use super::Harness;
 
 const LIMIT: Duration = Duration::from_secs(180);
@@ -107,6 +109,7 @@ fn run_child(test: &Path, root: &Path) -> (String, bool) {
         .arg("--one")
         .arg(root)
         .arg(test)
+        .arg(super::runtime().name())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -131,13 +134,20 @@ fn run_child(test: &Path, root: &Path) -> (String, bool) {
 
 pub fn main<H: Harness>() {
     let args: Vec<String> = std::env::args().collect();
-    if args.get(1).map(String::as_str) == Some("--one") {
+    let one = args.get(1).map(String::as_str) == Some("--one");
+    if let Some(name) = args.get(if one { 4 } else { 2 }) {
+        super::use_runtime(RuntimeKind::from_name(name).expect("a runtime this build has"));
+    }
+    if one {
         if let Err(e) = run_one::<H>(Path::new(&args[2]), Path::new(&args[3])) {
             println!("HARNESS\terror\t{}", e.replace(['\t', '\n'], " "));
         }
         return;
     }
-    let root = PathBuf::from(args.get(1).expect("usage: wasm_jsapi <wpt tests dir>"));
+    let root = PathBuf::from(
+        args.get(1)
+            .expect("usage: wasm_jsapi <wpt tests dir> [runtime]"),
+    );
     let mut tests = Vec::new();
     files(&root.join("wasm/jsapi"), &mut tests);
     let mut all = Tally::default();

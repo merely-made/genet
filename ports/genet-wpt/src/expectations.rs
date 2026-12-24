@@ -254,6 +254,7 @@ impl std::fmt::Display for ActualRecordDisplay<'_> {
 pub(crate) struct ResultFileMetadata<'a> {
     pub(crate) command: &'a str,
     pub(crate) engine: &'a str,
+    pub(crate) wasm_runtime: &'a str,
     pub(crate) renderer: &'a str,
     pub(crate) subset: &'a str,
     pub(crate) manifest_sha256: Option<&'a str>,
@@ -305,6 +306,7 @@ pub(crate) fn finish_expectations(args: &Args, command: &str, actuals: &[ActualR
                 } else {
                     args.engine.label()
                 },
+                wasm_runtime: args.wasm_runtime.name(),
                 renderer: args.renderer.label(),
                 subset: &args.subset,
                 manifest_sha256: provenance.as_ref().map(|(manifest, _)| manifest.as_str()),
@@ -387,6 +389,7 @@ pub(crate) fn write_expectations(
         "version": 1,
         "command": metadata.command,
         "engine": metadata.engine,
+        "wasm_runtime": metadata.wasm_runtime,
         "renderer": metadata.renderer,
         "subset": metadata.subset.trim_matches('/').replace('\\', "/"),
         "manifest_sha256": metadata.manifest_sha256,

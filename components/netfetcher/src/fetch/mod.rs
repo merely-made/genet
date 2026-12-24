@@ -44,10 +44,14 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
         return crate::data_url::process(&request.url, vec![request.url.clone()]);
     }
     let mut current_url = request.url.clone();
-    let secure_context = request
-        .origin
-        .as_ref()
-        .is_some_and(|o| o.ascii_serialization().starts_with("https://"));
+    let secure_context = match &request.origin {
+        Some(url::Origin::Tuple(scheme, ..)) => scheme == "https",
+        Some(url::Origin::Opaque(_)) => request
+            .referrer
+            .as_ref()
+            .is_some_and(|page| page.scheme() == "https"),
+        None => false,
+    };
     if resolve_mixed_content(
         &mut current_url,
         request.destination,

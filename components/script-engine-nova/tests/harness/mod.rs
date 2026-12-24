@@ -1,13 +1,15 @@
 use script_engine_api::ScriptEngine;
 use script_engine_nova::NovaEngine;
 
-use super::conformance::Harness;
+use super::conformance::{Harness, runtime};
 
 pub struct Vano(pub NovaEngine);
 
 impl Harness for Vano {
-    fn new() -> Self {
+    fn after(source: &str) -> Self {
         let mut engine = NovaEngine::new().unwrap();
+        engine.eval(source).unwrap();
+        engine.use_wasm_runtime(runtime()).unwrap();
         engine.install_webassembly().unwrap();
         Self(engine)
     }

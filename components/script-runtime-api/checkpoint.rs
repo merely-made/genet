@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use script_engine_api::{MAIN_REALM, RealmId, ScriptEngine};
 
+use crate::modules::Page;
 use crate::{AgentState, PendingTraceEvent, Runtime, SharedHost};
 
 pub(crate) trait CheckpointSite {
@@ -18,7 +19,7 @@ pub(crate) trait CheckpointSite {
     fn report(&mut self, message: &str);
 }
 
-pub(crate) fn perform(agent: &RefCell<AgentState>, site: &mut impl CheckpointSite) {
+pub(crate) fn perform(agent: &Rc<RefCell<AgentState>>, site: &mut impl CheckpointSite) {
     if agent.borrow().performing_microtask_checkpoint.replace(true) {
         return;
     }
@@ -35,8 +36,20 @@ pub(crate) fn perform(agent: &RefCell<AgentState>, site: &mut impl CheckpointSit
             site.report(&format!("MutationObserver delivery: {error}"));
         }
     }
-    if let Some(error) = site.pump() {
-        site.report(&format!("Job queue error: {error}"));
+    loop {
+        if let Some(error) = site.pump() {
+            site.report(&format!("Job queue error: {error}"));
+        }
+        start_waiting_modules(agent, site);
+        let wakes = std::mem::take(&mut agent.borrow_mut().modules.wakes);
+        if wakes.is_empty() {
+            break;
+        }
+        for wake in wakes {
+            if let Err(error) = site.call_hook_with(wake.realm, wake.hook, &wake.step.to_string()) {
+                site.report(&format!("Module loading: {error}"));
+            }
+        }
     }
     let cleaning: Vec<RealmId> = site
         .hosts()
@@ -51,6 +64,14 @@ pub(crate) fn perform(agent: &RefCell<AgentState>, site: &mut impl CheckpointSit
         }
     }
     agent.borrow().performing_microtask_checkpoint.set(false);
+}
+
+fn start_waiting_modules(agent: &Rc<RefCell<AgentState>>, site: &impl CheckpointSite) {
+    for realm in realms_where(site, |host| host.modules.holds_fetches()) {
+        if let Some(page) = Page::of(agent, realm) {
+            page.start_waiting();
+        }
+    }
 }
 
 pub(crate) fn image_births(site: &mut impl CheckpointSite) {

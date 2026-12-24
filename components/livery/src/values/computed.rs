@@ -104,6 +104,7 @@ unchanged_viewport_resolution!(
     TextJustify,
     TextTransform,
     TextWrapMode,
+    TouchAction,
     TransitionBehavior,
     TransitionProperty,
     Visibility,

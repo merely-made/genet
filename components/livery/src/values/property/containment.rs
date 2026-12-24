@@ -279,6 +279,171 @@ keyword_value! {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TouchAction(u8);
+
+impl TouchAction {
+    const AUTO_BIT: u8 = 1 << 0;
+    const PAN_LEFT_BIT: u8 = 1 << 1;
+    const PAN_RIGHT_BIT: u8 = 1 << 2;
+    const PAN_UP_BIT: u8 = 1 << 3;
+    const PAN_DOWN_BIT: u8 = 1 << 4;
+    const PINCH_ZOOM_BIT: u8 = 1 << 5;
+    const MANIPULATION_BIT: u8 = 1 << 6;
+
+    pub const NONE: Self = Self(0);
+    pub const AUTO: Self = Self(Self::AUTO_BIT);
+    pub const MANIPULATION: Self = Self(Self::MANIPULATION_BIT);
+    pub const PAN_X: Self = Self(Self::PAN_LEFT_BIT | Self::PAN_RIGHT_BIT);
+    pub const PAN_Y: Self = Self(Self::PAN_UP_BIT | Self::PAN_DOWN_BIT);
+    pub const PAN_LEFT: Self = Self(Self::PAN_LEFT_BIT);
+    pub const PAN_RIGHT: Self = Self(Self::PAN_RIGHT_BIT);
+    pub const PAN_UP: Self = Self(Self::PAN_UP_BIT);
+    pub const PAN_DOWN: Self = Self(Self::PAN_DOWN_BIT);
+    pub const PINCH_ZOOM: Self = Self(Self::PINCH_ZOOM_BIT);
+
+    pub const fn allows_pan_left(self) -> bool {
+        self.0 & (Self::AUTO_BIT | Self::MANIPULATION_BIT | Self::PAN_LEFT_BIT) != 0
+    }
+
+    pub const fn allows_pan_right(self) -> bool {
+        self.0 & (Self::AUTO_BIT | Self::MANIPULATION_BIT | Self::PAN_RIGHT_BIT) != 0
+    }
+
+    pub const fn allows_pan_up(self) -> bool {
+        self.0 & (Self::AUTO_BIT | Self::MANIPULATION_BIT | Self::PAN_UP_BIT) != 0
+    }
+
+    pub const fn allows_pan_down(self) -> bool {
+        self.0 & (Self::AUTO_BIT | Self::MANIPULATION_BIT | Self::PAN_DOWN_BIT) != 0
+    }
+
+    pub const fn allows_pinch_zoom(self) -> bool {
+        self.0 & (Self::AUTO_BIT | Self::MANIPULATION_BIT | Self::PINCH_ZOOM_BIT) != 0
+    }
+}
+
+impl FromStr for TouchAction {
+    type Err = ParseError;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        let input = input.trim();
+        if input.eq_ignore_ascii_case("auto") {
+            return Ok(Self::AUTO);
+        }
+        if input.eq_ignore_ascii_case("none") {
+            return Ok(Self::NONE);
+        }
+        if input.eq_ignore_ascii_case("manipulation") {
+            return Ok(Self::MANIPULATION);
+        }
+
+        let mut flags = 0_u8;
+        let mut saw_x = false;
+        let mut saw_y = false;
+        let mut saw_pinch = false;
+        for keyword in input.split_ascii_whitespace() {
+            if keyword.eq_ignore_ascii_case("pan-x") {
+                if saw_x {
+                    return Err(ParseError::expected("at most one horizontal pan keyword"));
+                }
+                saw_x = true;
+                flags |= Self::PAN_LEFT_BIT | Self::PAN_RIGHT_BIT;
+            } else if keyword.eq_ignore_ascii_case("pan-left") {
+                if saw_x {
+                    return Err(ParseError::expected("at most one horizontal pan keyword"));
+                }
+                saw_x = true;
+                flags |= Self::PAN_LEFT_BIT;
+            } else if keyword.eq_ignore_ascii_case("pan-right") {
+                if saw_x {
+                    return Err(ParseError::expected("at most one horizontal pan keyword"));
+                }
+                saw_x = true;
+                flags |= Self::PAN_RIGHT_BIT;
+            } else if keyword.eq_ignore_ascii_case("pan-y") {
+                if saw_y {
+                    return Err(ParseError::expected("at most one vertical pan keyword"));
+                }
+                saw_y = true;
+                flags |= Self::PAN_UP_BIT | Self::PAN_DOWN_BIT;
+            } else if keyword.eq_ignore_ascii_case("pan-up") {
+                if saw_y {
+                    return Err(ParseError::expected("at most one vertical pan keyword"));
+                }
+                saw_y = true;
+                flags |= Self::PAN_UP_BIT;
+            } else if keyword.eq_ignore_ascii_case("pan-down") {
+                if saw_y {
+                    return Err(ParseError::expected("at most one vertical pan keyword"));
+                }
+                saw_y = true;
+                flags |= Self::PAN_DOWN_BIT;
+            } else if keyword.eq_ignore_ascii_case("pinch-zoom") {
+                if saw_pinch {
+                    return Err(ParseError::expected("pinch-zoom at most once"));
+                }
+                saw_pinch = true;
+                flags |= Self::PINCH_ZOOM_BIT;
+            } else {
+                return Err(ParseError::expected(
+                    "auto, none, manipulation, or pan/pinch-zoom touch-action keywords",
+                ));
+            }
+        }
+
+        (flags != 0)
+            .then_some(Self(flags))
+            .ok_or_else(|| ParseError::expected("a touch-action value"))
+    }
+}
+
+impl fmt::Display for TouchAction {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if *self == Self::NONE {
+            return formatter.write_str("none");
+        }
+        if *self == Self::AUTO {
+            return formatter.write_str("auto");
+        }
+        if *self == Self::MANIPULATION {
+            return formatter.write_str("manipulation");
+        }
+
+        let mut first = true;
+        let x_bits = self.0 & (Self::PAN_LEFT_BIT | Self::PAN_RIGHT_BIT);
+        if x_bits != 0 {
+            let token = match x_bits {
+                b if b == (Self::PAN_LEFT_BIT | Self::PAN_RIGHT_BIT) => "pan-x",
+                Self::PAN_LEFT_BIT => "pan-left",
+                _ => "pan-right",
+            };
+            formatter.write_str(token)?;
+            first = false;
+        }
+        let y_bits = self.0 & (Self::PAN_UP_BIT | Self::PAN_DOWN_BIT);
+        if y_bits != 0 {
+            if !first {
+                formatter.write_str(" ")?;
+            }
+            let token = match y_bits {
+                b if b == (Self::PAN_UP_BIT | Self::PAN_DOWN_BIT) => "pan-y",
+                Self::PAN_UP_BIT => "pan-up",
+                _ => "pan-down",
+            };
+            formatter.write_str(token)?;
+            first = false;
+        }
+        if self.0 & Self::PINCH_ZOOM_BIT != 0 {
+            if !first {
+                formatter.write_str(" ")?;
+            }
+            formatter.write_str("pinch-zoom")?;
+        }
+        Ok(())
+    }
+}
+
 keyword_value! {
     pub enum Visibility {
         Visible => "visible",

@@ -54,6 +54,17 @@ fn observe_262<E: ScriptEngine>(
     let Ok(mut rt) = script_runtime_api::Runtime::<E>::new() else {
         return Observation::SetupError;
     };
+    let resolver_io_error = std::rc::Rc::new(std::cell::Cell::new(false));
+    rt.set_fetch_handler(Box::new(crate::disk_fetch::LocalFiles {
+        unreadable: std::rc::Rc::clone(&resolver_io_error),
+    }));
+    let address = path
+        .canonicalize()
+        .ok()
+        .and_then(|path| url::Url::from_file_path(path).ok());
+    if address.is_none_or(|address| rt.set_base_url(address.as_str()).is_err()) {
+        return Observation::SetupError;
+    }
     let completion = match route {
         BodyRoute::Script { completion, .. } | BodyRoute::Module { completion } => completion,
     };
@@ -81,7 +92,6 @@ fn observe_262<E: ScriptEngine>(
     } else {
         None
     };
-    let resolver_io_error = std::rc::Rc::new(std::cell::Cell::new(false));
     let pending_module = match route {
         BodyRoute::Script { strict, .. } => {
             let source = if strict {
@@ -101,6 +111,7 @@ fn observe_262<E: ScriptEngine>(
                 return Observation::SetupError;
             };
             let base = base_path.to_string_lossy();
+            rt.engine_mut().set_import_handler(None);
             let delayed_error = std::rc::Rc::clone(&resolver_io_error);
             if !rt.engine_mut().set_owned_module_resolver(Some(Box::new(move |specifier, referrer| {
                 resolve_test_module(specifier, referrer, &delayed_error)
@@ -707,6 +718,25 @@ mod tests {
             "/*---\nflags: [module]\nnegative:\n  phase: runtime\n  type: TypeError\n---*/\nawait new Promise(resolve => setTimeout(resolve, 0)); throw new TypeError('late');", T262::Pass);
         check_both(&harness, &path,
             "/*---\nflags: [module]\nnegative:\n  phase: runtime\n  type: TypeError\n---*/\nawait new Promise(resolve => setTimeout(resolve, 0)); throw new SyntaxError('wrong');", T262::Fail);
+    }
+
+    #[test]
+    fn scripts_import_modules_the_way_pages_do() {
+        let (dir, harness) = fixture("script-import");
+        let path = dir.join("entry.js");
+        fs::write(dir.join("dep.js"), "export const answer = 42;").unwrap();
+        fs::write(dir.join("broken.js"), "let = ;").unwrap();
+        fs::write(dir.join("data.json"), "{\"answer\": 42}").unwrap();
+        check_both(&harness, &path,
+            "/*---\nflags: [async]\n---*/\nimport('./dep.js').then(ns => { if (ns.answer !== 42) throw new Error('bad import'); }).then($DONE, $DONE);", T262::Pass);
+        check_both(&harness, &path,
+            "/*---\nflags: [async]\n---*/\nimport('./data.json', {with: {type: 'json'}}).then(ns => { if (ns.default.answer !== 42) throw new Error('bad data'); }).then($DONE, $DONE);", T262::Pass);
+        check_both(&harness, &path,
+            "/*---\nflags: [async]\n---*/\nimport('./broken.js').then(() => { throw new Error('loaded'); }, e => { if (!(e instanceof SyntaxError)) throw e; }).then($DONE, $DONE);", T262::Pass);
+        check_both(&harness, &path,
+            "/*---\nflags: [async]\n---*/\nimport('./missing.js').then(() => { throw new Error('loaded'); }, e => { if (!(e instanceof TypeError)) throw e; }).then($DONE, $DONE);", T262::Pass);
+        check_both(&harness, &path,
+            "/*---\nflags: [async]\n---*/\nimport('./dep.js').then(ns => { if (ns.answer === 42) throw new Error('found'); }).then($DONE, $DONE);", T262::Fail);
     }
 
     #[test]

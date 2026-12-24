@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, Runtime, ScriptResourceLoader};
@@ -202,6 +202,15 @@ enum QueuedFetch {
     },
 }
 
+impl QueuedFetch {
+    fn id(&self) -> u64 {
+        match self {
+            Self::Buffered(completion) => completion.id,
+            Self::Streaming { id, .. } => *id,
+        }
+    }
+}
+
 struct OpenStream {
     control: Option<Arc<dyn ResourceFetchStream>>,
     awaiting: bool,
@@ -216,15 +225,46 @@ impl Drop for FetchReservation {
     }
 }
 
+#[derive(Default)]
 struct CompletionState {
     closed: bool,
     queue: VecDeque<QueuedFetch>,
+    buffering: BTreeSet<u64>,
     streams: BTreeMap<u64, OpenStream>,
+}
+
+impl CompletionState {
+    fn take(&mut self, id: u64) -> Option<QueuedFetch> {
+        let index = self.queue.iter().position(|fetch| fetch.id() == id)?;
+        self.queue.remove(index)
+    }
+
+    fn is_open(&self, id: u64) -> bool {
+        self.buffering.contains(&id) || self.streams.contains_key(&id)
+    }
+}
+
+#[derive(Default)]
+struct Completions {
+    state: Mutex<CompletionState>,
+    arrived: Condvar,
+}
+
+impl Completions {
+    fn lock(&self) -> MutexGuard<'_, CompletionState> {
+        self.state.lock().expect("script resource mutex poisoned")
+    }
+
+    fn wait<'a>(&self, state: MutexGuard<'a, CompletionState>) -> MutexGuard<'a, CompletionState> {
+        self.arrived
+            .wait(state)
+            .expect("script resource mutex poisoned")
+    }
 }
 
 struct BridgeState {
     fetcher: Arc<dyn ResourceFetcher + Send + Sync>,
-    completions: Arc<Mutex<CompletionState>>,
+    completions: Arc<Completions>,
     active: AtomicUsize,
     admitted: Arc<AtomicUsize>,
     admission_limit: usize,
@@ -234,8 +274,8 @@ struct BridgeState {
 }
 
 impl BridgeState {
-    fn lock_completions(&self) -> std::sync::MutexGuard<'_, CompletionState> {
-        self.completions.lock().expect("script resource mutex poisoned")
+    fn lock_completions(&self) -> MutexGuard<'_, CompletionState> {
+        self.completions.lock()
     }
 
     fn try_reserve(&self) -> Option<FetchReservation> {
@@ -288,11 +328,7 @@ impl ScriptResourceBridge {
         Self {
             state: Arc::new(BridgeState {
                 fetcher: Arc::new(fetcher),
-                completions: Arc::new(Mutex::new(CompletionState {
-                    closed: false,
-                    queue: VecDeque::new(),
-                    streams: BTreeMap::new(),
-                })),
+                completions: Arc::default(),
                 active: AtomicUsize::new(0),
                 admitted: Arc::new(AtomicUsize::new(0)),
                 admission_limit,
@@ -328,6 +364,7 @@ impl ScriptResourceBridge {
         completions.queue.clear();
         let streams = std::mem::take(&mut completions.streams);
         drop(completions);
+        self.state.completions.arrived.notify_all();
         drop(streams);
     }
 
@@ -403,7 +440,7 @@ impl ScriptResourceBridge {
         Self::response_outcome(&request.url, self.state.fetcher.fetch_request(request))
     }
 
-    fn response_outcome(
+    pub(crate) fn response_outcome(
         requested_url: &str,
         response: Option<ResourceFetchResponse>,
     ) -> FetchOutcome {
@@ -463,7 +500,7 @@ impl ScriptResourceBridge {
                 let Some(mailbox) = mailbox.upgrade() else {
                     return;
                 };
-                let mut completions = mailbox.lock().expect("script resource mutex poisoned");
+                let mut completions = mailbox.lock();
                 let Some(stream) = completions.streams.get_mut(&id) else {
                     return;
                 };
@@ -474,6 +511,7 @@ impl ScriptResourceBridge {
                     event,
                 });
                 drop(completions);
+                mailbox.arrived.notify_all();
                 wake.notify_source("fetch", generation, Some(requested_url.to_string()));
             }),
         );
@@ -508,6 +546,7 @@ impl ScriptResourceBridge {
             return None;
         };
         self.state.active.fetch_add(1, Ordering::AcqRel);
+        self.state.lock_completions().buffering.insert(id);
         let state = Arc::clone(&self.state);
         let work = Box::new(move || {
             let outcome = Self {
@@ -516,6 +555,7 @@ impl ScriptResourceBridge {
             .outcome(&request);
             let resource = request.url.clone();
             let mut completions = state.lock_completions();
+            completions.buffering.remove(&id);
             if completions.closed || state.closed.load(Ordering::Acquire) {
                 drop(completions);
                 state.active.fetch_sub(1, Ordering::AcqRel);
@@ -531,12 +571,14 @@ impl ScriptResourceBridge {
             }));
             state.active.fetch_sub(1, Ordering::AcqRel);
             drop(completions);
+            state.completions.arrived.notify_all();
             state
                 .wake
                 .notify_source("fetch", state.generation, Some(resource));
         });
         if spawn(work).is_err() {
             self.state.active.fetch_sub(1, Ordering::AcqRel);
+            self.state.lock_completions().buffering.remove(&id);
             return Some(FetchOutcome::network_error());
         }
         None
@@ -621,6 +663,70 @@ impl FetchHandler for ScriptResourceBridge {
         }
     }
 
+    fn can_start(&self) -> bool {
+        let limit = self.state.admission_limit;
+        limit == 0
+            || self.state.closed.load(Ordering::Acquire)
+            || self.state.admitted.load(Ordering::Acquire) < limit
+    }
+
+    fn wait(&self, id: u64) -> Option<FetchOutcome> {
+        if cfg!(target_arch = "wasm32") {
+            return None;
+        }
+        let mut received: Option<FetchOutcome> = None;
+        loop {
+            let mut completions = self.state.lock_completions();
+            let arrival = loop {
+                if completions.closed {
+                    return Some(FetchOutcome::network_error());
+                }
+                match completions.take(id) {
+                    Some(arrival) => break arrival,
+                    None if completions.is_open(id) => {
+                        completions = self.state.completions.wait(completions);
+                    },
+                    None => return received.map(|_| FetchOutcome::network_error()),
+                }
+            };
+            drop(completions);
+            let (requested_url, event) = match arrival {
+                QueuedFetch::Buffered(completion) => return Some(completion.outcome),
+                QueuedFetch::Streaming {
+                    requested_url,
+                    event,
+                    ..
+                } => (requested_url, event),
+            };
+            let end = match event {
+                ResourceFetchEvent::Start(response) => {
+                    received = Some(Self::response_outcome(&requested_url, Some(response)));
+                    None
+                },
+                ResourceFetchEvent::Chunk(bytes) => {
+                    if let Some(received) = &mut received {
+                        received.body.extend_from_slice(&bytes);
+                    }
+                    None
+                },
+                ResourceFetchEvent::Settle(response) => {
+                    Some(Self::response_outcome(&requested_url, response))
+                },
+                ResourceFetchEvent::Close => {
+                    Some(received.take().unwrap_or_else(FetchOutcome::network_error))
+                },
+                ResourceFetchEvent::Error => Some(FetchOutcome::network_error()),
+            };
+            match end {
+                Some(outcome) => {
+                    self.cancel(id);
+                    return Some(outcome);
+                },
+                None => self.request_chunk(id),
+            }
+        }
+    }
+
     fn fetch_iframe(&self, request: FetchRequest) -> Option<FetchOutcome> {
         match ResourceFetcher::fetch_document(self, &request, DocumentFetchKind::Iframe) {
             DocumentFetchResult::Unsupported => None,
@@ -657,6 +763,7 @@ impl ScriptResourceLoader for ScriptResourceBridge {
             integrity: String::new(),
             upgrade_insecure_requests: false,
             block_all_mixed_content: false,
+            origin: String::new(),
         };
         Some(if self.state.closed.load(Ordering::Acquire) {
             FetchOutcome::network_error()
@@ -735,7 +842,7 @@ mod tests {
     use super::*;
     use genet_host_api::{ResourceFetchResponse, ResourceResponse};
     use std::sync::atomic::AtomicUsize;
-    use std::sync::{Condvar, mpsc};
+    use std::sync::mpsc;
 
     fn known_http_fixture(response: ResourceResponse) -> ResourceFetchResponse {
         let headers = response
@@ -1142,6 +1249,7 @@ mod tests {
             integrity: String::new(),
             upgrade_insecure_requests: false,
             block_all_mixed_content: false,
+            origin: String::new(),
         }
     }
 
@@ -1249,6 +1357,7 @@ mod tests {
                 integrity: String::new(),
                 upgrade_insecure_requests: false,
                 block_all_mixed_content: false,
+                origin: String::new(),
             },
         );
         assert!(
@@ -1360,9 +1469,7 @@ mod tests {
         );
         bridge
             .state
-            .completions
-            .lock()
-            .unwrap()
+            .lock_completions()
             .queue
             .push_back(QueuedFetch::Buffered(Completion {
                 id: 1,

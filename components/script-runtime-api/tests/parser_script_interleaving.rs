@@ -92,6 +92,8 @@ fn script_order_is_document_order<E: ScriptEngine>() {
 fn missing_external_scripts_report_and_continue<E: ScriptEngine>() {
     let loader = TableLoader(vec![("ok.js", "log.push('external ok')")]);
     let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.set_base_url("https://scripts.test/page.html")
+        .expect("document URL");
     let report = rt.parse_document_interleaved(
         "<body><script>\
            window.log = []; window.failed = [];\
@@ -129,6 +131,8 @@ fn missing_external_scripts_report_and_continue<E: ScriptEngine>() {
 
 fn missing_module_import_reports_load_failure_once<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.set_base_url("https://scripts.test/page.html")
+        .expect("document URL");
     let report = rt.parse_document_interleaved(
         "<body><script>\
            window.log = []; window.failed = [];\

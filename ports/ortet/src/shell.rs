@@ -1686,7 +1686,7 @@ mod tests {
             cache:"default".into(),redirect:"follow".into(),mode:"navigate".into(),
             referrer:"https://forms.test/source".into(),referrer_policy:"no-referrer".into(),
             credentials:"include".into(),integrity:String::new(),
-            upgrade_insecure_requests:false,block_all_mixed_content:false}
+            upgrade_insecure_requests:false,block_all_mixed_content:false,origin:String::new()}
     }
     fn t5_shell_state(effects:Vec<SessionEffect>,encoded:Option<genet_host_api::ResourceRequest>,fail:bool)->T5ShellState {
         let log=Arc::new(std::sync::Mutex::new(Vec::new()));

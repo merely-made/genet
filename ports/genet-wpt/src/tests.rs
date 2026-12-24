@@ -172,6 +172,7 @@ fn test_result_metadata<'a>(renderer: &'a str, subset: &'a str) -> ResultFileMet
     ResultFileMetadata {
         command: "testharness",
         engine: "boa",
+        wasm_runtime: "wasmi",
         renderer,
         subset,
         manifest_sha256: Some("manifest"),

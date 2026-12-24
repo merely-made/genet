@@ -14,7 +14,7 @@ use crate::canvas::FrameSlots;
 use crate::worker::{FromWorker, ToWorker, WorkerBoot, WorkerPolicy, worker_main};
 use crate::worker_wire::{Frame, read_frame, read_json, write_canvas, write_json, write_message};
 
-const PROTOCOL_VERSION: u32 = 22;
+const PROTOCOL_VERSION: u32 = 23;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -36,6 +36,7 @@ impl WorkerBackend {
 pub struct WorkerProcessLauncher {
     pub executable: PathBuf,
     pub backend: WorkerBackend,
+    pub arguments: Vec<String>,
     pub resource_timeout: Duration,
     pub startup_timeout: Duration,
     pub shutdown_grace: Duration,
@@ -49,6 +50,7 @@ impl WorkerProcessLauncher {
         Self {
             executable,
             backend,
+            arguments: Vec::new(),
             resource_timeout: Duration::from_secs(30),
             startup_timeout: Duration::from_secs(5),
             shutdown_grace: Duration::from_millis(500),
@@ -74,6 +76,10 @@ struct Hello {
     name: String,
     #[serde(default = "secure_by_default")]
     secure_context: bool,
+    #[serde(default)]
+    agent_cluster: String,
+    #[serde(default = "opaque_by_default")]
+    creator_origin: String,
     resource_timeout_ms: u64,
     max_frame_bytes: usize,
     max_queued_messages: usize,
@@ -85,6 +91,10 @@ struct Hello {
 
 fn secure_by_default() -> bool {
     true
+}
+
+fn opaque_by_default() -> String {
+    "null".to_owned()
 }
 
 #[derive(Serialize, Deserialize)]
@@ -125,6 +135,7 @@ impl WorkerProcessHandle {
         let mut child = Command::new(&launcher.executable)
             .arg("--engine")
             .arg(launcher.backend.as_str())
+            .args(&launcher.arguments)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -137,6 +148,8 @@ impl WorkerProcessHandle {
             url: boot.url,
             name: boot.name,
             secure_context: boot.secure_context,
+            agent_cluster: boot.agent_cluster,
+            creator_origin: boot.creator_origin,
             resource_timeout_ms: launcher.resource_timeout.as_millis().min(u64::MAX as u128) as u64,
             max_frame_bytes: launcher.max_frame_bytes,
             max_queued_messages: launcher.max_queued_messages,
@@ -396,6 +409,8 @@ pub fn run_worker_process<E: ScriptEngine>(backend: WorkerBackend) -> io::Result
         url: hello.url,
         name: hello.name,
         secure_context: hello.secure_context,
+        agent_cluster: hello.agent_cluster,
+        creator_origin: hello.creator_origin,
         rx: to_rx,
         tx: crate::worker::WorkerSender::Process {
             tx: from_tx,

@@ -14,7 +14,11 @@ use genet_static_dom::StaticDocument;
 #[cfg(feature = "livery")]
 use script_engine_api::RealmId;
 use script_engine_api::ScriptEngine;
-use script_runtime_api::{CookieProvider, DecodedHtmlDocument, Runtime, WebGlFactory};
+use script_runtime_api::{
+    CookieProvider, DecodedHtmlDocument, FetchOutcome, FetchRequest, Runtime, WebGlFactory,
+};
+
+use genet_host_api::ResourceFetchResponse;
 
 use crate::{ResourceFetcher, ScriptedDocumentOptions};
 use crate::capture::DomCaptureRecorder;
@@ -371,7 +375,7 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         rt.set_document_format(decoded.format.clone());
         rt.set_html_decode_options(decode_options);
         if let Some((_, base)) = loader {
-            let _ = rt.set_base_url(base);
+            let _ = rt.set_base_url(&crate::document_url(base));
         }
         if let Some(cookies) = cookies {
             rt.set_cookie_provider(cookies);
@@ -952,7 +956,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         rt.set_worker_resource_wake(std::sync::Arc::new(move |resource| {
             worker_resource_wake.notify_worker_resource(generation, resource)
         }));
-        let _ = rt.set_base_url(base_url);
+        let _ = rt.set_base_url(&crate::document_url(base_url));
         if let Some(webgl) = options.webgl {
             rt.set_webgl_factory(webgl);
         }
@@ -1938,32 +1942,33 @@ impl script_runtime_api::ParserScriptLoader for DocumentScriptLoader<'_> {
         }
     }
 
-    fn load_module(
-        &self,
-        specifier: &str,
-        referrer: &str,
-        charset: Option<&str>,
-        integrity: Option<&str>,
-    ) -> Option<(String, String)> {
+    fn load_module(&self, request: &FetchRequest) -> Option<FetchOutcome> {
         let (fetcher, document_url) = self.loader?;
-        let requested = crate::resolve_href(
-            if referrer.is_empty() {
-                document_url
-            } else {
-                referrer
-            },
-            specifier,
-        );
-        let response = fetcher.fetch_response(&requested)?;
-        if let Some(metadata) = integrity {
-            if !genet_sri::matches(metadata, &response.bytes) {
-                eprintln!("[pelt-scripted] integrity mismatch for {requested}; script blocked");
-                return None;
-            }
+        if let Some(response) = fetcher.fetch_request(request) {
+            return Some(crate::ScriptResourceBridge::response_outcome(
+                &request.url,
+                Some(response),
+            ));
         }
-        Some((
-            response.final_url,
-            decode_script_bytes(&response.bytes, charset),
+        let page = url::Url::parse(&crate::document_url(document_url)).ok()?;
+        let is_own = |url: &str| {
+            url::Url::parse(url).is_ok_and(|url| {
+                url.origin() == page.origin() || (url.scheme(), page.scheme()) == ("file", "file")
+            })
+        };
+        if !is_own(&request.url) {
+            return None;
+        }
+        let mut response = fetcher.fetch_response(&request.url)?;
+        if !is_own(&response.final_url) {
+            return None;
+        }
+        response
+            .content_type
+            .get_or_insert_with(|| "text/javascript".to_owned());
+        Some(crate::ScriptResourceBridge::response_outcome(
+            &request.url,
+            Some(ResourceFetchResponse::from_local_plain_get(response)),
         ))
     }
 }
@@ -2704,7 +2709,7 @@ mod tests {
         );
     }
 
-    fn module_graph_uses_importer_final_urls_and_inline_base<E: ScriptEngine>() {
+    fn module_graph_resolves_against_final_urls_and_inline_base<E: ScriptEngine>() {
         use genet_host_api::ResourceResponse;
         use std::collections::HashMap;
         use std::sync::Mutex;
@@ -2735,7 +2740,8 @@ mod tests {
         }
         const ENTRY: &str = "import { left } from './branch/left.js';\
              import { right } from './branch/right.js';\
-             console.log('entry-once'); console.log('joined:' + left + right);";
+             console.log('entry');\
+             Promise.resolve().then(() => console.log('joined:' + left + right));";
         let files = [
             (
                 "https://site.test/page/index.html",
@@ -2773,12 +2779,12 @@ mod tests {
             (
                 "https://site.test/modules/shared/alias-a.js",
                 "https://site.test/canonical/shared.js",
-                "console.log('shared-once'); export const token = 'S';",
+                "console.log('shared'); export const token = 'S';",
             ),
             (
                 "https://site.test/modules/shared/alias-b.js",
                 "https://site.test/canonical/shared.js",
-                "console.log('shared-once'); export const token = 'S';",
+                "console.log('shared'); export const token = 'S';",
             ),
             (
                 "https://site.test/assets/inline.js",
@@ -2799,19 +2805,14 @@ mod tests {
             .expect("module document loads");
         let console = document.console();
         assert!(console.iter().any(|line| line == "early:E"), "{console:?}");
-        assert!(
-            console.iter().any(|line| line == "joined:SS"),
-            "{console:?}"
-        );
         assert!(console.iter().any(|line| line == "inline:I"), "{console:?}");
-        assert_eq!(
-            console.iter().filter(|line| *line == "entry-once").count(),
-            1
-        );
-        assert_eq!(
-            console.iter().filter(|line| *line == "shared-once").count(),
-            1
-        );
+        for line in ["entry", "shared", "joined:SS"] {
+            assert_eq!(
+                console.iter().filter(|seen| *seen == line).count(),
+                2,
+                "each requested address is a module of its own: {console:?}"
+            );
+        }
         let requested = fetcher.requested.lock().unwrap();
         for url in [
             "https://site.test/page/early.js",
@@ -3054,8 +3055,8 @@ mod tests {
         module_import_diamond_loads_shared_once::<BoaEngine>();
     }
     #[test]
-    fn module_graph_uses_importer_final_urls_and_inline_base_on_boa() {
-        module_graph_uses_importer_final_urls_and_inline_base::<BoaEngine>();
+    fn module_graph_resolves_against_final_urls_and_inline_base_on_boa() {
+        module_graph_resolves_against_final_urls_and_inline_base::<BoaEngine>();
     }
     #[test]
     fn external_script_charset_decodes_on_boa() {
@@ -3168,8 +3169,8 @@ mod tests {
             module_import_diamond_loads_shared_once::<NovaEngine>();
         }
         #[test]
-        fn module_graph_uses_importer_final_urls_and_inline_base_on_nova() {
-            module_graph_uses_importer_final_urls_and_inline_base::<NovaEngine>();
+        fn module_graph_resolves_against_final_urls_and_inline_base_on_nova() {
+            module_graph_resolves_against_final_urls_and_inline_base::<NovaEngine>();
         }
         #[test]
         fn external_script_charset_decodes_on_nova() {

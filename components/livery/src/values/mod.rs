@@ -70,7 +70,7 @@ pub use property::{
     RepeatCount, RepeatStyle, Rotate, Scale, ShapeOutside, Size, Spacing, StepPosition, TabSize,
     TableBorderSpacing, TableLayout, TextAlign, TextAlignLast, TextCombineUpright,
     TextDecorationColor, TextDecorationLine, TextIndent, TextJustify, TextOrientation,
-    TextTransform, TextTransformCase, TextWrapMode, TimingFunction, TrackBreadth, TrackListEntry,
+    TextTransform, TextTransformCase, TextWrapMode, TimingFunction, TouchAction, TrackBreadth, TrackListEntry,
     TrackSize, Transform, TransformBox, TransformFunction, TransformMix, TransformOrigin, TransformStyle,
     TransitionBehavior, TransitionParts, TransitionProperty, TransitionTarget, Translate, VerticalAlign, Visibility, WhiteSpaceCollapse, Widows, WordBreak, WritingMode,
     ZIndex, computed_grid_shorthand, parse_placement, serialize_placement,

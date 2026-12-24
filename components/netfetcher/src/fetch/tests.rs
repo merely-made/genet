@@ -647,6 +647,52 @@ async fn cross_origin_cors_without_header_is_blocked() {
 }
 
 #[tokio::test]
+async fn a_page_reads_nothing_by_naming_the_target_as_its_referrer() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("GET", "/private")
+        .with_body("secret")
+        .create_async()
+        .await;
+    let cx = FetchContext::permissive();
+    let mut host =
+        genet_host_api::ResourceRequest::plain_get(format!("{}/private", server.url()));
+    host.credentials = "include".into();
+    for origin in ["https://page.test", "http://page.test", "null"] {
+        for referrer in [String::new(), format!("{}/", server.url())] {
+            host.origin = origin.into();
+            host.referrer = referrer;
+            let request = Request::from_host(&host).unwrap();
+            assert!(fetch(request, &cx).await.is_network_error(), "{origin}");
+        }
+    }
+    host.origin = server.url();
+    host.referrer.clear();
+    let own = fetch(Request::from_host(&host).unwrap(), &cx).await;
+    assert_eq!(own.bytes().await.unwrap().as_ref(), b"secret");
+}
+
+#[tokio::test]
+async fn a_sandboxed_secure_page_gets_no_insecure_content() {
+    let mut server = mockito::Server::new_async().await;
+    let data = server
+        .mock("GET", "/data")
+        .with_header("access-control-allow-origin", "*")
+        .expect(1)
+        .create_async()
+        .await;
+    let cx = FetchContext::permissive();
+    let mut host = genet_host_api::ResourceRequest::plain_get(format!("{}/data", server.url()));
+    host.origin = "null".into();
+    for (page, blocked) in [("https://page.test/", true), ("http://page.test/", false)] {
+        host.referrer = page.into();
+        let request = Request::from_host(&host).unwrap();
+        assert_eq!(fetch(request, &cx).await.is_network_error(), blocked, "{page}");
+    }
+    data.assert_async().await;
+}
+
+#[tokio::test]
 async fn cross_origin_no_cors_is_opaque() {
     let mut server = mockito::Server::new_async().await;
     let _m = server

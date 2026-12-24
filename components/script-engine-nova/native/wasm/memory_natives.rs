@@ -1,51 +1,12 @@
 use std::ptr::NonNull;
 
 use nova_vm::ecmascript::{
-    Agent, ArgumentsList, ArrayBuffer, DetachKey, ExceptionType, JsResult, ResizeArrayBufferResult,
-    Value,
+    Agent, ArgumentsList, ArrayBuffer, DetachKey, JsResult, ResizeArrayBufferResult, Value,
 };
 use nova_vm::engine::{Bindable, GcScope, NoGcScope};
 
-use super::bridge::{error, handle_arg, host, number, require_host, string, type_error};
-use super::entities_natives::{maximum_arg, u64_arg};
-use genet_wasm::{PAGE, json};
-
-pub(super) fn memory_new<'gc>(
-    agent: &mut Agent,
-    _this: Value,
-    args: ArgumentsList,
-    gc: GcScope<'gc, '_>,
-) -> JsResult<'gc, Value<'gc>> {
-    let gc = gc.into_nogc();
-    let host = require_host(agent, gc)?;
-    let initial = u64_arg(agent, args.get(0));
-    let maximum = maximum_arg(agent, args.get(1));
-    let (Some(initial), Ok(maximum)) = (initial, maximum) else {
-        return Err(type_error(agent, "expected page counts", gc));
-    };
-    match host.memory_new(initial, maximum, args.get(2) == Value::Boolean(true)) {
-        Ok(handle) => Ok(number(agent, handle as f64, gc)),
-        Err(message) => Err(error(agent, ExceptionType::RangeError, &message, gc)),
-    }
-}
-
-pub(super) fn memory_grow<'gc>(
-    agent: &mut Agent,
-    _this: Value,
-    args: ArgumentsList,
-    gc: GcScope<'gc, '_>,
-) -> JsResult<'gc, Value<'gc>> {
-    let gc = gc.into_nogc();
-    let host = require_host(agent, gc)?;
-    let memory = handle_arg(agent, args.get(0));
-    let Some((memory, delta)) = memory.zip(u64_arg(agent, args.get(1))) else {
-        return Err(type_error(agent, "expected a memory and a page count", gc));
-    };
-    match host.memory_grow(memory, delta) {
-        Ok(old) => Ok(number(agent, old as f64, gc)),
-        Err(message) => Err(error(agent, ExceptionType::RangeError, &message, gc)),
-    }
-}
+use super::bridge::{host, input, require_host, throw, type_error};
+use genet_wasm::{Arg, Fault, PAGE};
 
 pub(super) fn memory_buffer<'gc>(
     agent: &mut Agent,
@@ -55,12 +16,11 @@ pub(super) fn memory_buffer<'gc>(
 ) -> JsResult<'gc, Value<'gc>> {
     let gc = gc.into_nogc();
     let host = require_host(agent, gc)?;
-    let Some(memory) = handle_arg(agent, args.get(0)) else {
+    let Some(memory) = input(agent, args.get(0)).handle() else {
         return Err(type_error(agent, "not a memory handle", gc));
     };
-    let max = if args.get(1) == Value::Boolean(true) {
-        let maximum = host.memory_type(memory).and_then(|ty| ty.maximum());
-        let bytes = maximum.and_then(|pages| {
+    let max = if input(agent, args.get(1)) == Arg::Bool(true) {
+        let bytes = host.memory_maximum(memory).and_then(|pages| {
             pages
                 .checked_mul(PAGE)
                 .and_then(|bytes| usize::try_from(bytes).ok())
@@ -95,24 +55,8 @@ pub(super) fn memory_buffer<'gc>(
             gc,
         ));
     };
-    host.set_record(memory, max.is_some(), max.unwrap_or(0));
+    host.set_record(memory, max.is_some());
     Ok(buffer.into())
-}
-
-pub(super) fn stale<'gc>(
-    agent: &mut Agent,
-    _this: Value,
-    args: ArgumentsList,
-    gc: GcScope<'gc, '_>,
-) -> JsResult<'gc, Value<'gc>> {
-    let gc = gc.into_nogc();
-    let host = require_host(agent, gc)?;
-    let list: Vec<String> = host
-        .stale(handle_arg(agent, args.get(0)))
-        .into_iter()
-        .map(|(memory, detach)| format!("{}{memory}", if detach { 'd' } else { 'r' }))
-        .collect();
-    Ok(string(agent, list.join(","), gc))
 }
 
 pub(super) fn detach<'gc>(
@@ -136,7 +80,8 @@ pub(super) fn repoint<'gc>(
 ) -> JsResult<'gc, Value<'gc>> {
     let gc = gc.into_nogc();
     let host = require_host(agent, gc)?;
-    let bytes = handle_arg(agent, args.get(0)).and_then(|m| host.memory_bytes(m));
+    let memory = input(agent, args.get(0)).handle();
+    let bytes = memory.and_then(|memory| host.memory_bytes(memory));
     if let (Some((ptr, len)), Ok(buffer)) = (bytes, ArrayBuffer::try_from(args.get(1))) {
         let ptr = NonNull::new(ptr).unwrap_or(NonNull::dangling());
         let repointed = unsafe { buffer.repoint_foreign(agent, ptr, len) };
@@ -156,9 +101,9 @@ pub(crate) fn resize_hook<'gc>(
     };
     let buffer = buffer.bind(gc);
     let ptr = buffer.as_slice(agent).as_ptr();
-    let (len, max) = (buffer.byte_length(agent), buffer.max_byte_length(agent));
-    let found = host.resizable_memory(ptr, len, Some(max));
-    let range = |agent: &mut Agent, message| error(agent, ExceptionType::RangeError, message, gc);
+    let found = host.resizable_memory(ptr, buffer.byte_length(agent));
+    let range =
+        |agent: &mut Agent, message: &str| throw(agent, Fault::Range(message.to_string()), gc);
     let Some(memory) = found else {
         return Ok(ResizeArrayBufferResult::Unhandled);
     };
@@ -179,23 +124,4 @@ pub(crate) fn resize_hook<'gc>(
     debug_assert!(repointed, "a memory's resizable buffer is over its bytes");
     host.sync_record(memory);
     Ok(ResizeArrayBufferResult::Handled)
-}
-
-pub(super) fn memory_type<'gc>(
-    agent: &mut Agent,
-    _this: Value,
-    args: ArgumentsList,
-    gc: GcScope<'gc, '_>,
-) -> JsResult<'gc, Value<'gc>> {
-    let gc = gc.into_nogc();
-    let host = require_host(agent, gc)?;
-    let handle = handle_arg(agent, args.get(0));
-    let Some((ty, (_, bytes))) = handle.and_then(|h| host.memory_type(h).zip(host.memory_bytes(h)))
-    else {
-        return Err(type_error(agent, "not a memory handle", gc));
-    };
-    let mut out = String::from("{");
-    json::memory(&mut out, &ty, (bytes / 65536) as u64);
-    out.push('}');
-    Ok(string(agent, out, gc))
 }

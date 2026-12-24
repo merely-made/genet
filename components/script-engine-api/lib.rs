@@ -1,8 +1,13 @@
 use std::any::Any;
 use std::rc::Rc;
 
+mod modules;
 mod value;
 
+pub use modules::{
+    ExportTarget, ImportAnswer, ImportCall, ImportHandler, ImportPhase, ImportRequest, ImportToken,
+    ModuleError, ModuleId, ScriptOrigin, ScriptSource,
+};
 pub use value::{HostFunction, ScriptValue, ValueEngine, ValueError};
 
 pub type ReflectorData = u64;
@@ -432,6 +437,117 @@ pub trait ScriptEngine: Sized {
         _value: &Self::Value,
     ) -> Result<(), RealmError> {
         Err(RealmError::Unsupported)
+    }
+
+    fn set_import_handler(&mut self, _handler: Option<ImportHandler<Self::Value>>) -> bool {
+        false
+    }
+
+    fn create_module_from_call(
+        _cx: &mut Self::CallCx<'_>,
+        _source: ScriptSource<'_>,
+    ) -> Result<ModuleId, ModuleError<Self::Value>> {
+        Err(ModuleError::Unsupported)
+    }
+
+    fn set_import_meta_from_call(
+        _cx: &mut Self::CallCx<'_>,
+        _module: ModuleId,
+        _properties: Vec<(String, Self::Value)>,
+    ) -> Result<(), ModuleError<Self::Value>> {
+        Err(ModuleError::Unsupported)
+    }
+
+    fn module_requests_from_call(
+        _cx: &mut Self::CallCx<'_>,
+        _module: ModuleId,
+    ) -> Result<Vec<ImportRequest>, ModuleError<Self::Value>> {
+        Err(ModuleError::Unsupported)
+    }
+
+    fn answer_module_request_from_call(
+        _cx: &mut Self::CallCx<'_>,
+        _module: ModuleId,
+        _request: usize,
+        _answer: ModuleId,
+    ) -> Result<(), ModuleError<Self::Value>> {
+        Err(ModuleError::Unsupported)
+    }
+
+    fn link_module_from_call(
+        _cx: &mut Self::CallCx<'_>,
+        _module: ModuleId,
+    ) -> Result<(), ModuleError<Self::Value>> {
+        Err(ModuleError::Unsupported)
+    }
+
+    fn evaluate_module_from_call(
+        _cx: &mut Self::CallCx<'_>,
+        _module: ModuleId,
+    ) -> Result<Self::Value, ModuleError<Self::Value>> {
+        Err(ModuleError::Unsupported)
+    }
+
+    fn module_namespace_from_call(
+        _cx: &mut Self::CallCx<'_>,
+        _module: ModuleId,
+    ) -> Result<Self::Value, ModuleError<Self::Value>> {
+        Err(ModuleError::Unsupported)
+    }
+
+    fn module_export_from_call(
+        _cx: &mut Self::CallCx<'_>,
+        _module: ModuleId,
+        _name: &str,
+    ) -> Result<ExportTarget, ModuleError<Self::Value>> {
+        Err(ModuleError::Unsupported)
+    }
+
+    fn clear_module_binding_from_call(
+        _cx: &mut Self::CallCx<'_>,
+        _module: ModuleId,
+        _binding: &str,
+    ) -> Result<(), ModuleError<Self::Value>> {
+        Err(ModuleError::Unsupported)
+    }
+
+    fn set_module_source_from_call(
+        _cx: &mut Self::CallCx<'_>,
+        _module: ModuleId,
+        _source: &Self::Value,
+    ) -> Result<(), ModuleError<Self::Value>> {
+        Err(ModuleError::Unsupported)
+    }
+
+    fn abstract_module_source_from_call(
+        _cx: &mut Self::CallCx<'_>,
+    ) -> Result<Self::Value, ModuleError<Self::Value>> {
+        Err(ModuleError::Unsupported)
+    }
+
+    fn release_module_from_call(_cx: &mut Self::CallCx<'_>, _module: ModuleId) {}
+
+    fn finish_import_from_call(
+        _cx: &mut Self::CallCx<'_>,
+        _token: ImportToken,
+        _result: Result<ModuleId, &Self::Value>,
+    ) -> Result<(), ModuleError<Self::Value>> {
+        Err(ModuleError::Unsupported)
+    }
+
+    fn run_script_from_call(
+        _cx: &mut Self::CallCx<'_>,
+        _source: ScriptSource<'_>,
+    ) -> Result<Self::Value, ModuleError<Self::Value>> {
+        Err(ModuleError::Unsupported)
+    }
+
+    fn make_error_from_call(
+        _cx: &mut Self::CallCx<'_>,
+        _kind: NativeErrorKind,
+        _message: &str,
+    ) -> Result<Self::Value, ModuleError<Self::Value>> {
+        Err(ModuleError::Unsupported)
     }
 
     fn supports_realms(&self) -> bool {

@@ -1,15 +1,15 @@
 use crate::{FaceFeature, FontSet};
 use kurbo::Rect;
-use parley::fontique::{Attributes, Language, QueryFamily, QueryStatus, Synthesis};
+use parley::fontique::{Attributes, Language, Synthesis};
 use parley::setting::Tag;
 use parley::{
-    FontData, FontFamily, FontFamilyName, FontFeature, FontFeatures, FontStyle, FontWeight, FontWidth,
-    LayoutContext, PositionedLayoutItem, StyleProperty,
+    FontData, FontFamily, FontFamilyName, FontFeature, FontFeatures, FontStyle, FontWeight,
+    FontWidth, LayoutContext, PositionedLayoutItem, StyleProperty,
 };
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -118,7 +118,11 @@ impl RunShaper {
                     continue;
                 };
                 let source = glyph_run.run();
-                let (data, size, coords) = (source.font(), source.font_size(), source.normalized_coords());
+                let (data, size, coords) = (
+                    source.font(),
+                    source.font_size(),
+                    source.normalized_coords(),
+                );
                 let font = run
                     .fonts
                     .iter()
@@ -158,7 +162,11 @@ impl RunShaper {
         let key = (
             fonts.generation(),
             style.families.to_owned(),
-            [style.size.to_bits(), style.weight.to_bits(), style.width.to_bits()],
+            [
+                style.size.to_bits(),
+                style.weight.to_bits(),
+                style.width.to_bits(),
+            ],
             style.italic,
         );
         if let Some(metrics) = self.metrics.get(&key) {
@@ -172,20 +180,29 @@ impl RunShaper {
         metrics
     }
 
-    fn build(&mut self, fonts: &mut FontSet, text: &str, style: &RunStyle<'_>) -> parley::Layout<()> {
-        let features = merged_features(fonts, style);
+    fn build(
+        &mut self,
+        fonts: &mut FontSet,
+        text: &str,
+        style: &RunStyle<'_>,
+    ) -> parley::Layout<()> {
+        let features = features(style);
         let family = match default_text_face(fonts, style) {
             Some(name) => FontFamily::Single(FontFamilyName::Named(Cow::Owned(name))),
             None => FontFamily::Source(Cow::Borrowed(style.families)),
         };
-        let mut builder = self.layout.ranged_builder(fonts.context_mut(), text, 1.0, false);
+        let mut builder = self
+            .layout
+            .ranged_builder(fonts.context_mut(), text, 1.0, false);
         builder.set_base_level(Some(u8::from(style.rtl)));
         builder.push_default(StyleProperty::FontFamily(family));
         builder.push_default(StyleProperty::FontSize(style.size));
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(style.weight)));
         builder.push_default(StyleProperty::FontStyle(font_style(style)));
         builder.push_default(StyleProperty::FontWidth(FontWidth::from_ratio(style.width)));
-        builder.push_default(StyleProperty::FontFeatures(FontFeatures::List(Cow::Owned(features))));
+        builder.push_default(StyleProperty::FontFeatures(FontFeatures::List(Cow::Owned(
+            features,
+        ))));
         if let Some(locale) = style.locale.and_then(|l| Language::parse(l).ok()) {
             builder.push_default(StyleProperty::Locale(Some(locale)));
         }
@@ -200,11 +217,11 @@ impl RunShaper {
 }
 
 fn font_style(style: &RunStyle<'_>) -> FontStyle {
-    if style.italic { FontStyle::Italic } else { FontStyle::Normal }
-}
-
-fn families<'a>(style: &RunStyle<'a>) -> impl Iterator<Item = FontFamilyName<'a>> + 'a {
-    FontFamilyName::parse_css_list(style.families).filter_map(Result::ok)
+    if style.italic {
+        FontStyle::Italic
+    } else {
+        FontStyle::Normal
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -212,7 +229,8 @@ fn default_text_face(fonts: &mut FontSet, style: &RunStyle<'_>) -> Option<String
     use parley::fontique::{FallbackKey, Script};
 
     let collection = &mut fonts.context_mut().collection;
-    if families(style).any(|family| match family {
+    let mut names = FontFamilyName::parse_css_list(style.families).filter_map(Result::ok);
+    if names.any(|name| match name {
         FontFamilyName::Named(name) => collection.family_id(&name).is_some(),
         FontFamilyName::Generic(_) => true,
     }) {
@@ -229,34 +247,26 @@ fn default_text_face(_fonts: &mut FontSet, _style: &RunStyle<'_>) -> Option<Stri
 }
 
 fn first_font_metrics(fonts: &mut FontSet, style: &RunStyle<'_>) -> RunMetrics {
-    let mut first = None;
-    let names: Vec<_> = match default_text_face(fonts, style) {
-        Some(name) => vec![FontFamilyName::Named(Cow::Owned(name))],
-        None => families(style).collect(),
+    let family = match default_text_face(fonts, style) {
+        Some(name) => FontFamily::Single(FontFamilyName::Named(Cow::Owned(name))),
+        None => FontFamily::Source(Cow::Borrowed(style.families)),
     };
-    let context = fonts.context_mut();
-    let mut query = context.collection.query(&mut context.source_cache);
-    query.set_families(names.iter().map(|name| match name {
-        FontFamilyName::Named(name) => QueryFamily::Named(name),
-        FontFamilyName::Generic(generic) => QueryFamily::Generic(*generic),
-    }));
-    query.set_attributes(Attributes::new(
+    let attributes = Attributes::new(
         FontWidth::from_ratio(style.width),
         font_style(style),
         FontWeight::new(style.weight),
-    ));
-    query.matches_with(|font| {
-        first = Some((font.blob.clone(), font.index));
-        QueryStatus::Stop
-    });
-    let read = first.and_then(|(blob, index)| {
-        let font = FontRef::from_index(blob.data(), index).ok()?;
-        let m = font.metrics(Size::new(style.size), LocationRef::default());
-        Some((m.ascent, -m.descent))
-    });
-    let (ascent, descent) = read.unwrap_or((style.size * 0.8, style.size * 0.2));
+    );
+    let (ascent, descent) = fonts
+        .first_available(&family, attributes, style.size, &[])
+        .map_or((style.size * 0.8, style.size * 0.2), |metrics| {
+            (metrics.ascent, metrics.descent)
+        });
     let total = ascent + descent;
-    let em_ascent = if total > 0.0 { style.size * ascent / total } else { style.size };
+    let em_ascent = if total > 0.0 {
+        style.size * ascent / total
+    } else {
+        style.size
+    };
     RunMetrics {
         font_ascent: ascent,
         font_descent: descent,
@@ -267,21 +277,19 @@ fn first_font_metrics(fonts: &mut FontSet, style: &RunStyle<'_>) -> RunMetrics {
     }
 }
 
-fn merged_features(fonts: &FontSet, style: &RunStyle<'_>) -> Vec<FontFeature> {
-    let mut merged = BTreeMap::<[u8; 4], u16>::new();
-    if let Some(FontFamilyName::Named(family)) = families(style).next()
-        && let Some(defaults) = fonts.face_features().get(&family.to_ascii_lowercase())
-    {
-        merged.extend(defaults.iter().map(|f| (f.tag, f.value)));
-    }
-    if style.letter_spacing.abs() > f32::EPSILON {
-        for tag in [*b"liga", *b"clig", *b"dlig", *b"hlig", *b"calt"] {
-            merged.insert(tag, 0);
-        }
-    }
-    merged.extend(style.features.iter().map(|f| (f.tag, f.value)));
-    merged
+fn features(style: &RunStyle<'_>) -> Vec<FontFeature> {
+    let spaced = style.letter_spacing.abs() > f32::EPSILON;
+    let without_ligatures = [*b"liga", *b"clig", *b"dlig", *b"hlig", *b"calt"]
         .into_iter()
+        .filter(|_| spaced)
+        .map(|tag| (tag, 0));
+    without_ligatures
+        .chain(
+            style
+                .features
+                .iter()
+                .map(|feature| (feature.tag, feature.value)),
+        )
         .map(|(tag, value)| FontFeature::new(Tag::new(&tag), value))
         .collect()
 }
@@ -292,7 +300,11 @@ pub fn ink_bounds(run: &ShapedRun) -> Option<Rect> {
         let Ok(font_ref) = FontRef::from_index(font.data.data.data(), font.data.index) else {
             continue;
         };
-        let coords: Vec<NormalizedCoord> = font.coords.iter().map(|c| NormalizedCoord::from_bits(*c)).collect();
+        let coords: Vec<NormalizedCoord> = font
+            .coords
+            .iter()
+            .map(|c| NormalizedCoord::from_bits(*c))
+            .collect();
         let metrics = font_ref.glyph_metrics(Size::new(font.size), LocationRef::new(&coords));
         for glyph in run.glyphs.iter().filter(|g| g.font == index) {
             let Some(b) = metrics.bounds(GlyphId::new(glyph.id)) else {

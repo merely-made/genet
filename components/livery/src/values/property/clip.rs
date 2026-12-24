@@ -118,7 +118,7 @@ impl fmt::Display for ClipEdge {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Auto => formatter.write_str("auto"),
-            Self::Length(length) => formatter.write_str(&length.to_css_with_unit()),
+            Self::Length(length) => formatter.write_str(&length.to_string()),
         }
     }
 }

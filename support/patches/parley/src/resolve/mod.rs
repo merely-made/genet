@@ -11,8 +11,8 @@ pub(crate) use range::RangedStyleBuilder;
 use alloc::{vec, vec::Vec};
 
 use super::style::{
-    Brush, FontFamily, FontFamilyName, FontFeature, FontFeatures, FontStyle, FontVariation,
-    FontVariations, FontWeight, FontWidth, StyleProperty,
+    AllowedSynthesis, Brush, FontFamily, FontFamilyName, FontFeature, FontFeatures, FontStyle,
+    FontVariation, FontVariations, FontWeight, FontWidth, StyleProperty, Tag,
 };
 use crate::font::FontContext;
 use crate::style::TextStyle;
@@ -146,8 +146,11 @@ impl ResolveContext {
             StyleProperty::FontWidth(value) => FontWidth(*value),
             StyleProperty::FontStyle(value) => FontStyle(*value),
             StyleProperty::FontWeight(value) => FontWeight(*value),
+            StyleProperty::FontSynthesis(value) => FontSynthesis(*value),
+            StyleProperty::FontOpticalSizing(value) => FontOpticalSizing(*value),
             StyleProperty::FontVariations(value) => FontVariations(self.resolve_variations(value)),
             StyleProperty::FontFeatures(value) => FontFeatures(self.resolve_features(value)),
+            StyleProperty::FontLanguageSystem(value) => FontLanguageSystem(*value),
             StyleProperty::Locale(value) => Locale(*value),
             StyleProperty::Brush(value) => Brush(value.clone()),
             StyleProperty::Underline(value) => Underline(*value),
@@ -184,8 +187,11 @@ impl ResolveContext {
             font_width: raw_style.font_width,
             font_style: raw_style.font_style,
             font_weight: raw_style.font_weight,
+            font_synthesis: raw_style.font_synthesis,
+            font_optical_sizing: raw_style.font_optical_sizing,
             font_variations: self.resolve_variations(&raw_style.font_variations),
             font_features: self.resolve_features(&raw_style.font_features),
+            font_language_system: raw_style.font_language_system,
             locale: raw_style.locale,
             brush: raw_style.brush.clone(),
             underline: ResolvedDecoration {
@@ -357,10 +363,13 @@ pub(crate) enum ResolvedProperty<B: Brush> {
     FontStyle(FontStyle),
     /// Font weight.
     FontWeight(FontWeight),
+    FontSynthesis(AllowedSynthesis),
+    FontOpticalSizing(bool),
     /// Font variation settings.
     FontVariations(Resolved<FontVariation>),
     /// Font feature settings.
     FontFeatures(Resolved<FontFeature>),
+    FontLanguageSystem(Option<Tag>),
     /// Locale.
     Locale(Option<Language>),
     /// Brush for rendering text.
@@ -412,10 +421,13 @@ pub(crate) struct ResolvedStyle<B: Brush> {
     pub(crate) font_style: FontStyle,
     /// Font weight.
     pub(crate) font_weight: FontWeight,
+    pub(crate) font_synthesis: AllowedSynthesis,
+    pub(crate) font_optical_sizing: bool,
     /// Font variation settings.
     pub(crate) font_variations: Resolved<FontVariation>,
     /// Font feature settings.
     pub(crate) font_features: Resolved<FontFeature>,
+    pub(crate) font_language_system: Option<Tag>,
     /// Locale.
     pub(crate) locale: Option<Language>,
     /// Brush for rendering text.
@@ -443,6 +455,16 @@ pub(crate) struct ResolvedStyle<B: Brush> {
 }
 
 impl<B: Brush> ResolvedStyle<B> {
+    pub(crate) fn font_attributes(&self) -> fontique::Attributes {
+        fontique::Attributes {
+            width: self.font_width,
+            weight: self.font_weight,
+            style: self.font_style,
+            synthesis: self.font_synthesis,
+            optical_size: self.font_optical_sizing.then_some(self.font_size),
+        }
+    }
+
     /// Applies the specified property to this style.
     pub(crate) fn apply(&mut self, property: ResolvedProperty<B>) {
         use ResolvedProperty::*;
@@ -452,8 +474,11 @@ impl<B: Brush> ResolvedStyle<B> {
             FontWidth(value) => self.font_width = value,
             FontStyle(value) => self.font_style = value,
             FontWeight(value) => self.font_weight = value,
+            FontSynthesis(value) => self.font_synthesis = value,
+            FontOpticalSizing(value) => self.font_optical_sizing = value,
             FontVariations(value) => self.font_variations = value,
             FontFeatures(value) => self.font_features = value,
+            FontLanguageSystem(value) => self.font_language_system = value,
             Locale(value) => self.locale = value,
             Brush(value) => self.brush = value,
             Underline(value) => self.underline.enabled = value,
@@ -484,8 +509,11 @@ impl<B: Brush> ResolvedStyle<B> {
             FontWidth(value) => self.font_width == *value,
             FontStyle(value) => self.font_style == *value,
             FontWeight(value) => self.font_weight == *value,
+            FontSynthesis(value) => self.font_synthesis == *value,
+            FontOpticalSizing(value) => self.font_optical_sizing == *value,
             FontVariations(value) => self.font_variations == *value,
             FontFeatures(value) => self.font_features == *value,
+            FontLanguageSystem(value) => self.font_language_system == *value,
             Locale(value) => self.locale == *value,
             Brush(value) => self.brush == *value,
             Underline(value) => self.underline.enabled == *value,

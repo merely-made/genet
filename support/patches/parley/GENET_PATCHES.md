@@ -205,6 +205,31 @@ harfrust 0.16, skrifa 0.50 and read-fonts 0.47 needed no source change. The
 same comparisons against main hold for them, with a positive control: setting
 `PRESERVE_DEFAULT_IGNORABLES` changes the join-control glyphs in the dump.
 
+## Runs take what their face declares
+
+With declared faces in the Fontique fork, shaping reads the face's
+`FaceDeclaration` from the query result:
+
+- its features and variations go before the ones the text sets, so the text wins;
+- its OpenType language system replaces the one the locale implies, unless the text
+  names its own;
+- `size_adjust` scales the size a run is shaped at, and `ascent`, `descent` and
+  `line_gap` replace the font's line metrics. `LineHeight::FontSizeRelative` keeps
+  using the size the style asked for;
+- a character counts as covered only when the face's own coverage has it;
+- when no font has a character, the missing glyph comes from the first available
+  font as CSS Fonts 4 defines it: the first whose coverage doesn't exclude U+0020;
+- a cluster no loaded font covers marks an awaited face as wanted.
+
+`StyleProperty::FontSynthesis(AllowedSynthesis)`,
+`StyleProperty::FontOpticalSizing(bool)` and
+`StyleProperty::FontLanguageSystem(Option<Tag>)` carry `font-synthesis`,
+`font-optical-sizing` and `font-language-override`. They default to what upstream
+did: synthesis allowed, no automatic optical size, the locale's language. A run
+breaks where the language system changes.
+
+Retire this together with the Fontique patch it reads.
+
 ## Text past 64 KiB keeps its place
 
 Upstream stores where a cluster starts within its run as a `u16`, so in a run

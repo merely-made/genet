@@ -9,8 +9,7 @@ use crate::values::{
     AnimationDelay, AnimationName, BackgroundAttachment, BackgroundBox, BackgroundImage,
     BackgroundPosition, BackgroundRepeat, BackgroundSize, BorderStyle, BorderWidth, BoxShadow,
     ColorScheme, ColumnCount, ColumnWidth, ComputedColor, Duration, FlexBasis, FlexDirection,
-    FlexFactor, FlexWrap, FontFamily, FontFeatureSettings, FontSize, FontStyle,
-    FontVariantLigatures, FontWeight, Inset, LineHeight, ListStylePosition, ListStyleType, Margin, Padding, Radius, SystemColor,
+    FlexFactor, FlexWrap, Inset, ListStylePosition, ListStyleType, Margin, Padding, Radius, SystemColor,
     TimingFunction, TransitionProperty, UsedColorContext,
 };
 use crate::{ComputedValues, PropertyId, PropertyValue, ShorthandId};
@@ -1138,107 +1137,27 @@ fn expand_white_space(block: &mut DeclarationBlock, value: &str, important: bool
     push_longhand(block, "text-wrap-mode", wrap, important);
 }
 
-fn expand_font(block: &mut DeclarationBlock, value: &str, important: bool) {
-    let components = split_components(value);
-    let mut style = FontStyle::Normal;
-    let mut weight = FontWeight::Normal;
-    let mut size = None;
-    let mut line_height = LineHeight::Normal;
-    let mut family_start = None;
-    let mut index = 0;
-
-    while index < components.len() {
-        let component = components[index];
-        if let Some((size_value, line_value)) = component.split_once('/') {
-            let Ok(parsed_size) = size_value.parse::<FontSize>() else {
-                break;
-            };
-            let Ok(parsed_line_height) = line_value.parse::<LineHeight>() else {
-                break;
-            };
-            size = Some(parsed_size);
-            line_height = parsed_line_height;
-            family_start = Some(index + 1);
-            break;
-        }
-        if component == "/" {
-            break;
-        }
-        if let Ok(parsed_size) = component.parse::<FontSize>() {
-            size = Some(parsed_size);
-            if components.get(index + 1) == Some(&"/") {
-                let Some(line_value) = components.get(index + 2) else {
-                    break;
-                };
-                let Ok(parsed_line_height) = line_value.parse::<LineHeight>() else {
-                    break;
-                };
-                line_height = parsed_line_height;
-                family_start = Some(index + 3);
-            } else {
-                family_start = Some(index + 1);
-            }
-            break;
-        }
-        if let Ok(parsed_style) = component.parse::<FontStyle>() {
-            style = parsed_style;
-        } else if let Ok(parsed_weight) = component.parse::<FontWeight>() {
-            weight = parsed_weight;
-        } else {
-            break;
-        }
-        index += 1;
-    }
-
-    let Some(size) = size else {
+fn expand_font_shorthand(
+    block: &mut DeclarationBlock,
+    shorthand: ShorthandId,
+    value: &str,
+    important: bool,
+) {
+    let Some(longhands) = font::expand(shorthand, value) else {
         block.errors.push(DeclarationError {
-            name: "font".to_owned(),
+            name: shorthand.metadata().name.to_owned(),
             value: value.to_owned(),
             kind: DeclarationErrorKind::InvalidValue,
         });
         return;
     };
-    let Some(family_start) = family_start else {
-        block.errors.push(DeclarationError {
-            name: "font".to_owned(),
-            value: value.to_owned(),
-            kind: DeclarationErrorKind::InvalidValue,
-        });
-        return;
-    };
-    let family_value = components[family_start..].join(" ");
-    let Ok(family) = family_value.parse::<FontFamily>() else {
-        block.errors.push(DeclarationError {
-            name: "font".to_owned(),
-            value: value.to_owned(),
-            kind: DeclarationErrorKind::InvalidValue,
-        });
-        return;
-    };
-    for (property, value) in [
-        (PropertyId::FontStyle, PropertyValue::FontStyle(style)),
-        (
-            PropertyId::FontVariantLigatures,
-            PropertyValue::FontVariantLigatures(FontVariantLigatures::NORMAL),
-        ),
-        (PropertyId::FontWeight, PropertyValue::FontWeight(weight)),
-        (PropertyId::FontSize, PropertyValue::FontSize(size)),
-        (
-            PropertyId::LineHeight,
-            PropertyValue::LineHeight(line_height),
-        ),
-        (PropertyId::FontFamily, PropertyValue::FontFamily(family)),
-        (
-            PropertyId::FontFeatureSettings,
-            PropertyValue::FontFeatureSettings(FontFeatureSettings::Normal),
-        ),
-    ] {
-        block.declarations.push(Declaration {
+    block
+        .declarations
+        .extend(longhands.into_iter().map(|(property, value)| Declaration {
             property,
             value: DeclaredValue::Value(value),
             important,
-        });
-    }
+        }));
 }
 
 fn expand_css_wide_shorthand(
@@ -1363,8 +1282,11 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
         expand_place_items(block, value, important);
     } else if shorthand == ShorthandId::WhiteSpace {
         expand_white_space(block, value, important);
-    } else if shorthand == ShorthandId::Font {
-        expand_font(block, value, important);
+    } else if matches!(
+        shorthand,
+        ShorthandId::Font | ShorthandId::FontVariant | ShorthandId::FontSynthesis
+    ) {
+        expand_font_shorthand(block, shorthand, value, important);
     } else if shorthand == ShorthandId::Flex {
         expand_flex(block, value, important);
     } else if shorthand == ShorthandId::FlexFlow {
@@ -1396,6 +1318,7 @@ impl Specificity {
 }
 
 mod explanation;
+mod font;
 pub use explanation::{
     CandidateExplanation, CascadeExplanation, CascadeLoss, DeclarationOccurrence, ValueSource,
     explain_cascade,

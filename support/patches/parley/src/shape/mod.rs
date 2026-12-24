@@ -14,7 +14,7 @@ use harfrust::ShapeOptions;
 
 use super::layout::Layout;
 use super::resolve::{ResolveContext, Resolved, ResolvedStyle};
-use super::style::{Brush, FontFeature, FontVariation};
+use super::style::{Brush, FontFeature, FontVariation, Tag};
 use crate::analysis::cluster::{Char, CharCluster, Status};
 use crate::analysis::{AnalysisDataSources, CharInfo};
 use crate::convert::script_to_harfrust;
@@ -39,6 +39,7 @@ pub(crate) struct ShapeContext {
     shape_plan_cache: LruCache<cache::ShapePlanId, harfrust::ShapePlan>,
     unicode_buffer: Option<harfrust::Buffer>,
     features: Vec<harfrust::Feature>,
+    variations: Vec<FontVariation>,
     char_cluster: CharCluster,
 }
 
@@ -51,6 +52,7 @@ impl Default for ShapeContext {
             shape_plan_cache: LruCache::new(MAX_ENTRIES),
             unicode_buffer: Some(harfrust::Buffer::new()),
             features: Vec::new(),
+            variations: Vec::new(),
             char_cluster: CharCluster::default(),
         }
     }
@@ -62,6 +64,7 @@ struct Item {
     script: Script,
     level: u8,
     locale: Option<Language>,
+    language_system: Option<Tag>,
     variations: Resolved<FontVariation>,
     features: Resolved<FontFeature>,
     word_spacing: f32,
@@ -112,6 +115,7 @@ pub(crate) fn shape_text<'a, B: Brush>(
         level: levels.first().copied().unwrap_or(0),
         script: first_script,
         locale: style.locale,
+        language_system: style.font_language_system,
         variations: style.font_variations,
         features: style.font_features,
         word_spacing: style.word_spacing,
@@ -158,6 +162,7 @@ pub(crate) fn shape_text<'a, B: Brush>(
             style = &styles[*style_index as usize];
             if !nearly_eq(style.font_size, item.size)
                 || style.locale != item.locale
+                || style.font_language_system != item.language_system
                 || style.font_variations != item.variations
                 || style.font_features != item.features
                 || !nearly_eq(style.letter_spacing, item.letter_spacing)
@@ -223,6 +228,7 @@ pub(crate) fn shape_text<'a, B: Brush>(
             item.level = level;
             item.script = script;
             item.locale = style.locale;
+            item.language_system = style.font_language_system;
             item.variations = style.font_variations;
             item.features = style.font_features;
             item.word_spacing = style.word_spacing;
@@ -421,20 +427,23 @@ fn shape_item<'a, B: Brush>(
                 harfrust::Font::new(data, font.font.index).unwrap()
             },
         );
+        collect_variations(
+            &mut scx.variations,
+            &font.font,
+            rcx.variations(item.variations),
+        );
+        let variations = (!scx.variations.is_empty()).then_some(&scx.variations[..]);
         let instance = scx.shape_instance_cache.entry(
             cache::ShapeInstanceKey::new(
                 font.font.blob.id(),
                 font.font.index,
                 &font.font.synthesis,
-                rcx.variations(item.variations),
+                variations,
             ),
             || {
                 base_font
                     .instance_builder()
-                    .variations(variations_iter(
-                        &font.font.synthesis,
-                        rcx.variations(item.variations),
-                    ))
+                    .variations(variations_iter(&font.font.synthesis, variations))
                     .build()
             },
         );
@@ -447,12 +456,21 @@ fn shape_item<'a, B: Brush>(
             harfrust::Direction::LeftToRight
         };
         let hb_script = script_to_harfrust(fb_script);
-        let language = item
-            .locale
-            .as_ref()
-            .and_then(|lang| lang.language().parse::<harfrust::Language>().ok());
+        let declaration = font.font.declaration.as_deref();
+        let language_system = item
+            .language_system
+            .or_else(|| declaration.and_then(|face| face.language_system));
+        let language = match language_system {
+            Some(tag) => harfrust::Language::from_tag(harfrust::Tag::new(&tag.to_bytes())),
+            None => item
+                .locale
+                .as_ref()
+                .and_then(|lang| lang.language().parse::<harfrust::Language>().ok()),
+        };
         scx.features.clear();
-        for feature in rcx.features(item.features).unwrap_or(&[]) {
+        let declared_features = declaration.map_or(&[][..], |face| &face.features[..]);
+        let item_features = rcx.features(item.features).unwrap_or(&[]);
+        for feature in declared_features.iter().chain(item_features) {
             scx.features.push(harfrust::Feature::new(
                 harfrust::Tag::new(&feature.tag.to_bytes()),
                 feature.value as u32,
@@ -468,7 +486,7 @@ fn shape_item<'a, B: Brush>(
                 hb_script,
                 language.clone(),
                 &scx.features,
-                rcx.variations(item.variations),
+                variations,
             ),
             || {
                 harfrust::ShapePlan::new(
@@ -509,7 +527,9 @@ fn shape_item<'a, B: Brush>(
             ShapeOptions::new()
                 .plan(Some(shaper_plan))
                 .features(&scx.features)
-                .point_size(Some(item.size)),
+                .point_size(Some(
+                    item.size * declaration.map_or(1.0, |face| face.size_adjust),
+                )),
         )
         .expect("buffer direction and script match the shape plan");
 
@@ -524,6 +544,7 @@ fn shape_item<'a, B: Brush>(
         layout.data.push_run(
             FontData::new(font.font.blob.clone(), font.font.index),
             item.size,
+            declaration,
             font.attrs,
             font.font.synthesis,
             &buffer,
@@ -546,6 +567,23 @@ fn shape_item<'a, B: Brush>(
 
 fn real_script(script: Script) -> bool {
     script != Script::Common && script != Script::Unknown && script != Script::Inherited
+}
+
+fn collect_variations(
+    variations: &mut Vec<FontVariation>,
+    font: &QueryFont,
+    item: Option<&[FontVariation]>,
+) {
+    variations.clear();
+    if let Some(face) = &font.declaration {
+        variations.extend_from_slice(&face.variations);
+    }
+    variations.extend(
+        font.synthesis
+            .optical_size()
+            .map(|size| FontVariation::new(crate::setting::Tag::new(b"opsz"), size)),
+    );
+    variations.extend_from_slice(item.unwrap_or(&[]));
 }
 
 fn variations_iter<'a>(
@@ -593,11 +631,7 @@ impl<'a, 'b, B: Brush> FontSelector<'a, 'b, B> {
         let style = &styles[style_index as usize];
         let fonts_id = style.font_family.id();
         let fonts = rcx.stack(style.font_family).unwrap_or(&[]);
-        let attrs = fontique::Attributes {
-            width: style.font_width,
-            weight: style.font_weight,
-            style: style.font_style,
-        };
+        let attrs = style.font_attributes();
         let variations = rcx.variations(style.font_variations).unwrap_or(&[]);
         let features = rcx.features(style.font_features).unwrap_or(&[]);
         query.set_families(fonts.iter().copied());
@@ -642,11 +676,7 @@ impl<'a, 'b, B: Brush> FontSelector<'a, 'b, B> {
                 self.fonts_id = Some(fonts_id);
             }
 
-            let attrs = fontique::Attributes {
-                width: style.font_width,
-                weight: style.font_weight,
-                style: style.font_style,
-            };
+            let attrs = style.font_attributes();
             if self.attrs != attrs {
                 self.query.set_attributes(attrs);
                 self.attrs = attrs;
@@ -655,6 +685,7 @@ impl<'a, 'b, B: Brush> FontSelector<'a, 'b, B> {
             self.features = self.rcx.features(style.font_features).unwrap_or(&[]);
         }
         let mut selected_font = None;
+        let mut standing = Standing::Unset;
         #[cfg(feature = "font-diagnostic")]
         let mut diagnostic = crate::font_diagnostic::construct_if_capturing(|| {
             #[cfg(test)]
@@ -684,6 +715,9 @@ impl<'a, 'b, B: Brush> FontSelector<'a, 'b, B> {
 
                     let map_status = cluster.map(
                         |ch| {
+                            if !font.covers(ch) {
+                                return 0;
+                            }
                             charmap
                                 .map(ch)
                                 .map(|g| {
@@ -729,6 +763,7 @@ impl<'a, 'b, B: Brush> FontSelector<'a, 'b, B> {
                             fontique::QueryStatus::Stop
                         },
                         Status::Keep => {
+                            standing = Standing::Partial;
                             selected_font = Some(SelectedFont {
                                 font: font.clone(),
                                 attrs: self.attrs,
@@ -742,7 +777,13 @@ impl<'a, 'b, B: Brush> FontSelector<'a, 'b, B> {
                             fontique::QueryStatus::Continue
                         },
                         Status::Discard => {
-                            if selected_font.is_none() {
+                            let offered = if font.covers(' ') {
+                                Standing::FirstAvailable
+                            } else {
+                                Standing::Excluded
+                            };
+                            if offered > standing {
+                                standing = offered;
                                 selected_font = Some(SelectedFont {
                                     font: font.clone(),
                                     attrs: self.attrs,
@@ -762,6 +803,8 @@ impl<'a, 'b, B: Brush> FontSelector<'a, 'b, B> {
             }};
         }
         let complete = try_fonts!(matches_primary_with);
+        self.query
+            .want_awaited(cluster.chars.iter().map(|ch| ch.ch));
         if !complete {
             let fallback_text: String = cluster.chars.iter().map(|ch| ch.ch).collect();
             self.query
@@ -774,6 +817,14 @@ impl<'a, 'b, B: Brush> FontSelector<'a, 'b, B> {
         }
         selected_font
     }
+}
+
+#[derive(PartialEq, PartialOrd)]
+enum Standing {
+    Unset,
+    Excluded,
+    FirstAvailable,
+    Partial,
 }
 
 struct SelectedFont {

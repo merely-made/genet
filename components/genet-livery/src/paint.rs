@@ -13,7 +13,7 @@ use livery::{
         BoxShadow as CssBoxShadow, ComputedColor, Display, EmptyCells, Filter, FilterFunction,
         FontSize, Length, LengthPercentage, LengthUnit, ListStylePosition, Matrix3D,
         Overflow as CssOverflow,
-        Position, Radius, RepeatStyle, Visibility,
+        Position, Radius, RepeatStyle, TransformBox, Visibility,
     },
 };
 use paint_list_api::{
@@ -3295,9 +3295,23 @@ where
     }
 }
 
+fn transform_reference_box(
+    style: &ComputedValues,
+    fragment: &buckram::Fragment,
+) -> (f32, f32, f32, f32) {
+    match style.transform_box {
+        TransformBox::ContentBox | TransformBox::FillBox => {
+            crate::layout::content_box_rect(style, fragment)
+        },
+        TransformBox::BorderBox | TransformBox::StrokeBox | TransformBox::ViewBox => {
+            (fragment.x, fragment.y, fragment.width, fragment.height)
+        },
+    }
+}
+
 fn perspective_matrix(
     style: &ComputedValues,
-    fragment: &Fragment,
+    fragment: &buckram::Fragment,
     context: TransformContextFacts,
 ) -> Option<Matrix3D> {
     if !context.provides_perspective() {
@@ -3305,10 +3319,9 @@ fn perspective_matrix(
     }
     let em = used_font_size(style);
     let depth = style.perspective.depth_px(em)?;
-    let (x, y) = style
-        .perspective_origin
-        .used(em, fragment.width, fragment.height);
-    let origin = (fragment.x + x, fragment.y + y);
+    let (left, top, width, height) = transform_reference_box(style, fragment);
+    let (x, y) = style.perspective_origin.used(em, width, height);
+    let origin = (left + x, top + y);
     let perspective = Matrix3D::perspective(depth)?;
     Some(
         Matrix3D::translation(origin.0, origin.1, 0.0)
@@ -3330,7 +3343,7 @@ fn flattens_own_matrix(
 
 pub(crate) fn element_matrix(
     style: &ComputedValues,
-    fragment: &Fragment,
+    fragment: &buckram::Fragment,
     parent: Option<TransformParent<'_>>,
     context: TransformContextFacts,
 ) -> Option<(LayoutPoint, Matrix3D)> {
@@ -3338,7 +3351,8 @@ pub(crate) fn element_matrix(
         return None;
     }
     let em = used_font_size(style);
-    let reference_box = (fragment.width, fragment.height);
+    let (left, top, width, height) = transform_reference_box(style, fragment);
+    let reference_box = (width, height);
     let mut authored = Matrix3D::IDENTITY;
     for step in [
         style.translate.to_matrix_3d(em, reference_box),
@@ -3352,14 +3366,8 @@ pub(crate) fn element_matrix(
         authored = authored.multiply(&step);
     }
 
-    let (origin_x, origin_y) = style
-        .transform_origin
-        .used_2d(em, fragment.width, fragment.height);
-    let origin_z = {
-        let z = style.transform_origin.z;
-        z.unit.to_px(z.value, em, 16.0)
-    };
-    let origin = LayoutPoint::new(fragment.x + origin_x, fragment.y + origin_y);
+    let (origin_x, origin_y, origin_z) = style.transform_origin.used(em, width, height);
+    let origin = LayoutPoint::new(left + origin_x, top + origin_y);
     let mut matrix = Matrix3D::translation(origin.x, origin.y, origin_z)
         .multiply(&authored)
         .multiply(&Matrix3D::translation(-origin.x, -origin.y, -origin_z));
@@ -3392,7 +3400,7 @@ fn scroll_spec(offset: (f32, f32)) -> Option<TransformSpec> {
 
 pub(crate) fn transform_spec(
     style: &ComputedValues,
-    fragment: &Fragment,
+    fragment: &buckram::Fragment,
     parent: Option<TransformParent<'_>>,
     context: TransformContextFacts,
 ) -> Option<TransformSpec> {
@@ -3446,7 +3454,6 @@ where
         let Some(fragment) = fragments.get(node) else {
             continue;
         };
-        let fragment: &Fragment = fragment;
         let parent = transform_parent(dom, styles, fragments, node);
         let Some(context) = transform_context_for_node(dom, styles, fragments, node) else {
             continue;
@@ -3487,7 +3494,7 @@ where
     ))
 }
 
-type TransformParent<'a> = (&'a ComputedValues, &'a Fragment, TransformContextFacts);
+type TransformParent<'a> = (&'a ComputedValues, &'a buckram::Fragment, TransformContextFacts);
 
 pub(crate) fn transform_parent<'a, D>(
     dom: &D,
@@ -3500,7 +3507,7 @@ where
     D::NodeId: Copy + Eq + Hash,
 {
     let parent = generated_parent_node(fragments, id)?;
-    let fragment: &Fragment = fragments.get(parent)?;
+    let fragment = fragments.get(parent)?;
     let style = styles.get(parent)?;
     let context = transform_context_for_node(dom, styles, fragments, parent)?;
     Some((style, fragment, context))

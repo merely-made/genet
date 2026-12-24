@@ -1,55 +1,174 @@
+use cssparser::Parser;
+
 use super::{CssomRule, CssomRuleKind};
 use crate::css_source::split_top_level;
 use crate::values::{
-    FontFeatureSettings, FontStyle, FontWeight, serialized_family_name, single_family_name,
+    FontFeatureSettings, FontLanguageOverride, FontVariationSettings, keyword_value,
+    serialized_family_name, single_family_name,
 };
-use cssparser::{ParseError, Parser};
 
-const OTHER_DESCRIPTORS: [&str; 9] = [
-    "ascent-override",
-    "descent-override",
-    "font-display",
-    "font-language-override",
-    "font-named-instance",
-    "font-variation-settings",
-    "line-gap-override",
-    "size-adjust",
-    "unicode-range",
-];
+mod descriptor;
+mod source;
 
-const READABLE_FORMATS: [&str; 8] = [
-    "collection",
-    "opentype",
-    "opentype-variations",
-    "truetype",
-    "truetype-variations",
-    "woff",
-    "woff2",
-    "woff2-variations",
-];
+pub use source::{FaceSource, FaceSourceHints};
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct FaceTraits {
-    pub weight: Option<u16>,
-    pub style: Option<FontStyle>,
-    pub width_permille: Option<u16>,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FaceStyle {
+    Italic,
+    Oblique([f32; 2]),
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+impl FaceStyle {
+    pub const UPRIGHT: Self = Self::Oblique([0.0; 2]);
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FaceTraits {
+    pub weight: Option<[f32; 2]>,
+    pub width: Option<[f32; 2]>,
+    pub style: Option<FaceStyle>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FaceMetrics {
+    pub size_adjust: f32,
+    pub ascent: Option<f32>,
+    pub descent: Option<f32>,
+    pub line_gap: Option<f32>,
+}
+
+impl Default for FaceMetrics {
+    fn default() -> Self {
+        Self {
+            size_adjust: 1.0,
+            ascent: None,
+            descent: None,
+            line_gap: None,
+        }
+    }
+}
+
+keyword_value! {
+    pub enum FontDisplay {
+        Auto => "auto",
+        Block => "block",
+        Swap => "swap",
+        Fallback => "fallback",
+        Optional => "optional",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct FontFaceRule {
-    family: Box<str>,
-    sources: Box<[Box<str>]>,
-    feature_settings: FontFeatureSettings,
+    declarations: Vec<(Box<str>, Box<str>)>,
+    family: Option<Box<str>>,
+    sources: Box<[FaceSource]>,
     traits: FaceTraits,
-    descriptors: Box<[(Box<str>, Box<str>)]>,
+    metrics: FaceMetrics,
+    coverage: Option<Box<[[u32; 2]]>>,
+    feature_settings: FontFeatureSettings,
+    variation_settings: FontVariationSettings,
+    named_instance: Option<Box<str>>,
+    language_override: FontLanguageOverride,
+    display: FontDisplay,
+}
+
+impl Default for FontFaceRule {
+    fn default() -> Self {
+        Self {
+            declarations: Vec::new(),
+            family: None,
+            sources: Box::default(),
+            traits: FaceTraits::default(),
+            metrics: FaceMetrics::default(),
+            coverage: None,
+            feature_settings: FontFeatureSettings::Normal,
+            variation_settings: FontVariationSettings::Normal,
+            named_instance: None,
+            language_override: FontLanguageOverride::Normal,
+            display: FontDisplay::Auto,
+        }
+    }
 }
 
 impl FontFaceRule {
-    pub fn family(&self) -> &str {
-        &self.family
+    pub fn parse(block: &str) -> Self {
+        let mut rule = Self::default();
+        for declaration in split_top_level(block, ';') {
+            let mut parser = Parser::new(declaration);
+            let Ok(name) = parser.expect_ident_cloned() else {
+                continue;
+            };
+            if parser.expect_colon().is_err() {
+                continue;
+            }
+            let value = &declaration[parser.position().byte_index()..];
+            if !is_important(value) {
+                rule.declare(&name.to_ascii_lowercase(), value);
+            }
+        }
+        rule
     }
 
-    pub fn sources(&self) -> &[Box<str>] {
+    pub fn declare(&mut self, name: &str, value: &str) -> bool {
+        let name = if name == "font-width" {
+            "font-stretch"
+        } else {
+            name
+        };
+        let Some(text) = self.store(name, value) else {
+            return false;
+        };
+        self.declarations
+            .retain(|(declared, _)| **declared != *name);
+        self.declarations.push((name.into(), text.into()));
+        true
+    }
+
+    fn store(&mut self, name: &str, value: &str) -> Option<String> {
+        use descriptor::whole;
+        match name {
+            "font-family" => {
+                let family = single_family_name(value)?;
+                let text = serialized_family_name(&family);
+                self.family = Some(family.into());
+                Some(text)
+            },
+            "src" => keep(&mut self.sources, source::sources(value)),
+            "font-weight" => keep(&mut self.traits.weight, whole(value, descriptor::weight)),
+            "font-stretch" => keep(&mut self.traits.width, whole(value, descriptor::width)),
+            "font-style" => keep(&mut self.traits.style, whole(value, descriptor::style)),
+            "unicode-range" => keep(&mut self.coverage, whole(value, descriptor::coverage)),
+            "size-adjust" => keep(
+                &mut self.metrics.size_adjust,
+                whole(value, descriptor::size_adjust),
+            ),
+            "ascent-override" => keep(&mut self.metrics.ascent, whole(value, descriptor::metric)),
+            "descent-override" => keep(&mut self.metrics.descent, whole(value, descriptor::metric)),
+            "line-gap-override" => {
+                keep(&mut self.metrics.line_gap, whole(value, descriptor::metric))
+            },
+            "font-feature-settings" => keep_value(&mut self.feature_settings, value),
+            "font-variation-settings" => keep_value(&mut self.variation_settings, value),
+            "font-language-override" => keep_value(&mut self.language_override, value),
+            "font-named-instance" => keep(
+                &mut self.named_instance,
+                whole(value, descriptor::named_instance),
+            ),
+            "font-display" => keep_value(&mut self.display, value),
+            _ => None,
+        }
+    }
+
+    pub fn is_usable(&self) -> bool {
+        self.family.is_some() && !self.sources.is_empty()
+    }
+
+    pub fn family(&self) -> &str {
+        self.family.as_deref().unwrap_or_default()
+    }
+
+    pub fn sources(&self) -> &[FaceSource] {
         &self.sources
     }
 
@@ -57,225 +176,80 @@ impl FontFaceRule {
         self.sources = self
             .sources
             .iter()
-            .map(|source| remap(source).into_boxed_str())
+            .map(|source| source.remapped(&mut remap))
             .collect();
         self
-    }
-
-    pub fn feature_settings(&self) -> &FontFeatureSettings {
-        &self.feature_settings
     }
 
     pub fn traits(&self) -> FaceTraits {
         self.traits
     }
 
+    pub fn metrics(&self) -> FaceMetrics {
+        self.metrics
+    }
+
+    pub fn coverage(&self) -> Option<&[[u32; 2]]> {
+        self.coverage.as_deref()
+    }
+
+    pub fn feature_settings(&self) -> &FontFeatureSettings {
+        &self.feature_settings
+    }
+
+    pub fn variation_settings(&self) -> &FontVariationSettings {
+        &self.variation_settings
+    }
+
+    pub fn named_instance(&self) -> Option<&str> {
+        self.named_instance.as_deref()
+    }
+
+    pub fn language_override(&self) -> &FontLanguageOverride {
+        &self.language_override
+    }
+
+    pub fn display(&self) -> FontDisplay {
+        self.display
+    }
+
     pub(super) fn cssom_rule(&self) -> CssomRule {
-        let family = serialized_family_name(&self.family);
-        let sources = self
-            .sources
+        let style_text = self
+            .declarations
             .iter()
-            .map(|source| format!("url({})", quoted(source)))
+            .map(|(name, value)| format!("{name}: {value};"))
             .collect::<Vec<_>>()
-            .join(", ");
-        let mut style_text = format!("font-family: {family}; src: {sources};");
-        if !matches!(&self.feature_settings, FontFeatureSettings::Normal) {
-            style_text += &format!(" font-feature-settings: {};", self.feature_settings);
-        }
-        for (name, value) in &self.descriptors {
-            style_text += &format!(" {name}: {value};");
-        }
+            .join(" ");
+        let separator = if style_text.is_empty() { "" } else { " " };
         CssomRule {
             kind: CssomRuleKind::FontFace,
-            css_text: format!("@font-face {{ {style_text} }}"),
+            css_text: format!("@font-face {{ {style_text}{separator}}}"),
             selector_text: None,
             style_text: Some(style_text),
             condition_text: None,
-            name: Some(self.family.to_string()),
+            name: self.family.as_deref().map(str::to_owned),
             key_text: None,
             children: Vec::new(),
         }
     }
 }
 
-pub(super) fn parse_font_face(input: &str) -> Result<FontFaceRule, String> {
-    let mut family = None;
-    let mut sources = Vec::new();
-    let mut feature_settings = FontFeatureSettings::Normal;
-    let mut traits = FaceTraits::default();
-    let mut descriptors: Vec<(Box<str>, Box<str>)> = Vec::new();
-    for declaration in split_top_level(input, ';') {
-        let Some((name, value)) = declaration.split_once(':') else {
-            continue;
-        };
-        let name = name.trim().to_ascii_lowercase();
-        let value = value.trim();
-        if is_important(value) {
-            continue;
-        }
-        let understood = match name.as_str() {
-            "font-family" => {
-                family = single_family_name(value)
-                    .map(String::into_boxed_str)
-                    .or(family);
-                false
-            },
-            "src" => {
-                let readable = font_face_urls(value);
-                if !readable.is_empty() {
-                    sources = readable;
-                }
-                false
-            },
-            "font-feature-settings" => {
-                feature_settings = value.parse().unwrap_or(feature_settings);
-                false
-            },
-            "font-weight" => replace(&mut traits.weight, face_weight(value)),
-            "font-style" => replace(&mut traits.style, face_style(value)),
-            "font-stretch" | "font-width" => {
-                replace(&mut traits.width_permille, face_width_permille(value))
-            },
-            name => OTHER_DESCRIPTORS.contains(&name) && !value.is_empty(),
-        };
-        if understood {
-            descriptors.retain(|(seen, _)| **seen != name);
-            descriptors.push((name.into(), value.into()));
-        }
-    }
-    let family = family.ok_or_else(|| "@font-face is missing font-family".to_owned())?;
-    if sources.is_empty() {
-        return Err("@font-face has no supported url() source".to_owned());
-    }
-    Ok(FontFaceRule {
-        family,
-        sources: sources.into_boxed_slice(),
-        feature_settings,
-        traits,
-        descriptors: descriptors.into_boxed_slice(),
-    })
+fn keep<T>(slot: &mut T, accepted: descriptor::Accepted<T>) -> Option<String> {
+    let (value, text) = accepted?;
+    *slot = value;
+    Some(text)
 }
 
-fn replace<T>(slot: &mut Option<T>, parsed: Option<Option<T>>) -> bool {
-    parsed.is_some_and(|value| {
-        *slot = value;
-        true
-    })
-}
-
-fn face_weight(value: &str) -> Option<Option<u16>> {
-    if value.eq_ignore_ascii_case("auto") {
-        return Some(None);
-    }
-    let mut weights =
-        value
-            .split_ascii_whitespace()
-            .map(|weight| match weight.parse::<FontWeight>().ok()? {
-                FontWeight::Normal => Some(400),
-                FontWeight::Bold => Some(700),
-                FontWeight::Number(weight) => Some(weight),
-                FontWeight::Bolder | FontWeight::Lighter => None,
-            });
-    let first = weights.next()??;
-    match (weights.next(), weights.next()) {
-        (None, _) => Some(Some(first)),
-        (Some(Some(last)), None) => Some((first == last).then_some(first)),
-        _ => None,
-    }
-}
-
-fn face_style(value: &str) -> Option<Option<FontStyle>> {
-    let mut words = value.split_ascii_whitespace();
-    let keyword = words.next()?;
-    if keyword.eq_ignore_ascii_case("auto") {
-        return Some(None);
-    }
-    let style = keyword.parse::<FontStyle>().ok()?;
-    let angles = words
-        .map(|angle| angle.to_ascii_lowercase())
-        .collect::<Vec<_>>();
-    let is_angle = |angle: &String| {
-        ["deg", "grad", "rad", "turn"]
-            .iter()
-            .find_map(|unit| angle.strip_suffix(unit))
-            .is_some_and(|number| number.parse::<f32>().is_ok_and(f32::is_finite))
-    };
-    let allowed = if style == FontStyle::Oblique { 2 } else { 0 };
-    (angles.len() <= allowed && angles.iter().all(is_angle)).then_some(Some(style))
-}
-
-fn face_width_permille(value: &str) -> Option<Option<u16>> {
-    if value.eq_ignore_ascii_case("auto") {
-        return Some(None);
-    }
-    let mut widths = value.split_ascii_whitespace().map(|width| {
-        Some(match width.to_ascii_lowercase().as_str() {
-            "ultra-condensed" => 50.0,
-            "extra-condensed" => 62.5,
-            "condensed" => 75.0,
-            "semi-condensed" => 87.5,
-            "normal" => 100.0,
-            "semi-expanded" => 112.5,
-            "expanded" => 125.0,
-            "extra-expanded" => 150.0,
-            "ultra-expanded" => 200.0,
-            percent => percent
-                .strip_suffix('%')?
-                .parse::<f32>()
-                .ok()
-                .filter(|percent| *percent >= 0.0)?,
-        })
-    });
-    let first = widths.next()??;
-    match (widths.next(), widths.next()) {
-        (None, _) => Some(Some(permille(first))),
-        (Some(Some(last)), None) => Some((first == last).then_some(permille(first))),
-        _ => None,
-    }
-}
-
-fn permille(percent: f32) -> u16 {
-    (percent * 10.0).round() as u16
-}
-
-fn quoted(text: &str) -> String {
-    let mut css = String::new();
-    let _ = cssparser::serialize_string(text, &mut css);
-    css
+fn keep_value<T: std::str::FromStr + std::fmt::Display>(
+    slot: &mut T,
+    value: &str,
+) -> Option<String> {
+    *slot = value.parse().ok()?;
+    Some(slot.to_string())
 }
 
 fn is_important(value: &str) -> bool {
     value
         .rsplit_once('!')
         .is_some_and(|(_, flag)| flag.trim().eq_ignore_ascii_case("important"))
-}
-
-fn font_face_urls(input: &str) -> Vec<Box<str>> {
-    let mut urls: Vec<Box<str>> = Vec::new();
-    for url in split_top_level(input, ',')
-        .into_iter()
-        .filter_map(readable_url)
-    {
-        if !urls.contains(&url) {
-            urls.push(url);
-        }
-    }
-    urls
-}
-
-fn readable_url(source: &str) -> Option<Box<str>> {
-    let mut parser = Parser::new(source);
-    let url = parser.expect_url().ok()?;
-    let has_format = parser
-        .try_parse(|parser| parser.expect_function_matching("format"))
-        .is_ok();
-    let readable = !has_format
-        || parser
-            .parse_nested_block(|format| {
-                let format = format.expect_ident_or_string()?.to_ascii_lowercase();
-                Ok::<_, ParseError<()>>(READABLE_FORMATS.contains(&format.as_str()))
-            })
-            .unwrap_or(false);
-    let url = url.trim();
-    (readable && !url.is_empty()).then(|| url.into())
 }

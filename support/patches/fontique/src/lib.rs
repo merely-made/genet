@@ -41,6 +41,7 @@ mod attributes;
 mod backend;
 mod charmap;
 mod collection;
+mod face;
 mod fallback;
 mod family;
 mod family_name;
@@ -57,15 +58,16 @@ mod source_cache;
 pub use linebender_resource_handle::Blob;
 pub use script::ScriptExt;
 
-pub use attributes::Attributes;
+pub use attributes::{AllowedSynthesis, Attributes, StyleSynthesis};
 pub use charmap::{Charmap, CharmapIndex};
 pub use collection::{Collection, CollectionOptions, Query, QueryFamily, QueryFont, QueryStatus};
+pub use face::{Coverage, FaceDeclaration, FaceSlope, LineMetrics, Span};
 pub use fallback::FallbackKey;
 pub use family::{FamilyId, FamilyInfo};
 pub use font::{AxisInfo, FontInfo, FontInfoOverride, Synthesis};
 pub use impl_fontconfig::FromFontconfig;
 pub use parlance::{FontStyle, FontWeight, FontWidth, GenericFamily, Language, Script};
-pub use source::{SourceId, SourceInfo, SourceKind};
+pub use source::{AwaitedSource, SourceId, SourceInfo, SourceKind};
 
 #[cfg(all(feature = "system", target_vendor = "apple"))]
 use objc2 as _;

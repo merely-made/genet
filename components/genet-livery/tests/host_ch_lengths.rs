@@ -4,7 +4,7 @@ use genet_livery::{
 };
 use genet_static_dom::StaticDocument;
 use layout_dom_api::LayoutDom;
-use livery::values::{FontFeatureSettings, Length, LengthPercentage, Size};
+use livery::values::{Length, LengthPercentage, Size};
 
 const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
 
@@ -91,7 +91,7 @@ fn assert_widths(actual: &[f32], expected: &[f32]) {
 #[test]
 fn host_layout_resolves_ch_and_mixed_calc_from_registered_zero_advance() {
     let mut text = TextSystem::new();
-    text.register_font_face_bytes(AHEM.to_vec(), "host-ch", &FontFeatureSettings::Normal);
+    text.register_font_face_bytes(AHEM.to_vec(), "host-ch", Default::default());
     assert_widths(
         &HostFixture::new(20.0, 2000.0).widths(&mut text),
         &[1440.0, 1492.0, 1440.0, 720.0, 1440.0],
@@ -103,7 +103,7 @@ fn host_layout_refreshes_ch_after_font_registration_font_size_and_viewport_chang
     let mut text = TextSystem::new();
     let fixture = HostFixture::new(20.0, 2000.0);
     let _ = fixture.widths(&mut text);
-    text.register_font_face_bytes(AHEM.to_vec(), "host-ch", &FontFeatureSettings::Normal);
+    text.register_font_face_bytes(AHEM.to_vec(), "host-ch", Default::default());
     assert_widths(
         &fixture.widths(&mut text),
         &[1440.0, 1492.0, 1440.0, 720.0, 1440.0],

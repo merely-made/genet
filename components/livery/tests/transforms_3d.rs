@@ -1,6 +1,7 @@
 use livery::values::{
-    BackfaceVisibility, Interpolate, Matrix3D, Perspective, PerspectiveOrigin, Rotate, Scale,
-    Transform, TransformFunction, TransformOrigin, TransformStyle, Translate,
+    BackfaceVisibility, EdgeOffset, EdgePosition, Interpolate, Length, LengthPercentage, Matrix3D,
+    Perspective, Rotate, Scale, Transform, TransformFunction, TransformOrigin, TransformStyle,
+    Translate,
 };
 
 const EM: f32 = 16.0;
@@ -53,8 +54,8 @@ fn every_level_2_function_parses_and_round_trips() {
         round_trip(css);
     }
     assert_eq!(round_trip("translateZ(4px)"), "translateZ(4px)");
-    assert_eq!(round_trip("rotateX(0)"), "rotateX(0rad)");
-    assert!("rotate3d(0, 0, 0, 1deg)".parse::<Transform>().is_err());
+    assert_eq!(round_trip("rotateX(0)"), "rotateX(0deg)");
+    close(&matrix("rotate3d(0, 0, 0, 1deg)"), Matrix3D::IDENTITY.0);
     assert!("perspective(-1px)".parse::<Transform>().is_err());
     assert!("matrix3d(1, 2, 3)".parse::<Transform>().is_err());
     assert!("translateZ(10%)".parse::<Transform>().is_err());
@@ -154,7 +155,7 @@ fn computed_serialization_picks_matrix_or_matrix3d() {
 }
 
 #[test]
-fn matching_level_2_primitives_interpolate_and_mismatches_stay_discrete() {
+fn level_2_primitives_interpolate() {
     let from = "rotateY(0deg)".parse::<Transform>().expect("from");
     let to = "rotateY(90deg)".parse::<Transform>().expect("to");
     let Transform::Functions(middle) = from.interpolate(&to, 0.5) else {
@@ -163,7 +164,7 @@ fn matching_level_2_primitives_interpolate_and_mismatches_stay_discrete() {
     let [TransformFunction::RotateY(angle)] = middle.as_slice() else {
         panic!("expected a single rotateY, got {middle:?}");
     };
-    assert!((angle - std::f32::consts::FRAC_PI_4).abs() < 1e-5);
+    assert!((angle.radians() - std::f32::consts::FRAC_PI_4).abs() < 1e-5);
 
     let from = "translate3d(0, 0, 0)".parse::<Transform>().expect("from");
     let to = "translate3d(10px, 20px, 30px)"
@@ -181,11 +182,13 @@ fn matching_level_2_primitives_interpolate_and_mismatches_stay_discrete() {
     };
     assert!(matches!(
         middle.as_slice(),
-        [TransformFunction::Rotate3D(1.0, 1.0, 0.0, _)]
+        [TransformFunction::Rotate3D([1.0, 1.0, 0.0], _)]
     ));
     let other = "rotate3d(0, 1, 0, 90deg)".parse::<Transform>().expect("c");
-    assert_eq!(from.interpolate(&other, 0.4), from);
-    assert_eq!(from.interpolate(&other, 0.6), other);
+    assert_eq!(
+        from.interpolate(&other, 0.4).to_string(),
+        "rotate3d(0, 1, 0, 36deg)"
+    );
 }
 
 #[test]
@@ -218,7 +221,7 @@ fn individual_translate_rotate_and_scale_carry_three_components() {
         "0 0 1 45deg".parse::<Rotate>().expect("numbers"),
         Rotate::Angle(_)
     ));
-    let Rotate::Axis(x, y, z, _) = "x 90deg".parse::<Rotate>().expect("x") else {
+    let Rotate::Axis([x, y, z], _) = "x 90deg".parse::<Rotate>().expect("x") else {
         panic!("expected an axis rotation");
     };
     assert_eq!((x, y, z), (1.0, 0.0, 0.0));
@@ -226,15 +229,21 @@ fn individual_translate_rotate_and_scale_carry_three_components() {
         "45deg x".parse::<Rotate>().expect("angle first"),
         "x 45deg".parse::<Rotate>().expect("axis first")
     );
-    assert!("0 0 0 45deg".parse::<Rotate>().is_err());
+    assert!(
+        "0 0 0 45deg"
+            .parse::<Rotate>()
+            .expect("no axis")
+            .to_matrix_3d()
+            .is_none()
+    );
 
-    assert!(matches!(
+    assert_eq!(
         "2 2".parse::<Scale>().expect("uniform pair"),
-        Scale::Uniform(2.0)
-    ));
+        Scale::uniform(2.0)
+    );
     assert_eq!(
         "1 2 3".parse::<Scale>().expect("triple"),
-        Scale::Values(1.0, 2.0, 3.0)
+        Scale::factors_of([1.0, 2.0, 3.0])
     );
     assert_eq!(
         "1 2 3".parse::<Scale>().expect("triple").to_string(),
@@ -260,15 +269,15 @@ fn individual_translate_rotate_and_scale_carry_three_components() {
         "5px 10px 15px"
     );
     assert_eq!(
-        Scale::interpolate_value(&Scale::Uniform(1.0), &Scale::Values(3.0, 5.0, 1.0), 0.5),
-        Scale::Values(2.0, 3.0, 1.0)
+        Scale::uniform(1.0).interpolate_value(&Scale::factors_of([3.0, 5.0, 1.0]), 0.5),
+        Scale::factors_of([2.0, 3.0, 1.0])
     );
     let mixed = Rotate::interpolate_value(
         &"x 0deg".parse().expect("from"),
         &"y 90deg".parse().expect("to"),
         0.4,
     );
-    assert_eq!(mixed, "x 0deg".parse::<Rotate>().expect("discrete"));
+    assert_eq!(mixed.to_string(), "y 36deg");
 }
 
 #[test]
@@ -287,27 +296,27 @@ fn perspective_transform_style_and_backface_visibility_parse_and_serialize() {
     );
     assert_eq!(Perspective::None.depth_px(16.0), None);
     assert!("-1px".parse::<Perspective>().is_err());
-    assert!("0px".parse::<Perspective>().expect("zero").depth_px(16.0) == None);
+    assert_eq!(
+        "0px".parse::<Perspective>().expect("zero").depth_px(16.0),
+        Some(1.0)
+    );
 
     assert_eq!(
-        "left top".parse::<PerspectiveOrigin>().expect("origin"),
-        PerspectiveOrigin {
-            x: livery::values::LengthPercentage::ZERO,
-            y: livery::values::LengthPercentage::ZERO,
+        "left top".parse::<EdgePosition>().expect("origin"),
+        EdgePosition {
+            x: EdgeOffset::Start,
+            y: EdgeOffset::Start,
         }
     );
-    assert_eq!(
-        PerspectiveOrigin::CENTER.used(16.0, 200.0, 100.0),
-        (100.0, 50.0)
-    );
+    assert_eq!(EdgePosition::CENTER.used(16.0, 200.0, 100.0), (100.0, 50.0));
     assert_eq!(
         "25% 10px"
-            .parse::<PerspectiveOrigin>()
+            .parse::<EdgePosition>()
             .expect("mixed")
             .to_string(),
         "25% 10px"
     );
-    assert!("1px 2px 3px".parse::<PerspectiveOrigin>().is_err());
+    assert!("1px 2px 3px".parse::<EdgePosition>().is_err());
 
     assert_eq!(
         "preserve-3d".parse::<TransformStyle>().expect("preserve"),
@@ -334,9 +343,9 @@ fn transform_origin_keeps_its_third_component() {
     let origin = "left top 20px"
         .parse::<TransformOrigin>()
         .expect("three components");
-    assert_eq!(origin.z, livery::values::Length::px(20.0));
-    assert_eq!(origin.to_string(), "0 0 20px");
-    assert_eq!(origin.used_2d(16.0, 200.0, 100.0), (0.0, 0.0));
+    assert_eq!(origin.z, LengthPercentage::Length(Length::px(20.0)));
+    assert_eq!(origin.to_string(), "left top 20px");
+    assert_eq!(origin.used(16.0, 200.0, 100.0), (0.0, 0.0, 20.0));
     assert_eq!(
         "50% 50% 0".parse::<TransformOrigin>().expect("zero z"),
         TransformOrigin::CENTER

@@ -1,6 +1,7 @@
 use cssparser::{Parser, Token};
 
 use super::length::{MathOperand, MathOperation, MathToken, RoundingStrategy};
+use super::numeric::NumericKind;
 use super::{
     CalcLengthPercentage, Length, LengthUnit, MathLengthPercentage, ParseError,
     RelativeLengthEnvironment,
@@ -335,6 +336,7 @@ enum MathDimension {
 struct MathBuilder {
     leaves: Vec<MathOperand>,
     tokens: Vec<MathToken>,
+    unbounded: bool,
 }
 
 impl MathBuilder {
@@ -376,6 +378,17 @@ fn angle_radians(value: f32, unit: &str) -> Option<f32> {
     } else {
         None
     }
+}
+
+pub(super) fn angle_degrees(value: f32, unit: &str) -> Option<f32> {
+    if unit.eq_ignore_ascii_case("deg") {
+        return Some(value);
+    }
+    angle_radians(value, unit).map(rounded_degrees)
+}
+
+fn rounded_degrees(radians: f32) -> f32 {
+    ((f64::from(radians).to_degrees() * 1e4).round() / 1e4) as f32
 }
 
 fn time_milliseconds(value: f32, unit: &str) -> Option<f32> {
@@ -548,6 +561,7 @@ fn parse_general_product<'i>(
         };
         let right = parse_general_one(input, builder)?;
         if operation == MathOperation::Divide
+            && !builder.unbounded
             && matches!(builder.tokens.last(), Some(MathToken::Operand(index))
                 if matches!(builder.leaves[usize::from(*index)], MathOperand::Number(0.0)))
         {
@@ -875,6 +889,29 @@ pub(super) fn parse_time(source: &str) -> Result<f32, ParseError> {
         .ok_or_else(|| ParseError::expected("a finite bounded CSS time expression"))
 }
 
+pub(super) fn parse_unbounded(source: &str, kind: NumericKind) -> Option<f32> {
+    let expected = match kind {
+        NumericKind::Number => MathDimension::Number,
+        NumericKind::Percentage => MathDimension::Length,
+        NumericKind::Angle => MathDimension::Angle,
+    };
+    let builder = MathBuilder {
+        unbounded: true,
+        ..MathBuilder::default()
+    };
+    let value = parse_math_with(source, expected, builder).ok()?;
+    if value.counts_siblings() {
+        return None;
+    }
+    let result = match kind {
+        NumericKind::Number => resolve_constant_math(value),
+        NumericKind::Percentage if value.has_length() => return None,
+        NumericKind::Percentage => value.resolved_percentage(1.0),
+        NumericKind::Angle => resolve_constant_math(value).map(rounded_degrees),
+    };
+    Some(result.unwrap_or(f32::NAN))
+}
+
 pub(super) fn parse_number_math(source: &str) -> Result<MathLengthPercentage, ParseError> {
     parse_math_dimension(source, MathDimension::Number)
 }
@@ -894,8 +931,15 @@ fn parse_math_dimension(
     source: &str,
     expected: MathDimension,
 ) -> Result<MathLengthPercentage, ParseError> {
+    parse_math_with(source, expected, MathBuilder::default())
+}
+
+fn parse_math_with(
+    source: &str,
+    expected: MathDimension,
+    mut builder: MathBuilder,
+) -> Result<MathLengthPercentage, ParseError> {
     let mut input = Parser::new(source);
-    let mut builder = MathBuilder::default();
     let result = (|| {
         let value = parse_general_one(&mut input, &mut builder)?;
         input.expect_exhausted()?;

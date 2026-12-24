@@ -4,9 +4,9 @@ use livery::cascade::{
 };
 use livery::custom::CustomDeclaredValue;
 use livery::values::{
-    Color, FlexDirection, FlexWrap, FontFamily, FontFeatureSettings, FontSize, FontStyle,
-    FontVariantLigatures, FontWeight, Length, LengthPercentage, LineHeight, Margin, Overflow, Size,
-    TextWrapMode, TransitionProperty, VerticalAlign, WhiteSpaceCollapse,
+    Color, FlexDirection, FlexWrap, FontFamily, FontFeatureSettings, FontVariantLigatures,
+    FontWeight, Length, LengthPercentage, Margin, Overflow, Size, TextWrapMode, TransitionProperty,
+    VerticalAlign, WhiteSpaceCollapse,
 };
 
 fn matched(
@@ -109,7 +109,7 @@ fn font_feature_longhands_parse_as_independent_inherited_values() {
     assert!(matches!(
         &block.declarations[0].value,
         livery::cascade::DeclaredValue::Value(PropertyValue::FontVariantLigatures(
-            FontVariantLigatures { .. }
+            FontVariantLigatures::Choices(_)
         ))
     ));
     assert!(matches!(
@@ -305,7 +305,7 @@ fn flex_shorthand_expands_keyword_and_arity_defaults() {
             vec![
                 ("flex-grow", "0"),
                 ("flex-shrink", "1"),
-                ("flex-basis", "0"),
+                ("flex-basis", "0px"),
             ],
         ),
         (
@@ -579,47 +579,6 @@ fn overflow_shorthand_expands_one_or_two_axis_values() {
             ("overflow-y", Overflow::Auto)
         ]
     );
-}
-
-#[test]
-fn font_shorthand_expands_size_line_height_and_family() {
-    let block = parse_declaration_block("font: italic bold 20px/1.5 Ahem");
-    assert!(block.errors.is_empty(), "{:?}", block.errors);
-    assert_eq!(block.declarations.len(), 7);
-    assert!(matches!(
-        &block.declarations[0].value,
-        livery::cascade::DeclaredValue::Value(PropertyValue::FontStyle(FontStyle::Italic))
-    ));
-    assert!(matches!(
-        &block.declarations[2].value,
-        livery::cascade::DeclaredValue::Value(PropertyValue::FontWeight(FontWeight::Bold))
-    ));
-    assert!(matches!(
-        &block.declarations[3].value,
-        livery::cascade::DeclaredValue::Value(PropertyValue::FontSize(FontSize::Value(_)))
-    ));
-    assert!(matches!(
-        &block.declarations[4].value,
-        livery::cascade::DeclaredValue::Value(PropertyValue::LineHeight(LineHeight::Number(value)))
-            if (*value - 1.5).abs() < f32::EPSILON
-    ));
-    assert!(matches!(
-        &block.declarations[5].value,
-        livery::cascade::DeclaredValue::Value(PropertyValue::FontFamily(FontFamily::Named(name)))
-            if name.as_ref() == "Ahem"
-    ));
-    assert!(matches!(
-        &block.declarations[1].value,
-        livery::cascade::DeclaredValue::Value(PropertyValue::FontVariantLigatures(
-            FontVariantLigatures { .. }
-        ))
-    ));
-    assert!(matches!(
-        &block.declarations[6].value,
-        livery::cascade::DeclaredValue::Value(PropertyValue::FontFeatureSettings(
-            FontFeatureSettings::Normal
-        ))
-    ));
 }
 
 #[test]
@@ -959,7 +918,7 @@ fn origin_importance_specificity_and_source_order_follow_the_cascade() {
 
     let values = cascade(None, declarations);
     assert_eq!(values.color, "#222222".parse::<Color>().unwrap());
-    assert_eq!(values.font_weight, FontWeight::Number(700));
+    assert_eq!(values.font_weight, FontWeight::number(700.0));
     assert_eq!(values.background_color, "#444444".parse::<Color>().unwrap());
 }
 

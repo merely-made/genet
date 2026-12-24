@@ -1,5 +1,6 @@
+use cssparser::{Token, serialize_identifier, serialize_string};
+
 use super::*;
-use cssparser::{Parser, Token, serialize_identifier, serialize_string};
 
 const GENERIC: [&str; 11] = [
     "cursive",

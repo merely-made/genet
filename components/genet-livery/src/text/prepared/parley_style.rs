@@ -1,7 +1,7 @@
 use super::*;
 
 impl Property {
-    pub(super) fn parley(&self) -> StyleProperty<'_, Brush> {
+    pub(in crate::text) fn parley(&self) -> StyleProperty<'_, Brush> {
         match self {
             Self::Size(v) => StyleProperty::FontSize(f32::from_bits(*v)),
             Self::Family(v) => StyleProperty::FontFamily(match v {
@@ -10,7 +10,25 @@ impl Property {
                 Family::Source(s) => FontFamily::Source(Cow::Borrowed(s)),
             }),
             Self::Weight(v) => StyleProperty::FontWeight(FontWeight::new(f32::from_bits(*v))),
-            Self::Style(v) => StyleProperty::FontStyle(font_style(*v)),
+            Self::Style(v) => StyleProperty::FontStyle(v.parley()),
+            Self::Width(v) => {
+                StyleProperty::FontWidth(parley::FontWidth::from_ratio(f32::from_bits(*v)))
+            },
+            Self::Synthesis(v) => StyleProperty::FontSynthesis(*v),
+            Self::OpticalSizing(v) => StyleProperty::FontOpticalSizing(*v),
+            Self::Variations(v) => StyleProperty::FontVariations(parley::FontVariations::List(
+                v.iter()
+                    .map(|(tag, value)| {
+                        parley::FontVariation::new(
+                            parley::setting::Tag::from_bytes(*tag),
+                            f32::from_bits(*value),
+                        )
+                    })
+                    .collect(),
+            )),
+            Self::LanguageSystem(v) => {
+                StyleProperty::FontLanguageSystem(v.map(parley::setting::Tag::from_bytes))
+            },
             Self::Brush(c, source_index) => StyleProperty::Brush(Brush {
                 color: c.map(f32::from_bits),
                 source_index: *source_index,

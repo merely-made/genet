@@ -8,6 +8,7 @@ use crate::media::{Device, MediaQueryList};
 use crate::selector::{Element, SelectorList};
 use crate::values::CounterStyleRule;
 
+mod conditional;
 mod container;
 mod cssom;
 mod font_face;
@@ -15,9 +16,12 @@ mod keyframes;
 mod parse;
 mod style_rule;
 
+pub use conditional::Conditional;
 pub use container::{ContainerQuery, ContainerSnapshot};
 pub use cssom::{CssomRule, CssomRuleKind, RuleMutationError};
-pub use font_face::{FaceTraits, FontFaceRule};
+pub use font_face::{
+    FaceMetrics, FaceSource, FaceSourceHints, FaceStyle, FaceTraits, FontDisplay, FontFaceRule,
+};
 pub use keyframes::{Keyframe, Keyframes};
 use parse::{Context, RuleParser, rebind};
 use style_rule::RuleCondition;
@@ -132,9 +136,9 @@ pub struct Stylesheet {
     generation: u64,
     document_media: Option<MediaQueryList>,
     rules: Vec<StyleRule>,
-    font_faces: Vec<FontFaceRule>,
-    keyframes: Vec<Keyframes>,
-    counter_styles: Vec<CounterStyleRule>,
+    font_faces: Vec<Conditional<FontFaceRule>>,
+    keyframes: Vec<Conditional<Keyframes>>,
+    counter_styles: Vec<Conditional<CounterStyleRule>>,
     diagnostics: Vec<StylesheetDiagnostic>,
     source_ranges: Vec<RuleRanges>,
 }
@@ -277,12 +281,19 @@ impl Stylesheet {
     }
 
     pub fn set_declaration_text(&mut self, path: &[usize], text: &str) -> bool {
-        let Some((CssRule::Style(StyleBlock { rule, .. }) | CssRule::NestedDeclarations(rule), _)) =
-            self.rule_mut(path)
-        else {
+        let Some((rule, _)) = self.rule_mut(path) else {
             return false;
         };
         let clean = crate::css_comments::without_comments(text);
+        let rule = match rule {
+            CssRule::Style(StyleBlock { rule, .. }) | CssRule::NestedDeclarations(rule) => rule,
+            CssRule::FontFace(rule) => {
+                *rule = FontFaceRule::parse(&clean);
+                self.reindex();
+                return true;
+            },
+            _ => return false,
+        };
         let declarations = block_items(&clean, BlockScope::Nested)
             .into_iter()
             .filter_map(|item| match item {
@@ -351,9 +362,15 @@ impl Stylesheet {
                         with_condition(conditions, RuleCondition::Container(rule.query.clone()));
                     self.index_rules(&rule.children, &conditions);
                 },
-                CssRule::FontFace(font_face) => self.font_faces.push(font_face.clone()),
-                CssRule::Keyframes(keyframes) => self.keyframes.push(keyframes.clone()),
-                CssRule::CounterStyle(rule) => self.counter_styles.push(rule.clone()),
+                CssRule::FontFace(rule) => {
+                    if rule.is_usable() {
+                        self.font_faces.push(Conditional::new(rule, conditions));
+                    }
+                },
+                CssRule::Keyframes(rule) => self.keyframes.push(Conditional::new(rule, conditions)),
+                CssRule::CounterStyle(rule) => {
+                    self.counter_styles.push(Conditional::new(rule, conditions));
+                },
             }
         }
     }
@@ -385,24 +402,20 @@ impl Stylesheet {
         &self.diagnostics
     }
 
-    pub fn font_faces(&self) -> &[FontFaceRule] {
+    pub fn font_faces(&self) -> &[Conditional<FontFaceRule>] {
         &self.font_faces
     }
 
-    pub fn keyframes(&self) -> &[Keyframes] {
+    pub fn keyframes(&self) -> &[Conditional<Keyframes>] {
         &self.keyframes
     }
 
-    pub fn counter_styles(&self) -> &[CounterStyleRule] {
+    pub fn counter_styles(&self) -> &[Conditional<CounterStyleRule>] {
         &self.counter_styles
     }
 
     pub fn into_rules(self) -> Vec<StyleRule> {
         self.rules
-    }
-
-    pub fn into_keyframes(self) -> Vec<Keyframes> {
-        self.keyframes
     }
 }
 

@@ -14,8 +14,8 @@ pub use font::{
     FontFamily, FontFamilyName, FontFeature, FontFeatures, FontStyle, FontVariation,
     FontVariations, FontWeight, FontWidth, GenericFamily,
 };
-pub use fontique::Language;
-pub use parlance::{OverflowWrap, TextWrapMode, WordBreak};
+pub use fontique::{AllowedSynthesis, Language, StyleSynthesis};
+pub use parlance::{OverflowWrap, Tag, TextWrapMode, WordBreak};
 pub use styleset::StyleSet;
 
 use crate::util::nearly_eq;
@@ -81,10 +81,13 @@ pub enum StyleProperty<'a, B: Brush> {
     FontStyle(FontStyle),
     /// Font weight.
     FontWeight(FontWeight),
+    FontSynthesis(AllowedSynthesis),
+    FontOpticalSizing(bool),
     /// Font variation settings.
     FontVariations(FontVariations<'a>),
     /// Font feature settings.
     FontFeatures(FontFeatures<'a>),
+    FontLanguageSystem(Option<Tag>),
     /// Locale.
     Locale(Option<Language>),
     /// Brush for rendering text.
@@ -136,10 +139,13 @@ pub struct TextStyle<'family, 'settings, B: Brush> {
     pub font_style: FontStyle,
     /// Font weight.
     pub font_weight: FontWeight,
+    pub font_synthesis: AllowedSynthesis,
+    pub font_optical_sizing: bool,
     /// Font variation settings.
     pub font_variations: FontVariations<'settings>,
     /// Font feature settings.
     pub font_features: FontFeatures<'settings>,
+    pub font_language_system: Option<Tag>,
     /// Locale.
     pub locale: Option<Language>,
     /// Brush for rendering text.
@@ -186,8 +192,11 @@ impl<B: Brush> Default for TextStyle<'static, 'static, B> {
             font_width: FontWidth::default(),
             font_style: FontStyle::default(),
             font_weight: FontWeight::default(),
+            font_synthesis: AllowedSynthesis::default(),
+            font_optical_sizing: false,
             font_variations: FontVariations::empty(),
             font_features: FontFeatures::empty(),
+            font_language_system: None,
             locale: None,
             brush: B::default(),
             has_underline: false,

@@ -3,11 +3,15 @@
 
 //! Model for a font.
 
+use crate::attributes::{Attributes, StyleSynthesis};
+use crate::face::{FaceDeclaration, FaceSlope, Span};
+use crate::matching::{Traits, DEFAULT_OBLIQUE_ANGLE};
 use crate::CharmapIndex;
 
-use super::source::{SourceInfo, SourceKind};
+use super::source::{AwaitedSource, SourceId, SourceInfo, SourceKind};
 use super::{Blob, source_cache::SourceCache};
 use crate::{FontStyle, FontWeight, FontWidth};
+use alloc::sync::Arc;
 use core::fmt;
 use read_fonts::{FontRef, TableProvider as _, types::Tag};
 use smallvec::SmallVec;
@@ -25,6 +29,7 @@ pub struct FontInfo {
     axes: AxisVec,
     attr_axes: u8,
     charmap_index: CharmapIndex,
+    declaration: Option<Arc<FaceDeclaration>>,
 }
 
 impl FontInfo {
@@ -42,6 +47,31 @@ impl FontInfo {
                 let font = FontRef::from_index(memory.as_ref(), index).ok()?;
                 Self::from_font_ref(&font, source.clone(), index)
             },
+            SourceKind::Awaited(_) => None,
+        }
+    }
+
+    pub fn declared(
+        source: SourceInfo,
+        index: u32,
+        declaration: Arc<FaceDeclaration>,
+    ) -> Option<Self> {
+        let mut font = Self::from_source(source, index)?;
+        font.declaration = Some(declaration);
+        Some(font)
+    }
+
+    pub fn awaited(source: AwaitedSource, declaration: Arc<FaceDeclaration>) -> Self {
+        Self {
+            source: SourceInfo::new(SourceId::new(), SourceKind::Awaited(source)),
+            index: 0,
+            width: FontWidth::default(),
+            style: FontStyle::default(),
+            weight: FontWeight::default(),
+            axes: AxisVec::new(),
+            attr_axes: 0,
+            charmap_index: CharmapIndex::default(),
+            declaration: Some(declaration),
         }
     }
 
@@ -63,6 +93,7 @@ impl FontInfo {
         } else {
             match &self.source.kind {
                 SourceKind::Memory(blob) => Some(blob.clone()),
+                SourceKind::Awaited(_) => None,
                 #[cfg(feature = "std")]
                 SourceKind::Path(path) => super::source_cache::load_blob(path),
             }
@@ -87,55 +118,130 @@ impl FontInfo {
     }
 
     /// Returns synthesis suggestions for this font with the given attributes.
-    pub fn synthesis(&self, width: FontWidth, style: FontStyle, weight: FontWeight) -> Synthesis {
-        let mut synth = Synthesis::default();
-        let mut len = 0_usize;
-        if self.has_width_axis() && self.width != width {
-            synth.vars[len] = (Tag::new(b"wdth"), width.percentage());
-            len += 1;
+    pub fn synthesis(&self, attributes: Attributes) -> Synthesis {
+        let mut synthesis = Synthesis::default();
+        self.fit_width(attributes, &mut synthesis);
+        self.fit_weight(attributes, &mut synthesis);
+        self.fit_style(attributes, &mut synthesis);
+        self.fit_optical_size(attributes, &mut synthesis);
+        synthesis
+    }
+
+    fn fit_width(&self, attributes: Attributes, synthesis: &mut Synthesis) {
+        let wanted = attributes.width.percentage();
+        let declared = self.declaration().and_then(|face| face.width);
+        self.set_axis(
+            b"wdth",
+            declared.map_or(wanted, |span| span.clamp(wanted)),
+            synthesis,
+        );
+    }
+
+    fn fit_weight(&self, attributes: Attributes, synthesis: &mut Synthesis) {
+        let wanted = attributes.weight.value();
+        let declared = self.declaration().and_then(|face| face.weight);
+        let varies = self.set_axis(
+            b"wght",
+            declared.map_or(wanted, |span| span.clamp(wanted)),
+            synthesis,
+        );
+        let heaviest = match declared {
+            Some(span) => span.high,
+            None if varies => BOLD_THRESHOLD,
+            None => self.weight.value(),
+        };
+        synthesis.embolden =
+            attributes.synthesis.weight && wanted >= BOLD_THRESHOLD && heaviest < BOLD_THRESHOLD;
+    }
+
+    fn fit_style(&self, attributes: Attributes, synthesis: &mut Synthesis) {
+        let (italic, wanted) = match attributes.style {
+            FontStyle::Normal => (false, 0.0),
+            FontStyle::Italic => (true, DEFAULT_OBLIQUE_ANGLE),
+            FontStyle::Oblique(angle) => (false, angle.unwrap_or(DEFAULT_OBLIQUE_ANGLE)),
+        };
+        let upright = match self.declaration().and_then(|face| face.style) {
+            Some(FaceSlope::Italic) => {
+                self.set_axis(b"ital", 1.0, synthesis);
+                false
+            },
+            Some(FaceSlope::Oblique(span)) => {
+                self.set_axis(b"slnt", -span.clamp(wanted), synthesis);
+                FaceSlope::Oblique(span) == FaceSlope::UPRIGHT
+            },
+            None => {
+                !(italic && self.set_axis(b"ital", 1.0, synthesis))
+                    && !self.set_axis(b"slnt", -wanted, synthesis)
+                    && self.style == FontStyle::Normal
+            },
+        };
+        let allowed = match attributes.synthesis.style {
+            StyleSynthesis::Auto => true,
+            StyleSynthesis::None => false,
+            StyleSynthesis::ObliqueOnly => !italic,
+        };
+        if upright && allowed {
+            synthesis.skew = wanted;
         }
-        if self.weight != weight {
-            if self.has_weight_axis() {
-                synth.vars[len] = (Tag::new(b"wght"), weight.value());
-                len += 1;
-            } else if weight.value() > self.weight.value() {
-                synth.embolden = true;
-            }
+    }
+
+    fn fit_optical_size(&self, attributes: Attributes, synthesis: &mut Synthesis) {
+        let adjustment = self.declaration().map_or(1.0, |face| face.size_adjust);
+        synthesis.optical_size = attributes
+            .optical_size
+            .zip(self.axis(b"opsz"))
+            .map(|(size, axis)| (size * adjustment).max(axis.min).min(axis.max));
+    }
+
+    fn axis(&self, tag: &[u8; 4]) -> Option<&AxisInfo> {
+        self.axes.iter().find(|axis| axis.tag == Tag::new(tag))
+    }
+
+    fn set_axis(&self, tag: &[u8; 4], value: f32, synthesis: &mut Synthesis) -> bool {
+        let Some(axis) = self.axis(tag) else {
+            return false;
+        };
+        let value = value.max(axis.min).min(axis.max);
+        if value != axis.default {
+            synthesis.vars[usize::from(synthesis.len)] = (axis.tag, value);
+            synthesis.len += 1;
         }
-        if self.style != style {
-            match style {
-                FontStyle::Normal => {},
-                FontStyle::Italic => {
-                    if self.style == FontStyle::Normal {
-                        if self.has_italic_axis() {
-                            synth.vars[len] = (Tag::new(b"ital"), 1.0);
-                            len += 1;
-                        } else if self.has_slant_axis() {
-                            synth.vars[len] = (Tag::new(b"slnt"), 14.0);
-                            len += 1;
-                        } else {
-                            synth.skew = 14;
-                        }
-                    }
+        true
+    }
+
+    pub fn declaration(&self) -> Option<&Arc<FaceDeclaration>> {
+        self.declaration.as_ref()
+    }
+
+    pub(crate) fn traits(&self) -> Traits {
+        match &self.declaration {
+            Some(face) => Traits {
+                width: face.width.unwrap_or(Span::at(100.0)),
+                weight: face.weight.unwrap_or(Span::at(400.0)),
+                slope: face.style.unwrap_or(FaceSlope::UPRIGHT),
+                free_italic_axis: face.style.is_none() && self.has_italic_axis(),
+            },
+            None => Traits {
+                width: self.axis_span(b"wdth", self.width.percentage()),
+                weight: self.axis_span(b"wght", self.weight.value()),
+                slope: match self.style {
+                    FontStyle::Normal => {
+                        FaceSlope::Oblique(self.axis_span(b"slnt", 0.0).mirrored())
+                    },
+                    FontStyle::Italic => FaceSlope::Italic,
+                    FontStyle::Oblique(angle) => FaceSlope::Oblique(Span::at(
+                        angle.unwrap_or(DEFAULT_OBLIQUE_ANGLE).abs(),
+                    )),
                 },
-                FontStyle::Oblique(angle) => {
-                    if self.style == FontStyle::Normal {
-                        let degrees = angle.unwrap_or(14.0);
-                        if self.has_slant_axis() {
-                            synth.vars[len] = (Tag::new(b"slnt"), degrees);
-                            len += 1;
-                        } else if self.has_italic_axis() && degrees > 0. {
-                            synth.vars[len] = (Tag::new(b"ital"), 1.0);
-                            len += 1;
-                        } else {
-                            synth.skew = degrees as i8;
-                        }
-                    }
-                },
-            }
+                free_italic_axis: self.has_italic_axis(),
+            },
         }
-        synth.len = len as u8;
-        synth
+    }
+
+    fn axis_span(&self, tag: &[u8; 4], own: f32) -> Span {
+        self.axis(tag).map_or(Span::at(own), |axis| {
+            Span::new(axis.min.min(own), axis.max.max(own))
+        })
     }
 
     /// Returns the variation [axes] for the font.
@@ -246,6 +352,7 @@ impl FontInfo {
             axes,
             attr_axes,
             charmap_index,
+            declaration: None,
         })
     }
 
@@ -288,6 +395,8 @@ impl FontInfo {
         }
     }
 }
+
+const BOLD_THRESHOLD: f32 = 600.0;
 
 const WEIGHT_AXIS: u8 = 0x01;
 const WIDTH_AXIS: u8 = 0x02;
@@ -338,13 +447,14 @@ pub struct Synthesis {
     vars: [(Tag, f32); 3],
     len: u8,
     embolden: bool,
-    skew: i8,
+    skew: f32,
+    optical_size: Option<f32>,
 }
 
 impl Synthesis {
     /// Returns `true` if any synthesis suggestions are available.
     pub fn any(&self) -> bool {
-        self.len != 0 || self.embolden || self.skew != 0
+        self.len != 0 || self.embolden || self.skew != 0.0 || self.optical_size.is_some()
     }
 
     /// Returns the variation settings that should be applied to match the
@@ -363,11 +473,11 @@ impl Synthesis {
 
     /// Returns a skew angle for faux italic/oblique, if requested.
     pub fn skew(&self) -> Option<f32> {
-        if self.skew != 0 {
-            Some(self.skew as f32)
-        } else {
-            None
-        }
+        (self.skew != 0.0).then_some(self.skew)
+    }
+
+    pub fn optical_size(&self) -> Option<f32> {
+        self.optical_size
     }
 }
 

@@ -3,11 +3,11 @@ use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 use genet_document_resources::{
-    ResolvedDocumentResources, ResourceDelta, ResourceFetcher, ResourceLimits,
+    ResolvedDocumentResources, ResourceDelta, ResourceFetcher, ResourceKind, ResourceLimits,
     RetainedResourceResolution,
 };
 use genet_livery::{
-    CssomRuleKind, Device, FontFaceRule, FontLedger, IncrementalStyle, InlineShorthandExpansion, InteractionStates,
+    ActiveFontFaces, CssomRuleKind, Device, FontLedger, IncrementalStyle, InlineShorthandExpansion, InteractionStates,
     LayoutError, LiveryLayout, LiveryPaintList, RestyleStats, RuleMutationError, StylePlane,
     StyleSet, TextDirective, TextRange, TextSelection, TextSystem, ViewportSizes,
     canonicalize_specified_value, classify_specified_shorthand, content_box_size,
@@ -76,7 +76,7 @@ struct LiveryState {
     text: TextSystem,
     image_sources: HashMap<String, Vec<u8>>,
     fonts: FontLedger,
-    font_faces: Vec<FontFaceRule>,
+    font_faces: ActiveFontFaces,
     scroll: (f32, f32),
     element_scroll: HashMap<NodeId, (f32, f32)>,
     selection_anchor: Option<(NodeId, usize)>,
@@ -165,15 +165,37 @@ impl LiveryState {
     }
 
     fn rebuild_fonts(&mut self) {
-        self.font_faces = self.styles.font_faces().to_vec();
-        self.text = self.text.with_font_faces(&self.fonts, &self.font_faces);
+        self.font_faces.follow(&self.styles, &self.device);
+        self.fonts
+            .retain_sources(|url| self.styles.names_font_file(url));
+        self.text = self
+            .text
+            .with_font_faces(&self.fonts, self.font_faces.rules());
         self.invalidate_frame();
     }
 
     fn follow_font_faces(&mut self) {
-        if self.font_faces != self.styles.font_faces() {
+        if self.font_faces.follow(&self.styles, &self.device) {
             self.rebuild_fonts();
         }
+    }
+
+    fn load_wanted_fonts(&mut self) -> bool {
+        let Some(live) = &self.live_sheets else {
+            return false;
+        };
+        let wanted = self.text.wanted_font_files();
+        if wanted.is_empty() {
+            return false;
+        }
+        for url in wanted {
+            match live.fetcher.fetch_response(url) {
+                Some(response) => self.fonts.set_source(url.to_owned(), response.bytes),
+                None => self.fonts.set_missing(url),
+            };
+        }
+        self.rebuild_fonts();
+        true
     }
 
     fn device_moved(&mut self) {
@@ -182,36 +204,33 @@ impl LiveryState {
     }
 }
 
-fn resource_ledgers(
-    resources: &ResolvedDocumentResources,
-) -> (HashMap<String, Vec<u8>>, HashMap<String, Vec<u8>>) {
-    let mut images = HashMap::new();
-    let mut fonts = HashMap::new();
-    for resource in &resources.resources {
-        match resource.kind {
-            genet_document_resources::ResourceKind::Image => {
-                images.insert(resource.resolved_url.clone(), resource.bytes.clone());
-            },
-            genet_document_resources::ResourceKind::Font => {
-                fonts.insert(resource.resolved_url.clone(), resource.bytes.clone());
-            },
-        }
-    }
-    (images, fonts)
-}
-
-fn replace_resource_ledger(state: &mut LiveryState, resources: &ResolvedDocumentResources) {
-    let (images, fonts) = resource_ledgers(resources);
+fn replace_image_sources(state: &mut LiveryState, resources: &ResolvedDocumentResources) {
+    let images = resources
+        .resources
+        .iter()
+        .filter(|resource| resource.kind == ResourceKind::Image)
+        .map(|resource| (resource.resolved_url.clone(), resource.bytes.clone()))
+        .collect::<HashMap<_, _>>();
     if state.image_sources != images {
         state.image_sources = images;
         state.invalidate_frame();
     }
-    if state.fonts.replace_sources(fonts) {
-        state.rebuild_fonts();
-    }
 }
 
 fn refresh_layout(
+    host: &HostState,
+    state: &mut LiveryState,
+    viewport: (u32, u32),
+) -> Result<(), LayoutError> {
+    loop {
+        lay_out(host, state, viewport)?;
+        if !state.load_wanted_fonts() {
+            return Ok(());
+        }
+    }
+}
+
+fn lay_out(
     host: &HostState,
     state: &mut LiveryState,
     viewport: (u32, u32),
@@ -231,6 +250,7 @@ fn refresh_layout(
             .device
             .set_viewport_size(viewport.0 as f32, viewport.1 as f32);
         state.device_moved();
+        state.follow_font_faces();
     }
     if state.mutation_cursor < base || state.mutation_cursor > end {
         state.session.invalidate();
@@ -435,7 +455,7 @@ impl LiveryCssom {
             text: TextSystem::new(),
             image_sources: HashMap::new(),
             fonts: FontLedger::new(),
-            font_faces: Vec::new(),
+            font_faces: ActiveFontFaces::default(),
             scroll: (0.0, 0.0),
             element_scroll: HashMap::new(),
             selection_anchor: None,
@@ -588,8 +608,8 @@ impl LiveryCssom {
             frame: None,
             text: TextSystem::new(),
             image_sources: HashMap::new(),
-            fonts: FontLedger::new(),
-            font_faces: Vec::new(),
+            fonts: FontLedger::on_demand(),
+            font_faces: ActiveFontFaces::default(),
             scroll: (0.0, 0.0),
             element_scroll: HashMap::new(),
             selection_anchor: None,
@@ -607,7 +627,7 @@ impl LiveryCssom {
             }),
             device_changed: false,
         };
-        replace_resource_ledger(&mut initial_state, &resources);
+        replace_image_sources(&mut initial_state, &resources);
         let state = Rc::new(RefCell::new(initial_state));
         Self::install_state_for_host(host, state)
     }
@@ -1349,6 +1369,9 @@ impl InlineStyleHandler for LiveryInlineStyle {
             "grid-area",
             "grid-row",
             "grid-column",
+            "font",
+            "font-variant",
+            "font-synthesis",
         ]
         .map(String::from)
         .to_vec()
@@ -1391,6 +1414,13 @@ fn needs_used_values(property: &str) -> bool {
             | "margin-right"
             | "margin-bottom"
             | "margin-left"
+            | "padding-top"
+            | "padding-right"
+            | "padding-bottom"
+            | "padding-left"
+            | "transform"
+            | "transform-origin"
+            | "perspective-origin"
             | "grid-template-columns"
             | "grid-template-rows"
     )
@@ -2372,7 +2402,7 @@ mod tests {
 
     struct LiveAssetFetch {
         image: Rc<RefCell<Vec<u8>>>,
-        font: Rc<RefCell<Vec<u8>>>,
+        backdrop: Rc<RefCell<Vec<u8>>>,
     }
 
     impl ResourceFetcher for LiveAssetFetch {
@@ -2386,7 +2416,7 @@ mod tests {
         fn fetch(&self, url: &str) -> Option<Vec<u8>> {
             match url {
                 "https://example.test/docs/poster.png" => Some(self.image.borrow().clone()),
-                "https://example.test/docs/reading.woff2" => Some(self.font.borrow().clone()),
+                "https://example.test/docs/backdrop" => Some(self.backdrop.borrow().clone()),
                 _ => None,
             }
         }
@@ -2674,20 +2704,20 @@ mod tests {
     }
 
     #[test]
-    fn live_cssom_replaces_image_and_font_resources_after_a_dom_reconciliation() {
+    fn live_cssom_replaces_element_and_sheet_resources_after_a_dom_reconciliation() {
         let image = Rc::new(RefCell::new(vec![1]));
-        let font = Rc::new(RefCell::new(vec![2]));
+        let backdrop = Rc::new(RefCell::new(vec![2]));
         let deltas = Rc::new(RefCell::new(Vec::new()));
         let mut runtime = Runtime::<BoaEngine>::new().expect("runtime");
         runtime.load_dom(&StaticDocument::parse(
-            "<html><head><style>.card { background-image: url(reading.woff2); }</style></head>\
+            "<html><head><style>.card { background-image: url(backdrop); }</style></head>\
              <body><img src='poster.png'><div class='card'></div></body></html>",
         ));
         let cssom = LiveryCssom::install_live_with_resource_sink(
             &mut runtime,
             LiveAssetFetch {
                 image: image.clone(),
-                font: font.clone(),
+                backdrop: backdrop.clone(),
             },
             "https://example.test/docs/index.html",
             ResourceLimits::default(),
@@ -2698,7 +2728,7 @@ mod tests {
         assert_eq!(deltas.borrow()[0].added.len(), 2);
 
         *image.borrow_mut() = vec![3];
-        *font.borrow_mut() = vec![4];
+        *backdrop.borrow_mut() = vec![4];
         runtime
             .eval("document.body.setAttribute('data-resource-revision', '2'); document.styleSheets.length;")
             .expect("trigger live resource reconciliation");

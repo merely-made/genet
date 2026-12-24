@@ -14,6 +14,7 @@ description = "Engine-neutral HTML document resource discovery and attribution f
 path = "lib.rs"
 
 [dependencies]
+cssparser = { workspace = true }
 genet-host-api = { workspace = true }
 genet-static-dom = { version = ">=0.3.0,<0.4.0", path = "../genet-static-dom" }
 layout_dom_api = { workspace = true }

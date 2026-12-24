@@ -13,7 +13,7 @@ where
     }
 
     pub(super) fn author_styles_changed(&mut self) {
-        self.rebuild_font_resources();
+        self.follow_font_faces();
         self.record_full_layout_damage(LayoutDamageKind::Stylesheet);
         self.retain_layout_identity();
     }

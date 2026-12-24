@@ -2297,7 +2297,13 @@ mod tests {
             style.height,
             Size::Value(LengthPercentage::Length(Length::px(40.0)))
         );
-        assert_eq!(style.aspect_ratio, AspectRatio::Ratio(1.5));
+        assert_eq!(
+            style.aspect_ratio,
+            AspectRatio::Ratio {
+                width: 3.0,
+                height: 2.0
+            }
+        );
         assert_eq!(style.float, Float::Right);
         assert_eq!(
             style.margin_left,

@@ -10,7 +10,7 @@ const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
 
 fn context(w: u32, h: u32) -> Context2d {
     let mut fonts = FontSet::without_system_fonts();
-    assert!(fonts.register_face(AHEM.to_vec(), "Ahem", Default::default(), &[]));
+    assert!(fonts.register_face(AHEM.to_vec(), "Ahem", Default::default()));
     let surface = make_surface(CanvasBackendPolicy::ForceCpu, None, w, h);
     Context2d::new(surface, fonts, false)
 }

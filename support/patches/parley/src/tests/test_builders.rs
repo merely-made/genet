@@ -5,8 +5,11 @@
 
 use std::{borrow::Cow, sync::Arc};
 
-use fontique::{Collection, CollectionOptions, FontStyle, FontWeight, FontWidth, SourceCache};
-use parlance::FontFamilyName;
+use fontique::{
+    AllowedSynthesis, Collection, CollectionOptions, FontStyle, FontWeight, FontWidth, SourceCache,
+    StyleSynthesis,
+};
+use parlance::{FontFamilyName, Tag};
 use peniko::{Blob, color::palette};
 
 use super::utils::{ColorBrush, asserts::assert_eq_layout_data};
@@ -214,6 +217,12 @@ fn create_root_style() -> TextStyle<'static, 'static, ColorBrush> {
         font_weight: FontWeight::BOLD,
         font_variations: FontVariations::empty(), // TODO: Set a non-default value
         font_features: FontFeatures::empty(),     // TODO: Set a non-default value
+        font_synthesis: AllowedSynthesis {
+            weight: false,
+            style: StyleSynthesis::ObliqueOnly,
+        },
+        font_optical_sizing: true,
+        font_language_system: Some(Tag::new(b"TRK ")),
         locale: Some("en-US".parse().unwrap()),
         brush: ColorBrush::new(palette::css::GREEN),
         has_underline: true,
@@ -247,6 +256,12 @@ fn set_root_style(rb: &mut RangedBuilder<'_, ColorBrush>) {
     rb.push_default(StyleProperty::FontWeight(FontWeight::BOLD));
     rb.push_default(FontVariations::empty());
     rb.push_default(FontFeatures::empty());
+    rb.push_default(StyleProperty::FontSynthesis(AllowedSynthesis {
+        weight: false,
+        style: StyleSynthesis::ObliqueOnly,
+    }));
+    rb.push_default(StyleProperty::FontOpticalSizing(true));
+    rb.push_default(StyleProperty::FontLanguageSystem(Some(Tag::new(b"TRK "))));
     rb.push_default(StyleProperty::Locale(Some("en-US".parse().unwrap())));
     rb.push_default(StyleProperty::Brush(ColorBrush::new(palette::css::GREEN)));
     rb.push_default(StyleProperty::Underline(true));

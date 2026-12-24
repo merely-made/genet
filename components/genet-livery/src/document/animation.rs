@@ -82,7 +82,8 @@ where
         let Some(animation) = self.keyframe_animation.as_ref() else {
             return;
         };
-        let Some((keyframes, source_url)) = self.style_set.keyframes_with_source(&animation.name)
+        let Some((keyframes, source_url)) =
+            self.style_set.keyframes(&animation.name, &self.device)
         else {
             return;
         };
@@ -167,7 +168,7 @@ where
             && let AnimationName::Name(name) = &style.animation_name
         {
             let duration_ms = f64::from(style.animation_duration.milliseconds());
-            if duration_ms > 0.0 && self.style_set.keyframes(name).is_some() {
+            if duration_ms > 0.0 && self.style_set.keyframes(name, &self.device).is_some() {
                 return Some((
                     id,
                     name.to_string(),

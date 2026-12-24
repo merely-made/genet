@@ -135,8 +135,7 @@ fn build_child_documents(
                         child.set_image_resource(resource.resolved_url, resource.bytes);
                     },
                     ResourceKind::Font => {
-                        child.set_font_resource(resource.authored_url, resource.bytes.clone());
-                        child.set_font_resource(resource.resolved_url, resource.bytes);
+                        child.set_font_resource(resource.authored_url, resource.bytes);
                     },
                 }
             }
@@ -338,8 +337,7 @@ impl Renderer {
                     session.set_image_resource(resource.resolved_url, resource.bytes);
                 },
                 ResourceKind::Font => {
-                    session.set_font_resource(resource.authored_url, resource.bytes.clone());
-                    session.set_font_resource(resource.resolved_url, resource.bytes);
+                    session.set_font_resource(resource.authored_url, resource.bytes);
                 },
             }
         }

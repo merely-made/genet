@@ -222,6 +222,14 @@ impl Collection {
         self.inner.register_fonts(data, info_override)
     }
 
+    pub fn declare_family(
+        &mut self,
+        name: &str,
+        fonts: impl IntoIterator<Item = FontInfo>,
+    ) -> FamilyId {
+        self.inner.declare_family(name, fonts)
+    }
+
     /// Unregisters the font with the given attributes from the given family.
     ///
     /// Returns true if a font was removed from the family, false otherwise.
@@ -559,6 +567,20 @@ impl Inner {
         self.data.register_fonts(data, info_override)
     }
 
+    pub fn declare_family(
+        &mut self,
+        name: &str,
+        fonts: impl IntoIterator<Item = FontInfo>,
+    ) -> FamilyId {
+        #[cfg(feature = "std")]
+        if let Some(shared) = &self.shared {
+            let id = shared.data.lock().unwrap().declare_family(name, fonts);
+            shared.bump_version();
+            return id;
+        }
+        self.data.declare_family(name, fonts)
+    }
+
     /// Unregisters the font with the given attributes from the given family.
     ///
     /// Returns true if a font was removed from the family, false otherwise.
@@ -823,6 +845,17 @@ impl CommonData {
                 self.families.insert(*id, Some(family));
             }
         }
+    }
+
+    fn declare_family(
+        &mut self,
+        name: &str,
+        fonts: impl IntoIterator<Item = FontInfo>,
+    ) -> FamilyId {
+        let name = self.family_names.get_or_insert(name);
+        let id = name.id();
+        self.families.insert(id, Some(FamilyInfo::new(name, fonts)));
+        id
     }
 
     fn unregister_font(

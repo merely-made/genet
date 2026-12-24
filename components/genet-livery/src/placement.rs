@@ -224,7 +224,7 @@ impl PlacementState {
     pub(crate) fn hits_pseudo(
         &self,
         style: &livery::ComputedValues,
-        fragment: &crate::layout::Fragment,
+        fragment: &buckram::Fragment,
         x: f32,
         y: f32,
     ) -> bool {

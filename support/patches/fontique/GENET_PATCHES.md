@@ -51,6 +51,43 @@ these preferences are not hard filters. Implicit text fallback avoids color
 faces with empty base outlines; explicitly named and generic emoji faces
 remain available.
 
+## Declared faces and CSS Fonts 4 matching
+
+Upstream describes a face by single values and picks one face per family. An
+`@font-face` rule declares ranges and a set of characters, and a family may be
+split over many files. `src/face.rs` adds what a rule says:
+
+- `FaceDeclaration`: weight and width as a `Span`, style as a `FaceSlope`
+  (italic, or oblique with a `Span` of CSS degrees), `Coverage` (sorted, merged
+  code point ranges), an OpenType language system, features, variations,
+  `size_adjust` and the three line metric overrides. A field left `None` is `auto`: the face is chosen as if it
+  said `normal` and its axes are not clamped.
+- `Collection::declare_family(name, fonts)` declares a family from
+  `FontInfo::declared(source, index, declaration)`. It hides an installed family
+  of the same name; an empty list hides it with nothing.
+- `FontInfo::awaited(AwaitedSource, declaration)` is a face whose file hasn't
+  arrived. It takes part in matching. `Query::want_awaited(characters)` marks the
+  first awaited face, among those the query passed, that covers one of the
+  characters; the host reads `AwaitedSource::is_wanted`.
+
+`src/matching.rs` is rewritten on ranges and follows the draft's order lists for
+width, style and weight. Installed variable fonts take their ranges from their
+axes. A declared family answers with a composite face: every face with the traits
+of the last one that matched, asked from the last declared to the first, each
+only for characters in both its coverage and its character map
+(`QueryFont::covers`). `src/matching/tests.rs` holds WPT's order tables from
+`css/css-fonts/variations/at-font-face-font-matching.html`.
+
+An oblique request takes italic last whether or not synthesis is allowed, as WPT
+does (csswg-drafts issue 9389).
+
+`Attributes` gained `synthesis: AllowedSynthesis` and
+`optical_size: Option<f32>`. `Synthesis` clamps to the declaration and then to
+the font's axes, emboldens only faces below 600 without a free `wght` axis, and
+slants only upright faces without `slnt` or `ital`.
+
+Retire this when upstream matches by ranges and accepts per-face coverage.
+
 ## Patch commits
 
 Earlier patch history, newest first

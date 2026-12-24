@@ -3,7 +3,7 @@
 
 //! Model for font families.
 
-use super::{FontStyle, FontWeight, FontWidth, family_name::FamilyName, font::FontInfo};
+use super::{Attributes, family_name::FamilyName, font::FontInfo, matching::Faces};
 use crate::AtomicCounter;
 use alloc::sync::Arc;
 use core::sync::atomic::Ordering;
@@ -39,14 +39,10 @@ impl FamilyInfo {
     /// fonts.
     pub fn new(name: FamilyName, fonts: impl IntoIterator<Item = FontInfo>) -> Self {
         let fonts: SmallVec<[FontInfo; 4]> = fonts.into_iter().collect();
-        let default_font = super::matching::match_font(
-            &fonts[..],
-            FontWidth::default(),
-            FontStyle::default(),
-            FontWeight::default(),
-            false,
-        )
-        .unwrap_or(0);
+        let default_font = super::matching::match_faces(&fonts, Attributes::default())
+            .first()
+            .copied()
+            .unwrap_or(0);
         Self(Arc::new(FamilyInner {
             name,
             default_font,
@@ -80,26 +76,21 @@ impl FamilyInfo {
     }
 
     /// Returns the index of the best font from the family for the given attributes.
-    pub fn match_index(
-        &self,
-        width: FontWidth,
-        style: FontStyle,
-        weight: FontWeight,
-        synthesize_style: bool,
-    ) -> Option<usize> {
-        super::matching::match_font(self.fonts(), width, style, weight, synthesize_style)
+    pub fn match_index(&self, attributes: Attributes) -> Option<usize> {
+        self.match_faces(attributes).first().copied()
     }
 
     /// Selects the best font from the family for the given attributes.
-    pub fn match_font(
-        &self,
-        width: FontWidth,
-        style: FontStyle,
-        weight: FontWeight,
-        synthesize_style: bool,
-    ) -> Option<&FontInfo> {
-        self.fonts()
-            .get(self.match_index(width, style, weight, synthesize_style)?)
+    pub fn match_font(&self, attributes: Attributes) -> Option<&FontInfo> {
+        self.fonts().get(self.match_index(attributes)?)
+    }
+
+    pub(crate) fn match_faces(&self, attributes: Attributes) -> Faces {
+        super::matching::match_faces(self.fonts(), attributes)
+    }
+
+    pub(crate) fn is_declared(&self) -> bool {
+        self.fonts().iter().any(|font| font.declaration().is_some())
     }
 }
 

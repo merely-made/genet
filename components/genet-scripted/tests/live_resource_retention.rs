@@ -656,3 +656,58 @@ fn moving_an_image_into_and_out_of_shadow_dom_updates_resource_ledger() {
     assert_eq!(resources.resources.len(), 1);
     assert_eq!(resources.resources[0].resolved_url, image_url);
 }
+
+#[test]
+fn a_font_is_acquired_once_text_needs_it() {
+    const AHEM: &[u8] = include_bytes!("../../../tests/wpt/tests/fonts/Ahem.ttf");
+    let address = |name: &str| format!("https://example.test/docs/{name}");
+    let fetcher = CountingFetcher::default();
+    fetcher.miss(&address("gone"));
+    fetcher.add(&address("broken"), b"not a font".to_vec());
+    for name in ["square", "spare", "plain", "accents"] {
+        fetcher.add(&address(name), AHEM.to_vec());
+    }
+    let mut runtime = Runtime::<BoaEngine>::new().expect("runtime");
+    runtime.set_base_url(PAGE).unwrap();
+    runtime.load_dom(&StaticDocument::parse(
+        "<html><head><style>\
+         @font-face { font-family: Listed; src: url(gone), url(broken), url(square#x), url(square) }\
+         @font-face { font-family: Spare; src: url(spare) }\
+         @font-face { font-family: Split; src: url(plain); unicode-range: U+0-7F }\
+         @font-face { font-family: Split; src: url(accents); unicode-range: U+80-FF }\
+         span { font: 10px Listed, Spare }</style></head>\
+         <body><span>ii</span></body></html>",
+    ));
+    let cssom = LiveryCssom::install_live(
+        &mut runtime,
+        fetcher.clone(),
+        PAGE,
+        ResourceLimits::default(),
+        device(),
+    );
+    let mut acquired = |script: &str| {
+        let before = fetcher.calls().len();
+        runtime
+            .eval(&format!(
+                "var span = document.querySelector('span'); {script};\
+                 console.log(span.getBoundingClientRect().width);"
+            ))
+            .expect("measure the text");
+        fetcher.calls().split_off(before)
+    };
+    assert_eq!(
+        acquired(""),
+        ["gone", "broken", "square"].map(address).to_vec()
+    );
+    assert!(acquired("span.firstChild.data = 'xx'").is_empty());
+    assert_eq!(
+        acquired("span.style.fontFamily = 'Split'"),
+        [address("plain")]
+    );
+    assert_eq!(
+        acquired("span.firstChild.data = '\\u00fc\\u00fc'"),
+        [address("accents")]
+    );
+    assert_eq!(runtime.host().borrow().console, ["20"; 4]);
+    assert!(cssom.resource_set().unwrap().resources.is_empty());
+}

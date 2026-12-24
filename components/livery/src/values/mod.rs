@@ -6,9 +6,12 @@ mod color_scheme;
 mod content;
 mod counter_style;
 mod counters;
+pub(crate) mod edge_position;
 mod length;
 mod logical;
+mod numeric;
 mod property;
+pub(crate) mod read;
 mod transform_matrix;
 
 pub use color::{
@@ -22,11 +25,14 @@ pub use counter_style::{
     CounterStyleRule, CounterStyles, ListStyleType,
 };
 pub use counters::{CounterIncrement, CounterInstance, CounterOperation, CounterReset, CounterSet, CounterStart};
+pub use edge_position::{EdgeOffset, EdgePosition};
 pub use length::{
     CalcLengthPercentage, ContainerAxisSize, Length, LengthPercentage, LengthUnit,
     MathLengthPercentage, RelativeLengthEnvironment, TreeCounts,
 };
 pub use logical::{LogicalAxis, LogicalSide, PhysicalAxis, PhysicalSide};
+pub use numeric::Numeric;
+pub(crate) use numeric::NumericKind;
 pub use property::BackdropFilter;
 pub(crate) use property::{serialized_family_name, single_family_name};
 pub use property::{
@@ -37,16 +43,21 @@ pub use property::{
     CaptionSide, Clear, Clip, ClipEdge, ClipPath, ColumnCount, ColumnFill, ColumnSpan, ColumnWidth,
     Contain, ContainIntrinsicSize, ContainerName, ContainerType, Direction, Display, Duration,
     EmptyCells, Filter, FilterFunction, FlexBasis, FlexDirection, FlexFactor, FlexWrap, Float,
-    FontFamily, FontFeatureSetting, FontFeatureSettings, FontSize, FontStyle, FontVariantLigatures,
-    FontWeight, Gap, GridAreas, GridAutoFlow, GridAutoTracks, GridLine, GridParts, GridTemplate,
+    FontFamily, FontFeatureSetting, FontFeatureSettings, FontKerning, FontLanguageOverride,
+    FontOpticalSizing, FontParts, FontSize, FontStyle, FontSynthesis, FontSynthesisParts,
+    FontSynthesisStyle, FontVariantAlternates, FontVariantCaps, FontVariantEastAsian,
+    FontVariantLigatures, FontVariantNumeric, FontVariantParts, FontVariantPosition,
+    FontVariationSetting, FontVariationSettings, FontWeight, FontWidth, FontWidthKeyword, Gap,
+    GridAreas, GridAutoFlow, GridAutoTracks, GridLine, GridParts, GridTemplate,
     GridTemplateAreas, GridTemplateParts, HangingPunctuation, Hyphens, Inset, LineBreak, LineHeight,
     LineNameListEntry, ListStylePosition, Margin, NamedArea, Opacity, Order, Orphans, Overflow,
-    OverflowWrap, Padding, Perspective, PerspectiveOrigin, PointerEvents, Position, Radius,
+    OverflowWrap, Padding, Perspective, PointerEvents, Position, Radius,
     RepeatCount, RepeatStyle, Rotate, Scale, ShapeOutside, Size, Spacing, StepPosition, TabSize,
     TableBorderSpacing, TableLayout, TextAlign, TextAlignLast, TextCombineUpright,
     TextDecorationColor, TextDecorationLine, TextIndent, TextJustify, TextOrientation,
     TextTransform, TextTransformCase, TextWrapMode, TimingFunction, TrackBreadth, TrackListEntry,
-    TrackSize, Transform, TransformFunction, TransformOrigin, TransformStyle, TransitionProperty,
+    TrackSize, Transform, TransformBox, TransformFunction, TransformOrigin, TransformStyle,
+    TransitionProperty,
     Translate, VerticalAlign, Visibility, WhiteSpaceCollapse, Widows, WordBreak, WritingMode,
     ZIndex, computed_grid_shorthand, parse_placement, serialize_placement,
 };
@@ -111,6 +122,7 @@ unchanged_viewport_resolution!(
     BackdropFilter,
     Filter,
     BackfaceVisibility,
+    TransformBox,
     TransformStyle,
     AnimationDelay,
     AnimationName,
@@ -147,9 +159,21 @@ unchanged_viewport_resolution!(
     Float,
     FontFamily,
     FontFeatureSettings,
+    FontKerning,
+    FontLanguageOverride,
+    FontOpticalSizing,
     FontStyle,
+    FontSynthesis,
+    FontSynthesisStyle,
+    FontVariantAlternates,
+    FontVariantCaps,
+    FontVariantEastAsian,
     FontVariantLigatures,
+    FontVariantNumeric,
+    FontVariantPosition,
+    FontVariationSettings,
     FontWeight,
+    FontWidth,
     GridAutoFlow,
     GridLine,
     GridTemplateAreas,
@@ -163,7 +187,6 @@ unchanged_viewport_resolution!(
     CounterReset,
     CounterIncrement,
     CounterSet,
-    Opacity,
     Order,
     Overflow,
     OverflowWrap,
@@ -196,22 +219,6 @@ impl ResolveViewport for ColumnWidth {
             Self::Length(length) => Self::Length(length.resolve_relative(environment)),
             Self::Auto => Self::Auto,
         }
-    }
-}
-
-impl ResolveViewport for Rotate {
-    const RESOLVES_RELATIVE: bool = true;
-
-    fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
-        self.resolve_math(environment)
-    }
-}
-
-impl ResolveViewport for Scale {
-    const RESOLVES_RELATIVE: bool = true;
-
-    fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
-        self.resolve_math(environment)
     }
 }
 
@@ -462,89 +469,6 @@ impl ResolveViewport for Spacing {
     }
 }
 
-impl ResolveViewport for Transform {
-    const RESOLVES_RELATIVE: bool = true;
-
-    fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
-        let Self::Functions(functions) = self else {
-            return Self::None;
-        };
-        Self::Functions(
-            functions
-                .iter()
-                .copied()
-                .map(|function| match function {
-                    TransformFunction::Translate(x, y) => TransformFunction::Translate(
-                        x.resolve_relative(environment),
-                        y.resolve_relative(environment),
-                    ),
-                    TransformFunction::Translate3D(x, y, z) => TransformFunction::Translate3D(
-                        x.resolve_relative(environment),
-                        y.resolve_relative(environment),
-                        z.resolve_relative(environment),
-                    ),
-                    TransformFunction::TranslateZ(z) => {
-                        TransformFunction::TranslateZ(z.resolve_relative(environment))
-                    },
-                    TransformFunction::Perspective(Some(depth)) => {
-                        TransformFunction::Perspective(Some(depth.resolve_relative(environment)))
-                    },
-                    function => function,
-                })
-                .collect(),
-        )
-    }
-}
-
-impl ResolveViewport for Translate {
-    const RESOLVES_RELATIVE: bool = true;
-
-    fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
-        match *self {
-            Self::None => Self::None,
-            Self::Values(x, y, z) => Self::Values(
-                x.resolve_relative(environment),
-                y.resolve_relative(environment),
-                z.resolve_relative(environment),
-            ),
-        }
-    }
-}
-
-impl ResolveViewport for Perspective {
-    const RESOLVES_RELATIVE: bool = true;
-
-    fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
-        match *self {
-            Self::None => Self::None,
-            Self::Depth(length) => Self::Depth(length.resolve_relative(environment)),
-        }
-    }
-}
-
-impl ResolveViewport for PerspectiveOrigin {
-    const RESOLVES_RELATIVE: bool = true;
-
-    fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
-        Self {
-            x: self.x.resolve_relative(environment),
-            y: self.y.resolve_relative(environment),
-        }
-    }
-}
-
-impl ResolveViewport for TransformOrigin {
-    const RESOLVES_RELATIVE: bool = true;
-
-    fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
-        Self {
-            x: self.x.resolve_relative(environment),
-            y: self.y.resolve_relative(environment),
-            z: self.z.resolve_relative(environment),
-        }
-    }
-}
-
 impl ResolveViewport for VerticalAlign {
     const RESOLVES_RELATIVE: bool = true;
 
@@ -576,6 +500,7 @@ discrete_interpolation!(
     BackdropFilter,
     Filter,
     BackfaceVisibility,
+    TransformBox,
     TransformStyle,
     Alignment,
     AnimationDelay,
@@ -612,10 +537,17 @@ discrete_interpolation!(
     Float,
     FontFamily,
     FontFeatureSettings,
-    FontSize,
-    FontStyle,
+    FontKerning,
+    FontLanguageOverride,
+    FontOpticalSizing,
+    FontSynthesis,
+    FontSynthesisStyle,
+    FontVariantAlternates,
+    FontVariantCaps,
+    FontVariantEastAsian,
     FontVariantLigatures,
-    FontWeight,
+    FontVariantNumeric,
+    FontVariantPosition,
     Gap,
     GridAutoFlow,
     GridAutoTracks,
@@ -627,7 +559,6 @@ discrete_interpolation!(
     Orphans,
     Inset,
     LineBreak,
-    LineHeight,
     ListStylePosition,
     ListStyleType,
     Content,
@@ -676,69 +607,6 @@ impl Interpolate for FlexBasis {
 impl Interpolate for Color {
     fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
         Self::interpolate(*self, *other, progress)
-    }
-}
-
-impl Interpolate for Opacity {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        Self::from_value(self.value() + (other.value() - self.value()) * progress)
-    }
-}
-
-impl Interpolate for Rotate {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        let progress = progress.clamp(0.0, 1.0);
-        let scalar = |from: f32, to: f32| from + (to - from) * progress;
-        let (from, to) = match (*self, *other) {
-            (Self::None, Self::None) => return Self::None,
-            (Self::None, to) => (Self::Angle(0.0), to),
-            (from, Self::None) => (from, Self::Angle(0.0)),
-            pair => pair,
-        };
-        match (from, to) {
-            (Self::Angle(from), Self::Angle(to)) => Self::Angle(scalar(from, to)),
-            (Self::Axis(fx, fy, fz, from), Self::Axis(tx, ty, tz, to))
-                if (fx, fy, fz) == (tx, ty, tz) =>
-            {
-                Self::Axis(fx, fy, fz, scalar(from, to))
-            },
-            (Self::Angle(from), Self::Axis(0.0, 0.0, 1.0, to)) => Self::Angle(scalar(from, to)),
-            (Self::Axis(0.0, 0.0, 1.0, from), Self::Angle(to)) => Self::Angle(scalar(from, to)),
-            _ if progress < 0.5 => from,
-            _ => to,
-        }
-    }
-}
-
-impl Interpolate for Scale {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        let progress = progress.clamp(0.0, 1.0);
-        let scalar = |from: f32, to: f32| from + (to - from) * progress;
-        if matches!((self, other), (Self::None, Self::None)) {
-            return Self::None;
-        }
-        let triple = |value: Scale| match value {
-            Scale::None => Some((1.0, 1.0, 1.0)),
-            Scale::Uniform(value) => Some((value, value, 1.0)),
-            Scale::Values(x, y, z) => Some((x, y, z)),
-            Scale::Deferred(_) => None,
-        };
-        match (triple(*self), triple(*other)) {
-            (Some(from), Some(to)) => {
-                let values = (
-                    scalar(from.0, to.0),
-                    scalar(from.1, to.1),
-                    scalar(from.2, to.2),
-                );
-                if values.0 == values.1 && values.2 == 1.0 {
-                    Self::Uniform(values.0)
-                } else {
-                    Self::Values(values.0, values.1, values.2)
-                }
-            },
-            _ if progress < 0.5 => *self,
-            _ => *other,
-        }
     }
 }
 
@@ -796,47 +664,6 @@ impl Interpolate for ComputedColor {
     }
 }
 
-impl Interpolate for Transform {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        self.interpolate(other, progress)
-    }
-}
-
-impl Interpolate for TransformOrigin {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        self.interpolate(*other, progress)
-    }
-}
-
-impl Interpolate for PerspectiveOrigin {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        self.interpolate(*other, progress)
-    }
-}
-
-impl Interpolate for Translate {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        self.interpolate(*other, progress)
-    }
-}
-
-impl Interpolate for Perspective {
-    fn interpolate_value(&self, other: &Self, progress: f32) -> Self {
-        match (*self, *other) {
-            (Self::Depth(from), Self::Depth(to)) if from.unit == to.unit => Self::Depth(Length {
-                value: from.value + (to.value - from.value) * progress.clamp(0.0, 1.0),
-                unit: from.unit,
-            }),
-            _ if progress < 0.5 => *self,
-            _ => *other,
-        }
-    }
-}
-
-pub(crate) fn format_number_public(value: f32) -> String {
-    format_number(value)
-}
-
 pub(crate) fn percentage_number(fraction: f32) -> f32 {
     let value = f64::from(fraction) * 100.0;
     if value == 0.0 || !value.is_finite() {
@@ -853,10 +680,20 @@ pub(crate) fn percentage_number(fraction: f32) -> f32 {
 }
 
 pub(crate) fn format_number(value: f32) -> String {
+    const DECIMALS: usize = 6;
     if value == 0.0 {
         return "0".to_owned();
     }
-    value.to_string()
+    let shortest = value.to_string();
+    let decimals = shortest.split_once('.').map_or(0, |(_, part)| part.len());
+    if decimals <= DECIMALS {
+        return shortest;
+    }
+    let rounded = format!("{value:.DECIMALS$}");
+    match rounded.trim_end_matches('0').trim_end_matches('.') {
+        "0" | "-0" => "0".to_owned(),
+        rounded => rounded.to_owned(),
+    }
 }
 
 macro_rules! keyword_value {
@@ -873,12 +710,12 @@ macro_rules! keyword_value {
         }
 
         impl std::str::FromStr for $name {
-            type Err = super::ParseError;
+            type Err = $crate::values::ParseError;
 
             fn from_str(input: &str) -> Result<Self, Self::Err> {
                 match input.trim().to_ascii_lowercase().as_str() {
                     $($css => Ok(Self::$variant),)+
-                    _ => Err(super::ParseError::expected(stringify!($name))),
+                    _ => Err($crate::values::ParseError::expected(stringify!($name))),
                 }
             }
         }

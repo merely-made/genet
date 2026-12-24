@@ -27,8 +27,20 @@ fn legacy_properties(
     let mut result = vec![
         Property::Size(size.to_bits()),
         Property::Family(family),
-        Property::Weight(font_weight(style).to_bits()),
-        Property::Style(style.font_style),
+        Property::Weight(style.font_weight.value(400.0).to_bits()),
+        Property::Style(Slant::of(style.font_style)),
+        Property::Width(style.font_width.fraction().to_bits()),
+        Property::Synthesis(AllowedSynthesis::default()),
+        Property::OpticalSizing(true),
+        Property::Variations(
+            style
+                .font_variation_settings
+                .settings()
+                .iter()
+                .map(|setting| (setting.tag, setting.value.to_bits()))
+                .collect(),
+        ),
+        Property::LanguageSystem(None),
         Property::Brush(b.color.map(f32::to_bits), b.source_index),
         Property::LineHeight(kind, height.to_bits()),
         Property::Features(
@@ -53,12 +65,9 @@ fn legacy_properties(
         }),
         Property::TabSize(tab.to_bits()),
     ];
-    if let Some(v) = spacing_px(style.letter_spacing, size) {
-        result.push(Property::LetterSpacing(v.to_bits()));
-    }
-    if let Some(v) = spacing_px(style.word_spacing, size) {
-        result.push(Property::WordSpacing(v.to_bits()));
-    }
+    let spacing = |value| spacing_px(value, size).unwrap_or(0.0).to_bits();
+    result.push(Property::LetterSpacing(spacing(style.letter_spacing)));
+    result.push(Property::WordSpacing(spacing(style.word_spacing)));
     result.push(Property::Orientation(0));
     result
 }
@@ -95,6 +104,7 @@ fn borrowed_properties_reject_each_changed_value() {
     style.color = "black".parse().unwrap();
     style.letter_spacing = "0px".parse().unwrap();
     style.word_spacing = "0px".parse().unwrap();
+    style.font_variation_settings = "\"wght\" 300".parse().unwrap();
     let features = vec![
         FontFeature::new(parley::setting::Tag::from_bytes(*b"kern"), 1),
         FontFeature::new(parley::setting::Tag::from_bytes(*b"liga"), 0),
@@ -105,11 +115,16 @@ fn borrowed_properties_reject_each_changed_value() {
         match &mut changed[index] {
             Property::Size(v)
             | Property::Weight(v)
+            | Property::Width(v)
             | Property::TabSize(v)
             | Property::LetterSpacing(v)
             | Property::WordSpacing(v) => *v ^= 1,
             Property::Family(v) => *v = Family::Source("changed".into()),
-            Property::Style(v) => *v = CssFontStyle::Oblique,
+            Property::Style(v) => *v = Slant::Oblique(0),
+            Property::Synthesis(v) => v.weight = !v.weight,
+            Property::OpticalSizing(v) => *v = !*v,
+            Property::Variations(v) => v[0].1 ^= 1,
+            Property::LanguageSystem(v) => *v = Some(*b"TRK "),
             Property::Brush(color, _) => color[0] ^= 1,
             Property::LineHeight(_, v) => *v ^= 1,
             Property::Features(v) => v[0].1 ^= 1,
@@ -123,16 +138,19 @@ fn borrowed_properties_reject_each_changed_value() {
             "property {index}"
         );
     }
-    let mut changed = reference.clone();
-    if let Property::Brush(_, source) = &mut changed[4] {
-        *source += 1;
+    let mut changes = 0;
+    for index in 0..reference.len() {
+        let mut changed = reference.clone();
+        match &mut changed[index] {
+            Property::Brush(_, source) => *source += 1,
+            Property::Features(features) => features[0].0 = *b"xxxx",
+            Property::Variations(variations) => variations[0].0 = *b"xxxx",
+            _ => continue,
+        }
+        changes += 1;
+        assert!(!properties_match(&changed, &style, 0, &features, None, 8.0));
     }
-    assert!(!properties_match(&changed, &style, 0, &features, None, 8.0));
-    let mut changed = reference.clone();
-    if let Property::Features(f) = &mut changed[6] {
-        f[0].0 = *b"xxxx";
-    }
-    assert!(!properties_match(&changed, &style, 0, &features, None, 8.0));
+    assert_eq!(changes, 3);
 }
 
 #[test]

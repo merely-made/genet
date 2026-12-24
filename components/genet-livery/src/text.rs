@@ -2,9 +2,13 @@ mod authoring;
 mod cache;
 mod clusters;
 mod first_letter;
+mod fonts;
 mod frame_splice;
+mod metrics;
 pub(crate) use authoring::DisplayOffsets;
 pub(crate) use cache::ShapeKey;
+use fonts::FontKey;
+use metrics::FontBoxMetrics;
 #[cfg(all(feature = "parallel-text", not(target_arch = "wasm32")))]
 mod parallel;
 pub(crate) mod prepared;
@@ -15,7 +19,7 @@ pub use clusters::TextCluster;
 pub use stats::{TextShapingOptions, TextShapingStats};
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     hash::Hash,
     ops::Range,
     sync::Arc,
@@ -37,8 +41,7 @@ use livery::{
     ComputedValues,
     values::{
         Color as CssColor, ComputedColor, Direction, Display, FontFamily as CssFontFamily,
-        FontFeatureSetting, FontFeatureSettings as CssFontFeatureSettings,
-        FontStyle as CssFontStyle, FontWeight as CssFontWeight, Hyphens, LineBreak as CssLineBreak,
+        Hyphens, LineBreak as CssLineBreak,
         LineHeight as CssLineHeight, ListStylePosition, ListStyleType, Margin,
         OverflowWrap as CssOverflowWrap, Position, Spacing, TabSize, TextAlign, TextIndent, TextAlignLast,
         TextJustify, TextTransformCase, TextWrapMode, VerticalAlign, WhiteSpaceCollapse,
@@ -52,7 +55,7 @@ use paint_list_api::{
 };
 use parley::{
     Alignment, AlignmentOptions, FontFamily, FontFeature, FontFeatures, FontStyle,
-    FontWeight, FontWidth, GenericFamily, IndentOptions, InlineBox, InlineBoxKind, LayoutContext,
+    FontWeight, GenericFamily, IndentOptions, InlineBox, InlineBoxKind, LayoutContext,
     OverflowWrap as ParleyOverflowWrap, PositionedLayoutItem, StyleProperty,
     TextWrapMode as ParleyTextWrapMode, WordBreak as ParleyWordBreak,
     layout::{BreakReason, YieldData},
@@ -300,44 +303,13 @@ pub struct TextSystem {
     font_generation: u64,
     fonts: HashMap<FontInstanceKey, FontResource>,
     font_keys: HashMap<(u64, u32), FontInstanceKey>,
-    ch_advances: HashMap<ChMetricKey, f32>,
-    space_advances: HashMap<ChMetricKey, f32>,
-    box_metrics: HashMap<ChMetricKey, FontBoxMetrics>,
+    ch_advances: HashMap<FontKey, f32>,
+    space_advances: HashMap<FontKey, f32>,
+    box_metrics: HashMap<FontKey, FontBoxMetrics>,
     line_central_baseline: Option<bool>,
     shape_count: u64,
     shaping_stats: TextShapingStats,
     shaping_options: TextShapingOptions,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct FontBoxMetrics {
-    font_size: f32,
-    ascent: f32,
-    descent: f32,
-    line_gap: f32,
-    x_height: f32,
-    cap_height: f32,
-}
-
-fn metric_key(style: &ComputedValues, font_size: f32) -> ChMetricKey {
-    ChMetricKey {
-        family: style.font_family.to_string(),
-        font_size: font_size.to_bits(),
-        font_weight: font_weight(style).to_bits(),
-        font_style: match style.font_style {
-            CssFontStyle::Normal => 0,
-            CssFontStyle::Italic => 1,
-            CssFontStyle::Oblique => 2,
-        },
-    }
-}
-
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-struct ChMetricKey {
-    family: String,
-    font_size: u32,
-    font_weight: u32,
-    font_style: u8,
 }
 
 pub use genet_fonts::{FontLedger, GenericFontError};
@@ -374,13 +346,12 @@ impl TextSystem {
     }
 
     pub fn with_font_faces(&self, ledger: &genet_fonts::FontLedger, faces: &[FontFaceRule]) -> Self {
-        let requests = faces.iter().map(|face| genet_fonts::FaceRequest {
-            family: face.family(),
-            sources: face.sources().iter().map(AsRef::as_ref).collect(),
-            traits: face_traits(face),
-            features: face_features(face.feature_settings()),
-        });
+        let requests = faces.iter().map(fonts::face_request);
         self.with_fonts(ledger.build(genet_fonts::FontSet::new(), requests))
+    }
+
+    pub fn wanted_font_files(&self) -> std::collections::BTreeSet<&str> {
+        self.worker.fonts.wanted_sources()
     }
 
     pub(crate) fn with_fonts(&self, fonts: genet_fonts::FontSet) -> Self {
@@ -464,17 +435,12 @@ impl TextSystem {
         &mut self,
         bytes: Vec<u8>,
         family: &str,
-        feature_settings: &CssFontFeatureSettings,
+        declaration: genet_fonts::FaceDeclaration,
     ) {
         if self
             .worker
             .fonts
-            .register_face(
-                bytes,
-                family,
-                genet_fonts::FaceTraits::default(),
-                &face_features(feature_settings),
-            )
+            .register_face(bytes, family, declaration)
         {
             self.fonts_changed();
         }
@@ -485,218 +451,6 @@ impl TextSystem {
         self.ch_advances.clear();
         self.space_advances.clear();
         self.box_metrics.clear();
-    }
-
-    pub(crate) fn ch_advance(&mut self, style: &ComputedValues) -> f32 {
-        let font_size = super::paint::used_font_size(style);
-        let key = metric_key(style, font_size);
-        if let Some(advance) = self.ch_advances.get(&key) {
-            return *advance;
-        }
-
-        let mut builder = self.worker.layout_context.ranged_builder(
-            self.worker.fonts.context_mut(),
-            "0",
-            1.0,
-            true,
-        );
-        builder.push_default(StyleProperty::FontSize(font_size));
-        builder.push_default(font_family(style));
-        builder.push_default(StyleProperty::FontWeight(FontWeight::new(font_weight(
-            style,
-        ))));
-        builder.push_default(StyleProperty::FontStyle(font_style(style.font_style)));
-        self.shaping_stats.layout_builds = self.shaping_stats.layout_builds.saturating_add(1);
-        self.shaping_stats.metric_layout_builds =
-            self.shaping_stats.metric_layout_builds.saturating_add(1);
-        let mut layout = builder.build("0");
-        layout.break_all_lines(None);
-        let advance = layout
-            .lines()
-            .next()
-            .and_then(|line| {
-                line.items().find_map(|item| match item {
-                    PositionedLayoutItem::GlyphRun(run) => Some(run.advance()),
-                    PositionedLayoutItem::InlineBox(_) => None,
-                })
-            })
-            .filter(|advance| advance.is_finite() && *advance > 0.0)
-            .unwrap_or(font_size * 0.5);
-        self.ch_advances.insert(key, advance);
-        advance
-    }
-
-    pub(crate) fn cap_height(&mut self, style: &ComputedValues) -> f32 {
-        self.box_metrics(style).cap_height
-    }
-
-    pub(crate) fn x_height(&mut self, style: &ComputedValues) -> f32 {
-        self.box_metrics(style).x_height
-    }
-
-    fn box_metrics(&mut self, style: &ComputedValues) -> FontBoxMetrics {
-        let mut metrics = self.alphabetic_box_metrics(style);
-        if self
-            .line_central_baseline
-            .unwrap_or_else(|| prepared::line_central_baseline(style))
-        {
-            let half = (metrics.ascent + metrics.descent) / 2.0;
-            metrics.ascent = half;
-            metrics.descent = half;
-        }
-        metrics
-    }
-
-    fn alphabetic_box_metrics(&mut self, style: &ComputedValues) -> FontBoxMetrics {
-        let font_size = super::paint::used_font_size(style);
-        let key = metric_key(style, font_size);
-        if let Some(metrics) = self.box_metrics.get(&key) {
-            return *metrics;
-        }
-        let mut builder = self.worker.layout_context.ranged_builder(
-            self.worker.fonts.context_mut(),
-            "x",
-            1.0,
-            true,
-        );
-        builder.push_default(StyleProperty::FontSize(font_size));
-        builder.push_default(font_family(style));
-        builder.push_default(StyleProperty::FontWeight(FontWeight::new(font_weight(
-            style,
-        ))));
-        builder.push_default(StyleProperty::FontStyle(font_style(style.font_style)));
-        self.shaping_stats.layout_builds = self.shaping_stats.layout_builds.saturating_add(1);
-        self.shaping_stats.metric_layout_builds =
-            self.shaping_stats.metric_layout_builds.saturating_add(1);
-        let mut layout = builder.build("x");
-        layout.break_all_lines(None);
-        let metrics = layout
-            .lines()
-            .next()
-            .and_then(|line| {
-                line.items().find_map(|item| match item {
-                    PositionedLayoutItem::GlyphRun(run) => {
-                        let metrics = run.run().metrics();
-                        Some(FontBoxMetrics {
-                            font_size,
-                            ascent: metrics.ascent,
-                            descent: metrics.descent,
-                            line_gap: metrics.leading,
-                            x_height: metrics
-                                .x_height
-                                .filter(|height| height.is_finite() && *height > 0.0)
-                                .unwrap_or(font_size * 0.5),
-                            cap_height: metrics
-                                .cap_height
-                                .filter(|height| height.is_finite() && *height > 0.0)
-                                .unwrap_or(metrics.ascent),
-                        })
-                    },
-                    PositionedLayoutItem::InlineBox(_) => None,
-                })
-            })
-            .unwrap_or(FontBoxMetrics {
-                font_size,
-                ascent: font_size * 0.8,
-                descent: font_size * 0.2,
-                line_gap: 0.0,
-                x_height: font_size * 0.5,
-                cap_height: font_size * 0.8,
-            });
-        self.box_metrics.insert(key, metrics);
-        metrics
-    }
-
-    pub(crate) fn line_box(&mut self, style: &ComputedValues) -> (f32, f32) {
-        let metrics = self.box_metrics(style);
-        let (above, below) = leading_extent(
-            metrics.ascent,
-            metrics.descent,
-            used_line_height(style, metrics),
-        );
-        (above, above + below)
-    }
-
-    fn space_advance(&mut self, style: &ComputedValues) -> f32 {
-        let font_size = super::paint::used_font_size(style);
-        let key = metric_key(style, font_size);
-        if let Some(advance) = self.space_advances.get(&key) {
-            return *advance;
-        }
-        let mut builder = self.worker.layout_context.ranged_builder(
-            self.worker.fonts.context_mut(),
-            "0 0",
-            1.0,
-            true,
-        );
-        builder.push_default(StyleProperty::FontSize(font_size));
-        builder.push_default(font_family(style));
-        builder.push_default(StyleProperty::FontWeight(FontWeight::new(font_weight(
-            style,
-        ))));
-        builder.push_default(StyleProperty::FontStyle(font_style(style.font_style)));
-        self.shaping_stats.layout_builds = self.shaping_stats.layout_builds.saturating_add(1);
-        self.shaping_stats.metric_layout_builds =
-            self.shaping_stats.metric_layout_builds.saturating_add(1);
-        let mut layout = builder.build("0 0");
-        layout.break_all_lines(None);
-        let advance = layout
-            .lines()
-            .next()
-            .and_then(|line| {
-                line.items().find_map(|item| match item {
-                    PositionedLayoutItem::GlyphRun(run) => run
-                        .run()
-                        .clusters()
-                        .find(|cluster| cluster.text_range() == (1..2))
-                        .map(|cluster| cluster.advance()),
-                    PositionedLayoutItem::InlineBox(_) => None,
-                })
-            })
-            .filter(|advance| advance.is_finite() && *advance > 0.0)
-            .unwrap_or(font_size * 0.5);
-        self.space_advances.insert(key, advance);
-        advance
-    }
-
-    fn character_advance(&mut self, character: char, style: &ComputedValues) -> f32 {
-        let text = character.to_string();
-        let font_size = super::paint::used_font_size(style);
-        let features = effective_font_features(self.worker.fonts.face_features(), style);
-        let mut builder = self.worker.layout_context.ranged_builder(
-            self.worker.fonts.context_mut(),
-            &text,
-            1.0,
-            true,
-        );
-        builder.push_default(StyleProperty::FontSize(font_size));
-        builder.push_default(font_family(style));
-        builder.push_default(StyleProperty::FontWeight(FontWeight::new(font_weight(
-            style,
-        ))));
-        builder.push_default(StyleProperty::FontStyle(font_style(style.font_style)));
-        builder.push_default(StyleProperty::FontFeatures(FontFeatures::List(Cow::Owned(
-            features,
-        ))));
-        if let Some(letter_spacing) = spacing_px(style.letter_spacing, font_size) {
-            builder.push_default(StyleProperty::LetterSpacing(letter_spacing));
-        }
-        self.shaping_stats.layout_builds = self.shaping_stats.layout_builds.saturating_add(1);
-        self.shaping_stats.metric_layout_builds =
-            self.shaping_stats.metric_layout_builds.saturating_add(1);
-        let mut layout = builder.build(&text);
-        layout.break_all_lines(None);
-        layout
-            .lines()
-            .next()
-            .and_then(|line| {
-                line.items().find_map(|item| match item {
-                    PositionedLayoutItem::GlyphRun(run) => Some(run.advance()),
-                    PositionedLayoutItem::InlineBox(_) => None,
-                })
-            })
-            .filter(|advance| advance.is_finite() && *advance > 0.0)
-            .unwrap_or(0.0)
     }
 
     fn tab_stop(&mut self, style: &ComputedValues) -> f32 {
@@ -2211,13 +1965,13 @@ impl TextSystem {
         let default_style = spans.first().map_or(root_style, |span| &span.style);
         #[cfg(test)]
         ready_key_work(|w| w.0 += 1);
-        let default_features = effective_font_features(self.worker.fonts.face_features(), default_style);
+        let default_features = fonts::features(default_style);
         let span_features = spans
             .iter()
             .map(|span| {
                 #[cfg(test)]
                 ready_key_work(|w| w.0 += 1);
-                effective_font_features(self.worker.fonts.face_features(), &span.style)
+                fonts::features(&span.style)
             })
             .collect::<Vec<_>>();
         #[cfg(test)]
@@ -3278,28 +3032,6 @@ impl TextSystem {
         self.font_keys.insert(identity, key);
         key
     }
-}
-
-fn face_traits(face: &FontFaceRule) -> genet_fonts::FaceTraits {
-    let declared = face.traits();
-    genet_fonts::FaceTraits {
-        weight: declared.weight.map(|weight| FontWeight::new(f32::from(weight))),
-        style: declared.style.map(font_style),
-        width: declared
-            .width_permille
-            .map(|width| FontWidth::from_ratio(f32::from(width) / 1000.0)),
-    }
-}
-
-fn face_features(settings: &CssFontFeatureSettings) -> Vec<genet_fonts::FaceFeature> {
-    settings
-        .settings()
-        .iter()
-        .map(|setting: &FontFeatureSetting| genet_fonts::FaceFeature {
-            tag: setting.tag,
-            value: setting.value,
-        })
-        .collect()
 }
 
 pub(crate) struct InlineRequest<'a> {
@@ -6947,55 +6679,6 @@ fn collapse_css_whitespace(source: &str) -> String {
     output
 }
 
-fn effective_font_features(
-    face_features: &HashMap<String, Box<[genet_fonts::FaceFeature]>>,
-    style: &ComputedValues,
-) -> Vec<FontFeature> {
-    let mut features = BTreeMap::<[u8; 4], u16>::new();
-    let mut set = |tag: [u8; 4], value: u16| {
-        features.insert(tag, value);
-    };
-
-    if let CssFontFamily::Named(family) = &style.font_family
-        && let Some(defaults) = face_features.get(&family.to_ascii_lowercase())
-    {
-        for setting in defaults.iter() {
-            set(setting.tag, setting.value);
-        }
-    }
-
-    if let Some(value) = style.font_variant_ligatures.common() {
-        set(*b"liga", u16::from(value));
-        set(*b"clig", u16::from(value));
-    }
-    if let Some(value) = style.font_variant_ligatures.discretionary() {
-        set(*b"dlig", u16::from(value));
-    }
-    if let Some(value) = style.font_variant_ligatures.historical() {
-        set(*b"hlig", u16::from(value));
-    }
-    if let Some(value) = style.font_variant_ligatures.contextual() {
-        set(*b"calt", u16::from(value));
-    }
-
-    if spacing_px(style.letter_spacing, super::paint::used_font_size(style))
-        .is_some_and(|spacing| spacing.abs() > f32::EPSILON)
-    {
-        for tag in [*b"liga", *b"clig", *b"dlig", *b"hlig", *b"calt"] {
-            set(tag, 0);
-        }
-    }
-
-    for setting in style.font_feature_settings.settings() {
-        set(setting.tag, setting.value);
-    }
-
-    features
-        .into_iter()
-        .map(|(tag, value)| FontFeature::new(parley::setting::Tag::from_bytes(tag), value))
-        .collect()
-}
-
 fn text_alignment(style: TextAlign, direction: Direction, justify: TextJustify) -> Alignment {
     if style == TextAlign::Justify && justify == TextJustify::None {
         return directional_alignment(TextAlign::Start, direction);
@@ -7358,34 +7041,6 @@ fn brush(style: &ComputedValues, source_index: usize) -> Brush {
     }
 }
 
-fn font_family(style: &ComputedValues) -> StyleProperty<'_, Brush> {
-    let family = match &style.font_family {
-        CssFontFamily::UserAgentDefault => FontFamily::from(GenericFamily::SansSerif),
-        CssFontFamily::SystemUi => FontFamily::from(GenericFamily::SystemUi),
-        CssFontFamily::Named(name) | CssFontFamily::List(name) => {
-            FontFamily::Source(Cow::Borrowed(name))
-        },
-    };
-    StyleProperty::FontFamily(family)
-}
-
-fn font_weight(style: &ComputedValues) -> f32 {
-    match style.font_weight {
-        CssFontWeight::Normal => 400.0,
-        CssFontWeight::Bold | CssFontWeight::Bolder => 700.0,
-        CssFontWeight::Lighter => 300.0,
-        CssFontWeight::Number(value) => f32::from(value),
-    }
-}
-
-fn font_style(style: CssFontStyle) -> FontStyle {
-    match style {
-        CssFontStyle::Normal => FontStyle::Normal,
-        CssFontStyle::Italic => FontStyle::Italic,
-        CssFontStyle::Oblique => FontStyle::Oblique(None),
-    }
-}
-
 fn line_height(style: &ComputedValues) -> StyleProperty<'static, Brush> {
     let value = match style.line_height {
         CssLineHeight::Normal => parley::LineHeight::MetricsRelative(1.0),
@@ -7557,11 +7212,7 @@ mod tests {
         family: &str,
     ) -> LogicalBreakStream<u8> {
         let mut text_system = TextSystem::new();
-        text_system.register_font_face_bytes(
-            font_bytes.to_vec(),
-            family,
-            &CssFontFeatureSettings::Normal,
-        );
+        text_system.register_font_face_bytes(font_bytes.to_vec(), family, Default::default());
         let Shaped {
             break_stream,
             finite_break_flags,
@@ -7607,12 +7258,8 @@ mod tests {
         family: &str,
     ) -> Vec<(Range<usize>, bool, bool, usize)> {
         let mut text_system = TextSystem::new();
-        text_system.register_font_face_bytes(
-            font_bytes.to_vec(),
-            family,
-            &CssFontFeatureSettings::Normal,
-        );
-        let features = effective_font_features(text_system.worker.fonts.face_features(), style);
+        text_system.register_font_face_bytes(font_bytes.to_vec(), family, Default::default());
+        let features = fonts::features(style);
         let tab_stop = text_system.tab_stop(style);
         let input = prepared::ShapeInput {
             text: text.to_owned(),
@@ -11580,11 +11227,7 @@ pub(crate) mod prepared_geometry_tests {
                 let first = &prepared.spans[0].style;
                 assert!(
                     prepared.spans.iter().skip(1).any(|span| {
-                        metric_key(first, super::super::paint::used_font_size(first))
-                            == metric_key(
-                                &span.style,
-                                super::super::paint::used_font_size(&span.style),
-                            )
+                        FontKey::of(first) == FontKey::of(&span.style)
                             && first.letter_spacing != span.style.letter_spacing
                     }),
                     "fixture must include distinct styles sharing a metric key"

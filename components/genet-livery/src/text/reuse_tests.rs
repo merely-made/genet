@@ -111,7 +111,7 @@ fn direct_font_registration_invalidates_cached_shapes() {
         .unwrap();
     assert_eq!(system.cache.len(), 0);
     cached_fixture(&mut system, "face");
-    system.register_font_face_bytes(bytes, "Fixture", &"\"liga\" 0".parse().unwrap());
+    system.register_font_face_bytes(bytes, "Fixture", Default::default());
     assert_eq!(system.cache.len(), 0);
 }
 

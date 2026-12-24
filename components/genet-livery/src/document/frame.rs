@@ -56,6 +56,9 @@ where
         }
         self.viewport = (width, height);
         self.device.set_viewport_size(width as f32, height as f32);
+        if self.follow_font_faces() {
+            self.record_full_layout_damage(LayoutDamageKind::Resource);
+        }
         self.finish_completed_transitions();
         let style_span = crate::phase::span(crate::phase::Phase::Style);
         self.style_session.update(

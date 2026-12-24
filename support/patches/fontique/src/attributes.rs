@@ -18,6 +18,31 @@ pub struct Attributes {
     pub width: FontWidth,
     pub style: FontStyle,
     pub weight: FontWeight,
+    pub synthesis: AllowedSynthesis,
+    pub optical_size: Option<f32>,
+}
+
+#[derive(Copy, Clone, Debug, Default, Eq, Hash, PartialEq)]
+pub enum StyleSynthesis {
+    #[default]
+    Auto,
+    None,
+    ObliqueOnly,
+}
+
+#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+pub struct AllowedSynthesis {
+    pub weight: bool,
+    pub style: StyleSynthesis,
+}
+
+impl Default for AllowedSynthesis {
+    fn default() -> Self {
+        Self {
+            weight: true,
+            style: StyleSynthesis::Auto,
+        }
+    }
 }
 
 impl Attributes {
@@ -27,6 +52,8 @@ impl Attributes {
             width,
             style,
             weight,
+            synthesis: AllowedSynthesis::default(),
+            optical_size: None,
         }
     }
 }

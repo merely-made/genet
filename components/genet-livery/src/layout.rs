@@ -1268,12 +1268,12 @@ fn resolve_container_subtree<D>(
 }
 
 pub fn content_box_size(style: &ComputedValues, fragment: &TreeFragment) -> (f32, f32) {
-    content_size_with_edges(fragment, fragment_edges(style, fragment))
+    fragment_edges(style, fragment).content_size((fragment.width, fragment.height))
 }
 
 pub fn content_box_rect(style: &ComputedValues, fragment: &TreeFragment) -> (f32, f32, f32, f32) {
     let edges = fragment_edges(style, fragment);
-    let (width, height) = content_size_with_edges(fragment, edges);
+    let (width, height) = edges.content_size((fragment.width, fragment.height));
     (
         fragment.x + edges.border[3] + edges.padding[3],
         fragment.y + edges.border[0] + edges.padding[0],
@@ -1288,23 +1288,19 @@ pub struct FragmentEdges {
     pub padding: [f32; 4],
 }
 
-fn content_size_with_edges(fragment: &TreeFragment, edges: FragmentEdges) -> (f32, f32) {
-    let [top, right, bottom, left] = edges.padding;
-    let [border_top, border_right, border_bottom, border_left] = edges.border;
-    (
-        (fragment.width - left - right - border_left - border_right).max(0.0),
-        (fragment.height - top - bottom - border_top - border_bottom).max(0.0),
-    )
+impl FragmentEdges {
+    pub fn content_size(&self, (width, height): (f32, f32)) -> (f32, f32) {
+        let [top, right, bottom, left] = self.padding;
+        let [border_top, border_right, border_bottom, border_left] = self.border;
+        (
+            (width - left - right - border_left - border_right).max(0.0),
+            (height - top - bottom - border_top - border_bottom).max(0.0),
+        )
+    }
 }
 
 pub fn fragment_edges(style: &ComputedValues, fragment: &TreeFragment) -> FragmentEdges {
-    let em = match style.font_size {
-        FontSize::Value(CssLengthPercentage::Length(Length {
-            value,
-            unit: livery::values::LengthUnit::Px,
-        })) => value,
-        _ => 16.0,
-    };
+    let em = crate::paint::used_font_size(style);
     let pad = |value| length_percentage_px(value, em, fragment.width);
     let mut edges = FragmentEdges {
         border: [

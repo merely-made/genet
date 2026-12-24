@@ -27,26 +27,11 @@ pub fn canonicalize_specified_longhand(name: &str, value: &str) -> Option<String
                     .ok()
                     .map(|specified| specified.to_string());
             }
-            if property.metadata().value_type == ValueType::Opacity
-                && value.trim().parse::<values::Opacity>().is_ok()
-                && let Some(raw) = specified_opacity(value.trim())
-            {
-                return Some(raw);
-            }
             PropertyValue::parse(property, value)
                 .ok()
                 .map(|parsed| parsed.to_css_string())
         },
     }
-}
-
-fn specified_opacity(value: &str) -> Option<String> {
-    let raw = if let Some(percentage) = value.strip_suffix('%') {
-        percentage.trim().parse::<f32>().ok()? / 100.0
-    } else {
-        value.parse::<f32>().ok()?
-    };
-    raw.is_finite().then(|| values::format_number_public(raw))
 }
 
 pub fn canonicalize_specified_value(name: &str, value: &str) -> Option<String> {
@@ -84,6 +69,9 @@ pub fn specified_shorthand_longhands(name: &str) -> Option<Vec<&'static str>> {
             | ShorthandId::GridArea
             | ShorthandId::GridTemplate
             | ShorthandId::Grid
+            | ShorthandId::Font
+            | ShorthandId::FontVariant
+            | ShorthandId::FontSynthesis
     )
     .then(|| {
         shorthand
@@ -218,6 +206,7 @@ pub fn reconstruct_specified_shorthand(
             .collect::<Option<Vec<_>>>()
             .map(|lines| values::serialize_placement(&lines)),
         "grid-template" | "grid" => reconstruct_grid(&name, &values),
+        "font" | "font-variant" | "font-synthesis" => reconstruct_font(&name, &values),
         "flex-flow" => {
             let direction = &values[0];
             let wrap = &values[1];
@@ -228,6 +217,65 @@ pub fn reconstruct_specified_shorthand(
                 _ => Some(format!("{direction} {wrap}")),
             }
         },
+        _ => None,
+    }
+}
+
+pub fn computed_shorthand(name: &str, computed: &ComputedValues) -> Option<String> {
+    let components = specified_shorthand_longhands(name)?
+        .into_iter()
+        .map(|longhand| {
+            let value = match computed.get(PropertyId::from_css_name(longhand)?) {
+                PropertyValue::FontWeight(weight) if weight.value(400.0) == 400.0 => {
+                    "normal".to_owned()
+                },
+                value => value.to_css_string(),
+            };
+            Some((longhand.to_owned(), value))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    reconstruct_specified_shorthand(name, &components)
+}
+
+fn reconstruct_font(name: &str, values: &[String]) -> Option<String> {
+    match (name, values) {
+        ("font", [style, caps, weight, width, size, line_height, family, reset @ ..]) => {
+            let resets = ShorthandId::Font.metadata().longhands[values.len() - reset.len()..]
+                .iter()
+                .zip(reset)
+                .all(|(property, value)| property.metadata().initial == value);
+            values::FontParts {
+                style: style.parse().ok()?,
+                caps: caps.parse().ok()?,
+                weight: weight.parse().ok()?,
+                width: width.parse().ok()?,
+                size: size.parse().ok()?,
+                line_height: line_height.parse().ok()?,
+                family: family.parse().ok()?,
+            }
+            .serialize()
+            .filter(|_| resets)
+        },
+        ("font-variant", [ligatures, caps, alternates, numeric, east_asian, position]) => {
+            values::FontVariantParts {
+                ligatures: ligatures.parse().ok()?,
+                caps: caps.parse().ok()?,
+                alternates: alternates.parse().ok()?,
+                numeric: numeric.parse().ok()?,
+                east_asian: east_asian.parse().ok()?,
+                position: position.parse().ok()?,
+            }
+            .serialize()
+        },
+        ("font-synthesis", [weight, style, small_caps, position]) => Some(
+            values::FontSynthesisParts {
+                weight: weight.parse().ok()?,
+                style: style.parse().ok()?,
+                small_caps: small_caps.parse().ok()?,
+                position: position.parse().ok()?,
+            }
+            .serialize(),
+        ),
         _ => None,
     }
 }

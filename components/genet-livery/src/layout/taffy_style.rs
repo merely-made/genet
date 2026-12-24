@@ -533,12 +533,7 @@ pub(in crate::layout) fn justify_content(value: CssAlignment) -> JustifyContent 
 }
 
 pub(in crate::layout) fn font_size_px(size: &FontSize, parent: f32) -> f32 {
-    size.absolute_px()
-        .unwrap_or_else(|| match size {
-            FontSize::Value(value) => absolute_length_percentage(*value, parent, 16.0, parent),
-            _ => unreachable!("absolute font sizes returned a px value"),
-        })
-        .max(0.0)
+    size.used_px(parent, 16.0)
 }
 
 pub(crate) fn line_height_px(height: &LineHeight, font_size: f32) -> f32 {

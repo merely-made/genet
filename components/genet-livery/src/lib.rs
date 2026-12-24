@@ -86,7 +86,7 @@ pub use scroll_geometry::{
 };
 pub use livery::values::Color;
 pub use style::{
-    PageColors, PageDefaults,
+    ActiveFontFaces, PageColors, PageDefaults,
     DraftRefusal, explain_element_cascade, prepare_stylesheet_draft, write_inline_stylesheet,
     AuthorStylesheet, CssomImportOwner, CssomImportRule, StylePlane, StyleSet, UsedValueContext,
     resolve_styles, resolve_styles_with_presentational_hints,

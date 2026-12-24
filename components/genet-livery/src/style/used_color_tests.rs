@@ -243,7 +243,7 @@ fn counter_resolution_refreshes_cached_generated_strings() {
             .generated_text(id, buckram::PseudoElement::Before),
         Some("pending counter pass")
     );
-    resolve_counters(&dom, sheet.counter_styles(), &mut plane);
+    resolve_counters(&dom, &sheet.counter_styles(&Device::screen(320.0, 200.0)), &mut plane);
     assert_eq!(
         plane
             .with_used_colors()

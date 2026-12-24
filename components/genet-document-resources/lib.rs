@@ -6,7 +6,9 @@ pub use genet_host_api::{ResourceFetcher, ResourceResponse};
 use layout_dom_api::{DomMutation, LayoutDom, LocalName, Namespace};
 
 mod stylesheet_owner;
+mod stylesheet_urls;
 use stylesheet_owner::{InlineStylesheet, inline_stylesheet, stylesheet_link};
+use stylesheet_urls::stylesheet_urls;
 
 type ByteFetcher<'a> = dyn FnMut(&str) -> Option<Vec<u8>> + 'a;
 type ResponseFetcher<'a> = dyn FnMut(&str) -> Option<ResourceResponse> + 'a;
@@ -266,7 +268,7 @@ impl ResourceFetcher for ResourceResponseSnapshot {
 
 #[derive(Default)]
 pub struct RetainedResourceResolution {
-    frame_acquisition: FrameAcquisition,
+    acquisition: Acquisition,
     document_url: Option<String>,
     limits: Option<ResourceLimits>,
     owners: HashMap<u64, ResourceOwnerFact>,
@@ -277,7 +279,7 @@ pub struct RetainedResourceResolution {
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum FrameAcquisition {
+enum Acquisition {
     #[default]
     Resolver,
     Runtime,
@@ -308,7 +310,7 @@ enum ResourceOwnerFact {
 }
 
 impl ResourceOwnerFact {
-    fn request_url(&self, frame_acquisition: FrameAcquisition) -> Option<&str> {
+    fn request_url(&self, acquisition: Acquisition) -> Option<&str> {
         match self {
             Self::LinkedStyle { url, .. } => Some(url),
             Self::Resource {
@@ -319,7 +321,7 @@ impl ResourceOwnerFact {
                 srcdoc: None,
                 loading,
                 ..
-            } if frame_acquisition == FrameAcquisition::Resolver
+            } if acquisition == Acquisition::Resolver
                 && loading
                     .as_deref()
                     .is_none_or(|value| !value.trim().eq_ignore_ascii_case("lazy")) =>
@@ -330,7 +332,7 @@ impl ResourceOwnerFact {
         }
     }
 
-    fn acquisition_changed(&self, next: &Self, frame_acquisition: FrameAcquisition) -> bool {
+    fn acquisition_changed(&self, next: &Self, acquisition: Acquisition) -> bool {
         match (self, next) {
             (Self::LinkedStyle { url: old, .. }, Self::LinkedStyle { url: new, .. }) => old != new,
             (
@@ -346,7 +348,7 @@ impl ResourceOwnerFact {
                 },
             ) => old != new || old_lazy != new_lazy,
             (Self::Frame { .. }, Self::Frame { .. }) => {
-                self.request_url(frame_acquisition) != next.request_url(frame_acquisition)
+                self.request_url(acquisition) != next.request_url(acquisition)
             },
             (Self::InlineStyle(old), Self::InlineStyle(new)) => old != new,
             _ => self != next,
@@ -361,7 +363,7 @@ impl ResourceOwnerFact {
 impl RetainedResourceResolution {
     pub fn scripted() -> Self {
         Self {
-            frame_acquisition: FrameAcquisition::Runtime,
+            acquisition: Acquisition::Runtime,
             ..Self::default()
         }
     }
@@ -435,27 +437,27 @@ impl RetainedResourceResolution {
         for (&id, old) in &self.owners {
             let next = next_owners.get(&id);
             if !self.invalidated_owners.contains(&id)
-                && next.is_some_and(|next| !old.acquisition_changed(next, self.frame_acquisition))
+                && next.is_some_and(|next| !old.acquisition_changed(next, self.acquisition))
             {
                 continue;
             }
-            if let Some(url) = old.request_url(self.frame_acquisition) {
+            if let Some(url) = old.request_url(self.acquisition) {
                 self.responses.remove(url);
             }
             if old.is_stylesheet()
                 && let Some(previous) = &self.resolved
             {
-                for url in stylesheet_owner_requests(previous, id) {
+                for url in stylesheet_owner_requests(previous, id, self.acquisition) {
                     self.responses.remove(&url);
                 }
             }
-            if let Some(url) = next.and_then(|next| next.request_url(self.frame_acquisition)) {
+            if let Some(url) = next.and_then(|next| next.request_url(self.acquisition)) {
                 self.responses.remove(url);
             }
         }
         for (&id, next) in &next_owners {
             if !self.owners.contains_key(&id)
-                && let Some(url) = next.request_url(self.frame_acquisition)
+                && let Some(url) = next.request_url(self.acquisition)
             {
                 self.responses.remove(url);
             }
@@ -474,7 +476,7 @@ impl RetainedResourceResolution {
             document_url,
             Some(&mut fetch),
             limits,
-            self.frame_acquisition,
+            self.acquisition,
         );
         self.responses.retain(|url, _| reached.contains(url));
         self.owners = next_owners;
@@ -485,7 +487,11 @@ impl RetainedResourceResolution {
     }
 }
 
-fn stylesheet_owner_requests(resources: &ResolvedDocumentResources, owner: u64) -> HashSet<String> {
+fn stylesheet_owner_requests(
+    resources: &ResolvedDocumentResources,
+    owner: u64,
+    acquisition: Acquisition,
+) -> HashSet<String> {
     let mut requests = HashSet::new();
     for sheet in resources
         .stylesheets
@@ -511,6 +517,7 @@ fn stylesheet_owner_requests(resources: &ResolvedDocumentResources, owner: u64) 
         collect_stylesheet_resources(
             &sheet.text,
             sheet.source_url.as_deref(),
+            acquisition,
             &mut response_fetch,
             &mut cached,
             &mut ignored,
@@ -742,7 +749,7 @@ impl ResolvedDocumentResources {
             document_url,
             None,
             ResourceLimits::default(),
-            FrameAcquisition::Resolver,
+            Acquisition::Resolver,
         )
     }
 
@@ -809,7 +816,7 @@ where
         document_url,
         Some(fetch),
         limits,
-        FrameAcquisition::Resolver,
+        Acquisition::Resolver,
     )
 }
 
@@ -818,7 +825,7 @@ fn collect<D>(
     document_url: Option<&str>,
     mut fetch: Option<&mut ResponseFetcher<'_>>,
     limits: ResourceLimits,
-    frame_acquisition: FrameAcquisition,
+    acquisition: Acquisition,
 ) -> ResolvedDocumentResources
 where
     D: LayoutDom,
@@ -862,13 +869,14 @@ where
         &mut fetch,
         &mut cached,
         &mut result,
-        frame_acquisition,
+        acquisition,
     );
     let sheets = result.stylesheets.clone();
     for sheet in &sheets {
         collect_stylesheet_resources(
             &sheet.text,
             sheet.source_url.as_deref(),
+            acquisition,
             &mut fetch,
             &mut cached,
             &mut result,
@@ -1395,7 +1403,7 @@ fn collect_document_resources<D>(
     fetch: &mut Option<&mut ResponseFetcher<'_>>,
     cached: &mut HashMap<String, Option<ResourceResponse>>,
     result: &mut ResolvedDocumentResources,
-    frame_acquisition: FrameAcquisition,
+    acquisition: Acquisition,
 ) where
     D: LayoutDom,
 {
@@ -1411,9 +1419,7 @@ fn collect_document_resources<D>(
         .element_name(node)
         .is_some_and(|name| name.local.as_str().eq_ignore_ascii_case("iframe"))
     {
-        collect_frame(
-            dom, node, document_url, fetch, cached, result, frame_acquisition,
-        );
+        collect_frame(dom, node, document_url, fetch, cached, result, acquisition);
     }
     let lazy = dom
         .element_name(node)
@@ -1438,9 +1444,7 @@ fn collect_document_resources<D>(
         );
     }
     for child in dom.dom_children(node) {
-        collect_document_resources(
-            dom, child, document_url, fetch, cached, result, frame_acquisition,
-        );
+        collect_document_resources(dom, child, document_url, fetch, cached, result, acquisition);
     }
 }
 
@@ -1451,7 +1455,7 @@ fn collect_frame<D>(
     fetch: &mut Option<&mut ResponseFetcher<'_>>,
     cached: &mut HashMap<String, Option<ResourceResponse>>,
     result: &mut ResolvedDocumentResources,
-    frame_acquisition: FrameAcquisition,
+    acquisition: Acquisition,
 ) where
     D: LayoutDom,
 {
@@ -1498,7 +1502,7 @@ fn collect_frame<D>(
     frame.source_kind = FrameSource::Src;
     frame.authored_url = Some(src);
     frame.resolved_url = resolved.clone();
-    if lazy || frame_acquisition == FrameAcquisition::Runtime {
+    if lazy || acquisition == Acquisition::Runtime {
         result.frames.push(frame);
         return;
     }
@@ -1524,29 +1528,16 @@ fn collect_frame<D>(
 fn collect_stylesheet_resources(
     css: &str,
     base_url: Option<&str>,
+    acquisition: Acquisition,
     fetch: &mut Option<&mut ResponseFetcher<'_>>,
     cached: &mut HashMap<String, Option<ResourceResponse>>,
     result: &mut ResolvedDocumentResources,
 ) {
-    let mut cursor = 0;
-    let lower = css.to_ascii_lowercase();
-    while let Some(found) = lower[cursor..].find("url(") {
-        let start = cursor + found + 4;
-        let Some(close) = css[start..].find(')') else {
-            break;
-        };
-        let authored_url = css[start..start + close].trim().trim_matches(['\'', '"']);
-        if !authored_url.is_empty() {
-            collect_resource(
-                resource_kind_for_css_url(authored_url),
-                authored_url,
-                base_url,
-                fetch,
-                cached,
-                result,
-            );
+    for (kind, authored_url) in stylesheet_urls(css) {
+        if kind == ResourceKind::Font && acquisition == Acquisition::Runtime {
+            continue;
         }
-        cursor = start + close + 1;
+        collect_resource(kind, &authored_url, base_url, fetch, cached, result);
     }
 }
 
@@ -1558,7 +1549,7 @@ fn collect_resource(
     cached: &mut HashMap<String, Option<ResourceResponse>>,
     result: &mut ResolvedDocumentResources,
 ) {
-    if authored_url.starts_with('#') {
+    if authored_url.is_empty() || authored_url.starts_with('#') {
         return;
     }
     let resolved_url = resolve_url(base_url, authored_url);
@@ -1608,47 +1599,6 @@ fn collect_resource(
                 resolved_url,
             }),
     }
-}
-
-fn resource_kind_for_css_url(url: &str) -> ResourceKind {
-    if data_url_is_font(url) {
-        return ResourceKind::Font;
-    }
-    let path = url
-        .split_once(['?', '#'])
-        .map_or(url, |(path, _)| path)
-        .to_ascii_lowercase();
-    if [".woff", ".woff2", ".ttf", ".otf", ".eot"]
-        .iter()
-        .any(|extension| path.ends_with(extension))
-    {
-        ResourceKind::Font
-    } else {
-        ResourceKind::Image
-    }
-}
-
-fn data_url_is_font(url: &str) -> bool {
-    let Some(metadata) = url.strip_prefix("data:") else {
-        return false;
-    };
-    let media_type = metadata
-        .split_once(',')
-        .map_or(metadata, |(metadata, _)| metadata)
-        .split_once(';')
-        .map_or(metadata, |(media_type, _)| media_type);
-    matches!(
-        media_type.to_ascii_lowercase().as_str(),
-        "font/ttf"
-            | "font/otf"
-            | "font/woff"
-            | "font/woff2"
-            | "application/font-sfnt"
-            | "application/font-woff"
-            | "application/font-woff2"
-            | "application/x-font-ttf"
-            | "application/x-font-woff"
-    )
 }
 
 fn explicitly_unsupported_scheme(url: &str) -> bool {

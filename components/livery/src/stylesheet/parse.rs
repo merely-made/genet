@@ -2,7 +2,7 @@ use super::{
     ContainerRule, CssRule, MediaRule, RuleMutationError, StyleBlock, StyleRule,
     StylesheetDiagnostic,
     container::parse_container_query,
-    font_face::parse_font_face,
+    font_face::FontFaceRule,
     keyframes::{keyframes_name, parse_keyframes},
 };
 use crate::cascade::Origin;
@@ -66,6 +66,15 @@ impl<'a> AtRule<'a> {
     }
 }
 
+impl AtRule<'_> {
+    fn defines_a_name(&self) -> bool {
+        matches!(
+            self,
+            Self::FontFace | Self::Keyframes(_) | Self::CounterStyle(_)
+        )
+    }
+}
+
 impl RuleParser<'_> {
     pub(super) fn rules(
         &mut self,
@@ -90,18 +99,16 @@ impl RuleParser<'_> {
                 "expected exactly one rule".to_owned(),
             ));
         };
-        let sheet_only = match item {
-            BlockItem::Statement(source) => is_import_statement(source),
+        let misplaced = match item {
+            BlockItem::Statement(source) => context.depth > 0 && is_import_statement(source),
             BlockItem::Rule { prelude, .. } => {
-                prelude.starts_with('@')
-                    && matches!(
-                        AtRule::classify(prelude),
-                        AtRule::FontFace | AtRule::Keyframes(_) | AtRule::CounterStyle(_)
-                    )
+                context.parent.is_some()
+                    && prelude.starts_with('@')
+                    && AtRule::classify(prelude).defines_a_name()
             },
             _ => false,
         };
-        if context.depth > 0 && sheet_only {
+        if misplaced {
             return Err(RuleMutationError::Hierarchy);
         }
         self.rule(item, context).ok_or_else(|| {
@@ -138,6 +145,9 @@ impl RuleParser<'_> {
             ..context
         };
         match AtRule::classify(prelude) {
+            rule if context.parent.is_some() && rule.defines_a_name() => {
+                self.report(prelude, "at-rule is not allowed inside a style rule")
+            },
             AtRule::Media("") => self.report(prelude, "empty media query"),
             AtRule::Media(condition) => {
                 let query = match condition.parse::<MediaQueryList>() {
@@ -159,15 +169,7 @@ impl RuleParser<'_> {
                 })),
                 Err(message) => self.report(prelude, message),
             },
-            AtRule::FontFace | AtRule::Keyframes(_) | AtRule::CounterStyle(_)
-                if context.depth > 0 =>
-            {
-                self.report(prelude, "at-rule is only supported at the top level")
-            },
-            AtRule::FontFace => match parse_font_face(body) {
-                Ok(font_face) => Some(CssRule::FontFace(font_face)),
-                Err(message) => self.report(prelude, message),
-            },
+            AtRule::FontFace => Some(CssRule::FontFace(FontFaceRule::parse(body))),
             AtRule::Keyframes(name) => {
                 parse_keyframes(name, body, &mut self.diagnostics).map(CssRule::Keyframes)
             },

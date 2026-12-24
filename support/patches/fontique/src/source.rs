@@ -4,13 +4,11 @@
 //! Model for font data.
 
 use crate::AtomicCounter;
-use core::sync::atomic::Ordering;
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicBool, Ordering};
 use linebender_resource_handle::Blob;
 #[cfg(feature = "std")]
-use {
-    hashbrown::HashMap,
-    std::{path::Path, sync::Arc},
-};
+use {hashbrown::HashMap, std::path::Path};
 
 /// Unique identifier for a font source.
 ///
@@ -68,6 +66,20 @@ pub enum SourceKind {
     #[cfg(feature = "std")]
     /// Path to a font file.
     Path(Arc<Path>),
+    Awaited(AwaitedSource),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct AwaitedSource(Arc<AtomicBool>);
+
+impl AwaitedSource {
+    pub fn want(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_wanted(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
 }
 
 impl core::fmt::Debug for SourceKind {
@@ -80,6 +92,7 @@ impl core::fmt::Debug for SourceKind {
             Self::Memory(_) => {
                 write!(f, "Data([..])")
             },
+            Self::Awaited(source) => source.fmt(f),
         }
     }
 }

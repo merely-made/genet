@@ -206,6 +206,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<InlineStyleDeclarations>("__inlineStyleDeclarations", 1)?;
     engine.set_function::<InlineStyleShorthandComponents>("__inlineStyleShorthandComponents", 1)?;
     engine.set_function::<InlineStyleShorthands>("__inlineStyleShorthands", 0)?;
+    engine.set_function::<PropertyAliases>("__propertyAliases", 0)?;
     engine.set_function::<InlineStyleShorthandValue>("__inlineStyleShorthandValue", 2)?;
     engine.set_function::<SupportsStyleValue>("__supportsStyleValue", 2)?;
     engine.set_function::<ComputedStyleValue>("__computedStyleValue", 2)?;
@@ -511,6 +512,16 @@ impl<E: ScriptEngine> NativeFn<E> for InlineStyleShorthands {
         cx.make_string(
             &encode_inline_style_rows(shorthands.into_iter().map(|shorthand| vec![shorthand])),
         )
+    }
+}
+
+struct PropertyAliases;
+impl<E: ScriptEngine> NativeFn<E> for PropertyAliases {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let rows = livery::PROPERTY_ALIASES
+            .iter()
+            .map(|(alias, property)| vec![alias.to_string(), property.metadata().name.to_owned()]);
+        cx.make_string(&encode_inline_style_rows(rows))
     }
 }
 

@@ -10,7 +10,10 @@ mod page;
 pub(crate) use batch_patch::StylePatch;
 pub use page::{PageColors, PageDefaults};
 mod counters;
+mod named_rules;
 mod resolved_grid;
+pub use named_rules::ActiveFontFaces;
+use named_rules::NamedRules;
 pub(crate) use resolved_grid::resolved_track_list;
 #[cfg(test)]
 mod used_color_tests;
@@ -31,14 +34,13 @@ use livery::{
     media::{Device, ViewportSizes},
     selector::{RelationalDependency, SelectorKey},
     stylesheet::{
-        ContainerSnapshot, CssomRule, FontFaceRule, Keyframes, RuleMutationError, StyleRule,
+        Conditional, ContainerSnapshot, CssomRule, FontFaceRule, RuleMutationError, StyleRule,
         Stylesheet, StylesheetDiagnostic,
     },
     values::{
-        BackgroundImage, BorderStyle, BorderWidth, BoxShadow, ColumnWidth, ComputedColor,
-        CounterStyles,
-        FlexBasis, FontSize, Length, LengthPercentage, LengthUnit, LineHeight, Margin, Padding,
-        Position, Size, SystemColor, TreeCounts, UsedColorContext,
+        BackgroundImage, BorderWidth, BoxShadow, BoxSizing, ColumnWidth, ComputedColor, FlexBasis,
+        FontFeatureSettings, FontSize, FontVariationSettings, Length, LengthPercentage, LengthUnit,
+        LineHeight, Margin, Position, SystemColor, TransformBox, TreeCounts, UsedColorContext,
     },
 };
 
@@ -50,8 +52,31 @@ use crate::{
 #[derive(Clone, Debug, PartialEq)]
 pub struct UsedValueContext {
     pub border_box: (f32, f32),
+    pub edges: crate::layout::FragmentEdges,
     pub containing_inline_size: Option<f32>,
     pub grid: Option<buckram::GridGeometry>,
+}
+
+impl UsedValueContext {
+    pub fn content_box(&self) -> (f32, f32) {
+        self.edges.content_size(self.border_box)
+    }
+
+    fn sized_box(&self, sizing: BoxSizing) -> (f32, f32) {
+        match sizing {
+            BoxSizing::ContentBox => self.content_box(),
+            BoxSizing::BorderBox => self.border_box,
+        }
+    }
+
+    fn reference_box(&self, transform_box: TransformBox) -> (f32, f32) {
+        match transform_box {
+            TransformBox::ContentBox | TransformBox::FillBox => self.content_box(),
+            TransformBox::BorderBox | TransformBox::StrokeBox | TransformBox::ViewBox => {
+                self.border_box
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -115,13 +140,11 @@ impl AuthorStylesheet {
         &self.cssom_key
     }
 
-    fn resolved_font_faces(&self) -> impl Iterator<Item = FontFaceRule> + '_ {
+    fn resolved_font_faces(&self) -> impl Iterator<Item = Conditional<FontFaceRule>> + '_ {
         let source_url = self.source_url.as_deref();
-        self.stylesheet
-            .font_faces()
-            .iter()
-            .cloned()
-            .map(move |face| face.remap_source_urls(|source| resolve_url(source_url, source)))
+        self.stylesheet.font_faces().iter().cloned().map(move |face| {
+            face.map(|face| face.remap_source_urls(|source| resolve_url(source_url, source)))
+        })
     }
 
     fn refresh_resource_graph(&mut self, source: &ResolvedStylesheet, cssom_key: String) {
@@ -244,17 +267,9 @@ pub struct StyleSet {
     index: SelectorIndex,
     relational: Vec<RelationalDependency>,
     rule_sheets: Vec<Option<usize>>,
-    font_faces: Vec<FontFaceRule>,
-    keyframes: Vec<SourcedKeyframes>,
-    counter_styles: Arc<CounterStyles>,
+    named: NamedRules,
     diagnostics: Vec<StylesheetDiagnostic>,
     generation: u64,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct SourcedKeyframes {
-    rule: Keyframes,
-    source_url: Option<String>,
 }
 
 fn cssom_keys(sheets: &[ResolvedStylesheet]) -> Vec<String> {
@@ -391,52 +406,28 @@ impl StyleSet {
     fn rebuild(&mut self) {
         self.rules.clear();
         self.rule_sheets.clear();
-        self.font_faces.clear();
-        self.keyframes.clear();
         self.diagnostics.clear();
         self.diagnostics.extend_from_slice(self.ua.diagnostics());
         self.rules.extend(self.ua.reindexed_rules(0));
         self.rule_sheets.resize(self.rules.len(), None);
-        self.font_faces.extend(self.ua.font_faces().iter().cloned());
-        self.keyframes.extend(
-            self.ua
-                .keyframes()
-                .iter()
-                .cloned()
-                .map(|rule| SourcedKeyframes {
-                    rule,
-                    source_url: None,
-                }),
-        );
+        let mut named = NamedRules::default();
+        named.add_font_faces(self.ua.font_faces().iter().cloned());
+        named.add_keyframes(self.ua.keyframes(), None);
+        named.add_counter_styles(self.ua.counter_styles());
         let mut source_order = 0_u64;
         for (index, author) in self.authors.iter().enumerate() {
             self.diagnostics.extend_from_slice(author.diagnostics());
             self.rules.extend(author.reindexed_rules(source_order));
             self.rule_sheets.resize(self.rules.len(), Some(index));
             source_order = source_order.saturating_add(author.rules().len() as u64);
-            self.font_faces.extend(author.resolved_font_faces());
-            let source_url = author
-                .source_url()
-                .or(self.document_base_url.as_deref())
-                .map(str::to_owned);
-            self.keyframes
-                .extend(
-                    author
-                        .keyframes()
-                        .iter()
-                        .cloned()
-                        .map(|rule| SourcedKeyframes {
-                            rule,
-                            source_url: source_url.clone(),
-                        }),
-                );
+            named.add_font_faces(author.resolved_font_faces());
+            named.add_keyframes(
+                author.keyframes(),
+                author.source_url().or(self.document_base_url.as_deref()),
+            );
+            named.add_counter_styles(author.counter_styles());
         }
-        self.counter_styles = CounterStyles::with_rules(
-            self.ua
-                .counter_styles()
-                .iter()
-                .chain(self.authors.iter().flat_map(|sheet| sheet.counter_styles())),
-        );
+        self.named = named.finish();
         self.index = SelectorIndex::build(&self.rules);
         self.relational.clear();
         for dependency in self.rules.iter().flat_map(StyleRule::relational_dependencies) {
@@ -665,29 +656,8 @@ impl StyleSet {
         &self.rules
     }
 
-    pub fn font_faces(&self) -> &[FontFaceRule] {
-        &self.font_faces
-    }
-
-    pub fn counter_styles(&self) -> &CounterStyles {
-        &self.counter_styles
-    }
-
     pub fn diagnostics(&self) -> &[StylesheetDiagnostic] {
         &self.diagnostics
-    }
-
-    pub(crate) fn keyframes(&self, name: &str) -> Option<&Keyframes> {
-        self.keyframes_with_source(name)
-            .map(|(keyframes, _)| keyframes)
-    }
-
-    pub(crate) fn keyframes_with_source(&self, name: &str) -> Option<(&Keyframes, Option<&str>)> {
-        self.keyframes
-            .iter()
-            .rev()
-            .find(|entry| entry.rule.name().eq_ignore_ascii_case(name))
-            .map(|entry| (&entry.rule, entry.source_url.as_deref()))
     }
 }
 
@@ -1061,24 +1031,7 @@ where
     }
 
     pub fn computed_style(&self, id: Id, property: &str) -> Option<String> {
-        self.computed_style_with_used_size(id, property, None)
-    }
-
-    pub fn computed_style_with_used_size(
-        &self,
-        id: Id,
-        property: &str,
-        used_size: Option<(f32, f32)>,
-    ) -> Option<String> {
-        self.computed_style_with_used_values(
-            id,
-            property,
-            used_size.map(|border_box| UsedValueContext {
-                border_box,
-                containing_inline_size: None,
-                grid: None,
-            }),
-        )
+        self.computed_style_with_used_values(id, property, None)
     }
 
     pub fn computed_style_with_used_values(
@@ -1104,12 +1057,14 @@ where
                 _ => {},
             }
         }
-        if let Some(used) = &used
-            && box_is_unadorned(values)
-        {
+        if let Some(used) = &used {
             let value = match property {
-                PropertyId::Width => Some(used.border_box.0),
-                PropertyId::Height => Some(used.border_box.1),
+                PropertyId::Width => Some(used.sized_box(values.box_sizing).0),
+                PropertyId::Height => Some(used.sized_box(values.box_sizing).1),
+                PropertyId::PaddingTop => Some(used.edges.padding[0]),
+                PropertyId::PaddingRight => Some(used.edges.padding[1]),
+                PropertyId::PaddingBottom => Some(used.edges.padding[2]),
+                PropertyId::PaddingLeft => Some(used.edges.padding[3]),
                 PropertyId::MarginTop => used_margin(values.margin_top, values, used),
                 PropertyId::MarginRight => used_margin(values.margin_right, values, used),
                 PropertyId::MarginBottom => used_margin(values.margin_bottom, values, used),
@@ -1120,16 +1075,32 @@ where
                 return Some(used_px(value));
             }
         }
-        if property == PropertyId::Transform {
-            let em = match values.font_size {
-                FontSize::Value(LengthPercentage::Length(Length {
-                    value,
-                    unit: LengthUnit::Px,
-                })) => value,
-                _ => 16.0,
-            };
-            let reference_box = definite_transform_reference_box(values, em);
-            return Some(values.transform.to_computed_css(em, reference_box));
+        let em = crate::paint::used_font_size(values);
+        let reference_box = used
+            .as_ref()
+            .map(|used| used.reference_box(values.transform_box));
+        match property {
+            PropertyId::Transform => {
+                return Some(values.transform.to_computed_css(em, reference_box));
+            },
+            PropertyId::TransformOrigin => {
+                if let Some((width, height)) = reference_box {
+                    let (x, y, z) = values.transform_origin.used(em, width, height);
+                    let plane = format!("{} {}", used_px(x), used_px(y));
+                    return Some(if z == 0.0 {
+                        plane
+                    } else {
+                        format!("{plane} {}", used_px(z))
+                    });
+                }
+            },
+            PropertyId::PerspectiveOrigin => {
+                if let Some((width, height)) = reference_box {
+                    let (x, y) = values.perspective_origin.used(em, width, height);
+                    return Some(format!("{} {}", used_px(x), used_px(y)));
+                }
+            },
+            _ => {},
         }
         if property == PropertyId::FlexBasis {
             return Some(computed_flex_basis_css(values.get(property)));
@@ -1171,6 +1142,9 @@ where
         }
         if let Some(grid) = livery::values::computed_grid_shorthand(values, shorthand) {
             return Some(grid);
+        }
+        if let Some(value) = livery::computed_shorthand(shorthand.metadata().name, values) {
+            return Some(value);
         }
         if !matches!(
             shorthand,
@@ -1393,7 +1367,7 @@ where
         None,
         &scopes,
     );
-    resolve_counters(dom, style_set.counter_styles(), &mut plane);
+    resolve_counters(dom, &style_set.counter_styles(device), &mut plane);
     plane
 }
 
@@ -1450,7 +1424,7 @@ where
         Some(containers),
         &scopes,
     );
-    resolve_counters(dom, style_set.counter_styles(), &mut plane);
+    resolve_counters(dom, &style_set.counter_styles(device), &mut plane);
     plane
 }
 
@@ -2146,22 +2120,21 @@ fn resolve_relative_lengths(
 }
 
 fn resolve_font_metrics(computed: &mut ComputedValues, parent: Option<&ComputedValues>) {
-    let parent_size = parent.map_or(16.0, |style| match style.font_size {
-        FontSize::Value(LengthPercentage::Length(Length {
-            value,
-            unit: LengthUnit::Px,
-        })) => value,
-        _ => 16.0,
-    });
-    let font_size = match computed.font_size.absolute_px() {
-        Some(value) => value,
-        None => match computed.font_size {
-            FontSize::Value(value) => resolve_length_percentage(value, parent_size, parent_size),
-            _ => unreachable!("absolute font sizes returned a px value"),
-        },
-    }
-    .max(0.0);
-    computed.font_size = FontSize::Value(LengthPercentage::Length(Length::px(font_size)));
+    let parent_size = parent.map_or(16.0, crate::paint::used_font_size);
+    let parent_weight = parent.map_or(400.0, |style| style.font_weight.value(400.0));
+    let font_size = computed.font_size.used_px(parent_size, 16.0);
+    computed.font_size = FontSize::px(font_size);
+    computed.font_weight = computed.font_weight.computed(parent_weight);
+    computed.font_width = computed.font_width.computed();
+    computed.font_style = computed.font_style.computed();
+    computed.font_feature_settings =
+        std::mem::replace(&mut computed.font_feature_settings, FontFeatureSettings::Normal)
+            .computed();
+    computed.font_variation_settings = std::mem::replace(
+        &mut computed.font_variation_settings,
+        FontVariationSettings::Normal,
+    )
+    .computed();
     if let ColumnWidth::Length(length) = computed.column_width {
         let resolved = length.resolve_font_relative(font_size, 16.0);
         computed.column_width = ColumnWidth::Length(match resolved {
@@ -2217,35 +2190,6 @@ fn resolve_length_percentage(value: LengthPercentage, em: f32, percentage_basis:
     }
 }
 
-fn definite_transform_reference_box(values: &ComputedValues, em: f32) -> Option<(f32, f32)> {
-    if !box_is_unadorned(values) {
-        return None;
-    }
-    Some((
-        definite_size(values.width, em)?,
-        definite_size(values.height, em)?,
-    ))
-}
-
-fn box_is_unadorned(values: &ComputedValues) -> bool {
-    ![
-        values.padding_top,
-        values.padding_right,
-        values.padding_bottom,
-        values.padding_left,
-    ]
-    .into_iter()
-    .any(|padding| padding != Padding::ZERO)
-        && ![
-            values.border_top_style,
-            values.border_right_style,
-            values.border_bottom_style,
-            values.border_left_style,
-        ]
-        .into_iter()
-        .any(|style| style != BorderStyle::None)
-}
-
 pub(super) fn used_px(value: f32) -> String {
     let value = (value * 10_000.0).round() / 10_000.0;
     if value == 0.0 {
@@ -2299,26 +2243,13 @@ fn used_margin(margin: Margin, values: &ComputedValues, context: &UsedValueConte
     } else {
         0.0
     };
-    let em = match values.font_size {
-        FontSize::Value(LengthPercentage::Length(Length {
-            value,
-            unit: LengthUnit::Px,
-        })) => value,
-        _ => 16.0,
-    };
+    let em = crate::paint::used_font_size(values);
     Some(value.to_px(em, 16.0, basis))
-}
-
-fn definite_size(size: Size, em: f32) -> Option<f32> {
-    let Size::Value(value) = size else {
-        return None;
-    };
-    (!value.has_percentage()).then(|| value.to_px(em, 16.0, 0.0))
 }
 
 #[cfg(test)]
 mod tests {
-    use livery::values::BorderWidth;
+    use livery::values::{BorderStyle, BorderWidth};
 
     use super::*;
 
@@ -2454,13 +2385,12 @@ mod tests {
 
         assert_eq!(
             styles
-                .font_faces()
-                .iter()
-                .map(|face| face.sources()[0].as_ref())
+                .font_faces(&Device::screen(320.0, 200.0))
+                .map(|face| face.sources()[0].url())
                 .collect::<Vec<_>>(),
             [
-                "https://example.test/first/font.ttf",
-                "https://example.test/second/font.ttf",
+                Some("https://example.test/first/font.ttf"),
+                Some("https://example.test/second/font.ttf"),
             ]
         );
         for sheet in 0..2 {

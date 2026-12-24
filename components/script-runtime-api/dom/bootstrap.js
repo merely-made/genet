@@ -1403,13 +1403,22 @@
   });
 
   function cssKebab(s) { return s.slice(0, 2) === '--' ? s : s.replace(/[A-Z]/g, function(m) { return '-' + m.toLowerCase(); }); }
-  function cssName(s) { return s.slice(0, 2) === '--' ? s : s.toLowerCase(); }
+  function cssName(s) { return s.slice(0, 2) === '--' ? s : cssCanonicalName(s.toLowerCase()); }
+  var cssAliases = null;
+  function cssCanonicalName(name) {
+    if (cssAliases === null) {
+      cssAliases = Object.create(null);
+      cssDecodeRows(String(__propertyAliases()), 2).forEach(function(row) { cssAliases[row[0]] = row[1]; });
+    }
+    return cssAliases[name] || name;
+  }
   function cssParse(text) {
     var rows = cssDecodeRows(String(__inlineStyleDeclarations(text || '')), 3);
     if (rows === null) throw new TypeError('Malformed native CSS declaration record');
     for (var i = 0; i < rows.length; i++) {
       if (!rows[i][0] || (rows[i][2] !== '' && rows[i][2] !== 'important'))
         throw new TypeError('Malformed native CSS declaration record');
+      rows[i][0] = cssCanonicalName(rows[i][0]);
     }
     return rows;
   }
@@ -1807,20 +1816,129 @@
     if (kind === 'counter-style') return CSSRule.COUNTER_STYLE_RULE;
     return 0;
   }
+  function ruleStyleText(rule) {
+    var value = __styleSheetRuleStyleText(rule.__sheetKey, cssomPath(rule.__path));
+    return value === null ? '' : String(value);
+  }
+  function setRuleStyleText(rule, text) {
+    __setRuleStyleText(rule.__sheetKey, cssomPath(rule.__path), text);
+  }
+
+  var declarationBlocks = new WeakMap();
+  function declarationBlock(declarations) {
+    var block = declarationBlocks.get(declarations);
+    if (!block) throw new TypeError('Illegal invocation');
+    return block;
+  }
+  function needArguments(given, needed, name) {
+    if (given < needed) throw new TypeError(name + ' requires ' + needed + ' argument' + (needed > 1 ? 's' : ''));
+  }
+  function cssomString(value) { return value === null ? '' : domString(value); }
+  function CSSStyleDeclaration() { throw new TypeError('Illegal constructor'); }
+  Object.defineProperties(CSSStyleDeclaration.prototype, Object.getOwnPropertyDescriptors({
+    get cssText() { return declarationBlock(this).text(); },
+    set cssText(value) { declarationBlock(this).setText(domString(value)); },
+    get length() { return declarationBlock(this).names().length; },
+    get parentRule() { return declarationBlock(this).rule; },
+    item(index) {
+      var names = declarationBlock(this).names();
+      needArguments(arguments.length, 1, 'item');
+      index = index >>> 0;
+      return index < names.length ? names[index] : '';
+    },
+    getPropertyValue(property) {
+      var block = declarationBlock(this);
+      needArguments(arguments.length, 1, 'getPropertyValue');
+      return block.value(cssName(domString(property)));
+    },
+    getPropertyPriority(property) {
+      var block = declarationBlock(this);
+      needArguments(arguments.length, 1, 'getPropertyPriority');
+      return block.priority(cssName(domString(property)));
+    },
+    setProperty(property, value, priority = '') {
+      var block = declarationBlock(this);
+      needArguments(arguments.length, 2, 'setProperty');
+      block.set(cssName(domString(property)), cssomString(value), cssomString(priority).toLowerCase());
+    },
+    removeProperty(property) {
+      var block = declarationBlock(this);
+      needArguments(arguments.length, 1, 'removeProperty');
+      return block.remove(cssName(domString(property)));
+    },
+  }));
+  Object.defineProperty(CSSStyleDeclaration.prototype, Symbol.iterator, {
+    configurable: true, writable: true, value: Array.prototype.values
+  });
+  function makeDeclarationObject(prototype, block) {
+    var declarations = makeIndexedNamedCollection(prototype, block.names,
+      function(name) { return name; }, function() { return null; }, function() {});
+    declarationBlocks.set(declarations, block);
+    return declarations;
+  }
+
+  function CSSFontFaceDescriptors() { throw new TypeError('Illegal constructor'); }
+  CSSFontFaceDescriptors.prototype = Object.create(CSSStyleDeclaration.prototype, {
+    constructor: { configurable: true, writable: true, value: CSSFontFaceDescriptors }
+  });
+  ['src', 'font-family', 'font-style', 'font-weight', 'font-stretch', 'font-width', 'font-size', 'size-adjust',
+   'unicode-range', 'font-feature-settings', 'font-variation-settings', 'font-named-instance', 'font-display',
+   'font-language-override', 'ascent-override', 'descent-override', 'line-gap-override',
+   'superscript-position-override', 'subscript-position-override', 'superscript-size-override',
+   'subscript-size-override'].forEach(function(name) {
+    [cssCamel(name), name].forEach(function(attribute) {
+      Object.defineProperties(CSSFontFaceDescriptors.prototype, Object.getOwnPropertyDescriptors({
+        get [attribute]() { return declarationBlock(this).value(name); },
+        set [attribute](value) { declarationBlock(this).set(name, cssomString(value), ''); },
+      }));
+    });
+  });
+  function cssCamel(name) {
+    return name.replace(/-([a-z])/g, function(match, letter) { return letter.toUpperCase(); });
+  }
+  function fontFaceBlock(rule) {
+    function stored(name) { return name === 'font-width' ? 'font-stretch' : name; }
+    function parsed(text) {
+      return cssParse(text).map(function(row) { return [stored(row[0]), row[1], row[2]]; });
+    }
+    function rows() { return parsed(ruleStyleText(rule)); }
+    function write(rows) {
+      setRuleStyleText(rule, rows.map(function(row) { return row[0] + ': ' + row[1]; }).join('; '));
+    }
+    function value(name) {
+      var row = rows().find(function(row) { return row[0] === stored(name); });
+      return row ? row[1] : '';
+    }
+    function remove(name) {
+      var old = value(name);
+      if (old !== '') write(rows().filter(function(row) { return row[0] !== stored(name); }));
+      return old;
+    }
+    return {
+      rule: rule,
+      text: function() { return ruleStyleText(rule); },
+      setText: function(text) { setRuleStyleText(rule, text); },
+      names: function() { return rows().map(function(row) { return row[0]; }); },
+      value: value,
+      priority: function() { return ''; },
+      set: function(name, text, priority) {
+        if (priority !== '') return;
+        if (text.trim() === '') { remove(name); return; }
+        var added = parsed(name + ': ' + text);
+        if (added.length === 1 && added[0][0] === stored(name) && added[0][2] === '') write(rows().concat(added));
+      },
+      remove: remove
+    };
+  }
+
   function defineRuleStyle(prototype, writable) {
-    function text(rule) {
-      var value = __styleSheetRuleStyleText(rule.__sheetKey, cssomPath(rule.__path));
-      return value === null ? '' : String(value);
-    }
-    function write(rule, value) {
-      if (writable) __setRuleStyleText(rule.__sheetKey, cssomPath(rule.__path), value);
-    }
+    var write = writable ? setRuleStyleText : function() {};
     Object.defineProperty(prototype, 'style', {
       configurable: true,
       get: function() {
         var rule = this;
         return makeDeclarations(
-          function() { return cssCanonicalMap(cssParse(text(rule))); },
+          function() { return cssCanonicalMap(cssParse(ruleStyleText(rule))); },
           function(map) { write(rule, cssSerialize(map)); }
         );
       },
@@ -1860,7 +1978,19 @@
   Object.defineProperty(CSSRuleBase.prototype, 'parentRule', { configurable: true, get: function() { return this.__parentRule; }});
   function CSSFontFaceRule(sheetKey, path, parentRule) { CSSRuleBase.call(this, sheetKey, path, parentRule); }
   CSSFontFaceRule.prototype = Object.create(CSSRuleBase.prototype); CSSFontFaceRule.prototype.constructor = CSSFontFaceRule;
-  defineRuleStyle(CSSFontFaceRule.prototype, false);
+  var fontFaceStyles = new WeakMap();
+  Object.defineProperties(CSSFontFaceRule.prototype, Object.getOwnPropertyDescriptors({
+    get style() {
+      if (!(this instanceof CSSFontFaceRule)) throw new TypeError('Illegal invocation');
+      var style = fontFaceStyles.get(this);
+      if (!style) {
+        style = makeDeclarationObject(CSSFontFaceDescriptors.prototype, fontFaceBlock(this));
+        fontFaceStyles.set(this, style);
+      }
+      return style;
+    },
+    set style(value) { this.style.cssText = value; },
+  }));
   function CSSGroupingRule(sheetKey, path, parentRule) {
     CSSRuleBase.call(this, sheetKey, path, parentRule); this.__rules = makeRuleList(sheetKey, path, this);
   }
@@ -2031,6 +2161,11 @@
   globalThis.CSSRule = CSSRule;
   globalThis.CSSImportRule = CSSImportRule;
   globalThis.CSSFontFaceRule = CSSFontFaceRule;
+  globalThis.CSSStyleDeclaration = CSSStyleDeclaration;
+  globalThis.CSSFontFaceDescriptors = CSSFontFaceDescriptors;
+  [CSSRule, CSSImportRule, CSSFontFaceRule, CSSStyleRule, CSSNestedDeclarations, CSSGroupingRule, CSSMediaRule,
+   CSSContainerRule, CSSKeyframesRule, CSSKeyframeRule, CSSCounterStyleRule, CSSStyleDeclaration,
+   CSSFontFaceDescriptors].forEach(function(shape) { setClassString(shape.prototype, shape.name); });
   Object.setPrototypeOf(CSSGroupingRule, CSSRule);
   Object.setPrototypeOf(CSSNestedDeclarations, CSSRule);
   [CSSStyleRule, CSSMediaRule, CSSContainerRule].forEach(function(rule) { Object.setPrototypeOf(rule, CSSGroupingRule); });

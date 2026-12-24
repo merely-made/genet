@@ -18,6 +18,7 @@ const WRAPPER_PROPERTIES: &[PropertyId] = &[
     PropertyId::OverflowY,
     PropertyId::Opacity,
     PropertyId::Transform,
+    PropertyId::TransformBox,
     PropertyId::Translate,
     PropertyId::Rotate,
     PropertyId::Scale,

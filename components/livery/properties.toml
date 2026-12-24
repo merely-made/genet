@@ -197,11 +197,34 @@ source = "css_text_4"
 
 [shorthands.font]
 longhands = [
-    "font-style", "font-variant-ligatures", "font-weight", "font-size",
-    "line-height", "font-family", "font-feature-settings",
+    "font-style", "font-variant-caps", "font-weight", "font-width", "font-size",
+    "line-height", "font-family", "font-variant-ligatures", "font-variant-alternates",
+    "font-variant-numeric", "font-variant-east-asian", "font-variant-position",
+    "font-kerning", "font-feature-settings", "font-variation-settings",
+    "font-language-override", "font-optical-sizing",
 ]
-grammar = "[ normal | italic | oblique ] || [ normal | bold | <number> ] || <font-size> [ / <line-height> ]? <font-family>"
+grammar = "[ <font-style> || [ normal | small-caps ] || <font-weight> || <font-width-css3> ]? <font-size> [ / <line-height> ]? <font-family># | caption | icon | menu | message-box | small-caption | status-bar"
 seed_values = ["20px/1 Ahem", "1em sans-serif"]
+source = "css_fonts_4"
+
+[shorthands.font_variant]
+css_name = "font-variant"
+longhands = [
+    "font-variant-ligatures", "font-variant-caps", "font-variant-alternates",
+    "font-variant-numeric", "font-variant-east-asian", "font-variant-position",
+]
+grammar = "normal | none | the keywords of every longhand, in any order"
+seed_values = ["normal", "none", "small-caps"]
+source = "css_fonts_4"
+
+[shorthands.font_synthesis]
+css_name = "font-synthesis"
+longhands = [
+    "font-synthesis-weight", "font-synthesis-style", "font-synthesis-small-caps",
+    "font-synthesis-position",
+]
+grammar = "none | [ weight || [ style | oblique-only ] || small-caps || position ]"
+seed_values = ["none", "weight style"]
 source = "css_fonts_4"
 
 [shorthands.border_radius]
@@ -1089,6 +1112,141 @@ animation = "discrete"
 source = "css_fonts_4"
 
 [[property]]
+name = "font-variation-settings"
+value_type = "font-variation-settings"
+inherited = true
+initial = "normal"
+grammar = "normal | [ <opentype-tag> <number> ]#"
+seed_values = ["normal", "'wght' 700"]
+animation = "by-computed-value"
+source = "css_fonts_4"
+
+[[property]]
+name = "font-language-override"
+value_type = "font-language-override"
+inherited = true
+initial = "normal"
+grammar = "normal | <string>"
+seed_values = ["normal", "'SRB'"]
+animation = "discrete"
+source = "css_fonts_4"
+
+[[property]]
+name = "font-kerning"
+value_type = "font-kerning"
+inherited = true
+initial = "auto"
+grammar = "auto | normal | none"
+seed_values = ["auto", "none"]
+animation = "discrete"
+source = "css_fonts_4"
+
+[[property]]
+name = "font-optical-sizing"
+value_type = "font-optical-sizing"
+inherited = true
+initial = "auto"
+grammar = "auto | none"
+seed_values = ["auto", "none"]
+animation = "discrete"
+source = "css_fonts_4"
+
+[[property]]
+name = "font-synthesis-weight"
+value_type = "font-synthesis"
+inherited = true
+initial = "auto"
+grammar = "auto | none"
+seed_values = ["auto", "none"]
+animation = "discrete"
+source = "css_fonts_4"
+
+[[property]]
+name = "font-synthesis-style"
+value_type = "font-synthesis-style"
+inherited = true
+initial = "auto"
+grammar = "auto | none | oblique-only"
+seed_values = ["auto", "none"]
+animation = "discrete"
+source = "css_fonts_4"
+
+[[property]]
+name = "font-synthesis-small-caps"
+value_type = "font-synthesis"
+inherited = true
+initial = "auto"
+grammar = "auto | none"
+seed_values = ["auto", "none"]
+animation = "discrete"
+source = "css_fonts_4"
+partial = "none is always honoured; small capitals are not synthesized yet"
+
+[[property]]
+name = "font-synthesis-position"
+value_type = "font-synthesis"
+inherited = true
+initial = "auto"
+grammar = "auto | none"
+seed_values = ["auto", "none"]
+animation = "discrete"
+source = "css_fonts_4"
+partial = "none is always honoured; subscripts and superscripts are not synthesized yet"
+
+[[property]]
+name = "font-variant-caps"
+value_type = "font-variant-caps"
+inherited = true
+initial = "normal"
+grammar = "normal | small-caps | all-small-caps | petite-caps | all-petite-caps | unicase | titling-caps"
+seed_values = ["normal", "small-caps"]
+animation = "discrete"
+source = "css_fonts_4"
+partial = "the font's own small capitals; none are synthesized for a font without them"
+
+[[property]]
+name = "font-variant-alternates"
+value_type = "font-variant-alternates"
+inherited = true
+initial = "normal"
+grammar = "normal | [ stylistic() || historical-forms || styleset() || character-variant() || swash() || ornaments() || annotation() ]"
+seed_values = ["normal", "historical-forms"]
+animation = "discrete"
+source = "css_fonts_4"
+partial = "historical-forms; the functions wait for @font-feature-values"
+
+[[property]]
+name = "font-variant-numeric"
+value_type = "font-variant-numeric"
+inherited = true
+initial = "normal"
+grammar = "normal | [ lining-nums | oldstyle-nums ] || [ proportional-nums | tabular-nums ] || [ diagonal-fractions | stacked-fractions ] || ordinal || slashed-zero"
+seed_values = ["normal", "tabular-nums"]
+animation = "discrete"
+source = "css_fonts_4"
+
+[[property]]
+name = "font-variant-east-asian"
+value_type = "font-variant-east-asian"
+inherited = true
+initial = "normal"
+grammar = "normal | [ jis78 | jis83 | jis90 | jis04 | simplified | traditional ] || [ full-width | proportional-width ] || ruby"
+seed_values = ["normal", "ruby"]
+animation = "discrete"
+source = "css_fonts_4"
+
+[[property]]
+name = "font-variant-position"
+value_type = "font-variant-position"
+inherited = true
+initial = "normal"
+grammar = "normal | sub | super"
+seed_values = ["normal", "super"]
+animation = "discrete"
+source = "css_fonts_4"
+partial = "the font's own glyphs; none are synthesized for a font without them"
+
+[[property]]
 name = "flex-basis"
 value_type = "flex-basis"
 inherited = false
@@ -1175,6 +1333,17 @@ inherited = true
 initial = "normal"
 grammar = "normal | bold | bolder | lighter | <number [1,1000]>"
 seed_values = ["normal", "bold"]
+animation = "by-computed-value"
+source = "css_fonts_4"
+
+[[property]]
+name = "font-width"
+aliases = ["font-stretch"]
+value_type = "font-width"
+inherited = true
+initial = "normal"
+grammar = "normal | <percentage [0,∞]> | ultra-condensed | extra-condensed | condensed | semi-condensed | semi-expanded | expanded | extra-expanded | ultra-expanded"
+seed_values = ["normal", "condensed", "percentage"]
 animation = "by-computed-value"
 source = "css_fonts_4"
 
@@ -1839,6 +2008,16 @@ animation = "by-computed-value"
 source = "css_transforms_1"
 
 [[property]]
+name = "transform-box"
+value_type = "transform-box"
+inherited = false
+initial = "view-box"
+grammar = "content-box | border-box | fill-box | stroke-box | view-box"
+seed_values = ["content-box", "border-box", "fill-box", "stroke-box", "view-box"]
+animation = "discrete"
+source = "css_transforms_1"
+
+[[property]]
 name = "transform-origin"
 value_type = "transform-origin"
 inherited = false
@@ -1871,11 +2050,11 @@ partial = "the perspective matrix composes into the element's accumulated 4x4; t
 
 [[property]]
 name = "perspective-origin"
-value_type = "perspective-origin"
+value_type = "edge-position"
 inherited = false
 initial = "50% 50%"
-grammar = "[ left | center | right | top | bottom | <length-percentage> ]{1,2}"
-seed_values = ["center", "left top", "25% 10px"]
+grammar = "<position>"
+seed_values = ["center", "left top", "25% 10px", "right 10% bottom 20px"]
 animation = "by-computed-value"
 source = "css_transforms_2"
 
@@ -2497,76 +2676,6 @@ inherited = true
 animation = "none"
 spec = "Internal (not web-exposed)"
 
-[[unimplemented]]
-name = "font-kerning"
-group = "font"
-inherited = true
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-fonts/#propdef-font-kerning"
-
-[[unimplemented]]
-name = "font-language-override"
-group = "font"
-inherited = true
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-fonts-3/#propdef-font-language-override"
-
-[[unimplemented]]
-name = "font-optical-sizing"
-group = "font"
-inherited = true
-animation = "discrete"
-spec = "https://www.w3.org/TR/css-fonts-4/#font-optical-sizing-def"
-
-[[unimplemented]]
-name = "font-stretch"
-group = "font"
-inherited = true
-animation = "by-computed-value"
-spec = "https://drafts.csswg.org/css-fonts/#propdef-font-stretch"
-
-[[unimplemented]]
-name = "font-synthesis-weight"
-group = "font"
-inherited = true
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-fonts-4/#font-synthesis-weight"
-
-[[unimplemented]]
-name = "font-variant-caps"
-group = "font"
-inherited = true
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-fonts/#propdef-font-variant-caps"
-
-[[unimplemented]]
-name = "font-variant-east-asian"
-group = "font"
-inherited = true
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-fonts/#propdef-font-variant-east-asian"
-
-[[unimplemented]]
-name = "font-variant-numeric"
-group = "font"
-inherited = true
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-fonts/#propdef-font-variant-numeric"
-
-[[unimplemented]]
-name = "font-variant-position"
-group = "font"
-inherited = true
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-fonts/#propdef-font-variant-position"
-
-[[unimplemented]]
-name = "font-variation-settings"
-group = "font"
-inherited = true
-animation = "by-computed-value"
-spec = "https://drafts.csswg.org/css-fonts-4/#propdef-font-variation-settings"
-
 [[property]]
 name = "direction"
 value_type = "direction"
@@ -3065,11 +3174,6 @@ spec = "https://drafts.csswg.org/css-borders-4/#propdef-corner-shape"
 name = "corner-top-shape"
 sub_properties = ["corner-top-left-shape", "corner-top-right-shape"]
 spec = "https://drafts.csswg.org/css-borders-4/#propdef-corner-top-shape"
-
-[[unimplemented_shorthand]]
-name = "font-variant"
-sub_properties = ["font-variant-caps", "font-variant-east-asian", "font-variant-ligatures", "font-variant-numeric", "font-variant-position"]
-spec = "https://drafts.csswg.org/css-fonts-3/#propdef-font-variant"
 
 [[unimplemented_shorthand]]
 name = "inset-block"

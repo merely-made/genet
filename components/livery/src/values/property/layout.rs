@@ -43,14 +43,6 @@ impl fmt::Display for GridAutoFlow {
 }
 
 keyword_value! {
-    pub enum FontStyle {
-        Normal => "normal",
-        Italic => "italic",
-        Oblique => "oblique",
-    }
-}
-
-keyword_value! {
     pub enum ListStylePosition {
         Inside => "inside",
         Outside => "outside",
@@ -323,90 +315,6 @@ impl fmt::Display for FlexBasis {
             Self::MaxContent => formatter.write_str("max-content"),
             Self::FitContent => formatter.write_str("fit-content"),
             Self::Value(value) => value.fmt(formatter),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum AspectRatio {
-    Auto,
-    Ratio(f32),
-    AutoRatio {
-        width: f32,
-        height: f32,
-    },
-}
-
-impl AspectRatio {
-    pub fn preferred_ratio(self) -> Option<f32> {
-        let ratio = match self {
-            Self::Auto => return None,
-            Self::Ratio(ratio) => ratio,
-            Self::AutoRatio { width, height } => width / height,
-        };
-        ratio
-            .is_finite()
-            .then_some(ratio)
-            .filter(|ratio| *ratio > 0.0)
-    }
-
-    pub const fn uses_natural_ratio(self) -> bool {
-        matches!(self, Self::Auto | Self::AutoRatio { .. })
-    }
-}
-impl FromStr for AspectRatio {
-    type Err = ParseError;
-
-    fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let input = input.trim();
-        if input.eq_ignore_ascii_case("auto") {
-            return Ok(Self::Auto);
-        }
-        let lowercase = input.to_ascii_lowercase();
-        let (auto, input) =
-            if lowercase.starts_with("auto") && input[4..].starts_with(char::is_whitespace) {
-                (true, input[4..].trim())
-            } else if lowercase.ends_with("auto")
-                && input[..input.len() - 4].ends_with(char::is_whitespace)
-            {
-                (true, input[..input.len() - 4].trim())
-            } else {
-                (false, input)
-            };
-        let (width, height) = input
-            .split_once('/')
-            .map_or((input, "1"), |(width, height)| {
-                (width.trim(), height.trim())
-            });
-        let width = width
-            .parse::<f32>()
-            .ok()
-            .filter(|value| value.is_finite() && *value > 0.0)
-            .ok_or_else(|| ParseError::expected("a positive aspect-ratio"))?;
-        let height = height
-            .parse::<f32>()
-            .ok()
-            .filter(|value| value.is_finite() && *value > 0.0)
-            .ok_or_else(|| ParseError::expected("a positive aspect-ratio"))?;
-        if auto {
-            Ok(Self::AutoRatio { width, height })
-        } else {
-            Ok(Self::Ratio(width / height))
-        }
-    }
-}
-
-impl fmt::Display for AspectRatio {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Auto => formatter.write_str("auto"),
-            Self::Ratio(value) => formatter.write_str(&format_number(*value)),
-            Self::AutoRatio { width, height } => write!(
-                formatter,
-                "auto {} / {}",
-                format_number(*width),
-                format_number(*height)
-            ),
         }
     }
 }

@@ -1,8 +1,12 @@
 use super::*;
 
 mod parley_style;
+use livery::values::FontVariationSetting;
+use parley::AllowedSynthesis;
 use parley_style::orientation_code;
 pub(super) use parley_style::text_orientation;
+
+use super::fonts::Slant;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Family {
@@ -15,7 +19,12 @@ pub(super) enum Property {
     Size(u32),
     Family(Family),
     Weight(u32),
-    Style(CssFontStyle),
+    Style(Slant),
+    Width(u32),
+    Synthesis(AllowedSynthesis),
+    OpticalSizing(bool),
+    Variations(Vec<([u8; 4], u32)>),
+    LanguageSystem(Option<[u8; 4]>),
     Brush([u32; 4], usize),
     LineHeight(u8, u32),
     Features(Vec<([u8; 4], u16)>),
@@ -56,9 +65,10 @@ pub(crate) struct ShapeInput {
     pub(super) quantize: bool,
 }
 
-enum PropertyRef<'a> {
+pub(super) enum PropertyRef<'a> {
     Value(Property),
     Family(&'a CssFontFamily),
+    Variations(&'a [FontVariationSetting]),
     Features(&'a [FontFeature]),
 }
 impl PropertyRef<'_> {
@@ -73,6 +83,12 @@ impl PropertyRef<'_> {
                 },
                 _ => false,
             },
+            (Self::Variations(a), Property::Variations(b)) => {
+                a.len() == b.len()
+                    && a.iter()
+                        .zip(b)
+                        .all(|(a, b)| (a.tag, a.value.to_bits()) == *b)
+            },
             (Self::Features(a), Property::Features(b)) => {
                 a.len() == b.len()
                     && a.iter()
@@ -82,7 +98,7 @@ impl PropertyRef<'_> {
             _ => false,
         }
     }
-    fn owned(self) -> Property {
+    pub(super) fn owned(self) -> Property {
         match self {
             Self::Value(value) => value,
             Self::Family(family) => Property::Family(match family {
@@ -92,6 +108,12 @@ impl PropertyRef<'_> {
                     Family::Source(name.to_string())
                 },
             }),
+            Self::Variations(variations) => Property::Variations(
+                variations
+                    .iter()
+                    .map(|variation| (variation.tag, variation.value.to_bits()))
+                    .collect(),
+            ),
             Self::Features(features) => Property::Features(
                 features
                     .iter()
@@ -111,6 +133,7 @@ fn visit_properties<'a>(
     mut visit: impl FnMut(PropertyRef<'a>),
 ) {
     let size = super::super::paint::used_font_size(style);
+    fonts::visit(style, &mut visit);
     let b = brush(style, source_index);
     let height = match line_height(style) {
         StyleProperty::LineHeight(v) => v,
@@ -121,12 +144,6 @@ fn visit_properties<'a>(
         parley::LineHeight::FontSizeRelative(v) => (1, v),
         parley::LineHeight::Absolute(v) => (2, v),
     };
-    visit(PropertyRef::Value(Property::Size(size.to_bits())));
-    visit(PropertyRef::Family(&style.font_family));
-    visit(PropertyRef::Value(Property::Weight(
-        font_weight(style).to_bits(),
-    )));
-    visit(PropertyRef::Value(Property::Style(style.font_style)));
     visit(PropertyRef::Value(Property::Brush(
         b.color.map(f32::to_bits),
         b.source_index,
@@ -157,12 +174,12 @@ fn visit_properties<'a>(
         },
     )));
     visit(PropertyRef::Value(Property::TabSize(tab.to_bits())));
-    if let Some(v) = spacing_px(style.letter_spacing, size) {
-        visit(PropertyRef::Value(Property::LetterSpacing(v.to_bits())));
-    }
-    if let Some(v) = spacing_px(style.word_spacing, size) {
-        visit(PropertyRef::Value(Property::WordSpacing(v.to_bits())));
-    }
+    let letter = spacing_px(style.letter_spacing, size).unwrap_or(0.0);
+    let word = spacing_px(style.word_spacing, size).unwrap_or(0.0);
+    visit(PropertyRef::Value(Property::LetterSpacing(
+        letter.to_bits(),
+    )));
+    visit(PropertyRef::Value(Property::WordSpacing(word.to_bits())));
     visit(PropertyRef::Value(Property::Orientation(orientation_code(
         text_orientation(style),
     ))));
@@ -179,7 +196,7 @@ pub(super) fn properties(
     intrinsic: Option<IntrinsicSizeKind>,
     tab: f32,
 ) -> Vec<Property> {
-    let mut result = Vec::with_capacity(12);
+    let mut result = Vec::with_capacity(19);
     visit_properties(style, source_index, features, intrinsic, tab, |p| {
         result.push(p.owned())
     });
@@ -273,8 +290,10 @@ impl ShapeInput {
             builder.push_default(property.parley());
         }
         for span in &self.spans {
-            for property in &span.properties {
-                builder.push(property.parley(), span.range.clone());
+            for (index, property) in span.properties.iter().enumerate() {
+                if self.defaults.get(index) != Some(property) {
+                    builder.push(property.parley(), span.range.clone());
+                }
             }
         }
         for slot in &self.slots {

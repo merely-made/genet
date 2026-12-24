@@ -364,7 +364,8 @@ impl<B: Brush> LayoutData<B> {
     pub(crate) fn push_run(
         &mut self,
         font: FontData,
-        font_size: f32,
+        em_size: f32,
+        declaration: Option<&fontique::FaceDeclaration>,
         font_attrs: fontique::Attributes,
         synthesis: fontique::Synthesis,
         glyph_buffer: &harfrust::Buffer,
@@ -393,11 +394,25 @@ impl<B: Brush> LayoutData<B> {
                 index
             });
 
-        let metrics = {
+        let font_size = em_size * declaration.map_or(1.0, |face| face.size_adjust);
+        let mut metrics = {
             let font = &self.fonts[font_index];
             let font_ref = skrifa::FontRef::from_index(font.data.as_ref(), font.index).unwrap();
             skrifa::metrics::Metrics::new(&font_ref, skrifa::prelude::Size::new(font_size), coords)
         };
+        if let Some(face) = declaration {
+            let line = face.line_metrics(
+                font_size,
+                fontique::LineMetrics {
+                    ascent: metrics.ascent,
+                    descent: metrics.descent,
+                    leading: metrics.leading,
+                },
+            );
+            metrics.ascent = line.ascent;
+            metrics.descent = line.descent;
+            metrics.leading = line.leading;
+        }
         let units_per_em = metrics.units_per_em as f32;
 
         let (metrics, baseline_shift) = {
@@ -420,7 +435,7 @@ impl<B: Brush> LayoutData<B> {
             let style = &self.styles[style_index as usize];
             let line_height = match style.line_height {
                 LineHeight::Absolute(value) => value,
-                LineHeight::FontSizeRelative(value) => value * font_size,
+                LineHeight::FontSizeRelative(value) => value * em_size,
                 LineHeight::MetricsRelative(value) => {
                     (metrics.ascent - metrics.descent + metrics.leading) * value
                 },

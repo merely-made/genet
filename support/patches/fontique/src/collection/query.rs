@@ -7,11 +7,17 @@ use crate::{Charmap, CharmapIndex};
 
 use super::super::{Collection, SourceCache};
 
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use parlance::Script;
+use read_fonts::types::Tag;
+use smallvec::SmallVec;
 
 use super::{
-    super::{Attributes, Blob, FallbackKey, FamilyId, FamilyInfo, GenericFamily, Synthesis},
+    super::{
+        Attributes, AwaitedSource, Blob, FaceDeclaration, FallbackKey, FamilyId, FamilyInfo,
+        GenericFamily, SourceKind, Synthesis,
+    },
     Inner,
 };
 
@@ -37,7 +43,10 @@ pub struct Query<'a> {
     source_cache: &'a mut SourceCache,
     attributes: Attributes,
     fallbacks: Option<FallbackKey>,
+    awaited: Awaited,
 }
+
+type Awaited = SmallVec<[(AwaitedSource, Arc<FaceDeclaration>); 2]>;
 
 impl<'a> Query<'a> {
     pub(super) fn new(collection: &'a mut Collection, source_cache: &'a mut SourceCache) -> Self {
@@ -48,6 +57,7 @@ impl<'a> Query<'a> {
             source_cache,
             attributes: Attributes::default(),
             fallbacks: None,
+            awaited: Awaited::new(),
         }
     }
 
@@ -147,13 +157,25 @@ impl<'a> Query<'a> {
 
     /// Invokes the callback only for explicitly requested families.
     pub fn matches_primary_with(&mut self, f: impl FnMut(&QueryFont) -> QueryStatus) -> bool {
+        self.awaited.clear();
         Self::matches_families_with(
             self.collection,
             &mut self.state.families,
             self.source_cache,
             self.attributes,
+            &mut self.awaited,
             f,
         )
+    }
+
+    pub fn want_awaited(&self, characters: impl Iterator<Item = char> + Clone) {
+        if let Some((source, _)) = self
+            .awaited
+            .iter()
+            .find(|(_, face)| characters.clone().any(|character| face.covers(character)))
+        {
+            source.want();
+        }
     }
 
     /// Invokes the callback only for fallback families.
@@ -163,6 +185,7 @@ impl<'a> Query<'a> {
             &mut self.state.fallback_families,
             self.source_cache,
             self.attributes,
+            &mut self.awaited,
             f,
         )
     }
@@ -184,6 +207,7 @@ impl<'a> Query<'a> {
         families: &mut [CachedFamily],
         source_cache: &mut SourceCache,
         attributes: Attributes,
+        awaited: &mut Awaited,
         mut f: impl FnMut(&QueryFont) -> QueryStatus,
     ) -> bool {
         for family in families {
@@ -202,33 +226,16 @@ impl<'a> Query<'a> {
             let Entry::Ok(family_info) = &family.family else {
                 continue;
             };
-            let mut best_index = None;
-            if let Some(font) = load_font(
-                family_info,
-                attributes,
-                &mut family.best,
-                false,
-                source_cache,
-            ) {
-                best_index = Some(font.family.1);
-                if f(font) == QueryStatus::Stop {
-                    return true;
-                }
-            }
-            // Don't invoke for the default font if it's the same as the
-            // best match.
-            if best_index == Some(family_info.default_font_index()) {
-                continue;
-            }
-            if let Some(font) = load_font(
-                family_info,
-                attributes,
-                &mut family.default,
-                true,
-                source_cache,
-            ) {
-                if f(font) == QueryStatus::Stop {
-                    return true;
+            let candidates = family
+                .candidates
+                .get_or_insert_with(|| candidates(family_info, attributes));
+            for candidate in candidates {
+                if let Some(font) = candidate.load(family_info, attributes, source_cache) {
+                    if f(font) == QueryStatus::Stop {
+                        return true;
+                    }
+                } else {
+                    awaited.extend(candidate.awaited(family_info));
                 }
             }
         }
@@ -319,61 +326,108 @@ pub struct QueryFont {
     pub synthesis: Synthesis,
     /// Data used for constructing a character map for this font.
     pub charmap_index: CharmapIndex,
+    pub declaration: Option<Arc<FaceDeclaration>>,
 }
 
 impl QueryFont {
+    pub fn covers(&self, character: char) -> bool {
+        self.declaration
+            .as_ref()
+            .is_none_or(|face| face.covers(character))
+    }
+
+    pub fn variation_settings(&self) -> impl Iterator<Item = (Tag, f32)> + '_ {
+        let declared = self.declaration.iter().flat_map(|face| &*face.variations);
+        self.synthesis
+            .variation_settings()
+            .iter()
+            .copied()
+            .chain(declared.map(|setting| (Tag::new(&setting.tag.to_bytes()), setting.value)))
+            .chain(
+                self.synthesis
+                    .optical_size()
+                    .map(|size| (Tag::new(b"opsz"), size)),
+            )
+    }
+
     /// Attempts to construct a [Charmap] for this font.
     pub fn charmap(&self) -> Option<Charmap<'_>> {
         self.charmap_index.charmap(self.blob.as_ref())
     }
 }
 
-fn load_font<'a>(
-    family: &FamilyInfo,
-    attributes: Attributes,
-    font: &'a mut Entry<QueryFont>,
-    is_default: bool,
-    source_cache: &mut SourceCache,
-) -> Option<&'a QueryFont> {
-    match font {
-        Entry::Error => None,
-        Entry::Ok(font) => Some(font),
-        status @ Entry::Vacant => {
-            // Set to error in case we fail. This simplifies
-            // the following code.
-            *status = Entry::Error;
-            let family_index = if is_default {
-                family.default_font_index()
-            } else {
-                family.match_index(attributes.width, attributes.style, attributes.weight, true)?
-            };
-            let font_info = family.fonts().get(family_index)?;
-            let blob = font_info.load(Some(source_cache))?;
-            let blob_index = font_info.index();
-            let synthesis =
-                font_info.synthesis(attributes.width, attributes.style, attributes.weight);
-            *status = Entry::Ok(QueryFont {
-                family: (family.id(), family_index),
-                blob: blob.clone(),
-                index: blob_index,
-                synthesis,
-                charmap_index: font_info.charmap_index(),
-            });
-            if let Entry::Ok(font) = status {
-                Some(font)
-            } else {
-                None
-            }
-        },
+#[derive(Clone)]
+struct Candidate {
+    index: usize,
+    font: Entry<QueryFont>,
+}
+
+impl Candidate {
+    fn awaited(&self, family: &FamilyInfo) -> Option<(AwaitedSource, Arc<FaceDeclaration>)> {
+        let font = family.fonts().get(self.index)?;
+        match font.source().kind() {
+            SourceKind::Awaited(source) => Some((source.clone(), font.declaration()?.clone())),
+            _ => None,
+        }
     }
+
+    fn load(
+        &mut self,
+        family: &FamilyInfo,
+        attributes: Attributes,
+        source_cache: &mut SourceCache,
+    ) -> Option<&QueryFont> {
+        if let Entry::Vacant = self.font {
+            self.font = self
+                .read(family, attributes, source_cache)
+                .map_or(Entry::Error, Entry::Ok);
+        }
+        match &self.font {
+            Entry::Ok(font) => Some(font),
+            Entry::Vacant | Entry::Error => None,
+        }
+    }
+
+    fn read(
+        &self,
+        family: &FamilyInfo,
+        attributes: Attributes,
+        source_cache: &mut SourceCache,
+    ) -> Option<QueryFont> {
+        let font = family.fonts().get(self.index)?;
+        Some(QueryFont {
+            family: (family.id(), self.index),
+            blob: font.load(Some(source_cache))?,
+            index: font.index(),
+            synthesis: font.synthesis(attributes),
+            charmap_index: font.charmap_index(),
+            declaration: font.declaration().cloned(),
+        })
+    }
+}
+
+type Candidates = SmallVec<[Candidate; 2]>;
+
+fn candidates(family: &FamilyInfo, attributes: Attributes) -> Candidates {
+    let mut indices = family.match_faces(attributes);
+    let default = family.default_font_index();
+    if !family.is_declared() && !indices.contains(&default) {
+        indices.push(default);
+    }
+    indices
+        .into_iter()
+        .map(|index| Candidate {
+            index,
+            font: Entry::Vacant,
+        })
+        .collect()
 }
 
 #[derive(Clone)]
 struct CachedFamily {
     id: FamilyId,
     family: Entry<FamilyInfo>,
-    best: Entry<QueryFont>,
-    default: Entry<QueryFont>,
+    candidates: Option<Candidates>,
 }
 
 impl CachedFamily {
@@ -381,14 +435,12 @@ impl CachedFamily {
         Self {
             id,
             family: Entry::Vacant,
-            best: Entry::Vacant,
-            default: Entry::Vacant,
+            candidates: None,
         }
     }
 
     fn clear_fonts(&mut self) {
-        self.best = Entry::Vacant;
-        self.default = Entry::Vacant;
+        self.candidates = None;
     }
 }
 

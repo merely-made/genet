@@ -138,7 +138,7 @@ impl LiveryState {
         self.styles
             .set_document_base_url(resources.document_url.as_deref());
         self.document_sheets = self.styles.document_sheet_indexes();
-        replace_resource_ledger(self, resources);
+        replace_image_sources(self, resources);
         self.session.invalidate();
         self.invalidate_frame();
     }

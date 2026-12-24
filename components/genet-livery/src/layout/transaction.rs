@@ -35,9 +35,8 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let measuring = measuring_styles(styles, node);
-    let fragments = layout(dom, &measuring, viewport_width, viewport_height)?;
-    Ok(used_context_from_layout(dom, &measuring, &fragments, node))
+    let fragments = layout(dom, styles, viewport_width, viewport_height)?;
+    Ok(used_context_from_layout(dom, styles, &fragments, node))
 }
 
 pub fn used_value_context_with_text_system<D>(
@@ -54,10 +53,9 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let measuring = measuring_styles(styles, node);
     let (resolved, fragments) = layout_with_text_system(
         dom,
-        &measuring,
+        styles,
         viewport_width,
         viewport_height,
         viewport,
@@ -65,23 +63,6 @@ where
         image_sources,
     )?;
     Ok(used_context_from_layout(dom, &resolved, &fragments, node))
-}
-
-fn measuring_styles<Id>(styles: &StylePlane<Id>, node: Id) -> StylePlane<Id>
-where
-    Id: Copy + Eq + Hash,
-{
-    let mut measuring = styles.clone();
-    if let Some(style) = measuring.get_mut(node)
-        && !matches!(style.display, CssDisplay::Grid | CssDisplay::InlineGrid)
-    {
-        let zero = Margin::Value(CssLengthPercentage::ZERO);
-        style.margin_top = zero;
-        style.margin_right = zero;
-        style.margin_bottom = zero;
-        style.margin_left = zero;
-    }
-    measuring
 }
 
 fn used_context_from_layout<D>(
@@ -94,9 +75,11 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let Some(fragment) = fragments.principal_fragment(node) else {
+    let fragment = fragments.principal_fragment(node)?;
+    let style = styles.get(node)?;
+    if style.display == CssDisplay::Inline && !crate::box_tree::is_replaced_element(dom, node) {
         return None;
-    };
+    }
     let containing_inline_size = dom.parent(node).and_then(|parent| {
         let style = styles.get(parent)?;
         let fragment = fragments.get(parent)?;
@@ -104,6 +87,7 @@ where
     });
     Some(crate::UsedValueContext {
         border_box: (fragment.width, fragment.height),
+        edges: fragment_edges(style, fragment),
         containing_inline_size,
         grid: fragments.grid_geometry(node).cloned(),
     })

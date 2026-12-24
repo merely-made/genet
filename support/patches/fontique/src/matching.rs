@@ -3,462 +3,206 @@
 
 //! Implementation of the CSS font matching algorithm.
 
+use super::face::{FaceSlope, Span};
 use super::font::FontInfo;
-use crate::{FontStyle, FontWeight, FontWidth};
+use crate::FontStyle;
+use crate::attributes::{Attributes, StyleSynthesis};
 use smallvec::SmallVec;
 
-const DEFAULT_OBLIQUE_ANGLE: f32 = 14.0;
+pub(crate) const DEFAULT_OBLIQUE_ANGLE: f32 = 14.0;
+const OBLIQUE_THRESHOLD: f32 = 11.0;
 
-pub fn match_font(
-    set: &[FontInfo],
-    width: FontWidth,
-    style: FontStyle,
-    weight: FontWeight,
-    synthesize_style: bool,
-) -> Option<usize> {
-    const OBLIQUE_THRESHOLD: f32 = DEFAULT_OBLIQUE_ANGLE;
-    match set.len() {
-        0 => return None,
-        1 => return Some(0),
-        _ => {},
+pub(crate) type Faces = SmallVec<[usize; 4]>;
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub(crate) struct Traits {
+    pub(crate) width: Span,
+    pub(crate) weight: Span,
+    pub(crate) slope: FaceSlope,
+    pub(crate) free_italic_axis: bool,
+}
+
+impl Traits {
+    fn slant(&self) -> Option<Span> {
+        match self.slope {
+            FaceSlope::Italic => None,
+            FaceSlope::Oblique(span) => Some(span),
+        }
     }
-    #[derive(Copy, Clone)]
-    struct Candidate {
-        index: usize,
-        width: i32,
-        style: FontStyle,
-        weight: f32,
-        has_slnt: bool,
+}
+
+#[derive(Copy, Clone)]
+enum Search {
+    Up { from: f32, to: f32 },
+    Down { from: f32, above: f32 },
+}
+
+impl Search {
+    fn nearest(self, span: Span) -> Option<f32> {
+        match self {
+            Self::Up { from, to } => {
+                let value = span.low.max(from);
+                (value <= span.high && value <= to).then_some(value)
+            },
+            Self::Down { from, above } => {
+                let value = span.high.min(from);
+                (value >= span.low && value > above).then_some(value)
+            },
+        }
     }
-    let mut set: SmallVec<[Candidate; 16]> = set
-        .iter()
-        .enumerate()
-        .map(|(i, font)| Candidate {
-            index: i,
-            width: (font.width().ratio() * 100.0) as i32,
-            style: font.style(),
-            weight: font.weight().value(),
-            has_slnt: font.has_slant_axis(),
-        })
+
+    fn best(self, spans: impl Iterator<Item = Span>) -> Option<f32> {
+        let values = spans.filter_map(|span| self.nearest(span));
+        match self {
+            Self::Up { .. } => values.min_by(f32::total_cmp),
+            Self::Down { .. } => values.max_by(f32::total_cmp),
+        }
+    }
+}
+
+const EVERY_VALUE_BELOW: f32 = f32::NEG_INFINITY;
+const EVERY_VALUE_ABOVE: f32 = f32::INFINITY;
+
+fn narrow(faces: &mut Faces, span: impl Fn(usize) -> Option<Span>, searches: &[Search]) -> bool {
+    for search in searches {
+        if let Some(value) = search.best(faces.iter().filter_map(|&face| span(face))) {
+            faces.retain(|face| span(*face).is_some_and(|span| span.contains(value)));
+            return true;
+        }
+    }
+    false
+}
+
+fn keep_if_any(faces: &mut Faces, wanted: impl Fn(usize) -> bool) -> bool {
+    let any = faces.iter().any(|&face| wanted(face));
+    if any {
+        faces.retain(|face| wanted(*face));
+    }
+    any
+}
+
+fn narrow_by_width(set: &[Traits], faces: &mut Faces, width: f32) {
+    let down = Search::Down {
+        from: width,
+        above: EVERY_VALUE_BELOW,
+    };
+    let up = Search::Up {
+        from: width,
+        to: EVERY_VALUE_ABOVE,
+    };
+    let searches = if width <= 100.0 {
+        [down, up]
+    } else {
+        [up, down]
+    };
+    narrow(faces, |face| Some(set[face].width), &searches);
+}
+
+fn narrow_by_weight(set: &[Traits], faces: &mut Faces, weight: f32) {
+    let down = Search::Down {
+        from: weight,
+        above: EVERY_VALUE_BELOW,
+    };
+    let up = |from, to| Search::Up { from, to };
+    let searches = if weight < 400.0 {
+        [down, up(weight, EVERY_VALUE_ABOVE), down]
+    } else if weight <= 500.0 {
+        [up(weight, 500.0), down, up(500.0, EVERY_VALUE_ABOVE)]
+    } else {
+        [up(weight, EVERY_VALUE_ABOVE), down, down]
+    };
+    narrow(faces, |face| Some(set[face].weight), &searches);
+}
+
+fn narrow_by_style(set: &[Traits], faces: &mut Faces, attributes: Attributes) {
+    let slant = |face: usize| set[face].slant();
+    let italic = |face: usize| set[face].slope == FaceSlope::Italic;
+    let upright_or_backward = Search::Down {
+        from: 0.0,
+        above: EVERY_VALUE_BELOW,
+    };
+    match attributes.style {
+        FontStyle::Normal => {
+            let upright_or_forward = Search::Up {
+                from: 0.0,
+                to: EVERY_VALUE_ABOVE,
+            };
+            let _ = narrow(faces, slant, &[upright_or_forward])
+                || keep_if_any(faces, italic)
+                || narrow(faces, slant, &[upright_or_backward]);
+        },
+        FontStyle::Italic => {
+            if keep_if_any(faces, italic) || keep_if_any(faces, |face| set[face].free_italic_axis) {
+                return;
+            }
+            let steep = Search::Up {
+                from: OBLIQUE_THRESHOLD,
+                to: EVERY_VALUE_ABOVE,
+            };
+            let slight = Search::Down {
+                from: OBLIQUE_THRESHOLD,
+                above: 0.0,
+            };
+            if attributes.synthesis.style == StyleSynthesis::ObliqueOnly {
+                narrow(faces, slant, &[upright_or_backward, slight, steep]);
+            } else {
+                narrow(faces, slant, &[steep, slight, upright_or_backward]);
+            }
+        },
+        FontStyle::Oblique(angle) => {
+            let angle = angle.unwrap_or(DEFAULT_OBLIQUE_ANGLE);
+            let size = angle.abs();
+            let steeper = Search::Up {
+                from: size,
+                to: EVERY_VALUE_ABOVE,
+            };
+            let slighter = Search::Down {
+                from: size,
+                above: 0.0,
+            };
+            let searches = if size >= OBLIQUE_THRESHOLD {
+                [steeper, slighter, upright_or_backward]
+            } else {
+                [slighter, steeper, upright_or_backward]
+            };
+            let towards_request = |face: usize| {
+                slant(face).map(|span| if angle < 0.0 { span.mirrored() } else { span })
+            };
+            narrow(faces, towards_request, &searches);
+        },
+    }
+}
+
+fn closest(set: &[Traits], attributes: Attributes, faces: &mut Faces) {
+    if faces.len() > 1 {
+        narrow_by_width(set, faces, attributes.width.percentage());
+        narrow_by_style(set, faces, attributes);
+        narrow_by_weight(set, faces, attributes.weight.value());
+    }
+}
+
+pub(crate) fn match_faces(fonts: &[FontInfo], attributes: Attributes) -> Faces {
+    let declared = |face: usize| fonts[face].declaration().is_some();
+    let any_declared = (0..fonts.len()).any(declared);
+    let traits: SmallVec<[Traits; 4]> = fonts.iter().map(FontInfo::traits).collect();
+    let mut faces: Faces = (0..fonts.len())
+        .filter(|&face| declared(face) == any_declared)
         .collect();
-    let width = (width.ratio() * 100.0) as i32;
-    let weight = weight.value();
-    // font-width is tried first:
-    let mut use_width = set[0].width;
-    if !set.iter().any(|f| f.width == width) {
-        // If the desired width value is less than or equal to 100%...
-        if width <= 100 {
-            // width values below the desired width value are checked in
-            // descending order...
-            if let Some(found) = set
-                .iter()
-                .filter(|f| f.width < width)
-                .max_by_key(|f| f.width)
-            {
-                use_width = found.width;
-            }
-            // followed by width values above the desired width value in
-            // ascending order until a match is found.
-            else if let Some(found) = set
-                .iter()
-                .filter(|f| f.width > width)
-                .min_by_key(|f| f.width)
-            {
-                use_width = found.width;
-            }
-        }
-        // Otherwise, ...
-        else {
-            // width values above the desired width value are checked in
-            // ascending order...
-            if let Some(found) = set
-                .iter()
-                .filter(|f| f.width > width)
-                .min_by_key(|f| f.width)
-            {
-                use_width = found.width;
-            }
-            // followed by width values below the desired width value in
-            // descending order until a match is found.
-            else if let Some(found) = set
-                .iter()
-                .filter(|f| f.width < width)
-                .max_by_key(|f| f.width)
-            {
-                use_width = found.width;
-            }
-        }
+    closest(&traits, attributes, &mut faces);
+    if any_declared {
+        keep_composite_face(&traits, &mut faces);
     } else {
-        use_width = width;
+        faces.truncate(1);
     }
-    set.retain(|f| f.width == use_width);
-    use core::cmp::Ordering::*;
-    let oblique_fonts = set.iter().filter_map(|f| oblique_style(f.style));
-    // font-style is tried next:
-    // NOTE: this code uses an oblique threshold of 14deg rather than
-    // the current value of 20deg in the spec.
-    // See: https://github.com/w3c/csswg-drafts/issues/2295
-    let mut use_style = style;
-    let mut _use_slnt = false;
-    if !set.iter().any(|f| f.style == use_style) {
-        // If the value of font-style is italic:
-        if style == FontStyle::Italic {
-            // oblique values greater than or equal to 14deg are checked in
-            // ascending order
-            if let Some(found) = oblique_fonts
-                .clone()
-                .filter(|(_, a)| *a >= OBLIQUE_THRESHOLD)
-                .min_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-            {
-                use_style = found.0;
-            }
-            // followed by positive oblique values below 14deg in descending order
-            else if let Some(found) = oblique_fonts
-                .clone()
-                .filter(|(_, a)| *a > 0. && *a < OBLIQUE_THRESHOLD)
-                .max_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-            {
-                use_style = found.0;
-            }
-            // If no match is found, oblique values less than or equal to 0deg
-            // are checked in descending order until a match is found.
-            else if let Some(found) = oblique_fonts
-                .clone()
-                .filter(|(_, a)| *a < 0.)
-                .max_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-            {
-                use_style = found.0;
-            } else {
-                use_style = set[0].style;
-            }
-        }
-        // If the value of font-style is oblique...
-        else if let Some(angle) = oblique_angle(style) {
-            // and the requested angle is greater than or equal to 14deg
-            if angle >= OBLIQUE_THRESHOLD {
-                // oblique values greater than or equal to angle are checked in
-                // ascending order
-                if let Some(found) = oblique_fonts
-                    .clone()
-                    .filter(|(_, a)| *a >= angle)
-                    .min_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-                {
-                    use_style = found.0;
-                }
-                // followed by positive oblique values below angle in descending order
-                else if let Some(found) = oblique_fonts
-                    .clone()
-                    .filter(|(_, a)| *a > 0. && *a < angle)
-                    .max_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-                {
-                    use_style = found.0;
-                } else {
-                    // If font-synthesis-style has the value auto, then for variable
-                    // fonts with a slnt axis a match is created by setting the slnt
-                    // value with the specified oblique value; otherwise, a fallback
-                    // match is produced by geometric shearing to the specified
-                    // oblique value.
-                    if synthesize_style {
-                        if set.iter().any(|f| f.has_slnt) {
-                            _use_slnt = true;
-                        } else {
-                            use_style = if set.iter().any(|f| f.style == FontStyle::Normal) {
-                                FontStyle::Normal
-                            } else {
-                                set[0].style
-                            };
-                        }
-                    } else {
-                        // Choose an italic style
-                        if set.iter().any(|f| f.style == FontStyle::Italic) {
-                            use_style = FontStyle::Italic;
-                        }
-                        // oblique values less than or equal to 0deg are checked in descending order
-                        else if let Some(found) = oblique_fonts
-                            .clone()
-                            .filter(|(_, a)| *a <= 0.)
-                            .max_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-                        {
-                            use_style = found.0;
-                        } else {
-                            use_style = set[0].style;
-                        }
-                    }
-                }
-            }
-            // if the requested angle is greater than or equal to 0deg
-            // and less than 14deg
-            else if angle >= 0. {
-                // positive oblique values below angle in descending order
-                if let Some(found) = oblique_fonts
-                    .clone()
-                    .filter(|(_, a)| *a > 0. && *a < angle)
-                    .max_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-                {
-                    use_style = found.0;
-                }
-                // followed by oblique values greater than or equal to angle in
-                // ascending order
-                else if let Some(found) = oblique_fonts
-                    .clone()
-                    .filter(|(_, a)| *a >= angle)
-                    .min_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-                {
-                    use_style = found.0;
-                } else {
-                    // If font-synthesis-style has the value auto, then for variable
-                    // fonts with a slnt axis a match is created by setting the slnt
-                    // value with the specified oblique value; otherwise, a fallback
-                    // match is produced by geometric shearing to the specified
-                    // oblique value.
-                    if synthesize_style {
-                        if set.iter().any(|f| f.has_slnt) {
-                            _use_slnt = true;
-                        } else {
-                            use_style = if set.iter().any(|f| f.style == FontStyle::Normal) {
-                                FontStyle::Normal
-                            } else {
-                                set[0].style
-                            };
-                        }
-                    } else {
-                        // Choose an italic style
-                        if set.iter().any(|f| f.style == FontStyle::Italic) {
-                            use_style = FontStyle::Italic;
-                        }
-                        // oblique values less than or equal to 0deg are checked in descending order
-                        else if let Some(found) = oblique_fonts
-                            .clone()
-                            .filter(|(_, a)| *a <= 0.)
-                            .max_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-                        {
-                            use_style = found.0;
-                        } else {
-                            use_style = set[0].style;
-                        }
-                    }
-                }
-            }
-            // -14deg < angle < 0deg
-            else if angle > -OBLIQUE_THRESHOLD {
-                // negative oblique values above angle in ascending order
-                if let Some(found) = oblique_fonts
-                    .clone()
-                    .filter(|(_, a)| *a < 0. && *a > angle)
-                    .min_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-                {
-                    use_style = found.0;
-                }
-                // followed by oblique values less than or equal to angle in
-                // descending order
-                else if let Some(found) = oblique_fonts
-                    .clone()
-                    .filter(|(_, a)| *a <= angle)
-                    .max_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-                {
-                    use_style = found.0;
-                } else {
-                    // If font-synthesis-style has the value auto, then for variable
-                    // fonts with a slnt axis a match is created by setting the slnt
-                    // value with the specified oblique value; otherwise, a fallback
-                    // match is produced by geometric shearing to the specified
-                    // oblique value.
-                    if synthesize_style {
-                        if set.iter().any(|f| f.has_slnt) {
-                            _use_slnt = true;
-                        } else {
-                            use_style = if set.iter().any(|f| f.style == FontStyle::Normal) {
-                                FontStyle::Normal
-                            } else {
-                                set[0].style
-                            };
-                        }
-                    } else {
-                        // Choose an italic style
-                        if set.iter().any(|f| f.style == FontStyle::Italic) {
-                            use_style = FontStyle::Italic;
-                        }
-                        // oblique values greater than or equal to 0deg are checked in ascending order
-                        else if let Some(found) = oblique_fonts
-                            .clone()
-                            .filter(|(_, a)| *a >= 0.)
-                            .min_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-                        {
-                            use_style = found.0;
-                        } else {
-                            use_style = set[0].style;
-                        }
-                    }
-                }
-            }
-            // angle < -14 deg
-            else {
-                // oblique values less than or equal to angle are checked in
-                // descending order
-                if let Some(found) = oblique_fonts
-                    .clone()
-                    .filter(|(_, a)| *a <= angle)
-                    .max_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-                {
-                    use_style = found.0;
-                }
-                // followed by negative oblique values above angle in ascending order
-                else if let Some(found) = oblique_fonts
-                    .clone()
-                    .filter(|(_, a)| *a < 0. && *a > angle)
-                    .min_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-                {
-                    use_style = found.0;
-                } else {
-                    // If font-synthesis-style has the value auto, then for variable
-                    // fonts with a slnt axis a match is created by setting the slnt
-                    // value with the specified oblique value; otherwise, a fallback
-                    // match is produced by geometric shearing to the specified
-                    // oblique value.
-                    if synthesize_style {
-                        if set.iter().any(|f| f.has_slnt) {
-                            _use_slnt = true;
-                        } else {
-                            use_style = if set.iter().any(|f| f.style == FontStyle::Normal) {
-                                FontStyle::Normal
-                            } else {
-                                set[0].style
-                            };
-                        }
-                    } else {
-                        // Choose an italic style
-                        if set.iter().any(|f| f.style == FontStyle::Italic) {
-                            use_style = FontStyle::Italic;
-                        }
-                        // oblique values greater than or equal to 0deg are checked in ascending order
-                        else if let Some(found) = oblique_fonts
-                            .clone()
-                            .filter(|(_, a)| *a >= 0.)
-                            .min_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-                        {
-                            use_style = found.0;
-                        } else {
-                            use_style = set[0].style;
-                        }
-                    }
-                }
-            }
-        }
-        // If the value of font-style is normal...
-        else {
-            // oblique values greater than or equal to 0deg are checked in
-            // ascending order
-            if let Some(found) = oblique_fonts
-                .clone()
-                .filter(|(_, a)| *a >= 0.)
-                .min_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-            {
-                use_style = found.0;
-            }
-            // followed by italic fonts
-            else if let Some(found) = set.iter().find(|f| f.style == FontStyle::Italic) {
-                use_style = found.style;
-            }
-            // followed by oblique values less than 0deg in descending order
-            else if let Some(found) = oblique_fonts
-                .clone()
-                .filter(|(_, a)| *a < 0.)
-                .max_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(Less))
-            {
-                use_style = found.0;
-            } else {
-                use_style = set[0].style;
-            }
-        }
-    }
-    set.retain(|f| f.style == use_style);
-    // font-weight is matched next:
-    if let Some(f) = set.iter().find(|f| f.weight == weight) {
-        return Some(f.index);
-    } else {
-        // If the desired weight is inclusively between 400 and 500...
-        if (400.0..=500.0).contains(&weight) {
-            // weights greater than or equal to the target weight are checked in ascending
-            // order until 500 is hit and checked
-            if let Some(found) = set
-                .iter()
-                .enumerate()
-                .filter(|f| f.1.weight >= weight && f.1.weight <= 500.0)
-                .min_by(|x, y| x.1.weight.partial_cmp(&y.1.weight).unwrap_or(Less))
-            {
-                return Some(found.1.index);
-            }
-            // followed by weights less than the target weight in descending order
-            if let Some(found) = set
-                .iter()
-                .enumerate()
-                .filter(|f| f.1.weight < weight)
-                .max_by(|x, y| x.1.weight.partial_cmp(&y.1.weight).unwrap_or(Less))
-            {
-                return Some(found.1.index);
-            }
-            // followed by weights greater than 500, until a match is found.
-            if let Some(found) = set
-                .iter()
-                .enumerate()
-                .filter(|f| f.1.weight > 500.0)
-                .min_by(|x, y| x.1.weight.partial_cmp(&y.1.weight).unwrap_or(Less))
-            {
-                return Some(found.1.index);
-            }
-        }
-        // If the desired weight is less than 400...
-        else if weight < 400.0 {
-            // weights less than or equal to the target weight are checked in descending
-            if let Some(found) = set
-                .iter()
-                .filter(|f| f.weight <= weight)
-                .max_by(|x, y| x.weight.partial_cmp(&y.weight).unwrap_or(Less))
-            {
-                return Some(found.index);
-            }
-            // followed by weights greater than the target weight in ascending order
-            if let Some(found) = set
-                .iter()
-                .filter(|f| f.weight > weight)
-                .min_by(|x, y| x.weight.partial_cmp(&y.weight).unwrap_or(Less))
-            {
-                return Some(found.index);
-            }
-        }
-        // If the desired weight is greater than 500...
-        else {
-            // weights greater than or equal to the target weight are checked in ascending
-            if let Some(found) = set
-                .iter()
-                .filter(|f| f.weight >= weight)
-                .min_by(|x, y| x.weight.partial_cmp(&y.weight).unwrap_or(Less))
-            {
-                return Some(found.index);
-            }
-            // followed by weights less than the target weight in descending order
-            if let Some(found) = set
-                .iter()
-                .filter(|f| f.weight < weight)
-                .max_by(|x, y| x.weight.partial_cmp(&y.weight).unwrap_or(Less))
-            {
-                return Some(found.index);
-            }
-        }
-    }
-    None
+    faces
 }
 
-fn oblique_angle(style: FontStyle) -> Option<f32> {
-    match style {
-        FontStyle::Oblique(angle) => Some(angle.unwrap_or(DEFAULT_OBLIQUE_ANGLE)),
-        _ => None,
+fn keep_composite_face(set: &[Traits], faces: &mut Faces) {
+    if let Some(&last) = faces.last() {
+        faces.retain(|face| set[*face] == set[last]);
+        faces.reverse();
     }
 }
 
-fn oblique_style(style: FontStyle) -> Option<(FontStyle, f32)> {
-    match style {
-        FontStyle::Oblique(angle) => Some((style, angle.unwrap_or(DEFAULT_OBLIQUE_ANGLE))),
-        _ => None,
-    }
-}
+#[cfg(test)]
+mod tests;

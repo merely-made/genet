@@ -1,30 +1,28 @@
 mod ledger;
+mod metrics;
+mod names;
 mod outline;
 mod run;
 
-pub use ledger::{FaceRequest, FontLedger};
+pub use ledger::{FaceRequest, FaceSource, FontLedger, file_url};
+pub use metrics::FontMetrics;
 pub use outline::{GlyphOutline, GlyphOutlines, OutlineLimits};
 pub use parley;
+pub use parley::fontique::{Coverage, FaceDeclaration, FaceSlope, Span};
 pub use run::{RunFont, RunGlyph, RunMetrics, RunShaper, RunStyle, ShapedRun, ink_bounds};
 
-use parley::{FontContext, FontStyle, FontWeight, FontWidth};
+use parley::FontContext;
 use parley::fontique::{
-    Blob, Collection, CollectionOptions, FontInfoOverride, GenericFamily, SourceCache,
+    AwaitedSource, Blob, Collection, CollectionOptions, FontInfo, GenericFamily, SourceCache,
+    SourceId, SourceInfo, SourceKind,
 };
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FaceFeature {
     pub tag: [u8; 4],
     pub value: u16,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct FaceTraits {
-    pub weight: Option<FontWeight>,
-    pub style: Option<FontStyle>,
-    pub width: Option<FontWidth>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,12 +42,18 @@ impl std::fmt::Display for GenericFontError {
 
 impl std::error::Error for GenericFontError {}
 
+type InstalledFaces = Arc<Mutex<HashMap<String, Option<(SourceInfo, u32)>>>>;
+
 #[derive(Clone)]
 pub struct FontSet {
     context: FontContext,
-    face_features: HashMap<String, Box<[FaceFeature]>>,
+    installed: InstalledFaces,
+    awaited: Arc<[(String, AwaitedSource)]>,
     generation: u64,
 }
+
+static SYSTEM_FONTS: LazyLock<FontSet> =
+    LazyLock::new(|| FontSet::from_context(FontContext::new()));
 
 impl Default for FontSet {
     fn default() -> Self {
@@ -60,7 +64,7 @@ impl Default for FontSet {
 impl std::fmt::Debug for FontSet {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("FontSet")
-            .field("faces_with_features", &self.face_features.len())
+            .field("awaited", &self.awaited)
             .field("generation", &self.generation)
             .finish_non_exhaustive()
     }
@@ -68,7 +72,7 @@ impl std::fmt::Debug for FontSet {
 
 impl FontSet {
     pub fn new() -> Self {
-        Self::from_context(FontContext::new())
+        SYSTEM_FONTS.clone()
     }
 
     pub fn without_system_fonts() -> Self {
@@ -84,7 +88,8 @@ impl FontSet {
     fn from_context(context: FontContext) -> Self {
         Self {
             context,
-            face_features: HashMap::new(),
+            installed: InstalledFaces::default(),
+            awaited: Arc::default(),
             generation: 0,
         }
     }
@@ -101,48 +106,86 @@ impl FontSet {
         self.generation
     }
 
-    pub fn face_features(&self) -> &HashMap<String, Box<[FaceFeature]>> {
-        &self.face_features
+    pub fn wanted_sources(&self) -> BTreeSet<&str> {
+        self.awaited
+            .iter()
+            .filter(|(_, source)| source.is_wanted())
+            .map(|(url, _)| url.as_str())
+            .collect()
     }
 
     pub fn register_bytes(&mut self, bytes: Vec<u8>) -> bool {
         let Some(bytes) = normalized_font_bytes(bytes) else {
             return false;
         };
-        self.context
-            .collection
-            .register_fonts(Blob::new(Arc::new(bytes)), None);
-        self.bump();
+        self.install(Blob::new(Arc::new(bytes)));
         true
+    }
+
+    fn install(&mut self, font: Blob<u8>) {
+        self.context.collection.register_fonts(font, None);
+        self.installed_changed();
     }
 
     pub fn register_face(
         &mut self,
         bytes: Vec<u8>,
         family: &str,
-        traits: FaceTraits,
-        features: &[FaceFeature],
+        declaration: FaceDeclaration,
     ) -> bool {
-        let Some(bytes) = normalized_font_bytes(bytes) else {
+        let Some(font) = normalized_font_bytes(bytes) else {
             return false;
         };
-        let registered = self.context.collection.register_fonts(
-            Blob::new(Arc::new(bytes)),
-            Some(FontInfoOverride {
-                family_name: Some(family),
-                width: traits.width,
-                style: traits.style,
-                weight: traits.weight,
-                axes: None,
-            }),
+        let source = SourceInfo::new(
+            SourceId::new(),
+            SourceKind::Memory(Blob::new(Arc::new(font))),
         );
-        if registered.is_empty() {
+        let Some(face) = FontInfo::declared(source, 0, Arc::new(declaration)) else {
             return false;
-        }
-        self.face_features
-            .insert(family.to_ascii_lowercase(), features.into());
+        };
+        let collection = &mut self.context.collection;
+        let mut faces = collection
+            .family_by_name(family)
+            .map_or_else(Vec::new, |family| family.fonts().to_vec());
+        faces.retain(|face| face.declaration().is_some());
+        faces.push(face);
+        collection.declare_family(family, faces);
         self.bump();
         true
+    }
+
+    fn declare<'a>(
+        &mut self,
+        families: impl IntoIterator<Item = (&'a str, Vec<FontInfo>)>,
+        awaited: Vec<(String, AwaitedSource)>,
+    ) {
+        for (name, faces) in families {
+            self.context.collection.declare_family(name, faces);
+        }
+        self.awaited = awaited.into();
+        self.bump();
+    }
+
+    fn installed_face(&mut self, name: &str) -> Option<(SourceInfo, u32)> {
+        let mut known = self
+            .installed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(face) = known.get(name) {
+            return face.clone();
+        }
+        let FontContext {
+            collection,
+            source_cache,
+        } = &mut self.context;
+        let face = names::installed_face(collection, source_cache, name);
+        known.insert(name.to_owned(), face.clone());
+        face
+    }
+
+    fn installed_changed(&mut self) {
+        self.installed = InstalledFaces::default();
+        self.bump();
     }
 
     pub fn register_generic(&mut self, bytes: Vec<u8>, generic: &str) -> Result<usize, GenericFontError> {
@@ -162,7 +205,7 @@ impl FontSet {
         families.sort_by_key(|(id, _)| collection.family_name(*id).unwrap_or("").to_owned());
         let count = families.len();
         collection.set_generic_families(generic, families.into_iter().map(|(id, _)| id));
-        self.bump();
+        self.installed_changed();
         Ok(count)
     }
 
@@ -172,18 +215,33 @@ impl FontSet {
 }
 
 pub fn normalized_font_bytes(bytes: Vec<u8>) -> Option<Vec<u8>> {
-    if bytes.starts_with(b"wOF2") || bytes.starts_with(b"wOFF") {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            fontsan::process(&bytes).ok()
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            None
-        }
+    if is_compressed(&bytes) {
+        decompressed(&bytes)
     } else {
         Some(bytes)
     }
+}
+
+fn unpacked_font(file: &Arc<Vec<u8>>) -> Option<Arc<Vec<u8>>> {
+    if is_compressed(file) {
+        decompressed(file).map(Arc::new)
+    } else {
+        Some(file.clone())
+    }
+}
+
+fn is_compressed(file: &[u8]) -> bool {
+    file.starts_with(b"wOF2") || file.starts_with(b"wOFF")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn decompressed(file: &[u8]) -> Option<Vec<u8>> {
+    fontsan::process(file).ok()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn decompressed(_file: &[u8]) -> Option<Vec<u8>> {
+    None
 }
 
 #[cfg(test)]

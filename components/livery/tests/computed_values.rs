@@ -27,7 +27,7 @@ fn generated_initial_values_match_the_catalog() {
 fn child_values_copy_only_inherited_fields() {
     let parent = ComputedValues {
         color: "#3568b8".parse().unwrap(),
-        font_weight: FontWeight::Number(700),
+        font_weight: FontWeight::number(700.0),
         width: Size::Value(LengthPercentage::Length(Length::rem(42.0))),
         background_color: "#ffffff".parse().unwrap(),
         ..ComputedValues::default()

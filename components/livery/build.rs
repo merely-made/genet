@@ -208,10 +208,22 @@ fn value_type_path(value_type: &str) -> &'static str {
         "empty-cells" => "crate::values::EmptyCells",
         "font-family" => "crate::values::FontFamily",
         "font-feature-settings" => "crate::values::FontFeatureSettings",
+        "font-kerning" => "crate::values::FontKerning",
+        "font-language-override" => "crate::values::FontLanguageOverride",
+        "font-optical-sizing" => "crate::values::FontOpticalSizing",
         "font-size" => "crate::values::FontSize",
         "font-style" => "crate::values::FontStyle",
+        "font-synthesis" => "crate::values::FontSynthesis",
+        "font-synthesis-style" => "crate::values::FontSynthesisStyle",
+        "font-variant-alternates" => "crate::values::FontVariantAlternates",
+        "font-variant-caps" => "crate::values::FontVariantCaps",
+        "font-variant-east-asian" => "crate::values::FontVariantEastAsian",
         "font-variant-ligatures" => "crate::values::FontVariantLigatures",
+        "font-variant-numeric" => "crate::values::FontVariantNumeric",
+        "font-variant-position" => "crate::values::FontVariantPosition",
+        "font-variation-settings" => "crate::values::FontVariationSettings",
         "font-weight" => "crate::values::FontWeight",
+        "font-width" => "crate::values::FontWidth",
         "flex-direction" => "crate::values::FlexDirection",
         "flex-basis" => "crate::values::FlexBasis",
         "flex-factor" => "crate::values::FlexFactor",
@@ -262,8 +274,9 @@ fn value_type_path(value_type: &str) -> &'static str {
         "hyphens" => "crate::values::Hyphens",
         "tab-size" => "crate::values::TabSize",
         "perspective" => "crate::values::Perspective",
-        "perspective-origin" => "crate::values::PerspectiveOrigin",
+        "edge-position" => "crate::values::EdgePosition",
         "transform" => "crate::values::Transform",
+        "transform-box" => "crate::values::TransformBox",
         "transform-origin" => "crate::values::TransformOrigin",
         "transform-style" => "crate::values::TransformStyle",
         "translate" => "crate::values::Translate",
@@ -292,6 +305,8 @@ fn value_type_is_copy(value_type: &str) -> bool {
             | "container-name"
             | "font-family"
             | "font-feature-settings"
+            | "font-language-override"
+            | "font-variation-settings"
             | "grid-auto-tracks"
             | "grid-line"
             | "grid-template"
@@ -358,10 +373,22 @@ fn initial_expression(property: &Property) -> &'static str {
         ("empty-cells", "show") => "crate::values::EmptyCells::Show",
         ("font-family", "depends-on-user-agent") => "crate::values::FontFamily::UserAgentDefault",
         ("font-feature-settings", "normal") => "crate::values::FontFeatureSettings::Normal",
+        ("font-kerning", "auto") => "crate::values::FontKerning::Auto",
+        ("font-language-override", "normal") => "crate::values::FontLanguageOverride::Normal",
+        ("font-optical-sizing", "auto") => "crate::values::FontOpticalSizing::Auto",
         ("font-size", "medium") => "crate::values::FontSize::Medium",
         ("font-style", "normal") => "crate::values::FontStyle::Normal",
+        ("font-synthesis", "auto") => "crate::values::FontSynthesis::Auto",
+        ("font-synthesis-style", "auto") => "crate::values::FontSynthesisStyle::Auto",
+        ("font-variant-alternates", "normal") => "crate::values::FontVariantAlternates::Normal",
+        ("font-variant-caps", "normal") => "crate::values::FontVariantCaps::Normal",
+        ("font-variant-east-asian", "normal") => "crate::values::FontVariantEastAsian::NORMAL",
         ("font-variant-ligatures", "normal") => "crate::values::FontVariantLigatures::NORMAL",
+        ("font-variant-numeric", "normal") => "crate::values::FontVariantNumeric::NORMAL",
+        ("font-variant-position", "normal") => "crate::values::FontVariantPosition::Normal",
+        ("font-variation-settings", "normal") => "crate::values::FontVariationSettings::Normal",
         ("font-weight", "normal") => "crate::values::FontWeight::Normal",
+        ("font-width", "normal") => "crate::values::FontWidth::NORMAL",
         ("flex-direction", "row") => "crate::values::FlexDirection::Row",
         ("flex-basis", "auto") => "crate::values::FlexBasis::Auto",
         ("flex-factor", "0") => "crate::values::FlexFactor::ZERO",
@@ -415,8 +442,9 @@ fn initial_expression(property: &Property) -> &'static str {
         ("hyphens", "manual") => "crate::values::Hyphens::Manual",
         ("tab-size", "8") => "crate::values::TabSize::DEFAULT",
         ("perspective", "none") => "crate::values::Perspective::None",
-        ("perspective-origin", "50% 50%") => "crate::values::PerspectiveOrigin::CENTER",
+        ("edge-position", "50% 50%") => "crate::values::EdgePosition::CENTER",
         ("transform", "none") => "crate::values::Transform::None",
+        ("transform-box", "view-box") => "crate::values::TransformBox::ViewBox",
         ("transform-origin", "50% 50%") => "crate::values::TransformOrigin::CENTER",
         ("transform-style", "flat") => "crate::values::TransformStyle::Flat",
         ("translate", "none") => "crate::values::Translate::None",
@@ -1148,6 +1176,17 @@ fn generate(db: &Database) -> String {
             subs = string_slice(&entry.sub_properties),
             spec = literal(&entry.spec),
         ));
+    }
+    out.push_str("];\n\n");
+    out.push_str("pub const PROPERTY_ALIASES: &[(&str, PropertyId)] = &[\n");
+    for property in &db.property {
+        for alias in &property.aliases {
+            out.push_str(&format!(
+                "    ({}, PropertyId::{}),\n",
+                literal(alias),
+                rust_name(&property.name)
+            ));
+        }
     }
     out.push_str("];\n\n");
     out.push_str(

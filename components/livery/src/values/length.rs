@@ -355,6 +355,10 @@ impl LengthUnit {
         )
     }
 
+    pub const fn is_absolute(self) -> bool {
+        !self.is_relative() && !matches!(self, Self::Em | Self::Rem)
+    }
+
     pub const fn is_relative(self) -> bool {
         self.is_viewport_relative()
             || self.is_container_relative()
@@ -516,9 +520,6 @@ impl Length {
             .map_or(self, |basis| Self::px(self.value * basis / 100.0))
     }
 
-    pub fn to_css_with_unit(self) -> String {
-        format!("{}{}", format_number(self.value), self.unit.suffix())
-    }
 }
 
 impl FromStr for Length {
@@ -590,9 +591,6 @@ impl FromStr for Length {
 
 impl fmt::Display for Length {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.value == 0.0 {
-            return formatter.write_str("0");
-        }
         write!(
             formatter,
             "{}{}",
@@ -1105,6 +1103,20 @@ impl MathLengthPercentage {
         (0..self.leaf_len()).any(|index| self.operand(index).has_percentage())
     }
 
+    pub(super) fn has_length(self) -> bool {
+        self.operands()
+            .any(|operand| matches!(operand, MathOperand::Length(_)))
+    }
+
+    pub(super) fn counts_siblings(self) -> bool {
+        self.operands()
+            .any(|operand| matches!(operand, MathOperand::SiblingIndex | MathOperand::SiblingCount))
+    }
+
+    fn operands(self) -> impl Iterator<Item = MathOperand> {
+        (0..self.leaf_len()).map(move |index| self.operand(index))
+    }
+
     pub(super) fn resolve_font_relative(mut self, em: f32, rem: f32) -> Self {
         for index in 0..self.leaf_len() {
             self.set_operand(index, self.operand(index).resolve_font_relative(em, rem));
@@ -1520,6 +1532,40 @@ pub enum LengthPercentage {
 impl LengthPercentage {
     pub const ZERO: Self = Self::Zero;
 
+    pub fn is_zero_length(self) -> bool {
+        match self {
+            Self::Zero => true,
+            Self::Length(length) => length.value == 0.0,
+            Self::Percentage(_) | Self::Calc(_) | Self::Math(_) => false,
+        }
+    }
+
+    pub(crate) fn absolute_px(self) -> Option<f32> {
+        match self {
+            Self::Zero => Some(0.0),
+            Self::Length(length) if length.unit.is_absolute() => {
+                Some(length.unit.to_px(length.value, 0.0, 0.0))
+            },
+            Self::Calc(calc)
+                if calc.percentage == 0.0
+                    && calc.em == 0.0
+                    && calc.rem == 0.0
+                    && !calc.has_unresolved_relative() =>
+            {
+                Some(calc.px)
+            },
+            Self::Length(_) | Self::Percentage(_) | Self::Calc(_) | Self::Math(_) => None,
+        }
+    }
+
+    pub(crate) fn from_far_edge(self) -> Self {
+        match self {
+            Self::Zero => Self::Percentage(1.0),
+            Self::Percentage(value) => Self::Percentage(1.0 - value),
+            offset => format!("calc(100% - {offset})").parse().unwrap_or(self),
+        }
+    }
+
     pub fn has_percentage(self) -> bool {
         match self {
             Self::Percentage(_) => true,
@@ -1601,7 +1647,10 @@ impl LengthPercentage {
     }
 
     pub fn interpolate(self, other: Self, progress: f32) -> Self {
-        let progress = progress.clamp(0.0, 1.0);
+        self.between(other, progress.clamp(0.0, 1.0))
+    }
+
+    pub(crate) fn between(self, other: Self, progress: f32) -> Self {
         match (self, other) {
             (Self::Zero, Self::Zero) => Self::ZERO,
             (Self::Length(from), Self::Length(to)) if from.unit == to.unit => {
@@ -1657,7 +1706,13 @@ fn parse_atomic(input: &str) -> Result<LengthPercentage, ParseError> {
             return Ok(LengthPercentage::Percentage(value / 100.0));
         }
     }
-    input.parse::<Length>().map(LengthPercentage::Length)
+    input.parse::<Length>().map(|length| {
+        if length == Length::ZERO {
+            LengthPercentage::Zero
+        } else {
+            LengthPercentage::Length(length)
+        }
+    })
 }
 
 impl FromStr for LengthPercentage {
@@ -1689,19 +1744,10 @@ impl FromStr for LengthPercentage {
     }
 }
 
-impl LengthPercentage {
-    pub fn to_css_with_unit(self) -> String {
-        match self {
-            Self::Length(length) => length.to_css_with_unit(),
-            other => other.to_string(),
-        }
-    }
-}
-
 impl fmt::Display for LengthPercentage {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Zero => formatter.write_str("0"),
+            Self::Zero => formatter.write_str("0px"),
             Self::Length(length) => length.fmt(formatter),
             Self::Percentage(value) => write!(
                 formatter,

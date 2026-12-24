@@ -319,7 +319,10 @@ fn flex_basis_interpolates_numeric_values_and_preserves_unresolved_environment_t
     assert_eq!(content.interpolate_value(&to, 0.75), to);
 
     let negative = "calc(10px - 0.5em)".parse::<FlexBasis>().unwrap();
-    assert_eq!(negative.resolve_font_relative(40.0, 16.0).to_string(), "0");
+    assert_eq!(
+        negative.resolve_font_relative(40.0, 16.0).to_string(),
+        "0px"
+    );
 
     let container_relative = "calc(10cqw - 1em)".parse::<FlexBasis>().unwrap();
     let unresolved = container_relative.resolve_font_relative(16.0, 16.0);
@@ -329,7 +332,7 @@ fn flex_basis_interpolates_numeric_values_and_preserves_unresolved_environment_t
         Some(100.0),
         Some(100.0),
     ));
-    assert_eq!(resolved.to_string(), "0");
+    assert_eq!(resolved.to_string(), "0px");
 }
 
 #[test]
@@ -370,7 +373,7 @@ fn length_percentage_and_calc_values_round_trip() {
         "1.5rem",
         "37.5%",
         "calc(100% - 16px + 2em - 0.5rem)",
-        "calc(33.333332% + 0.1234567px)",
+        "calc(33.333332% + 0.123457px)",
     ] {
         assert_round_trip::<LengthPercentage>(value);
     }
@@ -609,6 +612,54 @@ fn catalog_property_values_round_trip() {
 }
 
 #[test]
+fn numbers_print_at_most_six_decimals() {
+    for (css, printed) in [
+        ("0.70000005", "0.7"),
+        ("400.1", "400.1"),
+        ("0.12345678", "0.123457"),
+        ("0.0000001", "0"),
+        ("-0", "0"),
+        ("16777216", "16777216"),
+    ] {
+        let value = PropertyValue::parse(PropertyId::FlexGrow, css).expect(css);
+        assert_eq!(value.to_css_string(), printed, "{css}");
+    }
+}
+
+#[test]
+fn an_aspect_ratio_keeps_both_numbers() {
+    for (css, printed) in [
+        ("auto", "auto"),
+        ("16", "16 / 1"),
+        ("1/1", "1 / 1"),
+        ("16.3 / 9.4", "16.3 / 9.4"),
+        ("16 /9", "16 / 9"),
+        ("0 / 0", "0 / 0"),
+        ("16 / 0", "16 / 0"),
+        ("16 auto", "auto 16 / 1"),
+        ("auto 1 / 1", "auto 1 / 1"),
+        ("calc(8 * 2) / 9", "16 / 9"),
+    ] {
+        let ratio = AspectRatio::parse_css(css).expect(css);
+        assert_eq!(ratio.to_css_string(), printed, "{css}");
+    }
+    for css in [
+        "auto / 5",
+        "16 9",
+        "16px / 9px",
+        "16 / -9",
+        "1 invalid",
+        "auto 1 / 1 auto",
+        "16 /",
+        "16 / auto",
+        "auto auto",
+        "",
+    ] {
+        assert!(AspectRatio::parse_css(css).is_err(), "{css}");
+    }
+}
+
+#[test]
 fn html_auto_aspect_ratio_retains_degenerate_operands_without_using_them() {
     let ratio = AspectRatio::AutoRatio {
         width: 0.0,
@@ -631,7 +682,7 @@ fn table_properties_parse_serialize_and_inherit() {
     assert_eq!(child.border_spacing.to_string(), "2px 3px");
     assert_eq!(child.caption_side, CaptionSide::Bottom);
     assert_eq!(child.empty_cells, EmptyCells::Hide);
-    assert_eq!(ComputedValues::default().border_spacing.to_string(), "0");
+    assert_eq!(ComputedValues::default().border_spacing.to_string(), "0px");
     assert_eq!(
         canonicalize_specified_longhand("border-spacing", "2px 3px").as_deref(),
         Some("2px 3px")
@@ -834,7 +885,7 @@ fn box_shadow_interpolation_preserves_matching_shape() {
         .expect("to shadow");
     assert_eq!(
         from.interpolate(&to, 0.5).to_string(),
-        "10px 2px 5px 0 rgb(128, 0, 128)"
+        "10px 2px 5px 0px rgb(128, 0, 128)"
     );
 }
 
@@ -1081,18 +1132,14 @@ fn tree_counting_math_defers_until_an_element_context_supplies_the_counts() {
         .parse::<Scale>()
         .expect("deferred scale")
         .resolve_relative_lengths(fourth_of_five);
-    let Scale::Uniform(factor) = scale else {
-        panic!("expected a resolved scale, got {scale:?}");
-    };
+    let factor = scale.factor().expect("a resolved scale");
     assert!((factor - -1.0).abs() < 0.001, "{factor}");
 
     let rotate = "calc(180deg * sibling-index())"
         .parse::<Rotate>()
         .expect("deferred rotate")
         .resolve_relative_lengths(fourth_of_five);
-    let Rotate::Angle(radians) = rotate else {
-        panic!("expected a resolved rotation, got {rotate:?}");
-    };
+    let radians = rotate.radians().expect("a resolved rotation");
     assert!(
         (radians - 4.0 * std::f32::consts::PI).abs() < 0.001,
         "{radians}"
@@ -1282,7 +1329,6 @@ fn invalid_seed_values_are_rejected() {
     assert!("opacity, opacity".parse::<TransitionProperty>().is_err());
     assert!("NaN".parse::<Opacity>().is_err());
     assert!("perspective(-20px)".parse::<Transform>().is_err());
-    assert!("rotate3d(0, 0, 0, 45deg)".parse::<Transform>().is_err());
     assert!("matrix3d(1, 0, 0, 0)".parse::<Transform>().is_err());
     assert!("translate3d(1px)".parse::<Transform>().is_err());
     assert!("scale: 1 2 3 4".parse::<Transform>().is_err());

@@ -1,6 +1,5 @@
 use super::format_number;
 use super::property::{Transform, TransformFunction};
-use super::{Length, LengthPercentage};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Matrix2D {
@@ -55,7 +54,7 @@ impl Matrix2D {
         functions: &[TransformFunction],
         em: f32,
     ) -> Option<Self> {
-        if has_percentage(functions) {
+        if functions.iter().any(|function| function.has_percentage()) {
             return None;
         }
         Self::from_functions(functions, em, (0.0, 0.0))
@@ -67,7 +66,7 @@ impl Matrix2D {
         }
         let from = Decomposed2D::from(self);
         let to = Decomposed2D::from(other);
-        Some(from.interpolate(to, progress.clamp(0.0, 1.0)).into())
+        Some(from.interpolate(to, progress).into())
     }
 }
 
@@ -102,7 +101,9 @@ impl Transform {
         let matrix = match reference_box {
             Some(reference_box) => self.to_matrix_3d(em, reference_box),
             None => match self {
-                Self::Functions(functions) if !has_percentage(functions) => {
+                Self::Functions(functions)
+                    if !functions.iter().any(|function| function.has_percentage()) =>
+                {
                     Matrix3D::from_functions(functions, em, (0.0, 0.0))
                 },
                 _ => None,
@@ -111,47 +112,6 @@ impl Transform {
         matrix.map_or_else(|| self.to_string(), |matrix| matrix.to_string())
     }
 
-    pub fn resolve_lengths(&mut self, em: f32, rem: f32) {
-        let Self::Functions(functions) = self else {
-            return;
-        };
-        for function in functions {
-            match function {
-                TransformFunction::Translate(x, y) => {
-                    *x = x.resolve_font_relative(em, rem);
-                    *y = y.resolve_font_relative(em, rem);
-                },
-                TransformFunction::Translate3D(x, y, z) => {
-                    *x = x.resolve_font_relative(em, rem);
-                    *y = y.resolve_font_relative(em, rem);
-                    *z = resolve_font_relative_length(*z, em, rem);
-                },
-                TransformFunction::TranslateZ(z) => {
-                    *z = resolve_font_relative_length(*z, em, rem);
-                },
-                TransformFunction::Perspective(Some(depth)) => {
-                    *depth = resolve_font_relative_length(*depth, em, rem);
-                },
-                _ => {},
-            }
-        }
-    }
-}
-
-pub(crate) fn has_percentage(functions: &[TransformFunction]) -> bool {
-    functions.iter().any(|function| match function {
-        TransformFunction::Translate(x, y) | TransformFunction::Translate3D(x, y, _) => {
-            x.has_percentage() || y.has_percentage()
-        },
-        _ => false,
-    })
-}
-
-fn resolve_font_relative_length(length: Length, em: f32, rem: f32) -> Length {
-    match LengthPercentage::Length(length).resolve_font_relative(em, rem) {
-        LengthPercentage::Length(resolved) => resolved,
-        _ => length,
-    }
 }
 
 impl Matrix3D {
@@ -162,7 +122,7 @@ impl Matrix3D {
     ) -> Option<Self> {
         let mut matrix = Self::IDENTITY;
         for function in functions {
-            matrix = matrix.multiply(&function_matrix(*function, em, reference_box)?);
+            matrix = matrix.multiply(&function.to_matrix_3d(em, reference_box)?);
         }
         matrix.is_finite().then_some(matrix)
     }
@@ -313,9 +273,15 @@ impl From<Matrix2D> for Matrix3D {
 
 impl std::fmt::Display for Matrix3D {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if let Some(matrix) = self.to_matrix_2d() {
-            return matrix.fmt(formatter);
+        match self.to_matrix_2d() {
+            Some(matrix) => matrix.fmt(formatter),
+            None => self.write_3d(formatter),
         }
+    }
+}
+
+impl Matrix3D {
+    pub(crate) fn write_3d(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("matrix3d(")?;
         for (index, value) in self.0.iter().enumerate() {
             if index > 0 {
@@ -325,44 +291,6 @@ impl std::fmt::Display for Matrix3D {
         }
         formatter.write_str(")")
     }
-}
-
-fn function_matrix(
-    function: TransformFunction,
-    em: f32,
-    reference_box: (f32, f32),
-) -> Option<Matrix3D> {
-    let px = |length: Length| length.unit.to_px(length.value, em, 16.0);
-    let matrix = match function {
-        TransformFunction::Translate(x, y) => Matrix3D::translation(
-            x.to_px(em, 16.0, reference_box.0),
-            y.to_px(em, 16.0, reference_box.1),
-            0.0,
-        ),
-        TransformFunction::Translate3D(x, y, z) => Matrix3D::translation(
-            x.to_px(em, 16.0, reference_box.0),
-            y.to_px(em, 16.0, reference_box.1),
-            px(z),
-        ),
-        TransformFunction::TranslateZ(z) => Matrix3D::translation(0.0, 0.0, px(z)),
-        TransformFunction::Scale(x, y) => Matrix3D::scaling(x, y, 1.0),
-        TransformFunction::Scale3D(x, y, z) => Matrix3D::scaling(x, y, z),
-        TransformFunction::ScaleZ(z) => Matrix3D::scaling(1.0, 1.0, z),
-        TransformFunction::Rotate(angle) | TransformFunction::RotateZ(angle) => {
-            Matrix3D::rotation(0.0, 0.0, 1.0, angle)?
-        },
-        TransformFunction::RotateX(angle) => Matrix3D::rotation(1.0, 0.0, 0.0, angle)?,
-        TransformFunction::RotateY(angle) => Matrix3D::rotation(0.0, 1.0, 0.0, angle)?,
-        TransformFunction::Rotate3D(x, y, z, angle) => Matrix3D::rotation(x, y, z, angle)?,
-        TransformFunction::Skew(x, y) => Matrix2D::new(1.0, y.tan(), x.tan(), 1.0, 0.0, 0.0).into(),
-        TransformFunction::Perspective(None) => Matrix3D::IDENTITY,
-        TransformFunction::Perspective(Some(depth)) => {
-            Matrix3D::perspective(px(depth)).unwrap_or(Matrix3D::IDENTITY)
-        },
-        TransformFunction::Matrix(matrix) => matrix.into(),
-        TransformFunction::Matrix3D(matrix) => matrix,
-    };
-    matrix.is_finite().then_some(matrix)
 }
 
 #[derive(Clone, Copy, Debug)]

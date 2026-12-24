@@ -267,7 +267,11 @@ where
             return self.full_update(dom, style_set, device, states, false, false);
         }
         let counted_elsewhere = !(mutations.is_empty() && roots.is_empty())
-            && crate::style::resolve_counters(dom, style_set.counter_styles(), &mut self.plane)
+            && crate::style::resolve_counters(
+                dom,
+                &style_set.counter_styles(device),
+                &mut self.plane,
+            )
                 .iter()
                 .any(|owner| !restyled.contains(owner));
         self.stylesheet_generation = generation;

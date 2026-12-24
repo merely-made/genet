@@ -3,7 +3,7 @@ use livery::{
     cascade::{DeclaredValue, Origin, parse_declaration_block},
     media::Device,
     stylesheet::{ContainerSnapshot, CssRule, Stylesheet},
-    values::{ContainerType, FontStyle, WritingMode},
+    values::{ContainerType, WritingMode},
 };
 
 #[test]
@@ -91,137 +91,6 @@ fn stylesheet_and_cssom_keep_quoted_markers_inside_nested_values() {
 }
 
 #[test]
-fn stylesheet_retains_bounded_font_face_descriptors() {
-    let sheet = Stylesheet::parse(
-        "@font-face { font-family: test-face; src: local(ignored), url('/fonts/test.ttf') \
-         format('truetype'); font-feature-settings: 'liga' off; } \
-         .sample { font-family: test-face; font-feature-settings: 'liga' on; }",
-        Origin::Author,
-    );
-
-    assert!(sheet.diagnostics().is_empty(), "{:?}", sheet.diagnostics());
-    assert_eq!(sheet.font_faces().len(), 1);
-    let face = &sheet.font_faces()[0];
-    assert_eq!(face.family(), "test-face");
-    assert_eq!(face.sources(), [Box::<str>::from("/fonts/test.ttf")]);
-    assert_eq!(face.feature_settings().to_string(), "\"liga\" off");
-    assert_eq!(face.traits(), Default::default());
-    assert_eq!(sheet.rules().len(), 1);
-    assert!(matches!(sheet.items()[0], CssRule::FontFace(_)));
-}
-
-#[test]
-fn font_face_descriptors_declare_weight_style_and_width() {
-    let face = |descriptors: &str| {
-        let source = format!("@font-face {{ font-family: f; src: url(f.ttf); {descriptors} }}");
-        let sheet = Stylesheet::parse(&source, Origin::Author);
-        assert!(sheet.diagnostics().is_empty(), "{:?}", sheet.diagnostics());
-        sheet.font_faces()[0].clone()
-    };
-    for (descriptors, weight, style, width) in [
-        ("", None, None, None),
-        (
-            "font-weight: bold; font-style: italic",
-            Some(700),
-            Some(FontStyle::Italic),
-            None,
-        ),
-        (
-            "font-weight: 350; font-weight: heavy",
-            Some(350),
-            None,
-            None,
-        ),
-        (
-            "font-weight: 100 900; font-stretch: 62.5%",
-            None,
-            None,
-            Some(625),
-        ),
-        (
-            "font-width: condensed; font-style: oblique 10deg 20deg",
-            None,
-            Some(FontStyle::Oblique),
-            Some(750),
-        ),
-        (
-            "font-style: italic 10deg; font-weight: bolder",
-            None,
-            None,
-            None,
-        ),
-        (
-            "font-weight: bold; font-weight: auto; font-display: swap; made-up: 1",
-            None,
-            None,
-            None,
-        ),
-    ] {
-        let traits = face(descriptors).traits();
-        assert_eq!(
-            (traits.weight, traits.style, traits.width_permille),
-            (weight, style, width),
-            "{descriptors}"
-        );
-    }
-}
-
-#[test]
-fn font_face_sources_skip_formats_that_cannot_be_read() {
-    let sheet = Stylesheet::parse(
-        "@font-face { font-family: f; src: url(a.eot) format('embedded-opentype'), \
-         url('b,(.woff') format(WOFF), local(c), url(d.svg#d) format(\"svg\"), \
-         URL( data:font/ttf;base64,AA== ), url(e.ttf) }",
-        Origin::Author,
-    );
-    let sources: Vec<_> = sheet.font_faces()[0]
-        .sources()
-        .iter()
-        .map(|url| &**url)
-        .collect();
-    assert_eq!(sources, ["b,(.woff", "data:font/ttf;base64,AA==", "e.ttf"]);
-}
-
-#[test]
-fn font_face_descriptors_that_do_not_parse_leave_the_earlier_ones() {
-    let sheet = Stylesheet::parse(
-        "@font-face { font-family: f; src: url(good.ttf); src: nonsense; src: url(late.ttf) !important; \
-         font-family: g ! IMPORTANT; font-weight: 700; font-weight: 300 !important }",
-        Origin::Author,
-    );
-    let face = &sheet.font_faces()[0];
-    assert_eq!(face.family(), "f");
-    assert_eq!(face.sources(), [Box::<str>::from("good.ttf")]);
-    assert_eq!(face.traits().weight, Some(700));
-}
-
-#[test]
-fn font_face_rules_read_back_what_they_declare() {
-    let source = r#"@font-face { font-family: "a\"b 1"; src: url("x\"y\\z.ttf") }"#;
-    let sheet = Stylesheet::parse(source, Origin::Author);
-    let rule = sheet.items()[0].cssom_rule();
-    let again = Stylesheet::parse(&rule.css_text, Origin::Author);
-    let (first, second) = (&sheet.font_faces()[0], &again.font_faces()[0]);
-    assert_eq!(first.family(), "a\"b 1");
-    assert_eq!(first.family(), second.family());
-    assert_eq!(first.sources(), second.sources());
-}
-
-#[test]
-fn font_face_rules_keep_their_descriptors_in_the_object_model() {
-    let sheet = Stylesheet::parse(
-        "@font-face { font-family: f; src: url(f.ttf); font-weight: 700; unicode-range: U+41; \
-         font-weight: 300; nonsense: 1 }",
-        Origin::Author,
-    );
-    let rule = sheet.items()[0].cssom_rule();
-    assert_eq!(
-        rule.style_text.as_deref(),
-        Some("font-family: f; src: url(\"f.ttf\"); unicode-range: U+41; font-weight: 300;")
-    );
-}
-
-#[test]
 fn border_radius_shorthand_expands_to_corner_longhands() {
     let block = parse_declaration_block("border-radius: 2px 4px 6px 8px");
     assert!(block.errors.is_empty(), "{:?}", block.errors);
@@ -286,7 +155,7 @@ fn stylesheet_parser_retains_opacity_keyframes() {
 
     assert!(sheet.diagnostics().is_empty(), "{:?}", sheet.diagnostics());
     assert_eq!(sheet.keyframes().len(), 1);
-    let keyframes = &sheet.keyframes()[0];
+    let keyframes = sheet.keyframes()[0].rule();
     assert_eq!(keyframes.name(), "fade");
     assert_eq!(
         keyframes

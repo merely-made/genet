@@ -313,14 +313,6 @@ path = "components/livery/src/values/property/layout.rs"
 reason = "Box and layout values: sizing, flex and grid vocabulary, aspect ratio, radii, gaps and spacing, ordering, padding, decoration lines, border width, and stacking level. Existing source-size debt; a responsibility split must preserve GridAutoFlow, ListStyleType, BorderWidth and existing module visibility."
 
 [[exception]]
-path = "components/livery/src/values/property/transforms.rs"
-reason = "Visual transform values: opacity, clip paths, rotate and scale, the transform list and its functions, and box shadows. Existing source-size debt; a responsibility split must preserve Opacity, Rotate, Scale and existing module visibility."
-
-[[exception]]
-path = "components/livery/src/values/property/typography.rs"
-reason = "Text and font values: transform, hanging punctuation, indent, tab size, vertical alignment, the font family and feature vocabulary, size, weight, and line height. Existing source-size debt; a responsibility split must preserve TextTransform, HangingPunctuation, TextIndent and existing module visibility."
-
-[[exception]]
 path = "components/livery/tests/cascade.rs"
 reason = "Cascade. Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
 

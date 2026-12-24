@@ -51,6 +51,8 @@ ortet --webdriver <port> --engine bole|vano [options]
   --retain-nested-paint Try retained paint for one nested scrollport.
   --retain-root-paint  Try retained root-scroll paint in native Livery.
   --size <WxH>         Window size in physical pixels (default 960x640).
+  --device-pixel-ratio <n>
+                       Physical pixels per CSS pixel (default: the display's).
   --frames <N>         Present N frames, then exit once any receipt condition matches.
   --artifact <path>    Write the captured frame as a PNG and print its digest.
   --authoring-guide <x>,<y>
@@ -79,6 +81,10 @@ navigation currently loads synchronously, so a page-load timeout is reported
 when the loader returns. TLS uses the native fetch configuration.
 Unsupported commands return WebDriver errors, including child-frame selection,
 BiDi and input from touch or pen devices.
+
+Web Platform Tests expect one physical pixel per CSS pixel. On a display with another scale, run
+them with `--device-pixel-ratio 1`: at 2, every enlarged bitmap gets a soft edge that a reference
+made of plain boxes doesn't have.
 
 Exercise this interface with an external client on a native display:
 

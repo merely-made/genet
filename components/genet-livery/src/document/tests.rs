@@ -1516,6 +1516,37 @@ fn sticky_table_cell_uses_its_nested_scrollport_without_relayout() {
 }
 
 #[test]
+fn a_sticky_box_stays_put_in_a_container_that_hides_its_overflow() {
+    for (overflow, top) in [
+        ("visible", 60.0),
+        ("clip", 60.0),
+        ("hidden", 20.0),
+        ("auto", 20.0),
+    ] {
+        let mut dom = ScriptedDom::from_serialized_document(
+            "<html><body><div id=port><div id=pin></div></div></body></html>",
+        );
+        dom.drain_mutations(&mut Vec::new());
+        let css = format!(
+            "html, body {{ margin: 0 }} #port {{ margin-top: 20px; height: 400px; overflow: {overflow} }} \
+             #pin {{ position: sticky; top: 0; height: 10px }}"
+        );
+        let mut document = LiveryDocument::new(
+            dom,
+            StyleSet::cambium(&[&css]),
+            Device::screen(100.0, 100.0),
+        );
+        document.frame(100, 100).expect("first frame");
+        document.scroll_to(60.0);
+        document.frame(100, 100).expect("scrolled frame");
+        let layout = document.layout.as_ref().expect("retained layout");
+        let pin = by_id(document.dom(), "pin");
+        let rect = document.sticky_layout(layout).get(pin).map(|fragment| fragment.physical_rect());
+        assert_eq!(rect.map(|rect| rect.y), Some(top), "{overflow}");
+    }
+}
+
+#[test]
 fn sticky_table_row_moves_its_cell_subtree_without_relayout() {
     let mut dom = ScriptedDom::from_serialized_document(
         "<html><body><div id=scroller><div id=content><div id=spacer></div><table id=table><tbody><tr id=sticky-row><td id=sticky-cell>sticky</td></tr><tr><td id=tail-cell></td></tr></tbody></table></div></div></body></html>",

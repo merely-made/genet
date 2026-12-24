@@ -27,6 +27,17 @@ fn a_bare_url_takes_the_default_window() {
 }
 
 #[test]
+fn a_fixed_pixel_ratio_is_optional_and_bounded() {
+    assert_eq!(run(&["--url", "a.html"]).device_pixel_ratio, None);
+    let ratio = |raw| parse(args(&["--url", "a.html", "--device-pixel-ratio", raw]));
+    assert!(matches!(ratio("1"), Ok(Invocation::Run(config)) if config.device_pixel_ratio == Some(1.0)));
+    assert!(matches!(ratio("1.5"), Ok(Invocation::Run(config)) if config.device_pixel_ratio == Some(1.5)));
+    for refused in ["0", "-1", "NaN", "inf", "two"] {
+        assert!(ratio(refused).is_err(), "{refused}");
+    }
+}
+
+#[test]
 fn a_receipt_run_carries_its_frames_size_and_artifact() {
     let config = run(&[
         "--url",

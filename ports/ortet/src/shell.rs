@@ -654,9 +654,13 @@ impl Ortet {
             .map_err(|error| format!("could not write {}: {error}", path.display()))
     }
 
+    fn scale_of(&self, window: &dyn Window) -> f64 {
+        self.config.device_pixel_ratio.unwrap_or_else(|| window.scale_factor())
+    }
+
     #[cfg(feature = "scripted")]
     fn update_window_metrics(&self, window: &dyn Window) {
-        let scale = window.scale_factor();
+        let scale = self.scale_of(window);
         let outer = window.outer_size().to_logical::<u32>(scale);
         *self.window_metrics.write().unwrap_or_else(|lock| lock.into_inner()) =
             Some(script_runtime_api::WindowMetrics {
@@ -1254,7 +1258,7 @@ impl ApplicationHandler for Ortet {
         let size = window.surface_size();
         self.width = size.width.max(1);
         self.height = size.height.max(1);
-        self.scale_factor = window.scale_factor() as f32;
+        self.scale_factor = self.scale_of(window.as_ref()) as f32;
         #[cfg(feature = "scripted")]
         self.update_window_metrics(window.as_ref());
         #[cfg(feature = "scripted")]
@@ -1361,9 +1365,9 @@ impl ApplicationHandler for Ortet {
             WindowEvent::SurfaceResized(size) => {
                 self.resize_surface(size);
             },
-            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                self.scale_factor = scale_factor as f32;
-                if let Some(window) = self.window.as_ref() {
+            WindowEvent::ScaleFactorChanged { .. } => {
+                if let Some(window) = self.window.clone() {
+                    self.scale_factor = self.scale_of(window.as_ref()) as f32;
                     self.resize_surface(window.surface_size());
                 }
             },

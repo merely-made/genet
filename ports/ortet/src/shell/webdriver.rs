@@ -389,7 +389,7 @@ impl Driver {
             .window
             .as_ref()
             .ok_or_else(|| error(Code::NoSuchWindow, "window closed"))?;
-        let scale = win.scale_factor();
+        let scale = app.scale_of(win.as_ref());
         let position = win
             .outer_position()
             .map(|p| p.to_logical::<i32>(scale))

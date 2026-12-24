@@ -167,23 +167,22 @@ impl Driver {
                     .ok_or_else(|| error(Code::NoSuchWindow, "window closed"))?;
                 let cur = Self::rect(app)?;
                 if p.x.is_some() && p.y.is_some() {
+                    let position =
+                        winit::dpi::LogicalPosition::new(p.x.unwrap_or(cur.x), p.y.unwrap_or(cur.y));
                     win.set_outer_position(
-                        winit::dpi::LogicalPosition::new(
-                            p.x.unwrap_or(cur.x),
-                            p.y.unwrap_or(cur.y),
-                        )
-                        .into(),
+                        position.to_physical::<i32>(app.scale_of(win.as_ref())).into(),
                     );
                 }
                 if p.width.is_some() && p.height.is_some() {
-                    let inner = win.surface_size().to_logical::<i32>(win.scale_factor());
+                    let scale = app.scale_of(win.as_ref());
+                    let inner = win.surface_size().to_logical::<i32>(scale);
                     let w = (p.width.unwrap_or(cur.width) - cur.width + inner.width).max(1) as u32;
                     let h =
                         (p.height.unwrap_or(cur.height) - cur.height + inner.height).max(1) as u32;
                     let logical = winit::dpi::LogicalSize::new(w, h);
                     let previous = win.surface_size();
-                    let requested = logical.to_physical(win.scale_factor());
-                    if let Some(applied) = win.request_surface_size(logical.into()) {
+                    let requested: winit::dpi::PhysicalSize<u32> = logical.to_physical(scale);
+                    if let Some(applied) = win.request_surface_size(requested.into()) {
                         app.resize_surface(applied);
                         app.render(events);
                     } else {

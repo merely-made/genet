@@ -21,6 +21,8 @@ usage: ortet --url <address> [options]
   --retain-nested-paint Try retained paint for one nested scrollport.
   --retain-root-paint  Try retained root-scroll paint in native Livery.
   --size <WxH>         Window size in physical pixels (default 960x640).
+  --device-pixel-ratio <n>
+                       Physical pixels per CSS pixel (default: the display's).
   --frames <N>         Present N frames, then exit once any receipt condition matches.
   --artifact <path>    Write the captured frame as a PNG and print its digest.
   --authoring-guide <x>,<y>
@@ -89,6 +91,7 @@ pub struct Config {
     pub rtc_bind: std::net::IpAddr,
     pub canvas_gpu: bool,
     pub size: (u32, u32),
+    pub device_pixel_ratio: Option<f64>,
     pub retain_root_paint: bool,
     pub retain_nested_paint: bool,
     pub frames: Option<u32>,
@@ -121,6 +124,7 @@ where
     let mut rtc_bind: std::net::IpAddr = "127.0.0.1".parse().unwrap();
     let mut canvas_gpu = false;
     let mut size = DEFAULT_SIZE;
+    let mut device_pixel_ratio = None;
     let mut retain_root_paint = false;
     let mut retain_nested_paint = false;
     let mut frames = None;
@@ -154,6 +158,9 @@ where
             },
             "--canvas-gpu" => canvas_gpu = true,
             "--size" => size = parse_size(&value("--size")?)?,
+            "--device-pixel-ratio" => {
+                device_pixel_ratio = Some(parse_ratio(&value("--device-pixel-ratio")?)?)
+            },
             "--retain-root-paint" => retain_root_paint = true,
             "--retain-nested-paint" => retain_nested_paint = true,
             "--frames" => {
@@ -210,6 +217,7 @@ where
         rtc_bind,
         canvas_gpu,
         size,
+        device_pixel_ratio,
         retain_root_paint,
         retain_nested_paint,
         frames,
@@ -252,6 +260,14 @@ fn parse_size(raw: &str) -> Result<(u32, u32), String> {
         return Err(format!("--size must be positive, got {raw}"));
     }
     Ok((width, height))
+}
+
+fn parse_ratio(raw: &str) -> Result<f64, String> {
+    raw.trim()
+        .parse()
+        .ok()
+        .filter(|ratio| (0.1..=10.0).contains(ratio))
+        .ok_or_else(|| format!("--device-pixel-ratio wants a number from 0.1 to 10, got {raw}"))
 }
 
 fn parse_actions(raw: &str) -> Result<Vec<Action>, String> {

@@ -133,6 +133,11 @@ pub trait LayoutDom {
         None
     }
 
+    /// Whether a check box is neither on nor off.
+    fn form_control_indeterminate(&self, _id: Self::NodeId) -> bool {
+        false
+    }
+
     fn option_selected_state(&self, _id: Self::NodeId) -> Option<SelectOptionState> {
         None
     }

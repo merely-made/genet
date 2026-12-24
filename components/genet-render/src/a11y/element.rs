@@ -6,9 +6,14 @@ use document_session_api::{
 };
 use layout_dom_api::LayoutDom;
 
-use super::attributes::{Attributes, flat, html_tag};
-use super::controls::{is_native_control, native_checked, text_control_value};
+use super::attributes::{Attributes, aria_true, attr, flat, tag};
+use super::controls::{
+    Numbers, has_tabindex, input_kind, is_native_control, is_refused, is_written_into,
+    native_checked, native_numbers, native_selected, picked_value, text_control_value,
+};
+use super::html::{Place, is_first_in};
 use super::name::{NamedBy, Names};
+use super::roles::document_role;
 
 /// Who says the words in a node.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -26,6 +31,9 @@ pub(super) enum Said {
 pub(super) struct Around {
     pub(super) words: Said,
     pub(super) disabled: bool,
+    /// The same for the legend of a fieldset, which stays in use when the fieldset is disabled.
+    pub(super) legend_disabled: bool,
+    pub(super) place: Place,
     /// What the grid it lies in says about its cells.
     pub(super) cells_read_only: Option<bool>,
 }
@@ -39,6 +47,23 @@ impl Around {
         };
         Self { words, ..self }
     }
+
+    /// What is around the nodes in an element, whoever says its words.
+    pub(super) fn within<D: LayoutDom>(self, dom: &D, node: D::NodeId) -> Self {
+        let legend = tag(dom, node) == Some("legend") && is_first_in(dom, node, "fieldset");
+        let outside = if legend {
+            self.legend_disabled
+        } else {
+            self.disabled
+        };
+        let said = outside || aria_true(dom, node, "aria-disabled");
+        Self {
+            disabled: said || attr(dom, node, "disabled").is_some(),
+            legend_disabled: said && tag(dom, node) == Some("fieldset"),
+            place: self.place.within(dom, node, document_role(dom, node)),
+            ..self
+        }
+    }
 }
 
 /// An element and what is asked about it more than once.
@@ -51,6 +76,7 @@ pub(super) struct Element<'a, D: LayoutDom> {
     control: bool,
     /// People write into it, though it isn't a field.
     editable: bool,
+    tabindex: bool,
 }
 
 const TOGGLED: &[(&str, Toggled)] = &[
@@ -118,12 +144,6 @@ fn lies(role: Role) -> Option<Orientation> {
 
 impl<'a, D: LayoutDom> Element<'a, D> {
     pub(super) fn new(dom: &'a D, node: D::NodeId, attrs: Attributes<'a>, role: Role) -> Self {
-        let editable = attrs
-            .one_of(
-                "contenteditable",
-                &[("", true), ("true", true), ("plaintext-only", true)],
-            )
-            .unwrap_or(false);
         let control = is_native_control(dom, node)
             || matches!(
                 role,
@@ -148,12 +168,13 @@ impl<'a, D: LayoutDom> Element<'a, D> {
             attrs,
             role,
             control,
-            editable,
+            editable: is_written_into(dom, node),
+            tabindex: has_tabindex(dom, node),
         }
     }
 
     pub(super) fn is_focusable(&self) -> bool {
-        self.control || self.editable || self.attrs.has_tabindex()
+        self.control || self.editable || self.tabindex
     }
 
     /// Whether assistive technology gets the element without what is in it.
@@ -190,6 +211,7 @@ impl<'a, D: LayoutDom> Element<'a, D> {
     /// What the element means for the nodes in it.
     pub(super) fn around(&self, outside: Around, named_by: Option<NamedBy>) -> Around {
         let whole = self.stands_for_its_contents();
+        let within = outside.within(self.dom, self.node);
         // The names around it take what its author calls it, or what is chosen in it.
         let outside = match named_by == Some(NamedBy::Author) || self.role == Role::ListBox {
             true => outside.left_out(),
@@ -204,46 +226,60 @@ impl<'a, D: LayoutDom> Element<'a, D> {
         };
         Around {
             words,
-            disabled: outside.disabled || (!whole && self.is_disabled()),
+            disabled: if whole {
+                outside.disabled
+            } else {
+                within.disabled
+            },
             cells_read_only: match self.role {
                 Role::Grid | Role::TreeGrid => self.attrs.bool("aria-readonly"),
                 _ => outside.cells_read_only,
             },
+            ..within
         }
     }
 
     pub(super) fn state(&self, focus: Option<D::NodeId>, around: Around) -> DocumentA11yState {
-        let Self { attrs, role, .. } = self;
-        let disabled = self.is_disabled() || (around.disabled && self.is_focusable());
+        let Self {
+            dom,
+            node,
+            attrs,
+            role,
+            ..
+        } = self;
+        let tag = tag(*dom, *node);
+        let disabled = self.is_disabled()
+            || (around.disabled && (self.is_focusable() || tag == Some("option")));
         let cells = around
             .cells_read_only
             .filter(|_| *role == Role::GridCell)
             .unwrap_or(false);
         let read_only = attrs.bool("aria-readonly").unwrap_or(cells) || attrs.has("readonly");
-        let takes_text = self.editable || text_control_value(self.dom, self.node).is_some();
+        let takes_text = self.editable || text_control_value(*dom, *node).is_some();
         let checked = self.checked();
         let (live, atomic) = announced(*role);
         let popup = (*role == Role::ComboBox).then_some(Popup::ListBox);
+        let suggests = *role == Role::ComboBox && tag == Some("input") && attrs.has("list");
         DocumentA11yState {
             disabled,
-            selected: attrs.bool("aria-selected"),
-            expanded: attrs
-                .bool("aria-expanded")
+            selected: native_selected(*dom, *node).or_else(|| attrs.bool("aria-selected")),
+            expanded: self
+                .is_opened()
+                .or_else(|| attrs.bool("aria-expanded"))
                 .or((*role == Role::ComboBox).then_some(false)),
             checked: match checked {
                 Some(Toggled::On) => Some(true),
                 Some(Toggled::Off) => Some(false),
                 Some(Toggled::Mixed) | None => None,
             },
-            toggled: attrs
-                .get("aria-checked")
-                .and(checked)
+            toggled: checked
+                .filter(|checked| *checked == Toggled::Mixed || attrs.has("aria-checked"))
                 .or_else(|| attrs.one_of("aria-pressed", TOGGLED)),
-            focused: focus == Some(self.node),
+            focused: focus == Some(*node),
             editable: !disabled && !read_only && takes_text,
             multiline: attrs
                 .bool("aria-multiline")
-                .unwrap_or(self.editable || html_tag(self.dom, self.node) == Some("textarea")),
+                .unwrap_or(self.editable || tag == Some("textarea")),
             read_only,
             required: attrs.is_true("aria-required") || attrs.has("required"),
             live: attrs.one_of("aria-live", LIVE).or(live),
@@ -257,12 +293,28 @@ impl<'a, D: LayoutDom> Element<'a, D> {
             atomic: attrs.bool("aria-atomic").unwrap_or(atomic),
             modal: matches!(role, Role::Dialog | Role::AlertDialog) && attrs.is_true("aria-modal"),
             busy: attrs.is_true("aria-busy"),
-            multiselectable: attrs.is_true("aria-multiselectable"),
-            invalid: self.anything_but("aria-invalid", INVALID, Invalid::True),
+            multiselectable: attrs.is_true("aria-multiselectable")
+                || (tag == Some("select") && attrs.has("multiple")),
+            invalid: match attrs.words("aria-invalid") {
+                None => (self.control && is_refused(*dom, *node)).then_some(Invalid::True),
+                Some(_) => self.anything_but("aria-invalid", INVALID, Invalid::True),
+            },
             current: self.anything_but("aria-current", CURRENT, Current::True),
-            autocomplete: attrs.one_of("aria-autocomplete", COMPLETE),
+            autocomplete: attrs
+                .one_of("aria-autocomplete", COMPLETE)
+                .or(suggests.then_some(Complete::List)),
+            secret: input_kind(*dom, *node) == Some("password"),
             ..DocumentA11yState::default()
         }
+    }
+
+    /// Whether the details that a summary is for are shown.
+    fn is_opened(&self) -> Option<bool> {
+        let details = self.dom.parent(self.node).filter(|_| {
+            tag(self.dom, self.node) == Some("summary")
+                && is_first_in(self.dom, self.node, "details")
+        })?;
+        Some(attr(self.dom, details, "open").is_some())
     }
 
     /// A word that isn't among the known ones stands for `otherwise`.
@@ -277,18 +329,16 @@ impl<'a, D: LayoutDom> Element<'a, D> {
     }
 
     fn checked(&self) -> Option<Toggled> {
-        let switch = |on| if on { Toggled::On } else { Toggled::Off };
         let halves = !matches!(
             self.role,
             Role::RadioButton | Role::MenuItemRadio | Role::Switch
         );
-        self.attrs
-            .one_of("aria-checked", TOGGLED)
+        native_checked(self.dom, self.node)
+            .or_else(|| self.attrs.one_of("aria-checked", TOGGLED))
             .map(|checked| match checked {
                 Toggled::Mixed if !halves => Toggled::Off,
                 checked => checked,
             })
-            .or_else(|| native_checked(self.dom, self.node).map(switch))
             .or_else(|| {
                 matches!(
                     self.role,
@@ -312,9 +362,11 @@ impl<'a, D: LayoutDom> Element<'a, D> {
             return Vec::new();
         }
         let pressed = match self.role {
-            Role::ListBoxOption | Role::TreeItem => true,
+            // Nobody takes a press on one of HTML's own options yet.
+            Role::ListBoxOption => tag(self.dom, self.node) != Some("option"),
+            Role::TreeItem => true,
             Role::Row | Role::Cell | Role::GridCell | Role::ColumnHeader | Role::RowHeader => {
-                self.attrs.has_tabindex()
+                self.tabindex
             },
             _ => self.control || self.editable,
         };
@@ -341,25 +393,46 @@ impl<'a, D: LayoutDom> Element<'a, D> {
             | Role::SpinButton
             | Role::Splitter => self.attrs.words("aria-valuetext"),
             Role::ComboBox => names.value(self.node).map(|value| flat(&value)),
-            Role::SearchBox | Role::TextField => names.value(self.node),
+            Role::SearchBox | Role::TextField => names
+                .value(self.node)
+                .or_else(|| picked_value(self.dom, self.node)),
             _ => text_control_value(self.dom, self.node),
         }
     }
 
-    /// The value, the least and the most. ARIA fills in what a range leaves open.
-    pub(super) fn numbers(&self) -> [Option<f64>; 3] {
+    /// Where the element stands in its range. ARIA fills in what a range leaves open.
+    pub(super) fn numbers(&self) -> Numbers {
+        let measures = matches!(
+            self.role,
+            Role::Meter | Role::ProgressIndicator | Role::Slider | Role::SpinButton
+        );
+        if measures && let Some(numbers) = native_numbers(self.dom, self.node) {
+            return numbers;
+        }
         let [now, least, most] =
             ["aria-valuenow", "aria-valuemin", "aria-valuemax"].map(|name| self.attrs.number(name));
         let from = least.unwrap_or(0.0);
         let to = most.unwrap_or(100.0);
+        let step = None;
         let missing = match self.role {
             Role::ProgressIndicator => None,
             Role::Meter => Some(from),
             Role::ScrollBar | Role::Slider => Some(from + (to - from) / 2.0),
             Role::Splitter if self.is_focusable() => Some(from + (to - from) / 2.0),
-            _ => return [now, least, most],
+            _ => {
+                return Numbers {
+                    now,
+                    least,
+                    most,
+                    step,
+                };
+            },
         };
-        let now = now.or(missing).map(|now| now.max(from).min(to));
-        [now, Some(from), Some(to)]
+        Numbers {
+            now: now.or(missing).map(|now| now.max(from).min(to)),
+            least: Some(from),
+            most: Some(to),
+            step,
+        }
     }
 }

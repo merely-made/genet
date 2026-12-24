@@ -21,7 +21,7 @@ fn timed<T>(mut f: impl FnMut() -> T) -> Duration {
 #[ignore = "release timing; run by hand"]
 fn a11y_session_scroll_batch_timing() {
     const FRAMES: usize = 100;
-    let mut host = super::session_tests::Host::new(table_dom(500));
+    let mut host = super::test_host::Host::new(table_dom(500));
     let (mut patched, mut full, mut restyled) = (Duration::ZERO, Duration::ZERO, 0);
     for frame in 0..FRAMES {
         let (p, f, r) = host.timed(|dom| scroll_down(dom, 500 + frame));
@@ -51,6 +51,7 @@ fn a11y_stage_breakdown() {
     };
     let names = || {
         name::Names::new(&dom)
+            .with_layout(&layout)
             .with_generated(&generated)
             .with_rendered(&rendered)
     };

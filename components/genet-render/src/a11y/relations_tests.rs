@@ -1,8 +1,8 @@
 use layout_dom_api::LayoutDomMut;
 
 use super::A11yUpdate;
-use super::session_tests::Host;
 use super::table_fixture::{attr, by_id};
+use super::test_host::Host;
 use super::test_page::page;
 
 const SELECT: &str = "<div role=combobox tabindex=0 id=box aria-label=Size aria-controls=list \
@@ -66,6 +66,24 @@ fn a_list_that_goes_takes_what_names_it_along() {
     };
     assert_eq!(changed.len(), 2, "the box and what holds both");
     assert!(changed.contains(&page.id("box")));
+}
+
+#[test]
+fn what_is_put_out_of_sight_is_not_named_any_more() {
+    let mut page = page(
+        "<div id=from><p id=part>Old</p></div><div id=to aria-hidden=true></div>\
+         <div role=button id=t aria-controls=part>T</div>",
+    );
+    assert_eq!(page.read("t").relations.controls, [page.id("part")]);
+    let [from, part, to] = ["from", "part", "to"].map(|id| by_id(&page.dom, id));
+    page.admitted(|dom| {
+        dom.set_dom_text_content(from, "New".into());
+        dom.append_child(to, part);
+    });
+    assert!(page.find("part").is_none());
+    assert!(page.read("t").relations.controls.is_empty());
+    page.admitted(|dom| dom.append_child(from, part));
+    assert_eq!(page.read("t").relations.controls, [page.id("part")]);
 }
 
 #[test]

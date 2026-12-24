@@ -33,6 +33,23 @@ impl Changes {
     }
 }
 
+/// Whether a node is in the page. `there` knows some that are.
+fn is_there<D: LayoutDom>(dom: &D, node: D::NodeId, there: &mut HashSet<D::NodeId>) -> bool
+where
+    D::NodeId: Copy + Eq + Hash,
+{
+    let mut around = Vec::new();
+    let mut at = Some(node);
+    while let Some(node) = at.filter(|node| !there.contains(node)) {
+        around.push(node);
+        at = flat_parent(dom, node);
+    }
+    if at.is_some() {
+        there.extend(around);
+    }
+    at.is_some()
+}
+
 type Readings = HashMap<DocumentA11yNodeId, (DocumentA11yNode, Around)>;
 
 /// What laying the page out again did to the retained nodes.
@@ -74,12 +91,15 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
             moved: placed.moved,
             ..Changes::default()
         };
+        let mut there = HashSet::from([pass.dom.document()]);
         self.nodes.retain(|id, retained| {
-            let live = pass.dom.is_live(retained.found.dom);
-            if !live {
+            let node = retained.found.dom;
+            let kept = pass.dom.is_live(node)
+                && (!touched.refilled || is_there(pass.dom, node, &mut there));
+            if !kept {
                 changes.removed.push(*id);
             }
-            live
+            kept
         });
         for node in touched.uprooted {
             if pass.dom.is_live(node) {
@@ -96,17 +116,14 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
             self.read_below(pass, *root, &readings, &mut changes);
         }
         self.insert(pass, touched.roots, &anew, &mut changes);
-        if !changes.taken.is_empty() {
-            let taken = std::mem::take(&mut changes.taken);
-            changes.moved.retain(|id| !taken.contains_key(id));
-            changes.removed.extend(taken.into_keys());
-        }
+        let taken = std::mem::take(&mut changes.taken);
+        changes.removed.extend(taken.into_keys());
         let kept = |id: &DocumentA11yNodeId| self.nodes.contains_key(id) && !changes.has_read(id);
         if placed.lost.iter().any(kept) {
             return Err(Refusal::ProjectionChanged);
         }
         self.refresh(pass, readings, &mut changes);
-        self.recount(&touched.again, &mut changes);
+        self.recount(pass, &touched.again, &mut changes);
         Ok(self.update_of(changes))
     }
 
@@ -279,7 +296,12 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
     }
 
     /// Counts the items again of the nodes in `again` and of all that were just read.
-    fn recount(&mut self, again: &HashSet<DocumentA11yNodeId>, changes: &mut Changes) {
+    fn recount<D: LayoutDom<NodeId = Id>>(
+        &mut self,
+        pass: &Pass<'_, D>,
+        again: &HashSet<DocumentA11yNodeId>,
+        changes: &mut Changes,
+    ) {
         let mut places = Places::default();
         let get = |id| {
             let retained = self.nodes.get(&id)?;
@@ -293,7 +315,9 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
                 places.count(node, &get);
             }
         }
-        for (id, set) in places.items {
+        let authored = |id| self.nodes.get(&id).map(|retained| retained.authored);
+        let radios = pass.names.radio_places(authored);
+        for (id, set) in places.items.into_iter().chain(radios) {
             let held = sets.get(&id).copied();
             let DocumentA11ySet { holds, .. } = held.unwrap_or(self.nodes[&id].node.set);
             sets.insert(id, DocumentA11ySet { holds, ..set });
@@ -340,7 +364,7 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
             }
         }
         changed.retain(|id| !fresh.contains(id));
-        moved.retain(|id| !changed.contains(id));
+        moved.retain(|id| !changed.contains(id) && self.nodes.contains_key(id));
         A11yUpdate::Patched {
             added: fresh.into_iter().collect(),
             moved,

@@ -5,8 +5,8 @@ use document_session_api::{DocumentA11yNode, DocumentA11yNodeId};
 use genet_scripted_dom::ScriptedDom;
 use layout_dom_api::LayoutDomMut;
 
-use super::session_tests::Host;
 use super::table_fixture::by_id;
+use super::test_host::Host;
 use super::{A11yUpdate, accesskit_tree_from_projection, neutral_node_id};
 
 pub(super) fn page(body: &str) -> Host {

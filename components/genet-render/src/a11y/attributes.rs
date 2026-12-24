@@ -1,10 +1,24 @@
 use document_session_api::DocumentA11yCount;
-use layout_dom_api::{LayoutDom, LocalName, Namespace};
+use layout_dom_api::LayoutDom;
 
 pub(super) const HTML: &str = "http://www.w3.org/1999/xhtml";
 
 pub(super) fn attr<'a, D: LayoutDom>(dom: &'a D, node: D::NodeId, name: &str) -> Option<&'a str> {
-    dom.attribute(node, &Namespace::default(), &LocalName::from(name))
+    let mut attributes = dom.attributes(node);
+    // Asking by a `LocalName` would look the name up in the table of all names first.
+    attributes
+        .find(|known| known.name.local.as_str() == name && known.name.ns.as_str().is_empty())
+        .map(|known| known.value)
+}
+
+/// An attribute that isn't blank.
+pub(super) fn filled<'a, D: LayoutDom>(dom: &'a D, node: D::NodeId, name: &str) -> Option<&'a str> {
+    attr(dom, node, name).filter(|said| !said.trim_ascii().is_empty())
+}
+
+/// The name of an element, whatever its namespace.
+pub(super) fn tag<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<&str> {
+    dom.element_name(node).map(|name| name.local.as_str())
 }
 
 pub(super) fn html_tag<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<&str> {
@@ -15,6 +29,17 @@ pub(super) fn html_tag<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<&str> {
 
 pub(super) fn aria_true<D: LayoutDom>(dom: &D, node: D::NodeId, name: &str) -> bool {
     attr(dom, node, name).is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
+}
+
+/// Whether an element and all that is in it are kept from assistive technology.
+pub(super) fn is_withheld<D: LayoutDom>(dom: &D, node: D::NodeId) -> bool {
+    attr(dom, node, "inert").is_some()
+        || (aria_true(dom, node, "aria-hidden") && !matches!(tag(dom, node), Some("html" | "body")))
+}
+
+pub(super) fn number(text: &str) -> Option<f64> {
+    let number: f64 = text.trim().parse().ok()?;
+    number.is_finite().then_some(number)
 }
 
 pub(super) fn flat(text: &str) -> String {
@@ -68,8 +93,7 @@ impl<'a> Attributes<'a> {
     }
 
     pub(super) fn number(&self, name: &str) -> Option<f64> {
-        let number: f64 = self.get(name)?.trim().parse().ok()?;
-        number.is_finite().then_some(number)
+        self.get(name).and_then(number)
     }
 
     fn integer(&self, name: &str) -> Option<i64> {
@@ -106,10 +130,6 @@ impl<'a> Attributes<'a> {
         self.integer(name)
             .filter(|span| *span >= 0)
             .map(|span| clamped(span.max(1)))
-    }
-
-    pub(super) fn has_tabindex(&self) -> bool {
-        self.integer("tabindex").is_some()
     }
 }
 

@@ -1,10 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
 use document_session_api::DocumentA11yRole;
+use genet_livery::LiveryLayout;
 use layout_dom_api::{LayoutDom, NodeKind, flat_parent};
 
-use super::attributes::{HTML, attr, flat};
-use super::relations::RELATIONS;
+use super::attributes::{attr, filled, flat, is_withheld};
+use super::controls::{input_kind, native_selected};
+use super::relations::{RELATIONS, SUGGESTIONS};
 
 pub(super) struct Names<'a, D: LayoutDom> {
     pub(super) dom: &'a D,
@@ -17,6 +19,9 @@ pub(super) struct Names<'a, D: LayoutDom> {
     pub(super) relating: Vec<D::NodeId>,
     /// The nodes that say what an item they lie in is called, so that nobody has to read them.
     pub(super) own_labels: HashSet<D::NodeId>,
+    /// HTML's radio buttons.
+    pub(super) radios: Vec<D::NodeId>,
+    pub(super) fragments: Option<&'a LiveryLayout<D::NodeId>>,
     generated: Option<&'a dyn Fn(D::NodeId) -> (String, String)>,
     rendered: Option<&'a dyn Fn(D::NodeId) -> bool>,
 }
@@ -24,28 +29,6 @@ pub(super) struct Names<'a, D: LayoutDom> {
 pub(super) const LABELLEDBY: &str = "aria-labelledby";
 pub(super) const DESCRIBEDBY: &str = "aria-describedby";
 pub(super) const LABEL_FOR: &str = "for";
-pub(super) const REFERENCE_ATTRIBUTES: [&str; 3] = [LABELLEDBY, DESCRIBEDBY, LABEL_FOR];
-
-pub(super) const NAME_FROM_CONTENTS: &[&str] = &[
-    "button",
-    "cell",
-    "checkbox",
-    "columnheader",
-    "gridcell",
-    "heading",
-    "link",
-    "menuitem",
-    "menuitemcheckbox",
-    "menuitemradio",
-    "option",
-    "radio",
-    "row",
-    "rowheader",
-    "switch",
-    "tab",
-    "tooltip",
-    "treeitem",
-];
 
 fn default_button_name(kind: &str) -> &'static str {
     match kind {
@@ -54,6 +37,32 @@ fn default_button_name(kind: &str) -> &'static str {
         "image" => "Submit Query",
         _ => "",
     }
+}
+
+/// Whether ARIA names a role by all that is in the element.
+fn content_allowed(role: DocumentA11yRole) -> bool {
+    use DocumentA11yRole as Role;
+    matches!(
+        role,
+        Role::Button
+            | Role::Cell
+            | Role::CheckBox
+            | Role::ColumnHeader
+            | Role::GridCell
+            | Role::Heading { .. }
+            | Role::Link
+            | Role::MenuItem
+            | Role::MenuItemCheckBox
+            | Role::MenuItemRadio
+            | Role::ListBoxOption
+            | Role::RadioButton
+            | Role::Row
+            | Role::RowHeader
+            | Role::Switch
+            | Role::Tab
+            | Role::Tooltip
+            | Role::TreeItem
+    )
 }
 
 /// Who says what a node is called.
@@ -68,13 +77,13 @@ pub(super) enum NamedBy {
 
 /// How a name is asked for. By default it is the node's own.
 #[derive(Clone, Copy, Default)]
-struct Ask {
+pub(super) struct Ask {
     /// Another node named this one.
-    referenced: bool,
-    suppress_title: bool,
-    include_hidden: bool,
+    pub(super) referenced: bool,
+    pub(super) suppress_title: bool,
+    pub(super) include_hidden: bool,
     /// The node is in the one that gets the name.
-    descendant: bool,
+    pub(super) descendant: bool,
 }
 
 impl<'a, D: LayoutDom> Names<'a, D> {
@@ -87,6 +96,8 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             referrers: Vec::new(),
             relating: Vec::new(),
             own_labels: HashSet::new(),
+            radios: Vec::new(),
+            fragments: None,
             generated: None,
             rendered: None,
         };
@@ -106,7 +117,10 @@ impl<'a, D: LayoutDom> Names<'a, D> {
                     ids.entry(attribute.value).or_insert(node);
                 }
                 refers |= name == LABELLEDBY || name == DESCRIBEDBY;
-                relates |= RELATIONS.contains(&name);
+                relates |= RELATIONS.contains(&name) || name == SUGGESTIONS;
+            }
+            if input_kind(dom, node) == Some("radio") {
+                names.radios.push(node);
             }
             if refers {
                 names.referrers.push((node, tree));
@@ -136,7 +150,7 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         let mut own = HashSet::new();
         for (item, _) in &self.referrers {
             let labels = self.references(*item, LABELLEDBY);
-            if labels.is_empty() || !self.content_allowed(*item) {
+            if labels.is_empty() || !content_allowed(super::document_role(self.dom, *item)) {
                 continue;
             }
             let inside = |label: &D::NodeId| {
@@ -149,6 +163,11 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             own.extend(labels.into_iter().filter(inside));
         }
         own
+    }
+
+    pub(super) fn with_layout(mut self, fragments: &'a LiveryLayout<D::NodeId>) -> Self {
+        self.fragments = Some(fragments);
+        self
     }
 
     pub(super) fn with_generated(
@@ -164,18 +183,13 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         self
     }
 
-    fn tag(&self, node: D::NodeId) -> Option<&str> {
-        self.dom.element_name(node).map(|name| name.local.as_str())
+    pub(super) fn tag(&self, node: D::NodeId) -> Option<&'a str> {
+        super::attributes::tag(self.dom, node)
     }
 
     fn button_input(&self, node: D::NodeId) -> Option<&'static str> {
-        if self.tag(node) != Some("input") {
-            return None;
-        }
-        let kind = attr(self.dom, node, "type")?;
-        ["button", "submit", "reset", "image"]
-            .into_iter()
-            .find(|k| kind.eq_ignore_ascii_case(k))
+        input_kind(self.dom, node)
+            .filter(|kind| matches!(*kind, "button" | "image" | "reset" | "submit"))
     }
 
     fn content_barred(&self, node: D::NodeId) -> Option<bool> {
@@ -205,13 +219,33 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         None
     }
 
-    fn content_allowed(&self, node: D::NodeId) -> bool {
-        let explicit = super::roles::explicit_role(self.dom, node)
-            .filter(|r| NAME_FROM_CONTENTS.contains(&r.as_str()) || super::roles::modelled(r));
-        let token = explicit
-            .as_deref()
-            .or_else(|| super::document_role(self.dom, node).aria_token());
-        token.is_some_and(|token| NAME_FROM_CONTENTS.contains(&token))
+    /// Whether the words that lie right in a node name it, as they name what has no role.
+    fn is_named_by_its_words(&self, node: D::NodeId, role: DocumentA11yRole) -> bool {
+        use DocumentA11yRole as Role;
+        matches!(
+            role,
+            Role::Unknown
+                | Role::Alert
+                | Role::Caption
+                | Role::Code
+                | Role::Definition
+                | Role::Deletion
+                | Role::Emphasis
+                | Role::Insertion
+                | Role::Label
+                | Role::ListItem
+                | Role::Log
+                | Role::Mark
+                | Role::Note
+                | Role::Paragraph
+                | Role::Status
+                | Role::Strong
+                | Role::Subscript
+                | Role::Superscript
+                | Role::Term
+                | Role::Time
+                | Role::Timer
+        ) && self.has_direct_text(node)
     }
 
     /// Whether an element has words that don't lie in another element.
@@ -226,17 +260,9 @@ impl<'a, D: LayoutDom> Names<'a, D> {
                 .is_some_and(|(before, after)| text(&before) || text(&after))
     }
 
-    fn caption(&self, table: D::NodeId) -> Option<D::NodeId> {
-        self.dom
-            .dom_children(table)
-            .find(|child| self.tag(*child) == Some("caption"))
-    }
-
-    fn labelable(&self, node: D::NodeId) -> bool {
+    pub(super) fn labelable(&self, node: D::NodeId) -> bool {
         match self.tag(node) {
-            Some("input") => {
-                !attr(self.dom, node, "type").is_some_and(|v| v.eq_ignore_ascii_case("hidden"))
-            },
+            Some("input") => input_kind(self.dom, node) != Some("hidden"),
             Some("button" | "meter" | "output" | "progress" | "select" | "textarea") => true,
             _ => false,
         }
@@ -254,7 +280,7 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         None
     }
 
-    fn tree(&self, node: D::NodeId) -> D::NodeId {
+    pub(super) fn tree(&self, node: D::NodeId) -> D::NodeId {
         if self.dom.has_shadow_trees() {
             self.dom.node_tree_root(node)
         } else {
@@ -320,16 +346,30 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         if let Some(contents) = self.contents(node, ask, &mut visited) {
             return Some((flat(&contents), NamedBy::Contents));
         }
-        attr(self.dom, node, "title").map(|title| (flat(title), NamedBy::Title))
+        self.otherwise(node, ask, &mut visited)
+            .map(|name| (flat(&name), NamedBy::Title))
     }
 
     /// Whether the names around a node do without the words in it.
     pub(super) fn is_left_out(&self, node: D::NodeId) -> bool {
-        self.hidden(node)
+        self.is_away(node)
             || matches!(self.said(node), Some((_, NamedBy::Author)))
-            || self
-                .value(node)
-                .is_some_and(|value| value != super::descendant_text(self.dom, node))
+            || match self.value(node) {
+                Some(value) => value != super::descendant_text(self.dom, node),
+                None => self.keeps_its_words(node),
+            }
+    }
+
+    /// Whether what is in a node goes into no name.
+    pub(super) fn keeps_its_words(&self, node: D::NodeId) -> bool {
+        self.is_a_field(node, super::document_role(self.dom, node))
+    }
+
+    fn is_a_field(&self, node: D::NodeId, role: DocumentA11yRole) -> bool {
+        matches!(
+            role,
+            DocumentA11yRole::TextField | DocumentA11yRole::SearchBox
+        ) || matches!(self.tag(node), Some("input" | "textarea" | "select"))
     }
 
     /// What a field or a select box holds, in words.
@@ -355,6 +395,9 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         if let Some(description) = attr(self.dom, node, "aria-description") {
             return Some(flat(description));
         }
+        if let Some(passed_over) = self.passed_over(node) {
+            return Some(passed_over);
+        }
         let title = attr(self.dom, node, "title")?;
         let ask = Ask {
             suppress_title: true,
@@ -377,9 +420,32 @@ impl<'a, D: LayoutDom> Names<'a, D> {
     }
 
     pub(super) fn hidden(&self, node: D::NodeId) -> bool {
-        attr(self.dom, node, "hidden").is_some()
-            || attr(self.dom, node, "aria-hidden").is_some_and(|s| s.eq_ignore_ascii_case("true"))
-            || (self.dom.kind(node) == NodeKind::Element && !self.rendered(node))
+        self.is_taken_out(node) || self.is_unseen(node)
+    }
+
+    fn is_taken_out(&self, node: D::NodeId) -> bool {
+        attr(self.dom, node, "hidden").is_some() || is_withheld(self.dom, node)
+    }
+
+    fn is_unseen(&self, node: D::NodeId) -> bool {
+        self.dom.kind(node) == NodeKind::Element && !self.rendered(node)
+    }
+
+    /// Whether nothing in a node is there for anybody. What is only invisible can hold something
+    /// that isn't.
+    pub(super) fn is_away(&self, node: D::NodeId) -> bool {
+        self.is_taken_out(node) || (self.is_unseen(node) && !self.is_laid_out(node))
+    }
+
+    /// Whether a node has a place on the page. An element without a box of its own has that of
+    /// what is in it: one with `display: contents`, or a link that holds only blocks.
+    pub(super) fn is_laid_out(&self, node: D::NodeId) -> bool {
+        self.fragments
+            .is_none_or(|fragments| fragments.get(node).is_some())
+            || self
+                .dom
+                .flat_children(node)
+                .any(|child| self.is_laid_out(child))
     }
 
     fn chosen_options(
@@ -393,12 +459,8 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         let mut has_options = false;
         for child in self.dom.flat_children(node) {
             if native {
-                if self.tag(child) == Some("option") {
+                if let Some(selected) = native_selected(self.dom, child) {
                     has_options = true;
-                    let selected = self.dom.option_selected_state(child).map_or_else(
-                        || attr(self.dom, child, "selected").is_some(),
-                        |state| state.selected,
-                    );
                     if selected {
                         out.push(child);
                     }
@@ -431,27 +493,7 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         visited: &mut HashSet<D::NodeId>,
     ) -> Option<String> {
         use DocumentA11yRole as Role;
-        let native = self
-            .dom
-            .element_name(node)
-            .is_some_and(|name| name.ns.as_str() == HTML);
-        let mut role = super::document_role(self.dom, node);
-        if native {
-            match self.tag(node) {
-                Some("select") if role == Role::Unknown => role = Role::ListBox,
-                Some("input")
-                    if role == Role::TextField
-                        && super::roles::explicit_role(self.dom, node).as_deref()
-                            != Some("textbox")
-                        && attr(self.dom, node, "type").is_some_and(|v| {
-                            v.eq_ignore_ascii_case("range") || v.eq_ignore_ascii_case("number")
-                        }) =>
-                {
-                    role = Role::Slider
-                },
-                _ => {},
-            }
-        }
+        let role = super::document_role(self.dom, node);
         match role {
             Role::TextField | Role::SearchBox | Role::ComboBox => {
                 if let Some(value) = super::text_control_value(self.dom, node) {
@@ -473,7 +515,7 @@ impl<'a, D: LayoutDom> Names<'a, D> {
             Role::ListBox => {},
             _ => return None,
         }
-        let native_select = native && self.tag(node) == Some("select");
+        let native_select = self.tag(node) == Some("select");
         let mut options = Vec::new();
         let has_options =
             self.chosen_options(node, native_select, role == Role::ComboBox, &mut options);
@@ -496,21 +538,48 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         )
     }
 
-    fn compute(
+    pub(super) fn compute(
         &self,
         node: D::NodeId,
         ask: Ask,
         visited: &mut HashSet<D::NodeId>,
     ) -> Option<String> {
-        if !ask.include_hidden && self.hidden(node) {
-            return None;
-        }
+        // Each node is asked once for a name, whoever names it.
         if !visited.insert(node) {
             return None;
         }
-        let result = self.compute_inner(node, ask, ask.referenced || ask.descendant, visited);
-        visited.remove(&node);
-        result
+        if !ask.include_hidden && self.hidden(node) {
+            if self.is_away(node) {
+                return None;
+            }
+            let is_element = |child: &D::NodeId| self.dom.kind(*child) == NodeKind::Element;
+            let children = self.dom.flat_children(node).filter(is_element);
+            let contents = self.joined(children, ask, visited);
+            return (!contents.is_empty()).then_some(contents);
+        }
+        self.compute_inner(node, ask, ask.referenced || ask.descendant, visited)
+    }
+
+    /// What some nodes say in the name of the one that holds them.
+    fn joined(
+        &self,
+        nodes: impl Iterator<Item = D::NodeId>,
+        ask: Ask,
+        visited: &mut HashSet<D::NodeId>,
+    ) -> String {
+        let ask = Ask {
+            suppress_title: false,
+            descendant: true,
+            ..ask
+        };
+        let mut joined = String::new();
+        for node in nodes {
+            let apart = if self.stands_apart(node) { " " } else { "" };
+            joined += apart;
+            joined += &self.compute(node, ask, visited).unwrap_or_default();
+            joined += apart;
+        }
+        joined
     }
 
     fn compute_inner(
@@ -532,10 +601,8 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         {
             return title;
         }
-        self.contents(node, ask, visited).or_else(|| {
-            let title = attr(self.dom, node, "title").filter(|_| !ask.suppress_title);
-            title.map(str::to_owned)
-        })
+        self.contents(node, ask, visited)
+            .or_else(|| self.otherwise(node, ask, visited))
     }
 
     /// The name that a node gets without asking what is in it, where that settles the name.
@@ -562,13 +629,16 @@ impl<'a, D: LayoutDom> Names<'a, D> {
                     };
                     names.push(name.unwrap_or_default());
                 }
-                return Some(Some(names.join(" ")));
+                let name = names.join(" ");
+                if !flat(&name).is_empty() {
+                    return Some(Some(name));
+                }
             }
         }
         if embedded && let Some(value) = self.embedded_value(node, ask.include_hidden, visited) {
             return Some(Some(value));
         }
-        let own = |name: &str| attr(self.dom, node, name).filter(|s| !flat(s).is_empty());
+        let own = |name| filled(self.dom, node, name);
         if let Some(label) = own("aria-label") {
             return Some(Some(label.to_owned()));
         }
@@ -580,9 +650,12 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         {
             return Some(Some(alt.to_owned()));
         }
-        if self.tag(node) == Some("option")
-            && let Some(label) = own("label")
-        {
+        let label = match self.tag(node) {
+            Some("option" | "optgroup") => own("label"),
+            Some("area") => own("alt"),
+            _ => None,
+        };
+        if let Some(label) = label {
             return Some(Some(label.to_owned()));
         }
         let title = || own("title").map(|title| (!ask.suppress_title).then(|| title.to_owned()));
@@ -607,7 +680,7 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         if let Some(title) = self.title_in(node, visited) {
             return Some(Some(title));
         }
-        let title = attr(self.dom, node, "title").filter(|title| !flat(title).is_empty())?;
+        let title = filled(self.dom, node, "title")?;
         (self.tag(node) == Some("abbr")).then(|| (!ask.suppress_title).then(|| title.to_owned()))
     }
 
@@ -636,17 +709,16 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         (!names.is_empty()).then(|| names.join(" "))
     }
 
-    /// The caption of a table, or the first heading of what isn't named by all it holds.
+    /// The part that HTML names an element by, or the first heading of what isn't named by all it
+    /// holds.
     fn title_in(&self, node: D::NodeId, visited: &mut HashSet<D::NodeId>) -> Option<String> {
         let says = |name: &String| !flat(name).is_empty();
-        if self.tag(node) == Some("table")
-            && let Some(caption) = self.caption(node)
-        {
+        if let Some(part) = self.naming_part(node) {
             let ask = Ask {
                 referenced: true,
                 ..Ask::default()
             };
-            let name = self.compute(caption, ask, visited).filter(says);
+            let name = self.compute(part, ask, visited).filter(says);
             if name.is_some() {
                 return name;
             }
@@ -659,41 +731,25 @@ impl<'a, D: LayoutDom> Names<'a, D> {
     }
 
     /// What is in a node, where that is a name.
-    fn contents(
+    pub(super) fn contents(
         &self,
         node: D::NodeId,
         ask: Ask,
         visited: &mut HashSet<D::NodeId>,
     ) -> Option<String> {
+        let role = super::document_role(self.dom, node);
+        if self.dom.kind(node) == NodeKind::Document || self.is_a_field(node, role) {
+            return None;
+        }
         let root = !ask.referenced && !ask.descendant;
-        let nameless = (root
-            && (self.content_barred(node).is_some()
-                || (!self.content_allowed(node) && !self.has_direct_text(node))))
-            || matches!(self.tag(node), Some("input" | "textarea" | "select"))
-            || matches!(
-                super::document_role(self.dom, node),
-                DocumentA11yRole::TextField | DocumentA11yRole::SearchBox
-            )
-            || self.dom.kind(node) == NodeKind::Document
-            || (!ask.referenced
-                && matches!(
-                    self.tag(node),
-                    Some("html" | "body" | "main" | "article" | "nav" | "form")
-                ));
-        if nameless {
+        let whole = || matches!(self.tag(node), Some("html" | "body"));
+        let named = content_allowed(role) || (!whole() && self.is_named_by_its_words(node, role));
+        if root && !named {
             return None;
         }
         let (before, after) = self.generated.map(|f| f(node)).unwrap_or_default();
-        let mut contents = before;
-        for child in self.dom.flat_children(node) {
-            let ask = Ask {
-                suppress_title: false,
-                descendant: true,
-                ..ask
-            };
-            contents += &self.compute(child, ask, visited).unwrap_or_default();
-        }
-        contents += &after;
+        let inside = self.joined(self.dom.flat_children(node), ask, visited);
+        let contents = before + &inside + &after;
         let says = (ask.descendant && !contents.is_empty()) || !flat(&contents).is_empty();
         says.then_some(contents)
     }
@@ -730,8 +786,8 @@ mod tests {
     }
 
     #[test]
-    fn valid_empty_reference_blocks_fallback_but_invalid_reference_does_not() {
-        assert_eq!(alternatives("<span id=empty></span><button id=target aria-labelledby=empty aria-label=Fallback></button>").0.as_deref(), Some(""));
+    fn a_reference_to_nothing_leaves_the_name_to_what_comes_after_it() {
+        assert_eq!(alternatives("<span id=empty></span><button id=target aria-labelledby=empty aria-label=Fallback></button>").0.as_deref(), Some("Fallback"));
         assert_eq!(
             alternatives("<button id=target aria-labelledby=missing aria-label=Fallback></button>")
                 .0

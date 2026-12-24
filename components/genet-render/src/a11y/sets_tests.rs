@@ -1,8 +1,8 @@
 use document_session_api::DocumentA11yCount::{self, Known, Unknown};
 use layout_dom_api::LayoutDomMut;
 
-use super::session_tests::Host;
 use super::table_fixture::{attr, by_id};
+use super::test_host::Host;
 use super::test_page::page;
 
 /// Level, position and size of an item, zero where there is none.

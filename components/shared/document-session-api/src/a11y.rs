@@ -110,6 +110,9 @@ pub struct DocumentA11yState {
     pub current: Option<DocumentA11yCurrent>,
     #[serde(default)]
     pub autocomplete: Option<DocumentA11yAutoComplete>,
+    /// A field for a password, whose text isn't read out.
+    #[serde(default)]
+    pub secret: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

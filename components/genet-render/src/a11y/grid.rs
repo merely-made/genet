@@ -19,7 +19,7 @@ fn row_table<D: LayoutDom>(dom: &D, row: D::NodeId) -> Option<D::NodeId> {
     }
 }
 
-fn html_non_negative(value: &str) -> Option<u64> {
+pub(super) fn html_non_negative(value: &str) -> Option<u64> {
     let rest = value.trim_start_matches(['\t', '\n', '\x0C', '\r', ' ']);
     let (negative, rest) = match rest.as_bytes().first() {
         Some(b'-') => (true, &rest[1..]),
@@ -165,6 +165,29 @@ fn header_axis<D: LayoutDom>(dom: &D, table: D::NodeId, th: D::NodeId) -> Option
     (!data_in_columns).then_some(false)
 }
 
+/// Whether a table still is one for assistive technology, so that its parts mean something.
+fn is_tabular<D: LayoutDom>(dom: &D, table: D::NodeId) -> bool {
+    matches!(
+        super::document_role(dom, table),
+        DocumentA11yRole::Table | DocumentA11yRole::Grid | DocumentA11yRole::TreeGrid
+    )
+}
+
+pub(super) fn native_section_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> DocumentA11yRole {
+    let mut table = dom.parent(node).into_iter();
+    match table.any(|table| html_tag(dom, table) == Some("table") && is_tabular(dom, table)) {
+        true => DocumentA11yRole::RowGroup,
+        false => DocumentA11yRole::Unknown,
+    }
+}
+
+pub(super) fn native_row_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> DocumentA11yRole {
+    match row_table(dom, node).is_none_or(|table| is_tabular(dom, table)) {
+        true => DocumentA11yRole::Row,
+        false => DocumentA11yRole::Unknown,
+    }
+}
+
 pub(super) fn native_cell_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> DocumentA11yRole {
     let Some(table) = dom
         .parent(node)
@@ -173,6 +196,9 @@ pub(super) fn native_cell_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> Docume
     else {
         return DocumentA11yRole::Cell;
     };
+    if !is_tabular(dom, table) {
+        return DocumentA11yRole::Unknown;
+    }
     if html_tag(dom, node) == Some("th") {
         match header_axis(dom, table, node) {
             Some(true) => return DocumentA11yRole::ColumnHeader,

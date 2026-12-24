@@ -18,7 +18,7 @@ pub fn accesskit_node(
     node: &DocumentA11yNode,
     published: impl Fn(DocumentA11yNodeId) -> Option<NodeId>,
 ) -> Node {
-    let mut access = Node::new(accesskit_role(node.role, node.state.multiline));
+    let mut access = Node::new(accesskit_role(node.role, &node.state));
     text(&mut access, node);
     strings(&mut access, node);
     flags(&mut access, &node.state);

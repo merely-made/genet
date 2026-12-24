@@ -239,7 +239,7 @@ fn being_disabled_reaches_what_can_have_the_focus_inside() {
          <div tabindex=0 id=stop>Stop</div><div id=words>Words</div></div>\
          <div role=button aria-disabled=true id=whole><span tabindex=0 id=inner>Go</span></div>",
     );
-    let disabled = |page: &super::session_tests::Host| {
+    let disabled = |page: &super::test_host::Host| {
         ["group", "button", "stop", "words", "whole", "inner"]
             .map(|id| page.read(id).state.disabled)
     };

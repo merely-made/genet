@@ -3,14 +3,16 @@ use std::hash::Hash;
 use document_session_api::{
     DocumentA11yBounds, DocumentA11yNode, DocumentA11yNodeId, DocumentA11yRole as Role,
 };
-use genet_livery::LiveryLayout;
+use genet_livery::{BoxOrigin, CssBox, DisplayInside, DisplayOutside, LiveryLayout};
 use layout_dom_api::{LayoutDom, NodeKind};
 
-use super::attributes::{Attributes, aria_true, html_tag};
+use super::attributes::{Attributes, html_tag, is_withheld};
 use super::element::{Around, Element, Said};
+use super::html::marks_up_words;
 use super::name::{self, NamedBy};
-use super::words::{WordBoxes, says_something};
-use super::{document_role, neutral_node_id, relations, sets};
+use super::roles::role_of;
+use super::words::{WordBoxes, lies_in_a_line, says_something};
+use super::{neutral_node_id, relations, sets};
 use crate::render::ScrollOffsets;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -62,7 +64,7 @@ where
 
     pub(super) fn projected(&self, node: D::NodeId) -> bool {
         self.dom.kind(node) == NodeKind::Document
-            || (self.fragments.get(node).is_some() && self.names.rendered(node))
+            || (self.names.rendered(node) && self.names.is_laid_out(node))
     }
 
     pub(super) fn own_scroll(&self, node: D::NodeId) -> (f32, f32) {
@@ -115,7 +117,7 @@ where
     pub(super) fn is_read(&self, node: D::NodeId) -> bool {
         match self.dom.kind(node) {
             NodeKind::Document | NodeKind::Text => true,
-            NodeKind::Element => !aria_true(self.dom, node, "aria-hidden"),
+            NodeKind::Element => !is_withheld(self.dom, node),
             _ => false,
         }
     }
@@ -136,6 +138,10 @@ where
 
     /// What an element that isn't published means for the nodes in it.
     pub(super) fn through(&self, node: D::NodeId, around: Around) -> Around {
+        if self.dom.kind(node) != NodeKind::Element {
+            return around;
+        }
+        let around = around.within(self.dom, node);
         match around.words == Said::InAName && self.names.is_left_out(node) {
             true => around.left_out(),
             false => around,
@@ -169,20 +175,62 @@ where
         scroll: AncestorScroll,
     ) -> Option<DocumentA11yBounds> {
         let (scroll_x, scroll_y) = scroll.offset;
-        let pieces = self.fragments.outer_box_fragments(node);
-        let pieces = pieces.map(|piece| DocumentA11yBounds {
-            x: piece.x,
-            y: piece.y,
-            width: piece.width,
-            height: piece.height,
-        });
+        self.laid_out_at(node).map(|bounds| DocumentA11yBounds {
+            x: bounds.x - scroll_x,
+            y: bounds.y - scroll_y,
+            ..bounds
+        })
+    }
+
+    fn laid_out_at(&self, node: D::NodeId) -> Option<DocumentA11yBounds> {
         self.words
             .of(self.dom, self.fragments, node)
-            .or_else(|| pieces.reduce(around_both))
-            .map(|bounds| DocumentA11yBounds {
-                x: bounds.x - scroll_x,
-                y: bounds.y - scroll_y,
-                ..bounds
+            .or_else(|| self.around_pieces(node))
+    }
+
+    /// The box around all pieces of a node: the lines it goes over, and the blocks between them.
+    /// Generated content counts only where there is nothing else.
+    fn around_pieces(&self, node: D::NodeId) -> Option<DocumentA11yBounds> {
+        let boxes = self.fragments.boxes();
+        let (mut own, mut generated) = (None, None);
+        for piece in self.fragments.fragments_for_node(node) {
+            let bounds = DocumentA11yBounds {
+                x: piece.x,
+                y: piece.y,
+                width: piece.width,
+                height: piece.height,
+            };
+            let all = match boxes[piece.box_id()].origin {
+                BoxOrigin::Pseudo { .. } => &mut generated,
+                _ => &mut own,
+            };
+            *all = Some(all.map_or(bounds, |all| around_both(all, bounds)));
+        }
+        if own.is_some() && lies_in_a_line(self.fragments, node) != Some(true) {
+            return own;
+        }
+        self.dom
+            .flat_children(node)
+            .filter(|child| own.is_none() || self.can_break_a_line(*child))
+            .filter_map(|child| self.laid_out_at(child))
+            .chain(own.or(generated))
+            .reduce(around_both)
+    }
+
+    /// Whether an element is a block that stands between lines, or a part of a line that can hold
+    /// one.
+    fn can_break_a_line(&self, node: D::NodeId) -> bool {
+        let boxes = self.fragments.boxes();
+        self.dom.kind(node) == NodeKind::Element
+            && boxes.boxes_for_node(node).iter().all(|id| {
+                let CssBox {
+                    display,
+                    positioning,
+                    ..
+                } = &boxes[*id];
+                positioning.is_in_flow()
+                    && (display.outside == Some(DisplayOutside::Block)
+                        || display.inside == Some(DisplayInside::Flow))
             })
     }
 
@@ -199,19 +247,24 @@ where
                 words: around.words.max(Said::InAName),
                 ..around
             },
-            false if self.names.hidden(node) => around.left_out(),
+            false if self.names.is_away(node) || self.names.keeps_its_words(node) => {
+                around.left_out()
+            },
             false => around,
         };
         let (name, named_by) = self.names.said(node).unzip();
-        let role = match document_role(dom, node) {
+        let says = name.as_deref().is_some_and(says_something);
+        let named = says && named_by != Some(NamedBy::Contents);
+        let role = match role_of(dom, node, around.place, named) {
             Role::Heading { level: 0 } => Role::Heading {
                 level: attrs
                     .place("aria-level")
                     .map_or(2, |level| u8::try_from(level).unwrap_or(u8::MAX)),
             },
+            _ if around.words != Said::ByNobody && marks_up_words(dom, node) => Role::Unknown,
             Role::Unknown
-                if named_by != Some(NamedBy::Title)
-                    && name.as_deref().is_some_and(says_something)
+                if says
+                    && named_by != Some(NamedBy::Title)
                     && self.is_a_line_of_words(node, around) =>
             {
                 Role::Label
@@ -221,14 +274,15 @@ where
         let element = Element::new(dom, node, attrs, role);
         let attrs = &element.attrs;
         let state = element.state(self.focus, around);
-        let [numeric_value, numeric_minimum, numeric_maximum] = element.numbers();
+        let numbers = element.numbers();
         let read = DocumentA11yNode {
             name,
             description: self.names.description(node),
             value: element.value(self.names),
-            numeric_value,
-            numeric_minimum,
-            numeric_maximum,
+            numeric_value: numbers.now,
+            numeric_minimum: numbers.least,
+            numeric_maximum: numbers.most,
+            numeric_step: numbers.step,
             placeholder: attrs
                 .words("placeholder")
                 .filter(|_| matches!(html_tag(dom, node), Some("input" | "textarea")))
@@ -273,6 +327,6 @@ pub(super) fn relate<D>(names: &name::Names<'_, D>, nodes: &mut [DocumentA11yNod
 where
     D: LayoutDom,
 {
-    sets::fill(nodes);
+    sets::fill(names, nodes);
     relations::fill(names, nodes);
 }

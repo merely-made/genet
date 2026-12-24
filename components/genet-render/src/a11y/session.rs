@@ -60,11 +60,16 @@ pub struct A11ySession<Id> {
     refused: Option<Refusal>,
 }
 
-fn names<'a, D: LayoutDom>(dom: &'a D, style: &'a A11yStyleQueries<'a, D::NodeId>) -> Names<'a, D>
+fn names<'a, D: LayoutDom>(
+    dom: &'a D,
+    fragments: &'a LiveryLayout<D::NodeId>,
+    style: &'a A11yStyleQueries<'a, D::NodeId>,
+) -> Names<'a, D>
 where
     D::NodeId: Copy + Eq + Hash,
 {
     Names::new(dom)
+        .with_layout(fragments)
         .with_generated(style.generated)
         .with_rendered(style.rendered)
 }
@@ -89,7 +94,7 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
             own_labels: HashSet::new(),
             refused: None,
         };
-        let names = names(dom, style);
+        let names = names(dom, fragments, style);
         session.rebuild(
             &Pass {
                 dom,
@@ -119,7 +124,7 @@ impl<Id: Copy + Eq + Hash> A11ySession<Id> {
         restyled: Option<&HashSet<Id>>,
         mutations: &[DomMutation<Id>],
     ) -> A11yUpdate {
-        let names = names(dom, style);
+        let names = names(dom, fragments, style);
         let pass = Pass {
             dom,
             fragments,

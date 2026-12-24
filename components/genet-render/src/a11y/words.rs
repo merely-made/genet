@@ -8,8 +8,10 @@ use document_session_api::{DocumentA11yBounds, DocumentA11yNode, DocumentA11yRol
 use genet_livery::{DisplayInside, DisplayOutside, LiveryLayout, TextCluster};
 use layout_dom_api::{LayoutDom, NodeKind, flat_parent};
 
-use super::attributes::{Attributes, aria_true, flat};
+use super::attributes::{flat, is_withheld};
+use super::controls::has_tabindex;
 use super::element::{Around, Said};
+use super::html::marks_up_words;
 use super::pass::{AncestorScroll, Pass, around_both};
 use super::{document_role, neutral_node_id};
 
@@ -108,26 +110,34 @@ where
     fn holds_only_words(&self, node: D::NodeId) -> bool {
         self.dom.flat_children(node).all(|child| {
             if self.dom.kind(child) != NodeKind::Element
-                || aria_true(self.dom, child, "aria-hidden")
+                || is_withheld(self.dom, child)
+                || self.names.is_decoration(child)
             {
                 return true;
             }
             if !self.projected(child) {
                 return self.holds_only_words(child);
             }
-            document_role(self.dom, child) == Role::Unknown
-                && self.is_inline(child)
-                && !Attributes::of(self.dom, child).has_tabindex()
+            (document_role(self.dom, child) == Role::Unknown || marks_up_words(self.dom, child))
+                && lies_in_a_line(self.fragments, child) != Some(false)
+                && !has_tabindex(self.dom, child)
                 && self.holds_only_words(child)
         })
     }
+}
 
-    fn is_inline(&self, node: D::NodeId) -> bool {
-        let boxes = self.fragments.boxes();
-        boxes.boxes_for_node(node).iter().all(|id| {
+/// Whether the boxes of an element are plain parts of a line. None when it has no box.
+pub(super) fn lies_in_a_line<Id: Copy + Eq + Hash>(
+    fragments: &LiveryLayout<Id>,
+    node: Id,
+) -> Option<bool> {
+    let boxes = fragments.boxes();
+    let own = boxes.boxes_for_node(node);
+    (!own.is_empty()).then(|| {
+        own.iter().all(|id| {
             let display = boxes[*id].display;
             display.outside == Some(DisplayOutside::Inline)
                 && display.inside == Some(DisplayInside::Flow)
         })
-    }
+    })
 }

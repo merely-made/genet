@@ -7,9 +7,10 @@ use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{LayoutDom, LayoutDomMut, NodeKind};
 
 use super::A11yUpdate;
-use super::attributes::{attr as read_attr, flat};
-use super::session_tests::Host;
+use super::attributes::{attr as read_attr, flat, tag as read_tag};
+use super::batch::Refusal;
 use super::table_fixture::attr;
+use super::test_host::Host;
 use super::test_page::page;
 
 struct Dice(u64);
@@ -96,7 +97,65 @@ const ATTRIBUTES: &[(&str, &[&str])] = &[
     ("aria-hidden", &["true", "false"]),
     ("lang", &["fr", ""]),
 ];
+/// What HTML says about its elements.
+const HTML: &[(&str, &[&str])] = &[
+    (
+        "type",
+        &[
+            "checkbox", "radio", "range", "number", "password", "submit", "date", "hidden",
+            "search", "text",
+        ],
+    ),
+    ("value", &["", "5", "Five", "2026-12-24"]),
+    ("name", &["", "a", "a", "b"]),
+    ("alt", &["", "Picture"]),
+    ("size", &["1", "3"]),
+    ("max", &["3", "10"]),
+    ("placeholder", &["Hint"]),
+    ("label", &["Label"]),
+    ("contenteditable", &["", "false"]),
+    ("draggable", &["true", "false"]),
+    ("aria-description", &["More"]),
+    ("checked", &[""]),
+    ("disabled", &[""]),
+    ("hidden", &[""]),
+    ("inert", &[""]),
+    ("multiple", &[""]),
+    ("open", &[""]),
+    ("readonly", &[""]),
+    ("required", &[""]),
+    ("selected", &[""]),
+];
+/// Pieces of HTML that belong together. `@` stands for an id and more, `~` for a word and `*` for
+/// anything.
+const PIECES: &[&str] = &[
+    "<details@><summary@>~</summary>*</details>",
+    "<fieldset@><legend@>~*</legend>*<input@></fieldset>",
+    "<fieldset@ disabled><legend@>*<input@></legend><input@></fieldset>",
+    "<figure@><img@><figcaption@>~</figcaption></figure>",
+    "<select@><option@>~</option><option@ selected>~</option></select>",
+    "<select@ size=3><optgroup@ label=Group><option@>~</option></optgroup><hr@></select>",
+    "<input@ type=radio name=a><input@ type=radio name=a required><input@ type=radio name=b>",
+    "<form@><input@ type=radio name=a>*</form>",
+    "<label@>~<input@ type=checkbox></label>",
+    "<label@ for=e2>~</label>",
+    "<input@ list=e4><datalist@><option@>~</option></datalist>",
+    "<ul@><li@>~</li><li@>*</li></ul>",
+    "<dl@><dt@>~</dt><dd@>~*</dd></dl>",
+    "<p@>~<em@>~</em>~<br@>~<strong@>~</strong></p>",
+    "<p@><mark@>~</mark></p>",
+    "<section@><header@>~</header>*<footer@>~</footer></section>",
+    "<main@><aside@>*</aside></main><header@>~</header>",
+    "<article@><h2@>~</h2><nav@>*</nav><section@>*</section></article>",
+    "<progress@>~</progress><meter@ value=2 max=5>~</meter>",
+    "<output@>~</output><textarea@>~</textarea><time@>~</time>",
+    "<blockquote@>~</blockquote><address@>~</address><hr@><img@ alt=''>",
+];
 const NAMES_OTHERS: &[&str] = &[
+    "for",
+    "list",
+    "aria-labelledby",
+    "aria-describedby",
     "aria-controls",
     "aria-activedescendant",
     "aria-details",
@@ -127,11 +186,36 @@ impl Maker {
             let ids = format!("{} {}", self.id(), self.id());
             return (name, ids);
         }
-        let (name, values) = self.dice.pick(ATTRIBUTES);
+        let attributes = [ATTRIBUTES, HTML][self.dice.roll(2)];
+        let (name, values) = self.dice.pick(attributes);
         (name, (*self.dice.pick(values)).to_owned())
     }
 
+    fn piece(&mut self, depth: usize) -> String {
+        let mut out = String::new();
+        for letter in self.dice.pick(PIECES).chars() {
+            match letter {
+                '@' => {
+                    self.elements += 1;
+                    out += &format!(" id=e{}", self.elements);
+                    if self.dice.roll(6) == 0 {
+                        let (name, value) = self.change();
+                        out += &format!(" {name}='{value}'");
+                    }
+                },
+                '~' => out += &self.word(),
+                '*' if depth > 0 => out += &self.html(depth - 1),
+                '*' => {},
+                letter => out.push(letter),
+            }
+        }
+        out
+    }
+
     fn html(&mut self, depth: usize) -> String {
+        if self.dice.roll(3) == 0 {
+            return self.piece(depth);
+        }
         self.elements += 1;
         let tag = *self.dice.pick(TAGS);
         let mut open = format!("<{tag} id=e{}", self.elements);
@@ -188,12 +272,58 @@ fn is_in(dom: &ScriptedDom, node: NodeId, outer: NodeId) -> bool {
     std::iter::successors(Some(node), |node| dom.parent(*node)).any(|node| node == outer)
 }
 
+/// What someone does who fills in a form.
+fn fill_in(maker: &mut Maker, dom: &mut ScriptedDom, control: NodeId) {
+    let on = maker.dice.roll(2) == 0;
+    dom.begin_form_control_user_edit(control);
+    match maker.dice.roll(3) {
+        0 => {
+            let _ = dom.set_form_control_value(control, maker.dice.pick(&["", "5", "Five"]));
+        },
+        1 => dom.set_input_indeterminate(control, on),
+        _ => {
+            dom.set_form_control_checked(control, on);
+            dom.set_option_selected(control, on, true);
+        },
+    }
+    dom.commit_form_control_user_edit(control);
+}
+
 fn edit(maker: &mut Maker, dom: &mut ScriptedDom) {
     let elements = parts(dom, false);
     let Some(node) = (!elements.is_empty()).then(|| *maker.dice.pick(&elements)) else {
         return;
     };
-    match maker.dice.roll(12) {
+    match maker.dice.roll(16) {
+        14 => {
+            let html = maker.html(1);
+            dom.set_inner_html(node, &html);
+        },
+        15 => {
+            let children: Vec<_> = dom.dom_children(node).collect();
+            let word = maker.word();
+            dom.set_dom_text_content(node, word.as_str().into());
+            if let Some(kept) = children.first() {
+                let to = *maker.dice.pick(&parts(dom, false));
+                dom.append_child(to, *kept);
+            }
+            if maker.dice.roll(3) == 0 {
+                dom.remove(node);
+            }
+        },
+        12 | 13 => {
+            let mut controls = elements;
+            controls.retain(|node| {
+                matches!(
+                    read_tag(dom, *node),
+                    Some("input" | "option" | "textarea" | "select")
+                )
+            });
+            if !controls.is_empty() {
+                let control = *maker.dice.pick(&controls);
+                fill_in(maker, dom, control);
+            }
+        },
         0 => dom.remove(node),
         1 => {
             let before: Vec<_> = dom.dom_children(node).collect();
@@ -252,15 +382,38 @@ fn speaks_for_it(node: &DocumentA11yNode) -> bool {
             Role::Button
                 | Role::CheckBox
                 | Role::ComboBox
+                | Role::Image
                 | Role::Link
                 | Role::ListBoxOption
                 | Role::MenuItem
                 | Role::MenuItemCheckBox
+                | Role::Meter
+                | Role::ProgressIndicator
                 | Role::RadioButton
+                | Role::SearchBox
                 | Role::Slider
+                | Role::SpinButton
                 | Role::Splitter
                 | Role::Tab
+                | Role::TextField
         )
+}
+
+/// Whether a node is called something that is also read for itself.
+fn is_named_by_a_part(host: &Host, element: NodeId, node: &DocumentA11yNode) -> bool {
+    matches!(node.role, Role::Article | Role::Dialog | Role::Group)
+        || read_tag(&host.dom, element) == Some("fieldset")
+}
+
+/// Whether an element is called what another says, or the other way round.
+fn takes_part_in_a_name(host: &Host, element: NodeId) -> bool {
+    let named_by = |node| read_attr(&host.dom, node, "aria-labelledby");
+    let id = read_attr(&host.dom, element, "id");
+    let is_it = |ids: &str| ids.split(' ').any(|named| Some(named) == id);
+    named_by(element).is_some()
+        || parts(&host.dom, false)
+            .into_iter()
+            .any(|node| named_by(node).is_some_and(is_it))
 }
 
 fn check_words(host: &Host) {
@@ -272,7 +425,8 @@ fn check_words(host: &Host) {
         let (mut around, mut hidden) = (Vec::new(), false);
         let mut at = host.dom.parent(text);
         while let Some(element) = at.filter(|at| host.dom.kind(*at) == NodeKind::Element) {
-            hidden |= read_attr(&host.dom, element, "aria-hidden") == Some("true");
+            hidden |= read_attr(&host.dom, element, "aria-hidden") == Some("true")
+                || read_attr(&host.dom, element, "inert").is_some();
             let id = super::neutral_node_id(&host.dom, element);
             around.extend(host.session.node(id).map(|node| (element, node)));
             at = host.dom.parent(element);
@@ -282,33 +436,39 @@ fn check_words(host: &Host) {
             .iter()
             .filter(|(_, node)| node.role == Role::Label && says(node, &word));
         let by_itself = usize::from(own.is_some()) + lines.count();
-        assert!(by_itself <= 1, "{word} is read twice\n{}", host.html());
+        let state = || {
+            let around = around
+                .iter()
+                .map(|(_, node)| (node.role, node.name.as_deref()));
+            let around: Vec<_> = around.collect();
+            format!("{word} in {around:?}\n{}", host.html())
+        };
+        assert!(by_itself <= 1, "read twice: {}", state());
+        let said = |element: NodeId, name| read_attr(&host.dom, element, name);
+        let is_reference = around.iter().any(|(element, _)| {
+            // A label can lie in what it names.
+            let named = said(*element, "for");
+            let is_named = |(other, _): &(NodeId, _)| said(*other, "id") == named;
+            takes_part_in_a_name(host, *element) || named.is_some() && around.iter().any(is_named)
+        });
         let named = around.iter().filter(|(element, node)| {
             node.role != Role::Label
                 && says(node, &word)
                 && read_attr(&host.dom, *element, "aria-label").is_none_or(str::is_empty)
-                && !matches!(node.role, Role::Dialog | Role::Article)
+                && !is_named_by_a_part(host, *element, node)
         });
         assert!(
-            by_itself == 0 || named.count() == 0,
-            "{word} is read again after what it names\n{}",
-            host.html()
+            by_itself == 0 || is_reference || named.count() == 0,
+            "read again after what it names: {}",
+            state()
         );
         let seen = !hidden && host.paints(text);
         let heard = by_itself > 0
             || around
                 .iter()
                 .any(|(_, node)| says(node, &word) || speaks_for_it(node));
-        assert!(
-            heard || !seen,
-            "{word} is seen and not read\n{}",
-            host.html()
-        );
-        assert!(
-            seen || own.is_none(),
-            "{word} is read and not seen\n{}",
-            host.html()
-        );
+        assert!(heard || !seen, "seen and not read: {}", state());
+        assert!(seen || own.is_none(), "read and not seen: {}", state());
     }
 }
 
@@ -318,22 +478,22 @@ impl Host {
     }
 }
 
-/// Says which page it was when a test fails in it.
-struct Seed(u64);
+/// Says which page it was when a test fails in it, and how it was before the change.
+struct Seed(u64, String);
 
 impl Drop for Seed {
     fn drop(&mut self) {
         if std::thread::panicking() {
-            println!("page {}", self.0);
+            println!("page {}, before: {}", self.0, self.1);
         }
     }
 }
 
 /// Makes a page for each number and changes it a dozen times.
 fn check(pages: Range<u64>) {
-    let (mut patched, mut rebuilt) = (0, 0);
+    let (mut changes, mut rebuilt) = (0, 0);
     for page_number in pages {
-        let _seed = Seed(page_number);
+        let mut seed = Seed(page_number, String::new());
         let mut maker = Maker {
             dice: Dice(page_number.wrapping_mul(0x9e37_79b9_7f4a_7c15)),
             elements: 0,
@@ -343,17 +503,18 @@ fn check(pages: Range<u64>) {
         let mut host = page(&body);
         check_words(&host);
         for _ in 0..12 {
-            match host.changed(|dom| edit(&mut maker, dom)) {
-                A11yUpdate::Patched { .. } => patched += 1,
-                A11yUpdate::Rebuilt => rebuilt += 1,
+            seed.1 = host.html();
+            let update = host.changed(|dom| edit(&mut maker, dom));
+            changes += 1;
+            if update == A11yUpdate::Rebuilt {
+                // Only when all styles were worked out again.
+                assert_eq!(host.session.refusal(), Some(Refusal::NoRestyledSet));
+                rebuilt += 1;
             }
             check_words(&host);
         }
     }
-    assert!(
-        patched > 4 * rebuilt,
-        "{patched} patched, {rebuilt} rebuilt"
-    );
+    assert!(rebuilt * 20 <= changes, "{rebuilt} of {changes}");
 }
 
 #[test]

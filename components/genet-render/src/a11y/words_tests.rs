@@ -9,8 +9,8 @@ use genet_scripted_dom::ScriptedDom;
 use layout_dom_api::{LayoutDom, LayoutDomMut};
 
 use super::document_a11y_projection;
-use super::session_tests::Host;
 use super::table_fixture::{attr, by_id};
+use super::test_host::Host;
 use super::test_page::page;
 
 /// What a page says to someone who goes through it: the roles and names of all but what only
@@ -178,16 +178,14 @@ fn the_platforms_find_the_words() {
     );
 }
 
-#[test]
-fn a_word_lies_where_it_is_painted() {
-    // The letters of this font are squares.
+/// Where the nodes with these names are, in lines of 130 pixels with square letters of 10.
+fn painted<const N: usize>(body: &str, names: [&str; N]) -> [[f32; 4]; N] {
     let squares = include_bytes!("../../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
     let mut text = TextSystem::new();
     text.register_generic_font_bytes(squares.to_vec(), "monospace")
         .expect("a font");
-    let html = "<html><body><div style='position:relative;left:7px'>Saved <button>Undo</button> \
-        long ago</div></body></html>";
-    let dom = ScriptedDom::from_serialized_document(html);
+    let html = format!("<html><body>{body}</body></html>");
+    let dom = ScriptedDom::from_serialized_document(&html);
     let sheet = "body { margin: 0; font: 10px/1 monospace; } div { width: 130px; }";
     let set = StyleSet::cambium(&[sheet]);
     let device = Device::screen(400.0, 300.0);
@@ -198,29 +196,94 @@ fn a_word_lies_where_it_is_painted() {
         layout_with_text_system(&dom, &styles, 400.0, 300.0, viewport, &mut text, &images)
             .expect("layout");
     let projection = document_a11y_projection(&dom, &layout, None, 0);
-    let bounds = |name: &str| {
+    names.map(|name| {
         let mut nodes = projection.nodes().iter();
         let node = nodes.find(|node| node.name.as_deref() == Some(name));
         let bounds = node.and_then(|node| node.bounds).expect(name);
         [bounds.x, bounds.y, bounds.width, bounds.height]
-    };
-    let [x, y, width, height] = bounds("Saved");
+    })
+}
+
+#[test]
+fn a_word_lies_where_it_is_painted() {
+    let [saved, button, after] = painted(
+        "<div style='position:relative;left:7px'>Saved <button>Undo</button> long ago</div>",
+        ["Saved", "Undo", "long ago"],
+    );
+    let [x, y, width, height] = saved;
     assert_eq!(x, 7.0);
     assert!((50.0..=60.0).contains(&width), "{width}");
     assert!(
         (10.0..=12.0).contains(&height),
         "as high as its line: {height}"
     );
-    let button = bounds("Undo");
     assert_eq!(button[0], 67.0);
     assert!(
         button[1] <= y && y < button[1] + button[3],
         "on the same line"
     );
     // It goes on in the next line, so its box is as wide as both of its pieces.
-    let after = bounds("long ago");
     assert_eq!(after[0], 7.0);
     assert!(after[1] + after[3] > y + height, "{after:?}");
+}
+
+#[test]
+fn a_link_lies_around_all_its_lines_and_blocks() {
+    let [lines, block] = painted(
+        "<div>See <a href=x>three four</a></div>\
+         <a href=x title=Block><div style='height:40px'></div></a>",
+        ["three four", "Block"],
+    );
+    let [x, _, width, height] = lines;
+    assert_eq!(x, 0.0);
+    assert!(width >= 90.0 && height >= 20.0, "two lines: {lines:?}");
+    assert_eq!(block[3], 40.0);
+    // The line breaks before and after a block are no line, so neither link has one below it.
+    let [card, item, holder] = painted(
+        "<div>\n<a href=x title=Card>\n<div style='height:20px'></div>\n\
+         <span>\n<p style='margin:0;height:30px;width:200px'></p>\n</span>\n</a>\n</div>\
+         <ul style='margin:0;padding:0'><li>\n<a href=x title=Item>\n<div style='height:40px'>\
+         </div>\n</a>\n</li></ul>\
+         <div style='display:contents' role=group title=Both>\
+         <div style='height:10px'></div><div style='height:15px'></div></div>",
+        ["Card", "Item", "Both"],
+    );
+    assert_eq!(card, [0.0, 0.0, 200.0, 50.0]);
+    assert!(item[3] >= 40.0, "{item:?}");
+    assert_eq!([holder[2], holder[3]], [130.0, 25.0]);
+}
+
+/// A link like a card, with line breaks between it and the blocks in it, has no box.
+#[test]
+fn an_element_without_a_box_is_there_with_what_it_holds() {
+    use Role::{Button, Label, Link, List, ListItem, Paragraph};
+    check(
+        "<div>\n<a href=x>\n<div>Title</div>\n<p>Words</p>\n</a>\n</div>",
+        &[(Link, "Title Words"), (Paragraph, "Words")],
+    );
+    check(
+        "<button style='display:contents'>Go</button>",
+        &[(Button, "Go")],
+    );
+    check("<button style='display:contents'></button>", &[]);
+    check(
+        "<ul style='display:contents'><li>One</li></ul>",
+        &[(List, ""), (ListItem, "One")],
+    );
+    check(
+        "<div>Go <span style='display:contents'>over</span> <b>here</b></div>",
+        &[(Label, "Go over here")],
+    );
+
+    let mut page =
+        page("<div><b id=t role=group aria-label=Both style='display:contents'></b></div>");
+    assert!(page.find("t").is_none());
+    let holder = by_id(&page.dom, "t");
+    page.admitted(|dom| dom.set_inner_html(holder, "<button id=go>Go</button>"));
+    assert_eq!(page.read("t").children, [page.id("go")]);
+    assert_eq!(page.read("t").bounds, page.read("go").bounds);
+    page.admitted(|dom| dom.set_inner_html(holder, ""));
+    assert!(page.find("t").is_none());
 }
 
 #[test]
@@ -260,7 +323,6 @@ fn a_text_that_is_put_in_is_read() {
     assert_eq!(names, ["Go", "on"]);
 }
 
-/// An element with `display: contents` has no node of its own that could come or go.
 #[test]
 fn what_moves_between_two_parts_that_are_read_anew_is_kept() {
     // The left one is a line of words afterwards, and the right one has a box only then.

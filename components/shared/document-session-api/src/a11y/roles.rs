@@ -11,7 +11,15 @@ macro_rules! roles {
         }
 
         impl DocumentA11yRole {
+            #[cfg(any(test, feature = "accesskit"))]
             const ALL: &[Self] = &[$(Self::$role $({ $level: 0 })?,)*];
+
+            fn from_token(token: &str) -> Option<Self> {
+                match token {
+                    $($token => Some(Self::$role $({ $level: 0 })?),)*
+                    _ => None,
+                }
+            }
 
             /// The ARIA role, or a name of Genet's own for what ARIA has none for.
             pub fn token(self) -> Option<&'static str> {
@@ -95,6 +103,7 @@ roles! {
     Blockquote "blockquote" Blockquote,
     Caption "caption" Caption,
     Code "code" Code,
+    Comment "comment" Comment,
     Complementary "complementary" Complementary,
     ContentInfo "contentinfo" ContentInfo,
     Definition "definition" Definition,
@@ -103,6 +112,7 @@ roles! {
     Feed "feed" Feed,
     Figure "figure" Figure,
     Insertion "insertion" ContentInsertion,
+    Mark "mark" Mark,
     Marquee "marquee" Marquee,
     Math "math" Math,
     Meter "meter" Meter,
@@ -110,7 +120,12 @@ roles! {
     ScrollBar "scrollbar" ScrollBar,
     Search "search" Search,
     SearchBox "searchbox" SearchInput,
+    SectionFooter "sectionfooter" SectionFooter,
+    SectionHeader "sectionheader" SectionHeader,
     Strong "strong" Strong,
+    Subscript "subscript" Label,
+    Superscript "superscript" Label,
+    Suggestion "suggestion" Suggestion,
     Term "term" Term,
     Time "time" Time,
     Timer "timer" Timer,
@@ -118,18 +133,14 @@ roles! {
 }
 
 impl DocumentA11yRole {
-    /// What an ARIA role stands for. Of ARIA 1.2 `none`, `presentation`, `generic`, `subscript`
-    /// and `superscript` stand for nothing here.
+    /// What an ARIA role stands for. Of ARIA 1.2 `none`, `presentation` and `generic` stand for
+    /// nothing here.
     pub fn from_aria(token: &str) -> Option<Self> {
         match token {
-            "image" => return Some(Self::Image),
-            "directory" => return Some(Self::List),
-            _ => {},
+            "image" => Some(Self::Image),
+            "directory" => Some(Self::List),
+            _ => Self::from_token(token).filter(|role| role.aria_token().is_some()),
         }
-        Self::ALL
-            .iter()
-            .copied()
-            .find(|role| role.aria_token() == Some(token))
     }
 
     pub fn aria_token(self) -> Option<&'static str> {

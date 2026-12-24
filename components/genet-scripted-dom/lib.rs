@@ -1718,6 +1718,10 @@ impl LayoutDom for ScriptedDom {
         self.compute_form_control_validity(id)
     }
 
+    fn form_control_indeterminate(&self, id: NodeId) -> bool {
+        self.input_indeterminate(id)
+    }
+
     fn option_selected_state(&self, id: NodeId) -> Option<SelectOptionState> {
         self.node(id).option_state
     }

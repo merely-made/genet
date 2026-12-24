@@ -34,6 +34,7 @@ accesskit = { workspace = true, optional = true }
 [dev-dependencies]
 accesskit_consumer = ">=0.39.1"
 genet-static-dom = { version = ">=0.3.0,<0.4.0", path = "../genet-static-dom" }
+genet-web-tests = { path = "../../support/web-tests" }
 
 [lints]
 workspace = true

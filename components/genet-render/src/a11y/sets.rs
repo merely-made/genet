@@ -6,7 +6,10 @@ use document_session_api::{
     DocumentA11yRole as Role, DocumentA11ySet as Set,
 };
 
+use layout_dom_api::LayoutDom;
+
 use super::attributes::Attributes;
+use super::name::Names;
 
 /// What the author says. A heading has its level in its role.
 pub(super) fn authored(attrs: &Attributes<'_>, role: Role) -> Set {
@@ -61,7 +64,7 @@ pub(super) struct Places {
 }
 
 /// Counts what the nodes hold. The sets in them are what their authors say.
-pub(super) fn fill(nodes: &mut [Node]) {
+pub(super) fn fill<D: LayoutDom>(names: &Names<'_, D>, nodes: &mut [Node]) {
     if !nodes.iter().any(|node| kind(node.role).is_some()) {
         return;
     }
@@ -75,7 +78,8 @@ pub(super) fn fill(nodes: &mut [Node]) {
     for node in nodes.iter() {
         places.count(node, &get);
     }
-    for (id, set) in places.items {
+    let radios = names.radio_places(|id| get(id).map(|(_, authored)| authored));
+    for (id, set) in places.items.into_iter().chain(radios) {
         let held = &mut nodes[at[&id]].set;
         *held = Set {
             holds: held.holds,

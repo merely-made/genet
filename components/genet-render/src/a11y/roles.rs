@@ -1,9 +1,14 @@
-use document_session_api::DocumentA11yRole;
-use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
+use std::borrow::Cow;
+
+use document_session_api::DocumentA11yRole as Role;
+use layout_dom_api::LayoutDom;
+
+use super::attributes::attr;
+use super::html::{Place, keeps_its_role, least_role, native_role};
 
 /// Whether a role says something here. `none` doesn't.
 pub(super) fn modelled(token: &str) -> bool {
-    DocumentA11yRole::from_aria(token).is_some()
+    Role::from_aria(token).is_some()
 }
 
 pub const ARIA_1_2_ROLES: &[&str] = &[
@@ -105,65 +110,41 @@ pub fn first_role_token(value: &str) -> Option<String> {
 }
 
 pub(super) fn explicit_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<String> {
-    first_role_token(dom.attribute(node, &Namespace::default(), &LocalName::from("role"))?)
+    first_role_token(attr(dom, node, "role")?)
 }
 
-pub(super) fn document_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> DocumentA11yRole {
-    if let Some(role) = explicit_role(dom, node)
-        .as_deref()
-        .and_then(DocumentA11yRole::from_aria)
-    {
-        return role;
-    }
-    if dom.element_name(node).is_some_and(|name| {
-        name.ns.as_str() == "http://www.w3.org/1999/xhtml"
-            && name.local.as_str().eq_ignore_ascii_case("input")
-    }) {
-        let input_type = dom
-            .attribute(node, &Namespace::default(), &LocalName::from("type"))
-            .map(str::to_ascii_lowercase)
-            .unwrap_or_else(|| "text".to_owned());
-        match input_type.as_str() {
-            "checkbox" => return DocumentA11yRole::CheckBox,
-            "radio" => return DocumentA11yRole::RadioButton,
-            _ => {},
+/// What an element is at most: with a name, and in the place where it means the most.
+pub(super) fn document_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> Role {
+    let place = Place {
+        list: true,
+        ..Place::default()
+    };
+    role_of(dom, node, place, true)
+}
+
+/// What an element is. `named` says whether it has a name of its own.
+pub(super) fn role_of<D: LayoutDom>(dom: &D, node: D::NodeId, place: Place, named: bool) -> Role {
+    let said = attr(dom, node, "role").unwrap_or_default();
+    for token in said.split_ascii_whitespace() {
+        let token = match token.contains(|c: char| c.is_ascii_uppercase()) {
+            true => Cow::Owned(token.to_ascii_lowercase()),
+            false => Cow::Borrowed(token),
+        };
+        match &*token {
+            "none" | "presentation" if keeps_its_role(dom, node) => break,
+            "none" | "presentation" | "generic" => return least_role(dom, node),
+            // Without a name they are no landmarks, and what comes after them counts.
+            "form" | "region" if !named => {},
+            token => match Role::from_aria(token) {
+                Some(role) => return role,
+                None if first_role_token(token).is_some() => break,
+                None => {},
+            },
         }
     }
-    match dom.kind(node) {
-        NodeKind::Document => DocumentA11yRole::Window,
-        NodeKind::Element => match dom.element_name(node).map(|name| name.local.as_str()) {
-            Some("html") => DocumentA11yRole::Document,
-            Some("article") => DocumentA11yRole::Article,
-            Some("nav") => DocumentA11yRole::Navigation,
-            Some("main") => DocumentA11yRole::Main,
-            Some("form") => DocumentA11yRole::Form,
-            Some("dialog") => DocumentA11yRole::Dialog,
-            Some("h1") => DocumentA11yRole::Heading { level: 1 },
-            Some("h2") => DocumentA11yRole::Heading { level: 2 },
-            Some("h3") => DocumentA11yRole::Heading { level: 3 },
-            Some("h4") => DocumentA11yRole::Heading { level: 4 },
-            Some("h5") => DocumentA11yRole::Heading { level: 5 },
-            Some("h6") => DocumentA11yRole::Heading { level: 6 },
-            Some("p") => DocumentA11yRole::Paragraph,
-            Some("a")
-                if dom
-                    .attribute(node, &Namespace::default(), &LocalName::from("href"))
-                    .is_some() =>
-            {
-                DocumentA11yRole::Link
-            },
-            Some("button") => DocumentA11yRole::Button,
-            Some("input" | "textarea") => DocumentA11yRole::TextField,
-            Some("label") => DocumentA11yRole::Label,
-            Some("ul" | "ol") => DocumentA11yRole::List,
-            Some("li") => DocumentA11yRole::ListItem,
-            Some("table") => DocumentA11yRole::Table,
-            Some("tr") => DocumentA11yRole::Row,
-            Some("td" | "th") => super::grid::native_cell_role(dom, node),
-            Some("img") => DocumentA11yRole::Image,
-            _ => DocumentA11yRole::Unknown,
-        },
-        _ => DocumentA11yRole::Unknown,
+    match native_role(dom, node, place, named) {
+        Role::Unknown => least_role(dom, node),
+        role => role,
     }
 }
 
@@ -201,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unmodelled_real_role_wins_over_later_tokens() {
+    fn a_real_role_wins_over_later_tokens_whether_it_is_modelled_or_not() {
         assert_eq!(role_of("<div id=t role=presentation></div>"), Unknown);
         assert_eq!(
             role_of("<div id=t role='presentation button'></div>"),
@@ -209,16 +190,45 @@ mod tests {
         );
         assert_eq!(role_of("<div id=t role='none grid'></div>"), Unknown);
         assert_eq!(role_of("<div id=t role='foo button'></div>"), Button);
-        assert_eq!(role_of("<div id=t role=subscript></div>"), Unknown);
-        assert_eq!(role_of("<div id=t role='subscript grid'></div>"), Unknown);
+        assert_eq!(role_of("<div id=t role=subscript></div>"), Subscript);
         assert_eq!(
             role_of("<h3 id=t role='presentation button'>h</h3>"),
-            Heading { level: 3 }
+            Unknown
         );
         assert_eq!(
-            role_of("<button id=t role='Subscript grid'>b</button>"),
+            role_of("<button id=t role='Graphics-symbol grid'>b</button>"),
             Button
         );
+    }
+
+    #[test]
+    fn an_element_that_says_more_keeps_its_role() {
+        let heading = Heading { level: 3 };
+        for (more, role) in [
+            ("aria-level=2", Unknown),
+            ("aria-label='  '", Unknown),
+            ("aria-label=h", heading),
+            ("aria-describedby=t", heading),
+            ("tabindex=-1", heading),
+            ("contenteditable", heading),
+        ] {
+            assert_eq!(role_of(&format!("<h3 id=t role=none {more}>h</h3>")), role);
+        }
+        assert_eq!(role_of("<button id=t role=none>b</button>"), Button);
+        assert_eq!(role_of("<button id=t role=generic>b</button>"), Unknown);
+        assert_eq!(role_of("<a id=t role=none>a</a>"), Unknown);
+        assert_eq!(role_of("<a id=t href=x role=none>a</a>"), Link);
+    }
+
+    #[test]
+    fn what_can_be_dragged_shown_or_focused_as_a_whole_is_at_least_a_group() {
+        for attribute in ["draggable", "draggable=true", "popover", "autofocus"] {
+            assert_eq!(role_of(&format!("<div id=t {attribute}></div>")), Group);
+            assert_eq!(role_of(&format!("<p id=t {attribute}></p>")), Paragraph);
+            let none = format!("<p id=t role=none {attribute}></p>");
+            assert_eq!(role_of(&none), Group);
+        }
+        assert_eq!(role_of("<div id=t draggable=false></div>"), Unknown);
     }
 
     #[test]

@@ -27,6 +27,9 @@ mod test_page;
 #[path = "a11y/element_tests.rs"]
 mod element_tests;
 #[cfg(all(test, feature = "accesskit"))]
+#[path = "a11y/html_tests.rs"]
+mod html_tests;
+#[cfg(all(test, feature = "accesskit"))]
 #[path = "a11y/random_tests.rs"]
 mod random_tests;
 #[cfg(all(test, feature = "accesskit"))]
@@ -35,6 +38,9 @@ mod relations_tests;
 #[cfg(all(test, feature = "accesskit"))]
 #[path = "a11y/sets_tests.rs"]
 mod sets_tests;
+#[cfg(test)]
+#[path = "a11y/web_platform_tests.rs"]
+mod web_platform_tests;
 #[cfg(all(test, feature = "accesskit"))]
 #[path = "a11y/words_tests.rs"]
 mod words_tests;
@@ -47,6 +53,9 @@ mod session_tests;
 #[cfg(test)]
 #[path = "a11y/table_fixture.rs"]
 mod table_fixture;
+#[cfg(test)]
+#[path = "a11y/test_host.rs"]
+mod test_host;
 #[cfg(all(test, feature = "accesskit"))]
 #[path = "a11y/text_run_tests.rs"]
 mod text_run_tests;
@@ -64,6 +73,8 @@ mod batch;
 mod controls;
 mod element;
 mod grid;
+mod html;
+mod html_names;
 mod name;
 mod pass;
 mod relations;
@@ -224,7 +235,7 @@ where
         focus,
         revision,
         scroll_offsets,
-        &name::Names::new(dom),
+        &name::Names::new(dom).with_layout(fragments),
     )
 }
 
@@ -252,6 +263,7 @@ where
         revision,
         scroll_offsets,
         &name::Names::new(dom)
+            .with_layout(fragments)
             .with_generated(style.generated)
             .with_rendered(style.rendered),
     )
@@ -275,7 +287,9 @@ where
         focus,
         revision,
         scroll_offsets,
-        &name::Names::new(dom).with_generated(generated),
+        &name::Names::new(dom)
+            .with_layout(fragments)
+            .with_generated(generated),
     )
 }
 
@@ -1005,8 +1019,10 @@ mod tests {
         );
         assert_eq!(
             nodes.iter().filter(|node| node.value().is_some()).count(),
-            4
+            3
         );
+        let numbers: Vec<_> = nodes.iter().filter_map(AccessNode::numeric_value).collect();
+        assert_eq!(numbers, [42.0]);
         assert_eq!(nodes.iter().filter(|node| node.is_read_only()).count(), 2);
     }
 

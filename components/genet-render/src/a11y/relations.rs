@@ -13,6 +13,8 @@ const CONTROLS: &str = "aria-controls";
 const DETAILS: &str = "aria-details";
 const ERROR: &str = "aria-errormessage";
 const FLOWTO: &str = "aria-flowto";
+/// The list that HTML has for a field to choose from.
+pub(super) const SUGGESTIONS: &str = "list";
 pub(super) const RELATIONS: [&str; 7] = [
     ACTIVE,
     CONTROLS,
@@ -39,11 +41,15 @@ impl<D: LayoutDom> Names<'_, D> {
                         .filter(|id| published(*id))
                         .collect::<Vec<_>>()
                 };
+                let mut controls = named(CONTROLS);
+                if self.tag(*node) == Some("input") {
+                    controls.extend(named(SUGGESTIONS));
+                }
                 let wrong = attr(self.dom, *node, "aria-invalid")
                     .map(str::trim)
                     .is_some_and(|said| !said.is_empty() && !said.eq_ignore_ascii_case("false"));
                 let relations = DocumentA11yRelations {
-                    controls: named(CONTROLS),
+                    controls,
                     labelled_by: named(LABELLEDBY),
                     described_by: named(DESCRIBEDBY),
                     details: named(DETAILS),

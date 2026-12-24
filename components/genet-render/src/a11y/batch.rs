@@ -1,21 +1,12 @@
 use std::collections::HashSet;
 use std::hash::Hash;
 
-use layout_dom_api::{DomMutation, LayoutDom, flat_parent};
-
-use super::name::REFERENCE_ATTRIBUTES;
+use layout_dom_api::{DomMutation, LayoutDom, NodeKind, flat_parent};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {
     NoRestyledSet,
     ScrollOffsetsChanged,
-    UnsupportedMutation,
-    ReferenceAttributeWritten,
-    ReferenceChanged,
-    ReferenceLeavesSubtree,
-    RemovedReferenceToKeptNode,
-    ChangeInsideReferencedNode,
-    ChangeInsideLabel,
     ShadowTree,
     ProjectionChanged,
     NativeTable,
@@ -26,6 +17,8 @@ pub(super) struct Batch<Id> {
     pub(super) inserted: HashSet<Id>,
     /// What was taken from its place. It can be somewhere else now.
     pub(super) uprooted: Vec<Id>,
+    /// What got other nodes for all it held.
+    pub(super) refilled: Vec<Id>,
     pub(super) touched: Vec<Id>,
 }
 
@@ -33,10 +26,11 @@ impl<Id: Copy + Eq + Hash> Batch<Id> {
     pub(super) fn classify<D: LayoutDom<NodeId = Id>>(
         dom: &D,
         mutations: &[DomMutation<Id>],
-    ) -> Result<Self, Refusal> {
+    ) -> Self {
         let mut batch = Self {
             inserted: HashSet::new(),
             uprooted: Vec::new(),
+            refilled: Vec::new(),
             touched: Vec::new(),
         };
         let mut written = Vec::new();
@@ -59,23 +53,29 @@ impl<Id: Copy + Eq + Hash> Batch<Id> {
                     batch.uprooted.push(*node);
                     batch.touched.push(*from_parent);
                 },
-                DomMutation::AttributeChanged { node, name, .. } => {
-                    written.push((*node, REFERENCE_ATTRIBUTES.contains(&&*name.local)));
+                DomMutation::AttributeChanged { node, .. }
+                | DomMutation::CharacterDataChanged { node }
+                | DomMutation::FormControlStateChanged { node }
+                | DomMutation::FormControlInteractionStateChanged { node }
+                | DomMutation::FormControlCustomValidityChanged { node }
+                | DomMutation::OptionStateChanged { node } => written.push(*node),
+                DomMutation::SubtreeReplaced { node } => {
+                    batch.refilled.push(*node);
+                    batch.touched.push(*node);
                 },
-                DomMutation::CharacterDataChanged { node } => written.push((*node, false)),
-                _ => return Err(Refusal::UnsupportedMutation),
             }
         }
-        for (node, reference) in written {
-            if !dom.is_live(node) || batch.root_of(dom, node).is_some() {
-                continue;
-            }
-            if reference {
-                return Err(Refusal::ReferenceAttributeWritten);
-            }
-            batch.touched.push(node);
-        }
-        Ok(batch)
+        let kept = |node: &Id| dom.is_live(*node) && batch.root_of(dom, *node).is_none();
+        let written: Vec<_> = written.into_iter().filter(kept).collect();
+        batch.touched.extend(written);
+        batch
+    }
+
+    /// Whether an element stayed where it was.
+    pub(super) fn was_there<D: LayoutDom<NodeId = Id>>(&self, dom: &D, node: Id) -> bool {
+        dom.is_live(node)
+            && dom.kind(node) == NodeKind::Element
+            && self.root_of(dom, node).is_none()
     }
 
     /// The top of the inserted part that a node lies in.

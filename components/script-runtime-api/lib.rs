@@ -41,6 +41,7 @@ mod dom;
 mod events;
 mod fetch;
 mod file_reader;
+mod forbidden;
 pub mod form_encoding;
 mod form_data;
 mod form_submission;
@@ -95,6 +96,8 @@ pub use harness::{HarnessCompletion, TestResult};
 pub use parse::{NoScriptLoader, ParseReport, ParserScriptLoader};
 pub use timing::{SharedClock, TimeResolution};
 pub use platform::StorageProvider;
+pub use policy::early_referrer_policy;
+pub use request_client::frame_page;
 pub use webgl::{WebGlFactory, WebGlHandler};
 pub use webgl_api;
 pub use genet_canvas2d::{CanvasBackendPolicy, CanvasSurface, SurfaceFactory};
@@ -231,6 +234,9 @@ pub struct HostState {
     pub base_url: Option<String>,
     pub about_base_url: Option<String>,
     pub(crate) document_response_headers: Vec<(String, String)>,
+    pub(crate) early_referrer_policy: String,
+    pub(crate) about_asks_as: Option<String>,
+    pub(crate) srcdoc_embedder: Option<String>,
     document_base_cache: RefCell<DocumentBaseCache>,
     pub storage: Vec<(String, String)>,
     pub local_storage: Option<std::rc::Rc<dyn StorageProvider>>,
@@ -314,6 +320,14 @@ impl HostState {
             .filter(|&id| FocusScope::new(&self.dom, self.dom.document()).available(id))
             .map(|id| PageFocus::on(&self.dom, id, self.focus_cue.shows()))
             .unwrap_or_default()
+    }
+
+    pub(crate) fn asks_as(&self) -> Option<&str> {
+        self.about_asks_as.as_deref().or(self.base_url.as_deref())
+    }
+
+    pub(crate) fn shown_address(&self) -> Option<&str> {
+        self.srcdoc_embedder.as_deref().or(self.base_url.as_deref())
     }
 
     pub fn fallback_base_url(&self) -> Option<&str> {

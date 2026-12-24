@@ -58,23 +58,7 @@ fn request<E: ScriptEngineLive>(rt: &mut Runtime<E>, rec: &Requests) -> FetchReq
         1,
         "one actual request, missing-capability adapters cannot fabricate it"
     );
-    let request = &entries[0];
-    FetchRequest {
-        method: request.method.clone(),
-        url: request.url.clone(),
-        headers: request.headers.clone(),
-        body: request.body.clone(),
-        cache: request.cache.clone(),
-        redirect: request.redirect.clone(),
-        mode: request.mode.clone(),
-        referrer: request.referrer.clone(),
-        referrer_policy: request.referrer_policy.clone(),
-        credentials: request.credentials.clone(),
-        integrity: request.integrity.clone(),
-        upgrade_insecure_requests: request.upgrade_insecure_requests,
-        block_all_mixed_content: request.block_all_mixed_content,
-        origin: request.origin.clone(),
-    }
+    entries[0].clone()
 }
 fn header<'a>(request: &'a FetchRequest, name: &str) -> Option<&'a str> {
     request

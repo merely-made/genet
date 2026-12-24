@@ -28,6 +28,9 @@ tracing = "0.1"
 
 genet-sri = { path = "../genet-sri", version = "0.1.0" }
 base64 = "0.22"
+sha2 = "0.11"
+serde = { version = "1", features = ["derive"] }
+postcard = { version = "1", default-features = false, features = ["use-std"] }
 
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "time", "macros"] }
 
@@ -45,6 +48,7 @@ psl = "2"
 tokio-tungstenite = "0.30"
 mockito = "1"
 flate2 = "1"
+tempfile = "3"
 
 [lints]
 workspace = true

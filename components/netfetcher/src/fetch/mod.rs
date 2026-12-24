@@ -1,24 +1,29 @@
 mod cache_phase;
+mod clear_site_data;
+mod exchange;
 mod finalize;
 mod mixed_content;
+mod origin_header;
 mod preflight;
 mod redirect;
 mod request_headers;
+mod resource_policy;
 mod util;
 
 #[cfg(test)]
+mod cache_tests;
+#[cfg(test)]
 mod tests;
 
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 
-use crate::cache;
 use crate::cors;
-use crate::request::{CacheMode, Credentials, Method, RequestMode};
-use crate::transport::WireRequest;
+use crate::request::{Credentials, RequestMode};
 use crate::{Destination, FetchContext, Request, Response, SameSiteContext};
 
-use cache_phase::{CacheProbe, probe_cache};
-use finalize::{finalize_response, record_response_metadata};
+use cache_phase::{CacheScope, Lookup};
+use exchange::{Hop, ask_network};
+use finalize::finalize_response;
 use mixed_content::{is_iframe_same_site, is_same_site, resolve_mixed_content};
 use redirect::{RedirectStep, process_redirect};
 use request_headers::assemble_request_headers;
@@ -39,19 +44,35 @@ pub async fn fetch(request: Request, cx: &FetchContext) -> Response {
     response
 }
 
+fn belongs_to_page(request: &Request, url: &url::Url) -> bool {
+    request.destination == Destination::Document
+        || request
+            .visited_page
+            .as_ref()
+            .is_none_or(|page| is_same_site(Some(&page.origin()), url))
+}
+
+fn asks_securely(request: &Request) -> bool {
+    let is_secure =
+        |page: &Option<url::Url>| page.as_ref().is_some_and(|page| page.scheme() == "https");
+    match &request.origin {
+        Some(url::Origin::Tuple(scheme, ..)) if scheme == "https" => true,
+        Some(url::Origin::Tuple(..)) => {
+            request.destination != Destination::Document && is_secure(&request.visited_page)
+        },
+        Some(url::Origin::Opaque(_)) => {
+            is_secure(&request.visited_page) || is_secure(&request.referrer)
+        },
+        None => false,
+    }
+}
+
 async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
     if request.url.scheme() == "data" {
         return crate::data_url::process(&request.url, vec![request.url.clone()]);
     }
     let mut current_url = request.url.clone();
-    let secure_context = match &request.origin {
-        Some(url::Origin::Tuple(scheme, ..)) => scheme == "https",
-        Some(url::Origin::Opaque(_)) => request
-            .referrer
-            .as_ref()
-            .is_some_and(|page| page.scheme() == "https"),
-        None => false,
-    };
+    let secure_context = asks_securely(&request);
     if resolve_mixed_content(
         &mut current_url,
         request.destination,
@@ -72,18 +93,6 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
     let mut tainting_cors = false;
     let iframe = request.destination == Destination::Iframe;
     let mut cross_site_iframe = false;
-
-    let now = SystemTime::now();
-    let mode = request.cache;
-    let mut cache_key = (!iframe
-        && cx.cache.enabled()
-        && matches!(method, Method::Get)
-        && mode != CacheMode::NoStore)
-        .then(|| cache::cache_key("GET", &current_url));
-    let mut revalidate = match probe_cache(cx, cache_key.as_deref(), mode, now, &url_list) {
-        CacheProbe::Serve(response) => return response,
-        CacheProbe::Proceed { revalidate } => revalidate,
-    };
 
     loop {
         if !cx.csp.allows_connect(&current_url) {
@@ -124,70 +133,71 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
             .origin
             .as_ref()
             .is_none_or(|o| *o == current_url.origin());
-        let use_credentials = match request.credentials {
-            Credentials::Include => true,
-            Credentials::Omit => false,
-            Credentials::SameOrigin => same_origin,
-        };
+        let of_the_page = belongs_to_page(&request, &current_url);
+        let use_credentials = (of_the_page || cx.third_party_cookies)
+            && match request.credentials {
+                Credentials::Include => true,
+                Credentials::Omit => false,
+                Credentials::SameOrigin => same_origin,
+            };
         cross_site_iframe |= iframe && !is_iframe_same_site(request.origin.as_ref(), &current_url);
-        let cookie_context = use_credentials.then(|| SameSiteContext {
-            same_site: if iframe {
-                !cross_site_iframe
-            } else {
-                is_same_site(request.origin.as_ref(), &current_url)
-            },
+        let cookies = use_credentials.then(|| SameSiteContext {
+            same_site: of_the_page
+                && if iframe {
+                    !cross_site_iframe
+                } else {
+                    is_same_site(request.origin.as_ref(), &current_url)
+                },
             top_level_navigation: !iframe && matches!(request.mode, RequestMode::Navigate),
         });
 
-        let req_headers = assemble_request_headers(
+        let headers = assemble_request_headers(
             &request,
             cx,
             &current_url,
             &base_headers,
             &method,
             body.as_ref(),
-            mode,
-            cookie_context,
-            url_list.len() == 1,
-            &revalidate,
+            cookies,
+            tainting_cors,
             origin_tainted,
             &mut referrer,
             referrer_policy,
         );
-
-        let prefer_h3 = current_url.scheme() == "https"
-            && current_url
-                .host_str()
-                .and_then(|h| cx.alt_svc.h3_port(h))
-                .is_some();
-        let raw = match cx
-            .transport
-            .send(WireRequest {
-                url: current_url.clone(),
-                method: method.clone(),
-                headers: req_headers,
-                body: body.clone(),
-                prefer_h3,
-            })
-            .await
-        {
-            Some(raw) => raw,
-            None => return Response::network_error(),
-        };
-        let status = raw.status;
-
-        record_response_metadata(
+        let scope = CacheScope::of(
+            &request,
             cx,
             &current_url,
+            &method,
+            &base_headers,
             use_credentials,
-            cross_site_iframe,
-            &raw.headers,
         );
+        let answer = match scope.look_up(cx, &headers).await {
+            Lookup::Serve(answer) => answer,
+            Lookup::Refuse => return Response::network_error(),
+            Lookup::Ask(to_check) => {
+                let hop = Hop {
+                    url: &current_url,
+                    method: &method,
+                    body: body.as_ref(),
+                    site: scope.site(),
+                    cookies,
+                };
+                match ask_network(cx, &scope, hop, headers, to_check).await {
+                    Some(answer) => answer,
+                    None => return Response::network_error(),
+                }
+            },
+        };
+
+        if resource_policy::blocks(&request, &current_url, &answer.headers) {
+            return Response::network_error();
+        }
 
         match process_redirect(
             &request,
-            &raw.headers,
-            status,
+            &answer.headers,
+            answer.status,
             secure_context,
             cx,
             &mut method,
@@ -200,31 +210,10 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
             &mut referrer_policy,
         ) {
             RedirectStep::Done(response) => return response,
-            RedirectStep::Follow => {
-                cache_key = None;
-                continue;
-            },
+            RedirectStep::Follow => continue,
             RedirectStep::Fallthrough => {},
         }
 
-        if status == 304 {
-            if let (Some(key), Some(entry)) = (cache_key.as_deref(), revalidate.take()) {
-                let refreshed = cache::refresh(entry, &raw.headers, now);
-                cx.cache.put(key, refreshed.clone());
-                return cache::to_response(refreshed, url_list);
-            }
-        }
-
-        return finalize_response(
-            &request,
-            cx,
-            raw,
-            &current_url,
-            cache_key.as_deref(),
-            now,
-            status,
-            url_list,
-        )
-        .await;
+        return finalize_response(&request, cx, answer, &current_url, url_list).await;
     }
 }

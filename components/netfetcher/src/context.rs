@@ -12,6 +12,7 @@ use crate::transport::{Transport, default_transport};
 
 pub struct FetchContext {
     pub cookies: Box<dyn CookieStore>,
+    pub third_party_cookies: bool,
     pub cache: Arc<dyn HttpCache>,
     pub csp: Box<dyn CspChecker>,
     pub hsts: Box<dyn HstsStore>,
@@ -31,6 +32,7 @@ impl FetchContext {
     pub fn permissive() -> Self {
         Self {
             cookies: Box::new(InMemoryCookieJar::default()),
+            third_party_cookies: true,
             cache: Arc::new(NoHttpCache),
             csp: Box::new(AllowAllCsp),
             hsts: Box::new(InMemoryHsts::new()),
@@ -92,6 +94,25 @@ pub struct CookieRecord {
     pub expires: Option<f64>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CookieId {
+    pub name: String,
+    pub domain: String,
+    pub host_only: bool,
+    pub path: String,
+}
+
+impl CookieRecord {
+    pub fn id(&self) -> CookieId {
+        CookieId {
+            name: self.name.clone(),
+            domain: self.domain.clone(),
+            host_only: self.host_only,
+            path: self.path.clone(),
+        }
+    }
+}
+
 pub trait CookieStore: Send + Sync {
     fn cookies_for(&self, url: &Url, ctx: SameSiteContext) -> Vec<String>;
     fn records_for(&self, url: &Url, ctx: SameSiteContext) -> Vec<CookieRecord> {
@@ -116,6 +137,26 @@ pub trait CookieStore: Send + Sync {
             .collect()
     }
     fn set_cookie(&self, url: &Url, set_cookie_header: &str);
+    fn forget_site(&self, domain: &str);
+    fn clear(&self);
+}
+
+impl<T: CookieStore + ?Sized> CookieStore for Arc<T> {
+    fn cookies_for(&self, url: &Url, ctx: SameSiteContext) -> Vec<String> {
+        (**self).cookies_for(url, ctx)
+    }
+    fn records_for(&self, url: &Url, ctx: SameSiteContext) -> Vec<CookieRecord> {
+        (**self).records_for(url, ctx)
+    }
+    fn set_cookie(&self, url: &Url, set_cookie_header: &str) {
+        (**self).set_cookie(url, set_cookie_header);
+    }
+    fn forget_site(&self, domain: &str) {
+        (**self).forget_site(domain);
+    }
+    fn clear(&self) {
+        (**self).clear();
+    }
 }
 
 pub trait CspChecker: Send + Sync {

@@ -7,8 +7,8 @@ use script_runtime_api::{FetchHandler, FetchOutcome, FetchRequest, Runtime, Scri
 
 use crate::ResourceFetcher;
 use genet_host_api::{
-    DocumentFetchKind, DocumentFetchResult, ResourceFetchEvent, ResourceFetchResponse,
-    ResourceFetchStream,
+    Destination, DocumentFetchKind, DocumentFetchResult, PageContext, ResourceFetchEvent,
+    ResourceFetchResponse, ResourceFetchStream,
 };
 
 mod fetch_queue;
@@ -351,9 +351,24 @@ impl Drop for WorkerAnswer {
 #[derive(Clone)]
 pub struct ScriptResourceBridge {
     state: Arc<BridgeState>,
+    page: Option<Arc<PageContext>>,
 }
 
 impl ScriptResourceBridge {
+    pub fn for_page(&self, page: PageContext) -> Self {
+        Self {
+            state: Arc::clone(&self.state),
+            page: Some(Arc::new(page)),
+        }
+    }
+
+    fn placed(&self, request: &FetchRequest) -> FetchRequest {
+        match &self.page {
+            Some(page) => page.place(request.clone()),
+            None => request.clone(),
+        }
+    }
+
     pub fn new<F>(fetcher: F, wake: ScriptWake) -> Self
     where
         F: ResourceFetcher + Send + Sync + 'static,
@@ -368,6 +383,7 @@ impl ScriptResourceBridge {
         let queue = FetchQueue::new(fetcher.max_concurrent_fetches());
         wake.register_generation(generation);
         Self {
+            page: None,
             state: Arc::new(BridgeState {
                 fetcher: Arc::new(fetcher),
                 completions: Arc::default(),
@@ -477,7 +493,7 @@ impl ScriptResourceBridge {
     }
 
     fn outcome(&self, request: &FetchRequest) -> FetchOutcome {
-        Self::response_outcome(&request.url, self.state.fetcher.fetch_request(request))
+        Self::response_outcome(&request.url, ResourceFetcher::fetch_request(self, request))
     }
 
     pub(crate) fn response_outcome(
@@ -569,7 +585,10 @@ impl Drop for ScriptResourceBridge {
 
 impl ResourceFetcher for ScriptResourceBridge {
     fn fetch(&self, url: &str) -> Option<Vec<u8>> {
-        self.state.fetcher.fetch(url)
+        match &self.page {
+            Some(_) => self.fetch_response(url).map(|response| response.bytes),
+            None => self.state.fetcher.fetch(url),
+        }
     }
 
     fn max_concurrent_fetches(&self) -> usize {
@@ -580,7 +599,7 @@ impl ResourceFetcher for ScriptResourceBridge {
         &self,
         request: &genet_host_api::ResourceRequest,
     ) -> Option<genet_host_api::ResourceFetchResponse> {
-        self.state.fetcher.fetch_request(request)
+        self.state.fetcher.fetch_request(&self.placed(request))
     }
 
     fn fetch_document(
@@ -591,11 +610,33 @@ impl ResourceFetcher for ScriptResourceBridge {
         if self.state.closed.load(Ordering::Acquire) {
             return DocumentFetchResult::Failed;
         }
-        self.state.fetcher.fetch_document(request, kind)
+        self.state
+            .fetcher
+            .fetch_document(&self.placed(request), kind)
     }
 
     fn fetch_response(&self, url: &str) -> Option<genet_host_api::ResourceResponse> {
-        self.state.fetcher.fetch_response(url)
+        self.fetch_for(url, Destination::Empty)
+    }
+
+    fn fetch_for(
+        &self,
+        url: &str,
+        destination: Destination,
+    ) -> Option<genet_host_api::ResourceResponse> {
+        match &self.page {
+            Some(page) => self.fetch_for_page(url, destination, page),
+            None => self.state.fetcher.fetch_for(url, destination),
+        }
+    }
+
+    fn fetch_for_page(
+        &self,
+        url: &str,
+        destination: Destination,
+        page: &PageContext,
+    ) -> Option<genet_host_api::ResourceResponse> {
+        self.state.fetcher.fetch_for_page(url, destination, page)
     }
 }
 
@@ -604,6 +645,7 @@ impl FetchHandler for ScriptResourceBridge {
         if self.state.closed.load(Ordering::Acquire) {
             return Some(FetchOutcome::network_error());
         }
+        let request = self.placed(&request);
         if self.start_stream(id, &request) {
             return None;
         }
@@ -723,31 +765,18 @@ impl FetchHandler for ScriptResourceBridge {
 
 impl ScriptResourceLoader for ScriptResourceBridge {
     fn load(&self, url: &str) -> Option<String> {
-        let response = self.state.fetcher.fetch_response(url)?;
+        let response = ResourceFetcher::fetch_response(self, url)?;
         String::from_utf8(response.bytes).ok()
     }
 
     fn load_document(&self, url: &str) -> Option<FetchOutcome> {
-        let request = FetchRequest {
-            url: url.into(),
-            method: "GET".into(),
-            headers: Vec::new(),
-            body: None,
-            cache: "default".into(),
-            redirect: "follow".into(),
-            mode: "cors".into(),
-            referrer: String::new(),
-            referrer_policy: String::new(),
-            credentials: "same-origin".into(),
-            integrity: String::new(),
-            upgrade_insecure_requests: false,
-            block_all_mixed_content: false,
-            origin: String::new(),
-        };
         Some(if self.state.closed.load(Ordering::Acquire) {
             FetchOutcome::network_error()
         } else {
-            self.outcome(&request)
+            self.outcome(&FetchRequest {
+                destination: Destination::Iframe,
+                ..FetchRequest::plain_get(url)
+            })
         })
     }
 
@@ -773,6 +802,7 @@ impl ScriptResourceLoader for ScriptResourceBridge {
             complete(FetchOutcome::network_error());
             return None;
         }
+        let request = self.placed(&request);
         let answer = WorkerAnswer {
             bridge: Arc::downgrade(&self.state),
             url: request.url.clone(),
@@ -1214,20 +1244,8 @@ mod tests {
 
     fn fixture_request(method: &str) -> FetchRequest {
         FetchRequest {
-            url: "https://origin.test/script.js".into(),
             method: method.into(),
-            headers: vec![],
-            body: None,
-            cache: "default".into(),
-            redirect: "follow".into(),
-            mode: "cors".into(),
-            referrer: String::new(),
-            referrer_policy: String::new(),
-            credentials: "same-origin".into(),
-            integrity: String::new(),
-            upgrade_insecure_requests: false,
-            block_all_mixed_content: false,
-            origin: String::new(),
+            ..FetchRequest::plain_get("https://origin.test/script.js")
         }
     }
 
@@ -1322,20 +1340,14 @@ mod tests {
         let outcome = FetchHandler::fetch(
             &bridge,
             FetchRequest {
-                url: "https://origin.test/submit".into(),
                 method: "POST".into(),
                 headers: vec![("content-type".into(), "application/octet-stream".into())],
                 body: Some(vec![0, 128, 255]),
-                cache: "default".into(),
-                redirect: "follow".into(),
                 mode: "navigate".into(),
                 referrer: "https://origin.test/form".into(),
                 referrer_policy: "origin".into(),
                 credentials: "include".into(),
-                integrity: String::new(),
-                upgrade_insecure_requests: false,
-                block_all_mixed_content: false,
-                origin: String::new(),
+                ..FetchRequest::plain_get("https://origin.test/submit")
             },
         );
         assert!(

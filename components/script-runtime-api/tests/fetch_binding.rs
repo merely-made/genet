@@ -840,23 +840,7 @@ mod phase_c_form_data_fixtures {
         rt.run_microtasks();
         let requests = capture.0.borrow();
         assert_eq!(requests.len(), 1);
-        let request = &requests[0];
-        FetchRequest {
-            method: request.method.clone(),
-            url: request.url.clone(),
-            headers: request.headers.clone(),
-            body: request.body.clone(),
-            cache: request.cache.clone(),
-            redirect: request.redirect.clone(),
-            mode: request.mode.clone(),
-            referrer: request.referrer.clone(),
-            referrer_policy: request.referrer_policy.clone(),
-            credentials: request.credentials.clone(),
-            integrity: request.integrity.clone(),
-            upgrade_insecure_requests: request.upgrade_insecure_requests,
-            block_all_mixed_content: request.block_all_mixed_content,
-            origin: request.origin.clone(),
-        }
+        requests[0].clone()
     }
     fn boundary(request: &FetchRequest) -> String {
         request

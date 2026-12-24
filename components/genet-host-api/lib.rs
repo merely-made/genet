@@ -1,9 +1,14 @@
 use std::fmt;
 use std::str::FromStr;
 
+pub mod destination;
 pub mod navigation;
+pub mod page;
+pub mod referrer_policy;
 
+pub use destination::Destination;
 pub use navigation::resolve_href;
+pub use page::{PageContext, PageFetcher};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum EngineProfile {
@@ -117,7 +122,11 @@ pub struct ResourceRequest {
     #[serde(default)]
     pub block_all_mixed_content: bool,
     #[serde(default)]
+    pub visited_page: Option<String>,
+    #[serde(default)]
     pub origin: String,
+    #[serde(default)]
+    pub destination: Destination,
 }
 
 impl ResourceRequest {
@@ -136,7 +145,9 @@ impl ResourceRequest {
             integrity: String::new(),
             upgrade_insecure_requests: false,
             block_all_mixed_content: false,
+            visited_page: None,
             origin: String::new(),
+            destination: Destination::Empty,
         }
     }
 
@@ -297,6 +308,19 @@ pub trait ResourceFetcher {
     fn fetch_response(&self, url: &str) -> Option<ResourceResponse> {
         self.fetch(url)
             .map(|bytes| ResourceResponse::new(url, bytes))
+    }
+
+    fn fetch_for(&self, url: &str, _destination: Destination) -> Option<ResourceResponse> {
+        self.fetch_response(url)
+    }
+
+    fn fetch_for_page(
+        &self,
+        url: &str,
+        destination: Destination,
+        _page: &PageContext,
+    ) -> Option<ResourceResponse> {
+        self.fetch_for(url, destination)
     }
 }
 

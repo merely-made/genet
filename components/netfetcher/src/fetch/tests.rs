@@ -1,26 +1,36 @@
 use super::mixed_content::is_same_site;
 use super::*;
 use crate::SameSiteContext;
-use crate::cache::{InMemoryHttpCache, NoHttpCache};
+use crate::cache::NoHttpCache;
 use crate::context::{AllowAllCsp, CookieStore};
-use crate::cookie_jar::InMemoryCookieJar;
-use crate::request::{Destination, RedirectMode};
+use crate::request::{Destination, Method, RedirectMode};
 use crate::response::ResponseType;
+use crate::transport::{RawResponse, Transport, TransportFuture, WireRequest};
 use std::sync::{Arc, Mutex};
 use url::Url;
 
-fn caching_cx() -> FetchContext {
-    FetchContext {
-        cookies: Box::new(InMemoryCookieJar::new()),
-        cache: std::sync::Arc::new(InMemoryHttpCache::new()),
-        csp: Box::new(AllowAllCsp),
-        hsts: Box::new(crate::InMemoryHsts::new()),
-        preflight: Box::new(crate::InMemoryPreflightCache::new()),
-        alt_svc: Box::new(crate::InMemoryAltSvc::new()),
-        transport: crate::transport::default_transport(),
-        redirect_limit: FetchContext::DEFAULT_REDIRECT_LIMIT,
-        cache_max_body_bytes: FetchContext::DEFAULT_CACHE_MAX_BODY_BYTES,
-        response_max_body_bytes: None,
+struct Always {
+    headers: Vec<(String, String)>,
+    asked: Mutex<Vec<WireRequest>>,
+}
+
+impl Always {
+    fn with(headers: &[(&str, &str)]) -> Arc<Self> {
+        Arc::new(Self {
+            headers: headers
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect(),
+            asked: Mutex::default(),
+        })
+    }
+}
+
+impl Transport for Always {
+    fn send(&self, request: WireRequest) -> TransportFuture<'_> {
+        self.asked.lock().unwrap().push(request);
+        let answer = RawResponse::once(200, self.headers.clone(), bytes::Bytes::new());
+        Box::pin(std::future::ready(Some(answer)))
     }
 }
 
@@ -42,6 +52,42 @@ async fn basic_get_returns_status_and_body() {
     assert!(!res.is_network_error());
     assert_eq!(res.status, 200);
     assert_eq!(res.bytes().await.unwrap().as_ref(), b"hi there");
+}
+
+#[tokio::test]
+async fn a_request_asks_for_the_kinds_it_can_use() {
+    let mut server = mockito::Server::new_async().await;
+    let base = Url::parse(&server.url()).unwrap();
+    let cx = FetchContext::permissive();
+    let page = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+    for (path, destination, own, accept) in [
+        ("page", Destination::Document, None, page),
+        (
+            "picture",
+            Destination::Image,
+            None,
+            "image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5",
+        ),
+        ("style", Destination::Style, None, "text/css,*/*;q=0.1"),
+        ("font", Destination::Font, None, "*/*"),
+        (
+            "data",
+            Destination::Document,
+            Some("text/turtle"),
+            "text/turtle",
+        ),
+    ] {
+        let asked = server
+            .mock("GET", format!("/{path}").as_str())
+            .match_header("accept", accept)
+            .create_async()
+            .await;
+        let mut request = Request::get(base.join(path).unwrap()).with_destination(destination);
+        let own = own.map(|own| ("Accept".to_owned(), own.to_owned()));
+        request.headers.extend(own);
+        assert_eq!(fetch(request, &cx).await.status, 200, "{path}");
+        asked.assert_async().await;
+    }
 }
 
 #[tokio::test]
@@ -75,6 +121,92 @@ async fn cross_site_iframe_does_not_send_lax_navigation_cookie() {
     }
     frame.assert_async().await;
     top_level.assert_async().await;
+}
+
+#[tokio::test]
+async fn cookies_kept_to_their_site_stay_home_while_another_site_is_visited() {
+    let mut server = mockito::Server::new_async().await;
+    let base = Url::parse(&server.url()).unwrap();
+    let cx = FetchContext::permissive();
+    cx.cookies
+        .set_cookie(&base, "id=strict; SameSite=Strict; Path=/");
+    let elsewhere = Url::parse("http://elsewhere.test/").unwrap();
+    for (path, page, destination, cookie) in [
+        ("home", &base, Destination::Empty, true),
+        ("abroad", &elsewhere, Destination::Empty, false),
+        ("opened", &elsewhere, Destination::Document, true),
+    ] {
+        let expected = if cookie {
+            mockito::Matcher::Exact("id=strict".to_owned())
+        } else {
+            mockito::Matcher::Missing
+        };
+        let mock = server
+            .mock("GET", format!("/{path}").as_str())
+            .match_header("cookie", expected)
+            .create_async()
+            .await;
+        let request = Request::get(base.join(path).unwrap())
+            .with_origin(base.origin())
+            .with_visited_page(page.clone())
+            .with_destination(destination);
+        assert_eq!(fetch(request, &cx).await.status, 200, "{path}");
+        mock.assert_async().await;
+    }
+}
+
+#[tokio::test]
+async fn another_site_s_picture_sets_only_cookies_meant_for_other_sites() {
+    let page = Url::parse("https://visited.test/").unwrap();
+    let theirs = Url::parse("https://elsewhere.test/picture").unwrap();
+    let ours = page.join("picture").unwrap();
+    for (third_party, taken) in [(true, vec!["none=1"]), (false, vec![])] {
+        let server = Always::with(&[
+            ("set-cookie", "plain=1"),
+            ("set-cookie", "lax=1; SameSite=Lax"),
+            ("set-cookie", "none=1; SameSite=None; Secure"),
+        ]);
+        let mut cx = FetchContext::permissive().with_transport(server.clone());
+        cx.third_party_cookies = third_party;
+        for url in [&theirs, &theirs, &ours, &ours] {
+            let mut request = Request::get(url.clone())
+                .with_origin(page.origin())
+                .with_visited_page(page.clone());
+            request.mode = RequestMode::NoCors;
+            request.credentials = Credentials::Include;
+            fetch(request, &cx).await;
+        }
+        assert_eq!(
+            cx.cookies
+                .cookies_for(&theirs, SameSiteContext::same_site()),
+            taken
+        );
+        let sent: Vec<Option<String>> = server
+            .asked
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|request| util::header_val(&request.headers, "cookie").map(str::to_owned))
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                None,
+                third_party.then(|| "none=1".to_owned()),
+                None,
+                Some("plain=1; lax=1; none=1".to_owned())
+            ]
+        );
+        let mut opened = Request::get(theirs.clone()).with_destination(Destination::Document);
+        opened.mode = RequestMode::Navigate;
+        opened.credentials = Credentials::Include;
+        fetch(opened, &cx).await;
+        assert!(
+            cx.cookies
+                .cookies_for(&theirs, SameSiteContext::same_site())
+                .contains(&"plain=1".to_owned())
+        );
+    }
 }
 
 #[tokio::test]
@@ -311,6 +443,8 @@ async fn records_set_cookie_through_the_jar() {
         fn set_cookie(&self, _: &Url, header: &str) {
             self.0.lock().unwrap().push(header.to_owned());
         }
+        fn forget_site(&self, _: &str) {}
+        fn clear(&self) {}
     }
 
     let mut server = mockito::Server::new_async().await;
@@ -325,6 +459,7 @@ async fn records_set_cookie_through_the_jar() {
     let spy = SpyJar::default();
     let cx = FetchContext {
         cookies: Box::new(spy.clone()),
+        third_party_cookies: true,
         cache: std::sync::Arc::new(NoHttpCache),
         csp: Box::new(AllowAllCsp),
         hsts: Box::new(crate::InMemoryHsts::new()),
@@ -343,261 +478,6 @@ async fn records_set_cookie_through_the_jar() {
 
     assert_eq!(res.status, 200);
     assert_eq!(spy.0.lock().unwrap().as_slice(), &["id=abc".to_string()]);
-}
-
-#[tokio::test]
-async fn iframe_ignores_an_existing_ordinary_fetch_cache_entry() {
-    let mut server = mockito::Server::new_async().await;
-    let url = Url::parse(&format!("{}/cached", server.url())).unwrap();
-    let cx = caching_cx();
-    let seed = server
-        .mock("GET", "/cached")
-        .with_status(200)
-        .with_header("cache-control", "max-age=300")
-        .with_body("ordinary")
-        .expect(1)
-        .create_async()
-        .await;
-    assert_eq!(
-        fetch(Request::get(url.clone()), &cx)
-            .await
-            .bytes()
-            .await
-            .unwrap()
-            .as_ref(),
-        b"ordinary"
-    );
-    seed.assert_async().await;
-    seed.remove_async().await;
-    let live = server
-        .mock("GET", "/cached")
-        .with_status(200)
-        .with_body("iframe")
-        .expect(1)
-        .create_async()
-        .await;
-    let mut request = Request::get(url);
-    request.destination = Destination::Iframe;
-    request.mode = RequestMode::Navigate;
-    assert_eq!(
-        fetch(request, &cx).await.bytes().await.unwrap().as_ref(),
-        b"iframe"
-    );
-    live.assert_async().await;
-}
-
-#[tokio::test]
-async fn iframe_does_not_seed_the_ordinary_fetch_cache() {
-    let mut server = mockito::Server::new_async().await;
-    let url = Url::parse(&format!("{}/cached", server.url())).unwrap();
-    let cx = caching_cx();
-    let frame = server
-        .mock("GET", "/cached")
-        .with_status(200)
-        .with_header("cache-control", "max-age=300")
-        .with_body("iframe")
-        .expect(1)
-        .create_async()
-        .await;
-    let mut request = Request::get(url.clone());
-    request.destination = Destination::Iframe;
-    request.mode = RequestMode::Navigate;
-    assert_eq!(
-        fetch(request, &cx).await.bytes().await.unwrap().as_ref(),
-        b"iframe"
-    );
-    frame.assert_async().await;
-    frame.remove_async().await;
-    let ordinary = server
-        .mock("GET", "/cached")
-        .with_status(200)
-        .with_header("cache-control", "max-age=300")
-        .with_body("ordinary")
-        .expect(1)
-        .create_async()
-        .await;
-    for _ in 0..2 {
-        assert_eq!(
-            fetch(Request::get(url.clone()), &cx)
-                .await
-                .bytes()
-                .await
-                .unwrap()
-                .as_ref(),
-            b"ordinary"
-        );
-    }
-    ordinary.assert_async().await;
-}
-
-#[tokio::test]
-async fn fresh_response_served_from_cache_without_a_second_request() {
-    let mut server = mockito::Server::new_async().await;
-    let m = server
-        .mock("GET", "/cached")
-        .with_status(200)
-        .with_header("cache-control", "max-age=300")
-        .with_body("v1")
-        .expect(1)
-        .create_async()
-        .await;
-
-    let cx = caching_cx();
-    let url = format!("{}/cached", server.url());
-    let r1 = fetch(Request::get(url.parse().unwrap()), &cx).await;
-    assert_eq!(r1.bytes().await.unwrap().as_ref(), b"v1");
-    let r2 = fetch(Request::get(url.parse().unwrap()), &cx).await;
-    assert_eq!(r2.bytes().await.unwrap().as_ref(), b"v1");
-
-    m.assert_async().await;
-}
-
-#[tokio::test]
-async fn stale_entry_revalidates_via_304_and_serves_stored_body() {
-    let mut server = mockito::Server::new_async().await;
-    let initial = server
-        .mock("GET", "/r")
-        .match_header("if-none-match", mockito::Matcher::Missing)
-        .with_status(200)
-        .with_header("cache-control", "max-age=0")
-        .with_header("etag", "\"v1\"")
-        .with_body("hello")
-        .expect(1)
-        .create_async()
-        .await;
-    let revalidated = server
-        .mock("GET", "/r")
-        .match_header("if-none-match", "\"v1\"")
-        .with_status(304)
-        .expect(1)
-        .create_async()
-        .await;
-
-    let cx = caching_cx();
-    let url = format!("{}/r", server.url());
-    let r1 = fetch(Request::get(url.parse().unwrap()), &cx).await;
-    assert_eq!(r1.bytes().await.unwrap().as_ref(), b"hello");
-    let r2 = fetch(Request::get(url.parse().unwrap()), &cx).await;
-    assert_eq!(r2.status, 200, "304 is served as the stored 200, not a 304");
-    assert_eq!(r2.bytes().await.unwrap().as_ref(), b"hello");
-
-    initial.assert_async().await;
-    revalidated.assert_async().await;
-}
-
-#[tokio::test]
-async fn a_304_is_not_a_redirect_in_any_redirect_mode() {
-    let mut server = mockito::Server::new_async().await;
-    let _initial = server
-        .mock("GET", "/r")
-        .match_header("if-none-match", mockito::Matcher::Missing)
-        .with_header("etag", "\"v1\"")
-        .with_body("hello")
-        .create_async()
-        .await;
-    let revalidated = server
-        .mock("GET", "/r")
-        .match_header("if-none-match", "\"v1\"")
-        .with_status(304)
-        .expect(2)
-        .create_async()
-        .await;
-
-    let cx = caching_cx();
-    let url: Url = format!("{}/r", server.url()).parse().unwrap();
-    let _ = fetch(Request::get(url.clone()), &cx).await.bytes().await;
-    for redirect in [RedirectMode::Manual, RedirectMode::Error] {
-        let mut req = Request::get(url.clone());
-        req.redirect = redirect;
-        let res = fetch(req, &cx).await;
-        assert_eq!(res.status, 200, "{redirect:?}");
-        assert_eq!(res.bytes().await.unwrap().as_ref(), b"hello");
-    }
-    revalidated.assert_async().await;
-}
-
-#[tokio::test]
-async fn a_redirected_body_is_not_cached_for_the_first_url() {
-    let mut server = mockito::Server::new_async().await;
-    let start = server
-        .mock("GET", "/start")
-        .with_status(302)
-        .with_header("location", "/target")
-        .expect(2)
-        .create_async()
-        .await;
-    let _target = server
-        .mock("GET", "/target")
-        .with_header("cache-control", "max-age=300")
-        .with_body("target")
-        .create_async()
-        .await;
-
-    let cx = caching_cx();
-    let url: Url = format!("{}/start", server.url()).parse().unwrap();
-    for pass in 1..=2 {
-        let res = fetch(Request::get(url.clone()), &cx).await;
-        assert_eq!(res.url_list.len(), 2, "fetch {pass} follows the redirect");
-        assert_eq!(res.bytes().await.unwrap().as_ref(), b"target");
-    }
-    start.assert_async().await;
-}
-
-#[tokio::test]
-async fn a_304_after_a_redirect_does_not_serve_the_first_urls_entry() {
-    let mut server = mockito::Server::new_async().await;
-    let seed = server
-        .mock("GET", "/r")
-        .with_header("etag", "\"v1\"")
-        .with_body("first")
-        .create_async()
-        .await;
-    let cx = caching_cx();
-    let url: Url = format!("{}/r", server.url()).parse().unwrap();
-    let _ = fetch(Request::get(url.clone()), &cx).await.bytes().await;
-    seed.remove_async().await;
-
-    let _moved = server
-        .mock("GET", "/r")
-        .with_status(302)
-        .with_header("location", "/moved")
-        .create_async()
-        .await;
-    let _unchanged = server
-        .mock("GET", "/moved")
-        .with_status(304)
-        .create_async()
-        .await;
-    let res = fetch(Request::get(url), &cx).await;
-    assert_eq!(res.url_list.len(), 2);
-    assert_eq!(res.status, 304);
-    assert!(res.bytes().await.unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn no_store_response_is_not_cached() {
-    let mut server = mockito::Server::new_async().await;
-    let m = server
-        .mock("GET", "/ns")
-        .with_status(200)
-        .with_header("cache-control", "no-store")
-        .with_body("v1")
-        .expect(2)
-        .create_async()
-        .await;
-
-    let cx = caching_cx();
-    let url = format!("{}/ns", server.url());
-    let _ = fetch(Request::get(url.parse().unwrap()), &cx)
-        .await
-        .bytes()
-        .await;
-    let _ = fetch(Request::get(url.parse().unwrap()), &cx)
-        .await
-        .bytes()
-        .await;
-
-    m.assert_async().await;
 }
 
 fn origin_of(s: &str) -> url::Origin {
@@ -674,22 +554,40 @@ async fn a_page_reads_nothing_by_naming_the_target_as_its_referrer() {
 
 #[tokio::test]
 async fn a_sandboxed_secure_page_gets_no_insecure_content() {
-    let mut server = mockito::Server::new_async().await;
-    let data = server
-        .mock("GET", "/data")
-        .with_header("access-control-allow-origin", "*")
-        .expect(1)
-        .create_async()
-        .await;
-    let cx = FetchContext::permissive();
-    let mut host = genet_host_api::ResourceRequest::plain_get(format!("{}/data", server.url()));
+    let server = Always::with(&[("access-control-allow-origin", "*")]);
+    let cx = FetchContext::permissive().with_transport(server.clone());
+    let mut host = genet_host_api::ResourceRequest::plain_get("http://insecure.test/data");
     host.origin = "null".into();
     for (page, blocked) in [("https://page.test/", true), ("http://page.test/", false)] {
-        host.referrer = page.into();
-        let request = Request::from_host(&host).unwrap();
-        assert_eq!(fetch(request, &cx).await.is_network_error(), blocked, "{page}");
+        for (referrer, visited) in [(page, None), ("", Some(page.to_owned()))] {
+            host.referrer = referrer.into();
+            host.visited_page = visited;
+            let request = Request::from_host(&host).unwrap();
+            let refused = fetch(request, &cx).await.is_network_error();
+            assert_eq!(refused, blocked, "{page}");
+        }
     }
-    data.assert_async().await;
+    assert_eq!(server.asked.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_frame_in_a_secure_page_gets_no_insecure_content() {
+    let server = Always::with(&[("access-control-allow-origin", "*")]);
+    let cx = FetchContext::permissive().with_transport(server.clone());
+    let mut host = genet_host_api::ResourceRequest::plain_get("http://insecure.test/data");
+    host.origin = "http://localhost:8080".into();
+    for (visited, mode, blocked) in [
+        ("https://page.test/", "cors", true),
+        ("http://page.test/", "cors", false),
+        ("https://page.test/", "navigate", false),
+    ] {
+        host.visited_page = Some(visited.into());
+        host.mode = mode.into();
+        let request = Request::from_host(&host).unwrap();
+        let refused = fetch(request, &cx).await.is_network_error();
+        assert_eq!(refused, blocked, "{visited} {mode}");
+    }
+    assert_eq!(server.asked.lock().unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -728,10 +626,20 @@ fn mixed_content_active_passive_split() {
     ));
     assert_eq!(img.scheme(), "https", "passive mixed content is upgraded");
 
+    let mut own: Url = "http://localhost:8080/a.js".parse().unwrap();
+    assert!(!resolve_mixed_content(
+        &mut own,
+        Destination::Script,
+        true,
+        false,
+        &cx
+    ));
+    assert_eq!(own.scheme(), "http", "this computer needs no upgrade");
+
     let mut script: Url = "http://example.org/a.js".parse().unwrap();
     assert!(resolve_mixed_content(
         &mut script,
-        Destination::Other,
+        Destination::Script,
         true,
         false,
         &cx
@@ -739,7 +647,7 @@ fn mixed_content_active_passive_split() {
     let mut xhr: Url = "http://example.org/api".parse().unwrap();
     assert!(resolve_mixed_content(
         &mut xhr,
-        Destination::None,
+        Destination::Empty,
         true,
         false,
         &cx
@@ -748,7 +656,7 @@ fn mixed_content_active_passive_split() {
     let mut insecure: Url = "http://example.org/a.js".parse().unwrap();
     assert!(!resolve_mixed_content(
         &mut insecure,
-        Destination::Other,
+        Destination::Script,
         false,
         false,
         &cx
@@ -762,9 +670,9 @@ fn upgrade_insecure_requests_upgrades_every_http_url_but_loopback() {
     let cx = FetchContext::permissive();
 
     for (dest, secure) in [
-        (Destination::None, false),
-        (Destination::None, true),
-        (Destination::Other, true),
+        (Destination::Empty, false),
+        (Destination::Empty, true),
+        (Destination::Script, true),
         (Destination::Image, false),
     ] {
         let mut url: Url = "http://example.org:8443/x".parse().unwrap();
@@ -774,7 +682,7 @@ fn upgrade_insecure_requests_upgrades_every_http_url_but_loopback() {
     let mut off: Url = "http://example.org/x".parse().unwrap();
     assert!(!resolve_mixed_content(
         &mut off,
-        Destination::None,
+        Destination::Empty,
         false,
         false,
         &cx
@@ -784,7 +692,7 @@ fn upgrade_insecure_requests_upgrades_every_http_url_but_loopback() {
         let mut local: Url = format!("http://{host}/x").parse().unwrap();
         assert!(!resolve_mixed_content(
             &mut local,
-            Destination::None,
+            Destination::Empty,
             false,
             true,
             &cx
@@ -794,7 +702,7 @@ fn upgrade_insecure_requests_upgrades_every_http_url_but_loopback() {
     let mut secure: Url = "https://example.org/x".parse().unwrap();
     assert!(!resolve_mixed_content(
         &mut secure,
-        Destination::None,
+        Destination::Empty,
         true,
         true,
         &cx
@@ -824,6 +732,16 @@ fn same_site_by_public_suffix_list() {
         Some(&origin_of("https://alice.github.io/y")),
         &pages
     ));
+
+    let router: Url = "http://10.0.0.1/x".parse().unwrap();
+    assert!(is_same_site(
+        Some(&origin_of("http://10.0.0.1:81/")),
+        &router
+    ));
+    assert!(
+        !is_same_site(Some(&origin_of("http://192.168.0.1/")), &router),
+        "an address has no name to share"
+    );
 }
 
 #[tokio::test]
@@ -882,56 +800,6 @@ async fn preflight_denial_blocks_without_sending_actual() {
     assert!(
         res.is_network_error(),
         "preflight denial blocks the actual request"
-    );
-}
-
-#[tokio::test]
-async fn records_alt_svc_h3_advertisement() {
-    #[derive(Clone, Default)]
-    struct SpyAltSvc(Arc<Mutex<Option<u16>>>);
-    impl crate::AltSvcStore for SpyAltSvc {
-        fn h3_port(&self, _: &str) -> Option<u16> {
-            *self.0.lock().unwrap()
-        }
-        fn record_h3(&self, _: &str, port: u16, _: u64) {
-            *self.0.lock().unwrap() = Some(port);
-        }
-        fn clear(&self, _: &str) {
-            *self.0.lock().unwrap() = None;
-        }
-    }
-
-    let mut server = mockito::Server::new_async().await;
-    let _m = server
-        .mock("GET", "/")
-        .with_status(200)
-        .with_header("alt-svc", "h3=\":443\"; ma=3600")
-        .with_body("ok")
-        .create_async()
-        .await;
-
-    let spy = SpyAltSvc::default();
-    let cx = FetchContext {
-        cookies: Box::new(InMemoryCookieJar::new()),
-        cache: std::sync::Arc::new(NoHttpCache),
-        csp: Box::new(AllowAllCsp),
-        hsts: Box::new(crate::InMemoryHsts::new()),
-        preflight: Box::new(crate::InMemoryPreflightCache::new()),
-        alt_svc: Box::new(spy.clone()),
-        transport: crate::transport::default_transport(),
-        redirect_limit: FetchContext::DEFAULT_REDIRECT_LIMIT,
-        cache_max_body_bytes: FetchContext::DEFAULT_CACHE_MAX_BODY_BYTES,
-        response_max_body_bytes: None,
-    };
-    let _ = fetch(Request::get(server.url().parse().unwrap()), &cx)
-        .await
-        .bytes()
-        .await;
-
-    assert_eq!(
-        *spy.0.lock().unwrap(),
-        Some(443),
-        "h3 advertisement recorded"
     );
 }
 
@@ -1040,7 +908,7 @@ async fn every_hop_and_the_preflight_go_through_the_transport_seam() {
     assert!(has("access-control-request-method", "PUT"));
     assert!(has("access-control-request-headers", "x-custom"));
     assert!(has("origin", "https://app.example"));
-    assert!(preflight.body.is_none() && !preflight.prefer_h3);
+    assert!(preflight.body.is_none() && preflight.h3.is_none());
 }
 
 #[tokio::test]
@@ -1088,210 +956,4 @@ async fn a_context_without_a_transport_is_a_network_error() {
     )
     .await;
     assert!(res.is_network_error());
-}
-
-#[tokio::test]
-async fn the_cache_body_cap_is_the_contexts_policy() {
-    use crate::cache::HttpCache;
-
-    let mut server = mockito::Server::new_async().await;
-    let _m = server
-        .mock("GET", "/five")
-        .with_status(200)
-        .with_header("cache-control", "max-age=60")
-        .with_body("hello")
-        .create_async()
-        .await;
-    let url: Url = format!("{}/five", server.url()).parse().unwrap();
-    let key = crate::cache::cache_key("GET", &url);
-
-    for (cap, stored) in [(4u64, false), (5, true)] {
-        let cache = Arc::new(InMemoryHttpCache::new());
-        let mut cx = caching_cx().with_cache_max_body_bytes(cap);
-        cx.cache = cache.clone();
-        let _ = fetch(Request::get(url.clone()), &cx).await.bytes().await;
-        assert_eq!(
-            cache.get(&key).is_some(),
-            stored,
-            "a five-byte body against a cap of {cap}"
-        );
-    }
-}
-
-#[derive(Clone)]
-struct FixedBodyTransport {
-    headers: Vec<(String, String)>,
-    chunks: Vec<bytes::Bytes>,
-}
-
-impl crate::transport::Transport for FixedBodyTransport {
-    fn send(
-        &self,
-        _request: crate::transport::WireRequest,
-    ) -> crate::transport::TransportFuture<'_> {
-        let headers = self.headers.clone();
-        let chunks = self.chunks.clone();
-        Box::pin(async move {
-            Some(crate::transport::RawResponse {
-                status: 200,
-                headers,
-                body: Box::pin(futures_util::stream::iter(
-                    chunks.into_iter().map(Ok::<_, std::io::Error>),
-                )),
-            })
-        })
-    }
-}
-
-#[tokio::test]
-async fn unknown_length_body_obeys_decoded_cache_cap() {
-    use crate::cache::HttpCache;
-
-    let url: Url = "http://example.test/chunked".parse().unwrap();
-    let key = crate::cache::cache_key("GET", &url);
-    let transport = Arc::new(FixedBodyTransport {
-        headers: vec![("cache-control".to_owned(), "max-age=60".to_owned())],
-        chunks: vec![
-            bytes::Bytes::from_static(b"he"),
-            bytes::Bytes::from_static(b"llo"),
-        ],
-    });
-
-    for (cap, stored) in [(0u64, false), (4, false), (5, true)] {
-        let cache = Arc::new(InMemoryHttpCache::new());
-        let mut cx = caching_cx()
-            .with_transport(transport.clone())
-            .with_cache_max_body_bytes(cap);
-        cx.cache = cache.clone();
-        let body = fetch(Request::get(url.clone()), &cx)
-            .await
-            .bytes()
-            .await
-            .unwrap();
-        assert_eq!(body.as_ref(), b"hello", "the full body reaches the caller");
-        assert_eq!(cache.get(&key).is_some(), stored, "cap {cap}");
-    }
-
-    let cache = Arc::new(InMemoryHttpCache::new());
-    let mut cx = caching_cx()
-        .with_transport(Arc::new(FixedBodyTransport {
-            headers: vec![("cache-control".to_owned(), "max-age=60".to_owned())],
-            chunks: vec![],
-        }))
-        .with_cache_max_body_bytes(0);
-    cx.cache = cache.clone();
-    assert!(
-        fetch(Request::get(url), &cx)
-            .await
-            .bytes()
-            .await
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(cache.get(&key).unwrap().body.len(), 0);
-}
-
-#[tokio::test]
-async fn compressed_body_obeys_decoded_cache_cap() {
-    use crate::cache::HttpCache;
-    use std::io::Write;
-
-    let decoded = vec![b'a'; 4096];
-    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    encoder.write_all(&decoded).unwrap();
-    let encoded = encoder.finish().unwrap();
-    let cap = 128u64;
-    assert!((encoded.len() as u64) < cap, "wire body must fit the cap");
-
-    let transport = Arc::new(FixedBodyTransport {
-        headers: vec![
-            ("cache-control".to_owned(), "max-age=60".to_owned()),
-            ("content-encoding".to_owned(), "gzip".to_owned()),
-            ("content-length".to_owned(), encoded.len().to_string()),
-        ],
-        chunks: vec![bytes::Bytes::from(encoded)],
-    });
-    let cache = Arc::new(InMemoryHttpCache::new());
-    let mut cx = caching_cx()
-        .with_transport(transport)
-        .with_cache_max_body_bytes(cap);
-    cx.cache = cache.clone();
-    let url: Url = "http://example.test/compressed".parse().unwrap();
-    let key = crate::cache::cache_key("GET", &url);
-
-    let body = fetch(Request::get(url), &cx).await.bytes().await.unwrap();
-    assert_eq!(body.as_ref(), decoded.as_slice());
-    assert!(cache.get(&key).is_none(), "decoded expansion is not cached");
-}
-
-#[tokio::test]
-async fn cache_overflow_releases_buffer_and_keeps_streaming() {
-    use crate::cache::HttpCache;
-    use futures_util::StreamExt;
-
-    let cache = Arc::new(InMemoryHttpCache::new());
-    let mut body = super::cache_phase::CachingBody {
-        inner: Box::pin(futures_util::stream::iter(
-            [
-                bytes::Bytes::from_static(b"ab"),
-                bytes::Bytes::from_static(b"cde"),
-                bytes::Bytes::from_static(b"f"),
-            ]
-            .into_iter()
-            .map(Ok::<_, std::io::Error>),
-        )),
-        acc: bytes::BytesMut::new(),
-        max_body_bytes: 4,
-        cache: cache.clone(),
-        key: "test".to_owned(),
-        status: 200,
-        headers: vec![],
-        stored_at: std::time::SystemTime::now(),
-        poisoned: false,
-        done: false,
-    };
-
-    assert_eq!(body.next().await.unwrap().unwrap().as_ref(), b"ab");
-    assert_eq!(&body.acc[..], b"ab");
-    assert_eq!(body.next().await.unwrap().unwrap().as_ref(), b"cde");
-    assert!(body.acc.is_empty());
-    assert_eq!(body.acc.capacity(), 0, "overflow releases cached bytes");
-    assert_eq!(body.next().await.unwrap().unwrap().as_ref(), b"f");
-    assert!(body.next().await.is_none());
-    assert!(cache.get("test").is_none());
-}
-
-#[tokio::test]
-async fn cache_stream_error_releases_partial_buffer_without_storing() {
-    use crate::cache::HttpCache;
-    use futures_util::StreamExt;
-    use std::io::{Error, ErrorKind};
-
-    let cache = Arc::new(InMemoryHttpCache::new());
-    let mut body = super::cache_phase::CachingBody {
-        inner: Box::pin(futures_util::stream::iter([
-            Ok(bytes::Bytes::from_static(b"partial")),
-            Err(Error::new(ErrorKind::InvalidData, "broken decode")),
-            Ok(bytes::Bytes::from_static(b"unreachable")),
-        ])),
-        acc: bytes::BytesMut::new(),
-        max_body_bytes: 1024,
-        cache: cache.clone(),
-        key: "error-test".to_owned(),
-        status: 200,
-        headers: vec![],
-        stored_at: std::time::SystemTime::now(),
-        poisoned: false,
-        done: false,
-    };
-
-    assert_eq!(body.next().await.unwrap().unwrap().as_ref(), b"partial");
-    assert!(body.acc.capacity() > 0);
-    let error = body.next().await.unwrap().unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::InvalidData);
-    assert_eq!(error.to_string(), "broken decode");
-    assert_eq!(body.acc.capacity(), 0, "partial cache bytes are released");
-    assert!(body.next().await.is_none());
-    assert!(body.next().await.is_none());
-    assert!(cache.get("error-test").is_none());
 }

@@ -17,13 +17,13 @@ pub(super) enum RedirectStep {
 }
 
 fn opaque_redirect(url_list: &[Url]) -> Response {
-    Response {
-        status: 0,
-        headers: Vec::new(),
-        body: ResponseBody::empty(),
-        url_list: url_list.to_vec(),
-        response_type: ResponseType::OpaqueRedirect,
-    }
+    Response::new(
+        0,
+        Vec::new(),
+        ResponseBody::empty(),
+        url_list.to_vec(),
+        ResponseType::OpaqueRedirect,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

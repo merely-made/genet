@@ -1,140 +1,187 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+use crate::cache::{domain_of, lines, registrable_domain};
+use crate::transport::H3Route;
+
+mod saved;
+
+pub use saved::SavedAltSvc;
+
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct H3Offer {
+    pub host: Option<String>,
+    pub port: u16,
+    pub until: SystemTime,
+    pub persist: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Offerer {
+    pub site: String,
+    pub origin: String,
+}
+
+impl Offerer {
+    fn is_of(&self, domain: &str) -> bool {
+        let offering = Url::parse(&self.origin).ok();
+        let offering = offering.as_ref().and_then(registrable_domain);
+        domain_of(&self.site).eq_ignore_ascii_case(domain)
+            || offering.is_some_and(|offering| offering.eq_ignore_ascii_case(domain))
+    }
+}
+
 pub trait AltSvcStore: Send + Sync {
-    fn h3_port(&self, host: &str) -> Option<u16>;
-    fn record_h3(&self, host: &str, port: u16, max_age_secs: u64);
-    fn clear(&self, host: &str);
+    fn offer(&self, by: &Offerer) -> Option<H3Offer>;
+    fn record(&self, by: Offerer, offer: H3Offer);
+    fn withdraw(&self, by: &Offerer);
+    fn network_changed(&self);
+    fn forget_site(&self, domain: &str);
+    fn clear(&self);
+
+    fn route(&self, site: &str, url: &Url) -> Option<H3Route> {
+        if url.scheme() != "https" {
+            return None;
+        }
+        let offer = self.offer(&offerer(site, url))?;
+        Some(H3Route {
+            host: offer.host.or_else(|| url.host_str().map(str::to_owned))?,
+            port: offer.port,
+        })
+    }
+}
+
+impl<T: AltSvcStore + ?Sized> AltSvcStore for Arc<T> {
+    fn offer(&self, by: &Offerer) -> Option<H3Offer> {
+        (**self).offer(by)
+    }
+    fn record(&self, by: Offerer, offer: H3Offer) {
+        (**self).record(by, offer);
+    }
+    fn withdraw(&self, by: &Offerer) {
+        (**self).withdraw(by);
+    }
+    fn network_changed(&self) {
+        (**self).network_changed();
+    }
+    fn forget_site(&self, domain: &str) {
+        (**self).forget_site(domain);
+    }
+    fn clear(&self) {
+        (**self).clear();
+    }
 }
 
 #[derive(Default)]
 pub struct InMemoryAltSvc {
-    entries: Mutex<HashMap<String, (u16, Option<SystemTime>)>>,
+    offers: Mutex<HashMap<Offerer, H3Offer>>,
 }
 
 impl InMemoryAltSvc {
     pub fn new() -> Self {
         Self::default()
     }
+
+    fn change(&self, edit: impl FnOnce(&mut HashMap<Offerer, H3Offer>)) {
+        if let Ok(mut offers) = self.offers.lock() {
+            edit(&mut offers);
+        }
+    }
 }
 
 impl AltSvcStore for InMemoryAltSvc {
-    fn h3_port(&self, host: &str) -> Option<u16> {
-        let entries = self.entries.lock().ok()?;
-        let (port, expiry) = entries.get(&host.to_ascii_lowercase())?;
-        expiry
-            .is_none_or(|at| at > SystemTime::now())
-            .then_some(*port)
+    fn offer(&self, by: &Offerer) -> Option<H3Offer> {
+        let offers = self.offers.lock().ok()?;
+        offers
+            .get(by)
+            .filter(|offer| offer.until > SystemTime::now())
+            .cloned()
     }
-    fn record_h3(&self, host: &str, port: u16, max_age_secs: u64) {
-        if max_age_secs == 0 {
-            self.clear(host);
-            return;
-        }
-        if let Ok(mut entries) = self.entries.lock() {
-            let expiry = SystemTime::now().checked_add(Duration::from_secs(max_age_secs));
-            entries.insert(host.to_ascii_lowercase(), (port, expiry));
-        }
+    fn record(&self, by: Offerer, offer: H3Offer) {
+        self.change(|offers| {
+            offers.insert(by, offer);
+        });
     }
-    fn clear(&self, host: &str) {
-        if let Ok(mut entries) = self.entries.lock() {
-            entries.remove(&host.to_ascii_lowercase());
-        }
+    fn withdraw(&self, by: &Offerer) {
+        self.change(|offers| {
+            offers.remove(by);
+        });
+    }
+    fn network_changed(&self) {
+        self.change(|offers| offers.retain(|_, offer| offer.persist));
+    }
+    fn forget_site(&self, domain: &str) {
+        self.change(|offers| offers.retain(|by, _| !by.is_of(domain)));
+    }
+    fn clear(&self) {
+        self.change(HashMap::clear);
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum AltSvc {
-    Clear,
-    H3 { port: u16, max_age: u64 },
-    None,
+fn offerer(site: &str, url: &Url) -> Offerer {
+    Offerer {
+        site: site.to_owned(),
+        origin: url.origin().ascii_serialization(),
+    }
 }
 
-pub(crate) fn parse_alt_svc(value: &str) -> AltSvc {
-    let value = value.trim();
-    if value.eq_ignore_ascii_case("clear") {
-        return AltSvc::Clear;
+pub(crate) fn note_offers(
+    store: &dyn AltSvcStore,
+    site: &str,
+    url: &Url,
+    headers: &[(String, String)],
+) {
+    if lines(headers, "alt-svc").next().is_none() {
+        return;
     }
-    for alternative in value.split(',') {
-        let mut params = alternative.trim().split(';');
-        let Some(first) = params.next() else { continue };
-        let Some((proto, authority)) = first.trim().split_once('=') else {
-            continue;
-        };
-        if proto.trim() != "h3" {
-            continue;
+    let stated = lines(headers, "alt-svc")
+        .find_map(|line| parse_alt_svc(line, SystemTime::now(), lines(headers, "age").next()));
+    match stated {
+        Some(offer) => store.record(offerer(site, url), offer),
+        None => store.withdraw(&offerer(site, url)),
+    }
+}
+
+fn parse_alt_svc(value: &str, now: SystemTime, age: Option<&str>) -> Option<H3Offer> {
+    value.split(',').find_map(|alternative| {
+        let mut parts = alternative.split(';').map(str::trim);
+        let (protocol, authority) = parts.next()?.split_once('=')?;
+        if protocol.trim() != "h3" {
+            return None;
         }
-        let authority = authority.trim().trim_matches('"');
-        let Some(port) = authority
-            .rsplit(':')
-            .next()
-            .and_then(|p| p.parse::<u16>().ok())
-        else {
-            continue;
-        };
-        let mut max_age = 86400;
-        for param in params {
-            if let Some(ma) = param.trim().strip_prefix("ma=") {
-                if let Ok(n) = ma.trim().parse() {
-                    max_age = n;
-                }
+        let (host, port) = authority.trim().trim_matches('"').rsplit_once(':')?;
+        let port = port.parse().ok().filter(|port| *port != 0)?;
+        let mut lasts = DAY;
+        let mut persist = false;
+        for part in parts {
+            match part.split_once('=') {
+                Some(("ma", seconds)) => {
+                    let seconds = seconds.trim_matches('"').parse();
+                    lasts = seconds.map_or(DAY, Duration::from_secs);
+                },
+                Some(("persist", flag)) => persist = flag.trim_matches('"') == "1",
+                _ => {},
             }
         }
-        return AltSvc::H3 { port, max_age };
-    }
-    AltSvc::None
+        let held = age
+            .and_then(|age| age.trim().parse().ok())
+            .map_or(Duration::ZERO, Duration::from_secs);
+        let left = lasts.checked_sub(held).filter(|left| !left.is_zero())?;
+        Some(H3Offer {
+            host: (!host.is_empty()).then(|| host.to_ascii_lowercase()),
+            port,
+            until: now.checked_add(left).unwrap_or(now + DAY * 365),
+            persist,
+        })
+    })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_h3_advertisement() {
-        assert_eq!(
-            parse_alt_svc("h3=\":443\"; ma=3600"),
-            AltSvc::H3 {
-                port: 443,
-                max_age: 3600
-            }
-        );
-        assert_eq!(
-            parse_alt_svc("h3=\"alt.example:8443\""),
-            AltSvc::H3 {
-                port: 8443,
-                max_age: 86400
-            }
-        );
-        assert_eq!(
-            parse_alt_svc("h2=\":443\", h3=\":443\"; ma=60"),
-            AltSvc::H3 {
-                port: 443,
-                max_age: 60
-            }
-        );
-        assert_eq!(parse_alt_svc("clear"), AltSvc::Clear);
-        assert_eq!(parse_alt_svc("h2=\":443\""), AltSvc::None);
-    }
-
-    #[test]
-    fn store_records_and_expires() {
-        let store = InMemoryAltSvc::new();
-        store.record_h3("example.org", 443, 3600);
-        assert_eq!(store.h3_port("example.org"), Some(443));
-        assert_eq!(store.h3_port("EXAMPLE.ORG"), Some(443));
-        assert_eq!(store.h3_port("other.example"), None);
-
-        store.record_h3("example.org", 443, 0);
-        assert_eq!(store.h3_port("example.org"), None);
-    }
-
-    #[test]
-    fn an_age_past_the_end_of_the_clock_never_expires() {
-        let store = InMemoryAltSvc::new();
-        store.record_h3("example.org", 443, u64::MAX);
-        assert_eq!(store.h3_port("example.org"), Some(443));
-        store.clear("example.org");
-        assert_eq!(store.h3_port("example.org"), None);
-    }
-}
+#[path = "altsvc/tests.rs"]
+mod tests;

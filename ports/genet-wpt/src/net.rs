@@ -120,16 +120,6 @@ fn shared_cookies() -> std::sync::Arc<netfetcher::InMemoryCookieJar> {
         .clone()
 }
 
-struct SharedJar(std::sync::Arc<netfetcher::InMemoryCookieJar>);
-impl netfetcher::CookieStore for SharedJar {
-    fn cookies_for(&self, url: &url::Url, ctx: netfetcher::SameSiteContext) -> Vec<String> {
-        self.0.cookies_for(url, ctx)
-    }
-    fn set_cookie(&self, url: &url::Url, header: &str) {
-        self.0.set_cookie(url, header)
-    }
-}
-
 static TRANSPORT: OnceLock<Arc<dyn netfetcher::Transport>> = OnceLock::new();
 
 pub fn trust_wpt_ca(ca_pem: &Path) -> Result<(), String> {
@@ -152,7 +142,7 @@ fn base_context() -> netfetcher::FetchContext {
 fn fetch_context() -> netfetcher::FetchContext {
     let mut cx = base_context();
     cx.cache = shared_cache();
-    cx.cookies = Box::new(SharedJar(shared_cookies()));
+    cx.cookies = Box::new(shared_cookies());
     cx
 }
 
@@ -326,68 +316,16 @@ async fn run_fetch_streaming(
     reply: std::sync::mpsc::Sender<FetchEvent>,
     mut pull_rx: tokio::sync::mpsc::UnboundedReceiver<()>,
 ) {
-    let Ok(url) = url::Url::parse(&req.url) else {
+    let Some(mut request) = netfetcher::Request::from_host(&req) else {
         let _ = reply.send(FetchEvent::Fail(id, "Failed to fetch".to_string()));
         return;
     };
-    let mut request = netfetcher::Request::get(url);
-    request.method = match req.method.as_str() {
-        "GET" => netfetcher::Method::Get,
-        "HEAD" => netfetcher::Method::Head,
-        "POST" => netfetcher::Method::Post,
-        "PUT" => netfetcher::Method::Put,
-        "DELETE" => netfetcher::Method::Delete,
-        "PATCH" => netfetcher::Method::Patch,
-        "OPTIONS" => netfetcher::Method::Options,
-        other => netfetcher::Method::Other(other.to_string()),
-    };
-    request.headers = req.headers;
-    request.body = req.body.map(bytes::Bytes::from);
-    request.cache = match req.cache.as_str() {
-        "no-store" => netfetcher::CacheMode::NoStore,
-        "reload" => netfetcher::CacheMode::Reload,
-        "no-cache" => netfetcher::CacheMode::NoCache,
-        "force-cache" => netfetcher::CacheMode::ForceCache,
-        "only-if-cached" => netfetcher::CacheMode::OnlyIfCached,
-        _ => netfetcher::CacheMode::Default,
-    };
-    request.redirect = match req.redirect.as_str() {
-        "error" => netfetcher::RedirectMode::Error,
-        "manual" => netfetcher::RedirectMode::Manual,
-        _ => netfetcher::RedirectMode::Follow,
-    };
-    request.mode = match req.mode.as_str() {
-        "no-cors" => netfetcher::RequestMode::NoCors,
-        "same-origin" => netfetcher::RequestMode::SameOrigin,
-        "navigate" => netfetcher::RequestMode::Navigate,
-        _ => netfetcher::RequestMode::Cors,
-    };
-    request.referrer = (!req.referrer.is_empty())
-        .then(|| url::Url::parse(&req.referrer).ok())
-        .flatten();
     request.destination = destination;
-    request.origin = stated_origin(&req.origin).or_else(page_origin);
-    request.referrer_policy = match req.referrer_policy.as_str() {
-        "no-referrer" => netfetcher::ReferrerPolicy::NoReferrer,
-        "no-referrer-when-downgrade" => netfetcher::ReferrerPolicy::NoReferrerWhenDowngrade,
-        "same-origin" => netfetcher::ReferrerPolicy::SameOrigin,
-        "origin" => netfetcher::ReferrerPolicy::Origin,
-        "strict-origin" => netfetcher::ReferrerPolicy::StrictOrigin,
-        "origin-when-cross-origin" => netfetcher::ReferrerPolicy::OriginWhenCrossOrigin,
-        "strict-origin-when-cross-origin" => {
-            netfetcher::ReferrerPolicy::StrictOriginWhenCrossOrigin
-        },
-        "unsafe-url" => netfetcher::ReferrerPolicy::UnsafeUrl,
-        _ => netfetcher::ReferrerPolicy::Empty,
-    };
-    request.credentials = match req.credentials.as_str() {
-        "omit" => netfetcher::Credentials::Omit,
-        "include" => netfetcher::Credentials::Include,
-        _ => netfetcher::Credentials::SameOrigin,
-    };
-    request.integrity = req.integrity.clone();
-    request.upgrade_insecure_requests = req.upgrade_insecure_requests;
-    request.block_all_mixed_content = req.block_all_mixed_content;
+    if req.origin.is_empty() {
+        request.origin = page_origin();
+    }
+    request.visited_page =
+        page_origin().and_then(|page| url::Url::parse(&page.ascii_serialization()).ok());
 
     let cx = fetch_context();
     let mut resp = netfetcher::fetch(request, &cx).await;
@@ -583,7 +521,7 @@ impl FetchHandler for NetFetchHandler {
             key,
             id,
             request,
-            netfetcher::Destination::None,
+            netfetcher::Destination::Empty,
             self.reply.clone(),
         ));
         None
@@ -594,7 +532,7 @@ impl FetchHandler for NetFetchHandler {
         }
     }
     fn fetch_blocking(&self, request: FetchRequest) -> FetchOutcome {
-        fetch_blocking_with_destination(request, netfetcher::Destination::None)
+        fetch_blocking_with_destination(request, netfetcher::Destination::Empty)
     }
     fn fetch_iframe(&self, request: FetchRequest) -> Option<FetchOutcome> {
         Some(fetch_blocking_with_destination(

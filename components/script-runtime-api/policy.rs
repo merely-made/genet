@@ -1,42 +1,14 @@
+use genet_host_api::referrer_policy;
+pub(crate) use genet_host_api::referrer_policy::{
+    from_attribute as parse_attribute, from_header as parse_header,
+};
 use layout_dom_api::{LayoutDom, LocalName, Namespace};
 
 use crate::HostState;
 
-const POLICIES: [&str; 8] = [
-    "no-referrer",
-    "no-referrer-when-downgrade",
-    "same-origin",
-    "origin",
-    "strict-origin",
-    "origin-when-cross-origin",
-    "strict-origin-when-cross-origin",
-    "unsafe-url",
-];
-
-fn keyword(token: &str) -> Option<&'static str> {
-    parse_attribute(token.trim())
-}
-
-pub(crate) fn parse_attribute(value: &str) -> Option<&'static str> {
-    POLICIES
-        .iter()
-        .copied()
-        .find(|policy| value.eq_ignore_ascii_case(policy))
-}
-
-pub(crate) fn parse_header(value: &str) -> Option<&'static str> {
-    value.split(',').rev().find_map(keyword)
-}
-
-pub(crate) fn parse_meta(content: &str) -> Option<&'static str> {
-    let token = content.trim().to_ascii_lowercase();
-    match token.as_str() {
-        "never" => Some("no-referrer"),
-        "always" => Some("unsafe-url"),
-        "origin-when-crossorigin" => Some("origin-when-cross-origin"),
-        "default" => Some(""),
-        other => keyword(other),
-    }
+pub fn early_referrer_policy(headers: &[(String, String)], source: &str) -> &'static str {
+    let metas = genet_scripted_dom::meta_keywords(source, "referrer");
+    referrer_policy::of_document(headers, metas.iter().map(String::as_str))
 }
 
 pub(crate) fn csp_names(value: &str, directive: &str) -> bool {
@@ -59,13 +31,10 @@ pub(crate) struct DocumentPolicy {
 pub(crate) fn document_policy(host: &HostState) -> DocumentPolicy {
     let mut found = DocumentPolicy::default();
     let mut csp: Vec<&str> = Vec::new();
-    let mut policy = host
-        .document_response_headers
-        .iter()
-        .rev()
-        .find(|(name, _)| name.eq_ignore_ascii_case("referrer-policy"))
-        .and_then(|(_, value)| parse_header(value))
-        .unwrap_or("");
+    let mut policy = match host.early_referrer_policy.as_str() {
+        "" => referrer_policy::from_headers(&host.document_response_headers),
+        early => early,
+    };
     csp.extend(
         host.document_response_headers
             .iter()
@@ -90,7 +59,7 @@ pub(crate) fn document_policy(host: &HostState) -> DocumentPolicy {
                 .attribute(node, &html, &name_attr)
                 .is_some_and(|name| name.eq_ignore_ascii_case("referrer"));
             if is_referrer {
-                if let Some(parsed) = content.and_then(parse_meta) {
+                if let Some(parsed) = content.and_then(referrer_policy::from_meta) {
                     policy = parsed;
                 }
             }
@@ -119,13 +88,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_last_known_header_token_wins() {
-        assert_eq!(parse_header("origin"), Some("origin"));
-        assert_eq!(parse_header("no-referrer, unsafe-url"), Some("unsafe-url"));
-        assert_eq!(parse_header("unsafe-url, bogus"), Some("unsafe-url"));
-        assert_eq!(parse_header("  Same-Origin "), Some("same-origin"));
-        assert_eq!(parse_header("bogus"), None);
-        assert_eq!(parse_header(""), None);
+    fn the_policy_is_known_before_a_document_is_parsed() {
+        let sent = [("Referrer-Policy".to_owned(), "origin".to_owned())];
+        assert_eq!(early_referrer_policy(&sent, "<p>x</p>"), "origin");
+        assert_eq!(
+            early_referrer_policy(&sent, "<meta name=referrer content=never>"),
+            "no-referrer"
+        );
     }
 
     #[test]
@@ -151,19 +120,5 @@ mod tests {
             "upgrade-insecure-requests"
         ));
         assert!(!csp_names("", "block-all-mixed-content"));
-    }
-
-    #[test]
-    fn meta_accepts_the_legacy_spellings() {
-        assert_eq!(parse_meta("never"), Some("no-referrer"));
-        assert_eq!(parse_meta("always"), Some("unsafe-url"));
-        assert_eq!(
-            parse_meta("origin-when-crossorigin"),
-            Some("origin-when-cross-origin")
-        );
-        assert_eq!(parse_meta("default"), Some(""));
-        assert_eq!(parse_meta("strict-origin"), Some("strict-origin"));
-        assert_eq!(parse_meta("no-referrer, origin"), None);
-        assert_eq!(parse_meta("bogus"), None);
     }
 }

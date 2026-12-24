@@ -14,17 +14,63 @@ pub struct Response {
     pub body: ResponseBody,
     pub url_list: Vec<Url>,
     pub response_type: ResponseType,
+    pub cache_state: CacheState,
+    pub internal: Option<Internal>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Internal {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CacheState {
+    #[default]
+    None,
+    Local,
+    Validated,
 }
 
 impl Response {
-    pub fn network_error() -> Self {
+    pub(crate) fn new(
+        status: u16,
+        headers: Vec<(String, String)>,
+        body: ResponseBody,
+        url_list: Vec<Url>,
+        response_type: ResponseType,
+    ) -> Self {
         Self {
-            status: 0,
-            headers: Vec::new(),
-            body: ResponseBody::empty(),
-            url_list: Vec::new(),
-            response_type: ResponseType::Error,
+            status,
+            headers,
+            body,
+            url_list,
+            response_type,
+            cache_state: CacheState::None,
+            internal: None,
         }
+    }
+
+    pub fn network_error() -> Self {
+        Self::new(
+            0,
+            Vec::new(),
+            ResponseBody::empty(),
+            Vec::new(),
+            ResponseType::Error,
+        )
+    }
+
+    pub fn internal_status(&self) -> u16 {
+        self.internal
+            .as_ref()
+            .map_or(self.status, |held| held.status)
+    }
+
+    pub fn internal_headers(&self) -> &[(String, String)] {
+        self.internal
+            .as_ref()
+            .map_or(&self.headers, |held| &held.headers)
     }
 
     pub fn is_network_error(&self) -> bool {
@@ -43,6 +89,7 @@ impl std::fmt::Debug for Response {
             .field("headers", &self.headers)
             .field("url_list", &self.url_list)
             .field("response_type", &self.response_type)
+            .field("cache_state", &self.cache_state)
             .field("body", &"<stream>")
             .finish()
     }

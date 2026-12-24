@@ -1,27 +1,153 @@
-use std::collections::HashMap;
-use std::sync::Mutex;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use url::Url;
 
-use crate::Response;
-use crate::response::{ResponseBody, ResponseType};
+mod directives;
+#[cfg(not(target_arch = "wasm32"))]
+mod disk;
+mod memory;
+mod name;
+mod range;
+pub(crate) mod rules;
+mod variants;
 
-#[derive(Clone)]
+#[cfg(not(target_arch = "wasm32"))]
+pub use disk::DiskHttpCache;
+pub use memory::InMemoryHttpCache;
+pub use name::CachePart;
+use name::EntryName;
+pub(crate) use name::domain_of;
+pub(crate) use range::part_of;
+pub(crate) use variants::{choose, vary_of};
+
+pub type Fingerprint = [u8; 16];
+
+pub type CacheFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CacheKey {
+    pub site: String,
+    pub url: String,
+    pub frame: bool,
+    pub credentials: bool,
+}
+
+impl CacheKey {
+    pub fn new(site: String, url: &Url, frame: bool, credentials: bool) -> Self {
+        let mut url = url.clone();
+        url.set_fragment(None);
+        Self {
+            site,
+            url: url.into(),
+            frame,
+            credentials,
+        }
+    }
+
+    fn name(&self) -> EntryName {
+        EntryName::of(self)
+    }
+
+    pub(crate) fn siblings(&self) -> impl Iterator<Item = Self> + '_ {
+        [(false, false), (false, true), (true, false), (true, true)]
+            .into_iter()
+            .map(|(frame, credentials)| Self {
+                frame,
+                credentials,
+                ..self.clone()
+            })
+    }
+}
+
+pub(crate) fn fingerprint(bytes: &[u8]) -> Fingerprint {
+    cut(Sha256::digest(bytes).as_slice())
+}
+
+fn cut(hash: &[u8]) -> Fingerprint {
+    let mut out = Fingerprint::default();
+    let kept = out.len();
+    out.copy_from_slice(&hash[..kept]);
+    out
+}
+
+pub fn site_of(url: &Url) -> Option<String> {
+    Some(format!("{}://{}", url.scheme(), registrable_domain(url)?))
+}
+
+pub fn registrable_domain(url: &Url) -> Option<String> {
+    Some(registrable(&url.host()?))
+}
+
+pub(crate) fn registrable<Name: AsRef<str>>(host: &url::Host<Name>) -> String {
+    match host {
+        url::Host::Domain(name) => {
+            let name = name.as_ref();
+            psl::domain_str(name).unwrap_or(name).to_ascii_lowercase()
+        },
+        url::Host::Ipv4(address) => address.to_string(),
+        url::Host::Ipv6(address) => format!("[{address}]"),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredResponse {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Bytes,
-    pub stored_at: SystemTime,
+    pub vary: Vec<(String, Option<Fingerprint>)>,
+    pub received_at: SystemTime,
+    pub initial_age: Duration,
+}
+
+impl StoredResponse {
+    pub(crate) fn weight(&self) -> u64 {
+        let headers: usize = self.headers.iter().map(|(k, v)| k.len() + v.len()).sum();
+        (self.body.len() + headers) as u64
+    }
 }
 
 pub trait HttpCache: Send + Sync {
     fn enabled(&self) -> bool {
         true
     }
-    fn get(&self, key: &str) -> Option<StoredResponse>;
-    fn put(&self, key: &str, entry: StoredResponse);
+    fn get<'a>(&'a self, key: &'a CacheKey) -> CacheFuture<'a, Vec<StoredResponse>>;
+    fn put(&self, key: &CacheKey, response: StoredResponse);
+    fn remove(&self, key: &CacheKey);
+    fn forget(&self, part: CachePart);
+    fn clear(&self);
+    fn bytes(&self) -> u64 {
+        0
+    }
+}
+
+impl<T: HttpCache + ?Sized> HttpCache for Arc<T> {
+    fn enabled(&self) -> bool {
+        (**self).enabled()
+    }
+    fn get<'a>(&'a self, key: &'a CacheKey) -> CacheFuture<'a, Vec<StoredResponse>> {
+        (**self).get(key)
+    }
+    fn put(&self, key: &CacheKey, response: StoredResponse) {
+        (**self).put(key, response);
+    }
+    fn remove(&self, key: &CacheKey) {
+        (**self).remove(key);
+    }
+    fn forget(&self, part: CachePart) {
+        (**self).forget(part);
+    }
+    fn clear(&self) {
+        (**self).clear();
+    }
+    fn bytes(&self) -> u64 {
+        (**self).bytes()
+    }
 }
 
 pub struct NoHttpCache;
@@ -30,196 +156,45 @@ impl HttpCache for NoHttpCache {
     fn enabled(&self) -> bool {
         false
     }
-    fn get(&self, _key: &str) -> Option<StoredResponse> {
-        None
+    fn get<'a>(&'a self, _key: &'a CacheKey) -> CacheFuture<'a, Vec<StoredResponse>> {
+        Box::pin(std::future::ready(Vec::new()))
     }
-    fn put(&self, _key: &str, _entry: StoredResponse) {}
+    fn put(&self, _key: &CacheKey, _response: StoredResponse) {}
+    fn remove(&self, _key: &CacheKey) {}
+    fn forget(&self, _part: CachePart) {}
+    fn clear(&self) {}
 }
 
-#[derive(Default)]
-pub struct InMemoryHttpCache {
-    entries: Mutex<HashMap<String, StoredResponse>>,
+fn room_after_clearing(limit: u64) -> u64 {
+    limit - limit / 10
 }
 
-impl InMemoryHttpCache {
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-impl HttpCache for InMemoryHttpCache {
-    fn get(&self, key: &str) -> Option<StoredResponse> {
-        self.entries.lock().ok()?.get(key).cloned()
-    }
-    fn put(&self, key: &str, entry: StoredResponse) {
-        if let Ok(mut map) = self.entries.lock() {
-            map.insert(key.to_owned(), entry);
-        }
-    }
-}
-
-pub(crate) fn cache_key(method: &str, url: &Url) -> String {
-    format!("{method} {url}")
-}
-
-pub(crate) fn is_cacheable(status: u16, headers: &[(String, String)]) -> bool {
-    status == 200
-        && !cache_control_has(headers, "no-store")
-        && header(headers, "vary").is_none()
-}
-
-pub(crate) fn is_fresh(entry: &StoredResponse, now: SystemTime) -> bool {
-    match freshness_lifetime(&entry.headers, entry.stored_at) {
-        Some(lifetime) => now.duration_since(entry.stored_at).unwrap_or_default() < lifetime,
-        None => false,
-    }
-}
-
-pub(crate) fn must_revalidate(entry: &StoredResponse) -> bool {
-    cache_control_has(&entry.headers, "no-cache")
-}
-
-pub(crate) fn has_validators(entry: &StoredResponse) -> bool {
-    header(&entry.headers, "etag").is_some() || header(&entry.headers, "last-modified").is_some()
-}
-
-pub(crate) fn conditional_headers(entry: &StoredResponse) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    if let Some(etag) = header(&entry.headers, "etag") {
-        out.push(("if-none-match".to_owned(), etag.to_owned()));
-    }
-    if let Some(last_modified) = header(&entry.headers, "last-modified") {
-        out.push(("if-modified-since".to_owned(), last_modified.to_owned()));
-    }
-    out
-}
-
-pub(crate) fn refresh(
-    mut entry: StoredResponse,
-    new_headers: &[(String, String)],
-    now: SystemTime,
-) -> StoredResponse {
-    for (k, v) in new_headers {
-        if let Some(slot) = entry
-            .headers
-            .iter_mut()
-            .find(|(ek, _)| ek.eq_ignore_ascii_case(k))
-        {
-            slot.1 = v.clone();
-        } else {
-            entry.headers.push((k.clone(), v.clone()));
-        }
-    }
-    entry.stored_at = now;
-    entry
-}
-
-pub(crate) fn to_response(entry: StoredResponse, url_list: Vec<Url>) -> Response {
-    Response {
-        status: entry.status,
-        headers: entry.headers,
-        body: ResponseBody::from_bytes(entry.body),
-        url_list,
-        response_type: ResponseType::Basic,
-    }
-}
-
-fn freshness_lifetime(headers: &[(String, String)], stored_at: SystemTime) -> Option<Duration> {
-    if let Some(max_age) = parse_max_age(headers) {
-        return Some(Duration::from_secs(max_age));
-    }
-    let expires = httpdate::parse_http_date(header(headers, "expires")?).ok()?;
-    let base = header(headers, "date")
-        .and_then(|d| httpdate::parse_http_date(d).ok())
-        .unwrap_or(stored_at);
-    expires.duration_since(base).ok()
-}
-
-fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+pub(crate) fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
     headers
         .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(name))
-        .map(|(_, v)| v.as_str())
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.as_str())
 }
 
-fn cache_control_has(headers: &[(String, String)], directive: &str) -> bool {
-    header(headers, "cache-control").is_some_and(|cc| {
-        cc.split(',')
-            .any(|d| d.trim().eq_ignore_ascii_case(directive))
-    })
+pub(crate) fn lines<'a>(
+    headers: &'a [(String, String)],
+    name: &'a str,
+) -> impl Iterator<Item = &'a str> {
+    headers
+        .iter()
+        .filter(move |(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.as_str())
 }
 
-fn parse_max_age(headers: &[(String, String)]) -> Option<u64> {
-    let cc = header(headers, "cache-control")?.to_ascii_lowercase();
-    cc.split(',').find_map(|d| {
-        d.trim()
-            .strip_prefix("max-age=")
-            .and_then(|v| v.trim().parse().ok())
-    })
+pub(crate) fn members<'a>(
+    headers: &'a [(String, String)],
+    name: &'a str,
+) -> impl Iterator<Item = &'a str> {
+    lines(headers, name)
+        .flat_map(|line| line.split(','))
+        .map(str::trim)
+        .filter(|member| !member.is_empty())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn entry(headers: Vec<(&str, &str)>, age_secs: u64) -> StoredResponse {
-        StoredResponse {
-            status: 200,
-            headers: headers
-                .into_iter()
-                .map(|(k, v)| (k.to_owned(), v.to_owned()))
-                .collect(),
-            body: Bytes::from_static(b"x"),
-            stored_at: SystemTime::now() - Duration::from_secs(age_secs),
-        }
-    }
-
-    #[test]
-    fn fresh_within_max_age() {
-        let e = entry(vec![("cache-control", "max-age=60")], 10);
-        assert!(is_fresh(&e, SystemTime::now()));
-    }
-
-    #[test]
-    fn stale_past_max_age() {
-        let e = entry(vec![("cache-control", "max-age=5")], 30);
-        assert!(!is_fresh(&e, SystemTime::now()));
-    }
-
-    #[test]
-    fn no_freshness_signal_is_not_fresh() {
-        let e = entry(vec![("etag", "\"abc\"")], 0);
-        assert!(!is_fresh(&e, SystemTime::now()));
-    }
-
-    #[test]
-    fn no_store_is_uncacheable_and_vary_is_skipped() {
-        assert!(is_cacheable(
-            200,
-            &[("cache-control".into(), "max-age=60".into())]
-        ));
-        assert!(!is_cacheable(
-            200,
-            &[("cache-control".into(), "no-store".into())]
-        ));
-        assert!(!is_cacheable(
-            200,
-            &[("vary".into(), "accept-encoding".into())]
-        ));
-        assert!(!is_cacheable(404, &[]));
-    }
-
-    #[test]
-    fn conditional_headers_from_validators() {
-        let e = entry(
-            vec![
-                ("etag", "\"v1\""),
-                ("last-modified", "Wed, 21 Oct 2026 07:28:00 GMT"),
-            ],
-            0,
-        );
-        let cond = conditional_headers(&e);
-        assert!(cond.contains(&("if-none-match".to_owned(), "\"v1\"".to_owned())));
-        assert!(cond.iter().any(|(k, _)| k == "if-modified-since"));
-    }
-}
+mod tests;

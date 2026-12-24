@@ -14,10 +14,15 @@ pub mod transport;
 #[cfg(all(feature = "websocket", not(target_arch = "wasm32")))]
 mod websocket;
 
-pub use altsvc::{AltSvcStore, InMemoryAltSvc};
-pub use cache::{HttpCache, InMemoryHttpCache, NoHttpCache, StoredResponse};
+pub use altsvc::{AltSvcStore, H3Offer, InMemoryAltSvc, Offerer, SavedAltSvc};
+#[cfg(not(target_arch = "wasm32"))]
+pub use cache::DiskHttpCache;
+pub use cache::{
+    CacheFuture, CacheKey, CachePart, Fingerprint, HttpCache, InMemoryHttpCache, NoHttpCache,
+    StoredResponse, registrable_domain, site_of,
+};
 pub use context::{
-    AllowAllCsp, CookieRecord, CookieStore, CspChecker, FetchContext, SameSiteContext,
+    AllowAllCsp, CookieId, CookieRecord, CookieStore, CspChecker, FetchContext, SameSiteContext,
 };
 pub use cookie::SameSite;
 pub use cookie_jar::InMemoryCookieJar;
@@ -27,12 +32,12 @@ pub use hsts::{HstsStore, InMemoryHsts};
 pub use request::{
     CacheMode, Credentials, Destination, Method, RedirectMode, ReferrerPolicy, Request, RequestMode,
 };
-pub use response::{BodyStream, Response, ResponseBody, ResponseType};
+pub use response::{BodyStream, CacheState, Internal, Response, ResponseBody, ResponseType};
 #[cfg(feature = "hyper-transport")]
 pub use transport::hyper::{DefaultTransport, WireTransport};
 #[cfg(feature = "hyper-transport")]
 pub use genet_wire as wire;
-pub use transport::{NoTransport, RawResponse, Transport, TransportFuture, WireRequest};
+pub use transport::{H3Route, NoTransport, RawResponse, Transport, TransportFuture, WireRequest};
 #[cfg(all(feature = "websocket", not(target_arch = "wasm32")))]
 pub use websocket::{
     WebSocket, WsClose, WsError, WsIncoming, WsMessage, WsRequest, connect as connect_websocket,

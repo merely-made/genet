@@ -1,9 +1,10 @@
+use genet_host_api::Destination;
 use url::Url;
 
 use super::content::Content;
 use super::{
-    Entry, FetchOptions, ModuleKey, ModuleState, Page, STEP_AS_TASK, ScriptIndex, Step, StepId,
-    Waiter,
+    Entry, FetchOptions, ModuleKey, ModuleState, ModuleType, Page, STEP_AS_TASK, ScriptIndex, Step,
+    StepId, Waiter,
 };
 use crate::fetch::{FetchOutcome, FetchRequest};
 use crate::worker::{data_url_outcome, ok_status};
@@ -248,8 +249,14 @@ impl Page {
 
     fn request(&self, want: &Want) -> FetchRequest {
         let host = self.host.borrow();
+        let (origin, page) = request_client::asker(&host, self.realm);
         let plain = FetchRequest {
-            origin: request_client::origin(&host, self.realm),
+            origin,
+            destination: match want.key.1 {
+                ModuleType::JavaScript => Destination::Script,
+                ModuleType::Json => Destination::Json,
+                ModuleType::Text => Destination::Text,
+            },
             ..FetchRequest::plain_get(want.key.0.as_str())
         };
         if !is_http(&want.key.0) {
@@ -260,13 +267,11 @@ impl Page {
         FetchRequest {
             credentials: want.options.credentials.as_str().to_owned(),
             integrity: want.integrity.clone(),
-            referrer: want
-                .referrer
-                .clone()
-                .or_else(|| Url::parse(host.base_url.as_deref()?).ok())
-                .filter(is_http)
-                .map(String::from)
-                .unwrap_or_default(),
+            referrer: match &want.referrer {
+                Some(importer) if is_http(importer) => importer.to_string(),
+                Some(_) => String::new(),
+                None => page,
+            },
             referrer_policy: if own.is_empty() {
                 policy.referrer_policy
             } else {

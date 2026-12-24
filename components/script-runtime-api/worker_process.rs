@@ -14,7 +14,7 @@ use crate::canvas::FrameSlots;
 use crate::worker::{FromWorker, ToWorker, WorkerBoot, WorkerPolicy, worker_main};
 use crate::worker_wire::{Frame, read_frame, read_json, write_canvas, write_json, write_message};
 
-const PROTOCOL_VERSION: u32 = 23;
+const PROTOCOL_VERSION: u32 = 24;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

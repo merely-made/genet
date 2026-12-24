@@ -57,10 +57,7 @@ impl<E: ScriptEngine> NativeFn<E> for Post {
             referrer: "https://nav.test/form.html".into(),
             referrer_policy: "origin".into(),
             credentials: "include".into(),
-            integrity: String::new(),
-            upgrade_insecure_requests: false,
-            block_all_mixed_content: false,
-            origin: String::new(),
+            ..FetchRequest::plain_get("")
         };
         navigate_request::<E>(cx, from, target, request, false)
     }

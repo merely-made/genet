@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use genet_host_api::Destination;
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{
     FetchHandler, FetchOutcome, FetchRequest, NoScriptLoader, Runtime, ScriptResourceLoader,
@@ -61,6 +62,9 @@ impl FetchHandler for Host {
         let body = match request.url.rsplit('/').next() {
             Some("a.js") => "import './b.js'; import 'https://page.test/c.js';",
             Some("worker.js") => WORKER,
+            Some("imports.js") => {
+                "importScripts('https://cdn.test/lib.js', '/own.js'); postMessage('imported');"
+            },
             _ => "",
         };
         let outcome = FetchOutcome {
@@ -164,6 +168,35 @@ fn a_page_cannot_change_who_asks<E: ScriptEngine>() {
     assert_eq!(request.mode, "same-origin");
 }
 
+fn a_page_cannot_say_what_the_browser_says_for_it<E: ScriptEngine>() {
+    let host = Host::default();
+    let mut rt = host.page::<E>(PAGE, "<p></p>");
+    read(
+        &mut rt,
+        "var request = new Request('https://other.test/data', { headers: { 'x-own': '1' } });
+         request.headers._h.push(['cookie', 'a=1'], ['Sec-Fetch-Site', 'none']);
+         fetch(request).catch(function() {});",
+    );
+    rt.run_microtasks();
+    let requests = host.requested();
+    assert_eq!(requests.len(), 1);
+    let sent = requests[0].headers.iter().map(|(name, _)| name.as_str());
+    let sent: Vec<_> = sent.collect();
+    assert_eq!(sent, ["x-own", "accept", "accept-language"]);
+    read(
+        &mut rt,
+        "var request = new Request('https://other.test/data');
+         request.method = 'TRACE';
+         fetch(request).catch(function() {});
+         var x = new XMLHttpRequest();
+         x.open('GET', 'https://other.test/data', false);
+         x._method = 'TRACE';
+         try { x.send(); } catch (error) {}",
+    );
+    rt.run_microtasks();
+    assert_eq!(host.requested().len(), 0);
+}
+
 fn a_request_shows_the_referrer_it_will_use<E: ScriptEngine>() {
     let mut rt = Host::default().page::<E>(PAGE, "<p></p>");
     let shown =
@@ -208,6 +241,62 @@ fn frames_name_their_own_origin<E: ScriptEngine>() {
     }
 }
 
+fn blank_and_sandboxed_frames_show_no_referrer<E: ScriptEngine>() {
+    let host = Host::default();
+    let mut rt = host.page::<E>(
+        PAGE,
+        "<iframe></iframe>\
+         <iframe srcdoc='<p>alone</p>' sandbox=allow-scripts></iframe>\
+         <iframe srcdoc='<p>shares</p>' sandbox='allow-scripts allow-same-origin'></iframe>",
+    );
+    let blank = rt.frame_realms(rt.top_realm())[0].1;
+    rt.eval_in_realm(
+        blank,
+        "var inner = document.createElement('iframe'); inner.srcdoc = 'inside';
+         document.body.appendChild(inner);",
+    )
+    .expect("a frame in the blank one");
+    rt.run_event_loop(100).expect("load");
+    let mut realms = rt.frame_realms(rt.top_realm());
+    realms.extend(rt.frame_realms(blank));
+    let expected = [(SITE, ""), ("null", ""), (SITE, PAGE), (SITE, "")];
+    assert_eq!(realms.len(), expected.len());
+    for ((_, realm), (origin, referrer)) in realms.into_iter().zip(expected) {
+        host.requested();
+        for ask in [
+            "fetch('https://other.test/data');",
+            "import('https://cdn.test/d.js');",
+        ] {
+            rt.eval_in_realm(realm, ask).expect("request");
+            rt.run_event_loop(100).expect("answers");
+            let expected = (origin.to_owned(), referrer.to_owned());
+            assert_eq!(host.origins_and_referrers(), [expected], "{ask}");
+        }
+    }
+}
+
+fn a_srcdoc_frame_asks_as_its_embedder<E: ScriptEngine>() {
+    let host = Host::default();
+    let mut rt = host.page::<E>(
+        PAGE,
+        "<meta name=referrer content=unsafe-url><base href=https://base.test/>\
+         <iframe srcdoc='<iframe srcdoc=inner></iframe>'></iframe>",
+    );
+    let mut realm = rt.top_realm();
+    for _ in 0..2 {
+        realm = rt.frame_realms(realm)[0].1;
+        rt.eval_in_realm(realm, "fetch('https://other.test/data');")
+            .expect("request");
+        rt.run_microtasks();
+        let requests = host.requested();
+        let asked: Vec<_> = requests
+            .iter()
+            .map(|asked| (&*asked.origin, &*asked.referrer, &*asked.referrer_policy))
+            .collect();
+        assert_eq!(asked, [(SITE, PAGE, "unsafe-url")]);
+    }
+}
+
 fn imported_modules_ask_for_the_page<E: ScriptEngine>() {
     let host = Host::default();
     let mut rt = host.page::<E>(PAGE, "<p></p>");
@@ -219,6 +308,11 @@ fn imported_modules_ask_for_the_page<E: ScriptEngine>() {
         let request = request.unwrap_or_else(|| panic!("no request for {url}"));
         (request.origin.as_str(), request.referrer.as_str())
     };
+    assert!(
+        requests
+            .iter()
+            .all(|request| request.destination == Destination::Script)
+    );
     assert_eq!(seen("https://cdn.test/a.js"), (SITE, PAGE));
     let importer = "https://cdn.test/a.js";
     assert_eq!(seen("https://cdn.test/b.js"), (SITE, importer));
@@ -271,6 +365,29 @@ fn a_worker_starts_from_its_pages_site_only<E: ScriptEngine>() {
     assert_eq!(requests[0].mode, "same-origin");
 }
 
+fn a_worker_sends_no_cookies_for_another_sites_scripts<E: ScriptEngine>() {
+    let host = Host::default();
+    let mut rt = host.page::<E>(PAGE, "<p></p>");
+    assert_eq!(run_worker(&mut rt, "/imports.js"), "imported");
+    let requests = host.requested();
+    let asked: Vec<_> = requests
+        .iter()
+        .map(|request| {
+            let credentials = request.credentials.as_str();
+            (request.url.as_str(), credentials, request.destination)
+        })
+        .collect();
+    let (own, script) = (Destination::Worker, Destination::Script);
+    assert_eq!(
+        asked,
+        [
+            ("https://page.test/imports.js", "same-origin", own),
+            ("https://cdn.test/lib.js", "omit", script),
+            ("https://page.test/own.js", "same-origin", script),
+        ]
+    );
+}
+
 fn only_local_pages_ask_for_local_files<E: ScriptEngine>() {
     let ask = "var out; fetch('file:///data.txt').then(function() { out = 'answered'; },
                  function(error) { out = error.name; });";
@@ -302,9 +419,13 @@ macro_rules! both {
 both!(
     requests_name_their_page_whatever_the_referrer,
     a_page_cannot_change_who_asks,
+    a_page_cannot_say_what_the_browser_says_for_it,
     a_request_shows_the_referrer_it_will_use,
     frames_name_their_own_origin,
+    blank_and_sandboxed_frames_show_no_referrer,
+    a_srcdoc_frame_asks_as_its_embedder,
     imported_modules_ask_for_the_page,
     a_worker_starts_from_its_pages_site_only,
+    a_worker_sends_no_cookies_for_another_sites_scripts,
     only_local_pages_ask_for_local_files,
 );

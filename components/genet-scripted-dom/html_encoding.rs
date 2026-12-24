@@ -134,7 +134,7 @@ fn is_utf16(encoding: &'static Encoding) -> bool {
 fn label(value: &[u8]) -> Option<&'static Encoding> {
     Encoding::for_label(value)
 }
-fn space(b: u8) -> bool {
+pub(crate) fn space(b: u8) -> bool {
     matches!(b, b'\t' | b'\n' | b'\x0C' | b'\r' | b' ')
 }
 
@@ -237,7 +237,7 @@ fn transport_encoding(header: &str) -> Option<&'static Encoding> {
     }
     None
 }
-fn attribute(b: &[u8], i: &mut usize) -> Result<Option<(Vec<u8>, Vec<u8>)>, ()> {
+pub(crate) fn attribute(b: &[u8], i: &mut usize) -> Result<Option<(Vec<u8>, Vec<u8>)>, ()> {
     while *i < b.len() && (space(b[*i]) || b[*i] == b'/') {
         *i += 1;
     }

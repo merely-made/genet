@@ -5,9 +5,9 @@ use cookie::{Cookie, SameSite};
 use time::OffsetDateTime;
 use url::{Host, Url};
 
-use crate::context::{CookieRecord, CookieStore, SameSiteContext};
+use crate::context::{CookieId, CookieRecord, CookieStore, SameSiteContext};
 
-pub(crate) fn accepts_cross_site_iframe_cookie(url: &Url, header: &str) -> bool {
+pub(crate) fn accepts_cross_site_cookie(url: &Url, header: &str) -> bool {
     url.scheme() == "https"
         && Cookie::parse(header).is_ok_and(|cookie| {
             cookie.same_site() == Some(SameSite::None) && cookie.secure() == Some(true)
@@ -26,6 +26,22 @@ struct StoredCookie {
     same_site: Option<SameSite>,
     expiry: Option<OffsetDateTime>,
     created: OffsetDateTime,
+}
+
+impl StoredCookie {
+    fn identity(&self) -> (&str, &str, bool, &str) {
+        (&self.name, &self.domain, self.host_only, &self.path)
+    }
+
+    fn is(&self, id: &CookieId) -> bool {
+        self.identity()
+            == (
+                id.name.as_str(),
+                id.domain.as_str(),
+                id.host_only,
+                id.path.as_str(),
+            )
+    }
 }
 
 #[derive(Default)]
@@ -100,6 +116,15 @@ impl InMemoryCookieJar {
                 },
             );
         }
+    }
+
+    pub fn remove(&self, cookie: &CookieId) -> bool {
+        let Ok(mut jar) = self.cookies.lock() else {
+            return false;
+        };
+        let held = jar.len();
+        jar.retain(|c| !c.is(cookie));
+        jar.len() < held
     }
 
     fn matching(&self, url: &Url, ctx: SameSiteContext) -> Vec<StoredCookie> {
@@ -259,15 +284,23 @@ impl CookieStore for InMemoryCookieJar {
         store(&mut jar, stored);
         jar.retain(|c| !expired(c, now));
     }
+
+    fn forget_site(&self, domain: &str) {
+        let domain = domain.to_ascii_lowercase();
+        if let Ok(mut jar) = self.cookies.lock() {
+            jar.retain(|held| !domain_matches(&held.domain, &domain));
+        }
+    }
+
+    fn clear(&self) {
+        if let Ok(mut jar) = self.cookies.lock() {
+            jar.clear();
+        }
+    }
 }
 
 fn store(jar: &mut Vec<StoredCookie>, mut cookie: StoredCookie) {
-    let old = jar.iter_mut().find(|c| {
-        c.name == cookie.name
-            && c.domain == cookie.domain
-            && c.host_only == cookie.host_only
-            && c.path == cookie.path
-    });
+    let old = jar.iter_mut().find(|c| c.identity() == cookie.identity());
     match old {
         Some(old) => {
             cookie.created = old.created;
@@ -668,6 +701,44 @@ mod tests {
                 vec!["id=domain"]
             );
         }
+    }
+
+    #[test]
+    fn one_cookie_is_removed_and_its_namesakes_stay() {
+        let u = url("https://example.org/");
+        let jar = InMemoryCookieJar::new();
+        jar.set_cookie(&u, "id=host");
+        jar.set_cookie(&u, "id=domain; Domain=example.org");
+        jar.set_cookie(&u, "id=deep; Path=/deep");
+        let shared = jar.all_records().into_iter().find(|c| !c.host_only);
+        let shared = shared.unwrap().id();
+        assert!(jar.remove(&shared));
+        assert!(!jar.remove(&shared));
+        assert_eq!(
+            jar.cookies_for(&url("https://example.org/deep"), ss()),
+            vec!["id=deep", "id=host"]
+        );
+    }
+
+    #[test]
+    fn a_site_s_cookies_are_forgotten_with_those_of_its_hosts() {
+        let jar = InMemoryCookieJar::new();
+        for (place, cookie) in [
+            ("https://site.test/", "a=1"),
+            ("https://www.site.test/", "b=1"),
+            ("https://www.site.test/", "c=1; Domain=site.test"),
+            ("https://othersite.test/", "d=1"),
+            ("http://10.0.0.1/", "e=1"),
+        ] {
+            jar.set_cookie(&url(place), cookie);
+        }
+        jar.forget_site("Site.test");
+        let left: Vec<String> = jar.all_records().into_iter().map(|c| c.name).collect();
+        assert_eq!(left, ["d", "e"]);
+        jar.forget_site("0.0.1");
+        assert_eq!(jar.len(), 2);
+        jar.forget_site("10.0.0.1");
+        assert_eq!(jar.len(), 1);
     }
 
     #[test]

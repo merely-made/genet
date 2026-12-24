@@ -33,13 +33,13 @@ pub(crate) fn process(url: &Url, url_list: Vec<Url>) -> Response {
     }
     let mime = parse_mime(&meta).unwrap_or_else(|| DEFAULT_MIME.to_owned());
 
-    Response {
-        status: 200,
-        headers: vec![("content-type".to_owned(), mime)],
-        body: ResponseBody::from_bytes(Bytes::from(body)),
+    Response::new(
+        200,
+        vec![("content-type".to_owned(), mime)],
+        ResponseBody::from_bytes(Bytes::from(body)),
         url_list,
-        response_type: ResponseType::Basic,
-    }
+        ResponseType::Basic,
+    )
 }
 
 fn is_http_ws(c: char) -> bool {

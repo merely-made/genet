@@ -39,6 +39,8 @@ pub mod html_authoring;
 pub mod source_reconcile;
 pub mod html_encoding;
 pub mod html_source;
+mod meta_scan;
+pub use meta_scan::meta_keywords;
 mod forms_submission;
 pub use forms_submission::{
     FormEntry, FormEntryError, FormEntryValue, FormFile, FormFileBindingIdentity,

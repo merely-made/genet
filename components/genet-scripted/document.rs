@@ -5,6 +5,7 @@ use engine_observables_api::DomArenaStats;
 use genet_document_resources::ResolvedDocumentResources;
 #[cfg(feature = "livery")]
 use genet_document_resources::ResourceLimits;
+use genet_host_api::{Destination, PageContext, ResourceFetchResponse};
 #[cfg(feature = "livery")]
 use genet_livery::{Device, NavigationFragment};
 #[cfg(feature = "livery")]
@@ -17,8 +18,6 @@ use script_engine_api::ScriptEngine;
 use script_runtime_api::{
     CookieProvider, DecodedHtmlDocument, FetchOutcome, FetchRequest, Runtime, WebGlFactory,
 };
-
-use genet_host_api::ResourceFetchResponse;
 
 use crate::{ResourceFetcher, ScriptedDocumentOptions};
 use crate::capture::DomCaptureRecorder;
@@ -929,6 +928,10 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         decode_options: script_runtime_api::HtmlDecodeOptions,
         response_headers: Vec<(String, String)>,
     ) -> Result<Self, String> {
+        let page = PageContext::visited(base_url).with_referrer_policy(
+            script_runtime_api::early_referrer_policy(&response_headers, &decoded.source),
+        );
+        let fetcher = fetcher.for_page(page.clone());
         let mut rt =
             Runtime::<E>::new().map_err(|error| format!("script runtime init: {error:?}"))?;
         rt.set_document_response_headers(response_headers);
@@ -986,13 +989,19 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         let window_metrics = options.window_metrics;
         rt.set_child_host_initializer(move |realm, host| {
             host.borrow_mut().window_metrics = window_metrics.clone();
-            let url = host.borrow().document_base_url().unwrap_or_else(|| "about:blank".into());
+            let (url, child) = {
+                let host = host.borrow();
+                let url = host
+                    .document_base_url()
+                    .unwrap_or_else(|| "about:blank".into());
+                (url, script_runtime_api::frame_page(&page, &host, realm))
+            };
             let device = LiveryCssom::child_device(realm, host, host.borrow().viewport_size, |parent| {
                 if parent == top_realm { Some(top_cssom.clone()) }
                 else { child_cssom_registry.borrow().get(&parent).cloned() }
             });
             let cssom = LiveryCssom::install_live_for_host(
-                host, child_fetcher.clone(), url, ResourceLimits::default(), device,
+                host, child_fetcher.for_page(child), url, ResourceLimits::default(), device,
             );
             child_cssom_registry.borrow_mut().insert(realm, cssom);
         });
@@ -1968,7 +1977,7 @@ impl script_runtime_api::ParserScriptLoader for DocumentScriptLoader<'_> {
         if !is_own(&request.url) {
             return None;
         }
-        let mut response = fetcher.fetch_response(&request.url)?;
+        let mut response = fetcher.fetch_for(&request.url, request.destination)?;
         if !is_own(&response.final_url) {
             return None;
         }
@@ -1993,8 +2002,8 @@ pub(crate) fn fetch_external(
         return None;
     };
     let url = crate::resolve_href(base, src);
-    let bytes = match fetcher.fetch(&url) {
-        Some(bytes) => bytes,
+    let bytes = match fetcher.fetch_for(&url, Destination::Script) {
+        Some(response) => response.bytes,
         None => {
             eprintln!("[pelt-scripted] could not fetch script {url}");
             return None;

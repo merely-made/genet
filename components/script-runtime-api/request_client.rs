@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 
+use genet_host_api::PageContext;
 use script_engine_api::{CallCx, NativeFn, RealmId, ScriptEngine};
 use url::Url;
 
@@ -24,6 +25,22 @@ pub(crate) fn origin(host: &HostState, realm: RealmId) -> String {
             |page| page.origin().ascii_serialization(),
         )
     })
+}
+
+pub(crate) fn asker(host: &HostState, realm: RealmId) -> (String, String) {
+    let origin = origin(host, realm);
+    let address = location_field(host.shown_address(), "href");
+    let is_web = address.starts_with("https://") || address.starts_with("http://");
+    let shown = is_web && origin != "null";
+    (origin, if shown { address } else { String::new() })
+}
+
+pub fn frame_page(visited: &PageContext, host: &HostState, realm: RealmId) -> PageContext {
+    let (origin, referrer) = asker(host, realm);
+    visited
+        .frame(host.asks_as().unwrap_or("about:blank"))
+        .with_referrer_policy(host.early_referrer_policy.clone())
+        .asking_as(origin, referrer)
 }
 
 fn referrer(host: &HostState, origin: &str, stated: &str) -> Option<String> {
@@ -67,10 +84,10 @@ pub(crate) fn of_request<E: ScriptEngine>(
     stated_referrer: &str,
 ) -> (String, String) {
     with_page::<E, _>(cx, |host, realm| {
-        let origin = origin(host, realm);
+        let (origin, own) = asker(host, realm);
         let referrer = referrer(host, &origin, stated_referrer)
             .filter(|referrer| referrer != CLIENT)
-            .unwrap_or_else(|| location_field(host.base_url.as_deref(), "href"));
+            .unwrap_or(own);
         (origin, referrer)
     })
     .unwrap_or_else(|| ("null".to_owned(), String::new()))

@@ -21,6 +21,9 @@ impl Transport for DefaultTransport {
     fn send(&self, request: WireRequest) -> TransportFuture<'_> {
         self.engine.send(request)
     }
+    fn network_changed(&self) {
+        self.engine.network_changed();
+    }
 }
 pub struct WireTransport {
     engine: Arc<dyn genet_wire::Transport>,
@@ -40,7 +43,10 @@ impl Transport for WireTransport {
             method,
             headers: request.headers,
             body: request.body,
-            prefer_h3: request.prefer_h3,
+            h3: request.h3.map(|route| genet_wire::H3Route {
+                host: route.host,
+                port: route.port,
+            }),
         };
         Box::pin(async move {
             self.engine.send(request).await.map(|response| RawResponse {
@@ -49,6 +55,9 @@ impl Transport for WireTransport {
                 body: response.body,
             })
         })
+    }
+    fn network_changed(&self) {
+        self.engine.network_changed();
     }
 }
 fn http_method(method: &Method) -> Option<genet_wire::http::Method> {

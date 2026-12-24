@@ -376,12 +376,13 @@ Hosts that build a `ResourceRequest` for a page should set `origin`. Without it 
 get the old reading of the referrer.
 
 Left open:
-- `importScripts` still asks as the host. It needs opaque scripts with muted errors,
-  which come with the worker phase of the
-  [page modules plan](2026-12-23_page_modules_plan.md).
+- `importScripts` still asks as the host, since 2026-12-24 without credentials when the
+  script is on another site. It needs opaque scripts with muted errors, which come with
+  the worker phase of the [page modules plan](2026-12-23_page_modules_plan.md).
 - `SessionDocumentRequest` has no origin, so top-level navigations keep the old reading.
-- netfetcher serves a cached response before any CORS check. Hosts have no HTTP cache
-  today. The test runner shares one.
+- Closed 2026-12-24 by the [page cache plan](2026-12-23_page_cache_plan.md): netfetcher
+  served a cached response before any CORS check. Every check now runs on kept answers
+  too, so iframe requests use the cache again.
 
 ### F12. Requests past the host's limit failed (2026-12-24)
 
@@ -692,3 +693,11 @@ records the setter and getter coverage that preceded this work.
   `a_page_cannot_read_another_site_by_changing_its_request` in
   `ports/genet-wpt/tests/fetch_netfetcher.rs`, which runs a page against a real server.
   Worker processes speak protocol version 23.
+- **2026-12-24** Images, styles and fonts of a page name the page they are for, its
+  referrer policy and the page being visited (`PageContext` in `genet-host-api/page.rs`),
+  in the script-free engine and the scripted one, and pages from the web can't load files
+  from this computer through them. `Referrer-Policy` is read from every header line and
+  from `<meta name="referrer">` before the first request. Forbidden headers and methods are
+  refused in Rust as well as in the page's JavaScript. An answer from another site sets
+  only cookies meant for other sites. Tests: `script-runtime-api/tests/request_origin.rs`,
+  `netfetcher/src/fetch/tests.rs`, `genet-documents/src/fetch.rs`.

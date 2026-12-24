@@ -1,250 +1,206 @@
-use bytes::{Buf, Bytes, BytesMut};
-use std::net::ToSocketAddrs;
+use std::io;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
-use url::Url;
+use std::time::Duration;
 
-pub struct H3Response {
-    pub status: u16,
-    pub headers: Vec<(String, String)>,
-    pub body: Bytes,
+use bytes::{Buf, Bytes};
+use h3::client::{RequestStream, SendRequest};
+use h3::error::{Code, StreamError};
+use url::{Host, Url};
+
+use crate::{BodyStream, H3Route, RawResponse, WireRequest};
+
+mod links;
+
+pub use links::H3Links;
+
+const HANDSHAKE_LIMIT: Duration = Duration::from_secs(4);
+const MOST_ADDRESSES: usize = 4;
+const LOST_AFTER: Duration = Duration::from_secs(15);
+const PROBE_EVERY: Duration = Duration::from_secs(5);
+
+type Sender = SendRequest<h3_quinn::OpenStreams, Bytes>;
+type Driver = h3::client::Connection<h3_quinn::Connection, Bytes>;
+type Stream = RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>;
+
+pub(crate) enum Outcome {
+    Answered(RawResponse),
+    Unsent(WireRequest),
+    Lost,
 }
 
-pub async fn fetch_h3(
-    client_config: quinn::ClientConfig,
-    url: &Url,
-    method: http::Method,
-    headers: &[(String, String)],
-    body: Option<Bytes>,
-) -> Option<H3Response> {
-    let host = url.host_str()?;
-    let port = url.port_or_known_default()?;
-    let addr = (host, port).to_socket_addrs().ok()?.next()?;
+struct Refusal {
+    unprocessed: bool,
+    orderly: bool,
+}
 
-    let mut endpoint = quinn::Endpoint::client("0.0.0.0:0".parse().ok()?).ok()?;
-    endpoint.set_default_client_config(client_config);
+impl Refusal {
+    const MALFORMED: Self = Self {
+        unprocessed: true,
+        orderly: true,
+    };
+}
 
-    let conn = endpoint.connect(addr, host).ok()?.await.ok()?;
-    let (mut driver, mut send_request) = h3::client::new(h3_quinn::Connection::new(conn))
+impl From<StreamError> for Refusal {
+    fn from(error: StreamError) -> Self {
+        let turned_away = matches!(
+            &error,
+            StreamError::RemoteTerminate { code, .. }
+                if matches!(*code, Code::H3_REQUEST_REJECTED | Code::H3_VERSION_FALLBACK)
+        );
+        let closing = matches!(error, StreamError::RemoteClosing { .. });
+        Self {
+            unprocessed: turned_away || closing || matches!(error, StreamError::HeaderTooBig { .. }),
+            orderly: closing || error.is_h3_no_error(),
+        }
+    }
+}
+
+async fn connect(
+    config: &quinn::ClientConfig,
+    certified: &str,
+    route: &H3Route,
+) -> Option<(quinn::Endpoint, quinn::Connection, Driver, Sender)> {
+    let addresses = tokio::net::lookup_host((route.host.as_str(), route.port))
         .await
         .ok()?;
-
-    let uri: http::Uri = url.as_str().parse().ok()?;
-    let mut builder = http::Request::builder().method(method).uri(uri);
-    for (name, value) in headers {
-        builder = builder.header(name.as_str(), value.as_str());
+    for address in addresses.take(MOST_ADDRESSES) {
+        let local: SocketAddr = if address.is_ipv4() {
+            (Ipv4Addr::UNSPECIFIED, 0).into()
+        } else {
+            (Ipv6Addr::UNSPECIFIED, 0).into()
+        };
+        let Ok(endpoint) = quinn::Endpoint::client(local) else {
+            continue;
+        };
+        let Ok(connecting) = endpoint.connect_with(config.clone(), address, certified) else {
+            continue;
+        };
+        let Ok(Ok(connection)) = tokio::time::timeout(HANDSHAKE_LIMIT, connecting).await else {
+            continue;
+        };
+        let (driver, sender) = h3::client::new(h3_quinn::Connection::new(connection.clone()))
+            .await
+            .ok()?;
+        return Some((endpoint, connection, driver, sender));
     }
-    let req = builder.body(()).ok()?;
+    None
+}
 
-    let request = async {
-        let mut stream = send_request.send_request(req).await.ok()?;
-        if let Some(body) = body
-            && !body.is_empty()
-        {
-            stream.send_data(body).await.ok()?;
+async fn ask(
+    sender: &mut Sender,
+    request: &WireRequest,
+    route: &H3Route,
+) -> Result<RawResponse, Refusal> {
+    let head = head_of(request, route).ok_or(Refusal::MALFORMED)?;
+    let mut sending = Sending(Some(sender.send_request(head).await?));
+    if let Some(stream) = &mut sending.0 {
+        match send_body(stream, request.body.clone()).await {
+            Ok(()) => {},
+            Err(StreamError::RemoteTerminate {
+                code: Code::H3_NO_ERROR,
+                ..
+            }) => stream.stop_stream(Code::H3_NO_ERROR),
+            Err(error) => return Err(error.into()),
         }
-        stream.finish().await.ok()?;
-        let resp = stream.recv_response().await.ok()?;
-        let status = resp.status().as_u16();
-        let headers = resp
-            .headers()
-            .iter()
-            .filter_map(|(k, v)| {
-                v.to_str()
-                    .ok()
-                    .map(|s| (k.as_str().to_owned(), s.to_owned()))
-            })
-            .collect();
-        let mut body = BytesMut::new();
-        loop {
-            match stream.recv_data().await {
-                Ok(Some(mut chunk)) => {
-                    body.extend_from_slice(&chunk.copy_to_bytes(chunk.remaining()))
-                }
-                Ok(None) => break,
-                Err(_) => return None,
-            }
+    }
+    let mut stream = sending.0.take().ok_or(Refusal::MALFORMED)?;
+    loop {
+        let head = stream.recv_response().await?;
+        if !head.status().is_informational() {
+            return Ok(RawResponse {
+                status: head.status().as_u16(),
+                headers: crate::text_headers(head.headers()),
+                body: body_of(stream),
+            });
         }
-        Some(H3Response {
-            status,
-            headers,
-            body: body.freeze(),
-        })
-    };
-
-    tokio::select! {
-        result = request => result,
-        _ = std::future::poll_fn(|cx| driver.poll_close(cx)) => None,
     }
 }
 
-fn webpki_quic_config() -> Option<quinn::ClientConfig> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+struct Sending(Option<Stream>);
+
+impl Drop for Sending {
+    fn drop(&mut self) {
+        if let Some(stream) = &mut self.0 {
+            stream.stop_stream(Code::H3_REQUEST_CANCELLED);
+        }
+    }
+}
+
+fn body_of(stream: Stream) -> BodyStream {
+    Box::pin(futures_util::stream::try_unfold(
+        stream,
+        |mut stream| async move {
+            let chunk = stream.recv_data().await.map_err(io::Error::other)?;
+            Ok(chunk.map(|mut chunk| (chunk.copy_to_bytes(chunk.remaining()), stream)))
+        },
+    ))
+}
+
+async fn send_body(stream: &mut Stream, body: Option<Bytes>) -> Result<(), StreamError> {
+    if let Some(body) = body.filter(|body| !body.is_empty()) {
+        stream.send_data(body).await?;
+    }
+    stream.finish().await
+}
+
+fn head_of(request: &WireRequest, route: &H3Route) -> Option<http::Request<()>> {
+    let mut url = request.url.clone();
+    url.set_fragment(None);
+    url.set_username("").ok()?;
+    url.set_password(None).ok()?;
+    let used = match route.port {
+        443 => route.host.clone(),
+        port => format!("{}:{port}", route.host),
+    };
+    let mut head = http::Request::builder()
+        .method(request.method.clone())
+        .uri(url.as_str())
+        .header("alt-used", used);
+    for (name, value) in &request.headers {
+        head = head.header(name.as_str(), value.as_str());
+    }
+    let mut head = head.body(()).ok()?;
+    let length = request.body.as_ref().map_or(0, Bytes::len);
+    if length > 0 && !head.headers().contains_key(http::header::CONTENT_LENGTH) {
+        head.headers_mut()
+            .insert(http::header::CONTENT_LENGTH, length.into());
+    }
+    Some(head)
+}
+
+fn certified_name(url: &Url) -> Option<String> {
+    Some(match url.host()? {
+        Host::Domain(name) => name.to_owned(),
+        Host::Ipv4(address) => address.to_string(),
+        Host::Ipv6(address) => address.to_string(),
+    })
+}
+
+pub fn webpki_config() -> Option<quinn::ClientConfig> {
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let mut tls = rustls::ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_protocol_versions(&[&rustls::version::TLS13])
+    .ok()?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
     tls.alpn_protocols = vec![b"h3".to_vec()];
     Some(quinn::ClientConfig::new(Arc::new(
         quinn::crypto::rustls::QuicClientConfig::try_from(tls).ok()?,
     )))
 }
 
-pub(crate) async fn fetch_h3_default(
-    url: &Url,
-    method: http::Method,
-    headers: &[(String, String)],
-    body: Option<Bytes>,
-) -> Option<H3Response> {
-    fetch_h3(webpki_quic_config()?, url, method, headers, body).await
+fn with_probes(mut config: quinn::ClientConfig) -> quinn::ClientConfig {
+    let mut transport = quinn::TransportConfig::default();
+    transport
+        .max_idle_timeout(LOST_AFTER.try_into().ok())
+        .keep_alive_interval(Some(PROBE_EVERY));
+    config.transport_config(Arc::new(transport));
+    config
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
-    use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
-    use std::sync::Arc;
-
-    fn install_provider() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    }
-
-    #[derive(Debug)]
-    struct NoVerify;
-
-    impl rustls::client::danger::ServerCertVerifier for NoVerify {
-        fn verify_server_cert(
-            &self,
-            _: &CertificateDer,
-            _: &[CertificateDer],
-            _: &ServerName,
-            _: &[u8],
-            _: UnixTime,
-        ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-            Ok(rustls::client::danger::ServerCertVerified::assertion())
-        }
-        fn verify_tls12_signature(
-            &self,
-            _: &[u8],
-            _: &CertificateDer,
-            _: &rustls::DigitallySignedStruct,
-        ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-            Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
-        }
-        fn verify_tls13_signature(
-            &self,
-            _: &[u8],
-            _: &CertificateDer,
-            _: &rustls::DigitallySignedStruct,
-        ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-            Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
-        }
-        fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-            rustls::crypto::ring::default_provider()
-                .signature_verification_algorithms
-                .supported_schemes()
-        }
-    }
-
-    fn no_verify_client_config() -> quinn::ClientConfig {
-        let mut tls = rustls::ClientConfig::builder()
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(NoVerify))
-            .with_no_client_auth();
-        tls.alpn_protocols = vec![b"h3".to_vec()];
-        quinn::ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls).unwrap()))
-    }
-
-    async fn start_server(body: &'static [u8]) -> u16 {
-        let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string()]).unwrap();
-        let cert_der = CertificateDer::from(cert.cert.der().to_vec());
-        let key_der = PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der());
-
-        let mut tls = rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(vec![cert_der], key_der.into())
-            .unwrap();
-        tls.alpn_protocols = vec![b"h3".to_vec()];
-        let server_config =
-            quinn::ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls).unwrap()));
-
-        let endpoint =
-            quinn::Endpoint::server(server_config, "127.0.0.1:0".parse().unwrap()).unwrap();
-        let port = endpoint.local_addr().unwrap().port();
-
-        tokio::spawn(async move {
-            while let Some(incoming) = endpoint.accept().await {
-                let Ok(conn) = incoming.await else { continue };
-                let Ok(mut h3_conn) =
-                    h3::server::Connection::new(h3_quinn::Connection::new(conn)).await
-                else {
-                    continue;
-                };
-                while let Ok(Some(resolver)) = h3_conn.accept().await {
-                    let Ok((_req, mut stream)) = resolver.resolve_request().await else {
-                        break;
-                    };
-                    let mut req_body = BytesMut::new();
-                    while let Ok(Some(mut chunk)) = stream.recv_data().await {
-                        req_body.extend_from_slice(&chunk.copy_to_bytes(chunk.remaining()));
-                    }
-                    let out = if req_body.is_empty() {
-                        Bytes::from_static(body)
-                    } else {
-                        req_body.freeze()
-                    };
-                    let resp = http::Response::builder().status(200).body(()).unwrap();
-                    let _ = stream.send_response(resp).await;
-                    let _ = stream.send_data(out).await;
-                    let _ = stream.finish().await;
-                }
-            }
-        });
-        port
-    }
-
-    #[tokio::test]
-    async fn h3_round_trip() {
-        install_provider();
-        let port = start_server(b"hello over h3").await;
-        let url: Url = format!("https://127.0.0.1:{port}/").parse().unwrap();
-
-        let resp = fetch_h3(
-            no_verify_client_config(),
-            &url,
-            http::Method::GET,
-            &[],
-            None,
-        )
-        .await
-        .expect("h3 round-trip succeeds");
-
-        assert_eq!(resp.status, 200);
-        assert_eq!(resp.body.as_ref(), b"hello over h3");
-    }
-
-    #[tokio::test]
-    async fn h3_round_trip_with_request_body() {
-        install_provider();
-        let port = start_server(b"unused").await;
-        let url: Url = format!("https://127.0.0.1:{port}/").parse().unwrap();
-
-        let resp = fetch_h3(
-            no_verify_client_config(),
-            &url,
-            http::Method::POST,
-            &[],
-            Some(Bytes::from_static(b"posted over h3")),
-        )
-        .await
-        .expect("h3 POST round-trip succeeds");
-
-        assert_eq!(resp.status, 200);
-        assert_eq!(
-            resp.body.as_ref(),
-            b"posted over h3",
-            "server echoed the request body"
-        );
-    }
-}
+mod tests;

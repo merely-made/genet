@@ -21,8 +21,9 @@ use genet_document_resources::{
     ResourceKind, ResourceLimits, ResourceProvisionError, StagedResourceResolution,
     StylesheetOwner,
 };
-use genet_host_api::ResourceFetcher;
-use genet_host_api::ResourceResponse;
+use genet_host_api::{
+    PageContext, PageFetcher, ResourceFetcher, ResourceResponse, referrer_policy,
+};
 use genet_scripted_dom::html_encoding::{
     DecodedHtmlDocument, HtmlDecodeOptions, decode_html_document,
 };
@@ -259,7 +260,10 @@ impl<Fetch: ResourceFetcher + Send + Sync> SessionEngine<Scene> for LiverySessio
         };
         let navigation = genet_livery::NavigationFragment::parse(&redirected_navigation_address(
             &request.address, &source_response.final_url));
-        self.spawn_livery_document(request, dom, base_resource, source_response, navigation)
+        let headers = request.http_response.as_ref().map_or(&[][..], |response| response.policy_headers());
+        let page = PageContext::visited(base_resource)
+            .with_referrer_policy(document_referrer_policy(headers, &decoded.source));
+        self.spawn_livery_document(request, dom, page, source_response, navigation)
     }
     fn spawn_request(&self, spawn: &SessionSpawnRequest, request: &SessionDocumentRequest)
         -> Result<SessionRequestSpawnResult<Scene>, SessionError> {
@@ -303,8 +307,9 @@ fn collect_ids_with_prefix<D: LayoutDom>(
 }
 
 #[cfg(feature = "livery")]
-fn as_dyn_fetcher<F: ResourceFetcher>(fetcher: &F) -> &dyn ResourceFetcher {
-    fetcher
+pub(super) fn document_referrer_policy(headers: &[(String, String)], source: &str) -> &'static str {
+    let metas = genet_scripted_dom::meta_keywords(source, "referrer");
+    referrer_policy::of_document(headers, metas.iter().map(String::as_str))
 }
 
 #[cfg(feature = "livery")]
@@ -316,12 +321,12 @@ impl<Fetch: ResourceFetcher> LiverySessionEngine<Fetch> {
             return Err(SessionError::Unsupported("request spawn address or Unicode source mismatch".into()));
         }
         let transport = genet_host_api::ResourceRequest {
-            url: request.url.clone(), method: request.method.clone(), headers: request.headers.clone(),
+            method: request.method.clone(), headers: request.headers.clone(),
             body: request.body.clone(), cache: request.cache.clone(), redirect: request.redirect.clone(),
             mode: request.mode.clone(), referrer: request.referrer.clone(),
             referrer_policy: request.referrer_policy.clone(), credentials: request.credentials.clone(),
             integrity: request.integrity.clone(),
-            upgrade_insecure_requests: false, block_all_mixed_content: false, origin: String::new(),
+            ..genet_host_api::ResourceRequest::plain_get(request.url.clone())
         };
         let response = self.fetcher.fetch_request(&transport)
             .ok_or_else(|| SessionError::SpawnFailed(format!("could not load {}", request.url)))?;
@@ -331,13 +336,16 @@ impl<Fetch: ResourceFetcher> LiverySessionEngine<Fetch> {
         }
         let navigation_address = redirected_navigation_address(&request.url, &response.final_url);
         let navigation = genet_livery::NavigationFragment::parse(&navigation_address);
+        let headers = response.headers.clone();
         let source_response: ResourceResponse = response.into_legacy_response();
         let base_resource = source_response.final_url.split('#').next().unwrap_or("").to_owned();
         let decoded = decode_html_document(&source_response.bytes,
             source_response.content_type.as_deref(), self.decode_options);
         let dom =
             genet_scripted_dom::ScriptedDom::from_decoded_document(&decoded, self.decode_options);
-        let session = self.spawn_livery_document(spawn, dom, base_resource, source_response, navigation)?;
+        let page = PageContext::visited(base_resource)
+            .with_referrer_policy(document_referrer_policy(&headers, &decoded.source));
+        let session = self.spawn_livery_document(spawn, dom, page, source_response, navigation)?;
         Ok(SessionRequestSpawnResult { session, navigation_address })
     }
 
@@ -345,14 +353,15 @@ impl<Fetch: ResourceFetcher> LiverySessionEngine<Fetch> {
         &self,
         request: &SessionSpawnRequest,
         dom: genet_scripted_dom::ScriptedDom,
-        base_resource: String,
+        page: PageContext,
         source_response: ResourceResponse,
         navigation: genet_livery::NavigationFragment,
     ) -> Result<Box<dyn DocumentSession<Scene>>, SessionError> {
+        let fetcher = PageFetcher::new(&self.fetcher as &dyn ResourceFetcher, page);
         let (resources, snapshot) = ResolvedDocumentResources::resolve_with_limits_and_snapshot(
             &dom,
-            Some(&base_resource),
-            &self.fetcher,
+            Some(fetcher.page().url()),
+            &fetcher,
             self.resource_limits,
         );
         self.spawn_livery_document_with_resources(
@@ -362,7 +371,7 @@ impl<Fetch: ResourceFetcher> LiverySessionEngine<Fetch> {
             navigation,
             resources,
             snapshot,
-            Some(as_dyn_fetcher(&self.fetcher)),
+            Some(&fetcher),
         )
     }
 }
@@ -408,7 +417,7 @@ impl<Fetch> LiverySessionEngine<Fetch> {
         navigation: genet_livery::NavigationFragment,
         resources: ResolvedDocumentResources,
         snapshot: ResourceResponseSnapshot,
-        fetcher: Option<&dyn ResourceFetcher>,
+        fetcher: Option<&PageFetcher<'_, dyn ResourceFetcher + '_>>,
     ) -> Result<Box<dyn DocumentSession<Scene>>, SessionError> {
         let encoding = dom.document_encoding(dom.document()).unwrap_or_default();
         let decode_options = dom.html_decode_options();

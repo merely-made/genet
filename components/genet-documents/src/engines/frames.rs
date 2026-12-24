@@ -3,7 +3,7 @@ use genet_document_resources::{
     FrameSource, ResolvedDocumentResources, ResolvedFrame, ResolvedStylesheet, ResourceKind,
     ResourceLimits, StylesheetOwner,
 };
-use genet_host_api::ResourceFetcher;
+use genet_host_api::{PageFetcher, ResourceFetcher};
 use genet_scripted_dom::html_encoding::{
     DecodedHtmlDocument, DocumentEncoding, HtmlDecodeOptions, decode_html_document,
 };
@@ -43,7 +43,7 @@ pub(crate) struct FrameBuild<'a> {
     pub(crate) snapshot: &'a ResourceResponseSnapshot,
     pub(crate) parent_encoding: DocumentEncoding,
     pub(crate) decode_options: HtmlDecodeOptions,
-    pub(crate) fetcher: Option<&'a dyn ResourceFetcher>,
+    pub(crate) fetcher: Option<&'a PageFetcher<'a, dyn ResourceFetcher + 'a>>,
     pub(crate) limits: ResourceLimits,
     pub(crate) author_css: &'a [String],
 }
@@ -159,7 +159,18 @@ fn build_child_frame(
     };
     let dom =
         genet_scripted_dom::ScriptedDom::from_decoded_document(&decoded, build.decode_options);
-    let (resources, snapshot) = match build.fetcher {
+    let fetcher = build.fetcher.map(|fetcher| {
+        let embedder = fetcher.page();
+        let page = embedder.frame(base_url.as_deref().unwrap_or(&frame.resolved_url));
+        let page = page.with_referrer_policy(
+            match super::livery::document_referrer_policy(&[], &decoded.source) {
+                "" if frame.source_kind == FrameSource::SrcDoc => embedder.referrer_policy(),
+                own => own,
+            },
+        );
+        fetcher.for_page(if sandboxed { page.sandboxed() } else { page })
+    });
+    let (resources, snapshot) = match &fetcher {
         Some(fetcher) => ResolvedDocumentResources::resolve_with_limits_and_snapshot(
             &dom,
             base_url.as_deref(),
@@ -199,6 +210,7 @@ fn build_child_frame(
         &FrameBuild {
             snapshot: &snapshot,
             parent_encoding: decoded.encoding,
+            fetcher: fetcher.as_ref(),
             ..*build
         },
         ancestor_urls,

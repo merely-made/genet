@@ -13,7 +13,7 @@ fn request(url: &str) -> WireRequest {
         method: http::Method::GET,
         headers: vec![],
         body: None,
-        prefer_h3: false,
+        h3: None,
     }
 }
 #[tokio::test]

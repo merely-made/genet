@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-pub use genet_host_api::{ResourceFetcher, ResourceResponse};
+pub use genet_host_api::{Destination, ResourceFetcher, ResourceResponse};
 use layout_dom_api::{DomMutation, LayoutDom, LocalName, Namespace};
 
 mod stylesheet_owner;
@@ -11,7 +11,9 @@ use stylesheet_owner::{InlineStylesheet, inline_stylesheet, stylesheet_link};
 use stylesheet_urls::stylesheet_urls;
 
 type ByteFetcher<'a> = dyn FnMut(&str) -> Option<Vec<u8>> + 'a;
-type ResponseFetcher<'a> = dyn FnMut(&str) -> Option<ResourceResponse> + 'a;
+type ResponseFetcher<'a> = dyn FnMut(&str, Destination) -> Option<ResourceResponse> + 'a;
+type Asked = (String, Destination);
+type Answers = HashMap<Asked, Option<ResourceResponse>>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StylesheetOwner {
@@ -53,6 +55,15 @@ pub struct ResolvedStylesheet {
 pub enum ResourceKind {
     Image,
     Font,
+}
+
+impl ResourceKind {
+    fn destination(self) -> Destination {
+        match self {
+            Self::Image => Destination::Image,
+            Self::Font => Destination::Font,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -219,6 +230,7 @@ pub struct ResolvedDocumentResources {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct PendingResourceRequest {
     pub url: String,
+    pub destination: Destination,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -228,7 +240,7 @@ pub struct ResourceProvisionError {
 
 #[derive(Clone, Debug, Default)]
 pub struct ResourceResponseSnapshot {
-    responses: HashMap<String, ResourceResponse>,
+    responses: HashMap<Asked, ResourceResponse>,
 }
 
 impl ResourceResponseSnapshot {
@@ -240,10 +252,16 @@ impl ResourceResponseSnapshot {
         if frame.source_kind != FrameSource::Src {
             return None;
         }
-        self.fetch_response(&resolve_url(parent_url, frame.authored_url.as_deref()?))
+        let url = resolve_url(parent_url, frame.authored_url.as_deref()?);
+        self.fetch_for(&url, Destination::Iframe)
     }
+
     pub fn insert(&mut self, requested_url: impl Into<String>, response: ResourceResponse) {
-        self.responses.insert(requested_url.into(), response);
+        self.keep((requested_url.into(), Destination::Empty), response);
+    }
+
+    fn keep(&mut self, asked: Asked, response: ResourceResponse) {
+        self.responses.insert(asked, response);
     }
 }
 
@@ -256,13 +274,18 @@ impl ResourceFetcher for ResourceResponseSnapshot {
     }
 
     fn fetch(&self, url: &str) -> Option<Vec<u8>> {
-        self.responses
-            .get(url)
-            .map(|response| response.bytes.clone())
+        self.fetch_response(url).map(|response| response.bytes)
     }
 
     fn fetch_response(&self, url: &str) -> Option<ResourceResponse> {
-        self.responses.get(url).cloned()
+        self.fetch_for(url, Destination::Empty)
+    }
+
+    fn fetch_for(&self, url: &str, destination: Destination) -> Option<ResourceResponse> {
+        let held = |destination| self.responses.get(&(url.to_owned(), destination));
+        held(destination)
+            .or_else(|| held(Destination::Empty))
+            .cloned()
     }
 }
 
@@ -274,7 +297,7 @@ pub struct RetainedResourceResolution {
     owners: HashMap<u64, ResourceOwnerFact>,
     owner_order: Vec<u64>,
     invalidated_owners: HashSet<u64>,
-    responses: HashMap<String, Option<ResourceResponse>>,
+    responses: Answers,
     resolved: Option<ResolvedDocumentResources>,
 }
 
@@ -310,12 +333,12 @@ enum ResourceOwnerFact {
 }
 
 impl ResourceOwnerFact {
-    fn request_url(&self, acquisition: Acquisition) -> Option<&str> {
-        match self {
-            Self::LinkedStyle { url, .. } => Some(url),
+    fn request(&self, acquisition: Acquisition) -> Option<Asked> {
+        let (url, destination) = match self {
+            Self::LinkedStyle { url, .. } => (Some(url), Destination::Style),
             Self::Resource {
                 url, lazy: false, ..
-            } => url.as_deref(),
+            } => (url.as_ref(), Destination::Image),
             Self::Frame {
                 url,
                 srcdoc: None,
@@ -326,10 +349,11 @@ impl ResourceOwnerFact {
                     .as_deref()
                     .is_none_or(|value| !value.trim().eq_ignore_ascii_case("lazy")) =>
             {
-                url.as_deref()
+                (url.as_ref(), Destination::Iframe)
             },
-            _ => None,
-        }
+            _ => return None,
+        };
+        url.map(|url| (url.clone(), destination))
     }
 
     fn acquisition_changed(&self, next: &Self, acquisition: Acquisition) -> bool {
@@ -348,7 +372,7 @@ impl ResourceOwnerFact {
                 },
             ) => old != new || old_lazy != new_lazy,
             (Self::Frame { .. }, Self::Frame { .. }) => {
-                self.request_url(acquisition) != next.request_url(acquisition)
+                self.request(acquisition) != next.request(acquisition)
             },
             (Self::InlineStyle(old), Self::InlineStyle(new)) => old != new,
             _ => self != next,
@@ -441,34 +465,35 @@ impl RetainedResourceResolution {
             {
                 continue;
             }
-            if let Some(url) = old.request_url(self.acquisition) {
-                self.responses.remove(url);
+            if let Some(asked) = old.request(self.acquisition) {
+                self.responses.remove(&asked);
             }
             if old.is_stylesheet()
                 && let Some(previous) = &self.resolved
             {
-                for url in stylesheet_owner_requests(previous, id, self.acquisition) {
-                    self.responses.remove(&url);
+                for asked in stylesheet_owner_requests(previous, id, self.acquisition) {
+                    self.responses.remove(&asked);
                 }
             }
-            if let Some(url) = next.and_then(|next| next.request_url(self.acquisition)) {
-                self.responses.remove(url);
+            if let Some(asked) = next.and_then(|next| next.request(self.acquisition)) {
+                self.responses.remove(&asked);
             }
         }
         for (&id, next) in &next_owners {
             if !self.owners.contains_key(&id)
-                && let Some(url) = next.request_url(self.acquisition)
+                && let Some(asked) = next.request(self.acquisition)
             {
-                self.responses.remove(url);
+                self.responses.remove(&asked);
             }
         }
 
         let mut reached = HashSet::new();
-        let mut fetch = |url: &str| {
-            reached.insert(url.to_owned());
+        let mut fetch = |url: &str, destination| {
+            let asked = (url.to_owned(), destination);
+            reached.insert(asked.clone());
             self.responses
-                .entry(url.to_owned())
-                .or_insert_with(|| fetcher.fetch_response(url))
+                .entry(asked)
+                .or_insert_with(|| fetcher.fetch_for(url, destination))
                 .clone()
         };
         let resolved = collect(
@@ -478,7 +503,7 @@ impl RetainedResourceResolution {
             limits,
             self.acquisition,
         );
-        self.responses.retain(|url, _| reached.contains(url));
+        self.responses.retain(|asked, _| reached.contains(asked));
         self.owners = next_owners;
         self.owner_order = next_order;
         self.invalidated_owners.clear();
@@ -491,24 +516,21 @@ fn stylesheet_owner_requests(
     resources: &ResolvedDocumentResources,
     owner: u64,
     acquisition: Acquisition,
-) -> HashSet<String> {
+) -> HashSet<Asked> {
     let mut requests = HashSet::new();
     for sheet in resources
         .stylesheets
         .iter()
         .filter(|sheet| sheet.owner_node == Some(owner))
     {
-        if let Some(url) = &sheet.requested_url {
-            requests.insert(url.clone());
-        }
+        let imports = sheet.imports.iter().map(|import| &import.resolved_url);
         requests.extend(
-            sheet
-                .imports
-                .iter()
-                .map(|import| import.resolved_url.clone()),
+            imports
+                .chain(&sheet.requested_url)
+                .map(|url| (url.clone(), Destination::Style)),
         );
-        let mut fetch = |url: &str| {
-            requests.insert(url.to_owned());
+        let mut fetch = |url: &str, destination| {
+            requests.insert((url.to_owned(), destination));
             None
         };
         let mut response_fetch: Option<&mut ResponseFetcher<'_>> = Some(&mut fetch);
@@ -602,7 +624,7 @@ pub struct StagedResourceResolution<D: LayoutDom> {
     document_url: Option<String>,
     limits: ResourceLimits,
     responses: ResourceResponseSnapshot,
-    unavailable: HashSet<String>,
+    unavailable: HashSet<PendingResourceRequest>,
 }
 
 impl<D: LayoutDom> StagedResourceResolution<D> {
@@ -619,17 +641,19 @@ impl<D: LayoutDom> StagedResourceResolution<D> {
     pub fn pending_requests(&self) -> Vec<PendingResourceRequest> {
         let mut pending = Vec::new();
         let mut seen = HashSet::new();
-        let mut fetch = |url: &str| match self.responses.fetch_response(url) {
-            Some(response) => Some(response),
-            None if self.unavailable.contains(url) => None,
-            None => {
-                if seen.insert(url.to_owned()) {
-                    pending.push(PendingResourceRequest {
-                        url: url.to_owned(),
-                    });
-                }
-                None
-            },
+        let mut fetch = |url: &str, destination| {
+            let found = self.responses.fetch_for(url, destination);
+            let request = PendingResourceRequest {
+                url: url.to_owned(),
+                destination,
+            };
+            if found.is_none()
+                && !self.unavailable.contains(&request)
+                && seen.insert(request.clone())
+            {
+                pending.push(request);
+            }
+            found
         };
         let _ = resolve_responses_with_limits(
             &self.dom,
@@ -646,8 +670,9 @@ impl<D: LayoutDom> StagedResourceResolution<D> {
         response: ResourceResponse,
     ) -> Result<(), ResourceProvisionError> {
         self.ensure_pending(&request)?;
-        self.unavailable.remove(&request.url);
-        self.responses.insert(request.url, response);
+        self.unavailable.remove(&request);
+        self.responses
+            .keep((request.url, request.destination), response);
         Ok(())
     }
 
@@ -656,7 +681,7 @@ impl<D: LayoutDom> StagedResourceResolution<D> {
         request: PendingResourceRequest,
     ) -> Result<(), ResourceProvisionError> {
         self.ensure_pending(&request)?;
-        self.unavailable.insert(request.url);
+        self.unavailable.insert(request);
         Ok(())
     }
 
@@ -670,7 +695,7 @@ impl<D: LayoutDom> StagedResourceResolution<D> {
     }
 
     fn resolve(&self) -> ResolvedDocumentResources {
-        let mut fetch = |url: &str| self.responses.fetch_response(url);
+        let mut fetch = |url: &str, destination| self.responses.fetch_for(url, destination);
         resolve_responses_with_limits(
             &self.dom,
             self.document_url.as_deref(),
@@ -738,7 +763,7 @@ impl ResolvedDocumentResources {
         D: LayoutDom,
         Fetch: ResourceFetcher + ?Sized,
     {
-        let mut fetch = |url: &str| fetcher.fetch_response(url);
+        let mut fetch = |url: &str, destination| fetcher.fetch_for(url, destination);
         resolve_responses_with_limits(dom, document_url, &mut fetch, ResourceLimits::default())
     }
 
@@ -749,9 +774,9 @@ impl ResolvedDocumentResources {
         limits: ResourceLimits,
     ) -> (Self, ResourceResponseSnapshot) {
         let mut snapshot = ResourceResponseSnapshot::default();
-        let mut fetch = |url: &str| {
-            let response = fetcher.fetch_response(url)?;
-            snapshot.insert(url, response.clone());
+        let mut fetch = |url: &str, destination| {
+            let response = fetcher.fetch_for(url, destination)?;
+            snapshot.keep((url.to_owned(), destination), response.clone());
             Some(response)
         };
         let resources = resolve_responses_with_limits(dom, document_url, &mut fetch, limits);
@@ -768,7 +793,7 @@ impl ResolvedDocumentResources {
         D: LayoutDom,
         Fetch: ResourceFetcher + ?Sized,
     {
-        let mut fetch = |url: &str| fetcher.fetch_response(url);
+        let mut fetch = |url: &str, destination| fetcher.fetch_for(url, destination);
         resolve_responses_with_limits(dom, document_url, &mut fetch, limits)
     }
 
@@ -830,7 +855,7 @@ pub fn resolve_with<D>(
 where
     D: LayoutDom,
 {
-    let mut responses = |url: &str| fetch(url).map(|bytes| ResourceResponse::new(url, bytes));
+    let mut responses = |url: &str, _| fetch(url).map(|bytes| ResourceResponse::new(url, bytes));
     resolve_responses_with_limits(dom, document_url, &mut responses, ResourceLimits::default())
 }
 
@@ -893,7 +918,7 @@ where
         );
     }
 
-    let mut cached = HashMap::<String, Option<ResourceResponse>>::new();
+    let mut cached = Answers::new();
     collect_document_resources(
         dom,
         dom.document(),
@@ -953,7 +978,7 @@ fn collect_stylesheets<D>(
                 authored_url,
                 resolved_url,
             }),
-            Some(fetch) => match fetch(&resolved_url) {
+            Some(fetch) => match fetch(&resolved_url, Destination::Style) {
                 Some(response) if !is_css_response(response.content_type.as_deref()) => {
                     diagnostics.push(ResourceDiagnostic::LinkedStylesheetUnsupportedContentType {
                         authored_url,
@@ -1103,7 +1128,7 @@ fn expand_stylesheet(
         let response = match fetch.as_deref_mut() {
             Some(fetcher) => cached
                 .entry(resolved_url.clone())
-                .or_insert_with(|| fetcher(&resolved_url))
+                .or_insert_with(|| fetcher(&resolved_url, Destination::Style))
                 .clone(),
             None => {
                 result
@@ -1433,7 +1458,7 @@ fn collect_document_resources<D>(
     node: D::NodeId,
     document_url: Option<&str>,
     fetch: &mut Option<&mut ResponseFetcher<'_>>,
-    cached: &mut HashMap<String, Option<ResourceResponse>>,
+    cached: &mut Answers,
     result: &mut ResolvedDocumentResources,
     acquisition: Acquisition,
 ) where
@@ -1485,7 +1510,7 @@ fn collect_frame<D>(
     node: D::NodeId,
     document_url: Option<&str>,
     fetch: &mut Option<&mut ResponseFetcher<'_>>,
-    cached: &mut HashMap<String, Option<ResourceResponse>>,
+    cached: &mut Answers,
     result: &mut ResolvedDocumentResources,
     acquisition: Acquisition,
 ) where
@@ -1544,8 +1569,8 @@ fn collect_frame<D>(
         return;
     };
     let response = cached
-        .entry(resolved.clone())
-        .or_insert_with(|| fetch(&resolved));
+        .entry((resolved.clone(), Destination::Iframe))
+        .or_insert_with(|| fetch(&resolved, Destination::Iframe));
     match response {
         Some(response) => {
             frame.resolved_url = response.final_url.clone();
@@ -1562,7 +1587,7 @@ fn collect_stylesheet_resources(
     base_url: Option<&str>,
     acquisition: Acquisition,
     fetch: &mut Option<&mut ResponseFetcher<'_>>,
-    cached: &mut HashMap<String, Option<ResourceResponse>>,
+    cached: &mut Answers,
     result: &mut ResolvedDocumentResources,
 ) {
     for (kind, authored_url) in stylesheet_urls(css) {
@@ -1578,7 +1603,7 @@ fn collect_resource(
     authored_url: &str,
     base_url: Option<&str>,
     fetch: &mut Option<&mut ResponseFetcher<'_>>,
-    cached: &mut HashMap<String, Option<ResourceResponse>>,
+    cached: &mut Answers,
     result: &mut ResolvedDocumentResources,
 ) {
     if authored_url.is_empty() || authored_url.starts_with('#') {
@@ -1602,9 +1627,10 @@ fn collect_resource(
             });
         return;
     };
+    let destination = kind.destination();
     let response = cached
-        .entry(resolved_url.clone())
-        .or_insert_with(|| fetch(&resolved_url));
+        .entry((resolved_url.clone(), destination))
+        .or_insert_with(|| fetch(&resolved_url, destination));
     match response {
         Some(response) => result.resources.push(ResolvedResource {
             kind,
@@ -2092,7 +2118,7 @@ mod tests {
     #[test]
     fn cyclic_import_is_reported_without_reapplying_a_sheet() {
         let document = StaticDocument::parse(r#"<style>@import "a.css";</style>"#);
-        let mut fetch = |url: &str| match url {
+        let mut fetch = |url: &str, _| match url {
             "https://example.test/a.css" => Some(ResourceResponse::new(
                 url,
                 br#"@import "b.css"; .a { color: red; }"#.to_vec(),
@@ -2119,7 +2145,7 @@ mod tests {
     #[test]
     fn non_css_link_response_does_not_enter_the_cascade() {
         let document = StaticDocument::parse(r#"<link rel="stylesheet" href="not-css">"#);
-        let mut fetch = |url: &str| {
+        let mut fetch = |url: &str, _| {
             Some(
                 ResourceResponse::new(url, b"<html>not a stylesheet</html>".to_vec())
                     .with_content_type("text/html"),
@@ -2195,6 +2221,42 @@ mod tests {
         );
     }
 
+    fn wanted(url: &str, destination: Destination) -> PendingResourceRequest {
+        PendingResourceRequest {
+            url: url.to_owned(),
+            destination,
+        }
+    }
+
+    #[test]
+    fn one_address_is_asked_for_once_for_each_thing_it_is_used_as() {
+        let document = StaticDocument::parse(
+            r#"<img src="a.svg"><embed src="a.svg"><iframe src="a.svg"></iframe>"#,
+        );
+        let mut asked = Vec::new();
+        let mut fetch = |url: &str, destination| {
+            asked.push(wanted(url, destination));
+            let bytes = format!("{destination:?}").into_bytes();
+            Some(ResourceResponse::new(url, bytes))
+        };
+        let resources = resolve_responses_with_limits(
+            &document,
+            Some("https://example.test/page.html"),
+            &mut fetch,
+            ResourceLimits::default(),
+        );
+        let url = "https://example.test/a.svg";
+        assert_eq!(
+            asked,
+            [
+                wanted(url, Destination::Image),
+                wanted(url, Destination::Iframe)
+            ]
+        );
+        assert_eq!(resources.resources[0].bytes, b"Image");
+        assert_eq!(resources.frames[0].source, "Iframe");
+    }
+
     #[test]
     fn staged_resolution_discovers_redirect_relative_css_imports_images_and_fonts() {
         let document = StaticDocument::parse(
@@ -2209,12 +2271,11 @@ mod tests {
         assert_eq!(
             initial,
             vec![
-                PendingResourceRequest {
-                    url: "https://example.test/start/styles/root.css".to_owned(),
-                },
-                PendingResourceRequest {
-                    url: "https://example.test/start/html.png".to_owned(),
-                },
+                wanted(
+                    "https://example.test/start/styles/root.css",
+                    Destination::Style
+                ),
+                wanted("https://example.test/start/html.png", Destination::Image),
             ]
         );
         staged.provide_response(
@@ -2236,15 +2297,18 @@ mod tests {
         assert_eq!(
             next,
             vec![
-                PendingResourceRequest {
-                    url: "https://cdn.example.test/final/css/nested.css".to_owned(),
-                },
-                PendingResourceRequest {
-                    url: "https://cdn.example.test/final/css/hero.png".to_owned(),
-                },
-                PendingResourceRequest {
-                    url: "https://cdn.example.test/final/css/missing.png".to_owned(),
-                },
+                wanted(
+                    "https://cdn.example.test/final/css/nested.css",
+                    Destination::Style
+                ),
+                wanted(
+                    "https://cdn.example.test/final/css/hero.png",
+                    Destination::Image
+                ),
+                wanted(
+                    "https://cdn.example.test/final/css/missing.png",
+                    Destination::Image
+                ),
             ]
         );
         staged
@@ -2271,9 +2335,10 @@ mod tests {
         let final_request = staged.pending_requests();
         assert_eq!(
             final_request,
-            vec![PendingResourceRequest {
-                url: "https://cdn.example.test/final/fonts/proof.woff2".to_owned(),
-            }]
+            vec![wanted(
+                "https://cdn.example.test/final/fonts/proof.woff2",
+                Destination::Font
+            )]
         );
         staged
             .provide_response(
@@ -2320,9 +2385,7 @@ mod tests {
             Some("https://example.test/index.html"),
             ResourceLimits::default(),
         );
-        let request = PendingResourceRequest {
-            url: "https://example.test/injected.png".to_owned(),
-        };
+        let request = wanted("https://example.test/injected.png", Destination::Image);
         assert_eq!(
             staged.provide_unavailable(request.clone()),
             Err(ResourceProvisionError { request })

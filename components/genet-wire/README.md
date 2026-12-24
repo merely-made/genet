@@ -7,7 +7,8 @@ retained. This crate is a Genet capability (moved in from Murm's `wire/` workspa
 independent of Murm's radio and native peer stacks.
 
 `WireRequest` contains a URL, `http::Method`, header pairs, an optional buffered
-body and a caller-selected HTTP/3 hint. `Transport::send` performs one hop and
+body and, when the caller knows one, the HTTP/3 route a site offered (`h3`).
+`Transport::send` performs one hop and
 returns raw status, headers and undecoded chunks, or the original network
 failure mapping (`None`). It does not follow redirects, add cookies, discover
 Alt-Svc, apply CORS/CSP, decode content or choose browser credentials.
@@ -18,7 +19,16 @@ field ordering; repeated values are retained.
 `hyper::HttpTransport` supplies a separate pool with explicit TLS trust, retry
 policy and an optional response-header deadline. HTTP/3 on that pool requires
 its own explicit QUIC configuration. The caller limits body reads and selects
-the partition lifetime. HTTP/3 retains the imported buffered response contract.
+the partition lifetime.
+
+HTTP/3 connections are shared by all requests to the same name over the same route.
+`H3Links` opens one in the background when the first request with a route arrives.
+That request, and any other until the connection is there, takes TCP. A connection that
+nobody used for a minute is closed. One that breaks or can't be opened rests for five
+minutes, then twice as long after each further failure, up to a day. A request goes over
+TCP after HTTP/3 failed only when the server says it didn't process it, or when its
+method is safe. Response bodies stream. `Transport::network_changed` forgets all
+connections and rests.
 
 `websocket::connect` accepts an assembled handshake and returns the raw
 connection and handshake response. `connect_with` accepts a host-selected TLS

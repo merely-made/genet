@@ -3,7 +3,7 @@ use std::time::UNIX_EPOCH;
 
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 
-use crate::{HostState, request_client};
+use crate::{HostState, forbidden, request_client};
 
 pub use genet_host_api::ResourceRequest as FetchRequest;
 
@@ -111,8 +111,10 @@ fn read_request<E: ScriptEngine>(
     };
     Ok(FetchRequest {
         method,
-        url,
-        headers: parse_flat_headers(&headers_flat),
+        headers: parse_flat_headers(&headers_flat)
+            .into_iter()
+            .filter(|(name, value)| !forbidden::is_header(name, value))
+            .collect(),
         body,
         cache,
         redirect,
@@ -124,10 +126,14 @@ fn read_request<E: ScriptEngine>(
         upgrade_insecure_requests: policy.upgrade_insecure_requests,
         block_all_mixed_content: policy.block_all_mixed_content,
         origin,
+        ..FetchRequest::plain_get(url)
     })
 }
 
 fn local_answer<C: CallCx + ?Sized>(cx: &C, request: &FetchRequest) -> Option<FetchOutcome> {
+    if forbidden::is_method(&request.method) {
+        return Some(FetchOutcome::network_error());
+    }
     let host = cx.host_data()?.downcast::<RefCell<HostState>>().ok()?;
     request_client::local_answer(&host, request)
 }

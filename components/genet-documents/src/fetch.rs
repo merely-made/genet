@@ -1,7 +1,9 @@
 pub use genet_host_api::ResourceFetchPolicy;
+use std::sync::Arc;
+
 use genet_host_api::{
-    DocumentFetchKind, DocumentFetchResult, ResourceFetchResponse, ResourceFetcher, ResourceRequest,
-    ResourceResponse,
+    Destination, DocumentFetchKind, DocumentFetchResult, PageContext, ResourceFetchResponse,
+    ResourceFetchSink, ResourceFetchStream, ResourceFetcher, ResourceRequest, ResourceResponse,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -38,6 +40,19 @@ fn is_local(url: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.')))
 }
 
+fn is_file(url: &str) -> bool {
+    is_local(url) && !url.starts_with("data:")
+}
+
+fn page_may_read(url: &str, page: &PageContext) -> bool {
+    !is_file(url) || (is_file(page.url()) && is_file(page.visited_page()))
+}
+
+fn asker_may_read(request: &ResourceRequest) -> bool {
+    !is_file(&request.url)
+        || (request.visited_page.as_deref().is_none_or(is_file) && is_file(&request.origin))
+}
+
 impl ResourceFetcher for LocalFetcher {
     fn fetch(&self, url: &str) -> Option<Vec<u8>> {
         self.fetch_response(url).map(|response| response.bytes)
@@ -48,10 +63,21 @@ impl ResourceFetcher for LocalFetcher {
     }
 
     fn fetch_request(&self, request: &ResourceRequest) -> Option<ResourceFetchResponse> {
-        (is_local(&request.url) && request.is_plain_get())
+        (is_local(&request.url) && request.is_plain_get() && asker_may_read(request))
             .then(|| fetch_local_response(&request.url))
             .flatten()
             .map(ResourceFetchResponse::from_local_plain_get)
+    }
+
+    fn fetch_for_page(
+        &self,
+        url: &str,
+        _: Destination,
+        page: &PageContext,
+    ) -> Option<ResourceResponse> {
+        page_may_read(url, page)
+            .then(|| self.fetch_response(url))
+            .flatten()
     }
 }
 
@@ -89,6 +115,39 @@ impl<F: ResourceFetcher> ResourceFetcher for LocalFetcherWith<F> {
             LocalFetcher.fetch_request(request)
         } else {
             self.fallback.fetch_request(request)
+        }
+    }
+
+    fn start_streaming_fetch(
+        &self,
+        request: &ResourceRequest,
+        deliver: ResourceFetchSink,
+    ) -> Option<Arc<dyn ResourceFetchStream>> {
+        if is_local(&request.url) {
+            None
+        } else {
+            self.fallback.start_streaming_fetch(request, deliver)
+        }
+    }
+
+    fn fetch_for(&self, url: &str, destination: Destination) -> Option<ResourceResponse> {
+        if is_local(url) {
+            fetch_local_response(url)
+        } else {
+            self.fallback.fetch_for(url, destination)
+        }
+    }
+
+    fn fetch_for_page(
+        &self,
+        url: &str,
+        destination: Destination,
+        page: &PageContext,
+    ) -> Option<ResourceResponse> {
+        if is_local(url) {
+            LocalFetcher.fetch_for_page(url, destination, page)
+        } else {
+            self.fallback.fetch_for_page(url, destination, page)
         }
     }
 }
@@ -133,9 +192,98 @@ fn file_url_to_path(after_scheme: &str) -> String {
 mod tests {
     use std::fs;
 
-    use genet_host_api::{ResourceFetcher, ResourceRequest, ResourceResponse};
+    use genet_host_api::{
+        Destination, PageContext, ResourceFetcher, ResourceRequest, ResourceResponse,
+    };
 
     use super::{LocalFetcher, is_local};
+
+    #[test]
+    fn only_a_page_from_this_computer_reads_its_files() {
+        let file = std::env::temp_dir().join(format!(
+            "genet-local-files-{}-picture.svg",
+            std::process::id()
+        ));
+        fs::write(&file, b"picture").expect("write a picture");
+        let path = file.display().to_string();
+        let address = format!(
+            "file:///{}",
+            path.trim_start_matches('/').replace('\\', "/")
+        );
+        let here = PageContext::visited("file:///home/me/notes.html");
+        let web = PageContext::visited("https://site.test/");
+        let read = |url: &str, page: &PageContext| {
+            LocalFetcher.fetch_for_page(url, Destination::Image, page)
+        };
+        for url in [&path, &address] {
+            assert!(read(url, &here).is_some(), "{url}");
+            assert!(read(url, &PageContext::visited("notes.html")).is_some());
+            for page in [
+                web.clone(),
+                web.frame(address.clone()),
+                here.frame("https://site.test/"),
+                PageContext::visited("data:text/html,x"),
+                PageContext::visited("gemini://capsule.test/"),
+                PageContext::visited("about:blank"),
+            ] {
+                assert!(read(url, &page).is_none(), "{page:?}");
+            }
+            let plain = ResourceRequest::plain_get(url.clone());
+            assert!(LocalFetcher.fetch_request(&plain).is_some());
+            let asked = |origin: &str| {
+                here.place(ResourceRequest {
+                    origin: origin.into(),
+                    ..plain.clone()
+                })
+            };
+            for origin in ["file://", "null"] {
+                assert!(LocalFetcher.fetch_request(&asked(origin)).is_some());
+            }
+            assert!(
+                LocalFetcher
+                    .fetch_request(&web.place(plain.clone()))
+                    .is_none()
+            );
+            for origin in ["https://site.test", "gemini://capsule.test"] {
+                assert!(LocalFetcher.fetch_request(&asked(origin)).is_none());
+            }
+        }
+        assert!(read("data:,hello", &web).is_some());
+        fs::remove_file(file).expect("remove the picture");
+    }
+
+    #[test]
+    fn a_page_is_named_to_the_fetcher_behind_the_local_one() {
+        struct Named;
+        impl ResourceFetcher for Named {
+            fn fetch(&self, _: &str) -> Option<Vec<u8>> {
+                None
+            }
+            fn fetch_request(
+                &self,
+                _: &ResourceRequest,
+            ) -> Option<genet_host_api::ResourceFetchResponse> {
+                None
+            }
+            fn fetch_for_page(
+                &self,
+                url: &str,
+                destination: Destination,
+                page: &PageContext,
+            ) -> Option<ResourceResponse> {
+                let asked = format!("{destination:?} for {}", page.url());
+                Some(ResourceResponse::new(url, asked.into_bytes()))
+            }
+        }
+        let fetcher = LocalFetcher.with_fallback(Named);
+        let web = PageContext::visited("https://site.test/");
+        let asked = |url| fetcher.fetch_for_page(url, Destination::Image, &web);
+        assert_eq!(
+            asked("https://images.test/a.png").expect("asked").bytes,
+            b"Image for https://site.test/"
+        );
+        assert!(asked("/no/such/file").is_none());
+    }
 
     #[test]
     fn local_wrapper_preserves_document_fetch_outcomes() {

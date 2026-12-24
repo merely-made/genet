@@ -47,7 +47,7 @@ pub(super) async fn run_preflight(
             method: Method::Options,
             headers,
             body: None,
-            prefer_h3: false,
+            h3: None,
         })
         .await?;
     if !(200..300).contains(&raw.status) {

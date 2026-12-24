@@ -23,7 +23,13 @@ pub struct WireRequest {
     pub method: Method,
     pub headers: Vec<(String, String)>,
     pub body: Option<Bytes>,
-    pub prefer_h3: bool,
+    pub h3: Option<H3Route>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct H3Route {
+    pub host: String,
+    pub port: u16,
 }
 
 pub struct RawResponse {
@@ -48,6 +54,17 @@ pub type TransportFuture<'a> = Pin<Box<dyn Future<Output = Option<RawResponse>> 
 
 pub trait Transport: Send + Sync {
     fn send(&self, request: WireRequest) -> TransportFuture<'_>;
+    fn network_changed(&self) {}
+}
+
+#[cfg(feature = "http")]
+fn text_headers(map: &http::HeaderMap) -> Vec<(String, String)> {
+    map.iter()
+        .filter_map(|(name, value)| {
+            let value = value.to_str().ok()?;
+            Some((name.as_str().to_owned(), value.to_owned()))
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, Default)]

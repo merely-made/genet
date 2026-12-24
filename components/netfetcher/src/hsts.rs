@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use url::Url;
@@ -7,6 +7,23 @@ use url::Url;
 pub trait HstsStore: Send + Sync {
     fn is_secure(&self, host: &str) -> bool;
     fn record(&self, host: &str, max_age_secs: u64, include_subdomains: bool);
+    fn forget_site(&self, domain: &str);
+    fn clear(&self);
+}
+
+impl<T: HstsStore + ?Sized> HstsStore for Arc<T> {
+    fn is_secure(&self, host: &str) -> bool {
+        (**self).is_secure(host)
+    }
+    fn record(&self, host: &str, max_age_secs: u64, include_subdomains: bool) {
+        (**self).record(host, max_age_secs, include_subdomains);
+    }
+    fn forget_site(&self, domain: &str) {
+        (**self).forget_site(domain);
+    }
+    fn clear(&self) {
+        (**self).clear();
+    }
 }
 
 struct Entry {
@@ -54,6 +71,19 @@ impl HstsStore for InMemoryHsts {
                 include_subdomains,
             },
         );
+    }
+
+    fn forget_site(&self, domain: &str) {
+        let domain = domain.to_ascii_lowercase();
+        if let Ok(mut hosts) = self.hosts.lock() {
+            hosts.retain(|host, _| *host != domain && !is_subdomain(host, &domain));
+        }
+    }
+
+    fn clear(&self) {
+        if let Ok(mut hosts) = self.hosts.lock() {
+            hosts.clear();
+        }
     }
 }
 
@@ -111,6 +141,18 @@ mod tests {
             &"https://example.org/".parse().unwrap(),
             &hsts
         ));
+    }
+
+    #[test]
+    fn a_forgotten_site_leaves_with_its_subdomains() {
+        let hsts = InMemoryHsts::new();
+        for host in ["example.org", "api.example.org", "myexample.org"] {
+            hsts.record(host, 3600, false);
+        }
+        hsts.forget_site("Example.org");
+        assert!(!hsts.is_secure("example.org"));
+        assert!(!hsts.is_secure("api.example.org"));
+        assert!(hsts.is_secure("myexample.org"));
     }
 
     #[test]

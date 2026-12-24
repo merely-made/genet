@@ -229,9 +229,7 @@ fn options(node: &adoption::OwnedNode, submitter: Option<&adoption::OwnedNode>) 
             .clone()
             .unwrap_or_else(|| "about:blank".into());
         Options {
-            action: action
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| base.clone()),
+            action: action.filter(|s| !s.is_empty()).unwrap_or(base),
             method: if method == "post" {
                 "POST".into()
             } else if method == "dialog" {
@@ -249,7 +247,7 @@ fn options(node: &adoption::OwnedNode, submitter: Option<&adoption::OwnedNode>) 
             no_validate,
             eligible,
             resolution_base,
-            referrer: base,
+            referrer: crate::request_client::asker(host, realm).1,
             policy: if attr(dom, node.id(), "rel").is_some_and(|s| {
                 s.split_ascii_whitespace()
                     .any(|s| s.eq_ignore_ascii_case("noreferrer"))
@@ -318,19 +316,14 @@ impl<E: ScriptEngine> NativeFn<E> for FormSubmissionPlan {
         };
         let request = crate::FetchRequest {
             method: o.method,
-            url: url.to_string(),
             headers,
             body,
-            cache: "default".into(),
-            redirect: "follow".into(),
             mode: "navigate".into(),
             referrer: o.referrer,
             referrer_policy: o.policy,
             credentials: "include".into(),
-            integrity: String::new(),
-            upgrade_insecure_requests: false,
-            block_all_mixed_content: false,
             origin: crate::request_client::origin(&form.host().borrow(), from),
+            ..crate::FetchRequest::plain_get(url)
         };
         crate::frames::navigate_form_request::<E>(cx, from, target, request, false, form.id())
     }

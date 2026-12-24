@@ -1,24 +1,37 @@
 use async_compression::tokio::bufread::{BrotliDecoder, GzipDecoder, ZlibDecoder, ZstdDecoder};
+use futures_util::{StreamExt, stream};
 use tokio::io::BufReader;
 use tokio_util::io::{ReaderStream, StreamReader};
 
 use crate::response::BodyStream;
 
-pub(crate) fn decode_stream(encoding: Option<&str>, stream: BodyStream) -> BodyStream {
-    let Some(header) = encoding else {
-        return stream;
-    };
-    let layers: Vec<String> = header
-        .split(',')
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| !s.is_empty())
-        .collect();
+const CODECS: [&str; 5] = ["gzip", "x-gzip", "deflate", "br", "zstd"];
 
-    let mut stream = stream;
-    for layer in layers.iter().rev() {
-        stream = wrap(layer, stream);
+pub(crate) fn decode_stream(encoding: Option<&str>, body: BodyStream) -> BodyStream {
+    let layers: Vec<String> = encoding
+        .unwrap_or_default()
+        .split(',')
+        .map(|layer| layer.trim().to_ascii_lowercase())
+        .filter(|layer| CODECS.contains(&layer.as_str()))
+        .collect();
+    if layers.is_empty() {
+        return body;
     }
-    stream
+    Box::pin(stream::once(decode_unless_empty(layers, body)).flatten())
+}
+
+async fn decode_unless_empty(layers: Vec<String>, mut body: BodyStream) -> BodyStream {
+    while let Some(chunk) = body.next().await {
+        if matches!(&chunk, Ok(bytes) if bytes.is_empty()) {
+            continue;
+        }
+        let whole: BodyStream = Box::pin(stream::iter([chunk]).chain(body));
+        return layers
+            .iter()
+            .rev()
+            .fold(whole, |body, layer| wrap(layer, body));
+    }
+    Box::pin(stream::empty())
 }
 
 fn wrap(codec: &str, stream: BodyStream) -> BodyStream {
@@ -69,6 +82,20 @@ mod tests {
 
         let decoded = collect(decode_stream(Some("gzip"), once(gz))).await;
         assert_eq!(decoded.as_ref(), b"hello stream");
+    }
+
+    #[tokio::test]
+    async fn an_empty_body_stays_empty_whatever_its_encoding_says() {
+        for encoding in ["gzip", "deflate", "br", "zstd", "gzip, br"] {
+            let none: BodyStream = Box::pin(futures_util::stream::empty());
+            assert!(
+                collect(decode_stream(Some(encoding), none))
+                    .await
+                    .is_empty()
+            );
+            let blank = decode_stream(Some(encoding), once(Vec::new()));
+            assert!(collect(blank).await.is_empty(), "{encoding}");
+        }
     }
 
     #[tokio::test]

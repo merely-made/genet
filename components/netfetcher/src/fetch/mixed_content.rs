@@ -1,11 +1,12 @@
 use url::Url;
 
-use crate::FetchContext;
+use crate::cache::registrable;
 use crate::hsts;
+use crate::{Destination, FetchContext};
 
 pub(super) fn resolve_mixed_content(
     url: &mut Url,
-    destination: crate::Destination,
+    destination: Destination,
     secure_context: bool,
     upgrade_insecure: bool,
     cx: &FetchContext,
@@ -21,18 +22,20 @@ pub(super) fn resolve_mixed_content(
         let _ = url.set_scheme("https");
         return false;
     }
-    if !secure_context {
+    if !secure_context || is_loopback(url) {
         return false;
     }
-    if destination.is_optionally_blockable() {
+    let is_upgradeable = matches!(
+        destination,
+        Destination::Image | Destination::Audio | Destination::Video
+    );
+    if is_upgradeable {
         let _ = url.set_scheme("https");
-        false
-    } else {
-        true
     }
+    !is_upgradeable
 }
 
-fn is_loopback(url: &Url) -> bool {
+pub(super) fn is_loopback(url: &Url) -> bool {
     match url.host() {
         Some(url::Host::Domain(domain)) => {
             let domain = domain.to_ascii_lowercase();
@@ -48,8 +51,8 @@ pub(super) fn is_same_site(origin: Option<&url::Origin>, target: &Url) -> bool {
     let Some(origin) = origin else {
         return true;
     };
-    match (origin_host(origin), target.host_str()) {
-        (Some(oh), Some(th)) => same_registrable_domain(&oh, th),
+    match (origin, target.host()) {
+        (url::Origin::Tuple(_, asker, _), Some(host)) => registrable(asker) == registrable(&host),
         _ => false,
     }
 }
@@ -57,18 +60,4 @@ pub(super) fn is_same_site(origin: Option<&url::Origin>, target: &Url) -> bool {
 pub(super) fn is_iframe_same_site(origin: Option<&url::Origin>, target: &Url) -> bool {
     matches!(origin, Some(url::Origin::Tuple(scheme, _, _)) if scheme == target.scheme())
         && is_same_site(origin, target)
-}
-
-fn origin_host(origin: &url::Origin) -> Option<String> {
-    match origin {
-        url::Origin::Tuple(_, host, _) => Some(host.to_string()),
-        url::Origin::Opaque(_) => None,
-    }
-}
-
-fn same_registrable_domain(a: &str, b: &str) -> bool {
-    match (psl::domain_str(a), psl::domain_str(b)) {
-        (Some(da), Some(db)) => da.eq_ignore_ascii_case(db),
-        _ => a.eq_ignore_ascii_case(b),
-    }
 }

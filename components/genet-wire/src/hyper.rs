@@ -12,7 +12,9 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::{Connected, Connection, HttpConnector};
 use hyper_util::rt::TokioExecutor;
 
-use super::{RawResponse, Transport, TransportFuture, WireRequest};
+#[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
+use super::h3_client::{H3Links, Outcome};
+use super::{RawResponse, Transport, TransportFuture, WireRequest, text_headers};
 
 type ReqBody = Full<Bytes>;
 
@@ -87,33 +89,36 @@ where
     }
 }
 
-static CLIENT: OnceLock<HttpClient> = OnceLock::new();
-static SHARED: OnceLock<Arc<DefaultTransport>> = OnceLock::new();
-
-pub struct DefaultTransport {
-    _private: (),
-}
+pub struct DefaultTransport;
 
 impl DefaultTransport {
     pub fn shared() -> Arc<dyn Transport> {
-        let shared: Arc<DefaultTransport> = SHARED
-            .get_or_init(|| Arc::new(DefaultTransport { _private: () }))
-            .clone();
-        shared
+        static SHARED: OnceLock<Arc<HttpTransport>> = OnceLock::new();
+        SHARED.get_or_init(|| Arc::new(build_default())).clone()
     }
 }
 
-impl Transport for DefaultTransport {
-    fn send(&self, request: WireRequest) -> TransportFuture<'_> {
-        Box::pin(send(request))
+fn build_default() -> HttpTransport {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let connector = hyper_rustls::HttpsConnectorBuilder::new()
+        .with_webpki_roots()
+        .https_or_http()
+        .enable_http1()
+        .enable_http2()
+        .build();
+    let transport = HttpTransport::from_connector(connector, true);
+    #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
+    if let Some(config) = crate::h3_client::webpki_config() {
+        return transport.with_h3(config);
     }
+    transport
 }
 
 pub struct HttpTransport {
     client: HttpClient,
     response_timeout: Option<std::time::Duration>,
     #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
-    h3: Option<quinn::ClientConfig>,
+    h3: Option<H3Links>,
 }
 impl HttpTransport {
     pub fn new(tls: rustls::ClientConfig, retry_canceled_requests: bool) -> Self {
@@ -182,29 +187,23 @@ impl HttpTransport {
     }
     #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
     pub fn with_h3(mut self, config: quinn::ClientConfig) -> Self {
-        self.h3 = Some(config);
+        self.h3 = Some(H3Links::new(config));
         self
     }
-    async fn exchange(&self, request: WireRequest) -> Option<RawResponse> {
-        #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
-        if request.prefer_h3
-            && let Some(config) = &self.h3
-            && let Some(response) = crate::h3_client::fetch_h3(
-                config.clone(),
-                &request.url,
-                request.method.clone(),
-                &request.headers,
-                request.body.clone(),
-            )
-            .await
-        {
-            return Some(RawResponse::once(
-                response.status,
-                response.headers,
-                response.body,
-            ));
+    #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
+    async fn exchange(&self, mut request: WireRequest) -> Option<RawResponse> {
+        if let Some((links, route)) = self.h3.as_ref().zip(request.h3.take()) {
+            request = match links.exchange(request, route).await {
+                Outcome::Answered(response) => return Some(response),
+                Outcome::Unsent(request) => request,
+                Outcome::Lost => return None,
+            };
         }
-        send_h1(request, &self.client).await
+        send_over_tcp(request, &self.client).await
+    }
+    #[cfg(not(all(feature = "h3", not(target_arch = "wasm32"))))]
+    async fn exchange(&self, request: WireRequest) -> Option<RawResponse> {
+        send_over_tcp(request, &self.client).await
     }
 }
 impl Transport for HttpTransport {
@@ -219,26 +218,15 @@ impl Transport for HttpTransport {
             }
         })
     }
-}
-
-async fn send(request: WireRequest) -> Option<RawResponse> {
-    #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
-    if request.prefer_h3
-        && let Some(h3) = crate::h3_client::fetch_h3_default(
-            &request.url,
-            request.method.clone(),
-            &request.headers,
-            request.body.clone(),
-        )
-        .await
-    {
-        return Some(RawResponse::once(h3.status, h3.headers, h3.body));
+    fn network_changed(&self) {
+        #[cfg(all(feature = "h3", not(target_arch = "wasm32")))]
+        if let Some(links) = &self.h3 {
+            links.forget();
+        }
     }
-
-    send_h1(request, shared_client()).await
 }
 
-async fn send_h1(request: WireRequest, client: &HttpClient) -> Option<RawResponse> {
+async fn send_over_tcp(request: WireRequest, client: &HttpClient) -> Option<RawResponse> {
     let uri = http::Uri::try_from(request.url.as_str()).ok()?;
     let mut builder = http::Request::builder()
         .method(request.method.clone())
@@ -251,7 +239,7 @@ async fn send_h1(request: WireRequest, client: &HttpClient) -> Option<RawRespons
         .ok()?;
     let resp = client.request(req).await.ok()?;
     let status = resp.status().as_u16();
-    let headers = collect_headers(resp.headers());
+    let headers = text_headers(resp.headers());
     let data = resp
         .into_body()
         .into_data_stream()
@@ -261,32 +249,4 @@ async fn send_h1(request: WireRequest, client: &HttpClient) -> Option<RawRespons
         headers,
         body: Box::pin(data),
     })
-}
-
-fn shared_client() -> &'static HttpClient {
-    CLIENT.get_or_init(build_client)
-}
-
-fn build_client() -> HttpClient {
-    let _ = rustls::crypto::ring::default_provider().install_default();
-
-    let connector = hyper_rustls::HttpsConnectorBuilder::new().with_webpki_roots();
-
-    let https = connector
-        .https_or_http()
-        .enable_http1()
-        .enable_http2()
-        .build();
-
-    Client::builder(TokioExecutor::new()).build(LenientConnector(https))
-}
-
-fn collect_headers(map: &http::HeaderMap) -> Vec<(String, String)> {
-    map.iter()
-        .filter_map(|(k, v)| {
-            v.to_str()
-                .ok()
-                .map(|s| (k.as_str().to_owned(), s.to_owned()))
-        })
-        .collect()
 }

@@ -10,6 +10,7 @@ use std::sync::mpsc::{
 };
 use std::time::{Duration, Instant};
 
+use genet_host_api::Destination;
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
 use serde::{Deserialize, Serialize};
 
@@ -485,23 +486,22 @@ fn script_mime_ok(out: &FetchOutcome) -> bool {
         })
 }
 
-fn get_request(url: &str) -> FetchRequest {
+fn own_script(url: &str) -> FetchRequest {
     FetchRequest {
-        method: "GET".to_owned(),
-        url: url.to_owned(),
-        headers: Vec::new(),
-        body: None,
-        cache: "default".to_owned(),
-        redirect: "follow".to_owned(),
         mode: "same-origin".to_owned(),
-        referrer: String::new(),
-        referrer_policy: String::new(),
-        credentials: "same-origin".to_owned(),
-        integrity: String::new(),
-        upgrade_insecure_requests: false,
-        block_all_mixed_content: false,
-        origin: String::new(),
+        destination: Destination::Worker,
+        ..FetchRequest::plain_get(url)
     }
+}
+
+fn import_request(url: &str, origin: &str) -> FetchRequest {
+    let is_own = url::Url::parse(url).is_ok_and(|url| url.origin().ascii_serialization() == origin);
+    let mut request = FetchRequest::plain_get(url);
+    request.destination = Destination::Script;
+    if !is_own {
+        request.credentials = "omit".to_owned();
+    }
+    request
 }
 
 pub(crate) fn ok_status(out: &FetchOutcome) -> bool {
@@ -575,7 +575,7 @@ pub(crate) fn worker_main<E: ScriptEngine>(boot: WorkerBoot) {
 
     let out = link.borrow_mut().request(FetchRequest {
         origin: creator_origin,
-        ..get_request(&url)
+        ..own_script(&url)
     });
     if !ok_status(&out) {
         let _ = tx.send(FromWorker::Error(format!(
@@ -1164,7 +1164,8 @@ impl<E: ScriptEngine> NativeFn<E> for WsImport {
         })
         .flatten()
         .unwrap_or(url);
-        let out = with_link::<E, _>(cx, |l| l.request(get_request(&url)));
+        let request = import_request(&url, &crate::request_client::current_origin::<E>(cx));
+        let out = with_link::<E, _>(cx, |l| l.request(request));
         let json = match out {
             Some(out) if ok_status(&out) && script_mime_ok(&out) => {
                 let src = String::from_utf8_lossy(&out.body).into_owned();

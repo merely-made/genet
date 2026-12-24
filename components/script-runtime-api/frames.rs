@@ -7,6 +7,7 @@ use browsing_context_api::{
     ActiveDocument, BrowsingContextId, BrowsingContextTree, FrameAttributes, HistoryEntry,
     Origin, SandboxFlags, SessionHistory,
 };
+use genet_host_api::Destination;
 use genet_scripted_dom::document_format::DocumentFormat;
 use genet_scripted_dom::html_encoding::{
     DocumentEncoding, HtmlDecodeOptions, decode_html_document,
@@ -869,13 +870,13 @@ fn iframe_navigation_request(
 ) -> crate::FetchRequest {
     let policy = crate::policy::document_policy(host);
     let mut request = navigation_get(url);
-    request.referrer = host.base_url.clone().unwrap_or_default();
+    request.destination = Destination::Iframe;
+    (request.origin, request.referrer) = crate::request_client::asker(host, realm);
     request.referrer_policy = crate::policy::parse_attribute(referrer_policy)
         .map(str::to_owned)
         .unwrap_or(policy.referrer_policy);
     request.upgrade_insecure_requests = policy.upgrade_insecure_requests;
     request.block_all_mixed_content = policy.block_all_mixed_content;
-    request.origin = crate::request_client::origin(host, realm);
     request
 }
 
@@ -1215,11 +1216,33 @@ fn open_document_realm<E: ScriptEngine>(
     let parent_secure = container.as_ref().and_then(|(realm, _)| {
         agent.borrow().hosts.get(realm).map(|host| host.borrow().secure_context)
     });
-    let inherited_body_load_policy = matches!(document_url.as_str(), "about:blank" | "about:srcdoc")
-        && container.as_ref().is_some_and(|(realm, _)| {
-            let parent = agent.borrow().hosts.get(realm).cloned();
-            parent.is_some_and(|parent| crate::dom::body_load::policy_blocks_body_load(&parent.borrow()))
-        });
+    let own_policy =
+        crate::policy::early_referrer_policy(&response_headers, source.as_deref().unwrap_or(""));
+    let about_parent = matches!(document_url.as_str(), "about:blank" | "about:srcdoc")
+        .then(|| {
+            let (realm, _) = container.as_ref()?;
+            agent.borrow().hosts.get(realm).cloned()
+        })
+        .flatten();
+    let is_srcdoc = document_url == "about:srcdoc";
+    let (about_asks_as, srcdoc_embedder, early_referrer_policy, inherited_body_load_policy) =
+        match &about_parent {
+            Some(parent) => {
+                let parent = parent.borrow();
+                let shown = parent.shown_address().filter(|_| is_srcdoc);
+                (
+                    parent.asks_as().map(str::to_owned),
+                    shown.map(str::to_owned),
+                    if own_policy.is_empty() {
+                        crate::policy::document_policy(&parent).referrer_policy
+                    } else {
+                        own_policy.to_owned()
+                    },
+                    crate::dom::body_load::policy_blocks_body_load(&parent),
+                )
+            },
+            None => (None, None, own_policy.to_owned(), false),
+        };
     let secure_context =
         crate::secure_context::for_document(&document_url, parent_secure, seams.secure_context);
     let mut fresh = HostState {
@@ -1229,6 +1252,9 @@ fn open_document_realm<E: ScriptEngine>(
         base_url: Some(document_url),
         about_base_url,
         document_response_headers: response_headers,
+        early_referrer_policy,
+        about_asks_as,
+        srcdoc_embedder,
         fetch: seams.fetch,
         script_loader: seams.script_loader,
         websocket: seams.websocket,
@@ -1903,20 +1929,9 @@ pub(crate) fn navigate_context<E: ScriptEngine>(
 
 fn navigation_get(url: &str) -> crate::FetchRequest {
     crate::FetchRequest {
-        url: url.into(),
-        method: "GET".into(),
-        headers: Vec::new(),
-        body: None,
-        cache: "default".into(),
-        redirect: "follow".into(),
         mode: "navigate".into(),
-        referrer: String::new(),
-        referrer_policy: String::new(),
         credentials: "include".into(),
-        integrity: String::new(),
-        upgrade_insecure_requests: false,
-        block_all_mixed_content: false,
-        origin: String::new(),
+        ..crate::FetchRequest::plain_get(url)
     }
 }
 

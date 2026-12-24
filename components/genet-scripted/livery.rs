@@ -3,8 +3,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 use genet_document_resources::{
-    ResolvedDocumentResources, ResourceDelta, ResourceFetcher, ResourceKind, ResourceLimits,
-    RetainedResourceResolution,
+    Destination, ResolvedDocumentResources, ResourceDelta, ResourceFetcher, ResourceKind,
+    ResourceLimits, RetainedResourceResolution,
 };
 use genet_livery::{
     ActiveFontFaces, CssomRuleKind, Device, FontLedger, IncrementalStyle, InlineShorthandExpansion, InteractionStates,
@@ -189,7 +189,7 @@ impl LiveryState {
             return false;
         }
         for url in wanted {
-            match live.fetcher.fetch_response(url) {
+            match live.fetcher.fetch_for(url, Destination::Font) {
                 Some(response) => self.fonts.set_source(url.to_owned(), response.bytes),
                 None => self.fonts.set_missing(url),
             };

@@ -1,13 +1,18 @@
 use bytes::Bytes;
 use url::Url;
 
-use crate::cache::{self, StoredResponse};
 use crate::referrer;
-use crate::request::{CacheMode, Destination, Method, ReferrerPolicy, RequestMode};
+use crate::request::{Destination, Method, ReferrerPolicy};
 use crate::{FetchContext, Request, SameSiteContext};
 
 use super::USER_AGENT;
+use super::cache_phase::mode_headers;
+use super::mixed_content::is_loopback;
+use super::origin_header::origin_header;
 use super::util::header_val;
+
+const CODINGS: &str = "gzip, deflate, br, zstd";
+const CODINGS_IN_THE_CLEAR: &str = "gzip, deflate";
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn assemble_request_headers(
@@ -17,10 +22,8 @@ pub(super) fn assemble_request_headers(
     base_headers: &[(String, String)],
     method: &Method,
     body: Option<&Bytes>,
-    mode: CacheMode,
     cookie_context: Option<SameSiteContext>,
-    first_hop: bool,
-    revalidate: &Option<StoredResponse>,
+    wants_to_read: bool,
     origin_tainted: bool,
     referrer: &mut Option<Url>,
     referrer_policy: ReferrerPolicy,
@@ -32,47 +35,35 @@ pub(super) fn assemble_request_headers(
             req_headers.push(("cookie".to_owned(), cookies.join("; ")));
         }
     }
-    if first_hop {
-        if let Some(entry) = revalidate {
-            req_headers.extend(cache::conditional_headers(entry));
-        }
-        match mode {
-            CacheMode::NoCache => {
-                if header_val(&req_headers, "cache-control").is_none() {
-                    req_headers.push(("cache-control".to_owned(), "max-age=0".to_owned()));
-                }
-            },
-            CacheMode::NoStore | CacheMode::Reload => {
-                if header_val(&req_headers, "pragma").is_none() {
-                    req_headers.push(("pragma".to_owned(), "no-cache".to_owned()));
-                }
-                if header_val(&req_headers, "cache-control").is_none() {
-                    req_headers.push(("cache-control".to_owned(), "no-cache".to_owned()));
-                }
-            },
-            _ => {},
-        }
-    }
+    req_headers.extend(mode_headers(request.cache, base_headers));
 
     if header_val(&req_headers, "range").is_some() {
         req_headers.retain(|(k, _)| !k.eq_ignore_ascii_case("accept-encoding"));
         req_headers.push(("accept-encoding".to_owned(), "identity".to_owned()));
+    } else if header_val(&req_headers, "accept-encoding").is_none() {
+        let codings = if current_url.scheme() == "https" || is_loopback(current_url) {
+            CODINGS
+        } else {
+            CODINGS_IN_THE_CLEAR
+        };
+        req_headers.push(("accept-encoding".to_owned(), codings.to_owned()));
     }
 
-    if let Some(origin) = request.origin.as_ref() {
-        let cur_cross = origin_tainted || *origin != current_url.origin();
-        let iframe_navigation =
-            request.mode == RequestMode::Navigate && request.destination == Destination::Iframe;
-        let send_origin =
-            !matches!(method, Method::Get | Method::Head) || (cur_cross && !iframe_navigation);
-        if send_origin && header_val(&req_headers, "origin").is_none() {
-            let value = if origin_tainted {
-                "null".to_owned()
-            } else {
-                origin.ascii_serialization()
-            };
-            req_headers.push(("origin".to_owned(), value));
-        }
+    if header_val(&req_headers, "accept").is_none() {
+        let accepted = accepted(request.destination);
+        req_headers.push(("accept".to_owned(), accepted.to_owned()));
+    }
+
+    if header_val(&req_headers, "origin").is_none() {
+        let origin = origin_header(
+            request,
+            current_url,
+            method,
+            wants_to_read,
+            origin_tainted,
+            referrer_policy,
+        );
+        req_headers.extend(origin.map(|origin| ("origin".to_owned(), origin)));
     }
 
     if let Some(r) = referrer.as_ref() {
@@ -96,4 +87,16 @@ pub(super) fn assemble_request_headers(
     }
 
     req_headers
+}
+
+fn accepted(destination: Destination) -> &'static str {
+    match destination {
+        Destination::Document | Destination::Iframe => {
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        },
+        Destination::Image => "image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5",
+        Destination::Json => "application/json,*/*;q=0.5",
+        Destination::Style => "text/css,*/*;q=0.1",
+        _ => "*/*",
+    }
 }

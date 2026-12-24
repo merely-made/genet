@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use genet_documents::LocalFetcher;
 use genet_host_api::{
-    DocumentFetchKind, DocumentFetchResult, ResourceFetchPolicy, ResourceFetchResponse,
-    ResourceFetchSink, ResourceFetchStream, ResourceFetcher, ResourceRequest,
-    ResourceResponse,
+    Destination, DocumentFetchKind, DocumentFetchResult, PageContext, ResourceFetchPolicy,
+    ResourceFetchResponse, ResourceFetchSink, ResourceFetchStream, ResourceFetcher,
+    ResourceRequest, ResourceResponse,
 };
 
 mod stream;
@@ -115,6 +115,22 @@ impl ResourceFetcher for OrtetFetcher {
             FetchLane::Unsupported => None,
         }
     }
+
+    fn fetch_for_page(
+        &self,
+        url: &str,
+        destination: Destination,
+        page: &PageContext,
+    ) -> Option<ResourceResponse> {
+        match lane_for(url) {
+            FetchLane::Local => LocalFetcher.fetch_for_page(url, destination, page),
+            FetchLane::Remote => self
+                .remote
+                .as_ref()?
+                .fetch_for_page(url, destination, page),
+            FetchLane::Unsupported => None,
+        }
+    }
 }
 
 pub struct RemoteFetcher {
@@ -210,12 +226,24 @@ impl ResourceFetcher for RemoteFetcher {
             return DocumentFetchResult::Failed;
         };
         if kind == DocumentFetchKind::Iframe {
-            wire.destination = netfetcher::Destination::Iframe;
+            wire.destination = Destination::Iframe;
         }
-        match self.fetch_wire_request(request, wire, || {}) {
+        match self.fetch_wire_request(&request.url, wire, response_metadata, || {}) {
             Ok(response) => DocumentFetchResult::Response(response),
             Err(_) => DocumentFetchResult::Failed,
         }
+    }
+
+    fn fetch_for_page(
+        &self,
+        url: &str,
+        destination: Destination,
+        page: &PageContext,
+    ) -> Option<ResourceResponse> {
+        let wire = netfetcher::Request::from_host(&page.request(url, destination))?;
+        self.fetch_wire_request(url, wire, page_metadata, || {})
+            .ok()
+            .map(ResourceFetchResponse::into_legacy_response)
     }
 }
 
@@ -237,13 +265,14 @@ impl RemoteFetcher {
         }
         let wire = netfetcher::Request::from_host(request)
             .ok_or(NativeFetchFailure::InvalidRequest)?;
-        self.fetch_wire_request(request, wire, on_admission)
+        self.fetch_wire_request(&request.url, wire, response_metadata, on_admission)
     }
 
     fn fetch_wire_request(
         &self,
-        request: &ResourceRequest,
+        requested_url: &str,
         wire: netfetcher::Request,
+        describe: fn(&netfetcher::Response, &str) -> ResourceFetchResponse,
         on_admission: impl FnOnce(),
     ) -> Result<ResourceFetchResponse, NativeFetchFailure> {
         if self.policy.max_concurrent_fetches == 0 {
@@ -261,7 +290,7 @@ impl RemoteFetcher {
                 if response.is_network_error() {
                     return Err(NativeFetchFailure::Network);
                 }
-                let mut metadata = response_metadata(&response, &request.url);
+                let mut metadata = describe(&response, requested_url);
                 let mut body = response.body;
                 let mut bytes = Vec::new();
                 while let Some(chunk) = body.next_chunk().await {
@@ -280,17 +309,29 @@ impl RemoteFetcher {
     }
 }
 
+fn page_metadata(response: &netfetcher::Response, requested_url: &str) -> ResourceFetchResponse {
+    ResourceFetchResponse {
+        content_type: content_type(response.internal_headers()),
+        status: response.internal_status(),
+        headers: response.internal_headers().to_vec(),
+        ..response_metadata(response, requested_url)
+    }
+}
+
+fn content_type(headers: &[(String, String)]) -> Option<String> {
+    headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+        .map(|(_, value)| value.clone())
+}
+
 fn response_metadata(response: &netfetcher::Response, requested_url: &str) -> ResourceFetchResponse {
     ResourceFetchResponse {
         final_url: response
             .url_list
             .last()
             .map_or_else(|| requested_url.to_owned(), ToString::to_string),
-        content_type: response
-            .headers
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
-            .map(|(_, value)| value.clone()),
+        content_type: content_type(&response.headers),
         bytes: Vec::new(),
         status: response.status,
         status_text: String::new(),
@@ -452,10 +493,9 @@ mod tests {
     fn t5_wire_request(origin:&str,path:&str)->ResourceRequest {
         ResourceRequest{url:format!("{origin}{path}"),method:"POST".into(),
             headers:vec![("Content-Type".into(),"text/plain".into())],body:Some(b"q=\0\x80\xff\r\n".to_vec()),
-            cache:"default".into(),redirect:"follow".into(),mode:"navigate".into(),
+            mode:"navigate".into(),
             referrer:format!("{origin}/source#initiator"),referrer_policy:"no-referrer".into(),
-            credentials:"include".into(),integrity:String::new(),
-            upgrade_insecure_requests:false,block_all_mixed_content:false,origin:String::new()}
+            credentials:"include".into(),..ResourceRequest::plain_get("")}
     }
     fn t5_wire_header<'a>(r:&'a T5WireRequest,name:&str)->Option<&'a str> {
         r.headers.iter().find(|(k,_)|k.eq_ignore_ascii_case(name)).map(|(_,v)|v.as_str())

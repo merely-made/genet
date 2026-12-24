@@ -1,4 +1,5 @@
 use bytes::Bytes;
+pub use genet_host_api::Destination;
 use url::{Origin, Url};
 
 #[derive(Clone, Debug)]
@@ -11,6 +12,7 @@ pub struct Request {
     pub credentials: Credentials,
     pub redirect: RedirectMode,
     pub origin: Option<Origin>,
+    pub visited_page: Option<Url>,
     pub destination: Destination,
     pub cache: CacheMode,
     pub referrer: Option<Url>,
@@ -23,7 +25,7 @@ pub struct Request {
 impl Request {
     pub fn from_host(host: &genet_host_api::ResourceRequest) -> Option<Self> {
         let url = Url::parse(&host.url).ok()?;
-        if !matches!(url.scheme(), "http" | "https") {
+        if !matches!(url.scheme(), "http" | "https" | "data") {
             return None;
         }
         let mut request = Self::get(url);
@@ -91,12 +93,17 @@ impl Request {
             "include" => Credentials::Include,
             _ => return None,
         };
+        request.visited_page = host
+            .visited_page
+            .as_deref()
+            .and_then(|page| Url::parse(page).ok());
         request.integrity = host.integrity.clone();
         request.upgrade_insecure_requests = host.upgrade_insecure_requests;
         request.block_all_mixed_content = host.block_all_mixed_content;
-        if host.mode == "navigate" {
-            request.destination = Destination::Document;
-        }
+        request.destination = match host.destination {
+            Destination::Empty if request.mode == RequestMode::Navigate => Destination::Document,
+            stated => stated,
+        };
         Some(request)
     }
 
@@ -110,6 +117,7 @@ impl Request {
             credentials: Credentials::default(),
             redirect: RedirectMode::default(),
             origin: None,
+            visited_page: None,
             destination: Destination::default(),
             cache: CacheMode::default(),
             referrer: None,
@@ -122,6 +130,11 @@ impl Request {
 
     pub fn with_destination(mut self, destination: Destination) -> Self {
         self.destination = destination;
+        self
+    }
+
+    pub fn with_visited_page(mut self, page: Url) -> Self {
+        self.visited_page = Some(page);
         self
     }
 
@@ -225,27 +238,6 @@ pub enum ReferrerPolicy {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Destination {
-    #[default]
-    None,
-    Image,
-    Audio,
-    Video,
-    Document,
-    Iframe,
-    Other,
-}
-
-impl Destination {
-    pub(crate) fn is_optionally_blockable(self) -> bool {
-        matches!(
-            self,
-            Destination::Image | Destination::Audio | Destination::Video
-        )
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum RedirectMode {
     #[default]
     Follow,
@@ -270,6 +262,7 @@ mod host_request_mapping {
         host.referrer_policy = "strict-origin".into();
         host.credentials = "include".into();
         host.integrity = "sha256-example".into();
+        host.visited_page = Some("https://visited.test/page".into());
         host.upgrade_insecure_requests = true;
         host.block_all_mixed_content = true;
         let request = Request::from_host(&host).expect("supported host request");
@@ -285,6 +278,10 @@ mod host_request_mapping {
             request.origin.unwrap(),
             Url::parse(&host.referrer).unwrap().origin()
         );
+        assert_eq!(
+            request.visited_page.unwrap().as_str(),
+            "https://visited.test/page"
+        );
         assert_eq!(request.referrer_policy, ReferrerPolicy::StrictOrigin);
         assert_eq!(request.credentials, Credentials::Include);
         assert_eq!(request.destination, Destination::Document);
@@ -298,6 +295,22 @@ mod host_request_mapping {
     }
 
     #[test]
+    fn a_request_keeps_what_it_is_for() {
+        let mut host = genet_host_api::ResourceRequest::plain_get("https://site.test/a");
+        for (mode, stated, kept) in [
+            ("cors", Destination::Empty, Destination::Empty),
+            ("cors", Destination::Font, Destination::Font),
+            ("navigate", Destination::Empty, Destination::Document),
+            ("navigate", Destination::Iframe, Destination::Iframe),
+        ] {
+            host.mode = mode.into();
+            host.destination = stated;
+            let request = Request::from_host(&host).expect("supported host request");
+            assert_eq!(request.destination, kept);
+        }
+    }
+
+    #[test]
     fn a_stated_origin_wins_over_the_referrer() {
         let mut host = genet_host_api::ResourceRequest::plain_get("https://other.test/data");
         let origin = |host: &genet_host_api::ResourceRequest| {
@@ -306,12 +319,36 @@ mod host_request_mapping {
         };
         assert_eq!(origin(&host), None);
         let page = Url::parse("https://page.test/").unwrap().origin();
-        host.origin = "https://page.test".into();
-        assert_eq!(origin(&host), Some(page.clone()));
-        host.referrer = "https://other.test/".into();
-        assert_eq!(origin(&host), Some(page));
-        host.origin = "null".into();
-        assert!(origin(&host).is_some_and(|origin| !origin.is_tuple()));
+        for stated in ["https://page.test", "https://page.test/deep/article?x#y"] {
+            host.origin = stated.into();
+            host.referrer = String::new();
+            assert_eq!(origin(&host), Some(page.clone()));
+            host.referrer = "https://other.test/".into();
+            assert_eq!(origin(&host), Some(page.clone()));
+        }
+        for elsewhere in [
+            "null",
+            "file:///home/me/notes.html",
+            "gemini://capsule.test/",
+        ] {
+            host.origin = elsewhere.into();
+            assert!(origin(&host).is_some_and(|origin| !origin.is_tuple()));
+        }
+    }
+
+    #[test]
+    fn only_addresses_a_fetch_can_answer_are_taken() {
+        for (url, taken) in [
+            ("https://site.test/", true),
+            ("http://site.test/", true),
+            ("data:,hello", true),
+            ("file:///home/me/notes.html", false),
+            ("gemini://capsule.test/", false),
+            ("notes.html", false),
+        ] {
+            let host = genet_host_api::ResourceRequest::plain_get(url);
+            assert_eq!(Request::from_host(&host).is_some(), taken, "{url}");
+        }
     }
 
     #[test]

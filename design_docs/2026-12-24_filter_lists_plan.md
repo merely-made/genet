@@ -39,6 +39,9 @@ apart:
   was not used.
 - Rules that hide elements are counted and left out (Phase 4).
 - Hosts files and plain host names become `||host^`.
+- In badware lists, a rule that names no kind of request gets `$all`, so it holds back pages too. In
+  uBlock only `$doc`, `$all` and rules for a whole host do that. Here the person has said that the list
+  names dangerous places, and many such lists are plain addresses (`rules.rs`, `names_no_kind`).
 
 **A record for each visited page** says what was blocked, by which rule of which list. It starts
 over when the page is loaded again.
@@ -101,3 +104,5 @@ with and without scripts, and the cost for each page is measured.
 - 2026-12-24: An address that names itself as the visited page, as a feed does, is checked for harm
   only. `warning` no longer waits for the rules, so an interface can ask it. `counts` reads the two
   numbers without copying the list of addresses. 19 tests in `filter-lists`.
+- 2026-12-24: Badware lists hold back pages by rules that name no kind of request, and lists of plain
+  addresses work. 21 tests in `filter-lists`.

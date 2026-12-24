@@ -20,6 +20,10 @@ decides which ones apply.
 
 Because they are apart, an exception in an ad list can't let a harmful site through.
 
+A rule that names no kind of request, such as `||example.com/get`, covers only what a page asks
+for in a `Content` list. In a `Badware` list it covers pages too, and a line that is a whole
+address counts from the start of the address. So a plain list of dangerous addresses works.
+
 A page someone opens is not held back by an ad list, though tracking parameters come off its
 address when a list says so (`$removeparam`). A request that names no visited page, or names its
 own address as the page, such as a feed, is checked for harm only.

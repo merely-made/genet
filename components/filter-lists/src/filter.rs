@@ -363,6 +363,37 @@ mod tests {
     }
 
     #[test]
+    fn a_dangerous_list_of_plain_addresses_stops_those_pages() {
+        let addresses = "https://old.example/get.html\n/trap[0-9]+$/\n||cdn.example/kit$script\n\
+            ||shop.example/fake\n@@||shop.example/fake/warning\n";
+        let filter = filter(addresses, addresses);
+        let rule = |asked| filter.warning(&url(asked)).map(|hit| hit.rule);
+        let stopped = "https://old.example/get.html";
+        assert_eq!(page(&filter, stopped), Verdict::Block);
+        assert_eq!(
+            rule(stopped).as_deref(),
+            Some("|https://old.example/get.html")
+        );
+        assert_eq!(
+            rule("https://a.example/trap12").as_deref(),
+            Some("/trap[0-9]+$/")
+        );
+        assert_eq!(
+            rule("https://shop.example/fake").as_deref(),
+            Some("||shop.example/fake")
+        );
+        assert_eq!(rule("https://shop.example/fake/warning"), None);
+        assert_eq!(rule("https://cdn.example/kit"), None);
+        assert_eq!(
+            rule("https://find.example/?q=https://old.example/get.html"),
+            None
+        );
+        let judge = |asked| part(&filter, NEWS, asked, Destination::Script);
+        assert_eq!(judge("https://cdn.example/kit.js"), Verdict::Block);
+        assert_eq!(judge("https://old.example/get.html"), Verdict::Block);
+    }
+
+    #[test]
     fn tracking_parameters_come_off_addresses() {
         let filter = filter("$removeparam=utm_source\n", "");
         let clean = Verdict::Rewrite(url("https://shop.example/a?b=1"));

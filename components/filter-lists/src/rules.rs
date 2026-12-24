@@ -11,6 +11,7 @@ use adblock::request::Request;
 use crate::directives;
 
 const HOUR: u64 = 60 * 60;
+const PAGES_TOO: &str = "$all,all";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Purpose {
@@ -109,7 +110,7 @@ impl Group {
             if list.purpose != purpose {
                 continue;
             }
-            let (rules, hiding_rules) = network_rules(&list.text);
+            let (rules, hiding_rules) = network_rules(&list.text, purpose);
             facts.hiding_rules = hiding_rules;
             set.add_filter_list(
                 rules,
@@ -149,15 +150,16 @@ impl Group {
         let list = rule
             .source_location
             .and_then(|place| self.names.get(place.source_index as usize));
+        let line = rule.raw_line.unwrap_or_default();
         Hit {
-            rule: rule.raw_line.unwrap_or_default(),
+            rule: line.strip_suffix(PAGES_TOO).unwrap_or(&line).to_owned(),
             list: list.cloned(),
             purpose: self.purpose,
         }
     }
 }
 
-fn network_rules(text: &str) -> (String, usize) {
+fn network_rules(text: &str, purpose: Purpose) -> (String, usize) {
     let mut rules = String::with_capacity(text.len());
     let mut hiding_rules = 0;
     for line in directives::lines_in_effect(text) {
@@ -169,7 +171,7 @@ fn network_rules(text: &str) -> (String, usize) {
             hiding_rules += 1;
             continue;
         }
-        push_rule(line, &mut rules);
+        push_rule(line, purpose, &mut rules);
     }
     (rules, hiding_rules)
 }
@@ -193,7 +195,7 @@ fn hides_elements(line: &str) -> bool {
     })
 }
 
-fn push_rule(line: &str, rules: &mut String) {
+fn push_rule(line: &str, purpose: Purpose, rules: &mut String) {
     let words: Vec<&str> = line
         .split(" #")
         .next()
@@ -204,7 +206,14 @@ fn push_rule(line: &str, rules: &mut String) {
         [host] if is_host(host) => &words[..],
         [address, hosts @ ..] if !hosts.is_empty() && address.parse::<IpAddr>().is_ok() => hosts,
         _ => {
+            let pages_too = purpose == Purpose::Badware && names_no_kind(line);
+            if pages_too && is_address(line) {
+                rules.push('|');
+            }
             rules.push_str(line);
+            if pages_too {
+                rules.push_str(PAGES_TOO);
+            }
             rules.push('\n');
             return;
         },
@@ -214,6 +223,19 @@ fn push_rule(line: &str, rules: &mut String) {
         rules.push_str(host);
         rules.push_str("^\n");
     }
+}
+
+fn names_no_kind(line: &str) -> bool {
+    let expression = line.len() > 1 && line.starts_with('/') && line.ends_with('/');
+    let whole_host = line
+        .strip_prefix("||")
+        .and_then(|rest| rest.strip_suffix('^'))
+        .is_some_and(is_host);
+    !line.starts_with("@@") && !whole_host && (expression || !line.contains('$'))
+}
+
+fn is_address(line: &str) -> bool {
+    line.starts_with("https://") || line.starts_with("http://")
 }
 
 fn is_host(word: &str) -> bool {
@@ -235,12 +257,25 @@ mod tests {
             # a remark\n#\nnews.example##.ad\nnews.example#@#.ad\nnews.example#$?#.ad { x }\n\
             @@||ads.example/ok#x\n/banner/*/img^\n0.0.0.0 one.example two.example # why\n\
             127.0.0.1 localhost\nthree.example\n-ad-\n";
-        let (rules, hiding) = network_rules(text);
+        let (rules, hiding) = network_rules(text, Purpose::Content);
         assert_eq!(hiding, 3);
         assert_eq!(
             rules,
             "||ads.example^$third-party\n@@||ads.example/ok#x\n/banner/*/img^\n\
              ||one.example^\n||two.example^\n||three.example^\n-ad-\n"
+        );
+    }
+
+    #[test]
+    fn rules_of_a_dangerous_list_that_name_no_kind_reach_pages_too() {
+        let text = "||evil.example^\n||evil.example/get\nhttps://bad.example/a.html\n\
+            /trap[0-9]+$/\n||ads.example/x$script\n@@||good.example/get\nworse.example\n";
+        let (rules, _) = network_rules(text, Purpose::Badware);
+        assert_eq!(
+            rules,
+            "||evil.example^\n||evil.example/get$all,all\n|https://bad.example/a.html$all,all\n\
+             /trap[0-9]+$/$all,all\n||ads.example/x$script\n@@||good.example/get\n\
+             ||worse.example^\n"
         );
     }
 

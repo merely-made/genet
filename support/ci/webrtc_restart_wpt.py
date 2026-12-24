@@ -13,8 +13,6 @@ CLI_DESCRIPTION = """Frozen, unchanged WPT cases for the bounded ICE-restart rec
 
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.append(str(ROOT / "support/web-tests"))
-from web_tests import tests_commit, tests_root
 
 RECEIPT = ROOT / "design_docs/archive_docs/receipts/2026-11-01_webrtc_conformance_plan_receipts.md"
 FULL_REFERENCE = ROOT.parents[1] / "testing/genet/design_docs/archive_docs/receipts/2026-11-03_webrtc_conformance_plan_receipts.md"
@@ -71,14 +69,15 @@ def main():
     if "Packet closed after the final qualified run" in text:
         parser.error("qualification packet is closed; select a fresh receipt path")
     reference_text = args.reference_receipt.read_text(encoding="utf-8")
-    tests = tests_root()
+    state = json.loads(subprocess.check_output(["house", "suites", "state", "wpt/tests"], cwd=ROOT, text=True))
+    tests = Path(state["folder"])
     sources = [tests / "webrtc" / name for name in FILES]
     sources += [tests / "resources/testharness.js", tests / "webrtc/RTCPeerConnection-helper.js"]
     result = {
         "gate": args.gate + "-WPT", "phase": args.phase,
         "utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "source": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-        "testsCommit": tests_commit(),
+        "suite": {key: state[key] for key in ["suite", "commit", "tree"]},
         "binarySHA256": digest(args.runner), "lockSHA256": digest(ROOT / "Cargo.lock"),
         "sourceSHA256": {p.relative_to(tests).as_posix(): digest(p) for p in sources},
         "outcomes": [], "comparisons": [],

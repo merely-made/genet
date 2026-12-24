@@ -28,7 +28,7 @@ use crate::net::{self, ServerCtx};
 const GL_CLEAR: &str = "conformance/rendering/gl-clear.html";
 
 fn wpt_root() -> PathBuf {
-    genet_web_tests::suite_root().unwrap_or_else(|error| panic!("{error}"))
+    paredros::suite!("wpt").folder().to_path_buf()
 }
 
 fn harness_source() -> String {

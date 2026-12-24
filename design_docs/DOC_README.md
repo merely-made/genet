@@ -26,9 +26,14 @@ landing notes and the Realms status history, is archived whole as
   out. Largest gaps: canvas and OffscreenCanvas, server-dependent
   referrer/CSP/mixed-content, navigation and iframes, encoding, editing.
 - **Web tests.** They live in [paredros](https://github.com/merely-made/paredros),
-  cloned beside Genet. `genet-wpt` looks there, or in `--tests-root` or
-  `GENET_WPT_TESTS_ROOT`, and prints and saves the tests' commit. Single files
-  that code embeds are in [`tests/fixtures/wpt/`](../tests/fixtures/wpt/README.md).
+  cloned beside Genet. `genet-wpt` looks there, in the copy that `PAREDROS_DIR`
+  names, or in `--tests-root`. It saves the tests' upstream commit, the system and,
+  when it drew, the graphics. A test that differs from its record runs again, up to
+  five times (`--runs`). If its results differ, it is recorded as varying and counts as
+  neither pass nor fail. [`spec-results.toml`](../spec-results.toml) has the counts for
+  each standard that merelyllc.com shows. Single files that code embeds are in
+  [`tests/fixtures/wpt/`](../tests/fixtures/wpt/README.md). The rules are in Eidetic's
+  [shared test suites plan](https://github.com/merely-made/eidetic/blob/main/design_docs/eidetic_docs/implementation_strategy/2026-12-24_shared_test_suites_plan.md).
 - **GPU.** Device-loss recovery works end to end; the contract is
   [`components/genet-render-host/DEVICE_RECOVERY.md`](../components/genet-render-host/DEVICE_RECOVERY.md).
 - **Boundary.** Cambium, Pelt and Genet's upper application components live
@@ -112,7 +117,7 @@ landing notes and the Realms status history, is archived whole as
 - [Web platform WPT census](2026-09-06_web_platform_wpt_census.md): census method and the September baselines.
 - [WebGL conformance census](2026-12-10_webgl_conformance_census.md): matched Linux hardware results, clean regressions and case routing, plus the historical disk survey.
 - [Standards-to-features ledger](2026-09-07_standards_to_features_ledger.md): standards mapped to Genet features.
-- [Web tests move to paredros](2026-12-23_web_tests_move_plan.md): the web tests leave Genet for a repository shared with Mere, so cargo stops copying them for every commit; landed, one small point open.
+- [Web tests move to paredros](2026-12-23_web_tests_move_plan.md): the web tests leave Genet for a repository shared with Mere, so cargo stops copying them for every commit; landed, continued by the shared test suites plan in Eidetic.
 
 ## Outside this tree
 

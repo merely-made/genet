@@ -63,6 +63,9 @@ cargo test --workspace
 cargo run -p genet-wpt -- run css/CSS2/floats
 ```
 
+The web platform tests are in [paredros](https://github.com/merely-made/paredros),
+cloned beside this repository.
+
 Enable commit hooks with `prek install` and run `prek run --all-files`.
 
 ## License

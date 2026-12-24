@@ -540,6 +540,65 @@ pub(crate) fn write_table_ledger(
     fs::write(path, out)
 }
 
+/// Runs one test. There is no verdict for a file that is no reftest or cannot be read.
+fn run_reftest(
+    test: &TestCase,
+    renderer: &render::Renderer,
+    tests_root: &Path,
+    viewport: render::RenderViewport,
+    reference_verification: &ReferenceVerification,
+    table_ledger: &mut Option<TableLedgerSummary>,
+) -> (ActualRecord, Option<Verdict>) {
+    if test.kind != Kind::Reftest {
+        return (ActualRecord::with_reason(test, "skip", "non-reftest"), None);
+    }
+    let Ok(bytes) = fs::read(&test.path) else {
+        return (
+            ActualRecord::with_reason(test, "error", "read-failed"),
+            None,
+        );
+    };
+    let test_html = String::from_utf8_lossy(&bytes).into_owned();
+    let edges = compare_test(
+        test,
+        &test_html,
+        renderer,
+        tests_root,
+        viewport,
+        table_ledger,
+    );
+    let (outcome, diagnostics) = match edges {
+        Ok(edges) => {
+            let diagnostics = conformance::ReftestDiagnostics {
+                references: edges.len(),
+                compared: edges.iter().filter(|e| e.pixels.is_ok()).count(),
+                gpu_tolerance_pass: verdict(&edges, Some(viewport)).pass(),
+                wptrunner_projection_pass: executor_pass(&edges),
+            };
+            (verdict(&edges, None), Some(diagnostics))
+        },
+        Err(issue) => (Verdict::Incomplete(issue), None),
+    };
+    let mut record = match &outcome {
+        Verdict::Pass => match reference_verification.reason_for(test.name()) {
+            Some(reason) => ActualRecord::with_reason(test, "pass", reason),
+            None => ActualRecord::new(test, "pass"),
+        },
+        Verdict::Fail { .. } => ActualRecord::new(test, "fail"),
+        Verdict::Incomplete(RefIssue::Skip(reason)) => {
+            ActualRecord::with_reason(test, "skip", *reason)
+        },
+        Verdict::Incomplete(RefIssue::Error(reason)) => {
+            ActualRecord::with_reason(test, "error", *reason)
+        },
+        Verdict::Incomplete(RefIssue::Render(reason)) => {
+            ActualRecord::with_reason(test, "fail", reason.clone())
+        },
+    };
+    record.diagnostics = diagnostics;
+    (record, Some(outcome))
+}
+
 pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
     let reference_verification = match ReferenceVerification::load(
         args.reference_verification.as_deref(),
@@ -576,36 +635,26 @@ pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
     let mut gpu_disagreements = 0;
     let mut executor_disagreements = 0;
     for test in tests {
-        if test.kind != Kind::Reftest {
-            skipped += 1;
-            actuals.push(ActualRecord::with_reason(test, "skip", "non-reftest"));
-            continue;
-        }
-        let Ok(bytes) = fs::read(&test.path) else {
-            errored += 1;
-            actuals.push(ActualRecord::with_reason(test, "error", "read-failed"));
-            continue;
-        };
-        let test_html = String::from_utf8_lossy(&bytes).into_owned();
-        let (outcome, diagnostics) = match compare_test(
+        let (record, outcome) = run_reftest(
             test,
-            &test_html,
             &renderer,
             tests_root,
             viewport,
+            &reference_verification,
             &mut table_ledger,
-        ) {
-            Ok(edges) => {
-                let gpu_tolerance_pass = verdict(&edges, Some(viewport)).pass();
-                let diagnostics = conformance::ReftestDiagnostics {
-                    references: edges.len(),
-                    compared: edges.iter().filter(|e| e.pixels.is_ok()).count(),
-                    gpu_tolerance_pass,
-                    wptrunner_projection_pass: executor_pass(&edges),
-                };
-                (verdict(&edges, None), Some(diagnostics))
+        );
+        let diagnostics = record.diagnostics.clone();
+        actuals.push(record);
+        let outcome = match outcome {
+            Some(outcome) => outcome,
+            None if test.kind != Kind::Reftest => {
+                skipped += 1;
+                continue;
             },
-            Err(issue) => (Verdict::Incomplete(issue), None),
+            None => {
+                errored += 1;
+                continue;
+            },
         };
         let canonical_pass = outcome.pass();
         match outcome {
@@ -613,12 +662,10 @@ pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
                 passed += 1;
                 if let Some(reason) = reference_verification.reason_for(test.name()) {
                     reference_unverified += 1;
-                    actuals.push(ActualRecord::with_reason(test, "pass", reason));
                     if args.verbose {
                         println!("PASS  {reason} {}", test.name());
                     }
                 } else {
-                    actuals.push(ActualRecord::new(test, "pass"));
                     if args.verbose {
                         println!("PASS  {}", test.name());
                     }
@@ -626,7 +673,6 @@ pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
             },
             Verdict::Fail { label, url, stats } => {
                 failed += 1;
-                actuals.push(ActualRecord::new(test, "fail"));
                 *buckets.entry(label).or_insert(0) += 1;
                 if args.verbose {
                     println!(
@@ -641,20 +687,17 @@ pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
             },
             Verdict::Incomplete(RefIssue::Skip(reason)) => {
                 skipped += 1;
-                actuals.push(ActualRecord::with_reason(test, "skip", reason));
                 if args.verbose {
                     println!("SKIP  {reason} {}", test.name());
                 }
             },
             Verdict::Incomplete(RefIssue::Error(reason)) => {
                 errored += 1;
-                actuals.push(ActualRecord::with_reason(test, "error", reason));
                 println!("ERROR {reason} {}", test.name());
             },
             Verdict::Incomplete(RefIssue::Render(reason)) => {
                 failed += 1;
                 println!("FAIL  render   {}: {reason}", test.name());
-                actuals.push(ActualRecord::with_reason(test, "fail", reason));
             },
         }
         if let Some(d) = &diagnostics
@@ -686,19 +729,47 @@ pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
                 }
             }
         }
-        actuals.last_mut().unwrap().diagnostics = diagnostics;
     }
 
+    varies::settle(args, tests, &mut actuals, |tests| {
+        let run = |test| {
+            let verification = &reference_verification;
+            run_reftest(
+                test,
+                &renderer,
+                tests_root,
+                viewport,
+                verification,
+                &mut None,
+            )
+            .0
+        };
+        tests.iter().map(run).collect()
+    });
     panic::set_hook(prev);
 
+    // A test that varies leaves the count that its first run put it in.
+    let varying: Vec<_> = actuals.iter().filter(|record| record.varies()).collect();
+    for record in &varying {
+        match (record.status, &record.reason) {
+            ("pass", reason) => {
+                passed -= 1;
+                reference_unverified -= usize::from(reason.is_some());
+            },
+            ("fail", _) => failed -= 1,
+            ("skip", _) => skipped -= 1,
+            _ => errored -= 1,
+        }
+    }
     println!(
-        "\nreftest: {} passed ({} verified, {} reference-unverified), {} failed, {} skipped, {} errored (of {} files)",
+        "\nreftest: {} passed ({} verified, {} reference-unverified), {} failed, {} skipped, {} errored, {} varying (of {} files)",
         passed,
         passed - reference_unverified,
         reference_unverified,
         failed,
         skipped,
         errored,
+        varying.len(),
         tests.len()
     );
     println!(
@@ -732,7 +803,8 @@ pub(crate) fn reftest(tests: &[TestCase], args: &Args) {
         eprintln!("cannot write table ledger {}: {error}", path.display());
         std::process::exit(1);
     }
-    finish_expectations(args, "reftest", &actuals);
+    let graphics = renderer.graphics();
+    finish_expectations(args, "reftest", Some(&graphics), &actuals);
     if args.expectations.is_none() && (failed > 0 || errored > 0) {
         std::process::exit(1);
     }

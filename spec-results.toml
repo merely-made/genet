@@ -1,0 +1,648 @@
+# How many web platform tests Genet passes for each standard, for the public list of
+# standards (merelyllc.com content/specs.toml, measured_from).
+# merelyllc.com's scripts/wpt-spec-counts.py writes this file from a census.
+schema = "merely.spec-results/v1"
+
+[[result]]
+spec = "CSP3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 190, wpt_total = 3499, files_all_pass = 68, files = 823, idl_named = 0, idl_total = 1 }
+
+[[result]]
+spec = "CSS2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 1462, wpt_total = 1835, files_all_pass = 37, files = 3006, reftests_pass = 3831, reftests_run = 5949, reftests_skipped = 299, css_props_named = 1, css_props_total = 4 }
+
+[[result]]
+spec = "FileAPI"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 587, wpt_total = 1015, files_all_pass = 10, files = 111, idl_named = 3, idl_total = 5 }
+
+[[result]]
+spec = "IndexedDB-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 10, wpt_total = 1700, files_all_pass = 2, files = 445, idl_named = 0, idl_total = 12 }
+
+[[result]]
+spec = "SVG11"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 1, idl_total = 60 }
+
+[[result]]
+spec = "SVG2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 309, wpt_total = 3121, files_all_pass = 39, files = 1640, idl_named = 1, idl_total = 60 }
+
+[[result]]
+spec = "WOFF2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", files_all_pass = 0, files = 2, reftests_pass = 292, reftests_run = 298, reftests_skipped = 0 }
+
+[[result]]
+spec = "clipboard-apis"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 2, idl_total = 4 }
+
+[[result]]
+spec = "compositing-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 52, wpt_total = 167, files_all_pass = 4, files = 28, reftests_pass = 7, reftests_run = 52, reftests_skipped = 8, css_props_named = 3, css_props_total = 3 }
+
+[[result]]
+spec = "console"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 12, wpt_total = 52, files_all_pass = 4, files = 21, idl_named = 1, idl_total = 1 }
+
+[[result]]
+spec = "cookiestore"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 1, idl_total = 4 }
+
+[[result]]
+spec = "css-align-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 1298, wpt_total = 3682, files_all_pass = 6, files = 235, reftests_pass = 23, reftests_run = 61, reftests_skipped = 1, css_props_named = 9, css_props_total = 9 }
+
+[[result]]
+spec = "css-anchor-position-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 1492, wpt_total = 13170, files_all_pass = 9, files = 284, reftests_pass = 4, reftests_run = 87, reftests_skipped = 98, idl_named = 0, idl_total = 2, css_props_named = 2, css_props_total = 8 }
+
+[[result]]
+spec = "css-animations-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-animations-2; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 364, wpt_total = 1211, files_all_pass = 8, files = 202, reftests_pass = 3, reftests_run = 14, reftests_skipped = 15, idl_named = 3, idl_total = 3, css_props_named = 7, css_props_total = 7 }
+
+[[result]]
+spec = "css-animations-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-animations-1; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 364, wpt_total = 1211, files_all_pass = 8, files = 202, reftests_pass = 3, reftests_run = 14, reftests_skipped = 15, idl_named = 0, idl_total = 1, css_props_named = 4, css_props_total = 6 }
+
+[[result]]
+spec = "css-backgrounds-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 657, wpt_total = 6153, files_all_pass = 18, files = 235, reftests_pass = 227, reftests_run = 589, reftests_skipped = 125, css_props_named = 11, css_props_total = 18 }
+
+[[result]]
+spec = "css-borders-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 230, wpt_total = 1472, files_all_pass = 15, files = 71, reftests_pass = 10, reftests_run = 56, reftests_skipped = 48, css_props_named = 73, css_props_total = 120 }
+
+[[result]]
+spec = "css-box-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 163, wpt_total = 955, files_all_pass = 9, files = 83, reftests_pass = 8, reftests_run = 61, reftests_skipped = 6, css_props_named = 10, css_props_total = 11 }
+
+[[result]]
+spec = "css-break-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 244, wpt_total = 712, files_all_pass = 21, files = 226, reftests_pass = 0, reftests_run = 915, reftests_skipped = 29, css_props_named = 5, css_props_total = 7 }
+
+[[result]]
+spec = "css-cascade-5"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-cascade-6; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 57, wpt_total = 760, files_all_pass = 5, files = 110, reftests_pass = 12, reftests_run = 34, reftests_skipped = 9, idl_named = 0, idl_total = 2, css_props_named = 1, css_props_total = 1 }
+
+[[result]]
+spec = "css-cascade-6"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-cascade-5", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 57, wpt_total = 760, files_all_pass = 5, files = 110, reftests_pass = 12, reftests_run = 34, reftests_skipped = 9 }
+
+[[result]]
+spec = "css-color-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-color-5; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 9541, wpt_total = 11202, files_all_pass = 25, files = 60, reftests_pass = 240, reftests_run = 294, reftests_skipped = 12, css_props_named = 2, css_props_total = 2 }
+
+[[result]]
+spec = "css-color-5"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-color-4", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 9541, wpt_total = 11202, files_all_pass = 25, files = 60, reftests_pass = 240, reftests_run = 294, reftests_skipped = 12 }
+
+[[result]]
+spec = "css-color-adjust-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 70, wpt_total = 171, files_all_pass = 6, files = 19, reftests_pass = 8, reftests_run = 15, reftests_skipped = 5, css_props_named = 1, css_props_total = 4 }
+
+[[result]]
+spec = "css-color-hdr-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 13, wpt_total = 116, files_all_pass = 0, files = 4 }
+
+[[result]]
+spec = "css-conditional-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-conditional-4, css-conditional-5; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 1562, wpt_total = 2482, files_all_pass = 32, files = 273, reftests_pass = 30, reftests_run = 138, reftests_skipped = 27, idl_named = 1, idl_total = 3 }
+
+[[result]]
+spec = "css-conditional-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-conditional-3, css-conditional-5; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 1562, wpt_total = 2482, files_all_pass = 32, files = 273, reftests_pass = 30, reftests_run = 138, reftests_skipped = 27, idl_named = 1, idl_total = 3 }
+
+[[result]]
+spec = "css-conditional-5"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-conditional-3, css-conditional-4; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 1562, wpt_total = 2482, files_all_pass = 32, files = 273, reftests_pass = 30, reftests_run = 138, reftests_skipped = 27, idl_named = 1, idl_total = 2, css_props_named = 3, css_props_total = 3 }
+
+[[result]]
+spec = "css-contain-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-contain-3; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 71, wpt_total = 361, files_all_pass = 18, files = 153, reftests_pass = 140, reftests_run = 306, reftests_skipped = 121, idl_named = 0, idl_total = 1, css_props_named = 1, css_props_total = 2 }
+
+[[result]]
+spec = "css-contain-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-contain-2", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 71, wpt_total = 361, files_all_pass = 18, files = 153, reftests_pass = 140, reftests_run = 306, reftests_skipped = 121 }
+
+[[result]]
+spec = "css-content-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 120, wpt_total = 206, files_all_pass = 1, files = 8, reftests_pass = 7, reftests_run = 52, reftests_skipped = 10, css_props_named = 2, css_props_total = 6 }
+
+[[result]]
+spec = "css-counter-styles-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 0, wpt_total = 116, files_all_pass = 0, files = 15, reftests_pass = 14, reftests_run = 210, reftests_skipped = 25 }
+
+[[result]]
+spec = "css-display-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 166, wpt_total = 544, files_all_pass = 12, files = 128, reftests_pass = 55, reftests_run = 115, reftests_skipped = 98, css_props_named = 3, css_props_total = 5 }
+
+[[result]]
+spec = "css-easing-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-easing-2", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 48, wpt_total = 156, files_all_pass = 1, files = 14 }
+
+[[result]]
+spec = "css-easing-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-easing-1", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 48, wpt_total = 156, files_all_pass = 1, files = 14 }
+
+[[result]]
+spec = "css-env-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 13, wpt_total = 42, files_all_pass = 0, files = 10 }
+
+[[result]]
+spec = "css-flexbox-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 578, wpt_total = 1187, files_all_pass = 132, files = 423, reftests_pass = 560, reftests_run = 884, reftests_skipped = 51, css_props_named = 7, css_props_total = 8 }
+
+[[result]]
+spec = "css-font-loading-3"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 1, idl_total = 8 }
+
+[[result]]
+spec = "css-fonts-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-fonts-5; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 1311, wpt_total = 7749, files_all_pass = 20, files = 172, reftests_pass = 161, reftests_run = 330, reftests_skipped = 37, idl_named = 0, idl_total = 3, css_props_named = 17, css_props_total = 25 }
+
+[[result]]
+spec = "css-fonts-5"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-fonts-4; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 1311, wpt_total = 7749, files_all_pass = 20, files = 172, reftests_pass = 161, reftests_run = 330, reftests_skipped = 37, idl_named = 1, idl_total = 2, css_props_named = 0, css_props_total = 1 }
+
+[[result]]
+spec = "css-gaps-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 350, wpt_total = 4148, files_all_pass = 7, files = 92, reftests_pass = 6, reftests_run = 278, reftests_skipped = 17, css_props_named = 4, css_props_total = 45 }
+
+[[result]]
+spec = "css-grid-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-grid-3; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 899, wpt_total = 4394, files_all_pass = 16, files = 634, reftests_pass = 332, reftests_run = 1143, reftests_skipped = 114, css_props_named = 12, css_props_total = 15 }
+
+[[result]]
+spec = "css-grid-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-grid-2", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 899, wpt_total = 4394, files_all_pass = 16, files = 634, reftests_pass = 332, reftests_run = 1143, reftests_skipped = 114 }
+
+[[result]]
+spec = "css-highlight-api-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 12, wpt_total = 103, files_all_pass = 1, files = 22, reftests_pass = 0, reftests_run = 1, reftests_skipped = 93, idl_named = 1, idl_total = 2 }
+
+[[result]]
+spec = "css-images-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-images-4; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 456, wpt_total = 3558, files_all_pass = 7, files = 48, reftests_pass = 101, reftests_run = 398, reftests_skipped = 51, css_props_named = 2, css_props_total = 3 }
+
+[[result]]
+spec = "css-images-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-images-3; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 456, wpt_total = 3558, files_all_pass = 7, files = 48, reftests_pass = 101, reftests_run = 398, reftests_skipped = 51, css_props_named = 1, css_props_total = 2 }
+
+[[result]]
+spec = "css-inline-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 124, wpt_total = 638, files_all_pass = 6, files = 68, reftests_pass = 11, reftests_run = 130, reftests_skipped = 61, css_props_named = 5, css_props_total = 14 }
+
+[[result]]
+spec = "css-layout-api-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 4, wpt_total = 13, files_all_pass = 0, files = 18, reftests_pass = 0, reftests_run = 1, reftests_skipped = 134, idl_named = 2, idl_total = 9 }
+
+[[result]]
+spec = "css-lists-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 274, wpt_total = 956, files_all_pass = 14, files = 52, reftests_pass = 58, reftests_run = 140, reftests_skipped = 26, css_props_named = 7, css_props_total = 8 }
+
+[[result]]
+spec = "css-logical-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 343, wpt_total = 918, files_all_pass = 5, files = 86, reftests_pass = 1, reftests_run = 5, reftests_skipped = 1, css_props_named = 12, css_props_total = 12 }
+
+[[result]]
+spec = "css-masking-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 296, wpt_total = 6199, files_all_pass = 6, files = 62, reftests_pass = 77, reftests_run = 375, reftests_skipped = 98, idl_named = 0, idl_total = 2, css_props_named = 12, css_props_total = 20 }
+
+[[result]]
+spec = "css-mixins-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 63, wpt_total = 511, files_all_pass = 1, files = 47 }
+
+[[result]]
+spec = "css-multicol-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 408, wpt_total = 1575, files_all_pass = 22, files = 248, reftests_pass = 0, reftests_run = 397, reftests_skipped = 63, css_props_named = 4, css_props_total = 6 }
+
+[[result]]
+spec = "css-namespaces-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", files_all_pass = 0, files = 1, reftests_pass = 6, reftests_run = 22, reftests_skipped = 1 }
+
+[[result]]
+spec = "css-nesting-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 3, wpt_total = 85, files_all_pass = 1, files = 28, reftests_pass = 4, reftests_run = 12, reftests_skipped = 5 }
+
+[[result]]
+spec = "css-overflow-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-overflow-4; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 200, wpt_total = 943, files_all_pass = 21, files = 242, reftests_pass = 84, reftests_run = 378, reftests_skipped = 116, css_props_named = 5, css_props_total = 7 }
+
+[[result]]
+spec = "css-overflow-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-overflow-3; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 200, wpt_total = 943, files_all_pass = 21, files = 242, reftests_pass = 84, reftests_run = 378, reftests_skipped = 116, css_props_named = 2, css_props_total = 17 }
+
+[[result]]
+spec = "css-overscroll-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 18, wpt_total = 73, files_all_pass = 0, files = 10 }
+
+[[result]]
+spec = "css-page-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 8, wpt_total = 95, files_all_pass = 2, files = 278, css_props_named = 1, css_props_total = 1 }
+
+[[result]]
+spec = "css-page-floats-3"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", css_props_named = 2, css_props_total = 5 }
+
+[[result]]
+spec = "css-position-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-position-4; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 490, wpt_total = 1436, files_all_pass = 37, files = 121, reftests_pass = 41, reftests_run = 118, reftests_skipped = 105, css_props_named = 12, css_props_total = 12 }
+
+[[result]]
+spec = "css-position-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-position-3; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 490, wpt_total = 1436, files_all_pass = 37, files = 121, reftests_pass = 41, reftests_run = 118, reftests_skipped = 105, css_props_named = 1, css_props_total = 1 }
+
+[[result]]
+spec = "css-properties-values-api-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 15, wpt_total = 710, files_all_pass = 1, files = 114, reftests_pass = 1, reftests_run = 6, reftests_skipped = 1 }
+
+[[result]]
+spec = "css-pseudo-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 38, wpt_total = 550, files_all_pass = 4, files = 83, reftests_pass = 34, reftests_run = 108, reftests_skipped = 147 }
+
+[[result]]
+spec = "css-rhythm-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 24, wpt_total = 155, files_all_pass = 3, files = 17, reftests_pass = 3, reftests_run = 18, reftests_skipped = 0 }
+
+[[result]]
+spec = "css-ruby-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 21, wpt_total = 75, files_all_pass = 6, files = 25, reftests_pass = 21, reftests_run = 83, reftests_skipped = 23 }
+
+[[result]]
+spec = "css-scroll-anchoring-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 3, wpt_total = 91, files_all_pass = 2, files = 75, reftests_pass = 0, reftests_run = 0, reftests_skipped = 4 }
+
+[[result]]
+spec = "css-scroll-snap-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-scroll-snap-2", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 130, wpt_total = 791, files_all_pass = 7, files = 160, reftests_pass = 2, reftests_run = 12, reftests_skipped = 11 }
+
+[[result]]
+spec = "css-scroll-snap-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-scroll-snap-1", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 130, wpt_total = 791, files_all_pass = 7, files = 160, reftests_pass = 2, reftests_run = 12, reftests_skipped = 11 }
+
+[[result]]
+spec = "css-scrollbars-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 19, wpt_total = 46, files_all_pass = 6, files = 26, reftests_pass = 11, reftests_run = 11, reftests_skipped = 20 }
+
+[[result]]
+spec = "css-shadow-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 98, wpt_total = 351, files_all_pass = 38, files = 93, reftests_pass = 1, reftests_run = 34, reftests_skipped = 77 }
+
+[[result]]
+spec = "css-shapes-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 574, wpt_total = 4632, files_all_pass = 40, files = 141, reftests_pass = 37, reftests_run = 223, reftests_skipped = 7, css_props_named = 1, css_props_total = 3 }
+
+[[result]]
+spec = "css-size-adjust-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 6, wpt_total = 215, files_all_pass = 0, files = 5 }
+
+[[result]]
+spec = "css-sizing-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-sizing-4; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 1058, wpt_total = 3470, files_all_pass = 26, files = 183, reftests_pass = 227, reftests_run = 512, reftests_skipped = 37, css_props_named = 14, css_props_total = 14 }
+
+[[result]]
+spec = "css-sizing-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-sizing-3; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 1058, wpt_total = 3470, files_all_pass = 26, files = 183, reftests_pass = 227, reftests_run = 512, reftests_skipped = 37, css_props_named = 3, css_props_total = 11 }
+
+[[result]]
+spec = "css-style-attr"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", reftests_pass = 14, reftests_run = 16, reftests_skipped = 0 }
+
+[[result]]
+spec = "css-syntax-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 99, wpt_total = 432, files_all_pass = 10, files = 44, reftests_pass = 1, reftests_run = 1, reftests_skipped = 0 }
+
+[[result]]
+spec = "css-tables-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 373, wpt_total = 864, files_all_pass = 50, files = 170, reftests_pass = 53, reftests_run = 130, reftests_skipped = 28, css_props_named = 5, css_props_total = 5 }
+
+[[result]]
+spec = "css-text-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 1397, wpt_total = 3201, files_all_pass = 177, files = 419, reftests_pass = 725, reftests_run = 1386, reftests_skipped = 159, css_props_named = 16, css_props_total = 34 }
+
+[[result]]
+spec = "css-text-decor-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 208, wpt_total = 1270, files_all_pass = 9, files = 135, reftests_pass = 97, reftests_run = 270, reftests_skipped = 21, css_props_named = 5, css_props_total = 19 }
+
+[[result]]
+spec = "css-transforms-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-transforms-2; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 684, wpt_total = 5450, files_all_pass = 28, files = 133, reftests_pass = 617, reftests_run = 709, reftests_skipped = 82, css_props_named = 2, css_props_total = 3 }
+
+[[result]]
+spec = "css-transforms-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-transforms-1; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 684, wpt_total = 5450, files_all_pass = 28, files = 133, reftests_pass = 617, reftests_run = 709, reftests_skipped = 82, css_props_named = 7, css_props_total = 7 }
+
+[[result]]
+spec = "css-transitions-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-transitions-2; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 234, wpt_total = 3217, files_all_pass = 7, files = 183, reftests_pass = 1, reftests_run = 1, reftests_skipped = 5, idl_named = 1, idl_total = 1, css_props_named = 5, css_props_total = 5 }
+
+[[result]]
+spec = "css-transitions-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-transitions-1; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 234, wpt_total = 3217, files_all_pass = 7, files = 183, reftests_pass = 1, reftests_run = 1, reftests_skipped = 5, idl_named = 0, idl_total = 2, css_props_named = 1, css_props_total = 1 }
+
+[[result]]
+spec = "css-typed-om-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-typed-om-2", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 9, wpt_total = 435, files_all_pass = 2, files = 363, reftests_pass = 0, reftests_run = 0, reftests_skipped = 5 }
+
+[[result]]
+spec = "css-typed-om-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-typed-om-1", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 9, wpt_total = 435, files_all_pass = 2, files = 363, reftests_pass = 0, reftests_run = 0, reftests_skipped = 5 }
+
+[[result]]
+spec = "css-ui-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 173, wpt_total = 1885, files_all_pass = 26, files = 353, reftests_pass = 57, reftests_run = 143, reftests_skipped = 842, css_props_named = 8, css_props_total = 24 }
+
+[[result]]
+spec = "css-values-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-values-4, css-values-5", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 2982, wpt_total = 9460, files_all_pass = 55, files = 270, reftests_pass = 68, reftests_run = 164, reftests_skipped = 38 }
+
+[[result]]
+spec = "css-values-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-values-3, css-values-5", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 2982, wpt_total = 9460, files_all_pass = 55, files = 270, reftests_pass = 68, reftests_run = 164, reftests_skipped = 38 }
+
+[[result]]
+spec = "css-values-5"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-values-3, css-values-4", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 2982, wpt_total = 9460, files_all_pass = 55, files = 270, reftests_pass = 68, reftests_run = 164, reftests_skipped = 38 }
+
+[[result]]
+spec = "css-variables-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 281, wpt_total = 509, files_all_pass = 13, files = 61, reftests_pass = 76, reftests_run = 180, reftests_skipped = 1 }
+
+[[result]]
+spec = "css-view-transitions-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-view-transitions-2", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 21, wpt_total = 1214, files_all_pass = 6, files = 172, reftests_pass = 2, reftests_run = 3, reftests_skipped = 308 }
+
+[[result]]
+spec = "css-view-transitions-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as css-view-transitions-1; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 21, wpt_total = 1214, files_all_pass = 6, files = 172, reftests_pass = 2, reftests_run = 3, reftests_skipped = 308, idl_named = 0, idl_total = 3, css_props_named = 2, css_props_total = 4 }
+
+[[result]]
+spec = "css-viewport-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 67, wpt_total = 177, files_all_pass = 6, files = 27, reftests_pass = 13, reftests_run = 64, reftests_skipped = 4, idl_named = 1, idl_total = 1 }
+
+[[result]]
+spec = "css-will-change-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 20, wpt_total = 173, files_all_pass = 1, files = 6, reftests_pass = 5, reftests_run = 42, reftests_skipped = 5, css_props_named = 1, css_props_total = 1 }
+
+[[result]]
+spec = "css-writing-modes-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 116, wpt_total = 358, files_all_pass = 23, files = 227, reftests_pass = 212, reftests_run = 1113, reftests_skipped = 28, css_props_named = 3, css_props_total = 6 }
+
+[[result]]
+spec = "cssom-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 834, wpt_total = 1519, files_all_pass = 28, files = 201, reftests_pass = 0, reftests_run = 0, reftests_skipped = 11, idl_named = 16, idl_total = 16 }
+
+[[result]]
+spec = "cssom-view-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 618, wpt_total = 1934, files_all_pass = 59, files = 207, reftests_pass = 0, reftests_run = 1, reftests_skipped = 10, idl_named = 2, idl_total = 5 }
+
+[[result]]
+spec = "dom"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 27629, wpt_total = 32952, files_all_pass = 364, files = 1012, idl_named = 33, idl_total = 34 }
+
+[[result]]
+spec = "encoding"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 176625, wpt_total = 708135, files_all_pass = 236, files = 1313, idl_named = 2, idl_total = 4 }
+
+[[result]]
+spec = "fetch"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 2332, wpt_total = 5691, files_all_pass = 101, files = 564, idl_named = 3, idl_total = 4 }
+
+[[result]]
+spec = "fetch-metadata"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 3, wpt_total = 1747, files_all_pass = 0, files = 90 }
+
+[[result]]
+spec = "filter-effects-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as filter-effects-2; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 108, wpt_total = 2470, files_all_pass = 4, files = 56, reftests_pass = 104, reftests_run = 246, reftests_skipped = 58, idl_named = 0, idl_total = 27, css_props_named = 1, css_props_total = 5 }
+
+[[result]]
+spec = "filter-effects-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as filter-effects-1; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 108, wpt_total = 2470, files_all_pass = 4, files = 56, reftests_pass = 104, reftests_run = 246, reftests_skipped = 58, idl_named = 0, idl_total = 27, css_props_named = 1, css_props_total = 1 }
+
+[[result]]
+spec = "font-metrics-api-1"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 2, idl_total = 3 }
+
+[[result]]
+spec = "geometry-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 91, wpt_total = 728, files_all_pass = 4, files = 30, idl_named = 1, idl_total = 8 }
+
+[[result]]
+spec = "hr-time-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 17, wpt_total = 26, files_all_pass = 6, files = 17, idl_named = 1, idl_total = 1 }
+
+[[result]]
+spec = "html"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 71995, wpt_total = 104309, files_all_pass = 1091, files = 10669, idl_named = 104, idl_total = 161 }
+
+[[result]]
+spec = "intersection-observer"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 213, wpt_total = 309, files_all_pass = 60, files = 119 }
+
+[[result]]
+spec = "is-input-pending"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 1, idl_total = 1 }
+
+[[result]]
+spec = "keyboard-lock"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 1, idl_total = 1 }
+
+[[result]]
+spec = "local-font-access"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 1, idl_total = 1 }
+
+[[result]]
+spec = "mathml-core"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 73, wpt_total = 675, files_all_pass = 13, files = 579, idl_named = 0, idl_total = 1 }
+
+[[result]]
+spec = "media-source-2"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 1, idl_total = 7 }
+
+[[result]]
+spec = "mediacapture-streams"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 2, idl_total = 8 }
+
+[[result]]
+spec = "mediaqueries-5"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 86, wpt_total = 384, files_all_pass = 1, files = 35, reftests_pass = 16, reftests_run = 56, reftests_skipped = 2 }
+
+[[result]]
+spec = "mixed-content"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 2, wpt_total = 2281, files_all_pass = 0, files = 388 }
+
+[[result]]
+spec = "motion-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 102, wpt_total = 4918, files_all_pass = 2, files = 49, reftests_pass = 0, reftests_run = 89, reftests_skipped = 8, css_props_named = 1, css_props_total = 6 }
+
+[[result]]
+spec = "navigation-timing-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 84, wpt_total = 133, files_all_pass = 8, files = 56, idl_named = 2, idl_total = 4 }
+
+[[result]]
+spec = "observable"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 1, idl_total = 2 }
+
+[[result]]
+spec = "performance-timeline"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 76, wpt_total = 115, files_all_pass = 42, files = 72, idl_named = 3, idl_total = 3 }
+
+[[result]]
+spec = "permissions"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 1, idl_total = 2 }
+
+[[result]]
+spec = "pointerevents3"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 3, idl_total = 3 }
+
+[[result]]
+spec = "pointerevents4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 167, wpt_total = 677, files_all_pass = 11, files = 265, idl_named = 3, idl_total = 3 }
+
+[[result]]
+spec = "presentation-api"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 1, idl_total = 8 }
+
+[[result]]
+spec = "referrer-policy"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 2, wpt_total = 8451, files_all_pass = 1, files = 1390 }
+
+[[result]]
+spec = "resource-timing"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 22, wpt_total = 337, files_all_pass = 5, files = 147, idl_named = 0, idl_total = 1 }
+
+[[result]]
+spec = "scroll-animations-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 323, wpt_total = 1922, files_all_pass = 0, files = 242, idl_named = 0, idl_total = 2, css_props_named = 2, css_props_total = 11 }
+
+[[result]]
+spec = "selection-api"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 30615, wpt_total = 33984, files_all_pass = 36, files = 161, idl_named = 1, idl_total = 1 }
+
+[[result]]
+spec = "selectors-3"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as selectors-4, selectors-5", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 2231, wpt_total = 5562, files_all_pass = 67, files = 469, reftests_pass = 153, reftests_run = 229, reftests_skipped = 106 }
+
+[[result]]
+spec = "selectors-4"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as selectors-3, selectors-5", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 2231, wpt_total = 5562, files_all_pass = 67, files = 469, reftests_pass = 153, reftests_run = 229, reftests_skipped = 106 }
+
+[[result]]
+spec = "selectors-5"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as selectors-3, selectors-4", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 2231, wpt_total = 5562, files_all_pass = 67, files = 469, reftests_pass = 153, reftests_run = 229, reftests_skipped = 106 }
+
+[[result]]
+spec = "serial"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 1, idl_total = 2 }
+
+[[result]]
+spec = "service-workers"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 6, wpt_total = 1748, files_all_pass = 0, files = 304, idl_named = 2, idl_total = 14 }
+
+[[result]]
+spec = "streams"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 2257, wpt_total = 2470, files_all_pass = 91, files = 168, idl_named = 13, idl_total = 13 }
+
+[[result]]
+spec = "touch-events"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 3, idl_total = 3 }
+
+[[result]]
+spec = "uievents"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 25, wpt_total = 187, files_all_pass = 12, files = 76, idl_named = 2, idl_total = 6 }
+
+[[result]]
+spec = "url"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 877, wpt_total = 1285, files_all_pass = 19, files = 77, idl_named = 2, idl_total = 2 }
+
+[[result]]
+spec = "user-timing"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 283, wpt_total = 306, files_all_pass = 43, files = 59, idl_named = 2, idl_total = 2 }
+
+[[result]]
+spec = "wasm-js-api-2"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 6, idl_total = 8 }
+
+[[result]]
+spec = "wasm-js-api-2-fork-content-security-policy"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 6, idl_total = 8 }
+
+[[result]]
+spec = "wasm-js-api-2-fork-esm-integration"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 6, idl_total = 8 }
+
+[[result]]
+spec = "wasm-js-api-2-fork-exception-handling"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 6, idl_total = 8 }
+
+[[result]]
+spec = "wasm-js-api-2-fork-js-promise-integration"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 6, idl_total = 8 }
+
+[[result]]
+spec = "wasm-js-api-2-fork-js-string-builtins"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 6, idl_total = 8 }
+
+[[result]]
+spec = "wasm-js-api-2-fork-js-types"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 6, idl_total = 8 }
+
+[[result]]
+spec = "wasm-js-api-2-fork-threads"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 6, idl_total = 8 }
+
+[[result]]
+spec = "web-animations-1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as web-animations-2; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 64, wpt_total = 1449, files_all_pass = 1, files = 174, idl_named = 1, idl_total = 5 }
+
+[[result]]
+spec = "web-animations-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as web-animations-1; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 64, wpt_total = 1449, files_all_pass = 1, files = 174, idl_named = 0, idl_total = 5 }
+
+[[result]]
+spec = "webaudio-1.0"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as webaudio-1.1; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 698, wpt_total = 1514, files_all_pass = 0, files = 276, idl_named = 23, idl_total = 39 }
+
+[[result]]
+spec = "webaudio-1.1"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; same tests as webaudio-1.0; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 698, wpt_total = 1514, files_all_pass = 0, files = 276, idl_named = 23, idl_total = 39 }
+
+[[result]]
+spec = "webcodecs"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 2, idl_total = 12 }
+
+[[result]]
+spec = "webcrypto-2"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 28148, wpt_total = 62442, files_all_pass = 14, files = 274, idl_named = 2, idl_total = 3 }
+
+[[result]]
+spec = "webgl1"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 6, idl_total = 12 }
+
+[[result]]
+spec = "webgpu"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 1, idl_total = 41 }
+
+[[result]]
+spec = "webidl"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 2, idl_total = 2 }
+
+[[result]]
+spec = "webrtc"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 3, idl_total = 21 }
+
+[[result]]
+spec = "websockets"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 1093, wpt_total = 2012, files_all_pass = 76, files = 729, idl_named = 2, idl_total = 2 }
+
+[[result]]
+spec = "window-controls-overlay"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 1, idl_total = 2 }
+
+[[result]]
+spec = "writing-assistance-apis"
+measured = { on = "2026-10-18", scope = "names in genet components/ at 6f00922", idl_named = 1, idl_total = 4 }
+
+[[result]]
+spec = "xhr"
+measured = { on = "2026-12-01", scope = "WPT from the 2026-12-01 disk-mode census at genet fe59211e404; IDL and CSS names in genet components/ at 6f00922", engine = "vano", suite = "wpt/tests", commit = "2d7b941458f996571f58bdd4d94fc3943977d981", tree = "443263e92be6e828c04b5d039f57412855e7a0ba", wpt_pass = 435, wpt_total = 1603, files_all_pass = 123, files = 425, idl_named = 5, idl_total = 5 }

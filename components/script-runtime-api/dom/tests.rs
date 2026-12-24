@@ -2901,8 +2901,8 @@ fn dom_throwing_on_nova() {
 
 #[test]
 fn generated_table_is_current() {
-    let wpt = genet_web_tests::tests_root().unwrap_or_else(|error| panic!("{error}"));
-    let fresh = genet_idl_interface_table::generate(&wpt).expect("generate interface table");
+    let wpt = paredros::suite!("wpt/tests");
+    let fresh = genet_idl_interface_table::generate(wpt.folder()).expect("generate interface table");
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("dom/html_interfaces_generated.rs");
     let current = std::fs::read_to_string(&path).expect("read generated table");

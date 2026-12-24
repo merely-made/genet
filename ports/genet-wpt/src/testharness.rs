@@ -44,36 +44,49 @@ pub(crate) fn testharness(tests: &[TestCase], args: &Args) {
             server: &server,
             nova_template: nova_template.as_mut(),
         };
-        let mut actuals = Vec::with_capacity(tests.len());
-        for test in tests {
-            let outcome = run_one(test, args, &mut ctx);
-            print_outcome(&outcome, args.verbose);
-            actuals.push(outcome.record);
-        }
+        let mut run = |tests: &[TestCase]| -> Vec<ActualRecord> {
+            let run_and_print = |test| {
+                let outcome = run_one(test, args, &mut ctx);
+                print_outcome(&outcome, args.verbose);
+                outcome.record
+            };
+            tests.iter().map(run_and_print).collect()
+        };
+        let mut actuals = run(tests);
+        varies::settle(args, tests, &mut actuals, run);
         actuals
     } else {
         #[cfg(feature = "netfetch")]
         let base = server.as_ref().map(|s| s.origin.clone());
         #[cfg(not(feature = "netfetch"))]
         let base: Option<String> = None;
-        run_isolated(tests, args, base.as_deref())
+        let run = |tests: &[TestCase]| run_isolated(tests, args, base.as_deref());
+        let mut actuals = run(tests);
+        varies::settle(args, tests, &mut actuals, run);
+        actuals
     };
 
     panic::set_hook(prev);
 
     let mut counts = [0usize; 5];
-    let (mut sub_passed, mut sub_total) = (0usize, 0usize);
+    let (mut sub_passed, mut sub_varying, mut sub_total) = (0usize, 0usize, 0usize);
+    let mut varying = 0;
     for record in &actuals {
-        counts[status_index(record.status)] += 1;
-        if let Some((passed, total)) = record.subtests {
+        if record.varies() {
+            varying += 1;
+        } else {
+            counts[status_index(record.status)] += 1;
+        }
+        if let Some((passed, differing, total)) = varies::counted(record) {
             sub_passed += passed;
+            sub_varying += differing;
             sub_total += total;
         }
     }
     println!(
         "\ntestharness [{}]: {} all-pass, {} with-failures, {} errored, \
-         {} no-results, {} skipped (of {} files); \
-         subtests {sub_passed}/{sub_total} passed",
+         {} no-results, {} skipped, {varying} varying (of {} files); \
+         subtests {sub_passed}/{sub_total} passed, {sub_varying} varying",
         args.engine.label(),
         counts[0],
         counts[1],
@@ -84,7 +97,12 @@ pub(crate) fn testharness(tests: &[TestCase], args: &Args) {
     );
     #[cfg(feature = "netfetch")]
     drop(server);
-    finish_expectations(args, "testharness", &actuals);
+    // Element canvases are the only thing that this lane draws with a GPU.
+    let graphics = args.canvas_gpu.then(render::Renderer::boot);
+    let graphics = graphics
+        .and_then(Result::ok)
+        .map(|renderer| renderer.graphics());
+    finish_expectations(args, "testharness", graphics.as_deref(), &actuals);
 }
 
 fn status_index(status: &str) -> usize {
@@ -216,7 +234,9 @@ fn run_one(test: &TestCase, args: &Args, ctx: &mut RunCtx<'_>) -> OneOutcome {
         }
         let doc_url = test.disk_doc_url();
         let files = || -> Option<Box<dyn script_runtime_api::FetchHandler>> {
-            Some(Box::new(crate::disk_fetch::DiskFetch { tests_root: tests_root.into() }))
+            Some(Box::new(crate::disk_fetch::DiskFetch {
+                tests_root: tests_root.into(),
+            }))
         };
         if let Some(template) = ctx.nova_template.as_mut() {
             return template.run_document(
@@ -469,6 +489,7 @@ fn decode_outcome(test: &TestCase, line: &str) -> Option<OneOutcome> {
                 .map(str::to_string),
             subtests,
             subtest_results,
+            others: Vec::new(),
         },
         detail: value
             .get("detail")
@@ -688,7 +709,7 @@ addEventListener('load',function(){for(var i=0;i<complete.length;i++)complete[i]
             command: "testharness".into(),
             subset: String::new(),
             tests_root: env!("CARGO_MANIFEST_DIR").into(),
-            tests_commit: None,
+            suite: None,
             manifest: None,
             verbose: false,
             engine,
@@ -705,6 +726,7 @@ addEventListener('load',function(){for(var i=0;i<complete.length;i++)complete[i]
             harness_gc: true,
             in_process: true,
             jobs: 1,
+            runs: 1,
             test_path: None,
             worklist_out: None,
             walk_discovery: true,

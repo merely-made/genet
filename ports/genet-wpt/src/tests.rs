@@ -175,7 +175,8 @@ fn test_result_metadata<'a>(renderer: &'a str, subset: &'a str) -> ResultFileMet
         subset,
         manifest_sha256: Some("manifest"),
         runner_sha256: Some("runner"),
-        tests_commit: Some("tests"),
+        suite: None,
+        graphics: None,
         policy: ExpectationPolicy::Exact,
     }
 }
@@ -191,6 +192,7 @@ fn expectations_accept_exact_statuses() {
             reason: None,
             subtests: None,
             subtest_results: None,
+            others: Vec::new(),
         },
         ActualRecord {
             diagnostics: None,
@@ -199,11 +201,12 @@ fn expectations_accept_exact_statuses() {
             reason: None,
             subtests: None,
             subtest_results: None,
+            others: Vec::new(),
         },
     ];
     write_expectations(&path, test_result_metadata("foreign", "dom"), &actuals)
         .expect("write expectations");
-    check_expectations(&path, "foreign", &actuals).expect("expectations match exactly");
+    check_expectations(&path, "foreign", None, &actuals).expect("expectations match exactly");
     let _ = fs::remove_file(path);
 }
 
@@ -217,6 +220,7 @@ fn expectations_reject_changed_statuses() {
         reason: None,
         subtests: None,
         subtest_results: None,
+        others: Vec::new(),
     }];
     write_expectations(&path, test_result_metadata("foreign", "dom"), &expected)
         .expect("write expectations");
@@ -227,9 +231,10 @@ fn expectations_reject_changed_statuses() {
         reason: None,
         subtests: None,
         subtest_results: None,
+        others: Vec::new(),
     }];
-    let err =
-        check_expectations(&path, "foreign", &actual).expect_err("changed status is unexpected");
+    let err = check_expectations(&path, "foreign", None, &actual)
+        .expect_err("changed status is unexpected");
     assert!(err.contains("expected pass, got fail"), "{err}");
     let _ = fs::remove_file(path);
 }
@@ -245,6 +250,7 @@ fn expectations_accept_pinned_reasons_and_legacy_strings() {
             reason: Some("worker-only".into()),
             subtests: None,
             subtest_results: None,
+            others: Vec::new(),
         },
         ActualRecord {
             diagnostics: None,
@@ -253,11 +259,12 @@ fn expectations_accept_pinned_reasons_and_legacy_strings() {
             reason: None,
             subtests: None,
             subtest_results: None,
+            others: Vec::new(),
         },
     ];
     write_expectations(&path, test_result_metadata("foreign", "dom"), &expected)
         .expect("write expectations");
-    check_expectations(&path, "foreign", &expected).expect("expectations match exact reason");
+    check_expectations(&path, "foreign", None, &expected).expect("expectations match exact reason");
     let _ = fs::remove_file(path);
 }
 
@@ -271,6 +278,7 @@ fn expectations_reject_changed_pinned_reason() {
         reason: Some("worker-only".into()),
         subtests: None,
         subtest_results: None,
+        others: Vec::new(),
     }];
     write_expectations(&path, test_result_metadata("foreign", "dom"), &expected)
         .expect("write expectations");
@@ -281,9 +289,10 @@ fn expectations_reject_changed_pinned_reason() {
         reason: Some("xhtml".into()),
         subtests: None,
         subtest_results: None,
+        others: Vec::new(),
     }];
-    let err =
-        check_expectations(&path, "foreign", &actual).expect_err("changed reason is unexpected");
+    let err = check_expectations(&path, "foreign", None, &actual)
+        .expect_err("changed reason is unexpected");
     assert!(
         err.contains("expected skip (worker-only), got skip (xhtml)"),
         "{err}"
@@ -301,11 +310,12 @@ fn expectations_pin_subtest_counts_within_a_failing_file() {
         reason: None,
         subtests: Some((40, 47)),
         subtest_results: None,
+        others: Vec::new(),
     }];
     write_expectations(&path, test_result_metadata("livery", "css"), &expected)
         .expect("write expectations");
 
-    check_expectations(&path, "livery", &expected).expect("same counts match");
+    check_expectations(&path, "livery", None, &expected).expect("same counts match");
 
     let regressed = vec![ActualRecord {
         diagnostics: None,
@@ -314,9 +324,10 @@ fn expectations_pin_subtest_counts_within_a_failing_file() {
         reason: None,
         subtests: Some((38, 47)),
         subtest_results: None,
+        others: Vec::new(),
     }];
-    let err =
-        check_expectations(&path, "livery", &regressed).expect_err("a lost subtest is unexpected");
+    let err = check_expectations(&path, "livery", None, &regressed)
+        .expect_err("a lost subtest is unexpected");
     assert!(err.contains("expected fail 40/47, got fail 38/47"), "{err}");
 
     let progressed = vec![ActualRecord {
@@ -326,8 +337,9 @@ fn expectations_pin_subtest_counts_within_a_failing_file() {
         reason: None,
         subtests: Some((43, 47)),
         subtest_results: None,
+        others: Vec::new(),
     }];
-    let err = check_expectations(&path, "livery", &progressed)
+    let err = check_expectations(&path, "livery", None, &progressed)
         .expect_err("a gained subtest wants a re-pin");
     assert!(err.contains("expected fail 40/47, got fail 43/47"), "{err}");
     let _ = fs::remove_file(path);
@@ -352,10 +364,11 @@ fn expectations_pin_named_subtests_even_when_aggregate_counts_do_not_move() {
                 status: "fail".into(),
             },
         ]),
+        others: Vec::new(),
     }];
     write_expectations(&path, test_result_metadata("livery", "css"), &expected)
         .expect("write named expectations");
-    check_expectations(&path, "livery", &expected).expect("named subtests match");
+    check_expectations(&path, "livery", None, &expected).expect("named subtests match");
 
     let changed = vec![ActualRecord {
         diagnostics: None,
@@ -373,8 +386,9 @@ fn expectations_pin_named_subtests_even_when_aggregate_counts_do_not_move() {
                 status: "pass".into(),
             },
         ]),
+        others: Vec::new(),
     }];
-    let error = check_expectations(&path, "livery", &changed)
+    let error = check_expectations(&path, "livery", None, &changed)
         .expect_err("a named subtest change is unexpected");
     assert!(
         error.contains("subtest `alpha` expected pass, got fail"),
@@ -430,6 +444,7 @@ fn generated_opt_in_todo_is_not_an_accepted_reason() {
             name: "known gap".into(),
             status: "fail".into(),
         }]),
+        others: Vec::new(),
     }];
     let mut metadata = test_result_metadata("foreign", "dom/example.html");
     metadata.policy = ExpectationPolicy::OptIn;
@@ -498,14 +513,18 @@ fn opt_in_policy_uses_the_expectation_map_as_its_include_list() {
     let expectations = Expectations {
         renderer: Some("foreign".into()),
         policy: ExpectationPolicy::OptIn,
+        suite: None,
         tests: BTreeMap::from([(
             "dom/selected.html".into(),
-            ExpectedRecord {
-                status: "pass".into(),
-                reason: None,
-                subtests: None,
-                subtest_results: None,
-            },
+            Expected::read("dom/selected.html", &"pass".into(), |_| {
+                Ok(ExpectedRecord {
+                    status: "pass".into(),
+                    reason: None,
+                    subtests: None,
+                    subtest_results: None,
+                })
+            })
+            .unwrap(),
         )]),
     };
     retain_opted_in_tests(&mut tests, &expectations);
@@ -529,8 +548,9 @@ fn expectations_without_counts_pin_status_only() {
         reason: None,
         subtests: Some((38, 47)),
         subtest_results: None,
+        others: Vec::new(),
     }];
-    check_expectations(&path, "livery", &actual)
+    check_expectations(&path, "livery", None, &actual)
         .expect("a legacy count-free file pins status only");
     let _ = fs::remove_file(path);
 }
@@ -545,10 +565,11 @@ fn expectations_reject_a_renderer_mismatch() {
         reason: None,
         subtests: Some((5, 5)),
         subtest_results: None,
+        others: Vec::new(),
     }];
     write_expectations(&path, test_result_metadata("livery", "css"), &expected)
         .expect("write expectations");
-    let err = check_expectations(&path, "foreign", &expected)
+    let err = check_expectations(&path, "foreign", None, &expected)
         .expect_err("a Livery baseline must not vouch for a foreign run");
     assert!(err.contains("written under renderer `livery`"), "{err}");
     let _ = fs::remove_file(path);

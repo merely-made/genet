@@ -19,16 +19,20 @@ mod expectations;
 #[cfg(feature = "netfetch")]
 mod net;
 mod reftest;
+mod suite;
 mod test262_cmd;
 mod testharness;
 #[cfg(test)]
 mod tests;
+mod varies;
 
 use args::*;
 use expectations::*;
 use reftest::*;
+use suite::SuiteRan;
 use test262_cmd::*;
 use testharness::*;
+use varies::Expected;
 
 mod conformance;
 mod harness;
@@ -455,7 +459,7 @@ fn real_main() {
         },
     };
     if !matches!(args.command.as_str(), "test262-one" | "testharness-one") {
-        args.tests_commit = announce_tests(Path::new(&args.tests_root));
+        args.suite = suite::announce(Path::new(&args.tests_root));
     }
 
     harness::set_drive_deadline_secs(args.drive_deadline_secs);
@@ -540,7 +544,7 @@ fn real_main() {
             && args.write_expectations.is_some()
             && matches!(args.command.as_str(), "reftest" | "testharness")
         {
-            finish_expectations(&args, &args.command, &[]);
+            finish_expectations(&args, &args.command, None, &[]);
             return;
         }
         eprintln!(
@@ -584,22 +588,6 @@ fn real_main() {
         other => {
             eprintln!("unknown command: {other}\n{}", usage());
             std::process::exit(2);
-        },
-    }
-}
-
-fn announce_tests(tests_root: &Path) -> Option<String> {
-    match genet_web_tests::commit(tests_root) {
-        Ok(commit) => {
-            eprintln!("web tests: {} at commit {commit}", tests_root.display());
-            Some(commit)
-        },
-        Err(error) => {
-            eprintln!(
-                "web tests: {}, commit unknown ({error})",
-                tests_root.display()
-            );
-            None
         },
     }
 }

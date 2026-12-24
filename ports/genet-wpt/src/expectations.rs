@@ -41,6 +41,8 @@ pub(crate) struct ActualRecord {
     pub(crate) reason: Option<String>,
     pub(crate) subtests: Option<(usize, usize)>,
     pub(crate) subtest_results: Option<Vec<ActualSubtest>>,
+    /// What the test gave when it ran again, where that differs.
+    pub(crate) others: Vec<ActualRecord>,
 }
 
 impl ActualRecord {
@@ -52,6 +54,7 @@ impl ActualRecord {
             reason: None,
             subtests: None,
             subtest_results: None,
+            others: Vec::new(),
         }
     }
 
@@ -67,6 +70,7 @@ impl ActualRecord {
             reason: Some(reason.into()),
             subtests: None,
             subtest_results: None,
+            others: Vec::new(),
         }
     }
 
@@ -92,6 +96,7 @@ impl ActualRecord {
                     })
                     .collect(),
             ),
+            others: Vec::new(),
         }
     }
 }
@@ -236,7 +241,7 @@ pub(crate) fn normalized_actual_subtests(
     normalized
 }
 
-pub(crate) struct ActualRecordDisplay<'a>(&'a ActualRecord);
+pub(crate) struct ActualRecordDisplay<'a>(pub(crate) &'a ActualRecord);
 
 impl std::fmt::Display for ActualRecordDisplay<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -259,11 +264,18 @@ pub(crate) struct ResultFileMetadata<'a> {
     pub(crate) subset: &'a str,
     pub(crate) manifest_sha256: Option<&'a str>,
     pub(crate) runner_sha256: Option<&'a str>,
-    pub(crate) tests_commit: Option<&'a str>,
+    pub(crate) suite: Option<&'a SuiteRan>,
+    pub(crate) graphics: Option<&'a str>,
     pub(crate) policy: ExpectationPolicy,
 }
 
-pub(crate) fn finish_expectations(args: &Args, command: &str, actuals: &[ActualRecord]) {
+/// Writes and checks the files that a run was asked for. `graphics` names what it drew with.
+pub(crate) fn finish_expectations(
+    args: &Args,
+    command: &str,
+    graphics: Option<&str>,
+    actuals: &[ActualRecord],
+) {
     if let Some(out) = &args.write_expectations {
         let provenance = if args.walk_discovery {
             None
@@ -312,7 +324,8 @@ pub(crate) fn finish_expectations(args: &Args, command: &str, actuals: &[ActualR
                 subset: &args.subset,
                 manifest_sha256: provenance.as_ref().map(|(manifest, _)| manifest.as_str()),
                 runner_sha256: provenance.as_ref().map(|(_, runner)| runner.as_str()),
-                tests_commit: args.tests_commit.as_deref(),
+                suite: args.suite.as_ref(),
+                graphics,
                 policy: args.expectation_policy,
             },
             actuals,
@@ -323,7 +336,7 @@ pub(crate) fn finish_expectations(args: &Args, command: &str, actuals: &[ActualR
         println!("expectations written to {out} ({} tests)", actuals.len());
     }
     if let Some(path) = &args.expectations {
-        match check_expectations(path, args.renderer.label(), actuals) {
+        match check_expectations(path, args.renderer.label(), args.suite.as_ref(), actuals) {
             Ok(()) => println!("expectations: unexpected=0"),
             Err(e) => {
                 eprintln!("{e}");
@@ -333,60 +346,76 @@ pub(crate) fn finish_expectations(args: &Args, command: &str, actuals: &[ActualR
     }
 }
 
+pub(crate) fn outcome_value(actual: &ActualRecord, policy: ExpectationPolicy) -> serde_json::Value {
+    let named_subtests = actual.subtest_results.as_ref().map(|subtests| {
+        subtests
+            .iter()
+            .map(|subtest| {
+                let mut value = serde_json::json!({
+                    "name": subtest.name,
+                    "status": subtest.status,
+                });
+                if policy == ExpectationPolicy::OptIn && subtest.status != "pass" {
+                    value["reason"] = serde_json::Value::String(
+                        "TODO: record the owning capability or issue".to_string(),
+                    );
+                }
+                value
+            })
+            .collect::<Vec<_>>()
+    });
+    let value = match (actual.reason.as_deref(), actual.subtests) {
+        (Some(reason), None) => serde_json::json!({
+            "status": actual.status,
+            "reason": reason,
+        }),
+        (Some(reason), Some((passed, total))) => serde_json::json!({
+            "status": actual.status,
+            "reason": reason,
+            "subtests_passed": passed,
+            "subtests_total": total,
+        }),
+        (None, Some((passed, total))) => serde_json::json!({
+            "status": actual.status,
+            "subtests_passed": passed,
+            "subtests_total": total,
+        }),
+        (None, None) => serde_json::Value::String(actual.status.to_string()),
+    };
+    let mut value = value;
+    if let Some(diagnostics) = &actual.diagnostics {
+        if value.is_string() {
+            value = serde_json::json!({ "status": actual.status });
+        }
+        value["reftest_diagnostics"] = serde_json::json!(diagnostics);
+    }
+    if let Some(subtests) = named_subtests {
+        value["subtests"] = serde_json::Value::Array(subtests);
+    }
+    value
+}
+
 pub(crate) fn write_expectations(
     path: &str,
     metadata: ResultFileMetadata<'_>,
     actuals: &[ActualRecord],
 ) -> Result<(), String> {
-    let mut tests = BTreeMap::new();
-    for actual in actuals {
-        let named_subtests = actual.subtest_results.as_ref().map(|subtests| {
-            subtests
-                .iter()
-                .map(|subtest| {
-                    let mut value = serde_json::json!({
-                        "name": subtest.name,
-                        "status": subtest.status,
-                    });
-                    if metadata.policy == ExpectationPolicy::OptIn && subtest.status != "pass" {
-                        value["reason"] = serde_json::Value::String(
-                            "TODO: record the owning capability or issue".to_string(),
-                        );
-                    }
-                    value
-                })
-                .collect::<Vec<_>>()
-        });
-        let value = match (actual.reason.as_deref(), actual.subtests) {
-            (Some(reason), None) => serde_json::json!({
-                "status": actual.status,
-                "reason": reason,
-            }),
-            (Some(reason), Some((passed, total))) => serde_json::json!({
-                "status": actual.status,
-                "reason": reason,
-                "subtests_passed": passed,
-                "subtests_total": total,
-            }),
-            (None, Some((passed, total))) => serde_json::json!({
-                "status": actual.status,
-                "subtests_passed": passed,
-                "subtests_total": total,
-            }),
-            (None, None) => serde_json::Value::String(actual.status.to_string()),
-        };
-        let mut value = value;
-        if let Some(diagnostics) = &actual.diagnostics {
-            if value.is_string() {
-                value = serde_json::json!({ "status": actual.status });
-            }
-            value["reftest_diagnostics"] = serde_json::json!(diagnostics);
-        }
-        if let Some(subtests) = named_subtests {
-            value["subtests"] = serde_json::Value::Array(subtests);
-        }
-        tests.insert(actual.test.clone(), value);
-    }
+    let ran = metadata.suite.map(|suite| &suite.tree);
+    let same_tests = |file: &Expectations| file.suite.as_ref().map(|suite| &suite.tree) == ran;
+    let replaced = Path::new(path)
+        .is_file()
+        .then(|| load_expectations(path).ok());
+    let replaced = replaced.flatten().filter(same_tests);
+    let tests: BTreeMap<_, _> = actuals
+        .iter()
+        .map(|actual| {
+            let recorded = replaced
+                .as_ref()
+                .and_then(|file| file.tests.get(&actual.test));
+            let outcome = |actual: &ActualRecord| outcome_value(actual, metadata.policy);
+            (&actual.test, varies::written(actual, recorded, outcome))
+        })
+        .collect();
     let value = serde_json::json!({
         "version": 1,
         "command": metadata.command,
@@ -396,7 +425,9 @@ pub(crate) fn write_expectations(
         "subset": metadata.subset.trim_matches('/').replace('\\', "/"),
         "manifest_sha256": metadata.manifest_sha256,
         "runner_sha256": metadata.runner_sha256,
-        "tests_commit": metadata.tests_commit,
+        "suite": metadata.suite,
+        "system": paredros::system(),
+        "graphics": metadata.graphics,
         "policy": metadata.policy.label(),
         "tests": tests,
     });
@@ -414,12 +445,192 @@ pub(crate) fn write_expectations(
 pub(crate) struct Expectations {
     pub(crate) renderer: Option<String>,
     pub(crate) policy: ExpectationPolicy,
-    pub(crate) tests: BTreeMap<String, ExpectedRecord>,
+    pub(crate) suite: Option<SuiteRan>,
+    pub(crate) tests: BTreeMap<String, Expected>,
 }
 
 pub(crate) fn retain_opted_in_tests(tests: &mut Vec<TestCase>, expectations: &Expectations) {
     debug_assert_eq!(expectations.policy, ExpectationPolicy::OptIn);
     tests.retain(|test| expectations.tests.contains_key(test.name()));
+}
+
+fn expected_record(
+    name: &str,
+    expected: &serde_json::Value,
+    policy: ExpectationPolicy,
+    command: Option<&str>,
+) -> Result<ExpectedRecord, String> {
+    let record = match expected {
+        serde_json::Value::String(status) => ExpectedRecord {
+            status: status.to_ascii_lowercase(),
+            reason: None,
+            subtests: None,
+            subtest_results: None,
+        },
+        serde_json::Value::Object(fields) => {
+            let Some(status) = fields.get("status").and_then(serde_json::Value::as_str) else {
+                return Err(format!(
+                    "expectation for {name} must carry a string `status` field"
+                ));
+            };
+            let reason = match fields.get("reason") {
+                None | Some(serde_json::Value::Null) => None,
+                Some(serde_json::Value::String(reason)) => Some(reason.clone()),
+                Some(_) => {
+                    return Err(format!(
+                        "expectation for {name} must carry a string `reason` field"
+                    ));
+                },
+            };
+            let count = |field: &str| -> Result<Option<usize>, String> {
+                match fields.get(field) {
+                    None | Some(serde_json::Value::Null) => Ok(None),
+                    Some(value) => value.as_u64().map(|n| Some(n as usize)).ok_or_else(|| {
+                        format!("expectation for {name} must carry an integer `{field}`")
+                    }),
+                }
+            };
+            let subtests = match (count("subtests_passed")?, count("subtests_total")?) {
+                (Some(passed), Some(total)) => Some((passed, total)),
+                (None, None) => None,
+                _ => {
+                    return Err(format!(
+                        "expectation for {name} must carry both subtest count fields or \
+                             neither"
+                    ));
+                },
+            };
+            let subtest_results = match fields.get("subtests") {
+                None | Some(serde_json::Value::Null) => None,
+                Some(serde_json::Value::Array(subtests)) => {
+                    let mut parsed = Vec::with_capacity(subtests.len());
+                    for (index, subtest) in subtests.iter().enumerate() {
+                        let Some(subtest) = subtest.as_object() else {
+                            return Err(format!(
+                                "expectation for {name} subtest {index} must be an object"
+                            ));
+                        };
+                        let Some(subtest_name) =
+                            subtest.get("name").and_then(serde_json::Value::as_str)
+                        else {
+                            return Err(format!(
+                                "expectation for {name} subtest {index} lacks a string `name`"
+                            ));
+                        };
+                        let Some(status) =
+                            subtest.get("status").and_then(serde_json::Value::as_str)
+                        else {
+                            return Err(format!(
+                                "expectation for {name} subtest `{subtest_name}` lacks a string \
+                                     `status`"
+                            ));
+                        };
+                        let status = status.to_ascii_lowercase();
+                        if !matches!(
+                            status.as_str(),
+                            "pass" | "fail" | "timeout" | "not-run" | "precondition-failed"
+                        ) {
+                            return Err(format!(
+                                "expectation for {name} subtest `{subtest_name}` has unknown \
+                                     status `{status}`"
+                            ));
+                        }
+                        let reason = match subtest.get("reason") {
+                            None | Some(serde_json::Value::Null) => None,
+                            Some(serde_json::Value::String(reason))
+                                if !reason.trim().is_empty()
+                                    && !reason.trim().to_ascii_lowercase().starts_with("todo") =>
+                            {
+                                Some(reason.clone())
+                            },
+                            Some(serde_json::Value::String(_)) => {
+                                return Err(format!(
+                                    "expectation for {name} subtest `{subtest_name}` needs a \
+                                         meaningful `reason`, not an empty or TODO placeholder"
+                                ));
+                            },
+                            Some(_) => {
+                                return Err(format!(
+                                    "expectation for {name} subtest `{subtest_name}` must carry \
+                                         a string `reason`"
+                                ));
+                            },
+                        };
+                        if policy == ExpectationPolicy::OptIn
+                            && status != "pass"
+                            && reason.is_none()
+                        {
+                            return Err(format!(
+                                "opt-in expectation for {name} subtest `{subtest_name}` must \
+                                     explain the expected `{status}` result with `reason`"
+                            ));
+                        }
+                        parsed.push(ExpectedSubtest {
+                            name: subtest_name.to_string(),
+                            status,
+                            reason,
+                        });
+                    }
+                    Some(parsed)
+                },
+                Some(_) => {
+                    return Err(format!(
+                        "expectation for {name} must carry an array `subtests` field"
+                    ));
+                },
+            };
+            if let (Some((passed, total)), Some(named)) = (subtests, &subtest_results) {
+                let named_passed = named
+                    .iter()
+                    .filter(|subtest| subtest.status == "pass")
+                    .count();
+                if named.len() != total || named_passed != passed {
+                    return Err(format!(
+                        "expectation for {name} says {passed}/{total} subtests but its named \
+                             metadata says {named_passed}/{}",
+                        named.len()
+                    ));
+                }
+            }
+            ExpectedRecord {
+                status: status.to_ascii_lowercase(),
+                reason,
+                subtests,
+                subtest_results,
+            }
+        },
+        _ => {
+            return Err(format!(
+                "expectation for {name} must be a string or an object with `status`"
+            ));
+        },
+    };
+    if policy == ExpectationPolicy::OptIn {
+        match record.status.as_str() {
+            "pass" => {},
+            "fail" if command == Some("testharness") && record.subtest_results.is_none() => {
+                return Err(format!(
+                    "opt-in failing expectation for {name} must carry named `subtests` \
+                         metadata"
+                ));
+            },
+            "fail" => {},
+            "skip" | "error" | "no-results" => {
+                return Err(format!(
+                    "opt-in expectation for {name} cannot accept file status `{}`: the \
+                         runtime `reason` is not a human policy reason; opt in after the file \
+                         reaches testharness results",
+                    record.status
+                ));
+            },
+            other => {
+                return Err(format!(
+                    "opt-in expectation for {name} has unknown file status `{other}`"
+                ));
+            },
+        }
+    }
+    Ok(record)
 }
 
 pub(crate) fn load_expectations(path: &str) -> Result<Expectations, String> {
@@ -445,193 +656,26 @@ pub(crate) fn load_expectations(path: &str) -> Result<Expectations, String> {
             ));
         },
     };
+    let suite = match value.get("suite") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(suite) => serde_json::from_value(suite.clone())
+            .map_err(|e| format!("expectations file {path} has a broken `suite`: {e}"))?,
+    };
     let tests = value.get("tests").unwrap_or(&value);
     let obj = tests.as_object().ok_or_else(|| {
         format!("expectations file {path} must be an object or carry a `tests` object")
     })?;
     let mut out = BTreeMap::new();
     for (name, expected) in obj {
-        let record = match expected {
-            serde_json::Value::String(status) => ExpectedRecord {
-                status: status.to_ascii_lowercase(),
-                reason: None,
-                subtests: None,
-                subtest_results: None,
-            },
-            serde_json::Value::Object(fields) => {
-                let Some(status) = fields.get("status").and_then(serde_json::Value::as_str) else {
-                    return Err(format!(
-                        "expectation for {name} must carry a string `status` field"
-                    ));
-                };
-                let reason = match fields.get("reason") {
-                    None | Some(serde_json::Value::Null) => None,
-                    Some(serde_json::Value::String(reason)) => Some(reason.clone()),
-                    Some(_) => {
-                        return Err(format!(
-                            "expectation for {name} must carry a string `reason` field"
-                        ));
-                    },
-                };
-                let count = |field: &str| -> Result<Option<usize>, String> {
-                    match fields.get(field) {
-                        None | Some(serde_json::Value::Null) => Ok(None),
-                        Some(value) => value.as_u64().map(|n| Some(n as usize)).ok_or_else(|| {
-                            format!("expectation for {name} must carry an integer `{field}`")
-                        }),
-                    }
-                };
-                let subtests = match (count("subtests_passed")?, count("subtests_total")?) {
-                    (Some(passed), Some(total)) => Some((passed, total)),
-                    (None, None) => None,
-                    _ => {
-                        return Err(format!(
-                            "expectation for {name} must carry both subtest count fields or \
-                             neither"
-                        ));
-                    },
-                };
-                let subtest_results = match fields.get("subtests") {
-                    None | Some(serde_json::Value::Null) => None,
-                    Some(serde_json::Value::Array(subtests)) => {
-                        let mut parsed = Vec::with_capacity(subtests.len());
-                        for (index, subtest) in subtests.iter().enumerate() {
-                            let Some(subtest) = subtest.as_object() else {
-                                return Err(format!(
-                                    "expectation for {name} subtest {index} must be an object"
-                                ));
-                            };
-                            let Some(subtest_name) =
-                                subtest.get("name").and_then(serde_json::Value::as_str)
-                            else {
-                                return Err(format!(
-                                    "expectation for {name} subtest {index} lacks a string `name`"
-                                ));
-                            };
-                            let Some(status) =
-                                subtest.get("status").and_then(serde_json::Value::as_str)
-                            else {
-                                return Err(format!(
-                                    "expectation for {name} subtest `{subtest_name}` lacks a string \
-                                     `status`"
-                                ));
-                            };
-                            let status = status.to_ascii_lowercase();
-                            if !matches!(
-                                status.as_str(),
-                                "pass" | "fail" | "timeout" | "not-run" | "precondition-failed"
-                            ) {
-                                return Err(format!(
-                                    "expectation for {name} subtest `{subtest_name}` has unknown \
-                                     status `{status}`"
-                                ));
-                            }
-                            let reason = match subtest.get("reason") {
-                                None | Some(serde_json::Value::Null) => None,
-                                Some(serde_json::Value::String(reason))
-                                    if !reason.trim().is_empty()
-                                        && !reason
-                                            .trim()
-                                            .to_ascii_lowercase()
-                                            .starts_with("todo") =>
-                                {
-                                    Some(reason.clone())
-                                },
-                                Some(serde_json::Value::String(_)) => {
-                                    return Err(format!(
-                                        "expectation for {name} subtest `{subtest_name}` needs a \
-                                         meaningful `reason`, not an empty or TODO placeholder"
-                                    ));
-                                },
-                                Some(_) => {
-                                    return Err(format!(
-                                        "expectation for {name} subtest `{subtest_name}` must carry \
-                                         a string `reason`"
-                                    ));
-                                },
-                            };
-                            if policy == ExpectationPolicy::OptIn
-                                && status != "pass"
-                                && reason.is_none()
-                            {
-                                return Err(format!(
-                                    "opt-in expectation for {name} subtest `{subtest_name}` must \
-                                     explain the expected `{status}` result with `reason`"
-                                ));
-                            }
-                            parsed.push(ExpectedSubtest {
-                                name: subtest_name.to_string(),
-                                status,
-                                reason,
-                            });
-                        }
-                        Some(parsed)
-                    },
-                    Some(_) => {
-                        return Err(format!(
-                            "expectation for {name} must carry an array `subtests` field"
-                        ));
-                    },
-                };
-                if let (Some((passed, total)), Some(named)) = (subtests, &subtest_results) {
-                    let named_passed = named
-                        .iter()
-                        .filter(|subtest| subtest.status == "pass")
-                        .count();
-                    if named.len() != total || named_passed != passed {
-                        return Err(format!(
-                            "expectation for {name} says {passed}/{total} subtests but its named \
-                             metadata says {named_passed}/{}",
-                            named.len()
-                        ));
-                    }
-                }
-                ExpectedRecord {
-                    status: status.to_ascii_lowercase(),
-                    reason,
-                    subtests,
-                    subtest_results,
-                }
-            },
-            _ => {
-                return Err(format!(
-                    "expectation for {name} must be a string or an object with `status`"
-                ));
-            },
-        };
-        if policy == ExpectationPolicy::OptIn {
-            match record.status.as_str() {
-                "pass" => {},
-                "fail"
-                    if command.as_deref() == Some("testharness")
-                        && record.subtest_results.is_none() =>
-                {
-                    return Err(format!(
-                        "opt-in failing expectation for {name} must carry named `subtests` \
-                         metadata"
-                    ));
-                },
-                "fail" => {},
-                "skip" | "error" | "no-results" => {
-                    return Err(format!(
-                        "opt-in expectation for {name} cannot accept file status `{}`: the \
-                         runtime `reason` is not a human policy reason; opt in after the file \
-                         reaches testharness results",
-                        record.status
-                    ));
-                },
-                other => {
-                    return Err(format!(
-                        "opt-in expectation for {name} has unknown file status `{other}`"
-                    ));
-                },
-            }
-        }
+        let record = Expected::read(name, expected, |outcome| {
+            expected_record(name, outcome, policy, command.as_deref())
+        })?;
         out.insert(name.clone(), record);
     }
     Ok(Expectations {
         renderer,
         policy,
+        suite,
         tests: out,
     })
 }
@@ -639,9 +683,19 @@ pub(crate) fn load_expectations(path: &str) -> Result<Expectations, String> {
 pub(crate) fn check_expectations(
     path: &str,
     renderer: &str,
+    suite: Option<&SuiteRan>,
     actuals: &[ActualRecord],
 ) -> Result<(), String> {
     let expectations = load_expectations(path)?;
+    if let (Some(recorded), Some(ran)) = (&expectations.suite, suite)
+        && recorded.tree != ran.tree
+    {
+        return Err(format!(
+            "expectations: {path} is about {} at {}, and this run read {}. Other files can give \
+             other results, so write the expectations again",
+            recorded.path, recorded.commit, ran.commit
+        ));
+    }
     if let Some(pinned) = expectations.renderer.as_deref()
         && pinned != renderer
     {
@@ -662,7 +716,7 @@ pub(crate) fn check_expectations(
             None => unexpected.push(format!(
                 "{}: missing expectation, got {}",
                 actual.test,
-                ActualRecordDisplay(actual)
+                varies::seen(actual)
             )),
         }
     }
@@ -670,7 +724,7 @@ pub(crate) fn check_expectations(
         if !actual_names.contains(expected_name.as_str()) {
             let status = expected
                 .get(expected_name)
-                .map(ExpectedRecord::describe)
+                .map(Expected::describe)
                 .unwrap_or_else(|| "<missing>".to_string());
             unexpected.push(format!(
                 "{expected_name}: expected {status}, but test was not run"

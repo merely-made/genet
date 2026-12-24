@@ -10,8 +10,7 @@ import time
 import uuid
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
-from webgl_manifest import file_digest, manifest, suite_root, write_fixed
-from web_tests import tests_commit, tests_root
+from webgl_manifest import file_digest, manifest, suite_root, suite_state, write_fixed
 
 CLI_DESCRIPTION = """Drive/resume the production-host Genet WebGL census over wpt serve.
 
@@ -239,7 +238,7 @@ def run_worker(args, env, journal, log):
                 worker.wait(timeout=10)
 
 
-def census(args, corpus, commit):
+def census(args, corpus, suites):
     origin = args.server_base.rstrip("/")
     check_mount(origin)
     args.binary = args.binary.resolve(strict=True)
@@ -275,7 +274,7 @@ def census(args, corpus, commit):
     write_fixed(stem.with_suffix(".json"), {
         **({"diagnostic": True} if diagnose else {}),
         "fixture_policy": "wpt-cross-origin-images-v1",
-        "tests_commit": commit,
+        "suites": suites,
         "binary_sha256": file_digest(args.binary),
         "worker_helper_sha256": file_digest(helper) if helper else None,
         "engine": args.engine,
@@ -525,14 +524,15 @@ def main():
         compare(args.out, args.ledger, args.references_only, args.baseline_out)
         return
     corpus = manifest()
-    commit = tests_commit()
-    print(f"web tests: {tests_root()} at commit {commit}", flush=True)
+    states = [suite_state(path) for path in ("wpt/webgl/tests", "wpt/tests")]
+    suites = {state["suite"]: {key: state[key] for key in ("commit", "tree")} for state in states}
+    print(f"web tests: {suites}", flush=True)
     aliases = prepare(args.out, corpus)
     if args.command == "prepare":
         print(f"From that folder: python wpt serve --alias_file \"{aliases}\"")
         print(f"{corpus['unique_pages']} imported URLs; profile counts: {corpus['case_counts']}")
     else:
-        census(args, corpus, commit)
+        census(args, corpus, suites)
 
 
 if __name__ == "__main__":

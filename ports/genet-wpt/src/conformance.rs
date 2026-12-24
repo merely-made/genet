@@ -6,8 +6,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::manifest::{ManifestTest, TestKind};
+use crate::suite::SuiteRan;
+use crate::varies::{self, VARIES};
 
-const REPORT_VERSION: u32 = 2;
+const REPORT_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 pub struct StatusCounts {
@@ -16,6 +18,9 @@ pub struct StatusCounts {
     pub skip: usize,
     pub error: usize,
     pub no_results: usize,
+    /// Tests that gave more than one outcome, in none of the other counts.
+    #[serde(default)]
+    pub varies: usize,
 }
 
 impl StatusCounts {
@@ -26,6 +31,7 @@ impl StatusCounts {
             "skip" => self.skip += 1,
             "error" => self.error += 1,
             "no-results" => self.no_results += 1,
+            VARIES => self.varies += 1,
             other => return Err(format!("unknown WPT result status `{other}`")),
         }
         Ok(())
@@ -35,6 +41,9 @@ impl StatusCounts {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 pub struct SubtestSummary {
     pub passed: usize,
+    /// Subtests with another result in some runs. They are in `total` and not in `passed`.
+    #[serde(default)]
+    pub varying: usize,
     pub total: usize,
     pub files_with_counts: usize,
     pub observed_files_without_counts: usize,
@@ -114,9 +123,12 @@ pub struct ProvenanceSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reftest_runner_sha256: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub testharness_tests_commit: Option<String>,
+    pub testharness_suite: Option<SuiteRan>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub reftest_tests_commit: Option<String>,
+    pub reftest_suite: Option<SuiteRan>,
+    /// Backend, adapter and driver that the reftests were drawn with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reftest_graphics: Option<String>,
     pub inputs_pinned: bool,
 }
 
@@ -147,7 +159,8 @@ struct ResultRecord {
     diagnostics: Option<ReftestDiagnostics>,
     status: String,
     reason: Option<String>,
-    subtests: Option<(usize, usize)>,
+    /// Passed, varying and all.
+    subtests: Option<(usize, usize, usize)>,
 }
 
 #[derive(Deserialize)]
@@ -159,7 +172,8 @@ struct ResultFile {
     subset: Option<String>,
     manifest_sha256: Option<String>,
     runner_sha256: Option<String>,
-    tests_commit: Option<String>,
+    suite: Option<SuiteRan>,
+    graphics: Option<String>,
     tests: BTreeMap<String, serde_json::Value>,
 }
 
@@ -177,7 +191,8 @@ pub struct ReportInputs<'a> {
 struct LoadedLane {
     records: BTreeMap<String, ResultRecord>,
     runner_sha256: Option<String>,
-    tests_commit: Option<String>,
+    suite: Option<SuiteRan>,
+    graphics: Option<String>,
     inputs_pinned: bool,
 }
 
@@ -250,8 +265,9 @@ pub fn build_report(
             manifest_sha256: inputs.manifest_sha256.to_string(),
             testharness_runner_sha256: testharness_loaded.runner_sha256,
             reftest_runner_sha256: reftest_loaded.runner_sha256,
-            testharness_tests_commit: testharness_loaded.tests_commit,
-            reftest_tests_commit: reftest_loaded.tests_commit,
+            testharness_suite: testharness_loaded.suite,
+            reftest_suite: reftest_loaded.suite,
+            reftest_graphics: reftest_loaded.graphics,
             inputs_pinned,
         },
         manifest,
@@ -313,7 +329,8 @@ fn load_lane_results(
     }
     let mut records = BTreeMap::new();
     let mut runner_sha256: Option<String> = None;
-    let mut tests_commit: Option<String> = None;
+    let mut suite: Option<SuiteRan> = None;
+    let mut graphics: Option<String> = None;
     let mut inputs_pinned = true;
     for path in paths {
         let text = fs::read_to_string(path)
@@ -383,21 +400,31 @@ fn load_lane_results(
         if let Some(file_runner) = file.runner_sha256.as_deref() {
             validate_sha256("runner_sha256", file_runner, path)?;
         }
+        let differs = |what: &str, found: &str, seen: &str| {
+            format!(
+                "{} records {what} {found}, but another {} input records {seen}",
+                path.display(),
+                lane.command(),
+            )
+        };
         for (what, seen, found) in [
             ("runner", &mut runner_sha256, file.runner_sha256),
-            ("tests commit", &mut tests_commit, file.tests_commit),
+            ("graphics", &mut graphics, file.graphics),
         ] {
             match (seen.as_deref(), found) {
                 (Some(previous), Some(found)) if previous != found => {
-                    return Err(format!(
-                        "{} records {what} {found}, but another {} input records {previous}",
-                        path.display(),
-                        lane.command(),
-                    ));
+                    return Err(differs(what, &found, previous));
                 },
                 (None, Some(found)) => *seen = Some(found),
                 _ => {},
             }
+        }
+        match (&suite, file.suite) {
+            (Some(previous), Some(found)) if previous.tree != found.tree => {
+                return Err(differs("tests", &found.tree, &previous.tree));
+            },
+            (None, Some(found)) => suite = Some(found),
+            _ => {},
         }
         if !file_pinned && !inputs.allow_unpinned {
             return Err(format!(
@@ -457,7 +484,8 @@ fn load_lane_results(
     Ok(LoadedLane {
         records,
         runner_sha256,
-        tests_commit,
+        suite,
+        graphics,
         inputs_pinned,
     })
 }
@@ -495,6 +523,26 @@ fn parse_result_record(url: &str, value: serde_json::Value) -> Result<ResultReco
             reason: None,
             subtests: None,
         }),
+        serde_json::Value::Object(mut fields) if fields.contains_key(VARIES) => {
+            let outcomes = match fields.remove(VARIES) {
+                Some(serde_json::Value::Array(outcomes)) if outcomes.len() > 1 => outcomes,
+                _ => {
+                    return Err(format!(
+                        "`{url}` must list two outcomes or more in `{VARIES}`"
+                    ));
+                },
+            };
+            let subtests = varies::subtests(&outcomes);
+            for outcome in outcomes {
+                parse_result_record(url, outcome)?;
+            }
+            Ok(ResultRecord {
+                diagnostics: None,
+                status: VARIES.to_string(),
+                reason: None,
+                subtests,
+            })
+        },
         serde_json::Value::Object(fields) => {
             let status = fields
                 .get("status")
@@ -518,7 +566,7 @@ fn parse_result_record(url: &str, value: serde_json::Value) -> Result<ResultReco
                 }
             };
             let subtests = match (count("subtests_passed")?, count("subtests_total")?) {
-                (Some(passed), Some(total)) if passed <= total => Some((passed, total)),
+                (Some(passed), Some(total)) if passed <= total => Some((passed, 0, total)),
                 (Some(passed), Some(total)) => {
                     return Err(format!(
                         "result for `{url}` passes {passed} of only {total} subtests"
@@ -605,8 +653,9 @@ fn summarize_lane(
                 summary.reference_unverified_passes += 1;
             }
             if let Some(subtests) = summary.subtests.as_mut() {
-                if let Some((passed, total)) = record.subtests {
+                if let Some((passed, varying, total)) = record.subtests {
                     subtests.passed += passed;
+                    subtests.varying += varying;
                     subtests.total += total;
                     subtests.files_with_counts += 1;
                 } else {
@@ -707,10 +756,10 @@ impl ConformanceReport {
              input provenance: {}  complete: {}  baseline eligible: {}\n\
              manifest: {} variants\n\
              testharness: observed {}/{} hostable, unhostable {}, missing {}\n\
-               files: pass {}  fail {}  skip {}  error {}  no-results {}\n\
-               subtests: {}/{} passed; {} observed files had no subtest counts\n\
+               files: pass {}  fail {}  skip {}  error {}  no-results {}  varying {}\n\
+               subtests: {}/{} passed, {} varying; {} observed files had no subtest counts\n\
              reftest: observed {}/{} hostable, unhostable {}, missing {}\n\
-               files: pass {} (verified {}, reference-unverified {})  fail {}  skip {}  error {}{diagnostics}\n\
+               files: pass {} (verified {}, reference-unverified {})  fail {}  skip {}  error {}  varying {}{diagnostics}\n\
              unsupported manifest kinds: {}",
             self.subset,
             self.testharness_cssom,
@@ -738,8 +787,10 @@ impl ConformanceReport {
             testharness.statuses.skip,
             testharness.statuses.error,
             testharness.statuses.no_results,
+            testharness.statuses.varies,
             subtests.passed,
             subtests.total,
+            subtests.varying,
             subtests.observed_files_without_counts,
             reftest.observed_tests,
             reftest.hostable_manifest_tests,
@@ -754,6 +805,7 @@ impl ConformanceReport {
             reftest.statuses.fail,
             reftest.statuses.skip,
             reftest.statuses.error,
+            reftest.statuses.varies,
             self.unsupported_manifest_tests,
         )
     }
@@ -816,8 +868,9 @@ impl ConformanceReport {
              WPT manifest changed: {}\n\
              testharness runner changed: {}\n\
              reftest runner changed: {}\n\
-             testharness tests commit changed: {}\n\
-             reftest tests commit changed: {}\n\
+             testharness tests changed: {}\n\
+             reftest tests changed: {}\n\
+             reftest graphics changed: {}\n\
              manifest variants: {:+}\n\
              testharness passing subtests: {:+}\n\
              testharness total subtests observed: {:+}\n\
@@ -835,13 +888,9 @@ impl ConformanceReport {
             yes_no(
                 self.provenance.reftest_runner_sha256 != baseline.provenance.reftest_runner_sha256
             ),
-            yes_no(
-                self.provenance.testharness_tests_commit
-                    != baseline.provenance.testharness_tests_commit
-            ),
-            yes_no(
-                self.provenance.reftest_tests_commit != baseline.provenance.reftest_tests_commit
-            ),
+            yes_no(self.provenance.testharness_suite != baseline.provenance.testharness_suite),
+            yes_no(self.provenance.reftest_suite != baseline.provenance.reftest_suite),
+            yes_no(self.provenance.reftest_graphics != baseline.provenance.reftest_graphics),
             signed_delta(self.manifest.total, baseline.manifest.total),
             signed_delta(current_subtests.passed, baseline_subtests.passed),
             signed_delta(current_subtests.total, baseline_subtests.total),
@@ -899,7 +948,15 @@ mod tests {
     const MANIFEST_SHA256: &str =
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const RUNNER_SHA256: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-    const TESTS_COMMIT: &str = "cccccccccccccccccccccccccccccccccccccccc";
+    const TREE: &str = "cccccccccccccccccccccccccccccccccccccccc";
+
+    fn suite_ran() -> SuiteRan {
+        SuiteRan {
+            path: "wpt/tests".into(),
+            commit: "e".repeat(40),
+            tree: TREE.into(),
+        }
+    }
 
     fn manifest_test(url: &str, source_path: &str, kind: TestKind) -> ManifestTest {
         ManifestTest {
@@ -929,7 +986,8 @@ mod tests {
                 "subset": "css",
                 "manifest_sha256": MANIFEST_SHA256,
                 "runner_sha256": RUNNER_SHA256,
-                "tests_commit": TESTS_COMMIT,
+                "suite": suite_ran(),
+                "graphics": "Vulkan, Test Adapter, 1.0",
                 "tests": tests,
             }))
             .expect("serialize fixture"),
@@ -1009,6 +1067,7 @@ mod tests {
             report.testharness.subtests,
             Some(SubtestSummary {
                 passed: 7,
+                varying: 0,
                 total: 9,
                 files_with_counts: 1,
                 observed_files_without_counts: 0,
@@ -1098,6 +1157,73 @@ mod tests {
     }
 
     #[test]
+    fn a_varying_test_is_counted_on_its_own() {
+        let tests = vec![
+            manifest_test("/css/a.html", "css/a.html", TestKind::Testharness),
+            manifest_test("/css/b.html", "css/b.html", TestKind::Reftest),
+        ];
+        let outcome = |second: &str| {
+            serde_json::json!({
+                "status": if second == "pass" { "pass" } else { "fail" },
+                "subtests_passed": 1 + usize::from(second == "pass"),
+                "subtests_total": 2,
+                "subtests": [
+                    {"name": "first", "status": "pass"},
+                    {"name": "second", "status": second},
+                ],
+            })
+        };
+        let varying = serde_json::json!({ "varies": [outcome("fail"), outcome("pass")] });
+        let harness = write_results(
+            &temp_path("varying"),
+            "testharness",
+            serde_json::json!({ "css/a.html": varying }),
+        );
+        let reftest = write_results(
+            &temp_path("varying-ref"),
+            "reftest",
+            serde_json::json!({"css/b.html": {"varies": ["fail", "pass"]}}),
+        );
+        let report = build_report(
+            &tests,
+            inputs(
+                std::slice::from_ref(&reftest),
+                std::slice::from_ref(&harness),
+            ),
+        )
+        .expect("varying tests are results");
+        let only_varies = StatusCounts {
+            varies: 1,
+            ..StatusCounts::default()
+        };
+        assert_eq!(report.testharness.statuses, only_varies);
+        assert_eq!(report.reftest.statuses, only_varies);
+        let subtests = report.testharness.subtests.unwrap();
+        assert_eq!(
+            (subtests.passed, subtests.varying, subtests.total),
+            (1, 1, 2)
+        );
+        assert!(report.complete);
+
+        write_results(
+            &harness,
+            "testharness",
+            serde_json::json!({"css/a.html": {"varies": ["pass"]}}),
+        );
+        let error = build_report(
+            &tests,
+            inputs(
+                std::slice::from_ref(&reftest),
+                std::slice::from_ref(&harness),
+            ),
+        )
+        .expect_err("one outcome does not vary");
+        assert!(error.contains("two outcomes or more"), "{error}");
+        let _ = fs::remove_file(harness);
+        let _ = fs::remove_file(reftest);
+    }
+
+    #[test]
     fn overlapping_files_deduplicate_exact_records_and_reject_conflicts() {
         let tests = vec![
             manifest_test("/css/a.html", "css/a.html", TestKind::Testharness),
@@ -1133,17 +1259,11 @@ mod tests {
         )
         .expect("identical overlap is safe");
         assert_eq!(report.testharness.observed_tests, 1);
-        assert_eq!(
-            report.provenance.testharness_tests_commit.as_deref(),
-            Some(TESTS_COMMIT)
-        );
-        assert_eq!(
-            report.provenance.reftest_tests_commit.as_deref(),
-            Some(TESTS_COMMIT)
-        );
+        assert_eq!(report.provenance.testharness_suite, Some(suite_ran()));
+        assert_eq!(report.provenance.reftest_suite, Some(suite_ran()));
 
         let text = fs::read_to_string(&harness_b).unwrap();
-        fs::write(&harness_b, text.replace(TESTS_COMMIT, &"d".repeat(40))).unwrap();
+        fs::write(&harness_b, text.replace(TREE, &"d".repeat(40))).unwrap();
         let error = build_report(
             &tests,
             inputs(
@@ -1152,7 +1272,7 @@ mod tests {
             ),
         )
         .expect_err("one lane, two copies of the tests");
-        assert!(error.contains("records tests commit dddd"), "{error}");
+        assert!(error.contains("records tests dddd"), "{error}");
 
         write_results(
             &harness_b,
@@ -1193,8 +1313,9 @@ mod tests {
                 manifest_sha256: MANIFEST_SHA256.into(),
                 testharness_runner_sha256: Some(RUNNER_SHA256.into()),
                 reftest_runner_sha256: Some(RUNNER_SHA256.into()),
-                testharness_tests_commit: Some(TESTS_COMMIT.into()),
-                reftest_tests_commit: Some(TESTS_COMMIT.into()),
+                testharness_suite: Some(suite_ran()),
+                reftest_suite: Some(suite_ran()),
+                reftest_graphics: Some("Vulkan, Test Adapter, 1.0".into()),
                 inputs_pinned: true,
             },
             manifest: ManifestSummary {

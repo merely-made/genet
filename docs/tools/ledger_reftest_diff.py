@@ -3,7 +3,7 @@ import json, os, glob
 SP = os.environ.get("LEDGER_OUT", "./target/ledger-reftest")
 
 def status(v):
-    return v if isinstance(v, str) else v.get("status")
+    return v if isinstance(v, str) else v.get("status", "varies")
 
 def load(p):
     try:

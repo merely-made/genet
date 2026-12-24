@@ -20,12 +20,14 @@ def load(path: Path) -> dict[str, Any]:
 def record(value: Any) -> tuple[str, str | None]:
     if isinstance(value, str):
         return value.lower(), None
+    if isinstance(value, dict) and "varies" in value:
+        return "varies", None
     if isinstance(value, dict) and isinstance(value.get("status"), str):
         reason = value.get("reason")
         if reason is not None and not isinstance(reason, str):
             raise ValueError("result reason must be a string or null")
         return value["status"].lower(), reason
-    raise ValueError("result must be a status string or an object with `status`")
+    raise ValueError("result must be a status string or an object with `status` or `varies`")
 
 
 def main() -> int:
@@ -60,12 +62,12 @@ def main() -> int:
     gains = [
         change
         for change in status_changes
-        if change["before"] != "pass" and change["after"] == "pass"
+        if change["before"] not in ("pass", "varies") and change["after"] == "pass"
     ]
     losses = [
         change
         for change in status_changes
-        if change["before"] == "pass" and change["after"] != "pass"
+        if change["before"] == "pass" and change["after"] not in ("pass", "varies")
     ]
     summary = {
         "baseline_tests": len(baseline),

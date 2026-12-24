@@ -6,7 +6,7 @@ one at a time, so ordinary builds and tests need only this repository. To use
 another file here, copy it from paredros unchanged.
 
 Anything that runs the web tests, or reads a whole folder of them, reads paredros
-itself. [`support/web-tests`](../../../support/web-tests) finds it.
+itself. The `paredros` crate finds it, and `house suites` does for scripts.
 
 `tests/LICENSE.md` covers the files under `tests/`, except these fonts, which name
 their own terms inside the file: Ahem is in the public domain, both CanvasTest

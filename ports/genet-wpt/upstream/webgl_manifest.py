@@ -1,18 +1,23 @@
 from dataclasses import dataclass
+from functools import cache
 import hashlib
 import json
 from pathlib import Path
 import posixpath
-import sys
-
-sys.path.append(str(Path(__file__).resolve().parents[3] / "support/web-tests"))
-from web_tests import tests_root
+import subprocess
 
 VERSIONS = {"1": (1, 0, 4), "2": (2, 0, 1)}
 
 
+def suite_state(path):
+    """What Eidetic's `house` says of a suite in paredros. It fails if a file was changed."""
+    command = ["house", "suites", "state", path]
+    return json.loads(subprocess.check_output(command, cwd=Path(__file__).parent, text=True))
+
+
+@cache
 def suite_root():
-    return tests_root().parent / "webgl/tests"
+    return Path(suite_state("wpt/webgl/tests")["folder"])
 
 
 def version(value):

@@ -269,6 +269,11 @@ impl Renderer {
         })
     }
 
+    /// What this draws with, as a result file names it.
+    pub fn graphics(&self) -> String {
+        crate::suite::graphics(&self.core.renderer().wgpu_device.core.adapter)
+    }
+
     fn rasterize(&self, envelope: &PaintEnvelope, viewport: RenderViewport) -> Result<Image, String> {
         let (device_width, device_height) = viewport.device_size();
         let translated = translate_live_paint_list(envelope)

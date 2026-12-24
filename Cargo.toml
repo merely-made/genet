@@ -54,7 +54,6 @@ members = [
     "ports/ortet",
     "ports/genet-wpt",
     "support/idl-interface-table",
-    "support/web-tests",
 ]
 default-members = ["ports/ortet"]
 exclude = [".cargo", "support/patches/html5ever", "support/patches/regress-0.11.1", "support/patches/taffy"]
@@ -175,6 +174,7 @@ ocb3 = "0.1.0"
 openxr = "0.20"
 p384 = { version = "0.13", features = ["ecdh"] }
 p521 = { version = "0.13", features = ["ecdh"] }
+paredros = ">=0.1.0"
 parking_lot = { version = "0.12", features = ["serde"] }
 parley = { package = "genet-parley", version = ">=0.11.1,<0.12.0", path = "support/patches/parley", default-features = true }
 document-session-api = { version = ">=0.3.0,<0.4.0", path = "components/shared/document-session-api" }

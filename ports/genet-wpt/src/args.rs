@@ -4,7 +4,7 @@ pub(crate) struct Args {
     pub(crate) command: String,
     pub(crate) subset: String,
     pub(crate) tests_root: String,
-    pub(crate) tests_commit: Option<String>,
+    pub(crate) suite: Option<SuiteRan>,
     pub(crate) manifest: Option<PathBuf>,
     pub(crate) verbose: bool,
     pub(crate) engine: harness::Engine,
@@ -21,6 +21,7 @@ pub(crate) struct Args {
     pub(crate) canvas_gpu: bool,
     pub(crate) in_process: bool,
     pub(crate) jobs: usize,
+    pub(crate) runs: usize,
     pub(crate) test_path: Option<String>,
     pub(crate) worklist_out: Option<String>,
     pub(crate) walk_discovery: bool,
@@ -57,6 +58,7 @@ pub(crate) fn parse_args() -> Result<Args, String> {
     let mut canvas_gpu = false;
     let mut in_process = false;
     let mut jobs = 1usize;
+    let mut runs = varies::RUNS;
     let mut test_path = None;
     let mut worklist_out = None;
     let mut walk_discovery = false;
@@ -150,6 +152,14 @@ pub(crate) fn parse_args() -> Result<Args, String> {
                     .filter(|j| *j > 0)
                     .ok_or_else(|| format!("invalid --jobs: {v} (expected 1 or more)"))?;
             },
+            "--runs" => {
+                let v = it.next().ok_or("--runs needs a value")?;
+                runs = v
+                    .parse()
+                    .ok()
+                    .filter(|j| *j > 0)
+                    .ok_or_else(|| format!("invalid --runs: {v} (expected 1 or more)"))?;
+            },
             "--test-path" => {
                 test_path = Some(it.next().ok_or("--test-path needs a path")?);
             },
@@ -216,13 +226,16 @@ pub(crate) fn parse_args() -> Result<Args, String> {
     let command = command.ok_or_else(usage)?;
     let tests_root = match tests_root {
         Some(root) => root,
-        None => genet_web_tests::tests_root()?.display().to_string(),
+        None => {
+            let suite = suite::web_tests().map_err(|error| error.to_string())?;
+            suite.folder().display().to_string()
+        },
     };
     Ok(Args {
         command,
         subset: subset.unwrap_or_default(),
         tests_root,
-        tests_commit: None,
+        suite: None,
         manifest,
         verbose,
         engine,
@@ -239,6 +252,7 @@ pub(crate) fn parse_args() -> Result<Args, String> {
         canvas_gpu,
         in_process,
         jobs,
+        runs,
         test_path,
         worklist_out,
         walk_discovery,
@@ -273,8 +287,8 @@ Usage:
 
 Options:
     --manifest <path>    use this WPT manifest for discovery and result provenance
-    --tests-root <dir>   tests root (default: $GENET_WPT_TESTS_ROOT, then
-                         paredros/wpt/tests beside Genet's main checkout)
+    --tests-root <dir>   tests root (default: wpt/tests in paredros, which
+                         is beside Genet's main checkout or named by PAREDROS_DIR)
     --timeout <secs>     per-test worker timeout (default: 30) for `test262` and
                          for the `testharness` worker subprocesses
     --drive-deadline <secs>
@@ -288,6 +302,9 @@ Options:
     --expectations <f>   fail if testharness results differ from JSON expectations
     --write-expectations <f>
                          write current testharness results as JSON expectations
+    --runs <n>           how many times a test runs, at most, when it differs from
+                         its expectation (default: 5). One whose outcomes differ
+                         varies, and counts as neither pass nor fail
     --expectation-policy <exact|opt-in>
                          policy for --write-expectations (default: exact)
     --write-table-ledger <f>

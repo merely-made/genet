@@ -9,15 +9,17 @@ fn main() {
                 .canonicalize()
                 .expect("repository root")
         });
-    let generated = match genet_web_tests::tests_root()
-        .and_then(|wpt| genet_idl_interface_table::generate(&wpt))
-    {
-        Ok(g) => g,
-        Err(e) => {
-            eprintln!("generate: {e}");
-            std::process::exit(2);
-        },
-    };
+    let web_tests = paredros::Suites::beside(env!("CARGO_MANIFEST_DIR"))
+        .and_then(|suites| suites.suite("wpt/tests"))
+        .map_err(|error| error.to_string());
+    let generated =
+        match web_tests.and_then(|suite| genet_idl_interface_table::generate(suite.folder())) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("generate: {e}");
+                std::process::exit(2);
+            },
+        };
     let out = repo.join(genet_idl_interface_table::OUTPUT_PATH);
     if std::env::args().any(|a| a == "--check") {
         let current = std::fs::read_to_string(&out).unwrap_or_default();

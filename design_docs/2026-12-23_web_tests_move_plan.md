@@ -2,7 +2,9 @@
 
 **Status (2026-12-24): landed.** Genet and Mere read the tests from
 [`paredros`](https://github.com/merely-made/paredros), and Genet no longer holds
-them. What is left is under [Open](#open).
+them. The [shared test suites plan](https://github.com/merely-made/eidetic/blob/main/design_docs/eidetic_docs/implementation_strategy/2026-12-24_shared_test_suites_plan.md)
+in Eidetic continues this one. Its crate `paredros` replaces the lookup of reading 2
+and `support/web-tests`.
 
 ## Outcome
 
@@ -61,7 +63,8 @@ docs read them there.
    reads one at a time, are copied to `tests/fixtures/wpt/`, at the path they have
    under `wpt/` in paredros. Ordinary builds and unit tests then need no second
    repository.
-2. **Where Genet looks.** `--tests-root`, then `GENET_WPT_TESTS_ROOT`, then
+2. **Where Genet looks.** `--tests-root`, then the `paredros` that `PAREDROS_DIR`
+   names (`GENET_WPT_TESTS_ROOT` until the crate `paredros`), then
    `paredros/wpt/tests` beside Genet's main checkout. A worktree finds the main
    checkout through its `.git` file, so every worktree on a machine shares one
    copy of the tests.
@@ -152,11 +155,6 @@ Done when:
   cargo held its lock on T-PC for 118 seconds, for the first one without them 4. On
   O-PC, with every processor busy, the last checkout with the tests took 32.5
   minutes and the next push after the move 43 seconds.
-
-## Open
-
-- `README.md` still counts the web tests among Genet's files and gives the runner's
-  command without naming paredros.
 
 ## Progress
 

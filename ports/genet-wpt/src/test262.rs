@@ -479,8 +479,8 @@ mod tests {
     #[test]
     #[ignore = "reads a real test262 file"]
     fn real_test262_parses() {
-        let suite = genet_web_tests::tests_root()
-            .unwrap_or_else(|error| panic!("{error}"))
+        let suite = paredros::suite!("wpt/tests")
+            .folder()
             .join("third_party/test262");
         let p = suite.join("test/language/types/boolean");
         let file = fs::read_dir(&p)

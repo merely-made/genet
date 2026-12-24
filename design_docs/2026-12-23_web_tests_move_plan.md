@@ -35,10 +35,19 @@ docs read them there.
   the tests on paredros's `main`, and every run prints and saves their commit.
   Outcome: *new*.
   Links: area testing · draws on web-tests-move D2 · summary Genet pins no tests commit; each run prints and saves the one it used
+- **D5. The four readings below stand (Mark, 2026-12-24).** The plan needed four
+  choices that Mark had not made. Offered to take the 21,820 files that Genet does not
+  read out of paredros, he chose "All four stand". Outcome: *new*.
+  Links: area testing · draws on web-tests-move D1 · summary the move's four readings are rulings, and paredros keeps the web test files Genet does not read
+- **D6. paredros takes every suite that states a licence (Mark, 2026-12-24).** Since D3
+  Mere had started reading four more suites from plain clones. Mark chose "Every
+  licensed one" over all of them and over the first four alone. RDFa and JSON-LD
+  framing went in the same day, and ShEx and the signature suites follow once Mere runs
+  them. Microdata and OWL 2 state no licence and stay in `Code/crates`. Outcome:
+  *refines* D3.
+  Links: area testing · amends web-tests-move D3 · summary a suite goes into paredros when it states a licence
 
-### Readings Mark has not ruled
-
-Choices this plan makes so it can be carried out. Mark can overrule any of them.
+### The four readings
 
 1. **What stays in Genet.** Files that code embeds, or that an ordinary unit test
    reads one at a time, are copied to `tests/fixtures/wpt/`, at the path they have
@@ -138,15 +147,14 @@ Done when:
 
 ## Open
 
-- The four readings above are not ruled.
-- W3C's microdata tests (`w3c/microdata-rdf`, no licence file) and RDFa tests
-  (`rdfa/rdfa.github.io`, W3C Test Suite License and 3-clause BSD) are not in
-  paredros. Mere reads them from `Code/crates`, and only T-PC has them. Mere's
-  standards plan sends them to paredros, whose README keeps out a suite with no
-  clear licence.
 - `README.md` still counts the web tests among Genet's files and gives the runner's
-  command without naming paredros. The line-ceiling hook in
-  `.pre-commit-config.yaml` leaves out `tests/wpt`, not `tests/fixtures/wpt`.
+  command without naming paredros.
+- The line-ceiling hook in `.pre-commit-config.yaml` leaves out `tests/wpt`, not
+  `tests/fixtures/wpt`. No copied file is Rust, so nothing fails. The file is older than
+  `house hooks`, which most other repositories use. With `--no-decisions --bans .
+  --clippy-base --all-targets` that gives the same three checks, takes the folders from
+  `line-ceiling.toml`, where they are right, leaves documents out of the convergence
+  check, and records and pushes the resolved versions. Not ruled.
 
 ## Progress
 
@@ -168,3 +176,6 @@ Done when:
   Its 285 test programs: 4,058 passed on O-PC and 4,051 on T-PC. Ten worker tests
   missed a time limit of theirs on one busy machine and passed on the other; none
   reads a web test. The runner scores the sample folders as before.
+- 2026-12-24. D6: paredros has the RDFa and JSON-LD framing tests, `d077c3f31`, 199,581
+  files. With Mere's tests reading them there, all 25 of its published counts are the
+  same.

@@ -108,7 +108,7 @@ landing notes and the Realms status history, is archived whole as
 - [Web platform WPT census](2026-09-06_web_platform_wpt_census.md): census method and the September baselines.
 - [WebGL conformance census](2026-12-10_webgl_conformance_census.md): matched Linux hardware results, clean regressions and case routing, plus the historical disk survey.
 - [Standards-to-features ledger](2026-09-07_standards_to_features_ledger.md): standards mapped to Genet features.
-- [Web tests move to paredros](2026-12-23_web_tests_move_plan.md): the web tests leave Genet for a repository shared with Mere, so cargo stops copying them for every commit; landed, three small points open.
+- [Web tests move to paredros](2026-12-23_web_tests_move_plan.md): the web tests leave Genet for a repository shared with Mere, so cargo stops copying them for every commit; landed, two small points open.
 
 ## Outside this tree
 

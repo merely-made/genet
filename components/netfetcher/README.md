@@ -85,6 +85,8 @@ Refinements landed since the increment ladder (from git history):
 - Compression is asked for: `gzip, deflate, br, zstd` over https and to this
   computer, `gzip, deflate` in the clear. `Accept` follows the destination.
 - `Cross-Origin-Resource-Policy`, and `Clear-Site-Data` for cookies and the cache.
+- A filter that may refuse a request or change its address (`RequestFilter`), asked
+  again after every redirect.
 
 Native-focused. The h3 and WebSocket lanes are native-only (excluded from wasm
 builds via `#[cfg(not(target_arch = "wasm32"))]`); a wasm build would bind the
@@ -122,9 +124,14 @@ A page may not read what the network said about an opaque answer, but the host
 showing a picture has to. `Response::internal_status` and `internal_headers`
 give the host both.
 
+`FetchContext::filter` is asked about every address before anything is looked up or
+sent, kept answers included. A refused request is a network error, and
+`Response::filtered` holds the address that was refused, which can be one that a
+redirect led to. [`filter-lists`](../filter-lists/README.md) is such a filter.
+
 `FetchContext` is the caller-owned bundle of policy and pluggable storage that
 the Fetch algorithm threads through (cookie jar, HTTP cache, HSTS store, Alt-Svc
-store, preflight cache, CSP checker). Storage is behind traits so the host can
+store, preflight cache, CSP checker, request filter). Storage is behind traits so the host can
 back it with persona- or session-scoped partitions; the seams take `&self` and
 use interior mutability, so one shared `&FetchContext` can both read and record
 during a fetch and is `Send + Sync`. An `Arc` of a store is a store, so several
@@ -151,7 +158,7 @@ Re-exported from `src/lib.rs`:
 - Response types: `Response`, `ResponseBody`, `ResponseType`, `CacheState`,
   `Internal`.
 - Context and seams: `FetchContext`, `CookieStore`, `CspChecker`, `AllowAllCsp`,
-  `SameSiteContext`.
+  `SameSiteContext`, `RequestFilter`, `NoFilter`, `Asked`, `Verdict`.
 - Storage backends: `InMemoryCookieJar`, `HttpCache`, `InMemoryHttpCache`,
   `DiskHttpCache` (native-only), `NoHttpCache`, `CacheKey`, `StoredResponse`,
   `HstsStore`, `InMemoryHsts`, `AltSvcStore`, `InMemoryAltSvc`, `SavedAltSvc`,
@@ -188,6 +195,7 @@ All source lives under `src/` (single-crate library, no workspace members).
 | `context.rs` | `FetchContext` and the pluggable policy/storage seams. |
 | `transport.rs` | The transport seam: `Transport`, `WireRequest`, `RawResponse`, `NoTransport`. |
 | `transport/hyper.rs` | The default transport (feature `hyper-transport`): hyper client, rustls, the h3 lane. |
+| `filter.rs` | The seam for a filter that refuses requests or changes their address. |
 | `cors.rs` | Response tainting, CORS simple/preflight, preflight cache. |
 | `cookie_jar.rs` | RFC 6265bis cookie jar. |
 | `cache.rs`, `cache/` | RFC 9111 HTTP cache: keys, rules, variants and ranges, and the stores in memory and on disk. |

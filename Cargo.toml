@@ -46,6 +46,7 @@ members = [
     "components/genet-worker-process",
     "support/patches/parley",
     "components/netfetcher",
+    "components/filter-lists",
     "components/genet-sri",
     "components/genet-idb",
     "components/genet-wire",

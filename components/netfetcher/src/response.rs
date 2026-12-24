@@ -16,6 +16,7 @@ pub struct Response {
     pub response_type: ResponseType,
     pub cache_state: CacheState,
     pub internal: Option<Internal>,
+    pub filtered: Option<Url>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +49,7 @@ impl Response {
             response_type,
             cache_state: CacheState::None,
             internal: None,
+            filtered: None,
         }
     }
 
@@ -59,6 +61,13 @@ impl Response {
             Vec::new(),
             ResponseType::Error,
         )
+    }
+
+    pub(crate) fn filtered(url: Url) -> Self {
+        Self {
+            filtered: Some(url),
+            ..Self::network_error()
+        }
     }
 
     pub fn internal_status(&self) -> u16 {

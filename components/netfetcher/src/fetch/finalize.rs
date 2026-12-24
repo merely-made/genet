@@ -93,6 +93,7 @@ pub(super) async fn finalize_response(
         response_type,
         cache_state,
         internal,
+        filtered: None,
     }
 }
 

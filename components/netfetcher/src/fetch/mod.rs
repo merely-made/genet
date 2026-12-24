@@ -18,6 +18,7 @@ mod tests;
 use std::time::Instant;
 
 use crate::cors;
+use crate::filter::{Asked, Verdict};
 use crate::request::{Credentials, RequestMode};
 use crate::{Destination, FetchContext, Request, Response, SameSiteContext};
 
@@ -97,6 +98,20 @@ async fn fetch_inner(request: Request, cx: &FetchContext) -> Response {
     loop {
         if !cx.csp.allows_connect(&current_url) {
             return Response::network_error();
+        }
+        match cx.filter.judge(&Asked {
+            url: &current_url,
+            method: method.as_str(),
+            destination: request.destination,
+            origin: request.origin.as_ref(),
+            visited_page: request.visited_page.as_ref(),
+        }) {
+            Verdict::Pass => {},
+            Verdict::Block => return Response::filtered(current_url),
+            Verdict::Rewrite(url) => {
+                url_list.push(url.clone());
+                current_url = url;
+            },
         }
 
         let cross_origin = request

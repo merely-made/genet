@@ -7,6 +7,7 @@ use crate::altsvc::{AltSvcStore, InMemoryAltSvc};
 use crate::cache::{HttpCache, NoHttpCache};
 use crate::cookie_jar::InMemoryCookieJar;
 use crate::cors::{InMemoryPreflightCache, PreflightCache};
+use crate::filter::{NoFilter, RequestFilter};
 use crate::hsts::{HstsStore, InMemoryHsts};
 use crate::transport::{Transport, default_transport};
 
@@ -15,6 +16,7 @@ pub struct FetchContext {
     pub third_party_cookies: bool,
     pub cache: Arc<dyn HttpCache>,
     pub csp: Box<dyn CspChecker>,
+    pub filter: Arc<dyn RequestFilter>,
     pub hsts: Box<dyn HstsStore>,
     pub preflight: Box<dyn PreflightCache>,
     pub alt_svc: Box<dyn AltSvcStore>,
@@ -35,6 +37,7 @@ impl FetchContext {
             third_party_cookies: true,
             cache: Arc::new(NoHttpCache),
             csp: Box::new(AllowAllCsp),
+            filter: Arc::new(NoFilter),
             hsts: Box::new(InMemoryHsts::new()),
             preflight: Box::new(InMemoryPreflightCache::new()),
             alt_svc: Box::new(InMemoryAltSvc::new()),

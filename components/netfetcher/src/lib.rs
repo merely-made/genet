@@ -6,6 +6,7 @@ mod cors;
 mod data_url;
 mod decode;
 mod fetch;
+mod filter;
 mod hsts;
 mod referrer;
 mod request;
@@ -28,6 +29,7 @@ pub use cookie::SameSite;
 pub use cookie_jar::InMemoryCookieJar;
 pub use cors::{InMemoryPreflightCache, PreflightCache};
 pub use fetch::fetch;
+pub use filter::{Asked, NoFilter, RequestFilter, Verdict};
 pub use hsts::{HstsStore, InMemoryHsts};
 pub use request::{
     CacheMode, Credentials, Destination, Method, RedirectMode, ReferrerPolicy, Request, RequestMode,

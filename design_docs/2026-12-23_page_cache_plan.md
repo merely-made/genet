@@ -3,7 +3,7 @@
 **Status (2026-12-24).** Built. The web platform tests gained 196 passes on each script
 engine and lost none
 ([receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-12-23_page_cache_plan_receipts.md)).
-The hosts (P4) land after this.
+The hosts (P4) landed the same day.
 
 Mark ruled on 2026-12-23 that Turnstone keeps a page cache on disk
 (`turnstone/design_docs/2026-11-02_user_agent_taxonomy_plan.md`, D27 and row O24): one per
@@ -246,3 +246,5 @@ mode, with every lost pass explained:
 - **2026-12-24.** P5 run on both engines. It showed two lost passes, both real (findings 9
   and 11 came out of the same run), and none after the fix. Run again with everything on the
   main it landed on: 196 passes gained on each engine, none lost.
+- **2026-12-24.** P4 landed: Mere `b0e103663` (the setting), Inker `09267af`, Graphshell
+  `730d92b3`, Turnstone `f4f7b38c`.

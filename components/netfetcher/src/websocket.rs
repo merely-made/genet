@@ -7,7 +7,9 @@ use tungstenite::protocol::frame::CloseFrame;
 use tungstenite::protocol::frame::coding::CloseCode;
 use url::{Origin, Url};
 
+use crate::Destination;
 use crate::context::{FetchContext, SameSiteContext};
+use crate::filter::{Asked, Verdict};
 use crate::hsts;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,6 +71,7 @@ pub enum WsError {
     BlockedPort(u16),
     MixedContent,
     CspBlocked,
+    Filtered,
     Redirect(u16),
     Handshake { status: Option<u16>, detail: String },
     ProtocolMismatch(String),
@@ -84,6 +87,7 @@ impl fmt::Display for WsError {
             WsError::BlockedPort(p) => write!(f, "port {p} is blocked"),
             WsError::MixedContent => write!(f, "ws:// blocked from a secure context"),
             WsError::CspBlocked => write!(f, "blocked by connect-src"),
+            WsError::Filtered => write!(f, "blocked by a filter list"),
             WsError::Redirect(s) => write!(f, "handshake answered with a redirect ({s})"),
             WsError::Handshake { status, detail } => match status {
                 Some(s) => write!(f, "handshake failed ({s}): {detail}"),
@@ -103,6 +107,7 @@ pub struct WsRequest {
     pub url: Url,
     pub protocols: Vec<String>,
     pub origin: Option<Origin>,
+    pub visited_page: Option<Url>,
     pub secure_context: bool,
     pub credentials: bool,
     pub headers: Vec<(String, String)>,
@@ -114,6 +119,7 @@ impl WsRequest {
             url,
             protocols: Vec::new(),
             origin: None,
+            visited_page: None,
             secure_context: false,
             credentials: true,
             headers: Vec::new(),
@@ -127,6 +133,11 @@ impl WsRequest {
 
     pub fn with_origin(mut self, origin: Origin) -> Self {
         self.origin = Some(origin);
+        self
+    }
+
+    pub fn with_visited_page(mut self, page: Url) -> Self {
+        self.visited_page = Some(page);
         self
     }
 
@@ -302,6 +313,16 @@ pub async fn connect(request: WsRequest, cx: &FetchContext) -> Result<WebSocket,
     let http_url = http_form(&url);
     if !cx.csp.allows_connect(&http_url) {
         return Err(WsError::CspBlocked);
+    }
+    let verdict = cx.filter.judge(&Asked {
+        url: &url,
+        method: "GET",
+        destination: Destination::Empty,
+        origin: request.origin.as_ref(),
+        visited_page: request.visited_page.as_ref(),
+    });
+    if verdict == Verdict::Block {
+        return Err(WsError::Filtered);
     }
 
     let mut handshake = build_handshake(&url, &request, &http_url, cx)?;
@@ -533,6 +554,26 @@ mod tests {
 
         let ws = connect(WsRequest::new(url(port)), &cx).await;
         assert!(ws.is_ok(), "the server only selects what was offered");
+    }
+
+    #[tokio::test]
+    async fn a_filter_can_refuse_a_socket() {
+        struct Refuse;
+        impl crate::RequestFilter for Refuse {
+            fn judge(&self, asked: &Asked<'_>) -> Verdict {
+                assert_eq!(asked.url.scheme(), "ws");
+                match asked.visited_page {
+                    Some(_) => Verdict::Block,
+                    None => Verdict::Pass,
+                }
+            }
+        }
+        let port = start_echo(None).await;
+        let mut cx = FetchContext::permissive();
+        cx.filter = std::sync::Arc::new(Refuse);
+        assert!(connect(WsRequest::new(url(port)), &cx).await.is_ok());
+        let of_a_page = WsRequest::new(url(port)).with_visited_page(url(port));
+        assert_eq!(connect(of_a_page, &cx).await.err(), Some(WsError::Filtered));
     }
 
     #[test]

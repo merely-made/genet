@@ -1,8 +1,7 @@
 use super::mixed_content::is_same_site;
 use super::*;
 use crate::SameSiteContext;
-use crate::cache::NoHttpCache;
-use crate::context::{AllowAllCsp, CookieStore};
+use crate::context::CookieStore;
 use crate::request::{Destination, Method, RedirectMode};
 use crate::response::ResponseType;
 use crate::transport::{RawResponse, Transport, TransportFuture, WireRequest};
@@ -459,16 +458,7 @@ async fn records_set_cookie_through_the_jar() {
     let spy = SpyJar::default();
     let cx = FetchContext {
         cookies: Box::new(spy.clone()),
-        third_party_cookies: true,
-        cache: std::sync::Arc::new(NoHttpCache),
-        csp: Box::new(AllowAllCsp),
-        hsts: Box::new(crate::InMemoryHsts::new()),
-        preflight: Box::new(crate::InMemoryPreflightCache::new()),
-        alt_svc: Box::new(crate::InMemoryAltSvc::new()),
-        transport: crate::transport::default_transport(),
-        redirect_limit: FetchContext::DEFAULT_REDIRECT_LIMIT,
-        cache_max_body_bytes: FetchContext::DEFAULT_CACHE_MAX_BODY_BYTES,
-        response_max_body_bytes: None,
+        ..FetchContext::permissive()
     };
     let res = fetch(
         Request::get(format!("{}/c", server.url()).parse().unwrap()),

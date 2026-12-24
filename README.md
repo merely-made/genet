@@ -1,9 +1,10 @@
 # genet
 
-genet is a prototype web/UI engine derived from [Servo](https://servo.org) and
-rebuilt around an owned Rust web stack: Livery for CSS, Buckram for layout,
-pluggable script runtimes, and wgpu presentation. Servo remains upstream
-reference material rather than a runtime dependency.
+Genet is an experimental web and UI engine derived from
+[Servo](https://servo.org) and rebuilt around an owned Rust stack: `livery` for
+CSS, `buckram` for layout, pluggable script runtimes, and `wgpu` presentation
+through [Netrender](https://github.com/merely-made/netrender). Servo remains
+upstream reference material rather than a runtime dependency.
 
 <p align="center">
   <img src="assets/screenshots/ortet-page.png" alt="Ortet presenting the merelyllc.com home page: one window, one document, no chrome" width="900"><br>
@@ -13,100 +14,63 @@ reference material rather than a runtime dependency.
 | | |
 |---|---|
 | <img src="assets/screenshots/pelt-gemini.png" alt="A Gemini capsule rendered as a native typographic document inside the Pelt workspace"> | <img src="assets/screenshots/pelt-scripted.png" alt="The scripted profile running a page whose DOM is rebuilt live by JavaScript, the engine control reading Scripted"> |
-| <sub>The smolweb lane: a Gemini capsule as a native document.</sub> | <sub>The scripted profile: a live DOM driven through genet-runtime.</sub> |
+| <sub>Smolweb document lane rendered inside Pelt.</sub> | <sub>Live scripted DOM driven through `genet-runtime`.</sub> |
 
-The two smaller images are from Pelt, the reference browser, which now lives
-in Graphshell.
+(Pelt and the GUI toolkit now live in
+[Cambium](https://github.com/merely-made/cambium); the host layer lives in
+[Graphshell](https://github.com/merely-made/graphshell).)
 
-## Status (2026-11-30)
+## Status
 
-Active prototype. The workspace contains the engine, shared engine contracts,
-conformance harnesses and the Ortet host. Publication is set per package.
+Experimental prototype; active plans, WPT censuses, and per-feature boundaries
+are indexed in [`design_docs/DOC_README.md`](design_docs/DOC_README.md).
 
-- Livery/Buckram is the sole HTML style and layout route. It owns retained
-  layout, hit testing, nested scrolling, selection, resources, and scene
-  production. Remote http(s) loading is on by default through netfetcher.
-- Scripting is an engine-neutral seam with three working backends: Vano
-  (Genet's fork of Nova, the primary native engine), Bole (Genet's fork of
-  Boa: pure Rust, wasm, and the conformance oracle), and Piccolo (Lua).
-- The scripted tier carries Shadow DOM, custom element reactions, dedicated
-  Workers, iframes, Selection and Range, MutationObserver, XMLHttpRequest,
-  WebSocket, WebRTC, and WebGL over wgpu. Each has its own plan and measured
-  boundary in the documentation index. None is claimed complete.
-- Networking is in the tree: `netfetcher` (Fetch) over `genet-wire` (HTTP and
-  WebSocket carriage), `genet-sri` (Subresource Integrity), and `genet-rtc`
-  under `genet-webrtc`. The wire crates arrived from Murm on 2026-11-08.
-- Ortet is the raw host: one window, one document, no chrome, with frame
-  capture and driven actions. It is script-free by default; the `scripted`
-  and `scripted-nova` features add the Bole and Vano sessions. The raw web
-  target remains open in its
-  [founding plan](design_docs/2026-09-03_ortet_founding_plan.md).
-- Pelt, the Cambium toolkit, and Workbench left this repository on
-  2026-09-03 and now live in
-  [Graphshell](https://github.com/merely-made/graphshell). They consume
-  genet's DOM, host, layout, paint, accessibility and input contracts from
-  there; the direction stays one-way.
-- Consumed as the engine layer by Graphshell's host toolkit and by the
-  Turnstone, Woodshed and Knot Editor apps. Rendering lowers into the sibling
-  [netrender](https://github.com/merely-made/netrender) repo.
+- **Style and layout:** `livery` and `buckram` handle retained CSS, layout, hit
+  testing, nested scrolling, selection, resources, and scene generation.
+- **Script backends:** engine-neutral `script-engine-api` with three backends:
+  [Vano](https://github.com/merely-made/vano) (`genet-vano`, Nova fork, primary
+  native JS engine), [Bole](https://github.com/merely-made/bole) (`genet-bole`,
+  Boa fork, pure-Rust/wasm JS and conformance oracle), and
+  [Didgeridoo](https://github.com/merely-made/didgeridoo) (`genet-didge`,
+  piccolo fork, sandboxed Lua).
+- **Web platform tiers:** scripted DOM carries partial, plan-scoped
+  implementations of Shadow DOM, custom elements, dedicated Workers, iframes,
+  Selection/Range, MutationObserver, IndexedDB (`genet-idb`), XHR, Fetch
+  (`netfetcher` over `genet-wire` and `genet-sri`), WebSocket, WebRTC
+  (`genet-webrtc` over `genet-rtc`), WebAssembly in pages (`genet-wasm`), and
+  WebGL over `wgpu` (`genet-webgl`).
+- **Hosts:** `ports/ortet` is the minimal single-window, chrome-free host in
+  this repository; `ports/genet-wpt` runs Web Platform Tests. Consumed by
+  Cambium, Graphshell, Inker, Turnstone, Woodshed, Knot Editor, Cleromancy, and
+  Isocosm.
 
-Start with the [documentation index](design_docs/DOC_README.md#current-engine-work-2026-09-07)
-for current work and its next proof. New plans live in `design_docs/`; selected
-engine execution plans remain in the older `docs/` corpus. Dated historical
-receipts retain their original source and scope.
+## Build and run
 
-## Use
-
-Builds with cargo on the pinned toolchain (`rust-toolchain.toml`) on a stock
-Windows setup. The default member is `ports/ortet`, the raw engine host: one
-window, one document, no chrome, and no Mere crate in its dependency cone.
-Pelt, the reference browser, lives in Graphshell.
+Builds on stable Rust (`rust-toolchain.toml`, MSRV 1.97.1). `ports/ortet` is
+the default member and pulls zero Mere crates:
 
 ```sh
 cargo build
-
-# Script-free HTML through Livery/Buckram (file://, bare paths, http(s))
 cargo run -p ortet -- --url <url-or-file>
+cargo run -p ortet -- --url ports/ortet/examples/article.html --frames 3 --artifact ortet_article.png
 
-# A self-driven receipt: present three frames, capture the last, print its digest
-cargo run -p ortet -- --url ports/ortet/examples/article.html \
-    --frames 3 --artifact ortet_article.png
-```
-
-The scripted sessions are opt-in features:
-
-```sh
+# Opt-in scripted sessions
 cargo run -p ortet --features scripted -- --url <url-or-file> --engine bole
 cargo run -p ortet --features scripted-nova -- --url <url-or-file> --engine vano
+
+# Tests and WPT runner
+cargo test --workspace
+cargo run -p genet-wpt -- run css/CSS2/floats
 ```
 
-`ortet --help` lists the window size, frame count, artifact and `--actions`
-options; `ports/ortet/README.md` documents them.
-
-```sh
-cargo test --workspace                 # unit/lib tests
-cargo run -p genet-wpt -- run <subset> # WPT crash-smoke, e.g. css/CSS2/floats
-```
+Enable commit hooks with `prek install` and run `prek run --all-files`.
 
 ## License
 
-Genet derives from Servo and is MPL-2.0. See [Source notices](SOURCE-NOTICES.md)
-for Genet and Servo notices by file. Third-party code
-retained under its own terms (the vendored patches, `hyper_serde`,
-`malloc_size_of`, the WPT and Blink corpora) are listed in
-[LICENSES.md](LICENSES.md). The one derivative that kept an upstream notice,
-`meristem` from Xilem, left with Cambium on 2026-09-03; its notice obligation
-travelled with it. Published crate versions keep the grant they
-shipped with; MPL-2.0 ships at each crate's next functional bump.
-
-## Local checks
-
-Enable the commit checks with `prek install --allow-missing-config`; run
-`prek run --all-files` alongside the existing local gates. Check definitions
-live in `.pre-commit-config.yaml`, with source-size exclusions and exceptions
-in `line-ceiling.toml`. Shared house style and rollout: `mere/design_docs/mere_docs/implementation_strategy/2026-10-30_house_style_plan.md`.
+MPL-2.0. Per-file Genet and Servo notices are recorded in
+[`SOURCE-NOTICES.md`](SOURCE-NOTICES.md), and retained third-party components
+and test corpora are listed in [`LICENSES.md`](LICENSES.md).
 
 ---
 
-*This README was generated by AI and will be edited by the author upon
-release.*
+*This readme is periodically refreshed with an automated workflow. I edit as needed but take it with a grain of salt!*

@@ -8,13 +8,23 @@ use genet_livery::{
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{LayoutDom, LocalName, Namespace};
 
+pub use document_session_api::DocumentA11yToggled as Toggled;
+
 mod lookup;
 #[cfg(feature = "accesskit")]
 pub use lookup::AccessKitLookup;
 pub use lookup::{
-    DocumentLookup, SemanticLookup, SemanticNode, SemanticTarget,
+    DocumentLookup, SemanticLookup, SemanticNode, SemanticState, SemanticTarget,
     matching_prefer_exact_with_lookup, matching_with_lookup,
 };
+
+mod locator;
+pub use locator::{Locator, NameMatch, StateFilter};
+
+mod operate;
+pub use operate::{Control, SemanticRequest, Standing};
+#[cfg(test)]
+mod operate_tests;
 
 mod projection;
 pub use projection::{matching_prefer_exact_with_projection, matching_with_projection};
@@ -76,13 +86,7 @@ impl Selector {
         authored_key: Option<&str>,
     ) -> bool {
         let kind = match &self.matcher {
-            Match::Role(wanted) => role.is_some_and(|role| {
-                role == wanted
-                    || matches!(
-                        (role, wanted.as_str()),
-                        ("img", "image") | ("cell", "gridcell")
-                    )
-            }),
+            Match::Role(wanted) => role.is_some_and(|role| locator::is_role(role, wanted)),
             Match::Key(wanted) => authored_key == Some(wanted.as_str()),
             Match::Class(_) => false,
         };
@@ -335,6 +339,43 @@ pub trait Automatable {
         None
     }
 
+    /// Hands over what is published of a surface, in reading order. Without it nothing on the
+    /// surface can be found by role and name.
+    fn read_published<R>(
+        &self,
+        surface: &str,
+        read: impl FnOnce(&[SemanticNode<'_>]) -> R,
+    ) -> Option<R> {
+        let _ = (surface, read);
+        None
+    }
+
+    fn standing(&self, control: &Control) -> Standing {
+        let _ = control;
+        Standing::default()
+    }
+
+    fn bring_into_view(&mut self, control: &Control) {
+        let _ = control;
+    }
+
+    /// Types over all that is in the field that has the focus.
+    fn type_over(&mut self, text: &str) -> Result<(), String> {
+        let _ = text;
+        Err("this app takes no text from a script".into())
+    }
+
+    /// Passes on what assistive technology would ask of a control.
+    fn request(&mut self, control: &Control, request: &SemanticRequest) -> Result<(), String> {
+        let _ = (control, request);
+        Err("this app takes no requests from a script".into())
+    }
+
+    /// What came of the last request, or None while it is on its way.
+    fn answer(&mut self) -> Option<Result<(), String>> {
+        Some(Ok(()))
+    }
+
     fn moved(&mut self, x: f32, y: f32);
 
     fn release(&mut self, x: f32, y: f32);
@@ -345,6 +386,14 @@ pub trait Automatable {
 }
 
 pub trait AutomatableExt: Automatable {
+    /// The one control that a locator fits, or what there is instead.
+    fn find(&self, locator: &Locator) -> Result<Control, String>
+    where
+        Self: Sized,
+    {
+        operate::one(self, locator)
+    }
+
     fn resolve(&self, sel: &Selector) -> Option<Hit> {
         match self.selector_target(sel) {
             SelectorTarget::Unsupported => None,

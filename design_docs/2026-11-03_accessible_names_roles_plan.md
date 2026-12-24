@@ -42,6 +42,13 @@ Links: area accessibility · summary Recognise graphics roles in the shared prod
 
 ## Findings and progress
 
+2026-12-24: Taproot finds a control by role, name and state, and uses it as a person would. This is CF9 of Cambium's `2026-12-22_conformance_plan.md`. The October 21 contract below stands: what is published, coordinates and whether an action is admitted come from the host.
+
+- A `Locator` (`components/taproot/locator.rs`) names a surface, a role, a name (whole, or contained in any case), an authored key, states, what it lies in, and which one of several. A script writes it as `button "Save" [disabled] in dialog "Settings"`. An element that says its contents, such as a status or a list item, is found by its words when it has no name.
+- New verbs: `click`, `fill … with …`, `hover`, `request <action> …` for what assistive technology asks for, `expect`, `outline`, which lists what is published, and `patience`, the number of frames a step may wait. Selectors that begin with `.`, `role:` or `key:` keep their meaning, so no existing script changes.
+- A step needs exactly one match and otherwise lists what fits or comes closest. Before it acts, the control is in view, stands where it stood a frame ago, is enabled and isn't covered; for `fill` it also takes text and isn't read-only. A failure says what was in the way. No report holds typed text.
+- `SemanticNode` carries depth and state now. The new methods of `Automatable` have default bodies: an app that doesn't implement `read_published` compiles, and the new verbs say why they can't work there.
+
 2026-12-24: HTML's own elements say what the [HTML Accessibility API Mappings](https://w3c.github.io/html-aam/) (Editor's Draft, 29 July 2026) ask of them. Second part of the entry below.
 
 - `a11y/html.rs` has their roles, `a11y/controls.rs` the values, limits and states of form controls, `a11y/html_names.rs` what names them: a caption, a legend, a figure's caption, the default words of a button. A `progress`, a `select multiple`, a `header` or an `output` had no role before. New in the model: comment, mark, suggestion, subscript, superscript, section header and section footer.

@@ -1,5 +1,5 @@
 use super::*;
-use document_session_api::DocumentA11yProjection;
+use document_session_api::{DocumentA11yNode, DocumentA11yProjection, DocumentA11yRole};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SemanticTarget {
@@ -14,6 +14,84 @@ pub struct SemanticNode<'a> {
     pub hidden: bool,
     pub authored_key: Option<&'a str>,
     pub opaque_address: Option<&'a str>,
+    /// Nodes come in reading order: those after this one that lie deeper are in it.
+    pub depth: usize,
+    pub state: SemanticState<'a>,
+}
+
+/// What is published of a node's state. None is for what a node of its kind doesn't have.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SemanticState<'a> {
+    pub checked: Option<Toggled>,
+    pub pressed: Option<Toggled>,
+    pub selected: Option<bool>,
+    pub expanded: Option<bool>,
+    pub disabled: bool,
+    pub read_only: bool,
+    pub takes_text: bool,
+    pub focused: bool,
+    /// Counted from 1.
+    pub level: Option<usize>,
+    pub value: Option<&'a str>,
+    pub number: Option<f64>,
+}
+
+impl<'a> SemanticState<'a> {
+    pub fn of_document(node: &'a DocumentA11yNode) -> Self {
+        let state = &node.state;
+        let checked = state
+            .checked
+            .map(|on| if on { Toggled::On } else { Toggled::Off });
+        let toggled = state.toggled.or(checked);
+        let is_button = node.role == DocumentA11yRole::Button;
+        let level = match node.role {
+            DocumentA11yRole::Heading { level } => Some(u32::from(level)),
+            _ => node.set.level,
+        };
+        Self {
+            checked: toggled.filter(|_| !is_button),
+            pressed: toggled.filter(|_| is_button),
+            selected: state.selected,
+            expanded: state.expanded,
+            disabled: state.disabled,
+            read_only: state.read_only,
+            takes_text: state.editable,
+            focused: state.focused,
+            level: level.filter(|level| *level > 0).map(|level| level as usize),
+            value: node.value.as_deref(),
+            number: node.numeric_value,
+        }
+    }
+
+    #[cfg(feature = "accesskit")]
+    pub fn of_accesskit(node: &'a accesskit::Node, focused: bool) -> Self {
+        use accesskit::{Action, Role};
+        let toggled = node.toggled().map(|toggled| match toggled {
+            accesskit::Toggled::True => Toggled::On,
+            accesskit::Toggled::False => Toggled::Off,
+            accesskit::Toggled::Mixed => Toggled::Mixed,
+        });
+        let role = node.role();
+        let is_button = role == Role::Button;
+        let is_field = matches!(
+            role,
+            Role::TextInput | Role::MultilineTextInput | Role::PasswordInput | Role::SearchInput
+        );
+        let selects = node.supports_action(Action::SetTextSelection);
+        Self {
+            checked: toggled.filter(|_| !is_button),
+            pressed: toggled.filter(|_| is_button),
+            selected: node.is_selected(),
+            expanded: node.is_expanded(),
+            disabled: node.is_disabled(),
+            read_only: node.is_read_only(),
+            takes_text: is_field || selects,
+            focused,
+            level: node.level().map(|level| level + 1),
+            value: node.value(),
+            number: node.numeric_value(),
+        }
+    }
 }
 
 pub trait SemanticLookup {
@@ -93,9 +171,9 @@ impl SemanticLookup for DocumentLookup<'_> {
             .iter()
             .map(|n| (n.id.get(), n))
             .collect();
-        let mut pending = vec![self.dom.document()];
+        let mut pending = vec![(self.dom.document(), 0)];
         let mut result = Vec::new();
-        while let Some(node) = pending.pop() {
+        while let Some((node, depth)) = pending.pop() {
             if let Some(semantic) = nodes.get(&self.dom.opaque_id(node)) {
                 result.push(SemanticNode {
                     target: SemanticTarget::Dom(node),
@@ -111,10 +189,12 @@ impl SemanticLookup for DocumentLookup<'_> {
                                 .filter(|key| !key.is_empty())
                         }),
                     opaque_address: None,
+                    depth,
+                    state: SemanticState::of_document(semantic),
                 });
             }
             let children: Vec<_> = self.dom.flat_children(node).collect();
-            pending.extend(children.into_iter().rev());
+            pending.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
         }
         result
     }
@@ -145,10 +225,11 @@ impl<'a, F: Fn(u64) -> Option<NodeId>> AccessKitLookup<'a, F> {
 impl<F: Fn(u64) -> Option<NodeId>> SemanticLookup for AccessKitLookup<'_, F> {
     fn nodes(&self) -> Vec<SemanticNode<'_>> {
         let nodes: BTreeMap<_, _> = self.tree.nodes.iter().map(|(id, n)| (*id, n)).collect();
-        let mut pending: Vec<_> = self.tree.tree.iter().map(|tree| tree.root).collect();
+        let root = self.tree.tree.iter();
+        let mut pending: Vec<_> = root.map(|tree| (tree.root, 0)).collect();
         let mut seen = std::collections::BTreeSet::new();
         let mut result = Vec::new();
-        while let Some(id) = pending.pop() {
+        while let Some((id, depth)) = pending.pop() {
             if !seen.insert(id) {
                 continue;
             }
@@ -166,8 +247,11 @@ impl<F: Fn(u64) -> Option<NodeId>> SemanticLookup for AccessKitLookup<'_, F> {
                 hidden: false,
                 authored_key: self.authored_key.and_then(|key| key(id.0)),
                 opaque_address: None,
+                depth,
+                state: SemanticState::of_accesskit(node, self.tree.focus == id),
             });
-            pending.extend(node.children().iter().rev().copied());
+            let children = node.children().iter().rev();
+            pending.extend(children.map(|child| (*child, depth + 1)));
         }
         result
     }

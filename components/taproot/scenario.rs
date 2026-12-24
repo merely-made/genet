@@ -1,4 +1,5 @@
-use crate::{Automatable, AutomatableExt, Match, Selector, text_present};
+use crate::operate::{self, Attempt, Tried, outlined};
+use crate::{Automatable, AutomatableExt, Locator, Match, Selector, text_present};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cmp {
@@ -10,11 +11,17 @@ pub enum Cmp {
 
 pub const DEFAULT_WAIT_CAP: u32 = 600;
 
+/// How many frames a step waits until the control it names can be used.
+pub const DEFAULT_PATIENCE: u32 = 300;
+
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
     Act(String),
     ActId(String),
     Click(Selector),
+    Use(Attempt),
+    Patience(u32),
+    Outline(Option<Locator>),
     SelectText(String),
     Settle(u32),
     Wait(u32),
@@ -58,6 +65,8 @@ pub struct Scenario {
     idx: usize,
     settle: u32,
     wait: Option<(u32, u32)>,
+    patience: u32,
+    trying: Option<Attempt>,
     failed: bool,
     log: Vec<String>,
     events: Vec<String>,
@@ -78,6 +87,8 @@ impl Scenario {
             idx: 0,
             settle: 0,
             wait: None,
+            patience: DEFAULT_PATIENCE,
+            trying: None,
             failed: false,
             log: Vec::new(),
             events: Vec::new(),
@@ -119,6 +130,10 @@ impl Scenario {
                 },
             }
         }
+        if let Some(attempt) = self.trying.take() {
+            self.attempt(attempt, app);
+            return Progress::Running;
+        }
         let Some(step) = self.steps.get(self.idx).cloned() else {
             return Progress::Done;
         };
@@ -139,6 +154,19 @@ impl Scenario {
         self.log.push(format!("FAIL: {why}"));
     }
 
+    fn attempt(&mut self, mut attempt: Attempt, app: &mut impl Driveable) {
+        let tried = attempt.go(app);
+        let frames = attempt.frames();
+        match tried {
+            Tried::Done(done) if frames > 2 => {
+                self.log.push(format!("{done} after {frames} frames"));
+            },
+            Tried::Done(done) => self.log.push(done),
+            Tried::Waits if frames < self.patience => self.trying = Some(attempt),
+            Tried::Waits => self.fail(attempt.failure()),
+        }
+    }
+
     fn run(&mut self, step: Step, app: &mut impl Driveable) {
         match step {
             Step::Act(label) => {
@@ -156,6 +184,12 @@ impl Scenario {
                     self.events
                         .push(format!("interaction-missed {}", describe(&sel)));
                 }
+            },
+            Step::Use(attempt) => self.attempt(attempt, app),
+            Step::Patience(frames) => self.patience = frames,
+            Step::Outline(within) => match outlined(app, within.as_ref()) {
+                Ok(lines) => self.log.extend(lines),
+                Err(why) => self.fail(format!("outline: {why}")),
             },
             Step::SelectText(text) => match app.select_text(&text) {
                 Ok(true) => {},
@@ -245,9 +279,32 @@ fn describe(sel: &Selector) -> String {
     out
 }
 
+/// Whether a click goes by a selector, which takes the first that contains the text. Any other
+/// names its control by a `Locator`.
+fn is_by_selector(rest: &str) -> bool {
+    let (mut head, tail) = split_first(rest);
+    if head.starts_with("surface:") {
+        head = split_first(tail).0;
+    }
+    [".", "role:", "key:"]
+        .iter()
+        .any(|start| head.starts_with(start))
+}
+
 fn parse_step(line: &str) -> Result<Step, String> {
     let (verb, rest) = split_first(line);
+    if !(verb == "click" && is_by_selector(rest))
+        && let Some(attempt) = Attempt::parse(verb, rest)
+    {
+        return attempt.map(Step::Use);
+    }
     match verb {
+        "patience" => match rest.parse() {
+            Ok(frames) => Ok(Step::Patience(frames)),
+            Err(_) => Err(format!("patience wants a number of frames, got {rest:?}")),
+        },
+        "outline" if rest.is_empty() => Ok(Step::Outline(None)),
+        "outline" => Ok(Step::Outline(Some(operate::whole(rest)?))),
         "act" => {
             if let Some(id) = rest.strip_prefix("id:") {
                 if id.is_empty() || id.contains(char::is_whitespace) {

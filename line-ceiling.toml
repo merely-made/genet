@@ -153,10 +153,6 @@ path = "components/genet-livery/src/layout/query.rs"
 reason = "The query plane of a finished layout: fragment and rect lookup, caret, selection and text-range geometry, the table paint queries paint reads, and the identifier reconciliation. Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
 
 [[exception]]
-path = "components/genet-livery/src/layout/taffy_style.rs"
-reason = "Projection of computed CSS into Taffy's style vocabulary. Existing source-size debt; a responsibility split must preserve DirectBoxSource and existing module visibility."
-
-[[exception]]
 path = "components/genet-livery/src/layout/tests.rs"
 reason = "Layout tests. Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
 

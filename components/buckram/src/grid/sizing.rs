@@ -1,7 +1,9 @@
 use css_flow::LogicalAxis;
 
+use crate::alignment::ContentPosition;
+
 use super::distribute::{size_of_fr, up_to_limits};
-use super::input::{CalcSlot, ContentPosition};
+use super::input::CalcSlot;
 use super::intrinsic::{Contributions, resolve_baselines, resolve_intrinsic_sizes};
 use super::item::GridItem;
 use super::lines::{PerAxis, other_axis};

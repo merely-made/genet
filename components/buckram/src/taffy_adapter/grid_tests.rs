@@ -219,10 +219,7 @@ fn static_layout_uses_the_grid_area_when_the_grid_is_the_containing_block() {
 fn static_layout_auto_lines_align_in_the_padding_box_when_selected() {
     let mut tree = AlgorithmTree::<(), u8>::new();
     let positioned = absolute(&mut tree, taffy_sized(30.0, 20.0));
-    let center = SelfAlignment {
-        position: SelfPosition::Center,
-        safe: false,
-    };
+    let center = SelfAlignment::of(SelfPosition::Center);
     tree.set_grid_item(
         positioned,
         GridItemInput {

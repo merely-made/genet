@@ -1,5 +1,6 @@
 use livery::values::{
-    Alignment, Color, FlexBasis, FontWeight, Length, LengthPercentage, Opacity, Size, Transform,
+    Color, ContentAlignment, FlexBasis, FontWeight, JustifyContent, Length, LengthPercentage,
+    Opacity, Size, Transform,
 };
 use livery::{ComputedValues, PropertyId, ValueType, canonicalize_specified_longhand};
 
@@ -15,7 +16,7 @@ fn generated_initial_values_match_the_catalog() {
     assert_eq!(values.font_weight, FontWeight::Normal);
     assert_eq!(values.opacity, Opacity::ONE);
     assert_eq!(values.transform, Transform::None);
-    assert_eq!(values.justify_content, Alignment::Normal);
+    assert_eq!(values.justify_content, JustifyContent(ContentAlignment::NORMAL));
     assert_eq!(values.z_index.to_string(), "auto");
     assert_eq!(
         canonicalize_specified_longhand("justify-content", "normal").as_deref(),

@@ -5,6 +5,7 @@ use super::{
     RelativeLengthEnvironment, format_number, keyword_value, weighted,
 };
 
+mod alignment;
 mod animation;
 mod aspect_ratio;
 mod auto_color;
@@ -24,6 +25,7 @@ mod font;
 mod typography;
 mod writing;
 
+pub use alignment::*;
 pub use animation::*;
 pub use aspect_ratio::*;
 pub use auto_color::*;

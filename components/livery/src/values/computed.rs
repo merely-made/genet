@@ -24,7 +24,12 @@ macro_rules! unchanged_viewport_resolution {
 }
 
 unchanged_viewport_resolution!(
-    Alignment,
+    AlignContent,
+    AlignItems,
+    AlignSelf,
+    JustifyContent,
+    JustifyItems,
+    JustifySelf,
     BackdropFilter,
     Filter,
     BackfaceVisibility,

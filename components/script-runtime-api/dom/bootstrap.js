@@ -1477,11 +1477,17 @@
       throw new TypeError('Malformed native CSS shorthand metadata');
     return rows.map(function(row) { return row[0]; });
   }
+  var cssShorthandTable = null;
   function cssShorthands() {
-    var rows = cssDecodeRows(String(__inlineStyleShorthands()), 1);
-    if (rows === null || rows.some(function(row) { return !row[0]; }))
-      throw new TypeError('Malformed native CSS shorthand metadata');
-    return rows.map(function(row) { return row[0]; });
+    if (cssShorthandTable === null) {
+      var rows = cssDecodeRows(String(__inlineStyleShorthands()), 1);
+      if (rows === null || rows.some(function(row) { return !row[0]; }))
+        throw new TypeError('Malformed native CSS shorthand metadata');
+      cssShorthandTable = rows.map(function(row) {
+        return { name: row[0], components: cssShorthandComponents(row[0]) };
+      });
+    }
+    return cssShorthandTable;
   }
   function cssPendingShorthand(map, shorthand, components) {
     var pending = null;
@@ -1524,10 +1530,10 @@
     var shorthands = cssShorthands();
     var serializations = [];
     for (var i = 0; i < shorthands.length; i++) {
-      var components = cssShorthandComponents(shorthands[i]);
-      var serialization = cssShorthandSerialization(map, shorthands[i], components);
+      var name = shorthands[i].name;
+      var serialization = cssShorthandSerialization(map, name, shorthands[i].components);
       if (serialization !== null) {
-        serialization.name = shorthands[i];
+        serialization.name = name;
         serializations.push(serialization);
       }
     }
@@ -1745,13 +1751,14 @@
   function makeComputedStyle(el, context) {
     var ref = el ? el.__ref : 0;
     function val(name) {
+      name = cssName(name);
       var v = context
         ? __computedStyleValueInContext(context.__ref, ref, name)
         : __computedStyleValue(ref, name);
       return v === null ? '' : v;
     }
     var api = {
-      getPropertyValue: function(name) { return val(String(name).toLowerCase()); },
+      getPropertyValue: function(name) { return val(String(name)); },
       setProperty: function() {},
       removeProperty: function() { return ''; },
       item: function() { return ''; },

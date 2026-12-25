@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod alignment;
 mod id_hash;
 mod block;
 mod box_tree;
@@ -15,6 +16,9 @@ mod sticky;
 mod table;
 mod taffy_adapter;
 
+pub use alignment::{
+    ContentAlignment, ContentPosition, OverflowAlignment, SelfAlignment, SelfPosition,
+};
 pub use id_hash::{IdMap, IdSet};
 pub use block::{
     BlockBoxSizing, BlockContainingBlock, BlockCornerRadii, BlockCornerRadius, BlockDeferral,
@@ -36,12 +40,11 @@ pub use flow::{
     PhysicalOffset, PhysicalRect, PhysicalSide, PhysicalSides, PhysicalSize, WritingMode,
 };
 pub use grid::{
-    Available, CalcSlot, ContainerFrame, ContentAlignment, ContentPosition, GridAreas,
-    GridAutoFlow, GridAxis, GridChild, GridContainerInput, GridItemInput, GridLayout, GridLength,
-    GridName, GridOutcome, GridPlacement, GridRequest, GridTemplate, ItemBox, ItemMeasure,
-    ItemOutput, LinePair, MAX_GRID_TRACKS, MaxTrackBreadth, MinTrackBreadth, NamedArea, PerAxis,
-    PlacedItem, PositionedArea, RepeatCount, Repetition, SelfAlignment, SelfPosition, SizeQuery,
-    TemplateEntry, TrackSize, layout_grid,
+    Available, CalcSlot, ContainerFrame, GridAreas, GridAutoFlow, GridAxis, GridChild,
+    GridContainerInput, GridItemInput, GridLayout, GridLength, GridName, GridOutcome,
+    GridPlacement, GridRequest, GridTemplate, ItemBox, ItemMeasure, ItemOutput, LinePair,
+    MAX_GRID_TRACKS, MaxTrackBreadth, MinTrackBreadth, NamedArea, PerAxis, PlacedItem,
+    PositionedArea, RepeatCount, Repetition, SizeQuery, TemplateEntry, TrackSize, layout_grid,
 };
 pub use grid_geometry::{GridAxisGeometry, GridGeometry};
 pub use fragment_tree::{

@@ -2,21 +2,19 @@ use std::hash::Hash;
 
 use crate::box_tree::GeneratedBoxTree;
 use buckram::{
-    AlgorithmNodeId, AlgorithmTree, BoxId, CalcSlot, ContentAlignment, ContentPosition, FlowAxes,
-    GridAreas, GridAutoFlow, GridContainerInput, GridItemInput, GridLength, GridName,
-    GridPlacement, GridTemplate, LinePair, MaxTrackBreadth, MinTrackBreadth, NamedArea, PerAxis,
-    PhysicalSide, RepeatCount, Repetition, SelfAlignment, SelfPosition, TemplateEntry, TrackSize,
+    AlgorithmNodeId, AlgorithmTree, BoxId, CalcSlot, FlowAxes, GridAreas, GridAutoFlow,
+    GridContainerInput, GridItemInput, GridLength, GridName, GridPlacement, GridTemplate, LinePair,
+    MaxTrackBreadth, MinTrackBreadth, NamedArea, PerAxis, RepeatCount, Repetition, TemplateEntry,
+    TrackSize,
 };
 use livery::values::{
-    Alignment as CssAlignment, Gap as CssGap, GridAutoFlow as CssGridAutoFlow, GridAutoTracks,
-    GridLine, GridTemplate as CssGridTemplate, GridTemplateAreas,
-    LengthPercentage as CssLengthPercentage, RepeatCount as CssRepeatCount, TrackBreadth,
-    TrackListEntry, TrackSize as CssTrackSize,
+    Gap as CssGap, GridAutoFlow as CssGridAutoFlow, GridAutoTracks, GridLine,
+    GridTemplate as CssGridTemplate, GridTemplateAreas, LengthPercentage as CssLengthPercentage,
+    RepeatCount as CssRepeatCount, TrackBreadth, TrackListEntry, TrackSize as CssTrackSize,
 };
 
-use super::taffy_style::{
-    DirectBoxSource, Lowered, element_origin_node, lowered, subject_side_on_axis,
-};
+use super::alignment::{content_alignment, self_alignment};
+use super::taffy_style::{DirectBoxSource, Lowered, element_origin_node, lowered};
 use super::{ComputedValues, StylePlane};
 
 fn name(ident: &str) -> GridName {
@@ -185,60 +183,6 @@ fn placement(value: &GridLine) -> GridPlacement {
     }
 }
 
-fn content(value: CssAlignment) -> ContentAlignment {
-    let position = match value {
-        CssAlignment::Normal | CssAlignment::Auto => ContentPosition::Normal,
-        CssAlignment::End | CssAlignment::FlexEnd | CssAlignment::SelfEnd => ContentPosition::End,
-        CssAlignment::Center => ContentPosition::Center,
-        CssAlignment::Stretch => ContentPosition::Stretch,
-        CssAlignment::SpaceBetween => ContentPosition::SpaceBetween,
-        CssAlignment::SpaceAround => ContentPosition::SpaceAround,
-        CssAlignment::SpaceEvenly => ContentPosition::SpaceEvenly,
-        CssAlignment::Start
-        | CssAlignment::FlexStart
-        | CssAlignment::SelfStart
-        | CssAlignment::Baseline => ContentPosition::Start,
-    };
-    ContentAlignment {
-        position,
-        safe: false,
-    }
-}
-
-fn self_alignment(
-    value: CssAlignment,
-    side: PhysicalSide,
-    subject: Option<FlowAxes>,
-) -> SelfAlignment {
-    let position = match value {
-        CssAlignment::Auto => SelfPosition::Auto,
-        CssAlignment::Normal
-        | CssAlignment::SpaceBetween
-        | CssAlignment::SpaceAround
-        | CssAlignment::SpaceEvenly => SelfPosition::Normal,
-        CssAlignment::Start | CssAlignment::FlexStart => SelfPosition::Start,
-        CssAlignment::End | CssAlignment::FlexEnd => SelfPosition::End,
-        CssAlignment::Center => SelfPosition::Center,
-        CssAlignment::Baseline => SelfPosition::Baseline,
-        CssAlignment::Stretch => SelfPosition::Stretch,
-        CssAlignment::SelfStart | CssAlignment::SelfEnd => {
-            let start = value == CssAlignment::SelfStart;
-            match subject {
-                Some(flow) if subject_side_on_axis(flow, side, start) == side => {
-                    SelfPosition::Start
-                },
-                Some(_) => SelfPosition::End,
-                None if start => SelfPosition::Start,
-                None => SelfPosition::End,
-            }
-        },
-    };
-    SelfAlignment {
-        position,
-        safe: false,
-    }
-}
-
 fn container_input(computed: &ComputedValues, flow: FlowAxes, em: f32) -> GridContainerInput {
     GridContainerInput {
         templates: PerAxis::new(
@@ -258,20 +202,18 @@ fn container_input(computed: &ComputedValues, flow: FlowAxes, em: f32) -> GridCo
         },
         gaps: PerAxis::new(gap(computed.column_gap, em), gap(computed.row_gap, em)),
         content_alignment: PerAxis::new(
-            content(computed.justify_content),
-            content(computed.align_content),
+            content_alignment(computed.justify_content.0, flow),
+            content_alignment(computed.align_content.0, flow),
         ),
         items_alignment: PerAxis::new(
-            self_alignment(computed.justify_items, flow.inline_start(), None),
-            self_alignment(computed.align_items, flow.block_start(), None),
+            self_alignment(
+                computed.justify_items.alignment(),
+                flow.inline_start(),
+                flow,
+                flow,
+            ),
+            self_alignment(computed.align_items.0, flow.block_start(), flow, flow),
         ),
-    }
-}
-
-fn item_value(item: CssAlignment, items: CssAlignment) -> CssAlignment {
-    match (item, items) {
-        (CssAlignment::Auto, CssAlignment::SelfStart | CssAlignment::SelfEnd) => items,
-        _ => item,
     }
 }
 
@@ -294,14 +236,16 @@ fn item_input(
         ),
         alignment: PerAxis::new(
             self_alignment(
-                item_value(computed.justify_self, container.justify_items),
+                computed.used_justify_self(Some(container)),
                 flow.inline_start(),
-                Some(subject),
+                flow,
+                subject,
             ),
             self_alignment(
-                item_value(computed.align_self, container.align_items),
+                computed.used_align_self(Some(container)),
                 flow.block_start(),
-                Some(subject),
+                flow,
+                subject,
             ),
         ),
     }

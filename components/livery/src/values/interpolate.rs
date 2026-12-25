@@ -35,7 +35,12 @@ macro_rules! discrete_interpolation {
 }
 
 discrete_interpolation!(
-    Alignment,
+    AlignContent,
+    AlignItems,
+    AlignSelf,
+    JustifyContent,
+    JustifyItems,
+    JustifySelf,
     AnimationName,
     AnimationPlayState,
     BackdropFilter,

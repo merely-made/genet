@@ -79,6 +79,10 @@ pub fn specified_shorthand_longhands(name: &str) -> Option<Vec<&'static str>> {
             | ShorthandId::Font
             | ShorthandId::FontVariant
             | ShorthandId::FontSynthesis
+            | ShorthandId::Gap
+            | ShorthandId::PlaceContent
+            | ShorthandId::PlaceItems
+            | ShorthandId::PlaceSelf
             | ShorthandId::Transition
             | ShorthandId::Outline
     )
@@ -90,6 +94,19 @@ pub fn specified_shorthand_longhands(name: &str) -> Option<Vec<&'static str>> {
             .map(|property| property.metadata().name)
             .collect()
     })
+}
+
+pub fn specified_shorthands() -> Vec<&'static str> {
+    let mut found: Vec<_> = ShorthandId::ALL
+        .iter()
+        .filter_map(|shorthand| {
+            let name = shorthand.metadata().name;
+            let longhands = specified_shorthand_longhands(name)?.len();
+            Some((std::cmp::Reverse(longhands), name))
+        })
+        .collect();
+    found.sort_unstable();
+    found.into_iter().map(|(_, name)| name).collect()
 }
 
 pub fn is_implemented_shorthand(name: &str) -> bool {
@@ -174,8 +191,10 @@ pub fn reconstruct_specified_shorthand(
     name: &str,
     components: &[(String, String)],
 ) -> Option<String> {
-    let name = name.to_ascii_lowercase();
-    let longhand_names = specified_shorthand_longhands(&name)?;
+    let name = ShorthandId::from_css_name(&name.to_ascii_lowercase())?
+        .metadata()
+        .name;
+    let longhand_names = specified_shorthand_longhands(name)?;
     if components.len() != longhand_names.len() {
         return None;
     }
@@ -208,7 +227,7 @@ pub fn reconstruct_specified_shorthand(
         return None;
     }
 
-    match name.as_str() {
+    match name {
         "columns" => match (values[0].as_str(), values[1].as_str()) {
             ("auto", "auto") => Some("auto".to_owned()),
             ("auto", count) => Some(count.to_owned()),
@@ -216,13 +235,20 @@ pub fn reconstruct_specified_shorthand(
             (width, count) => Some(format!("{width} {count}")),
         },
         "flex" => Some(values.join(" ")),
+        "gap" | "place-content" | "place-items" | "place-self" => {
+            Some(if values[0] == values[1] {
+                values[0].clone()
+            } else {
+                values.join(" ")
+            })
+        },
         "grid-row" | "grid-column" | "grid-area" => values
             .iter()
             .map(|value| value.parse::<values::GridLine>().ok())
             .collect::<Option<Vec<_>>>()
             .map(|lines| values::serialize_placement(&lines)),
-        "grid-template" | "grid" => reconstruct_grid(&name, &values),
-        "font" | "font-variant" | "font-synthesis" => reconstruct_font(&name, &values),
+        "grid-template" | "grid" => reconstruct_grid(name, &values),
+        "font" | "font-variant" | "font-synthesis" => reconstruct_font(name, &values),
         "transition" => values::TransitionParts {
             property: values[0].parse().ok()?,
             duration: values[1].parse().ok()?,

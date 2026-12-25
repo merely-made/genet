@@ -512,7 +512,7 @@ fn an_alias_names_the_same_property() {
     assert!(
         livery::PROPERTY_ALIASES
             .iter()
-            .any(|(alias, property)| *alias == "font-stretch" && *property == PropertyId::FontWidth)
+            .any(|alias| *alias == ("font-stretch", "font-width"))
     );
 }
 

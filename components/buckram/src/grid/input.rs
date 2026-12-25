@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::LogicalAxis;
+use crate::alignment::{ContentAlignment, SelfAlignment};
 
 use super::lines::{LinePair, PerAxis};
 
@@ -166,44 +167,6 @@ pub struct GridContainerInput {
     pub gaps: PerAxis<GridLength>,
     pub content_alignment: PerAxis<ContentAlignment>,
     pub items_alignment: PerAxis<SelfAlignment>,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum ContentPosition {
-    #[default]
-    Normal,
-    Start,
-    End,
-    Center,
-    Stretch,
-    SpaceBetween,
-    SpaceAround,
-    SpaceEvenly,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct ContentAlignment {
-    pub position: ContentPosition,
-    pub safe: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum SelfPosition {
-    #[default]
-    Auto,
-    Normal,
-    Start,
-    End,
-    Center,
-    Stretch,
-    Baseline,
-    LastBaseline,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct SelfAlignment {
-    pub position: SelfPosition,
-    pub safe: bool,
 }
 
 impl Default for GridLength {

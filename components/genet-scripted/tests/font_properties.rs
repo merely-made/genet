@@ -114,6 +114,28 @@ fn variants_and_synthesis_read_back_what_was_set<E: ScriptEngine>() {
     );
 }
 
+fn the_old_gap_names_reach_the_same_properties<E: ScriptEngine>() {
+    let script = "
+        style.gridGap = '10px 10px';
+        console.log(style.cssText + '|' + style.gridRowGap + '|' + style.length);
+        console.log(['grid-gap' in computed, computed.gridGap, computed['grid-column-gap']].join('|'));
+        style.gridRowGap = 'auto';
+        style.setProperty('grid-row-gap', '0');
+        console.log(style.gap + '|' + computed.getPropertyValue('row-gap'));
+        style.setProperty('--Case', 'kept');
+        console.log(computed.getPropertyValue('--Case') + '|' + computed.getPropertyValue('--case'));
+    ";
+    assert_eq!(
+        console::<E>(script),
+        [
+            "gap: 10px;|10px|2",
+            "true|10px|10px",
+            "0px 10px|0px",
+            "kept|",
+        ]
+    );
+}
+
 macro_rules! on_both_engines {
     ($($name:ident),+ $(,)?) => {
         mod bole {
@@ -137,4 +159,5 @@ on_both_engines!(
     font_stretch_is_another_name_for_font_width,
     the_font_shorthand_follows_its_longhands,
     variants_and_synthesis_read_back_what_was_set,
+    the_old_gap_names_reach_the_same_properties,
 );

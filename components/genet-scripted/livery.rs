@@ -16,7 +16,7 @@ use genet_livery::{
     DocumentImageSources, ImagePixels, ImageSourceLookup, hit_test_with_scroll,
     is_implemented_shorthand, layout_with_text_system, reconstruct_specified_shorthand,
     resolve_container_query_styles_with_text_system, resolve_styles,
-    specified_shorthand_longhands, used_value_context_with_text_system,
+    specified_shorthand_longhands, specified_shorthands, used_value_context_with_text_system,
 };
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{
@@ -1387,21 +1387,10 @@ impl InlineStyleHandler for LiveryInlineStyle {
     }
 
     fn shorthands(&self) -> Vec<String> {
-        [
-            "flex",
-            "flex-flow",
-            "grid",
-            "grid-template",
-            "grid-area",
-            "grid-row",
-            "grid-column",
-            "font",
-            "font-variant",
-            "font-synthesis",
-            "transition",
-        ]
-        .map(String::from)
-        .to_vec()
+        specified_shorthands()
+            .into_iter()
+            .map(String::from)
+            .collect()
     }
 
     fn reconstruct_shorthand(

@@ -252,13 +252,6 @@ fn expand_box_shorthand(
             .ok()
             .and_then(|values| box_sides(&values))
             .map(|values| values.map(|value| DeclaredValue::Value(PropertyValue::Radius(value)))),
-        ShorthandId::Gap => split_components(value)
-            .into_iter()
-            .map(str::parse::<crate::values::Gap>)
-            .collect::<Result<Vec<_>, _>>()
-            .ok()
-            .and_then(|values| box_sides(&values))
-            .map(|values| values.map(|value| DeclaredValue::Value(PropertyValue::Gap(value)))),
         ShorthandId::Overflow => match split_components(value).as_slice() {
             [only] => only.parse::<crate::values::Overflow>().ok().map(|value| {
                 std::array::from_fn(|_| DeclaredValue::Value(PropertyValue::Overflow(value)))
@@ -382,39 +375,6 @@ fn invalid_shorthand(block: &mut DeclarationBlock, shorthand: ShorthandId, value
         value: value.to_owned(),
         kind: DeclarationErrorKind::InvalidValue,
     });
-}
-
-fn expand_place_items(block: &mut DeclarationBlock, value: &str, important: bool) {
-    use crate::values::Alignment;
-    let parts = split_components(value);
-    let parsed = match parts.as_slice() {
-        [only] => only.parse::<Alignment>().ok().map(|both| (both, both)),
-        [align, justify] => align
-            .parse::<Alignment>()
-            .ok()
-            .zip(justify.parse::<Alignment>().ok()),
-        _ => None,
-    };
-    let Some((align, justify)) =
-        parsed.filter(|(a, j)| *a != Alignment::Auto && *j != Alignment::Auto)
-    else {
-        block.errors.push(DeclarationError {
-            name: "place-items".to_owned(),
-            value: value.to_owned(),
-            kind: DeclarationErrorKind::InvalidValue,
-        });
-        return;
-    };
-    for (property, alignment) in [
-        (PropertyId::AlignItems, align),
-        (PropertyId::JustifyItems, justify),
-    ] {
-        block.declarations.push(Declaration {
-            property,
-            value: DeclaredValue::Value(PropertyValue::Alignment(alignment)),
-            important,
-        });
-    }
 }
 
 fn expand_animation(block: &mut DeclarationBlock, value: &str, important: bool) {
@@ -1203,8 +1163,14 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
         expand_grid_placement(block, shorthand, value, important);
     } else if matches!(shorthand, ShorthandId::Grid | ShorthandId::GridTemplate) {
         expand_grid_template(block, shorthand, value, important);
-    } else if shorthand == ShorthandId::PlaceItems {
-        expand_place_items(block, value, important);
+    } else if matches!(
+        shorthand,
+        ShorthandId::Gap
+            | ShorthandId::PlaceContent
+            | ShorthandId::PlaceItems
+            | ShorthandId::PlaceSelf
+    ) {
+        alignment::expand(block, shorthand, value, important);
     } else if shorthand == ShorthandId::WhiteSpace {
         expand_white_space(block, value, important);
     } else if matches!(
@@ -1245,6 +1211,7 @@ impl Specificity {
     pub const INLINE: Self = Self(u32::MAX);
 }
 
+mod alignment;
 mod explanation;
 mod font;
 mod outline;

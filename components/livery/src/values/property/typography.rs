@@ -270,25 +270,6 @@ impl fmt::Display for TabSize {
     }
 }
 
-keyword_value! {
-    pub enum Alignment {
-        Normal => "normal",
-        Auto => "auto",
-        Start => "start",
-        End => "end",
-        SelfStart => "self-start",
-        SelfEnd => "self-end",
-        FlexStart => "flex-start",
-        FlexEnd => "flex-end",
-        Center => "center",
-        Baseline => "baseline",
-        Stretch => "stretch",
-        SpaceBetween => "space-between",
-        SpaceAround => "space-around",
-        SpaceEvenly => "space-evenly",
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum VerticalAlign {
     Baseline,

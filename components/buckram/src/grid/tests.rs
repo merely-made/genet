@@ -1,9 +1,11 @@
 use css_flow::LogicalAxis;
 
+use crate::alignment::{SelfAlignment, SelfPosition};
+
 use super::frame::ContainerFrame;
 use super::input::{
     CalcSlot, GridContainerInput, GridItemInput, GridLength, GridTemplate, MaxTrackBreadth,
-    MinTrackBreadth, SelfAlignment, SelfPosition, TemplateEntry, TrackSize,
+    MinTrackBreadth, TemplateEntry, TrackSize,
 };
 use super::item::ItemBox;
 use super::layout::{GridChild, GridLayout, GridOutcome, GridRequest, layout_grid};
@@ -179,10 +181,7 @@ fn baseline_aligned_items_in_a_row_are_shimmed_to_meet() {
         ),
         ..GridContainerInput::default()
     };
-    let baseline = SelfAlignment {
-        position: SelfPosition::Baseline,
-        safe: false,
-    };
+    let baseline = SelfAlignment::of(SelfPosition::Baseline);
     let item = GridItemInput {
         alignment: PerAxis::new(SelfAlignment::default(), baseline),
         ..GridItemInput::default()

@@ -3,13 +3,13 @@ use std::fmt::Debug;
 use livery::cascade::{DeclarationErrorKind, parse_declaration_block};
 use livery::media::{ViewportSize, ViewportSizes};
 use livery::values::{
-    Alignment, AnimationName, AspectRatio, BackgroundAttachment, BackgroundBox,
+    AlignSelf, AnimationName, AspectRatio, BackgroundAttachment, BackgroundBox,
     BackgroundImage, BackgroundPosition, BackgroundRepeat, BackgroundSize, BorderCollapse,
     BorderStyle, BorderWidth, BoxDecorationBreak, BoxShadow, BoxSizing, BreakAfter, BreakBefore, BreakInside,
     CaptionSide, Clear, ClipPath, Color, ColumnCount, ColumnFill, ColumnSpan, ColumnWidth, Contain,
     ContainIntrinsicSize, CssValue, Delay, Direction, Display, Duration, EmptyCells, FlexBasis,
     FlexDirection, FlexFactor, FlexWrap, Float, FontFamily, FontFeatureSettings, FontLength,
-    FontLengths, FontSize, FontStyle, FontVariantLigatures, FontVariationSettings, FontWeight, Gap, Inset, Interpolate, LengthPercentage,
+    FontLengths, FontSize, FontStyle, FontVariantLigatures, FontVariationSettings, FontWeight, Gap, Inset, Interpolate, JustifyContent, LengthPercentage,
     LengthUnit, LineHeight, ListStyleType, Margin, Opacity, Order, Orphans, Overflow, Padding,
     PointerEvents, Position, Radius, RelativeLengthEnvironment, ResolveViewport, Rotate, Scale,
     Size, Spacing, TableBorderSpacing, TextAlign, TextDecorationLine, TextWrapMode, TimingFunction,
@@ -17,10 +17,10 @@ use livery::values::{
     WhiteSpaceCollapse, Widows, ZIndex,
 };
 use livery::{
-    AnimationClass, ComputedValues, InlineShorthandExpansion, PropertyId, PropertyValue,
+    AnimationClass, ComputedValues, InlineShorthandExpansion, PropertyId, PropertyValue, ShorthandId,
     canonicalize_specified_longhand, canonicalize_specified_shorthand,
     canonicalize_specified_value, classify_specified_shorthand, expand_specified_shorthand,
-    reconstruct_specified_shorthand, specified_shorthand_longhands,
+    reconstruct_specified_shorthand, specified_shorthand_longhands, specified_shorthands,
 };
 
 fn assert_round_trip<T>(css: &str)
@@ -153,6 +153,31 @@ fn specified_flex_shorthands_reuse_cascade_canonicalization() {
             canonicalize_specified_shorthand("flex-flow", source).as_deref(),
             Some(expected)
         );
+    }
+}
+
+#[test]
+fn every_offered_shorthand_reads_back_what_it_expanded_to() {
+    let names = specified_shorthands();
+    for expected in ["gap", "place-items", "columns", "outline", "font", "transition"] {
+        assert!(names.contains(&expected), "{expected}");
+    }
+    let sizes = names
+        .iter()
+        .map(|name| specified_shorthand_longhands(name).unwrap().len());
+    assert!(sizes.is_sorted_by(|longer, shorter| longer >= shorter));
+    for name in names {
+        let seeds = ShorthandId::from_css_name(name).unwrap().metadata().seed_values;
+        let expanded: Vec<_> = seeds
+            .iter()
+            .filter_map(|value| expand_specified_shorthand(name, value))
+            .collect();
+        assert!(!expanded.is_empty(), "{name}");
+        for components in expanded {
+            let written = reconstruct_specified_shorthand(name, &components);
+            let read = written.and_then(|written| expand_specified_shorthand(name, &written));
+            assert_eq!(read, Some(components), "{name}");
+        }
     }
 }
 
@@ -534,8 +559,8 @@ fn catalog_property_values_round_trip() {
     ] {
         assert_round_trip::<TimingFunction>(source);
     }
-    assert_round_trip::<Alignment>("space-between");
-    assert_round_trip::<Alignment>("self-end");
+    assert_round_trip::<JustifyContent>("space-between");
+    assert_round_trip::<AlignSelf>("self-end");
     assert_round_trip::<FlexDirection>("column");
     assert_round_trip::<FlexFactor>("1.5");
     assert_round_trip::<FlexWrap>("wrap");

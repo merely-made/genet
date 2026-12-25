@@ -30,6 +30,8 @@ struct Source {
 #[derive(Deserialize)]
 struct Shorthand {
     css_name: Option<String>,
+    #[serde(default)]
+    aliases: Vec<String>,
     longhands: Vec<String>,
     grammar: String,
     seed_values: Vec<String>,
@@ -164,7 +166,12 @@ fn option_variant(value: Option<&String>, variant: fn(&str) -> &'static str) -> 
 
 fn value_type_path(value_type: &str) -> &'static str {
     match value_type {
-        "alignment" => "crate::values::Alignment",
+        "align-content" => "crate::values::AlignContent",
+        "align-items" => "crate::values::AlignItems",
+        "align-self" => "crate::values::AlignSelf",
+        "justify-content" => "crate::values::JustifyContent",
+        "justify-items" => "crate::values::JustifyItems",
+        "justify-self" => "crate::values::JustifySelf",
         "delay" => "crate::values::Delay",
         "delay-list" => "crate::values::CommaList<crate::values::Delay>",
         "animation-name" => "crate::values::AnimationName",
@@ -338,10 +345,20 @@ fn value_type_is_copy(value_type: &str) -> bool {
 
 fn initial_expression(property: &Property) -> &'static str {
     match (property.value_type.as_str(), property.initial.as_str()) {
-        ("alignment", "auto") => "crate::values::Alignment::Auto",
-        ("alignment", "normal") => "crate::values::Alignment::Normal",
-        ("alignment", "start") => "crate::values::Alignment::Start",
-        ("alignment", "stretch") => "crate::values::Alignment::Stretch",
+        ("align-content", "normal") => {
+            "crate::values::AlignContent(crate::values::ContentAlignment::NORMAL)"
+        },
+        ("align-items", "normal") => {
+            "crate::values::AlignItems(crate::values::SelfAlignment::NORMAL)"
+        },
+        ("align-self", "auto") => "crate::values::AlignSelf(crate::values::SelfAlignment::AUTO)",
+        ("justify-content", "normal") => {
+            "crate::values::JustifyContent(crate::values::ContentAlignment::NORMAL)"
+        },
+        ("justify-items", "legacy") => "crate::values::JustifyItems::LEGACY",
+        ("justify-self", "auto") => {
+            "crate::values::JustifySelf(crate::values::SelfAlignment::AUTO)"
+        },
         ("delay", "0s") => "crate::values::Delay::ZERO",
         ("delay-list", "0s") => "crate::values::CommaList::one(crate::values::Delay::ZERO)",
         ("animation-name", "none") => "crate::values::AnimationName::None",
@@ -640,19 +657,15 @@ fn validate(db: &Database) {
         })
         .collect();
     let mut known = BTreeSet::new();
-    for property in &db.property {
-        for alias in &property.aliases {
-            assert!(
-                !names.contains(alias.as_str()) && !shorthand_names.contains(alias),
-                "alias {alias} of {} collides with a catalog name",
-                property.name
-            );
-            assert!(
-                known.insert(alias.clone()),
-                "duplicate alias {alias} on {}",
-                property.name
-            );
-        }
+    for (alias, name) in implemented_aliases(db) {
+        assert!(
+            !names.contains(alias.as_str()) && !shorthand_names.contains(&alias),
+            "alias {alias} of {name} collides with a catalog name"
+        );
+        assert!(
+            known.insert(alias.clone()),
+            "duplicate alias {alias} on {name}"
+        );
     }
     for entry in &db.unimplemented {
         assert!(
@@ -714,6 +727,20 @@ fn validate(db: &Database) {
             );
         }
     }
+}
+
+fn implemented_aliases(db: &Database) -> impl Iterator<Item = (String, String)> {
+    let longhands = (db.property.iter()).map(|property| (property.name.clone(), &property.aliases));
+    let shorthands = db.shorthands.iter().map(|(key, shorthand)| {
+        let name = shorthand.css_name.clone();
+        let name = name.unwrap_or_else(|| key.replace('_', "-"));
+        (name, &shorthand.aliases)
+    });
+    longhands.chain(shorthands).flat_map(|(name, aliases)| {
+        aliases
+            .iter()
+            .map(move |alias| (alias.clone(), name.clone()))
+    })
 }
 
 fn generate(db: &Database) -> String {
@@ -1138,11 +1165,13 @@ fn generate(db: &Database) -> String {
             .as_deref()
             .map(str::to_owned)
             .unwrap_or_else(|| key.replace('_', "-"));
-        out.push_str(&format!(
-            "            {} => Some(Self::{}),\n",
-            literal(&name),
-            rust_name(&name)
-        ));
+        for known in std::iter::once(&name).chain(&shorthand.aliases) {
+            out.push_str(&format!(
+                "            {} => Some(Self::{}),\n",
+                literal(known),
+                rust_name(&name)
+            ));
+        }
     }
     out.push_str("            _ => None,\n        }\n    }\n\n    pub const fn metadata(self) -> ShorthandMetadata {\n        match self {\n");
     for (key, shorthand) in &db.shorthands {
@@ -1291,15 +1320,9 @@ fn generate(db: &Database) -> String {
         ));
     }
     out.push_str("];\n\n");
-    out.push_str("pub const PROPERTY_ALIASES: &[(&str, PropertyId)] = &[\n");
-    for property in &db.property {
-        for alias in &property.aliases {
-            out.push_str(&format!(
-                "    ({}, PropertyId::{}),\n",
-                literal(alias),
-                rust_name(&property.name)
-            ));
-        }
+    out.push_str("pub const PROPERTY_ALIASES: &[(&str, &str)] = &[\n");
+    for (alias, name) in implemented_aliases(db) {
+        out.push_str(&format!("    ({}, {}),\n", literal(&alias), literal(&name)));
     }
     out.push_str("];\n\n");
     out.push_str(

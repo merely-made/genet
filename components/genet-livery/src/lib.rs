@@ -70,6 +70,7 @@ pub use livery::{
     InlineShorthandComponent, InlineShorthandExpansion, PropertyId,
     canonicalize_specified_longhand, canonicalize_specified_value, classify_specified_shorthand,
     is_implemented_shorthand, reconstruct_specified_shorthand, specified_shorthand_longhands,
+    specified_shorthands,
 };
 pub use paint::{
     FrameSlot, LiveryPaintList, NestedScrollSlot, RetainedPaintWork, RetainedTextPaint, RetainedTextPaintEdit, TextPaintPhase, TransformGap, TransformGapKind, emit_paint_list,

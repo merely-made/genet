@@ -1,4 +1,7 @@
+use super::alignment::{block_content, block_items, block_self};
+use super::flex_axes::{FlexAxes, map_flex_child_self_alignment};
 use super::*;
+use crate::box_tree::flow_axes;
 
 pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f32) -> Style {
     let display = match computed.display {
@@ -8,12 +11,25 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
         CssDisplay::Table | CssDisplay::InlineTable | CssDisplay::TableRow => Display::Block,
         _ => Display::Block,
     };
-    let flex_flow = flex_flow_axes(computed);
-    let flex_direction = physical_flex_direction(computed.flex_direction, flex_flow);
-    let direction = if computed.display == CssDisplay::Flex {
-        physical_flex_cross_axis_direction(computed.flex_direction, flex_direction, flex_flow)
+    let flex = FlexAxes::of(computed);
+    let is_flex = computed.display == CssDisplay::Flex;
+    let direction = if is_flex {
+        flex.horizontal_direction()
     } else {
         TaffyDirection::Ltr
+    };
+    let (align_items, align_content, justify_content) = if is_flex {
+        (
+            flex.align_items(computed.align_items.0),
+            flex.align_content(computed.align_content.0),
+            flex.justify_content(computed.justify_content.0),
+        )
+    } else {
+        (
+            block_items(computed.align_items.0),
+            block_content(computed.align_content.0),
+            block_content(computed.justify_content.0),
+        )
     };
     let float = match computed.float {
         CssFloat::None => TaffyFloat::None,
@@ -64,9 +80,9 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
                 height: true,
             },
         },
-        flex_direction,
+        flex_direction: flex.direction(),
         direction,
-        flex_wrap: physical_flex_wrap(computed, flex_direction, flex_flow),
+        flex_wrap: flex.wrap(),
         flex_basis: flex_basis(computed.flex_basis, font_size),
         flex_grow: computed.flex_grow.value(),
         flex_shrink: computed.flex_shrink.value(),
@@ -105,167 +121,15 @@ pub(in crate::layout) fn to_taffy_style(computed: &ComputedValues, font_size: f3
                 font_size,
             ),
         },
-        gap: physical_flex_gap(computed, font_size, flex_flow),
-        align_items: container_alignment(computed.align_items)
-            .map(|value| {
-                align_items(physical_flex_cross_alignment(
-                    computed,
-                    value,
-                    computed.flex_direction,
-                    flex_direction,
-                    flex_flow,
-                ))
-            })
-            .unwrap_or(AlignItems::NORMAL),
-        align_self: self_alignment(computed.align_self, computed.height),
-        justify_items: container_alignment(computed.justify_items)
-            .map(align_items)
-            .unwrap_or(AlignItems::NORMAL),
-        justify_self: self_alignment(computed.justify_self, computed.width),
-        align_content: align_content(physical_flex_cross_alignment(
-            computed,
-            computed.align_content,
-            computed.flex_direction,
-            flex_direction,
-            flex_flow,
-        )),
-        justify_content: physical_flex_justify_content(computed, flex_flow),
+        gap: physical_flex_gap(computed, font_size, flow_axes(computed)),
+        align_items,
+        align_self: block_self(computed.align_self.0, computed.height),
+        justify_items: block_items(computed.justify_items.alignment()),
+        justify_self: block_self(computed.justify_self.0, computed.width),
+        align_content,
+        justify_content,
         ..Style::default()
     }
-}
-
-pub(in crate::layout) fn flex_flow_axes(computed: &ComputedValues) -> FlowAxes {
-    let writing_mode = match computed.writing_mode {
-        CssWritingMode::HorizontalTb => buckram::WritingMode::HorizontalTb,
-        CssWritingMode::VerticalRl => buckram::WritingMode::VerticalRl,
-        CssWritingMode::VerticalLr => buckram::WritingMode::VerticalLr,
-        CssWritingMode::SidewaysRl => buckram::WritingMode::SidewaysRl,
-        CssWritingMode::SidewaysLr => buckram::WritingMode::SidewaysLr,
-    };
-    let direction = match computed.direction {
-        CssDirection::Ltr => buckram::Direction::Ltr,
-        CssDirection::Rtl => buckram::Direction::Rtl,
-    };
-    FlowAxes::new(writing_mode, direction)
-}
-
-pub(in crate::layout) fn physical_flex_direction(
-    direction: CssFlexDirection,
-    flow: FlowAxes,
-) -> FlexDirection {
-    let start = physical_flex_main_axis_start(direction, flow);
-    let reverse = matches!(
-        direction,
-        CssFlexDirection::RowReverse | CssFlexDirection::ColumnReverse
-    );
-    match (start, reverse) {
-        (PhysicalSide::Left, false) | (PhysicalSide::Right, true) => FlexDirection::Row,
-        (PhysicalSide::Right, false) | (PhysicalSide::Left, true) => FlexDirection::RowReverse,
-        (PhysicalSide::Top, false) | (PhysicalSide::Bottom, true) => FlexDirection::Column,
-        (PhysicalSide::Bottom, false) | (PhysicalSide::Top, true) => FlexDirection::ColumnReverse,
-    }
-}
-
-pub(in crate::layout) fn physical_flex_main_axis_start(
-    direction: CssFlexDirection,
-    flow: FlowAxes,
-) -> PhysicalSide {
-    match direction {
-        CssFlexDirection::Row | CssFlexDirection::RowReverse => flow.inline_start(),
-        CssFlexDirection::Column | CssFlexDirection::ColumnReverse => flow.block_start(),
-    }
-}
-
-pub(in crate::layout) fn physical_flex_cross_axis_direction(
-    direction: CssFlexDirection,
-    physical_direction: FlexDirection,
-    flow: FlowAxes,
-) -> TaffyDirection {
-    let cross_start = match direction {
-        CssFlexDirection::Row | CssFlexDirection::RowReverse => flow.block_start(),
-        CssFlexDirection::Column | CssFlexDirection::ColumnReverse => flow.inline_start(),
-    };
-    if matches!(
-        physical_direction,
-        FlexDirection::Column | FlexDirection::ColumnReverse
-    ) && cross_start == PhysicalSide::Right
-    {
-        TaffyDirection::Rtl
-    } else {
-        TaffyDirection::Ltr
-    }
-}
-
-pub(in crate::layout) fn physical_flex_wrap(
-    computed: &ComputedValues,
-    physical_direction: FlexDirection,
-    flow: FlowAxes,
-) -> FlexWrap {
-    let reverse = computed.display == CssDisplay::Flex
-        && matches!(
-            physical_direction,
-            FlexDirection::Row | FlexDirection::RowReverse
-        )
-        && matches!(
-            computed.flex_direction,
-            CssFlexDirection::Column | CssFlexDirection::ColumnReverse
-        )
-        && flow.inline_start() == PhysicalSide::Bottom;
-    match (computed.flex_wrap, reverse) {
-        (CssFlexWrap::NoWrap, _) => FlexWrap::NoWrap,
-        (CssFlexWrap::Wrap, false) | (CssFlexWrap::WrapReverse, true) => FlexWrap::Wrap,
-        (CssFlexWrap::WrapReverse, false) | (CssFlexWrap::Wrap, true) => FlexWrap::WrapReverse,
-    }
-}
-
-pub(in crate::layout) fn physical_flex_cross_alignment(
-    computed: &ComputedValues,
-    value: CssAlignment,
-    direction: CssFlexDirection,
-    physical_direction: FlexDirection,
-    flow: FlowAxes,
-) -> CssAlignment {
-    if computed.display == CssDisplay::Flex
-        && matches!(
-            physical_direction,
-            FlexDirection::Row | FlexDirection::RowReverse
-        )
-        && matches!(
-            direction,
-            CssFlexDirection::Column | CssFlexDirection::ColumnReverse
-        )
-        && flow.inline_start() == PhysicalSide::Bottom
-    {
-        match (value, computed.flex_wrap) {
-            (CssAlignment::Start, _) => CssAlignment::End,
-            (CssAlignment::End, _) => CssAlignment::Start,
-            (CssAlignment::FlexStart, CssFlexWrap::NoWrap) => CssAlignment::FlexEnd,
-            (CssAlignment::FlexEnd, CssFlexWrap::NoWrap) => CssAlignment::FlexStart,
-            (value, _) => value,
-        }
-    } else {
-        value
-    }
-}
-
-pub(in crate::layout) fn physical_flex_justify_content(
-    computed: &ComputedValues,
-    flow: FlowAxes,
-) -> JustifyContent {
-    let value = if computed.display == CssDisplay::Flex {
-        match (
-            computed.justify_content,
-            physical_flex_main_axis_start(computed.flex_direction, flow),
-        ) {
-            (CssAlignment::Normal, _) => CssAlignment::FlexStart,
-            (CssAlignment::Start, PhysicalSide::Right | PhysicalSide::Bottom) => CssAlignment::End,
-            (CssAlignment::End, PhysicalSide::Right | PhysicalSide::Bottom) => CssAlignment::Start,
-            (value, _) => value,
-        }
-    } else {
-        computed.justify_content
-    };
-    justify_content(value)
 }
 
 pub(in crate::layout) fn physical_flex_gap(
@@ -348,86 +212,6 @@ pub(in crate::layout) fn element_origin_node<Id: Copy>(origin: BoxOrigin<Id>) ->
     }
 }
 
-pub(in crate::layout) fn map_flex_child_self_alignment(
-    style: &mut Style,
-    parent: &ComputedValues,
-    subject_flow: FlowAxes,
-    subject: &ComputedValues,
-) {
-    debug_assert_eq!(parent.display, CssDisplay::Flex);
-    let parent_flow = flex_flow_axes(parent);
-    let physical_direction = physical_flex_direction(parent.flex_direction, parent_flow);
-    let backend_direction =
-        physical_flex_cross_axis_direction(parent.flex_direction, physical_direction, parent_flow);
-    let cross_size = match physical_direction {
-        FlexDirection::Row | FlexDirection::RowReverse => subject.height,
-        FlexDirection::Column | FlexDirection::ColumnReverse => subject.width,
-    };
-    let Some(value) = effective_flex_child_alignment(parent, subject, cross_size) else {
-        style.align_self = None;
-        return;
-    };
-    let lowered = match value {
-        CssAlignment::SelfStart | CssAlignment::SelfEnd => {
-            let backend_cross_start =
-                backend_flex_cross_start(physical_direction, backend_direction);
-            let desired = subject_side_on_axis(
-                subject_flow,
-                backend_cross_start,
-                value == CssAlignment::SelfStart,
-            );
-            if desired == backend_cross_start {
-                CssAlignment::Start
-            } else {
-                CssAlignment::End
-            }
-        },
-        value => physical_flex_cross_alignment(
-            parent,
-            value,
-            parent.flex_direction,
-            physical_direction,
-            parent_flow,
-        ),
-    };
-    style.align_self = Some(align_items(lowered));
-}
-
-pub(in crate::layout) fn effective_flex_child_alignment(
-    parent: &ComputedValues,
-    subject: &ComputedValues,
-    cross_size: CssSize,
-) -> Option<CssAlignment> {
-    let (value, inherited) = match subject.align_self {
-        CssAlignment::Auto => (parent.align_items, true),
-        value => (value, false),
-    };
-    let value = match value {
-        CssAlignment::Auto | CssAlignment::Normal => CssAlignment::Stretch,
-        value => value,
-    };
-    if value == CssAlignment::Stretch && suppresses_stretch(cross_size) {
-        Some(CssAlignment::FlexStart)
-    } else if inherited && value == CssAlignment::Stretch {
-        None
-    } else {
-        Some(value)
-    }
-}
-
-pub(in crate::layout) fn backend_flex_cross_start(
-    physical_direction: FlexDirection,
-    direction: TaffyDirection,
-) -> PhysicalSide {
-    match physical_direction {
-        FlexDirection::Row | FlexDirection::RowReverse => PhysicalSide::Top,
-        FlexDirection::Column | FlexDirection::ColumnReverse => match direction {
-            TaffyDirection::Ltr => PhysicalSide::Left,
-            TaffyDirection::Rtl => PhysicalSide::Right,
-        },
-    }
-}
-
 pub(in crate::layout) trait DirectBoxSource {
     fn direct_box(&self) -> Option<BoxId>;
 }
@@ -445,91 +229,6 @@ impl DirectBoxSource for Vec<BoxId> {
             _ => None,
         }
     }
-}
-
-pub(in crate::layout) fn subject_side_on_axis(
-    subject_flow: FlowAxes,
-    axis_side: PhysicalSide,
-    start: bool,
-) -> PhysicalSide {
-    let inline_start = subject_flow.inline_start();
-    if same_physical_axis(inline_start, axis_side) {
-        return if start {
-            inline_start
-        } else {
-            subject_flow.inline_end()
-        };
-    }
-    debug_assert!(same_physical_axis(subject_flow.block_start(), axis_side));
-    if start {
-        subject_flow.block_start()
-    } else {
-        subject_flow.block_end()
-    }
-}
-
-pub(in crate::layout) fn same_physical_axis(first: PhysicalSide, second: PhysicalSide) -> bool {
-    matches!(first, PhysicalSide::Left | PhysicalSide::Right)
-        == matches!(second, PhysicalSide::Left | PhysicalSide::Right)
-}
-
-pub(in crate::layout) fn self_alignment(value: CssAlignment, size: CssSize) -> Option<AlignItems> {
-    match value {
-        CssAlignment::Auto if suppresses_stretch(size) => Some(align_items(CssAlignment::Start)),
-        CssAlignment::Auto => None,
-        value => Some(align_items(value)),
-    }
-}
-
-pub(in crate::layout) fn suppresses_stretch(size: CssSize) -> bool {
-    matches!(
-        size,
-        CssSize::MinContent | CssSize::MaxContent | CssSize::FitContent(_)
-    )
-}
-
-pub(in crate::layout) fn align_items(value: CssAlignment) -> AlignItems {
-    AlignItems {
-        keyword: match value {
-            CssAlignment::Normal => AlignItemsKeyword::Normal,
-            CssAlignment::Start => AlignItemsKeyword::Start,
-            CssAlignment::End => AlignItemsKeyword::End,
-            CssAlignment::SelfStart => AlignItemsKeyword::Start,
-            CssAlignment::SelfEnd => AlignItemsKeyword::End,
-            CssAlignment::FlexStart => AlignItemsKeyword::FlexStart,
-            CssAlignment::FlexEnd => AlignItemsKeyword::FlexEnd,
-            CssAlignment::Center => AlignItemsKeyword::Center,
-            CssAlignment::Baseline => AlignItemsKeyword::Baseline,
-            _ => AlignItemsKeyword::Stretch,
-        },
-        safety: taffy::style::AlignmentSafety::Default,
-    }
-}
-
-fn container_alignment(value: CssAlignment) -> Option<CssAlignment> {
-    (value != CssAlignment::Normal).then_some(value)
-}
-
-pub(in crate::layout) fn align_content(value: CssAlignment) -> AlignContent {
-    AlignContent {
-        keyword: match value {
-            CssAlignment::Normal => AlignContentKeyword::Normal,
-            CssAlignment::Start => AlignContentKeyword::Start,
-            CssAlignment::End => AlignContentKeyword::End,
-            CssAlignment::FlexStart => AlignContentKeyword::FlexStart,
-            CssAlignment::FlexEnd => AlignContentKeyword::FlexEnd,
-            CssAlignment::Center => AlignContentKeyword::Center,
-            CssAlignment::SpaceBetween => AlignContentKeyword::SpaceBetween,
-            CssAlignment::SpaceAround => AlignContentKeyword::SpaceAround,
-            CssAlignment::SpaceEvenly => AlignContentKeyword::SpaceEvenly,
-            _ => AlignContentKeyword::Stretch,
-        },
-        safety: taffy::style::AlignmentSafety::Default,
-    }
-}
-
-pub(in crate::layout) fn justify_content(value: CssAlignment) -> JustifyContent {
-    align_content(value)
 }
 
 pub(in crate::layout) fn font_size_px(size: &FontSize, parent: f32) -> f32 {

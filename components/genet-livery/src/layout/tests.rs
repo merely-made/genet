@@ -1,10 +1,20 @@
+use super::alignment::{block_content, block_self};
+use super::flex_axes::{FlexAxes, map_flex_child_self_alignment};
 use super::*;
+use crate::box_tree::flow_axes;
 use crate::{
     Device, InteractionStates, StyleSet, emit_paint_list_with_text_system, resolve_styles,
 };
 use genet_static_dom::StaticDocument;
+use livery::values::{
+    AlignItems as CssAlignItems, ContentAlignment as CssContentAlignment,
+    ContentPosition as CssContentPosition, Direction as CssDirection, FlexWrap as CssFlexWrap,
+    SelfAlignment as CssSelfAlignment,
+    WritingMode as CssWritingMode,
+};
 use paint_list_api::{DeviceIntSize, PaintList};
 use taffy::prelude::length;
+use taffy::style::{AlignContentKeyword, AlignItemsKeyword, FlexWrap};
 
 #[test]
 fn inline_canvas_keeps_one_replaced_box_with_block_fallback_content() {
@@ -266,7 +276,7 @@ fn flex_child_align_self_projects_parent_cross_axis_and_subject_flow() {
         let parent = styles.get(parent_node).expect("parent style");
         let item = styles.get(item_node).expect("item style");
         let mut style = to_taffy_style(item, 16.0);
-        map_flex_child_self_alignment(&mut style, parent, flex_flow_axes(item), item);
+        map_flex_child_self_alignment(&mut style, parent, flow_axes(item), item);
         style.align_self.map(|alignment| alignment.keyword)
     };
 
@@ -395,18 +405,17 @@ fn auto_align_self_resolves_parent_self_edges_against_the_subject_flow() {
     parent.display = CssDisplay::Flex;
     parent.writing_mode = CssWritingMode::VerticalRl;
     parent.flex_direction = CssFlexDirection::Row;
-    let mut horizontal = ComputedValues::default();
-    horizontal.align_self = CssAlignment::Auto;
+    let horizontal = ComputedValues::default();
     let mut vertical = horizontal.clone();
     vertical.writing_mode = CssWritingMode::VerticalRl;
 
     let project = |parent: &ComputedValues, subject: &ComputedValues| {
         let mut style = to_taffy_style(subject, 16.0);
-        map_flex_child_self_alignment(&mut style, parent, flex_flow_axes(subject), subject);
+        map_flex_child_self_alignment(&mut style, parent, flow_axes(subject), subject);
         style.align_self.map(|alignment| alignment.keyword)
     };
 
-    parent.align_items = CssAlignment::SelfStart;
+    parent.align_items = CssAlignItems(CssSelfAlignment::of(SelfPosition::SelfStart));
     assert_eq!(
         project(&parent, &horizontal),
         Some(AlignItemsKeyword::End),
@@ -418,7 +427,7 @@ fn auto_align_self_resolves_parent_self_edges_against_the_subject_flow() {
         "vertical-rl subject self-start is its physical right edge",
     );
 
-    parent.align_items = CssAlignment::SelfEnd;
+    parent.align_items = CssAlignItems(CssSelfAlignment::of(SelfPosition::SelfEnd));
     assert_eq!(
         project(&parent, &horizontal),
         Some(AlignItemsKeyword::Start),
@@ -1355,8 +1364,8 @@ fn absolute_grid_self_end_uses_the_grid_content_end() {
     assert_eq!(
         styles
             .get(node_by_id(&dom, dom.document(), "positioned").expect("positioned node"))
-            .map(|style| (style.position, style.align_self)),
-        Some((CssPosition::Absolute, CssAlignment::SelfEnd)),
+            .map(|style| (style.position, style.align_self.0.position)),
+        Some((CssPosition::Absolute, SelfPosition::SelfEnd)),
         "the style value must survive parsing before layout maps it to the formatter",
     );
 
@@ -6492,173 +6501,191 @@ fn live_bfc_fragments_expose_text_flex_grid_and_atomic_baselines() {
 
 #[test]
 fn flex_axis_projects_logical_direction_matrix_to_taffy() {
-    use buckram::{Direction, WritingMode};
+    use buckram::{Direction::*, WritingMode::*};
+    use FlexDirection::{Column, ColumnReverse, Row, RowReverse};
 
     let reverse = |direction| match direction {
-        FlexDirection::Row => FlexDirection::RowReverse,
-        FlexDirection::RowReverse => FlexDirection::Row,
-        FlexDirection::Column => FlexDirection::ColumnReverse,
-        FlexDirection::ColumnReverse => FlexDirection::Column,
+        Row => RowReverse,
+        RowReverse => Row,
+        Column => ColumnReverse,
+        ColumnReverse => Column,
     };
-    let cases = [
-        (
-            FlowAxes::new(WritingMode::HorizontalTb, Direction::Ltr),
-            FlexDirection::Row,
-            FlexDirection::Column,
-        ),
-        (
-            FlowAxes::new(WritingMode::HorizontalTb, Direction::Rtl),
-            FlexDirection::RowReverse,
-            FlexDirection::Column,
-        ),
-        (
-            FlowAxes::new(WritingMode::VerticalRl, Direction::Ltr),
-            FlexDirection::Column,
-            FlexDirection::RowReverse,
-        ),
-        (
-            FlowAxes::new(WritingMode::VerticalRl, Direction::Rtl),
-            FlexDirection::ColumnReverse,
-            FlexDirection::RowReverse,
-        ),
-        (
-            FlowAxes::new(WritingMode::VerticalLr, Direction::Ltr),
-            FlexDirection::Column,
-            FlexDirection::Row,
-        ),
-        (
-            FlowAxes::new(WritingMode::VerticalLr, Direction::Rtl),
-            FlexDirection::ColumnReverse,
-            FlexDirection::Row,
-        ),
-        (
-            FlowAxes::new(WritingMode::SidewaysRl, Direction::Ltr),
-            FlexDirection::Column,
-            FlexDirection::RowReverse,
-        ),
-        (
-            FlowAxes::new(WritingMode::SidewaysRl, Direction::Rtl),
-            FlexDirection::ColumnReverse,
-            FlexDirection::RowReverse,
-        ),
-        (
-            FlowAxes::new(WritingMode::SidewaysLr, Direction::Ltr),
-            FlexDirection::ColumnReverse,
-            FlexDirection::Row,
-        ),
-        (
-            FlowAxes::new(WritingMode::SidewaysLr, Direction::Rtl),
-            FlexDirection::Column,
-            FlexDirection::Row,
-        ),
-    ];
-
-    for (flow, row, column) in cases {
-        assert_eq!(physical_flex_direction(CssFlexDirection::Row, flow), row);
-        assert_eq!(
-            physical_flex_direction(CssFlexDirection::RowReverse, flow),
-            reverse(row)
-        );
-        assert_eq!(
-            physical_flex_direction(CssFlexDirection::Column, flow),
-            column
-        );
-        assert_eq!(
-            physical_flex_direction(CssFlexDirection::ColumnReverse, flow),
-            reverse(column)
-        );
+    for (writing_mode, direction, row, column, horizontal) in [
+        (HorizontalTb, Ltr, Row, Column, TaffyDirection::Ltr),
+        (HorizontalTb, Rtl, Row, Column, TaffyDirection::Rtl),
+        (VerticalRl, Ltr, Column, Row, TaffyDirection::Rtl),
+        (VerticalRl, Rtl, ColumnReverse, Row, TaffyDirection::Rtl),
+        (VerticalLr, Ltr, Column, Row, TaffyDirection::Ltr),
+        (VerticalLr, Rtl, ColumnReverse, Row, TaffyDirection::Ltr),
+        (SidewaysRl, Ltr, Column, Row, TaffyDirection::Rtl),
+        (SidewaysRl, Rtl, ColumnReverse, Row, TaffyDirection::Rtl),
+        (SidewaysLr, Ltr, ColumnReverse, Row, TaffyDirection::Ltr),
+        (SidewaysLr, Rtl, Column, Row, TaffyDirection::Ltr),
+    ] {
+        let flow = FlowAxes::new(writing_mode, direction);
+        for (css, expected) in [
+            (CssFlexDirection::Row, row),
+            (CssFlexDirection::RowReverse, reverse(row)),
+            (CssFlexDirection::Column, column),
+            (CssFlexDirection::ColumnReverse, reverse(column)),
+        ] {
+            let axes = FlexAxes::new(flow, css, CssFlexWrap::NoWrap);
+            assert_eq!(axes.direction(), expected, "{flow:?} {css:?}");
+            assert_eq!(axes.horizontal_direction(), horizontal, "{flow:?} {css:?}");
+        }
     }
 }
 
 #[test]
 fn flex_justify_content_start_and_end_follow_the_logical_main_axis() {
-    use buckram::{Direction, WritingMode};
+    use AlignContentKeyword::{End, FlexStart, Start};
+    use buckram::{Direction::*, WritingMode::*};
 
-    let opposite = |keyword| match keyword {
-        AlignContentKeyword::Start => AlignContentKeyword::End,
-        AlignContentKeyword::End => AlignContentKeyword::Start,
-        _ => unreachable!("only start/end are expected"),
-    };
-    let cases = [
-        (
-            FlowAxes::new(WritingMode::HorizontalTb, Direction::Ltr),
-            AlignContentKeyword::Start,
-            AlignContentKeyword::Start,
-        ),
-        (
-            FlowAxes::new(WritingMode::HorizontalTb, Direction::Rtl),
-            AlignContentKeyword::End,
-            AlignContentKeyword::Start,
-        ),
-        (
-            FlowAxes::new(WritingMode::VerticalRl, Direction::Ltr),
-            AlignContentKeyword::Start,
-            AlignContentKeyword::End,
-        ),
-        (
-            FlowAxes::new(WritingMode::VerticalRl, Direction::Rtl),
-            AlignContentKeyword::End,
-            AlignContentKeyword::End,
-        ),
-        (
-            FlowAxes::new(WritingMode::VerticalLr, Direction::Ltr),
-            AlignContentKeyword::Start,
-            AlignContentKeyword::Start,
-        ),
-        (
-            FlowAxes::new(WritingMode::VerticalLr, Direction::Rtl),
-            AlignContentKeyword::End,
-            AlignContentKeyword::Start,
-        ),
-        (
-            FlowAxes::new(WritingMode::SidewaysRl, Direction::Ltr),
-            AlignContentKeyword::Start,
-            AlignContentKeyword::End,
-        ),
-        (
-            FlowAxes::new(WritingMode::SidewaysRl, Direction::Rtl),
-            AlignContentKeyword::End,
-            AlignContentKeyword::End,
-        ),
-        (
-            FlowAxes::new(WritingMode::SidewaysLr, Direction::Ltr),
-            AlignContentKeyword::End,
-            AlignContentKeyword::Start,
-        ),
-        (
-            FlowAxes::new(WritingMode::SidewaysLr, Direction::Rtl),
-            AlignContentKeyword::Start,
-            AlignContentKeyword::Start,
-        ),
-    ];
-    let mut computed = ComputedValues::default();
-    computed.display = CssDisplay::Flex;
-
-    for (flow, row_start, column_start) in cases {
-        for (direction, expected_start) in [
-            (CssFlexDirection::Row, row_start),
-            (CssFlexDirection::RowReverse, row_start),
-            (CssFlexDirection::Column, column_start),
-            (CssFlexDirection::ColumnReverse, column_start),
+    for (writing_mode, direction, row, column) in [
+        (HorizontalTb, Ltr, [Start, End], [Start, End]),
+        (HorizontalTb, Rtl, [Start, End], [Start, End]),
+        (VerticalRl, Ltr, [Start, End], [Start, End]),
+        (VerticalRl, Rtl, [End, Start], [Start, End]),
+        (VerticalLr, Ltr, [Start, End], [Start, End]),
+        (VerticalLr, Rtl, [End, Start], [Start, End]),
+        (SidewaysRl, Ltr, [Start, End], [Start, End]),
+        (SidewaysRl, Rtl, [End, Start], [Start, End]),
+        (SidewaysLr, Ltr, [End, Start], [Start, End]),
+        (SidewaysLr, Rtl, [Start, End], [Start, End]),
+    ] {
+        let flow = FlowAxes::new(writing_mode, direction);
+        for (css, expected) in [
+            (CssFlexDirection::Row, row),
+            (CssFlexDirection::RowReverse, row),
+            (CssFlexDirection::Column, column),
+            (CssFlexDirection::ColumnReverse, column),
         ] {
-            computed.flex_direction = direction;
-            computed.justify_content = CssAlignment::Normal;
+            let axes = FlexAxes::new(flow, css, CssFlexWrap::NoWrap);
+            let keyword = |position| {
+                axes.justify_content(CssContentAlignment::of(position))
+                    .keyword
+            };
+            assert_eq!(keyword(CssContentPosition::Normal), FlexStart);
             assert_eq!(
-                physical_flex_justify_content(&computed, flow).keyword,
-                AlignContentKeyword::FlexStart
-            );
-            computed.justify_content = CssAlignment::Start;
-            assert_eq!(
-                physical_flex_justify_content(&computed, flow).keyword,
-                expected_start
-            );
-            computed.justify_content = CssAlignment::End;
-            assert_eq!(
-                physical_flex_justify_content(&computed, flow).keyword,
-                opposite(expected_start)
+                [CssContentPosition::Start, CssContentPosition::End].map(keyword),
+                expected,
+                "{flow:?} {css:?}"
             );
         }
     }
+}
+
+#[test]
+fn flex_justify_content_left_and_right_follow_the_line_or_the_page() {
+    use AlignContentKeyword::{End, Start};
+    use CssFlexDirection::{Column, Row, RowReverse};
+    use buckram::{Direction::*, WritingMode::*};
+
+    for (writing_mode, direction, css, expected) in [
+        (HorizontalTb, Ltr, Row, [Start, End]),
+        (HorizontalTb, Rtl, Row, [End, Start]),
+        (HorizontalTb, Rtl, RowReverse, [End, Start]),
+        (HorizontalTb, Rtl, Column, [Start, Start]),
+        (VerticalRl, Ltr, Row, [Start, End]),
+        (VerticalRl, Rtl, Row, [Start, End]),
+        (VerticalRl, Rtl, Column, [End, Start]),
+        (VerticalLr, Ltr, Column, [Start, End]),
+        (SidewaysLr, Ltr, Row, [End, Start]),
+    ] {
+        let axes = FlexAxes::new(
+            FlowAxes::new(writing_mode, direction),
+            css,
+            CssFlexWrap::NoWrap,
+        );
+        assert_eq!(
+            [CssContentPosition::Left, CssContentPosition::Right].map(|position| {
+                axes.justify_content(CssContentAlignment::of(position))
+                    .keyword
+            }),
+            expected,
+            "{writing_mode:?} {direction:?} {css:?}",
+        );
+    }
+}
+
+fn flex_item_positions<const COUNT: usize>(container: &str, items: [&str; COUNT]) -> [[f32; 2]; COUNT] {
+    let body = items
+        .iter()
+        .enumerate()
+        .map(|(index, style)| format!("<div id=i{index} style='flex: none; {style}'></div>"))
+        .collect::<String>();
+    let dom = StaticDocument::parse(&format!(
+        "<div id=flex style='display: flex; {container}'>{body}</div>"
+    ));
+    let styles = resolve_styles(
+        &dom,
+        &StyleSet::cambium(&["body { margin: 0; }"]),
+        &Device::screen(320.0, 240.0),
+        &InteractionStates::default(),
+    );
+    let layout = layout(&dom, &styles, 320.0, 240.0).expect("layout");
+    let rect = |id: &str| {
+        let node = node_by_id(&dom, dom.document(), id).expect("node");
+        layout.get(node).expect("geometry")
+    };
+    let flex = rect("flex");
+    std::array::from_fn(|index| {
+        let item = rect(&format!("i{index}"));
+        [item.x - flex.x, item.y - flex.y]
+    })
+}
+
+#[test]
+fn flex_content_that_does_not_fit_starts_at_the_start_of_the_container() {
+    let wide = "width: 80px; height: 10px";
+    for (container, expected) in [
+        ("justify-content: center", [[-30.0, 0.0], [50.0, 0.0]]),
+        ("justify-content: safe center", [[0.0, 0.0], [80.0, 0.0]]),
+        ("justify-content: space-between", [[0.0, 0.0], [80.0, 0.0]]),
+        ("direction: rtl; justify-content: center", [[50.0, 0.0], [-30.0, 0.0]]),
+        ("direction: rtl; justify-content: safe center", [[20.0, 0.0], [-60.0, 0.0]]),
+        ("direction: rtl; justify-content: space-between", [[20.0, 0.0], [-60.0, 0.0]]),
+        ("direction: rtl; justify-content: left", [[80.0, 0.0], [0.0, 0.0]]),
+        ("direction: rtl; justify-content: right", [[20.0, 0.0], [-60.0, 0.0]]),
+    ] {
+        assert_eq!(
+            flex_item_positions(&format!("width: 100px; {container}"), [wide; 2]),
+            expected,
+            "{container}"
+        );
+    }
+}
+
+#[test]
+fn flex_items_follow_safe_and_last_baseline_in_the_cross_axis() {
+    for (item, expected) in [
+        ("height: 10px; align-self: safe end", 20.0),
+        ("height: 40px; align-self: end", -10.0),
+        ("height: 40px; align-self: safe end", 0.0),
+        ("height: 40px; align-self: unsafe center", -5.0),
+        ("height: 40px; align-self: safe center", 0.0),
+        ("height: 10px; align-self: last baseline", 20.0),
+        ("height: 10px; align-self: flow-end", 20.0),
+        ("height: 10px; align-self: anchor-center", 10.0),
+    ] {
+        assert_eq!(
+            flex_item_positions("width: 100px; height: 30px", [&format!("width: 10px; {item}")]),
+            [[0.0, expected]],
+            "{item}"
+        );
+    }
+}
+
+#[test]
+fn a_sized_flex_item_starts_at_the_bottom_where_lines_run_upwards() {
+    assert_eq!(
+        flex_item_positions(
+            "writing-mode: vertical-rl; direction: rtl; flex-direction: column; \
+             width: 60px; height: 100px",
+            ["width: 10px; height: 30px"],
+        ),
+        [[50.0, 70.0]],
+    );
 }
 
 #[test]
@@ -6734,33 +6761,33 @@ fn flex_cross_axis_projects_logical_start_and_wrap_reversal() {
                 computed.flex_wrap = wrap;
                 for (alignment, expected_items, expected_content) in [
                     (
-                        CssAlignment::Start,
+                        "start",
                         AlignItemsKeyword::Start,
                         AlignContentKeyword::Start,
                     ),
                     (
-                        CssAlignment::End,
+                        "end",
                         AlignItemsKeyword::End,
                         AlignContentKeyword::End,
                     ),
                     (
-                        CssAlignment::FlexStart,
+                        "flex-start",
                         AlignItemsKeyword::FlexStart,
                         AlignContentKeyword::FlexStart,
                     ),
                     (
-                        CssAlignment::FlexEnd,
+                        "flex-end",
                         AlignItemsKeyword::FlexEnd,
                         AlignContentKeyword::FlexEnd,
                     ),
                     (
-                        CssAlignment::Center,
+                        "center",
                         AlignItemsKeyword::Center,
                         AlignContentKeyword::Center,
                     ),
                 ] {
-                    computed.align_items = alignment;
-                    computed.align_content = alignment;
+                    computed.align_items = alignment.parse().expect("align-items");
+                    computed.align_content = alignment.parse().expect("align-content");
                     let style = to_taffy_style(&computed, 16.0);
                     assert_eq!(style.direction, expected_direction);
                     assert_eq!(style.flex_wrap, expected_wrap);
@@ -6799,8 +6826,8 @@ fn flex_cross_axis_projects_logical_start_and_wrap_reversal() {
             (CssFlexWrap::WrapReverse, FlexWrap::Wrap),
         ] {
             computed.flex_wrap = wrap;
-            computed.align_items = CssAlignment::Start;
-            computed.align_content = CssAlignment::End;
+            computed.align_items = "start".parse().expect("align-items");
+            computed.align_content = "end".parse().expect("align-content");
             let style = to_taffy_style(&computed, 16.0);
             assert_eq!(style.flex_wrap, expected_wrap);
             assert_eq!(style.align_items.keyword, AlignItemsKeyword::End);
@@ -6808,19 +6835,24 @@ fn flex_cross_axis_projects_logical_start_and_wrap_reversal() {
         }
     }
     computed.flex_wrap = CssFlexWrap::NoWrap;
-    computed.align_items = CssAlignment::FlexStart;
-    computed.align_content = CssAlignment::FlexEnd;
+    computed.align_items = "flex-start".parse().expect("align-items");
+    computed.align_content = "flex-end".parse().expect("align-content");
     let nowrap = to_taffy_style(&computed, 16.0);
     assert_eq!(nowrap.flex_wrap, FlexWrap::NoWrap);
     assert_eq!(nowrap.align_items.keyword, AlignItemsKeyword::FlexEnd);
     assert_eq!(nowrap.align_content.keyword, AlignContentKeyword::FlexStart);
+    computed.align_content = "stretch".parse().expect("align-content");
+    assert_eq!(
+        to_taffy_style(&computed, 16.0).align_content,
+        taffy::style::AlignContent::STRETCH
+    );
 
     computed.display = CssDisplay::Block;
     computed.writing_mode = CssWritingMode::VerticalRl;
     computed.direction = CssDirection::Ltr;
     let block = to_taffy_style(&computed, 16.0);
     assert_eq!(block.direction, TaffyDirection::Ltr);
-    assert_eq!(block.align_items.keyword, AlignItemsKeyword::FlexStart);
+    assert_eq!(block.align_items.keyword, AlignItemsKeyword::Start);
 }
 
 #[test]
@@ -7948,21 +7980,21 @@ fn border_line_height_alignment_and_overflow_converters_follow_their_css_tables(
         18.0
     );
 
-    assert_eq!(self_alignment(CssAlignment::Auto, CssSize::Auto), None);
+    assert_eq!(block_self(CssSelfAlignment::AUTO, CssSize::Auto), None);
     assert_eq!(
-        self_alignment(CssAlignment::Auto, CssSize::MinContent).map(|a| a.keyword),
+        block_self(CssSelfAlignment::AUTO, CssSize::MinContent).map(|a| a.keyword),
         Some(AlignItemsKeyword::Start)
     );
     assert_eq!(
-        self_alignment(CssAlignment::Center, CssSize::Auto).map(|a| a.keyword),
+        block_self(CssSelfAlignment::of(SelfPosition::Center), CssSize::Auto).map(|a| a.keyword),
         Some(AlignItemsKeyword::Center)
     );
     assert_eq!(
-        align_content(CssAlignment::SpaceEvenly).keyword,
+        block_content(CssContentAlignment::of(CssContentPosition::SpaceEvenly)).keyword,
         AlignContentKeyword::SpaceEvenly
     );
     assert_eq!(
-        align_content(CssAlignment::Normal).keyword,
+        block_content(CssContentAlignment::NORMAL).keyword,
         AlignContentKeyword::Normal
     );
 

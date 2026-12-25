@@ -1,10 +1,10 @@
 use css_flow::LogicalAxis;
 
-use super::input::{ContentAlignment, ContentPosition, SelfAlignment, SelfPosition};
 use super::item::{GridItem, apply_ratio, clamp, is_sizing_keyword, or_zero};
 use super::lines::{LinePair, PerAxis};
 use super::measure::{Available, ItemMeasure, SizeQuery};
 use super::tracks::GridTrack;
+use crate::alignment::{ContentAlignment, ContentPosition, SelfAlignment, SelfPosition};
 use crate::block::BlockSizeValue;
 
 fn with_fallback(free: f32, count: usize, alignment: ContentAlignment) -> ContentPosition {
@@ -12,7 +12,7 @@ fn with_fallback(free: f32, count: usize, alignment: ContentAlignment) -> Conten
         ContentPosition::Normal => ContentPosition::Stretch,
         position => position,
     };
-    let mut safe = alignment.safe;
+    let mut safe = alignment.is_safe();
     if count <= 1 || free <= 0.0 {
         (position, safe) = match position {
             ContentPosition::Stretch | ContentPosition::SpaceBetween => {
@@ -109,7 +109,7 @@ pub(crate) fn align_in_area(
         margin.end.unwrap_or(auto),
     );
     let overflows = size + fixed.start + fixed.end > area_size;
-    let position = if alignment.safe && overflows {
+    let position = if autos > 0 || (alignment.is_safe() && overflows) {
         SelfPosition::Start
     } else {
         alignment.position
@@ -148,7 +148,7 @@ fn resolved_alignment(item: &GridItem, axis: LogicalAxis, inherent: Option<f32>)
         } else {
             SelfPosition::Stretch
         },
-        safe: alignment.safe,
+        ..alignment
     }
 }
 
@@ -309,6 +309,7 @@ pub(crate) fn place_item(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::alignment::OverflowAlignment;
     use crate::grid::input::{GridLength, TrackSize};
 
     fn track(size: f32) -> GridTrack {
@@ -327,10 +328,7 @@ mod tests {
             100.0,
             5.0,
             &mut tracks,
-            ContentAlignment {
-                position,
-                safe: false,
-            },
+            ContentAlignment::of(position),
         );
         tracks
             .iter()
@@ -356,17 +354,19 @@ mod tests {
     #[test]
     fn auto_margins_absorb_free_space_and_safe_falls_back_to_start() {
         let area = LinePair::new(10.0, 110.0);
-        let center = SelfAlignment {
-            position: SelfPosition::Center,
-            safe: false,
-        };
+        let center = SelfAlignment::of(SelfPosition::Center);
         let (start, margin) =
             align_in_area(area, center, 20.0, LinePair::new(None, Some(0.0)), 0.0);
         assert_eq!((start, margin.start), (90.0, 80.0));
-        let safe = SelfAlignment {
+        let end = |overflow| SelfAlignment {
             position: SelfPosition::End,
-            safe: true,
+            overflow,
         };
+        let unsafe_end = end(OverflowAlignment::Unsafe);
+        let one_auto = LinePair::new(None, Some(0.0));
+        let (start, margin) = align_in_area(area, unsafe_end, 200.0, one_auto, 0.0);
+        assert_eq!((start, margin.start), (10.0, 0.0));
+        let safe = end(OverflowAlignment::Safe);
         let (start, _) = align_in_area(area, safe, 200.0, LinePair::new(Some(0.0), Some(0.0)), 0.0);
         assert_eq!(start, 10.0);
     }

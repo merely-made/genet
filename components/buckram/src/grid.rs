@@ -21,10 +21,9 @@ mod tracks;
 pub use align::PlacedItem;
 pub use frame::ContainerFrame;
 pub use input::{
-    CalcSlot, ContentAlignment, ContentPosition, GridAreas, GridAutoFlow, GridContainerInput,
-    GridItemInput, GridLength, GridName, GridPlacement, GridTemplate, MaxTrackBreadth,
-    MinTrackBreadth, NamedArea, RepeatCount, Repetition, SelfAlignment, SelfPosition,
-    TemplateEntry, TrackSize,
+    CalcSlot, GridAreas, GridAutoFlow, GridContainerInput, GridItemInput, GridLength, GridName,
+    GridPlacement, GridTemplate, MaxTrackBreadth, MinTrackBreadth, NamedArea, RepeatCount,
+    Repetition, TemplateEntry, TrackSize,
 };
 pub use item::ItemBox;
 pub(crate) use layout::resolve_self;

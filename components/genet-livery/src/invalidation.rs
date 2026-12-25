@@ -8,7 +8,7 @@ use livery::{
     ComputedValues,
     custom::CustomProperties,
     media::Device,
-    values::{LineHeight, TreeCounts},
+    values::{LineHeight, SelfPosition, TreeCounts},
 };
 
 mod places;
@@ -813,6 +813,13 @@ where
     may_stop
 }
 
+fn legacy_alignment<Id>(plane: &StylePlane<Id>, id: Id) -> Option<SelfPosition>
+where
+    Id: Copy + Eq + Hash,
+{
+    plane.get(id).and_then(ComputedValues::legacy_alignment)
+}
+
 fn restyle_inline_style_root<D>(
     walk: &mut Walk<'_, D, PresentationalHints<D::NodeId>>,
     root: D::NodeId,
@@ -827,6 +834,7 @@ where
     let dom = walk.dom();
     let old_inherited = walk.plane.get(root).map(ComputedValues::for_child);
     let old_custom = walk.plane.custom_properties(root).cloned();
+    let old_legacy_alignment = legacy_alignment(walk.plane, root);
     let old_lengths = walk.plane.ancestor_lengths_of((root, None)).to_vec();
     walk.plane.remove(root);
     restyled.insert(root);
@@ -835,6 +843,7 @@ where
     let unchanged = old_inherited
         .is_some_and(|old| old == ComputedValues::for_child(&resolved.computed))
         && old_custom.as_ref() == Some(&resolved.custom)
+        && old_legacy_alignment == resolved.computed.legacy_alignment()
         && old_lengths == walk.plane.ancestor_lengths_of((root, None))
         && !children_inherit_explicitly(dom, walk.plane, root);
     if !unchanged {

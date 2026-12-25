@@ -48,6 +48,7 @@ pub fn cascade_reporting_inheritance(
     compute_colors(&mut computed, parent, color_context);
     [computed.overflow_x, computed.overflow_y] =
         Overflow::computed_pair([computed.overflow_x, computed.overflow_y]);
+    computed.compute_alignment(parent);
     (computed, custom, taken)
 }
 

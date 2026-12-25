@@ -250,9 +250,10 @@ seed_values = ["0", "px", "percentage"]
 source = "css_backgrounds_3"
 
 [shorthands.gap]
+aliases = ["grid-gap"]
 longhands = ["row-gap", "column-gap"]
-grammar = "<length-percentage>{1,2}"
-seed_values = ["0", "px", "percentage"]
+grammar = "<'row-gap'> <'column-gap'>?"
+seed_values = ["normal", "10px", "10px 5%"]
 source = "css_box_alignment_3"
 
 [shorthands.overflow]
@@ -291,10 +292,22 @@ grammar = "<'grid-template'> | <'grid-template-rows'> / [ auto-flow && dense? ] 
 seed_values = ["none", "100px 100px / 200px 200px", "150px 100px / 200px 300px"]
 source = "css_grid_1"
 
+[shorthands.place_content]
+longhands = ["align-content", "justify-content"]
+grammar = "<'align-content'> <'justify-content'>?"
+seed_values = ["normal", "baseline", "space-between unsafe end"]
+source = "css_box_alignment_3"
+
 [shorthands.place_items]
 longhands = ["align-items", "justify-items"]
-grammar = "<alignment>{1,2}"
-seed_values = ["start", "center stretch", "stretch"]
+grammar = "<'align-items'> <'justify-items'>?"
+seed_values = ["start", "center stretch", "normal legacy center"]
+source = "css_box_alignment_3"
+
+[shorthands.place_self]
+longhands = ["align-self", "justify-self"]
+grammar = "<'align-self'> <'justify-self'>?"
+seed_values = ["auto", "safe center", "auto last baseline"]
 source = "css_box_alignment_3"
 
 [shorthands.list_style]
@@ -1074,56 +1087,57 @@ source = "css_display_3"
 
 [[property]]
 name = "align-content"
-value_type = "alignment"
+value_type = "align-content"
 inherited = false
 initial = "normal"
-grammar = "normal | start | end | flex-start | flex-end | center | stretch | space-between | space-around | space-evenly"
-seed_values = ["normal", "stretch", "center", "space-between"]
+grammar = "normal | [ first | last ]? baseline | space-between | space-around | space-evenly | stretch | [ safe | unsafe ]? [ center | start | end | flow-start | flow-end | flex-start | flex-end ]"
+seed_values = ["normal", "last baseline", "space-between", "safe center"]
 animation = "discrete"
 source = "css_box_alignment_3"
 
 [[property]]
 name = "align-items"
-value_type = "alignment"
+value_type = "align-items"
 inherited = false
 initial = "normal"
-grammar = "normal | start | end | self-start | self-end | flex-start | flex-end | center | baseline | stretch"
-seed_values = ["stretch", "center", "baseline"]
+grammar = "normal | stretch | [ first | last ]? baseline | [ safe | unsafe ]? [ normal | center | start | end | self-start | self-end | flow-start | flow-end | flex-start | flex-end ]"
+seed_values = ["normal", "stretch", "last baseline", "safe self-end"]
 animation = "discrete"
 source = "css_box_alignment_3"
 
 [[property]]
 name = "align-self"
-value_type = "alignment"
+value_type = "align-self"
 inherited = false
 initial = "auto"
-grammar = "auto | normal | start | end | self-start | self-end | flex-start | flex-end | center | baseline | stretch"
-seed_values = ["auto", "center", "self-end", "stretch"]
+grammar = "auto | stretch | [ first | last ]? baseline | [ safe | unsafe ]? [ normal | center | start | end | self-start | self-end | flow-start | flow-end | flex-start | flex-end | anchor-center ]"
+seed_values = ["auto", "stretch", "baseline", "unsafe center"]
 animation = "discrete"
 source = "css_box_alignment_3"
 
 [[property]]
 name = "justify-items"
-value_type = "alignment"
+value_type = "justify-items"
 inherited = false
-initial = "normal"
-grammar = "normal | start | end | self-start | self-end | flex-start | flex-end | center | baseline | stretch"
-seed_values = ["stretch", "center", "start"]
+initial = "legacy"
+grammar = "normal | stretch | [ first | last ]? baseline | [ safe | unsafe ]? [ normal | center | start | end | self-start | self-end | flow-start | flow-end | flex-start | flex-end | left | right ] | legacy | legacy && [ left | right | center ]"
+seed_values = ["legacy", "legacy center", "stretch", "safe left"]
 animation = "discrete"
 source = "css_box_alignment_3"
 
 [[property]]
 name = "justify-self"
-value_type = "alignment"
+value_type = "justify-self"
 inherited = false
 initial = "auto"
-grammar = "auto | normal | start | end | self-start | self-end | flex-start | flex-end | center | baseline | stretch"
-seed_values = ["auto", "center", "stretch"]
+grammar = "auto | stretch | [ first | last ]? baseline | [ safe | unsafe ]? [ normal | center | start | end | self-start | self-end | flow-start | flow-end | flex-start | flex-end | left | right | anchor-center ]"
+seed_values = ["auto", "stretch", "last baseline", "unsafe right"]
 animation = "discrete"
 source = "css_box_alignment_3"
 
 [[property]]
 name = "column-gap"
+aliases = ["grid-column-gap"]
 value_type = "gap"
 inherited = false
 initial = "normal"
@@ -1536,11 +1550,11 @@ physical_side = "left"
 
 [[property]]
 name = "justify-content"
-value_type = "alignment"
+value_type = "justify-content"
 inherited = false
 initial = "normal"
-grammar = "normal | start | end | flex-start | flex-end | center | space-between | space-around | space-evenly"
-seed_values = ["normal", "start", "center", "space-between"]
+grammar = "normal | space-between | space-around | space-evenly | stretch | [ safe | unsafe ]? [ center | start | end | flow-start | flow-end | flex-start | flex-end | left | right ]"
+seed_values = ["normal", "space-evenly", "unsafe end", "left"]
 animation = "discrete"
 source = "css_box_alignment_3"
 
@@ -1759,6 +1773,7 @@ source = "css_overflow_3"
 
 [[property]]
 name = "row-gap"
+aliases = ["grid-row-gap"]
 value_type = "gap"
 inherited = false
 initial = "normal"
@@ -3236,16 +3251,6 @@ spec = "https://drafts.csswg.org/css-logical/#propdef-padding-block"
 name = "padding-inline"
 sub_properties = ["padding-inline-start", "padding-inline-end"]
 spec = "https://drafts.csswg.org/css-logical/#propdef-padding-inline"
-
-[[unimplemented_shorthand]]
-name = "place-content"
-sub_properties = ["align-content", "justify-content"]
-spec = "https://drafts.csswg.org/css-align/#propdef-place-content"
-
-[[unimplemented_shorthand]]
-name = "place-self"
-sub_properties = ["align-self", "justify-self"]
-spec = "https://drafts.csswg.org/css-align/#place-self-property"
 
 [[unimplemented_shorthand]]
 name = "text-decoration"

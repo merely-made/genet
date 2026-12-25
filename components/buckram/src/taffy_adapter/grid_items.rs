@@ -6,9 +6,9 @@ use taffy::{
 
 use super::*;
 use crate::BlockDimensions;
+use crate::alignment::{OverflowAlignment, SelfAlignment, SelfPosition};
 use crate::grid::{
-    Available, GridItemInput, ItemBox, ItemMeasure, ItemOutput, LinePair, PerAxis, SelfAlignment,
-    SelfPosition, SizeQuery,
+    Available, GridItemInput, ItemBox, ItemMeasure, ItemOutput, LinePair, PerAxis, SizeQuery,
 };
 
 pub(super) fn logical<T>(flow: FlowAxes, width: T, height: T) -> PerAxis<T> {
@@ -119,13 +119,13 @@ pub(super) fn scrollbar_gutters(style: &Style, flow: FlowAxes) -> PerAxis<LinePa
 pub(super) fn static_alignment(alignment: SelfAlignment) -> AlignItems {
     let keyword = match alignment.position {
         SelfPosition::Center => AlignItemsKeyword::Center,
-        SelfPosition::End => AlignItemsKeyword::End,
+        SelfPosition::End | SelfPosition::LastBaseline => AlignItemsKeyword::End,
         _ => AlignItemsKeyword::Start,
     };
-    let safety = if alignment.safe {
-        AlignmentSafety::Safe
-    } else {
-        AlignmentSafety::Default
+    let safety = match alignment.overflow {
+        OverflowAlignment::Default => AlignmentSafety::Default,
+        OverflowAlignment::Safe => AlignmentSafety::Safe,
+        OverflowAlignment::Unsafe => AlignmentSafety::Unsafe,
     };
     AlignItems { keyword, safety }
 }

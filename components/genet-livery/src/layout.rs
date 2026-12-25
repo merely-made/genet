@@ -27,24 +27,22 @@ use livery::{
     ComputedValues,
     media::{Device, ViewportSizes},
     values::{
-        Alignment as CssAlignment, BorderCollapse, BorderStyle, BorderWidth,
+        BorderCollapse, BorderStyle, BorderWidth,
         BoxSizing as CssBoxSizing, CaptionSide, Clear as CssClear, ColumnCount, ColumnFill,
-        ColumnWidth, ComputedColor, ContainerType, Direction as CssDirection,
-        Display as CssDisplay, FlexBasis as CssFlexBasis, FlexDirection as CssFlexDirection,
-        FlexWrap as CssFlexWrap, Float as CssFloat, FontSize, Gap as CssGap, Inset, Length,
+        ColumnWidth, ComputedColor, ContainerType, Display as CssDisplay,
+        FlexBasis as CssFlexBasis, FlexDirection as CssFlexDirection, Float as CssFloat, FontSize,
+        Gap as CssGap, Inset, Length,
         LengthPercentage as CssLengthPercentage, LineHeight, Margin, Overflow as CssOverflow,
-        Position as CssPosition, Radius, ShapeOutside as CssShapeOutside, Size as CssSize,
-        VerticalAlign, WhiteSpaceCollapse,
-        WritingMode as CssWritingMode,
+        Position as CssPosition, Radius, SelfPosition, ShapeOutside as CssShapeOutside,
+        Size as CssSize, VerticalAlign, WhiteSpaceCollapse,
     },
 };
 use taffy::{
     geometry::{Point, Rect, Size},
     prelude::{Dimension, LengthPercentage, LengthPercentageAuto},
     style::{
-        AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, BoxSizing,
-        Direction as TaffyDirection, Display, FlexBasis as TaffyFlexBasis, FlexDirection, FlexWrap,
-        Float as TaffyFloat, JustifyContent, Overflow, Position, Style,
+        BoxSizing, Direction as TaffyDirection, Display, FlexBasis as TaffyFlexBasis,
+        FlexDirection, Float as TaffyFloat, Overflow, Position, Style,
     },
 };
 
@@ -65,10 +63,12 @@ use crate::{
     text::{InlineLayout, InlineRequest, TextFrame},
 };
 
+mod alignment;
 mod atomic_basis;
 mod build_block;
 mod build_inline;
 mod containers;
+mod flex_axes;
 mod generated_image;
 mod grid_geometry;
 mod grid_input;

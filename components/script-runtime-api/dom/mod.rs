@@ -522,7 +522,7 @@ impl<E: ScriptEngine> NativeFn<E> for PropertyAliases {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let rows = livery::PROPERTY_ALIASES
             .iter()
-            .map(|(alias, property)| vec![alias.to_string(), property.metadata().name.to_owned()]);
+            .map(|(alias, name)| vec![alias.to_string(), name.to_string()]);
         cx.make_string(&encode_inline_style_rows(rows))
     }
 }

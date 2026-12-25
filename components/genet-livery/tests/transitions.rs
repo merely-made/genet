@@ -1,6 +1,7 @@
 use genet_livery::{Device, LiveryDocument, StatePseudoClass, StyleSet};
 use genet_scripted_dom::ScriptedDom;
 use layout_dom_api::{LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind, QualName};
+use paint_list_api::{PaintCmd, PaintList};
 
 type Id = <ScriptedDom as LayoutDom>::NodeId;
 
@@ -230,4 +231,32 @@ fn a_change_elsewhere_does_not_freeze_what_moves() {
     page.set("flex", "style", "height: 30px");
     assert_eq!(place(&page, "a"), (30.0, 200.0, 20.0));
     assert_eq!(place(&page, "b"), (50.0, 100.0, 20.0));
+}
+
+#[test]
+fn text_ends_in_its_last_color() {
+    let mut page = Page::new(
+        "p { color: rgb(0, 0, 0); transition: color 100ms linear } p:hover { color: rgb(255, 0, 0) }",
+        "<p id=a>text</p>",
+    );
+    let reds = |page: &mut Page| {
+        let frame = page.0.frame(400, 300).expect("frame");
+        frame
+            .commands()
+            .iter()
+            .filter_map(|command| match command {
+                PaintCmd::DrawText(run) => Some((run.color.r * 100.0).round()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    page.hover("a", true);
+    assert_eq!(reds(&mut page), [0.0]);
+    page.0.pump(50.0);
+    assert_eq!(reds(&mut page), [50.0]);
+    page.0.pump(100.0);
+    assert_eq!(reds(&mut page), [100.0]);
+    page.0.pump(150.0);
+    assert_eq!(reds(&mut page), [100.0]);
+    assert!(page.0.settled());
 }

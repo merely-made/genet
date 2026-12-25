@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use css_flow::LogicalAxis;
 
-use super::input::{SelfAlignment, SelfPosition};
+use crate::alignment::{SelfAlignment, SelfPosition};
 pub use super::item_box::ItemBox;
 use super::item_box::{add, resolve_size, uses_percentage};
 pub(crate) use super::item_box::{apply_ratio, clamp, is_sizing_keyword, or_zero};

@@ -155,6 +155,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
             .with_vertical_writing(style.writing_mode.is_vertical())
             .with_tree_counts(counts);
         let parent = parent.and_then(|parent| self.values.get(&parent));
+        style.compute_alignment(parent);
         lengths::compute(&mut style, parent, self.root_for(id), environment, None);
         Some(style)
     }

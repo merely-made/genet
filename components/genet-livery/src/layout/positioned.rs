@@ -201,24 +201,18 @@ where
     else {
         return false;
     };
-    let stretch = |alignment: CssAlignment| {
-        matches!(
-            alignment,
-            CssAlignment::Auto | CssAlignment::Normal | CssAlignment::Stretch
-        )
-    };
+    let stretches = matches!(
+        computed.used_align_self(Some(container)).position,
+        SelfPosition::Normal | SelfPosition::Stretch
+    );
     match container.display {
-        CssDisplay::Grid | CssDisplay::InlineGrid => stretch(computed.align_self),
+        CssDisplay::Grid | CssDisplay::InlineGrid => stretches,
         CssDisplay::Flex => {
             let cross_axis_is_block = matches!(
                 container.flex_direction,
                 CssFlexDirection::Row | CssFlexDirection::RowReverse
             ) == css_box.flow.is_horizontal();
-            cross_axis_is_block
-                && match computed.align_self {
-                    CssAlignment::Auto => stretch(container.align_items),
-                    alignment => stretch(alignment),
-                }
+            cross_axis_is_block && stretches
         },
         _ => false,
     }

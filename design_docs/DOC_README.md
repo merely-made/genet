@@ -53,6 +53,7 @@ landing notes and the Realms status history, is archived whole as
 - [CSS grid](2026-12-08_css_grid_plan.md): grid value model, resolved values, the grid formatting context, subgrid, grid-lanes, and the harness reach (`<body onload>`, `document.fonts`) that blocks 421 grid testharness files; D1 to D7 ruled, G0 to G2 landed, G3 under way.
 - [CSS nesting, `:has()`, counter styles and stepped easing](2026-12-21_css_nesting_has_counters_easing_plan.md): implemented; `::marker` styling, `list-style-image`, `@supports`, `@layer` and animation iteration open.
 - [Generated text](2026-09-26_generated_text_plan.md): Row 17. Inline strings, attr and counters in every predefined and author style done; `::marker` styling, quotes and pseudo boxes open.
+- [Box alignment and positioned boxes](2026-12-25_box_alignment_plan.md): in progress. Every value of CSS Box Alignment 3 read and computed, used in flex and grid; static-position rectangle, the solver for positioned boxes, block containers and `last baseline` open.
 - [CSS values](2026-12-23_css_values_plan.md): under way. One path for every value from tokens to computed text: computed lengths, interpolation, easing and transitions written; transitions on live pages, math everywhere, refusal of unknown values and the missing properties open.
 - [Single cascade](2026-12-24_single_cascade_plan.md): one cascade run for each element instead of two, with logical properties settled inside it, built; matching still copies declarations.
 - [Font faces](2026-12-23_font_faces_plan.md): under way. `@font-face` by the draft: descriptors, matching by ranges, a file per character range, loading on demand, the rule's object model and the font properties written; `document.fonts` over the same faces and drawing variable and synthesized fonts open.
@@ -64,7 +65,7 @@ landing notes and the Realms status history, is archived whole as
 - [Page defaults](2026-12-14_page_defaults_plan.md): implemented, workspace gate open. Per-session paper and ink for unstyled top-level pages, independent `normal` resolution, and iframe colour correction for every host.
 - [CSS 3D transforms and first frame](2026-09-12_css_3d_transforms_and_first_frame_plan.md): T3 seam and Bench B accepted; general 3D, first-frame scaling and planar retention open.
 - [Capture style fixes](2026-12-01_capture_style_fixes_plan.md): `clip` and `@charset` fixed; hit testing and accessibility under `clip` (C2, S2) open.
-- [SVG](2026-12-23_svg_plan.md): ruled, nothing built: our own on the live DOM, drawn by Netrender's page backend, before the animation engine. Inline `svg`, SVG documents and SVG images through one scene, Netrender paint additions, SVG DOM and animation.
+- [SVG](2026-12-23_svg_plan.md): ruled, nothing built: our own on the live DOM, drawn by Netrender's page backend, before the animation engine, with SVG's animation elements as the last phase. Inline `svg`, SVG documents and SVG images through one scene, Netrender paint additions, SVG DOM and animation.
 - [Absolute CSS conformance ledger](2026-07-28_absolute_css_conformance_ledger.md): how the WPT-only CSS ledger joins two result maps; tools in [`docs/tools/`](../docs/tools/).
 
 ### DOM, scripting and the event model

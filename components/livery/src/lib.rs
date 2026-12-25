@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod at_rule;
 pub mod cascade;
 mod css_comments;
 pub mod css_source;
@@ -8,9 +9,13 @@ pub mod media;
 mod property_set;
 pub mod selector;
 pub mod stylesheet;
+mod supports;
 pub mod values;
 
 pub use property_set::PropertySet;
+pub use supports::{
+    InvalidSupportsCondition, SupportsCondition, supports_condition, supports_declaration,
+};
 
 include!(concat!(env!("OUT_DIR"), "/properties.rs"));
 

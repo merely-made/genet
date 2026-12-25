@@ -6,6 +6,7 @@ use crate::css_source::{BlockItem, BlockScope, RuleRanges, block_items};
 use crate::custom::CustomProperties;
 use crate::media::{Device, MediaQueryList};
 use crate::selector::{Element, SelectorList};
+use crate::supports::SupportsCondition;
 use crate::values::CounterStyleRule;
 
 mod conditional;
@@ -19,6 +20,7 @@ mod style_rule;
 pub use conditional::Conditional;
 pub use container::{ContainerQuery, ContainerSnapshot};
 pub use cssom::{CssomRule, CssomRuleKind, RuleMutationError};
+pub(crate) use font_face::{is_font_format, is_font_technology};
 pub use font_face::{
     FaceMetrics, FaceSource, FaceSourceHints, FaceStyle, FaceTraits, FontDisplay, FontFaceRule,
 };
@@ -49,6 +51,7 @@ pub enum CssRule {
     FontFace(FontFaceRule),
     Media(MediaRule),
     Container(ContainerRule),
+    Supports(SupportsRule),
     Keyframes(Keyframes),
     CounterStyle(CounterStyleRule),
 }
@@ -59,6 +62,7 @@ impl CssRule {
             Self::Style(block) => &block.children,
             Self::Media(rule) => &rule.children,
             Self::Container(rule) => &rule.children,
+            Self::Supports(rule) => &rule.children,
             Self::NestedDeclarations(_)
             | Self::FontFace(_)
             | Self::Keyframes(_)
@@ -71,6 +75,7 @@ impl CssRule {
             Self::Style(block) => Some(&mut block.children),
             Self::Media(rule) => Some(&mut rule.children),
             Self::Container(rule) => Some(&mut rule.children),
+            Self::Supports(rule) => Some(&mut rule.children),
             Self::NestedDeclarations(_)
             | Self::FontFace(_)
             | Self::Keyframes(_)
@@ -121,6 +126,22 @@ pub struct ContainerRule {
 impl ContainerRule {
     pub fn query(&self) -> &ContainerQuery {
         &self.query
+    }
+
+    pub fn children(&self) -> &[CssRule] {
+        &self.children
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SupportsRule {
+    condition: SupportsCondition,
+    children: Vec<CssRule>,
+}
+
+impl SupportsRule {
+    pub fn condition(&self) -> &SupportsCondition {
+        &self.condition
     }
 
     pub fn children(&self) -> &[CssRule] {
@@ -361,6 +382,11 @@ impl Stylesheet {
                     let conditions =
                         with_condition(conditions, RuleCondition::Container(rule.query.clone()));
                     self.index_rules(&rule.children, &conditions);
+                },
+                CssRule::Supports(rule) => {
+                    if rule.condition.holds() {
+                        self.index_rules(&rule.children, conditions);
+                    }
                 },
                 CssRule::FontFace(rule) => {
                     if rule.is_usable() {

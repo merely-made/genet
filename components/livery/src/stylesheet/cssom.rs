@@ -11,6 +11,7 @@ pub enum CssomRuleKind {
     FontFace,
     Media,
     Container,
+    Supports,
     Keyframes,
     Keyframe,
     CounterStyle,
@@ -105,6 +106,16 @@ impl CssRule {
                     condition_text: Some(query.css_text().to_owned()),
                     name: query.name().map(str::to_owned),
                     ..CssomRule::new(CssomRuleKind::Container, css_text, children)
+                }
+            },
+            Self::Supports(rule) => {
+                let condition = rule.condition().css_text();
+                let children = cssom_rules(rule.children());
+                let css_text =
+                    format!("@supports {condition} {{{}\n}}", group_lines(&children));
+                CssomRule {
+                    condition_text: Some(condition.to_owned()),
+                    ..CssomRule::new(CssomRuleKind::Supports, css_text, children)
                 }
             },
             Self::Keyframes(rule) => rule.cssom_rule(),

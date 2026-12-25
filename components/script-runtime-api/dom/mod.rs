@@ -210,7 +210,8 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<InlineStyleShorthands>("__inlineStyleShorthands", 0)?;
     engine.set_function::<PropertyAliases>("__propertyAliases", 0)?;
     engine.set_function::<InlineStyleShorthandValue>("__inlineStyleShorthandValue", 2)?;
-    engine.set_function::<SupportsStyleValue>("__supportsStyleValue", 2)?;
+    engine.set_function::<SupportsDeclaration>("__supportsDeclaration", 2)?;
+    engine.set_function::<SupportsCondition>("__supportsCondition", 1)?;
     engine.set_function::<ComputedStyleValue>("__computedStyleValue", 2)?;
     engine.set_function::<ComputedStyleValueInContext>("__computedStyleValueInContext", 3)?;
     engine.set_function::<StyleSheetCount>("__styleSheetCount", 0)?;
@@ -343,6 +344,14 @@ pub enum InlineStyleValueResult {
 
 pub trait InlineStyleHandler {
     fn canonicalize(&self, property: &str, value: &str) -> InlineStyleValueResult;
+
+    fn supports_declaration(&self, _property: &str, _value: &str) -> bool {
+        false
+    }
+
+    fn supports_condition(&self, _condition: &str) -> bool {
+        false
+    }
 
     fn shorthand_components(&self, _property: &str) -> Vec<String> {
         Vec::new()
@@ -549,23 +558,27 @@ impl<E: ScriptEngine> NativeFn<E> for InlineStyleShorthandValue {
     }
 }
 
-struct SupportsStyleValue;
-impl<E: ScriptEngine> NativeFn<E> for SupportsStyleValue {
+struct SupportsDeclaration;
+impl<E: ScriptEngine> NativeFn<E> for SupportsDeclaration {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let property_value = cx.arg(0);
-        let property = cx.value_to_string(&property_value)?;
-        let input_value = cx.arg(1);
-        let value = cx.value_to_string(&input_value)?;
-        let supported = property.starts_with("--")
-            || host_inline_style::<E>(cx).is_some_and(|handler| {
-                matches!(
-                    handler.canonicalize(&property, &value),
-                    InlineStyleValueResult::Canonical(_)
-                        | InlineStyleValueResult::SupportedDeferred
-                        | InlineStyleValueResult::Expanded(_)
-                )
-            });
+        let property = cx.arg(0);
+        let property = cx.value_to_string(&property)?;
+        let value = cx.arg(1);
+        let value = cx.value_to_string(&value)?;
+        let supported = host_inline_style::<E>(cx)
+            .is_some_and(|handler| handler.supports_declaration(&property, &value));
         cx.make_string(if supported { "true" } else { "false" })
+    }
+}
+
+struct SupportsCondition;
+impl<E: ScriptEngine> NativeFn<E> for SupportsCondition {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let condition = cx.arg(0);
+        let condition = cx.value_to_string(&condition)?;
+        let holds = host_inline_style::<E>(cx)
+            .is_some_and(|handler| handler.supports_condition(&condition));
+        cx.make_string(if holds { "true" } else { "false" })
     }
 }
 
@@ -651,6 +664,7 @@ pub enum StyleSheetRuleKind {
     FontFace,
     Media,
     Container,
+    Supports,
     Keyframes,
     Keyframe,
     CounterStyle,
@@ -854,6 +868,7 @@ fn rule_kind_name(kind: StyleSheetRuleKind) -> &'static str {
         StyleSheetRuleKind::FontFace => "font-face",
         StyleSheetRuleKind::Media => "media",
         StyleSheetRuleKind::Container => "container",
+        StyleSheetRuleKind::Supports => "supports",
         StyleSheetRuleKind::Keyframes => "keyframes",
         StyleSheetRuleKind::Keyframe => "keyframe",
         StyleSheetRuleKind::CounterStyle => "counter-style",

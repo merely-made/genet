@@ -11,6 +11,7 @@ mod descriptor;
 mod source;
 
 pub use source::{FaceSource, FaceSourceHints};
+pub(crate) use source::{is_font_format, is_font_technology};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FaceStyle {

@@ -76,14 +76,7 @@ impl Keyframe {
 }
 pub(super) fn keyframes_name(prelude: &str) -> Option<&str> {
     let mut parts = prelude.split_whitespace();
-    let at_rule = parts.next()?;
-    if !(at_rule.eq_ignore_ascii_case("@keyframes")
-        || at_rule.eq_ignore_ascii_case("@-webkit-keyframes"))
-    {
-        return None;
-    }
-    let name = parts.next()?.trim();
-    (parts.next().is_none() && !name.is_empty()).then_some(name)
+    parts.next().filter(|_| parts.next().is_none())
 }
 
 fn keyframe_offset(prelude: &str) -> Option<f64> {

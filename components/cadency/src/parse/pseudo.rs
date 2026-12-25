@@ -129,8 +129,8 @@ pub(super) fn parse_pseudo_class<'i, P: PseudoClass>(
                 }
                 match &*lower {
                     "not" => Ok(Simple::Not(parse_list(input, nested, false)?)),
-                    "is" => Ok(Simple::Is(parse_list(input, nested, true)?)),
-                    "where" => Ok(Simple::Where(parse_list(input, nested, true)?)),
+                    "is" => Ok(Simple::Is(parse_list(input, nested, !nested.strict)?)),
+                    "where" => Ok(Simple::Where(parse_list(input, nested, !nested.strict)?)),
                     "has" if state.in_has => Err(custom(input, ParseErrorKind::Misplaced)),
                     "has" => {
                         let state = State {

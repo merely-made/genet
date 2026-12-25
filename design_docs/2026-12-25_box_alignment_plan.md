@@ -151,5 +151,6 @@ baselines that reach flex and grid with the inline-block work.
 
 ## Progress
 
-- 2026-12-25: phases 1 and 2 landed. 2,266.3 to 2,370.3 points over 4,404 tests of `css-align`, `css-flexbox` and
-  `css-grid`.
+- 2026-12-25: phases 1 and 2 landed (`fcc89fff677`). 2,266.3 to 2,426.1 points over 4,404 tests of `css-align`,
+  `css-flexbox` and `css-grid`. With parts of `cssom`, `css-ui` and `css-multicol` (4,788 tests) 263 tests are
+  better and 23 worse. Twenty of the 23 need real `last baseline` alignment, three are grid lanes.

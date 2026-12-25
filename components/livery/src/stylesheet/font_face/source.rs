@@ -25,6 +25,16 @@ const TECHNOLOGIES: [&str; 8] = [
     "variations",
 ];
 
+pub(crate) fn is_font_format(name: &str) -> bool {
+    FORMATS.iter().any(|format| name.eq_ignore_ascii_case(format))
+}
+
+pub(crate) fn is_font_technology(name: &str) -> bool {
+    TECHNOLOGIES
+        .iter()
+        .any(|technology| name.eq_ignore_ascii_case(technology))
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum FaceSource {
     Local(Box<str>),

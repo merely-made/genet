@@ -1,4 +1,4 @@
-use crate::css_source::split_top_level;
+use crate::css_source::{is_declaration_value, split_top_level};
 use std::{cmp::Ordering, fmt, sync::Arc};
 
 use crate::custom::{CustomDeclaration, CustomDeclaredValue, CustomProperties, contains_var};
@@ -1085,6 +1085,14 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
     let name = parsed.name.as_str();
     let value = parsed.value.as_str();
     let important = parsed.important;
+    if (name.starts_with("--") || contains_var(value)) && !is_declaration_value(value) {
+        block.errors.push(DeclarationError {
+            name: name.to_owned(),
+            value: value.to_owned(),
+            kind: DeclarationErrorKind::MalformedDeclaration,
+        });
+        return;
+    }
     if name.starts_with("--") {
         let declared = match value.trim().to_ascii_lowercase().as_str() {
             "initial" => CustomDeclaredValue::Initial,

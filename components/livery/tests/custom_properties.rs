@@ -212,3 +212,35 @@ fn pending_values_do_not_error_at_parse_time() {
         DeclarationErrorKind::MalformedDeclaration
     );
 }
+
+#[test]
+fn a_value_holds_no_stray_bracket_exclamation_mark_or_broken_string() {
+    let deep = |inside: &str| format!("{}{inside}{}", "f([{".repeat(4096), "}])".repeat(4096));
+    for (value, accepted) in [
+        ("a (b [c {d}])".to_owned(), true),
+        ("(a; b ! c)".to_owned(), true),
+        ("(never closed".to_owned(), true),
+        ("url(a.png)".to_owned(), true),
+        (deep("x"), true),
+        ("a)".to_owned(), false),
+        ("(a]".to_owned(), false),
+        ("(a])".to_owned(), false),
+        ("a ! b".to_owned(), false),
+        ("\"a\nb\"".to_owned(), false),
+        ("(url(a b))".to_owned(), false),
+        (deep(")"), false),
+    ] {
+        for declaration in [
+            format!("--a: {value}"),
+            format!("color: var(--b) {value}"),
+        ] {
+            let block = parse_declaration_block(&declaration);
+            assert_eq!(
+                block.errors.is_empty(),
+                accepted,
+                "{}",
+                &declaration[..declaration.len().min(60)]
+            );
+        }
+    }
+}

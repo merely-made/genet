@@ -75,6 +75,10 @@ impl SelectorList {
             .map_err(|error| SelectorParseError(error.to_string()))
     }
 
+    pub(crate) fn supports(source: &str) -> bool {
+        cadency::SelectorList::<StatePseudoClass>::supports(source)
+    }
+
     fn new(selectors: cadency::SelectorList<StatePseudoClass>) -> Self {
         let each = selectors.selectors();
         let sibling_dependency = each.iter().any(cadency::Selector::depends_on_siblings);

@@ -1,15 +1,17 @@
 use super::{
     ContainerRule, CssRule, MediaRule, RuleMutationError, StyleBlock, StyleRule,
-    StylesheetDiagnostic,
+    StylesheetDiagnostic, SupportsRule,
     container::parse_container_query,
     font_face::FontFaceRule,
     keyframes::{keyframes_name, parse_keyframes},
 };
+use crate::at_rule::AtRuleName;
 use crate::cascade::Origin;
 use crate::css_comments::CommentMap;
 use crate::css_source::{BlockItem, BlockScope, MAX_RULE_DEPTH, block_items};
 use crate::media::MediaQueryList;
 use crate::selector::SelectorList;
+use crate::supports::SupportsCondition;
 use crate::values::CounterStyleRule;
 
 #[derive(Clone, Copy)]
@@ -42,6 +44,7 @@ pub(super) struct RuleParser<'a> {
 enum AtRule<'a> {
     Media(&'a str),
     Container(&'a str),
+    Supports(&'a str),
     FontFace,
     Keyframes(&'a str),
     CounterStyle(&'a str),
@@ -50,18 +53,19 @@ enum AtRule<'a> {
 
 impl<'a> AtRule<'a> {
     fn classify(prelude: &'a str) -> Self {
-        if let Some(condition) = media_condition(prelude) {
-            Self::Media(condition)
-        } else if let Some(condition) = container_prelude(prelude) {
-            Self::Container(condition)
-        } else if prelude.eq_ignore_ascii_case("@font-face") {
-            Self::FontFace
-        } else if let Some(name) = keyframes_name(prelude) {
-            Self::Keyframes(name)
-        } else if let Some(name) = counter_style_name(prelude) {
-            Self::CounterStyle(name)
-        } else {
-            Self::Unsupported
+        let (Some(name), rest) = AtRuleName::split(prelude) else {
+            return Self::Unsupported;
+        };
+        match name {
+            AtRuleName::Media => Self::Media(rest),
+            AtRuleName::Container => Self::Container(rest),
+            AtRuleName::Supports => Self::Supports(rest),
+            AtRuleName::FontFace if rest.is_empty() => Self::FontFace,
+            AtRuleName::Keyframes => {
+                keyframes_name(rest).map_or(Self::Unsupported, Self::Keyframes)
+            },
+            AtRuleName::CounterStyle => Self::CounterStyle(rest),
+            _ => Self::Unsupported,
         }
     }
 }
@@ -123,7 +127,7 @@ impl RuleParser<'_> {
         match item {
             BlockItem::Declarations(source) => self.nested_declarations(source, context),
             BlockItem::Statement(source) => {
-                if context.depth > 0 || !is_charset_statement(source) {
+                if context.depth > 0 || AtRuleName::split(source).0 != Some(AtRuleName::Charset) {
                     return self.report(source, "unsupported at-rule");
                 }
                 None
@@ -168,6 +172,13 @@ impl RuleParser<'_> {
                     children: self.rules(body, inner.scope(), inner),
                 })),
                 Err(message) => self.report(prelude, message),
+            },
+            AtRule::Supports(condition) => match condition.parse::<SupportsCondition>() {
+                Ok(condition) => Some(CssRule::Supports(SupportsRule {
+                    condition,
+                    children: self.rules(body, inner.scope(), inner),
+                })),
+                Err(error) => self.report(prelude, error.to_string()),
             },
             AtRule::FontFace => Some(CssRule::FontFace(FontFaceRule::parse(body))),
             AtRule::Keyframes(name) => {
@@ -250,49 +261,12 @@ pub(super) fn rebind(children: &mut [CssRule], parent: &SelectorList) {
             },
             CssRule::Media(rule) => rebind(&mut rule.children, parent),
             CssRule::Container(rule) => rebind(&mut rule.children, parent),
+            CssRule::Supports(rule) => rebind(&mut rule.children, parent),
             CssRule::FontFace(_) | CssRule::Keyframes(_) | CssRule::CounterStyle(_) => {},
         }
     }
 }
 
 fn is_import_statement(source: &str) -> bool {
-    source
-        .get(..7)
-        .is_some_and(|keyword| keyword.eq_ignore_ascii_case("@import"))
-        && !source[7..].trim().is_empty()
-}
-
-fn is_charset_statement(statement: &str) -> bool {
-    statement
-        .get(..8)
-        .is_some_and(|keyword| keyword.eq_ignore_ascii_case("@charset"))
-}
-
-fn media_condition(prelude: &str) -> Option<&str> {
-    prelude
-        .get(..6)
-        .filter(|prefix| prefix.eq_ignore_ascii_case("@media"))
-        .and_then(|_| prelude.get(6..))
-        .filter(|rest| {
-            rest.is_empty() || rest.starts_with(char::is_whitespace) || rest.starts_with('(')
-        })
-        .map(str::trim)
-}
-
-fn counter_style_name(prelude: &str) -> Option<&str> {
-    prelude
-        .get(..14)
-        .filter(|prefix| prefix.eq_ignore_ascii_case("@counter-style"))
-        .and_then(|_| prelude.get(14..))
-        .filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
-        .map(str::trim)
-}
-
-fn container_prelude(prelude: &str) -> Option<&str> {
-    prelude
-        .get(..10)
-        .filter(|prefix| prefix.eq_ignore_ascii_case("@container"))
-        .and_then(|_| prelude.get(10..))
-        .filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
-        .map(str::trim)
+    matches!(AtRuleName::split(source), (Some(AtRuleName::Import), rest) if !rest.is_empty())
 }

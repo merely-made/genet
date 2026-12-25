@@ -43,7 +43,7 @@ pub(crate) fn block_items(input: &str, scope: BlockScope) -> Vec<BlockItem<'_>> 
         }
         let at_rule = input[start..].starts_with('@');
         let nested = scope == BlockScope::Nested;
-        if nested && !at_rule && names_custom_property(&input[start..]) {
+        if nested && !at_rule && declares_a_block(&input[start..]) {
             let end = consume(&mut parser, true, false).0;
             declarations = Some((declarations.map_or(start, |run| run.0), end));
             continue;
@@ -90,12 +90,20 @@ fn push_declarations<'a>(
     }
 }
 
-fn names_custom_property(input: &str) -> bool {
+fn declares_a_block(input: &str) -> bool {
     let mut parser = Parser::new(input);
-    parser
-        .expect_ident()
-        .is_ok_and(|name| name.starts_with("--"))
-        && parser.expect_colon().is_ok()
+    let Ok(custom) = parser.expect_ident().map(|name| name.starts_with("--")) else {
+        return false;
+    };
+    parser.expect_colon().is_ok() && (custom || is_one_block(&mut parser))
+}
+
+fn is_one_block(parser: &mut Parser<'_>) -> bool {
+    matches!(parser.next(), Ok(Token::CurlyBracketBlock))
+        && matches!(
+            parser.next(),
+            Err(_) | Ok(Token::Semicolon | Token::Delim('!'))
+        )
 }
 
 fn consume(

@@ -15,7 +15,7 @@ fn stylesheet_parser_recovers_rules_and_media_groups() {
         @media screen and (min-width: 700px) {
             .wide { width: 42rem; }
         }
-        @supports (display: grid) { .future { display: block; } }
+        @future (display: grid) { .future { display: block; } }
         :not() { color: red; }
         footer { display: block; }
         "#,

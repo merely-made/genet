@@ -48,6 +48,7 @@ type Error = cssparser::ParseError<Failure>;
 struct State<'a, P> {
     parent: Option<&'a Arc<[Selector<P>]>>,
     parent_in_has: Option<&'a Arc<[Selector<P>]>>,
+    strict: bool,
     nested: bool,
     in_has: bool,
     after_slotted: bool,
@@ -71,6 +72,7 @@ impl<'a, P> State<'a, P> {
         Self {
             parent,
             parent_in_has,
+            strict: false,
             nested: false,
             in_has: false,
             after_slotted: false,
@@ -116,6 +118,15 @@ impl<P: PseudoClass> SelectorList<P> {
         parsed
             .map(|list| Self(list.into()))
             .map_err(|error| parse_error(&input, error))
+    }
+
+    pub fn supports(source: &str) -> bool {
+        let mut input = Parser::new(source);
+        let state = State::<P> {
+            strict: true,
+            ..State::new(None, None)
+        };
+        parse_selector(&mut input, state).is_ok() && input.is_exhausted()
     }
 
     pub fn parse_nested(source: &str, parent: &Self) -> Result<(Self, String), ParseError> {

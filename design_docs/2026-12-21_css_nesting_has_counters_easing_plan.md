@@ -70,8 +70,8 @@ timing function.
 
 ## Limits
 
-- `@font-face`, `@keyframes` and `@counter-style` are accepted only at the top level of a sheet, as
-  before for the first two. `@supports` and `@layer` are still unsupported.
+- `@layer` is still unsupported. It is phase 5 of [the cascade plan](2026-12-24_single_cascade_plan.md),
+  which also has `@supports`.
 - `list-style-image` is not implemented. The shorthand accepts an image and uses the type.
 - `::marker` cannot be styled or given `content`.
 - Outside markers are not painted in vertical writing modes, and add no overflow or hit area.

@@ -2,6 +2,7 @@ use std::ops::Range;
 
 use cssparser::{Parser, Token};
 
+use crate::at_rule::AtRuleName;
 use crate::cascade::{DeclarationError, DeclarationErrorKind, ParsedDeclaration};
 use crate::css_comments::{CommentMap, strip_comments};
 
@@ -187,42 +188,42 @@ impl DeclarationRanges {
 }
 
 fn is_group_rule(prelude: &str) -> bool {
-    prelude.strip_prefix('@').is_some_and(|keyword| {
-        let name = keyword
-            .split(|ch: char| !ch.is_ascii_alphabetic() && ch != '-')
-            .next()
-            .unwrap_or("");
-        ["media", "container", "supports", "layer", "scope", "starting-style"]
-            .iter()
-            .any(|group| name.eq_ignore_ascii_case(group))
-    })
+    AtRuleName::split(prelude)
+        .0
+        .is_some_and(AtRuleName::is_group)
 }
 
 fn has_known_contents(prelude: &str) -> bool {
-    let Some(keyword) = prelude.strip_prefix('@') else {
-        return true;
-    };
-    let keyword = keyword
-        .split(|ch: char| !ch.is_ascii_alphabetic() && ch != '-')
-        .next()
-        .unwrap_or("");
-    matches!(
-        keyword.to_ascii_lowercase().as_str(),
-        "media"
-            | "container"
-            | "supports"
-            | "keyframes"
-            | "-webkit-keyframes"
-            | "layer"
-            | "scope"
-            | "starting-style"
-            | "font-face"
-            | "page"
-            | "counter-style"
-            | "property"
-            | "viewport"
-            | "font-palette-values"
-    )
+    !prelude.starts_with('@')
+        || AtRuleName::split(prelude)
+            .0
+            .is_some_and(AtRuleName::has_a_block)
+}
+
+pub(crate) fn is_declaration_value(value: &str) -> bool {
+    let mut rest = value;
+    let mut input = Parser::new(rest);
+    let mut open = Vec::new();
+    while let Ok(token) = input.next_including_whitespace_and_comments() {
+        let closed_by = match token {
+            Token::Function(_) | Token::ParenthesisBlock => Token::CloseParenthesis,
+            Token::SquareBracketBlock => Token::CloseSquareBracket,
+            Token::CurlyBracketBlock => Token::CloseCurlyBracket,
+            Token::CloseParenthesis | Token::CloseSquareBracket | Token::CloseCurlyBracket => {
+                if open.pop().as_ref() == Some(token) {
+                    continue;
+                }
+                return false;
+            },
+            Token::BadUrl(_) | Token::BadString(_) => return false,
+            Token::Semicolon | Token::Delim('!') if open.is_empty() => return false,
+            _ => continue,
+        };
+        open.push(closed_by);
+        rest = &rest[input.position().byte_index()..];
+        input = Parser::new(rest);
+    }
+    true
 }
 
 fn split_priority(value: &str) -> (&str, Option<&str>) {

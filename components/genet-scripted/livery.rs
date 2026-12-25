@@ -16,7 +16,8 @@ use genet_livery::{
     DocumentImageSources, ImagePixels, ImageSourceLookup, hit_test_with_scroll,
     is_implemented_shorthand, layout_with_text_system, reconstruct_specified_shorthand,
     resolve_container_query_styles_with_text_system, resolve_styles,
-    specified_shorthand_longhands, specified_shorthands, used_value_context_with_text_system,
+    specified_shorthand_longhands, specified_shorthands, supports_condition, supports_declaration,
+    used_value_context_with_text_system,
 };
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{
@@ -1378,6 +1379,14 @@ impl InlineStyleHandler for LiveryInlineStyle {
         }
     }
 
+    fn supports_declaration(&self, property: &str, value: &str) -> bool {
+        supports_declaration(property, value)
+    }
+
+    fn supports_condition(&self, condition: &str) -> bool {
+        supports_condition(condition)
+    }
+
     fn shorthand_components(&self, property: &str) -> Vec<String> {
         specified_shorthand_longhands(property)
             .unwrap_or_default()
@@ -1931,6 +1940,7 @@ impl StyleSheetHandler for LiveryStyleSheets {
             CssomRuleKind::FontFace => StyleSheetRuleKind::FontFace,
             CssomRuleKind::Media => StyleSheetRuleKind::Media,
             CssomRuleKind::Container => StyleSheetRuleKind::Container,
+            CssomRuleKind::Supports => StyleSheetRuleKind::Supports,
             CssomRuleKind::Keyframes => StyleSheetRuleKind::Keyframes,
             CssomRuleKind::Keyframe => StyleSheetRuleKind::Keyframe,
             CssomRuleKind::CounterStyle => StyleSheetRuleKind::CounterStyle,

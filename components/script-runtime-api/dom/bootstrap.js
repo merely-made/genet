@@ -1784,14 +1784,12 @@
 
   var cssApi = globalThis.CSS || {};
   cssApi.supports = function(property, value) {
-    if (arguments.length < 2) {
-      var declarations = cssParse(String(property));
-      if (declarations.length !== 1 || declarations[0][2]) return false;
-      property = declarations[0][0];
-      value = declarations[0][1];
-    }
-    return String(__supportsStyleValue(cssName(String(property)), String(value))) === 'true';
+    needArguments(arguments.length, 1, 'supports');
+    return arguments.length < 2
+      ? supportsCondition(domString(property))
+      : String(__supportsDeclaration(domString(property), domString(value))) === 'true';
   };
+  function supportsCondition(text) { return String(__supportsCondition(text)) === 'true'; }
   globalThis.CSS = cssApi;
   if (globalThis.window) { globalThis.window.CSS = cssApi; }
 
@@ -1807,7 +1805,8 @@
   }
   function CSSRule() {}
   CSSRule.STYLE_RULE = 1; CSSRule.IMPORT_RULE = 3; CSSRule.MEDIA_RULE = 4; CSSRule.FONT_FACE_RULE = 5;
-  CSSRule.KEYFRAMES_RULE = 7; CSSRule.KEYFRAME_RULE = 8; CSSRule.COUNTER_STYLE_RULE = 11; CSSRule.CONTAINER_RULE = 17;
+  CSSRule.KEYFRAMES_RULE = 7; CSSRule.KEYFRAME_RULE = 8; CSSRule.COUNTER_STYLE_RULE = 11;
+  CSSRule.SUPPORTS_RULE = 12; CSSRule.CONTAINER_RULE = 17;
   function MediaList(text) { this.__text = text || ''; }
   Object.defineProperty(MediaList.prototype, 'mediaText', {
     configurable: true,
@@ -1825,6 +1824,7 @@
     if (kind === 'keyframe') return CSSRule.KEYFRAME_RULE;
     if (kind === 'container') return CSSRule.CONTAINER_RULE;
     if (kind === 'counter-style') return CSSRule.COUNTER_STYLE_RULE;
+    if (kind === 'supports') return CSSRule.SUPPORTS_RULE;
     return 0;
   }
   function ruleStyleText(rule) {
@@ -2022,16 +2022,24 @@
   function CSSNestedDeclarations(sheetKey, path, parentRule) { CSSRuleBase.call(this, sheetKey, path, parentRule); }
   CSSNestedDeclarations.prototype = Object.create(CSSRuleBase.prototype); CSSNestedDeclarations.prototype.constructor = CSSNestedDeclarations;
   defineRuleStyle(CSSNestedDeclarations.prototype, true);
-  function CSSMediaRule(sheetKey, path, parentRule) { CSSGroupingRule.call(this, sheetKey, path, parentRule); }
-  CSSMediaRule.prototype = Object.create(CSSGroupingRule.prototype); CSSMediaRule.prototype.constructor = CSSMediaRule;
-  Object.defineProperty(CSSMediaRule.prototype, 'media', { configurable: true, get: function() {
-    var value = __styleSheetRuleConditionText(this.__sheetKey, cssomPath(this.__path)); return new MediaList(value === null ? '' : String(value));
-  }});
-  function CSSContainerRule(sheetKey, path, parentRule) { CSSGroupingRule.call(this, sheetKey, path, parentRule); }
-  CSSContainerRule.prototype = Object.create(CSSGroupingRule.prototype); CSSContainerRule.prototype.constructor = CSSContainerRule;
-  Object.defineProperty(CSSContainerRule.prototype, 'conditionText', { configurable: true, get: function() {
+  function CSSConditionRule(sheetKey, path, parentRule) { CSSGroupingRule.call(this, sheetKey, path, parentRule); }
+  CSSConditionRule.prototype = Object.create(CSSGroupingRule.prototype); CSSConditionRule.prototype.constructor = CSSConditionRule;
+  Object.defineProperty(CSSConditionRule.prototype, 'conditionText', { configurable: true, enumerable: true, get: function() {
     var value = __styleSheetRuleConditionText(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
   }});
+  function CSSMediaRule(sheetKey, path, parentRule) { CSSConditionRule.call(this, sheetKey, path, parentRule); }
+  CSSMediaRule.prototype = Object.create(CSSConditionRule.prototype); CSSMediaRule.prototype.constructor = CSSMediaRule;
+  Object.defineProperties(CSSMediaRule.prototype, Object.getOwnPropertyDescriptors({
+    get media() { return new MediaList(this.conditionText); },
+    get matches() { return String(__matchMedia(this.conditionText)).charAt(0) === '1'; },
+  }));
+  function CSSSupportsRule(sheetKey, path, parentRule) { CSSConditionRule.call(this, sheetKey, path, parentRule); }
+  CSSSupportsRule.prototype = Object.create(CSSConditionRule.prototype); CSSSupportsRule.prototype.constructor = CSSSupportsRule;
+  Object.defineProperty(CSSSupportsRule.prototype, 'matches', { configurable: true, enumerable: true, get: function() {
+    return supportsCondition(this.conditionText);
+  }});
+  function CSSContainerRule(sheetKey, path, parentRule) { CSSConditionRule.call(this, sheetKey, path, parentRule); }
+  CSSContainerRule.prototype = Object.create(CSSConditionRule.prototype); CSSContainerRule.prototype.constructor = CSSContainerRule;
   Object.defineProperty(CSSContainerRule.prototype, 'containerName', { configurable: true, get: function() {
     var value = __styleSheetRuleName(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
   }});
@@ -2141,6 +2149,7 @@
     else if (kind === 'font-face') rule = new CSSFontFaceRule(sheetKey, path, parentRule);
     else if (kind === 'media') rule = new CSSMediaRule(sheetKey, path, parentRule);
     else if (kind === 'container') rule = new CSSContainerRule(sheetKey, path, parentRule);
+    else if (kind === 'supports') rule = new CSSSupportsRule(sheetKey, path, parentRule);
     else if (kind === 'keyframes') rule = new CSSKeyframesRule(sheetKey, path, parentRule);
     else if (kind === 'keyframe') rule = new CSSKeyframeRule(sheetKey, path, parentRule);
     else if (kind === 'counter-style') rule = new CSSCounterStyleRule(sheetKey, path, parentRule);
@@ -2174,16 +2183,19 @@
   globalThis.CSSFontFaceRule = CSSFontFaceRule;
   globalThis.CSSStyleDeclaration = CSSStyleDeclaration;
   globalThis.CSSFontFaceDescriptors = CSSFontFaceDescriptors;
-  [CSSRule, CSSImportRule, CSSFontFaceRule, CSSStyleRule, CSSNestedDeclarations, CSSGroupingRule, CSSMediaRule,
-   CSSContainerRule, CSSKeyframesRule, CSSKeyframeRule, CSSCounterStyleRule, CSSStyleDeclaration,
+  [CSSRule, CSSImportRule, CSSFontFaceRule, CSSStyleRule, CSSNestedDeclarations, CSSGroupingRule, CSSConditionRule,
+   CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSKeyframesRule, CSSKeyframeRule, CSSCounterStyleRule, CSSStyleDeclaration,
    CSSFontFaceDescriptors].forEach(function(shape) { setClassString(shape.prototype, shape.name); });
   Object.setPrototypeOf(CSSGroupingRule, CSSRule);
   Object.setPrototypeOf(CSSNestedDeclarations, CSSRule);
-  [CSSStyleRule, CSSMediaRule, CSSContainerRule].forEach(function(rule) { Object.setPrototypeOf(rule, CSSGroupingRule); });
+  [CSSStyleRule, CSSConditionRule].forEach(function(rule) { Object.setPrototypeOf(rule, CSSGroupingRule); });
+  [CSSMediaRule, CSSSupportsRule, CSSContainerRule].forEach(function(rule) { Object.setPrototypeOf(rule, CSSConditionRule); });
   globalThis.CSSStyleRule = CSSStyleRule;
   globalThis.CSSNestedDeclarations = CSSNestedDeclarations;
   globalThis.CSSGroupingRule = CSSGroupingRule;
+  globalThis.CSSConditionRule = CSSConditionRule;
   globalThis.CSSMediaRule = CSSMediaRule;
+  globalThis.CSSSupportsRule = CSSSupportsRule;
   globalThis.CSSContainerRule = CSSContainerRule;
   globalThis.CSSKeyframesRule = CSSKeyframesRule;
   globalThis.CSSCounterStyleRule = CSSCounterStyleRule;

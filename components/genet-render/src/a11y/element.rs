@@ -8,8 +8,9 @@ use layout_dom_api::LayoutDom;
 
 use super::attributes::{Attributes, aria_true, attr, flat, tag};
 use super::controls::{
-    Numbers, has_tabindex, input_kind, is_native_control, is_refused, is_written_into,
-    native_checked, native_numbers, native_selected, picked_value, text_control_value,
+    Numbers, has_tabindex, input_kind, is_focusable, is_native_control, is_refused,
+    is_written_into, native_checked, native_numbers, native_selected, picked_value,
+    text_control_value,
 };
 use super::html::{Place, is_first_in};
 use super::name::{NamedBy, Names};
@@ -173,7 +174,12 @@ impl<'a, D: LayoutDom> Element<'a, D> {
         }
     }
 
+    /// Whether HTML lets it have the focus. A role alone doesn't.
     pub(super) fn is_focusable(&self) -> bool {
+        is_focusable(self.dom, self.node)
+    }
+
+    fn is_used(&self) -> bool {
         self.control || self.editable || self.tabindex
     }
 
@@ -248,8 +254,8 @@ impl<'a, D: LayoutDom> Element<'a, D> {
             ..
         } = self;
         let tag = tag(*dom, *node);
-        let disabled = self.is_disabled()
-            || (around.disabled && (self.is_focusable() || tag == Some("option")));
+        let disabled =
+            self.is_disabled() || (around.disabled && (self.is_used() || tag == Some("option")));
         let cells = around
             .cells_read_only
             .filter(|_| *role == Role::GridCell)
@@ -365,6 +371,8 @@ impl<'a, D: LayoutDom> Element<'a, D> {
             // Nobody takes a press on one of HTML's own options yet.
             Role::ListBoxOption => tag(self.dom, self.node) != Some("option"),
             Role::TreeItem => true,
+            // It takes a value and not a press.
+            Role::Slider => false,
             Role::Row | Role::Cell | Role::GridCell | Role::ColumnHeader | Role::RowHeader => {
                 self.tabindex
             },

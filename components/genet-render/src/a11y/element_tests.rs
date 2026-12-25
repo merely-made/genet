@@ -369,6 +369,13 @@ fn what_a_press_does_something_to_says_so() {
             can(n, Action::Click) && !can(n, Action::Focus)
         }),
         ("role=treeitem", |n| can(n, Action::Click)),
+        ("role=menuitem", |n| {
+            can(n, Action::Click) && !can(n, Action::Focus)
+        }),
+        ("role=menuitem tabindex=-1", |n| can(n, Action::Focus)),
+        ("role=slider tabindex=0", |n| {
+            can(n, Action::Focus) && !can(n, Action::Click)
+        }),
         ("role=option aria-disabled=true", |n| n.actions.is_empty()),
         ("role=row", |n| n.actions.is_empty()),
         ("role=row tabindex=-1", |n| {

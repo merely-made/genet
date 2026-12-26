@@ -1179,6 +1179,9 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
             .borrow_mut()
             .retain(|realm, _| reachable.contains(realm));
         self.composite_child_realms(self.rt.top_realm(), &mut list);
+        if let Some(canvas) = list.root_canvas_color() {
+            list.fill_canvas(canvas);
+        }
         self.drain_validation_reports();
         self.flush_dom_capture();
         if let Some(notice) = &mut self.validation_notice {

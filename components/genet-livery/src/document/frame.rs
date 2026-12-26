@@ -1,3 +1,6 @@
+use livery::values::{ComputedColor, SystemColor};
+use paint_list_api::ColorF;
+
 use super::*;
 
 impl<D> LiveryDocument<D>
@@ -237,7 +240,8 @@ where
             self.style_set.document_base_url(),
         );
         if self.opaque_canvas {
-            list.fill_transparent_canvas(self.canvas_base_color(&styles));
+            let base = list.root_canvas_color();
+            list.fill_canvas(base.unwrap_or_else(|| self.normal_canvas_color()));
         }
         self.retain_active_data_urls(&styles);
         self.retained_nested_paint = None;
@@ -246,18 +250,10 @@ where
         Ok(())
     }
 
-    fn canvas_base_color(&self, styles: &StylePlane<D::NodeId>) -> livery::values::Color {
-        let root = self
-            .dom
-            .dom_children(self.dom.document())
-            .find(|child| self.dom.kind(*child) == NodeKind::Element);
-        root.and_then(|root| styles.used_canvas_color(root))
-            .unwrap_or_else(|| {
-                self.device.system_palette.get(
-                    self.normal_scheme().resolve(self.preferred_color_scheme()),
-                    livery::values::SystemColor::Canvas,
-                )
-            })
+    fn normal_canvas_color(&self) -> ColorF {
+        let scheme = self.normal_scheme().resolve(self.preferred_color_scheme());
+        let canvas = self.device.system_palette.get(scheme, SystemColor::Canvas);
+        crate::paint::resolve_color(&ComputedColor::Absolute(canvas))
     }
 
     pub(in crate::document) fn sampled_paint_styles<'a>(

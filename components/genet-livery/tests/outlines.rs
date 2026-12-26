@@ -192,6 +192,27 @@ fn an_empty_box_has_an_outline_too() {
 }
 
 #[test]
+fn columns_of_a_table_have_none() {
+    let table = r#"<div class="table"><div class="columns"><div class="column"></div></div>
+        <div class="row"><div class="cell"></div></div></div>"#;
+    for (class, display, count) in [
+        ("columns", "table-column-group", 0),
+        ("column", "table-column", 0),
+        ("row", "table-row", 1),
+        ("cell", "table-cell", 1),
+        ("table", "table", 1),
+    ] {
+        let css = format!(
+            ".table {{ display: table }} .columns {{ display: table-column-group }} \
+             .column {{ display: table-column }} .row {{ display: table-row }} \
+             .cell {{ display: table-cell; width: 20px; height: 20px }} \
+             .{class} {{ outline: 2px solid red }}"
+        );
+        assert_eq!(rings(&painted(table, &css)).len(), count, "{display}");
+    }
+}
+
+#[test]
 fn it_follows_round_corners() {
     let list = painted(
         "<div class='box round'></div><div class='box sharp'></div>",

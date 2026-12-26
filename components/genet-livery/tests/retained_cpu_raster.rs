@@ -231,6 +231,12 @@ fn an_opaque_canvas_fills_a_transparent_page_with_its_root_scheme_canvas() {
             true,
             [244, 239, 227, 255],
         ),
+        (
+            "html { color-scheme: dark; background: rgba(0, 128, 0, 0.5); }",
+            ColorScheme::Light,
+            true,
+            [9, 73, 9, 255],
+        ),
         ("", ColorScheme::Light, false, [0, 0, 0, 0]),
     ];
     for (canvas_style, preference, opaque, expected) in cases {

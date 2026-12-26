@@ -33,3 +33,30 @@ fn child_media_follows_the_embedding_element_at_load_and_on_live_changes() {
     let c = 18. / 255.;
     assert!(has(&changed, [c, c, c, 1.]));
 }
+
+#[test]
+fn a_page_paints_its_own_canvas_under_its_scheme() {
+    let dark = 18. / 255.;
+    let half = 0.5 * 128. / 255.;
+    for (css, expected) in [
+        ("", [1.; 4]),
+        ("html { color-scheme: dark }", [dark, dark, dark, 1.]),
+        (
+            "html { color-scheme: dark; background: rgba(0, 128, 0, 0.5) }",
+            [dark / 2., half + dark / 2., dark / 2., 1.],
+        ),
+    ] {
+        let page = format!("<style>{css} div {{ height: 900px }}</style><div>");
+        let mut doc = LiveryScriptedDocument::<BoaEngine>::parse(&page).unwrap();
+        doc.frame(400, 300);
+        assert!(doc.scroll_by(0., 50.));
+        let scene = doc.frame(400, 300);
+        let Some(netrender::SceneOp::Rect(canvas)) = scene.ops.first() else {
+            panic!("the first thing painted is the canvas: {css}");
+        };
+        for (channel, expected) in canvas.color.into_iter().zip(expected) {
+            assert!((channel - expected).abs() < 0.001, "{css}: {:?}", canvas.color);
+        }
+        assert_eq!((canvas.x1 - canvas.x0, canvas.y1 - canvas.y0), (400., 300.));
+    }
+}

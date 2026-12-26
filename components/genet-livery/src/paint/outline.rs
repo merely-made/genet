@@ -1,3 +1,4 @@
+use buckram::InternalTableRole;
 use livery::values::{AutoColor, OutlineOffset, OutlineStyle};
 
 use super::*;
@@ -27,6 +28,16 @@ impl PaintBuilder<'_> {
         let Some(line) = Line::of(style) else {
             return;
         };
+        let boxes = fragments.boxes();
+        let role = boxes
+            .principal_box(id)
+            .and_then(|box_id| boxes[box_id].display.internal_table);
+        if matches!(
+            role,
+            Some(InternalTableRole::Column | InternalTableRole::ColumnGroup)
+        ) {
+            return;
+        }
         let lines = frame
             .inline_fragments(id)
             .filter(|lines| inline && !lines.is_empty());

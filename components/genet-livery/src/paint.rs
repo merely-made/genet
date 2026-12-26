@@ -453,32 +453,6 @@ impl LiveryPaintList {
             .map(|image| (image.width as f32, image.height as f32))
     }
 
-    pub(crate) fn fill_transparent_canvas(&mut self, color: livery::values::Color) {
-        let color = resolve_color(&ComputedColor::Absolute(color));
-        if self.has_canvas_color || color.a <= 0.0 {
-            return;
-        }
-        let canvas = LayoutRect::new(
-            LayoutPoint::new(0.0, 0.0),
-            LayoutPoint::new(
-                self.viewport.width.max(0) as f32,
-                self.viewport.height.max(0) as f32,
-            ),
-        );
-        self.commands.edit().insert(
-            0,
-            PaintCmd::DrawRect(RectItem {
-                placement: CommonPlacement::new(canvas),
-                color,
-            }),
-        );
-        self.shift_slots_after(0, 1, None);
-        if let Some(slot) = &mut self.nested_scroll_slot {
-            slot.shift_for_canvas();
-        }
-        self.has_canvas_color = true;
-    }
-
     pub fn has_canvas_color(&self) -> bool {
         self.has_canvas_color
     }

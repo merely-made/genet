@@ -184,6 +184,14 @@ Original inspection 2026-12-14. Review 2026-12-15 below. `G` is `components`. Re
   `genet-livery/src/lib.rs` does not assign `LinkText` to bare anchors. They can inherit
   the page ink. Explicit link and control system colours retain their scheme values.
   The UA sheet is unchanged.
+- **F21 (2026-12-25). Every page paints its own canvas.** Pages with scripts left the window
+  unpainted wherever the root had no background, and hosts clear with white, so a dark page
+  stood on white. A translucent root background showed the host's surface through (F15).
+  `LiveryPaintList::fill_canvas` puts a base below everything, or blends the root's colour
+  with it into the first rectangle, which keeps the canvas out of scrolling. The base is the
+  root's own `Canvas` for its colour scheme, else the one for `color-scheme: normal`. Pages
+  without scripts use it when the host asks for an opaque canvas, top-level pages with scripts
+  always. Frames keep the rule in F18.
 
 ## Contract
 

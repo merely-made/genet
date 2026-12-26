@@ -954,8 +954,7 @@ fn collect_stylesheets<D>(
 ) where
     D: LayoutDom,
 {
-    if let Some(sheet) = inline_stylesheet(dom, node).filter(|sheet| !sheet.text.trim().is_empty())
-    {
+    if let Some(sheet) = inline_stylesheet(dom, node) {
         sheets.push(ResolvedStylesheet {
             sheet_id: 0,
             owner: StylesheetOwner::Inline,

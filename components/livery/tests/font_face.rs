@@ -2,14 +2,15 @@ use livery::{
     cascade::Origin,
     media::Device,
     stylesheet::{
-        CssRule, FaceSource, FaceStyle, FaceTraits, FontFaceRule, RuleMutationError, Stylesheet,
+        CssRule, FaceSource, FaceStyle, FaceTraits, FontFaceRule, RuleEdit, RuleMutationError,
+        Stylesheet,
     },
 };
 
 fn descriptor(name: &str, value: &str) -> String {
     let rule = FontFaceRule::parse(&format!("{name}: {value}"));
     let sheet = Stylesheet::parse(&format!("@font-face {{ {name}: {value} }}"), Origin::Author);
-    let style = sheet.items()[0].cssom_rule().style_text.unwrap();
+    let style = sheet.items()[0].cssom_rule().style_text().unwrap().into_owned();
     assert_eq!(sheet.items(), [CssRule::FontFace(rule)]);
     match style.split_once(": ") {
         Some((_, value)) => value.trim_end_matches(';').to_owned(),
@@ -165,7 +166,7 @@ fn widths_follow_the_draft() {
         Origin::Author,
     );
     assert_eq!(
-        both.items()[0].cssom_rule().css_text,
+        both.items()[0].cssom_rule().css_text(),
         "@font-face { font-stretch: expanded; }"
     );
 }
@@ -411,7 +412,7 @@ fn a_rule_reads_back_and_ignores_what_does_not_parse() {
 
     let source = r#"@font-face { font-family: "a\"b 1"; src: url("x\"y\\z.ttf") }"#;
     let sheet = Stylesheet::parse(source, Origin::Author);
-    let text = sheet.items()[0].cssom_rule().css_text;
+    let text = sheet.items()[0].cssom_rule().css_text();
     let again = Stylesheet::parse(&text, Origin::Author);
     assert_eq!(sheet.items(), again.items());
     assert_eq!(sheet.font_faces()[0].rule().family(), "a\"b 1");
@@ -426,8 +427,9 @@ fn a_rule_without_a_family_or_a_source_stays_in_the_object_model_only() {
     );
     assert_eq!(sheet.items().len(), 3);
     assert!(sheet.font_faces().is_empty());
-    assert_eq!(sheet.items()[2].cssom_rule().css_text, "@font-face { }");
-    assert!(sheet.set_declaration_text(&[1], "font-family: f; src: url(b.ttf); font-weight: x"));
+    assert_eq!(sheet.items()[2].cssom_rule().css_text(), "@font-face { }");
+    let edit = RuleEdit::Declarations("font-family: f; src: url(b.ttf); font-weight: x");
+    assert!(sheet.edit_rule(&[1], edit));
     assert_eq!(sheet.font_faces().len(), 1);
     assert_eq!(urls(sheet.font_faces()[0].rule()), ["b.ttf"]);
 }

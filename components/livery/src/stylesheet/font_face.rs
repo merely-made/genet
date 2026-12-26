@@ -1,6 +1,5 @@
 use cssparser::Parser;
 
-use super::{CssomRule, CssomRuleKind};
 use crate::css_source::split_top_level;
 use crate::values::{
     FontFeatureSettings, FontLanguageOverride, FontVariationSettings, keyword_value,
@@ -214,20 +213,10 @@ impl FontFaceRule {
         self.display
     }
 
-    pub(super) fn cssom_rule(&self) -> CssomRule {
-        let style_text = self
-            .declarations
-            .iter()
-            .map(|(name, value)| format!("{name}: {value};"))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let separator = if style_text.is_empty() { "" } else { " " };
-        let css_text = format!("@font-face {{ {style_text}{separator}}}");
-        CssomRule {
-            style_text: Some(style_text),
-            name: self.family.as_deref().map(str::to_owned),
-            ..CssomRule::new(CssomRuleKind::FontFace, css_text, Vec::new())
-        }
+    pub fn descriptor_text(&self) -> String {
+        let descriptors = self.declarations.iter();
+        let descriptors = descriptors.map(|(name, value)| format!("{name}: {value};"));
+        descriptors.collect::<Vec<_>>().join(" ")
     }
 }
 

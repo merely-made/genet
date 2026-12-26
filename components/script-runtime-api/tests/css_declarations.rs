@@ -1,9 +1,11 @@
+#[allow(dead_code)]
+#[path = "support/sheets.rs"]
+mod sheets;
+
 use genet_static_dom::StaticDocument;
 use script_engine_api::ScriptEngine;
-use script_runtime_api::{
-    InlineStyleHandler, InlineStyleValueResult, Runtime, StyleSheetHandler, StyleSheetMutationError,
-    StyleSheetRule, StyleSheetRuleKind,
-};
+use script_runtime_api::{InlineStyleHandler, InlineStyleValueResult, Runtime};
+use sheets::Sheets;
 
 struct PairStyle;
 impl InlineStyleHandler for PairStyle {
@@ -44,37 +46,12 @@ impl InlineStyleHandler for PairStyle {
     }
 }
 
-struct RetainedRule;
-impl StyleSheetHandler for RetainedRule {
-    fn sheet_count(&self) -> usize { 1 }
-    fn rule_count(&self, sheet: usize) -> Option<usize> { (sheet == 0).then_some(1) }
-    fn insert_rule(&self, _: usize, _: &str, _: usize) -> Result<usize, StyleSheetMutationError> {
-        Err(StyleSheetMutationError::IndexSize)
-    }
-    fn delete_rule(&self, _: usize, _: usize) -> Result<(), StyleSheetMutationError> {
-        Err(StyleSheetMutationError::IndexSize)
-    }
-    fn rule_by_key(&self, key: &str, path: &[usize]) -> Option<StyleSheetRule> {
-        if key != "0" || path != [0] { return None; }
-        let style = "color: red; color: blue !important; color: green; --Tone: one; --tone: two; pair-first: keep !important; pair: left right";
-        Some(StyleSheetRule {
-            kind: StyleSheetRuleKind::Style,
-            css_text: format!(".target {{ {style} }}"),
-            selector_text: Some(".target".into()),
-            style_text: Some(style.into()),
-            condition_text: None,
-            conditions: Vec::new(),
-            name: None,
-            key_text: None,
-            child_count: 0,
-        })
-    }
-}
-
 fn retained_rule_declarations<E: ScriptEngine>() {
-    let mut rt = Runtime::<E>::new().expect("runtime");
+    let sheets = Sheets::new(&[
+        ".target { color: red; color: blue !important; color: green; --Tone: one; --tone: two; pair-first: keep !important; pair: left right }",
+    ]);
+    let mut rt = sheets::page::<E>(&sheets);
     rt.set_inline_style_handler(Box::new(PairStyle));
-    rt.set_stylesheet_handler(Box::new(RetainedRule));
     rt.eval(r#"
         var s = document.styleSheets[0].cssRules[0].style;
         console.log([s.length, s.item(0), s.item(1), s.item(2), s.item(3), s.item(4)].join('|'));

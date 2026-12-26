@@ -223,7 +223,7 @@ mod tests {
             let marker = styles.counter_styles(&device).marker(&style, 1);
             assert_eq!(marker.as_deref(), Some(winner));
             let (keyframes, _) = styles.keyframes("move", &device).expect("keyframes");
-            let offset = keyframes.frames()[0].offset();
+            let (offset, _) = keyframes.steps()[0];
             assert_eq!((offset * 100.0).round(), winner.len() as f64);
         }
     }

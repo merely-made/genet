@@ -1153,6 +1153,30 @@ fn css_keyframes_opacity_use_the_retained_clock() {
 }
 
 #[test]
+fn the_later_of_two_frames_at_one_offset_counts() {
+    let document =
+        StaticDocument::parse(r#"<html><body><div class="fade">fade</div></body></html>"#);
+    let styles = StyleSet::cambium(&[r#"
+        @keyframes fade {
+            to { opacity: 0; }
+            from, to { opacity: 0.5; }
+            from { opacity: 1; }
+            to { height: 20px; }
+        }
+        .fade { display: block; width: 100px; height: 20px; animation: fade 100ms linear; }
+    "#]);
+    let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
+    retained.frame(200, 100).unwrap();
+    retained.pump(50.0);
+    let middle = retained.frame(200, 100).unwrap();
+    let opacity = middle.commands().iter().find_map(|command| match command {
+        PaintCmd::PushLayer(layer) => Some(layer.opacity),
+        _ => None,
+    });
+    assert_eq!(opacity, Some(0.75));
+}
+
+#[test]
 fn nested_scroll_chains_into_paint_and_then_the_viewport() {
     let document = StaticDocument::parse(
         r#"<html><body>

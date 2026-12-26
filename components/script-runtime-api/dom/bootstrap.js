@@ -1569,116 +1569,8 @@
   globalThis.CSS = cssApi;
   if (globalThis.window) { globalThis.window.CSS = cssApi; }
 
-  function cssomMutationResult(record) {
-    var text = String(record);
-    var cut = text.indexOf('\n');
-    var kind = cut < 0 ? text : text.slice(0, cut);
-    var detail = cut < 0 ? '' : text.slice(cut + 1);
-    if (kind === 'index') throw new DOMException(detail, 'IndexSizeError');
-    if (kind === 'hierarchy') throw new DOMException(detail, 'HierarchyRequestError');
-    if (kind === 'state') throw new DOMException(detail, 'InvalidStateError');
-    if (kind === 'syntax') throw new DOMException(detail, 'SyntaxError');
-    return Number(detail);
-  }
-  function CSSRule() {}
-  CSSRule.STYLE_RULE = 1; CSSRule.IMPORT_RULE = 3; CSSRule.MEDIA_RULE = 4; CSSRule.FONT_FACE_RULE = 5;
-  CSSRule.KEYFRAMES_RULE = 7; CSSRule.KEYFRAME_RULE = 8; CSSRule.NAMESPACE_RULE = 10; CSSRule.COUNTER_STYLE_RULE = 11;
-  CSSRule.SUPPORTS_RULE = 12; CSSRule.CONTAINER_RULE = 17;
-  var mediaLists = new WeakMap();
-  function MediaList() { throw new TypeError('Illegal constructor'); }
-  function mediaListOwner(list) {
-    var owner = mediaLists.get(list);
-    if (!owner) throw new TypeError('Illegal invocation');
-    return owner;
-  }
   function mediaQueries(text) {
     return cssRows(__mediaQueries(text), 1, 'media query').map(function(row) { return row[0]; });
-  }
-  function mediaQuery(text) {
-    var queries = mediaQueries(domString(text));
-    return queries.length === 1 ? queries[0] : null;
-  }
-  Object.defineProperties(MediaList.prototype, Object.getOwnPropertyDescriptors({
-    get mediaText() { return mediaListOwner(this).read(); },
-    set mediaText(value) { mediaListOwner(this).write(cssomString(value)); },
-    get length() { return mediaQueries(mediaListOwner(this).read()).length; },
-    toString() { return mediaListOwner(this).read(); },
-    item(index) {
-      var queries = mediaQueries(mediaListOwner(this).read());
-      needArguments(arguments.length, 1, 'item');
-      index = index >>> 0;
-      return index < queries.length ? queries[index] : null;
-    },
-    appendMedium(medium) {
-      var owner = mediaListOwner(this);
-      needArguments(arguments.length, 1, 'appendMedium');
-      var added = mediaQuery(medium), queries = mediaQueries(owner.read());
-      if (added !== null && queries.indexOf(added) < 0) owner.write(queries.concat(added).join(', '));
-    },
-    deleteMedium(medium) {
-      var owner = mediaListOwner(this);
-      needArguments(arguments.length, 1, 'deleteMedium');
-      var removed = mediaQuery(medium), queries = mediaQueries(owner.read());
-      if (removed === null) return;
-      var kept = queries.filter(function(query) { return query !== removed; });
-      if (kept.length === queries.length) throw new DOMException('The medium is not in the list', 'NotFoundError');
-      owner.write(kept.join(', '));
-    },
-  }));
-  function makeMediaList(owner) {
-    var target = Object.create(MediaList.prototype);
-    var list = new Proxy(target, { get: function(target, prop, receiver) {
-      if (typeof prop === 'string' && /^[0-9]+$/.test(prop)) {
-        var query = target.item(Number(prop));
-        return query === null ? undefined : query;
-      }
-      return Reflect.get(target, prop, receiver);
-    }});
-    mediaLists.set(target, owner);
-    mediaLists.set(list, owner);
-    return list;
-  }
-  function defineMedia(shape, read, write) {
-    var lists = new WeakMap();
-    Object.defineProperty(shape.prototype, 'media', {
-      configurable: true, enumerable: true,
-      get: function() {
-        var owner = this;
-        if (!(owner instanceof shape) || owner.__sheetKey === undefined) throw new TypeError('Illegal invocation');
-        var list = lists.get(owner);
-        if (!list) {
-          list = makeMediaList({
-            read: function() { return read(owner); },
-            write: function(text) { write(owner, text); },
-          });
-          lists.set(owner, list);
-        }
-        return list;
-      },
-      set: function(value) { this.media.mediaText = value; },
-    });
-  }
-
-  function cssomPath(path) { return path.length ? path.join('/') : ''; }
-  function cssomRuleType(kind) {
-    if (kind === 'style') return CSSRule.STYLE_RULE;
-    if (kind === 'import') return CSSRule.IMPORT_RULE;
-    if (kind === 'font-face') return CSSRule.FONT_FACE_RULE;
-    if (kind === 'media') return CSSRule.MEDIA_RULE;
-    if (kind === 'keyframes') return CSSRule.KEYFRAMES_RULE;
-    if (kind === 'keyframe') return CSSRule.KEYFRAME_RULE;
-    if (kind === 'container') return CSSRule.CONTAINER_RULE;
-    if (kind === 'counter-style') return CSSRule.COUNTER_STYLE_RULE;
-    if (kind === 'supports') return CSSRule.SUPPORTS_RULE;
-    if (kind === 'namespace') return CSSRule.NAMESPACE_RULE;
-    return 0;
-  }
-  function ruleStyleText(rule) {
-    var value = __styleSheetRuleStyleText(rule.__sheetKey, cssomPath(rule.__path));
-    return value === null ? '' : String(value);
-  }
-  function setRuleStyleText(rule, text) {
-    __setRuleStyleText(rule.__sheetKey, cssomPath(rule.__path), text);
   }
 
   var declarationBlocks = new WeakMap();
@@ -1757,14 +1649,14 @@
   function cssCamel(name) {
     return name.replace(/-([a-z])/g, function(match, letter) { return letter.toUpperCase(); });
   }
-  function fontFaceBlock(rule) {
+  function fontFaceBlock(rule, read, writeText) {
     function stored(name) { return name === 'font-width' ? 'font-stretch' : name; }
     function parsed(text) {
       return cssParse(text).map(function(row) { return [stored(row[0]), row[1], row[2]]; });
     }
-    function rows() { return parsed(ruleStyleText(rule)); }
+    function rows() { return parsed(read()); }
     function write(rows) {
-      setRuleStyleText(rule, rows.map(function(row) { return row[0] + ': ' + row[1]; }).join('; '));
+      writeText(rows.map(function(row) { return row[0] + ': ' + row[1]; }).join('; '));
     }
     function value(name) {
       var row = rows().find(function(row) { return row[0] === stored(name); });
@@ -1777,8 +1669,8 @@
     }
     return {
       rule: rule,
-      text: function() { return ruleStyleText(rule); },
-      setText: function(text) { setRuleStyleText(rule, text); },
+      text: read,
+      setText: writeText,
       names: function() { return rows().map(function(row) { return row[0]; }); },
       value: value,
       priority: function() { return ''; },
@@ -1791,324 +1683,31 @@
       remove: remove
     };
   }
-
-  function defineRuleStyle(prototype, writable) {
-    var styles = new WeakMap();
-    Object.defineProperty(prototype, 'style', {
-      configurable: true,
-      get: function() {
-        var rule = this, style = styles.get(rule);
-        if (!style) {
-          var read = function() { return String(__styleBlockParse(ruleStyleText(rule) || '')); };
-          style = makeStyle(styleBlock(rule, read, function(record, text) {
-            if (writable) setRuleStyleText(rule, text);
-          }));
-          styles.set(rule, style);
+  [CSSStyleDeclaration, CSSStyleProperties, CSSFontFaceDescriptors].forEach(function(shape) {
+    setClassString(shape.prototype, shape.name);
+    globalThis[shape.name] = shape;
+  });
+  globalThis.__styleHandoff = {
+    ownerDocument: ownerDocumentOf,
+    defineDocumentCollection: defineDocumentCollection,
+    mediaQueries: mediaQueries,
+    matchMedia: function(text) { return String(__matchMedia(text)).charAt(0) === '1'; },
+    supportsCondition: supportsCondition,
+    ruleStyle: function(rule, read, write) {
+      var source = null, record = '';
+      return makeStyle(styleBlock(rule, function() {
+        var text = read();
+        if (text !== source) {
+          record = String(__styleBlockParse(text));
+          source = text;
         }
-        return style;
-      },
-      set: function(value) { this.style.cssText = value; },
-    });
-  }
-  function CSSRuleList(sheetKey, path, parentRule) {
-    this.__sheetKey = String(sheetKey); this.__path = path; this.__parentRule = parentRule || null;
-  }
-  Object.defineProperty(CSSRuleList.prototype, 'length', {
-    configurable: true,
-    get: function() { var n = Number(__styleSheetRuleCount(this.__sheetKey, cssomPath(this.__path))); return n < 0 ? 0 : n; }
-  });
-  CSSRuleList.prototype.item = function(index) {
-    index = Number(index) >>> 0;
-    return index >= this.length ? null : cssomRule(this.__sheetKey, this.__path.concat([index]), this.__parentRule);
-  };
-  CSSRuleList.prototype[Symbol.iterator] = Array.prototype[Symbol.iterator];
-  function makeRuleList(sheetKey, path, parentRule) {
-    var list = new CSSRuleList(sheetKey, path, parentRule);
-    return new Proxy(list, { get: function(target, prop) {
-      if (typeof prop === 'string' && /^[0-9]+$/.test(prop)) return target.item(Number(prop)) || undefined;
-      return target[prop];
-    }});
-  }
-  function CSSRuleBase(sheetKey, path, parentRule) {
-    this.__sheetKey = String(sheetKey); this.__path = path; this.__parentRule = parentRule || null;
-  }
-  CSSRuleBase.prototype = Object.create(CSSRule.prototype); CSSRuleBase.prototype.constructor = CSSRuleBase;
-  Object.defineProperty(CSSRuleBase.prototype, 'cssText', { configurable: true, get: function() {
-    var text = __styleSheetRuleText(this.__sheetKey, cssomPath(this.__path)); return text === null ? '' : String(text);
-  }});
-  Object.defineProperty(CSSRuleBase.prototype, 'type', { configurable: true, get: function() {
-    var kind = __styleSheetRuleKind(this.__sheetKey, cssomPath(this.__path)); return cssomRuleType(kind === null ? '' : String(kind));
-  }});
-  Object.defineProperty(CSSRuleBase.prototype, 'parentStyleSheet', { configurable: true, get: function() { return this.__sheetKey === '' ? null : cssomSheet(this.__sheetKey); }});
-  Object.defineProperty(CSSRuleBase.prototype, 'parentRule', { configurable: true, get: function() { return this.__parentRule; }});
-  function CSSFontFaceRule(sheetKey, path, parentRule) { CSSRuleBase.call(this, sheetKey, path, parentRule); }
-  CSSFontFaceRule.prototype = Object.create(CSSRuleBase.prototype); CSSFontFaceRule.prototype.constructor = CSSFontFaceRule;
-  var fontFaceStyles = new WeakMap();
-  Object.defineProperties(CSSFontFaceRule.prototype, Object.getOwnPropertyDescriptors({
-    get style() {
-      if (!(this instanceof CSSFontFaceRule)) throw new TypeError('Illegal invocation');
-      var style = fontFaceStyles.get(this);
-      if (!style) {
-        style = makeDeclarationObject(CSSFontFaceDescriptors.prototype, fontFaceBlock(this));
-        fontFaceStyles.set(this, style);
-      }
-      return style;
+        return record;
+      }, function(changed, text) { write(text); }));
     },
-    set style(value) { this.style.cssText = value; },
-  }));
-  function CSSGroupingRule(sheetKey, path, parentRule) {
-    CSSRuleBase.call(this, sheetKey, path, parentRule); this.__rules = makeRuleList(sheetKey, path, this);
-  }
-  CSSGroupingRule.prototype = Object.create(CSSRuleBase.prototype); CSSGroupingRule.prototype.constructor = CSSGroupingRule;
-  Object.defineProperty(CSSGroupingRule.prototype, 'cssRules', { configurable: true, get: function() { return this.__rules; }});
-  CSSGroupingRule.prototype.insertRule = function(rule, index) { return cssomInsertRule(this.__sheetKey, this.__path, rule, index); };
-  CSSGroupingRule.prototype.deleteRule = function(index) { cssomDeleteRule(this.__sheetKey, this.__path, index); };
-  function CSSStyleRule(sheetKey, path, parentRule) { CSSGroupingRule.call(this, sheetKey, path, parentRule); }
-  CSSStyleRule.prototype = Object.create(CSSGroupingRule.prototype); CSSStyleRule.prototype.constructor = CSSStyleRule;
-  Object.defineProperty(CSSStyleRule.prototype, 'selectorText', {
-    configurable: true,
-    get: function() {
-      var value = __styleSheetRuleSelectorText(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
-    },
-    set: function(value) { __setRuleSelectorText(this.__sheetKey, cssomPath(this.__path), String(value)); },
-  });
-  defineRuleStyle(CSSStyleRule.prototype, true);
-  function CSSNestedDeclarations(sheetKey, path, parentRule) { CSSRuleBase.call(this, sheetKey, path, parentRule); }
-  CSSNestedDeclarations.prototype = Object.create(CSSRuleBase.prototype); CSSNestedDeclarations.prototype.constructor = CSSNestedDeclarations;
-  defineRuleStyle(CSSNestedDeclarations.prototype, true);
-  function CSSConditionRule(sheetKey, path, parentRule) { CSSGroupingRule.call(this, sheetKey, path, parentRule); }
-  CSSConditionRule.prototype = Object.create(CSSGroupingRule.prototype); CSSConditionRule.prototype.constructor = CSSConditionRule;
-  Object.defineProperty(CSSConditionRule.prototype, 'conditionText', { configurable: true, enumerable: true, get: function() {
-    var value = __styleSheetRuleConditionText(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
-  }});
-  function CSSMediaRule(sheetKey, path, parentRule) { CSSConditionRule.call(this, sheetKey, path, parentRule); }
-  CSSMediaRule.prototype = Object.create(CSSConditionRule.prototype); CSSMediaRule.prototype.constructor = CSSMediaRule;
-  Object.defineProperties(CSSMediaRule.prototype, Object.getOwnPropertyDescriptors({
-    get matches() { return String(__matchMedia(this.conditionText)).charAt(0) === '1'; },
-  }));
-  defineMedia(CSSMediaRule, function(rule) { return rule.conditionText; }, function(rule, text) {
-    __setRuleMediaText(rule.__sheetKey, cssomPath(rule.__path), text);
-  });
-  function CSSSupportsRule(sheetKey, path, parentRule) { CSSConditionRule.call(this, sheetKey, path, parentRule); }
-  CSSSupportsRule.prototype = Object.create(CSSConditionRule.prototype); CSSSupportsRule.prototype.constructor = CSSSupportsRule;
-  Object.defineProperty(CSSSupportsRule.prototype, 'matches', { configurable: true, enumerable: true, get: function() {
-    return supportsCondition(this.conditionText);
-  }});
-  function CSSContainerRule(sheetKey, path, parentRule) { CSSConditionRule.call(this, sheetKey, path, parentRule); }
-  CSSContainerRule.prototype = Object.create(CSSConditionRule.prototype); CSSContainerRule.prototype.constructor = CSSContainerRule;
-  function containerConditions(rule) {
-    var record = __styleSheetRuleConditions(rule.__sheetKey, cssomPath(rule.__path));
-    return cssRows(record, 3, 'container condition').map(function(row) { return { name: row[1], query: row[2] }; });
-  }
-  Object.defineProperties(CSSContainerRule.prototype, Object.getOwnPropertyDescriptors({
-    get containerName() {
-      var conditions = containerConditions(this);
-      return conditions.length === 1 ? conditions[0].name : '';
-    },
-    get containerQuery() {
-      var conditions = containerConditions(this);
-      return conditions.length === 1 ? conditions[0].query : '';
-    },
-    get conditions() { return Object.freeze(containerConditions(this)); },
-  }));
-  function CSSLayerBlockRule(sheetKey, path, parentRule) { CSSGroupingRule.call(this, sheetKey, path, parentRule); }
-  CSSLayerBlockRule.prototype = Object.create(CSSGroupingRule.prototype); CSSLayerBlockRule.prototype.constructor = CSSLayerBlockRule;
-  Object.defineProperty(CSSLayerBlockRule.prototype, 'name', { configurable: true, enumerable: true, get: function() {
-    var value = __styleSheetRuleName(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
-  }});
-  function CSSLayerStatementRule(sheetKey, path, parentRule) { CSSRuleBase.call(this, sheetKey, path, parentRule); }
-  CSSLayerStatementRule.prototype = Object.create(CSSRuleBase.prototype); CSSLayerStatementRule.prototype.constructor = CSSLayerStatementRule;
-  var layerNameLists = new WeakMap();
-  Object.defineProperty(CSSLayerStatementRule.prototype, 'nameList', { configurable: true, enumerable: true, get: function() {
-    var names = layerNameLists.get(this);
-    if (!names) {
-      names = Object.freeze(String(__styleSheetRuleName(this.__sheetKey, cssomPath(this.__path))).split(', '));
-      layerNameLists.set(this, names);
+    fontFaceStyle: function(rule, read, write) {
+      return makeDeclarationObject(CSSFontFaceDescriptors.prototype, fontFaceBlock(rule, read, write));
     }
-    return names;
-  }});
-  function CSSKeyframesRule(sheetKey, path, parentRule) {
-    CSSRuleBase.call(this, sheetKey, path, parentRule); this.__rules = makeRuleList(sheetKey, path, this);
-  }
-  CSSKeyframesRule.prototype = Object.create(CSSRuleBase.prototype); CSSKeyframesRule.prototype.constructor = CSSKeyframesRule;
-  Object.defineProperty(CSSKeyframesRule.prototype, 'cssRules', { configurable: true, get: function() { return this.__rules; }});
-  Object.defineProperty(CSSKeyframesRule.prototype, 'name', { configurable: true, get: function() {
-    var value = __styleSheetRuleName(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
-  }});
-  function CSSKeyframeRule(sheetKey, path, parentRule) { CSSRuleBase.call(this, sheetKey, path, parentRule); }
-  CSSKeyframeRule.prototype = Object.create(CSSRuleBase.prototype); CSSKeyframeRule.prototype.constructor = CSSKeyframeRule;
-  Object.defineProperty(CSSKeyframeRule.prototype, 'keyText', { configurable: true, get: function() {
-    var value = __styleSheetRuleKeyText(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
-  }});
-  defineRuleStyle(CSSKeyframeRule.prototype, false);
-  function CSSCounterStyleRule(sheetKey, path, parentRule) { CSSRuleBase.call(this, sheetKey, path, parentRule); }
-  CSSCounterStyleRule.prototype = Object.create(CSSRuleBase.prototype); CSSCounterStyleRule.prototype.constructor = CSSCounterStyleRule;
-  Object.defineProperty(CSSCounterStyleRule.prototype, 'name', { configurable: true, enumerable: true, get: function() {
-    var value = __styleSheetRuleName(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
-  }});
-  [['system'], ['symbols'], ['additiveSymbols', 'additive-symbols'], ['negative'], ['prefix'], ['suffix'],
-   ['range'], ['pad'], ['speakAs', 'speak-as'], ['fallback']].forEach(function(entry) {
-    var descriptor = entry[1] || entry[0];
-    Object.defineProperty(CSSCounterStyleRule.prototype, entry[0], { configurable: true, enumerable: true, get: function() {
-      var text = __styleSheetRuleStyleText(this.__sheetKey, cssomPath(this.__path));
-      var rows = text === null ? [] : cssParse(String(text));
-      for (var i = 0; i < rows.length; i++) if (rows[i][0] === descriptor) return rows[i][1];
-      return '';
-    }});
-  });
-  function CSSNamespaceRule(sheetKey, path, parentRule) { CSSRuleBase.call(this, sheetKey, path, parentRule); }
-  CSSNamespaceRule.prototype = Object.create(CSSRuleBase.prototype); CSSNamespaceRule.prototype.constructor = CSSNamespaceRule;
-  Object.defineProperty(CSSNamespaceRule.prototype, 'namespaceURI', { configurable: true, enumerable: true, get: function() {
-    var value = __styleSheetRuleConditionText(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
-  }});
-  Object.defineProperty(CSSNamespaceRule.prototype, 'prefix', { configurable: true, enumerable: true, get: function() {
-    var value = __styleSheetRuleName(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
-  }});
-  function CSSImportRule(sheetKey, path) { CSSRuleBase.call(this, sheetKey, path, null); }
-  CSSImportRule.prototype = Object.create(CSSRuleBase.prototype); CSSImportRule.prototype.constructor = CSSImportRule;
-  Object.defineProperty(CSSImportRule.prototype, 'href', { configurable: true, get: function() {
-    var href = __styleSheetImportHref(this.__sheetKey, cssomPath(this.__path)); return href === null ? '' : String(href);
-  }});
-  defineMedia(CSSImportRule, function(rule) {
-    var media = __styleSheetImportMedia(rule.__sheetKey, cssomPath(rule.__path)); return media === null ? '' : String(media);
-  }, function(rule, text) { __setRuleMediaText(rule.__sheetKey, cssomPath(rule.__path), text); });
-  Object.defineProperty(CSSImportRule.prototype, 'styleSheet', { configurable: true, get: function() {
-    var child = __styleSheetImportChildKey(this.__sheetKey, cssomPath(this.__path)); return child === null ? null : cssomSheet(String(child));
-  }});
-  Object.defineProperty(CSSImportRule.prototype, 'layerName', { configurable: true, enumerable: true, get: function() {
-    var name = __styleSheetImportLayer(this.__sheetKey, cssomPath(this.__path)); return name === null ? null : String(name);
-  }});
-  Object.defineProperty(CSSImportRule.prototype, 'supportsText', { configurable: true, enumerable: true, get: function() {
-    var text = __styleSheetImportSupports(this.__sheetKey, cssomPath(this.__path)); return text === null ? null : String(text);
-  }});
-  function CSSStyleSheet(sheetKey) {
-    if (!(this instanceof CSSStyleSheet) || sheetKey === undefined) throw new TypeError('Illegal constructor');
-    this.__sheetKey = String(sheetKey); this.__rules = makeRuleList(this.__sheetKey, [], null);
-  }
-  Object.defineProperty(CSSStyleSheet.prototype, 'cssRules', { configurable: true, get: function() { return this.__rules; }});
-  Object.defineProperty(CSSStyleSheet.prototype, 'rules', { configurable: true, get: function() { return this.__rules; }});
-  Object.defineProperty(CSSStyleSheet.prototype, 'href', { configurable: true, get: function() {
-    var location = __styleSheetLocation(this.__sheetKey); return location === null ? null : String(location);
-  }});
-  Object.defineProperty(CSSStyleSheet.prototype, 'ownerNode', { configurable: true, get: function() { return wrapNode(__styleSheetOwnerNode(this.__sheetKey)); }});
-  Object.defineProperty(CSSStyleSheet.prototype, 'ownerRule', { configurable: true, get: function() {
-    var parent = __styleSheetOwnerImportParentKey(this.__sheetKey); if (parent === null) return null;
-    var index = Number(__styleSheetOwnerImportIndex(this.__sheetKey)); return index < 0 ? null : cssomRule(String(parent), [index], null);
-  }});
-  defineMedia(CSSStyleSheet, function(sheet) { return String(__styleSheetMedia(sheet.__sheetKey)); },
-    function(sheet, text) { __setRuleMediaText(sheet.__sheetKey, '', text); });
-  CSSStyleSheet.prototype.insertRule = function(rule, index) { return cssomInsertRule(this.__sheetKey, [], rule, index); };
-  CSSStyleSheet.prototype.deleteRule = function(index) { cssomDeleteRule(this.__sheetKey, [], index); };
-  CSSStyleSheet.prototype.removeRule = function(index) { this.deleteRule(index === undefined ? 0 : index); };
-  CSSStyleSheet.prototype.addRule = function(selector, block, index) {
-    this.insertRule(String(selector) + ' { ' + (block === undefined ? '' : String(block)) + ' }', index === undefined ? this.cssRules.length : index);
-    return -1;
   };
-  function cssomInsertRule(sheetKey, group, rule, index) {
-    index = index === undefined ? 0 : (Number(index) >>> 0);
-    var result = cssomMutationResult(__insertRule(sheetKey, String(rule), String(index), cssomPath(group)));
-    shiftCssomRules(sheetKey, group, index, 1);
-    return result;
-  }
-  function cssomDeleteRule(sheetKey, group, index) {
-    index = Number(index) >>> 0;
-    cssomMutationResult(__deleteRule(sheetKey, String(index), cssomPath(group)));
-    shiftCssomRules(sheetKey, group, index, -1);
-  }
-  var cssomSheetCache = {}; var cssomRuleCache = {};
-  function shiftCssomRules(sheetKey, group, index, delta) {
-    var prefix = sheetKey + '\u0000', depth = group.length, moved = [];
-    for (var key in cssomRuleCache) {
-      var rule = cssomRuleCache[key], path = rule.__path;
-      if (key.indexOf(prefix) !== 0 || path.length <= depth || path[depth] < index) continue;
-      if (group.some(function(step, at) { return path[at] !== step; })) continue;
-      delete cssomRuleCache[key];
-      if (delta < 0 && path[depth] === index) {
-        rule.__sheetKey = '';
-        if (rule.__rules) rule.__rules.__sheetKey = '';
-        if (path.length === depth + 1) rule.__parentRule = null;
-      } else {
-        path[depth] += delta;
-        moved.push(rule);
-      }
-    }
-    moved.forEach(function(rule) { cssomRuleCache[prefix + cssomPath(rule.__path)] = rule; });
-  }
-  function cssomSheet(sheetKey) { sheetKey = String(sheetKey); if (!cssomSheetCache[sheetKey]) cssomSheetCache[sheetKey] = new CSSStyleSheet(sheetKey); return cssomSheetCache[sheetKey]; }
-  function cssomRule(sheetKey, path, parentRule) {
-    var encoded = cssomPath(path), kind = __styleSheetRuleKind(String(sheetKey), encoded);
-    if (kind === null) return null; kind = String(kind);
-    var cacheKey = String(sheetKey) + '\u0000' + encoded, rule = cssomRuleCache[cacheKey];
-    if (rule && rule.__kind === kind) return rule;
-    if (kind === 'style') rule = new CSSStyleRule(sheetKey, path, parentRule);
-    else if (kind === 'nested-declarations') rule = new CSSNestedDeclarations(sheetKey, path, parentRule);
-    else if (kind === 'import') rule = new CSSImportRule(sheetKey, path);
-    else if (kind === 'font-face') rule = new CSSFontFaceRule(sheetKey, path, parentRule);
-    else if (kind === 'media') rule = new CSSMediaRule(sheetKey, path, parentRule);
-    else if (kind === 'container') rule = new CSSContainerRule(sheetKey, path, parentRule);
-    else if (kind === 'supports') rule = new CSSSupportsRule(sheetKey, path, parentRule);
-    else if (kind === 'layer-block') rule = new CSSLayerBlockRule(sheetKey, path, parentRule);
-    else if (kind === 'layer-statement') rule = new CSSLayerStatementRule(sheetKey, path, parentRule);
-    else if (kind === 'keyframes') rule = new CSSKeyframesRule(sheetKey, path, parentRule);
-    else if (kind === 'keyframe') rule = new CSSKeyframeRule(sheetKey, path, parentRule);
-    else if (kind === 'counter-style') rule = new CSSCounterStyleRule(sheetKey, path, parentRule);
-    else if (kind === 'namespace') rule = new CSSNamespaceRule(sheetKey, path, parentRule);
-    else return null;
-    rule.__kind = kind; cssomRuleCache[cacheKey] = rule; return rule;
-  }
-  function StyleSheetList() {}
-  function styleSheetListLength(list) {
-    return list === documentStyleSheets ? Number(__styleSheetCount()) : 0;
-  }
-  Object.defineProperty(StyleSheetList.prototype, 'length', {
-    configurable: true, get: function() { return styleSheetListLength(this); }
-  });
-  StyleSheetList.prototype.item = function(index) {
-    index = Number(index) >>> 0;
-    if (index >= styleSheetListLength(this)) return null;
-    var key = String(__styleSheetKey(String(index)));
-    if (key === '-1') return null;
-    return cssomSheet(key);
-  };
-  StyleSheetList.prototype[Symbol.iterator] = Array.prototype[Symbol.iterator];
-  var documentStyleSheets = new Proxy(new StyleSheetList(), {
-    get: function(target, prop, receiver) {
-      if (typeof prop === 'string' && /^[0-9]+$/.test(prop)) return receiver.item(Number(prop));
-      return Reflect.get(target, prop, receiver);
-    }
-  });
-  globalThis.CSSRuleList = CSSRuleList;
-  globalThis.CSSRule = CSSRule;
-  globalThis.CSSImportRule = CSSImportRule;
-  globalThis.CSSFontFaceRule = CSSFontFaceRule;
-  globalThis.CSSStyleDeclaration = CSSStyleDeclaration;
-  globalThis.CSSStyleProperties = CSSStyleProperties;
-  globalThis.CSSFontFaceDescriptors = CSSFontFaceDescriptors;
-  [CSSRule, CSSImportRule, CSSFontFaceRule, CSSStyleRule, CSSNestedDeclarations, CSSGroupingRule, CSSConditionRule,
-   CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule, CSSLayerStatementRule, CSSKeyframesRule,
-   CSSKeyframeRule, CSSCounterStyleRule, CSSNamespaceRule, CSSStyleDeclaration, MediaList,
-   CSSStyleProperties, CSSFontFaceDescriptors].forEach(function(shape) { setClassString(shape.prototype, shape.name); });
-  Object.setPrototypeOf(CSSGroupingRule, CSSRule);
-  Object.setPrototypeOf(CSSNestedDeclarations, CSSRule);
-  Object.setPrototypeOf(CSSLayerStatementRule, CSSRule);
-  [CSSStyleRule, CSSConditionRule, CSSLayerBlockRule].forEach(function(rule) { Object.setPrototypeOf(rule, CSSGroupingRule); });
-  [CSSMediaRule, CSSSupportsRule, CSSContainerRule].forEach(function(rule) { Object.setPrototypeOf(rule, CSSConditionRule); });
-  globalThis.CSSStyleRule = CSSStyleRule;
-  globalThis.CSSNestedDeclarations = CSSNestedDeclarations;
-  globalThis.CSSGroupingRule = CSSGroupingRule;
-  globalThis.CSSConditionRule = CSSConditionRule;
-  globalThis.CSSMediaRule = CSSMediaRule;
-  globalThis.CSSSupportsRule = CSSSupportsRule;
-  globalThis.CSSContainerRule = CSSContainerRule;
-  globalThis.CSSLayerBlockRule = CSSLayerBlockRule;
-  globalThis.CSSLayerStatementRule = CSSLayerStatementRule;
-  globalThis.CSSKeyframesRule = CSSKeyframesRule;
-  globalThis.CSSCounterStyleRule = CSSCounterStyleRule;
-  globalThis.CSSNamespaceRule = CSSNamespaceRule;
-  globalThis.CSSKeyframeRule = CSSKeyframeRule;
-  globalThis.CSSStyleSheet = CSSStyleSheet;
-  globalThis.MediaList = MediaList;
-  globalThis.StyleSheetList = StyleSheetList;
 
   function querySelector(sel) {
     var html = isHtmlDocument(this.nodeType === 9 ? this : ownerDocumentOf(this));
@@ -2945,9 +2544,6 @@
       }
     });
   }
-  defineDocumentCollection('styleSheets', function(doc) {
-    return doc === document ? documentStyleSheets : new StyleSheetList();
-  });
   defineDocumentCollection('images', function(doc) {
     return liveElementsByTagNameNS(doc, XHTML_NS, 'img');
   });
@@ -7384,22 +6980,6 @@
   }
   globalThis.__flushSlotChanges = flushSlotChanges;
 
-  function installLinkStyleInterface() {
-    ['HTMLStyleElement', 'HTMLLinkElement', 'SVGStyleElement', 'ProcessingInstruction'].forEach(function(name) {
-      var Interface = globalThis[name];
-      if (!Interface || !Interface.prototype) return;
-      Object.defineProperty(Interface.prototype, 'sheet', {
-        configurable: true, enumerable: true,
-        get: function() {
-          for (var i = 0, count = documentStyleSheets.length; i < count; i++) {
-            var sheet = documentStyleSheets.item(i);
-            if (sheet && sheet.ownerNode === this) return sheet;
-          }
-          return null;
-        }
-      });
-    });
-  }
   function installTemplateInterface() {
     var Template = globalThis.HTMLTemplateElement;
     if (!Template || !Template.prototype) return;
@@ -7565,7 +7145,6 @@
   };
 
   installSlotInterface();
-  installLinkStyleInterface();
   installTemplateInterface();
 
   globalThis.XMLSerializer = XMLSerializer;

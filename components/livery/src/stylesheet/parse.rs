@@ -3,7 +3,7 @@ use super::{
     RuleMutationError, StyleBlock, StyleRule, StylesheetDiagnostic, SupportsRule,
     container::ContainerQuery,
     font_face::FontFaceRule,
-    keyframes::{keyframes_name, parse_keyframes},
+    keyframes::{Keyframes, keyframes_name},
     namespace::NamespaceRule,
 };
 use crate::at_rule::AtRuleName;
@@ -301,7 +301,8 @@ impl RuleParser<'_> {
             },
             AtRule::FontFace => Some(CssRule::FontFace(FontFaceRule::parse(body))),
             AtRule::Keyframes(name) => {
-                parse_keyframes(&name, body, &mut self.diagnostics).map(CssRule::Keyframes)
+                let rule = Keyframes::parse(name, body, &mut self.diagnostics);
+                Some(CssRule::Keyframes(rule))
             },
             AtRule::CounterStyle(name) => match CounterStyleRule::parse(name, body) {
                 Some(rule) => Some(CssRule::CounterStyle(rule)),

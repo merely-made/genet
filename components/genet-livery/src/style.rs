@@ -1,7 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
     hash::Hash,
-    ops::{Deref, DerefMut},
     sync::{Arc, OnceLock},
 };
 
@@ -43,9 +42,7 @@ use resolved_values::used_px;
 mod used_color_tests;
 pub(crate) use counters::resolve as resolve_counters;
 
-use genet_document_resources::{
-    ResolvedImportRule, ResolvedStylesheet, StylesheetImportParent, StylesheetOwner, resolve_url,
-};
+use genet_document_resources::{ResolvedStylesheet, StylesheetOwner, resolve_url};
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 use livery::{
     ComputedValues, PropertyId, PropertySet, PropertyValue,
@@ -55,12 +52,9 @@ use livery::{
         parse_declaration_block,
     },
     custom::CustomProperties,
-    media::{Device, MediaQueryList, ViewportSizes},
+    media::{Device, ViewportSizes},
     selector::{RelationalDependency, SelectorKey, StateDependency},
-    stylesheet::{
-        Conditional, ContainerSnapshot, CssomRule, FontFaceRule, RuleMutationError, StyleRule,
-        Stylesheet, StylesheetDiagnostic,
-    },
+    stylesheet::{ContainerSnapshot, StyleRule, Stylesheet, StylesheetDiagnostic},
     values::{ComputedColor, MissingLengths, Position, SystemColor, TreeCounts, UsedColorContext},
 };
 
@@ -69,133 +63,6 @@ use crate::{
     PresentationalHintDiagnostic, PresentationalHintProvider, PresentationalHints, SelectorTree,
 };
 use crate::transitions::StyleTarget;
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct AuthorStylesheet {
-    sheet_id: u64,
-    document_order: u64,
-    owner: StylesheetOwner,
-    owner_node: Option<u64>,
-    source_url: Option<Arc<str>>,
-    requested_url: Option<String>,
-    content_type: Option<String>,
-    media: Option<String>,
-    condition: MediaQueryList,
-    resolved_imports: Vec<ResolvedImportRule>,
-    import_parent: Option<StylesheetImportParent>,
-    cssom_key: String,
-    authored_text: String,
-    stylesheet: Stylesheet,
-    /// Whether its rules count. An imported sheet needs the rule that imports it.
-    in_use: bool,
-}
-
-impl AuthorStylesheet {
-    fn from_resolved(sheet: &ResolvedStylesheet, cssom_key: String) -> Self {
-        Self {
-            sheet_id: sheet.sheet_id,
-            document_order: sheet.document_order,
-            owner: sheet.owner,
-            owner_node: sheet.owner_node,
-            source_url: sheet.source_url.as_deref().map(Arc::from),
-            requested_url: sheet.requested_url.clone(),
-            content_type: sheet.content_type.clone(),
-            media: sheet.media.clone(),
-            condition: sheet
-                .media
-                .as_deref()
-                .map(MediaQueryList::parse)
-                .unwrap_or_default(),
-            resolved_imports: sheet.imports.clone(),
-            import_parent: sheet.import_parent,
-            cssom_key,
-            authored_text: sheet.text.clone(),
-            stylesheet: Stylesheet::parse(&sheet.text, Origin::Author)
-                .with_document_media(sheet.media.as_deref()),
-            in_use: true,
-        }
-    }
-
-    pub fn owner(&self) -> StylesheetOwner {
-        self.owner
-    }
-
-    pub fn owner_node(&self) -> Option<u64> {
-        self.owner_node
-    }
-
-    pub fn source_url(&self) -> Option<&str> {
-        self.source_url.as_deref()
-    }
-
-    pub fn requested_url(&self) -> Option<&str> {
-        self.requested_url.as_deref()
-    }
-
-    pub fn media(&self) -> Option<&str> {
-        self.media.as_deref()
-    }
-
-    pub fn cssom_key(&self) -> &str {
-        &self.cssom_key
-    }
-
-    fn resolved_font_faces(&self) -> impl Iterator<Item = Conditional<FontFaceRule>> + '_ {
-        let source_url = self.source_url.as_deref();
-        self.stylesheet.font_faces().iter().cloned().map(move |face| {
-            face.map(|face| face.remap_source_urls(|source| resolve_url(source_url, source)))
-        })
-    }
-
-    fn refresh_resource_graph(&mut self, source: &ResolvedStylesheet, cssom_key: String) {
-        self.sheet_id = source.sheet_id;
-        self.resolved_imports = source.imports.clone();
-        self.import_parent = source.import_parent;
-        self.cssom_key = cssom_key;
-    }
-
-    fn can_retain_live_cssom(&self, source: &ResolvedStylesheet) -> bool {
-        self.owner != StylesheetOwner::Imported
-            && source.owner != StylesheetOwner::Imported
-            && self.owner == source.owner
-            && self.owner_node == source.owner_node
-            && self.source_url() == source.source_url.as_deref()
-            && self.requested_url == source.requested_url
-            && self.content_type == source.content_type
-            && self.media == source.media
-            && self.authored_text == source.text
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CssomImportRule {
-    pub href: String,
-    pub media: String,
-    /// The layer that takes the sheet, empty for one without a name.
-    pub layer_name: Option<String>,
-    pub supports_text: Option<String>,
-    pub child_sheet_key: Option<String>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CssomImportOwner {
-    pub parent_sheet_key: String,
-    pub import_index: usize,
-}
-
-impl Deref for AuthorStylesheet {
-    type Target = Stylesheet;
-
-    fn deref(&self) -> &Self::Target {
-        &self.stylesheet
-    }
-}
-
-impl DerefMut for AuthorStylesheet {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.stylesheet
-    }
-}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct SelectorIndex {
@@ -266,6 +133,9 @@ pub struct StyleSet {
     is_page: bool,
     ua: Stylesheet,
     authors: Vec<AuthorStylesheet>,
+    /// By key, the sheets that only scripts still hold.
+    kept: HashMap<u64, AuthorStylesheet>,
+    next_key: u64,
     document_base_url: Option<Arc<str>>,
     rules: Vec<StyleRule>,
     index: SelectorIndex,
@@ -276,58 +146,6 @@ pub struct StyleSet {
     named: NamedRules,
     diagnostics: Vec<StylesheetDiagnostic>,
     generation: u64,
-}
-
-fn cssom_keys(sheets: &[ResolvedStylesheet]) -> Vec<String> {
-    fn resolve(
-        index: usize,
-        sheets: &[ResolvedStylesheet],
-        by_id: &HashMap<u64, usize>,
-        keys: &mut [Option<String>],
-        active: &mut Vec<usize>,
-    ) -> String {
-        if let Some(key) = &keys[index] {
-            return key.clone();
-        }
-        let sheet = &sheets[index];
-        if active.contains(&index) {
-            return format!("orphan-import:{}", sheet.sheet_id);
-        }
-        active.push(index);
-        let key = match sheet.import_parent {
-            None => sheet.owner_node.map_or_else(
-                || format!("document:{}", sheet.document_order),
-                |owner_node| format!("node:{owner_node}"),
-            ),
-            Some(parent) => by_id
-                .get(&parent.sheet_id)
-                .copied()
-                .map(|parent_index| {
-                    let parent_key = resolve(parent_index, sheets, by_id, keys, active);
-                    format!("{parent_key}/import:{}", parent.import_index)
-                })
-                .unwrap_or_else(|| format!("orphan-import:{}", sheet.sheet_id)),
-        };
-        active.pop();
-        keys[index] = Some(key.clone());
-        key
-    }
-
-    let by_id = sheets
-        .iter()
-        .enumerate()
-        .map(|(index, sheet)| (sheet.sheet_id, index))
-        .collect::<HashMap<_, _>>();
-    let mut keys = vec![None; sheets.len()];
-    for index in 0..sheets.len() {
-        let _ = resolve(index, sheets, &by_id, &mut keys, &mut Vec::new());
-    }
-    keys.into_iter()
-        .enumerate()
-        .map(|(index, key)| {
-            key.unwrap_or_else(|| format!("orphan-import:{}", sheets[index].sheet_id))
-        })
-        .collect()
 }
 
 impl StyleSet {
@@ -383,43 +201,17 @@ impl StyleSet {
                 .find_map(|sheet| sheet.source_url.as_deref().map(Arc::from)),
             ..Self::default()
         };
-        let cssom_keys = cssom_keys(author_sheets);
-        for (source, cssom_key) in author_sheets.iter().zip(cssom_keys) {
-            result
-                .authors
-                .push(AuthorStylesheet::from_resolved(source, cssom_key));
-        }
-        result.rebuild();
+        result.replace_author_sheets(author_sheets);
         result
     }
 
     pub fn replace_author_sheets(&mut self, author_sheets: &[ResolvedStylesheet]) {
-        let cssom_keys = cssom_keys(author_sheets);
-        let mut previous = self
-            .authors
-            .drain(..)
-            .map(Some)
-            .collect::<Vec<Option<AuthorStylesheet>>>();
-        let mut authors = Vec::with_capacity(author_sheets.len());
-        for (source, cssom_key) in author_sheets.iter().zip(cssom_keys) {
-            let retained = previous
-                .iter()
-                .position(|candidate| {
-                    candidate
-                        .as_ref()
-                        .is_some_and(|candidate| candidate.can_retain_live_cssom(source))
-                })
-                .and_then(|index| previous[index].take());
-            let author = match retained {
-                Some(mut retained) => {
-                    retained.refresh_resource_graph(source, cssom_key);
-                    retained
-                },
-                None => AuthorStylesheet::from_resolved(source, cssom_key),
-            };
-            authors.push(author);
-        }
+        let present = std::mem::take(&mut self.authors);
+        let (authors, gone) =
+            imports::retain_author_sheets(present, author_sheets, self.next_key);
+        self.next_key += author_sheets.len() as u64;
         self.authors = authors;
+        self.keep_held(gone);
         self.rebuild();
     }
 
@@ -467,40 +259,6 @@ impl StyleSet {
         &self.rule_sheets
     }
 
-    pub fn author_sheets(&self) -> &[AuthorStylesheet] {
-        &self.authors
-    }
-
-    pub fn document_sheet_indexes(&self) -> Vec<usize> {
-        self.authors
-            .iter()
-            .enumerate()
-            .filter_map(|(index, sheet)| {
-                (sheet.owner != StylesheetOwner::Imported).then_some(index)
-            })
-            .collect()
-    }
-
-    pub fn author_index_by_cssom_key(&self, key: &str) -> Option<usize> {
-        self.authors
-            .iter()
-            .position(|sheet| sheet.cssom_key() == key)
-    }
-
-    pub fn cssom_key(&self, sheet: usize) -> Option<&str> {
-        self.authors.get(sheet).map(AuthorStylesheet::cssom_key)
-    }
-
-    pub fn cssom_rule_count(&self, sheet: usize) -> Option<usize> {
-        self.authors.get(sheet).map(|sheet| sheet.items().len())
-    }
-
-    pub fn cssom_rule(&self, sheet: usize, path: &[usize]) -> Option<CssomRule> {
-        let (first, rest) = path.split_first()?;
-        let items = self.authors.get(sheet)?.items();
-        items.get(*first)?.cssom_rule_at(rest)
-    }
-
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -528,89 +286,6 @@ impl StyleSet {
             .fold(MissingLengths::default(), MissingLengths::union)
     }
 
-    pub fn insert_author_rule(
-        &mut self,
-        sheet: usize,
-        rule: &str,
-        index: usize,
-    ) -> Result<usize, RuleMutationError> {
-        let target = self
-            .authors
-            .get_mut(sheet)
-            .ok_or(RuleMutationError::IndexSize)?;
-        let inserted = target.insert_rule(rule, index)?;
-        self.rebuild();
-        Ok(inserted)
-    }
-
-    pub fn insert_cssom_rule(
-        &mut self,
-        sheet: usize,
-        group: &[usize],
-        rule: &str,
-        index: usize,
-    ) -> Result<usize, RuleMutationError> {
-        let target = self
-            .authors
-            .get_mut(sheet)
-            .ok_or(RuleMutationError::IndexSize)?;
-        let inserted = target.insert_rule_in(group, rule, index)?;
-        self.rebuild();
-        Ok(inserted)
-    }
-
-    pub fn set_cssom_selector_text(&mut self, sheet: usize, path: &[usize], text: &str) -> bool {
-        let target = self.authors.get_mut(sheet);
-        let changed = target.is_some_and(|target| target.set_selector_text(path, text));
-        if changed {
-            self.rebuild();
-        }
-        changed
-    }
-
-    pub fn set_cssom_declaration_text(
-        &mut self,
-        sheet: usize,
-        path: &[usize],
-        text: &str,
-    ) -> bool {
-        let target = self.authors.get_mut(sheet);
-        let changed = target.is_some_and(|target| target.set_declaration_text(path, text));
-        if changed {
-            self.rebuild();
-        }
-        changed
-    }
-
-    pub fn delete_author_rule(
-        &mut self,
-        sheet: usize,
-        index: usize,
-    ) -> Result<(), RuleMutationError> {
-        let target = self
-            .authors
-            .get_mut(sheet)
-            .ok_or(RuleMutationError::IndexSize)?;
-        target.delete_rule(index)?;
-        self.rebuild();
-        Ok(())
-    }
-
-    pub fn delete_cssom_rule(
-        &mut self,
-        sheet: usize,
-        group: &[usize],
-        index: usize,
-    ) -> Result<(), RuleMutationError> {
-        let target = self
-            .authors
-            .get_mut(sheet)
-            .ok_or(RuleMutationError::IndexSize)?;
-        target.delete_rule_in(group, index)?;
-        self.rebuild();
-        Ok(())
-    }
-
     pub fn rules(&self) -> &[StyleRule] {
         &self.rules
     }
@@ -622,7 +297,8 @@ impl StyleSet {
 
 mod author_sheets;
 mod imports;
-mod sheet_media;
+mod sheets;
+pub use sheets::AuthorStylesheet;
 pub use author_sheets::{DraftRefusal, prepare_stylesheet_draft, write_inline_stylesheet};
 mod explanation;
 pub use explanation::explain_element_cascade;
@@ -1577,19 +1253,18 @@ mod tests {
                 Some("https://example.test/second/font.ttf"),
             ]
         );
-        for sheet in 0..2 {
+        for sheet in styles.author_sheets() {
             let rule = styles
-                .cssom_rule(sheet, &[0])
+                .cssom_rule(sheet.key(), &[0])
                 .expect("retained author @font-face CSSOM rule");
+            let text = rule.css_text();
             assert!(
-                rule.css_text.contains("url(\"font.ttf\")"),
-                "CSSOM keeps the authored source spelling: {}",
-                rule.css_text
+                text.contains("url(\"font.ttf\")"),
+                "CSSOM keeps the authored source spelling: {text}"
             );
             assert!(
-                !rule.css_text.contains("https://example.test/"),
-                "flattened resource remapping cannot rewrite CSSOM: {}",
-                rule.css_text
+                !text.contains("https://example.test/"),
+                "flattened resource remapping cannot rewrite CSSOM: {text}"
             );
         }
     }

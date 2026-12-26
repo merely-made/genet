@@ -6,7 +6,7 @@ use genet_document_resources::{
 use genet_livery::{Device, InteractionStates, StylePlane, StyleSet, resolve_styles};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
-use livery::stylesheet::RuleMutationError;
+use livery::stylesheet::{RuleEdit, RuleMutationError};
 
 type Id = <StaticDocument as LayoutDom>::NodeId;
 
@@ -84,18 +84,16 @@ impl Page {
     }
 
     /// A place is the `id` of a `<style>`, the imports from there, `@` and the way to a rule.
-    fn find(&self, place: &str) -> Option<(usize, Vec<usize>)> {
+    fn find(&self, place: &str) -> Option<(u64, Vec<usize>)> {
         let (sheet, path) = place.split_once('@').unwrap_or((place, ""));
         let mut imports = sheet.split('/');
         let owner = self.dom.opaque_id(self.elements[imports.next()?]);
-        let sheet = self.styles.author_sheets().iter().position(|sheet| {
+        let sheet = self.styles.author_sheets().iter().find(|sheet| {
             sheet.owner_node() == Some(owner) && sheet.owner() != StylesheetOwner::Imported
         });
-        let sheet = imports.try_fold(sheet?, |sheet, import| {
-            let import = import.parse().unwrap();
-            let import = self.styles.cssom_import_rule(sheet, import)?;
+        let sheet = imports.try_fold(sheet?.key(), |sheet, import| {
             self.styles
-                .author_index_by_cssom_key(&import.child_sheet_key?)
+                .cssom_imported_sheet(sheet, import.parse().unwrap())
         });
         let steps = path.split('.').filter(|step| !step.is_empty());
         Some((sheet?, steps.map(|step| step.parse().unwrap()).collect()))
@@ -112,12 +110,21 @@ impl Page {
                 .insert_cssom_rule(sheet, &path, text, index)
                 .map(drop),
             _ => {
-                match action {
-                    "media" | "sheet-media" => styles.set_cssom_media(sheet, &path, text),
-                    "select" => styles.set_cssom_selector_text(sheet, &path, text),
-                    "style" => styles.set_cssom_declaration_text(sheet, &path, text),
-                    _ => panic!("{action}"),
+                let edit = match action {
+                    "media" => RuleEdit::Media(text),
+                    "select" => RuleEdit::Selector(text),
+                    "style" => RuleEdit::Declarations(text),
+                    _ => {
+                        match action {
+                            "sheet-media" => styles.set_cssom_sheet_media(sheet, text),
+                            "disabled" => styles.set_cssom_sheet_disabled(sheet, true),
+                            "enabled" => styles.set_cssom_sheet_disabled(sheet, false),
+                            _ => panic!("{action}"),
+                        }
+                        return "ok";
+                    },
                 };
+                styles.edit_cssom_rule(sheet, &path, edit);
                 Ok(())
             },
         };

@@ -222,9 +222,9 @@ fn keyframes_have_names_offsets_and_only_the_properties_that_animate() {
     assert_eq!(names, ["one two"]);
     let keyframes = sheet.keyframes()[0].rule();
     let offsets: Vec<_> = keyframes
-        .frames()
-        .iter()
-        .map(|frame| frame.offset())
+        .steps()
+        .into_iter()
+        .map(|(offset, _)| offset)
         .collect();
     assert_eq!(offsets, [0.0, 0.25, 1.0]);
     let properties: Vec<_> = keyframes.frames()[0]

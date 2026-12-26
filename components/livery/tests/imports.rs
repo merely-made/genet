@@ -34,7 +34,7 @@ fn texts(sheet: &Stylesheet) -> Vec<String> {
     let text = |rule: &CssRule| match rule {
         CssRule::Import(import) => described(import),
         rule => {
-            let text = rule.cssom_rule().css_text;
+            let text = rule.cssom_rule().css_text();
             text.split_whitespace().collect::<Vec<_>>().join(" ")
         },
     };
@@ -176,7 +176,11 @@ fn shape(sheet: &Stylesheet) -> String {
     let word = |rule: &CssRule| match rule {
         CssRule::Import(import) => format!("I{}", import.url()),
         CssRule::LayerStatement(_) => "L".to_owned(),
-        rule => rule.cssom_rule().selector_text.unwrap_or_default(),
+        rule => rule
+            .cssom_rule()
+            .selector_text()
+            .unwrap_or_default()
+            .to_owned(),
     };
     sheet.items().iter().map(word).collect::<Vec<_>>().join(" ")
 }

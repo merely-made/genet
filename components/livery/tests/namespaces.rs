@@ -1,7 +1,7 @@
 //! `@namespace` rules: where they may stand, how they read, and when they may change.
 
 use livery::cascade::Origin;
-use livery::stylesheet::{CssRule, CssomRuleKind, RuleMutationError, Stylesheet};
+use livery::stylesheet::{CssRule, CssomRuleKind, RuleEdit, RuleMutationError, Stylesheet};
 
 fn sheet(source: &str) -> Stylesheet {
     Stylesheet::parse(source, Origin::Author)
@@ -9,7 +9,7 @@ fn sheet(source: &str) -> Stylesheet {
 
 fn kinds(sheet: &Stylesheet) -> Vec<CssomRuleKind> {
     (sheet.items().iter())
-        .map(|rule| rule.cssom_rule().kind)
+        .map(|rule| rule.cssom_rule().kind())
         .collect()
 }
 
@@ -20,7 +20,7 @@ fn a_namespace_reads_as_it_was_meant() {
     );
     let read: Vec<_> = (sheet.items().iter())
         .map(|rule| match rule {
-            CssRule::Namespace(names) => (names.prefix(), names.url(), rule.cssom_rule().css_text),
+            CssRule::Namespace(names) => (names.prefix(), names.url(), rule.cssom_rule().css_text()),
             other => panic!("{other:?}"),
         })
         .collect();
@@ -95,10 +95,10 @@ fn namespaces_change_only_while_nothing_uses_them() {
 #[test]
 fn a_new_selector_knows_the_namespaces_of_its_sheet() {
     let mut sheet = sheet("@namespace a 'a'; b { color: red; & i { color: blue } }");
-    assert!(sheet.set_selector_text(&[1], "a|b"));
-    assert!(!sheet.set_selector_text(&[1], "x|b"));
+    assert!(sheet.edit_rule(&[1], RuleEdit::Selector("a|b")));
+    assert!(!sheet.edit_rule(&[1], RuleEdit::Selector("x|b")));
     assert_eq!(
-        sheet.items()[1].cssom_rule().selector_text.as_deref(),
+        sheet.items()[1].cssom_rule().selector_text(),
         Some("a|b")
     );
 }

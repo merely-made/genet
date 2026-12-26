@@ -178,9 +178,8 @@ animations.
 
 ### Phase 5: layers
 
-Built in the standards thread and tested against Chrome 159 with random pages. The same thread
-lands what else scripts see of style sheets (`disabled`, edits of keyframes and counter styles)
-and `display: inline-flex` with the baselines of flex and grid items.
+Built in the standards thread and tested against Chrome 159 with random pages. What else scripts
+see of style sheets has [a plan of its own](2026-12-26_style_sheets_for_scripts_plan.md).
 
 **Done when:** both forms of `@layer` and `@import` with `layer`, `layer()`, `supports()` and
 media work, nested imports included; scripts see `CSSLayerBlockRule`, `CSSLayerStatementRule` and

@@ -195,10 +195,10 @@ fn a_supports_rule_is_a_group_for_scripts() {
     );
     assert!(sheet.insert_rule("@supports foo {}", 0).is_err());
     let rule = sheet.items()[0].cssom_rule();
-    assert_eq!(rule.kind, CssomRuleKind::Supports);
-    assert_eq!(rule.condition_text.as_deref(), Some("(foo:bar)"));
+    assert_eq!(rule.kind(), CssomRuleKind::Supports);
+    assert_eq!(rule.condition_text().as_deref(), Some("(foo:bar)"));
     assert_eq!(
-        rule.css_text,
+        rule.css_text(),
         "@supports (foo:bar) {\n  a { color: red; }\n}"
     );
     assert_eq!(sheet.rules().len(), 1);

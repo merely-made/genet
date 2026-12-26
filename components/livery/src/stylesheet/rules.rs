@@ -55,6 +55,40 @@ impl CssRule {
             | Self::Namespace(_) => None,
         }
     }
+
+    /// A copy of a group that holds the given rule alone.
+    pub(super) fn with_only(&self, rule: CssRule) -> CssRule {
+        let children = vec![rule];
+        match self {
+            Self::Style(block) => Self::Style(StyleBlock {
+                rule: block.rule.clone(),
+                children,
+            }),
+            Self::Media(rule) => Self::Media(MediaRule {
+                query: rule.query.clone(),
+                children,
+            }),
+            Self::Container(rule) => Self::Container(ContainerRule {
+                query: rule.query.clone(),
+                children,
+            }),
+            Self::Supports(rule) => Self::Supports(SupportsRule {
+                condition: rule.condition.clone(),
+                children,
+            }),
+            Self::LayerBlock(rule) => Self::LayerBlock(LayerBlockRule {
+                name: rule.name.clone(),
+                children,
+            }),
+            Self::NestedDeclarations(_)
+            | Self::Import(_)
+            | Self::FontFace(_)
+            | Self::LayerStatement(_)
+            | Self::Keyframes(_)
+            | Self::CounterStyle(_)
+            | Self::Namespace(_) => self.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

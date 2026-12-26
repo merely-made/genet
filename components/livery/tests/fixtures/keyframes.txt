@@ -1,0 +1,204 @@
+rule	@keyframes a {}	@keyframes a { \n}
+rule	@keyframes "a" {}	@keyframes a { \n}
+rule	@keyframes "none" {}	@keyframes "none" { \n}
+rule	@keyframes none {}	
+rule	@keyframes None {}	
+rule	@keyframes "" {}	
+rule	@keyframes initial {}	
+rule	@keyframes "initial" {}	@keyframes "initial" { \n}
+rule	@keyframes "INITIAL" {}	@keyframes "INITIAL" { \n}
+rule	@keyframes "a b" {}	@keyframes a\\ b { \n}
+rule	@keyframes a\\ b {}	@keyframes a\\ b { \n}
+rule	@keyframes a b {}	
+rule	@keyframes  {}	
+rule	@keyframes default {}	
+rule	@keyframes "default" {}	@keyframes "default" { \n}
+rule	@keyframes inherit {}	
+rule	@keyframes unset {}	
+rule	@keyframes revert {}	
+rule	@keyframes revert-layer {}	
+rule	@keyframes revert-rule {}	
+rule	@keyframes "revert-rule" {}	@keyframes "revert-rule" { \n}
+rule	@keyframes auto {}	@keyframes auto { \n}
+rule	@keyframes normal {}	@keyframes normal { \n}
+rule	@keyframes all {}	@keyframes all { \n}
+rule	@keyframes 5 {}	
+rule	@keyframes \\35  {}	@keyframes \\35  { \n}
+rule	@keyframes -5 {}	
+rule	@keyframes -a {}	@keyframes -a { \n}
+rule	@keyframes --a {}	@keyframes --a { \n}
+rule	@keyframes -- {}	@keyframes -- { \n}
+rule	@keyframes "é" {}	@keyframes é { \n}
+rule	@keyframes é {}	@keyframes é { \n}
+rule	@keyframes a, b {}	
+rule	@keyframes a.b {}	
+rule	@keyframes a() {}	
+rule	@keyframes url(a) {}	
+rule	@keyframes "a" "b" {}	
+rule	@keyframes /* c */ a {}	@keyframes a { \n}
+rule	@keyframes 'x' {}	@keyframes x { \n}
+rule	@keyframes "\\"" {}	@keyframes \\" { \n}
+rule	@keyframes A {}	@keyframes A { \n}
+rule	@keyframes a { from { top: 0 } }	@keyframes a { \n  0% { top: 0px; }\n}
+rule	@keyframes a { to { top: 0 } }	@keyframes a { \n  100% { top: 0px; }\n}
+rule	@keyframes a { FROM { top: 0 } }	@keyframes a { \n  0% { top: 0px; }\n}
+rule	@keyframes a { To { top: 0 } }	@keyframes a { \n  100% { top: 0px; }\n}
+rule	@keyframes a { 0% { top: 0 } }	@keyframes a { \n  0% { top: 0px; }\n}
+rule	@keyframes a { 100% { top: 0 } }	@keyframes a { \n  100% { top: 0px; }\n}
+rule	@keyframes a { 50% { top: 0 } }	@keyframes a { \n  50% { top: 0px; }\n}
+rule	@keyframes a { 50.5% { top: 0 } }	@keyframes a { \n  50.5% { top: 0px; }\n}
+rule	@keyframes a { +5% { top: 0 } }	@keyframes a { \n  5% { top: 0px; }\n}
+rule	@keyframes a { -0% { top: 0 } }	@keyframes a { \n  0% { top: 0px; }\n}
+rule	@keyframes a { -1% { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { 100.1% { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { 101% { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { 0 { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { 1 { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { 1e1% { top: 0 } }	@keyframes a { \n  10% { top: 0px; }\n}
+rule	@keyframes a { .5% { top: 0 } }	@keyframes a { \n  0.5% { top: 0px; }\n}
+rule	@keyframes a { 00% { top: 0 } }	@keyframes a { \n  0% { top: 0px; }\n}
+rule	@keyframes a { from, to { top: 0 } }	@keyframes a { \n  0%, 100% { top: 0px; }\n}
+rule	@keyframes a { from,to { top: 0 } }	@keyframes a { \n  0%, 100% { top: 0px; }\n}
+rule	@keyframes a { to, from { top: 0 } }	@keyframes a { \n  100%, 0% { top: 0px; }\n}
+rule	@keyframes a { 10%, 10% { top: 0 } }	@keyframes a { \n  10%, 10% { top: 0px; }\n}
+rule	@keyframes a { from, { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { ,from { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { from to { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { foo { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { from, foo { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { 10%,20% ,30% { top: 0 } }	@keyframes a { \n  10%, 20%, 30% { top: 0px; }\n}
+rule	@keyframes a { 12.345% { top: 0 } }	@keyframes a { \n  12.345% { top: 0px; }\n}
+rule	@keyframes a { 5 % { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { from /* c */, /* d */ to { top: 0 } }	@keyframes a { \n  0%, 100% { top: 0px; }\n}
+rule	@keyframes a { f\\72om { top: 0 } }	@keyframes a { \n  0% { top: 0px; }\n}
+rule	@keyframes a { "from" { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { calc(50%) { top: 0 } }	@keyframes a { \n  50% { top: 0px; }\n}
+rule	@keyframes a { 1px { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { * { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { #a { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { .a { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { :root { top: 0 } }	@keyframes a { \n}
+rule	@keyframes a { 33.3% { top: 0 } }	@keyframes a { \n  33.3% { top: 0px; }\n}
+rule	@keyframes a { 66.67% { top: 0 } }	@keyframes a { \n  66.67% { top: 0px; }\n}
+rule	@keyframes a { from {  } }	@keyframes a { \n  0% { }\n}
+rule	@keyframes a { from { top: 0 } }	@keyframes a { \n  0% { top: 0px; }\n}
+rule	@keyframes a { from { top: 0; } }	@keyframes a { \n  0% { top: 0px; }\n}
+rule	@keyframes a { from { top: 0 !important } }	@keyframes a { \n  0% { }\n}
+rule	@keyframes a { from { top: 0 !important; left: 0 } }	@keyframes a { \n  0% { left: 0px; }\n}
+rule	@keyframes a { from { top: 0; top: 1px } }	@keyframes a { \n  0% { top: 1px; }\n}
+rule	@keyframes a { from { --x: 1; color: var(--x) } }	@keyframes a { \n  0% { --x: 1; color: var(--x); }\n}
+rule	@keyframes a { from { animation-name: x } }	@keyframes a { \n  0% { }\n}
+rule	@keyframes a { from { animation: x 1s; left: 0 } }	@keyframes a { \n  0% { left: 0px; }\n}
+rule	@keyframes a { from { animation-duration: 1s; animation-delay: 1s } }	@keyframes a { \n  0% { }\n}
+rule	@keyframes a { from { animation-timing-function: ease-in } }	@keyframes a { \n  0% { animation-timing-function: ease-in; }\n}
+rule	@keyframes a { from { -webkit-animation-timing-function: linear } }	@keyframes a { \n  0% { animation-timing-function: linear; }\n}
+rule	@keyframes a { from { -webkit-animation-name: x; top: 0 } }	@keyframes a { \n  0% { top: 0px; }\n}
+rule	@keyframes a { from { junk } }	@keyframes a { \n  0% { }\n}
+rule	@keyframes a { from { junk: 1; top: 0 } }	@keyframes a { \n  0% { top: 0px; }\n}
+rule	@keyframes a { from { top: junk; left: 0 } }	@keyframes a { \n  0% { left: 0px; }\n}
+rule	@keyframes a { from { margin: 1px } }	@keyframes a { \n  0% { margin: 1px; }\n}
+rule	@keyframes a { from { transition: none } }	@keyframes a { \n  0% { transition: none; }\n}
+rule	@keyframes a { from { color: red } }	@keyframes a { \n  0% { color: red; }\n}
+rule	@keyframes a { from { opacity: .5 } }	@keyframes a { \n  0% { opacity: 0.5; }\n}
+rule	@keyframes a { from { transform: rotate(1turn) } }	@keyframes a { \n  0% { transform: rotate(1turn); }\n}
+rule	@keyframes a { from { width: calc(1px + 2px) } }	@keyframes a { \n  0% { width: calc(3px); }\n}
+rule	@keyframes a { from { top: 0 /* c */; /* d */ left: 1px } }	@keyframes a { \n  0% { top: 0px; left: 1px; }\n}
+rule	@keyframes a { from { display: none } }	@keyframes a { \n  0% { display: none; }\n}
+rule	@keyframes a { from { color: inherit } }	@keyframes a { \n  0% { color: inherit; }\n}
+rule	@keyframes a { from { top: var(--y) } }	@keyframes a { \n  0% { top: var(--y); }\n}
+rule	@keyframes a { from { top: 0 } to { top: 1px } }	@keyframes a { \n  0% { top: 0px; }\n  100% { top: 1px; }\n}
+rule	@keyframes a { to { top: 1px } from { top: 0 } }	@keyframes a { \n  100% { top: 1px; }\n  0% { top: 0px; }\n}
+rule	@keyframes a { from { top: 0 } from { left: 0 } }	@keyframes a { \n  0% { top: 0px; }\n  0% { left: 0px; }\n}
+rule	@keyframes a { from { top: 0; } @media all { to { top: 0 } } 50% { left: 0 } }	@keyframes a { \n  0% { top: 0px; }\n  50% { left: 0px; }\n}
+rule	@media all { @keyframes a { from { top: 0 } } }	@media all {\n  @keyframes a { \n  0% { top: 0px; }\n}\n}
+rule	@layer x { @keyframes a { from { top: 0 } to { top: 1px } } }	@layer x {\n  @keyframes a { \n  0% { top: 0px; }\n  100% { top: 1px; }\n}\n}
+rule	@KEYFRAMES a { from { top: 0 } }	@keyframes a { \n  0% { top: 0px; }\n}
+rule	@-moz-keyframes a {}	
+rule	@-o-keyframes a {}	
+rule	@keyframes a { from { top: 0	@keyframes a { \n  0% { top: 0px; }\n}
+rule	@keyframes a { from { top: 0 } to	@keyframes a { \n  0% { top: 0px; }\n}
+rule	@keyframes a { from { top: 0 } @import "x"; to { left: 0 } }	@keyframes a { \n  0% { top: 0px; }\n  100% { left: 0px; }\n}
+find	from	0% { top: 0px; }
+delete	from	@keyframes a { \n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  50%, 25% { left: 5px; }\n  100% { left: 3px; }\n}
+find	0%	0% { top: 0px; }
+delete	0%	@keyframes a { \n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  50%, 25% { left: 5px; }\n  100% { left: 3px; }\n}
+find	FROM	0% { top: 0px; }
+delete	FROM	@keyframes a { \n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  50%, 25% { left: 5px; }\n  100% { left: 3px; }\n}
+find	 from 	0% { top: 0px; }
+delete	 from 	@keyframes a { \n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  50%, 25% { left: 5px; }\n  100% { left: 3px; }\n}
+find	50%	
+delete	50%	@keyframes a { \n  0% { top: 0px; }\n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  50%, 25% { left: 5px; }\n  100% { left: 3px; }\n}
+find	25%	
+delete	25%	@keyframes a { \n  0% { top: 0px; }\n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  50%, 25% { left: 5px; }\n  100% { left: 3px; }\n}
+find	50%, 25%	50%, 25% { left: 5px; }
+delete	50%, 25%	@keyframes a { \n  0% { top: 0px; }\n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  100% { left: 3px; }\n}
+find	50%,25%	50%, 25% { left: 5px; }
+delete	50%,25%	@keyframes a { \n  0% { top: 0px; }\n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  100% { left: 3px; }\n}
+find	25%, 50%	
+delete	25%, 50%	@keyframes a { \n  0% { top: 0px; }\n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  50%, 25% { left: 5px; }\n  100% { left: 3px; }\n}
+find	100%	100% { left: 3px; }
+delete	100%	@keyframes a { \n  0% { top: 0px; }\n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  50%, 25% { left: 5px; }\n}
+find	to	100% { left: 3px; }
+delete	to	@keyframes a { \n  0% { top: 0px; }\n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  50%, 25% { left: 5px; }\n}
+find	99%	
+delete	99%	@keyframes a { \n  0% { top: 0px; }\n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  50%, 25% { left: 5px; }\n  100% { left: 3px; }\n}
+find	foo	
+delete	foo	@keyframes a { \n  0% { top: 0px; }\n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  50%, 25% { left: 5px; }\n  100% { left: 3px; }\n}
+find		
+delete		@keyframes a { \n  0% { top: 0px; }\n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  50%, 25% { left: 5px; }\n  100% { left: 3px; }\n}
+find	0	
+delete	0	@keyframes a { \n  0% { top: 0px; }\n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  50%, 25% { left: 5px; }\n  100% { left: 3px; }\n}
+find	to, to	
+delete	to, to	@keyframes a { \n  0% { top: 0px; }\n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  50%, 25% { left: 5px; }\n  100% { left: 3px; }\n}
+find	50% /* c */, 25%	50%, 25% { left: 5px; }
+delete	50% /* c */, 25%	@keyframes a { \n  0% { top: 0px; }\n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  100% { left: 3px; }\n}
+find	5e1%, 25%	50%, 25% { left: 5px; }
+delete	5e1%, 25%	@keyframes a { \n  0% { top: 0px; }\n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  100% { left: 3px; }\n}
+find	+50%, 25.0%	50%, 25% { left: 5px; }
+delete	+50%, 25.0%	@keyframes a { \n  0% { top: 0px; }\n  50%, 25% { top: 5px; }\n  100% { top: 1px; }\n  100% { left: 3px; }\n}
+append	75% { left: 1px }	@keyframes a { \n  0% { top: 0px; }\n  75% { left: 1px; }\n}
+append	from { top: 9px }	@keyframes a { \n  0% { top: 0px; }\n  0% { top: 9px; }\n}
+append	foo { top: 0 }	@keyframes a { \n  0% { top: 0px; }\n}
+append		@keyframes a { \n  0% { top: 0px; }\n}
+append	5% { top: 0 } 6% { top: 0 }	@keyframes a { \n  0% { top: 0px; }\n}
+append	101% {}	@keyframes a { \n  0% { top: 0px; }\n}
+append	from	@keyframes a { \n  0% { top: 0px; }\n}
+append	@media all {}	@keyframes a { \n  0% { top: 0px; }\n}
+append	from { top: 0	@keyframes a { \n  0% { top: 0px; }\n  0% { top: 0px; }\n}
+append	10%, 20% { top: 9px; color: junk }	@keyframes a { \n  0% { top: 0px; }\n  10%, 20% { top: 9px; }\n}
+append	30% { top: 1px } junk	@keyframes a { \n  0% { top: 0px; }\n}
+append	30% {}	@keyframes a { \n  0% { top: 0px; }\n  30% { }\n}
+append	top: 0	@keyframes a { \n  0% { top: 0px; }\n}
+append	30% { top: 1px };	@keyframes a { \n  0% { top: 0px; }\n}
+append	/* c */ 30% { top: 1px } /* d */	@keyframes a { \n  0% { top: 0px; }\n  30% { top: 1px; }\n}
+append	{ top: 0 }	@keyframes a { \n  0% { top: 0px; }\n}
+key	5%	@keyframes a { \n  5% { top: 0px; }\n}
+key	from	@keyframes a { \n  0% { top: 0px; }\n}
+key	TO, 5.50%	@keyframes a { \n  100%, 5.5% { top: 0px; }\n}
+key	foo	SyntaxError
+key		SyntaxError
+key	101%	SyntaxError
+key	10%,20%	@keyframes a { \n  10%, 20% { top: 0px; }\n}
+key	0	SyntaxError
+key	 7% 	@keyframes a { \n  7% { top: 0px; }\n}
+key	7%;	SyntaxError
+key	7% {	SyntaxError
+name	b	@keyframes b { \n  0% { top: 0px; }\n}
+name	none	@keyframes "none" { \n  0% { top: 0px; }\n}
+name	NONE	@keyframes "NONE" { \n  0% { top: 0px; }\n}
+name	a b	@keyframes a\\ b { \n  0% { top: 0px; }\n}
+name	initial	@keyframes "initial" { \n  0% { top: 0px; }\n}
+name	5	@keyframes \\35  { \n  0% { top: 0px; }\n}
+name	"x"	@keyframes \\"x\\" { \n  0% { top: 0px; }\n}
+name	default	@keyframes "default" { \n  0% { top: 0px; }\n}
+name	é	@keyframes é { \n  0% { top: 0px; }\n}
+name	-	@keyframes \\- { \n  0% { top: 0px; }\n}
+name	--	@keyframes -- { \n  0% { top: 0px; }\n}
+name	-5	@keyframes -\\35  { \n  0% { top: 0px; }\n}
+style	left: 2px	@keyframes a { \n  0% { left: 2px; }\n}
+style		@keyframes a { \n  0% { }\n}
+style	junk	@keyframes a { \n  0% { }\n}
+style	left: 2px; top: junk	@keyframes a { \n  0% { left: 2px; }\n}
+style	animation-name: x; left: 3px	@keyframes a { \n  0% { left: 3px; }\n}
+style	left: 2px; left: 3px	@keyframes a { \n  0% { left: 3px; }\n}
+style	& b { top: 0 } left: 1px	@keyframes a { \n  0% { left: 1px; }\n}

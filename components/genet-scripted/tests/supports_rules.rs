@@ -45,7 +45,7 @@ fn a_supports_rule_is_a_condition_rule<E: ScriptEngine>() {
             "CSSSupportsRule|12|(foo:bar)|false",
             "CSSMediaRule|4|all|true",
             "CSSMediaRule|4|not all|false",
-            "CSSContainerRule|17|box (width > 1px)|",
+            "CSSContainerRule|0|box (width > 1px)|",
             "true|true|true|true",
             "true|true|12|[object CSSSupportsRule]",
         ]

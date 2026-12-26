@@ -60,8 +60,7 @@ fn stylesheet_and_cssom_keep_quoted_markers_inside_nested_values() {
     let cssom = sheet.items()[0].cssom_rule();
     assert!(
         cssom
-            .style_text
-            .as_deref()
+            .style_text()
             .unwrap()
             .contains("/* literal } ; */")
     );
@@ -76,15 +75,13 @@ fn stylesheet_and_cssom_keep_quoted_markers_inside_nested_values() {
     let inserted = sheet.items()[1].cssom_rule();
     assert!(
         inserted
-            .style_text
-            .as_deref()
+            .style_text()
             .unwrap()
             .contains("/* keep */")
     );
     assert!(
         !inserted
-            .style_text
-            .as_deref()
+            .style_text()
             .unwrap()
             .contains("/* remove */")
     );
@@ -161,9 +158,9 @@ fn stylesheet_parser_retains_opacity_keyframes() {
     assert_eq!(keyframes.name(), "fade");
     assert_eq!(
         keyframes
-            .frames()
-            .iter()
-            .map(|frame| frame.offset())
+            .steps()
+            .into_iter()
+            .map(|(offset, _)| offset)
             .collect::<Vec<_>>(),
         vec![0.0, 0.5, 1.0]
     );

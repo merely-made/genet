@@ -134,8 +134,8 @@ fn scripts_see_layers_and_conditions_as_rules() {
         .iter()
         .map(|rule| {
             let rule = rule.cssom_rule();
-            let name = rule.name.unwrap_or_else(|| rule.layer_names.join(" + "));
-            (rule.kind, name, rule.css_text)
+            let name = rule.name().unwrap_or_else(|| rule.layer_names().join(" + "));
+            (rule.kind(), name, rule.css_text())
         })
         .collect();
     let expected = [
@@ -230,7 +230,7 @@ fn layer_names_may_stand_before_namespaces_but_not_between_them() {
         let rules: Vec<_> = sheet(source)
             .items()
             .iter()
-            .map(|rule| rule.cssom_rule().css_text)
+            .map(|rule| rule.cssom_rule().css_text())
             .collect();
         assert_eq!(rules.join(" | "), expected, "{source}");
     }

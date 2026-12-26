@@ -8,7 +8,7 @@ use crate::css_comments::{CommentMap, strip_comments};
 
 mod blocks;
 mod draft;
-pub(crate) use blocks::{BlockItem, BlockScope, block_items};
+pub(crate) use blocks::{BlockItem, BlockScope, block_items, own_declarations};
 pub use draft::{DraftDiagnostic, stylesheet_draft_diagnostics};
 
 #[derive(Clone, Debug, Eq, PartialEq)]

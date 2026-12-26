@@ -81,6 +81,15 @@ impl ContainerCondition {
         self.name.as_deref()
     }
 
+    /// The name as it stands in a style sheet, empty without one.
+    pub fn name_text(&self) -> String {
+        let mut text = String::new();
+        if let Some(name) = &self.name {
+            let _ = serialize_identifier(name, &mut text);
+        }
+        text
+    }
+
     pub fn query_text(&self) -> String {
         self.query
             .as_ref()

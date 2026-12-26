@@ -7,8 +7,8 @@ use genet_document_resources::{
     ResourceLimits, RetainedResourceResolution,
 };
 use genet_livery::{
-    ActiveFontFaces, CssomRuleKind, Device, FontLedger, IncrementalStyle, InlineShorthandExpansion, InteractionStates,
-    LayoutError, LiveryLayout, LiveryPaintList, RestyleStats, RuleMutationError, StylePlane,
+    ActiveFontFaces, Device, FontLedger, IncrementalStyle, InlineShorthandExpansion, InteractionStates,
+    LayoutError, LiveryLayout, LiveryPaintList, RestyleStats, StylePlane,
     StyleSet, TextDirective, TextRange, TextSelection, TextSystem, ViewportSizes,
     canonicalize_specified_value, classify_specified_shorthand, content_box_size,
     IntersectionFrame, MarginValue, Margins, inline_boxes, is_scroll_container, page_extent,
@@ -29,9 +29,7 @@ use script_engine_api::ScriptEngine;
 use script_runtime_api::{
     ComputedStyleHandler, ElementMetrics, GeometryHandler, HostState, InlineStyleHandler,
     InlineStyleValueResult, IntersectionReport, IntersectionRequest, MediaQueryHandler,
-    PointPlaces, Runtime, SelectionHandler, SharedHost, StyleSheetHandler, StyleSheetImportOwner,
-    StyleSheetImportRule, StyleSheetMutationError, StyleSheetRule, StyleSheetRuleKind,
-    StyleSheetRulePart, WindowMetrics,
+    PointPlaces, Runtime, SelectionHandler, SharedHost, WindowMetrics,
 };
 
 fn trusted_canvas_textures(host: &HostState) -> HashMap<NodeId, u64> {
@@ -65,7 +63,6 @@ fn trusted_canvas_textures(host: &HostState) -> HashMap<NodeId, u64> {
 
 struct LiveryState {
     styles: StyleSet,
-    document_sheets: Vec<usize>,
     device: Device,
     interactions: InteractionStates<NodeId>,
     session: IncrementalStyle<NodeId>,
@@ -134,7 +131,9 @@ struct LiveFrame {
 mod author_sheets;
 mod embedded;
 mod authoring_geometry;
+mod style_sheets;
 use author_sheets::{DraftOverride, overlay_stylesheet_drafts};
+use style_sheets::LiveryStyleSheets;
 
 struct LiveStylesheetSource {
     draft_overrides: Vec<DraftOverride>,
@@ -153,15 +152,6 @@ pub trait LiveResourceSink {
 }
 
 impl LiveryState {
-    fn sheet_key_at(&self, list_index: usize) -> Option<String> {
-        let author_index = *self.document_sheets.get(list_index)?;
-        self.styles.cssom_key(author_index).map(str::to_owned)
-    }
-
-    fn author_index_for_key(&self, key: &str) -> Option<usize> {
-        self.styles.author_index_by_cssom_key(key)
-    }
-
     fn invalidate_frame(&mut self) {
         self.cached_frame = None;
         self.frame = None;
@@ -485,7 +475,6 @@ impl LiveryCssom {
     ) -> Self {
         let styles = StyleSet::page(author_sheets);
         let state = Rc::new(RefCell::new(LiveryState {
-            document_sheets: styles.document_sheet_indexes(),
             styles,
             device,
             interactions: InteractionStates::default(),
@@ -639,7 +628,6 @@ impl LiveryCssom {
             }
         }
         let mut initial_state = LiveryState {
-            document_sheets: styles.document_sheet_indexes(),
             styles,
             device,
             interactions: InteractionStates::default(),
@@ -1773,244 +1761,6 @@ fn owning_document(dom: &ScriptedDom, mut node: NodeId) -> Option<NodeId> {
     }
 }
 
-struct LiveryStyleSheets {
-    state: Rc<RefCell<LiveryState>>,
-    host: Weak<RefCell<HostState>>,
-}
-
-impl LiveryStyleSheets {
-    fn synchronize(&self) {
-        let Some(host) = self.host.upgrade() else {
-            return;
-        };
-        let host = host.borrow();
-        synchronize_live_styles(&host, &mut self.state.borrow_mut());
-    }
-
-    fn author_index(&self, sheet: usize) -> Option<usize> {
-        self.state.borrow().document_sheets.get(sheet).copied()
-    }
-
-    fn author_index_by_key(&self, key: &str) -> Option<usize> {
-        self.state.borrow().author_index_for_key(key)
-    }
-
-    fn mutate<T>(
-        &self,
-        mutation: impl FnOnce(&mut StyleSet) -> Result<T, RuleMutationError>,
-    ) -> Result<T, StyleSheetMutationError> {
-        let mut state = self.state.borrow_mut();
-        let result = mutation(&mut state.styles);
-        if result.is_ok() {
-            state.session.invalidate();
-            state.invalidate_frame();
-        }
-        result.map_err(mutation_error)
-    }
-}
-
-impl StyleSheetHandler for LiveryStyleSheets {
-    fn sheet_count(&self) -> usize {
-        self.synchronize();
-        self.state.borrow().document_sheets.len()
-    }
-
-    fn rule_count(&self, sheet: usize) -> Option<usize> {
-        self.synchronize();
-        let sheet = self.author_index(sheet)?;
-        self.state.borrow().styles.cssom_rule_count(sheet)
-    }
-
-    fn insert_rule(
-        &self,
-        sheet: usize,
-        rule: &str,
-        index: usize,
-    ) -> Result<usize, StyleSheetMutationError> {
-        self.synchronize();
-        let sheet = self
-            .author_index(sheet)
-            .ok_or(StyleSheetMutationError::IndexSize)?;
-        self.mutate(|styles| styles.insert_cssom_rule(sheet, &[], rule, index))
-    }
-
-    fn delete_rule(&self, sheet: usize, index: usize) -> Result<(), StyleSheetMutationError> {
-        self.synchronize();
-        let sheet = self
-            .author_index(sheet)
-            .ok_or(StyleSheetMutationError::IndexSize)?;
-        self.mutate(|styles| styles.delete_cssom_rule(sheet, &[], index))
-    }
-
-    fn sheet_key(&self, sheet: usize) -> Option<String> {
-        self.synchronize();
-        self.state.borrow().sheet_key_at(sheet)
-    }
-
-    fn rule_count_by_key(&self, key: &str) -> Option<usize> {
-        self.synchronize();
-        let sheet = self.author_index_by_key(key)?;
-        self.state.borrow().styles.cssom_rule_count(sheet)
-    }
-
-    fn insert_rule_by_key(
-        &self,
-        key: &str,
-        group: &[usize],
-        rule: &str,
-        index: usize,
-    ) -> Result<usize, StyleSheetMutationError> {
-        self.synchronize();
-        let sheet = self
-            .author_index_by_key(key)
-            .ok_or(StyleSheetMutationError::IndexSize)?;
-        self.mutate(|styles| styles.insert_cssom_rule(sheet, group, rule, index))
-    }
-
-    fn delete_rule_by_key(
-        &self,
-        key: &str,
-        group: &[usize],
-        index: usize,
-    ) -> Result<(), StyleSheetMutationError> {
-        self.synchronize();
-        let sheet = self
-            .author_index_by_key(key)
-            .ok_or(StyleSheetMutationError::IndexSize)?;
-        self.mutate(|styles| styles.delete_cssom_rule(sheet, group, index))
-    }
-
-    fn set_rule_text_by_key(
-        &self,
-        key: &str,
-        path: &[usize],
-        part: StyleSheetRulePart,
-        text: &str,
-    ) -> bool {
-        self.synchronize();
-        let Some(sheet) = self.author_index_by_key(key) else {
-            return false;
-        };
-        let mut state = self.state.borrow_mut();
-        let changed = match part {
-            StyleSheetRulePart::Selector => {
-                state.styles.set_cssom_selector_text(sheet, path, text)
-            },
-            StyleSheetRulePart::Declarations => {
-                state.styles.set_cssom_declaration_text(sheet, path, text)
-            },
-            StyleSheetRulePart::Media => state.styles.set_cssom_media(sheet, path, text),
-        };
-        if changed {
-            state.session.invalidate();
-            state.invalidate_frame();
-        }
-        changed
-    }
-
-    fn media_by_key(&self, key: &str) -> Option<String> {
-        self.synchronize();
-        let sheet = self.author_index_by_key(key)?;
-        self.state.borrow().styles.cssom_media(sheet)
-    }
-
-    fn owner_node_by_key(&self, key: &str) -> Option<u64> {
-        self.synchronize();
-        let sheet = self.author_index_by_key(key)?;
-        self.state
-            .borrow()
-            .styles
-            .author_sheets()
-            .get(sheet)
-            .and_then(|sheet| {
-                (sheet.owner() != genet_document_resources::StylesheetOwner::Imported)
-                    .then(|| sheet.owner_node())
-                    .flatten()
-            })
-    }
-
-    fn location_by_key(&self, key: &str) -> Option<String> {
-        self.synchronize();
-        let sheet = self.author_index_by_key(key)?;
-        let state = self.state.borrow();
-        let sheet = state.styles.author_sheets().get(sheet)?;
-        (sheet.owner() != genet_document_resources::StylesheetOwner::Inline)
-            .then(|| sheet.requested_url().map(str::to_owned))
-            .flatten()
-    }
-
-    fn import_rule_by_key(&self, key: &str, index: usize) -> Option<StyleSheetImportRule> {
-        self.synchronize();
-        let sheet = self.author_index_by_key(key)?;
-        self.state
-            .borrow()
-            .styles
-            .cssom_import_rule(sheet, index)
-            .map(|rule| StyleSheetImportRule {
-                href: rule.href,
-                media: rule.media,
-                layer_name: rule.layer_name,
-                supports_text: rule.supports_text,
-                child_sheet_key: rule.child_sheet_key,
-            })
-    }
-
-    fn import_owner_by_key(&self, key: &str) -> Option<StyleSheetImportOwner> {
-        self.synchronize();
-        let sheet = self.author_index_by_key(key)?;
-        self.state
-            .borrow()
-            .styles
-            .cssom_import_owner(sheet)
-            .map(|owner| StyleSheetImportOwner {
-                parent_sheet_key: owner.parent_sheet_key,
-                import_index: owner.import_index,
-            })
-    }
-
-    fn rule_by_key(&self, key: &str, path: &[usize]) -> Option<StyleSheetRule> {
-        self.synchronize();
-        let sheet = self.author_index_by_key(key)?;
-        let rule = self.state.borrow().styles.cssom_rule(sheet, path)?;
-        let kind = match rule.kind {
-            CssomRuleKind::Style => StyleSheetRuleKind::Style,
-            CssomRuleKind::NestedDeclarations => StyleSheetRuleKind::NestedDeclarations,
-            CssomRuleKind::Import => StyleSheetRuleKind::Import,
-            CssomRuleKind::FontFace => StyleSheetRuleKind::FontFace,
-            CssomRuleKind::Media => StyleSheetRuleKind::Media,
-            CssomRuleKind::Container => StyleSheetRuleKind::Container,
-            CssomRuleKind::Supports => StyleSheetRuleKind::Supports,
-            CssomRuleKind::LayerBlock => StyleSheetRuleKind::LayerBlock,
-            CssomRuleKind::LayerStatement => StyleSheetRuleKind::LayerStatement,
-            CssomRuleKind::Keyframes => StyleSheetRuleKind::Keyframes,
-            CssomRuleKind::Keyframe => StyleSheetRuleKind::Keyframe,
-            CssomRuleKind::CounterStyle => StyleSheetRuleKind::CounterStyle,
-            CssomRuleKind::Namespace => StyleSheetRuleKind::Namespace,
-        };
-        let layer_names = (!rule.layer_names.is_empty()).then(|| rule.layer_names.join(", "));
-        Some(StyleSheetRule {
-            kind,
-            css_text: rule.css_text,
-            selector_text: rule.selector_text,
-            style_text: rule.style_text,
-            condition_text: rule.condition_text,
-            name: rule.name.or(layer_names),
-            conditions: rule.conditions,
-            key_text: rule.key_text,
-            child_count: rule.children.len(),
-        })
-    }
-}
-
-fn mutation_error(error: RuleMutationError) -> StyleSheetMutationError {
-    match error {
-        RuleMutationError::IndexSize => StyleSheetMutationError::IndexSize,
-        RuleMutationError::Syntax(message) => StyleSheetMutationError::Syntax(message),
-        RuleMutationError::Hierarchy => StyleSheetMutationError::Hierarchy,
-        RuleMutationError::InvalidState => StyleSheetMutationError::InvalidState,
-    }
-}
-
 fn scroll_shifts(
     dom: &ScriptedDom,
     offsets: &HashMap<NodeId, (f32, f32)>,
@@ -3013,7 +2763,7 @@ mod tests {
                 "3|rgb(0, 0, 255)",
                 "2|true|rgb(128, 0, 128)",
                 "true|rgb(0, 128, 0)",
-                "true|rgb(255, 165, 0)",
+                "false|rgb(255, 165, 0)",
                 "1|true|rgb(128, 0, 128)",
                 "1|true|rgb(128, 0, 128)",
             ],
@@ -3090,7 +2840,7 @@ mod tests {
                 "4|true|1|.root|red|.root { color: red; }",
                 "true|screen|1|true|.media",
                 "true|(width > 10px)|1|green",
-                "true|pulse|2|true|from|0",
+                "true|pulse|2|true|0%|0",
             ],
         );
     }

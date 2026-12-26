@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fmt::Write;
+use std::mem::discriminant;
 use std::sync::Arc;
 
 use cssparser::{Parser, Token};
@@ -20,7 +21,7 @@ const RESERVED: [&str; 7] = [
     "disclosure-closed",
 ];
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum CounterStyleDescriptor {
     System,
     Symbols,
@@ -28,10 +29,10 @@ pub enum CounterStyleDescriptor {
     Negative,
     Prefix,
     Suffix,
-    Range,
     Pad,
-    SpeakAs,
+    Range,
     Fallback,
+    SpeakAs,
 }
 
 impl CounterStyleDescriptor {
@@ -42,11 +43,17 @@ impl CounterStyleDescriptor {
         Self::Negative,
         Self::Prefix,
         Self::Suffix,
-        Self::Range,
         Self::Pad,
-        Self::SpeakAs,
+        Self::Range,
         Self::Fallback,
+        Self::SpeakAs,
     ];
+
+    fn named(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|descriptor| name.eq_ignore_ascii_case(descriptor.name()))
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -56,10 +63,10 @@ impl CounterStyleDescriptor {
             Self::Negative => "negative",
             Self::Prefix => "prefix",
             Self::Suffix => "suffix",
-            Self::Range => "range",
             Self::Pad => "pad",
-            Self::SpeakAs => "speak-as",
+            Self::Range => "range",
             Self::Fallback => "fallback",
+            Self::SpeakAs => "speak-as",
         }
     }
 }
@@ -99,11 +106,7 @@ pub struct CounterStyleRule {
 
 impl CounterStyleRule {
     pub fn parse(name: &str, body: &str) -> Option<Self> {
-        let name = Parser::new(name)
-            .parse_entirely(CounterStyleName::parse)
-            .ok()
-            .filter(|name| !RESERVED.contains(&name.as_str()))?;
-        Some(Self::with_name(name, body))
+        Some(Self::with_name(own_name(name)?, body))
     }
 
     fn with_name(name: CounterStyleName, body: &str) -> Self {
@@ -115,22 +118,67 @@ impl CounterStyleRule {
             let Some((name, value)) = declaration.split_once(':') else {
                 continue;
             };
-            let Some(id) = CounterStyleDescriptor::ALL
-                .into_iter()
-                .find(|id| name.trim().eq_ignore_ascii_case(id.name()))
-            else {
-                continue;
-            };
-            if let Ok(descriptor) = Descriptor::parse(id, value) {
-                rule.descriptors.retain(|existing| existing.id != id);
-                rule.descriptors.push(descriptor);
+            if let Some(descriptor) = Descriptor::parse(name.trim(), value) {
+                rule.put(descriptor);
             }
         }
         rule
     }
 
+    /// Takes a descriptor over in the place of an earlier one.
+    fn put(&mut self, descriptor: Descriptor) {
+        match self
+            .descriptors
+            .binary_search_by_key(&descriptor.id, |existing| existing.id)
+        {
+            Ok(place) => self.descriptors[place] = descriptor,
+            Err(place) => self.descriptors.insert(place, descriptor),
+        }
+    }
+
     pub fn name(&self) -> &CounterStyleName {
         &self.name
+    }
+
+    pub(crate) fn set_name(&mut self, name: &str) -> bool {
+        let name = own_name(name);
+        let is_name = name.is_some();
+        if let Some(name) = name {
+            self.name = name;
+        }
+        is_name
+    }
+
+    pub fn descriptor(&self, name: &str) -> Option<&str> {
+        let id = CounterStyleDescriptor::named(name)?;
+        self.descriptors
+            .iter()
+            .find(|descriptor| descriptor.id == id)
+            .map(|descriptor| descriptor.text.as_str())
+    }
+
+    /// Replaces the value of a descriptor. Nothing changes when the value is wrong, when the rule
+    /// would count by another system, or when that system would lack its symbols.
+    pub(crate) fn set_descriptor(&mut self, name: &str, value: &str) -> bool {
+        let Some(descriptor) = Descriptor::parse(name, value) else {
+            return false;
+        };
+        if let Value::System(system) = &descriptor.value
+            && !self.system().counts_like(system)
+        {
+            return false;
+        }
+        let gives_symbols = matches!(
+            descriptor.id,
+            CounterStyleDescriptor::Symbols | CounterStyleDescriptor::AdditiveSymbols
+        );
+        let mut changed = self.clone();
+        changed.put(descriptor);
+        let is_possible = !gives_symbols || changed.defines_a_style();
+        if is_possible {
+            *self = changed;
+        }
+        is_possible
     }
 
     pub fn descriptor_text(&self) -> String {
@@ -185,14 +233,33 @@ impl CounterStyleRule {
     }
 }
 
+impl AuthoredSystem {
+    fn counts_like(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Own(system), Self::Own(other)) => discriminant(system) == discriminant(other),
+            (Self::Extends(_), Self::Extends(_)) => true,
+            _ => false,
+        }
+    }
+}
+
 impl Descriptor {
-    fn parse(id: CounterStyleDescriptor, source: &str) -> Result<Self, ()> {
+    fn parse(name: &str, source: &str) -> Option<Self> {
+        let id = CounterStyleDescriptor::named(name)?;
         let mut text = String::new();
         let value = Parser::new(source.trim())
             .parse_entirely(|parser| parse_value(id, parser, &mut text))
-            .map_err(|_| ())?;
-        Ok(Self { id, value, text })
+            .ok()?;
+        Some(Self { id, value, text })
     }
+}
+
+/// Reads a name that a page may give to a style of its own.
+fn own_name(source: &str) -> Option<CounterStyleName> {
+    Parser::new(source)
+        .parse_entirely(CounterStyleName::parse)
+        .ok()
+        .filter(|name| !RESERVED.contains(&name.as_str()))
 }
 
 fn parse_value(

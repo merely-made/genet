@@ -1,6 +1,6 @@
 use livery::{
     cascade::Origin,
-    stylesheet::{RuleMutationError, Stylesheet},
+    stylesheet::{RuleEdit, RuleMutationError, Stylesheet},
 };
 
 fn flat(source: &str) -> Vec<(String, String)> {
@@ -79,7 +79,7 @@ fn nested_mutation_reports_the_standard_errors() {
     ));
     assert_eq!(sheet.generation(), generation);
     assert_eq!(sheet.insert_rule_in(&[0], "& i { color: red; }", 1), Ok(1));
-    assert!(sheet.set_selector_text(&[0, 1], "& u"));
+    assert!(sheet.edit_rule(&[0, 1], RuleEdit::Selector("& u")));
     assert_eq!(sheet.rules().len(), 3);
     assert_eq!(sheet.delete_rule_in(&[0], 0), Ok(()));
     assert!(sheet.rules().iter().any(|rule| rule.selector_text() == "& u"));

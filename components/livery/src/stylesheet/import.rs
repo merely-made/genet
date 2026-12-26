@@ -2,7 +2,6 @@ use std::fmt;
 
 use cssparser::{ParseError, Parser, Token, serialize_string};
 
-use super::cssom::{CssomRule, CssomRuleKind};
 use super::parse::{Context, RuleParser};
 use super::{CssRule, LayerName, request_options};
 use crate::at_rule::AtRuleName;
@@ -88,13 +87,6 @@ impl ImportRule {
     /// inserted later has none.
     pub fn number(&self) -> Option<usize> {
         self.number
-    }
-
-    pub(super) fn cssom_rule(&self) -> CssomRule {
-        CssomRule {
-            condition_text: Some(self.media.to_string()),
-            ..CssomRule::new(CssomRuleKind::Import, self.to_string(), Vec::new())
-        }
     }
 }
 

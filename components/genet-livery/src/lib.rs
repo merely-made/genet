@@ -67,7 +67,9 @@ pub use layout::{
 };
 pub use livery::media::{ColorScheme, Device, NormalScheme, ViewportSize, ViewportSizes};
 pub use livery::selector::{PseudoClass, StatePseudoClass};
-pub use livery::stylesheet::{CssomRule, CssomRuleKind, FontFaceRule, RuleMutationError};
+pub use livery::stylesheet::{
+    CssomRule, CssomRuleKind, FontFaceRule, RuleEdit, RuleMutationError,
+};
 pub use livery::values::Overflow;
 pub use livery::{
     InlineShorthandComponent, InlineShorthandExpansion, PropertyId,
@@ -96,7 +98,7 @@ pub use livery::values::Color;
 pub use style::{
     ActiveFontFaces, PageColors, PageDefaults,
     DraftRefusal, explain_element_cascade, prepare_stylesheet_draft, write_inline_stylesheet,
-    AuthorStylesheet, CssomImportOwner, CssomImportRule, StylePlane, StyleSet,
+    AuthorStylesheet, StylePlane, StyleSet,
     resolve_styles, resolve_styles_with_presentational_hints,
 };
 pub use text::{

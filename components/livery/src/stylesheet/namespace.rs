@@ -1,6 +1,8 @@
-use cssparser::Parser;
+use std::fmt;
 
-use super::{CssRule, CssomRule, CssomRuleKind};
+use cssparser::{Parser, serialize_identifier, serialize_string};
+
+use super::CssRule;
 use crate::selector::Namespaces;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -31,21 +33,18 @@ impl NamespaceRule {
     pub(super) fn declare(&self, namespaces: &mut Namespaces) {
         namespaces.declare(self.prefix(), &self.url);
     }
+}
 
-    pub(super) fn cssom_rule(&self) -> CssomRule {
-        let mut text = String::from("@namespace ");
+impl fmt::Display for NamespaceRule {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("@namespace ")?;
         if let Some(prefix) = &self.prefix {
-            let _ = cssparser::serialize_identifier(prefix, &mut text);
-            text.push(' ');
+            serialize_identifier(prefix, formatter)?;
+            formatter.write_str(" ")?;
         }
-        text.push_str("url(");
-        let _ = cssparser::serialize_string(&self.url, &mut text);
-        text.push_str(");");
-        CssomRule {
-            name: Some(self.prefix.clone().unwrap_or_default()),
-            condition_text: Some(self.url.clone()),
-            ..CssomRule::new(CssomRuleKind::Namespace, text, Vec::new())
-        }
+        formatter.write_str("url(")?;
+        serialize_string(&self.url, formatter)?;
+        formatter.write_str(");")
     }
 }
 

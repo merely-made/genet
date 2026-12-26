@@ -28,6 +28,16 @@ impl<'a> BlockItem<'a> {
     }
 }
 
+/// The declarations of a block without the rules between them.
+pub(crate) fn own_declarations(body: &str) -> String {
+    let items = block_items(body, BlockScope::Nested).into_iter();
+    let declarations = items.filter_map(|item| match item {
+        BlockItem::Declarations(source) => Some(source),
+        _ => None,
+    });
+    declarations.collect::<Vec<_>>().join("; ")
+}
+
 pub(crate) fn block_items(input: &str, scope: BlockScope) -> Vec<BlockItem<'_>> {
     let mut items = Vec::new();
     let mut declarations: Option<(usize, usize)> = None;

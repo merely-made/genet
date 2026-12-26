@@ -1,0 +1,377 @@
+rule	@counter-style cs { suffix: " "; system: cyclic; symbols: a b }	@counter-style cs { system: cyclic; symbols: a b; suffix: " "; }
+rule	@counter-style cs { fallback: disc; speak-as: auto; pad: 3 "0"; range: 1 3; prefix: "("; negative: "-"; additive-symbols: 3 a, 1 b; symbols: x; system: additive }	@counter-style cs { system: additive; symbols: x; additive-symbols: 3 a, 1 b; negative: "-"; prefix: "("; pad: 3 "0"; range: 1 3; fallback: disc; speak-as: auto; }
+rule	@counter-style cs { symbols: a b; symbols: c }	@counter-style cs { symbols: c; }
+rule	@counter-style cs { system: cyclic }	@counter-style cs { system: cyclic; }
+rule	@counter-style cs {  }	@counter-style cs { }
+rule	@counter-style cs { system: extends foo; symbols: a }	@counter-style cs { system: extends foo; symbols: a; }
+rule	@counter-style cs { system: extends foo; prefix: "x" }	@counter-style cs { system: extends foo; prefix: "x"; }
+rule	@counter-style cs { system: numeric; symbols: a }	@counter-style cs { system: numeric; symbols: a; }
+rule	@counter-style cs { system: fixed 3; symbols: a "b" \\63  }	@counter-style cs { system: fixed 3; symbols: a "b" c; }
+rule	@counter-style cs { foo: bar; symbols: a !important; prefix: b; prefix: 5 }	@counter-style cs { prefix: b; }
+rule	@counter-style cs { range: infinite 3, 5 infinite; symbols: a }	@counter-style cs { symbols: a; range: infinite 3, 5 infinite; }
+rule	@counter-style cs { range: auto; symbols: a }	@counter-style cs { symbols: a; range: auto; }
+rule	@counter-style cs { range: 5 3; symbols: a }	@counter-style cs { symbols: a; }
+rule	@counter-style cs { pad: "x" 4; symbols: a }	@counter-style cs { symbols: a; pad: 4 "x"; }
+rule	@counter-style cs { negative: "(" ")"; symbols: a }	@counter-style cs { symbols: a; negative: "(" ")"; }
+rule	@counter-style cs { symbols: "a" "b"; speak-as: numbers }	@counter-style cs { symbols: "a" "b"; speak-as: numbers; }
+rule	@counter-style cs { symbols: "a" "b"; speak-as: other }	@counter-style cs { symbols: "a" "b"; speak-as: other; }
+rule	@counter-style cs { additive-symbols: 1 a, 3 b; system: additive }	@counter-style cs { system: additive; }
+rule	@counter-style cs { SYSTEM: Cyclic; Symbols: a }	@counter-style cs { system: cyclic; symbols: a; }
+rule	@counter-style cs { system: fixed }	@counter-style cs { system: fixed; }
+rule	@counter-style decimal { symbols: a }	
+rule	@counter-style Decimal { symbols: a }	
+rule	@counter-style disc { symbols: a }	
+rule	@counter-style square { symbols: a }	
+rule	@counter-style circle { symbols: a }	
+rule	@counter-style disclosure-open { symbols: a }	
+rule	@counter-style disclosure-closed { symbols: a }	
+rule	@counter-style lower-roman { symbols: a }	@counter-style lower-roman { symbols: a; }
+rule	@counter-style Lower-Roman { symbols: a }	@counter-style lower-roman { symbols: a; }
+rule	@counter-style none { symbols: a }	
+rule	@counter-style NONE { symbols: a }	
+rule	@counter-style initial { symbols: a }	
+rule	@counter-style default { symbols: a }	
+rule	@counter-style revert-layer { symbols: a }	
+rule	@counter-style revert-rule { symbols: a }	
+rule	@counter-style "x" { symbols: a }	
+rule	@counter-style a b { symbols: a }	
+rule	@counter-style A { symbols: a }	@counter-style A { symbols: a; }
+rule	@counter-style \\31 x { symbols: a }	@counter-style \\31 x { symbols: a; }
+rule	@counter-style 5 { symbols: a }	
+rule	@counter-style é { symbols: a }	@counter-style é { symbols: a; }
+set	@counter-style cs { system: cyclic; symbols: a b }	system	fixed	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	system	fixed 5	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	system	cyclic	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	system	symbolic	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	system	numeric	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	system	extends decimal	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	system	extends foo	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	system	additive	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	system		@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	system	CYCLIC	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	symbols	x	@counter-style cs { system: cyclic; symbols: x; }
+set	@counter-style cs { system: cyclic; symbols: a b }	symbols		@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	symbols	x y z	@counter-style cs { system: cyclic; symbols: x y z; }
+set	@counter-style cs { system: cyclic; symbols: a b }	symbols	x 5	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	additive-symbols	5 v	@counter-style cs { system: cyclic; symbols: a b; additive-symbols: 5 v; }
+set	@counter-style cs { system: cyclic; symbols: a b }	additive-symbols		@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	prefix	q	@counter-style cs { system: cyclic; symbols: a b; prefix: q; }
+set	@counter-style cs { system: cyclic; symbols: a b }	prefix		@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	prefix	"a" "b"	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	prefix	inherit	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	prefix	 "k" 	@counter-style cs { system: cyclic; symbols: a b; prefix: "k"; }
+set	@counter-style cs { system: cyclic; symbols: a b }	suffix	"."; x: y	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	suffix	")"	@counter-style cs { system: cyclic; symbols: a b; suffix: ")"; }
+set	@counter-style cs { system: cyclic; symbols: a b }	negative	"-" "+"	@counter-style cs { system: cyclic; symbols: a b; negative: "-" "+"; }
+set	@counter-style cs { system: cyclic; symbols: a b }	negative	"-" "+" "x"	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	range	1 2	@counter-style cs { system: cyclic; symbols: a b; range: 1 2; }
+set	@counter-style cs { system: cyclic; symbols: a b }	range	auto	@counter-style cs { system: cyclic; symbols: a b; range: auto; }
+set	@counter-style cs { system: cyclic; symbols: a b }	range	2 1	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	pad	2 x	@counter-style cs { system: cyclic; symbols: a b; pad: 2 x; }
+set	@counter-style cs { system: cyclic; symbols: a b }	pad	-2 x	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	pad	2	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	speak-as	words	@counter-style cs { system: cyclic; symbols: a b; speak-as: words; }
+set	@counter-style cs { system: cyclic; symbols: a b }	fallback	none	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	fallback	disc	@counter-style cs { system: cyclic; symbols: a b; fallback: disc; }
+set	@counter-style cs { system: cyclic; symbols: a b }	fallback	Foo	@counter-style cs { system: cyclic; symbols: a b; fallback: Foo; }
+set	@counter-style cs { system: cyclic; symbols: a b }	fallback	a b	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	name	x	@counter-style x { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	name	decimal	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	name	a b	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	name		@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	name	initial	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	name	default	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	name	Circle	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	name	\\31 x	@counter-style \\31 x { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	name	"x"	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	name	none	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	name	lower-roman	@counter-style lower-roman { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: cyclic; symbols: a b }	name	123	@counter-style cs { system: cyclic; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	system	fixed	@counter-style cs { system: fixed; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	system	fixed 5	@counter-style cs { system: fixed 5; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	system	cyclic	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	system	symbolic	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	system	numeric	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	system	extends decimal	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	system	extends foo	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	system	additive	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	system		@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	system	CYCLIC	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	symbols	x	@counter-style cs { system: fixed 2; symbols: x; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	symbols		@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	symbols	x y z	@counter-style cs { system: fixed 2; symbols: x y z; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	symbols	x 5	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	additive-symbols	5 v	@counter-style cs { system: fixed 2; symbols: a b; additive-symbols: 5 v; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	additive-symbols		@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	prefix	q	@counter-style cs { system: fixed 2; symbols: a b; prefix: q; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	prefix		@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	prefix	"a" "b"	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	prefix	inherit	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	prefix	 "k" 	@counter-style cs { system: fixed 2; symbols: a b; prefix: "k"; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	suffix	"."; x: y	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	suffix	")"	@counter-style cs { system: fixed 2; symbols: a b; suffix: ")"; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	negative	"-" "+"	@counter-style cs { system: fixed 2; symbols: a b; negative: "-" "+"; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	negative	"-" "+" "x"	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	range	1 2	@counter-style cs { system: fixed 2; symbols: a b; range: 1 2; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	range	auto	@counter-style cs { system: fixed 2; symbols: a b; range: auto; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	range	2 1	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	pad	2 x	@counter-style cs { system: fixed 2; symbols: a b; pad: 2 x; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	pad	-2 x	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	pad	2	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	speak-as	words	@counter-style cs { system: fixed 2; symbols: a b; speak-as: words; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	fallback	none	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	fallback	disc	@counter-style cs { system: fixed 2; symbols: a b; fallback: disc; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	fallback	Foo	@counter-style cs { system: fixed 2; symbols: a b; fallback: Foo; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	fallback	a b	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	name	x	@counter-style x { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	name	decimal	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	name	a b	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	name		@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	name	initial	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	name	default	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	name	Circle	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	name	\\31 x	@counter-style \\31 x { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	name	"x"	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	name	none	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	name	lower-roman	@counter-style lower-roman { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: fixed 2; symbols: a b }	name	123	@counter-style cs { system: fixed 2; symbols: a b; }
+set	@counter-style cs { system: extends decimal }	system	fixed	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	system	fixed 5	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	system	cyclic	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	system	symbolic	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	system	numeric	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	system	extends decimal	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	system	extends foo	@counter-style cs { system: extends foo; }
+set	@counter-style cs { system: extends decimal }	system	additive	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	system		@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	system	CYCLIC	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	symbols	x	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	symbols		@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	symbols	x y z	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	symbols	x 5	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	additive-symbols	5 v	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	additive-symbols		@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	prefix	q	@counter-style cs { system: extends decimal; prefix: q; }
+set	@counter-style cs { system: extends decimal }	prefix		@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	prefix	"a" "b"	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	prefix	inherit	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	prefix	 "k" 	@counter-style cs { system: extends decimal; prefix: "k"; }
+set	@counter-style cs { system: extends decimal }	suffix	"."; x: y	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	suffix	")"	@counter-style cs { system: extends decimal; suffix: ")"; }
+set	@counter-style cs { system: extends decimal }	negative	"-" "+"	@counter-style cs { system: extends decimal; negative: "-" "+"; }
+set	@counter-style cs { system: extends decimal }	negative	"-" "+" "x"	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	range	1 2	@counter-style cs { system: extends decimal; range: 1 2; }
+set	@counter-style cs { system: extends decimal }	range	auto	@counter-style cs { system: extends decimal; range: auto; }
+set	@counter-style cs { system: extends decimal }	range	2 1	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	pad	2 x	@counter-style cs { system: extends decimal; pad: 2 x; }
+set	@counter-style cs { system: extends decimal }	pad	-2 x	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	pad	2	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	speak-as	words	@counter-style cs { system: extends decimal; speak-as: words; }
+set	@counter-style cs { system: extends decimal }	fallback	none	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	fallback	disc	@counter-style cs { system: extends decimal; fallback: disc; }
+set	@counter-style cs { system: extends decimal }	fallback	Foo	@counter-style cs { system: extends decimal; fallback: Foo; }
+set	@counter-style cs { system: extends decimal }	fallback	a b	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	name	x	@counter-style x { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	name	decimal	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	name	a b	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	name		@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	name	initial	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	name	default	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	name	Circle	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	name	\\31 x	@counter-style \\31 x { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	name	"x"	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	name	none	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	name	lower-roman	@counter-style lower-roman { system: extends decimal; }
+set	@counter-style cs { system: extends decimal }	name	123	@counter-style cs { system: extends decimal; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	system	fixed	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	system	fixed 5	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	system	cyclic	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	system	symbolic	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	system	numeric	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	system	extends decimal	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	system	extends foo	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	system	additive	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	system		@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	system	CYCLIC	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	symbols	x	@counter-style cs { system: additive; symbols: x; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	symbols		@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	symbols	x y z	@counter-style cs { system: additive; symbols: x y z; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	symbols	x 5	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	additive-symbols	5 v	@counter-style cs { system: additive; additive-symbols: 5 v; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	additive-symbols		@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	prefix	q	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; prefix: q; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	prefix		@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	prefix	"a" "b"	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	prefix	inherit	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	prefix	 "k" 	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; prefix: "k"; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	suffix	"."; x: y	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	suffix	")"	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; suffix: ")"; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	negative	"-" "+"	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; negative: "-" "+"; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	negative	"-" "+" "x"	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	range	1 2	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; range: 1 2; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	range	auto	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; range: auto; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	range	2 1	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	pad	2 x	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; pad: 2 x; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	pad	-2 x	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	pad	2	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	speak-as	words	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; speak-as: words; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	fallback	none	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	fallback	disc	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; fallback: disc; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	fallback	Foo	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; fallback: Foo; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	fallback	a b	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	name	x	@counter-style x { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	name	decimal	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	name	a b	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	name		@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	name	initial	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	name	default	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	name	Circle	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	name	\\31 x	@counter-style \\31 x { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	name	"x"	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	name	none	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	name	lower-roman	@counter-style lower-roman { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a }	name	123	@counter-style cs { system: additive; additive-symbols: 2 b, 1 a; }
+set	@counter-style cs { system: numeric; symbols: a b c }	system	fixed	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	system	fixed 5	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	system	cyclic	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	system	symbolic	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	system	numeric	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	system	extends decimal	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	system	extends foo	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	system	additive	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	system		@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	system	CYCLIC	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	symbols	x	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	symbols		@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	symbols	x y z	@counter-style cs { system: numeric; symbols: x y z; }
+set	@counter-style cs { system: numeric; symbols: a b c }	symbols	x 5	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	additive-symbols	5 v	@counter-style cs { system: numeric; symbols: a b c; additive-symbols: 5 v; }
+set	@counter-style cs { system: numeric; symbols: a b c }	additive-symbols		@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	prefix	q	@counter-style cs { system: numeric; symbols: a b c; prefix: q; }
+set	@counter-style cs { system: numeric; symbols: a b c }	prefix		@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	prefix	"a" "b"	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	prefix	inherit	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	prefix	 "k" 	@counter-style cs { system: numeric; symbols: a b c; prefix: "k"; }
+set	@counter-style cs { system: numeric; symbols: a b c }	suffix	"."; x: y	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	suffix	")"	@counter-style cs { system: numeric; symbols: a b c; suffix: ")"; }
+set	@counter-style cs { system: numeric; symbols: a b c }	negative	"-" "+"	@counter-style cs { system: numeric; symbols: a b c; negative: "-" "+"; }
+set	@counter-style cs { system: numeric; symbols: a b c }	negative	"-" "+" "x"	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	range	1 2	@counter-style cs { system: numeric; symbols: a b c; range: 1 2; }
+set	@counter-style cs { system: numeric; symbols: a b c }	range	auto	@counter-style cs { system: numeric; symbols: a b c; range: auto; }
+set	@counter-style cs { system: numeric; symbols: a b c }	range	2 1	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	pad	2 x	@counter-style cs { system: numeric; symbols: a b c; pad: 2 x; }
+set	@counter-style cs { system: numeric; symbols: a b c }	pad	-2 x	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	pad	2	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	speak-as	words	@counter-style cs { system: numeric; symbols: a b c; speak-as: words; }
+set	@counter-style cs { system: numeric; symbols: a b c }	fallback	none	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	fallback	disc	@counter-style cs { system: numeric; symbols: a b c; fallback: disc; }
+set	@counter-style cs { system: numeric; symbols: a b c }	fallback	Foo	@counter-style cs { system: numeric; symbols: a b c; fallback: Foo; }
+set	@counter-style cs { system: numeric; symbols: a b c }	fallback	a b	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	name	x	@counter-style x { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	name	decimal	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	name	a b	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	name		@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	name	initial	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	name	default	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	name	Circle	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	name	\\31 x	@counter-style \\31 x { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	name	"x"	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	name	none	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	name	lower-roman	@counter-style lower-roman { system: numeric; symbols: a b c; }
+set	@counter-style cs { system: numeric; symbols: a b c }	name	123	@counter-style cs { system: numeric; symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	system	fixed	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	system	fixed 5	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	system	cyclic	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	system	symbolic	@counter-style cs { system: symbolic; symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	system	numeric	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	system	extends decimal	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	system	extends foo	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	system	additive	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	system		@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	system	CYCLIC	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	symbols	x	@counter-style cs { symbols: x; }
+set	@counter-style cs { symbols: a b c }	symbols		@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	symbols	x y z	@counter-style cs { symbols: x y z; }
+set	@counter-style cs { symbols: a b c }	symbols	x 5	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	additive-symbols	5 v	@counter-style cs { symbols: a b c; additive-symbols: 5 v; }
+set	@counter-style cs { symbols: a b c }	additive-symbols		@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	prefix	q	@counter-style cs { symbols: a b c; prefix: q; }
+set	@counter-style cs { symbols: a b c }	prefix		@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	prefix	"a" "b"	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	prefix	inherit	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	prefix	 "k" 	@counter-style cs { symbols: a b c; prefix: "k"; }
+set	@counter-style cs { symbols: a b c }	suffix	"."; x: y	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	suffix	")"	@counter-style cs { symbols: a b c; suffix: ")"; }
+set	@counter-style cs { symbols: a b c }	negative	"-" "+"	@counter-style cs { symbols: a b c; negative: "-" "+"; }
+set	@counter-style cs { symbols: a b c }	negative	"-" "+" "x"	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	range	1 2	@counter-style cs { symbols: a b c; range: 1 2; }
+set	@counter-style cs { symbols: a b c }	range	auto	@counter-style cs { symbols: a b c; range: auto; }
+set	@counter-style cs { symbols: a b c }	range	2 1	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	pad	2 x	@counter-style cs { symbols: a b c; pad: 2 x; }
+set	@counter-style cs { symbols: a b c }	pad	-2 x	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	pad	2	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	speak-as	words	@counter-style cs { symbols: a b c; speak-as: words; }
+set	@counter-style cs { symbols: a b c }	fallback	none	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	fallback	disc	@counter-style cs { symbols: a b c; fallback: disc; }
+set	@counter-style cs { symbols: a b c }	fallback	Foo	@counter-style cs { symbols: a b c; fallback: Foo; }
+set	@counter-style cs { symbols: a b c }	fallback	a b	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	name	x	@counter-style x { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	name	decimal	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	name	a b	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	name		@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	name	initial	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	name	default	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	name	Circle	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	name	\\31 x	@counter-style \\31 x { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	name	"x"	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	name	none	@counter-style cs { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	name	lower-roman	@counter-style lower-roman { symbols: a b c; }
+set	@counter-style cs { symbols: a b c }	name	123	@counter-style cs { symbols: a b c; }
+set	@counter-style cs {  }	system	fixed	@counter-style cs { }
+set	@counter-style cs {  }	system	fixed 5	@counter-style cs { }
+set	@counter-style cs {  }	system	cyclic	@counter-style cs { }
+set	@counter-style cs {  }	system	symbolic	@counter-style cs { system: symbolic; }
+set	@counter-style cs {  }	system	numeric	@counter-style cs { }
+set	@counter-style cs {  }	system	extends decimal	@counter-style cs { }
+set	@counter-style cs {  }	system	extends foo	@counter-style cs { }
+set	@counter-style cs {  }	system	additive	@counter-style cs { }
+set	@counter-style cs {  }	system		@counter-style cs { }
+set	@counter-style cs {  }	system	CYCLIC	@counter-style cs { }
+set	@counter-style cs {  }	symbols	x	@counter-style cs { symbols: x; }
+set	@counter-style cs {  }	symbols		@counter-style cs { }
+set	@counter-style cs {  }	symbols	x y z	@counter-style cs { symbols: x y z; }
+set	@counter-style cs {  }	symbols	x 5	@counter-style cs { }
+set	@counter-style cs {  }	additive-symbols	5 v	@counter-style cs { }
+set	@counter-style cs {  }	additive-symbols		@counter-style cs { }
+set	@counter-style cs {  }	prefix	q	@counter-style cs { prefix: q; }
+set	@counter-style cs {  }	prefix		@counter-style cs { }
+set	@counter-style cs {  }	prefix	"a" "b"	@counter-style cs { }
+set	@counter-style cs {  }	prefix	inherit	@counter-style cs { }
+set	@counter-style cs {  }	prefix	 "k" 	@counter-style cs { prefix: "k"; }
+set	@counter-style cs {  }	suffix	"."; x: y	@counter-style cs { }
+set	@counter-style cs {  }	suffix	")"	@counter-style cs { suffix: ")"; }
+set	@counter-style cs {  }	negative	"-" "+"	@counter-style cs { negative: "-" "+"; }
+set	@counter-style cs {  }	negative	"-" "+" "x"	@counter-style cs { }
+set	@counter-style cs {  }	range	1 2	@counter-style cs { range: 1 2; }
+set	@counter-style cs {  }	range	auto	@counter-style cs { range: auto; }
+set	@counter-style cs {  }	range	2 1	@counter-style cs { }
+set	@counter-style cs {  }	pad	2 x	@counter-style cs { pad: 2 x; }
+set	@counter-style cs {  }	pad	-2 x	@counter-style cs { }
+set	@counter-style cs {  }	pad	2	@counter-style cs { }
+set	@counter-style cs {  }	speak-as	words	@counter-style cs { speak-as: words; }
+set	@counter-style cs {  }	fallback	none	@counter-style cs { }
+set	@counter-style cs {  }	fallback	disc	@counter-style cs { fallback: disc; }
+set	@counter-style cs {  }	fallback	Foo	@counter-style cs { fallback: Foo; }
+set	@counter-style cs {  }	fallback	a b	@counter-style cs { }
+set	@counter-style cs {  }	name	x	@counter-style x { }
+set	@counter-style cs {  }	name	decimal	@counter-style cs { }
+set	@counter-style cs {  }	name	a b	@counter-style cs { }
+set	@counter-style cs {  }	name		@counter-style cs { }
+set	@counter-style cs {  }	name	initial	@counter-style cs { }
+set	@counter-style cs {  }	name	default	@counter-style cs { }
+set	@counter-style cs {  }	name	Circle	@counter-style cs { }
+set	@counter-style cs {  }	name	\\31 x	@counter-style \\31 x { }
+set	@counter-style cs {  }	name	"x"	@counter-style cs { }
+set	@counter-style cs {  }	name	none	@counter-style cs { }
+set	@counter-style cs {  }	name	lower-roman	@counter-style lower-roman { }
+set	@counter-style cs {  }	name	123	@counter-style cs { }

@@ -1,15 +1,16 @@
 use crate::ComputedValues;
 use crate::cascade::{Origin, cascade_with_custom};
-use crate::css_source::{BlockItem, BlockScope, RuleRanges, block_items};
+use crate::css_source::{BlockScope, RuleRanges};
 use crate::custom::CustomProperties;
 use crate::media::{Device, MediaQueryList};
-use crate::selector::{Element, SelectorList};
+use crate::selector::Element;
 use crate::values::CounterStyleRule;
 
 mod conditional;
 mod conditions;
 mod container;
 mod cssom;
+mod edit;
 mod font_face;
 mod import;
 mod keyframes;
@@ -25,6 +26,7 @@ use conditions::RuleCondition;
 pub use conditions::Conditions;
 pub use container::{ContainerCondition, ContainerQuery, ContainerSnapshot};
 pub use cssom::{CssomRule, CssomRuleKind, RuleMutationError};
+pub use edit::RuleEdit;
 pub(crate) use font_face::{is_font_format, is_font_technology};
 pub use font_face::{
     FaceMetrics, FaceSource, FaceSourceHints, FaceStyle, FaceTraits, FontDisplay, FontFaceRule,
@@ -33,8 +35,7 @@ pub use import::{ImportLayer, ImportRule, leading_imports};
 pub use keyframes::{Keyframe, Keyframes};
 pub use layers::{DeclaredLayer, LayerName, LayerTree};
 pub use namespace::NamespaceRule;
-use namespace::{declared, only_imports_and_namespaces};
-use parse::{Context, Head, RuleParser, rebind};
+use parse::{Context, RuleParser};
 pub use rules::{
     ContainerRule, CssRule, LayerBlockRule, LayerStatementRule, MediaRule, StyleBlock,
     SupportsRule,
@@ -153,142 +154,6 @@ impl Stylesheet {
 
     pub fn generation(&self) -> u64 {
         self.generation
-    }
-
-    pub fn insert_rule(&mut self, rule: &str, index: usize) -> Result<usize, RuleMutationError> {
-        self.insert_rule_in(&[], rule, index)
-    }
-
-    pub fn delete_rule(&mut self, index: usize) -> Result<(), RuleMutationError> {
-        self.delete_rule_in(&[], index)
-    }
-
-    pub fn insert_rule_in(
-        &mut self,
-        group: &[usize],
-        rule: &str,
-        index: usize,
-    ) -> Result<usize, RuleMutationError> {
-        let origin = self.origin;
-        let namespaces = declared(&self.items);
-        let head = if only_imports_and_namespaces(&self.items) {
-            Head::Namespaces
-        } else {
-            Head::Over
-        };
-        let (rules, parent) = self.group_mut(group).ok_or(RuleMutationError::IndexSize)?;
-        if index > rules.len() {
-            return Err(RuleMutationError::IndexSize);
-        }
-        let mut parser = RuleParser {
-            namespaces,
-            head,
-            ..RuleParser::new(origin)
-        };
-        let context = Context {
-            parent: parent.as_ref(),
-            depth: group.len(),
-        };
-        let clean = crate::css_comments::without_comments(rule);
-        let rule = parser.single_rule(&clean, context)?;
-        rules.insert(index, rule);
-        if group.is_empty() && !Head::admits(rules) {
-            rules.remove(index);
-            return Err(RuleMutationError::Hierarchy);
-        }
-        self.reindex();
-        Ok(index)
-    }
-
-    pub fn delete_rule_in(
-        &mut self,
-        group: &[usize],
-        index: usize,
-    ) -> Result<(), RuleMutationError> {
-        let (rules, _) = self.group_mut(group).ok_or(RuleMutationError::IndexSize)?;
-        if index >= rules.len() {
-            return Err(RuleMutationError::IndexSize);
-        }
-        if matches!(rules[index], CssRule::Namespace(_)) && !only_imports_and_namespaces(rules) {
-            return Err(RuleMutationError::InvalidState);
-        }
-        rules.remove(index);
-        self.reindex();
-        Ok(())
-    }
-
-    pub fn set_selector_text(&mut self, path: &[usize], text: &str) -> bool {
-        let namespaces = declared(&self.items);
-        let Some((CssRule::Style(block), parent)) = self.rule_mut(path) else {
-            return false;
-        };
-        let clean = crate::css_comments::without_comments(text);
-        let clean = clean.trim();
-        let parsed = SelectorList::parse_in(clean, parent.as_ref(), &namespaces);
-        let Ok((selectors, text)) = parsed else {
-            return false;
-        };
-        block.rule.set_selectors(selectors, text);
-        rebind(&mut block.children, block.rule.selectors(), &namespaces);
-        self.reindex();
-        true
-    }
-
-    pub fn set_declaration_text(&mut self, path: &[usize], text: &str) -> bool {
-        let Some((rule, _)) = self.rule_mut(path) else {
-            return false;
-        };
-        let clean = crate::css_comments::without_comments(text);
-        let rule = match rule {
-            CssRule::Style(StyleBlock { rule, .. }) | CssRule::NestedDeclarations(rule) => rule,
-            CssRule::FontFace(rule) => {
-                *rule = FontFaceRule::parse(&clean);
-                self.reindex();
-                return true;
-            },
-            _ => return false,
-        };
-        let declarations = block_items(&clean, BlockScope::Nested)
-            .into_iter()
-            .filter_map(|item| match item {
-                BlockItem::Declarations(source) => Some(source),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("; ");
-        rule.set_declarations(&declarations);
-        self.reindex();
-        true
-    }
-
-    pub fn set_media_text(&mut self, path: &[usize], text: &str) -> bool {
-        let query = match self.rule_mut(path) {
-            Some((CssRule::Media(rule), _)) => &mut rule.query,
-            Some((CssRule::Import(rule), _)) => &mut rule.media,
-            _ => return false,
-        };
-        *query = MediaQueryList::parse(&crate::css_comments::without_comments(text));
-        self.reindex();
-        true
-    }
-
-    fn rule_mut(&mut self, path: &[usize]) -> Option<(&mut CssRule, Option<SelectorList>)> {
-        let (index, group) = path.split_last()?;
-        let (rules, parent) = self.group_mut(group)?;
-        Some((rules.get_mut(*index)?, parent))
-    }
-
-    fn group_mut(&mut self, path: &[usize]) -> Option<(&mut Vec<CssRule>, Option<SelectorList>)> {
-        let mut rules = &mut self.items;
-        let mut parent = None;
-        for index in path {
-            let rule = rules.get_mut(*index)?;
-            if let CssRule::Style(block) = &*rule {
-                parent = Some(block.rule.selectors().clone());
-            }
-            rules = rule.children_mut()?;
-        }
-        Some((rules, parent))
     }
 
     fn reindex(&mut self) {

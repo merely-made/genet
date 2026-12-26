@@ -1,41 +1,10 @@
-use script_engine_api::ScriptEngine;
-use script_runtime_api::{
-    NoScriptLoader, Runtime, StyleSheetHandler, StyleSheetMutationError, StyleSheetRule,
-    StyleSheetRuleKind,
-};
+#[allow(dead_code)]
+#[path = "support/sheets.rs"]
+mod sheets;
 
-struct FontFaceSheet;
-impl StyleSheetHandler for FontFaceSheet {
-    fn sheet_count(&self) -> usize {
-        1
-    }
-    fn rule_count(&self, sheet: usize) -> Option<usize> {
-        (sheet == 0).then_some(1)
-    }
-    fn insert_rule(&self, _: usize, _: &str, _: usize) -> Result<usize, StyleSheetMutationError> {
-        Err(StyleSheetMutationError::IndexSize)
-    }
-    fn delete_rule(&self, _: usize, _: usize) -> Result<(), StyleSheetMutationError> {
-        Err(StyleSheetMutationError::IndexSize)
-    }
-    fn rule_by_key(&self, key: &str, path: &[usize]) -> Option<StyleSheetRule> {
-        if key != "0" || path != [0] {
-            return None;
-        }
-        let style = "font-family: 'Probe'; src: url(probe.woff); font-weight: 700";
-        Some(StyleSheetRule {
-            kind: StyleSheetRuleKind::FontFace,
-            css_text: format!("@font-face {{ {style} }}"),
-            selector_text: None,
-            style_text: Some(style.into()),
-            condition_text: None,
-            conditions: Vec::new(),
-            name: None,
-            key_text: None,
-            child_count: 0,
-        })
-    }
-}
+use script_engine_api::ScriptEngine;
+use script_runtime_api::{NoScriptLoader, Runtime};
+use sheets::Sheets;
 
 fn text<E: ScriptEngine>(rt: &mut Runtime<E>, expression: &str) -> String {
     let value = rt.eval(expression).expect(expression);
@@ -44,8 +13,9 @@ fn text<E: ScriptEngine>(rt: &mut Runtime<E>, expression: &str) -> String {
 
 fn document_fonts_reflect_css_and_script_faces<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().unwrap();
-    rt.set_stylesheet_handler(Box::new(FontFaceSheet));
     rt.parse_document_interleaved("<html><body></body></html>", &NoScriptLoader);
+    let sheet = "@font-face { font-family: 'Probe'; src: url(probe.woff); font-weight: 700 }";
+    Sheets::new(&[sheet]).install(&mut rt);
     assert_eq!(
         text(
             &mut rt,

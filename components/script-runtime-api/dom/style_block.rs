@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use livery::PropertyId;
+use livery::stylesheet::CssomRule;
 
 use super::*;
 
@@ -112,13 +113,13 @@ fn find(rows: &[Row], name: &str) -> Option<usize> {
 }
 
 /// The rules by which the declarations of one page are read and written.
-struct Rules {
+pub(super) struct Rules {
     handler: Option<Rc<dyn InlineStyleHandler>>,
     shorthands: Rc<Shorthands>,
 }
 
 impl Rules {
-    fn of_call<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Self {
+    pub(super) fn of_call<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Self {
         let host = adoption::host_for_call::<E>(cx);
         let host = host.as_ref().map(|host| host.borrow());
         Self {
@@ -333,6 +334,14 @@ impl Rules {
             }
         }
         writer.texts.join(" ")
+    }
+
+    /// The text of a rule of a style sheet with its declarations as its `style` has them.
+    pub(super) fn rule_text(&self, rule: CssomRule<'_>) -> String {
+        match self.handler {
+            Some(_) => rule.css_text_with(&|source| self.text(&self.parse(source))),
+            None => rule.css_text(),
+        }
     }
 
     /// The shorthands with custom properties that later declarations replaced in part. Written

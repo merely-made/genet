@@ -88,9 +88,8 @@ pub use crypto::RandomSource;
 pub use dom::markup_insertion::{MarkupState, ReadyState};
 pub use dom::{
     ComputedStyleHandler, CookieProvider, InlineStyleHandler, InlineStyleValueResult,
-    ElementMetrics, GeometryHandler, IntersectionReport, IntersectionRequest, MediaQueryHandler, PointPlaces, SelectionHandler, StyleSheetHandler, StyleSheetImportOwner,
-    StyleSheetImportRule, StyleSheetMutationError, StyleSheetRule, StyleSheetRuleKind,
-    StyleSheetRulePart,
+    ElementMetrics, GeometryHandler, IntersectionReport, IntersectionRequest, MediaQueryHandler,
+    PointPlaces, SelectionHandler, StyleSheetFacts, StyleSheetHandler, StyleSheetKey,
 };
 pub use fetch::{DocumentAnswer, FetchHandler, FetchOutcome, FetchRequest};
 pub use harness::{HarnessCompletion, TestResult};

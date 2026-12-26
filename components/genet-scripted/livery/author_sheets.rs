@@ -6,12 +6,8 @@ use super::*;
 impl LiveryCssom {
     pub fn generation(&self, sheet: usize) -> Option<u64> {
         let state = self.state.borrow();
-        let sheet = *state.document_sheets.get(sheet)?;
-        state
-            .styles
-            .author_sheets()
-            .get(sheet)
-            .map(|sheet| sheet.generation())
+        let mut sheets = state.styles.document_sheets();
+        sheets.nth(sheet).map(|sheet| sheet.generation())
     }
 
     pub fn resource_set(&self) -> Option<ResolvedDocumentResources> {
@@ -137,7 +133,6 @@ impl LiveryState {
         self.styles.replace_author_sheets(&resources.stylesheets);
         self.styles
             .set_document_base_url(resources.document_url.as_deref());
-        self.document_sheets = self.styles.document_sheet_indexes();
         replace_image_sources(self, resources);
         self.session.invalidate();
         self.invalidate_frame();

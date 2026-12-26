@@ -77,7 +77,9 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/genet-livery/src/style/imports.rs`
 - `components/genet-livery/src/style/layers.rs`
 - `components/genet-livery/src/style/scopes.rs`
+- `components/genet-livery/src/style/sheets.rs`
 - `components/genet-livery/tests/cascade_order.rs`
+- `components/genet-livery/tests/held_sheets.rs`
 - `components/genet-render-host/src/lib.rs`
 - `components/genet-render-host/tests/image_gpu.rs`
 - `components/genet-render/src/a11y.rs`
@@ -113,9 +115,11 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/genet-scripted/livery.rs`
 - `components/genet-scripted/resource_bridge.rs`
 - `components/genet-scripted/script_fetch.rs`
+- `components/genet-scripted/livery/style_sheets.rs`
 - `components/genet-scripted/tests/import_rules.rs`
 - `components/genet-scripted/tests/layer_rules.rs`
 - `components/genet-scripted/tests/shared_events.rs`
+- `components/genet-scripted/tests/style_sheets.rs`
 - `components/genet-static-dom/lib.rs`
 - `components/genet-static-dom/shadow.rs`
 - `components/genet-static-dom/xml.rs`
@@ -169,6 +173,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/genet-worker-process/tests/shutdown.rs`
 - `components/livery/src/cascade/rollback.rs`
 - `components/livery/src/stylesheet/conditions.rs`
+- `components/livery/src/stylesheet/edit.rs`
 - `components/livery/src/stylesheet/import.rs`
 - `components/livery/src/stylesheet/layers.rs`
 - `components/livery/src/stylesheet/rules.rs`
@@ -190,6 +195,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/livery/tests/imports.rs`
 - `components/livery/tests/layers.rs`
 - `components/livery/tests/rollback.rs`
+- `components/livery/tests/rule_edits.rs`
 - `components/media/audio/analyser_node.rs`
 - `components/media/audio/biquad_filter_node.rs`
 - `components/media/audio/block.rs`
@@ -336,6 +342,9 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/dom/query_traverse.rs`
 - `components/script-runtime-api/dom/selection.rs`
 - `components/script-runtime-api/dom/shadow.rs`
+- `components/script-runtime-api/dom/style_sheets.rs`
+- `components/script-runtime-api/dom/style_sheets/objects.js`
+- `components/script-runtime-api/dom/style_sheets/rules.js`
 - `components/script-runtime-api/dom/tests.rs`
 - `components/script-runtime-api/dom/tree.rs`
 - `components/script-runtime-api/dom/xpath_eval.rs`
@@ -421,7 +430,9 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 - `components/script-runtime-api/tests/streams_piping_regressions.rs`
 - `components/script-runtime-api/tests/streams_readable_regressions.rs`
 - `components/script-runtime-api/tests/streams_transform_regressions.rs`
+- `components/script-runtime-api/tests/style_sheets.rs`
 - `components/script-runtime-api/tests/support/network.rs`
+- `components/script-runtime-api/tests/support/sheets.rs`
 - `components/script-runtime-api/tests/support/workers.rs`
 - `components/script-runtime-api/tests/subtle_crypto.rs`
 - `components/script-runtime-api/tests/subtle_kdf.rs`

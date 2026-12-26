@@ -23,7 +23,7 @@ fn container(
 fn condition(query: &str) -> Option<String> {
     let sheet = Stylesheet::parse(&format!("@container {query} {{}}"), Origin::Author);
     let rule = sheet.items().first()?;
-    rule.cssom_rule().condition_text
+    rule.cssom_rule().condition_text()
 }
 
 fn matches(query: &str, containers: &[ContainerSnapshot]) -> bool {

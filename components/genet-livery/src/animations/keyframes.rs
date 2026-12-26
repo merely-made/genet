@@ -1,5 +1,3 @@
-use std::cmp::Ordering;
-
 use livery::cascade::{DeclaredValue, keyframe_value};
 use livery::custom::CustomProperties;
 use livery::stylesheet::{Keyframe, Keyframes};
@@ -36,20 +34,15 @@ impl FrameStyle<'_> {
         mut compute: impl FnMut(Vec<(PropertyId, PropertyValue)>) -> ComputedValues,
         used: impl Fn(&ComputedValues, PropertyId) -> PropertyValue,
     ) -> Vec<Track> {
-        let mut frames: Vec<_> = keyframes.frames().iter().collect();
-        frames.sort_by(|one, other| {
-            let order = one.offset().partial_cmp(&other.offset());
-            order.unwrap_or(Ordering::Equal)
-        });
         let mut tracks = Vec::new();
-        for frame in frames {
+        for (offset, frame) in keyframes.steps() {
             let values = self.values(frame);
             let properties: Vec<_> = values.iter().map(|(property, _)| *property).collect();
             let style = compute(values);
             let easing = own_easing(frame).unwrap_or_else(|| easing.clone());
             for property in properties {
                 let key = Key {
-                    offset: frame.offset(),
+                    offset,
                     value: Some(used(&style, property)),
                     easing: easing.clone(),
                 };

@@ -66,12 +66,30 @@ impl std::fmt::Display for RasterizeFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::DeviceLost(loss) => write!(f, "rasterization refused: DeviceLost({loss:?})"),
-            Self::ProviderError(error) => write!(f, "rasterization refused: {error}"),
+            Self::ProviderError(error) => {
+                write!(
+                    f,
+                    "rasterization refused: {}",
+                    with_its_causes(error.as_ref())
+                )
+            },
             Self::SourceError(error) => write!(f, "frame source refused: {error}"),
         }
     }
 }
 impl std::error::Error for RasterizeFailure {}
+
+/// Vello only says that wgpu refused. Why is in the causes, and wgpu repeats some of them itself.
+fn with_its_causes(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut said = error.to_string();
+    let causes = std::iter::successors(error.source(), |cause| cause.source());
+    for cause in causes.map(ToString::to_string) {
+        if !said.contains(&cause) {
+            said = format!("{said}: {cause}");
+        }
+    }
+    said
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 struct ScopedRasterResult {
@@ -387,6 +405,31 @@ mod ordered_external_texture_tests {
         assert_eq!(pixel(4, 4), [255, 0, 0, 255]);
         assert_eq!(pixel(20, 20), [0, 255, 0, 255]);
         assert_eq!(pixel(32, 32), [0, 0, 255, 255]);
+    }
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_frame_says_what_wgpu_said() {
+        let refused = |error| {
+            let error = netrender::VelloError::WgpuErrorFromScope(error);
+            RasterizeFailure::ProviderError(Arc::new(error)).to_string()
+        };
+        let full = refused(wgpu::Error::OutOfMemory {
+            source: "no room for a texture".into(),
+        });
+        assert!(
+            full.ends_with("Out of Memory: no room for a texture"),
+            "{full}"
+        );
+        let wrong = refused(wgpu::Error::Validation {
+            source: "it is too wide".into(),
+            description: "Validation Error: it is too wide".into(),
+        });
+        assert_eq!(wrong.matches("too wide").count(), 1, "{wrong}");
     }
 }
 
@@ -958,7 +1001,6 @@ impl RenderCore {
                 };
             },
         };
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let out_of_memory = self
             .device()
             .push_error_scope(wgpu::ErrorFilter::OutOfMemory);
@@ -976,7 +1018,7 @@ impl RenderCore {
             self.renderer
                 .render_vello_scaled_for_checked(surface, scene, &view, clear, scale)
                 .map_err(|error| RasterizeFailure::ProviderError(Arc::new(error)))?;
-            self.qualify_native_raster(deadline)?;
+            self.qualify_native_raster()?;
             Ok((texture, view))
         })();
         let mut scoped_error = None;
@@ -1009,10 +1051,6 @@ impl RenderCore {
                     description: "native GPU error scope outcome is unavailable".into(),
                 }),
             )))
-        } else if rendered.is_ok() && std::time::Instant::now() >= deadline {
-            Err(Self::native_raster_unavailable(
-                "native Classic quality completion exceeded five seconds",
-            ))
         } else {
             rendered
         };
@@ -1040,27 +1078,16 @@ impl RenderCore {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn qualify_native_raster(&self, deadline: std::time::Instant) -> Result<(), RasterizeFailure> {
+    fn qualify_native_raster(&self) -> Result<(), RasterizeFailure> {
         #[cfg(not(feature = "classic-vello"))]
         self.unavailable();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             if let Some(loss) = self.device_failure() {
                 return Err(RasterizeFailure::DeviceLost(loss));
             }
-            if std::time::Instant::now() >= deadline {
-                return Err(Self::native_raster_unavailable(
-                    "native Classic quality completion exceeded five seconds",
-                ));
-            }
             match self.renderer.poll_vello_curve_quality() {
-                Ok(Some((0, 0))) => {
-                    if std::time::Instant::now() >= deadline {
-                        return Err(Self::native_raster_unavailable(
-                            "native Classic quality completion exceeded five seconds",
-                        ));
-                    }
-                    return Ok(());
-                },
+                Ok(Some((0, 0))) => return Ok(()),
                 Ok(Some(_)) => {},
                 Ok(None) => {
                     return Err(Self::native_raster_unavailable(

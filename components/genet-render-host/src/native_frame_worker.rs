@@ -12,7 +12,7 @@ impl Job {
     }
 
     fn observe(&mut self) -> Result<(), RasterizeFailure> {
-        let core = self.qualification.check()?;
+        let core = self.qualification.check_live()?;
         let operation = core
             .loss
             .begin_operation()
@@ -37,14 +37,12 @@ impl Job {
         let started = Instant::now();
         self.qualification.observe_scopes();
         self.qualification.progress.worker_scope_observe = Some(started.elapsed());
-        let result = if let Err(error) = self.qualification.check() {
+        let result = if let Err(error) = self.qualification.check_live().and(result) {
             Err(error)
         } else if !self.qualification.scopes.is_empty() {
             Err(unavailable("native worker scope outcome unavailable"))
-        } else if let Some(error) = self.qualification.first_error.take() {
-            Err(error)
         } else {
-            result
+            self.qualification.first_error.take().map_or(Ok(()), Err)
         };
         drop(device);
         drop(operation);

@@ -12,6 +12,7 @@ use std::{
 
 type Scope = Pin<Box<dyn Future<Output = Option<wgpu::Error>> + Send>>;
 type Wake = Arc<dyn Fn() + Send + Sync>;
+const PATIENCE: Duration = Duration::from_secs(5);
 mod availability;
 pub use availability::NativeFrameWaiter;
 mod timing;
@@ -55,6 +56,10 @@ impl NativeFrames {
             ))
         }
     }
+    fn is_closed(&self) -> bool {
+        let state = self.state.lock().expect("native frames poisoned");
+        matches!(state.phase, State::Closed)
+    }
     fn finish(&self, reusable: bool) {
         let waiters = self
             .state
@@ -93,7 +98,8 @@ struct Qualification {
     _cancellation: LossCancellation,
     scopes: Vec<Scope>,
     first_error: Option<RasterizeFailure>,
-    deadline: Instant,
+    /// How long the GPU should take once it has all of the frame.
+    patience: Duration,
     admitted: Instant,
     sealed: Option<Instant>,
     worker_started: Option<Instant>,
@@ -104,18 +110,18 @@ struct Qualification {
 }
 impl Qualification {
     fn poll(&mut self) -> Option<Result<(), RasterizeFailure>> {
-        let core = match self.check() {
+        let core = match self.check_live() {
             Ok(core) => core,
             Err(error) => return Some(Err(error)),
         };
         if let Err(error) = self.poll_device(&core) {
-            return Some(Err(self.check().err().unwrap_or_else(|| {
+            return Some(Err(self.check_live().err().unwrap_or_else(|| {
                 RenderCore::native_raster_unavailable(format!(
                     "native completion poll failed: {error}"
                 ))
             })));
         }
-        if let Err(error) = self.check() {
+        if let Err(error) = self.check_live() {
             return Some(Err(error));
         }
         let started = Instant::now();
@@ -135,7 +141,7 @@ impl Qualification {
                     break;
                 },
                 Ok(None) => {
-                    return Some(Err(self.check().err().unwrap_or_else(|| {
+                    return Some(Err(self.check_live().err().unwrap_or_else(|| {
                         unavailable("native Classic quality observer unavailable")
                     })));
                 },
@@ -147,7 +153,7 @@ impl Qualification {
         }
         self.last_observation = Some((self.scopes.len(), last_backlog));
         self.progress.last_sample = Some(Instant::now());
-        if let Err(error) = self.check() {
+        if let Err(error) = self.check_live() {
             return Some(Err(error));
         }
         if empty && self.scopes.is_empty() {
@@ -175,12 +181,28 @@ impl Qualification {
         self.scopes = remaining;
         self.record_scopes(stamp);
     }
+    /// Waits until the GPU is through with the frame. A late one is as good as any other, so only a
+    /// Core that closes gives up on it.
     fn wait(&mut self) -> Result<(), RasterizeFailure> {
+        let mut told = false;
         loop {
             if let Some(result) = self.poll() {
                 return result;
             }
-            let device = self.check()?.device().clone();
+            let core = self.check_live()?;
+            if self.is_late() {
+                let progress = self.unfinished();
+                if core.native_frames.is_closed() {
+                    return Err(unavailable(&format!(
+                        "native frame unfinished as its Core closed ({progress})"
+                    )));
+                }
+                if !std::mem::replace(&mut told, true) {
+                    tracing::warn!(%progress, "native frame still unfinished");
+                }
+            }
+            let device = core.device().clone();
+            drop(core);
             self.wait_device(&device);
             self.yield_worker();
         }
@@ -306,12 +328,7 @@ impl RenderCore {
         }
         state.phase = State::Submitting;
         drop(state);
-        if self.renderer.vello_curve_quality_status() != Some((0, 0)) {
-            self.native_frames.finish(true);
-            return Err(NativeFrameStartError::Refused(unavailable(
-                "unattributed native Classic quality backlog",
-            )));
-        }
+        let leftovers = self.renderer.vello_curve_quality_status() != Some((0, 0));
         let submitting = self.loss.begin_operation().map_err(|loss| {
             self.native_frames.finish(true);
             NativeFrameStartError::Refused(RasterizeFailure::DeviceLost(loss))
@@ -341,10 +358,9 @@ impl RenderCore {
         .into_iter()
         .map(|filter| self.device().push_error_scope(filter))
         .collect();
-        let deadline = Instant::now() + Duration::from_secs(5);
         let batch_id = self.native_frames.next_batch_id();
         let attribution = self.native_frames.begin_attribution(self, batch_id);
-        Ok(NativeFrameSubmission {
+        let submission = NativeFrameSubmission {
             core: self.clone(),
             qualification: Some(Qualification {
                 core: Arc::downgrade(self),
@@ -352,7 +368,7 @@ impl RenderCore {
                 _cancellation: cancellation,
                 scopes: Vec::new(),
                 first_error: None,
-                deadline,
+                patience: PATIENCE,
                 admitted: Instant::now(),
                 sealed: None,
                 worker_started: None,
@@ -366,7 +382,14 @@ impl RenderCore {
             _thread: PhantomData,
             _submitting: submitting,
             batch_id,
-        })
+        };
+        if leftovers {
+            // Of an earlier frame that was refused. The worker reads them, so that nothing of them is
+            // taken for the next frame's.
+            drop(submission);
+            return Err(NativeFrameStartError::Busy);
+        }
+        Ok(submission)
     }
 }
 impl NativeFrameSubmission {
@@ -490,11 +513,11 @@ impl<T> PendingNativeFrame<T> {
         if let Some(qualification) = &completion.qualification {
             let now = Instant::now();
             if completion.result.is_ok()
-                && now >= qualification.deadline
+                && qualification.is_late()
                 && std::env::var_os("GENET_NATIVE_PROGRESS_DIAGNOSTIC").is_some()
             {
                 tracing::warn!(progress = %qualification.progress.describe(now),
-                    "qualified native frame collected after qualification deadline");
+                    "qualified native frame collected late");
             }
         }
         let result = completion

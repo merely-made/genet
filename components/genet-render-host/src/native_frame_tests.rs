@@ -266,26 +266,6 @@ fn native_batch_scopes_capture_real_validation_error_and_allow_next_valid_batch(
 
 #[test]
 #[ignore = "actual GPU; execute the serialized native frame gate"]
-fn native_batch_expiry_refuses_and_actual_loss_wins_over_deadline() {
-    let first = core();
-    let mut frame = first.try_begin_native_frame().unwrap();
-    frame.qualification.as_mut().unwrap().deadline = Instant::now() - Duration::from_secs(1);
-    actual_loss(&first);
-    assert!(matches!(
-        collect(&mut frame.seal(())),
-        Err(RasterizeFailure::DeviceLost(_))
-    ));
-    let second = core();
-    let mut frame = second.try_begin_native_frame().unwrap();
-    frame.qualification.as_mut().unwrap().deadline = Instant::now() - Duration::from_secs(1);
-    assert!(matches!(
-        collect(&mut frame.seal(())),
-        Err(RasterizeFailure::ProviderError(_))
-    ));
-}
-
-#[test]
-#[ignore = "actual GPU; execute the serialized native frame gate"]
 fn native_batch_excludes_other_submitters_and_legacy_checked_rasters() {
     let core = core();
     let frame = core.try_begin_native_frame().unwrap();

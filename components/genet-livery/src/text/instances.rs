@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
+use kurbo::Affine;
+
 use super::*;
+use crate::paint::affine;
 
 /// The values an instance of a variable font is drawn with, by axis.
 pub(super) type Axes = Vec<([u8; 4], f32)>;
@@ -30,21 +33,36 @@ impl MadeUp {
         }
     }
 
-    pub(super) fn draw(self, run: TextRunItem, commands: &mut Vec<PaintCmd>) {
+    /// How the letters of a run lean, and how much wider they are to the right.
+    pub(super) fn reach(self, run: &TextRunItem) -> (Affine, f32) {
+        let lean = self.leaning(run);
+        let thicker = if self.is_bold {
+            stroke_gain(run.font_size)
+        } else {
+            0.0
+        };
+        (lean.map_or(Affine::IDENTITY, |lean| affine(&lean)), thicker)
+    }
+
+    fn leaning(self, run: &TextRunItem) -> Option<TransformSpec> {
         let mut baselines = run.glyphs.iter().map(|glyph| glyph.point.y);
         let baseline = baselines.next().unwrap_or_default();
         let leans = self.lean != 0.0 && baselines.all(|other| other == baseline);
-        if leans {
-            commands.push(PaintCmd::PushTransform(TransformSpec {
-                origin: LayoutPoint::new(0.0, 0.0),
-                transform: LayoutTransform {
-                    m21: -self.lean,
-                    m41: self.lean * baseline,
-                    ..LayoutTransform::identity()
-                },
-                kind: TransformKind::Standard,
-            }));
-        }
+        leans.then(|| TransformSpec {
+            origin: LayoutPoint::new(0.0, 0.0),
+            transform: LayoutTransform {
+                m21: -self.lean,
+                m41: self.lean * baseline,
+                ..LayoutTransform::identity()
+            },
+            kind: TransformKind::Standard,
+        })
+    }
+
+    pub(super) fn draw(self, run: TextRunItem, commands: &mut Vec<PaintCmd>) {
+        let lean = self.leaning(&run);
+        let leans = lean.is_some();
+        commands.extend(lean.map(PaintCmd::PushTransform));
         if self.is_bold {
             let mut again = run.clone();
             let thicker = stroke_gain(run.font_size);
@@ -101,11 +119,13 @@ impl TextSystem {
         let on_axes = (identity.2.iter())
             .flat_map(|(tag, value)| tag.iter().copied().chain(value.to_le_bytes()));
         let key = named(hash_on(*hash, on_axes));
+        let axes = axes.into_iter().collect::<Axes>();
+        self.letters.learn(key, font, &axes);
         self.fonts.entry(key).or_insert_with(|| FontResource {
             key,
             data: Arc::clone(data),
             index: font.index,
-            axes: axes.into_iter().collect::<Axes>(),
+            axes,
         });
         self.font_instances.keys.insert(identity, key);
         key

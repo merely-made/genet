@@ -2406,6 +2406,26 @@ animation = "by-computed-value"
 source = "css_text_decor_4"
 
 [[property]]
+name = "text-underline-position"
+value_type = "text-underline-position"
+inherited = true
+initial = "auto"
+grammar = "auto | [ from-font | under ] || [ left | right ]"
+seed_values = ["auto", "from-font", "under", "under left"]
+animation = "discrete"
+source = "css_text_decor_4"
+
+[[property]]
+name = "text-decoration-skip-ink"
+value_type = "text-decoration-skip-ink"
+inherited = true
+initial = "auto"
+grammar = "auto | none | all"
+seed_values = ["auto", "none", "all"]
+animation = "discrete"
+source = "css_text_decor_4"
+
+[[property]]
 name = "text-decoration-color"
 value_type = "color"
 inherited = false

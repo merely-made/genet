@@ -73,13 +73,39 @@ fn a_thickness_may_be_negative_and_an_offset_knows_no_font() {
 }
 
 #[test]
-fn only_the_offset_is_inherited() {
+fn a_position_says_how_low_and_on_which_side() {
+    for (value, expected) in [
+        ("auto", Some("auto")),
+        ("From-Font", Some("from-font")),
+        ("left", Some("left")),
+        ("right under", Some("under right")),
+        ("from-font left", Some("from-font left")),
+        ("auto under", None),
+        ("left auto", None),
+        ("left right", None),
+        ("under from-font", None),
+        ("right under left", None),
+        ("", None),
+    ] {
+        let position = text("text-underline-position", value);
+        assert_eq!(position.as_deref(), expected, "{value}");
+    }
+    for (value, expected) in [("ALL", Some("all")), ("none", Some("none")), ("ink", None)] {
+        let skips = text("text-decoration-skip-ink", value);
+        assert_eq!(skips.as_deref(), expected, "{value}");
+    }
+}
+
+#[test]
+fn what_places_an_underline_is_inherited() {
     for (property, inherited) in [
         (PropertyId::TextDecorationLine, false),
         (PropertyId::TextDecorationStyle, false),
         (PropertyId::TextDecorationThickness, false),
         (PropertyId::TextDecorationColor, false),
         (PropertyId::TextUnderlineOffset, true),
+        (PropertyId::TextUnderlinePosition, true),
+        (PropertyId::TextDecorationSkipInk, true),
     ] {
         let metadata = property.metadata();
         assert_eq!(metadata.inherited, inherited, "{}", metadata.name);

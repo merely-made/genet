@@ -12,6 +12,7 @@ pub struct FontMetrics {
     pub x_height: Option<f32>,
     pub cap_height: Option<f32>,
     pub underline_thickness: Option<f32>,
+    pub underline_depth: Option<f32>,
 }
 
 impl FontSet {
@@ -78,5 +79,6 @@ fn measured(font: &QueryFont, size: f32, variations: &[FontVariation]) -> Option
         x_height: metrics.x_height,
         cap_height: metrics.cap_height,
         underline_thickness: metrics.underline.map(|line| line.thickness),
+        underline_depth: metrics.underline.map(|line| -line.offset),
     })
 }

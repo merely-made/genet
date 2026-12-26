@@ -25,6 +25,8 @@ pub(super) fn repainted(
     style.text_decoration_style = current.text_decoration_style;
     style.text_decoration_color = current.text_decoration_color.clone();
     style.text_underline_offset = current.text_underline_offset;
+    style.text_underline_position = current.text_underline_position;
+    style.text_decoration_skip_ink = current.text_decoration_skip_ink;
     // A first letter has its look from the layout.
     if !has_first_letters {
         style.color = current.color.clone();

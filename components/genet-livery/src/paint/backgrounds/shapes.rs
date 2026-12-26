@@ -54,10 +54,10 @@ where
                 .emit_single(text.frame, value, inherited, fragment, &mut commands);
         }
     }
-    Some(shape_of(&commands, text.system))
+    Some(shape_of(&commands, &text.system.letters()))
 }
 
-pub(in crate::paint) fn shape_of(commands: &[PaintCmd], fonts: &mut TextSystem) -> PathData {
+pub(in crate::paint) fn shape_of(commands: &[PaintCmd], letters: &Letters) -> PathData {
     let mut shape = PathData::default();
     let mut turns = vec![Affine::IDENTITY];
     for command in commands {
@@ -70,7 +70,7 @@ pub(in crate::paint) fn shape_of(commands: &[PaintCmd], fonts: &mut TextSystem) 
             PaintCmd::DrawText(run) => {
                 for glyph in &run.glyphs {
                     let Some(outline) =
-                        fonts.glyph_outline(run.font_instance, run.font_size, glyph.index)
+                        letters.glyph(run.font_instance, run.font_size, glyph.index)
                     else {
                         continue;
                     };
@@ -126,7 +126,7 @@ pub(super) fn border_area(style: &ComputedValues, fragment: &Fragment) -> PathDa
     shape
 }
 
-fn affine(spec: &TransformSpec) -> Affine {
+pub(crate) fn affine(spec: &TransformSpec) -> Affine {
     let matrix = &spec.transform;
     let origin = (f64::from(spec.origin.x), f64::from(spec.origin.y));
     let turn = Affine::new(

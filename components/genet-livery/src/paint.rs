@@ -33,7 +33,7 @@ use crate::{
         z_index_stacking_level,
     },
     shown_children::is_text_area,
-    text::{Decorators, NativeOverlayText, TextFrame, TextSystem, decorated_from},
+    text::{Decorators, InDocument, Letters, NativeOverlayText, TextFrame, TextSystem},
     transform_context::TransformContextFacts,
 };
 use buckram::{
@@ -43,6 +43,7 @@ use buckram::{
 
 mod backdrop;
 mod backgrounds;
+pub(crate) use backgrounds::affine;
 use backgrounds::{
     background_box_rect, emit_background, emit_canvas_background, has_background, inset_rect,
     letters, radius_inside,
@@ -831,12 +832,14 @@ where
         .text_frame()
         .cloned()
         .unwrap_or_else(|| text.begin_frame());
-    let outside = |id| decorated_from(dom, id);
-    let is_item = |id| is_blockified_item(fragments, id);
+    let around = InDocument {
+        dom,
+        layout: fragments,
+    };
     let mut text_state = PaintText {
+        lines: Decorators::new(styles, &around, text.letters()),
         system: text,
         frame: &mut text_frame,
-        lines: Decorators::new(styles, &outside, &is_item),
     };
     let canvas_background_source = emit_canvas_background(dom, &styles, fragments, &mut list);
     emit_node(
@@ -2952,7 +2955,7 @@ fn emit_positioned_pseudo<Id: Copy + Eq + Hash>(
     let letters = clips
         .iter()
         .any(|clip| clip.shows_text())
-        .then(|| backgrounds::shape_of(&written, text.system));
+        .then(|| backgrounds::shape_of(&written, &text.system.letters()));
     emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
     emit_background(list, style, fragment, letters.as_ref());
     emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);

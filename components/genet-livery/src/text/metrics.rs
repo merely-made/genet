@@ -27,6 +27,7 @@ pub(super) struct FontBoxMetrics {
     pub(super) x_height: f32,
     pub(super) cap_height: f32,
     pub(super) underline: Option<f32>,
+    pub(super) underline_depth: Option<f32>,
 }
 
 impl FontBoxMetrics {
@@ -40,6 +41,7 @@ impl FontBoxMetrics {
                 x_height: font_size * 0.5,
                 cap_height: font_size * 0.8,
                 underline: None,
+                underline_depth: None,
             };
         };
         let height =
@@ -52,6 +54,7 @@ impl FontBoxMetrics {
             x_height: height(measured.x_height).unwrap_or(font_size * 0.5),
             cap_height: height(measured.cap_height).unwrap_or(measured.ascent),
             underline: height(measured.underline_thickness),
+            underline_depth: measured.underline_depth.filter(|depth| depth.is_finite()),
         }
     }
 }
@@ -196,6 +199,7 @@ impl TextSystem {
                 x_height: metrics.x_height,
                 cap_height: metrics.cap_height,
                 underline_thickness: Some(metrics.underline_size),
+                underline_depth: Some(-metrics.underline_offset),
             })
         })
     }

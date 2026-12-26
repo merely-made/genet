@@ -90,6 +90,85 @@ keyword_value! {
     }
 }
 
+keyword_value! {
+    pub enum TextDecorationSkipInk {
+        Auto => "auto",
+        None => "none",
+        All => "all",
+    }
+}
+
+keyword_value! {
+    pub enum UnderlineHeight {
+        Auto => "auto",
+        FromFont => "from-font",
+        Under => "under",
+    }
+}
+
+keyword_value! {
+    pub enum UnderlineSide {
+        Auto => "auto",
+        Left => "left",
+        Right => "right",
+    }
+}
+
+/// Where an underline lies: how far below the text, and on which side of vertical text.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TextUnderlinePosition {
+    pub height: UnderlineHeight,
+    pub side: UnderlineSide,
+}
+
+impl TextUnderlinePosition {
+    pub const AUTO: Self = Self {
+        height: UnderlineHeight::Auto,
+        side: UnderlineSide::Auto,
+    };
+}
+
+impl FromStr for TextUnderlinePosition {
+    type Err = ParseError;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        const EXPECTED: ParseError = ParseError::expected("a text-underline-position");
+        if input.trim().eq_ignore_ascii_case("auto") {
+            return Ok(Self::AUTO);
+        }
+        let mut position = Self::AUTO;
+        for word in input.split_ascii_whitespace() {
+            match (word.parse(), word.parse()) {
+                (Ok(UnderlineHeight::Auto), _) => return Err(EXPECTED),
+                (Ok(height), _) if position.height == UnderlineHeight::Auto => {
+                    position.height = height;
+                },
+                (_, Ok(side)) if position.side == UnderlineSide::Auto => position.side = side,
+                _ => return Err(EXPECTED),
+            }
+        }
+        (position != Self::AUTO).then_some(position).ok_or(EXPECTED)
+    }
+}
+
+impl fmt::Display for TextUnderlinePosition {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self {
+                height,
+                side: UnderlineSide::Auto,
+            } => height.fmt(formatter),
+            Self {
+                height: UnderlineHeight::Auto,
+                side,
+            } => side.fmt(formatter),
+            Self { height, side } => write!(formatter, "{height} {side}"),
+        }
+    }
+}
+
+impl ResolveViewport for TextDecorationSkipInk {}
+impl ResolveViewport for TextUnderlinePosition {}
 impl ResolveViewport for TextDecorationStyle {}
 impl Interpolate for TextDecorationStyle {}
 

@@ -83,14 +83,14 @@ pub use property::{
     OverflowWrap, Padding, Perspective, PointerEvents, Position, PositionX, PositionY, Radius,
     RepeatCount, RepeatStyle, Rotate, Scale, SelfAlignment, SelfPosition, ShapeOutside, Size,
     Spacing, StepPosition, TabSize, TableBorderSpacing, TableLayout, TextAlign, TextAlignLast,
-    TextCombineUpright, TextDecorationColor, TextDecorationLine, TextDecorationStyle,
-    TextDecorationThickness, TextIndent, TextJustify, TextOrientation, TextTransform,
-    TextTransformCase, TextUnderlineOffset, TextWrapMode, TimingFunction, TouchAction,
-    TrackBreadth, TrackListEntry, TrackSize, Transform, TransformBox, TransformFunction,
-    TransformMix, TransformOrigin, TransformStyle, TransitionBehavior, TransitionParts,
-    TransitionProperty, TransitionTarget, Translate, VerticalAlign, Visibility, WhiteSpaceCollapse,
-    Widows, WordBreak, WritingMode, ZIndex, computed_grid_shorthand, parse_placement,
-    serialize_placement,
+    TextCombineUpright, TextDecorationColor, TextDecorationLine, TextDecorationSkipInk,
+    TextDecorationStyle, TextDecorationThickness, TextIndent, TextJustify, TextOrientation,
+    TextTransform, TextTransformCase, TextUnderlineOffset, TextUnderlinePosition, TextWrapMode,
+    TimingFunction, TouchAction, TrackBreadth, TrackListEntry, TrackSize, Transform, TransformBox,
+    TransformFunction, TransformMix, TransformOrigin, TransformStyle, TransitionBehavior,
+    TransitionParts, TransitionProperty, TransitionTarget, Translate, UnderlineHeight,
+    UnderlineSide, VerticalAlign, Visibility, WhiteSpaceCollapse, Widows, WordBreak, WritingMode,
+    ZIndex, computed_grid_shorthand, parse_placement, serialize_placement,
 };
 pub use property::{AutoColor, OutlineOffset, OutlineStyle};
 pub(crate) use property::{serialized_family_name, single_family_name};

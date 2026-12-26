@@ -1,18 +1,16 @@
 use std::{cell::RefCell, rc::Rc};
 
 use buckram::PseudoElement;
-use livery::values::{
-    Float, TextDecorationLine, TextDecorationStyle, TextDecorationThickness, TextUnderlineOffset,
-    Visibility,
-};
-use paint_list_api::{
-    ClipKind, ClipSpec, DashPattern, PathCommand, PathData, RectItem, StrokeCap, StrokeItem,
-    StrokeJoin,
-};
+use kurbo::Affine;
+use layout_dom_api::{element_language, language_matches};
+use livery::values::{Float, TextDecorationLine, Visibility};
 
+mod pen;
+
+use super::outlines::{Ink, Letters};
 use super::*;
-use crate::layout::signed_length_percentage_px;
-use crate::paint::used_font_size;
+use crate::paint::{affine, is_blockified_item};
+use pen::{DrawnLines, Pen};
 
 /// Whose colour and visibility a text is painted with.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -41,6 +39,7 @@ pub(super) struct LineBase {
     ascent: f32,
     descent: f32,
     underline: Option<f32>,
+    underline_depth: Option<f32>,
 }
 
 impl LineBase {
@@ -51,6 +50,7 @@ impl LineBase {
             ascent: metrics.ascent,
             descent: metrics.descent,
             underline: metrics.underline,
+            underline_depth: metrics.underline_depth,
         }
     }
 }
@@ -63,6 +63,7 @@ pub(super) struct RunLines<Id> {
     pub(super) said: Option<(f32, f32)>,
     pub(super) start: f32,
     pub(super) central: bool,
+    pub(super) is_cjk: bool,
     pub(super) root: LineBase,
     pub(super) boxes: Vec<(Id, LineBase)>,
     pub(super) own: Option<LineBase>,
@@ -82,6 +83,7 @@ impl<Id: Copy> RunLines<Id> {
             said: self.said,
             start: self.start,
             central: self.central,
+            is_cjk: self.is_cjk,
             root: self.root,
             boxes: self.boxes.iter().filter_map(placed).collect(),
             own: self.own,
@@ -121,14 +123,47 @@ pub(super) fn leave_edge_spaces<Id>(line: &mut [ShapedItem<Id>]) {
 /// Knows which boxes draw lines on the text inside them.
 pub(crate) struct Decorators<'a, Id> {
     styles: &'a StylePlane<Id>,
-    outside: &'a dyn Fn(Id) -> Option<Id>,
-    is_item: &'a dyn Fn(Id) -> bool,
+    around: &'a dyn Surroundings<Id>,
+    letters: Letters,
     known: RefCell<HashMap<Id, Rc<[Id]>>>,
     only_shape: bool,
 }
 
-/// The element a decoration reaches `id` from.
-pub(crate) fn decorated_from<D: LayoutDom>(dom: &D, id: D::NodeId) -> Option<D::NodeId> {
+/// What the lines on a text depend on beside the styles.
+pub(crate) trait Surroundings<Id> {
+    /// The element a decoration reaches `id` from.
+    fn outside(&self, id: Id) -> Option<Id>;
+    fn is_item(&self, id: Id) -> bool;
+    /// Whether vertical text in this language has its underline on the right.
+    fn underlines_right(&self, id: Id) -> bool;
+}
+
+pub(crate) struct InDocument<'a, D: LayoutDom> {
+    pub(crate) dom: &'a D,
+    pub(crate) layout: &'a LiveryLayout<D::NodeId>,
+}
+
+impl<D: LayoutDom> Surroundings<D::NodeId> for InDocument<'_, D>
+where
+    D::NodeId: Copy + Eq + Hash,
+{
+    fn outside(&self, id: D::NodeId) -> Option<D::NodeId> {
+        decorated_from(self.dom, id)
+    }
+
+    fn is_item(&self, id: D::NodeId) -> bool {
+        is_blockified_item(self.layout, id)
+    }
+
+    fn underlines_right(&self, id: D::NodeId) -> bool {
+        let language = element_language(self.dom, id);
+        ["ja", "ko", "mn"]
+            .iter()
+            .any(|range| language_matches(range, language))
+    }
+}
+
+fn decorated_from<D: LayoutDom>(dom: &D, id: D::NodeId) -> Option<D::NodeId> {
     let is_svg = |id| {
         dom.element_name(id)
             .is_some_and(|name| name.ns.as_str() == "http://www.w3.org/2000/svg")
@@ -146,13 +181,13 @@ pub(crate) fn decorated_from<D: LayoutDom>(dom: &D, id: D::NodeId) -> Option<D::
 impl<'a, Id: Copy + Eq + Hash> Decorators<'a, Id> {
     pub(crate) fn new(
         styles: &'a StylePlane<Id>,
-        outside: &'a dyn Fn(Id) -> Option<Id>,
-        is_item: &'a dyn Fn(Id) -> bool,
+        around: &'a dyn Surroundings<Id>,
+        letters: Letters,
     ) -> Self {
         Self {
             styles,
-            outside,
-            is_item,
+            around,
+            letters,
             known: RefCell::default(),
             only_shape: false,
         }
@@ -162,6 +197,7 @@ impl<'a, Id: Copy + Eq + Hash> Decorators<'a, Id> {
     pub(crate) fn as_shapes(&self) -> Self {
         Self {
             known: self.known.clone(),
+            letters: self.letters.clone(),
             only_shape: true,
             ..*self
         }
@@ -170,7 +206,7 @@ impl<'a, Id: Copy + Eq + Hash> Decorators<'a, Id> {
     fn element_of(&self, source: Id) -> Option<Id> {
         match self.styles.get(source) {
             Some(_) => Some(source),
-            None => (self.outside)(source),
+            None => self.around.outside(source),
         }
     }
 
@@ -197,7 +233,7 @@ impl<'a, Id: Copy + Eq + Hash> Decorators<'a, Id> {
     }
 
     /// The boxes whose lines go over text directly inside `id`, from the outside in.
-    fn around(&self, id: Id) -> Rc<[Id]> {
+    fn deciding(&self, id: Id) -> Rc<[Id]> {
         let mut climbed = Vec::new();
         let mut next = Some(id);
         let mut boxes = loop {
@@ -209,8 +245,8 @@ impl<'a, Id: Copy + Eq + Hash> Decorators<'a, Id> {
             }
             climbed.push(id);
             next = match self.styles.get(id) {
-                Some(style) if self.starts_anew(style, || (self.is_item)(id)) => None,
-                _ => (self.outside)(id),
+                Some(style) if self.starts_anew(style, || self.around.is_item(id)) => None,
+                _ => self.around.outside(id),
             };
         };
         for id in climbed.into_iter().rev() {
@@ -232,6 +268,7 @@ impl<'a, Id: Copy + Eq + Hash> Decorators<'a, Id> {
         dress: Dress,
         run: &RunLines<Id>,
         origin: (f64, f64),
+        ink: Ink<'_>,
     ) -> DrawnLines {
         let mut drawn = DrawnLines::default();
         if run.from >= run.to || !self.styles.draws_lines() {
@@ -244,263 +281,33 @@ impl<'a, Id: Copy + Eq + Hash> Decorators<'a, Id> {
             start: place(run.start, origin.0),
             down: origin.1,
             central: run.central,
+            is_cjk: run.is_cjk,
+            letters: &self.letters,
+            ink,
             drawn: &mut drawn,
         };
         let own = match dress {
             Dress::Generated(pseudo) => self.styles.generated_style(source, pseudo),
             _ => None,
         };
+        let element = self.element_of(source);
+        let right = |id: Option<Id>| id.is_some_and(|id| self.around.underlines_right(id));
         if !own.is_some_and(|style| self.starts_anew(style, || false))
-            && let Some(element) = self.element_of(source)
+            && let Some(element) = element
         {
-            for id in self.around(element).iter() {
+            for id in self.deciding(element).iter() {
                 let Some(style) = self.styles.get(*id) else {
                     continue;
                 };
                 let base = run.boxes.iter().find(|(owner, _)| owner == id);
-                pen.draw(self, style, base.map_or(run.root, |(_, base)| *base));
+                let base = base.map_or(run.root, |(_, base)| *base);
+                pen.draw(self, style, base, || right(Some(*id)));
             }
         }
         if let Some(style) = own {
-            pen.draw(self, style, run.own.unwrap_or(run.root));
+            pen.draw(self, style, run.own.unwrap_or(run.root), || right(element));
         }
         drawn
-    }
-}
-
-/// The lines below and above the letters, and those through them.
-#[derive(Default)]
-pub(super) struct DrawnLines {
-    pub(super) under: Vec<PaintCmd>,
-    pub(super) over: Vec<PaintCmd>,
-}
-
-/// Which way a line grows from the place it is named by.
-#[derive(Clone, Copy)]
-enum Grows {
-    Down,
-    Up,
-    Both,
-}
-
-struct Pen<'a> {
-    from: f32,
-    to: f32,
-    start: f32,
-    down: f64,
-    central: bool,
-    drawn: &'a mut DrawnLines,
-}
-
-impl Pen<'_> {
-    fn draw<Id>(&mut self, given: &Decorators<'_, Id>, style: &ComputedValues, base: LineBase)
-    where
-        Id: Copy + Eq + Hash,
-    {
-        let asked = style.text_decoration_line;
-        if asked == TextDecorationLine::NONE {
-            return;
-        }
-        let size = used_font_size(style);
-        let own = base.size / 10.0;
-        let thickness = match style.text_decoration_thickness {
-            TextDecorationThickness::Auto => own,
-            TextDecorationThickness::FromFont => base.underline.unwrap_or(own),
-            TextDecorationThickness::Length(length) => {
-                signed_length_percentage_px(length, size, base.size)
-            },
-        };
-        let thickness = thickness.floor().max(1.0);
-        let under = base.baseline
-            + match style.text_underline_offset {
-                _ if self.central => base.descent,
-                TextUnderlineOffset::Auto => (thickness / 2.0).ceil().max(1.0),
-                TextUnderlineOffset::Length(_) => 0.0,
-            }
-            + match style.text_underline_offset {
-                TextUnderlineOffset::Auto => 0.0,
-                TextUnderlineOffset::Length(length) => {
-                    signed_length_percentage_px(length, size, base.size)
-                },
-            };
-        let through = match self.central {
-            true => base.baseline,
-            false => base.baseline - base.ascent / 3.0,
-        };
-        for (wrong, color) in [
-            (TextDecorationLine::SPELLING_ERROR, SPELLING),
-            (TextDecorationLine::GRAMMAR_ERROR, GRAMMAR),
-        ] {
-            if asked.contains(wrong) {
-                self.line(
-                    under,
-                    thickness,
-                    Grows::Down,
-                    TextDecorationStyle::Wavy,
-                    color,
-                );
-            }
-        }
-        let color = given.color(style, &style.text_decoration_color);
-        if color.a <= 0.0 && !given.only_shape {
-            return;
-        }
-        let kind = style.text_decoration_style;
-        if asked.contains(TextDecorationLine::UNDERLINE) {
-            self.line(under, thickness, Grows::Down, kind, color);
-        }
-        if asked.contains(TextDecorationLine::OVERLINE) {
-            let over = base.baseline - base.ascent.round();
-            self.line(over, thickness, Grows::Up, kind, color);
-        }
-        if asked.contains(TextDecorationLine::LINE_THROUGH) {
-            self.line(through, thickness, Grows::Both, kind, color);
-        }
-    }
-
-    fn line(
-        &mut self,
-        at: f32,
-        thickness: f32,
-        grows: Grows,
-        kind: TextDecorationStyle,
-        color: ColorF,
-    ) {
-        let at = (f64::from(at) + self.down) as f32;
-        let top = |thick: f32| match grows {
-            Grows::Down => at.round(),
-            Grows::Up => at.round() - thick,
-            Grows::Both => (at - thick / 2.0).round(),
-        };
-        let mut commands = Vec::new();
-        match kind {
-            TextDecorationStyle::Solid => commands.push(self.bar(top(thickness), thickness, color)),
-            TextDecorationStyle::Double => {
-                let top = top(thickness * 2.0 + 1.0);
-                commands.push(self.bar(top, thickness, color));
-                commands.push(self.bar(top + thickness + 1.0, thickness, color));
-            },
-            TextDecorationStyle::Dotted | TextDecorationStyle::Dashed => {
-                commands.push(self.broken(top(thickness), thickness, kind, color));
-            },
-            TextDecorationStyle::Wavy => {
-                let wave = Wave::of(thickness);
-                self.wavy(top(wave.height), wave, color, &mut commands);
-            },
-        }
-        match grows {
-            Grows::Both => self.drawn.over.append(&mut commands),
-            Grows::Down | Grows::Up => self.drawn.under.append(&mut commands),
-        }
-    }
-
-    fn area(&self, top: f32, height: f32) -> LayoutRect {
-        LayoutRect::new(
-            LayoutPoint::new(self.from, top),
-            LayoutPoint::new(self.to, top + height),
-        )
-    }
-
-    fn bar(&self, top: f32, thickness: f32, color: ColorF) -> PaintCmd {
-        PaintCmd::DrawRect(RectItem {
-            placement: CommonPlacement::new(self.area(top, thickness)),
-            color,
-        })
-    }
-
-    fn broken(
-        &self,
-        top: f32,
-        thickness: f32,
-        kind: TextDecorationStyle,
-        color: ColorF,
-    ) -> PaintCmd {
-        let round = kind == TextDecorationStyle::Dotted && thickness >= 3.0;
-        let (dash, gap) = match kind {
-            TextDecorationStyle::Dotted if round => (f32::EPSILON, thickness * 2.0),
-            TextDecorationStyle::Dotted => (thickness, thickness),
-            _ if thickness >= 3.0 => (thickness * 2.0, thickness),
-            _ => (thickness * 3.0, thickness * 2.0),
-        };
-        let lead = if round { thickness * 1.5 } else { 0.0 };
-        let middle = top + thickness / 2.0;
-        PaintCmd::DrawStroke(StrokeItem {
-            placement: CommonPlacement::new(self.area(top, thickness)),
-            path: PathData {
-                commands: vec![
-                    PathCommand::MoveTo(LayoutPoint::new(self.from, middle)),
-                    PathCommand::LineTo(LayoutPoint::new(self.to, middle)),
-                ],
-            },
-            color,
-            width: thickness,
-            cap: if round {
-                StrokeCap::Round
-            } else {
-                StrokeCap::Butt
-            },
-            join: StrokeJoin::Miter,
-            dash: Some(DashPattern {
-                intervals: vec![dash, gap],
-                offset: (self.from - self.start + lead) % (dash + gap),
-            }),
-        })
-    }
-
-    fn wavy(&self, top: f32, wave: Wave, color: ColorF, commands: &mut Vec<PaintCmd>) {
-        let middle = top + wave.height / 2.0;
-        let length = wave.step * 2.0;
-        let mut x = self.start + ((self.from - self.start) / length).floor() * length;
-        let mut path = vec![PathCommand::MoveTo(LayoutPoint::new(x, middle))];
-        while x < self.to {
-            path.push(PathCommand::CurveTo {
-                control1: LayoutPoint::new(x + wave.step, middle + wave.reach),
-                control2: LayoutPoint::new(x + wave.step, middle - wave.reach),
-                to: LayoutPoint::new(x + length, middle),
-            });
-            x += length;
-        }
-        let area = self.area(top, wave.height);
-        commands.push(PaintCmd::PushClip(ClipSpec {
-            kind: ClipKind::Rect(area),
-        }));
-        commands.push(PaintCmd::DrawStroke(StrokeItem {
-            placement: CommonPlacement::new(area),
-            path: PathData { commands: path },
-            color,
-            width: wave.thickness,
-            cap: StrokeCap::Butt,
-            join: StrokeJoin::Miter,
-            dash: None,
-        }));
-        commands.push(PaintCmd::PopClip);
-    }
-}
-
-const SPELLING: ColorF = ColorF::new(1.0, 0.0, 0.0, 1.0);
-const GRAMMAR: ColorF = ColorF::new(0.0, 0.5, 0.0, 1.0);
-
-#[derive(Clone, Copy)]
-struct Wave {
-    thickness: f32,
-    step: f32,
-    reach: f32,
-    height: f32,
-}
-
-impl Wave {
-    /// How far such a curve goes from its middle, as a share of its control points' distance.
-    const SWING: f32 = 0.288_675_13;
-
-    fn of(thickness: f32) -> Self {
-        let unit = thickness.max(2.0);
-        let reach = unit * 3.0;
-        Self {
-            thickness,
-            step: unit * 2.0,
-            reach,
-            height: (reach * Self::SWING * 2.0 + thickness).ceil() + 1.0,
-        }
     }
 }
 
@@ -533,8 +340,18 @@ impl<Id: Copy + Eq + Hash> PreparedCommand<Id> {
         } else {
             glyph_origin
         };
+        let place = match (turned, &turn) {
+            (true, _) => Affine::IDENTITY,
+            (false, Some(turn)) => affine(turn).inverse() * Affine::translate(glyph_origin),
+            (false, None) => Affine::translate(glyph_origin),
+        };
+        let ink = Ink {
+            run: &run,
+            made_up,
+            place,
+        };
         let mut drawn = match shown {
-            true => given.lines(source, dress, &lines, origin),
+            true => given.lines(source, dress, &lines, origin, ink),
             false => DrawnLines::default(),
         };
         let inside = |mut inner: Vec<PaintCmd>, commands: &mut Vec<PaintCmd>| match &turn {

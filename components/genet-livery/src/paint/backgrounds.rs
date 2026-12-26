@@ -9,6 +9,7 @@ use super::*;
 mod gradients;
 mod shapes;
 
+pub(crate) use shapes::affine;
 pub(super) use shapes::{letters, shape_of};
 
 const MOST_SINGLE_TILES: usize = 64;

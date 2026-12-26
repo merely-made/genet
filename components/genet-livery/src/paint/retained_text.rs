@@ -180,7 +180,10 @@ impl RetainedTextPaint {
             && proof.is_owner(dom.opaque_id(owner))
             && proof.previous_revision == seed.revision
             && proof.next_revision == layout.paint_revision()
-            && let Some(work) = seed.replace(dom, styles, layout, scroll, owner, proof)
+            && let Some(work) = {
+                let around = InDocument { dom, layout };
+                seed.replace(&around, styles, scroll, owner, proof, text.letters())
+            }
         {
             self.work = work;
             seed.list.generation = generation;
@@ -257,16 +260,17 @@ impl RetainedTextPaint {
 impl Seed {
     fn replace<D: LayoutDom>(
         &mut self,
-        dom: &D,
+        around: &InDocument<'_, D>,
         styles: &StylePlane<D::NodeId>,
-        layout: &LiveryLayout<D::NodeId>,
         scroll: &HashMap<D::NodeId, (f32, f32)>,
         owner: D::NodeId,
         proof: RetainedTextPaintEdit,
+        letters: Letters,
     ) -> Option<RetainedPaintWork>
     where
         D::NodeId: Copy + Eq + Hash,
     {
+        let InDocument { dom, layout } = *around;
         if self.changed_owner.is_some_and(|old| old != proof.owner) {
             return None;
         }
@@ -311,9 +315,7 @@ impl Seed {
         }
         let frame = layout.text_frame()?;
         let mut new_fonts = HashSet::new();
-        let outside = |id| decorated_from(dom, id);
-        let is_item = |id| is_blockified_item(layout, id);
-        let lines = Decorators::new(styles, &outside, &is_item);
+        let lines = Decorators::new(styles, around, letters);
         for command in frame.isolated_glyphs(source, &lines)? {
             new_fonts.insert(glyph_font(&command)?);
             replacement.push(command);

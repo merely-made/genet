@@ -11,13 +11,14 @@ mod metrics;
 mod outlines;
 pub(crate) use authoring::DisplayOffsets;
 pub(crate) use cache::ShapeKey;
-pub(crate) use decorations::{Decorators, decorated_from};
+pub(crate) use decorations::{Decorators, InDocument};
 use decorations::{Dress, LineBase, RunLines};
 pub(crate) use fonts::FontKey;
 use instances::MadeUp;
 use lines::{LineIndent, break_inline_lines};
 use metrics::FontBoxMetrics;
 pub(crate) use metrics::FontState;
+pub(crate) use outlines::Letters;
 #[cfg(all(feature = "parallel-text", not(target_arch = "wasm32")))]
 mod parallel;
 pub(crate) mod prepared;
@@ -242,7 +243,7 @@ pub struct TextSystem {
     font_instances: instances::FontInstances,
     advances: HashMap<(FontKey, char), f32>,
     box_metrics: HashMap<FontKey, FontBoxMetrics>,
-    outlines: outlines::FontOutlines,
+    letters: outlines::Letters,
     line_central_baseline: Option<bool>,
     shape_count: u64,
     shaping_stats: TextShapingStats,
@@ -275,7 +276,7 @@ impl TextSystem {
             font_instances: instances::FontInstances::default(),
             advances: HashMap::new(),
             box_metrics: HashMap::new(),
-            outlines: outlines::FontOutlines::default(),
+            letters: outlines::Letters::default(),
             line_central_baseline: None,
             shape_count: 0,
             shaping_stats: TextShapingStats::default(),
@@ -2701,9 +2702,11 @@ impl TextSystem {
                         let mut cluster_x = run.offset() + shift;
                         let mut clusters = Vec::new();
                         let mut said = None;
+                        let mut is_cjk = false;
                         for cluster in run.visual_clusters() {
                             let advance = cluster.advance().max(0.0);
                             let global = cluster.text_range();
+                            is_cjk |= text[global.clone()].chars().any(outlines::is_cjk);
                             if !text[global.clone()].chars().all(char::is_whitespace) {
                                 let (from, _) = said.unwrap_or((cluster_x, 0.0));
                                 said = Some((from, cluster_x + advance));
@@ -2768,6 +2771,7 @@ impl TextSystem {
                             said,
                             start: run.offset() + shift,
                             central,
+                            is_cjk,
                             root: LineBase::new(root_metrics, baseline),
                             boxes: span
                                 .into_iter()

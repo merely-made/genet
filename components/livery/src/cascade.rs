@@ -4,8 +4,8 @@ use std::{cmp::Ordering, fmt, sync::Arc};
 use crate::custom::{CustomDeclaration, CustomDeclaredValue, CustomProperties, contains_var};
 use crate::media::{Device, NormalScheme, SystemPalette};
 use crate::values::{
-    AnimationName, BorderWidth, ColorScheme, ColumnCount, ColumnWidth, Delay, Duration, FlexBasis,
-    FlexDirection, FlexFactor, FlexWrap, Image, ListStylePosition, ListStyleType, TimingFunction,
+    BorderWidth, ColorScheme, ColumnCount, ColumnWidth, FlexBasis, FlexDirection, FlexFactor,
+    FlexWrap, Image, ListStylePosition, ListStyleType,
 };
 use crate::{ComputedValues, PropertyId, PropertyValue, ShorthandId};
 
@@ -270,74 +270,6 @@ fn invalid_shorthand(block: &mut DeclarationBlock, shorthand: ShorthandId, value
         value: value.to_owned(),
         kind: DeclarationErrorKind::InvalidValue,
     });
-}
-
-fn expand_animation(block: &mut DeclarationBlock, value: &str, important: bool) {
-    let mut name = None;
-    let mut duration = None;
-    let mut timing = None;
-    let mut delay = None;
-    for component in split_components(value) {
-        if duration.is_none()
-            && let Ok(parsed) = component.parse::<Duration>()
-        {
-            duration = Some(parsed);
-        } else if delay.is_none()
-            && let Ok(parsed) = component.parse::<Delay>()
-        {
-            delay = Some(parsed);
-        } else if timing.is_none()
-            && let Ok(parsed) = component.parse::<TimingFunction>()
-        {
-            timing = Some(parsed);
-        } else if name.is_none()
-            && let Ok(parsed) = component.parse::<AnimationName>()
-        {
-            name = Some(parsed);
-        } else {
-            block.errors.push(DeclarationError {
-                name: "animation".to_owned(),
-                value: value.to_owned(),
-                kind: DeclarationErrorKind::InvalidValue,
-            });
-            return;
-        }
-    }
-    let Some(duration) = duration else {
-        block.errors.push(DeclarationError {
-            name: "animation".to_owned(),
-            value: value.to_owned(),
-            kind: DeclarationErrorKind::InvalidValue,
-        });
-        return;
-    };
-    let push = |block: &mut DeclarationBlock, property, value| {
-        block.declarations.push(Declaration {
-            property,
-            value: DeclaredValue::Value(value),
-            important,
-        });
-    };
-    push(
-        block,
-        PropertyId::AnimationName,
-        PropertyValue::AnimationName(name.unwrap_or(AnimationName::None)),
-    );
-    push(
-        block,
-        PropertyId::AnimationDuration,
-        PropertyValue::Duration(duration),
-    );
-    push(
-        block,
-        PropertyId::AnimationTimingFunction,
-        PropertyValue::TimingFunction(timing.unwrap_or(TimingFunction::Linear)),
-    );
-    push(
-        block,
-        PropertyId::AnimationDelay,
-        PropertyValue::Delay(delay.unwrap_or(Delay::ZERO)),
-    );
 }
 
 fn expand_list_style(block: &mut DeclarationBlock, value: &str, important: bool) {
@@ -619,6 +551,7 @@ fn expand_typed_shorthand(
     important: bool,
 ) {
     let longhands = match shorthand {
+        ShorthandId::Animation => value.parse().ok().map(animation::longhands),
         ShorthandId::Transition => value.parse().ok().map(transition::longhands),
         ShorthandId::Background => value.parse().ok().map(background::longhands),
         ShorthandId::BackgroundPosition => value.parse().ok().map(background::places),
@@ -743,8 +676,6 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
         expand_css_wide_shorthand(block, shorthand, value, important);
     } else if shorthand.metadata().form.is_some() {
         expand_form(block, shorthand, value, important);
-    } else if shorthand == ShorthandId::Animation {
-        expand_animation(block, value, important);
     } else if shorthand == ShorthandId::ListStyle {
         expand_list_style(block, value, important);
     } else if shorthand == ShorthandId::Outline {
@@ -771,6 +702,7 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
         ShorthandId::Font
             | ShorthandId::FontVariant
             | ShorthandId::FontSynthesis
+            | ShorthandId::Animation
             | ShorthandId::Transition
             | ShorthandId::Background
             | ShorthandId::BackgroundPosition
@@ -807,9 +739,11 @@ impl Specificity {
 }
 
 mod alignment;
+mod animation;
 mod background;
 mod explanation;
 mod font;
+mod keyframe;
 mod outline;
 mod pending;
 mod run;
@@ -818,6 +752,7 @@ pub use explanation::{
     CandidateExplanation, CascadeExplanation, CascadeLoss, DeclarationOccurrence, ValueSource,
     explain_cascade,
 };
+pub use keyframe::keyframe_value;
 pub(crate) use outline::outline_parts;
 pub(crate) use pending::ParsedTexts;
 pub use run::cascade_reporting_inheritance;

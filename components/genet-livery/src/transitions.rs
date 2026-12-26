@@ -11,7 +11,7 @@ use crate::StylePlane;
 
 pub(crate) type StyleTarget<Id> = (Id, Option<PseudoElement>);
 
-const TARGETS: [Option<PseudoElement>; 4] = [
+pub(crate) const TARGETS: [Option<PseudoElement>; 4] = [
     None,
     Some(PseudoElement::Before),
     Some(PseudoElement::After),

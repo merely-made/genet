@@ -210,11 +210,17 @@ fn value_type_path(value_type: &str) -> &'static str {
         "justify-content" => "crate::values::JustifyContent",
         "justify-items" => "crate::values::JustifyItems",
         "justify-self" => "crate::values::JustifySelf",
-        "delay" => "crate::values::Delay",
         "delay-list" => "crate::values::CommaList<crate::values::Delay>",
-        "animation-name" => "crate::values::AnimationName",
-        "animation-play-state" => "crate::values::AnimationPlayState",
-        "timing-function" => "crate::values::TimingFunction",
+        "animation-direction-list" => "crate::values::CommaList<crate::values::AnimationDirection>",
+        "animation-duration-list" => "crate::values::CommaList<crate::values::AnimationDuration>",
+        "animation-fill-mode-list" => "crate::values::CommaList<crate::values::AnimationFillMode>",
+        "animation-iteration-count-list" => {
+            "crate::values::CommaList<crate::values::AnimationIterationCount>"
+        },
+        "animation-name-list" => "crate::values::CommaList<crate::values::AnimationName>",
+        "animation-play-state-list" => {
+            "crate::values::CommaList<crate::values::AnimationPlayState>"
+        },
         "aspect-ratio" => "crate::values::AspectRatio",
         "backface-visibility" => "crate::values::BackfaceVisibility",
         "background-attachment-list" => {
@@ -391,7 +397,12 @@ fn value_type_is_copy(value_type: &str) -> bool {
             | "filter"
             | "delay-list"
             | "duration-list"
-            | "timing-function"
+            | "animation-direction-list"
+            | "animation-duration-list"
+            | "animation-fill-mode-list"
+            | "animation-iteration-count-list"
+            | "animation-name-list"
+            | "animation-play-state-list"
             | "timing-function-list"
             | "transition-behavior-list"
             | "transition-property"
@@ -414,11 +425,25 @@ fn initial_expression(property: &Property) -> &'static str {
         ("justify-self", "auto") => {
             "crate::values::JustifySelf(crate::values::SelfAlignment::AUTO)"
         },
-        ("delay", "0s") => "crate::values::Delay::ZERO",
         ("delay-list", "0s") => "crate::values::CommaList::one(crate::values::Delay::ZERO)",
-        ("animation-name", "none") => "crate::values::AnimationName::None",
-        ("animation-play-state", "running") => "crate::values::AnimationPlayState::Running",
-        ("timing-function", "linear") => "crate::values::TimingFunction::Linear",
+        ("animation-direction-list", "normal") => {
+            "crate::values::CommaList::one(crate::values::AnimationDirection::Normal)"
+        },
+        ("animation-duration-list", "auto") => {
+            "crate::values::CommaList::one(crate::values::AnimationDuration::Auto)"
+        },
+        ("animation-fill-mode-list", "none") => {
+            "crate::values::CommaList::one(crate::values::AnimationFillMode::None)"
+        },
+        ("animation-iteration-count-list", "1") => {
+            "crate::values::CommaList::one(crate::values::AnimationIterationCount::ONE)"
+        },
+        ("animation-name-list", "none") => {
+            "crate::values::CommaList::one(crate::values::AnimationName::None)"
+        },
+        ("animation-play-state-list", "running") => {
+            "crate::values::CommaList::one(crate::values::AnimationPlayState::Running)"
+        },
         ("aspect-ratio", "auto") => "crate::values::AspectRatio::Auto",
         ("backface-visibility", "visible") => "crate::values::BackfaceVisibility::Visible",
         ("background-attachment-list", "scroll") => {

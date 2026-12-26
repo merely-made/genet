@@ -16,6 +16,7 @@ impl<Id: Copy + Eq + Hash> IncrementalStyle<Id> {
         device_invalidated: bool,
     ) -> RestyleStats {
         self.restyled = None;
+        self.restyles += 1;
         self.plane = resolve_styles_in(dom, style_set, device, states, None, text);
         self.initialized = true;
         self.force_full = false;

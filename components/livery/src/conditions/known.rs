@@ -74,7 +74,7 @@ pub(super) enum Value {
 const POSITIVE: RangeInclusive<f32> = 0.0..=f32::INFINITY;
 
 fn ratio(input: &mut Parser<'_>) -> Option<Value> {
-    let mut number = |input: &mut Parser<'_>| Numeric::read(input, NumericKind::Number, &POSITIVE);
+    let number = |input: &mut Parser<'_>| Numeric::read(input, NumericKind::Number, &POSITIVE);
     let width = number(input)?;
     let height = if input.is_exhausted() {
         Numeric::number(1.0)

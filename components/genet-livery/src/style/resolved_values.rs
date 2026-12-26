@@ -1,8 +1,9 @@
 use livery::{
     ShorthandId,
     values::{
-        AutoColor, BorderWidth, ColumnWidth, Display, FlexBasis, Inset, Length, LengthPercentage,
-        LengthUnit, LineHeight, Margin, OutlineOffset, OutlineStyle, Spacing, Transform,
+        AnimationDuration, AutoColor, BorderWidth, ColumnWidth, Display, FlexBasis, Inset, Length,
+        LengthPercentage, LengthUnit, LineHeight, Margin, OutlineOffset, OutlineStyle, Spacing,
+        Transform,
     },
 };
 
@@ -94,6 +95,14 @@ where
                 {
                     return Some(used_px(height));
                 }
+            },
+            PropertyId::AnimationDuration => {
+                let durations = values.animation_duration.items().iter();
+                let texts = durations.map(|duration| match duration {
+                    AnimationDuration::Auto => "0s".to_owned(),
+                    time => time.to_string(),
+                });
+                return Some(texts.collect::<Vec<_>>().join(", "));
             },
             PropertyId::FlexBasis => {
                 return Some(computed_flex_basis_css(values.get(property)));

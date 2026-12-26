@@ -19,6 +19,7 @@ mod named_rules;
 mod resolved_grid;
 mod resolved_values;
 mod settle;
+pub(crate) use settle::SiblingCounts;
 mod states;
 mod table_heads;
 mod viewport_overflow;

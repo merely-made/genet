@@ -62,7 +62,8 @@ pub use numeric::Numeric;
 pub(crate) use numeric::NumericKind;
 pub use property::BackdropFilter;
 pub use property::{
-    AlignContent, AlignItems, AlignSelf, AnimationName, AnimationPlayState, Appearance,
+    AlignContent, AlignItems, AlignSelf, AnimationDirection, AnimationDuration, AnimationFillMode,
+    AnimationIterationCount, AnimationName, AnimationParts, AnimationPlayState, Appearance,
     AspectRatio, AxisPosition, BackfaceVisibility, BackgroundAttachment, BackgroundBox,
     BackgroundClip, BackgroundParts, BackgroundPositions, BackgroundRepeat, BackgroundSize,
     BackgroundSizeComponent, BorderCollapse, BorderStyle, BorderWidth, BoxDecorationBreak,

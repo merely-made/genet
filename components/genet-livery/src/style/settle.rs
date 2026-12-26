@@ -15,6 +15,25 @@ pub(super) const TARGETS: [Option<buckram::PseudoElement>; 3] = [
     Some(buckram::PseudoElement::After),
 ];
 
+pub(crate) struct SiblingCounts<Id>(HashMap<Option<Id>, HashMap<Id, TreeCounts>>);
+
+impl<Id> Default for SiblingCounts<Id> {
+    fn default() -> Self {
+        Self(HashMap::new())
+    }
+}
+
+impl<Id: Copy + Eq + Hash> SiblingCounts<Id> {
+    pub(crate) fn of<D: LayoutDom<NodeId = Id>>(&mut self, dom: &D, id: Id) -> TreeCounts {
+        let parent = flat_parent_element(dom, id);
+        let children = self.0.entry(parent).or_insert_with(|| {
+            let parent = parent.unwrap_or_else(|| dom.document());
+            cascade_children(dom, parent).into_iter().collect()
+        });
+        children.get(&id).copied().unwrap_or(TreeCounts::Deferred)
+    }
+}
+
 impl<Id: Copy + Eq + Hash> StylePlane<Id> {
     pub(crate) fn root_style(&self) -> Option<&ComputedValues> {
         self.values.get(self.root_element.as_ref()?)
@@ -135,29 +154,24 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         }
     }
 
-    pub(crate) fn recomputed_with<D: LayoutDom<NodeId = Id>>(
+    pub(crate) fn recompute(
         &self,
-        dom: &D,
-        id: Id,
+        style: &mut ComputedValues,
+        (id, pseudo): StyleTarget<Id>,
+        parent: Option<&ComputedValues>,
         viewport: ViewportSizes,
-        values: impl IntoIterator<Item = (PropertyId, PropertyValue)>,
-    ) -> Option<ComputedValues> {
-        let mut style = self.values.get(&id)?.clone();
-        for (property, value) in values {
-            let _ = style.set(property, value);
-        }
-        let parent = flat_parent_element(dom, id);
-        let counts = cascade_children(dom, parent.unwrap_or_else(|| dom.document()))
-            .into_iter()
-            .find_map(|(child, counts)| (child == id).then_some(counts))
-            .unwrap_or(TreeCounts::Deferred);
+        counts: TreeCounts,
+        text: &mut TextSystem,
+    ) {
         let environment = RelativeLengthEnvironment::container_fallback(viewport)
             .with_vertical_writing(style.writing_mode.is_vertical())
             .with_tree_counts(counts);
-        let parent = parent.and_then(|parent| self.values.get(&parent));
+        let root = match pseudo {
+            None => self.root_for(id),
+            Some(_) => Root::Other(self.root_style()),
+        };
         style.compute_alignment(parent);
-        lengths::compute(&mut style, parent, self.root_for(id), environment, None);
-        Some(style)
+        lengths::compute(style, parent, root, environment, Some(text));
     }
 
     pub(crate) fn measure_fonts(&mut self, text: &mut TextSystem, viewport: ViewportSizes) {

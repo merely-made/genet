@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod animations;
 pub mod authoring;
 mod box_tree;
 mod document;

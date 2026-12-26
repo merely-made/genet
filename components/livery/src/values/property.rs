@@ -7,6 +7,7 @@ use super::{
 
 mod alignment;
 mod animation;
+mod animation_list;
 mod aspect_ratio;
 mod auto_color;
 mod easing;
@@ -28,6 +29,7 @@ mod writing;
 
 pub use alignment::*;
 pub use animation::*;
+pub use animation_list::*;
 pub use aspect_ratio::*;
 pub use auto_color::*;
 pub use easing::*;

@@ -35,6 +35,8 @@ unchanged_viewport_resolution!(
     BackfaceVisibility,
     TransformBox,
     TransformStyle,
+    AnimationDirection,
+    AnimationFillMode,
     AnimationName,
     AnimationPlayState,
     AspectRatio,

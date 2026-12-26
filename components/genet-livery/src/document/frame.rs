@@ -83,10 +83,10 @@ where
                 self.style_set.document_base_url(),
             ),
         )?;
+        self.follow_animations(&styles);
         self.schedule_transitions(&styles);
-        self.schedule_keyframe_animation(&styles);
         let moving = !self.settled();
-        if !self.transitions.is_empty() || self.keyframe_animation.is_some() {
+        if self.shows_motion() {
             self.animate(&mut styles);
         }
         drop(style_span);
@@ -118,7 +118,7 @@ where
         let was_moving = self.layout.as_ref().is_none_or(|layout| layout.moving);
         if !moving
             && !was_moving
-            && self.keyframe_animation.is_none()
+            && !self.animations.show(self.clock_ms)
             && !self.style_set.has_container_queries()
             && !local_roots.is_empty()
             && self.reformat_roots(&styles, same_boxes, &local_roots)?
@@ -261,9 +261,7 @@ where
         layout: &'a LayoutState<D::NodeId>,
     ) -> Cow<'a, StylePlane<D::NodeId>> {
         let mut styles = Cow::Borrowed(&layout.styles);
-        if !layout.sampled
-            && (!self.transitions.is_empty() || self.keyframe_animation.is_some())
-        {
+        if !layout.sampled && self.shows_motion() {
             self.animate(styles.to_mut());
         }
         styles

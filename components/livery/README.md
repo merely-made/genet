@@ -8,7 +8,7 @@ The first lane was Cambium structural UI. Fullweb documents run on Livery too
 since the Stylo route was deleted on 2026-08-21. Selector parsing and matching
 come from the `cadency` crate.
 
-The catalog in `properties.toml`, 225 properties today, generates concrete property
+The catalog in `properties.toml`, 228 properties today, generates concrete property
 metadata and a typed `ComputedValues`. The current ratchet adds box geometry (`right`,
 `bottom`, min/max sizing, `box-sizing`, and `aspect-ratio`), corner radii,
 visibility and pointer-event state, text alignment and spacing, box shadows,
@@ -16,8 +16,7 @@ background layers with every kind of gradient, bounded opacity,
 background-color, text color, and border-top-color/border-bottom-color transition metadata
 (including simultaneous `all` sampling and explicit two- and three-property
 lists),
-a bounded `@keyframes` opacity animation with linear and named easing
-functions, flexbox,
+`@keyframes` with lists of animations, flexbox,
 and a bounded grid track/placement family.
 The seed value layer
 covers the audited Cambium and UA

@@ -1,6 +1,10 @@
 use super::{CssomRule, CssomRuleKind, StylesheetDiagnostic};
 use crate::cascade::{DeclarationBlock, parse_declaration_block};
-use crate::css_source::{BlockItem, BlockScope, block_items};
+use crate::css_source::{AuthoredDeclaration, BlockItem, BlockScope, block_items, split_top_level};
+use crate::values::read::{named, whole};
+use crate::values::{AnimationName, Numeric, NumericKind};
+
+const OFFSETS: std::ops::RangeInclusive<f32> = 0.0..=1.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Keyframes {
@@ -28,7 +32,8 @@ impl Keyframes {
             .map(|child| child.css_text.as_str())
             .collect::<Vec<_>>()
             .join(" ");
-        let css_text = format!("@keyframes {} {{ {frames} }}", self.name);
+        let name = AnimationName::Name(self.name.clone());
+        let css_text = format!("@keyframes {name} {{ {frames} }}");
         CssomRule {
             name: Some(self.name.to_string()),
             ..CssomRule::new(CssomRuleKind::Keyframes, css_text, children)
@@ -62,22 +67,44 @@ impl Keyframe {
         }
     }
 }
-pub(super) fn keyframes_name(prelude: &str) -> Option<&str> {
-    let mut parts = prelude.split_whitespace();
-    parts.next().filter(|_| parts.next().is_none())
+pub(super) fn keyframes_name(prelude: &str) -> Option<Box<str>> {
+    whole(prelude, AnimationName::read_name)
 }
 
-fn keyframe_offset(prelude: &str) -> Option<f64> {
-    match prelude.trim().to_ascii_lowercase().as_str() {
-        "from" => Some(0.0),
-        "to" => Some(1.0),
-        value => value
-            .strip_suffix('%')
-            .and_then(|value| value.trim().parse::<f64>().ok())
-            .filter(|value| value.is_finite() && (0.0..=100.0).contains(value))
-            .map(|value| value / 100.0),
-    }
+fn keyframe_offsets(prelude: &str) -> Option<Vec<f64>> {
+    split_top_level(prelude, ',')
+        .into_iter()
+        .map(|selector| {
+            whole(selector, |parser| {
+                named(parser, &[("from", 0.0), ("to", 1.0)]).or_else(|| {
+                    let read = Numeric::read(parser, NumericKind::Percentage, &OFFSETS)?;
+                    Some(f64::from(read.computed(&OFFSETS).value()))
+                })
+            })
+        })
+        .collect()
 }
+
+fn keyframe_declarations(body: &str) -> (DeclarationBlock, String) {
+    let read = parse_declaration_block(body);
+    let belongs = |declaration: &AuthoredDeclaration| {
+        let parsed = &declaration.parsed;
+        let name = parsed.name.trim_start_matches("-webkit-");
+        !parsed.important && (!name.starts_with("animation") || name == "animation-timing-function")
+    };
+    if read.authored.iter().all(belongs) {
+        return (read, body.trim().to_owned());
+    }
+    let text = read
+        .authored
+        .iter()
+        .filter(|declaration| belongs(declaration))
+        .map(|declaration| format!("{}: {};", declaration.parsed.name, declaration.parsed.value))
+        .collect::<Vec<_>>()
+        .join(" ");
+    (parse_declaration_block(&text), text)
+}
+
 pub(super) fn parse_keyframes(
     name: &str,
     input: &str,
@@ -92,23 +119,19 @@ pub(super) fn parse_keyframes(
             ));
             continue;
         };
-        let offsets = prelude
-            .split(',')
-            .filter_map(keyframe_offset)
-            .collect::<Vec<_>>();
-        if offsets.is_empty() {
+        let Some(offsets) = keyframe_offsets(prelude) else {
             diagnostics.push(StylesheetDiagnostic::new(
                 prelude,
                 "invalid keyframe selector",
             ));
             continue;
-        }
-        let declarations = parse_declaration_block(body);
+        };
+        let (declarations, declaration_text) = keyframe_declarations(body);
         frames.extend(offsets.into_iter().map(|offset| Keyframe {
             offset,
             declarations: declarations.clone(),
             key_text: prelude.to_owned(),
-            declaration_text: body.trim().to_owned(),
+            declaration_text: declaration_text.clone(),
         }));
     }
     if frames.is_empty() {

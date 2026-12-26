@@ -128,6 +128,10 @@ impl TimingFunction {
     }
 
     pub fn sample(&self, progress: f64) -> f64 {
+        self.sample_in(progress, false)
+    }
+
+    pub fn sample_in(&self, progress: f64, before: bool) -> f64 {
         let progress = progress.clamp(0.0, 1.0);
         match self {
             Self::Linear => progress,
@@ -138,7 +142,7 @@ impl TimingFunction {
             Self::CubicBezier(points) => {
                 cubic_bezier(progress, points.map(|point| f64::from(point.value())))
             },
-            Self::Steps(count, position) => step(progress, count.value(), *position),
+            Self::Steps(count, position) => step(progress, count.value(), *position, before),
             Self::Points(points) => ControlPoint::along(points, progress),
         }
     }
@@ -300,7 +304,7 @@ impl fmt::Display for TimingFunction {
     }
 }
 
-fn step(progress: f64, count: i32, position: StepPosition) -> f64 {
+fn step(progress: f64, count: i32, position: StepPosition, before: bool) -> f64 {
     let count = f64::from(count);
     let (offset, jumps) = match position {
         StepPosition::JumpStart | StepPosition::Start => (1.0, count),
@@ -308,8 +312,9 @@ fn step(progress: f64, count: i32, position: StepPosition) -> f64 {
         StepPosition::JumpNone => (0.0, count - 1.0),
         StepPosition::JumpBoth => (1.0, count + 1.0),
     };
-    let current = (progress * count).floor() + offset;
-    current.min(jumps) / jumps
+    let reached = progress * count;
+    let held = f64::from(before && reached.fract() == 0.0);
+    (reached.floor() + offset - held).clamp(0.0, jumps) / jumps
 }
 
 fn cubic_bezier(progress: f64, [x1, y1, x2, y2]: [f64; 4]) -> f64 {

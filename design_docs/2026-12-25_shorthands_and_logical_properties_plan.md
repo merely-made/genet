@@ -53,12 +53,12 @@ in rules and in computed styles.
 
 ### Phase 3: the shorthands without a form
 
-`animation`, `list-style` and `white-space` still sit in one row as they were written, because
-nothing can put them together again. `background` can be, since the
-[backgrounds plan](2026-12-25_backgrounds_plan.md).
+`list-style` and `white-space` still sit in one row as they were written, because nothing can put
+them together again. `background` and `animation` can be, since the
+[backgrounds](2026-12-25_backgrounds_plan.md) and [animations](2026-12-25_animations_plan.md) plans.
 
-**Done when:** each can be written from its longhands, and a script reads `animationName` after it
-set `animation`.
+**Done when:** each can be written from its longhands, and a script reads `listStyleType` after it
+set `listStyle`.
 
 ## Open
 

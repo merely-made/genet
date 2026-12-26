@@ -50,7 +50,7 @@ enum AtRule<'a> {
     Container(&'a str),
     Supports(&'a str),
     FontFace,
-    Keyframes(&'a str),
+    Keyframes(Box<str>),
     CounterStyle(&'a str),
     Unsupported,
 }
@@ -206,7 +206,7 @@ impl RuleParser<'_> {
             },
             AtRule::FontFace => Some(CssRule::FontFace(FontFaceRule::parse(body))),
             AtRule::Keyframes(name) => {
-                parse_keyframes(name, body, &mut self.diagnostics).map(CssRule::Keyframes)
+                parse_keyframes(&name, body, &mut self.diagnostics).map(CssRule::Keyframes)
             },
             AtRule::CounterStyle(name) => match CounterStyleRule::parse(name, body) {
                 Some(rule) => Some(CssRule::CounterStyle(rule)),

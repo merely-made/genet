@@ -64,6 +64,7 @@ pub struct IncrementalStyle<Id> {
     snapshots: Vec<ElementSnapshot<Id>>,
     last_stats: RestyleStats,
     restyled: Option<HashSet<Id>>,
+    restyles: u64,
 }
 
 impl<Id> Default for IncrementalStyle<Id> {
@@ -79,6 +80,7 @@ impl<Id> Default for IncrementalStyle<Id> {
             snapshots: Vec::new(),
             last_stats: RestyleStats::default(),
             restyled: None,
+            restyles: 0,
         }
     }
 }
@@ -97,6 +99,10 @@ where
 
     pub fn snapshots(&self) -> &[ElementSnapshot<Id>] {
         &self.snapshots
+    }
+
+    pub(crate) fn restyles(&self) -> u64 {
+        self.restyles
     }
 
     pub fn last_stats(&self) -> RestyleStats {
@@ -369,6 +375,9 @@ where
             stylesheet_invalidated: false,
             device_invalidated: false,
         };
+        if counted_elsewhere || !(mutations.is_empty() && roots.is_empty() && restyled.is_empty()) {
+            self.restyles += 1;
+        }
         self.restyled = (!counted_elsewhere).then_some(restyled);
         self.last_stats
     }

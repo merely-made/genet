@@ -1,61 +1,6 @@
 use super::*;
 
 keyword_value! {
-    pub enum AnimationPlayState {
-        Running => "running",
-        Paused => "paused",
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum AnimationName {
-    None,
-    Name(Box<str>),
-}
-
-impl AnimationName {
-    pub fn as_str(&self) -> Option<&str> {
-        match self {
-            Self::None => None,
-            Self::Name(name) => Some(name),
-        }
-    }
-}
-
-impl FromStr for AnimationName {
-    type Err = ParseError;
-
-    fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let input = input.trim();
-        if input.eq_ignore_ascii_case("none") {
-            return Ok(Self::None);
-        }
-        let valid = !input.is_empty()
-            && input.chars().enumerate().all(|(index, ch)| {
-                ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-') && index > 0
-            })
-            && input
-                .chars()
-                .next()
-                .is_some_and(|ch| ch.is_ascii_alphabetic() || matches!(ch, '_' | '-'));
-        if valid {
-            Ok(Self::Name(input.into()))
-        } else {
-            Err(ParseError::expected("none or a custom animation name"))
-        }
-    }
-}
-
-impl fmt::Display for AnimationName {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::None => formatter.write_str("none"),
-            Self::Name(name) => formatter.write_str(name),
-        }
-    }
-}
-
-keyword_value! {
     pub enum BorderStyle {
         None => "none",
         Hidden => "hidden",

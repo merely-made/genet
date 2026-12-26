@@ -7,21 +7,17 @@ use std::{
 use layout_dom_api::{
     DomMutation, FormControl, LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind,
 };
-use livery::cascade::DeclaredValue;
 use livery::media::{Device, SystemPalette};
-use livery::{AnimationClass, PropertyId};
 use livery::{
-    PropertyValue,
-    stylesheet::{Keyframe, Keyframes},
-    values::{
-        AnimationName, AnimationPlayState, ColorScheme, Opacity, Overflow, TimingFunction,
-    },
+    PropertyId, PropertyValue,
+    values::{ColorScheme, Opacity, Overflow},
 };
 use paint_list_api::DeviceIntSize;
 
 use crate::{
     IncrementalStyle, InteractionStates, LayoutError, LiveryLayout, LiveryPaintList, RestyleStats,
     StylePlane, StyleSet, TextDirective, TextRange, TextRect, TextSelection, TextSystem,
+    animations::Animations,
     emit_paint_list_with_text_system_scrolled_with_images_and_document_base, hit_test_with_scroll,
     layout::{
         StickyScrollport, formatting_damage_root, layout_with_text_system, reformat_retained_root,
@@ -94,18 +90,6 @@ struct LayoutState<Id> {
     moving: bool,
 }
 
-#[derive(Clone)]
-struct KeyframeAnimation<Id> {
-    node: Id,
-    name: Box<str>,
-    start_ms: f64,
-    duration_ms: f64,
-    delay_ms: f64,
-    timing: TimingFunction,
-    paused: bool,
-    scheduled_at_ms: f64,
-}
-
 pub struct LiveryDocument<D>
 where
     D: LayoutDom,
@@ -135,7 +119,7 @@ where
     scroll: (f32, f32),
     clock_ms: f64,
     transitions: Transitions<D::NodeId>,
-    keyframe_animation: Option<KeyframeAnimation<D::NodeId>>,
+    animations: Animations<D::NodeId>,
     nested_scroll: HashMap<D::NodeId, (f32, f32)>,
     retained_nested_paint: Option<nested_scroll::RetainedNestedPaint>,
     image_sources: crate::image_resources::ImageResources,
@@ -268,7 +252,7 @@ where
             scroll: (0.0, 0.0),
             clock_ms: 0.0,
             transitions: Transitions::default(),
-            keyframe_animation: None,
+            animations: Animations::default(),
             nested_scroll: HashMap::new(),
             retained_nested_paint: None,
             image_sources: crate::image_resources::ImageResources::default(),

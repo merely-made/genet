@@ -79,6 +79,9 @@ url = "https://www.w3.org/TR/css-transitions-2/"
 [sources.css_animations_1]
 url = "https://www.w3.org/TR/css-animations-1/"
 
+[sources.css_animations_2]
+url = "https://www.w3.org/TR/css-animations-2/"
+
 [sources.css_ui_4]
 url = "https://www.w3.org/TR/css-ui-4/"
 
@@ -571,9 +574,18 @@ seed_values = [
 source = "css_transitions_2"
 
 [shorthands.animation]
-longhands = ["animation-name", "animation-duration", "animation-timing-function", "animation-delay"]
-grammar = "<single-animation-name> || <time>{1,2} || <easing-function>"
-seed_values = ["fade 100ms linear", "fade 1s ease -500ms"]
+longhands = [
+    "animation-duration",
+    "animation-timing-function",
+    "animation-delay",
+    "animation-iteration-count",
+    "animation-direction",
+    "animation-fill-mode",
+    "animation-play-state",
+    "animation-name",
+]
+grammar = "<single-animation>#"
+seed_values = ["fade 100ms linear", "none", "1s ease 0s infinite alternate both paused fade, 2s spin"]
 source = "css_animations_1"
 
 [shorthands.flex]
@@ -2684,55 +2696,83 @@ source = "css_transitions_1"
 
 [[property]]
 name = "animation-delay"
-value_type = "delay"
+value_type = "delay-list"
 inherited = false
 initial = "0s"
-grammar = "<time>"
-seed_values = ["0s", "100ms", "-500ms"]
+grammar = "<time>#"
+seed_values = ["0s", "100ms", "-500ms", "1s, -2s"]
 animation = "none"
 source = "css_animations_1"
-partial = "one animation delay, including negative delays; comma-separated animation lists remain deferred"
+
+[[property]]
+name = "animation-direction"
+value_type = "animation-direction-list"
+inherited = false
+initial = "normal"
+grammar = "<single-animation-direction>#"
+seed_values = ["normal", "reverse", "alternate, alternate-reverse"]
+animation = "none"
+source = "css_animations_1"
 
 [[property]]
 name = "animation-duration"
-value_type = "duration"
+value_type = "animation-duration-list"
 inherited = false
-initial = "0s"
-grammar = "<time>"
-seed_values = ["0s", "100ms"]
+initial = "auto"
+grammar = "[ auto | <time [0s,∞]> ]#"
+seed_values = ["auto", "0s", "100ms", "1s, 2s"]
+animation = "none"
+source = "css_animations_2"
+
+[[property]]
+name = "animation-fill-mode"
+value_type = "animation-fill-mode-list"
+inherited = false
+initial = "none"
+grammar = "<single-animation-fill-mode>#"
+seed_values = ["none", "forwards", "backwards, both"]
+animation = "none"
+source = "css_animations_1"
+
+[[property]]
+name = "animation-iteration-count"
+value_type = "animation-iteration-count-list"
+inherited = false
+initial = "1"
+grammar = "<single-animation-iteration-count>#"
+seed_values = ["1", "2.5", "infinite, 0"]
 animation = "none"
 source = "css_animations_1"
 
 [[property]]
 name = "animation-name"
-value_type = "animation-name"
+value_type = "animation-name-list"
 inherited = false
 initial = "none"
-grammar = "none | <custom-ident>"
-seed_values = ["none", "identifier"]
-animation = "none"
-source = "css_animations_1"
-
-[[property]]
-name = "animation-timing-function"
-value_type = "timing-function"
-inherited = false
-initial = "linear"
-grammar = "<easing-function>"
-seed_values = ["linear", "ease", "cubic-bezier(0, 1, 1, 0)"]
+grammar = "[ none | <keyframes-name> ]#"
+seed_values = ["none", "fade", "fade, spin"]
 animation = "none"
 source = "css_animations_1"
 
 [[property]]
 name = "animation-play-state"
-value_type = "animation-play-state"
+value_type = "animation-play-state-list"
 inherited = false
 initial = "running"
-grammar = "running | paused"
-seed_values = ["running", "paused"]
+grammar = "<single-animation-play-state>#"
+seed_values = ["running", "paused", "running, paused"]
 animation = "none"
 source = "css_animations_1"
-partial = "one animation's play state; comma-separated animation lists remain deferred, matching animation-name/animation-delay"
+
+[[property]]
+name = "animation-timing-function"
+value_type = "timing-function-list"
+inherited = false
+initial = "ease"
+grammar = "<easing-function>#"
+seed_values = ["linear", "ease", "cubic-bezier(0, 1, 1, 0)", "ease-in, steps(2)"]
+animation = "none"
+source = "css_animations_1"
 
 [[property]]
 name = "transition-property"
@@ -3388,27 +3428,6 @@ group = "ui"
 inherited = false
 animation = "none"
 spec = "https://drafts.csswg.org/css-animations-2/#animation-composition"
-
-[[unimplemented]]
-name = "animation-direction"
-group = "ui"
-inherited = false
-animation = "none"
-spec = "https://drafts.csswg.org/css-animations/#propdef-animation-direction"
-
-[[unimplemented]]
-name = "animation-fill-mode"
-group = "ui"
-inherited = false
-animation = "none"
-spec = "https://drafts.csswg.org/css-animations/#propdef-animation-fill-mode"
-
-[[unimplemented]]
-name = "animation-iteration-count"
-group = "ui"
-inherited = false
-animation = "none"
-spec = "https://drafts.csswg.org/css-animations/#propdef-animation-iteration-count"
 
 [[unimplemented]]
 name = "animation-range-end"

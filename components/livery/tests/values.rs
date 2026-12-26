@@ -187,7 +187,10 @@ fn inline_flex_shorthands_expand_and_reconstruct_through_livery() {
         specified_shorthand_longhands("flex-flow"),
         Some(vec!["flex-direction", "flex-wrap"])
     );
-    assert_eq!(specified_shorthand_longhands("animation"), None);
+    assert_eq!(
+        specified_shorthand_longhands("animation").map(|longhands| longhands.len()),
+        Some(8)
+    );
 
     assert_eq!(
         expand_specified_shorthand("flex", "none"),

@@ -92,6 +92,7 @@ fn has_specified_text(shorthand: ShorthandId) -> bool {
                 | ShorthandId::PlaceContent
                 | ShorthandId::PlaceItems
                 | ShorthandId::PlaceSelf
+                | ShorthandId::Animation
                 | ShorthandId::Transition
                 | ShorthandId::Outline
                 | ShorthandId::Background
@@ -265,6 +266,17 @@ pub fn reconstruct_specified_shorthand(
             .map(|lines| values::serialize_placement(&lines)),
         "grid-template" | "grid" => reconstruct_grid(name, &values),
         "font" | "font-variant" | "font-synthesis" => reconstruct_font(name, &values),
+        "animation" => values::AnimationParts {
+            durations: values[0].parse().ok()?,
+            timings: values[1].parse().ok()?,
+            delays: values[2].parse().ok()?,
+            counts: values[3].parse().ok()?,
+            directions: values[4].parse().ok()?,
+            fills: values[5].parse().ok()?,
+            plays: values[6].parse().ok()?,
+            names: values[7].parse().ok()?,
+        }
+        .serialize(),
         "transition" => values::TransitionParts {
             property: values[0].parse().ok()?,
             duration: values[1].parse().ok()?,

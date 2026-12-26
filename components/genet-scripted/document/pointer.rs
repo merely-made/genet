@@ -233,9 +233,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         let Some(fragment) = link.strip_prefix('#') else {
             return ScriptedClick::Navigate(link);
         };
-        if !fragment.is_empty() {
-            self.scroll_to_fragment(fragment);
-        }
+        self.scroll_to_fragment(fragment);
         ScriptedClick::Handled
     }
 

@@ -1812,7 +1812,7 @@ fn element_style_inline_cssom<E: ScriptEngine>() {
             "red,12px,12px",
             "2,color,font-size",
             "color: blue; font-size: 12px; margin-top: 4px; font-weight: bold;",
-            "12px,true,false",
+            "12px,true,true",
             "padding: 1px; color: green;,green",
             "width: 7px;",
         ],
@@ -1923,16 +1923,9 @@ fn element_style_reflects_inline_shorthands<E: ScriptEngine>() {
             }
         }
 
-        fn shorthand_components(&self, property: &str) -> Vec<String> {
-            if property == "pair" {
-                vec!["pair-first".to_string(), "pair-second".to_string()]
-            } else {
-                Vec::new()
-            }
-        }
-
-        fn shorthands(&self) -> Vec<String> {
-            vec!["pair".to_string()]
+        fn shorthands(&self) -> Vec<(String, Vec<String>)> {
+            let longhands = ["pair-first", "pair-second"].map(str::to_owned);
+            vec![("pair".to_owned(), longhands.to_vec())]
         }
 
         fn reconstruct_shorthand(
@@ -1993,8 +1986,8 @@ fn element_style_reflects_inline_shorthands<E: ScriptEngine>() {
             "next final|other: keep; pair: next final;",
             "next final|other: keep;",
             "var(--pair)|||3|other|pair-first|pair-second|other: keep; pair: var(--pair);",
-            "|changed||other: keep; pair-first: changed; pair-second: ;",
-            "||2|other: keep; pair-first: changed;",
+            "|changed||other: keep; pair: var(--pair); pair-first: changed;",
+            "||3|other: keep; pair: var(--pair); pair-first: changed;",
             "left\\right|next\tline\nend",
             "other: keep;",
         ]
@@ -2035,16 +2028,16 @@ fn get_computed_style_reads_handler<E: ScriptEngine>() {
          console.log(cs.color + ',' + cs.fontSize + ',' + cs.getPropertyValue('display'));\
          console.log(cs.getPropertyValue('margin-top') + '|' + cs.marginTop + '|' + cs.bogus);\
          console.log(String('color' in cs) + '|' + String('margin-top' in cs));\
-         cs.color = 'red'; console.log(cs.color);",
+         try { cs.color = 'red'; } catch (error) { console.log(error.name + ',' + cs.color); }",
     )
     .expect("computed-style script");
     assert_eq!(
         rt.host().borrow().console,
         vec![
             "rgb(0, 0, 0),16px,block",
-            "||",
-            "true|false",
-            "rgb(0, 0, 0)",
+            "||undefined",
+            "true|true",
+            "NoModificationAllowedError,rgb(0, 0, 0)",
         ],
     );
 }

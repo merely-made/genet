@@ -110,6 +110,7 @@ pub enum BorderWidth {
     Medium,
     Thick,
     Length(Length),
+    Calc(LengthPercentage),
 }
 
 impl BorderWidth {
@@ -119,6 +120,7 @@ impl BorderWidth {
             Self::Medium => Length::px(3.0),
             Self::Thick => Length::px(5.0),
             Self::Length(length) => length,
+            Self::Calc(value) => Length::px(value.to_px(16.0, 16.0, 0.0).max(0.0)),
         }
     }
 }
@@ -131,11 +133,15 @@ impl FromStr for BorderWidth {
             "thin" => Ok(Self::Thin),
             "medium" => Ok(Self::Medium),
             "thick" => Ok(Self::Thick),
-            _ => match input.parse::<Length>()? {
-                length if length.value < 0.0 => {
-                    Err(ParseError::expected("a width that is not negative"))
+            _ => match input.parse::<LengthPercentage>()? {
+                LengthPercentage::Zero => Ok(Self::Length(Length::ZERO)),
+                LengthPercentage::Length(length) if length.value >= 0.0 => Ok(Self::Length(length)),
+                value @ (LengthPercentage::Calc(_) | LengthPercentage::Math(_))
+                    if !value.has_percentage() =>
+                {
+                    Ok(Self::Calc(value))
                 },
-                length => Ok(Self::Length(length)),
+                _ => Err(ParseError::expected("a width that is not negative")),
             },
         }
     }
@@ -148,6 +154,7 @@ impl fmt::Display for BorderWidth {
             Self::Medium => formatter.write_str("medium"),
             Self::Thick => formatter.write_str("thick"),
             Self::Length(length) => length.fmt(formatter),
+            Self::Calc(value) => value.fmt(formatter),
         }
     }
 }

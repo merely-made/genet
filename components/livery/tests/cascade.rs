@@ -459,17 +459,17 @@ fn directional_border_shorthands_expand_to_their_three_longhands() {
         (
             "border-left: 100px solid black",
             [
-                "border-left-color",
-                "border-left-style",
                 "border-left-width",
+                "border-left-style",
+                "border-left-color",
             ],
         ),
         (
             "border-right: 100px solid black",
             [
-                "border-right-color",
-                "border-right-style",
                 "border-right-width",
+                "border-right-style",
+                "border-right-color",
             ],
         ),
     ] {

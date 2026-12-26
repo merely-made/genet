@@ -16,8 +16,7 @@ use genet_livery::{
     DocumentImageSources, ImagePixels, ImageSourceLookup, hit_test_with_scroll,
     is_implemented_shorthand, layout_with_text_system, reconstruct_specified_shorthand,
     resolve_container_query_styles_with_text_system, resolve_styles,
-    specified_shorthand_longhands, specified_shorthands, supports_condition, supports_declaration,
-    used_value_context_with_text_system,
+    supports_condition, supports_declaration, used_value_context_with_text_system,
 };
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{
@@ -1343,13 +1342,17 @@ impl InlineStyleHandler for LiveryInlineStyle {
             };
         }
         if let Some(value) = canonicalize_specified_value(property, value) {
-            InlineStyleValueResult::Canonical(value)
-        } else if genet_livery::PropertyId::from_css_name(&property.to_ascii_lowercase()).is_some()
-            && !value.to_ascii_lowercase().contains("var(")
-        {
-            InlineStyleValueResult::Invalid
-        } else {
-            InlineStyleValueResult::PassThrough
+            return InlineStyleValueResult::Canonical(value);
+        }
+        let name = property.to_ascii_lowercase();
+        let longhand = genet_livery::PropertyId::from_css_name(&name).is_some();
+        let other = name.starts_with("--")
+            || livery::ShorthandId::from_css_name(&name).is_some()
+            || livery::unimplemented_longhand(&name).is_some()
+            || livery::unimplemented_shorthand(&name).is_some();
+        match other || longhand && value.to_ascii_lowercase().contains("var(") {
+            true => InlineStyleValueResult::PassThrough,
+            false => InlineStyleValueResult::Invalid,
         }
     }
 
@@ -1361,18 +1364,13 @@ impl InlineStyleHandler for LiveryInlineStyle {
         supports_condition(condition)
     }
 
-    fn shorthand_components(&self, property: &str) -> Vec<String> {
-        specified_shorthand_longhands(property)
-            .unwrap_or_default()
-            .iter()
-            .map(|name| (*name).to_string())
-            .collect()
-    }
-
-    fn shorthands(&self) -> Vec<String> {
-        specified_shorthands()
+    fn shorthands(&self) -> Vec<(String, Vec<String>)> {
+        livery::specified_shorthands()
             .into_iter()
-            .map(String::from)
+            .map(|(name, longhands)| {
+                let longhands = longhands.into_iter().map(str::to_owned);
+                (name.to_owned(), longhands.collect())
+            })
             .collect()
     }
 

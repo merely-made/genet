@@ -8,7 +8,7 @@ The first lane was Cambium structural UI. Fullweb documents run on Livery too
 since the Stylo route was deleted on 2026-08-21. Selector parsing and matching
 come from the `cadency` crate.
 
-The catalog in `properties.toml`, 205 properties today, generates concrete property
+The catalog in `properties.toml`, 219 properties today, generates concrete property
 metadata and a typed `ComputedValues`. The current ratchet adds box geometry (`right`,
 `bottom`, min/max sizing, `box-sizing`, and `aspect-ratio`), corner radii,
 visibility and pointer-event state, text alignment and spacing, box shadows,
@@ -27,6 +27,13 @@ shorthand parsing, selector matching, cascade ordering and inheritance, and
 media evaluation on a Genet-shaped `Device`. Cambium lane integration lives in
 the separate `genet-livery` crate: a `LayoutDom` adapter, concrete style plane,
 and standalone Taffy box path with neutral paint emission.
+
+## Shorthands
+
+`properties.toml` names the longhands of every shorthand, and `form` how a shorthand is
+written again from them (`shorthand_form.rs`). `[legacy_names]` gives old names such as
+`-webkit-box-sizing` the property they stand for. `specified_shorthands` hands the table to
+the script runtime, so `style.margin` and `cssText` need no list of their own.
 
 ## The cascade
 

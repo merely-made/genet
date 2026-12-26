@@ -14,6 +14,8 @@ struct Database {
     consumer: String,
     status: String,
     sources: BTreeMap<String, Source>,
+    #[serde(default)]
+    legacy_names: BTreeMap<String, String>,
     shorthands: BTreeMap<String, Shorthand>,
     property: Vec<Property>,
     #[serde(default)]
@@ -33,6 +35,8 @@ struct Shorthand {
     #[serde(default)]
     aliases: Vec<String>,
     longhands: Vec<String>,
+    #[serde(default)]
+    form: Option<String>,
     grammar: String,
     seed_values: Vec<String>,
     source: String,
@@ -62,6 +66,10 @@ struct Property {
     logical_side: Option<String>,
     #[serde(default)]
     physical_side: Option<String>,
+    #[serde(default)]
+    logical_corner: Option<String>,
+    #[serde(default)]
+    physical_corner: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -154,6 +162,34 @@ fn physical_side_variant(value: &str) -> &'static str {
         "bottom" => "crate::values::PhysicalSide::Bottom",
         "left" => "crate::values::PhysicalSide::Left",
         _ => panic!("unsupported physical side {value}"),
+    }
+}
+
+fn shorthand_form_variant(value: &str) -> &'static str {
+    match value {
+        "sides" => "crate::ShorthandForm::Sides",
+        "line" => "crate::ShorthandForm::Line",
+        _ => panic!("unsupported shorthand form {value}"),
+    }
+}
+
+fn logical_corner_variant(value: &str) -> &'static str {
+    match value {
+        "start-start" => "crate::values::LogicalCorner::StartStart",
+        "start-end" => "crate::values::LogicalCorner::StartEnd",
+        "end-start" => "crate::values::LogicalCorner::EndStart",
+        "end-end" => "crate::values::LogicalCorner::EndEnd",
+        _ => panic!("unsupported logical corner {value}"),
+    }
+}
+
+fn physical_corner_variant(value: &str) -> &'static str {
+    match value {
+        "top-left" => "crate::values::PhysicalCorner::TopLeft",
+        "top-right" => "crate::values::PhysicalCorner::TopRight",
+        "bottom-right" => "crate::values::PhysicalCorner::BottomRight",
+        "bottom-left" => "crate::values::PhysicalCorner::BottomLeft",
+        _ => panic!("unsupported physical corner {value}"),
     }
 }
 
@@ -551,9 +587,11 @@ fn validate(db: &Database) {
             property.source
         );
         let logical_mappings = usize::from(property.logical_axis.is_some())
-            + usize::from(property.logical_side.is_some());
+            + usize::from(property.logical_side.is_some())
+            + usize::from(property.logical_corner.is_some());
         let physical_mappings = usize::from(property.physical_axis.is_some())
-            + usize::from(property.physical_side.is_some());
+            + usize::from(property.physical_side.is_some())
+            + usize::from(property.physical_corner.is_some());
         assert!(
             logical_mappings <= 1,
             "{} has multiple logical mappings",
@@ -587,6 +625,12 @@ fn validate(db: &Database) {
         if let Some(value) = property.physical_side.as_deref() {
             physical_side_variant(value);
         }
+        if let Some(value) = property.logical_corner.as_deref() {
+            logical_corner_variant(value);
+        }
+        if let Some(value) = property.physical_corner.as_deref() {
+            physical_corner_variant(value);
+        }
     }
 
     for property in &db.property {
@@ -611,6 +655,18 @@ fn validate(db: &Database) {
                     db.property.iter().any(|candidate| {
                         candidate.logical_group.as_deref() == Some(group)
                             && candidate.physical_side.as_deref() == Some(target)
+                    }),
+                    "{} logical group {group} has no {target} target",
+                    property.name
+                );
+            }
+        }
+        if property.logical_corner.is_some() {
+            for target in ["top-left", "top-right", "bottom-right", "bottom-left"] {
+                assert!(
+                    db.property.iter().any(|candidate| {
+                        candidate.logical_group.as_deref() == Some(group)
+                            && candidate.physical_corner.as_deref() == Some(target)
                     }),
                     "{} logical group {group} has no {target} target",
                     property.name
@@ -644,29 +700,31 @@ fn validate(db: &Database) {
                 "{css_name} expands to missing longhand {longhand}"
             );
         }
+        if let Some(form) = shorthand.form.as_deref() {
+            shorthand_form_variant(form);
+            let types: Vec<&str> = shorthand
+                .longhands
+                .iter()
+                .filter_map(|name| db.property.iter().find(|property| property.name == *name))
+                .map(|property| property.value_type.as_str())
+                .collect();
+            let fits = if form == "sides" {
+                matches!(types.len(), 2 | 4) && types.iter().all(|held| *held == types[0])
+            } else {
+                types.len().is_multiple_of(3)
+                    && types.iter().enumerate().all(|(place, held)| {
+                        *held == ["border-width", "border-style", "color"][place * 3 / types.len()]
+                    })
+            };
+            assert!(
+                fits,
+                "the longhands of {css_name} do not have the form {form}"
+            );
+        }
     }
 
-    let shorthand_names: BTreeSet<String> = db
-        .shorthands
-        .iter()
-        .map(|(key, shorthand)| {
-            shorthand
-                .css_name
-                .clone()
-                .unwrap_or_else(|| key.replace('_', "-"))
-        })
-        .collect();
+    let shorthand_names: BTreeSet<String> = db.shorthands.iter().map(shorthand_name).collect();
     let mut known = BTreeSet::new();
-    for (alias, name) in implemented_aliases(db) {
-        assert!(
-            !names.contains(alias.as_str()) && !shorthand_names.contains(&alias),
-            "alias {alias} of {name} collides with a catalog name"
-        );
-        assert!(
-            known.insert(alias.clone()),
-            "duplicate alias {alias} on {name}"
-        );
-    }
     for entry in &db.unimplemented {
         assert!(
             !names.contains(entry.name.as_str()) && !shorthand_names.contains(&entry.name),
@@ -708,39 +766,54 @@ fn validate(db: &Database) {
         );
         assert!(!entry.spec.is_empty(), "{} has no spec", entry.name);
     }
-    for (aliases, owner) in db
-        .unimplemented
-        .iter()
-        .map(|entry| (&entry.aliases, &entry.name))
-        .chain(
-            db.unimplemented_shorthand
-                .iter()
-                .map(|entry| (&entry.aliases, &entry.name)),
-        )
-    {
-        for alias in aliases {
+    let named = every_name(db);
+    let mut taken: BTreeSet<&str> = named.iter().map(|(name, _)| name.as_str()).collect();
+    for (name, aliases) in &named {
+        for alias in other_names(db, name, aliases) {
             assert!(
-                !names.contains(alias.as_str())
-                    && !shorthand_names.contains(alias)
-                    && !known.contains(alias),
-                "alias {alias} of {owner} collides with a catalog name"
+                taken.insert(alias),
+                "alias {alias} of {name} is in the catalog already"
             );
         }
     }
+    for (legacy, stands_for) in &db.legacy_names {
+        assert!(
+            named.iter().any(|(name, _)| name == stands_for),
+            "{legacy} stands for {stands_for}, which is not in the catalog"
+        );
+    }
 }
 
-fn implemented_aliases(db: &Database) -> impl Iterator<Item = (String, String)> {
-    let longhands = (db.property.iter()).map(|property| (property.name.clone(), &property.aliases));
-    let shorthands = db.shorthands.iter().map(|(key, shorthand)| {
-        let name = shorthand.css_name.clone();
-        let name = name.unwrap_or_else(|| key.replace('_', "-"));
-        (name, &shorthand.aliases)
-    });
-    longhands.chain(shorthands).flat_map(|(name, aliases)| {
-        aliases
-            .iter()
-            .map(move |alias| (alias.clone(), name.clone()))
-    })
+fn shorthand_name((key, shorthand): (&String, &Shorthand)) -> String {
+    let name = shorthand.css_name.clone();
+    name.unwrap_or_else(|| key.replace('_', "-"))
+}
+
+fn other_names<'a>(db: &'a Database, name: &str, aliases: &'a [String]) -> Vec<&'a str> {
+    let legacy = db
+        .legacy_names
+        .iter()
+        .filter(|(_, stands_for)| *stands_for == name);
+    let aliases = aliases.iter().map(String::as_str);
+    aliases
+        .chain(legacy.map(|(alias, _)| alias.as_str()))
+        .collect()
+}
+
+fn every_name(db: &Database) -> Vec<(String, &[String])> {
+    let longhands = db
+        .property
+        .iter()
+        .map(|entry| (entry.name.clone(), &entry.aliases[..]));
+    let shorthands = db.shorthands.iter();
+    let shorthands = shorthands.map(|entry| (shorthand_name(entry), &entry.1.aliases[..]));
+    let missing = db.unimplemented.iter();
+    let missing = missing.map(|entry| (entry.name.clone(), &entry.aliases[..]));
+    let missing_shorthands = db.unimplemented_shorthand.iter();
+    let missing_shorthands =
+        missing_shorthands.map(|entry| (entry.name.clone(), &entry.aliases[..]));
+    let known = longhands.chain(shorthands);
+    known.chain(missing).chain(missing_shorthands).collect()
 }
 
 fn generate(db: &Database) -> String {
@@ -798,6 +871,8 @@ fn generate(db: &Database) -> String {
          \x20   pub physical_axis: Option<crate::values::PhysicalAxis>,\n\
          \x20   pub logical_side: Option<crate::values::LogicalSide>,\n\
          \x20   pub physical_side: Option<crate::values::PhysicalSide>,\n\
+         \x20   pub logical_corner: Option<crate::values::LogicalCorner>,\n\
+         \x20   pub physical_corner: Option<crate::values::PhysicalCorner>,\n\
          \x20   pub source_url: &'static str,\n\
          }\n\n",
     );
@@ -835,7 +910,7 @@ fn generate(db: &Database) -> String {
             literal(&property.name),
             rust_name(&property.name)
         ));
-        for alias in &property.aliases {
+        for alias in other_names(db, &property.name, &property.aliases) {
             out.push_str(&format!(
                 "            {} => Some(Self::{}),\n",
                 literal(alias),
@@ -853,7 +928,7 @@ fn generate(db: &Database) -> String {
         };
         let source = &db.sources[&property.source].url;
         out.push_str(&format!(
-            "            Self::{variant} => PropertyMetadata {{ id: Self::{variant}, name: {name}, value_type: ValueType::{value_type}, inherited: {inherited}, initial: {initial}, partial: {partial}, grammar: {grammar}, seed_values: {seed_values}, animation: {animation}, logical_group: {logical_group}, logical_axis: {logical_axis}, physical_axis: {physical_axis}, logical_side: {logical_side}, physical_side: {physical_side}, source_url: {source} }},\n",
+            "            Self::{variant} => PropertyMetadata {{ id: Self::{variant}, name: {name}, value_type: ValueType::{value_type}, inherited: {inherited}, initial: {initial}, partial: {partial}, grammar: {grammar}, seed_values: {seed_values}, animation: {animation}, logical_group: {logical_group}, logical_axis: {logical_axis}, physical_axis: {physical_axis}, logical_side: {logical_side}, physical_side: {physical_side}, logical_corner: {logical_corner}, physical_corner: {physical_corner}, source_url: {source} }},\n",
             variant = rust_name(&property.name),
             name = literal(&property.name),
             value_type = rust_name(&property.value_type),
@@ -873,6 +948,10 @@ fn generate(db: &Database) -> String {
             physical_axis = option_variant(property.physical_axis.as_ref(), physical_axis_variant),
             logical_side = option_variant(property.logical_side.as_ref(), logical_side_variant),
             physical_side = option_variant(property.physical_side.as_ref(), physical_side_variant),
+            logical_corner =
+                option_variant(property.logical_corner.as_ref(), logical_corner_variant),
+            physical_corner =
+                option_variant(property.physical_corner.as_ref(), physical_corner_variant),
             source = literal(source),
         ));
     }
@@ -894,6 +973,11 @@ fn generate(db: &Database) -> String {
                 let side = logical_side_variant(side);
                 let reads = format!("{side}.to_physical(writing_mode, direction)");
                 (reads, physical_side_variant, &["top", "right", "bottom", "left"])
+            } else if let Some(corner) = &property.logical_corner {
+                let corner = logical_corner_variant(corner);
+                let reads = format!("{corner}.to_physical(writing_mode, direction)");
+                let targets = &["top-left", "top-right", "bottom-right", "bottom-left"];
+                (reads, physical_corner_variant, targets)
             } else {
                 continue;
             };
@@ -907,9 +991,13 @@ fn generate(db: &Database) -> String {
                 .iter()
                 .find(|candidate| {
                     candidate.logical_group == property.logical_group
-                        && [&candidate.physical_axis, &candidate.physical_side]
-                            .into_iter()
-                            .any(|held| held.as_deref() == Some(*target))
+                        && [
+                            &candidate.physical_axis,
+                            &candidate.physical_side,
+                            &candidate.physical_corner,
+                        ]
+                        .into_iter()
+                        .any(|held| held.as_deref() == Some(*target))
                 })
                 .expect("validated logical target");
             out.push_str(&format!(
@@ -924,7 +1012,9 @@ fn generate(db: &Database) -> String {
         "            _ => self,\n        }\n    }\n\n\
          \x20   pub const fn is_logical(self) -> bool {\n\
          \x20       let metadata = self.metadata();\n\
-         \x20       metadata.logical_axis.is_some() || metadata.logical_side.is_some()\n\
+         \x20       metadata.logical_axis.is_some()\n\
+         \x20           || metadata.logical_side.is_some()\n\
+         \x20           || metadata.logical_corner.is_some()\n\
          \x20   }\n\
          }\n\n",
     );
@@ -1130,6 +1220,7 @@ fn generate(db: &Database) -> String {
          \x20   pub id: ShorthandId,\n\
          \x20   pub name: &'static str,\n\
          \x20   pub longhands: &'static [PropertyId],\n\
+         \x20   pub form: Option<crate::ShorthandForm>,\n\
          \x20   pub grammar: &'static str,\n\
          \x20   pub seed_values: &'static [&'static str],\n\
          \x20   pub source_url: &'static str,\n\
@@ -1139,47 +1230,35 @@ fn generate(db: &Database) -> String {
         "#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]\n\
          pub enum ShorthandId {\n",
     );
-    for (key, shorthand) in &db.shorthands {
-        let name = shorthand
-            .css_name
-            .as_deref()
-            .map(str::to_owned)
-            .unwrap_or_else(|| key.replace('_', "-"));
+    for entry in &db.shorthands {
+        let name = shorthand_name(entry);
         out.push_str(&format!("    {},\n", rust_name(&name)));
     }
     out.push_str("}\n\nimpl ShorthandId {\n    pub const ALL: &'static [Self] = &[\n");
-    for (key, shorthand) in &db.shorthands {
-        let name = shorthand
-            .css_name
-            .as_deref()
-            .map(str::to_owned)
-            .unwrap_or_else(|| key.replace('_', "-"));
+    for entry in &db.shorthands {
+        let name = shorthand_name(entry);
         out.push_str(&format!("        Self::{},\n", rust_name(&name)));
     }
     out.push_str(
         "    ];\n\n    pub fn from_css_name(name: &str) -> Option<Self> {\n        match name {\n",
     );
-    for (key, shorthand) in &db.shorthands {
-        let name = shorthand
-            .css_name
-            .as_deref()
-            .map(str::to_owned)
-            .unwrap_or_else(|| key.replace('_', "-"));
-        for known in std::iter::once(&name).chain(&shorthand.aliases) {
+    for entry in &db.shorthands {
+        let name = shorthand_name(entry);
+        for name_or_alias in
+            [name.as_str()]
+                .into_iter()
+                .chain(other_names(db, &name, &entry.1.aliases))
+        {
             out.push_str(&format!(
                 "            {} => Some(Self::{}),\n",
-                literal(known),
+                literal(name_or_alias),
                 rust_name(&name)
             ));
         }
     }
     out.push_str("            _ => None,\n        }\n    }\n\n    pub const fn metadata(self) -> ShorthandMetadata {\n        match self {\n");
-    for (key, shorthand) in &db.shorthands {
-        let name = shorthand
-            .css_name
-            .as_deref()
-            .map(str::to_owned)
-            .unwrap_or_else(|| key.replace('_', "-"));
+    for entry in &db.shorthands {
+        let (name, shorthand) = (shorthand_name(entry), entry.1);
         let longhands = shorthand
             .longhands
             .iter()
@@ -1188,8 +1267,9 @@ fn generate(db: &Database) -> String {
             .join(", ");
         let source = &db.sources[&shorthand.source].url;
         out.push_str(&format!(
-            "            Self::{variant} => ShorthandMetadata {{ id: Self::{variant}, name: {name}, longhands: &[{longhands}], grammar: {grammar}, seed_values: {seed_values}, source_url: {source} }},\n",
+            "            Self::{variant} => ShorthandMetadata {{ id: Self::{variant}, name: {name}, longhands: &[{longhands}], form: {form}, grammar: {grammar}, seed_values: {seed_values}, source_url: {source} }},\n",
             variant = rust_name(&name),
+            form = option_variant(shorthand.form.as_ref(), shorthand_form_variant),
             name = literal(&name),
             grammar = literal(&shorthand.grammar),
             seed_values = string_slice(&shorthand.seed_values),
@@ -1321,8 +1401,10 @@ fn generate(db: &Database) -> String {
     }
     out.push_str("];\n\n");
     out.push_str("pub const PROPERTY_ALIASES: &[(&str, &str)] = &[\n");
-    for (alias, name) in implemented_aliases(db) {
-        out.push_str(&format!("    ({}, {}),\n", literal(&alias), literal(&name)));
+    for (name, aliases) in every_name(db) {
+        for alias in other_names(db, &name, aliases) {
+            out.push_str(&format!("    ({}, {}),\n", literal(alias), literal(&name)));
+        }
     }
     out.push_str("];\n\n");
     out.push_str(
@@ -1334,7 +1416,7 @@ fn generate(db: &Database) -> String {
             "        {} => {index}usize,\n",
             literal(&entry.name)
         ));
-        for alias in &entry.aliases {
+        for alias in other_names(db, &entry.name, &entry.aliases) {
             out.push_str(&format!("        {} => {index}usize,\n", literal(alias)));
         }
     }
@@ -1350,7 +1432,7 @@ fn generate(db: &Database) -> String {
             "        {} => {index}usize,\n",
             literal(&entry.name)
         ));
-        for alias in &entry.aliases {
+        for alias in other_names(db, &entry.name, &entry.aliases) {
             out.push_str(&format!("        {} => {index}usize,\n", literal(alias)));
         }
     }

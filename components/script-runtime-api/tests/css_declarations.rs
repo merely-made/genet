@@ -18,19 +18,18 @@ impl InlineStyleHandler for PairStyle {
         }
     }
 
-    fn shorthand_components(&self, property: &str) -> Vec<String> {
-        if property == "pair" {
-            vec!["pair-first".into(), "pair-second".into()]
-        } else {
-            Vec::new()
-        }
+    fn shorthands(&self) -> Vec<(String, Vec<String>)> {
+        vec![(
+            "pair".into(),
+            vec!["pair-first".into(), "pair-second".into()],
+        )]
     }
 
-    fn shorthands(&self) -> Vec<String> {
-        vec!["pair".into()]
-    }
-
-    fn reconstruct_shorthand(&self, property: &str, components: &[(String, String)]) -> Option<String> {
+    fn reconstruct_shorthand(
+        &self,
+        property: &str,
+        components: &[(String, String)],
+    ) -> Option<String> {
         if property == "pair"
             && components.len() == 2
             && components[0].0 == "pair-first"
@@ -123,85 +122,57 @@ fn malformed_records_are_atomic<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
     rt.load_dom(&StaticDocument::parse("<html><body><div id='d' style='color: red'></div></body></html>"));
     rt.set_inline_style_handler(Box::new(PairStyle));
-
-    let bootstrap = include_str!("../dom/bootstrap.js");
-    let start = bootstrap.find("  function cssKebab(s)").expect("style section start");
-    let end = bootstrap[start..].find("  function makeComputedStyle(el, context)").expect("style section end") + start;
-    let mut script = String::from(r#"
+    rt.eval(r#"
       (function() {
-        var nativeParse = __inlineStyleDeclarations;
-        var nativeValue = __inlineStyleValue;
-        var nativeComponents = __inlineStyleShorthandComponents;
-        var nativeShorthands = __inlineStyleShorthands;
-        var nativeShorthandValue = __inlineStyleShorthandValue;
-        var mode = '', badRecord = '', hits = 0, valueCalls = 0;
-        function parseHook(text) {
-          if (mode === 'parse') { hits++; return badRecord; }
-          return nativeParse(text);
+        var d = document.getElementById('d'), s = d.style, original = d.getAttribute('style');
+        function answering(name, record, skipped, change) {
+          var native = globalThis[name], calls = 0;
+          globalThis[name] = function() {
+            return calls++ < skipped ? native.apply(this, arguments) : record;
+          };
+          try { change(); } finally { globalThis[name] = native; }
+          return calls;
         }
-        function valueHook(name, value) {
-          if ((mode === 'value' || mode === 'valid-invalid') && ++valueCalls === 2) {
-            hits++; return badRecord;
-          }
-          return nativeValue(name, value);
-        }
-        function componentsHook(name) {
-          if (mode === 'components' && name === 'pair') { hits++; return 'pair-first\\q'; }
-          return nativeComponents(name);
-        }
-        function shorthandsHook() {
-          if (mode === 'shorthands') { hits++; return 'pair\\q'; }
-          return nativeShorthands();
-        }
-        function shorthandValueHook(name, values) {
-          if (mode === 'reconstruct' && name === 'pair') { hits++; return 'left\\q'; }
-          return nativeShorthandValue(name, values);
-        }
-        (function(__inlineStyleDeclarations, __inlineStyleValue,
-                  __inlineStyleShorthandComponents, __inlineStyleShorthands,
-                  __inlineStyleShorthandValue) {
-    "#);
-    script.push_str(&bootstrap[start..end]);
-    script.push_str(r#"
-        })(parseHook, valueHook, componentsHook, shorthandsHook, shorthandValueHook);
-        var d = document.getElementById('d'), s = d.style;
-        var original = d.getAttribute('style');
-        var bad = ['color\\q\tred\t', 'color\tred', 'color\tred\turgent'];
-        for (var i = 0; i < bad.length; i++) {
-          mode = 'parse'; badRecord = bad[i]; hits = 0;
+        function refused(name, record, skipped, text) {
           var threw = false;
-          try { s.cssText = 'color: blue'; } catch (e) { threw = e instanceof TypeError; }
-          mode = '';
-          console.log([threw, hits > 0, d.getAttribute('style') === original, s.color === 'red'].join('|'));
+          try {
+            answering(name, record, skipped, function() { s.cssText = text; });
+          } catch (e) { threw = e instanceof TypeError; }
+          console.log([name, threw, d.getAttribute('style') === original].join('|'));
         }
-        var badValues = ['canonical\nbad\\q', 'unknown\nvalue'];
-        for (var j = 0; j < badValues.length; j++) {
-          mode = 'value'; badRecord = badValues[j]; valueCalls = 0; hits = 0;
-          var threw = false;
-          try { s.cssText = 'color: red; width: 2px'; } catch (e) { threw = e instanceof TypeError; }
-          mode = '';
-          console.log([threw, hits === 1, d.getAttribute('style') === original, s.color === 'red'].join('|'));
-        }
-        mode = 'components'; hits = 0; threw = false;
-        try { s.cssText = 'color: blue; pair: left right'; } catch (e) { threw = e instanceof TypeError; }
-        mode = '';
-        console.log([threw, hits > 0, d.getAttribute('style') === original, s.color === 'red'].join('|'));
-        mode = 'shorthands'; hits = 0; threw = false;
-        try { s.cssText = 'color: blue'; } catch (e) { threw = e instanceof TypeError; }
-        mode = '';
-        console.log([threw, hits > 0, d.getAttribute('style') === original, s.color === 'red'].join('|'));
-        mode = 'reconstruct'; hits = 0; threw = false;
-        try { s.cssText = 'pair: left right'; } catch (e) { threw = e instanceof TypeError; }
-        mode = '';
-        console.log([threw, hits > 0, d.getAttribute('style') === original, s.color === 'red'].join('|'));
-        mode = 'valid-invalid'; badRecord = 'invalid\n'; valueCalls = 0; hits = 0;
-        s.cssText = 'color: blue; width: 2px';
-        mode = '';
-        console.log([hits === 1, d.getAttribute('style') === 'color: blue;', s.getPropertyValue('width') === '', s.color === 'blue'].join('|'));
+        refused('__styleProperties', 'color\\q\tphysical\t', 0, 'color: blue');
+        refused('__inlineStyleShorthands', 'pair\\q\tpair-first', 0, 'color: blue');
+        refused('__inlineStyleDeclarations', 'color\\q\tred\t', 0, 'color: blue');
+        refused('__inlineStyleDeclarations', 'color\tred', 0, 'color: blue');
+        refused('__inlineStyleDeclarations', 'color\tred\turgent', 0, 'color: blue');
+        refused('__inlineStyleValue', 'canonical\nbad\\q', 1, 'color: red; width: 2px');
+        refused('__inlineStyleValue', 'unknown\nvalue', 1, 'color: red; width: 2px');
+        refused('__inlineStyleValue', 'expanded\npair-first\tleft', 0, 'pair: left right');
+        refused('__inlineStyleValue', 'deferred\n', 0, 'color: blue');
+        refused('__inlineStyleShorthandValue', 'left\\q', 0, 'pair: left right');
+        console.log(s.color);
+        var calls = answering('__inlineStyleValue', 'invalid\n', 1, function() { s.cssText = 'color: blue; width: 2px'; });
+        console.log([calls, d.getAttribute('style'), s.width, s.color].join('|'));
       })();
-    "#);
-    rt.eval(&script).expect("malformed record script");
-    assert_eq!(rt.host().borrow().console, vec!["true|true|true|true"; 9]);
+    "#).expect("malformed record script");
+    let refused = |native: &str| format!("{native}|true|true");
+    assert_eq!(
+        rt.host().borrow().console,
+        [
+            refused("__styleProperties"),
+            refused("__inlineStyleShorthands"),
+            refused("__inlineStyleDeclarations"),
+            refused("__inlineStyleDeclarations"),
+            refused("__inlineStyleDeclarations"),
+            refused("__inlineStyleValue"),
+            refused("__inlineStyleValue"),
+            refused("__inlineStyleValue"),
+            refused("__inlineStyleValue"),
+            refused("__inlineStyleShorthandValue"),
+            "red".into(),
+            "2|color: blue;||blue".into(),
+        ]
+    );
 }
 
 #[test]

@@ -120,7 +120,7 @@ fn specified_border_canonicalizes_nested_calc_width() {
     );
     assert_eq!(
         canonicalize_specified_value("border", "solid calc(2 * 5px) pink").as_deref(),
-        Some("solid calc(10px) pink")
+        Some("calc(10px) solid pink")
     );
     assert_eq!(
         canonicalize_specified_value("border", "calc(10%) solid pink"),
@@ -158,16 +158,33 @@ fn specified_flex_shorthands_reuse_cascade_canonicalization() {
 
 #[test]
 fn every_offered_shorthand_reads_back_what_it_expanded_to() {
-    let names = specified_shorthands();
-    for expected in ["gap", "place-items", "columns", "outline", "font", "transition"] {
-        assert!(names.contains(&expected), "{expected}");
+    let shorthands = specified_shorthands();
+    for expected in [
+        "gap",
+        "place-items",
+        "columns",
+        "outline",
+        "font",
+        "transition",
+        "margin",
+    ] {
+        assert!(
+            shorthands.iter().any(|(name, _)| *name == expected),
+            "{expected}"
+        );
     }
-    let sizes = names
-        .iter()
-        .map(|name| specified_shorthand_longhands(name).unwrap().len());
+    let sizes = shorthands.iter().map(|(_, longhands)| longhands.len());
     assert!(sizes.is_sorted_by(|longer, shorter| longer >= shorter));
-    for name in names {
-        let seeds = ShorthandId::from_css_name(name).unwrap().metadata().seed_values;
+    for (name, longhands) in shorthands {
+        assert_eq!(
+            specified_shorthand_longhands(name),
+            Some(longhands),
+            "{name}"
+        );
+        let seeds = ShorthandId::from_css_name(name)
+            .unwrap()
+            .metadata()
+            .seed_values;
         let expanded: Vec<_> = seeds
             .iter()
             .filter_map(|value| expand_specified_shorthand(name, value))
@@ -191,7 +208,7 @@ fn inline_flex_shorthands_expand_and_reconstruct_through_livery() {
         specified_shorthand_longhands("flex-flow"),
         Some(vec!["flex-direction", "flex-wrap"])
     );
-    assert_eq!(specified_shorthand_longhands("border"), None);
+    assert_eq!(specified_shorthand_longhands("background"), None);
 
     assert_eq!(
         expand_specified_shorthand("flex", "none"),

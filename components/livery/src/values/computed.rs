@@ -225,6 +225,10 @@ impl ResolveViewport for BorderWidth {
             Self::Length(length) => {
                 Self::Length(length.resolve_relative(environment).not_negative())
             },
+            Self::Calc(value) => match value.resolve_relative(environment).not_negative() {
+                LengthPercentage::Length(length) => Self::Length(length),
+                value => Self::Calc(value),
+            },
             value => value,
         }
     }

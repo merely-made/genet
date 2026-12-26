@@ -1421,25 +1421,44 @@
 
   function cssKebab(s) { return s.slice(0, 2) === '--' ? s : s.replace(/[A-Z]/g, function(m) { return '-' + m.toLowerCase(); }); }
   function cssName(s) { return s.slice(0, 2) === '--' ? s : cssCanonicalName(s.toLowerCase()); }
-  var cssAliases = null;
   function cssCanonicalName(name) {
-    if (cssAliases === null) {
-      cssAliases = Object.create(null);
-      cssDecodeRows(String(__propertyAliases()), 2).forEach(function(row) { cssAliases[row[0]] = row[1]; });
-    }
-    return cssAliases[name] || name;
+    var table = cssTable();
+    return table.kinds[name] === 'alias' ? table.groups[name] : name;
+  }
+  var cssKnown = null;
+  function cssTable() {
+    if (cssKnown !== null) return cssKnown;
+    var table = { kinds: Object.create(null), groups: Object.create(null), longhands: [],
+      parts: Object.create(null), shorthands: Object.create(null), attributes: Object.create(null) };
+    cssRows(__styleProperties(), 3, 'property').forEach(function(row) {
+      table.kinds[row[0]] = row[1];
+      table.groups[row[0]] = row[2];
+      if (row[1] === 'physical' || row[1] === 'logical') table.longhands.push(row[0]);
+    });
+    cssRows(__inlineStyleShorthands(), 2, 'shorthand').forEach(function(row) {
+      (table.parts[row[0]] = table.parts[row[0]] || []).push(row[1]);
+      (table.shorthands[row[1]] = table.shorthands[row[1]] || []).push(row[0]);
+    });
+    table.longhands.sort();
+    return cssKnown = table;
+  }
+  function cssAttribute(key) {
+    if (typeof key !== 'string') return null;
+    var table = cssTable();
+    if (key in table.attributes) return table.attributes[key];
+    var name = key === 'cssFloat' ? 'float' : cssKebab(key);
+    if (name.slice(0, 7) === 'webkit-') name = '-' + name;
+    if (!(name in table.kinds)) return null;
+    return table.attributes[key] = cssCanonicalName(name);
   }
   function cssParse(text) {
-    var rows = cssDecodeRows(String(__inlineStyleDeclarations(text || '')), 3);
-    if (rows === null) throw new TypeError('Malformed native CSS declaration record');
-    for (var i = 0; i < rows.length; i++) {
-      if (!rows[i][0] || (rows[i][2] !== '' && rows[i][2] !== 'important'))
-        throw new TypeError('Malformed native CSS declaration record');
-      rows[i][0] = cssCanonicalName(rows[i][0]);
-    }
-    return rows;
+    return cssRows(__inlineStyleDeclarations(text || ''), 3, 'declaration').map(function(row) {
+      if (row[2] !== '' && row[2] !== 'important') throw new TypeError('Malformed native CSS declaration record');
+      return [cssCanonicalName(row[0]), row[1], row[2]];
+    });
   }
   function cssDecodeField(field) {
+    if (!/[\\\n\r\t]/.test(field)) return field;
     var out = '';
     for (var i = 0; i < field.length; i++) {
       var ch = field.charAt(i);
@@ -1458,338 +1477,273 @@
   function cssEncodeField(field) {
     return String(field).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t');
   }
-  function cssDecodeRows(record, width) {
-    if (record === '') return [];
-    var raw = record.split('\n');
-    var rows = [];
-    for (var i = 0; i < raw.length; i++) {
-      var fields = raw[i].split('\t');
-      if (fields.length !== width) return null;
-      var row = [];
-      for (var j = 0; j < fields.length; j++) {
-        var field = cssDecodeField(fields[j]);
-        if (field === null) return null;
-        row.push(field);
-      }
-      rows.push(row);
-    }
-    return rows;
+  function cssRows(record, width, kind) {
+    function malformed() { throw new TypeError('Malformed native CSS ' + kind + ' record'); }
+    record = String(record);
+    return record === '' ? [] : record.split('\n').map(function(line) {
+      var row = line.split('\t').map(cssDecodeField);
+      if (row.length !== width || !row[0] || row.indexOf(null) >= 0) malformed();
+      return row;
+    });
   }
-  function cssEncodeRows(rows) {
-    var lines = [];
-    for (var i = 0; i < rows.length; i++) {
-      var fields = [];
-      for (var j = 0; j < rows[i].length; j++) fields.push(cssEncodeField(rows[i][j]));
-      lines.push(fields.join('\t'));
+  function cssDeclared(name, value, priority) {
+    function malformed() { throw new TypeError('Malformed native CSS value record'); }
+    function row(name, value, shorthand) {
+      return { name: name, value: value, shorthand: shorthand, priority: priority };
     }
-    return lines.join('\n');
-  }
-  function cssShorthandComponents(name) {
-    var rows = cssDecodeRows(String(__inlineStyleShorthandComponents(name)), 1);
-    if (rows === null || rows.some(function(row) { return !row[0]; }))
-      throw new TypeError('Malformed native CSS shorthand metadata');
-    return rows.map(function(row) { return row[0]; });
-  }
-  var cssShorthandTable = null;
-  function cssShorthands() {
-    if (cssShorthandTable === null) {
-      var rows = cssDecodeRows(String(__inlineStyleShorthands()), 1);
-      if (rows === null || rows.some(function(row) { return !row[0]; }))
-        throw new TypeError('Malformed native CSS shorthand metadata');
-      cssShorthandTable = rows.map(function(row) {
-        return { name: row[0], components: cssShorthandComponents(row[0]) };
-      });
-    }
-    return cssShorthandTable;
-  }
-  function cssPendingShorthand(map, shorthand, components) {
-    var pending = null;
-    var priority = null;
-    for (var i = 0; i < components.length; i++) {
-      var index = cssIdx(map, components[i]);
-      if (index < 0 || !map[index][2]) return null;
-      if (priority === null) priority = map[index][3] || '';
-      else if (priority !== (map[index][3] || '')) return null;
-      var origin = map[index][2];
-      if (origin[0] !== shorthand) return null;
-      if (pending === null) pending = origin;
-      else if (pending[1] !== origin[1]) return null;
-    }
-    return pending;
-  }
-  function cssShorthandSerialization(map, shorthand, components) {
-    if (components.length === 0) return null;
-    var rows = [];
-    var first = map.length;
-    var hasPending = false;
-    var priority = null;
-    for (var i = 0; i < components.length; i++) {
-      var index = cssIdx(map, components[i]);
-      if (index < 0) return null;
-      if (priority === null) priority = map[index][3] || '';
-      else if (priority !== (map[index][3] || '')) return null;
-      first = Math.min(first, index);
-      if (map[index][2]) hasPending = true;
-      rows.push([components[i], map[index][1]]);
-    }
-    var pending = cssPendingShorthand(map, shorthand, components);
-    if (pending !== null) return { first: first, value: pending[1], components: components, priority: priority };
-    if (hasPending) return null;
-    var value = cssDecodeField(String(__inlineStyleShorthandValue(shorthand, cssEncodeRows(rows))));
-    if (value === null) throw new TypeError('Malformed native CSS shorthand value');
-    return value === '' ? null : { first: first, value: value, components: components, priority: priority };
-  }
-  function cssSerialize(map) {
-    var shorthands = cssShorthands();
-    var serializations = [];
-    for (var i = 0; i < shorthands.length; i++) {
-      var name = shorthands[i].name;
-      var serialization = cssShorthandSerialization(map, name, shorthands[i].components);
-      if (serialization !== null) {
-        serialization.name = name;
-        serializations.push(serialization);
-      }
-    }
-    var parts = [];
-    var consumed = [];
-    for (var j = 0; j < map.length; j++) consumed.push(false);
-    for (var index = 0; index < map.length; index++) {
-      if (consumed[index]) continue;
-      var emitted = false;
-      for (var k = 0; k < serializations.length; k++) {
-        var candidate = serializations[k];
-        if (candidate.first !== index) continue;
-        parts.push(candidate.name + ': ' + candidate.value + (candidate.priority ? ' !important' : '') + ';');
-        for (var c = 0; c < candidate.components.length; c++) {
-          var component = cssIdx(map, candidate.components[c]);
-          if (component >= 0) consumed[component] = true;
-        }
-        emitted = true;
-        break;
-      }
-      if (!emitted && !consumed[index]) {
-        parts.push(map[index][0] + ': ' + (map[index][2] ? '' : map[index][1]) + (map[index][3] ? ' !important' : '') + ';');
-      }
-    }
-    return parts.join(' ');
-  }
-  function cssStyleValue(name, value) {
     var record = String(__inlineStyleValue(name, value));
     var split = record.indexOf('\n');
-    if (split < 0) throw new TypeError('Malformed native CSS value record');
-    var kind = record.slice(0, split);
-    var payload = record.slice(split + 1);
-    if (kind === 'invalid' && payload === '') return null;
+    var kind = record.slice(0, Math.max(split, 0)), payload = record.slice(split + 1);
+    var parts = cssTable().parts[name] || [];
     if (kind === 'canonical') {
       var canonical = cssDecodeField(payload);
-      if (canonical === null) throw new TypeError('Malformed native CSS value record');
-      return { kind: kind, entries: [[name, canonical]] };
+      return [row(name, canonical === null ? malformed() : canonical, null)];
     }
     if (kind === 'expanded') {
-      var entries = cssDecodeRows(payload, 2);
-      if (entries === null || entries.length === 0 || entries.some(function(row) { return !row[0]; }))
-        throw new TypeError('Malformed native CSS value record');
-      return { kind: kind, entries: entries };
+      var entries = cssRows(payload, 2, 'value');
+      if (parts.length === 0 || String(entries.map(function(entry) { return entry[0]; })) !== String(parts)) malformed();
+      return entries.map(function(entry) { return row(entry[0], entry[1], null); });
     }
-    if ((kind === 'pass' || kind === 'deferred') && payload === '')
-      return { kind: kind, entries: [[name, value]] };
-    throw new TypeError('Malformed native CSS value record');
+    if (payload !== '') malformed();
+    if (kind === 'invalid') return [];
+    if (kind === 'pass') return [row(name, value, null)];
+    if (kind !== 'deferred' || parts.length === 0) malformed();
+    return parts.map(function(part) { return row(part, value, name); });
   }
-  function cssIdx(map, name) {
-    for (var i = 0; i < map.length; i++) { if (map[i][0] === name) return i; }
+  function cssFind(rows, name) {
+    for (var i = 0; i < rows.length; i++) if (rows[i].name === name) return i;
     return -1;
   }
-  function cssRemoveNames(map, names, preserveImportant) {
-    var removed = false;
-    for (var i = map.length - 1; i >= 0; i--) {
-      if (names.indexOf(map[i][0]) >= 0 && !(preserveImportant && map[i][3] === 'important')) {
-        map.splice(i, 1); removed = true;
-      }
-    }
-    return removed;
-  }
-  function cssPut(map, name, value, pending, priority, preserveImportant) {
-    var i = cssIdx(map, name);
-    if (i >= 0) {
-      if (preserveImportant && map[i][3] === 'important') return;
-      map[i][1] = value;
-      map[i][2] = pending;
-      map[i][3] = priority || '';
-    } else {
-      map.push([name, value, pending || null, priority || '']);
-    }
-  }
-  function cssMatchesComponents(entries, components) {
-    if (entries.length !== components.length) return false;
-    for (var i = 0; i < components.length; i++) {
-      if (entries[i][0] !== components[i]) return false;
-    }
-    return true;
-  }
-  function cssApplyDeclaration(map, name, value, priority, fromParse) {
-    var normalized = cssStyleValue(name, value);
-    if (normalized === null) return false;
-    var components = cssShorthandComponents(name);
-    if (normalized.kind === 'expanded' &&
-        (components.length === 0 || !cssMatchesComponents(normalized.entries, components)))
-      throw new TypeError('Malformed native CSS shorthand expansion');
-    if (normalized.kind === 'deferred' && components.length === 0)
-      throw new TypeError('Malformed native CSS shorthand metadata');
-    var preserveImportant = fromParse && priority !== 'important';
-    if (components.length > 0) cssRemoveNames(map, [name].concat(components), preserveImportant);
-    if (normalized.kind === 'expanded') {
-      for (var i = 0; i < normalized.entries.length; i++) {
-        cssPut(map, normalized.entries[i][0], normalized.entries[i][1], null, priority, preserveImportant);
-      }
-    } else if (normalized.kind === 'deferred') {
-      for (var j = 0; j < components.length; j++) {
-        cssPut(map, components[j], value, [name, value], priority, preserveImportant);
-      }
-    } else {
-      cssPut(map, name, normalized.entries[0][1], null, priority, preserveImportant);
-    }
-    return true;
-  }
-  function cssCanonicalMap(map) {
-    var out = [];
-    for (var i = 0; i < map.length; i++) {
-      cssApplyDeclaration(out, map[i][0], map[i][1], map[i][2], true);
-    }
-    return out;
-  }
-  function cssPropertyValue(map, name) {
-    var direct = cssIdx(map, name);
-    if (direct >= 0) return map[direct][2] ? '' : map[direct][1];
-    var components = cssShorthandComponents(name);
-    if (components.length === 0) return '';
-    var pending = cssPendingShorthand(map, name, components);
-    if (pending !== null) return pending[1];
+  function cssParseBlock(text) {
     var rows = [];
-    var priority = null;
-    for (var i = 0; i < components.length; i++) {
-      var component = cssIdx(map, components[i]);
-      if (component < 0 || map[component][2]) return '';
-      if (priority === null) priority = map[component][3] || '';
-      else if (priority !== (map[component][3] || '')) return '';
-      rows.push([components[i], map[component][1]]);
-    }
-    var shorthand = cssDecodeField(String(__inlineStyleShorthandValue(name, cssEncodeRows(rows))));
-    if (shorthand === null) throw new TypeError('Malformed native CSS shorthand value');
-    return shorthand;
-  }
-  function cssPropertyPriority(map, name) {
-    var direct = cssIdx(map, name);
-    if (direct >= 0) return map[direct][3] || '';
-    var components = cssShorthandComponents(name);
-    var shorthand = cssShorthandSerialization(map, name, components);
-    return shorthand === null ? '' : shorthand.priority;
-  }
-  function cssRemoveProperty(map, name) {
-    return cssRemoveNames(map, [name].concat(cssShorthandComponents(name)));
-  }
-  var inlineStyleStates = new WeakMap();
-  function cssCloneMap(map) {
-    var cloned = [];
-    for (var i = 0; i < map.length; i++) {
-      cloned.push([map[i][0], map[i][1], map[i][2] ? [map[i][2][0], map[i][2][1]] : null, map[i][3] || '']);
-    }
-    return cloned;
-  }
-  function makeStyleDecl(el) {
-    return makeDeclarations(function() {
-      var text = el.getAttribute('style');
-      var state = inlineStyleStates.get(el);
-      if (state && state.text === text) return cssCloneMap(state.map);
-      return cssCanonicalMap(cssParse(text));
-    }, function(map) {
-      var text = map.length === 0 ? null : cssSerialize(map);
-      if (text === null) el.removeAttribute('style'); else el.setAttributeNS(null, 'style', text);
-      inlineStyleStates.set(el, { text: text, map: cssCloneMap(map) });
+    if (!text) return rows;
+    cssParse(text).forEach(function(read) {
+      cssDeclared(read[0], read[1], read[2]).forEach(function(next) {
+        var at = cssFind(rows, next.name);
+        if (at >= 0 && rows[at].priority && !next.priority) return;
+        if (at >= 0) rows.splice(at, 1);
+        rows.push(next);
+      });
     });
+    return rows;
   }
-  function makeDeclarations(read, write) {
-    var api = {
-      getPropertyValue: function(name) { return cssPropertyValue(read(), cssName(String(name))); },
-      getPropertyPriority: function(name) { return cssPropertyPriority(read(), cssName(String(name))); },
-      setProperty: function(name, value, priority) {
-        name = cssName(String(name));
-        value = (value === undefined || value === null) ? '' : String(value);
-        priority = priority === undefined ? '' : String(priority).trim().toLowerCase();
+  function cssOpposed(one, other) {
+    var table = cssTable(), group = table.groups[one.name];
+    return Boolean(group) && group === table.groups[other.name] && table.kinds[one.name] !== table.kinds[other.name];
+  }
+  function cssSet(rows, declared) {
+    var changed = false;
+    declared.forEach(function(next) {
+      var at = cssFind(rows, next.name), old = rows[at];
+      var stays = at >= 0 && !rows.slice(at + 1).some(function(row) { return cssOpposed(row, next); });
+      if (stays && old.value === next.value && old.shorthand === next.shorthand && old.priority === next.priority) return;
+      if (stays) {
+        rows[at] = next;
+      } else {
+        if (at >= 0) rows.splice(at, 1);
+        rows.push(next);
+      }
+      changed = true;
+    });
+    return changed;
+  }
+  function cssShorthandValue(rows, shorthand, ordered) {
+    var places = cssTable().parts[shorthand].map(function(part) { return cssFind(rows, part); });
+    if (places.indexOf(-1) >= 0) return '';
+    var held = places.map(function(place) { return rows[place]; }), first = held[0];
+    if (held.some(function(row) { return row.priority !== first.priority; })) return '';
+    if (ordered) {
+      var groups = cssTable().groups, kinds = cssTable().kinds;
+      var between = rows.slice(Math.min.apply(null, places), Math.max.apply(null, places));
+      if (between.some(function(row) {
+        return groups[row.name] && held.indexOf(row) < 0 && held.some(function(own) {
+          return groups[own.name] === groups[row.name] &&
+            (kinds[own.name] !== kinds[row.name] || kinds[row.name] === 'logical' && first.shorthand === null);
+        });
+      })) return '';
+    }
+    if (held.some(function(row) { return row.shorthand !== null; })) {
+      return first.shorthand === shorthand && held.every(function(row) {
+        return row.shorthand === shorthand && row.value === first.value;
+      }) ? first.value : '';
+    }
+    var record = held.map(function(row) { return cssEncodeField(row.name) + '\t' + cssEncodeField(row.value); });
+    var value = cssDecodeField(String(__inlineStyleShorthandValue(shorthand, record.join('\n'))));
+    if (value === null) throw new TypeError('Malformed native CSS shorthand value');
+    return value;
+  }
+  function cssPartlyReplaced(rows) {
+    var parts = cssTable().parts, found = Object.create(null);
+    rows.forEach(function(row) {
+      if (row.shorthand === null || row.shorthand in found) return;
+      var held = parts[row.shorthand].map(function(part) { return rows[cssFind(rows, part)]; });
+      var stands = held.every(function(other) { return other && (other.priority || !row.priority); });
+      var own = held.filter(function(other) { return other && other.shorthand === row.shorthand; });
+      if (stands && own.length < held.length) {
+        found[row.shorthand] = { row: row, own: own.map(function(other) { return other.name; }) };
+      }
+    });
+    return found;
+  }
+  function cssSerialize(rows) {
+    var table = cssTable(), done = Object.create(null), texts = [], replaced = cssPartlyReplaced(rows);
+    function write(names, name, value, priority) {
+      names.forEach(function(part) {
+        done[part] = true;
+        (table.shorthands[part] || []).forEach(function(shorthand) {
+          var earlier = replaced[shorthand];
+          if (!earlier || shorthand === name) return;
+          delete replaced[shorthand];
+          write(earlier.own, shorthand, earlier.row.value, earlier.row.priority);
+        });
+      });
+      texts.push(name + ': ' + value + (priority ? ' !important' : '') + ';');
+    }
+    rows.forEach(function(row) {
+      if (done[row.name]) return;
+      var earlier = replaced[row.shorthand];
+      if (earlier) {
+        delete replaced[row.shorthand];
+        write(earlier.own, row.shorthand, row.value, row.priority);
+        return;
+      }
+      var written = (table.shorthands[row.name] || []).some(function(shorthand) {
+        var parts = table.parts[shorthand];
+        if (parts.some(function(part) { return done[part]; })) return false;
+        var value = cssShorthandValue(rows, shorthand, true);
+        if (value !== '') write(parts, shorthand, value, row.priority);
+        return value !== '';
+      });
+      if (!written) write([row.name], row.name, row.shorthand === null ? row.value : '', row.priority);
+    });
+    return texts.join(' ');
+  }
+  function styleBlock(rule, read, write) {
+    function held(name) { return [name].concat(cssTable().parts[name] || []); }
+    function value(name) {
+      var rows = read(), at = cssFind(rows, name);
+      if (at >= 0) return rows[at].shorthand === null ? rows[at].value : '';
+      return cssTable().parts[name] ? cssShorthandValue(rows, name, false) : '';
+    }
+    function remove(name) {
+      var old = value(name), names = held(name), rows = read();
+      var kept = rows.filter(function(row) { return names.indexOf(row.name) < 0; });
+      if (kept.length !== rows.length) write(kept);
+      return old;
+    }
+    return {
+      rule: rule,
+      text: function() { return cssSerialize(read()); },
+      setText: function(text) { write(cssParseBlock(text)); },
+      names: function() { return read().map(function(row) { return row.name; }); },
+      value: value,
+      priority: function(name) {
+        var rows = read(), names = cssTable().parts[name] || [name];
+        return names.every(function(part) {
+          var at = cssFind(rows, part);
+          return at >= 0 && rows[at].priority !== '';
+        }) ? 'important' : '';
+      },
+      set: function(name, text, priority) {
+        if (text === '') { remove(name); return; }
         if (priority !== '' && priority !== 'important') return;
-        var m = read();
-        if (value === '') { if (cssRemoveProperty(m, name)) write(m); return; }
-        if (cssApplyDeclaration(m, name, value, priority)) write(m);
+        var declared = cssDeclared(name, text, priority), rows = read().slice();
+        if (cssSet(rows, declared)) write(rows);
       },
-      removeProperty: function(name) {
-        name = cssName(String(name));
-        var m = read(); var old = cssPropertyValue(m, name);
-        if (cssRemoveProperty(m, name)) write(m);
-        return old;
-      },
-      item: function(i) { var m = read(); i = i >>> 0; return i < m.length ? m[i][0] : ''; },
+      remove: remove
     };
-    Object.defineProperty(api, 'length', { configurable: true, get: function() { return read().length; } });
-    Object.defineProperty(api, 'cssText', {
-      configurable: true,
-      get: function() { return cssSerialize(read()); },
-      set: function(v) { write(cssCanonicalMap(cssParse(v))); },
-    });
-    var reserved = { getPropertyValue: 1, getPropertyPriority: 1, setProperty: 1, removeProperty: 1, item: 1, length: 1, cssText: 1 };
-    return new Proxy(api, {
-      get: function(target, prop) {
-        if (typeof prop !== 'string' || reserved[prop]) { return target[prop]; }
-        if (/^[0-9]+$/.test(prop)) { return target.item(Number(prop)); }
-        return target.getPropertyValue(cssKebab(prop));
-      },
-      set: function(target, prop, value) {
-        if (typeof prop === 'string' && !reserved[prop] && !/^[0-9]+$/.test(prop)) {
-          target.setProperty(cssKebab(prop), value);
-        } else {
-          target[prop] = value;
-        }
-        return true;
-      },
-      has: function(target, prop) {
-        if (typeof prop === 'string' && reserved[prop]) { return true; }
-        return typeof prop === 'string' && target.getPropertyValue(cssKebab(prop)) !== '';
-      },
-    });
+  }
+  var inlineStyleStates = new WeakMap(), inlineStyles = new WeakMap();
+  function inlineStyleRows(el) {
+    var text = __getAttributeNS(el.__ref, '', 'style'), state = inlineStyleStates.get(el);
+    if (!state || state.text !== text) {
+      state = { text: text, rows: cssParseBlock(text) };
+      inlineStyleStates.set(el, state);
+    }
+    return state.rows;
+  }
+  function writeInlineStyle(el, rows) {
+    var text = cssSerialize(rows);
+    function write() { setContentAttribute(el, 'style', text); }
+    if (ceShared.active) ceRunScoped(write, null, []); else write();
+    inlineStyleStates.set(el, { text: text, rows: rows });
+  }
+  function inlineStyle(el) {
+    var style = inlineStyles.get(el);
+    if (!style) {
+      style = makeStyle(styleBlock(null, function() { return inlineStyleRows(el); },
+        function(rows) { writeInlineStyle(el, rows); }));
+      inlineStyles.set(el, style);
+    }
+    return style;
+  }
+  var styleTraps = {
+    get: function(target, key, receiver) {
+      if (isArrayIndex(key)) return declarationBlock(target).names()[key];
+      var name = key in target ? null : cssAttribute(key);
+      return name === null ? Reflect.get(target, key, receiver) : declarationBlock(target).value(name);
+    },
+    set: function(target, key, value, receiver) {
+      if (isArrayIndex(key)) return false;
+      var name = key in target ? null : cssAttribute(key);
+      if (name === null) return Reflect.set(target, key, value, receiver);
+      declarationBlock(target).set(name, cssomString(value), '');
+      return true;
+    },
+    has: function(target, key) {
+      if (isArrayIndex(key)) return +key < declarationBlock(target).names().length;
+      var name = key in target ? null : cssAttribute(key);
+      return name === null ? key in target : cssTable().kinds[name] !== 'missing';
+    },
+    ownKeys: function(target) {
+      return Object.keys(declarationBlock(target).names()).concat(Reflect.ownKeys(target));
+    },
+    getOwnPropertyDescriptor: function(target, key) {
+      if (!isArrayIndex(key)) return Reflect.getOwnPropertyDescriptor(target, key);
+      var name = declarationBlock(target).names()[key];
+      return name && { value: name, writable: false, enumerable: true, configurable: true };
+    },
+    defineProperty: function(target, key, descriptor) {
+      return !isArrayIndex(key) && Reflect.defineProperty(target, key, descriptor);
+    },
+    deleteProperty: function(target, key) {
+      if (isArrayIndex(key)) return +key >= declarationBlock(target).names().length;
+      return Reflect.deleteProperty(target, key);
+    },
+    preventExtensions: function() { return false; }
+  };
+  function makeStyle(block) {
+    var target = Object.create(CSSStyleProperties.prototype), style = new Proxy(target, styleTraps);
+    declarationBlocks.set(target, block);
+    declarationBlocks.set(style, block);
+    return style;
   }
   Object.defineProperty(Element.prototype, 'style', {
     configurable: true,
-    get: function() { return makeStyleDecl(this); },
-    set: function(value) { makeStyleDecl(this).cssText = String(value); },
+    get: function() { return inlineStyle(this); },
+    set: function(value) { inlineStyle(this).cssText = value; },
   });
 
   function makeComputedStyle(el, context) {
     var ref = el ? el.__ref : 0;
-    function val(name) {
-      name = cssName(name);
+    function value(name) {
       var v = context
         ? __computedStyleValueInContext(context.__ref, ref, name)
         : __computedStyleValue(ref, name);
       return v === null ? '' : v;
     }
-    var api = {
-      getPropertyValue: function(name) { return val(String(name)); },
-      setProperty: function() {},
-      removeProperty: function() { return ''; },
-      item: function() { return ''; },
-    };
-    Object.defineProperty(api, 'length', { configurable: true, get: function() { return 0; } });
-    Object.defineProperty(api, 'cssText', { configurable: true, get: function() { return ''; }, set: function() {} });
-    var reserved = { getPropertyValue: 1, setProperty: 1, removeProperty: 1, item: 1, length: 1, cssText: 1 };
-    return new Proxy(api, {
-      get: function(target, prop) {
-        if (typeof prop !== 'string' || reserved[prop]) { return target[prop]; }
-        if (/^[0-9]+$/.test(prop)) { return ''; }
-        return val(cssKebab(prop));
-      },
-      set: function() { return true; },
-      has: function(target, prop) {
-        if (typeof prop === 'string' && reserved[prop]) { return true; }
-        return typeof prop === 'string' && !/^[0-9]+$/.test(prop) && val(cssKebab(prop)) !== '';
-      },
+    function refuse() {
+      throw new DOMException('A computed style cannot be changed.', 'NoModificationAllowedError');
+    }
+    return makeStyle({
+      rule: null,
+      text: function() { return ''; },
+      setText: refuse,
+      names: function() { return value('display') === '' ? [] : cssTable().longhands; },
+      value: value,
+      priority: function() { return ''; },
+      set: refuse,
+      remove: refuse
     });
   }
   globalThis.getComputedStyle = function(el) { return makeComputedStyle(el); };
@@ -1894,6 +1848,10 @@
   Object.defineProperty(CSSStyleDeclaration.prototype, Symbol.iterator, {
     configurable: true, writable: true, value: Array.prototype.values
   });
+  function CSSStyleProperties() { throw new TypeError('Illegal constructor'); }
+  CSSStyleProperties.prototype = Object.create(CSSStyleDeclaration.prototype, {
+    constructor: { configurable: true, writable: true, value: CSSStyleProperties }
+  });
   function makeDeclarationObject(prototype, block) {
     var declarations = makeIndexedNamedCollection(prototype, block.names,
       function(name) { return name; }, function() { return null; }, function() {});
@@ -1956,17 +1914,19 @@
   }
 
   function defineRuleStyle(prototype, writable) {
-    var write = writable ? setRuleStyleText : function() {};
+    var styles = new WeakMap();
     Object.defineProperty(prototype, 'style', {
       configurable: true,
       get: function() {
-        var rule = this;
-        return makeDeclarations(
-          function() { return cssCanonicalMap(cssParse(ruleStyleText(rule))); },
-          function(map) { write(rule, cssSerialize(map)); }
-        );
+        var rule = this, style = styles.get(rule);
+        if (!style) {
+          style = makeStyle(styleBlock(rule, function() { return cssParseBlock(ruleStyleText(rule)); },
+            function(rows) { if (writable) setRuleStyleText(rule, cssSerialize(rows)); }));
+          styles.set(rule, style);
+        }
+        return style;
       },
-      set: function(value) { write(this, String(value)); },
+      set: function(value) { this.style.cssText = value; },
     });
   }
   function CSSRuleList(sheetKey, path, parentRule) {
@@ -2195,10 +2155,11 @@
   globalThis.CSSImportRule = CSSImportRule;
   globalThis.CSSFontFaceRule = CSSFontFaceRule;
   globalThis.CSSStyleDeclaration = CSSStyleDeclaration;
+  globalThis.CSSStyleProperties = CSSStyleProperties;
   globalThis.CSSFontFaceDescriptors = CSSFontFaceDescriptors;
   [CSSRule, CSSImportRule, CSSFontFaceRule, CSSStyleRule, CSSNestedDeclarations, CSSGroupingRule, CSSConditionRule,
    CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSKeyframesRule, CSSKeyframeRule, CSSCounterStyleRule, CSSStyleDeclaration,
-   CSSFontFaceDescriptors].forEach(function(shape) { setClassString(shape.prototype, shape.name); });
+   CSSStyleProperties, CSSFontFaceDescriptors].forEach(function(shape) { setClassString(shape.prototype, shape.name); });
   Object.setPrototypeOf(CSSGroupingRule, CSSRule);
   Object.setPrototypeOf(CSSNestedDeclarations, CSSRule);
   [CSSStyleRule, CSSConditionRule].forEach(function(rule) { Object.setPrototypeOf(rule, CSSGroupingRule); });

@@ -5,9 +5,9 @@ use crate::custom::{CustomDeclaration, CustomDeclaredValue, CustomProperties, co
 use crate::media::{Device, NormalScheme, SystemPalette};
 use crate::values::{
     AnimationName, BackgroundAttachment, BackgroundBox, BackgroundImage, BackgroundPosition,
-    BackgroundRepeat, BackgroundSize, BorderStyle, BorderWidth, ColorScheme, ColumnCount,
-    ColumnWidth, ComputedColor, Delay, Duration, FlexBasis, FlexDirection, FlexFactor, FlexWrap,
-    Inset, ListStylePosition, ListStyleType, Margin, Padding, Radius, TimingFunction,
+    BackgroundRepeat, BackgroundSize, BorderWidth, ColorScheme, ColumnCount, ColumnWidth,
+    ComputedColor, Delay, Duration, FlexBasis, FlexDirection, FlexFactor, FlexWrap,
+    ListStylePosition, ListStyleType, TimingFunction,
 };
 use crate::{ComputedValues, PropertyId, PropertyValue, ShorthandId};
 
@@ -115,7 +115,7 @@ pub(crate) fn contains_top_level_declaration_delimiter(input: &str) -> bool {
     split_top_level(&crate::css_comments::without_comments(input), ';').len() > 1
 }
 
-fn split_components(input: &str) -> Vec<&str> {
+pub(crate) fn split_components(input: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut start = None;
     let mut depth = 0_u32;
@@ -195,120 +195,17 @@ fn push_longhand(block: &mut DeclarationBlock, name: &str, value: &str, importan
     true
 }
 
-fn box_sides<T: Clone>(values: &[T]) -> Option<[T; 4]> {
-    match values {
-        [all] => Some([all.clone(), all.clone(), all.clone(), all.clone()]),
-        [vertical, horizontal] => Some([
-            vertical.clone(),
-            horizontal.clone(),
-            vertical.clone(),
-            horizontal.clone(),
-        ]),
-        [top, horizontal, bottom] => Some([
-            top.clone(),
-            horizontal.clone(),
-            bottom.clone(),
-            horizontal.clone(),
-        ]),
-        [top, right, bottom, left] => {
-            Some([top.clone(), right.clone(), bottom.clone(), left.clone()])
-        },
-        _ => None,
-    }
-}
-
-fn expand_box_shorthand(
-    block: &mut DeclarationBlock,
-    shorthand: ShorthandId,
-    value: &str,
-    important: bool,
-) -> bool {
-    let parsed = match shorthand {
-        ShorthandId::Margin => split_components(value)
-            .into_iter()
-            .map(str::parse::<Margin>)
-            .collect::<Result<Vec<_>, _>>()
-            .ok()
-            .and_then(|values| box_sides(&values))
-            .map(|values| values.map(|value| DeclaredValue::Value(PropertyValue::Margin(value)))),
-        ShorthandId::Inset => split_components(value)
-            .into_iter()
-            .map(str::parse::<Inset>)
-            .collect::<Result<Vec<_>, _>>()
-            .ok()
-            .and_then(|values| box_sides(&values))
-            .map(|values| values.map(|value| DeclaredValue::Value(PropertyValue::Inset(value)))),
-        ShorthandId::Padding => split_components(value)
-            .into_iter()
-            .map(str::parse::<Padding>)
-            .collect::<Result<Vec<_>, _>>()
-            .ok()
-            .and_then(|values| box_sides(&values))
-            .map(|values| values.map(|value| DeclaredValue::Value(PropertyValue::Padding(value)))),
-        ShorthandId::BorderRadius => split_components(value)
-            .into_iter()
-            .map(str::parse::<Radius>)
-            .collect::<Result<Vec<_>, _>>()
-            .ok()
-            .and_then(|values| box_sides(&values))
-            .map(|values| values.map(|value| DeclaredValue::Value(PropertyValue::Radius(value)))),
-        ShorthandId::Overflow => match split_components(value).as_slice() {
-            [only] => only.parse::<crate::values::Overflow>().ok().map(|value| {
-                std::array::from_fn(|_| DeclaredValue::Value(PropertyValue::Overflow(value)))
-            }),
-            [horizontal, vertical] => horizontal
-                .parse::<crate::values::Overflow>()
-                .ok()
-                .zip(vertical.parse::<crate::values::Overflow>().ok())
-                .map(|(horizontal, vertical)| {
-                    [horizontal, vertical, horizontal, vertical]
-                        .map(|value| DeclaredValue::Value(PropertyValue::Overflow(value)))
-                }),
-            _ => None,
-        },
-        ShorthandId::BorderColor => split_components(value)
-            .into_iter()
-            .map(str::parse::<ComputedColor>)
-            .collect::<Result<Vec<_>, _>>()
-            .ok()
-            .and_then(|values| box_sides(&values))
-            .map(|values| values.map(|value| DeclaredValue::Value(PropertyValue::Color(value)))),
-        ShorthandId::BorderStyle => split_components(value)
-            .into_iter()
-            .map(str::parse::<BorderStyle>)
-            .collect::<Result<Vec<_>, _>>()
-            .ok()
-            .and_then(|values| box_sides(&values))
-            .map(|values| {
-                values.map(|value| DeclaredValue::Value(PropertyValue::BorderStyle(value)))
-            }),
-        ShorthandId::BorderWidth => split_components(value)
-            .into_iter()
-            .map(str::parse::<BorderWidth>)
-            .collect::<Result<Vec<_>, _>>()
-            .ok()
-            .and_then(|values| box_sides(&values))
-            .map(|values| {
-                values.map(|value| DeclaredValue::Value(PropertyValue::BorderWidth(value)))
-            }),
-        _ => return false,
-    };
-    let Some(values) = parsed else {
-        block.errors.push(DeclarationError {
-            name: shorthand.metadata().name.to_owned(),
-            value: value.to_owned(),
-            kind: DeclarationErrorKind::InvalidValue,
-        });
-        return true;
+fn expand_form(block: &mut DeclarationBlock, shorthand: ShorthandId, value: &str, important: bool) {
+    let Some(values) = crate::shorthand_form::typed_parts(shorthand, value) else {
+        return invalid_shorthand(block, shorthand, value);
     };
     for (&property, value) in shorthand.metadata().longhands.iter().zip(values) {
         block.declarations.push(Declaration {
             property,
-            value,
+            value: DeclaredValue::Value(value),
             important,
         });
     }
-    true
 }
 
 fn expand_grid_placement(
@@ -698,59 +595,6 @@ fn expand_columns(block: &mut DeclarationBlock, value: &str, important: bool) {
     };
     push_longhand(block, "column-width", width, important);
     push_longhand(block, "column-count", count, important);
-}
-
-fn expand_border(
-    block: &mut DeclarationBlock,
-    shorthand: ShorthandId,
-    value: &str,
-    important: bool,
-) {
-    let mut width = None;
-    let mut style = None;
-    let mut color = None;
-    for component in split_components(value) {
-        if width.is_none() {
-            width = component.parse::<BorderWidth>().ok();
-            if width.is_some() {
-                continue;
-            }
-        }
-        if style.is_none() {
-            style = component.parse::<BorderStyle>().ok();
-            if style.is_some() {
-                continue;
-            }
-        }
-        if color.is_none() {
-            color = component.parse::<ComputedColor>().ok();
-            if color.is_some() {
-                continue;
-            }
-        }
-        block.errors.push(DeclarationError {
-            name: shorthand.metadata().name.to_owned(),
-            value: value.to_owned(),
-            kind: DeclarationErrorKind::InvalidValue,
-        });
-        return;
-    }
-    let width = width.unwrap_or(BorderWidth::Medium);
-    let style = style.unwrap_or(BorderStyle::None);
-    let color = color.unwrap_or(ComputedColor::CURRENT_COLOR);
-    for &property in shorthand.metadata().longhands {
-        let value = match property.metadata().value_type {
-            crate::ValueType::BorderWidth => PropertyValue::BorderWidth(width),
-            crate::ValueType::BorderStyle => PropertyValue::BorderStyle(style),
-            crate::ValueType::Color => PropertyValue::Color(color.clone()),
-            _ => unreachable!("validated border longhand family"),
-        };
-        block.declarations.push(Declaration {
-            property,
-            value: DeclaredValue::Value(value),
-            important,
-        });
-    }
 }
 
 struct BackgroundLayer {
@@ -1145,23 +989,14 @@ fn lower_declaration(block: &mut DeclarationBlock, parsed: &ParsedDeclaration) {
         "initial" | "inherit" | "unset"
     ) {
         expand_css_wide_shorthand(block, shorthand, value, important);
-    } else if expand_box_shorthand(block, shorthand, value, important) {
+    } else if shorthand.metadata().form.is_some() {
+        expand_form(block, shorthand, value, important);
     } else if shorthand == ShorthandId::Background {
         expand_background(block, value, important);
     } else if shorthand == ShorthandId::Animation {
         expand_animation(block, value, important);
     } else if shorthand == ShorthandId::ListStyle {
         expand_list_style(block, value, important);
-    } else if matches!(
-        shorthand,
-        ShorthandId::Border
-            | ShorthandId::BorderTop
-            | ShorthandId::BorderRight
-            | ShorthandId::BorderBottom
-            | ShorthandId::BorderLeft
-            | ShorthandId::ColumnRule
-    ) {
-        expand_border(block, shorthand, value, important);
     } else if shorthand == ShorthandId::Outline {
         outline::expand_outline(block, value, important);
     } else if matches!(

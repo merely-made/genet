@@ -89,6 +89,71 @@ fn a_logical_side_and_its_physical_side_share_one_order() {
 }
 
 #[test]
+fn every_logical_property_lands_on_the_side_it_names() {
+    let physical = [
+        PropertyId::PaddingTop,
+        PropertyId::PaddingRight,
+        PropertyId::PaddingBottom,
+        PropertyId::PaddingLeft,
+        PropertyId::MinWidth,
+        PropertyId::MinHeight,
+        PropertyId::MaxWidth,
+        PropertyId::MaxHeight,
+        PropertyId::OverflowX,
+        PropertyId::OverflowY,
+        PropertyId::BorderTopLeftRadius,
+        PropertyId::BorderTopRightRadius,
+        PropertyId::BorderBottomRightRadius,
+        PropertyId::BorderBottomLeftRadius,
+        PropertyId::BorderTopWidth,
+        PropertyId::BorderRightWidth,
+        PropertyId::BorderBottomWidth,
+        PropertyId::BorderLeftWidth,
+    ];
+    let logical = "padding-block: 1px 2px; padding-inline: 3px 4px; min-inline-size: 5px; \
+         max-block-size: 6px; overflow-inline: hidden; overflow-block: scroll; \
+         border-start-start-radius: 7px; border-start-end-radius: 8px; \
+         border-end-start-radius: 9px; border-end-end-radius: 10px; \
+         border-block: 1px solid; border-inline-start: 2px solid; border-inline-end: 3px solid;";
+    for (flow, expected) in [
+        (
+            "",
+            "padding: 1px 4px 2px 3px; min-width: 5px; max-height: 6px; \
+             overflow: hidden scroll; border-radius: 7px 8px 10px 9px; \
+             border-style: solid; border-width: 1px 3px 1px 2px",
+        ),
+        (
+            "direction: rtl",
+            "padding: 1px 3px 2px 4px; min-width: 5px; max-height: 6px; \
+             overflow: hidden scroll; border-radius: 8px 7px 9px 10px; \
+             border-style: solid; border-width: 1px 2px 1px 3px",
+        ),
+        (
+            "writing-mode: vertical-rl",
+            "padding: 3px 1px 4px 2px; min-height: 5px; max-width: 6px; \
+             overflow: scroll hidden; border-radius: 9px 7px 8px 10px; \
+             border-style: solid; border-width: 2px 1px 3px 1px",
+        ),
+        (
+            "writing-mode: vertical-lr; direction: rtl",
+            "padding: 4px 2px 3px 1px; min-height: 5px; max-width: 6px; \
+             overflow: scroll hidden; border-radius: 8px 10px 9px 7px; \
+             border-style: solid; border-width: 3px 1px 2px 1px",
+        ),
+    ] {
+        let (computed, _) = cascade(None, &format!("{logical} {flow}"));
+        let (expected, _) = cascade(None, expected);
+        for property in physical {
+            assert_eq!(
+                computed.get(property),
+                expected.get(property),
+                "{flow}: {property:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_logical_property_keeps_what_was_declared_for_it() {
     let (computed, _) = cascade(None, "margin-inline-start: 2px; margin-left: 1px");
     for (side, value) in [

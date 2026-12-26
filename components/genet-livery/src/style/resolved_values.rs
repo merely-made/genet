@@ -18,45 +18,23 @@ where
     }
 
     pub fn used_value_needs_layout(&self, id: Id, property: &str) -> bool {
-        let property = PropertyId::from_css_name(&property.to_ascii_lowercase());
-        let (Some(property), Some(style)) = (property, self.as_computed(id)) else {
+        let Some(style) = self.as_computed(id) else {
             return false;
         };
         if matches!(style.display, Display::None | Display::Contents) {
             return false;
         }
-        let margin = |margin: Margin| match margin {
-            Margin::Auto => true,
-            Margin::Value(value) => value.has_percentage(),
-        };
-        let inset = |inset: Inset| match inset {
-            _ if style.position == Position::Static => false,
-            Inset::Auto => true,
-            Inset::Value(value) => value.has_percentage(),
-        };
-        match property.to_physical(style.writing_mode, style.direction) {
-            PropertyId::Width
-            | PropertyId::Height
-            | PropertyId::TransformOrigin
-            | PropertyId::PerspectiveOrigin => true,
-            PropertyId::GridTemplateColumns | PropertyId::GridTemplateRows => {
-                matches!(style.display, Display::Grid | Display::InlineGrid)
-            },
-            PropertyId::Transform => style.transform != Transform::None,
-            PropertyId::MarginTop => margin(style.margin_top),
-            PropertyId::MarginRight => margin(style.margin_right),
-            PropertyId::MarginBottom => margin(style.margin_bottom),
-            PropertyId::MarginLeft => margin(style.margin_left),
-            PropertyId::PaddingTop => style.padding_top.0.has_percentage(),
-            PropertyId::PaddingRight => style.padding_right.0.has_percentage(),
-            PropertyId::PaddingBottom => style.padding_bottom.0.has_percentage(),
-            PropertyId::PaddingLeft => style.padding_left.0.has_percentage(),
-            PropertyId::Top => inset(style.top),
-            PropertyId::Right => inset(style.right),
-            PropertyId::Bottom => inset(style.bottom),
-            PropertyId::Left => inset(style.left),
-            _ => false,
+        let name = property.to_ascii_lowercase();
+        if let Some(property) = PropertyId::from_css_name(&name) {
+            return longhand_needs_layout(&style, property);
         }
+        ShorthandId::from_css_name(&name)
+            .map(ShorthandId::metadata)
+            .filter(|shorthand| shorthand.form.is_some())
+            .is_some_and(|shorthand| {
+                let mut longhands = shorthand.longhands.iter();
+                longhands.any(|longhand| longhand_needs_layout(&style, *longhand))
+            })
     }
 
     pub fn computed_style_with_used_values(
@@ -71,20 +49,24 @@ where
         let property_name = property.to_ascii_lowercase();
         let values = &*self.as_computed(id)?;
         if let Some(shorthand) = ShorthandId::from_css_name(&property_name) {
-            return self.computed_box_shorthand(values, shorthand);
+            return self.computed_shorthand(values, shorthand, used.as_ref());
         }
         let property = PropertyId::from_css_name(&property_name)?;
+        self.computed_longhand(values, property, used.as_ref())
+    }
+
+    fn computed_longhand(
+        &self,
+        values: &ComputedValues,
+        property: PropertyId,
+        used: Option<&UsedValueContext>,
+    ) -> Option<String> {
         let property = property.to_physical(values.writing_mode, values.direction);
-        if let Some(value) = used
-            .as_ref()
-            .and_then(|used| used_text(used, values, property))
-        {
+        if let Some(value) = used.and_then(|used| used_text(used, values, property)) {
             return Some(value);
         }
         let em = crate::paint::used_font_size(values);
-        let reference_box = used
-            .as_ref()
-            .and_then(|used| used.reference_box(values.transform_box));
+        let reference_box = used.and_then(|used| used.reference_box(values.transform_box));
         match property {
             PropertyId::Transform => {
                 return Some(values.transform.to_computed_css(em, reference_box));
@@ -146,11 +128,20 @@ where
         )))
     }
 
-    fn computed_box_shorthand(
+    fn computed_shorthand(
         &self,
         values: &ComputedValues,
         shorthand: ShorthandId,
+        used: Option<&UsedValueContext>,
     ) -> Option<String> {
+        let metadata = shorthand.metadata();
+        if let Some(form) = metadata.form {
+            let longhands = metadata.longhands.iter();
+            let texts = longhands
+                .map(|longhand| self.computed_longhand(values, *longhand, used))
+                .collect::<Option<Vec<_>>>()?;
+            return form.computed_text(&texts);
+        }
         if shorthand == ShorthandId::Flex {
             return Some(format!(
                 "{} {} {}",
@@ -172,27 +163,42 @@ where
         if let Some(grid) = livery::values::computed_grid_shorthand(values, shorthand) {
             return Some(grid);
         }
-        if let Some(value) = livery::computed_shorthand(shorthand.metadata().name, values) {
-            return Some(value);
-        }
-        if !matches!(
-            shorthand,
-            ShorthandId::BorderColor | ShorthandId::BorderStyle | ShorthandId::BorderWidth
-        ) {
-            return None;
-        }
-        let sides = shorthand
-            .metadata()
-            .longhands
-            .iter()
-            .map(|&property| {
-                computed_value_css(resolve_property_used_colors(
-                    values.get(property),
-                    self.used_color_context_for(values),
-                ))
-            })
-            .collect::<Vec<_>>();
-        (sides.len() == 4).then(|| serialize_four_sides(&sides))
+        livery::computed_shorthand(metadata.name, values)
+    }
+}
+
+fn longhand_needs_layout(style: &ComputedValues, property: PropertyId) -> bool {
+    let margin = |margin: Margin| match margin {
+        Margin::Auto => true,
+        Margin::Value(value) => value.has_percentage(),
+    };
+    let inset = |inset: Inset| match inset {
+        _ if style.position == Position::Static => false,
+        Inset::Auto => true,
+        Inset::Value(value) => value.has_percentage(),
+    };
+    match property.to_physical(style.writing_mode, style.direction) {
+        PropertyId::Width
+        | PropertyId::Height
+        | PropertyId::TransformOrigin
+        | PropertyId::PerspectiveOrigin => true,
+        PropertyId::GridTemplateColumns | PropertyId::GridTemplateRows => {
+            matches!(style.display, Display::Grid | Display::InlineGrid)
+        },
+        PropertyId::Transform => style.transform != Transform::None,
+        PropertyId::MarginTop => margin(style.margin_top),
+        PropertyId::MarginRight => margin(style.margin_right),
+        PropertyId::MarginBottom => margin(style.margin_bottom),
+        PropertyId::MarginLeft => margin(style.margin_left),
+        PropertyId::PaddingTop => style.padding_top.0.has_percentage(),
+        PropertyId::PaddingRight => style.padding_right.0.has_percentage(),
+        PropertyId::PaddingBottom => style.padding_bottom.0.has_percentage(),
+        PropertyId::PaddingLeft => style.padding_left.0.has_percentage(),
+        PropertyId::Top => inset(style.top),
+        PropertyId::Right => inset(style.right),
+        PropertyId::Bottom => inset(style.bottom),
+        PropertyId::Left => inset(style.left),
+        _ => false,
     }
 }
 
@@ -266,18 +272,4 @@ fn computed_flex_basis_css(value: PropertyValue) -> String {
         }))) => used_px(value),
         value => computed_value_css(value),
     }
-}
-
-fn serialize_four_sides(sides: &[String]) -> String {
-    debug_assert_eq!(sides.len(), 4);
-    let count = if sides[1] == sides[3] {
-        if sides[0] == sides[2] {
-            if sides[0] == sides[1] { 1 } else { 2 }
-        } else {
-            3
-        }
-    } else {
-        4
-    };
-    sides[..count].join(" ")
 }

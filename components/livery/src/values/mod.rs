@@ -45,7 +45,9 @@ pub(crate) use matrix_interpolation::Quaternion;
 pub use length::{CalcLengthPercentage, Length, LengthPercentage, MathLengthPercentage};
 pub use length_unit::LengthUnit;
 pub use list::CommaList;
-pub use logical::{LogicalAxis, LogicalSide, PhysicalAxis, PhysicalSide};
+pub use logical::{
+    LogicalAxis, LogicalCorner, LogicalSide, PhysicalAxis, PhysicalCorner, PhysicalSide,
+};
 pub use numeric::Numeric;
 pub(crate) use numeric::NumericKind;
 pub use property::BackdropFilter;

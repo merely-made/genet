@@ -115,22 +115,78 @@ url = "https://www.w3.org/TR/css-multicol-1/"
 [sources.css_break_3]
 url = "https://www.w3.org/TR/css-break-3/"
 
+[legacy_names]
+"-webkit-align-content" = "align-content"
+"-webkit-align-items" = "align-items"
+"-webkit-align-self" = "align-self"
+"-webkit-animation" = "animation"
+"-webkit-animation-delay" = "animation-delay"
+"-webkit-animation-direction" = "animation-direction"
+"-webkit-animation-duration" = "animation-duration"
+"-webkit-animation-fill-mode" = "animation-fill-mode"
+"-webkit-animation-iteration-count" = "animation-iteration-count"
+"-webkit-animation-name" = "animation-name"
+"-webkit-animation-play-state" = "animation-play-state"
+"-webkit-animation-timing-function" = "animation-timing-function"
+"-webkit-backface-visibility" = "backface-visibility"
+"-webkit-background-clip" = "background-clip"
+"-webkit-background-origin" = "background-origin"
+"-webkit-background-size" = "background-size"
+"-webkit-border-bottom-left-radius" = "border-bottom-left-radius"
+"-webkit-border-bottom-right-radius" = "border-bottom-right-radius"
+"-webkit-border-radius" = "border-radius"
+"-webkit-border-top-left-radius" = "border-top-left-radius"
+"-webkit-border-top-right-radius" = "border-top-right-radius"
+"-webkit-box-shadow" = "box-shadow"
+"-webkit-box-sizing" = "box-sizing"
+"-webkit-filter" = "filter"
+"-webkit-flex" = "flex"
+"-webkit-flex-basis" = "flex-basis"
+"-webkit-flex-direction" = "flex-direction"
+"-webkit-flex-flow" = "flex-flow"
+"-webkit-flex-grow" = "flex-grow"
+"-webkit-flex-shrink" = "flex-shrink"
+"-webkit-flex-wrap" = "flex-wrap"
+"-webkit-justify-content" = "justify-content"
+"-webkit-mask" = "mask"
+"-webkit-mask-clip" = "mask-clip"
+"-webkit-mask-composite" = "mask-composite"
+"-webkit-mask-image" = "mask-image"
+"-webkit-mask-origin" = "mask-origin"
+"-webkit-mask-position" = "mask-position"
+"-webkit-mask-repeat" = "mask-repeat"
+"-webkit-mask-size" = "mask-size"
+"-webkit-order" = "order"
+"-webkit-perspective" = "perspective"
+"-webkit-perspective-origin" = "perspective-origin"
+"-webkit-transform" = "transform"
+"-webkit-transform-origin" = "transform-origin"
+"-webkit-transform-style" = "transform-style"
+"-webkit-transition" = "transition"
+"-webkit-transition-delay" = "transition-delay"
+"-webkit-transition-duration" = "transition-duration"
+"-webkit-transition-property" = "transition-property"
+"-webkit-transition-timing-function" = "transition-timing-function"
+
 [shorthands.inset]
 longhands = ["top", "right", "bottom", "left"]
+form = "sides"
 grammar = "auto | <length-percentage>, one to four values"
-seed_values = ["px", "em", "zero"]
+seed_values = ["auto", "0 5% 10px 2em"]
 source = "css_position_3"
 
 [shorthands.margin]
 longhands = ["margin-top", "margin-right", "margin-bottom", "margin-left"]
+form = "sides"
 grammar = "<length-percentage> | auto, one to four values"
-seed_values = ["px", "em", "zero"]
+seed_values = ["0 auto", "1px 2px 3px 4px"]
 source = "css_box_4"
 
 [shorthands.padding]
 longhands = ["padding-top", "padding-right", "padding-bottom", "padding-left"]
+form = "sides"
 grammar = "<length-percentage [0,∞]>, one to four values"
-seed_values = ["px", "rem", "zero"]
+seed_values = ["0", "1em 5%"]
 source = "css_box_4"
 
 [shorthands.background]
@@ -144,36 +200,41 @@ source = "css_backgrounds_3"
 
 [shorthands.border]
 longhands = [
-    "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
-    "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
     "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
+    "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
+    "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
 ]
+form = "line"
 grammar = "<line-width> || <line-style> || <color>"
-seed_values = ["px", "solid", "hex"]
+seed_values = ["medium", "1px solid red", "dotted"]
 source = "css_backgrounds_3"
 
 [shorthands.border_top]
-longhands = ["border-top-color", "border-top-style", "border-top-width"]
+longhands = ["border-top-width", "border-top-style", "border-top-color"]
+form = "line"
 grammar = "<line-width> || <line-style> || <color>"
-seed_values = ["px", "solid", "hex"]
+seed_values = ["medium", "1px solid red", "dotted"]
 source = "css_backgrounds_3"
 
 [shorthands.border_right]
-longhands = ["border-right-color", "border-right-style", "border-right-width"]
+longhands = ["border-right-width", "border-right-style", "border-right-color"]
+form = "line"
 grammar = "<line-width> || <line-style> || <color>"
-seed_values = ["px", "solid", "hex"]
+seed_values = ["medium", "1px solid red", "dotted"]
 source = "css_backgrounds_3"
 
 [shorthands.border_bottom]
-longhands = ["border-bottom-color", "border-bottom-style", "border-bottom-width"]
+longhands = ["border-bottom-width", "border-bottom-style", "border-bottom-color"]
+form = "line"
 grammar = "<line-width> || <line-style> || <color>"
-seed_values = ["px", "solid", "hex"]
+seed_values = ["medium", "1px solid red", "dotted"]
 source = "css_backgrounds_3"
 
 [shorthands.border_left]
-longhands = ["border-left-color", "border-left-style", "border-left-width"]
+longhands = ["border-left-width", "border-left-style", "border-left-color"]
+form = "line"
 grammar = "<line-width> || <line-style> || <color>"
-seed_values = ["px", "solid", "hex"]
+seed_values = ["medium", "1px solid red", "dotted"]
 source = "css_backgrounds_3"
 
 [shorthands.outline]
@@ -184,21 +245,176 @@ source = "css_ui_4"
 
 [shorthands.border_color]
 longhands = ["border-top-color", "border-right-color", "border-bottom-color", "border-left-color"]
+form = "sides"
 grammar = "<color>, one to four values"
-seed_values = ["hex", "named"]
+seed_values = ["red", "currentcolor green"]
 source = "css_backgrounds_3"
 
 [shorthands.border_style]
 longhands = ["border-top-style", "border-right-style", "border-bottom-style", "border-left-style"]
+form = "sides"
 grammar = "<line-style>, one to four values"
-seed_values = ["solid", "none"]
+seed_values = ["solid", "none dashed"]
 source = "css_backgrounds_3"
 
 [shorthands.border_width]
 longhands = ["border-top-width", "border-right-width", "border-bottom-width", "border-left-width"]
+form = "sides"
 grammar = "<line-width>, one to four values"
-seed_values = ["px", "medium"]
+seed_values = ["thin", "1px 2px"]
 source = "css_backgrounds_3"
+
+[shorthands.margin_block]
+css_name = "margin-block"
+longhands = ["margin-block-start", "margin-block-end"]
+form = "sides"
+grammar = "<'margin-top'>{1,2}"
+seed_values = ["0 auto"]
+source = "css_logical_properties_1"
+
+[shorthands.padding_block]
+css_name = "padding-block"
+longhands = ["padding-block-start", "padding-block-end"]
+form = "sides"
+grammar = "<'padding-top'>{1,2}"
+seed_values = ["0", "1em 5%"]
+source = "css_logical_properties_1"
+
+[shorthands.inset_block]
+css_name = "inset-block"
+longhands = ["inset-block-start", "inset-block-end"]
+form = "sides"
+grammar = "<'top'>{1,2}"
+seed_values = ["auto", "0 5%"]
+source = "css_logical_properties_1"
+
+[shorthands.border_block]
+css_name = "border-block"
+longhands = [
+    "border-block-start-width", "border-block-end-width",
+    "border-block-start-style", "border-block-end-style",
+    "border-block-start-color", "border-block-end-color",
+]
+form = "line"
+grammar = "<line-width> || <line-style> || <color>"
+seed_values = ["medium", "1px solid red", "dotted"]
+source = "css_logical_properties_1"
+
+[shorthands.border_block_start]
+css_name = "border-block-start"
+longhands = ["border-block-start-width", "border-block-start-style", "border-block-start-color"]
+form = "line"
+grammar = "<line-width> || <line-style> || <color>"
+seed_values = ["medium", "1px solid red", "dotted"]
+source = "css_logical_properties_1"
+
+[shorthands.border_block_end]
+css_name = "border-block-end"
+longhands = ["border-block-end-width", "border-block-end-style", "border-block-end-color"]
+form = "line"
+grammar = "<line-width> || <line-style> || <color>"
+seed_values = ["medium", "1px solid red", "dotted"]
+source = "css_logical_properties_1"
+
+[shorthands.border_block_width]
+css_name = "border-block-width"
+longhands = ["border-block-start-width", "border-block-end-width"]
+form = "sides"
+grammar = "<'border-top-width'>{1,2}"
+seed_values = ["thin", "1px 2px"]
+source = "css_logical_properties_1"
+
+[shorthands.border_block_style]
+css_name = "border-block-style"
+longhands = ["border-block-start-style", "border-block-end-style"]
+form = "sides"
+grammar = "<'border-top-style'>{1,2}"
+seed_values = ["solid", "none dashed"]
+source = "css_logical_properties_1"
+
+[shorthands.border_block_color]
+css_name = "border-block-color"
+longhands = ["border-block-start-color", "border-block-end-color"]
+form = "sides"
+grammar = "<'border-top-color'>{1,2}"
+seed_values = ["red", "currentcolor green"]
+source = "css_logical_properties_1"
+
+[shorthands.margin_inline]
+css_name = "margin-inline"
+longhands = ["margin-inline-start", "margin-inline-end"]
+form = "sides"
+grammar = "<'margin-top'>{1,2}"
+seed_values = ["0 auto"]
+source = "css_logical_properties_1"
+
+[shorthands.padding_inline]
+css_name = "padding-inline"
+longhands = ["padding-inline-start", "padding-inline-end"]
+form = "sides"
+grammar = "<'padding-top'>{1,2}"
+seed_values = ["0", "1em 5%"]
+source = "css_logical_properties_1"
+
+[shorthands.inset_inline]
+css_name = "inset-inline"
+longhands = ["inset-inline-start", "inset-inline-end"]
+form = "sides"
+grammar = "<'top'>{1,2}"
+seed_values = ["auto", "0 5%"]
+source = "css_logical_properties_1"
+
+[shorthands.border_inline]
+css_name = "border-inline"
+longhands = [
+    "border-inline-start-width", "border-inline-end-width",
+    "border-inline-start-style", "border-inline-end-style",
+    "border-inline-start-color", "border-inline-end-color",
+]
+form = "line"
+grammar = "<line-width> || <line-style> || <color>"
+seed_values = ["medium", "1px solid red", "dotted"]
+source = "css_logical_properties_1"
+
+[shorthands.border_inline_start]
+css_name = "border-inline-start"
+longhands = ["border-inline-start-width", "border-inline-start-style", "border-inline-start-color"]
+form = "line"
+grammar = "<line-width> || <line-style> || <color>"
+seed_values = ["medium", "1px solid red", "dotted"]
+source = "css_logical_properties_1"
+
+[shorthands.border_inline_end]
+css_name = "border-inline-end"
+longhands = ["border-inline-end-width", "border-inline-end-style", "border-inline-end-color"]
+form = "line"
+grammar = "<line-width> || <line-style> || <color>"
+seed_values = ["medium", "1px solid red", "dotted"]
+source = "css_logical_properties_1"
+
+[shorthands.border_inline_width]
+css_name = "border-inline-width"
+longhands = ["border-inline-start-width", "border-inline-end-width"]
+form = "sides"
+grammar = "<'border-top-width'>{1,2}"
+seed_values = ["thin", "1px 2px"]
+source = "css_logical_properties_1"
+
+[shorthands.border_inline_style]
+css_name = "border-inline-style"
+longhands = ["border-inline-start-style", "border-inline-end-style"]
+form = "sides"
+grammar = "<'border-top-style'>{1,2}"
+seed_values = ["solid", "none dashed"]
+source = "css_logical_properties_1"
+
+[shorthands.border_inline_color]
+css_name = "border-inline-color"
+longhands = ["border-inline-start-color", "border-inline-end-color"]
+form = "sides"
+grammar = "<'border-top-color'>{1,2}"
+seed_values = ["red", "currentcolor green"]
+source = "css_logical_properties_1"
 
 [shorthands.white_space]
 css_name = "white-space"
@@ -245,8 +461,9 @@ longhands = [
     "border-top-left-radius", "border-top-right-radius",
     "border-bottom-right-radius", "border-bottom-left-radius",
 ]
+form = "sides"
 grammar = "<length-percentage>, one to four values"
-seed_values = ["0", "px", "percentage"]
+seed_values = ["5px", "1px 2px 3px 4px"]
 source = "css_backgrounds_3"
 
 [shorthands.gap]
@@ -258,8 +475,9 @@ source = "css_box_alignment_3"
 
 [shorthands.overflow]
 longhands = ["overflow-x", "overflow-y"]
+form = "sides"
 grammar = "<overflow>{1,2}"
-seed_values = ["visible", "hidden", "clip auto"]
+seed_values = ["hidden", "auto scroll"]
 source = "css_overflow_3"
 
 [shorthands.grid_row]
@@ -446,6 +664,8 @@ grammar = "<length-percentage>"
 seed_values = ["0", "px", "percentage"]
 animation = "by-computed-value"
 source = "css_backgrounds_3"
+logical_group = "border-radius"
+physical_corner = "bottom-left"
 
 [[property]]
 name = "border-bottom-right-radius"
@@ -456,6 +676,8 @@ grammar = "<length-percentage>"
 seed_values = ["0", "px", "percentage"]
 animation = "by-computed-value"
 source = "css_backgrounds_3"
+logical_group = "border-radius"
+physical_corner = "bottom-right"
 
 [[property]]
 name = "border-bottom-color"
@@ -718,6 +940,8 @@ grammar = "<length-percentage>"
 seed_values = ["0", "px", "percentage"]
 animation = "by-computed-value"
 source = "css_backgrounds_3"
+logical_group = "border-radius"
+physical_corner = "top-left"
 
 [[property]]
 name = "border-top-right-radius"
@@ -728,6 +952,8 @@ grammar = "<length-percentage>"
 seed_values = ["0", "px", "percentage"]
 animation = "by-computed-value"
 source = "css_backgrounds_3"
+logical_group = "border-radius"
+physical_corner = "top-right"
 
 [[property]]
 name = "border-top-color"
@@ -981,6 +1207,174 @@ animation = "by-computed-value"
 source = "css_logical_properties_1"
 logical_group = "inset"
 logical_side = "inline-end"
+
+[[property]]
+name = "padding-block-start"
+value_type = "padding"
+inherited = false
+initial = "0"
+grammar = "<length-percentage [0,∞]>"
+seed_values = ["0", "rem"]
+animation = "by-computed-value"
+source = "css_logical_properties_1"
+logical_group = "padding"
+logical_side = "block-start"
+
+[[property]]
+name = "padding-block-end"
+value_type = "padding"
+inherited = false
+initial = "0"
+grammar = "<length-percentage [0,∞]>"
+seed_values = ["0", "rem"]
+animation = "by-computed-value"
+source = "css_logical_properties_1"
+logical_group = "padding"
+logical_side = "block-end"
+
+[[property]]
+name = "padding-inline-start"
+value_type = "padding"
+inherited = false
+initial = "0"
+grammar = "<length-percentage [0,∞]>"
+seed_values = ["0", "rem"]
+animation = "by-computed-value"
+source = "css_logical_properties_1"
+logical_group = "padding"
+logical_side = "inline-start"
+
+[[property]]
+name = "padding-inline-end"
+value_type = "padding"
+inherited = false
+initial = "0"
+grammar = "<length-percentage [0,∞]>"
+seed_values = ["0", "rem"]
+animation = "by-computed-value"
+source = "css_logical_properties_1"
+logical_group = "padding"
+logical_side = "inline-end"
+
+[[property]]
+name = "min-block-size"
+value_type = "size"
+inherited = false
+initial = "auto"
+grammar = "<length-percentage> | min-content | max-content | fit-content(<length-percentage>)"
+seed_values = ["auto", "px", "percentage"]
+animation = "by-computed-value"
+source = "css_logical_properties_1"
+logical_group = "min-size"
+logical_axis = "block"
+
+[[property]]
+name = "max-block-size"
+value_type = "size"
+inherited = false
+initial = "none"
+grammar = "none | <length-percentage> | min-content | max-content | fit-content(<length-percentage>)"
+seed_values = ["auto", "px", "percentage"]
+animation = "by-computed-value"
+source = "css_logical_properties_1"
+logical_group = "max-size"
+logical_axis = "block"
+
+[[property]]
+name = "overflow-block"
+value_type = "overflow"
+inherited = false
+initial = "visible"
+grammar = "visible | hidden | clip | scroll | auto"
+seed_values = ["visible", "hidden"]
+animation = "discrete"
+source = "css_overflow_3"
+logical_group = "overflow"
+logical_axis = "block"
+
+[[property]]
+name = "min-inline-size"
+value_type = "size"
+inherited = false
+initial = "auto"
+grammar = "<length-percentage> | min-content | max-content | fit-content(<length-percentage>)"
+seed_values = ["auto", "px", "percentage"]
+animation = "by-computed-value"
+source = "css_logical_properties_1"
+logical_group = "min-size"
+logical_axis = "inline"
+
+[[property]]
+name = "max-inline-size"
+value_type = "size"
+inherited = false
+initial = "none"
+grammar = "none | <length-percentage> | min-content | max-content | fit-content(<length-percentage>)"
+seed_values = ["auto", "px", "percentage"]
+animation = "by-computed-value"
+source = "css_logical_properties_1"
+logical_group = "max-size"
+logical_axis = "inline"
+
+[[property]]
+name = "overflow-inline"
+value_type = "overflow"
+inherited = false
+initial = "visible"
+grammar = "visible | hidden | clip | scroll | auto"
+seed_values = ["visible", "hidden"]
+animation = "discrete"
+source = "css_overflow_3"
+logical_group = "overflow"
+logical_axis = "inline"
+
+[[property]]
+name = "border-start-start-radius"
+value_type = "radius"
+inherited = false
+initial = "0"
+grammar = "<length-percentage>"
+seed_values = ["0", "px", "percentage"]
+animation = "by-computed-value"
+source = "css_logical_properties_1"
+logical_group = "border-radius"
+logical_corner = "start-start"
+
+[[property]]
+name = "border-start-end-radius"
+value_type = "radius"
+inherited = false
+initial = "0"
+grammar = "<length-percentage>"
+seed_values = ["0", "px", "percentage"]
+animation = "by-computed-value"
+source = "css_logical_properties_1"
+logical_group = "border-radius"
+logical_corner = "start-end"
+
+[[property]]
+name = "border-end-start-radius"
+value_type = "radius"
+inherited = false
+initial = "0"
+grammar = "<length-percentage>"
+seed_values = ["0", "px", "percentage"]
+animation = "by-computed-value"
+source = "css_logical_properties_1"
+logical_group = "border-radius"
+logical_corner = "end-start"
+
+[[property]]
+name = "border-end-end-radius"
+value_type = "radius"
+inherited = false
+initial = "0"
+grammar = "<length-percentage>"
+seed_values = ["0", "px", "percentage"]
+animation = "by-computed-value"
+source = "css_logical_properties_1"
+logical_group = "border-radius"
+logical_corner = "end-end"
 
 [[property]]
 name = "color"
@@ -1617,6 +2011,8 @@ grammar = "none | <length-percentage> | min-content | max-content | fit-content(
 seed_values = ["auto", "px", "percentage"]
 animation = "by-computed-value"
 source = "css_sizing_3"
+logical_group = "max-size"
+physical_axis = "vertical"
 
 [[property]]
 name = "max-width"
@@ -1627,6 +2023,8 @@ grammar = "none | <length-percentage> | min-content | max-content | fit-content(
 seed_values = ["auto", "px", "percentage"]
 animation = "by-computed-value"
 source = "css_sizing_3"
+logical_group = "max-size"
+physical_axis = "horizontal"
 
 [[property]]
 name = "margin-bottom"
@@ -1709,6 +2107,8 @@ grammar = "<length-percentage> | min-content | max-content | fit-content(<length
 seed_values = ["auto", "px", "percentage"]
 animation = "by-computed-value"
 source = "css_sizing_3"
+logical_group = "min-size"
+physical_axis = "vertical"
 
 [[property]]
 name = "min-width"
@@ -1719,6 +2119,8 @@ grammar = "<length-percentage> | min-content | max-content | fit-content(<length
 seed_values = ["auto", "px", "percentage"]
 animation = "by-computed-value"
 source = "css_sizing_3"
+logical_group = "min-size"
+physical_axis = "horizontal"
 
 [[property]]
 name = "clip-path"
@@ -1760,6 +2162,8 @@ grammar = "visible | hidden | clip | scroll | auto"
 seed_values = ["visible", "hidden"]
 animation = "discrete"
 source = "css_overflow_3"
+logical_group = "overflow"
+physical_axis = "horizontal"
 
 [[property]]
 name = "overflow-y"
@@ -1770,6 +2174,8 @@ grammar = "visible | hidden | clip | scroll | auto"
 seed_values = ["visible", "hidden"]
 animation = "discrete"
 source = "css_overflow_3"
+logical_group = "overflow"
+physical_axis = "vertical"
 
 [[property]]
 name = "row-gap"
@@ -1791,6 +2197,8 @@ grammar = "<length-percentage [0,∞]>"
 seed_values = ["0", "rem"]
 animation = "by-computed-value"
 source = "css_box_4"
+logical_group = "padding"
+physical_side = "bottom"
 
 [[property]]
 name = "padding-left"
@@ -1801,6 +2209,8 @@ grammar = "<length-percentage [0,∞]>"
 seed_values = ["0", "px", "rem"]
 animation = "by-computed-value"
 source = "css_box_4"
+logical_group = "padding"
+physical_side = "left"
 
 [[property]]
 name = "padding-right"
@@ -1811,6 +2221,8 @@ grammar = "<length-percentage [0,∞]>"
 seed_values = ["0", "rem"]
 animation = "by-computed-value"
 source = "css_box_4"
+logical_group = "padding"
+physical_side = "right"
 
 [[property]]
 name = "padding-top"
@@ -1821,6 +2233,8 @@ grammar = "<length-percentage [0,∞]>"
 seed_values = ["0", "rem"]
 animation = "by-computed-value"
 source = "css_box_4"
+logical_group = "padding"
+physical_side = "top"
 
 [[property]]
 name = "pointer-events"
@@ -2310,22 +2724,6 @@ animation = "by-computed-value"
 spec = "https://drafts.csswg.org/css-backgrounds-4/#propdef-background-position-y"
 
 [[unimplemented]]
-name = "border-end-end-radius"
-group = "border"
-inherited = false
-animation = "by-computed-value"
-logical = true
-spec = "https://drafts.csswg.org/css-logical-props/#propdef-border-end-end-radius"
-
-[[unimplemented]]
-name = "border-end-start-radius"
-group = "border"
-inherited = false
-animation = "by-computed-value"
-logical = true
-spec = "https://drafts.csswg.org/css-logical-props/#propdef-border-end-start-radius"
-
-[[unimplemented]]
 name = "border-image-outset"
 group = "border"
 inherited = false
@@ -2359,22 +2757,6 @@ group = "border"
 inherited = false
 animation = "by-computed-value"
 spec = "https://drafts.csswg.org/css-backgrounds/#border-image-width"
-
-[[unimplemented]]
-name = "border-start-end-radius"
-group = "border"
-inherited = false
-animation = "by-computed-value"
-logical = true
-spec = "https://drafts.csswg.org/css-logical-props/#propdef-border-start-end-radius"
-
-[[unimplemented]]
-name = "border-start-start-radius"
-group = "border"
-inherited = false
-animation = "by-computed-value"
-logical = true
-spec = "https://drafts.csswg.org/css-logical-props/#propdef-border-start-start-radius"
 
 [[unimplemented]]
 name = "corner-bottom-left-shape"
@@ -2479,22 +2861,6 @@ animation = "by-computed-value"
 spec = "https://drafts.fxtf.org/motion-1/#offset-path-property"
 
 [[unimplemented]]
-name = "overflow-block"
-group = "box"
-inherited = false
-animation = "discrete"
-logical = true
-spec = "https://drafts.csswg.org/css-overflow-3/#propdef-overflow-block"
-
-[[unimplemented]]
-name = "overflow-inline"
-group = "box"
-inherited = false
-animation = "discrete"
-logical = true
-spec = "https://drafts.csswg.org/css-overflow-3/#propdef-overflow-inline"
-
-[[unimplemented]]
 name = "will-change"
 group = "box"
 inherited = false
@@ -2593,8 +2959,9 @@ source = "css_multicol_1"
 
 [shorthands.column-rule]
 longhands = ["column-rule-width", "column-rule-style", "column-rule-color"]
+form = "line"
 grammar = "<'column-rule-width'> || <'column-rule-style'> || <'column-rule-color'>"
-seed_values = ["2px solid red"]
+seed_values = ["medium", "1px solid red", "dotted"]
 source = "css_multicol_1"
 
 [[property]]
@@ -2840,70 +3207,6 @@ animation = "by-computed-value"
 spec = "https://drafts.csswg.org/css-overflow/#propdef-overflow-clip-margin"
 
 [[unimplemented]]
-name = "padding-block-end"
-group = "padding"
-inherited = false
-animation = "by-computed-value"
-logical = true
-spec = "https://drafts.csswg.org/css-logical-props/#propdef-padding-block-end"
-
-[[unimplemented]]
-name = "padding-block-start"
-group = "padding"
-inherited = false
-animation = "by-computed-value"
-logical = true
-spec = "https://drafts.csswg.org/css-logical-props/#propdef-padding-block-start"
-
-[[unimplemented]]
-name = "padding-inline-end"
-group = "padding"
-inherited = false
-animation = "by-computed-value"
-logical = true
-spec = "https://drafts.csswg.org/css-logical-props/#propdef-padding-inline-end"
-
-[[unimplemented]]
-name = "padding-inline-start"
-group = "padding"
-inherited = false
-animation = "by-computed-value"
-logical = true
-spec = "https://drafts.csswg.org/css-logical-props/#propdef-padding-inline-start"
-
-[[unimplemented]]
-name = "max-block-size"
-group = "position"
-inherited = false
-animation = "by-computed-value"
-logical = true
-spec = "https://drafts.csswg.org/css-logical-props/#propdef-block-size"
-
-[[unimplemented]]
-name = "max-inline-size"
-group = "position"
-inherited = false
-animation = "by-computed-value"
-logical = true
-spec = "https://drafts.csswg.org/css-logical-props/#propdef-inline-size"
-
-[[unimplemented]]
-name = "min-block-size"
-group = "position"
-inherited = false
-animation = "by-computed-value"
-logical = true
-spec = "https://drafts.csswg.org/css-logical-props/#propdef-block-size"
-
-[[unimplemented]]
-name = "min-inline-size"
-group = "position"
-inherited = false
-animation = "by-computed-value"
-logical = true
-spec = "https://drafts.csswg.org/css-logical-props/#propdef-inline-size"
-
-[[unimplemented]]
 name = "object-fit"
 group = "position"
 inherited = false
@@ -3092,80 +3395,255 @@ inherited = false
 animation = "discrete"
 spec = "https://drafts.csswg.org/css-view-transitions-1/#view-transition-name-prop"
 
-[[unimplemented_shorthand]]
-name = "-webkit-perspective"
-sub_properties = ["perspective"]
-spec = "https://github.com/whatwg/compat/issues/100"
+[[unimplemented]]
+name = "fill"
+group = "inherited_svg"
+inherited = true
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#FillProperty"
 
-[[unimplemented_shorthand]]
-name = "-webkit-transform"
-sub_properties = ["transform"]
-spec = "https://github.com/whatwg/compat/issues/100"
+[[unimplemented]]
+name = "fill-opacity"
+group = "inherited_svg"
+inherited = true
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#FillOpacityProperty"
 
-[[unimplemented_shorthand]]
-name = "border-block"
-sub_properties = ["border-block-start-width", "border-block-start-style", "border-block-start-color", "border-block-end-width", "border-block-end-style", "border-block-end-color"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-border-block"
+[[unimplemented]]
+name = "fill-rule"
+group = "inherited_svg"
+inherited = true
+animation = "discrete"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#FillRuleProperty"
 
-[[unimplemented_shorthand]]
-name = "border-block-color"
-sub_properties = ["border-block-start-color", "border-block-end-color"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-border-block-color"
+[[unimplemented]]
+name = "stroke"
+group = "inherited_svg"
+inherited = true
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#StrokeProperty"
 
-[[unimplemented_shorthand]]
-name = "border-block-end"
-sub_properties = ["border-block-end-width", "border-block-end-style", "border-block-end-color"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-border-block-end"
+[[unimplemented]]
+name = "stroke-width"
+group = "inherited_svg"
+inherited = true
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#StrokeWidthProperty"
 
-[[unimplemented_shorthand]]
-name = "border-block-start"
-sub_properties = ["border-block-start-width", "border-block-start-style", "border-block-start-color"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-border-block-start"
+[[unimplemented]]
+name = "stroke-opacity"
+group = "inherited_svg"
+inherited = true
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#StrokeOpacityProperty"
 
-[[unimplemented_shorthand]]
-name = "border-block-style"
-sub_properties = ["border-block-start-style", "border-block-end-style"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-border-block-style"
+[[unimplemented]]
+name = "stroke-linecap"
+group = "inherited_svg"
+inherited = true
+animation = "discrete"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#StrokeLinecapProperty"
 
-[[unimplemented_shorthand]]
-name = "border-block-width"
-sub_properties = ["border-block-start-width", "border-block-end-width"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-border-block-width"
+[[unimplemented]]
+name = "stroke-linejoin"
+group = "inherited_svg"
+inherited = true
+animation = "discrete"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#StrokeLinejoinProperty"
+
+[[unimplemented]]
+name = "stroke-miterlimit"
+group = "inherited_svg"
+inherited = true
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#StrokeMiterlimitProperty"
+
+[[unimplemented]]
+name = "stroke-dasharray"
+group = "inherited_svg"
+inherited = true
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#StrokeDasharrayProperty"
+
+[[unimplemented]]
+name = "stroke-dashoffset"
+group = "inherited_svg"
+inherited = true
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#StrokeDashoffsetProperty"
+
+[[unimplemented]]
+name = "marker-start"
+group = "inherited_svg"
+inherited = true
+animation = "discrete"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#MarkerStartProperty"
+
+[[unimplemented]]
+name = "marker-mid"
+group = "inherited_svg"
+inherited = true
+animation = "discrete"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#MarkerMidProperty"
+
+[[unimplemented]]
+name = "marker-end"
+group = "inherited_svg"
+inherited = true
+animation = "discrete"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#MarkerEndProperty"
+
+[[unimplemented]]
+name = "paint-order"
+group = "inherited_svg"
+inherited = true
+animation = "discrete"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#PaintOrderProperty"
+
+[[unimplemented]]
+name = "color-interpolation"
+group = "inherited_svg"
+inherited = true
+animation = "discrete"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#ColorInterpolationProperty"
+
+[[unimplemented]]
+name = "shape-rendering"
+group = "inherited_svg"
+inherited = true
+animation = "discrete"
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#ShapeRenderingProperty"
+
+[[unimplemented]]
+name = "stop-color"
+group = "svg"
+inherited = false
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/pservers.html#StopColorProperty"
+
+[[unimplemented]]
+name = "stop-opacity"
+group = "svg"
+inherited = false
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/pservers.html#StopOpacityProperty"
+
+[[unimplemented]]
+name = "text-anchor"
+group = "inherited_svg"
+inherited = true
+animation = "discrete"
+spec = "https://w3c.github.io/svgwg/svg2-draft/text.html#TextAnchorProperty"
+
+[[unimplemented]]
+name = "vector-effect"
+group = "svg"
+inherited = false
+animation = "discrete"
+spec = "https://w3c.github.io/svgwg/svg2-draft/coords.html#VectorEffectProperty"
+
+[[unimplemented]]
+name = "cx"
+group = "svg"
+inherited = false
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/geometry.html#CxProperty"
+
+[[unimplemented]]
+name = "cy"
+group = "svg"
+inherited = false
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/geometry.html#CyProperty"
+
+[[unimplemented]]
+name = "r"
+group = "svg"
+inherited = false
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/geometry.html#RProperty"
+
+[[unimplemented]]
+name = "rx"
+group = "svg"
+inherited = false
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/geometry.html#RxProperty"
+
+[[unimplemented]]
+name = "ry"
+group = "svg"
+inherited = false
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/geometry.html#RyProperty"
+
+[[unimplemented]]
+name = "x"
+group = "svg"
+inherited = false
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/geometry.html#XProperty"
+
+[[unimplemented]]
+name = "y"
+group = "svg"
+inherited = false
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/geometry.html#YProperty"
+
+[[unimplemented]]
+name = "d"
+group = "svg"
+inherited = false
+animation = "by-computed-value"
+spec = "https://w3c.github.io/svgwg/svg2-draft/paths.html#TheDProperty"
+
+[[unimplemented]]
+name = "clip-rule"
+group = "inherited_svg"
+inherited = true
+animation = "discrete"
+spec = "https://drafts.fxtf.org/css-masking/#propdef-clip-rule"
+
+[[unimplemented]]
+name = "color-interpolation-filters"
+group = "inherited_svg"
+inherited = true
+animation = "discrete"
+spec = "https://drafts.fxtf.org/filter-effects/#propdef-color-interpolation-filters"
+
+[[unimplemented]]
+name = "flood-color"
+group = "svg"
+inherited = false
+animation = "by-computed-value"
+spec = "https://drafts.fxtf.org/filter-effects/#propdef-flood-color"
+
+[[unimplemented]]
+name = "flood-opacity"
+group = "svg"
+inherited = false
+animation = "by-computed-value"
+spec = "https://drafts.fxtf.org/filter-effects/#propdef-flood-opacity"
+
+[[unimplemented]]
+name = "lighting-color"
+group = "svg"
+inherited = false
+animation = "by-computed-value"
+spec = "https://drafts.fxtf.org/filter-effects/#propdef-lighting-color"
+
+[[unimplemented]]
+name = "dominant-baseline"
+group = "inherited_svg"
+inherited = true
+animation = "discrete"
+spec = "https://drafts.csswg.org/css-inline/#propdef-dominant-baseline"
 
 [[unimplemented_shorthand]]
 name = "border-image"
 sub_properties = ["border-image-outset", "border-image-repeat", "border-image-slice", "border-image-source", "border-image-width"]
 spec = "https://drafts.csswg.org/css-backgrounds-3/#border-image"
-
-[[unimplemented_shorthand]]
-name = "border-inline"
-sub_properties = ["border-inline-start-width", "border-inline-start-style", "border-inline-start-color", "border-inline-end-width", "border-inline-end-style", "border-inline-end-color"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-border-inline"
-
-[[unimplemented_shorthand]]
-name = "border-inline-color"
-sub_properties = ["border-inline-start-color", "border-inline-end-color"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-border-inline-color"
-
-[[unimplemented_shorthand]]
-name = "border-inline-end"
-sub_properties = ["border-inline-end-width", "border-inline-end-style", "border-inline-end-color"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-border-inline-end"
-
-[[unimplemented_shorthand]]
-name = "border-inline-start"
-sub_properties = ["border-inline-start-width", "border-inline-start-style", "border-inline-start-color"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-border-inline-start"
-
-[[unimplemented_shorthand]]
-name = "border-inline-style"
-sub_properties = ["border-inline-start-style", "border-inline-end-style"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-border-inline-style"
-
-[[unimplemented_shorthand]]
-name = "border-inline-width"
-sub_properties = ["border-inline-start-width", "border-inline-end-width"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-border-inline-width"
 
 [[unimplemented_shorthand]]
 name = "corner-block-end-shape"
@@ -3213,24 +3691,9 @@ sub_properties = ["corner-top-left-shape", "corner-top-right-shape"]
 spec = "https://drafts.csswg.org/css-borders-4/#propdef-corner-top-shape"
 
 [[unimplemented_shorthand]]
-name = "inset-block"
-sub_properties = ["inset-block-start", "inset-block-end"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-inset-block"
-
-[[unimplemented_shorthand]]
-name = "inset-inline"
-sub_properties = ["inset-inline-start", "inset-inline-end"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-inset-inline"
-
-[[unimplemented_shorthand]]
-name = "margin-block"
-sub_properties = ["margin-block-start", "margin-block-end"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-margin-block"
-
-[[unimplemented_shorthand]]
-name = "margin-inline"
-sub_properties = ["margin-inline-start", "margin-inline-end"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-margin-inline"
+name = "marker"
+sub_properties = ["marker-start", "marker-mid", "marker-end"]
+spec = "https://w3c.github.io/svgwg/svg2-draft/painting.html#MarkerShorthand"
 
 [[unimplemented_shorthand]]
 name = "mask"
@@ -3241,16 +3704,6 @@ spec = "https://drafts.fxtf.org/css-masking/#propdef-mask"
 name = "mask-position"
 sub_properties = ["mask-position-x", "mask-position-y"]
 spec = "https://drafts.csswg.org/css-masks-4/#the-mask-position"
-
-[[unimplemented_shorthand]]
-name = "padding-block"
-sub_properties = ["padding-block-start", "padding-block-end"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-padding-block"
-
-[[unimplemented_shorthand]]
-name = "padding-inline"
-sub_properties = ["padding-inline-start", "padding-inline-end"]
-spec = "https://drafts.csswg.org/css-logical/#propdef-padding-inline"
 
 [[unimplemented_shorthand]]
 name = "text-decoration"

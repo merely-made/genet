@@ -509,11 +509,7 @@ fn an_alias_names_the_same_property() {
         longhands("font-stretch: 75%"),
         [("font-width", "75%".to_owned())]
     );
-    assert!(
-        livery::PROPERTY_ALIASES
-            .iter()
-            .any(|alias| *alias == ("font-stretch", "font-width"))
-    );
+    assert!(livery::PROPERTY_ALIASES.contains(&("font-stretch", "font-width")));
 }
 
 #[test]

@@ -192,10 +192,11 @@ pub(super) fn compute(
 
 pub(super) fn resolve(computed: &mut ComputedValues, environment: RelativeLengthEnvironment<'_>) {
     computed.resolve_relative_lengths_in_place(environment);
-    let known = !matches!(
-        computed.outline_width,
-        BorderWidth::Length(length) if length.unit != LengthUnit::Px
-    );
+    let known = match computed.outline_width {
+        BorderWidth::Length(length) => length.unit == LengthUnit::Px,
+        BorderWidth::Calc(_) => false,
+        BorderWidth::Thin | BorderWidth::Medium | BorderWidth::Thick => true,
+    };
     if known {
         let width = border_width_px(BorderStyle::Solid, computed.outline_width, 0.0);
         computed.outline_width = BorderWidth::Length(Length::px(whole_line_width(width)));

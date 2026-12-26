@@ -461,6 +461,7 @@ pub(crate) fn border_width_px(style: BorderStyle, width: BorderWidth, em: f32) -
         BorderWidth::Medium => 3.0,
         BorderWidth::Thick => 5.0,
         BorderWidth::Length(length) => absolute_length(length, em, 16.0),
+        BorderWidth::Calc(value) => value.to_px(em, 16.0, 0.0),
     }
     .max(0.0)
 }

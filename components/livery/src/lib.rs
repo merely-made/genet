@@ -8,11 +8,13 @@ pub mod custom;
 pub mod media;
 mod property_set;
 pub mod selector;
+mod shorthand_form;
 pub mod stylesheet;
 mod supports;
 pub mod values;
 
 pub use property_set::PropertySet;
+pub use shorthand_form::ShorthandForm;
 pub use supports::{
     InvalidSupportsCondition, SupportsCondition, supports_condition, supports_declaration,
 };
@@ -47,13 +49,8 @@ pub fn canonicalize_specified_longhand(name: &str, value: &str) -> Option<String
 }
 
 pub fn canonicalize_specified_value(name: &str, value: &str) -> Option<String> {
-    canonicalize_specified_longhand(name, value).or_else(|| {
-        if name.eq_ignore_ascii_case("border") {
-            canonicalize_border(value)
-        } else {
-            canonicalize_specified_shorthand(name, value)
-        }
-    })
+    canonicalize_specified_longhand(name, value)
+        .or_else(|| canonicalize_specified_shorthand(name, value))
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -69,49 +66,52 @@ pub enum InlineShorthandExpansion {
     Invalid,
 }
 
-pub fn specified_shorthand_longhands(name: &str) -> Option<Vec<&'static str>> {
-    let shorthand = ShorthandId::from_css_name(&name.to_ascii_lowercase())?;
-    matches!(
-        shorthand,
-        ShorthandId::Columns
-            | ShorthandId::Flex
-            | ShorthandId::FlexFlow
-            | ShorthandId::GridRow
-            | ShorthandId::GridColumn
-            | ShorthandId::GridArea
-            | ShorthandId::GridTemplate
-            | ShorthandId::Grid
-            | ShorthandId::Font
-            | ShorthandId::FontVariant
-            | ShorthandId::FontSynthesis
-            | ShorthandId::Gap
-            | ShorthandId::PlaceContent
-            | ShorthandId::PlaceItems
-            | ShorthandId::PlaceSelf
-            | ShorthandId::Transition
-            | ShorthandId::Outline
-    )
-    .then(|| {
-        shorthand
-            .metadata()
-            .longhands
-            .iter()
-            .map(|property| property.metadata().name)
-            .collect()
-    })
+fn has_specified_text(shorthand: ShorthandId) -> bool {
+    shorthand.metadata().form.is_some()
+        || matches!(
+            shorthand,
+            ShorthandId::Columns
+                | ShorthandId::Flex
+                | ShorthandId::FlexFlow
+                | ShorthandId::GridRow
+                | ShorthandId::GridColumn
+                | ShorthandId::GridArea
+                | ShorthandId::GridTemplate
+                | ShorthandId::Grid
+                | ShorthandId::Font
+                | ShorthandId::FontVariant
+                | ShorthandId::FontSynthesis
+                | ShorthandId::Gap
+                | ShorthandId::PlaceContent
+                | ShorthandId::PlaceItems
+                | ShorthandId::PlaceSelf
+                | ShorthandId::Transition
+                | ShorthandId::Outline
+        )
 }
 
-pub fn specified_shorthands() -> Vec<&'static str> {
-    let mut found: Vec<_> = ShorthandId::ALL
+pub fn specified_shorthand_longhands(name: &str) -> Option<Vec<&'static str>> {
+    let shorthand = ShorthandId::from_css_name(&name.to_ascii_lowercase())?;
+    has_specified_text(shorthand).then(|| longhand_names(shorthand))
+}
+
+fn longhand_names(shorthand: ShorthandId) -> Vec<&'static str> {
+    shorthand
+        .metadata()
+        .longhands
         .iter()
-        .filter_map(|shorthand| {
-            let name = shorthand.metadata().name;
-            let longhands = specified_shorthand_longhands(name)?.len();
-            Some((std::cmp::Reverse(longhands), name))
-        })
+        .map(|property| property.metadata().name)
+        .collect()
+}
+
+pub fn specified_shorthands() -> Vec<(&'static str, Vec<&'static str>)> {
+    let mut shorthands: Vec<_> = ShorthandId::ALL
+        .iter()
+        .filter(|shorthand| has_specified_text(**shorthand))
+        .map(|shorthand| (shorthand.metadata().name, longhand_names(*shorthand)))
         .collect();
-    found.sort_unstable();
-    found.into_iter().map(|(_, name)| name).collect()
+    shorthands.sort_by_key(|(name, longhands)| (std::cmp::Reverse(longhands.len()), *name));
+    shorthands
 }
 
 pub fn is_implemented_shorthand(name: &str) -> bool {
@@ -169,12 +169,12 @@ pub fn classify_specified_shorthand(name: &str, value: &str) -> InlineShorthandE
             value,
         });
     }
-    // A script reads the color back as it was written.
-    if name == "outline"
-        && let Some([color, ..]) = cascade::outline_parts(value)
-        && let Some(color) = canonicalize_specified_longhand(components[0].name, color)
-    {
-        components[0].value = color;
+    let written = ShorthandId::from_css_name(&name)
+        .and_then(|shorthand| shorthand_form::written_parts(shorthand, value));
+    for (component, part) in components.iter_mut().zip(written.unwrap_or_default()) {
+        if let Some(text) = canonicalize_specified_longhand(component.name, part) {
+            component.value = text;
+        }
     }
     InlineShorthandExpansion::Expanded(components)
 }
@@ -196,9 +196,8 @@ pub fn reconstruct_specified_shorthand(
     name: &str,
     components: &[(String, String)],
 ) -> Option<String> {
-    let name = ShorthandId::from_css_name(&name.to_ascii_lowercase())?
-        .metadata()
-        .name;
+    let shorthand = ShorthandId::from_css_name(&name.to_ascii_lowercase())?;
+    let name = shorthand.metadata().name;
     let longhand_names = specified_shorthand_longhands(name)?;
     if components.len() != longhand_names.len() {
         return None;
@@ -232,6 +231,9 @@ pub fn reconstruct_specified_shorthand(
         return None;
     }
 
+    if let Some(form) = shorthand.metadata().form {
+        return form.specified_text(&values);
+    }
     match name {
         "columns" => match (values[0].as_str(), values[1].as_str()) {
             ("auto", "auto") => Some("auto".to_owned()),
@@ -377,77 +379,4 @@ fn reconstruct_grid(name: &str, values: &[String]) -> Option<String> {
 pub fn canonicalize_specified_shorthand(name: &str, value: &str) -> Option<String> {
     let components = expand_specified_shorthand(name, value)?;
     reconstruct_specified_shorthand(name, &components)
-}
-
-fn canonicalize_border(value: &str) -> Option<String> {
-    use values::{BorderStyle, BorderWidth, Color, LengthPercentage};
-
-    if custom::contains_var(value) {
-        return None;
-    }
-    let components = top_level_components(value)?;
-    let mut width = false;
-    let mut style = false;
-    let mut color = false;
-    let mut canonical = Vec::with_capacity(components.len());
-    for component in components {
-        if !width {
-            if let Ok(parsed) = component.parse::<BorderWidth>() {
-                width = true;
-                canonical.push(parsed.to_string());
-                continue;
-            }
-            if let Ok(parsed) = component.parse::<LengthPercentage>()
-                && !parsed.has_percentage()
-            {
-                width = true;
-                canonical.push(parsed.to_string());
-                continue;
-            }
-        }
-        if !style && component.parse::<BorderStyle>().is_ok() {
-            style = true;
-            canonical.push(component.to_string());
-            continue;
-        }
-        if !color && component.parse::<Color>().is_ok() {
-            color = true;
-            canonical.push(component.to_string());
-            continue;
-        }
-        return None;
-    }
-    (!canonical.is_empty()).then(|| canonical.join(" "))
-}
-
-fn top_level_components(value: &str) -> Option<Vec<&str>> {
-    let mut components = Vec::new();
-    let mut start = None;
-    let mut depth = 0_u32;
-    for (index, character) in value.char_indices() {
-        match character {
-            '(' => {
-                depth = depth.checked_add(1)?;
-                start.get_or_insert(index);
-            },
-            ')' => {
-                depth = depth.checked_sub(1)?;
-            },
-            _ if character.is_ascii_whitespace() && depth == 0 => {
-                if let Some(component_start) = start.take() {
-                    components.push(&value[component_start..index]);
-                }
-            },
-            _ => {
-                start.get_or_insert(index);
-            },
-        }
-    }
-    if depth != 0 {
-        return None;
-    }
-    if let Some(component_start) = start {
-        components.push(&value[component_start..]);
-    }
-    Some(components)
 }

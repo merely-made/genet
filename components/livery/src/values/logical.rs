@@ -79,9 +79,83 @@ pub enum PhysicalSide {
     Left,
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum LogicalCorner {
+    StartStart,
+    StartEnd,
+    EndStart,
+    EndEnd,
+}
+
+impl LogicalCorner {
+    pub fn to_physical(self, writing_mode: WritingMode, direction: Direction) -> PhysicalCorner {
+        let (block, inline) = match self {
+            Self::StartStart => (LogicalSide::BlockStart, LogicalSide::InlineStart),
+            Self::StartEnd => (LogicalSide::BlockStart, LogicalSide::InlineEnd),
+            Self::EndStart => (LogicalSide::BlockEnd, LogicalSide::InlineStart),
+            Self::EndEnd => (LogicalSide::BlockEnd, LogicalSide::InlineEnd),
+        };
+        let sides = [block, inline].map(|side| side.to_physical(writing_mode, direction));
+        match (
+            sides.contains(&PhysicalSide::Bottom),
+            sides.contains(&PhysicalSide::Right),
+        ) {
+            (false, false) => PhysicalCorner::TopLeft,
+            (false, true) => PhysicalCorner::TopRight,
+            (true, true) => PhysicalCorner::BottomRight,
+            (true, false) => PhysicalCorner::BottomLeft,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum PhysicalCorner {
+    TopLeft,
+    TopRight,
+    BottomRight,
+    BottomLeft,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_logical_corner_lies_between_its_two_sides() {
+        use LogicalCorner::{EndEnd, EndStart, StartEnd, StartStart};
+        use PhysicalCorner::{BottomLeft, BottomRight, TopLeft, TopRight};
+        for (writing_mode, direction, corners) in [
+            (
+                WritingMode::HorizontalTb,
+                Direction::Ltr,
+                [TopLeft, TopRight, BottomLeft, BottomRight],
+            ),
+            (
+                WritingMode::HorizontalTb,
+                Direction::Rtl,
+                [TopRight, TopLeft, BottomRight, BottomLeft],
+            ),
+            (
+                WritingMode::VerticalRl,
+                Direction::Ltr,
+                [TopRight, BottomRight, TopLeft, BottomLeft],
+            ),
+            (
+                WritingMode::VerticalLr,
+                Direction::Rtl,
+                [BottomLeft, TopLeft, BottomRight, TopRight],
+            ),
+            (
+                WritingMode::SidewaysLr,
+                Direction::Ltr,
+                [BottomLeft, TopLeft, BottomRight, TopRight],
+            ),
+        ] {
+            let found = [StartStart, StartEnd, EndStart, EndEnd]
+                .map(|corner| corner.to_physical(writing_mode, direction));
+            assert_eq!(found, corners, "{writing_mode:?} {direction:?}");
+        }
+    }
 
     #[test]
     fn logical_sides_and_axes_follow_all_writing_modes_and_directions() {

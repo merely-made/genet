@@ -206,9 +206,8 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<AttributeNames>("__attributeNames", 1)?;
     engine.set_function::<InlineStyleValue>("__inlineStyleValue", 2)?;
     engine.set_function::<InlineStyleDeclarations>("__inlineStyleDeclarations", 1)?;
-    engine.set_function::<InlineStyleShorthandComponents>("__inlineStyleShorthandComponents", 1)?;
     engine.set_function::<InlineStyleShorthands>("__inlineStyleShorthands", 0)?;
-    engine.set_function::<PropertyAliases>("__propertyAliases", 0)?;
+    engine.set_function::<StyleProperties>("__styleProperties", 0)?;
     engine.set_function::<InlineStyleShorthandValue>("__inlineStyleShorthandValue", 2)?;
     engine.set_function::<SupportsDeclaration>("__supportsDeclaration", 2)?;
     engine.set_function::<SupportsCondition>("__supportsCondition", 1)?;
@@ -353,11 +352,7 @@ pub trait InlineStyleHandler {
         false
     }
 
-    fn shorthand_components(&self, _property: &str) -> Vec<String> {
-        Vec::new()
-    }
-
-    fn shorthands(&self) -> Vec<String> {
+    fn shorthands(&self) -> Vec<(String, Vec<String>)> {
         Vec::new()
     }
 
@@ -494,46 +489,56 @@ impl<E: ScriptEngine> NativeFn<E> for InlineStyleValue {
     }
 }
 
-struct InlineStyleShorthandComponents;
-impl<E: ScriptEngine> NativeFn<E> for InlineStyleShorthandComponents {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let property_value = cx.arg(0);
-        let property = cx.value_to_string(&property_value)?;
-        let components = host_inline_style::<E>(cx)
-            .map(|handler| handler.shorthand_components(&property))
-            .unwrap_or_default();
-        if components.iter().any(String::is_empty) {
-            return Err(cx.error("Malformed native CSS shorthand metadata"));
-        }
-        cx.make_string(
-            &encode_inline_style_rows(components.into_iter().map(|component| vec![component])),
-        )
-    }
-}
-
 struct InlineStyleShorthands;
 impl<E: ScriptEngine> NativeFn<E> for InlineStyleShorthands {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
         let shorthands = host_inline_style::<E>(cx)
             .map(|handler| handler.shorthands())
             .unwrap_or_default();
-        if shorthands.iter().any(String::is_empty) {
-            return Err(cx.error("Malformed native CSS shorthand metadata"));
-        }
-        cx.make_string(
-            &encode_inline_style_rows(shorthands.into_iter().map(|shorthand| vec![shorthand])),
-        )
+        let rows = shorthands.into_iter().flat_map(|(shorthand, longhands)| {
+            let row = move |longhand| vec![shorthand.clone(), longhand];
+            longhands.into_iter().map(row)
+        });
+        cx.make_string(&encode_inline_style_rows(rows))
     }
 }
 
-struct PropertyAliases;
-impl<E: ScriptEngine> NativeFn<E> for PropertyAliases {
+struct StyleProperties;
+impl<E: ScriptEngine> NativeFn<E> for StyleProperties {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let rows = livery::PROPERTY_ALIASES
-            .iter()
-            .map(|(alias, name)| vec![alias.to_string(), name.to_string()]);
-        cx.make_string(&encode_inline_style_rows(rows))
+        cx.make_string(&encode_inline_style_rows(style_properties()))
     }
+}
+
+fn style_properties() -> impl Iterator<Item = Vec<String>> {
+    let row = |name: &str, kind: &str, of: &str| [name, kind, of].map(str::to_owned).to_vec();
+    let longhands = livery::PropertyId::ALL.iter().map(move |property| {
+        let kind = match property.is_logical() {
+            true => "logical",
+            false => "physical",
+        };
+        let property = property.metadata();
+        row(
+            property.name,
+            kind,
+            property.logical_group.unwrap_or_default(),
+        )
+    });
+    let shorthands = livery::ShorthandId::ALL.iter();
+    let shorthands =
+        shorthands.map(move |shorthand| row(shorthand.metadata().name, "shorthand", ""));
+    let aliases = livery::PROPERTY_ALIASES.iter();
+    let aliases = aliases.map(move |(alias, of)| row(alias, "alias", of));
+    let missing = livery::UNIMPLEMENTED_LONGHANDS
+        .iter()
+        .map(|property| property.name);
+    let missing = missing.chain(
+        livery::UNIMPLEMENTED_SHORTHANDS
+            .iter()
+            .map(|property| property.name),
+    );
+    let missing = missing.map(move |name| row(name, "missing", ""));
+    longhands.chain(shorthands).chain(aliases).chain(missing)
 }
 
 struct InlineStyleShorthandValue;

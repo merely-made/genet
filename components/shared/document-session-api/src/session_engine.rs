@@ -910,6 +910,30 @@ pub trait DocumentSession<F>: Any {
 
     fn resume(&mut self) {}
 
+    fn content_revision(&self) -> Option<u64> {
+        None
+    }
+
+    fn inspect_field(
+        &self,
+        field: crate::InspectionField,
+        expected_revision: u64,
+    ) -> Result<crate::Inspection, crate::DocumentIssue> {
+        use crate::{Coverage, DocumentIssue, Inspection, InspectionField, InspectionLimit};
+        let revision = self.content_revision().ok_or_else(|| {
+            DocumentIssue::ActionUnavailable("session does not expose content revisions".into())
+        })?;
+        if revision != expected_revision {
+            return Err(DocumentIssue::ContentChanged);
+        }
+        match field {
+            InspectionField::Headings => Ok(Inspection::Headings {
+                revision,
+                coverage: Coverage::Unavailable(InspectionLimit::FieldNotExposed),
+            }),
+        }
+    }
+
     fn inspect(&self) -> Option<ContentReport> {
         None
     }
@@ -920,6 +944,26 @@ pub trait DocumentSession<F>: Any {
 
     fn accessibility_projection(&self) -> Option<DocumentA11yProjection> {
         None
+    }
+
+    fn navigation_target(&self, target: String) -> String {
+        target
+    }
+
+    fn resolve_click(
+        &self,
+        revision: u64,
+        target: DocumentA11yNodeId,
+    ) -> Result<DocumentA11yClickTarget, crate::DocumentIssue> {
+        use crate::DocumentIssue;
+        let projection = self.accessibility_projection().ok_or_else(|| {
+            DocumentIssue::Failed("session did not provide a projection".into())
+        })?;
+        projection.validate_click(revision, target)?;
+        let hit = self.accessibility_click_target(target).ok_or_else(|| {
+            DocumentIssue::Failed("session did not provide a click point".into())
+        })?;
+        hit.checked(revision)
     }
 
     fn accessibility_click_target(
@@ -1362,7 +1406,7 @@ mod tests {
         let request = SessionSpawnRequest { address: "https://forms.test/".into(),
             body: Some("café".into()), content_type: Some("text/html".into()),
             body_bytes: None, source_revision: None, http_response: None, viewport: (320, 240), hidden: false,
-            asker: Default::default() };
+            asker: Default::default(), window: None };
         assert_eq!(request.body.as_deref(), Some("café"));
         assert_eq!(request.body_bytes(), Some("café".as_bytes()));
         assert_eq!(SessionSpawnRequest::new("a").with_body("café").body, request.body);

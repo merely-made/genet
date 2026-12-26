@@ -1,4 +1,6 @@
 pub mod a11y;
+mod operations;
+pub use operations::*;
 pub mod authoring_reads;
 pub mod authoring_stylesheet;
 pub mod source_revisions;

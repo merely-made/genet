@@ -8,7 +8,7 @@ const INSTRUCTIONS: &str = r#"<?xml-stylesheet href="none.css"?>
     <html xmlns="http://www.w3.org/1999/xhtml"><head/><body><?go now?><P/></body></html>"#;
 
 const FAILING: &str = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><script>
-    __refreshNamedProperties = () => { throw new Error('broken'); };</script></head><body><P/></body></html>"#;
+    __refreshFrameWindows = () => { throw new Error('broken'); };</script></head><body><P/></body></html>"#;
 
 struct Documents;
 

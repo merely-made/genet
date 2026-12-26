@@ -9,7 +9,7 @@ fn read<E: ScriptEngine>(rt: &mut Runtime<E>, expr: &str) -> String {
 fn load<E: ScriptEngine>(rt: &mut Runtime<E>, html: &str) {
     let dom = genet_scripted_dom::ScriptedDom::from_serialized_document(html);
     rt.load_dom(&dom);
-    rt.eval("__refreshNamedProperties();").expect("refresh");
+    rt.eval("__refreshFrameWindows();").expect("refresh");
 }
 
 fn frames_is_the_window_and_length_counts_children<E: ScriptEngine>() {
@@ -67,7 +67,7 @@ fn a_removed_frame_stops_answering_at_its_index<E: ScriptEngine>() {
     assert_eq!(read(&mut rt, "String(window.length)"), "2");
     rt.eval(
         "var b = document.getElementById('b'); b.parentNode.removeChild(b); \
-         __refreshNamedProperties();",
+         __refreshFrameWindows();",
     )
     .expect("remove");
     assert_eq!(read(&mut rt, "String(window.length)"), "1");

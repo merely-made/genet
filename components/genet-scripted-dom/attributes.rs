@@ -189,6 +189,9 @@ impl ScriptedDom {
         let radio_before = (content_attribute && name.local.as_str() == "id")
             .then(|| self.snapshot_radio_associations(&[element]));
         let old_value = change(self);
+        if content_attribute {
+            self.index_attribute(element, &name.local, old_value.as_deref(), value.as_deref());
+        }
         let old_type = (content_attribute && name.local.as_str() == "type")
             .then(|| old_value.clone())
             .flatten();

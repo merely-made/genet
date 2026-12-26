@@ -182,6 +182,10 @@ impl FrameState {
         self.detached_documents.contains(&realm)
     }
 
+    pub(crate) fn has_frames(&self) -> bool {
+        !self.records.is_empty()
+    }
+
     pub(crate) fn top_realm(&self) -> RealmId {
         self.top_realm
     }
@@ -776,7 +780,7 @@ impl<E: ScriptEngine> NativeFn<E> for LiveFrameCount {
             .and_then(|h| h.borrow().agent.upgrade())
             .map(|agent| agent.borrow().frames.records.len())
             .unwrap_or(0);
-        eval::<E>(cx, &count.to_string())
+        cx.make_string(&count.to_string())
     }
 }
 
@@ -1563,6 +1567,24 @@ fn named_child<E: ScriptEngine>(
         .contexts
         .iter()
         .find_map(|(&realm, &id)| (id == child).then_some(realm))
+}
+
+struct NamedFrame;
+impl<E: ScriptEngine> NativeFn<E> for NamedFrame {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let key = cx.arg(0);
+        let key = cx.value_to_string(&key)?;
+        let realm = cx.current_realm();
+        let named = named_child::<E>(cx, realm, &key).filter(|child| {
+            host::<E>(cx)
+                .and_then(|host| host.borrow().agent.upgrade())
+                .is_some_and(|agent| agent.borrow().frames.same_origin(realm, *child))
+        });
+        match named {
+            Some(child) => view_from::<E>(cx, realm, child),
+            None => Ok(cx.undefined()),
+        }
+    }
 }
 
 struct WindowProperty;
@@ -2379,6 +2401,7 @@ pub(crate) fn install_frame_surface<E: ScriptEngine>(
     surface.set_function::<RunFrameTeardown>("__runFrameTeardown", 0)?;
     surface.set_function::<LiveFrameCount>("__liveFrameCount", 0)?;
     surface.set_function::<WindowRelation>("__windowRelation", 1)?;
+    surface.set_function::<NamedFrame>("__namedFrame", 1)?;
     surface.set_function::<WindowProperty>("__windowProperty", 2)?;
     surface.set_function::<WindowProxyHost>("__windowProxyHost", 5)?;
     surface.set_function::<RunNavigations>("__runNavigations", 0)?;

@@ -345,6 +345,7 @@ impl HostState {
         let is_about = self
             .base_url
             .as_deref()
+            .filter(|url| url.trim_start().get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("about")))
             .and_then(|url| url::Url::parse(url).ok())
             .is_some_and(|url| url.scheme() == "about" && matches!(url.path(), "blank" | "srcdoc"));
         if is_about {
@@ -355,6 +356,21 @@ impl HostState {
     }
 
     pub fn document_base_url(&self) -> Option<String> {
+        self.settle_document_base();
+        self.document_base_cache
+            .borrow()
+            .frozen
+            .clone()
+            .or_else(|| self.fallback_base_url().map(str::to_owned))
+    }
+
+    pub(crate) fn has_live_frames(&self) -> bool {
+        self.agent
+            .upgrade()
+            .is_some_and(|agent| agent.borrow().frames.has_frames())
+    }
+
+    pub(crate) fn settle_document_base(&self) {
         use layout_dom_api::DomMutation;
         let mut cache = self.document_base_cache.borrow_mut();
         if cache.arena != self.dom.arena_id() {
@@ -367,10 +383,7 @@ impl HostState {
         let end = start + pending.len() as u64;
         let epoch = self.dom.structure_epoch();
         if cache.initialized && cache.cursor == end && cache.structure_epoch == epoch {
-            return cache
-                .frozen
-                .clone()
-                .or_else(|| self.fallback_base_url().map(str::to_owned));
+            return;
         }
         let is_base = |node| is_html_base(&self.dom, node);
         let subtree_has_base = |root| {
@@ -440,10 +453,6 @@ impl HostState {
         cache.initialized = true;
         cache.cursor = end;
         cache.structure_epoch = epoch;
-        cache
-            .frozen
-            .clone()
-            .or_else(|| self.fallback_base_url().map(str::to_owned))
     }
 
     fn secondary_document_base_url(&self, root: NodeId, fallback: &str) -> String {
@@ -1203,7 +1212,7 @@ impl<E: ScriptEngine> Runtime<E> {
         }
         self.eval_in_realm(
             realm,
-            "globalThis.__rebindDocument(); globalThis.__refreshNamedProperties()",
+            "globalThis.__rebindDocument(); globalThis.__refreshFrameWindows()",
         )?;
         Ok(())
     }
@@ -1231,7 +1240,7 @@ impl<E: ScriptEngine> Runtime<E> {
             dom::clone_into(src, src.document(), &mut host.dom, root);
         }
         let _ =
-            self.eval_top("globalThis.__rebindDocument(); globalThis.__refreshNamedProperties()");
+            self.eval_top("globalThis.__rebindDocument(); globalThis.__refreshFrameWindows()");
     }
 
     pub fn run_microtasks(&mut self) {

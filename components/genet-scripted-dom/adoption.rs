@@ -220,6 +220,8 @@ impl ScriptedDom {
                 .nodes
                 .remove(&id.raw())
                 .expect("preflight checked every member");
+            self.element_index.take_out(*id, &node);
+            destination.element_index.add(*id, &node);
             destination.nodes.insert(id.raw(), node);
         }
         self.move_associated_state_to(destination, &members);

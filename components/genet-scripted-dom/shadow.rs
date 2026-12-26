@@ -200,6 +200,10 @@ impl ScriptedDom {
         self.reassign_slots(root);
     }
 
+    pub fn has_slot_changes(&self) -> bool {
+        !self.slot_changes.is_empty()
+    }
+
     pub fn take_slot_changes(&mut self) -> Vec<NodeId> {
         std::mem::take(&mut self.slot_changes)
     }

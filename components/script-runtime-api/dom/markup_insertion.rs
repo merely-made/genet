@@ -161,7 +161,7 @@ pub(crate) fn script_started(host: &HostState, node: NodeId) -> bool {
             .is_some_and(|stream| stream.parser.script_already_started(node))
 }
 
-fn mark_fragment_scripts(host: &mut HostState, root: NodeId, runnable: bool) {
+pub(super) fn mark_fragment_scripts(host: &mut HostState, root: NodeId, runnable: bool) {
     for node in scripts_in(&host.dom, root, true) {
         if !runnable {
             host.markup.already_started.insert(node);

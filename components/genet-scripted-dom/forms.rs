@@ -863,16 +863,10 @@ impl ScriptedDom {
         }
     }
     fn input_form_owner(&self, id: NodeId, root: NodeId) -> Option<NodeId> {
-        if let Some(form_id) = self.attribute(id, &markup5ever::ns!(), &LocalName::from("form"))
+        if let Some(form_id) = self.attribute_key(id, &markup5ever::ns!(), &LocalName::from("form"))
             && self.is_connected_through_shadow_hosts(id)
         {
-            let mut nodes = Vec::new();
-            collect_descendants(self, root, &mut nodes);
-            let first_match = nodes.into_iter().find(|candidate| {
-                self.attribute(*candidate, &markup5ever::ns!(), &LocalName::from("id"))
-                    == Some(form_id)
-            });
-            return first_match.filter(|candidate| {
+            return self.element_by_id(root, form_id).filter(|candidate| {
                 self.element_name(*candidate)
                     .is_some_and(|q| q.ns == markup5ever::ns!(html) && q.local.as_str() == "form")
             });

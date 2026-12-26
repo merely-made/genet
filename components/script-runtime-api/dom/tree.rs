@@ -189,9 +189,53 @@ impl<E: ScriptEngine> NativeFn<E> for GetElementById {
         };
         let arg = cx.arg(1);
         let id = cx.key_from_value(&arg)?;
-        match root.with_dom(|dom| find_by_id(dom, root.id(), &id)) {
+        match root.with_dom(|dom| dom.element_by_id(root.id(), &id)) {
             Some(node) => reflect_pinned::<E>(cx, node.raw() as u64),
             None => Ok(cx.undefined()),
+        }
+    }
+}
+
+fn named_elements<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Result<Vec<NodeId>, E::Error> {
+    let scope = cx.arg(0);
+    let key = cx.arg(1);
+    let key = cx.key_from_value(&key)?;
+    Ok(cx.owned_node(&scope)?.map_or_else(Vec::new, |root| {
+        root.with_dom(|dom| dom.named_elements(root.id(), &key))
+    }))
+}
+
+pub(crate) struct NamedElement;
+impl<E: ScriptEngine> NativeFn<E> for NamedElement {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        match named_elements::<E>(cx)?.as_slice() {
+            [] => Ok(cx.undefined()),
+            [only] => reflect_pinned::<E>(cx, only.raw()),
+            _ => cx.make_string("several"),
+        }
+    }
+}
+
+pub(crate) struct NamedElements;
+impl<E: ScriptEngine> NativeFn<E> for NamedElements {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let nodes = named_elements::<E>(cx)?;
+        let append = cx.arg(2);
+        append_each::<E>(cx, nodes, &append)
+    }
+}
+
+pub(crate) struct HasFrameElements;
+impl<E: ScriptEngine> NativeFn<E> for HasFrameElements {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let scope = cx.arg(0);
+        let held = cx
+            .owned_node(&scope)?
+            .is_some_and(|root| root.with_dom(|dom| dom.has_frame_elements()));
+        if held {
+            Ok(cx.make_null())
+        } else {
+            Ok(cx.undefined())
         }
     }
 }
@@ -607,17 +651,7 @@ impl<E: ScriptEngine> NativeFn<E> for NodeType {
         let Some(id) = cx.owned_node(&node)? else {
             return cx.make_string("0");
         };
-        let n = id.with_dom(|dom| match dom.kind(id.id()) {
-            NodeKind::Element => 1,
-            NodeKind::Attribute => 2,
-            NodeKind::Text => 3,
-            NodeKind::CdataSection => 4,
-            NodeKind::ProcessingInstruction => 7,
-            NodeKind::Comment => 8,
-            NodeKind::Document => 9,
-            NodeKind::Doctype => 10,
-            NodeKind::DocumentFragment | NodeKind::ShadowRoot => 11,
-        });
+        let n = id.with_dom(|dom| super::plain_moves::node_type_number(dom.kind(id.id())));
         cx.make_string(&n.to_string())
     }
 }

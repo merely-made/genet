@@ -143,6 +143,9 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<GetInnerHtml>("__getInnerHtml", 1)?;
     engine.set_function::<SetInnerHtml>("__setInnerHtml", 2)?;
     engine.set_function::<GetElementById>("__getElementById", 2)?;
+    engine.set_function::<NamedElement>("__namedElement", 2)?;
+    engine.set_function::<NamedElements>("__namedElements", 3)?;
+    engine.set_function::<HasFrameElements>("__hasFrameElements", 1)?;
     engine.set_function::<GetAttribute>("__getAttribute", 2)?;
     engine.set_function::<QualifiedName>("__qualifiedName", 1)?;
     engine.set_function::<GetTextContent>("__getTextContent", 1)?;
@@ -198,6 +201,14 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<NodeValue>("__nodeValue", 1)?;
     engine.set_function::<RemoveChild>("__removeChild", 2)?;
     engine.set_function::<InsertBefore>("__insertBefore", 3)?;
+    engine.set_function::<plain_moves::PlainInsert>("__plainInsert", 4)?;
+    engine.set_function::<plain_moves::PlainRemove>("__plainRemove", 2)?;
+    engine.set_function::<plain_content::PlainText>("__plainText", 3)?;
+    engine.set_function::<plain_content::PlainMarkup>("__plainMarkup", 3)?;
+    engine.set_function::<plain_moves::MutationDue>("__mutationDue", 1)?;
+    engine.set_function::<plain_moves::ComposedRoot>("__composedRoot", 1)?;
+    engine.set_function::<plain_moves::FrameInside>("__frameInside", 1)?;
+    engine.set_function::<plain_moves::NodeFacts>("__nodeFacts", 1)?;
     engine.set_function::<MoveBefore>("__moveBefore", 3)?;
     engine.set_function::<LocalNameOf>("__localName", 1)?;
     engine.set_function::<NamespaceUri>("__namespaceURI", 1)?;
@@ -286,9 +297,9 @@ fn with_host_state<E: ScriptEngine, R>(
 ) -> Option<R> {
     let host = adoption::host_for_call::<E>(cx)?;
     let mut host = host.borrow_mut();
-    host.document_base_url();
+    host.settle_document_base();
     let result = f(&mut host);
-    host.document_base_url();
+    host.settle_document_base();
     Some(result)
 }
 
@@ -684,21 +695,6 @@ pub(crate) fn reflect_pinned<E: ScriptEngine>(cx: &mut E::CallCx<'_>, raw: u64) 
     Ok(value)
 }
 
-fn find_by_id(dom: &ScriptedDom, root: NodeId, target: &str) -> Option<NodeId> {
-    fn walk(dom: &ScriptedDom, node: NodeId, target: &str) -> Option<NodeId> {
-        if dom.attribute_key(node, &Namespace::from(""), &LocalName::from("id")) == Some(target) {
-            return Some(node);
-        }
-        for child in dom.dom_children(node).collect::<Vec<_>>() {
-            if let Some(found) = walk(dom, child, target) {
-                return Some(found);
-            }
-        }
-        None
-    }
-    walk(dom, root, target)
-}
-
 pub(crate) mod adoption;
 pub(crate) mod body_load;
 pub(crate) mod retained;
@@ -713,6 +709,8 @@ mod html_interfaces;
 mod html_interfaces_generated;
 pub(crate) mod markup_insertion;
 mod mutation_observer;
+mod plain_content;
+mod plain_moves;
 mod query_traverse;
 mod selection;
 mod shadow;

@@ -45,6 +45,10 @@ impl AgentDomState {
     pub(crate) fn creation_realm(&self, arena: u32) -> Option<RealmId> {
         self.creation_realms.get(&arena).copied()
     }
+
+    pub(crate) fn is_observed(&self) -> bool {
+        !self.observing.is_empty()
+    }
 }
 
 pub(crate) struct OwnedNode {
@@ -71,18 +75,14 @@ impl OwnedNode {
     }
 
     pub(crate) fn with_dom<R>(&self, f: impl FnOnce(&mut ScriptedDom) -> R) -> R {
-        let mut host = self.host.borrow_mut();
-        host.document_base_url();
-        let result = f(&mut host.dom);
-        host.document_base_url();
-        result
+        self.with_host(|host| f(&mut host.dom))
     }
 
     pub(crate) fn with_host<R>(&self, f: impl FnOnce(&mut HostState) -> R) -> R {
         let mut host = self.host.borrow_mut();
-        host.document_base_url();
+        host.settle_document_base();
         let result = f(&mut host);
-        host.document_base_url();
+        host.settle_document_base();
         result
     }
 }

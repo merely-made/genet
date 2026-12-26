@@ -12,7 +12,7 @@ use super::{
 use crate::modules::Loader;
 use crate::{NodeId, SharedHost, checkpoint, document_load, scripts};
 
-const REFRESH: &str = "globalThis.__refreshNamedProperties && __refreshNamedProperties()";
+const REFRESH: &str = "globalThis.__refreshFrameWindows && __refreshFrameWindows()";
 const REBIND: &str = "globalThis.__rebindDocument && __rebindDocument()";
 const POLICY: &str = "(globalThis.__ceDefinedCount ? __ceDefinedCount() : 0) + ',' + \
                       (globalThis.__ceShadowDisabledNames ? __ceShadowDisabledNames() : '')";

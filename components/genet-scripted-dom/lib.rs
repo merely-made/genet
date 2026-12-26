@@ -21,6 +21,7 @@ use fragment_strings::{
     fragment_key, key_projection, map_name, name_projection, scalar_key, scalar_name_key,
 };
 mod custom_elements;
+mod element_index;
 mod element_states;
 pub use custom_elements::{CustomElementState, ReactionCandidate};
 mod event_handler_attributes;
@@ -273,6 +274,7 @@ pub struct ScriptedDom {
     next_id: u64,
     root: NodeId,
     image_births: Vec<NodeId>,
+    element_index: element_index::ElementIndex,
     autofocus: autofocus::Candidates,
     mutations: Vec<DomMutation<NodeId>>,
     reconcile_observation: Option<source_reconcile::ReconcileObservation>,
@@ -391,6 +393,7 @@ impl ScriptedDom {
             next_id: 0,
             root: NodeId(0),
             image_births: Vec::new(),
+            element_index: Default::default(),
             autofocus: autofocus::Candidates::default(),
             mutations: Vec::new(),
             reconcile_observation: None,
@@ -1186,6 +1189,9 @@ impl ScriptedDom {
         self.prune_autofocus();
         for &child in &added {
             self.attach_silent(node, child);
+            if was_connected {
+                self.record_connected(child);
+            }
             self.connect_autofocus(child);
         }
         self.record_source_sensitive_mutation(DomMutation::SubtreeReplaced { node });
@@ -1332,6 +1338,7 @@ impl ScriptedDom {
             .name
             .as_ref()
             .is_some_and(|name| name.ns == markup5ever::ns!(html) && &*name.local == "img");
+        self.element_index.add(id, &node);
         assert!(
             self.nodes.insert(id.raw(), node).is_none(),
             "node identity reuse"
@@ -1350,7 +1357,7 @@ impl ScriptedDom {
     fn sibling(&self, id: NodeId, delta: isize) -> Option<NodeId> {
         let parent = self.node(id).parent?;
         let kids = &self.node(parent).children;
-        let pos = kids.iter().position(|&c| c == id)?;
+        let pos = place_among(kids, id)?;
         let target = pos as isize + delta;
         if target < 0 {
             return None;
@@ -1361,7 +1368,7 @@ impl ScriptedDom {
     fn detach(&mut self, child: NodeId) {
         if let Some(parent) = self.node(child).parent {
             let kids = &mut self.node_mut(parent).children;
-            if let Some(pos) = kids.iter().position(|&c| c == child) {
+            if let Some(pos) = place_among(kids, child) {
                 kids.remove(pos);
             }
         }
@@ -1373,7 +1380,7 @@ impl ScriptedDom {
         self.detach(child);
         self.node_mut(child).parent = Some(parent);
         self.structure_epoch += 1;
-        let idx = reference.and_then(|r| self.node(parent).children.iter().position(|&c| c == r));
+        let idx = reference.and_then(|r| place_among(&self.node(parent).children, r));
         let kids = &mut self.node_mut(parent).children;
         match idx {
             Some(i) => kids.insert(i, child),
@@ -1391,7 +1398,9 @@ impl ScriptedDom {
         }
         let i = self.index(node);
         self.checked_radios.remove(&node);
-        self.nodes.remove(&i);
+        if let Some(stored) = self.nodes.remove(&i) {
+            self.element_index.take_out(node, &stored);
+        }
     }
 
     pub fn collect(&mut self, extra_roots: impl IntoIterator<Item = NodeId>) -> usize {
@@ -1426,7 +1435,14 @@ impl ScriptedDom {
         }
 
         let before = self.nodes.len();
-        self.nodes.retain(|k, _| marked.contains(k));
+        let index = &mut self.element_index;
+        self.nodes.retain(|k, node| {
+            let kept = marked.contains(k);
+            if !kept {
+                index.take_out(NodeId(*k), node);
+            }
+            kept
+        });
         let pruned = before - self.nodes.len();
         self.prune_shadow_tables();
         self.prune_template_tables();
@@ -2048,6 +2064,10 @@ impl LayoutDomMut for ScriptedDom {
     }
 
     fn insert_before(&mut self, parent: NodeId, child: NodeId, reference: Option<NodeId>) {
+        let reference = match reference {
+            Some(same) if same == child => self.sibling(child, 1),
+            other => other,
+        };
         let former_parent = self.node(child).parent;
         let former_select = self.option_select_ancestor(child);
         let destination_select = if self.html_name(parent) == Some("select") {
@@ -2206,6 +2226,17 @@ impl LayoutDomMut for ScriptedDom {
         self.page_changes += changes_to_the_page(&self.mutations);
         out.append(&mut self.mutations);
     }
+}
+
+fn place_among(kids: &[NodeId], child: NodeId) -> Option<usize> {
+    let last = kids.len().checked_sub(1)?;
+    (0..=last / 2).find_map(|step| {
+        if kids[step] == child {
+            Some(step)
+        } else {
+            (kids[last - step] == child).then_some(last - step)
+        }
+    })
 }
 
 fn changes_to_the_page(mutations: &[DomMutation<NodeId>]) -> u64 {

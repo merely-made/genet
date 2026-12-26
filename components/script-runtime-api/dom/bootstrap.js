@@ -36,7 +36,20 @@
     responseDocumentState = globalThis.__agentTimers.domResponseDocumentState = { hasParsed: false };
   }
   if (!formEventCreators) formEventCreators = globalThis.__agentTimers.domFormEventCreators = new WeakMap();
-  var creatorFormKind = globalThis.__formControlGet;
+  var rangeShared = globalThis.__agentTimers.domRanges ||
+      (globalThis.__agentTimers.domRanges = { live: false });
+  var nativeNodeFacts = globalThis.__nodeFacts, nativeComposedRoot = globalThis.__composedRoot;
+  var nativePlainInsert = globalThis.__plainInsert, nativePlainRemove = globalThis.__plainRemove;
+  var nativePlainText = globalThis.__plainText, nativePlainMarkup = globalThis.__plainMarkup;
+  var nativeMutationDue = globalThis.__mutationDue, nativeFrameInside = globalThis.__frameInside;
+  delete globalThis.__nodeFacts;
+  delete globalThis.__composedRoot;
+  delete globalThis.__plainInsert;
+  delete globalThis.__plainRemove;
+  delete globalThis.__plainText;
+  delete globalThis.__plainMarkup;
+  delete globalThis.__mutationDue;
+  delete globalThis.__frameInside;
 
   function fireAt(node, name, kind, given, source) {
     return applyDOMBrand(dispatchNodeEvent, node, [eventCore.make(name, kind, given), source]);
@@ -121,13 +134,18 @@
   var nodeBaseReaders = globalThis.__agentTimers.domBaseReaders;
   if (!nodeBaseReaders) nodeBaseReaders = globalThis.__agentTimers.domBaseReaders = new WeakMap();
   function nativeNodeBaseURI(ref, selector, fallback) { return __nodeBaseURI(ref, selector, fallback ?? ''); }
-  function registerBaseReader(node) {
+  var validatedElements = {
+    __proto__: null, button: true, fieldset: true, input: true, object: true, output: true, select: true, textarea: true
+  };
+  function registerBaseReader(node, htmlName) {
     applyDOMBrand(gcWeakMapSet, formRefs, [node, node.__ref]);
     applyDOMBrand(gcWeakMapSet, nodeDispatchers, [node, dispatchNodeEvent]);
     nodeBaseReaders.set(node, nativeNodeBaseURI);
-    applyDOMBrand(gcWeakMapSet, formValidityCreators, [node, validityObjectLocal]);
-    applyDOMBrand(gcWeakMapSet, formInvalidEventCreators, [node, fireInvalidLocal]);
-    if (creatorFormKind(node.__ref, 'kind') === 'form' && !applyDOMBrand(gcWeakMapGet, formEventCreators, [node])) {
+    if (htmlName === undefined) return;
+    if (validatedElements[htmlName]) {
+      applyDOMBrand(gcWeakMapSet, formValidityCreators, [node, validityObjectLocal]);
+      applyDOMBrand(gcWeakMapSet, formInvalidEventCreators, [node, fireInvalidLocal]);
+    } else if (htmlName === 'form' && !applyDOMBrand(gcWeakMapGet, formEventCreators, [node])) {
       applyDOMBrand(gcWeakMapSet, formEventCreators, [node, createFormEventLocal]);
     }
   }
@@ -300,7 +318,8 @@
   var svgElementProto, svgScriptProto;
   function wrapNode(ref) {
     if (ref === undefined || ref === null) return null;
-    if (wrappers.has(ref)) return wrappers.get(ref);
+    var known = wrappers.get(ref);
+    if (known !== undefined) return known;
     if (domAgentDispatch) {
       var canonical = domAgentDispatch('wrap', ref);
       if (canonical !== undefined) return canonical;
@@ -310,20 +329,21 @@
   function wrapNodeLocal(ref) {
     if (ref === undefined || ref === null) return null;
     if (wrappers.has(ref)) return wrappers.get(ref);
-    var nt = +__nodeType(ref);
-    var proto;
+    var facts = nativeNodeFacts(ref);
+    var family = facts === undefined ? '' : facts.charAt(0);
+    var nt = family === 'h' || family === 's' || family === 'o' ? 1 : +facts;
+    var proto, local;
     var customDef = null;
     if (nt === 1) {
-      if (__namespaceURI(ref) === XHTML_NS) {
-        var local = __localName(ref);
-        customDef = customElementDefinitionForRef(ref, local);
+      var name = facts.slice(2);
+      if (family === 'h') {
+        local = name;
+        if (ceShared.active || facts.charAt(1) === 'i') customDef = customElementDefinitionForRef(ref, local);
         proto = (customDef && customDef.ctor.prototype) ||
                 (local && elementSubclassProto[local]) ||
                 unknownElementProto(local);
-      } else if (__namespaceURI(ref) === SVG_NS && __localName(ref) === 'script') {
-        proto = svgScriptProto;
-      } else if (__namespaceURI(ref) === SVG_NS) {
-        proto = svgElementProto;
+      } else if (family === 's') {
+        proto = name === 'script' ? svgScriptProto : svgElementProto;
       } else {
         proto = Element.prototype;
       }
@@ -344,7 +364,7 @@
     node.__ref = ref;
     node.nodeType = nt;
     wrappers.set(ref, node);
-    registerBaseReader(node);
+    registerBaseReader(node, local);
     if (nt === 9) {
       registerDocumentCollections(node);
       installDocumentLocation(node);
@@ -493,12 +513,7 @@
     return n;
   }
   function composedTreeRoot(node) {
-    var n = nodeTreeRoot(node);
-    for (;;) {
-      var host = n && n.nodeType === 11 ? wrapNode(__shadowHost(n.__ref)) : null;
-      if (!host) return n;
-      n = nodeTreeRoot(host);
-    }
+    return node ? wrapNode(nativeComposedRoot(node.__ref)) || node : node;
   }
   function rootDocument(node) {
     var n = composedTreeRoot(node);
@@ -652,6 +667,61 @@
       moEndGroup();
     }
   }
+  function plainInsert(parent, node, reference) {
+    if (moGroupDepth || !node) return false;
+    var parentRef = parent.__ref, ref = node.__ref, mode = '', before;
+    if (parentRef === undefined || ref === undefined || node.__ref !== ref) return false;
+    if (reference !== null && reference !== undefined) {
+      before = reference.__ref;
+      if (before === undefined) return false;
+      mode = 'b';
+    }
+    var owner = ownerDocuments.get(parent);
+    if (owner !== document) {
+      if (owner !== undefined) return false;
+      mode += 'p';
+    }
+    owner = ownerDocuments.get(node);
+    if (owner !== document) {
+      if (owner !== undefined) return false;
+      mode += 'n';
+    }
+    if (rangeShared.live && node.parentNode) return false;
+    var steps = nativePlainInsert(parentRef, ref, before, mode);
+    if (steps === null) return false;
+    if (rangeShared.live) rangeDidInsert(node);
+    if (steps !== undefined && steps !== 's') moAfterMutation(parentRef);
+    else if (hostFocusedRef) currentFocus();
+    if (steps !== undefined && steps !== 'm') prepareScriptsAfterInsertion(parent, [node]);
+    return true;
+  }
+  function plainRemove(parent, child) {
+    if (moGroupDepth || !child || rangeShared.live || responseDocumentState.hasParsed) return false;
+    var parentRef = parent.__ref, ref = child.__ref;
+    if (parentRef === undefined || ref === undefined) return false;
+    var steps = nativePlainRemove(parentRef, ref);
+    if (steps === null) return false;
+    if (steps !== undefined) moAfterMutation(parentRef);
+    else if (hostFocusedRef) currentFocus();
+    return true;
+  }
+  function plainContent(element, put, source) {
+    if (moGroupDepth || rangeShared.live || responseDocumentState.hasParsed) return false;
+    var ref = element.__ref;
+    if (ref === undefined) return false;
+    var owner = ownerDocuments.get(element);
+    if (owner !== document && owner !== undefined) return false;
+    var steps = put(ref, source, (owner ? '' : 'p') + (documentPlatformFor(document) ? 's' : ''));
+    if (steps === null) return false;
+    if (steps === undefined) {
+      if (hostFocusedRef) currentFocus();
+      return true;
+    }
+    if (steps[0] === 'm') moAfterMutation(ref);
+    if (steps[1] === 'f') syncFrameSubtree(element);
+    if (steps[2] === 'h') drainHandlerChanges();
+    return true;
+  }
   Node.prototype.appendChild = function(child) {
     ensureInsertable(this, child);
     var move = prepareNodeMove(this, child);
@@ -665,7 +735,9 @@
     configurable: true,
     get: function() { return __getTextContent(this.__ref); },
     set: function(v) {
-      moSetTextContent(this.__ref, String(v));
+      v = v === null || v === undefined ? '' : `${v}`;
+      if (plainContent(this, nativePlainText, v)) return;
+      moSetTextContent(this.__ref, v);
       if (this.localName === 'script') prepareScriptsAfterInsertion(this, null);
     }
   });
@@ -714,11 +786,7 @@
   });
   Object.defineProperty(Node.prototype, 'isConnected', {
     configurable: true,
-    get: function() {
-      var n = this;
-      while (n.parentNode) n = n.parentNode;
-      return n.nodeType === 9;
-    }
+    get: function() { return composedTreeRoot(this).nodeType === 9; }
   });
   function nodeDocumentForBase(node, reader) {
     if (privateHas(documentMetadata, node)) return node;
@@ -831,6 +899,7 @@
       cdReplaceData(node, length, 0, data.join(''));
       var index = siblings.length ? nodeIndex(node) + 1 : 0;
       for (var i = 0; i < siblings.length; i++) {
+        if (!rangeShared.live) continue;
         if (domAgentDispatch) domAgentDispatch('rangeMerge', siblings[i], node, length, index + i);
         else rangeMergeLocal(siblings[i], node, length, index + i);
         length += data[i].length;
@@ -1182,10 +1251,17 @@
     configurable: true,
     get: function() { return innerMarkup(this); },
     set: function(value) {
-      moSetInnerHtml(this.__ref, String(value));
-      var newChildren = this.childNodes;
-      for (var j = 0; j < newChildren.length; j++) upgradeCustomElementTree(newChildren[j]);
-      __refreshNamedProperties();
+      value = value === null ? '' : `${value}`;
+      if (isHtmlDocument(document) && plainContent(this, nativePlainMarkup, value)) {
+        if (ceShared.active) {
+          ceDrainCandidates();
+          upgradeChildren(this);
+        }
+        return;
+      }
+      moSetInnerHtml(this.__ref, value);
+      upgradeChildren(this);
+      __refreshFrameWindows();
       if (this.localName === 'script') prepareScriptsAfterInsertion(this, null);
     }
   });
@@ -2285,9 +2361,10 @@
     }
   }
 
-  function ceRunScoped(fn, self, args) {
+  function ceRunScoped(fn, self, args, quick) {
     ceReactionsStack.push([]);
     try {
+      if (quick && quick(self, args[0], args[1])) return args[0];
       return ceApply(fn, self, args);
     } finally {
       ceDrainCandidates();
@@ -2295,8 +2372,18 @@
     }
   }
 
+  var quickMoves = new Map([
+    [Node.prototype.appendChild, plainInsert],
+    [Node.prototype.insertBefore, plainInsert],
+    [Node.prototype.removeChild, plainRemove]
+  ]);
   function ceReactionsScope(fn) {
-    var scoped = function() {
+    var quick = fn === Node.prototype.appendChild ? function(self, node) { return plainInsert(self, node); }
+      : quickMoves.get(fn);
+    var scoped = quick ? function(node, reference) {
+      if (ceShared.active) return ceRunScoped(fn, this, arguments, quick);
+      return quick(this, node, reference) ? node : ceApply(fn, this, arguments);
+    } : function() {
       if (!ceShared.active) return ceApply(fn, this, arguments);
       return ceRunScoped(fn, this, arguments);
     };
@@ -2441,6 +2528,10 @@
     return el;
   }
 
+  function upgradeChildren(parent) {
+    var kids = parent.childNodes;
+    for (var i = 0; i < kids.length; i++) upgradeCustomElementTree(kids[i]);
+  }
   function upgradeCustomElementTree(root) {
     if (!root) return;
     if (root.nodeType === 1) {
@@ -2575,14 +2666,23 @@
     configurable: true,
     enumerable: true
   });
+  var elementNames = Object.create(null);
+  function loweredElementName(tag) {
+    var lowered = elementNames[tag];
+    if (lowered !== undefined) return lowered;
+    validateElementName(tag);
+    return elementNames[tag] = asciiLower(tag);
+  }
   Document.prototype.createElement = function(tag, options) {
-    tag = String(tag); validateElementName(tag);
+    tag = String(tag);
+    var lowered = loweredElementName(tag);
     var metadata = privateGet(documentMetadata, this);
     var isHtml = !!(metadata && metadata.isHtml);
-    if (isHtml) tag = asciiLower(tag);
+    if (isHtml) tag = lowered;
     var htmlNamespace = isHtml || !!(metadata && metadata.contentType === 'application/xhtml+xml');
     var el = wrapNode(__createElement(tag, String(htmlNamespace)));
     ownerDocuments.set(el, this);
+    if (options === undefined && !ceShared.active) return el;
     var isValue = customElementIsOption(options);
     if (isValue !== null) {
       setContentAttribute(el, 'is', isValue);
@@ -3927,6 +4027,7 @@
   var moGroupDepth = 0;
   function moAfterMutation(target) {
     if (hostFocusedRef) currentFocus();
+    if (domAgentDispatch && nativeMutationDue(target) === undefined) return;
     var name = nativeBodyLoadLocalName(target);
     if (name === 'head' || name === 'meta' || name === 'html') {
       var owner = ownerDocumentOf(wrapNode(target));
@@ -4023,10 +4124,11 @@
   var framesWereDiscarded = false;
   function discardFrameSubtree(node, includeSelf) {
     framesWereDiscarded = false;
-    if (!node || typeof __discardFrame !== 'function' || !node.isConnected) return;
+    if (!node || typeof __discardFrame !== 'function') return;
     var type = node.nodeType;
     if (type !== 1 && type !== 9 && type !== 11) return;
-    if (typeof __liveFrameCount !== 'function' || __liveFrameCount() === 0) return;
+    if (typeof __liveFrameCount !== 'function' || +__liveFrameCount() === 0) return;
+    if (!node.isConnected) return;
     if (includeSelf && node.localName === 'iframe') {
       __discardFrame(node.__ref); framesWereDiscarded = true; return;
     }
@@ -4036,7 +4138,7 @@
     framesWereDiscarded = frames.length > 0;
   }
   function refreshFramesAfterRemoval() {
-    if (framesWereDiscarded) { framesWereDiscarded = false; __refreshNamedProperties(); }
+    if (framesWereDiscarded) { framesWereDiscarded = false; __refreshFrameWindows(); }
   }
 
   function frameSourceChanged(el, name, oldValue, newValue) {
@@ -4048,8 +4150,9 @@
   }
 
   function syncFrameSubtree(node) {
-    if (!node || typeof __frameWindow !== 'function' || !node.isConnected) return;
-    if (node.localName === 'iframe') { __frameWindow(node.__ref); __refreshNamedProperties(); return; }
+    if (!node || typeof __frameWindow !== 'function') return;
+    if (nativeFrameInside(node.__ref) === undefined || !node.isConnected) return;
+    if (node.localName === 'iframe') { __frameWindow(node.__ref); __refreshFrameWindows(); return; }
     var children = node.childNodes;
     for (var i = 0; i < children.length; i++) syncFrameSubtree(children[i]);
   }
@@ -4160,6 +4263,7 @@
   }
 
   function rangeWillRemove(node) {
+    if (!rangeShared.live) return;
     if (domAgentDispatch) return domAgentDispatch('rangeRemove', node);
     return rangeWillRemoveLocal(node);
   }
@@ -4179,6 +4283,7 @@
   }
 
   function rangeDidInsert(node) {
+    if (!rangeShared.live) return;
     if (domAgentDispatch) return domAgentDispatch('rangeInsert', node);
     return rangeDidInsertLocal(node);
   }
@@ -4197,6 +4302,7 @@
   }
 
   function rangeWillReplaceAll(parent) {
+    if (!rangeShared.live) return;
     if (domAgentDispatch) return domAgentDispatch('rangeReplace', parent);
     return rangeWillReplaceAllLocal(parent);
   }
@@ -4224,8 +4330,10 @@
     count = count >>> 0;
     if (offset + count > length) count = length - offset;
     moSetTextContent(node.__ref, current.slice(0, offset) + data + current.slice(offset + count));
-    if (domAgentDispatch) domAgentDispatch('rangeData', node, offset, count, data.length);
-    else rangeDataLocal(node, offset, count, data.length);
+    if (rangeShared.live) {
+      if (domAgentDispatch) domAgentDispatch('rangeData', node, offset, count, data.length);
+      else rangeDataLocal(node, offset, count, data.length);
+    }
     var parent = node.parentNode;
     if (parent && parent.localName === 'script') prepareScriptsAfterInsertion(parent, null);
   }
@@ -4265,6 +4373,7 @@
   }
 
   function rangeDidSplit(node, newNode, offset) {
+    if (!rangeShared.live) return;
     if (domAgentDispatch) return domAgentDispatch('rangeSplit', node, newNode, offset);
     return rangeDidSplitLocal(node, newNode, offset);
   }
@@ -4371,6 +4480,7 @@
     this.__sc = null; this.__so = 0; this.__ec = null; this.__eo = 0;
     this.__se = null; this.__ee = null;
     liveRangeCount++;
+    rangeShared.live = true;
     setBothBP(this, document, 0, document, 0);
   }
   Range.prototype = Object.create(AbstractRange.prototype);
@@ -6037,10 +6147,11 @@
     registerBaseReader(document);
   };
 
-  var installedNamedProperties = [];
   var installedFrameIndices = 0;
-  globalThis.__refreshNamedProperties = function() {
+  var hasFrameElements = globalThis.__hasFrameElements;
+  globalThis.__refreshFrameWindows = function() {
     drainHandlerChanges();
+    if (!installedFrameIndices && hasFrameElements(docRef) === undefined) return;
     var frameElements;
     try { frameElements = document.querySelectorAll('iframe'); } catch (_) { frameElements = []; }
     for (var discoverIndex = 0; discoverIndex < frameElements.length; discoverIndex++) {
@@ -6062,39 +6173,64 @@
       })(frameElements[newIndex]);
       installedFrameIndices += 1;
     }
-    for (var oldIndex = 0; oldIndex < installedNamedProperties.length; oldIndex++) {
-      var entry = installedNamedProperties[oldIndex];
-      var current = Object.getOwnPropertyDescriptor(globalThis, entry.name);
-      if (current && current.get === entry.get) {
-        delete globalThis[entry.name];
-      }
-    }
-    installedNamedProperties = [];
-    var elements = document.querySelectorAll('*');
-    for (var index = 0; index < elements.length; index++) {
-      var name = elements[index].getAttribute('id');
-      if (!name || Object.prototype.hasOwnProperty.call(globalThis, name)) {
-        continue;
-      }
-      (function(namedId) {
-        var getter = function() { return document.getElementById(namedId); };
-        Object.defineProperty(globalThis, namedId, {
-          configurable: true,
-          enumerable: true,
-          get: getter,
-          set: function(value) {
-            Object.defineProperty(globalThis, namedId, {
-              configurable: true,
-              enumerable: true,
-              writable: true,
-              value: value
-            });
-          }
-        });
-        installedNamedProperties.push({ name: namedId, get: getter });
-      })(name);
-    }
   };
+
+  (function nameWindowProperties() {
+    var win = typeof __windowProxyGlobal === 'object' && __windowProxyGlobal
+      ? __windowProxyGlobal : globalThis;
+    var namedElement = globalThis.__namedElement, namedElements = globalThis.__namedElements;
+    var reflect = { __proto__: null, get: Reflect.get, has: Reflect.has };
+    var ownDescriptor = Object.getOwnPropertyDescriptor, getPrototype = Object.getPrototypeOf;
+    var target = Object.create(globalThis.EventTarget.prototype), asking = false;
+    setClassString(target, 'WindowProperties');
+    function shadowed(key) {
+      for (var holder = getPrototype(target); holder !== null; holder = getPrototype(holder)) {
+        if (ownDescriptor(holder, key) !== undefined) return true;
+      }
+      return false;
+    }
+    function find(key) {
+      var frame = installedFrameIndices ? __namedFrame(key) : undefined;
+      var found = frame === undefined ? namedElement(docRef, key) : frame;
+      if (found === undefined || shadowed(key)) return undefined;
+      if (frame !== undefined) return frame;
+      if (found !== 'several') return wrapNode(found);
+      return makeHtmlCollection(function() {
+        var items = [];
+        namedElements(docRef, key, function(ref) { items.push(wrapNode(ref)); });
+        return items;
+      });
+    }
+    function namedObject(key) {
+      if (typeof key !== 'string' || asking) return undefined;
+      asking = true;
+      try { return find(key); } finally { asking = false; }
+    }
+    var names = new Proxy(target, {
+      __proto__: null,
+      getOwnPropertyDescriptor: function(target, key) {
+        var value = namedObject(key);
+        return value === undefined ? ownDescriptor(target, key)
+          : { value: value, writable: true, enumerable: false, configurable: true };
+      },
+      has: function(target, key) { return namedObject(key) !== undefined || reflect.has(target, key); },
+      get: function(target, key, receiver) {
+        var value = namedObject(key);
+        return value === undefined ? reflect.get(target, key, receiver) : value;
+      },
+      defineProperty: function() { return false; },
+      deleteProperty: function() { return false; },
+      preventExtensions: function() { return false; },
+      setPrototypeOf: function(target, value) { return value === getPrototype(target); }
+    });
+    class Window extends globalThis.EventTarget {
+      constructor() { throw new TypeError('Illegal constructor'); }
+    }
+    userAgentSetPrototypeOf(Window.prototype, names);
+    setClassString(Window.prototype, 'Window');
+    Object.defineProperty(win, 'Window', { configurable: true, writable: true, value: Window });
+    userAgentSetPrototypeOf(win, Window.prototype);
+  })();
 
   function gcPolicy(clear, spec) {
     function existingWrapper(id) {
@@ -6865,7 +7001,7 @@
     configurable: true,
     get: function() { return innerMarkup(this); },
     set: function(value) {
-      moSetInnerHtml(this.__ref, String(value));
+      moSetInnerHtml(this.__ref, value === null ? '' : `${value}`);
       flushSlotChanges();
     }
   });
@@ -7003,7 +7139,7 @@
       },
       set: function(html) {
         var fragment = this.content;
-        if (fragment) moSetInnerHtml(fragment.__ref, String(html));
+        if (fragment) moSetInnerHtml(fragment.__ref, html === null ? '' : `${html}`);
       }
     });
   }
@@ -7064,7 +7200,7 @@
     eraseDocumentListeners(doc);
     __docOpen(doc.__ref);
     __rebindDocument();
-    __refreshNamedProperties();
+    __refreshFrameWindows();
   }
   function writeMarkup(doc, text) {
     var answer = __docMayWrite(doc.__ref);
@@ -7073,7 +7209,7 @@
     if (answer === 'open') openMarkupStream(doc);
     __docWrite(text, doc.__ref);
     __rebindDocument();
-    __refreshNamedProperties();
+    __refreshFrameWindows();
   }
   function requireMarkupStream(doc) {
     if (!isHtmlDocument(doc)) {
@@ -7096,7 +7232,7 @@
     if (__docMayOpen(this.__ref) === 'refused') refuseMarkup();
     __docClose(this.__ref);
     __rebindDocument();
-    __refreshNamedProperties();
+    __refreshFrameWindows();
   };
   Document.prototype.write = function() {
     var text = '';

@@ -16,6 +16,10 @@ During parsing `document.write` inserts and processes written input at the activ
 
 Reproduce `execution-timing/112.html` and adjacent async/defer mutation cases on current Boa and Vano, with source-matched controls. Determine how fetch completion and task scheduling interact when `async` is removed from a deferred script; distinguish network completion from the synchronous loader. Done when the selected semantics are implemented through the existing scheduler, the named case and controls pass in an appropriate runner, and matched comparisons attribute all movements without lost prior passes. The later `async_runs_after_parser_blocking` regression is a bounded improvement, not proof of case 112.
 
+### P1 progress, 2026-12-26
+
+Phase P3 of the [page modules plan](2026-12-23_page_modules_plan.md) carries this out. The parser, `document.write()`, frames and scripts that a page inserts share one preparation step. It puts each script into one of the standard's lists while its attributes are read, so taking `async` or `defer` off later changes nothing. Files load in the background, and a file that has arrived runs as a task of its own. `execution-timing/112.html` passes on both engines from the test server. Files from disk have no delay to ask about.
+
 ## Phase P2: XML and foreign scripts
 
 The historical runner explicitly preserves parse-then-run for XML because xml5ever lacks an equivalent pause driver. Foreign-namespace scripts were collected until the next pause rather than executed exactly at their end tag. First reproduce both current routes with ordering and negative controls, then decide the parser/driver seam with its owner. Done when the chosen XML and foreign-script scope executes at the required observable point on both engines, correctly handles document lifecycle and resource errors, and has matched HTML/XML and SVG regressions. If capability or parser architecture requires a design fork, record the precise checkpoint rather than simulate success.

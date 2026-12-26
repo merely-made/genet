@@ -20,6 +20,11 @@ read other sites' private answers by choosing its own referrer
 **2026-12-24.** Requests past the host's limit wait for their turn. They failed until then
 ([F12](#f12-requests-past-the-hosts-limit-failed-2026-12-24)).
 
+**2026-12-26.** Script elements, module scripts, workers and `importScripts` load as requests
+of the page or worker that asks, with the mode, credentials, integrity value and referrer
+policy that the standard gives them. That is the script part of P2, built as P3 and P6 of the
+[page modules plan](2026-12-23_page_modules_plan.md).
+
 Mark's brief, 2026-10-20 (ledger, "Conformance targets, 2026-10-20"): asked
 which conformance targets get briefed next against the 2026-09-29 Vano census
 (33,824 of 144,238 subtests passing), he answered **"Fetch and request security
@@ -376,9 +381,10 @@ Hosts that build a `ResourceRequest` for a page should set `origin`. Without it 
 get the old reading of the referrer.
 
 Left open:
-- `importScripts` still asks as the host, since 2026-12-24 without credentials when the
-  script is on another site. It needs opaque scripts with muted errors, which come with
-  the worker phase of the [page modules plan](2026-12-23_page_modules_plan.md).
+- Closed 2026-12-26 by the worker phase of the
+  [page modules plan](2026-12-23_page_modules_plan.md): `importScripts` asked as the host. It
+  asks as the worker's own site now, with same-origin credentials, and hides the errors of
+  another site's scripts.
 - `SessionDocumentRequest` has no origin, so top-level navigations keep the old reading.
 - Closed 2026-12-24 by the [page cache plan](2026-12-23_page_cache_plan.md): netfetcher
   served a cached response before any CORS check. Every check now runs on kept answers

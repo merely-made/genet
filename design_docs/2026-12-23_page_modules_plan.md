@@ -1,6 +1,7 @@
 # Page modules plan: module scripts, `import()`, import maps and WebAssembly modules
 
-**Status (2026-12-23).** In progress. P1, P2, P4 and P5 are done; P3 is next, then P6.
+**Status (2026-12-26).** All six phases are built. What still fails in the official tests,
+and what it waits for, stands at the end of the progress notes.
 [Receipts](archive_docs/receipts/2026-12-23_page_modules_plan_receipts.md).
 
 Before this plan, Genet ran a parser-inserted `<script type=module>` of the top document
@@ -175,7 +176,8 @@ CSS modules wait for constructed style sheets, which Genet doesn't have. Until t
 - (2026-12-23) A module from another site can't change the referrer of its imports, because
   the `Referrer-Policy` header is filtered out of a CORS response before the loader sees it.
   Requests also don't say what they are for, so a server can't tell a JSON request from a
-  script. P3 gives requests a destination, which settles both.
+  script. P3 gives requests a destination, which settles both. (2026-12-26: it does. No page
+  can read the answer to a script request, so netfetcher leaves all its headers to the loader.)
 - (2026-12-23) Genet has no `innerText`. Setting it adds a plain property. Two import map
   tests write their script text that way.
 - (2026-12-23) The language suite runner gave `import()` a loader only in module tests. In
@@ -210,14 +212,47 @@ CSS modules wait for constructed style sheets, which Genet doesn't have. Until t
 - (2026-12-24) Three files in `html/dom/render-blocking` lost 9 checks from disk and 6 from the
   test server. They ask whether a module script is still loading when the first frame comes.
   Module scripts in those pages used to never load, so the answer was yes for the wrong reason.
-  Now they run, and the parser waits for them. P3 loads them beside the parser.
+  Now they run, and the parser waits for them. P3 loads them beside the parser. (2026-12-26: it
+  does. From disk the files are there before the first frame, so these checks fail there, and
+  those that wait for the scripts to load pass.)
 - (2026-12-24) Two files in `the-script-element/css-module` lost 3 checks. They passed because
   a style sheet failed as JavaScript. Now `"css"` is refused as a module type that isn't
   allowed, which is what the standard says for a page without CSS modules.
 - (2026-12-23) Both adapters still have the older way in: `eval_module`, `observe_module` and
   `set_owned_module_resolver`, each with its own cache. Module tests of the language suite,
   `ScriptedDocument::evaluate_module` and `genet-scripted-worker` use it. P6 moves them to
-  the page loader and removes it.
+  the page loader and removes it. (2026-12-26: gone.)
+- (2026-12-24) Hosts that only load by address refuse a request that carries more than an
+  address. An integrity value therefore goes only into `http` and `https` requests, and Genet
+  checks all other files itself.
+- (2026-12-24) A script element that waits for its file keeps its tree from being collected.
+  Its `load` or `error` event comes even when nothing else refers to it any more.
+- (2026-12-25) `importScripts()` asks as the worker's own site, with mode "no-cors" and
+  credentials "same-origin", as the standard says. It used to ask as the host and left the
+  credentials out by hand for other sites. They still get none.
+- (2026-12-25) The runner drove the generated `.worker-module` variants of a test as ordinary
+  pages. They start module workers now, and the variants for shared and service workers are
+  left out. That is why `the-script-element` has 471 files where it had 482.
+- (2026-12-26) A module graph reports the first error that arrives, which is the standard's
+  present text. `choice-of-error-1` and `error-type-1` expect the older rule, the first error
+  in the order of the imports.
+- (2026-12-26) The runner's timers stand still while a file is loading, and `document.cookie`
+  doesn't reach its cookie jar. Three files of these folders need one or the other.
+- (2026-12-26) The `load` event of a window comes after its scripts, images and frames have
+  loaded. It used to come too early, and 24 checks on three pages had passed because of that:
+  what they wait for (`<picture>`, a refresh by `<meta>`, a change of `location.protocol`)
+  doesn't exist in Genet. An image with `loading="lazy"` doesn't hold the event back.
+- (2026-12-26) The runner reads scripts of other hosts from disk now. Four checks that expect a
+  Content Security Policy to stop such a script fail since then, because Genet has no check on
+  scripts.
+- (2026-12-26) `moving-between-documents` lost 68 checks on 24 pages from the test server, and
+  none from disk. The pages move a script out of a frame while it loads. It must not run then.
+  They had passed because the frame ran the script before the page could look. Half of them need
+  style sheets that hold back the scripts of a frame. The others move an element that the parser
+  is still filling into another document, which `ScriptedDom` refuses.
+- (2026-12-26) While the parser of a top document waits for a file, nothing else of the page
+  runs. An `async` script that is there already runs after the `defer` script that the parser
+  waits for, and `execution-timing/085.html` fails for it from the test server.
 
 ## Progress
 
@@ -256,3 +291,27 @@ CSS modules wait for constructed style sheets, which Genet doesn't have. Until t
   file, with its imports as `import` statements and its exports as bindings. A global that
   another WebAssembly file imports arrives as the global itself, not as its value. The page
   tests are `tests/module_types.rs` and `tests/wasm_modules.rs`.
+- (2026-12-26) P3 done. In `script-runtime-api/scripts/`, `facts.rs` reads what an element asks
+  for, `prepare.rs` decides whether and when it runs, `classic.rs` loads classic scripts,
+  `execute.rs` runs both kinds, and `mod.rs` keeps the scripts that wait: for the parser, for
+  the end of parsing, for their turn, or only for their file. `dom/markup_insertion/pump.rs`
+  drives the parser for pages, frames and `document.write()`, and `document_load.rs` takes a
+  document to its `load` event. `resource_bridge.rs` gives the runtime the same loader that
+  `fetch()` has, so scripts share the page's cookies, cache and request limit. The page tests
+  are in `tests/script_elements.rs`.
+- (2026-12-26) P6 done. `worker/script.rs` loads a worker's script, classic or module, and
+  `worker/requests.rs` lets the page ask for what the worker needs, in the worker's name.
+  `modules/host.rs` is the way for hosts to run a module: `Runtime::start_module`,
+  `observe_module` and `leave_module`. The resolver functions are gone from
+  `script-engine-api` and both adapters. Tests: `tests/worker_scripts.rs`,
+  `tests/worker_requests.rs` and `tests/host_modules.rs`. On Bole one page of `workers/modules`
+  reaches the time limit, because it starts 33 workers one after the other and each needs
+  almost half a second there.
+- (2026-12-26) What still fails in `import-maps` and `the-script-element/module` with all phases,
+  from the test server on Vano: 37 files. Seven need `innerText`. Seven run `import()` in text that
+  a timer, a promise job or another window compiles. Six need a Content Security Policy for
+  scripts, five module preloading, four `import defer`. Three expect an older text of the standard
+  on which error of a module graph counts. Three need more from the runner: `document.cookie`
+  doesn't reach its cookie jar, and its timers stand still while a page waits for a file. The last
+  two want the line of an error in an inline module and a shared worker. On Bole three more files
+  fail, because its messages about missing exports don't name the file.

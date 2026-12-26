@@ -1,34 +1,21 @@
-use cadency::{AttrOperation, CaseSensitivity, Element, NamespaceConstraint, PseudoClass, SelectorList};
+use cadency::{AttrOperation, CaseSensitivity, Element, NamespaceConstraint, SelectorList};
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind, PageFocus};
+use livery::selector::{PseudoClass, StatePseudoClass};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ValidityPseudo {
-    Valid,
-    Invalid,
-    UserValid,
-    UserInvalid,
+/// What a page's selectors can ask about its elements that its document does not say.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PageStates<Id> {
+    pub focus: PageFocus<Id>,
+    /// What the fragment of the page's address points to.
+    pub target: Option<Id>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum StatePseudo {
-    Focus,
-    FocusVisible,
-    FocusWithin,
-    Validity(ValidityPseudo),
-}
-
-impl PseudoClass for StatePseudo {
-    fn parse(name: &str) -> Option<Self> {
-        Some(match name {
-            "focus" => Self::Focus,
-            "focus-visible" => Self::FocusVisible,
-            "focus-within" => Self::FocusWithin,
-            "valid" => Self::Validity(ValidityPseudo::Valid),
-            "invalid" => Self::Validity(ValidityPseudo::Invalid),
-            "user-valid" => Self::Validity(ValidityPseudo::UserValid),
-            "user-invalid" => Self::Validity(ValidityPseudo::UserInvalid),
-            _ => return None,
-        })
+impl<Id> Default for PageStates<Id> {
+    fn default() -> Self {
+        Self {
+            focus: PageFocus::default(),
+            target: None,
+        }
     }
 }
 
@@ -56,7 +43,7 @@ impl SelectorDom for genet_scripted_dom::ScriptedDom {
     }
 }
 
-pub type Selectors = SelectorList<StatePseudo>;
+pub type Selectors = SelectorList<PseudoClass>;
 
 pub fn parse(input: &str) -> Result<Selectors, cadency::ParseError> {
     Selectors::parse(input)
@@ -73,13 +60,13 @@ fn scope_element<D: SelectorDom>(dom: &D, scope: D::NodeId) -> Option<D::NodeId>
 pub fn matches<D: SelectorDom>(
     selectors: &Selectors,
     dom: &D,
-    focus: &PageFocus<D::NodeId>,
+    states: &PageStates<D::NodeId>,
     node: D::NodeId,
     html_document: bool,
 ) -> bool {
     let element = DomElement {
         dom,
-        focus,
+        states,
         id: node,
         html_document,
     };
@@ -89,13 +76,13 @@ pub fn matches<D: SelectorDom>(
 pub fn query_all<D: SelectorDom>(
     selectors: &Selectors,
     dom: &D,
-    focus: &PageFocus<D::NodeId>,
+    states: &PageStates<D::NodeId>,
     scope: D::NodeId,
     html_document: bool,
 ) -> Vec<D::NodeId> {
     let element = |id| DomElement {
         dom,
-        focus,
+        states,
         id,
         html_document,
     };
@@ -118,13 +105,13 @@ pub fn query_all<D: SelectorDom>(
 pub fn query_first<D: SelectorDom>(
     selectors: &Selectors,
     dom: &D,
-    focus: &PageFocus<D::NodeId>,
+    states: &PageStates<D::NodeId>,
     scope: D::NodeId,
     html_document: bool,
 ) -> Option<D::NodeId> {
     let element = |id| DomElement {
         dom,
-        focus,
+        states,
         id,
         html_document,
     };
@@ -145,7 +132,7 @@ pub fn query_first<D: SelectorDom>(
 
 struct DomElement<'a, D: SelectorDom> {
     dom: &'a D,
-    focus: &'a PageFocus<D::NodeId>,
+    states: &'a PageStates<D::NodeId>,
     id: D::NodeId,
     html_document: bool,
 }
@@ -157,7 +144,7 @@ impl<D: SelectorDom> Clone for DomElement<'_, D> {
 }
 
 impl<D: SelectorDom> Element for DomElement<'_, D> {
-    type PseudoClass = StatePseudo;
+    type PseudoClass = PseudoClass;
 
     fn is_same(&self, other: &Self) -> bool { self.id == other.id }
     fn parent_element(&self) -> Option<Self> {
@@ -270,13 +257,15 @@ impl<D: SelectorDom> Element for DomElement<'_, D> {
             namespace_matches && local_matches && attribute_matches_key(operation, attr.value)
         })
     }
-    fn matches_pseudo_class(&self, pseudo: &Self::PseudoClass) -> bool {
-        match *pseudo {
-            StatePseudo::Focus => self.focus.has(self.id),
-            StatePseudo::FocusVisible => self.focus.shows(self.id),
-            StatePseudo::FocusWithin => self.focus.is_within(self.id),
-            StatePseudo::Validity(validity) => matches_validity_pseudo(self.dom, self.id, validity),
-        }
+    fn matches_pseudo_class(&self, pseudo: &PseudoClass) -> bool {
+        let focus = &self.states.focus;
+        pseudo.matches(self.dom, self.id, |state| match state {
+            StatePseudoClass::Focus => focus.has(self.id),
+            StatePseudoClass::FocusVisible => focus.shows(self.id),
+            StatePseudoClass::FocusWithin => focus.is_within(self.id),
+            StatePseudoClass::Target => self.states.target == Some(self.id),
+            StatePseudoClass::Hover | StatePseudoClass::Active => false,
+        })
     }
     fn parent_node_is_shadow_root(&self) -> bool {
         self.dom.parent(self.id).is_some_and(|parent| self.dom.kind(parent) == NodeKind::ShadowRoot)
@@ -334,135 +323,6 @@ fn attribute_matches_key(operation: &AttrOperation<'_>, key: &str) -> bool {
             .split(|c| matches!(c, 9 | 10 | 12 | 13 | 32))
             .any(|part| equal(part, &needle)),
     }
-}
-
-fn collect_descendants<D: SelectorDom>(dom: &D, node: D::NodeId, out: &mut Vec<D::NodeId>) {
-    for child in dom.dom_children(node) {
-        out.push(child);
-        collect_descendants(dom, child, out);
-    }
-}
-
-fn matches_validity_pseudo<D: SelectorDom>(
-    dom: &D,
-    node: D::NodeId,
-    pseudo: ValidityPseudo,
-) -> bool {
-    let Some(qname) = dom.element_name(node) else {
-        return false;
-    };
-    if qname.ns.as_str() != "http://www.w3.org/1999/xhtml" {
-        return false;
-    }
-    let name = qname.local.as_str().to_ascii_lowercase();
-    let is_form = name == "form";
-    let is_fieldset = name == "fieldset";
-    let user = matches!(
-        pseudo,
-        ValidityPseudo::UserValid | ValidityPseudo::UserInvalid
-    );
-    let (candidate, valid, user_validity) = if is_form || is_fieldset {
-        if user {
-            return false;
-        }
-        let mut descendants = Vec::new();
-        collect_descendants(
-            dom,
-            if is_form { tree_root(dom, node) } else { node },
-            &mut descendants,
-        );
-        let mut invalid = false;
-        let mut complete = true;
-        for descendant in descendants {
-            let Some(control_name) = dom
-                .element_name(descendant)
-                .map(|name| name.local.as_str().to_ascii_lowercase())
-            else {
-                continue;
-            };
-            let validity = dom.form_control_validity(descendant);
-            let belongs = if is_form {
-                associated_with_form(dom, descendant, node, validity.is_some())
-            } else {
-                true
-            };
-            let Some(validity) = validity else {
-                if belongs
-                    && matches!(
-                        control_name.as_str(),
-                        "input" | "textarea" | "select" | "button" | "fieldset" | "object"
-                    )
-                {
-                    complete = false;
-                }
-                continue;
-            };
-            let relevant = if is_form {
-                belongs
-            } else {
-                validity.will_validate
-            };
-            if relevant && validity.will_validate && !validity.flags.valid() {
-                invalid = true;
-                break;
-            }
-        }
-        (complete || invalid, !invalid, false)
-    } else {
-        let Some(validity) = dom.form_control_validity(node) else {
-            return false;
-        };
-        if user {
-            if !matches!(name.as_str(), "input" | "textarea" | "select") {
-                return false;
-            }
-        }
-        (
-            validity.will_validate,
-            validity.flags.valid(),
-            validity.user_validity,
-        )
-    };
-    match pseudo {
-        ValidityPseudo::Valid => candidate && valid,
-        ValidityPseudo::Invalid => candidate && !valid,
-        ValidityPseudo::UserValid => candidate && user_validity && valid,
-        ValidityPseudo::UserInvalid => candidate && user_validity && !valid,
-    }
-}
-
-fn tree_root<D: SelectorDom>(dom: &D, mut node: D::NodeId) -> D::NodeId {
-    while let Some(parent) = dom.parent(node) {
-        node = parent;
-    }
-    node
-}
-
-fn associated_with_form<D: SelectorDom>(
-    dom: &D,
-    control: D::NodeId,
-    form: D::NodeId,
-    native_validity: bool,
-) -> bool {
-    let owner = dom.form_control_form_owner(control);
-    if owner.is_some() || native_validity {
-        return owner == Some(form);
-    }
-    let namespace = Namespace::from("");
-    if let Some(owner_id) = dom.attribute(control, &namespace, &LocalName::from("form")) {
-        return dom.attribute(form, &namespace, &LocalName::from("id")) == Some(owner_id);
-    }
-    let mut ancestor = dom.parent(control);
-    while let Some(node) = ancestor {
-        if dom.element_name(node).is_some_and(|name| {
-            name.ns.as_str() == "http://www.w3.org/1999/xhtml"
-                && name.local.as_str().eq_ignore_ascii_case("form")
-        }) {
-            return node == form;
-        }
-        ancestor = dom.parent(node);
-    }
-    false
 }
 
 #[cfg(test)]
@@ -529,7 +389,7 @@ mod tests {
         dom.set_inner_html(body, &"<i></i>".repeat(500));
         let counted = CountingDom { dom, child_walks: Cell::new(0) };
         let selectors = parse("i").expect("selector");
-        let matched = query_all(&selectors, &counted, &PageFocus::default(), body, true);
+        let matched = query_all(&selectors, &counted, &PageStates::default(), body, true);
         assert_eq!(matched.len(), 500);
         assert_eq!(counted.child_walks.get(), 501);
     }

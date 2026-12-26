@@ -6,6 +6,7 @@ use std::{
 };
 
 mod batch_patch;
+mod control_labels;
 mod page;
 mod positional;
 pub(crate) use batch_patch::StylePatch;
@@ -18,6 +19,8 @@ mod named_rules;
 mod resolved_grid;
 mod resolved_values;
 mod settle;
+mod states;
+mod table_heads;
 mod viewport_overflow;
 mod walk;
 use first_letter::FirstLetterCascade;
@@ -46,7 +49,7 @@ use livery::{
     },
     custom::CustomProperties,
     media::{Device, ViewportSizes},
-    selector::{RelationalDependency, SelectorKey},
+    selector::{RelationalDependency, SelectorKey, StateDependency},
     stylesheet::{
         Conditional, ContainerSnapshot, CssomRule, FontFaceRule, RuleMutationError, StyleRule,
         Stylesheet, StylesheetDiagnostic,
@@ -58,7 +61,7 @@ use livery::{
 };
 
 use crate::{
-    CAMBIUM_UA_DEFAULTS, InteractionStates, LegacyDescendantAlignment,
+    CAMBIUM_UA_DEFAULTS, InteractionStates, LegacyDescendantAlignment, PAGE_UA_DEFAULTS,
     PresentationalHintDiagnostic, PresentationalHintProvider, PresentationalHints, SelectorTree,
 };
 use crate::transitions::StyleTarget;
@@ -244,6 +247,7 @@ impl SelectorIndex {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StyleSet {
     pub(crate) page_defaults: Option<PageDefaults>,
+    centers_table_heads: bool,
     ua: Stylesheet,
     authors: Vec<AuthorStylesheet>,
     document_base_url: Option<Arc<str>>,
@@ -251,6 +255,7 @@ pub struct StyleSet {
     index: SelectorIndex,
     positional: positional::PositionalRules,
     relational: Vec<RelationalDependency>,
+    states: Vec<StateDependency>,
     rule_sheets: Vec<Option<usize>>,
     named: NamedRules,
     diagnostics: Vec<StylesheetDiagnostic>,
@@ -312,6 +317,20 @@ fn cssom_keys(sheets: &[ResolvedStylesheet]) -> Vec<String> {
 impl StyleSet {
     pub fn cambium(author_sheets: &[&str]) -> Self {
         Self::parse(CAMBIUM_UA_DEFAULTS, author_sheets)
+    }
+
+    pub fn page(author_sheets: &[&str]) -> Self {
+        Self {
+            centers_table_heads: true,
+            ..Self::parse(PAGE_UA_DEFAULTS, author_sheets)
+        }
+    }
+
+    pub fn page_resources(author_sheets: &[ResolvedStylesheet]) -> Self {
+        Self {
+            centers_table_heads: true,
+            ..Self::parse_resolved(PAGE_UA_DEFAULTS, author_sheets)
+        }
     }
 
     pub fn parse(ua_sheet: &str, author_sheets: &[&str]) -> Self {
@@ -415,6 +434,7 @@ impl StyleSet {
         self.named = named.finish();
         self.index = SelectorIndex::build(&self.rules);
         self.positional = positional::PositionalRules::of(&self.rules);
+        self.index_states();
         self.relational.clear();
         for dependency in self.rules.iter().flat_map(StyleRule::relational_dependencies) {
             if !self.relational.contains(&dependency) {
@@ -674,6 +694,7 @@ pub struct StylePlane<Id> {
     container_sizes: Option<Arc<ContainerSizes<Id>>>,
     color_context: ColorComputeContext,
     used_colors: OnceLock<Arc<Self>>,
+    draws_lines: bool,
 }
 
 impl<Id> PartialEq for StylePlane<Id>
@@ -718,6 +739,7 @@ impl<Id> Default for StylePlane<Id> {
             container_sizes: Some(Arc::default()),
             color_context: ColorComputeContext::default(),
             used_colors: OnceLock::new(),
+            draws_lines: true,
         }
     }
 }
@@ -735,11 +757,12 @@ where
         Id: Copy,
     {
         use buckram::PseudoElement::{After, Before, Marker};
-        use livery::values::{Content, ContentItem};
+        use livery::values::ContentItem;
         [Before, After, Marker].iter().any(|pseudo| {
             self.generated.get(&(id, *pseudo)).is_some_and(|(style, _)| {
-                matches!(&style.content, Content::Items(items) if items.iter().any(|item|
-                    matches!(item, ContentItem::Attribute(name) if name.eq_ignore_ascii_case("title"))))
+                style.content.shown().iter().any(|item| {
+                    matches!(item, ContentItem::Attribute(name) if name.eq_ignore_ascii_case("title"))
+                })
             })
         })
     }
@@ -816,8 +839,30 @@ where
         };
         let keeps_boxes =
             |visibility: Visibility| matches!(visibility, Visibility::Visible | Visibility::Hidden);
+        let repaints = |style: &mut ComputedValues, current: &ComputedValues| {
+            style.text_decoration_line = current.text_decoration_line;
+            style.text_decoration_thickness = current.text_decoration_thickness;
+            style.text_decoration_style = current.text_decoration_style;
+            style.text_decoration_color = current.text_decoration_color.clone();
+            style.text_underline_offset = current.text_underline_offset;
+            if self.first_letter.is_empty() {
+                style.color = current.color.clone();
+            }
+        };
+        let keeps_generated_text = self.markers == previous.markers
+            && self.generated.len() == previous.generated.len()
+            && self.generated.iter().all(|(place, (current, text))| {
+                previous.generated.get(place).is_some_and(|(style, said)| {
+                    text == said
+                        && (style == current || {
+                            let mut normalized = style.clone();
+                            repaints(&mut normalized, current);
+                            normalized == *current
+                        })
+                })
+            });
         self.values.len() == previous.values.len()
-            && self.same_generated_text(previous)
+            && keeps_generated_text
             && self.first_letter == previous.first_letter
             && self.custom == previous.custom
             && self.inline_diagnostics == previous.inline_diagnostics
@@ -830,6 +875,7 @@ where
                     return true;
                 }
                 let mut normalized = previous.clone();
+                repaints(&mut normalized, current);
                 normalized.background_color = current.background_color.clone();
                 normalized.opacity = current.opacity;
                 normalized.accent_color = current.accent_color.clone();
@@ -982,9 +1028,34 @@ where
                 for (values, _) in used.generated.values_mut() {
                     values.resolve_used_colors_in_place(self.used_color_context_for(values));
                 }
+                let generated = used.generated.values().map(|(values, _)| values);
+                used.draws_lines = used.values.values().chain(generated).any(|values| {
+                    values.text_decoration_line != livery::values::TextDecorationLine::NONE
+                });
                 Arc::new(used)
             })
             .as_ref()
+    }
+
+    /// Whether any box may draw a line on text. Known for certain once the colours are resolved.
+    pub(crate) fn draws_lines(&self) -> bool {
+        self.draws_lines
+    }
+
+    pub(crate) fn used_color_in(
+        &self,
+        style: &ComputedValues,
+        color: &ComputedColor,
+    ) -> livery::values::Color {
+        match color {
+            ComputedColor::Absolute(color) => *color,
+            _ => color.resolve_used(self.used_color_context_for(style)),
+        }
+    }
+
+    pub(crate) fn used_accent(&self, style: &ComputedValues) -> livery::values::Color {
+        let context = self.used_color_context_for(style);
+        style.accent_color.used_accent(context)
     }
 
     fn invalidate_used_colors(&mut self) {
@@ -1026,14 +1097,14 @@ where
         self.values.len()
     }
 
-    pub(crate) fn uses_counters(&self) -> bool {
+    pub(crate) fn depends_on_place(&self) -> bool {
         self.values
             .values()
             .any(|style| style.display == livery::values::Display::ListItem)
             || self
                 .generated
                 .values()
-                .any(|(style, _)| style.content.has_counters())
+                .any(|(style, _)| style.content.depends_on_place())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1394,7 +1465,11 @@ where
     }
 }
 
-fn generated_content_attribute<D: LayoutDom>(dom: &D, id: D::NodeId, name: &str) -> Option<String> {
+pub(crate) fn generated_content_attribute<D: LayoutDom>(
+    dom: &D,
+    id: D::NodeId,
+    name: &str,
+) -> Option<String> {
     let name = if dom
         .element_name(id)
         .is_some_and(|element| element.ns.as_str() == "http://www.w3.org/1999/xhtml")

@@ -360,6 +360,8 @@ fn lay_out(
 
 fn synchronize_live_styles(host: &HostState, state: &mut LiveryState) {
     state.interactions.set_focus(&host.page_focus());
+    let target = host.target_node.filter(|node| host.dom.is_live(*node));
+    state.interactions.set_target(target);
     follow_live_sheets(host, state);
     state.follow_font_faces();
 }
@@ -462,7 +464,7 @@ impl LiveryCssom {
         author_sheets: &[&str],
         device: Device,
     ) -> Self {
-        let styles = StyleSet::cambium(author_sheets);
+        let styles = StyleSet::page(author_sheets);
         let state = Rc::new(RefCell::new(LiveryState {
             document_sheets: styles.document_sheet_indexes(),
             styles,
@@ -609,7 +611,7 @@ impl LiveryCssom {
                 host.dom.arena_id(),
             )
         };
-        let mut styles = StyleSet::cambium_resources(&resources.stylesheets);
+        let mut styles = StyleSet::page_resources(&resources.stylesheets);
         styles.set_document_base_url(resources.document_url.as_deref());
         if let Some(sink) = &resource_sink {
             let initial = resources.resource_delta_from(&ResolvedDocumentResources::default());
@@ -1592,7 +1594,7 @@ impl LiveryState {
             child_base_url.as_deref(),
             &NoResourceFetch,
         );
-        let child_styles = StyleSet::cambium_resources(&child_resources.stylesheets);
+        let child_styles = StyleSet::page_resources(&child_resources.stylesheets);
         let child_device = Device::screen(width, height);
         let child_interactions = InteractionStates::default();
         let child_plane =
@@ -1638,6 +1640,36 @@ impl LayoutDom for ScopedDom<'_> {
 
     fn form_control_state(&self, id: Self::NodeId) -> Option<layout_dom_api::FormControlState> {
         self.dom.form_control_state(id)
+    }
+
+    fn form_control_editing_value(
+        &self,
+        id: Self::NodeId,
+    ) -> Option<layout_dom_api::FormControlEditingValue> {
+        self.dom.form_control_editing_value(id)
+    }
+
+    fn form_control_validity(
+        &self,
+        id: Self::NodeId,
+    ) -> Option<layout_dom_api::FormControlValidity> {
+        self.dom.form_control_validity(id)
+    }
+
+    fn option_selected_state(&self, id: Self::NodeId) -> Option<layout_dom_api::SelectOptionState> {
+        self.dom.option_selected_state(id)
+    }
+
+    fn form_control_form_owner(&self, id: Self::NodeId) -> Option<Self::NodeId> {
+        LayoutDom::form_control_form_owner(self.dom, id)
+    }
+
+    fn element_state(&self, id: Self::NodeId, state: layout_dom_api::ElementState) -> Option<bool> {
+        self.dom.element_state(id, state)
+    }
+
+    fn element_direction(&self, id: Self::NodeId) -> Option<layout_dom_api::TextDirection> {
+        self.dom.element_direction(id)
     }
 
     fn document(&self) -> Self::NodeId {
@@ -1916,6 +1948,7 @@ impl StyleSheetHandler for LiveryStyleSheets {
             CssomRuleKind::Keyframes => StyleSheetRuleKind::Keyframes,
             CssomRuleKind::Keyframe => StyleSheetRuleKind::Keyframe,
             CssomRuleKind::CounterStyle => StyleSheetRuleKind::CounterStyle,
+            CssomRuleKind::Namespace => StyleSheetRuleKind::Namespace,
         };
         Some(StyleSheetRule {
             kind,
@@ -1935,6 +1968,7 @@ fn mutation_error(error: RuleMutationError) -> StyleSheetMutationError {
         RuleMutationError::IndexSize => StyleSheetMutationError::IndexSize,
         RuleMutationError::Syntax(message) => StyleSheetMutationError::Syntax(message),
         RuleMutationError::Hierarchy => StyleSheetMutationError::Hierarchy,
+        RuleMutationError::InvalidState => StyleSheetMutationError::InvalidState,
     }
 }
 

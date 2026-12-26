@@ -25,6 +25,7 @@ pub fn scripted_dom_instances() -> usize {
         Doc::generation as *const (),
         Doc::has_current_frame as *const (),
         Doc::layout_generation as *const (),
+        Doc::node_under_pointer as *const (),
         Doc::interactions_mut as *const (),
         Doc::apply_dom_mutations as *const (),
         Doc::set_preferred_color_scheme as *const (),

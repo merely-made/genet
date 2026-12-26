@@ -48,7 +48,7 @@ pub enum GeneratedPseudo {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Simple<P> {
     Universal,
-    NoNamespace,
+    Namespace(Arc<str>),
     LocalName {
         name: Box<str>,
         lower: Box<str>,
@@ -74,6 +74,8 @@ pub enum Simple<P> {
     Part(Vec<Box<str>>),
     State(P),
     Generated(GeneratedPseudo),
+    /// A pseudo-element that is known by name only, and so never has a box to style.
+    Unseen(Box<str>),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -152,13 +154,14 @@ impl<P> Selector<P> {
         for simple in compounds.iter().flatten() {
             match simple {
                 Simple::Universal
-                | Simple::NoNamespace
+                | Simple::Namespace(_)
                 | Simple::Where(_)
                 | Simple::Anchor
                 | Simple::Nesting(None) => {},
-                Simple::LocalName { .. } | Simple::Part(_) | Simple::Generated(_) => {
-                    counts.element += 1
-                },
+                Simple::LocalName { .. }
+                | Simple::Part(_)
+                | Simple::Generated(_)
+                | Simple::Unseen(_) => counts.element += 1,
                 Simple::Id(_) => counts.id += 1,
                 Simple::Class(_)
                 | Simple::Attribute(_)
@@ -224,9 +227,12 @@ impl<P> Selector<P> {
     }
 
     pub(crate) fn ends_in_pseudo_element(&self) -> bool {
-        self.subject()
-            .iter()
-            .any(|s| matches!(s, Simple::Generated(_) | Simple::Slotted(_) | Simple::Part(_)))
+        self.subject().iter().any(|s| {
+            matches!(
+                s,
+                Simple::Generated(_) | Simple::Unseen(_) | Simple::Slotted(_) | Simple::Part(_)
+            )
+        })
     }
 
     pub fn reach(&self) -> Reach {

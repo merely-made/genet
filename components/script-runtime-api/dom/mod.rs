@@ -640,6 +640,7 @@ pub enum StyleSheetMutationError {
     IndexSize,
     Syntax(String),
     Hierarchy,
+    InvalidState,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -673,6 +674,7 @@ pub enum StyleSheetRuleKind {
     Keyframes,
     Keyframe,
     CounterStyle,
+    Namespace,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -827,6 +829,9 @@ fn mutation_record(result: Result<usize, StyleSheetMutationError>) -> String {
         Err(StyleSheetMutationError::Hierarchy) => {
             "hierarchy\nrule is not allowed at this position".to_string()
         },
+        Err(StyleSheetMutationError::InvalidState) => {
+            "state\nnamespaces can only change while the sheet has no other rules".to_string()
+        },
     }
 }
 
@@ -877,6 +882,7 @@ fn rule_kind_name(kind: StyleSheetRuleKind) -> &'static str {
         StyleSheetRuleKind::Keyframes => "keyframes",
         StyleSheetRuleKind::Keyframe => "keyframe",
         StyleSheetRuleKind::CounterStyle => "counter-style",
+        StyleSheetRuleKind::Namespace => "namespace",
     }
 }
 

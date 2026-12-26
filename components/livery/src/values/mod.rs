@@ -18,6 +18,7 @@ mod logical;
 mod matrix_interpolation;
 mod numeric;
 mod property;
+mod quotes;
 pub(crate) mod read;
 mod transform_matrix;
 
@@ -32,7 +33,9 @@ pub use counter_style::{
     AnonymousCounterStyle, CounterStyleDescriptor, CounterStyleName, CounterStyleReference,
     CounterStyleRule, CounterStyles, ListStyleType,
 };
-pub use counters::{CounterIncrement, CounterInstance, CounterOperation, CounterReset, CounterSet, CounterStart};
+pub use counters::{
+    CounterIncrement, CounterInstance, CounterOperation, CounterReset, CounterSet, CounterStart,
+};
 pub use edge_position::{EdgeOffset, EdgePosition};
 pub use environment::{
     ContainerAxisSize, FontLength, FontLengths, MissingLengths, RelativeLengthEnvironment,
@@ -51,35 +54,38 @@ pub use logical::{
 pub use numeric::Numeric;
 pub(crate) use numeric::NumericKind;
 pub use property::BackdropFilter;
-pub(crate) use property::{serialized_family_name, single_family_name};
-pub use property::{AutoColor, OutlineOffset, OutlineStyle};
 pub use property::{
-    AlignContent, AlignItems, AlignSelf, AnimationName, AnimationPlayState, AspectRatio, BackfaceVisibility,
-    BackgroundAttachment, BackgroundBox, BackgroundImage, BackgroundPosition, BackgroundRepeat,
-    BackgroundSize, BackgroundSizeComponent, BorderCollapse, BorderStyle, BorderWidth,
-    BoxDecorationBreak, BoxShadow, BoxShadowValue, BoxSizing, BreakAfter, BreakBefore, BreakInside,
-    CaptionSide, Clear, Clip, ClipEdge, ClipPath, ColumnCount, ColumnFill, ColumnSpan, ColumnWidth,
-    Contain, ContainIntrinsicSize, ContainerName, ContainerType, ContentAlignment,
-    ContentPosition, ControlPoint, Delay, Direction, Display, Duration,
-    EmptyCells, Filter, FilterFunction, FlexBasis, FlexDirection, FlexFactor, FlexWrap, Float,
-    FontFamily, FontFeatureSetting, FontFeatureSettings, FontKerning, FontLanguageOverride,
+    AlignContent, AlignItems, AlignSelf, AnimationName, AnimationPlayState, Appearance,
+    AspectRatio, BackfaceVisibility, BackgroundAttachment, BackgroundBox, BackgroundImage,
+    BackgroundPosition, BackgroundRepeat, BackgroundSize, BackgroundSizeComponent, BorderCollapse,
+    BorderStyle, BorderWidth, BoxDecorationBreak, BoxShadow, BoxShadowValue, BoxSizing, BreakAfter,
+    BreakBefore, BreakInside, CaptionSide, Clear, Clip, ClipEdge, ClipPath, ColumnCount,
+    ColumnFill, ColumnSpan, ColumnWidth, Contain, ContainIntrinsicSize, ContainerName,
+    ContainerType, ContentAlignment, ContentPosition, ControlPoint, Delay, Direction, Display,
+    Duration, EmptyCells, Filter, FilterFunction, FlexBasis, FlexDirection, FlexFactor, FlexWrap,
+    Float, FontFamily, FontFeatureSetting, FontFeatureSettings, FontKerning, FontLanguageOverride,
     FontOpticalSizing, FontParts, FontSize, FontStyle, FontSynthesis, FontSynthesisParts,
     FontSynthesisStyle, FontVariantAlternates, FontVariantCaps, FontVariantEastAsian,
     FontVariantLigatures, FontVariantNumeric, FontVariantParts, FontVariantPosition,
     FontVariationSetting, FontVariationSettings, FontWeight, FontWidth, FontWidthKeyword, Gap,
-    GridAreas, GridAutoFlow, GridAutoTracks, GridLine, GridParts, GridTemplate,
-    GridTemplateAreas, GridTemplateParts, HangingPunctuation, Hyphens, Inset,
-    JustifyContent, JustifyItems, JustifySelf, LineBreak, LineHeight,
-    LineNameListEntry, ListStylePosition, Margin, NamedArea, Opacity, Order, Orphans, Overflow,
-    OverflowPosition, OverflowWrap, Padding, Perspective, PointerEvents, Position, Radius,
-    RepeatCount, RepeatStyle, Rotate, Scale, SelfAlignment, SelfPosition, ShapeOutside, Size, Spacing, StepPosition, TabSize,
-    TableBorderSpacing, TableLayout, TextAlign, TextAlignLast, TextCombineUpright,
-    TextDecorationColor, TextDecorationLine, TextIndent, TextJustify, TextOrientation,
-    TextTransform, TextTransformCase, TextWrapMode, TimingFunction, TouchAction, TrackBreadth, TrackListEntry,
-    TrackSize, Transform, TransformBox, TransformFunction, TransformMix, TransformOrigin, TransformStyle,
-    TransitionBehavior, TransitionParts, TransitionProperty, TransitionTarget, Translate, VerticalAlign, Visibility, WhiteSpaceCollapse, Widows, WordBreak, WritingMode,
-    ZIndex, computed_grid_shorthand, parse_placement, serialize_placement,
+    GridAreas, GridAutoFlow, GridAutoTracks, GridLine, GridParts, GridTemplate, GridTemplateAreas,
+    GridTemplateParts, HangingPunctuation, Hyphens, Inset, JustifyContent, JustifyItems,
+    JustifySelf, LineBreak, LineHeight, LineNameListEntry, ListStylePosition, Margin, NamedArea,
+    Opacity, Order, Orphans, Overflow, OverflowPosition, OverflowWrap, Padding, Perspective,
+    PointerEvents, Position, Radius, RepeatCount, RepeatStyle, Rotate, Scale, SelfAlignment,
+    SelfPosition, ShapeOutside, Size, Spacing, StepPosition, TabSize, TableBorderSpacing,
+    TableLayout, TextAlign, TextAlignLast, TextCombineUpright, TextDecorationColor,
+    TextDecorationLine, TextDecorationStyle, TextDecorationThickness, TextIndent, TextJustify,
+    TextOrientation, TextTransform, TextTransformCase, TextUnderlineOffset, TextWrapMode,
+    TimingFunction, TouchAction, TrackBreadth, TrackListEntry, TrackSize, Transform, TransformBox,
+    TransformFunction, TransformMix, TransformOrigin, TransformStyle, TransitionBehavior,
+    TransitionParts, TransitionProperty, TransitionTarget, Translate, VerticalAlign, Visibility,
+    WhiteSpaceCollapse, Widows, WordBreak, WritingMode, ZIndex, computed_grid_shorthand,
+    parse_placement, serialize_placement,
 };
+pub use property::{AutoColor, OutlineOffset, OutlineStyle};
+pub(crate) use property::{serialized_family_name, single_family_name};
+pub use quotes::{Quote, Quotes};
 pub use transform_matrix::{Matrix2D, Matrix3D};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

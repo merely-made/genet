@@ -848,7 +848,7 @@ impl ScriptedDom {
         )
     }
 
-    fn numeric_value(&self, id: NodeId, kind: &str, value: &str) -> Option<f64> {
+    pub(crate) fn numeric_value(&self, id: NodeId, kind: &str, value: &str) -> Option<f64> {
         match kind {
             "number" | "range" => parse_html_float(value),
             "date" => date_days(value),

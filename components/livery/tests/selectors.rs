@@ -1,7 +1,8 @@
 use std::{collections::HashSet, sync::Arc};
 
 use livery::selector::{
-    AttrOperation, CaseSensitivity, Element, NamespaceConstraint, SelectorList, StatePseudoClass,
+    AttrOperation, CaseSensitivity, Element, NamespaceConstraint, PseudoClass, SelectorList,
+    StatePseudoClass,
 };
 use livery::{
     cascade::{CascadeLayer, Origin},
@@ -60,7 +61,7 @@ impl ElementRef {
 }
 
 impl Element for ElementRef {
-    type PseudoClass = StatePseudoClass;
+    type PseudoClass = PseudoClass;
 
     fn first_child_element(&self) -> Option<Self> {
         self.node().children.first().map(|id| Self {
@@ -118,8 +119,8 @@ impl Element for ElementRef {
             .is_some_and(|value| operation.eval_str(value))
     }
 
-    fn matches_pseudo_class(&self, pseudo: &StatePseudoClass) -> bool {
-        self.node().states.contains(pseudo)
+    fn matches_pseudo_class(&self, pseudo: &PseudoClass) -> bool {
+        matches!(pseudo, PseudoClass::State(state) if self.node().states.contains(state))
     }
 
     fn has_id(&self, id: &str, case_sensitivity: CaseSensitivity) -> bool {

@@ -5,7 +5,7 @@ use crate::cascade::{Origin, cascade_with_custom};
 use crate::css_source::{BlockItem, BlockScope, RuleRanges, block_items};
 use crate::custom::CustomProperties;
 use crate::media::{Device, MediaQueryList};
-use crate::selector::{Element, SelectorList};
+use crate::selector::{Element, Namespaces, SelectorList};
 use crate::supports::SupportsCondition;
 use crate::values::CounterStyleRule;
 
@@ -14,6 +14,7 @@ mod container;
 mod cssom;
 mod font_face;
 mod keyframes;
+mod namespace;
 mod parse;
 mod style_rule;
 
@@ -25,6 +26,8 @@ pub use font_face::{
     FaceMetrics, FaceSource, FaceSourceHints, FaceStyle, FaceTraits, FontDisplay, FontFaceRule,
 };
 pub use keyframes::{Keyframe, Keyframes};
+pub use namespace::NamespaceRule;
+use namespace::{declared, only_namespaces};
 use parse::{Context, RuleParser, rebind};
 use style_rule::RuleCondition;
 pub use style_rule::{StyleRule, StyleRuleError};
@@ -54,6 +57,7 @@ pub enum CssRule {
     Supports(SupportsRule),
     Keyframes(Keyframes),
     CounterStyle(CounterStyleRule),
+    Namespace(NamespaceRule),
 }
 
 impl CssRule {
@@ -66,7 +70,8 @@ impl CssRule {
             Self::NestedDeclarations(_)
             | Self::FontFace(_)
             | Self::Keyframes(_)
-            | Self::CounterStyle(_) => &[],
+            | Self::CounterStyle(_)
+            | Self::Namespace(_) => &[],
         }
     }
 
@@ -79,7 +84,8 @@ impl CssRule {
             Self::NestedDeclarations(_)
             | Self::FontFace(_)
             | Self::Keyframes(_)
-            | Self::CounterStyle(_) => None,
+            | Self::CounterStyle(_)
+            | Self::Namespace(_) => None,
         }
     }
 }
@@ -207,6 +213,8 @@ impl Stylesheet {
         let mut parser = RuleParser {
             origin,
             source: Some(&source),
+            namespaces: Namespaces::default(),
+            at_head: true,
             diagnostics: Vec::new(),
         };
         let items = parser.rules(&source.clean, BlockScope::Sheet, Context::SHEET);
@@ -249,6 +257,8 @@ impl Stylesheet {
         index: usize,
     ) -> Result<usize, RuleMutationError> {
         let origin = self.origin;
+        let namespaces = declared(&self.items);
+        let at_head = only_namespaces(&self.items);
         let (rules, parent) = self.group_mut(group).ok_or(RuleMutationError::IndexSize)?;
         if index > rules.len() {
             return Err(RuleMutationError::IndexSize);
@@ -256,6 +266,8 @@ impl Stylesheet {
         let mut parser = RuleParser {
             origin,
             source: None,
+            namespaces,
+            at_head,
             diagnostics: Vec::new(),
         };
         let context = Context {
@@ -263,7 +275,12 @@ impl Stylesheet {
             depth: group.len(),
         };
         let clean = crate::css_comments::without_comments(rule);
-        rules.insert(index, parser.single_rule(&clean, context)?);
+        let rule = parser.single_rule(&clean, context)?;
+        let comes_first = matches!(rules.get(index), Some(CssRule::Namespace(_)));
+        if comes_first && !matches!(rule, CssRule::Namespace(_)) {
+            return Err(RuleMutationError::Hierarchy);
+        }
+        rules.insert(index, rule);
         self.reindex();
         Ok(index)
     }
@@ -277,26 +294,27 @@ impl Stylesheet {
         if index >= rules.len() {
             return Err(RuleMutationError::IndexSize);
         }
+        if matches!(rules[index], CssRule::Namespace(_)) && !only_namespaces(rules) {
+            return Err(RuleMutationError::InvalidState);
+        }
         rules.remove(index);
         self.reindex();
         Ok(())
     }
 
     pub fn set_selector_text(&mut self, path: &[usize], text: &str) -> bool {
+        let namespaces = declared(&self.items);
         let Some((CssRule::Style(block), parent)) = self.rule_mut(path) else {
             return false;
         };
         let clean = crate::css_comments::without_comments(text);
         let clean = clean.trim();
-        let parsed = match &parent {
-            Some(parent) => SelectorList::parse_nested(clean, parent),
-            None => SelectorList::parse(clean).map(|selectors| (selectors, clean.to_owned())),
-        };
+        let parsed = SelectorList::parse_in(clean, parent.as_ref(), &namespaces);
         let Ok((selectors, text)) = parsed else {
             return false;
         };
         block.rule.set_selectors(selectors, text);
-        rebind(&mut block.children, block.rule.selectors());
+        rebind(&mut block.children, block.rule.selectors(), &namespaces);
         self.reindex();
         true
     }
@@ -397,6 +415,7 @@ impl Stylesheet {
                 CssRule::CounterStyle(rule) => {
                     self.counter_styles.push(Conditional::new(rule, conditions));
                 },
+                CssRule::Namespace(_) => {},
             }
         }
     }
@@ -463,7 +482,7 @@ pub fn cascade_rules<E>(
     rules: &[StyleRule],
 ) -> ComputedValues
 where
-    E: Element<PseudoClass = crate::selector::StatePseudoClass>,
+    E: Element<PseudoClass = crate::selector::PseudoClass>,
 {
     cascade_rules_with_custom(parent, None, element, device, rules).0
 }
@@ -476,7 +495,7 @@ pub fn cascade_rules_with_custom<E>(
     rules: &[StyleRule],
 ) -> (ComputedValues, CustomProperties)
 where
-    E: Element<PseudoClass = crate::selector::StatePseudoClass>,
+    E: Element<PseudoClass = crate::selector::PseudoClass>,
 {
     cascade_with_custom(
         parent,

@@ -250,12 +250,12 @@ fn build_document(
         })
         .collect::<Vec<_>>();
     sheets.extend(resources.stylesheets.iter().cloned());
-    let mut styles = genet_livery::StyleSet::cambium_resources(&sheets);
+    let mut styles = genet_livery::StyleSet::page_resources(&sheets);
     styles.set_document_base_url(resources.document_url.as_deref());
     let mut document = genet_livery::LiveryDocument::new(
         dom,
         styles,
-        genet_livery::Device::screen(300.0, 150.0),
+        genet_livery::Device::screen(300.0, 150.0).without_scripts(),
     );
     for (url, bytes) in resources.files(ResourceKind::Image) {
         document.set_image_resource(url, bytes);

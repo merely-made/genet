@@ -4,13 +4,14 @@ use super::{
     container::parse_container_query,
     font_face::FontFaceRule,
     keyframes::{keyframes_name, parse_keyframes},
+    namespace::NamespaceRule,
 };
 use crate::at_rule::AtRuleName;
 use crate::cascade::Origin;
 use crate::css_comments::CommentMap;
 use crate::css_source::{BlockItem, BlockScope, MAX_RULE_DEPTH, block_items};
 use crate::media::MediaQueryList;
-use crate::selector::SelectorList;
+use crate::selector::{Namespaces, SelectorList};
 use crate::supports::SupportsCondition;
 use crate::values::CounterStyleRule;
 
@@ -38,6 +39,9 @@ impl Context<'_> {
 pub(super) struct RuleParser<'a> {
     pub origin: Origin,
     pub source: Option<&'a CommentMap>,
+    pub namespaces: Namespaces,
+    /// Whether nothing but namespaces came before.
+    pub at_head: bool,
     pub diagnostics: Vec<StylesheetDiagnostic>,
 }
 
@@ -103,7 +107,15 @@ impl RuleParser<'_> {
                 "expected exactly one rule".to_owned(),
             ));
         };
+        let namespace = match item {
+            BlockItem::Statement(source) => match AtRuleName::split(source) {
+                (Some(AtRuleName::Namespace), rest) => Some(rest),
+                _ => None,
+            },
+            _ => None,
+        };
         let misplaced = match item {
+            _ if namespace.is_some() => context.depth > 0,
             BlockItem::Statement(source) => context.depth > 0 && is_import_statement(source),
             BlockItem::Rule { prelude, .. } => {
                 context.parent.is_some()
@@ -115,6 +127,9 @@ impl RuleParser<'_> {
         if misplaced {
             return Err(RuleMutationError::Hierarchy);
         }
+        if namespace.and_then(NamespaceRule::parse).is_some() && !self.at_head {
+            return Err(RuleMutationError::InvalidState);
+        }
         self.rule(item, context).ok_or_else(|| {
             RuleMutationError::Syntax(self.diagnostics.first().map_or_else(
                 || "expected a rule".to_owned(),
@@ -124,13 +139,26 @@ impl RuleParser<'_> {
     }
 
     fn rule(&mut self, item: BlockItem<'_>, context: Context<'_>) -> Option<CssRule> {
+        let rule = self.any_rule(item, context);
+        if context.depth == 0 && rule.is_some() {
+            self.at_head &= matches!(rule, Some(CssRule::Namespace(_)));
+        }
+        rule
+    }
+
+    fn any_rule(&mut self, item: BlockItem<'_>, context: Context<'_>) -> Option<CssRule> {
         match item {
             BlockItem::Declarations(source) => self.nested_declarations(source, context),
-            BlockItem::Statement(source) => {
-                if context.depth > 0 || AtRuleName::split(source).0 != Some(AtRuleName::Charset) {
-                    return self.report(source, "unsupported at-rule");
-                }
-                None
+            BlockItem::Statement(source) => match AtRuleName::split(source) {
+                (Some(AtRuleName::Charset), _) if context.depth == 0 => None,
+                (Some(AtRuleName::Namespace), rest) if context.depth == 0 && self.at_head => {
+                    let Some(rule) = NamespaceRule::parse(rest) else {
+                        return self.report(source, "malformed namespace");
+                    };
+                    rule.declare(&mut self.namespaces);
+                    Some(CssRule::Namespace(rule))
+                },
+                _ => self.report(source, "unsupported at-rule"),
             },
             BlockItem::Stray(source) => self.report(source, "expected a rule block"),
             BlockItem::Rule { prelude, .. } if context.depth >= MAX_RULE_DEPTH => {
@@ -193,10 +221,7 @@ impl RuleParser<'_> {
     }
 
     fn style_rule(&mut self, prelude: &str, body: &str, context: Context<'_>) -> Option<CssRule> {
-        let parsed = match context.parent {
-            Some(parent) => SelectorList::parse_nested(prelude, parent),
-            None => SelectorList::parse(prelude).map(|selectors| (selectors, prelude.to_owned())),
-        };
+        let parsed = SelectorList::parse_in(prelude, context.parent, &self.namespaces);
         let (selectors, selector_text) = match parsed {
             Ok(parsed) => parsed,
             Err(error) => return self.report(prelude, format!("selector: {error}")),
@@ -245,24 +270,28 @@ impl RuleParser<'_> {
     }
 }
 
-pub(super) fn rebind(children: &mut [CssRule], parent: &SelectorList) {
+pub(super) fn rebind(children: &mut [CssRule], parent: &SelectorList, namespaces: &Namespaces) {
     for child in children {
         match child {
             CssRule::Style(block) => {
+                let text = block.rule.selector_text();
                 if let Ok((selectors, text)) =
-                    SelectorList::parse_nested(block.rule.selector_text(), parent)
+                    SelectorList::parse_in(text, Some(parent), namespaces)
                 {
                     block.rule.set_selectors(selectors, text);
                 }
-                rebind(&mut block.children, block.rule.selectors());
+                rebind(&mut block.children, block.rule.selectors(), namespaces);
             },
             CssRule::NestedDeclarations(rule) => {
                 rule.set_selectors(parent.clone(), String::new());
             },
-            CssRule::Media(rule) => rebind(&mut rule.children, parent),
-            CssRule::Container(rule) => rebind(&mut rule.children, parent),
-            CssRule::Supports(rule) => rebind(&mut rule.children, parent),
-            CssRule::FontFace(_) | CssRule::Keyframes(_) | CssRule::CounterStyle(_) => {},
+            CssRule::Media(rule) => rebind(&mut rule.children, parent, namespaces),
+            CssRule::Container(rule) => rebind(&mut rule.children, parent, namespaces),
+            CssRule::Supports(rule) => rebind(&mut rule.children, parent, namespaces),
+            CssRule::FontFace(_)
+            | CssRule::Keyframes(_)
+            | CssRule::CounterStyle(_)
+            | CssRule::Namespace(_) => {},
         }
     }
 }

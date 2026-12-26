@@ -3,6 +3,7 @@
 use layout_dom_api::DomMutation;
 
 use super::*;
+use crate::shown_children::opens_details;
 
 pub(super) struct Damage<Id> {
     pub(super) nodes: HashSet<Id>,
@@ -23,6 +24,9 @@ where
     for mutation in mutations {
         let (nodes, structural) = match mutation {
             DomMutation::AttributeChanged { name, .. } if only_styles_read(name) => continue,
+            DomMutation::AttributeChanged { node, .. } if opens_details(dom, mutation) => {
+                ([Some(*node), None], true)
+            },
             DomMutation::AttributeChanged { node, .. }
             | DomMutation::CharacterDataChanged { node }
             | DomMutation::FormControlStateChanged { node }

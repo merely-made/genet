@@ -420,8 +420,6 @@ fn everything_else_is_a_parse_error() {
         ":not(.a,)",
         ":host(ul li)",
         ":host-context(.x)",
-        ":first-line",
-        "::marker",
         "::slotted()",
         "::slotted(a b)",
         "::part()",

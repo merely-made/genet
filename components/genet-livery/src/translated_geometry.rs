@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use layout_dom_api::{LayoutDom, NodeKind};
+use layout_dom_api::{FormControl, LayoutDom, NodeKind};
 use livery::values::{Display, Visibility};
 
 use crate::{LiveryLayout, StylePlane, document::visible_generated_text};
@@ -66,7 +66,10 @@ pub fn walk_translated_geometry<'a, D: LayoutDom>(
                 || style.is_some_and(|style| {
                     style.display != Display::None && style.visibility == Visibility::Visible
                 }));
-        let generated_text = if display_none || crate::box_tree::is_replaced_element(dom, node) {
+        let generated_text = if display_none
+            || crate::box_tree::is_replaced_element(dom, node)
+            || FormControl::of(dom, node).is_some()
+        {
             ("", "")
         } else {
             visible_generated_text(styles, node)

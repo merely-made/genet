@@ -1,4 +1,98 @@
 use super::*;
+use crate::GeneratedPseudo;
+
+const CONTROLS: [&str; 4] = [
+    "checkmark",
+    "details-content",
+    "file-selector-button",
+    "picker-icon",
+];
+const LEAVES: [&str; 9] = [
+    "backdrop",
+    "cue",
+    "grammar-error",
+    "marker",
+    "placeholder",
+    "search-text",
+    "selection",
+    "spelling-error",
+    "target-text",
+];
+
+/// Reads a pseudo-element that belongs to the element before it: a generated box, or one that
+/// only its name is known of.
+pub(super) fn parse_own_pseudo_element<P>(
+    input: &mut Parser<'_>,
+    state: &mut State<'_, P>,
+    double: bool,
+) -> Result<Option<Simple<P>>, Error> {
+    let before = input.state();
+    let found = match input.next_including_whitespace().cloned() {
+        Ok(Token::Ident(name)) => {
+            let name = name.to_ascii_lowercase();
+            if state.strict && name.starts_with("-webkit-") {
+                None
+            } else {
+                named_pseudo_element(name, double)
+            }
+        },
+        Ok(Token::Function(name)) if double => {
+            let name = name.to_ascii_lowercase();
+            match &*name {
+                "highlight" | "picker" => {
+                    let argument = input.parse_nested_block(|input| {
+                        basic(input, |input| input.expect_ident_cloned())
+                    })?;
+                    let mut text = format!("{name}(");
+                    let _ = cssparser::serialize_identifier(&argument, &mut text);
+                    text.push(')');
+                    let named = if name == "picker" {
+                        Named::Control
+                    } else {
+                        Named::Leaf
+                    };
+                    Some((Simple::Unseen(text.into()), named))
+                },
+                _ => None,
+            }
+        },
+        _ => None,
+    };
+    let Some((pseudo, named)) = found else {
+        input.reset(&before);
+        return Ok(None);
+    };
+    let fits = match state.named {
+        Named::Element | Named::Slotted | Named::Part => true,
+        Named::Generated => matches!(&pseudo, Simple::Unseen(name) if **name == *"marker"),
+        Named::Control | Named::Leaf => false,
+    };
+    if state.nested || !fits {
+        return Err(custom(input, ParseErrorKind::Misplaced));
+    }
+    state.named = named;
+    Ok(Some(pseudo))
+}
+
+fn named_pseudo_element<P>(name: String, double: bool) -> Option<(Simple<P>, Named)> {
+    let generated = |pseudo, named| Some((Simple::Generated(pseudo), named));
+    match &*name {
+        "before" => return generated(GeneratedPseudo::Before, Named::Generated),
+        "after" => return generated(GeneratedPseudo::After, Named::Generated),
+        "first-letter" => return generated(GeneratedPseudo::FirstLetter, Named::Leaf),
+        "first-line" => {},
+        _ if !double => return None,
+        _ => {},
+    }
+    let named = if name.starts_with("-webkit-") || CONTROLS.contains(&&*name) {
+        Named::Control
+    } else if name == "first-line" || LEAVES.contains(&&*name) {
+        Named::Leaf
+    } else {
+        return None;
+    };
+    Some((Simple::Unseen(name.into()), named))
+}
 
 pub(super) fn parse_pseudo_element<'i, P: PseudoClass>(
     input: &mut Parser<'i>,
@@ -23,7 +117,7 @@ pub(super) fn parse_pseudo_element<'i, P: PseudoClass>(
     if name.eq_ignore_ascii_case("slotted") {
         let inner = input.parse_nested_block(|input| parse_compound_only(input, nested))?;
         simples.push(Simple::Slotted(Box::new(inner)));
-        state.after_slotted = true;
+        state.named = Named::Slotted;
         Ok(Combinator::SlotAssignment)
     } else if name.eq_ignore_ascii_case("part") {
         let names = input.parse_nested_block(|input| {
@@ -36,7 +130,7 @@ pub(super) fn parse_pseudo_element<'i, P: PseudoClass>(
             Ok(names)
         })?;
         simples.push(Simple::Part(names));
-        state.after_part = true;
+        state.named = Named::Part;
         Ok(Combinator::Part)
     } else {
         Err(custom(
@@ -73,12 +167,13 @@ pub(super) fn parse_pseudo_class<'i, P: PseudoClass>(
             of: Vec::new(),
         })
     };
-    match basic(input, |input| input.next_including_whitespace().cloned())? {
+    let token = basic(input, |input| input.next_including_whitespace().cloned())?;
+    if !state.takes_pseudo_classes() {
+        return Err(custom(input, ParseErrorKind::Misplaced));
+    }
+    match token {
         Token::Ident(name) => {
             let lower = name.to_ascii_lowercase();
-            if state.after_slotted {
-                return Err(custom(input, ParseErrorKind::Misplaced));
-            }
             let structural = match &*lower {
                 "root" => Some(Simple::Root),
                 "empty" => Some(Simple::Empty),
@@ -146,7 +241,9 @@ pub(super) fn parse_pseudo_class<'i, P: PseudoClass>(
                     "host" => Ok(Simple::Host(Some(Box::new(parse_compound_only(
                         input, nested,
                     )?)))),
-                    _ => Err(unsupported(input, &format!("{lower}()"))),
+                    _ => P::parse_functional(&lower, input)
+                        .map(Simple::State)
+                        .ok_or_else(|| unsupported(input, &format!("{lower}()"))),
                 }
             })
         },

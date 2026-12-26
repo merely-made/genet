@@ -26,6 +26,7 @@ pub(super) struct FontBoxMetrics {
     pub(super) line_gap: f32,
     pub(super) x_height: f32,
     pub(super) cap_height: f32,
+    pub(super) underline: Option<f32>,
 }
 
 impl FontBoxMetrics {
@@ -38,6 +39,7 @@ impl FontBoxMetrics {
                 line_gap: 0.0,
                 x_height: font_size * 0.5,
                 cap_height: font_size * 0.8,
+                underline: None,
             };
         };
         let height =
@@ -49,11 +51,38 @@ impl FontBoxMetrics {
             line_gap: measured.line_gap,
             x_height: height(measured.x_height).unwrap_or(font_size * 0.5),
             cap_height: height(measured.cap_height).unwrap_or(measured.ascent),
+            underline: height(measured.underline_thickness),
         }
     }
 }
 
 impl TextSystem {
+    /// The width of a text that is set in one line.
+    pub(crate) fn line_width(&mut self, text: &str, style: &ComputedValues) -> f32 {
+        let span = SourceSpan {
+            first_letter: false,
+            kind: SpanKind::Generated(None),
+            source: None::<u8>,
+            owners: Vec::new(),
+            style: style.clone(),
+            range: 0..text.len(),
+        };
+        let most = Some(IntrinsicSizeKind::MaxContent);
+        let boxes = &HashMap::new();
+        let shaped = self.shape(
+            text,
+            &[span],
+            &[],
+            boxes,
+            false,
+            f32::INFINITY,
+            style,
+            None,
+            most,
+        );
+        shaped.content_inline_extent
+    }
+
     pub(crate) fn font_state(&self) -> FontState {
         FontState {
             system: self.id,
@@ -166,6 +195,7 @@ impl TextSystem {
                 line_gap: metrics.leading,
                 x_height: metrics.x_height,
                 cap_height: metrics.cap_height,
+                underline_thickness: Some(metrics.underline_size),
             })
         })
     }

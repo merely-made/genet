@@ -53,7 +53,7 @@ where
                     .get(node)
                     .cloned()
                     .unwrap_or_else(|| self.styles.initial_style());
-                let (computed, table_style) =
+                let (mut computed, table_style) =
                     if self.boxes[box_id].display.internal_table == Some(InternalTableRole::Grid) {
                         (grid_style(&computed, containing_size), Some(computed))
                     } else {
@@ -64,6 +64,15 @@ where
                     "a table handoff must be consumed by its own build_box call"
                 );
                 let font_size = font_size_px(&computed.font_size, parent_font_size);
+                controls::size_select(
+                    &mut computed,
+                    self.dom,
+                    node,
+                    self.styles
+                        .generated_style(node, buckram::PseudoElement::Before),
+                    font_size,
+                    containing_size.0,
+                );
                 let child_containing_size =
                     resolved_child_containing_size(&computed, font_size, containing_size);
                 let mut inline_container_style = computed.clone();
@@ -73,15 +82,10 @@ where
                 ) {
                     inline_container_style.vertical_align = VerticalAlign::Baseline;
                 }
-                let projected_textarea = self.dom.form_control_state(node).is_some()
-                    && self.dom.element_name(node).is_some_and(|name| {
-                        name.ns.as_str() == "http://www.w3.org/1999/xhtml"
-                            && name.local.as_str().eq_ignore_ascii_case("textarea")
-                    });
                 let stand_in = self
                     .reuse
                     .and_then(|reuse| reuse.stand_in(box_id, built_from));
-                let children = if projected_textarea || stand_in.is_some() {
+                let children = if is_text_area(self.dom, node) || stand_in.is_some() {
                     Vec::new()
                 } else {
                     self.build_children(

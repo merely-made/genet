@@ -14,7 +14,7 @@ use livery::{
     },
 };
 
-use crate::{StylePlane, transform_context::TransformContextFacts};
+use crate::{StylePlane, shown_children::shown_children, transform_context::TransformContextFacts};
 
 #[derive(Clone, Debug)]
 pub(crate) struct GeneratedBoxTree<Id> {
@@ -75,7 +75,9 @@ where
         D: LayoutDom<NodeId = Id>,
     {
         let parent_style = styles.get(parent)?;
-        if parent_style.display == ComputedDisplay::Contents {
+        if parent_style.display == ComputedDisplay::Contents
+            || !shown_children(dom, parent, [node]).any(|_| true)
+        {
             return None;
         }
         let mut output = Vec::new();
@@ -167,7 +169,7 @@ fn collect_on_this_stack<D>(
                         &mut children,
                     );
                 }
-                for child in dom.flat_children(node) {
+                for child in shown_children(dom, node, dom.flat_children(node)) {
                     collect(
                         dom,
                         styles,

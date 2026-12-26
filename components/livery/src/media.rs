@@ -279,6 +279,13 @@ impl Device {
         }
     }
 
+    pub fn without_scripts(self) -> Self {
+        Self {
+            scripting: Scripting::None,
+            ..self
+        }
+    }
+
     pub fn set_viewport_size(&mut self, width: f32, height: f32) {
         self.viewport_width = width;
         self.viewport_height = height;

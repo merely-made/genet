@@ -207,10 +207,9 @@ fn hidden_generated_text_keeps_layout_but_is_not_named_or_visible() {
         "<span class='target'>body</span>",
         ".target::before {content:'hidden';visibility:hidden}",
     );
-    let paint = doc.frame(320, 200).unwrap();
-    assert!(paint.commands().iter().any(
-        |cmd| matches!(cmd, PaintCmd::DrawText(run) if run.color.a == 0.0 && !run.glyphs.is_empty())
-    ));
+    let shown = painted_glyphs(&mut doc);
+    assert_eq!(shown.len(), "body".len());
+    assert!(shown[0].1 > 20.0);
     let id = doc
         .dom()
         .first_with_class(doc.dom().document(), "target")

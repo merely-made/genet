@@ -169,6 +169,7 @@ fn shorthand_form_variant(value: &str) -> &'static str {
     match value {
         "sides" => "crate::ShorthandForm::Sides",
         "line" => "crate::ShorthandForm::Line",
+        "decoration" => "crate::ShorthandForm::Decoration",
         _ => panic!("unsupported shorthand form {value}"),
     }
 }
@@ -286,6 +287,7 @@ fn value_type_path(value_type: &str) -> &'static str {
         "list-style-type" => "crate::values::ListStyleType",
         "content" => "crate::values::Content",
         "counter-reset" => "crate::values::CounterReset",
+        "quotes" => "crate::values::Quotes",
         "counter-increment" => "crate::values::CounterIncrement",
         "counter-set" => "crate::values::CounterSet",
         "list-style-position" => "crate::values::ListStylePosition",
@@ -300,6 +302,7 @@ fn value_type_path(value_type: &str) -> &'static str {
         "outline-style" => "crate::values::OutlineStyle",
         "overflow" => "crate::values::Overflow",
         "padding" => "crate::values::Padding",
+        "appearance" => "crate::values::Appearance",
         "pointer-events" => "crate::values::PointerEvents",
         "touch-action" => "crate::values::TouchAction",
         "position" => "crate::values::Position",
@@ -313,9 +316,12 @@ fn value_type_path(value_type: &str) -> &'static str {
         "text-align-last" => "crate::values::TextAlignLast",
         "text-decoration-color" => "crate::values::Color",
         "text-decoration-line" => "crate::values::TextDecorationLine",
+        "text-decoration-style" => "crate::values::TextDecorationStyle",
+        "text-decoration-thickness" => "crate::values::TextDecorationThickness",
         "text-indent" => "crate::values::TextIndent",
         "text-justify" => "crate::values::TextJustify",
         "text-transform" => "crate::values::TextTransform",
+        "text-underline-offset" => "crate::values::TextUnderlineOffset",
         "text-wrap-mode" => "crate::values::TextWrapMode",
         "overflow-wrap" => "crate::values::OverflowWrap",
         "word-break" => "crate::values::WordBreak",
@@ -366,6 +372,7 @@ fn value_type_is_copy(value_type: &str) -> bool {
             | "auto-color"
             | "content"
             | "counter-reset"
+            | "quotes"
             | "counter-increment"
             | "counter-set"
             | "transform"
@@ -477,6 +484,7 @@ fn initial_expression(property: &Property) -> &'static str {
         ("line-height", "normal") => "crate::values::LineHeight::Normal",
         ("list-style-type", "disc") => "crate::values::ListStyleType::DISC",
         ("content", "normal") => "crate::values::Content::Normal",
+        ("quotes", "auto") => "crate::values::Quotes::Auto",
         ("counter-reset", "none") => "crate::values::CounterReset(Vec::new())",
         ("counter-increment", "none") => "crate::values::CounterIncrement(Vec::new())",
         ("counter-set", "none") => "crate::values::CounterSet(Vec::new())",
@@ -492,6 +500,7 @@ fn initial_expression(property: &Property) -> &'static str {
         ("outline-style", "none") => "crate::values::OutlineStyle::None",
         ("overflow", "visible") => "crate::values::Overflow::Visible",
         ("padding", "0") => "crate::values::Padding::ZERO",
+        ("appearance", "none") => "crate::values::Appearance::None",
         ("pointer-events", "auto") => "crate::values::PointerEvents::Auto",
         ("touch-action", "auto") => "crate::values::TouchAction::AUTO",
         ("position", "static") => "crate::values::Position::Static",
@@ -506,9 +515,12 @@ fn initial_expression(property: &Property) -> &'static str {
         ("text-align-last", "auto") => "crate::values::TextAlignLast::Auto",
         ("text-decoration-color", "currentcolor") => "crate::values::ComputedColor::CURRENT_COLOR",
         ("text-decoration-line", "none") => "crate::values::TextDecorationLine::NONE",
+        ("text-decoration-style", "solid") => "crate::values::TextDecorationStyle::Solid",
+        ("text-decoration-thickness", "auto") => "crate::values::TextDecorationThickness::Auto",
         ("text-indent", "0") => "crate::values::TextIndent::ZERO",
         ("text-justify", "auto") => "crate::values::TextJustify::Auto",
         ("text-transform", "none") => "crate::values::TextTransform::NONE",
+        ("text-underline-offset", "auto") => "crate::values::TextUnderlineOffset::Auto",
         ("text-wrap-mode", "wrap") => "crate::values::TextWrapMode::Wrap",
         ("overflow-wrap", "normal") => "crate::values::OverflowWrap::Normal",
         ("word-break", "normal") => "crate::values::WordBreak::Normal",
@@ -708,13 +720,26 @@ fn validate(db: &Database) {
                 .filter_map(|name| db.property.iter().find(|property| property.name == *name))
                 .map(|property| property.value_type.as_str())
                 .collect();
-            let fits = if form == "sides" {
-                matches!(types.len(), 2 | 4) && types.iter().all(|held| *held == types[0])
-            } else {
-                types.len().is_multiple_of(3)
-                    && types.iter().enumerate().all(|(place, held)| {
-                        *held == ["border-width", "border-style", "color"][place * 3 / types.len()]
-                    })
+            let fits = match form {
+                "sides" => {
+                    matches!(types.len(), 2 | 4) && types.iter().all(|held| *held == types[0])
+                },
+                "decoration" => {
+                    types
+                        == [
+                            "text-decoration-line",
+                            "text-decoration-thickness",
+                            "text-decoration-style",
+                            "color",
+                        ]
+                },
+                _ => {
+                    types.len().is_multiple_of(3)
+                        && types.iter().enumerate().all(|(place, held)| {
+                            let line = ["border-width", "border-style", "color"];
+                            *held == line[place * 3 / types.len()]
+                        })
+                },
             };
             assert!(
                 fits,

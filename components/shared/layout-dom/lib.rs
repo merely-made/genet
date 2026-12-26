@@ -1,8 +1,15 @@
 #![deny(unsafe_code)]
 
 mod focus;
+mod pointer;
+mod states;
 
 pub use focus::{PageFocus, flat_parent};
+pub use pointer::PagePointer;
+pub use states::{
+    ElementState, FormControl, MeterLevel, TextDirection, Tick, color_well, control_label,
+    element_language, heading_level, language_matches, option_label, select_options,
+};
 
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -147,6 +154,16 @@ pub trait LayoutDom {
     }
 
     fn form_control_custom_validity_message(&self, _id: Self::NodeId) -> Option<String> {
+        None
+    }
+
+    /// What the document knows about an element's state beyond its attributes.
+    fn element_state(&self, _id: Self::NodeId, _state: ElementState) -> Option<bool> {
+        None
+    }
+
+    /// The direction of an element, for a document that looks at its text for `dir="auto"`.
+    fn element_direction(&self, _id: Self::NodeId) -> Option<TextDirection> {
         None
     }
 

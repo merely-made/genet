@@ -89,9 +89,36 @@ impl SystemColor {
         ("selecteditemtext", Self::SelectedItemText),
     ];
 
+    const RETIRED: &'static [(&'static str, Self)] = &[
+        ("activeborder", Self::ButtonBorder),
+        ("activecaption", Self::Canvas),
+        ("appworkspace", Self::Canvas),
+        ("background", Self::Canvas),
+        ("buttonhighlight", Self::ButtonFace),
+        ("buttonshadow", Self::ButtonFace),
+        ("captiontext", Self::CanvasText),
+        ("inactiveborder", Self::ButtonBorder),
+        ("inactivecaption", Self::Canvas),
+        ("inactivecaptiontext", Self::GrayText),
+        ("infobackground", Self::Canvas),
+        ("infotext", Self::CanvasText),
+        ("menu", Self::Canvas),
+        ("menutext", Self::CanvasText),
+        ("scrollbar", Self::Canvas),
+        ("threeddarkshadow", Self::ButtonBorder),
+        ("threedface", Self::ButtonFace),
+        ("threedhighlight", Self::ButtonBorder),
+        ("threedlightshadow", Self::ButtonBorder),
+        ("threedshadow", Self::ButtonBorder),
+        ("window", Self::Canvas),
+        ("windowframe", Self::ButtonBorder),
+        ("windowtext", Self::CanvasText),
+    ];
+
     pub(crate) fn from_css_name(name: &str) -> Option<Self> {
         Self::TABLE
             .iter()
+            .chain(Self::RETIRED)
             .find(|(key, _)| name.eq_ignore_ascii_case(key))
             .map(|(_, value)| *value)
     }

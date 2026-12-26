@@ -1,14 +1,19 @@
 use crate::cascade::{outline_parts, split_components};
-use crate::values::{BorderStyle, BorderWidth, ComputedColor};
+use crate::values::{
+    BorderStyle, BorderWidth, ComputedColor, TextDecorationLine, TextDecorationStyle,
+    TextDecorationThickness,
+};
 use crate::{PropertyValue, ShorthandId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ShorthandForm {
     Sides,
     Line,
+    Decoration,
 }
 
 const INITIAL_LINE: [&str; 3] = ["medium", "none", "currentcolor"];
+const INITIAL_DECORATION: [&str; 4] = ["none", "auto", "solid", "currentcolor"];
 
 fn parts(shorthand: ShorthandId, value: &str) -> Option<(Vec<&str>, Vec<usize>)> {
     let metadata = shorthand.metadata();
@@ -30,6 +35,9 @@ fn parts(shorthand: ShorthandId, value: &str) -> Option<(Vec<&str>, Vec<usize>)>
         ShorthandForm::Line => {
             let places = (0..longhands).map(|place| place * 3 / longhands).collect();
             line_parts(&written).map(|line| (line, places))
+        },
+        ShorthandForm::Decoration => {
+            decoration_parts(value, &written).map(|parts| (parts, (0..longhands).collect()))
         },
     }
 }
@@ -53,6 +61,40 @@ fn line_parts<'a>(written: &[&'a str]) -> Option<Vec<&'a str>> {
         said.map(|(part, initial)| part.unwrap_or(initial))
             .collect()
     })
+}
+
+fn decoration_parts<'a>(value: &'a str, written: &[&'a str]) -> Option<Vec<&'a str>> {
+    let mut parts = [None; 4];
+    let mut rest = written;
+    while let Some((&part, after)) = rest.split_first() {
+        let named = |part: &&&str| part.parse::<TextDecorationLine>().is_ok();
+        let lines = rest.iter().take_while(named).count();
+        let (place, part, after) = if lines > 0 {
+            (0, from_to(value, part, rest[lines - 1]), &rest[lines..])
+        } else if part.parse::<TextDecorationThickness>().is_ok() {
+            (1, part, after)
+        } else if part.parse::<TextDecorationStyle>().is_ok() {
+            (2, part, after)
+        } else if part.parse::<ComputedColor>().is_ok() {
+            (3, part, after)
+        } else {
+            return None;
+        };
+        if parts[place].replace(part).is_some() {
+            return None;
+        }
+        rest = after;
+    }
+    let said = parts.iter().zip(INITIAL_DECORATION);
+    (!written.is_empty()).then(|| {
+        said.map(|(part, initial)| part.unwrap_or(initial))
+            .collect()
+    })
+}
+
+fn from_to<'a>(value: &'a str, first: &str, last: &str) -> &'a str {
+    let place = |part: &str| part.as_ptr().addr() - value.as_ptr().addr();
+    &value[place(first)..place(last) + last.len()]
 }
 
 pub(crate) fn written_parts(shorthand: ShorthandId, value: &str) -> Option<Vec<&str>> {
@@ -82,20 +124,11 @@ impl ShorthandForm {
     pub fn specified_text(self, longhands: &[String]) -> Option<String> {
         match self {
             Self::Sides => Some(shortest_sides(longhands)),
-            Self::Line => {
-                let line = equal_lines(longhands)?;
-                let said: Vec<_> = line
-                    .into_iter()
-                    .zip(INITIAL_LINE)
-                    .filter(|(value, initial)| value != initial)
-                    .map(|(value, _)| value)
-                    .collect();
-                Some(if said.is_empty() {
-                    "none".to_owned()
-                } else {
-                    said.join(" ")
-                })
-            },
+            Self::Line => equal_lines(longhands).map(|line| said_apart_from(&INITIAL_LINE, line)),
+            Self::Decoration => Some(said_apart_from(
+                &INITIAL_DECORATION,
+                longhands.iter().map(String::as_str),
+            )),
         }
     }
 
@@ -103,7 +136,22 @@ impl ShorthandForm {
         match self {
             Self::Sides => Some(shortest_sides(longhands)),
             Self::Line => equal_lines(longhands).map(|line| line.join(" ")),
+            Self::Decoration => self.specified_text(longhands),
         }
+    }
+}
+
+fn said_apart_from<'a>(initial: &[&str], values: impl IntoIterator<Item = &'a str>) -> String {
+    let said: Vec<_> = values
+        .into_iter()
+        .zip(initial)
+        .filter(|(value, initial)| value != *initial)
+        .map(|(value, _)| value)
+        .collect();
+    if said.is_empty() {
+        "none".to_owned()
+    } else {
+        said.join(" ")
     }
 }
 

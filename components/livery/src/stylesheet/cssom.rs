@@ -15,6 +15,7 @@ pub enum CssomRuleKind {
     Keyframes,
     Keyframe,
     CounterStyle,
+    Namespace,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -30,7 +31,7 @@ pub struct CssomRule {
 }
 
 impl CssomRule {
-    fn new(kind: CssomRuleKind, css_text: String, children: Vec<Self>) -> Self {
+    pub(super) fn new(kind: CssomRuleKind, css_text: String, children: Vec<Self>) -> Self {
         Self {
             kind,
             css_text,
@@ -85,6 +86,7 @@ impl CssRule {
             },
             Self::NestedDeclarations(rule) => nested_declarations(rule),
             Self::FontFace(rule) => rule.cssom_rule(),
+            Self::Namespace(rule) => rule.cssom_rule(),
             Self::Media(rule) => {
                 let children = cssom_rules(rule.children());
                 let css_text =
@@ -210,6 +212,7 @@ pub enum RuleMutationError {
     IndexSize,
     Syntax(String),
     Hierarchy,
+    InvalidState,
 }
 
 impl fmt::Display for RuleMutationError {
@@ -218,6 +221,9 @@ impl fmt::Display for RuleMutationError {
             Self::IndexSize => formatter.write_str("rule index out of range"),
             Self::Syntax(message) => write!(formatter, "invalid rule: {message}"),
             Self::Hierarchy => formatter.write_str("rule is not allowed at this position"),
+            Self::InvalidState => {
+                formatter.write_str("namespaces can only change while the sheet has no other rules")
+            },
         }
     }
 }

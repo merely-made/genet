@@ -3,11 +3,14 @@ use std::{
     hash::Hash,
 };
 
-use layout_dom_api::{DomMutation, LayoutDom, LocalName, Namespace, NodeKind, QualName};
+use layout_dom_api::{
+    DomMutation, LayoutDom, LocalName, Namespace, NodeKind, QualName, TextDirection,
+};
 use livery::{
     ComputedValues,
     custom::CustomProperties,
     media::Device,
+    selector::{StatePseudoClass, StateReach},
     values::{LineHeight, SelfPosition, TreeCounts},
 };
 
@@ -153,9 +156,12 @@ where
         let fonts_changed =
             fonts.is_some() && fonts != self.fonts && self.plane.depends_on_fonts();
         self.fonts = fonts;
-        let state_nodes: Vec<_> = states
-            .changed_since(self.interaction_generation)
-            .filter(|id| dom.is_live(*id))
+        let changed_states = states.changed_since(self.interaction_generation);
+        let states_forgotten = changed_states.is_none();
+        let state_nodes: Vec<_> = changed_states
+            .into_iter()
+            .flatten()
+            .filter(|(id, _)| dom.is_live(*id))
             .collect();
         self.snapshots = build_snapshots(mutations, &state_nodes);
 
@@ -164,6 +170,7 @@ where
         let device_invalidated = self.initialized && self.device != Some(*device);
         if !self.initialized
             || self.force_full
+            || states_forgotten
             || stylesheet_invalidated
             || device_invalidated
             || fonts_changed
@@ -263,11 +270,20 @@ where
                 }
             });
         }
-        for node in state_nodes {
-            places.element(dom, &mut roots, node);
-            relational.collect_state(node, |anchor| {
-                places.element(dom, &mut roots, anchor);
-            });
+        let selector_tree = SelectorTree::new(dom, states);
+        let mut asked_nodes = HashSet::new();
+        for (node, state) in state_nodes {
+            match style_set.state_reach(&selector_tree, node, state) {
+                None => {},
+                Some(StateReach::Element) => inline_roots.push(node),
+                Some(StateReach::Descendants) => push_root(dom, &mut roots, node),
+                Some(StateReach::Siblings) => places.element(dom, &mut roots, node),
+            }
+            if asked_nodes.insert(node) {
+                relational.collect_state(node, |anchor| {
+                    places.element(dom, &mut roots, anchor);
+                });
+            }
         }
 
         self.plane.retain(|id| {
@@ -279,7 +295,6 @@ where
         });
         roots.retain(|id| dom.is_live(*id));
         inline_roots.retain(|id| dom.is_live(*id));
-        let selector_tree = SelectorTree::new(dom, states);
         let (moved, asked) = places.changed(&selector_tree, style_set, &self.plane, &roots);
         inline_roots.extend(moved);
         let may_stop = inline_style_roots(&mut roots, inline_roots);
@@ -420,6 +435,12 @@ pub(crate) fn for_each_mutation_dependency<D: LayoutDom>(
             {
                 affected(MutationDependency::Tree(root));
             }
+            if name.ns.is_empty()
+                && &*name.local == "dir"
+                && let Some(parent) = dom.parent(*node)
+            {
+                emit_direction_owner(dom, parent, &mut affected);
+            }
         },
         DomMutation::FormControlStateChanged { node } => {
             if !dom.is_live(*node) {
@@ -445,6 +466,7 @@ pub(crate) fn for_each_mutation_dependency<D: LayoutDom>(
         DomMutation::Inserted { node, parent } => {
             emit_form_tree(dom, *parent, form_trees, &mut affected);
             emit_select_owners(dom, *parent, &mut affected);
+            emit_direction_owner(dom, *parent, &mut affected);
             affected(MutationDependency::Structure {
                 kind: StructureKind::Inserted,
                 node: *node,
@@ -458,6 +480,7 @@ pub(crate) fn for_each_mutation_dependency<D: LayoutDom>(
             affected(MutationDependency::Removed(*node));
             emit_form_tree(dom, *former_parent, form_trees, &mut affected);
             emit_select_owners(dom, *former_parent, &mut affected);
+            emit_direction_owner(dom, *former_parent, &mut affected);
             affected(MutationDependency::Structure {
                 kind: StructureKind::Removed,
                 node: *node,
@@ -481,6 +504,7 @@ pub(crate) fn for_each_mutation_dependency<D: LayoutDom>(
                 emit_select_owners(dom, control, &mut affected);
                 emit_validity_owners(dom, control, &mut affected);
             }
+            emit_direction_owner(dom, *node, &mut affected);
             affected(MutationDependency::Structure {
                 kind: StructureKind::Text,
                 node: *node,
@@ -490,6 +514,7 @@ pub(crate) fn for_each_mutation_dependency<D: LayoutDom>(
         DomMutation::SubtreeReplaced { node } => {
             emit_form_tree(dom, *node, form_trees, &mut affected);
             emit_select_owners(dom, *node, &mut affected);
+            emit_direction_owner(dom, *node, &mut affected);
             affected(MutationDependency::Structure {
                 kind: StructureKind::Replaced,
                 node: *node,
@@ -504,6 +529,7 @@ pub(crate) fn for_each_mutation_dependency<D: LayoutDom>(
             for parent in [*from_parent, *to_parent] {
                 emit_form_tree(dom, parent, form_trees, &mut affected);
                 emit_select_owners(dom, parent, &mut affected);
+                emit_direction_owner(dom, parent, &mut affected);
                 affected(MutationDependency::Structure {
                     kind: StructureKind::Moved,
                     node: *node,
@@ -534,6 +560,18 @@ fn emit_select_owners<D: LayoutDom>(
     });
 }
 
+fn emit_direction_owner<D: LayoutDom>(
+    dom: &D,
+    node: D::NodeId,
+    affected: &mut impl FnMut(MutationDependency<D::NodeId>),
+) {
+    if dom.is_live(node)
+        && let Some(owner) = TextDirection::decided_by_text(dom, node)
+    {
+        affected(MutationDependency::Tree(owner));
+    }
+}
+
 fn emit_form_tree<D: LayoutDom>(
     dom: &D,
     node: D::NodeId,
@@ -547,7 +585,7 @@ fn emit_form_tree<D: LayoutDom>(
 
 fn build_snapshots<Id>(
     mutations: &[DomMutation<Id>],
-    state_nodes: &[Id],
+    state_nodes: &[(Id, StatePseudoClass)],
 ) -> Vec<ElementSnapshot<Id>>
 where
     Id: Copy + Eq + Hash,
@@ -577,7 +615,7 @@ where
             }
         }
     }
-    for node in state_nodes {
+    for (node, _) in state_nodes {
         snapshots
             .entry(*node)
             .and_modify(|snapshot| snapshot.state_changed = true)

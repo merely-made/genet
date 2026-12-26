@@ -45,7 +45,7 @@ const CONTROLS: [(&str, &str); 9] = [
     ),
     (
         r#"<select id="target" style="margin: 20px"><option>one</option></select>"#,
-        "OPTION",
+        "SELECT#target",
     ),
 ];
 

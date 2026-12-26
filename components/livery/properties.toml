@@ -128,6 +128,7 @@ url = "https://www.w3.org/TR/css-break-3/"
 "-webkit-animation-name" = "animation-name"
 "-webkit-animation-play-state" = "animation-play-state"
 "-webkit-animation-timing-function" = "animation-timing-function"
+"-webkit-appearance" = "appearance"
 "-webkit-backface-visibility" = "backface-visibility"
 "-webkit-background-clip" = "background-clip"
 "-webkit-background-origin" = "background-origin"
@@ -465,6 +466,13 @@ form = "sides"
 grammar = "<length-percentage>, one to four values"
 seed_values = ["5px", "1px 2px 3px 4px"]
 source = "css_backgrounds_3"
+
+[shorthands.text_decoration]
+longhands = ["text-decoration-line", "text-decoration-thickness", "text-decoration-style", "text-decoration-color"]
+form = "decoration"
+grammar = "<'text-decoration-line'> || <'text-decoration-thickness'> || <'text-decoration-style'> || <'text-decoration-color'>"
+seed_values = ["none", "underline", "wavy underline overline 2px"]
+source = "css_text_decor_4"
 
 [shorthands.gap]
 aliases = ["grid-gap"]
@@ -2237,6 +2245,16 @@ logical_group = "padding"
 physical_side = "top"
 
 [[property]]
+name = "appearance"
+value_type = "appearance"
+inherited = false
+initial = "none"
+grammar = "none | auto | searchfield | textarea | checkbox | radio | menulist | listbox | meter | progress-bar | button | textfield | menulist-button"
+seed_values = ["none", "auto", "button"]
+animation = "discrete"
+source = "css_ui_4"
+
+[[property]]
 name = "pointer-events"
 value_type = "pointer-events"
 inherited = true
@@ -2314,9 +2332,39 @@ name = "text-decoration-line"
 value_type = "text-decoration-line"
 inherited = false
 initial = "none"
-grammar = "none | [ underline || overline || line-through || blink ]"
-seed_values = ["none", "underline"]
+grammar = "none | [ underline || overline || line-through || blink ] | spelling-error | grammar-error"
+seed_values = ["none", "underline", "spelling-error"]
 animation = "discrete"
+source = "css_text_decor_4"
+
+[[property]]
+name = "text-decoration-style"
+value_type = "text-decoration-style"
+inherited = false
+initial = "solid"
+grammar = "solid | double | dotted | dashed | wavy"
+seed_values = ["solid", "wavy"]
+animation = "discrete"
+source = "css_text_decor_4"
+
+[[property]]
+name = "text-decoration-thickness"
+value_type = "text-decoration-thickness"
+inherited = false
+initial = "auto"
+grammar = "auto | from-font | <length-percentage>"
+seed_values = ["auto", "from-font", "px", "percentage"]
+animation = "by-computed-value"
+source = "css_text_decor_4"
+
+[[property]]
+name = "text-underline-offset"
+value_type = "text-underline-offset"
+inherited = true
+initial = "auto"
+grammar = "auto | <length-percentage>"
+seed_values = ["auto", "px", "percentage"]
+animation = "by-computed-value"
 source = "css_text_decor_4"
 
 [[property]]
@@ -3035,8 +3083,19 @@ name = "content"
 value_type = "content"
 inherited = false
 initial = "normal"
-grammar = "normal | none | [ <string> | attr(<ident>) | counter(<counter-name> [, decimal]?) | counters(<counter-name>, <string> [, decimal]?) ]+"
+grammar = "normal | none | [ <string> | url(<string>) | <quote> | attr(<ident>) | counter(<counter-name> [, <counter-style>]?) | counters(<counter-name>, <string> [, <counter-style>]?) ]+ [ / [ <string> | attr(<ident>) | counter() | counters() ]+ ]?"
 seed_values = ["normal", "none"]
+animation = "discrete"
+source = "css_content_3"
+
+[[property]]
+name = "quotes"
+value_type = "quotes"
+group = "list"
+inherited = true
+initial = "auto"
+grammar = "auto | none | [ <string> <string> ]+"
+seed_values = ["auto", "none"]
 animation = "discrete"
 source = "css_content_3"
 
@@ -3193,13 +3252,6 @@ animation = "discrete"
 spec = "https://drafts.csswg.org/css-lists/#propdef-list-style-image"
 
 [[unimplemented]]
-name = "quotes"
-group = "list"
-inherited = true
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-content/#propdef-quotes"
-
-[[unimplemented]]
 name = "overflow-clip-margin"
 group = "margin"
 inherited = false
@@ -3303,13 +3355,6 @@ group = "svg"
 inherited = false
 animation = "discrete"
 spec = "https://drafts.fxtf.org/css-masking-1/#propdef-mask-type"
-
-[[unimplemented]]
-name = "text-decoration-style"
-group = "text"
-inherited = false
-animation = "discrete"
-spec = "https://drafts.csswg.org/css-text-decor/#propdef-text-decoration-style"
 
 [[unimplemented]]
 name = "text-overflow"
@@ -3705,7 +3750,3 @@ name = "mask-position"
 sub_properties = ["mask-position-x", "mask-position-y"]
 spec = "https://drafts.csswg.org/css-masks-4/#the-mask-position"
 
-[[unimplemented_shorthand]]
-name = "text-decoration"
-sub_properties = ["text-decoration-color", "text-decoration-line", "text-decoration-style"]
-spec = "https://drafts.csswg.org/css-text-decor/#propdef-text-decoration"

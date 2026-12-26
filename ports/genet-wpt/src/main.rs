@@ -312,7 +312,7 @@ fn smoke_test(test: &TestCase) -> (Kind, Outcome) {
         let sheet_refs: Vec<&str> = sheets.iter().map(String::as_str).collect();
         let mut session = genet_livery::LiveryDocument::new(
             document,
-            genet_livery::StyleSet::cambium(&sheet_refs),
+            genet_livery::StyleSet::page(&sheet_refs),
             genet_livery::Device::screen(VIEWPORT_W, VIEWPORT_H),
         );
         let _ = session.frame(VIEWPORT_W as u32, VIEWPORT_H as u32);

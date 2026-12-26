@@ -553,8 +553,6 @@ impl fmt::Display for Spacing {
     }
 }
 
-pub type TextDecorationColor = crate::values::Color;
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Padding(pub LengthPercentage);
 
@@ -577,75 +575,6 @@ impl FromStr for Padding {
 impl fmt::Display for Padding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(formatter)
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct TextDecorationLine(u8);
-
-impl TextDecorationLine {
-    pub const NONE: Self = Self(0);
-    const UNDERLINE: u8 = 1 << 0;
-    const OVERLINE: u8 = 1 << 1;
-    const LINE_THROUGH: u8 = 1 << 2;
-    const BLINK: u8 = 1 << 3;
-
-    pub const fn contains_underline(self) -> bool {
-        self.0 & Self::UNDERLINE != 0
-    }
-}
-
-impl FromStr for TextDecorationLine {
-    type Err = ParseError;
-
-    fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let input = input.trim();
-        if input.eq_ignore_ascii_case("none") {
-            return Ok(Self::NONE);
-        }
-        let mut flags = 0;
-        for keyword in input.split_ascii_whitespace() {
-            let flag = match keyword.to_ascii_lowercase().as_str() {
-                "underline" => Self::UNDERLINE,
-                "overline" => Self::OVERLINE,
-                "line-through" => Self::LINE_THROUGH,
-                "blink" => Self::BLINK,
-                _ => return Err(ParseError::expected("text-decoration-line keywords")),
-            };
-            if flags & flag != 0 {
-                return Err(ParseError::expected("unique text-decoration-line keywords"));
-            }
-            flags |= flag;
-        }
-        if flags == 0 {
-            return Err(ParseError::expected("text-decoration-line keywords"));
-        }
-        Ok(Self(flags))
-    }
-}
-
-impl fmt::Display for TextDecorationLine {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if *self == Self::NONE {
-            return formatter.write_str("none");
-        }
-        let mut first = true;
-        for (flag, name) in [
-            (Self::UNDERLINE, "underline"),
-            (Self::OVERLINE, "overline"),
-            (Self::LINE_THROUGH, "line-through"),
-            (Self::BLINK, "blink"),
-        ] {
-            if self.0 & flag == 0 {
-                continue;
-            }
-            if !first {
-                formatter.write_str(" ")?;
-            }
-            formatter.write_str(name)?;
-            first = false;
-        }
-        Ok(())
     }
 }
 

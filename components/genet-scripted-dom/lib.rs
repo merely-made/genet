@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 use engine_observables_api::{DomArenaStats, DomNodeKindStats};
 use genet_static_dom::{StaticDocument, StaticNodeId};
 use layout_dom_api::{
-    AttributeView, DoctypeView, DomMutation, FormControlEditingValue, FormControlInteractionState,
-    FormControlState, FormControlValidity, LayoutDom, LayoutDomMut, LocalName, Namespace,
-    NodeKind, QualName, QuirksMode, SelectOptionState, SelectionDirection,
+    AttributeView, DoctypeView, DomMutation, ElementState, FormControlEditingValue,
+    FormControlInteractionState, FormControlState, FormControlValidity, LayoutDom, LayoutDomMut,
+    LocalName, Namespace, NodeKind, QualName, QuirksMode, SelectOptionState, SelectionDirection,
+    TextDirection,
 };
 
 mod adoption;
@@ -20,6 +21,7 @@ use fragment_strings::{
     fragment_key, key_projection, map_name, name_projection, scalar_key, scalar_name_key,
 };
 mod custom_elements;
+mod element_states;
 pub use custom_elements::{CustomElementState, ReactionCandidate};
 mod event_handler_attributes;
 pub use event_handler_attributes::HandlerAttributeChange;
@@ -1637,6 +1639,7 @@ impl ScriptedDom {
         if self.node(new).form_control.is_some() {
             self.reset_form_control(new);
         }
+        self.set_select_selectedness(new);
         if src.unclosed_script() == Some(sid) {
             *open_script = Some(new);
         }
@@ -1732,6 +1735,14 @@ impl LayoutDom for ScriptedDom {
 
     fn form_control_custom_validity_message(&self, id: NodeId) -> Option<String> {
         ScriptedDom::form_control_custom_validity_message(self, id)
+    }
+
+    fn element_state(&self, id: NodeId, state: ElementState) -> Option<bool> {
+        self.known_element_state(id, state)
+    }
+
+    fn element_direction(&self, id: NodeId) -> Option<TextDirection> {
+        Some(self.known_direction(id))
     }
 
     fn document(&self) -> NodeId {

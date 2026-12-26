@@ -8,7 +8,7 @@ The first lane was Cambium structural UI. Fullweb documents run on Livery too
 since the Stylo route was deleted on 2026-08-21. Selector parsing and matching
 come from the `cadency` crate.
 
-The catalog in `properties.toml`, 219 properties today, generates concrete property
+The catalog in `properties.toml`, 224 properties today, generates concrete property
 metadata and a typed `ComputedValues`. The current ratchet adds box geometry (`right`,
 `bottom`, min/max sizing, `box-sizing`, and `aspect-ratio`), corner radii,
 visibility and pointer-event state, text alignment and spacing, box shadows,

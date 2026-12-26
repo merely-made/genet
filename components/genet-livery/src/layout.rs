@@ -48,6 +48,7 @@ use taffy::{
 use crate::{
     InteractionStates, LegacyDescendantAlignment, StylePlane, StyleSet, TextSystem,
     box_tree::GeneratedBoxTree,
+    shown_children::is_text_area,
     table_block::{commit_table_block, verify_table_block},
     table_shadow::{
         LIVE_ROOT_FONT_SIZE, PendingTable, TableShadowLedger, verify_assigned_columns,
@@ -61,6 +62,7 @@ mod atomic_basis;
 mod build_block;
 mod build_inline;
 mod containers;
+mod controls;
 mod flex_axes;
 mod generated_image;
 mod grid_geometry;
@@ -2295,6 +2297,7 @@ where
     if name.ns.as_str() != "http://www.w3.org/1999/xhtml" {
         return None;
     }
+    controls::center_button_content(style, dom, id, computed);
     let attribute = |local: &str| dom.attribute(id, &Namespace::from(""), &LocalName::from(local));
     let non_negative_integer = |local: &str, default: f32| {
         attribute(local)
@@ -2345,7 +2348,6 @@ where
             Some((cols * char_width, rows * line_height, false))
         },
         "button" => Some((2.0 * char_width, line_height, true)),
-        "select" => Some((3.0 * char_width, line_height, true)),
         _ => None,
     };
     let Some((width, height, is_floor)) = sizing else {

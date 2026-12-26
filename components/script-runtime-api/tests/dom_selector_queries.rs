@@ -55,6 +55,49 @@ fn grammar_scope_and_errors<E: ScriptEngine>() {
     );
 }
 
+fn what_an_element_is<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.load_dom(&StaticDocument::parse(
+        "<!doctype html><html lang='fr'><body><a id='link' href='/x'>x</a>\
+         <fieldset id='closed' disabled><input id='inside'></fieldset>\
+         <input id='box' type='checkbox' checked><input id='mixed' type='checkbox'>\
+         <p id='right' dir='rtl'></p><x-card id='card'></x-card></body></html>",
+    ));
+    rt.eval(
+        "var ids = function (selector) {
+             return Array.from(document.body.querySelectorAll(selector), e => e.id).join(' ');
+         };
+         mixed.indeterminate = true;
+         box.checked = false;",
+    )
+    .expect("set the page up");
+    for (selector, expected) in [
+        (":link", "link"),
+        (":disabled", "closed inside"),
+        (":checked", ""),
+        (":indeterminate", "mixed"),
+        (":default", "box"),
+        (":dir(rtl)", "right"),
+        (":not(:defined)", "card"),
+        (":lang(fr):read-write", ""),
+        (":target", ""),
+        ("::marker, ::-webkit-meter-bar", ""),
+    ] {
+        assert_eq!(
+            read(&mut rt, &format!("ids('{selector}')")),
+            expected,
+            "{selector}"
+        );
+    }
+    assert_eq!(
+        read(
+            &mut rt,
+            "customElements.define('x-card', class extends HTMLElement {}); ids(':not(:defined)')"
+        ),
+        ""
+    );
+}
+
 fn case_shadow_and_snapshot<E: ScriptEngine>() {
     let mut rt = runtime::<E>();
     assert_eq!(
@@ -98,6 +141,7 @@ fn case_shadow_and_snapshot<E: ScriptEngine>() {
 #[test]
 fn boa_selector_queries() {
     grammar_scope_and_errors::<script_engine_boa::BoaEngine>();
+    what_an_element_is::<script_engine_boa::BoaEngine>();
     case_shadow_and_snapshot::<script_engine_boa::BoaEngine>();
 }
 
@@ -105,5 +149,6 @@ fn boa_selector_queries() {
 #[test]
 fn nova_selector_queries() {
     grammar_scope_and_errors::<script_engine_nova::NovaEngine>();
+    what_an_element_is::<script_engine_nova::NovaEngine>();
     case_shadow_and_snapshot::<script_engine_nova::NovaEngine>();
 }

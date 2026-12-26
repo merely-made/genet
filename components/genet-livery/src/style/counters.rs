@@ -3,11 +3,12 @@ use std::hash::Hash;
 use std::rc::Rc;
 
 use buckram::PseudoElement;
-use layout_dom_api::{LayoutDom, NodeKind};
+use layout_dom_api::{LayoutDom, NodeKind, element_language, flat_parent};
 use livery::{
     ComputedValues,
     values::{
-        Content, CounterIncrement, CounterReset, CounterSet, CounterStart, CounterStyles, Display,
+        Content, ContentItem, CounterIncrement, CounterReset, CounterSet, CounterStart,
+        CounterStyles, Display, Quotes,
     },
 };
 
@@ -155,7 +156,7 @@ pub(crate) fn resolve<D: LayoutDom>(
     counter_styles: &CounterStyles,
     plane: &mut StylePlane<D::NodeId>,
 ) -> Vec<D::NodeId> {
-    if !plane.uses_counters() {
+    if !plane.depends_on_place() {
         return plane.markers.drain().map(|(owner, _)| owner).collect();
     }
     plane.invalidate_used_colors();
@@ -167,6 +168,7 @@ pub(crate) fn resolve<D: LayoutDom>(
         counter_styles,
         plane,
         previous: Vec::new(),
+        quote_depth: 0,
         pass: Pass::Resolve(Vec::new().into_iter()),
         changed: Vec::new(),
         markers: HashMap::new(),
@@ -178,6 +180,7 @@ pub(crate) fn resolve<D: LayoutDom>(
             resolver.pass = Pass::Resolve(std::mem::take(starts).into_iter());
         }
         resolver.previous.clear();
+        resolver.quote_depth = 0;
     }
     resolver.document();
     let Resolver {
@@ -206,6 +209,7 @@ struct Resolver<'a, D: LayoutDom> {
     counter_styles: &'a CounterStyles,
     plane: &'a mut StylePlane<D::NodeId>,
     previous: Vec<Counter<D::NodeId>>,
+    quote_depth: usize,
     pass: Pass,
     changed: Vec<D::NodeId>,
     markers: HashMap<D::NodeId, String>,
@@ -319,6 +323,8 @@ where
             return None;
         }
         let contents = style.display == Display::Contents;
+        let keeps_quotes = style.contain.has_style() && !contents;
+        let depth = self.quote_depth;
         let operations = Operations::of(style);
         let key = Key::Element(node);
         let mut set = self.inherit(parent, sibling);
@@ -351,6 +357,9 @@ where
             }
             self.pseudo(node, PseudoElement::After, &set, child_sibling.as_deref());
         }
+        if keeps_quotes {
+            self.quote_depth = depth;
+        }
         Some(set)
     }
 
@@ -366,10 +375,11 @@ where
         let mut set = self.inherit(parent, sibling);
         let (style, _) = self.plane.generated.get(&(owner, pseudo))?;
         let operations = Operations::of(style);
-        let content = style.content.has_counters().then(|| style.content.clone());
+        let content = (style.content.depends_on_place())
+            .then(|| (style.content.clone(), style.quotes.clone()));
         self.apply(&operations, &mut set, key, parent_key);
-        if let Some(content) = content {
-            let text = self.content(owner, &content, &mut set, key, parent_key);
+        if let Some((content, quotes)) = content {
+            let text = self.content(owner, &content, &quotes, &mut set, key, parent_key);
             if let Pass::Resolve(_) = self.pass
                 && let Some((_, current)) = self.plane.generated.get_mut(&(owner, pseudo))
                 && *current != text
@@ -383,29 +393,41 @@ where
     }
 
     fn content(
-        &self,
+        &mut self,
         owner: D::NodeId,
         content: &Content,
+        quotes: &Quotes,
         set: &mut Vec<Counter<D::NodeId>>,
         key: Key<D::NodeId>,
         parent: Option<Key<D::NodeId>>,
     ) -> String {
+        let (dom, counter_styles) = (self.dom, self.counter_styles);
+        let around = flat_parent(dom, owner)
+            .filter(|parent| dom.kind(*parent) == NodeKind::Element)
+            .unwrap_or(owner);
+        let language = || element_language(dom, around).unwrap_or_default();
+        let depth = &mut self.quote_depth;
         content
-            .resolve_with_counters(
-                |name| generated_content_attribute(self.dom, owner, name),
-                |name, separator, counter_style| {
-                    let value = innermost(set, key, parent, name).value;
-                    let Some(separator) = separator else {
-                        return self.counter_styles.representation(counter_style, value);
-                    };
-                    set.iter()
-                        .filter(|counter| *counter.name == *name)
-                        .map(|counter| {
-                            self.counter_styles
-                                .representation(counter_style, counter.value)
-                        })
-                        .collect::<Vec<_>>()
-                        .join(separator)
+            .resolve_in_place(
+                |name| generated_content_attribute(dom, owner, name),
+                |item| match item {
+                    ContentItem::Quote(quote) => quote.step(depth, quotes, language).to_owned(),
+                    ContentItem::Counter {
+                        name,
+                        separator,
+                        style,
+                    } => {
+                        let value = innermost(set, key, parent, name).value;
+                        let Some(separator) = separator else {
+                            return counter_styles.representation(style, value);
+                        };
+                        set.iter()
+                            .filter(|counter| *counter.name == **name)
+                            .map(|counter| counter_styles.representation(style, counter.value))
+                            .collect::<Vec<_>>()
+                            .join(separator)
+                    },
+                    _ => String::new(),
                 },
             )
             .unwrap_or_default()

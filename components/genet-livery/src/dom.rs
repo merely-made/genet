@@ -1,18 +1,21 @@
 use std::{
     cell::RefCell,
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     fmt,
 };
 
-use layout_dom_api::{LayoutDom, NodeKind, PageFocus};
+use layout_dom_api::{LayoutDom, NodeKind, PageFocus, PagePointer};
 use livery::selector::{
-    AttrOperation, CaseSensitivity, Element, NamespaceConstraint, StatePseudoClass,
+    AttrOperation, CaseSensitivity, Element, NamespaceConstraint, PseudoClass, StatePseudoClass,
 };
+
+const KEPT_CHANGES: usize = 4096;
 
 pub struct InteractionStates<Id> {
     states: HashMap<Id, HashSet<StatePseudoClass>>,
     generation: u64,
-    changed: HashMap<Id, u64>,
+    changed: VecDeque<(u64, Id, StatePseudoClass)>,
+    forgotten: u64,
 }
 
 impl<Id> Default for InteractionStates<Id> {
@@ -20,7 +23,8 @@ impl<Id> Default for InteractionStates<Id> {
         Self {
             states: HashMap::new(),
             generation: 0,
-            changed: HashMap::new(),
+            changed: VecDeque::new(),
+            forgotten: 0,
         }
     }
 }
@@ -43,9 +47,40 @@ where
         };
         if changed {
             self.generation = self.generation.saturating_add(1);
-            self.changed.insert(id, self.generation);
+            self.changed.push_back((self.generation, id, state));
+            if self.changed.len() > KEPT_CHANGES
+                && let Some((generation, ..)) = self.changed.pop_front()
+            {
+                self.forgotten = generation;
+            }
         }
         changed
+    }
+
+    /// Moves `:hover` and `:active` to where `pointer` has them.
+    pub fn set_pointer(&mut self, pointer: &PagePointer<Id>) -> bool {
+        let hovers = self.set_only(StatePseudoClass::Hover, pointer.over());
+        let presses = self.set_only(StatePseudoClass::Active, pointer.pressed());
+        hovers || presses
+    }
+
+    /// Moves `:target` to `target`, or takes it from everything.
+    pub fn set_target(&mut self, target: Option<Id>) -> bool {
+        self.set_only(StatePseudoClass::Target, target.as_slice())
+    }
+
+    /// Gives the elements of `ids` a state, and takes it from every other element.
+    fn set_only(&mut self, state: StatePseudoClass, ids: &[Id]) -> bool {
+        let before = self.generation;
+        let having = |(id, states): (&Id, &HashSet<_>)| states.contains(&state).then_some(*id);
+        let had: Vec<Id> = self.states.iter().filter_map(having).collect();
+        for id in had.into_iter().filter(|id| !ids.contains(id)) {
+            self.set(id, state, false);
+        }
+        for id in ids {
+            self.set(*id, state, true);
+        }
+        self.generation != before
     }
 
     /// Moves `:focus` and what goes with it to where `focus` has it.
@@ -75,10 +110,15 @@ where
         self.generation
     }
 
-    pub(crate) fn changed_since(&self, generation: u64) -> impl Iterator<Item = Id> + '_ {
-        self.changed
-            .iter()
-            .filter_map(move |(id, changed)| (*changed > generation).then_some(*id))
+    /// What changed after `generation`, or `None` when that is too long ago to say.
+    pub(crate) fn changed_since(&self, generation: u64) -> Option<HashSet<(Id, StatePseudoClass)>> {
+        let newest_first = self.changed.iter().rev();
+        (generation >= self.forgotten).then(|| {
+            newest_first
+                .take_while(|(changed, ..)| *changed > generation)
+                .map(|(_, id, state)| (*id, *state))
+                .collect()
+        })
     }
 }
 
@@ -213,7 +253,7 @@ impl<'tree, 'dom, D: LayoutDom> ElementRef<'tree, 'dom, D> {
 }
 
 impl<D: LayoutDom> Element for ElementRef<'_, '_, D> {
-    type PseudoClass = StatePseudoClass;
+    type PseudoClass = PseudoClass;
 
     fn is_same(&self, other: &Self) -> bool {
         self.id == other.id
@@ -316,113 +356,10 @@ impl<D: LayoutDom> Element for ElementRef<'_, '_, D> {
         })
     }
 
-    fn matches_pseudo_class(&self, pseudo: &StatePseudoClass) -> bool {
-        if *pseudo == StatePseudoClass::Checked
-            && self.dom().element_name(self.id).is_some_and(|name| {
-                name.ns.as_str() == "http://www.w3.org/1999/xhtml"
-                    && name.local.as_str().eq_ignore_ascii_case("input")
-            })
-            && self.attribute("", "type").is_some_and(|kind| {
-                matches!(kind.to_ascii_lowercase().as_str(), "checkbox" | "radio")
-            })
-        {
-            return self.dom().form_control_state(self.id).map_or_else(
-                || self.attribute("", "checked").is_some(),
-                |state| state.checked,
-            );
-        }
-        if matches!(
-            pseudo,
-            StatePseudoClass::Valid
-                | StatePseudoClass::Invalid
-                | StatePseudoClass::UserValid
-                | StatePseudoClass::UserInvalid
-        ) {
-            let Some(qname) = self.dom().element_name(self.id) else {
-                return false;
-            };
-            if qname.ns.as_str() != "http://www.w3.org/1999/xhtml" {
-                return false;
-            }
-            let name = qname.local.as_str().to_ascii_lowercase();
-            let user = matches!(
-                pseudo,
-                StatePseudoClass::UserValid | StatePseudoClass::UserInvalid
-            );
-            let (candidate, valid, user_validity) = if name == "form" || name == "fieldset" {
-                if user {
-                    return false;
-                }
-                let mut nodes = Vec::new();
-                collect_descendants(
-                    self.dom(),
-                    if name == "form" {
-                        tree_root(self.dom(), self.id)
-                    } else {
-                        self.id
-                    },
-                    &mut nodes,
-                );
-                let mut invalid = false;
-                let mut complete = true;
-                for node in nodes {
-                    let Some(control_name) = self
-                        .dom()
-                        .element_name(node)
-                        .map(|name| name.local.as_str().to_ascii_lowercase())
-                    else {
-                        continue;
-                    };
-                    let status = self.dom().form_control_validity(node);
-                    let belongs = if name == "form" {
-                        associated_with_form(self.dom(), node, self.id, status.is_some())
-                    } else {
-                        true
-                    };
-                    let Some(status) = status else {
-                        if belongs
-                            && matches!(
-                                control_name.as_str(),
-                                "input" | "textarea" | "select" | "button" | "fieldset" | "object"
-                            )
-                        {
-                            complete = false;
-                        }
-                        continue;
-                    };
-                    let relevant = if name == "form" {
-                        belongs
-                    } else {
-                        status.will_validate
-                    };
-                    if relevant && status.will_validate && !status.flags.valid() {
-                        invalid = true;
-                        break;
-                    }
-                }
-                (complete || invalid, !invalid, false)
-            } else {
-                let Some(status) = self.dom().form_control_validity(self.id) else {
-                    return false;
-                };
-                if user && !matches!(name.as_str(), "input" | "textarea" | "select") {
-                    return false;
-                }
-                (
-                    status.will_validate,
-                    status.flags.valid(),
-                    status.user_validity,
-                )
-            };
-            return match pseudo {
-                StatePseudoClass::Valid => candidate && valid,
-                StatePseudoClass::Invalid => candidate && !valid,
-                StatePseudoClass::UserValid => candidate && user_validity && valid,
-                StatePseudoClass::UserInvalid => candidate && user_validity && !valid,
-                _ => false,
-            };
-        }
-        self.tree.states.matches(self.id, *pseudo)
+    fn matches_pseudo_class(&self, pseudo: &PseudoClass) -> bool {
+        pseudo.matches(self.dom(), self.id, |state| {
+            self.tree.states.matches(self.id, state)
+        })
     }
 
     fn is_slot(&self) -> bool {
@@ -475,47 +412,4 @@ impl<D: LayoutDom> Element for ElementRef<'_, '_, D> {
     fn is_root(&self) -> bool {
         self.parent_element().is_none()
     }
-}
-
-fn collect_descendants<D: LayoutDom>(dom: &D, node: D::NodeId, out: &mut Vec<D::NodeId>) {
-    for child in dom.dom_children(node) {
-        out.push(child);
-        collect_descendants(dom, child, out);
-    }
-}
-
-fn tree_root<D: LayoutDom>(dom: &D, mut node: D::NodeId) -> D::NodeId {
-    while let Some(parent) = dom.parent(node) {
-        node = parent;
-    }
-    node
-}
-
-fn associated_with_form<D: LayoutDom>(
-    dom: &D,
-    control: D::NodeId,
-    form: D::NodeId,
-    native_validity: bool,
-) -> bool {
-    let owner = dom.form_control_form_owner(control);
-    if owner.is_some() || native_validity {
-        return owner == Some(form);
-    }
-    let namespace = layout_dom_api::Namespace::from("");
-    let local = layout_dom_api::LocalName::from("form");
-    if let Some(owner_id) = dom.attribute(control, &namespace, &local) {
-        return dom.attribute(form, &namespace, &layout_dom_api::LocalName::from("id"))
-            == Some(owner_id);
-    }
-    let mut ancestor = dom.parent(control);
-    while let Some(node) = ancestor {
-        if dom.element_name(node).is_some_and(|name| {
-            name.ns.as_str() == "http://www.w3.org/1999/xhtml"
-                && name.local.as_str().eq_ignore_ascii_case("form")
-        }) {
-            return node == form;
-        }
-        ancestor = dom.parent(node);
-    }
-    false
 }

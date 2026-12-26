@@ -76,7 +76,11 @@ impl ScriptedDom {
     pub fn set_custom_element_state(&mut self, id: NodeId, state: CustomElementState) -> bool {
         match self.nodes.get_mut(&id.raw()) {
             Some(node) if node.kind == NodeKind::Element => {
-                node.custom_state = state;
+                let before = std::mem::replace(&mut node.custom_state, state);
+                if (before == CustomElementState::Custom) != (state == CustomElementState::Custom) {
+                    self.mutations
+                        .push(crate::DomMutation::FormControlInteractionStateChanged { node: id });
+                }
                 true
             },
             _ => false,

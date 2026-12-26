@@ -11,6 +11,7 @@ pub(crate) enum AtRuleName {
     Keyframes,
     Layer,
     Media,
+    Namespace,
     Page,
     Property,
     Scope,
@@ -19,7 +20,7 @@ pub(crate) enum AtRuleName {
     Viewport,
 }
 
-const NAMES: [(&str, AtRuleName); 16] = [
+const NAMES: [(&str, AtRuleName); 17] = [
     ("charset", AtRuleName::Charset),
     ("container", AtRuleName::Container),
     ("counter-style", AtRuleName::CounterStyle),
@@ -30,6 +31,7 @@ const NAMES: [(&str, AtRuleName); 16] = [
     ("-webkit-keyframes", AtRuleName::Keyframes),
     ("layer", AtRuleName::Layer),
     ("media", AtRuleName::Media),
+    ("namespace", AtRuleName::Namespace),
     ("page", AtRuleName::Page),
     ("property", AtRuleName::Property),
     ("scope", AtRuleName::Scope),
@@ -68,7 +70,7 @@ impl AtRuleName {
     }
 
     pub(crate) fn has_a_block(self) -> bool {
-        !matches!(self, Self::Charset | Self::Import)
+        !matches!(self, Self::Charset | Self::Import | Self::Namespace)
     }
 
     pub(crate) fn is_supported(self) -> bool {
@@ -80,6 +82,7 @@ impl AtRuleName {
                 | Self::Import
                 | Self::Keyframes
                 | Self::Media
+                | Self::Namespace
                 | Self::Supports
         )
     }

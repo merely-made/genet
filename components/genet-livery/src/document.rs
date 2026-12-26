@@ -4,7 +4,9 @@ use std::{
     hash::Hash,
 };
 
-use layout_dom_api::{DomMutation, LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind};
+use layout_dom_api::{
+    DomMutation, FormControl, LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind,
+};
 use livery::cascade::DeclaredValue;
 use livery::media::{Device, SystemPalette};
 use livery::{AnimationClass, PropertyId};
@@ -183,7 +185,7 @@ pub fn rendered_generated_text<D: LayoutDom>(
     styles: &StylePlane<D::NodeId>,
     node: D::NodeId,
 ) -> (String, String) {
-    if crate::box_tree::is_replaced_element(dom, node) {
+    if crate::box_tree::is_replaced_element(dom, node) || FormControl::of(dom, node).is_some() {
         return (String::new(), String::new());
     }
     let mut ancestor = Some(node);
@@ -196,8 +198,20 @@ pub fn rendered_generated_text<D: LayoutDom>(
         }
         ancestor = dom.parent(id);
     }
+    let said = |shown: &str, pseudo| {
+        let style = styles
+            .generated_style(node, pseudo)
+            .filter(|_| !shown.is_empty());
+        let attribute = |name: &str| crate::style::generated_content_attribute(dom, node, name);
+        style
+            .and_then(|style| style.content.spoken(attribute))
+            .unwrap_or_else(|| shown.to_owned())
+    };
     let (before, after) = visible_generated_text(styles, node);
-    (before.to_owned(), after.to_owned())
+    (
+        said(before, buckram::PseudoElement::Before),
+        said(after, buckram::PseudoElement::After),
+    )
 }
 
 pub(crate) fn visible_generated_text<Id: Copy + Eq + Hash>(
@@ -406,6 +420,13 @@ where
             x + self.scroll.0,
             y + self.scroll.1,
         )
+    }
+
+    /// What a pointer at `x`, `y` is over, or nothing when it is outside the view.
+    pub fn node_under_pointer(&self, x: f32, y: f32) -> Option<D::NodeId> {
+        let (width, height) = self.viewport;
+        let inside = (0.0..width as f32).contains(&x) && (0.0..height as f32).contains(&y);
+        inside.then(|| self.hit_test(x, y)).flatten()
     }
 
     pub fn fragment_rect(&self, node: D::NodeId) -> Option<[f32; 4]> {

@@ -211,6 +211,8 @@ pub struct HostState {
     pub window_metrics: Option<SharedWindowMetrics>,
     pub scroll_into_view: Option<NodeId>,
     pub dom: ScriptedDom,
+    /// What the fragment of the page's address points to.
+    pub target_node: Option<NodeId>,
     pub(crate) focused_node: Option<NodeId>,
     pub(crate) focus_cue: genet_events::focus::FocusCue,
     /// What got the focus and has to be scrolled into view with the next layout.

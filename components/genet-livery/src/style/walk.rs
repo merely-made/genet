@@ -97,6 +97,10 @@ where
         self.sources.tree.dom()
     }
 
+    pub(super) fn text_system(&mut self) -> Option<&mut TextSystem> {
+        self.text.as_deref_mut()
+    }
+
     pub(crate) fn subtree(
         &mut self,
         id: D::NodeId,
@@ -138,10 +142,13 @@ where
             },
         }
         let page::Matches {
-            matched,
+            mut matched,
             matched_custom,
             rule_candidates,
         } = page::collect(sources, id, inherited.containers, self.plane);
+        if sources.style_set.centers_table_heads {
+            matched.extend(table_heads::centered(self.dom(), id, inherited.style));
+        }
         if let Some(page) = &mut self.plane.page {
             page.observe(id, &matched);
         }
@@ -311,6 +318,7 @@ where
                 self.plane.generated.insert((id, pseudo), (style, text));
             }
         }
+        self.control_label(id, inherited);
         (needed, explicit_inheritance)
     }
 

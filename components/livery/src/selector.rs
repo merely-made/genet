@@ -1,42 +1,14 @@
+mod pseudo_class;
+
 use std::fmt;
 
-pub use cadency::{AttrOperation, CaseSensitivity, Element, GeneratedPseudo, NamespaceConstraint};
+pub use cadency::{
+    AttrOperation, CaseSensitivity, Element, GeneratedPseudo, NamespaceConstraint, Namespaces,
+};
+
+pub use pseudo_class::{PseudoClass, StatePseudoClass};
 
 use crate::cascade::Specificity;
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum StatePseudoClass {
-    Hover,
-    Active,
-    Focus,
-    FocusWithin,
-    FocusVisible,
-    Disabled,
-    Checked,
-    Valid,
-    Invalid,
-    UserValid,
-    UserInvalid,
-}
-
-impl cadency::PseudoClass for StatePseudoClass {
-    fn parse(name: &str) -> Option<Self> {
-        Some(match name {
-            "hover" => Self::Hover,
-            "active" => Self::Active,
-            "focus" => Self::Focus,
-            "focus-within" => Self::FocusWithin,
-            "focus-visible" => Self::FocusVisible,
-            "disabled" => Self::Disabled,
-            "checked" => Self::Checked,
-            "valid" => Self::Valid,
-            "invalid" => Self::Invalid,
-            "user-valid" => Self::UserValid,
-            "user-invalid" => Self::UserInvalid,
-            _ => return None,
-        })
-    }
-}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SelectorParseError(String);
@@ -49,13 +21,14 @@ impl fmt::Display for SelectorParseError {
 
 impl std::error::Error for SelectorParseError {}
 
-pub use cadency::Reach as SelectorReach;
+pub use cadency::{Reach as SelectorReach, StateReach};
 
-pub type RelationalDependency = cadency::RelationalDependency<StatePseudoClass>;
+pub type RelationalDependency = cadency::RelationalDependency<PseudoClass>;
+pub type StateDependency = cadency::StateDependency<PseudoClass>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SelectorList {
-    selectors: cadency::SelectorList<StatePseudoClass>,
+    selectors: cadency::SelectorList<PseudoClass>,
     reach: Vec<SelectorReach>,
     sibling_dependency: bool,
     structural_dependency: bool,
@@ -70,16 +43,32 @@ impl SelectorList {
     }
 
     pub fn parse_nested(source: &str, parent: &Self) -> Result<(Self, String), SelectorParseError> {
-        cadency::SelectorList::parse_nested(source, &parent.selectors)
-            .map(|(selectors, text)| (Self::new(selectors), text))
-            .map_err(|error| SelectorParseError(error.to_string()))
+        Self::parse_in(source, Some(parent), &Namespaces::default())
     }
 
     pub(crate) fn supports(source: &str) -> bool {
-        cadency::SelectorList::<StatePseudoClass>::supports(source)
+        cadency::SelectorList::<PseudoClass>::supports(source)
     }
 
-    fn new(selectors: cadency::SelectorList<StatePseudoClass>) -> Self {
+    /// Parses the selectors of a rule in a style sheet that declares namespaces, and says how
+    /// they read inside the rule around it.
+    pub fn parse_in(
+        source: &str,
+        parent: Option<&Self>,
+        namespaces: &Namespaces,
+    ) -> Result<(Self, String), SelectorParseError> {
+        match parent {
+            Some(parent) => {
+                cadency::SelectorList::parse_nested_in(source, &parent.selectors, namespaces)
+            },
+            None => cadency::SelectorList::parse_in(source, namespaces)
+                .map(|selectors| (selectors, source.to_owned())),
+        }
+        .map(|(selectors, text)| (Self::new(selectors), text))
+        .map_err(|error| SelectorParseError(error.to_string()))
+    }
+
+    fn new(selectors: cadency::SelectorList<PseudoClass>) -> Self {
         let each = selectors.selectors();
         let sibling_dependency = each.iter().any(cadency::Selector::depends_on_siblings);
         Self {
@@ -96,6 +85,12 @@ impl SelectorList {
 
     pub fn relational_dependencies(&self) -> Vec<RelationalDependency> {
         self.selectors.relational_dependencies()
+    }
+
+    /// What the selectors ask about the states that a host says.
+    pub fn state_dependencies(&self) -> Vec<StateDependency> {
+        self.selectors
+            .state_dependencies(|pseudo| matches!(pseudo, PseudoClass::State(_)))
     }
 
     pub fn has_sibling_dependency(&self) -> bool {
@@ -133,7 +128,7 @@ impl SelectorList {
 
     pub fn matching_specificity<E>(&self, element: &E) -> Option<Specificity>
     where
-        E: Element<PseudoClass = StatePseudoClass>,
+        E: Element<PseudoClass = PseudoClass>,
     {
         self.matching_specificity_scoped(element, true, None)
     }
@@ -145,7 +140,7 @@ impl SelectorList {
         shadow_host: Option<E>,
     ) -> Option<Specificity>
     where
-        E: Element<PseudoClass = StatePseudoClass>,
+        E: Element<PseudoClass = PseudoClass>,
     {
         self.matching_specificity_for_pseudo(element, same_scope, shadow_host, None)
     }
@@ -158,7 +153,7 @@ impl SelectorList {
         pseudo: Option<GeneratedPseudo>,
     ) -> Option<Specificity>
     where
-        E: Element<PseudoClass = StatePseudoClass>,
+        E: Element<PseudoClass = PseudoClass>,
     {
         self.selectors
             .selectors()

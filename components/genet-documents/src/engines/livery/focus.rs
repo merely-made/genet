@@ -32,6 +32,14 @@ impl LiveryDocumentSession {
         }
     }
 
+    /// What the pointer held down is let go of without a click.
+    pub(super) fn release_pointer(&mut self) {
+        self.pressed_submit = None;
+        if self.pressed_target.take().is_some() {
+            self.doc.set_pointer(None, None);
+        }
+    }
+
     pub(super) fn note_key(&mut self, key: &SessionKey, modifiers: SessionModifiers) {
         let chord = modifiers.control || modifiers.meta || modifiers.alt;
         if !chord && *key != SessionKey::Unidentified {

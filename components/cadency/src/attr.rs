@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CaseSensitivity {
     CaseSensitive,
@@ -98,9 +100,27 @@ pub(crate) enum ParsedCase {
     InsensitiveInHtml,
 }
 
+/// The namespace of an attribute that a selector names.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum AttributeNamespace {
+    None,
+    Any,
+    Named(Arc<str>),
+}
+
+impl AttributeNamespace {
+    pub(crate) fn constraint(&self) -> NamespaceConstraint<'_> {
+        match self {
+            Self::None => NamespaceConstraint::Specific(""),
+            Self::Any => NamespaceConstraint::Any,
+            Self::Named(url) => NamespaceConstraint::Specific(url),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Attribute {
-    pub(crate) any_namespace: bool,
+    pub(crate) namespace: AttributeNamespace,
     pub(crate) name: Box<str>,
     pub(crate) name_lower: Box<str>,
     pub(crate) operation: Option<(AttrOperator, ParsedCase, Box<str>)>,

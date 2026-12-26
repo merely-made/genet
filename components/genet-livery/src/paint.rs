@@ -34,7 +34,8 @@ use crate::{
         Fragment, TablePaintModel, border_width_px, length_percentage_px, order_modified_children,
         z_index_stacking_level,
     },
-    text::{NativeOverlayText, TextFrame, TextSystem},
+    shown_children::is_text_area,
+    text::{Decorators, NativeOverlayText, TextFrame, TextSystem, decorated_from, recolor},
     transform_context::TransformContextFacts,
 };
 use buckram::{
@@ -43,6 +44,7 @@ use buckram::{
 };
 
 mod backdrop;
+mod controls;
 mod table_pieces;
 use table_pieces::{emit_table_backgrounds, emit_collapsed_table_borders};
 mod legacy_clip;
@@ -824,9 +826,12 @@ where
         .text_frame()
         .cloned()
         .unwrap_or_else(|| text.begin_frame());
+    let outside = |id| decorated_from(dom, id);
+    let is_item = |id| is_blockified_item(fragments, id);
     let mut text_state = PaintText {
         system: text,
         frame: &mut text_frame,
+        lines: Decorators::new(styles, &outside, &is_item),
     };
     let canvas_background_source = emit_canvas_background(dom, &styles, fragments, &mut list);
     emit_node(
@@ -848,6 +853,7 @@ where
 struct PaintText<'a, Id> {
     system: &'a mut TextSystem,
     frame: &'a mut TextFrame<Id>,
+    lines: Decorators<'a, Id>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1236,6 +1242,7 @@ where
                     }
                 }
             }
+            controls::paint(dom, styles, fragments, id, style, list);
             list.add_outline(text.frame, fragments, id, style, paints_as_inline);
             emit_canvas_contents(dom, fragments, id, style, scope.external_textures, list);
             if !paints_as_inline
@@ -1266,8 +1273,13 @@ where
                             LayoutPoint::new(x + width, y + height),
                         )),
                     }));
-                    text.frame
-                        .drain(id, styles, None, scope.stacking_roots, list.commands.edit());
+                    text.frame.drain(
+                        id,
+                        &text.lines,
+                        None,
+                        scope.stacking_roots,
+                        list.commands.edit(),
+                    );
                     list.commands.edit().push(PaintCmd::PopClip);
                 }
             }
@@ -1295,7 +1307,7 @@ where
             {
                 text.frame.drain(
                     id,
-                    styles,
+                    &text.lines,
                     scope.inline_owner,
                     scope.stacking_roots,
                     list.commands.edit(),
@@ -1308,7 +1320,7 @@ where
                 let first_command = list.commands.len();
                 let drained = text.frame.drain(
                     id,
-                    styles,
+                    &text.lines,
                     scope.inline_owner,
                     scope.stacking_roots,
                     list.commands.edit(),
@@ -1330,11 +1342,7 @@ where
                 {
                     let color = resolve_color(&style.background_color);
                     if color.a > 0.0 {
-                        for command in &mut list.commands.edit()[first_command..] {
-                            if let PaintCmd::DrawText(run) = command {
-                                run.color = color;
-                            }
-                        }
+                        recolor(&mut list.commands.edit()[first_command..], color);
                     }
                 }
             }
@@ -3084,11 +3092,7 @@ fn emit_normal_children<'a, D>(
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    if dom.form_control_state(parent).is_some()
-        && dom
-            .element_name(parent)
-            .is_some_and(|name| name.local.as_str().eq_ignore_ascii_case("textarea"))
-    {
+    if is_text_area(dom, parent) {
         return;
     }
     let child_ids = in_flow_children(dom, styles, fragments, parent);
@@ -3602,7 +3606,8 @@ fn emit_inline_group<'a, D>(
         );
     }
     if deferred_scope {
-        text.frame.end_deferred_decorations(styles, list.commands.edit());
+        text.frame
+            .end_deferred_decorations(&text.lines, list.commands.edit());
     }
 }
 
@@ -4022,7 +4027,7 @@ fn is_text_control_projection<D: LayoutDom>(dom: &D, id: D::NodeId) -> bool {
         return false;
     }
     match name.local.as_str().to_ascii_lowercase().as_str() {
-        "textarea" => dom.form_control_state(id).is_some(),
+        "textarea" => true,
         "input" => {
             let raw_type = dom
                 .attribute(id, &Namespace::default(), &LocalName::from("type"))

@@ -1,0 +1,280 @@
+@namespace url(http://www.w3.org/1999/xhtml);
+@namespace svg url(http://www.w3.org/2000/svg);
+
+area, base, basefont, datalist, head, link, meta, noembed,
+noframes, param, rp, script, style, template, title {
+    display: none;
+}
+[hidden]:not([hidden=until-found i]):not(embed) { display: none; }
+embed[hidden] { display: inline; height: 0; width: 0; }
+input[type=hidden i] { display: none !important; }
+@media (scripting: enabled) {
+    noscript { display: none !important; }
+}
+
+svg|clipPath, svg|defs, svg|desc, svg|linearGradient, svg|marker, svg|mask, svg|metadata,
+svg|pattern, svg|radialGradient, svg|script, svg|style, svg|symbol, svg|title {
+    display: none !important;
+}
+
+html, body { display: block; }
+body { margin: 8px; }
+
+address, article, aside, blockquote, center, dd, details, dialog, dir, div, dl, dt,
+fieldset, figure, figcaption, footer, form, h1, h2, h3, h4, h5, h6, header, hgroup, hr,
+legend, listing, main, menu, nav, ol, optgroup, option, p, plaintext, pre, search, section,
+summary, ul, xmp {
+    display: block;
+}
+slot { display: contents; }
+
+blockquote, figure, listing, p, plaintext, pre, xmp { margin-block: 1em; }
+blockquote, figure { margin-inline: 40px; }
+address { font-style: italic; }
+listing, plaintext, pre, xmp { font-family: monospace; white-space: pre; }
+
+dialog:not([open]) { display: none; }
+dialog {
+    position: absolute;
+    inset-inline: 0;
+    width: fit-content;
+    height: fit-content;
+    margin: auto;
+    border: solid;
+    padding: 1em;
+    background-color: Canvas;
+    color: CanvasText;
+}
+dialog:modal {
+    position: fixed;
+    overflow: auto;
+    inset-block: 0;
+    max-width: calc(100% - 6px - 2em);
+    max-height: calc(100% - 6px - 2em);
+}
+[popover]:not(:popover-open):not(dialog[open]) { display: none; }
+dialog:popover-open { display: block; }
+[popover] {
+    position: fixed;
+    inset: 0;
+    width: fit-content;
+    height: fit-content;
+    margin: auto;
+    border: solid;
+    padding: 0.25em;
+    overflow: auto;
+    color: CanvasText;
+    background-color: Canvas;
+}
+
+cite, dfn, em, i, var { font-style: italic; }
+b, strong { font-weight: bolder; }
+code, kbd, samp, tt { font-family: monospace; }
+big { font-size: larger; }
+small { font-size: smaller; }
+sub { vertical-align: sub; }
+sup { vertical-align: super; }
+sub, sup { line-height: normal; font-size: smaller; }
+a:any-link, area:any-link { color: LinkText; text-decoration: underline; }
+a:visited, area:visited { color: VisitedText; }
+a:any-link:active, area:any-link:active { color: ActiveText; }
+:focus-visible { outline: auto; }
+mark { background-color: yellow; color: black; }
+abbr[title], acronym[title] { text-decoration: dotted underline; }
+ins, u { text-decoration: underline; }
+del, s, strike { text-decoration: line-through; }
+q::before { content: open-quote; }
+q::after { content: close-quote; }
+nobr { white-space: nowrap; }
+nobr wbr { white-space: normal; }
+
+[dir=auto i]:dir(ltr), bdi:dir(ltr), input[type=tel i]:dir(ltr) { direction: ltr; }
+[dir=auto i]:dir(rtl), bdi:dir(rtl) { direction: rtl; }
+
+h1, h2, h3, h4, h5, h6 { font-weight: bold; }
+h1 { margin-block: 0.67em; font-size: 2em; }
+h2 { margin-block: 0.83em; font-size: 1.5em; }
+h3 { margin-block: 1em; font-size: 1.17em; }
+h4 { margin-block: 1.33em; font-size: 1em; }
+h5 { margin-block: 1.67em; font-size: 0.83em; }
+h6 { margin-block: 2.33em; font-size: 0.67em; }
+
+li { display: list-item; }
+dir, dl, menu, ol, ul { margin-block: 1em; }
+:is(dir, dl, menu, ol, ul) dir, :is(dir, dl, menu, ol, ul) dl, :is(dir, dl, menu, ol, ul) menu,
+:is(dir, dl, menu, ol, ul) ol, :is(dir, dl, menu, ol, ul) ul {
+    margin-block: 0;
+}
+dd { margin-inline-start: 40px; }
+dir, menu, ol, ul { padding-inline-start: 40px; }
+menu, ol, ul { counter-reset: list-item; }
+ol { list-style-type: decimal; }
+dir, menu, ul { list-style-type: disc; }
+:is(dir, menu, ol, ul) dir, :is(dir, menu, ol, ul) menu, :is(dir, menu, ol, ul) ul {
+    list-style-type: circle;
+}
+:is(dir, menu, ol, ul) :is(dir, menu, ol, ul) dir,
+:is(dir, menu, ol, ul) :is(dir, menu, ol, ul) menu,
+:is(dir, menu, ol, ul) :is(dir, menu, ol, ul) ul {
+    list-style-type: square;
+}
+
+table {
+    display: table;
+    box-sizing: border-box;
+    border-spacing: 2px;
+    border-collapse: separate;
+    text-indent: initial;
+}
+caption { display: table-caption; text-align: center; }
+colgroup, colgroup[hidden] { display: table-column-group; }
+col, col[hidden] { display: table-column; }
+thead, thead[hidden] { display: table-header-group; }
+tbody, tbody[hidden] { display: table-row-group; }
+tfoot, tfoot[hidden] { display: table-footer-group; }
+tr, tr[hidden] { display: table-row; }
+td, th { display: table-cell; padding: 1px; }
+th { font-weight: bold; }
+colgroup[hidden], col[hidden], thead[hidden], tbody[hidden], tfoot[hidden], tr[hidden] {
+    visibility: collapse;
+}
+thead, tbody, tfoot, table > tr { vertical-align: middle; }
+tr, td, th { vertical-align: inherit; }
+thead, tbody, tfoot, tr { border-color: inherit; }
+table[rules=none i], table[rules=groups i], table[rules=rows i],
+table[rules=cols i], table[rules=all i], table[frame=void i],
+table[frame=above i], table[frame=below i], table[frame=hsides i],
+table[frame=lhs i], table[frame=rhs i], table[frame=vsides i],
+table[frame=box i], table[frame=border i],
+table[rules=none i] > tr > td, table[rules=none i] > tr > th,
+table[rules=groups i] > tr > td, table[rules=groups i] > tr > th,
+table[rules=rows i] > tr > td, table[rules=rows i] > tr > th,
+table[rules=cols i] > tr > td, table[rules=cols i] > tr > th,
+table[rules=all i] > tr > td, table[rules=all i] > tr > th,
+table[rules=none i] > thead > tr > td, table[rules=none i] > thead > tr > th,
+table[rules=groups i] > thead > tr > td, table[rules=groups i] > thead > tr > th,
+table[rules=rows i] > thead > tr > td, table[rules=rows i] > thead > tr > th,
+table[rules=cols i] > thead > tr > td, table[rules=cols i] > thead > tr > th,
+table[rules=all i] > thead > tr > td, table[rules=all i] > thead > tr > th,
+table[rules=none i] > tbody > tr > td, table[rules=none i] > tbody > tr > th,
+table[rules=groups i] > tbody > tr > td, table[rules=groups i] > tbody > tr > th,
+table[rules=rows i] > tbody > tr > td, table[rules=rows i] > tbody > tr > th,
+table[rules=cols i] > tbody > tr > td, table[rules=cols i] > tbody > tr > th,
+table[rules=all i] > tbody > tr > td, table[rules=all i] > tbody > tr > th,
+table[rules=none i] > tfoot > tr > td, table[rules=none i] > tfoot > tr > th,
+table[rules=groups i] > tfoot > tr > td, table[rules=groups i] > tfoot > tr > th,
+table[rules=rows i] > tfoot > tr > td, table[rules=rows i] > tfoot > tr > th,
+table[rules=cols i] > tfoot > tr > td, table[rules=cols i] > tfoot > tr > th,
+table[rules=all i] > tfoot > tr > td, table[rules=all i] > tfoot > tr > th {
+    border-color: black;
+}
+
+input, select, button, textarea {
+    display: inline-block;
+    margin: 0;
+    font: 13.3333px sans-serif;
+    letter-spacing: initial;
+    word-spacing: initial;
+    line-height: initial;
+    text-transform: initial;
+    text-indent: initial;
+    text-align: initial;
+    color: FieldText;
+}
+input, select, button, textarea, meter, progress { appearance: auto; }
+input[type=hidden i], input[type=file i], input[type=image i] { appearance: none; }
+input, select, textarea { background-color: Field; }
+input { padding-block: 1px; padding-inline: 2px; border: 2px inset ButtonBorder; }
+textarea {
+    padding: 2px;
+    border: 1px solid ButtonBorder;
+    font-family: monospace;
+    white-space: pre-wrap;
+}
+textarea[wrap=off i] { white-space: pre; }
+select {
+    box-sizing: border-box;
+    padding-block: 1px;
+    padding-inline: 4px;
+    border: 1px solid ButtonBorder;
+    overflow: clip;
+}
+select[multiple], select[size]:not([size="1"], [size="0"]) { padding: 0; overflow: auto; }
+option { padding-inline: 2px; white-space: nowrap; }
+optgroup > option { padding-inline-start: 1.5em; }
+optgroup::before { content: attr(label); }
+select option:checked { background-color: SelectedItem; color: SelectedItemText; }
+input[type=search i] { box-sizing: border-box; }
+input[type=checkbox i], input[type=radio i] {
+    box-sizing: border-box;
+    width: 13px;
+    height: 13px;
+    margin-block: 3px;
+    margin-inline: 4px 3px;
+}
+input[type=checkbox i], input[type=radio i], input[type=range i], input[type=file i],
+input[type=image i] {
+    padding: 0;
+    border-style: none;
+    background-color: transparent;
+}
+input[type=checkbox i][switch] { inline-size: 26px; block-size: 15px; }
+input[type=range i] { box-sizing: border-box; inline-size: 129px; block-size: 16px; margin: 2px; }
+button, input[type=button i], input[type=submit i], input[type=reset i], input[type=color i] {
+    box-sizing: border-box;
+    padding-block: 1px;
+    padding-inline: 6px;
+    border: 2px outset ButtonBorder;
+    background-color: ButtonFace;
+    color: ButtonText;
+    text-align: center;
+}
+input[type=button i], input[type=submit i], input[type=reset i], input[type=color i] {
+    overflow: clip !important;
+}
+input[type=color i] { inline-size: 50px; block-size: 27px; padding: 3px 2px; }
+meter, progress {
+    display: inline-block;
+    box-sizing: border-box;
+    inline-size: 5em;
+    block-size: 1em;
+    vertical-align: -0.2em;
+}
+progress { inline-size: 10em; }
+button:disabled, input:disabled, select:disabled, textarea:disabled, option:disabled,
+optgroup:disabled {
+    color: GrayText;
+}
+optgroup { font-weight: bolder; }
+
+hr {
+    color: gray;
+    border-style: inset;
+    border-width: 1px;
+    margin-block: 0.5em;
+    margin-inline: auto;
+    overflow: hidden;
+}
+
+fieldset {
+    margin-inline: 2px;
+    border: groove 2px ThreeDFace;
+    padding-block: 0.35em 0.625em;
+    padding-inline: 0.75em;
+    min-inline-size: min-content;
+}
+legend { padding-inline: 2px; }
+
+img { display: inline-block; }
+iframe { border: 2px inset; }
+
+details:not([open]) > :not(summary) { display: none !important; }
+details:not([open]) > summary:not(:first-of-type) { display: none !important; }
+details > summary:first-of-type {
+    display: list-item;
+    counter-increment: list-item 0;
+    list-style: disclosure-closed inside;
+}
+details[open] > summary:first-of-type { list-style-type: disclosure-open; }
+
+marquee { display: inline-block; text-align: initial; overflow: hidden !important; }

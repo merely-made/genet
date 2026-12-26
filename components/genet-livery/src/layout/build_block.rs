@@ -520,13 +520,22 @@ where
                     }));
                     computed.box_sizing = CssBoxSizing::BorderBox;
                 }
-                let (computed, table_style) =
+                let (mut computed, table_style) =
                     if self.boxes[box_id].display.internal_table == Some(InternalTableRole::Grid) {
                         (grid_style(&computed, containing_size), Some(computed))
                     } else {
                         (computed, None)
                     };
                 let font_size = font_size_px(&computed.font_size, parent_font_size);
+                controls::size_select(
+                    &mut computed,
+                    self.dom,
+                    node,
+                    self.styles
+                        .generated_style(node, buckram::PseudoElement::Before),
+                    font_size,
+                    containing_size.0,
+                );
                 let mut child_containing_size =
                     resolved_child_containing_size(&computed, font_size, containing_size);
                 if self
@@ -543,12 +552,7 @@ where
                     ))
                 .then(|| build_table_grid(self.boxes, self.dom, box_id));
                 let mut table_cell_nodes = Vec::new();
-                let projected_textarea = self.dom.form_control_state(node).is_some()
-                    && self.dom.element_name(node).is_some_and(|name| {
-                        name.ns.as_str() == "http://www.w3.org/1999/xhtml"
-                            && name.local.as_str().eq_ignore_ascii_case("textarea")
-                    });
-                let children = if projected_textarea {
+                let children = if is_text_area(self.dom, node) {
                     Vec::new()
                 } else if let Some(table) = table.as_ref() {
                     let mut children = Vec::with_capacity(table.cells.len());
@@ -706,89 +710,7 @@ where
             },
             BoxOrigin::Text(node) => {
                 let text = self.dom.text(node).unwrap_or("");
-                let preserves_whitespace = inherited.is_some_and(|style| {
-                    matches!(
-                        style.white_space_collapse,
-                        WhiteSpaceCollapse::Preserve | WhiteSpaceCollapse::BreakSpaces
-                    )
-                });
-                if text.is_empty() || (!preserves_whitespace && is_collapsible_whitespace(text)) {
-                    return Ok(None);
-                }
-                let font_size = parent_font_size;
-                let line_height = inherited
-                    .map(|style| line_height_px(&style.line_height, font_size))
-                    .unwrap_or(font_size * 1.2);
-                let min_width = if preserves_whitespace {
-                    text.lines()
-                        .map(|line| line.chars().count())
-                        .max()
-                        .unwrap_or(0)
-                } else {
-                    collapsed_word_width(text)
-                } as f32
-                    * font_size
-                    * 0.6;
-                let max_width = if preserves_whitespace {
-                    min_width
-                } else {
-                    collapsed_text_width(text) as f32 * font_size * 0.6
-                };
-                let line_count = if preserves_whitespace {
-                    text.lines().count().max(1)
-                } else {
-                    1
-                };
-                let height = line_count as f32 * line_height;
-                let baselines = None;
-                let wrap = None;
-                let prepared = self
-                    .text
-                    .as_deref_mut()
-                    .zip(inherited)
-                    .map(|(text, style)| {
-                        (
-                            style.clone(),
-                            std::sync::Arc::new(text.prepare_inline_group(
-                                self.dom,
-                                self.styles,
-                                self.boxes,
-                                &[box_id],
-                                style,
-                            )),
-                        )
-                    });
-                let vertical = prepared
-                    .as_ref()
-                    .is_some_and(|(_, prepared)| prepared.supports_vertical_text());
-                let node = self.tree.new_leaf_with_context_and_block_style(
-                    anonymous_block_style(self.boxes, box_id),
-                    Style {
-                        display: Display::Block,
-                        ..Style::default()
-                    },
-                    TextMeasure {
-                        min_width,
-                        max_width,
-                        height,
-                        baselines,
-                        wrap,
-                        vertical,
-                    },
-                    Some(box_id),
-                );
-                if vertical {
-                    self.tree.enable_vertical_leaf_intrinsics(node);
-                }
-                if let Some((style, prepared)) = prepared {
-                    self.pending_text.push(PendingTextMeasure {
-                        node,
-                        source: box_id,
-                        style,
-                        prepared,
-                    });
-                }
-                Ok(Some(node))
+                self.build_text(box_id, text, inherited, parent_font_size)
             },
             BoxOrigin::Pseudo {
                 owner,
@@ -839,6 +761,16 @@ where
                 if generated_image::is_generated_image(&self.boxes[box_id]) =>
             {
                 self.build_generated_image(box_id, owner, pseudo, parent_font_size, containing_size)
+            },
+            BoxOrigin::Pseudo { owner, pseudo }
+                if self.boxes[box_id].children().is_empty()
+                    && self.styles.generated_text(owner, pseudo).is_some() =>
+            {
+                let styles = self.styles;
+                let style = styles.generated_style(owner, pseudo);
+                let text = styles.generated_text(owner, pseudo).unwrap_or_default();
+                let font_size = style.map_or(parent_font_size, crate::paint::used_font_size);
+                self.build_text(box_id, text, style, font_size)
             },
             BoxOrigin::Pseudo { .. } | BoxOrigin::Anonymous { .. } => {
                 if let Some(grid) = (self.boxes[box_id].display.internal_table
@@ -984,5 +916,96 @@ where
                 Ok(Some(node))
             },
         }
+    }
+
+    fn build_text(
+        &mut self,
+        box_id: BoxId,
+        text: &str,
+        inherited: Option<&ComputedValues>,
+        font_size: f32,
+    ) -> Result<Option<AlgorithmNodeId>, LayoutError> {
+        let preserves_whitespace = inherited.is_some_and(|style| {
+            matches!(
+                style.white_space_collapse,
+                WhiteSpaceCollapse::Preserve | WhiteSpaceCollapse::BreakSpaces
+            )
+        });
+        if text.is_empty() || (!preserves_whitespace && is_collapsible_whitespace(text)) {
+            return Ok(None);
+        }
+        let line_height = inherited
+            .map(|style| line_height_px(&style.line_height, font_size))
+            .unwrap_or(font_size * 1.2);
+        let min_width = if preserves_whitespace {
+            text.lines()
+                .map(|line| line.chars().count())
+                .max()
+                .unwrap_or(0)
+        } else {
+            collapsed_word_width(text)
+        } as f32
+            * font_size
+            * 0.6;
+        let max_width = if preserves_whitespace {
+            min_width
+        } else {
+            collapsed_text_width(text) as f32 * font_size * 0.6
+        };
+        let line_count = if preserves_whitespace {
+            text.lines().count().max(1)
+        } else {
+            1
+        };
+        let height = line_count as f32 * line_height;
+        let baselines = None;
+        let wrap = None;
+        let prepared = self
+            .text
+            .as_deref_mut()
+            .zip(inherited)
+            .map(|(text, style)| {
+                (
+                    style.clone(),
+                    std::sync::Arc::new(text.prepare_inline_group(
+                        self.dom,
+                        self.styles,
+                        self.boxes,
+                        &[box_id],
+                        style,
+                    )),
+                )
+            });
+        let vertical = prepared
+            .as_ref()
+            .is_some_and(|(_, prepared)| prepared.supports_vertical_text());
+        let node = self.tree.new_leaf_with_context_and_block_style(
+            anonymous_block_style(self.boxes, box_id),
+            Style {
+                display: Display::Block,
+                ..Style::default()
+            },
+            TextMeasure {
+                min_width,
+                max_width,
+                height,
+                baselines,
+                wrap,
+                vertical,
+            },
+            Some(box_id),
+        );
+        if vertical {
+            self.tree.enable_vertical_leaf_intrinsics(node);
+        }
+        if let Some((style, prepared)) = prepared {
+            self.pending_text.push(PendingTextMeasure {
+                node,
+                source: box_id,
+                style,
+                prepared,
+            });
+        }
+        Ok(Some(node))
     }
 }

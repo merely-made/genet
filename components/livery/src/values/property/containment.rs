@@ -30,6 +30,10 @@ impl Contain {
         self.0 & Self::LAYOUT != 0
     }
 
+    pub const fn has_style(self) -> bool {
+        self.0 & Self::STYLE != 0
+    }
+
     pub const fn has_paint(self) -> bool {
         self.0 & Self::PAINT != 0
     }
@@ -269,6 +273,25 @@ keyword_value! {
 impl WritingMode {
     pub const fn is_vertical(self) -> bool {
         !matches!(self, Self::HorizontalTb)
+    }
+}
+
+keyword_value! {
+    /// Every keyword but `none` lets a form control look as it does by itself.
+    pub enum Appearance {
+        None => "none",
+        Auto => "auto",
+        SearchField => "searchfield",
+        TextArea => "textarea",
+        CheckBox => "checkbox",
+        Radio => "radio",
+        MenuList => "menulist",
+        ListBox => "listbox",
+        Meter => "meter",
+        ProgressBar => "progress-bar",
+        Button => "button",
+        TextField => "textfield",
+        MenuListButton => "menulist-button",
     }
 }
 

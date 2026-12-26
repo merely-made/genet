@@ -183,7 +183,8 @@ Original inspection 2026-12-14. Review 2026-12-15 below. `G` is `components`. Re
 - **F20. D4 is a palette guarantee.** The minimal `CAMBIUM_UA_DEFAULTS` in
   `genet-livery/src/lib.rs` does not assign `LinkText` to bare anchors. They can inherit
   the page ink. Explicit link and control system colours retain their scheme values.
-  The UA sheet is unchanged.
+  The UA sheet is unchanged. *2026-12-25:* web pages now have a sheet of their own that gives
+  links `LinkText` ([page look](2026-12-25_page_look_plan.md)).
 - **F21 (2026-12-25). Every page paints its own canvas.** Pages with scripts left the window
   unpainted wherever the root had no background, and hosts clear with white, so a dark page
   stood on white. A translucent root background showed the host's surface through (F15).

@@ -13,6 +13,7 @@ css-flow = { package = "genet-flow", version = ">=0.1.0,<0.2.0", path = "../shar
 cssparser.workspace = true
 unicode-segmentation.workspace = true
 cadency = { version = ">=0.2.0,<0.3.0", path = "../cadency" }
+layout-dom-api = { version = ">=0.3.0,<0.4.0", path = "../shared/layout-dom" }
 
 [build-dependencies]
 serde = { version = "1", features = ["derive"] }

@@ -1739,14 +1739,21 @@
       rule: null,
       text: function() { return ''; },
       setText: refuse,
-      names: function() { return value('display') === '' ? [] : cssTable().longhands; },
+      names: function() { return el && value('display') !== '' ? cssTable().longhands : []; },
       value: value,
       priority: function() { return ''; },
       set: refuse,
       remove: refuse
     });
   }
-  globalThis.getComputedStyle = function(el) { return makeComputedStyle(el); };
+  function namesPseudoElement(el, text) {
+    if (!/^(::|:(before|after|first-line|first-letter)$)/i.test(text) || /^::(-webkit-|slotted\(|part\()/i.test(text)) return false;
+    try { el.matches(text); return true; } catch (error) { return false; }
+  }
+  globalThis.getComputedStyle = function(el, pseudo) {
+    var asked = pseudo === undefined ? '' : cssomString(pseudo);
+    return makeComputedStyle(asked.charAt(0) === ':' && !namesPseudoElement(el, asked) ? null : el);
+  };
   if (globalThis.window) { globalThis.window.getComputedStyle = globalThis.getComputedStyle; }
 
   var cssApi = globalThis.CSS || {};
@@ -1767,12 +1774,13 @@
     var detail = cut < 0 ? '' : text.slice(cut + 1);
     if (kind === 'index') throw new DOMException(detail, 'IndexSizeError');
     if (kind === 'hierarchy') throw new DOMException(detail, 'HierarchyRequestError');
+    if (kind === 'state') throw new DOMException(detail, 'InvalidStateError');
     if (kind === 'syntax') throw new DOMException(detail, 'SyntaxError');
     return Number(detail);
   }
   function CSSRule() {}
   CSSRule.STYLE_RULE = 1; CSSRule.IMPORT_RULE = 3; CSSRule.MEDIA_RULE = 4; CSSRule.FONT_FACE_RULE = 5;
-  CSSRule.KEYFRAMES_RULE = 7; CSSRule.KEYFRAME_RULE = 8; CSSRule.COUNTER_STYLE_RULE = 11;
+  CSSRule.KEYFRAMES_RULE = 7; CSSRule.KEYFRAME_RULE = 8; CSSRule.NAMESPACE_RULE = 10; CSSRule.COUNTER_STYLE_RULE = 11;
   CSSRule.SUPPORTS_RULE = 12; CSSRule.CONTAINER_RULE = 17;
   function MediaList(text) { this.__text = text || ''; }
   Object.defineProperty(MediaList.prototype, 'mediaText', {
@@ -1792,6 +1800,7 @@
     if (kind === 'container') return CSSRule.CONTAINER_RULE;
     if (kind === 'counter-style') return CSSRule.COUNTER_STYLE_RULE;
     if (kind === 'supports') return CSSRule.SUPPORTS_RULE;
+    if (kind === 'namespace') return CSSRule.NAMESPACE_RULE;
     return 0;
   }
   function ruleStyleText(rule) {
@@ -2045,6 +2054,14 @@
       return '';
     }});
   });
+  function CSSNamespaceRule(sheetKey, path, parentRule) { CSSRuleBase.call(this, sheetKey, path, parentRule); }
+  CSSNamespaceRule.prototype = Object.create(CSSRuleBase.prototype); CSSNamespaceRule.prototype.constructor = CSSNamespaceRule;
+  Object.defineProperty(CSSNamespaceRule.prototype, 'namespaceURI', { configurable: true, enumerable: true, get: function() {
+    var value = __styleSheetRuleConditionText(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
+  }});
+  Object.defineProperty(CSSNamespaceRule.prototype, 'prefix', { configurable: true, enumerable: true, get: function() {
+    var value = __styleSheetRuleName(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
+  }});
   function CSSImportRule(sheetKey, index) { CSSRuleBase.call(this, sheetKey, [index], null); this.__index = index; }
   CSSImportRule.prototype = Object.create(CSSRuleBase.prototype); CSSImportRule.prototype.constructor = CSSImportRule;
   Object.defineProperty(CSSImportRule.prototype, 'href', { configurable: true, get: function() {
@@ -2126,6 +2143,7 @@
     else if (kind === 'keyframes') rule = new CSSKeyframesRule(sheetKey, path, parentRule);
     else if (kind === 'keyframe') rule = new CSSKeyframeRule(sheetKey, path, parentRule);
     else if (kind === 'counter-style') rule = new CSSCounterStyleRule(sheetKey, path, parentRule);
+    else if (kind === 'namespace') rule = new CSSNamespaceRule(sheetKey, path, parentRule);
     else return null;
     rule.__kind = kind; cssomRuleCache[cacheKey] = rule; return rule;
   }
@@ -2158,7 +2176,8 @@
   globalThis.CSSStyleProperties = CSSStyleProperties;
   globalThis.CSSFontFaceDescriptors = CSSFontFaceDescriptors;
   [CSSRule, CSSImportRule, CSSFontFaceRule, CSSStyleRule, CSSNestedDeclarations, CSSGroupingRule, CSSConditionRule,
-   CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSKeyframesRule, CSSKeyframeRule, CSSCounterStyleRule, CSSStyleDeclaration,
+   CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSKeyframesRule, CSSKeyframeRule, CSSCounterStyleRule, CSSNamespaceRule,
+   CSSStyleDeclaration,
    CSSStyleProperties, CSSFontFaceDescriptors].forEach(function(shape) { setClassString(shape.prototype, shape.name); });
   Object.setPrototypeOf(CSSGroupingRule, CSSRule);
   Object.setPrototypeOf(CSSNestedDeclarations, CSSRule);
@@ -2173,6 +2192,7 @@
   globalThis.CSSContainerRule = CSSContainerRule;
   globalThis.CSSKeyframesRule = CSSKeyframesRule;
   globalThis.CSSCounterStyleRule = CSSCounterStyleRule;
+  globalThis.CSSNamespaceRule = CSSNamespaceRule;
   globalThis.CSSKeyframeRule = CSSKeyframeRule;
   globalThis.CSSStyleSheet = CSSStyleSheet;
   globalThis.MediaList = MediaList;

@@ -158,19 +158,21 @@ where
         true
     }
 
+    /// Makes the element that `fragment` points to the page's `:target` and scrolls to it. Says
+    /// whether there is one.
     pub fn scroll_to_element_fragment(&mut self, fragment: &str) -> bool {
-        let Some(target) = find_id(&self.dom, self.dom.document(), fragment) else {
+        let target = crate::fragment_target(&self.dom, fragment);
+        self.set_target(target);
+        let Some(target) = target else {
             return false;
         };
-        let Some(y) = self
-            .layout
-            .as_ref()
-            .or(self.identity_source.as_ref())
-            .and_then(|layout| layout.fragments.get(target).map(|fragment| fragment.y))
-        else {
-            return false;
-        };
-        self.scroll_to(y);
+        let layout = self.layout.as_ref().or(self.identity_source.as_ref());
+        if let Some(y) = layout
+            .and_then(|layout| layout.fragments.get(target))
+            .map(|at| at.y)
+        {
+            self.scroll_to(y);
+        }
         true
     }
 
@@ -314,6 +316,7 @@ where
     }
 }
 
+#[cfg(test)]
 pub(in crate::document) fn find_id<D: LayoutDom>(
     dom: &D,
     id: D::NodeId,

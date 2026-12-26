@@ -1,3 +1,4 @@
+mod names;
 mod pseudo;
 
 use std::fmt;
@@ -7,8 +8,9 @@ use cssparser::{BasicParseError, BasicParseErrorKind, Delimiter, Parser, SourceP
 
 use crate::PseudoClass;
 use crate::ast::{Combinator, Nth, NthKind, Selector, SelectorList, Simple};
-use crate::attr::{AttrOperator, Attribute, HTML_CASE_INSENSITIVE_ATTRIBUTES, ParsedCase};
-use pseudo::{parse_pseudo_class, parse_pseudo_element};
+use crate::namespaces::{NONE, Namespaces};
+use names::{add_default_namespace, parse_attribute, parse_type_selector};
+use pseudo::{parse_own_pseudo_element, parse_pseudo_class, parse_pseudo_element};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ParseErrorKind {
@@ -45,15 +47,27 @@ struct Failure {
 
 type Error = cssparser::ParseError<Failure>;
 
+/// What a compound selector has named so far, which decides what may follow it.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Named {
+    Element,
+    Slotted,
+    Part,
+    /// A pseudo-element that behaves like an element, such as a button inside a control.
+    Control,
+    /// `::before` or `::after`.
+    Generated,
+    Leaf,
+}
+
 struct State<'a, P> {
     parent: Option<&'a Arc<[Selector<P>]>>,
     parent_in_has: Option<&'a Arc<[Selector<P>]>>,
     strict: bool,
+    namespaces: &'a Namespaces,
     nested: bool,
     in_has: bool,
-    after_slotted: bool,
-    after_part: bool,
-    after_generated: bool,
+    named: Named,
 }
 
 impl<P> Clone for State<'_, P> {
@@ -68,16 +82,16 @@ impl<'a, P> State<'a, P> {
     fn new(
         parent: Option<&'a Arc<[Selector<P>]>>,
         parent_in_has: Option<&'a Arc<[Selector<P>]>>,
+        namespaces: &'a Namespaces,
     ) -> Self {
         Self {
             parent,
             parent_in_has,
             strict: false,
+            namespaces,
             nested: false,
             in_has: false,
-            after_slotted: false,
-            after_part: false,
-            after_generated: false,
+            named: Named::Element,
         }
     }
 
@@ -86,7 +100,11 @@ impl<'a, P> State<'a, P> {
     }
 
     fn after_pseudo(self) -> bool {
-        self.after_slotted || self.after_part || self.after_generated
+        self.named != Named::Element
+    }
+
+    fn takes_pseudo_classes(self) -> bool {
+        matches!(self.named, Named::Element | Named::Part | Named::Control)
     }
 
     fn nest(self) -> Self {
@@ -113,8 +131,13 @@ fn without<P: PseudoClass>(
 
 impl<P: PseudoClass> SelectorList<P> {
     pub fn parse(source: &str) -> Result<Self, ParseError> {
+        Self::parse_in(source, &NONE)
+    }
+
+    /// Parses the selectors of a style sheet that declares namespaces.
+    pub fn parse_in(source: &str, namespaces: &Namespaces) -> Result<Self, ParseError> {
         let mut input = Parser::new(source);
-        let parsed = parse_list(&mut input, State::new(None, None), false);
+        let parsed = parse_list(&mut input, State::new(None, None, namespaces), false);
         parsed
             .map(|list| Self(list.into()))
             .map_err(|error| parse_error(&input, error))
@@ -124,17 +147,25 @@ impl<P: PseudoClass> SelectorList<P> {
         let mut input = Parser::new(source);
         let state = State::<P> {
             strict: true,
-            ..State::new(None, None)
+            ..State::new(None, None, &NONE)
         };
         parse_selector(&mut input, state).is_ok() && input.is_exhausted()
     }
 
     pub fn parse_nested(source: &str, parent: &Self) -> Result<(Self, String), ParseError> {
+        Self::parse_nested_in(source, parent, &NONE)
+    }
+
+    pub fn parse_nested_in(
+        source: &str,
+        parent: &Self,
+        namespaces: &Namespaces,
+    ) -> Result<(Self, String), ParseError> {
         let represented = without(&parent.0, Selector::ends_in_pseudo_element);
         let in_has = without(&represented, |selector| {
             selector.any_simple(&|simple| matches!(simple, Simple::Has(_)))
         });
-        let state = State::new(Some(&represented), Some(&in_has));
+        let state = State::new(Some(&represented), Some(&in_has), namespaces);
         let mut input = Parser::new(source);
         let mut text = String::new();
         parse_comma_separated(&mut input, false, |input| {
@@ -335,7 +366,7 @@ fn parse_compound<'i, P: PseudoClass>(
     combinators: &mut Vec<Combinator>,
 ) -> Result<(), Error> {
     let mut simples = Vec::new();
-    parse_type_selector(input, &mut simples)?;
+    let named = parse_type_selector(input, state.namespaces, &mut simples)?;
     if state.after_pseudo() && !simples.is_empty() {
         return Err(custom(input, ParseErrorKind::Misplaced));
     }
@@ -352,7 +383,9 @@ fn parse_compound<'i, P: PseudoClass>(
                 simples.push(Simple::Class(class));
             },
             Token::SquareBracketBlock if !state.after_pseudo() => {
-                let attribute = input.parse_nested_block(parse_attribute)?;
+                let namespaces = state.namespaces;
+                let attribute =
+                    input.parse_nested_block(|input| parse_attribute(input, namespaces))?;
                 simples.push(Simple::Attribute(attribute));
             },
             Token::Delim('&') if !state.after_pseudo() => {
@@ -362,36 +395,18 @@ fn parse_compound<'i, P: PseudoClass>(
                 return Err(custom(input, ParseErrorKind::Misplaced));
             },
             Token::Colon => {
-                if state.after_generated {
-                    return Err(custom(input, ParseErrorKind::Misplaced));
-                }
                 let double = input
                     .try_parse(|input| match input.next_including_whitespace() {
                         Ok(Token::Colon) => Ok(()),
                         _ => Err(()),
                     })
                     .is_ok();
-                let generated = input
-                    .try_parse(|input| match input.next_including_whitespace() {
-                        Ok(Token::Ident(name)) if name.eq_ignore_ascii_case("before") => {
-                            Ok(crate::GeneratedPseudo::Before)
-                        },
-                        Ok(Token::Ident(name)) if name.eq_ignore_ascii_case("after") => {
-                            Ok(crate::GeneratedPseudo::After)
-                        },
-                        Ok(Token::Ident(name)) if name.eq_ignore_ascii_case("first-letter") => {
-                            Ok(crate::GeneratedPseudo::FirstLetter)
-                        },
-                        _ => Err(()),
-                    })
-                    .ok();
-                if let Some(pseudo) = generated {
-                    if state.nested || state.after_pseudo() {
-                        return Err(custom(input, ParseErrorKind::Misplaced));
-                    }
-                    simples.push(Simple::Generated(pseudo));
-                    state.after_generated = true;
+                if let Some(pseudo) = parse_own_pseudo_element(input, state, double)? {
+                    simples.push(pseudo);
                 } else if double {
+                    if !named {
+                        add_default_namespace(*state, &mut simples);
+                    }
                     compounds.push(std::mem::take(&mut simples));
                     combinators.push(parse_pseudo_element(input, state, &mut simples)?);
                 } else {
@@ -407,6 +422,9 @@ fn parse_compound<'i, P: PseudoClass>(
     if simples.is_empty() {
         return Err(custom(input, ParseErrorKind::Empty));
     }
+    if !named {
+        add_default_namespace(*state, &mut simples);
+    }
     compounds.push(simples);
     Ok(())
 }
@@ -417,143 +435,4 @@ fn expect_adjacent_ident<'i>(input: &mut Parser<'i>) -> Result<Box<str>, Error> 
         Token::Ident(name) => Ok((&*name).into()),
         _ => Err(unexpected(input, start)),
     }
-}
-
-fn parse_type_selector<'i, P>(
-    input: &mut Parser<'i>,
-    simples: &mut Vec<Simple<P>>,
-) -> Result<(), Error> {
-    fn local_name<P>(name: &str) -> Simple<P> {
-        Simple::LocalName {
-            name: name.into(),
-            lower: name.to_ascii_lowercase().into(),
-        }
-    }
-    fn bar(input: &mut Parser<'_>) -> bool {
-        input
-            .try_parse(|input| match input.next_including_whitespace() {
-                Ok(Token::Delim('|')) => Ok(()),
-                _ => Err(()),
-            })
-            .is_ok()
-    }
-    fn after_bar<'i, P>(input: &mut Parser<'i>) -> Result<Simple<P>, Error> {
-        let start = input.position();
-        match basic(input, |input| input.next_including_whitespace().cloned())? {
-            Token::Ident(name) => Ok(local_name(&name)),
-            Token::Delim('*') => Ok(Simple::Universal),
-            _ => Err(unexpected(input, start)),
-        }
-    }
-
-    let before = input.state();
-    let token = match input.next_including_whitespace() {
-        Ok(token) => token.clone(),
-        Err(_) => return Ok(()),
-    };
-    match token {
-        Token::Ident(name) => {
-            if bar(input) {
-                return Err(custom(
-                    input,
-                    ParseErrorKind::NamespacePrefix(name.to_string()),
-                ));
-            }
-            simples.push(local_name(&name));
-        },
-        Token::Delim('*') => {
-            let simple = if bar(input) {
-                after_bar(input)?
-            } else {
-                Simple::Universal
-            };
-            simples.push(simple);
-        },
-        Token::Delim('|') => {
-            simples.push(Simple::NoNamespace);
-            simples.push(after_bar(input)?);
-        },
-        _ => input.reset(&before),
-    }
-    Ok(())
-}
-
-fn parse_attribute<'i>(input: &mut Parser<'i>) -> Result<Attribute, Error> {
-    let bad = |input: &Parser<'i>| custom(input, ParseErrorKind::Attribute);
-    input.skip_whitespace();
-    let (any_namespace, explicit_namespace, name) =
-        match basic(input, |input| input.next_including_whitespace().cloned())? {
-        Token::Ident(name) => {
-            let prefixed = input
-                .try_parse(|input| match input.next_including_whitespace() {
-                    Ok(Token::Delim('|')) => match input.next_including_whitespace() {
-                        Ok(Token::Ident(_)) => Ok(()),
-                        _ => Err(()),
-                    },
-                    _ => Err(()),
-                })
-                .is_ok();
-            if prefixed {
-                return Err(custom(
-                    input,
-                    ParseErrorKind::NamespacePrefix(name.to_string()),
-                ));
-            }
-            (false, false, name)
-        },
-        Token::Delim('*') => match (
-            input.next_including_whitespace().cloned(),
-            input.next_including_whitespace().cloned(),
-        ) {
-            (Ok(Token::Delim('|')), Ok(Token::Ident(name))) => (true, true, name),
-            _ => return Err(bad(input)),
-        },
-        Token::Delim('|') => match input.next_including_whitespace().cloned() {
-            Ok(Token::Ident(name)) => (false, true, name),
-            _ => return Err(bad(input)),
-        },
-        _ => return Err(bad(input)),
-    };
-    let name_lower: Box<str> = name.to_ascii_lowercase().into();
-
-    let operator = match input.next() {
-        Err(_) => None,
-        Ok(Token::Delim('=')) => Some(AttrOperator::Equal),
-        Ok(Token::IncludeMatch) => Some(AttrOperator::Includes),
-        Ok(Token::DashMatch) => Some(AttrOperator::DashMatch),
-        Ok(Token::PrefixMatch) => Some(AttrOperator::Prefix),
-        Ok(Token::SubstringMatch) => Some(AttrOperator::Substring),
-        Ok(Token::SuffixMatch) => Some(AttrOperator::Suffix),
-        Ok(_) => return Err(bad(input)),
-    };
-    let operation = match operator {
-        None => None,
-        Some(operator) => {
-            let value: Box<str> =
-                (&*basic(input, |input| input.expect_ident_or_string().cloned())?).into();
-            let flag = match input.next() {
-                Err(_) => None,
-                Ok(Token::Ident(flag)) => Some(flag.to_ascii_lowercase()),
-                Ok(_) => return Err(bad(input)),
-            };
-            let case = match flag.as_deref() {
-                Some("i") => ParsedCase::Insensitive,
-                Some("s") => ParsedCase::Sensitive,
-                Some(_) => return Err(bad(input)),
-                None if !explicit_namespace
-                    && HTML_CASE_INSENSITIVE_ATTRIBUTES.contains(&&*name_lower) =>
-                {
-                    ParsedCase::InsensitiveInHtml
-                },
-                None => ParsedCase::Sensitive,
-            };
-            Some((operator, case, value))
-        },
-    };
-    Ok(Attribute {
-        any_namespace,
-        name: (&*name).into(),
-        name_lower,
-        operation,
-    })
 }

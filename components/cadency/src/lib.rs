@@ -1,18 +1,27 @@
 mod ast;
 mod attr;
 mod matching;
+mod namespaces;
 mod parse;
 mod relational;
+mod state;
 
 use std::fmt;
 
 pub use ast::{Combinator, GeneratedPseudo, Key, Nth, Reach, Selector, SelectorList, Simple};
 pub use attr::{AttrOperation, AttrOperator, Attribute, CaseSensitivity, NamespaceConstraint};
+pub use namespaces::Namespaces;
 pub use parse::{ParseError, ParseErrorKind};
 pub use relational::RelationalDependency;
+pub use state::{StateDependency, StateReach};
 
 pub trait PseudoClass: Clone + fmt::Debug + PartialEq {
     fn parse(name: &str) -> Option<Self>;
+
+    /// Reads `:name(arguments)`. Whatever is left of the arguments makes the selector invalid.
+    fn parse_functional(_name: &str, _arguments: &mut cssparser::Parser<'_>) -> Option<Self> {
+        None
+    }
 }
 
 impl PseudoClass for std::convert::Infallible {

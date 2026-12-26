@@ -66,6 +66,7 @@ discrete_interpolation!(
     Content,
     CounterIncrement,
     CounterReset,
+    Quotes,
     CounterSet,
     Direction,
     Delay,
@@ -98,6 +99,7 @@ discrete_interpolation!(
     ListStyleType,
     Overflow,
     OverflowWrap,
+    Appearance,
     PointerEvents,
     Position,
     ShapeOutside,
@@ -145,6 +147,8 @@ interpolates_inside! {
     Inset { Value }
     Margin { Value }
     Size { Value not_negative, FitContent not_negative }
+    TextDecorationThickness { Length }
+    TextUnderlineOffset { Length }
 }
 
 macro_rules! interpolates_length {

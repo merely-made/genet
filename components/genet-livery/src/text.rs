@@ -1,6 +1,7 @@
 mod authoring;
 mod cache;
 mod clusters;
+mod decorations;
 mod first_letter;
 mod fonts;
 mod frame_splice;
@@ -8,6 +9,8 @@ mod lines;
 mod metrics;
 pub(crate) use authoring::DisplayOffsets;
 pub(crate) use cache::ShapeKey;
+pub(crate) use decorations::{Decorators, decorated_from, recolor};
+use decorations::{Dress, LineBase, RunLines};
 pub(crate) use fonts::FontKey;
 use lines::{LineIndent, break_inline_lines};
 use metrics::FontBoxMetrics;
@@ -65,6 +68,7 @@ use parley::{
 
 use crate::{
     FontFaceRule, LiveryLayout, StylePlane, TextDirective, layout::Fragment, paint::resolve_color,
+    shown_children::shown_children,
 };
 
 pub(crate) trait FragmentLookup<Id> {
@@ -770,9 +774,6 @@ impl TextSystem {
             return true;
         }
         let state = dom.form_control_state(node);
-        if is_textarea && state.is_none() {
-            return false;
-        }
         let mut value = state.as_ref().map_or_else(
             || {
                 if is_textarea {
@@ -821,8 +822,9 @@ impl TextSystem {
         let mut control_style = style.clone();
         control_style.writing_mode = livery::values::WritingMode::HorizontalTb;
         if is_textarea {
-            control_style.white_space_collapse = WhiteSpaceCollapse::Preserve;
-            control_style.text_wrap_mode = TextWrapMode::Wrap;
+            if style.white_space_collapse != WhiteSpaceCollapse::BreakSpaces {
+                control_style.white_space_collapse = WhiteSpaceCollapse::Preserve;
+            }
         } else {
             control_style.white_space_collapse = WhiteSpaceCollapse::PreserveBreaks;
             control_style.text_wrap_mode = TextWrapMode::Nowrap;
@@ -833,7 +835,11 @@ impl TextSystem {
         let text = display;
         let spans = [SourceSpan {
             first_letter: false,
-            kind: if selectable { SpanKind::Text } else { SpanKind::Generated },
+            kind: if selectable {
+                SpanKind::Text
+            } else {
+                SpanKind::Generated(None)
+            },
             source: Some(node),
             owners: vec![node],
             style: control_style.clone(),
@@ -858,7 +864,14 @@ impl TextSystem {
             None,
         );
         let mut commands = Vec::new();
-        let origin = (origin_x, origin_y);
+        let mut origin = (origin_x, origin_y);
+        if !is_textarea {
+            let line = shaped.items.iter().find_map(|item| match item {
+                ShapedItem::Text(run) => Some(run.line_fragment.height),
+                _ => None,
+            });
+            origin.1 += line.map_or(0.0, |line| (height - line) / 2.0);
+        }
         for item in shaped.items {
             let ShapedItem::Text(mut run) = item else {
                 continue;
@@ -885,7 +898,8 @@ impl TextSystem {
                 owners: vec![node],
                 line_y,
                 rotation: None,
-                shown_by: None,
+                dress: run.dress,
+                lines: run.lines,
                 glyph_origin: (origin.0.into(), origin.1.into()),
                 run: TextRunItem {
                     placement: CommonPlacement::new(LayoutRect::new(
@@ -1064,7 +1078,13 @@ impl TextSystem {
                 .generated_text(parent, buckram::PseudoElement::After)
                 .is_some()
         {
-            if frame.prepared_sources.contains(&parent) {
+            let in_a_line = matches!(
+                parent_style.display,
+                Display::InlineBlock | Display::InlineGrid
+            );
+            if frame.prepared_sources.contains(&parent)
+                && (!in_a_line || frame.source_groups.contains_key(&parent))
+            {
                 return;
             }
             let (width, origin) = fragments
@@ -1115,7 +1135,7 @@ impl TextSystem {
             return;
         }
         let mut group = Vec::new();
-        for child in dom.flat_children(parent) {
+        for child in shown_children(dom, parent, dom.flat_children(parent)) {
             if is_inline(dom, styles, child) {
                 group.push(child);
             } else {
@@ -1406,20 +1426,17 @@ impl TextSystem {
             return;
         }
         let (parent_fragment, parent_style) = parent;
-        let rtl_content_geometry = (parent_style.direction == Direction::Rtl
-            && !parent_style.writing_mode.is_vertical())
-        .then(|| fragments.get(owner))
-        .flatten()
-        .map(|fragment| {
-            let edges = inline_decoration_edges(parent_style, fragment.width);
-            (
-                crate::content_box_size(parent_style, fragment).0,
-                fragment.x + edges.left,
-            )
-        });
-        let available_width = rtl_content_geometry
-            .map(|(width, _)| width)
-            .unwrap_or(parent_fragment.width);
+        let content_geometry = (!parent_style.writing_mode.is_vertical())
+            .then(|| fragments.get(owner))
+            .flatten()
+            .map(|fragment| {
+                let edges = inline_decoration_edges(parent_style, fragment.width);
+                (
+                    crate::content_box_size(parent_style, fragment).0,
+                    fragment.x + edges.left,
+                )
+            });
+        let available_width = content_geometry.map_or(parent_fragment.width, |(width, _)| width);
         let mut text = String::new();
         let mut spans = Vec::new();
         let mut inline_boxes = Vec::new();
@@ -1454,7 +1471,9 @@ impl TextSystem {
             .map_or((parent_fragment.x, parent_fragment.y), |fragment| {
                 (fragment.x, fragment.y)
             });
-        if let Some((_, content_x)) = rtl_content_geometry {
+        if parent_style.direction == Direction::Rtl
+            && let Some((_, content_x)) = content_geometry
+        {
             origin.0 = content_x;
         }
         let mut visual_commands = Vec::new();
@@ -1551,7 +1570,8 @@ impl TextSystem {
                         owners: run.owners,
                         line_y,
                         rotation: None,
-                        shown_by: None,
+                        dress: run.dress,
+                        lines: run.lines,
                         glyph_origin: (origin.0.into(), origin.1.into()),
                         run: text,
                     });
@@ -2349,6 +2369,9 @@ impl TextSystem {
             || root_style.column_width != livery::values::ColumnWidth::Auto;
         let mut column_lines = Vec::new();
         let root_metrics = self.box_metrics(root_style);
+        let central = self
+            .line_central_baseline
+            .unwrap_or_else(|| prepared::line_central_baseline(root_style));
         let strut = leading_extent(
             root_metrics.ascent,
             root_metrics.descent,
@@ -2670,9 +2693,14 @@ impl TextSystem {
                         let fragment_height = ascent + metrics.descent.round();
                         let mut cluster_x = run.offset() + shift;
                         let mut clusters = Vec::new();
+                        let mut said = None;
                         for cluster in run.visual_clusters() {
                             let advance = cluster.advance().max(0.0);
                             let global = cluster.text_range();
+                            if !text[global.clone()].chars().all(char::is_whitespace) {
+                                let (from, _) = said.unwrap_or((cluster_x, 0.0));
+                                said = Some((from, cluster_x + advance));
+                            }
                             let index = cluster.first_style().brush.source_index;
                             let source_span = spans
                                 .get(index)
@@ -2716,6 +2744,33 @@ impl TextSystem {
                                 .map(|cluster| cluster.fragment.x + cluster.fragment.width)
                                 .max_by(|left, right| left.total_cmp(right))
                         });
+                        let base = |owner: &Id| {
+                            let baseline = extents.baseline_at(
+                                *box_anchors.get(owner)?,
+                                baseline,
+                                line_top,
+                                line_height,
+                            );
+                            Some((*owner, LineBase::new(*box_fonts.get(owner)?, baseline)))
+                        };
+                        let generated =
+                            span.filter(|span| matches!(span.dress(), Dress::Generated(_)));
+                        let lines = RunLines {
+                            from: run.offset() + shift,
+                            to: run.offset() + shift + run.advance().max(0.0),
+                            said,
+                            start: run.offset() + shift,
+                            central,
+                            root: LineBase::new(root_metrics, baseline),
+                            boxes: span
+                                .into_iter()
+                                .flat_map(|span| span.owners.iter().filter_map(base))
+                                .collect(),
+                            own: generated.map(|span| {
+                                LineBase::new(self.box_metrics(&span.style), own_baseline)
+                            }),
+                            turn: None,
+                        };
                         let [red, green, blue, alpha] = brush.color;
                         result.push(ShapedItem::Text(ShapedRun {
                             source,
@@ -2737,11 +2792,8 @@ impl TextSystem {
                             font_instance: self.intern_font(parley_run.font()),
                             font_size: parley_run.font_size(),
                             color: ColorF::new(red, green, blue, alpha),
-                            shown_alpha: span
-                                .filter(|span| {
-                                    matches!(span.kind, SpanKind::Text) && !span.first_letter
-                                })
-                                .map(|span| resolve_color(&span.style.color).a),
+                            dress: span.map_or(Dress::Fixed, SourceSpan::dress),
+                            lines,
                             glyphs,
                             clusters,
                             upright: parley_run.orientation() == parley::GlyphOrientation::Upright,
@@ -2800,6 +2852,7 @@ impl TextSystem {
                     },
                 }
             }
+            decorations::leave_edge_spaces(&mut result[emitted..]);
             if result.len() > emitted || line.break_reason() == BreakReason::Explicit {
                 baselines =
                     Some(baselines.map_or((baseline, baseline), |(first, _)| (first, baseline)));
@@ -2889,7 +2942,7 @@ impl TextSystem {
         style.text_wrap_mode = TextWrapMode::Wrap;
         let mut spans = [SourceSpan::<u64> {
             first_letter: false,
-            kind: SpanKind::Generated,
+            kind: SpanKind::Generated(None),
             source: None,
             owners: Vec::new(),
             style: style.clone(),
@@ -3274,14 +3327,16 @@ where
                             })
                             .collect::<Vec<_>>()
                     });
-                    let rotation =
-                        vertical
-                            .filter(|_| !run.upright)
-                            .map(|vertical| TransformSpec {
-                                origin: LayoutPoint::new(0.0, 0.0),
-                                transform: vertical.run_transform(run.line_fragment, glyph_origin),
-                                kind: TransformKind::Standard,
-                            });
+                    let turned = vertical.map(|vertical| TransformSpec {
+                        origin: LayoutPoint::new(0.0, 0.0),
+                        transform: vertical.run_transform(run.line_fragment, glyph_origin),
+                        kind: TransformKind::Standard,
+                    });
+                    let (rotation, turn) = if run.upright {
+                        (None, turned)
+                    } else {
+                        (turned, None)
+                    };
                     placement.record(source, fragment, run.line_y);
                     let Some(source_node) = node_for(source) else {
                         continue;
@@ -3315,14 +3370,12 @@ where
                         command_owners.push(owner_node);
                     }
                     frame.used_fonts.insert(run.font_instance);
-                    if frame.prepared_sources.insert(source_node)
-                        || (line_slice.is_some() && !prepared_sources.contains(&source_node))
-                    {
+                    let is_new = frame.prepared_sources.insert(source_node)
+                        || line_slice.is_some()
+                        || !frame.source_groups.contains_key(&source_node);
+                    if is_new && !prepared_sources.contains(&source_node) {
                         prepared_sources.push(source_node);
                     }
-                    let shown_by = (run.owners.last().and_then(|owner| node_for(*owner)))
-                        .or(owner)
-                        .zip(run.shown_alpha);
                     let column_container = columns.as_ref().map(|columns| Fragment {
                         x: glyph_origin.0,
                         height: columns.plan.block_size,
@@ -3333,7 +3386,8 @@ where
                         owners: command_owners,
                         line_y,
                         rotation,
-                        shown_by,
+                        dress: run.dress,
+                        lines: run.lines.placed(&mut node_for, turn),
                         glyph_origin: (glyph_origin.0.into(), glyph_origin.1.into()),
                         run: TextRunItem {
                             placement: CommonPlacement::new(super::paint::bounds(
@@ -3504,6 +3558,10 @@ pub(crate) struct TextFrame<Id> {
 impl<Id> PreparedCommand<Id> {
     fn translate(&mut self, offset: (f32, f32)) {
         self.line_y += offset.1;
+        if let Some(turn) = &mut self.lines.turn {
+            turn.transform.m41 += offset.0;
+            turn.transform.m42 += offset.1;
+        }
         if let Some(rotation) = &mut self.rotation {
             rotation.transform.m41 += offset.0;
             rotation.transform.m42 += offset.1;
@@ -3551,7 +3609,7 @@ where
     pub(crate) fn drain(
         &mut self,
         source: Id,
-        styles: &StylePlane<Id>,
+        decorators: &Decorators<'_, Id>,
         inline_owner: Option<Id>,
         excluded_roots: Option<&HashSet<Id>>,
         commands: &mut Vec<PaintCmd>,
@@ -3567,7 +3625,7 @@ where
                     .is_some_and(|roots| prepared.owners.iter().any(|owner| roots.contains(owner)));
                 let held = limit.is_some_and(|limit| prepared.line_y > limit - 0.5);
                 if belongs_to_owner && !belongs_to_child_context && !held {
-                    prepared.emit(styles, commands);
+                    prepared.emit(decorators, commands);
                 } else {
                     if held && belongs_to_owner && !belongs_to_child_context {
                         self.held_groups.insert(group);
@@ -3615,7 +3673,7 @@ where
 
     pub(crate) fn end_deferred_decorations(
         &mut self,
-        styles: &StylePlane<Id>,
+        decorators: &Decorators<'_, Id>,
         commands: &mut Vec<PaintCmd>,
     ) {
         let Some(deferred) = self.deferred_decorations.pop() else {
@@ -3624,7 +3682,7 @@ where
         for group in deferred.groups {
             if self.held_groups.remove(&group) {
                 for prepared in std::mem::take(&mut self.prepared_groups[group]) {
-                    prepared.emit(styles, commands);
+                    prepared.emit(decorators, commands);
                 }
             }
         }
@@ -3644,7 +3702,7 @@ where
     pub(crate) fn isolated_glyphs(
         &self,
         source: Id,
-        styles: &StylePlane<Id>,
+        decorators: &Decorators<'_, Id>,
     ) -> Option<Vec<PaintCmd>> {
         let group = self.prepared_groups.get(*self.source_groups.get(&source)?)?;
         if group.is_empty()
@@ -3654,7 +3712,7 @@ where
         }
         let mut commands = Vec::with_capacity(group.len());
         for command in group {
-            command.clone().emit(styles, &mut commands);
+            command.clone().emit(decorators, &mut commands);
         }
         Some(commands)
     }
@@ -4146,30 +4204,10 @@ struct PreparedCommand<Id> {
     owners: Vec<Id>,
     line_y: f32,
     rotation: Option<TransformSpec>,
-    /// The box whose visibility shows this text, and the text's alpha when it does.
-    shown_by: Option<(Id, f32)>,
+    dress: Dress,
+    lines: RunLines<Id>,
     glyph_origin: (f64, f64),
     run: TextRunItem,
-}
-
-impl<Id: Copy + Eq + Hash> PreparedCommand<Id> {
-    fn emit(mut self, styles: &StylePlane<Id>, commands: &mut Vec<PaintCmd>) {
-        if let Some((node, alpha)) = self.shown_by
-            && let Some(style) = styles.get(node)
-        {
-            if style.visibility != livery::values::Visibility::Visible {
-                return;
-            }
-            self.run.color.a = alpha;
-        }
-        if let Some(rotation) = self.rotation {
-            commands.push(PaintCmd::PushTransform(rotation));
-            commands.push(PaintCmd::DrawText(self.run));
-            commands.push(PaintCmd::PopTransform);
-        } else {
-            commands.push(draw_glyphs_at(self.run, self.glyph_origin));
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -4189,7 +4227,7 @@ struct RetainedTextCluster<Id> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SpanKind<Id> {
     Text,
-    Generated,
+    Generated(Option<buckram::PseudoElement>),
     Break(Id),
 }
 
@@ -5344,8 +5382,8 @@ struct ShapedRun<Id> {
     font_instance: FontInstanceKey,
     font_size: f32,
     color: ColorF,
-    /// Alpha when shown, for text whose visibility is its box's. That can change without reshaping.
-    shown_alpha: Option<f32>,
+    dress: Dress,
+    lines: RunLines<Id>,
     glyphs: Vec<GlyphInstance>,
     clusters: Vec<ShapedCluster<Id>>,
     upright: bool,
@@ -5734,7 +5772,7 @@ where
                 if self.text.len() > start {
                     self.spans.push(SourceSpan {
                         first_letter: false,
-                        kind: SpanKind::Generated,
+                        kind: SpanKind::Generated(Some(pseudo)),
                         source: Some(box_id),
                         owners: self.owners.clone(),
                         style: style.clone(),

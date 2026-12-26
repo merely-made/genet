@@ -138,7 +138,14 @@ where
         if let Some(form) = metadata.form {
             let longhands = metadata.longhands.iter();
             let texts = longhands
-                .map(|longhand| self.computed_longhand(values, *longhand, used))
+                .map(|longhand| match longhand {
+                    PropertyId::TextDecorationColor
+                        if values.text_decoration_color == ComputedColor::CURRENT_COLOR =>
+                    {
+                        Some("currentcolor".to_owned())
+                    },
+                    longhand => self.computed_longhand(values, *longhand, used),
+                })
                 .collect::<Option<Vec<_>>>()?;
             return form.computed_text(&texts);
         }

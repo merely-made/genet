@@ -7,7 +7,9 @@ use crate::cascade::{
 };
 use crate::css_comments::CommentMap;
 use crate::media::{Device, MediaParseError, MediaQueryList};
-use crate::selector::{Element, RelationalDependency, SelectorList, SelectorParseError};
+use crate::selector::{
+    Element, RelationalDependency, SelectorList, SelectorParseError, StateDependency,
+};
 use crate::values::MissingLengths;
 
 #[derive(Debug)]
@@ -167,6 +169,10 @@ impl StyleRule {
         self.selectors.relational_dependencies()
     }
 
+    pub fn state_dependencies(&self) -> Vec<StateDependency> {
+        self.selectors.state_dependencies()
+    }
+
     pub fn has_sibling_dependency(&self) -> bool {
         self.selectors.has_sibling_dependency()
     }
@@ -192,7 +198,7 @@ impl StyleRule {
         pseudo: Option<crate::selector::GeneratedPseudo>,
     ) -> Option<Specificity>
     where
-        E: Element<PseudoClass = crate::selector::StatePseudoClass>,
+        E: Element<PseudoClass = crate::selector::PseudoClass>,
     {
         self.selectors
             .matching_specificity_for_pseudo(element, true, None, pseudo)
@@ -244,7 +250,7 @@ impl StyleRule {
 
     pub fn matched_declarations<E>(&self, element: &E, device: &Device) -> Vec<MatchedDeclaration>
     where
-        E: Element<PseudoClass = crate::selector::StatePseudoClass>,
+        E: Element<PseudoClass = crate::selector::PseudoClass>,
     {
         self.matched_declarations_with_containers(element, device, &[])
     }
@@ -256,7 +262,7 @@ impl StyleRule {
         containers: &[ContainerSnapshot],
     ) -> Vec<MatchedDeclaration>
     where
-        E: Element<PseudoClass = crate::selector::StatePseudoClass>,
+        E: Element<PseudoClass = crate::selector::PseudoClass>,
     {
         self.matched_declarations_scoped(element, device, containers, true, None)
     }
@@ -270,7 +276,7 @@ impl StyleRule {
         shadow_host: Option<E>,
     ) -> Vec<MatchedDeclaration>
     where
-        E: Element<PseudoClass = crate::selector::StatePseudoClass>,
+        E: Element<PseudoClass = crate::selector::PseudoClass>,
     {
         self.matched_declarations_scoped_for_pseudo(
             element,
@@ -292,7 +298,7 @@ impl StyleRule {
         pseudo: Option<crate::selector::GeneratedPseudo>,
     ) -> Vec<MatchedDeclaration>
     where
-        E: Element<PseudoClass = crate::selector::StatePseudoClass>,
+        E: Element<PseudoClass = crate::selector::PseudoClass>,
     {
         if self.declarations.declarations.is_empty() {
             return Vec::new();
@@ -327,7 +333,7 @@ impl StyleRule {
         device: &Device,
     ) -> Vec<MatchedCustomDeclaration>
     where
-        E: Element<PseudoClass = crate::selector::StatePseudoClass>,
+        E: Element<PseudoClass = crate::selector::PseudoClass>,
     {
         self.matched_custom_declarations_with_containers(element, device, &[])
     }
@@ -339,7 +345,7 @@ impl StyleRule {
         containers: &[ContainerSnapshot],
     ) -> Vec<MatchedCustomDeclaration>
     where
-        E: Element<PseudoClass = crate::selector::StatePseudoClass>,
+        E: Element<PseudoClass = crate::selector::PseudoClass>,
     {
         self.matched_custom_declarations_scoped(element, device, containers, true, None)
     }
@@ -353,7 +359,7 @@ impl StyleRule {
         shadow_host: Option<E>,
     ) -> Vec<MatchedCustomDeclaration>
     where
-        E: Element<PseudoClass = crate::selector::StatePseudoClass>,
+        E: Element<PseudoClass = crate::selector::PseudoClass>,
     {
         self.matched_custom_declarations_scoped_for_pseudo(
             element,
@@ -375,7 +381,7 @@ impl StyleRule {
         pseudo: Option<crate::selector::GeneratedPseudo>,
     ) -> Vec<MatchedCustomDeclaration>
     where
-        E: Element<PseudoClass = crate::selector::StatePseudoClass>,
+        E: Element<PseudoClass = crate::selector::PseudoClass>,
     {
         if self.declarations.custom.is_empty() {
             return Vec::new();
@@ -412,7 +418,7 @@ impl StyleRule {
         pseudo: Option<crate::selector::GeneratedPseudo>,
     ) -> Option<Specificity>
     where
-        E: Element<PseudoClass = crate::selector::StatePseudoClass>,
+        E: Element<PseudoClass = crate::selector::PseudoClass>,
     {
         self.conditions
             .iter()

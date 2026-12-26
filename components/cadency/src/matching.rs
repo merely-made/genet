@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use crate::ast::{Combinator, Nth, Selector, SelectorList, Simple};
-use crate::attr::{AttrOperation, CaseSensitivity, NamespaceConstraint, ParsedCase};
+use crate::attr::{AttrOperation, CaseSensitivity, ParsedCase};
 use crate::{Element, PseudoClass};
 
 const MEMO_EXPANSION: u32 = 64;
@@ -337,7 +337,7 @@ fn matches_simple<E: Element>(
     }
     match simple {
         Simple::Universal => true,
-        Simple::NoNamespace => element.has_namespace(""),
+        Simple::Namespace(url) => element.has_namespace(url),
         Simple::LocalName { name, lower } => {
             element.has_local_name(if element.is_html_element_in_html_document() {
                 lower
@@ -349,11 +349,7 @@ fn matches_simple<E: Element>(
         Simple::Class(class) => element.has_class(class, CaseSensitivity::CaseSensitive),
         Simple::Attribute(attribute) => {
             let html = element.is_html_element_in_html_document();
-            let namespace = if attribute.any_namespace {
-                NamespaceConstraint::Any
-            } else {
-                NamespaceConstraint::Specific("")
-            };
+            let namespace = attribute.namespace.constraint();
             let operation = match &attribute.operation {
                 None => AttrOperation::Exists,
                 Some((operator, case, value)) => AttrOperation::WithValue {
@@ -395,6 +391,7 @@ fn matches_simple<E: Element>(
         Simple::Part(names) => matches_part(element, names, cx.host),
         Simple::State(state) => element.matches_pseudo_class(state),
         Simple::Generated(_) => true,
+        Simple::Unseen(_) => false,
     }
 }
 

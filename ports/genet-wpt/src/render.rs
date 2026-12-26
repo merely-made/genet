@@ -122,7 +122,7 @@ fn build_child_documents(
             let sheet_refs = sheets.iter().map(String::as_str).collect::<Vec<_>>();
             let mut child = genet_livery::LiveryDocument::new(
                 document,
-                LiveryStyleSet::cambium(&sheet_refs),
+                LiveryStyleSet::page(&sheet_refs),
                 LiveryDevice::screen(300.0, 150.0),
             );
             for resource in resources.resources {
@@ -326,7 +326,7 @@ impl Renderer {
         let sheet_refs = sheets.iter().map(String::as_str).collect::<Vec<_>>();
         let mut session = LiveryDocument::new(
             document,
-            LiveryStyleSet::cambium(&sheet_refs),
+            LiveryStyleSet::page(&sheet_refs),
             LiveryDevice::screen(css_width as f32, css_height as f32),
         );
         for resource in resources.resources {
@@ -655,7 +655,7 @@ mod frame_composite_tests {
         let sheet_refs = sheets.iter().map(String::as_str).collect::<Vec<_>>();
         let mut session = genet_livery::LiveryDocument::new(
             document,
-            LiveryStyleSet::cambium(&sheet_refs),
+            LiveryStyleSet::page(&sheet_refs),
             LiveryDevice::screen(400.0, 300.0),
         );
         let mut list = session.frame(400, 300).expect("parent layout");
@@ -983,9 +983,8 @@ mod frame_composite_tests {
             r#"<body style="margin:0"><div style="width:10px;height:10px;background:black;
                 animation: fade 1s linear -0.5s; animation-play-state: paused;"></div></body>"#,
         );
-        let styles = LiveryStyleSet::cambium(&[
-            "@keyframes fade { from { opacity: 0; } to { opacity: 1; } }",
-        ]);
+        let styles =
+            LiveryStyleSet::page(&["@keyframes fade { from { opacity: 0; } to { opacity: 1; } }"]);
         let mut session =
             genet_livery::LiveryDocument::new(document, styles, LiveryDevice::screen(10.0, 10.0));
         let list = session.frame(10, 10).expect("reftest capture frame");

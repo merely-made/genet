@@ -1,5 +1,8 @@
 use super::*;
-use crate::invalidation::{FormTrees, MutationDependency, for_each_mutation_dependency};
+use crate::{
+    invalidation::{FormTrees, MutationDependency, for_each_mutation_dependency},
+    shown_children::opens_details,
+};
 
 pub(in crate::document) fn normalize_damage_roots<D>(dom: &D, roots: &mut Vec<D::NodeId>)
 where
@@ -48,6 +51,13 @@ where
                     && matches!(&*name.local, "style" | "class"))
         };
         self.style_only_damage &= mutations.iter().all(styles_only);
+        if mutations
+            .iter()
+            .any(|change| opens_details(&self.dom, change))
+        {
+            self.record_full_layout_damage(LayoutDamageKind::Dom);
+            return;
+        }
         let mut roots = Vec::new();
         let mut content_roots = Vec::new();
         let mut text_edits = Some(Vec::new());

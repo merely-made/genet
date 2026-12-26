@@ -454,12 +454,12 @@ impl<Fetch> LiverySessionEngine<Fetch> {
             .collect::<Vec<_>>();
         sheets.extend(resources.stylesheets.iter().cloned());
         let (width, height) = request.viewport;
-        let mut styles = genet_livery::StyleSet::cambium_resources(&sheets);
+        let mut styles = genet_livery::StyleSet::page_resources(&sheets);
         styles.set_document_base_url(resources.document_url.as_deref());
         let mut doc = genet_livery::LiveryDocument::new(
             dom,
             styles,
-            genet_livery::Device::screen(width as f32, height as f32),
+            genet_livery::Device::screen(width as f32, height as f32).without_scripts(),
         );
         doc.set_opaque_canvas(true);
         for (url, image) in layer.vectors {
@@ -1810,6 +1810,8 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
         let (x, y) = self.to_css_point(x, y);
         self.editor_drag = None;
         self.pressed_target = self.doc.hit_test(x, y);
+        self.doc
+            .set_pointer(self.pressed_target, self.pressed_target);
         self.pressed_submit = self
             .doc
             .hit_test(x, y)
@@ -1831,15 +1833,21 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
 
     fn pointer_move(&mut self, x: f32, y: f32) -> bool {
         let (x, y) = self.to_css_point(x, y);
-        if self.editor_drag.is_some() {
-            return self.extend_editor_selection(x, y);
-        }
-        self.doc.extend_text_selection(x, y)
+        let over = self.doc.node_under_pointer(x, y);
+        let shown = self.doc.set_pointer(over, self.pressed_target);
+        let extended = if self.editor_drag.is_some() {
+            self.extend_editor_selection(x, y)
+        } else {
+            self.doc.extend_text_selection(x, y)
+        };
+        extended || shown
     }
 
     fn pointer_up(&mut self, x: f32, y: f32) -> SessionClick {
         let (x, y) = self.to_css_point(x, y);
         let pressed_target = self.pressed_target.take();
+        let over = self.doc.node_under_pointer(x, y);
+        self.doc.set_pointer(over, None);
         if pressed_target.is_none() { self.pressed_submit = None; return SessionClick::Miss; }
         if self.editor_drag.is_some() {
             let _ = self.extend_editor_selection(x, y);
@@ -1999,8 +2007,7 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
             self.pending_key_text = None;
             self.commit_active_edit();
             self.editor_drag = None;
-            self.pressed_target = None;
-            self.pressed_submit = None;
+            self.release_pointer();
             self.set_focused(None);
             self.editor = None;
             self.active_form = None;
@@ -2015,8 +2022,7 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
 
     fn cancel_input(&mut self) -> bool {
         self.pending_key_text = None;
-        self.pressed_target = None;
-        self.pressed_submit = None;
+        self.release_pointer();
         self.editor_drag = None;
         let dismissed = self.validation_notice.get_mut().take().is_some();
         let cancelled = self.editor.as_mut()

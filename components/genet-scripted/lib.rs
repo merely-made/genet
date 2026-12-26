@@ -22,14 +22,6 @@ pub use script_runtime_api::{ValidationMessageCatalog, ValidationMessageKind};
 
 pub use genet_host_api::ResourceFetcher;
 
-pub const STRUCTURAL_SHEET: &[&str] = &[
-    "html, body, div, p, h1, h2, h3, h4, h5, h6, ul, ol, li, dl, dt, dd, \
-     section, article, header, footer, nav, main, aside, figure, figcaption, \
-     blockquote, pre, table, thead, tbody, tr, hr, form, fieldset { display: block; }",
-    "head, style, script, title, meta, link, base { display: none; }",
-    "body { padding: 8px; }",
-];
-
 pub fn resolve_href(base: &str, href: &str) -> String {
     if is_windows_drive(href) || href.starts_with('\\') || has_scheme(href) {
         return href.to_string();

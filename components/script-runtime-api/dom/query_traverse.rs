@@ -1,16 +1,20 @@
 use super::*;
+use crate::selector::PageStates;
 use layout_dom_api::PageFocus;
 
-/// What the page has focused, when `selector` asks for it.
-fn focus_for(selector: &str, host: &HostState) -> PageFocus<NodeId> {
+/// What the page has focused, when `selector` asks for it, and where its address points.
+fn states_for(selector: &str, host: &HostState) -> PageStates<NodeId> {
     let asks = selector
         .as_bytes()
         .windows(6)
         .any(|part| part.eq_ignore_ascii_case(b":focus"));
-    if asks {
-        host.page_focus()
-    } else {
-        PageFocus::default()
+    PageStates {
+        focus: if asks {
+            host.page_focus()
+        } else {
+            PageFocus::default()
+        },
+        target: host.target_node,
     }
 }
 
@@ -49,7 +53,13 @@ impl<E: ScriptEngine> NativeFn<E> for Matches {
         let html_v = cx.arg(2);
         let html = cx.value_to_string(&html_v)? == "true";
         let matched = id.with_host(|host| {
-            crate::selector::matches(&selectors, &host.dom, &focus_for(&sel, host), id.id(), html)
+            crate::selector::matches(
+                &selectors,
+                &host.dom,
+                &states_for(&sel, host),
+                id.id(),
+                html,
+            )
         });
         cx.make_string(if matched { "true" } else { "false" })
     }
@@ -74,7 +84,7 @@ impl<E: ScriptEngine> NativeFn<E> for QuerySelector {
             crate::selector::query_first(
                 &selectors,
                 &host.dom,
-                &focus_for(&sel, host),
+                &states_for(&sel, host),
                 id.id(),
                 html,
             )
@@ -102,7 +112,8 @@ impl<E: ScriptEngine> NativeFn<E> for QuerySelectorAll {
         let html = cx.value_to_string(&html_v)? == "true";
         let append = cx.arg(3);
         let nodes = id.with_host(|host| {
-            crate::selector::query_all(&selectors, &host.dom, &focus_for(&sel, host), id.id(), html)
+            let states = states_for(&sel, host);
+            crate::selector::query_all(&selectors, &host.dom, &states, id.id(), html)
         });
         let mut reflectors = Vec::with_capacity(nodes.len());
         for node in nodes {

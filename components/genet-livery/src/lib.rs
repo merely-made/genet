@@ -20,6 +20,7 @@ mod principal_flow;
 #[doc(hidden)]
 pub mod scripted_instance;
 mod scroll_geometry;
+mod shown_children;
 mod style;
 pub mod table_block;
 mod table_borders;
@@ -35,7 +36,7 @@ pub(crate) const TABLE_LAYOUT: bool = !cfg!(feature = "without-table-layout");
 
 #[inline(always)]
 pub(crate) fn with_recursion_stack<R>(descend: impl FnOnce() -> R) -> R {
-    const RED_ZONE: usize = 256 * 1024;
+    const RED_ZONE: usize = 512 * 1024;
     const GROWTH: usize = 2 * 1024 * 1024;
     stacker::maybe_grow(RED_ZONE, GROWTH, descend)
 }
@@ -63,7 +64,7 @@ pub use layout::{
     UsedValueContext,
 };
 pub use livery::media::{ColorScheme, Device, NormalScheme, ViewportSize, ViewportSizes};
-pub use livery::selector::StatePseudoClass;
+pub use livery::selector::{PseudoClass, StatePseudoClass};
 pub use livery::stylesheet::{CssomRule, CssomRuleKind, FontFaceRule, RuleMutationError};
 pub use livery::values::Overflow;
 pub use livery::{
@@ -100,9 +101,13 @@ pub use text::{
     TextShapingOptions, TextShapingStats, TextSystem,
 };
 pub use text_fragment::{
-    NavigationFragment, TextDirective, parse_fragment_directive, parse_text_directive,
+    NavigationFragment, TextDirective, fragment_target, parse_fragment_directive,
+    parse_text_directive,
 };
 pub use translated_geometry::{TranslatedGeometry, walk_translated_geometry};
+
+/// How a web page looks before its own rules, from the rendering section of the HTML Standard.
+pub const PAGE_UA_DEFAULTS: &str = include_str!("page_sheet.css");
 
 pub const CAMBIUM_UA_DEFAULTS: &str = r#"
 html, body, main, section, article, header, footer, nav, aside,

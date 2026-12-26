@@ -223,6 +223,25 @@ fn a_computed_style_lists_every_longhand_and_refuses_changes<E: ScriptEngine>() 
     );
 }
 
+fn what_names_no_pseudo_element_has_no_style<E: ScriptEngine>() {
+    let script = "
+        const known = pseudo => getComputedStyle(target, pseudo).length === computed.length;
+        console.log(['', null, undefined, 'before', ':before', '::after', '::marker', '::selection'].map(known).join('|'));
+        console.log(['::before(x)', ':marker', ':hover', '::nothing', '::', '::highlight(1)', '::slotted(p)',
+            '::-webkit-anything', '::before::after', '::after p'].map(known).join('|'));
+        const none = getComputedStyle(target, '::nothing');
+        console.log([none.length, none.color, none.getPropertyValue('display')].join('|'));
+    ";
+    assert_eq!(
+        console::<E>(script),
+        [
+            "true|true|true|true|true|true|true|true",
+            "false|false|false|false|false|false|false|false|false|false",
+            "0||",
+        ]
+    );
+}
+
 fn a_rules_style_works_the_same_way<E: ScriptEngine>() {
     let script = "
         const rule = document.styleSheets[0].cssRules[0];
@@ -271,5 +290,6 @@ on_both_engines!(
     a_style_knows_which_properties_exist,
     only_a_change_is_written,
     a_computed_style_lists_every_longhand_and_refuses_changes,
+    what_names_no_pseudo_element_has_no_style,
     a_rules_style_works_the_same_way,
 );

@@ -307,7 +307,10 @@ impl Seed {
         }
         let frame = layout.text_frame()?;
         let mut new_fonts = HashSet::new();
-        for command in frame.isolated_glyphs(source, styles)? {
+        let outside = |id| decorated_from(dom, id);
+        let is_item = |id| is_blockified_item(layout, id);
+        let lines = Decorators::new(styles, &outside, &is_item);
+        for command in frame.isolated_glyphs(source, &lines)? {
             new_fonts.insert(glyph_font(&command)?);
             replacement.push(command);
         }

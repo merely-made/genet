@@ -114,10 +114,10 @@ fn collect<P: PseudoClass>(
     }
 }
 
-fn is_static<P>(simple: &Simple<P>) -> bool {
+pub(crate) fn is_static<P>(simple: &Simple<P>) -> bool {
     match simple {
         Simple::LocalName { .. }
-        | Simple::NoNamespace
+        | Simple::Namespace(_)
         | Simple::Root
         | Simple::Id(_)
         | Simple::Class(_)

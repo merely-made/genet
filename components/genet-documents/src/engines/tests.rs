@@ -8,6 +8,8 @@ mod frame_requests;
 #[cfg(feature = "livery")]
 mod page_defaults;
 #[cfg(feature = "livery")]
+mod pointer;
+#[cfg(feature = "livery")]
 #[path = "tests/text_input.rs"]
 mod text_input_tests;
 use std::any::Any;

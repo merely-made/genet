@@ -122,6 +122,14 @@ because neither the test nor its reference drew a line.
 `<span style="display: inline-block">` with nothing but `::before` text took no space and drew
 nothing. Buttons made this way are common. Fixed in `layout/build_block.rs`.
 
+### 2026-12-26 an empty element took the clicks of its whole line
+
+An inline element with nothing on any line (`<span></span>`, a span around a `<br>` or around
+another empty element) was given the area of the whole paragraph. A link before it on the same
+line couldn't be clicked, and `getBoundingClientRect` returned the paragraph's rectangle. Such an
+element now has its place in the text and no width (`layout/empty_inlines.rs`). With only empty
+elements inside, it is as high as the line instead of its own font.
+
 ## Progress
 
 - 2026-12-25: Phases 1 to 6

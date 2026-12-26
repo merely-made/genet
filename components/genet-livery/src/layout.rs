@@ -63,6 +63,7 @@ mod build_block;
 mod build_inline;
 mod containers;
 mod controls;
+mod empty_inlines;
 mod flex_axes;
 mod generated_image;
 mod grid_geometry;
@@ -1921,7 +1922,12 @@ where
             let line_fragments = placement
                 .as_ref()
                 .and_then(|placement| placement.fragments.get(&box_id))
-                .filter(|fragments| !fragments.is_empty());
+                .filter(|fragments| !fragments.is_empty())
+                .map(Vec::as_slice);
+            let empty = (placement.is_some() && line_fragments.is_none())
+                .then(|| empty_inlines::piece(boxes, text_frame, box_id))
+                .flatten();
+            let line_fragments = line_fragments.or(empty.as_ref().map(std::slice::from_ref));
             if let Some(line_fragments) = line_fragments {
                 for (line_index, line_fragment) in line_fragments.iter().enumerate() {
                     let relative_line = Fragment {

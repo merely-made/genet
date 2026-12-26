@@ -6,6 +6,7 @@ pub fn accesskit_role(role: DocumentA11yRole, state: &DocumentA11yState) -> Role
     match role {
         DocumentA11yRole::TextField if state.secret => Role::PasswordInput,
         DocumentA11yRole::TextField if state.multiline => Role::MultilineTextInput,
+        DocumentA11yRole::ComboBox if state.editable => Role::EditableComboBox,
         _ => role.native(),
     }
 }
@@ -13,6 +14,7 @@ pub fn accesskit_role(role: DocumentA11yRole, state: &DocumentA11yState) -> Role
 pub fn accesskit_role_token(role: Role) -> Option<&'static str> {
     Some(match role {
         Role::MultilineTextInput | Role::PasswordInput => "textbox",
+        Role::EditableComboBox => "combobox",
         Role::Canvas | Role::ColorWell => "img",
         Role::GraphicsDocument => "graphics-document",
         Role::GraphicsObject => "graphics-object",
@@ -63,6 +65,19 @@ mod tests {
             ]
         );
         assert!(kinds.map(accesskit_aria_role) == [Some("textbox"); 4]);
+    }
+
+    #[test]
+    fn a_combo_box_says_whether_a_person_can_type_in_it() {
+        let kinds = [false, true].map(|editable| {
+            let state = DocumentA11yState {
+                editable,
+                ..DocumentA11yState::default()
+            };
+            accesskit_role(DocumentA11yRole::ComboBox, &state)
+        });
+        assert_eq!(kinds, [Role::ComboBox, Role::EditableComboBox]);
+        assert_eq!(kinds.map(accesskit_aria_role), [Some("combobox"); 2]);
     }
 
     #[test]

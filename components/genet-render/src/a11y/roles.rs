@@ -114,7 +114,7 @@ pub(super) fn explicit_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> Option<St
 }
 
 /// What an element is at most: with a name, and in the place where it means the most.
-pub(super) fn document_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> Role {
+pub fn document_role<D: LayoutDom>(dom: &D, node: D::NodeId) -> Role {
     let place = Place {
         list: true,
         ..Place::default()

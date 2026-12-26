@@ -83,8 +83,7 @@ mod session;
 mod sets;
 mod words;
 use controls::{descendant_text, text_control_value};
-use roles::document_role;
-pub use roles::{ARIA_1_2_ROLES, first_role_token};
+pub use roles::{ARIA_1_2_ROLES, document_role, first_role_token};
 pub use session::{A11ySession, A11yUpdate};
 
 #[cfg(feature = "accesskit")]

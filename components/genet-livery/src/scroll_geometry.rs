@@ -3,7 +3,7 @@ use std::{collections::HashMap, hash::Hash};
 use layout_dom_api::LayoutDom;
 use livery::values::Display;
 
-use self::extent::ScrollableContent;
+use self::extent::{ScrollableContent, Scroller};
 use crate::{LiveryLayout, StylePlane, layout::fragment_edges};
 
 mod extent;
@@ -19,7 +19,11 @@ pub struct ScrollMetrics {
 impl ScrollMetrics {
     pub fn max_offset(&self) -> (f32, f32) {
         let along = |scrolls: bool, content: f32, client: f32| {
-            if scrolls { (content - client).max(0.0) } else { 0.0 }
+            if scrolls {
+                (content - client).max(0.0)
+            } else {
+                0.0
+            }
         };
         (
             along(self.axes.0, self.scroll.0, self.client.0),
@@ -41,7 +45,7 @@ pub fn page_extent<Id: Copy + Eq + Hash>(
         fragments,
         scroller: None,
     };
-    page.end((0.0, 0.0), (0.0, 0.0))
+    page.end((0.0, 0.0))
 }
 
 pub fn ancestor_scroll<D>(
@@ -187,17 +191,29 @@ where
         (fragment.height - edges.border[0] - edges.border[2]).max(0.0),
     );
     let origin = (fragment.x + edges.border[3], fragment.y + edges.border[0]);
+    let axes = (style.overflow_x.scrolls(), style.overflow_y.scrolls());
     let content = ScrollableContent {
         styles,
         fragments,
-        scroller: Some(fragments.boxes().principal_box(node)?),
+        scroller: Some(Scroller {
+            box_id: fragments.boxes().principal_box(node)?,
+            end_padding: (edges.padding[1], edges.padding[2]),
+            scrolls: axes,
+        }),
     };
-    let end = content.end(origin, (edges.padding[1], edges.padding[2]));
-    let extent = (end.0 - origin.0, end.1 - origin.1);
+    let end = content.end(origin);
+    let mut scroll = (
+        (end.0 - origin.0).max(client.0),
+        (end.1 - origin.1).max(client.1),
+    );
+    let name = dom.element_name(node);
+    if name.is_some_and(|name| name.local.as_str().eq_ignore_ascii_case("input")) {
+        scroll.1 = client.1;
+    }
     Some(ScrollMetrics {
         border: edges.border,
         client,
-        scroll: (extent.0.max(client.0), extent.1.max(client.1)),
-        axes: (style.overflow_x.scrolls(), style.overflow_y.scrolls()),
+        scroll,
+        axes,
     })
 }

@@ -11,7 +11,24 @@ use crate::{LiveryLayout, StylePlane, layout::used_values};
 pub(super) struct ScrollableContent<'a, Id> {
     pub styles: &'a StylePlane<Id>,
     pub fragments: &'a LiveryLayout<Id>,
-    pub scroller: Option<BoxId>,
+    pub scroller: Option<Scroller>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Scroller {
+    pub box_id: BoxId,
+    pub end_padding: (f32, f32),
+    pub scrolls: (bool, bool),
+}
+
+impl Scroller {
+    fn end_margins(self, right: f32, bottom: f32) -> (f32, f32) {
+        let counted = |scrolls, margin: f32| if scrolls { margin } else { margin.min(0.0) };
+        (
+            counted(self.scrolls.0, right),
+            counted(self.scrolls.1, bottom),
+        )
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -47,26 +64,30 @@ impl End {
             self.y = self.y.max(y);
         }
     }
+
+    fn include_padded(&mut self, scroller: Scroller, x: f32, y: f32) {
+        let (right, bottom) = scroller.end_padding;
+        self.include(Reach::FULL, x + right, y + bottom);
+    }
 }
 
 impl<Id: Copy + Eq + Hash> ScrollableContent<'_, Id> {
-    pub fn end(&self, start: (f32, f32), padding: (f32, f32)) -> (f32, f32) {
+    pub fn end(&self, start: (f32, f32)) -> (f32, f32) {
         let mut end = End {
             x: start.0,
             y: start.1,
         };
         let boxes = self.fragments.boxes();
         let own = match self.scroller {
-            Some(scroller) => boxes[scroller].children(),
+            Some(scroller) => boxes[scroller.box_id].children(),
             None => boxes.roots(),
         };
         if let Some(scroller) = self.scroller {
             for &child in own {
-                self.include_in_flow(child, padding, &mut end);
+                self.include_in_flow(child, scroller, &mut end);
             }
-            if let Some(lines) = self.lines_of(&boxes[scroller]) {
-                let (right, bottom) = (lines.0 + padding.0, lines.1 + padding.1);
-                end.include(Reach::FULL, right, bottom);
+            if let Some((right, bottom)) = self.lines_of(&boxes[scroller.box_id]) {
+                end.include_padded(scroller, right, bottom);
             }
         }
         let mut open: Vec<_> = own.iter().map(|&child| (child, Reach::FULL)).collect();
@@ -93,7 +114,7 @@ impl<Id: Copy + Eq + Hash> ScrollableContent<'_, Id> {
         (end.x, end.y)
     }
 
-    fn include_in_flow(&self, id: BoxId, padding: (f32, f32), end: &mut End) {
+    fn include_in_flow(&self, id: BoxId, scroller: Scroller, end: &mut End) {
         let css_box = &self.fragments.boxes()[id];
         if !css_box.positioning.is_in_flow() {
             return;
@@ -107,14 +128,15 @@ impl<Id: Copy + Eq + Hash> ScrollableContent<'_, Id> {
             _ => None,
         };
         let [_, right, bottom, _] = used.as_ref().map_or([0.0; 4], |used| used.margins);
+        let (right, bottom) = scroller.end_margins(right, bottom);
         let [top, _, _, left] = used
             .filter(|_| css_box.positioning == PositioningScheme::Relative)
             .map_or([0.0; 4], |used| used.insets.map(Option::unwrap_or_default));
         for part in self.fragments.fragments().fragments_for_box(id) {
-            end.include(
-                Reach::FULL,
-                part.x - left + (part.width + right).max(0.0) + padding.0,
-                part.y - top + (part.height + bottom).max(0.0) + padding.1,
+            end.include_padded(
+                scroller,
+                part.x - left + (part.width + right).max(0.0),
+                part.y - top + (part.height + bottom).max(0.0),
             );
         }
     }
@@ -144,7 +166,13 @@ impl<Id: Copy + Eq + Hash> ScrollableContent<'_, Id> {
         let mut reach = Reach::FULL;
         loop {
             match boxes[id].containing_block {
-                ContainingBlock::Box(outer) if Some(outer) == self.scroller => return Some(reach),
+                ContainingBlock::Box(outer)
+                    if self
+                        .scroller
+                        .is_some_and(|scroller| scroller.box_id == outer) =>
+                {
+                    return Some(reach);
+                },
                 ContainingBlock::Box(outer) => {
                     reach = self.passes(&boxes[outer]).within(reach)?;
                     id = outer;

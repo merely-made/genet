@@ -43,14 +43,13 @@ fn measure(text: &mut TextSystem, css: &str, body: &str) -> (Option<Size>, Size)
     )
 }
 
-#[test]
-fn what_can_be_scrolled_to_is_as_large_as_in_chromium() {
+fn compare(cases: &[Case]) {
     let mut text = TextSystem::new();
     let ahem = include_bytes!("../../../tests/fixtures/wpt/tests/fonts/Ahem.ttf");
     text.register_generic_font_bytes(ahem.to_vec(), "monospace")
         .unwrap();
     let mut wrong = Vec::new();
-    for (name, css, body, scroller, page) in CASES {
+    for (name, css, body, scroller, page) in cases {
         let (found, found_page) = measure(&mut text, css, body);
         if scroller.is_some() && found != *scroller {
             wrong.push(format!("{name}: {found:?}, not {scroller:?}"));
@@ -60,6 +59,16 @@ fn what_can_be_scrolled_to_is_as_large_as_in_chromium() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn what_can_be_scrolled_to_is_as_large_as_in_chromium() {
+    compare(CASES);
+}
+
+#[test]
+fn a_box_that_does_not_scroll_counts_its_padding_but_no_margins() {
+    compare(UNSCROLLED);
 }
 
 type Case = (
@@ -370,6 +379,86 @@ const CASES: &[Case] = &[
         "",
         r#"<span>xx<div class=s style="display: inline-block; padding: 10px"><div class=big></div></div></span>"#,
         Some((320.0, 220.0)),
+        None,
+    ),
+];
+
+const UNSCROLLED: &[Case] = &[
+    (
+        "a bottom margin that collapses out of its box",
+        ".s { overflow: visible; height: auto }",
+        r#"<div class=s style="padding-top: 3px"><div class=big style="margin: 20px 10px"></div></div>"#,
+        Some((310.0, 223.0)),
+        None,
+    ),
+    (
+        "a bottom margin above padding",
+        ".s { overflow: visible }",
+        r#"<div class=s style="padding: 3px"><div class=big style="margin: 20px 10px"></div></div>"#,
+        Some((316.0, 226.0)),
+        None,
+    ),
+    (
+        "margins in a flow root",
+        ".s { overflow: visible; height: auto; display: flow-root }",
+        r#"<div class=s><div class=big style="margin: 20px 10px"></div></div>"#,
+        Some((310.0, 240.0)),
+        None,
+    ),
+    (
+        "margins in a contained box",
+        ".s { overflow: visible; contain: layout }",
+        r#"<div class=s style="padding: 3px"><div class=big style="margin: 20px 10px"></div></div>"#,
+        Some((316.0, 226.0)),
+        None,
+    ),
+    (
+        "margins of items",
+        ".s { overflow: visible; display: flex }",
+        r#"<div class=s style="padding: 3px"><div class=big style="margin: 20px 10px; flex: none"></div></div>"#,
+        Some((316.0, 226.0)),
+        None,
+    ),
+    (
+        "a last margin along vertical lines",
+        ".s { overflow: visible; writing-mode: vertical-lr }",
+        r#"<div class=s style="padding: 3px"><div class=big style="margin: 20px 10px"></div></div>"#,
+        Some((316.0, 226.0)),
+        None,
+    ),
+    (
+        "margins beside an axis that scrolls",
+        ".s { overflow: scroll clip }",
+        r#"<div class=s style="padding: 3px"><div class=big style="margin: 20px 10px"></div></div>"#,
+        Some((326.0, 226.0)),
+        None,
+    ),
+    (
+        "a negative last margin",
+        ".s { overflow: visible; height: auto; width: 20px }",
+        r#"<div class=s style="padding: 10px 20px"><div class=small style="margin: -5px -7px; width: auto"></div></div>"#,
+        Some((60.0, 30.0)),
+        None,
+    ),
+    (
+        "text in a box that clips",
+        ".s { overflow: clip }",
+        r#"<div class=s style="padding: 3px; width: 10px; height: 5px">xxx</div>"#,
+        Some((36.0, 16.0)),
+        None,
+    ),
+    (
+        "padding beside an axis that clips",
+        ".s { overflow: scroll clip }",
+        r#"<div class=s style="padding: 3px"><div class=big></div></div>"#,
+        Some((306.0, 206.0)),
+        None,
+    ),
+    (
+        "a field of one line",
+        ".s { font: 30px/1 monospace; border: 0; height: 20px; padding: 3px; box-sizing: content-box }",
+        "<input class=s value=x>",
+        Some((106.0, 26.0)),
         None,
     ),
 ];

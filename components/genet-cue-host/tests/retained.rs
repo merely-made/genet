@@ -1,12 +1,12 @@
-#![cfg(target_os = "macos")]
+#![cfg(not(target_arch = "wasm32"))]
 use document_session_api::{DocumentA11yAction, DocumentA11yRole};
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
-use webcue::*;
-use wgpu_cue::*;
 use genet_cue::*;
+#[cfg(target_os = "macos")]
+use std::time::Instant;
+use std::{sync::Arc, time::Duration};
+use webcue::*;
+#[cfg(target_os = "macos")]
+use wgpu_cue::*;
 
 fn drain(s: &mut dyn Surface) -> Vec<Envelope> {
     std::iter::from_fn(|| s.poll_event()).collect()
@@ -24,6 +24,102 @@ fn projection(s: &mut dyn Surface) -> (PublicationKey, DocumentA11yProjection) {
         })
         .expect("semantic publication")
 }
+#[test]
+#[ignore = "requires a real native wgpu adapter; run explicitly"]
+fn retained_link_activates_once() {
+    let core = Arc::new(
+        genet_render_host::RenderCore::boot(netrender::NetrenderOptions {
+            tile_cache_size: Some(32),
+            enable_vello: true,
+            ..Default::default()
+        })
+        .unwrap(),
+    );
+    let mut surface = GenetSurface::new(
+        Scope {
+            owner: 1,
+            generation: 1,
+        },
+        Viewport {
+            width: 320,
+            height: 200,
+            scale: 1.0,
+        },
+        "https://held.test/start".into(),
+        r#"<a href="/next">Next</a>"#.into(),
+        HeldResources::default(),
+        core,
+    )
+    .unwrap();
+    assert!(matches!(
+        surface.request(
+            RequestId(1),
+            Command::Inspect(document::InspectionField::Headings)
+        ),
+        Err(Error::Unsupported(_))
+    ));
+    assert!(drain(&mut surface).is_empty());
+    surface
+        .request(RequestId(1), Command::SetSemantics(true))
+        .unwrap();
+    let (publication, tree) = projection(&mut surface);
+    let link = tree
+        .nodes()
+        .iter()
+        .find(|node| node.role == DocumentA11yRole::Link && node.name.as_deref() == Some("Next"))
+        .expect("published link");
+    assert!(link.actions.contains(&DocumentA11yAction::Click));
+    let click = SemanticAction::Document {
+        publication,
+        action: DocumentA11yActionRequest {
+            revision: tree.revision(),
+            target: link.id,
+            action: DocumentA11yAction::Click,
+            data: None,
+        },
+    };
+    for (target, revision) in [
+        (link.id, tree.revision() + 1),
+        (tree.root(), tree.revision()),
+    ] {
+        let result = surface.semantic_action(SemanticAction::Document {
+            publication,
+            action: DocumentA11yActionRequest {
+                revision,
+                target,
+                action: DocumentA11yAction::Click,
+                data: None,
+            },
+        });
+        if target == link.id {
+            assert_eq!(
+                result,
+                Err(Error::Document(document::DocumentIssue::TargetChanged))
+            );
+        } else {
+            assert!(matches!(
+                result,
+                Err(Error::Document(document::DocumentIssue::ActionUnavailable(
+                    _
+                )))
+            ));
+        }
+        assert!(drain(&mut surface).is_empty());
+    }
+    surface.semantic_action(click.clone()).unwrap();
+    let destinations: Vec<_> = drain(&mut surface)
+        .into_iter()
+        .filter_map(|event| match event.event {
+            Event::NavigationRequested { address } => Some(address),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(destinations, ["https://held.test/next"]);
+    assert_eq!(surface.semantic_action(click), Err(Error::Stale));
+    assert!(drain(&mut surface).is_empty());
+}
+
+#[cfg(target_os = "macos")]
 #[test]
 #[ignore = "requires a real native wgpu adapter; run explicitly"]
 fn real_genet_receiver_lifecycle_ime_and_pixels() {
@@ -245,6 +341,7 @@ fn real_genet_receiver_lifecycle_ime_and_pixels() {
     flood.retire().unwrap();
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 #[ignore = "requires a real native wgpu adapter; run explicitly"]
 fn scene_rasterizer_preserves_straight_alpha_and_transparent_clear() {

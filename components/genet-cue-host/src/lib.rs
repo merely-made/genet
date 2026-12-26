@@ -64,6 +64,7 @@ impl GenetSurface {
             Feature::History|Feature::Stop=>Support::Unsupported("host owns acquisition and browsing history".into()),
             Feature::NativeKeyboard=>Support::Unsupported("send canonical logical keys and independent text/IME".into()),
             Feature::ScriptResult|Feature::CookieRead=>Support::Unsupported("static Livery lane has no script engine or cookie store".into()),
+            Feature::Inspect=>Support::Unsupported("this Livery binding has no revisioned field reader".into()),
             Feature::Capture=>Support::Unsupported("correlated GPU readback is not implemented".into()),
             Feature::Touch|Feature::Pen|Feature::Drag=>Support::Unsupported("rich pointer and drag forwarding is not implemented".into()),
             Feature::ResourceInterception=>Support::Unsupported("resources are held at construction; no dynamic interception protocol".into()),
@@ -240,15 +241,26 @@ impl Surface for GenetSurface {
     fn semantic_action(&mut self, action: SemanticAction) -> Result<()> {
         self.admit_controls()?;
         self.publications.validate(action.publication())?;
-        let SemanticAction::Document { action, .. } = action else {
+        let SemanticAction::Document { publication, action } = action else {
             return Err(Error::Unsupported(
                 "this producer exposes retained document semantics".into(),
             ));
         };
-        if !self.document.session.dispatch_accessibility_action(&action) {
-            return Err(Error::Stale);
+        if action.action == document_session_api::DocumentA11yAction::Click {
+            dispatch_document_click(
+                self.document.session.as_mut(),
+                &mut self.protocol,
+                &mut self.publications,
+                publication,
+                &action,
+            )?;
+            self.rasterizer.suspend();
+        } else {
+            if !self.document.session.dispatch_accessibility_action(&action) {
+                return Err(Error::Stale);
+            }
+            self.invalidate_publication();
         }
-        self.invalidate_publication();
         self.dirty = true;
         Ok(())
     }

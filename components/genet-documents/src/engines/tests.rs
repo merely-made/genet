@@ -10,6 +10,8 @@ mod page_defaults;
 #[cfg(feature = "livery")]
 mod pointer;
 #[cfg(feature = "livery")]
+mod retained_click;
+#[cfg(feature = "livery")]
 #[path = "tests/text_input.rs"]
 mod text_input_tests;
 use std::any::Any;

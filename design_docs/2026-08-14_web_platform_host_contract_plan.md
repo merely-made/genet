@@ -3,10 +3,11 @@
 **Moved 2026-12-07** from `docs/` when the two doc homes were merged. Plans it cites as parents or siblings that finished are now in `archive_docs/2026-12-07/`; the Buckram master is succeeded by the [Buckram remaining plan](2026-12-07_buckram_remaining_plan.md).
 
 **Date:** 2026-08-14  
-**Status 2026-12-16.** Active. S0 and S1 landed. S2 reached the local policy
+**Status 2026-12-26.** Active. S0 and S1 landed. S2 reached the local policy
 and Weld adapter boundary. Rendered prompts and headed proof remain open.
-The [document session contract](#document-session-contract) is planned.
-Both [first proofs](#first-proofs) are open.
+The [document session contract](#document-session-contract) now covers
+retained clicks and revisioned field inspection. See the [proofs](#first-proofs)
+for the limits of each check.
 
 Genet owns `document-session-api`. Inker selects and adapts presentations.
 Webcue carries controls and observations. The application host owns policy,
@@ -172,8 +173,7 @@ exercise both request and answer paths.
 
 ## Document session contract
 
-This section defines the shared meaning of a host request. The proposed
-interfaces extend [DocumentSession](../components/shared/document-session-api/src/session_engine.rs).
+This section defines the shared meaning of a host request. The interfaces extend [DocumentSession](../components/shared/document-session-api/src/session_engine.rs).
 Each engine answers from its own document model. A host control, an
 accessibility client and a permitted script can ask the same question.
 
@@ -217,9 +217,9 @@ whose installation or content revision has expired.
 
 ### First proofs
 
-The Rust names below are proposed. Start in `document-session-api`, then
-extend Webcue, then exercise both adapters. Resolve a single copy of each
-shared contract in the receiving tests. Companion plans are
+Genet owns the [operation types](../components/shared/document-session-api/src/operations.rs).
+Webcue carries them to the adapters. The Inker receiving tests must resolve
+one copy of each shared contract. Companion plans are
 `wgpu-cue/design_docs/2026-12-04_public-engine-adapters_plan.md` under
 “Document operations” and
 `inker/design_docs/inker_docs/implementation_strategy/2026-10-28_presentation_engines_plan.md`
@@ -227,7 +227,7 @@ under Q4 and Q5.
 
 #### 1. Activate one retained HTML link
 
-Add `DocumentSession::resolve_click(revision, target)` in
+`DocumentSession::resolve_click(revision, target)` lives in
 `session_engine.rs`. The inputs are the projection revision and
 `DocumentA11yNodeId`. Return a checked `DocumentA11yClickTarget` in logical
 viewport coordinates or a typed `DocumentIssue`. Implement the checks in
@@ -271,7 +271,7 @@ with `Headings`. Return ordered heading levels and text. Keep the
 painted-element `ContentReport.outline` independent. A report can cover
 links while leaving headings unexamined.
 
-The proposed `Inspection` carries the requested field, content revision and
+`Inspection` carries the requested field, content revision and
 one of `Complete(value)`, `Partial(value, reason)` or `Unavailable(reason)`.
 Give unexamined fields the last result by default. Use a reason code such
 as `IncompleteSource` or `FieldNotExposed` and explanatory detail for limited
@@ -466,6 +466,14 @@ is inferred from another engine or from a registered-but-unobserved callback.
   retained test exercises focus and stale reuse. The link case needs its own proof.
 
 ## Progress
+
+- 2026-12-26. The native [held link test](../components/genet-cue-host/tests/retained.rs)
+  first reproduced `Stale` on a live link. It now exercises changed revision,
+  unavailable action, successful activation and retired publication replay.
+  Livery resolves the address for Cue using the document base. Direct pointer
+  callers retain the original href. The [operation tests](../components/shared/document-session-api/tests/operations.rs)
+  cover revision checks and distinguish an omitted field from empty evidence.
+  The Livery binding explicitly declines `Inspect`. Inker supplies the Gemtext reader.
 
 - 2026-12-16. Defined the planned document answers and the first two
   cross-repository checks. Both await implementation and execution.

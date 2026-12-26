@@ -874,6 +874,36 @@ impl LiveryDocumentSession {
         }
     }
 
+    fn projected_click(
+        &self,
+        expected: Option<u64>,
+        target: DocumentA11yNodeId,
+    ) -> Result<DocumentA11yClickTarget, document_session_api::DocumentIssue> {
+        use document_session_api::DocumentIssue;
+        if self.doc.retained_layout().is_none() {
+            if let Some(reason) = &self.last_error {
+                return Err(DocumentIssue::Failed(reason.to_string()));
+            }
+            return Err(DocumentIssue::GeometryPending);
+        }
+        let projection = self.current_accessibility_projection().ok_or_else(|| {
+            DocumentIssue::Failed("could not build the retained projection".into())
+        })?;
+        let revision = expected.unwrap_or_else(|| projection.revision());
+        projection.validate_click(revision, target)?;
+        let (x, y) = self.accessible_pointer_target(target.get()).ok_or_else(|| {
+            DocumentIssue::Failed("target has no visible hit point".into())
+        })?;
+        DocumentA11yClickTarget {
+            revision,
+            point: document_session_api::DocumentA11yPoint {
+                x: x * self.zoom(),
+                y: y * self.zoom(),
+            },
+        }
+        .checked(revision)
+    }
+
     fn current_accessibility_projection(&self) -> Option<DocumentA11yProjection> {
         let fresh = self.unrevisioned_accessibility_projection()?;
         let unchanged = self.a11y_cache.borrow().as_ref().is_some_and(|cached| {
@@ -1225,7 +1255,7 @@ impl LiveryDocumentSession {
         self.activate_hit(x, y);
         let click = self.doc.click_at(x, y);
         self.show_focus();
-        self.resolve_click(hit, click, submit)
+        self.click_outcome(hit, click, submit)
     }
 
     fn click_default(&mut self, target: genet_scripted_dom::NodeId, submit: Option<(genet_scripted_dom::NodeId, (u32, u32))>) -> SessionClick {
@@ -1233,10 +1263,10 @@ impl LiveryDocumentSession {
         self.activate_node(Some(target));
         let click = self.doc.click_on_node(target);
         self.show_focus();
-        self.resolve_click(Some(target), click, submit)
+        self.click_outcome(Some(target), click, submit)
     }
 
-    fn resolve_click(
+    fn click_outcome(
         &mut self,
         clicked: Option<genet_scripted_dom::NodeId>,
         click: genet_livery::ClickOutcome,
@@ -2241,24 +2271,23 @@ impl DocumentSession<Scene> for LiveryDocumentSession {
         self.current_accessibility_projection()
     }
 
+    fn navigation_target(&self, target: String) -> String {
+        genet_host_api::navigation::resolve_href(&self.resolution_base(), &target)
+    }
+
     fn accessibility_click_target(
         &self,
         target: DocumentA11yNodeId,
     ) -> Option<DocumentA11yClickTarget> {
-        let projection = self.current_accessibility_projection()?;
-        let node = projection.node(target)?;
-        if !node.actions.contains(&DocumentA11yAction::Click) {
-            return None;
-        }
-        let dom_node = genet_scripted_dom::NodeId::from_raw(target.get());
-        let (x, y) = self.doc.accessible_pointer_target(dom_node)?;
-        Some(DocumentA11yClickTarget {
-            revision: projection.revision(),
-            point: document_session_api::DocumentA11yPoint {
-                x: x * self.zoom(),
-                y: y * self.zoom(),
-            },
-        })
+        self.projected_click(None, target).ok()
+    }
+
+    fn resolve_click(
+        &self,
+        revision: u64,
+        target: DocumentA11yNodeId,
+    ) -> Result<DocumentA11yClickTarget, document_session_api::DocumentIssue> {
+        self.projected_click(Some(revision), target)
     }
 
     fn dispatch_accessibility_action(&mut self, request: &DocumentA11yActionRequest) -> bool {

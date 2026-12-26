@@ -1,6 +1,6 @@
 [package]
 name = "genet-cue"
-version = "0.1.1"
+version = "0.2.0"
 rust-version = "1.97.1"
 edition.workspace = true
 license.workspace = true
@@ -13,8 +13,8 @@ name = "genet_cue"
 path = "src/lib.rs"
 
 [dependencies]
-webcue = ">=0.3.0,<0.4.0"
-wgpu-cue = ">=0.3.0,<0.4.0"
+webcue = ">=0.4.0,<0.5.0"
+wgpu-cue = ">=0.4.0,<0.5.0"
 document-session-api = { workspace = true }
 genet-documents = { workspace = true, default-features = false, features = ["livery"] }
 genet-presenter = { workspace = true }

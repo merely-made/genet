@@ -211,6 +211,7 @@ impl ScriptedDom {
         }
         if content_attribute {
             self.details_attribute_changed(element, &name.local, was_there, is_there);
+            self.own_control_attribute_changed(element, &name.local);
         }
     }
 }

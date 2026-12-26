@@ -335,6 +335,16 @@
     if (DOM.isElement(target)) return click(target,true,x,y,'host');
     return DOM.dispatch(target,DOM.pointer(true),'host');
   };
+  Ops.ownValue = function(value) {
+    var own = Core.record();
+    own.kind = value === null || value === undefined ? 'none' : Core.has(fdSlots, value) ? 'entries' : 'one';
+    own.data = own.kind === 'entries' ? value : null;
+    if (own.kind === 'one') {
+      own.data = fdFactory();
+      add(Core.get(fdSlots, own.data), pair('', Core.has(fileSlots, value) ? value : usv(value)));
+    }
+    return own;
+  };
   Ops.event = creatorFormEvent; DOM.complete(Ops); globalThis.__formsPrivate = Ops;
   var interfaces = { Blob: Blob, File: File, FileList: FileList, DataTransfer: DataTransfer, DataTransferItem: DataTransferItem, DataTransferItemList: DataTransferItemList, FormData: FormData };
   var lengths = { Blob: 0, File: 2, FileList: 0, DataTransfer: 0, DataTransferItem: 0, DataTransferItemList: 0, FormData: 0 };

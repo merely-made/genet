@@ -130,12 +130,12 @@ pub enum FormEntryError {
 impl ScriptedDom {
     pub fn form_control_is_disabled(&self, node: NodeId) -> Option<bool> {
         (self.is_live(node)
-            && matches!(
+            && (matches!(
                 self.html_name(node),
                 Some(
                     "input" | "button" | "textarea" | "select" | "fieldset" | "option" | "optgroup"
                 )
-            ))
+            ) || self.is_own_control(node)))
         .then(|| self.is_disabled(node))
     }
     pub fn form_control_implicit_submit_eligible(&self, field: NodeId) -> bool {
@@ -243,10 +243,11 @@ impl ScriptedDom {
             let Some(element) = self.html_name(field) else {
                 continue;
             };
-            if !matches!(element, "input" | "textarea" | "select" | "button")
-                || self.is_disabled(field)
-                || self.has_datalist_ancestor(field)
-            {
+            if self.is_disabled(field) || self.has_datalist_ancestor(field) {
+                continue;
+            }
+            if !matches!(element, "input" | "textarea" | "select" | "button") {
+                entries.extend(self.own_entries(field));
                 continue;
             }
             let kind = if element == "input" {

@@ -1,6 +1,6 @@
 # Members that scripts expect
 
-**Status (2026-12-26).** Phases 1 to 5 are built. Phase 6 is open.
+**Status (2026-12-26).** Phases 1 to 6 are built. Phase 7 is open.
 
 A script that calls `row.closest('table')` or reads `form.elements.name` fails on the first line in
 an engine that lacks them, and with it the rest of the page. On 2026-12-26 a comparison of Genet
@@ -88,6 +88,19 @@ relatives (`dom/members/hints.js`) say what the page asked for. Genet has no spe
 no editor for page content yet, and the attributes don't pretend to either: they are the page's
 wishes, which the standard defines apart from what a browser does with them.
 
+**A custom element can be a form control.** `genet-scripted-dom/internals.rs` keeps what an element
+said through `ElementInternals`: its value, its validity, its states and what it is for assistive
+technology. Submission, `form.elements`, labels, `:disabled`, `:invalid` and `:state()` read it from
+there, so they treat it like a built-in control. The DOM notes when such an element gets another form
+or is disabled, and the script runtime turns the notes into `formAssociatedCallback` and
+`formDisabledCallback` among the other reactions.
+
+**What a script says and what an attribute says are kept apart.** `element.role` and the `aria…`
+members of an element write attributes. The same members of its internals are defaults, which count
+only where the attribute is missing. Elements given directly (`ariaLabelledByElements`) are kept as
+links, so they need no ids. `LayoutDom::default_attributes` and `LayoutDom::linked_elements` hand both
+to the accessibility tree.
+
 ## Phases
 
 ### 1. Tables, nodes and lists
@@ -128,10 +141,16 @@ came with it, because they share the same steps.
 shows for blocks, tables, lists, kept white space and hidden parts, and each hint follows its
 parent or its form as the standard says.
 
-### 6. Interfaces that answer honestly
+### 6. Custom elements as form controls
 
-Media elements that support no format, `ElementInternals`, constructable style sheets, `CSS.escape`,
-`EventSource`, `PromiseRejectionEvent`, `Location`, compression streams, `URLPattern` and the
+`attachInternals`, `ElementInternals`, `CustomStateSet` with `:state()`, the form callbacks, and `role`
+and the `aria…` members on elements and on internals. Done when a custom element is submitted,
+validated, disabled, reset and labelled like an `input`, and the accessibility tree says what its
+internals say.
+
+### 7. Interfaces that answer honestly
+
+Media elements that support no format, constructable style sheets, `EventSource`, `PromiseRejectionEvent`, `Location`, compression streams, `URLPattern` and the
 others that the comparison lists.
 
 ## Not here
@@ -187,6 +206,9 @@ others that the comparison lists.
   2026-12-23 (`popover-light-dismiss-hint`, `popover-types-with-hints`,
   `popover-open-in-beforetoggle`, one check of `dialog-form-submission`,
   `dialog-close-via-attribute.tentative`). Genet follows the text.
+- 2026-12-26: `new X()` ran the constructor of a custom element twice. The wrapper of the fresh
+  element upgraded it before the constructor that was already running had finished. Found because
+  the second run may not attach internals again.
 
 ## Progress
 
@@ -197,3 +219,4 @@ others that the comparison lists.
 - 2026-12-26: repairs for what the web platform tests found in phase 4: groups of `details`, tab
   order, `autofocus`, inert parts, listeners with a `signal`, fragments, `scrollIntoView`, the parts
   of `location` and `CSS.escape`.
+- 2026-12-26: phase 6.

@@ -423,8 +423,10 @@ listed-control coverage, derived flags and barring, live script wrappers,
 trusted cancelable `invalid` events, selectors and genuine edit provenance.
 Expand native listed controls as the brief requires, distinguishing barred
 fieldset/output/object APIs from form-wide methods and aggregate selectors.
-Form-associated custom-element internals are a separate existing gap, with
-only callback-name recognition implemented today.
+Form-associated custom elements were a separate gap at that time. Since
+2026-12-26 the arena treats them as listed controls whose value and validity
+the element supplies; see P3 of the
+[component model plan](2026-10-20_component_model_plan.md).
 
 HTML fixes user-validity transitions and reset/clone behavior; these are not
 new policy choices. Track user edits separately from script assignments so

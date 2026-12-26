@@ -6,9 +6,13 @@ pub(super) const HTML: &str = "http://www.w3.org/1999/xhtml";
 pub(super) fn attr<'a, D: LayoutDom>(dom: &'a D, node: D::NodeId, name: &str) -> Option<&'a str> {
     let mut attributes = dom.attributes(node);
     // Asking by a `LocalName` would look the name up in the table of all names first.
-    attributes
+    let written = attributes
         .find(|known| known.name.local.as_str() == name && known.name.ns.as_str().is_empty())
-        .map(|known| known.value)
+        .map(|known| known.value);
+    written.or_else(|| {
+        let mut defaults = dom.default_attributes(node).into_iter();
+        defaults.find(|known| known.0 == name).map(|known| known.1)
+    })
 }
 
 /// An attribute that isn't blank.
@@ -57,6 +61,7 @@ impl<'a> Attributes<'a> {
         Self(
             plain
                 .map(|attribute| (attribute.name.local.as_str(), attribute.value))
+                .chain(dom.default_attributes(node))
                 .collect(),
         )
     }

@@ -35,6 +35,13 @@ pub(super) fn encode(candidates: &[ReactionCandidate], dom: &ScriptedDom) -> Str
                 old_field(old_value.as_ref()),
                 old_field(new_value.as_ref()),
             ),
+            ReactionCandidate::FormChanged { form, .. } => {
+                let form = form.map_or_else(String::new, |form| form.raw().to_string());
+                format!("F\t{}\t{form}", node.raw())
+            },
+            ReactionCandidate::DisabledChanged { is_disabled, .. } => {
+                format!("O\t{}\t{}", node.raw(), u8::from(*is_disabled))
+            },
         };
         if !out.is_empty() {
             out.push('\n');

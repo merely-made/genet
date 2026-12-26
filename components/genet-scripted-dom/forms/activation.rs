@@ -59,7 +59,7 @@ impl ScriptedDom {
         match self.html_name(id) {
             Some("input") => self.input_type(id) != "hidden",
             Some("button" | "meter" | "output" | "progress" | "select" | "textarea") => true,
-            _ => false,
+            _ => self.is_own_control(id),
         }
     }
 

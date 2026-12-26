@@ -69,8 +69,13 @@ fn is_labelable<D: LayoutDom + ?Sized>(dom: &D, id: D::NodeId) -> bool {
     match html_name(dom, id) {
         Some("input") => InputType::of(dom, id).name() != "hidden",
         Some("button" | "meter" | "output" | "progress" | "select" | "textarea") => true,
-        _ => false,
+        Some(name) => is_own_control(dom, id, name),
+        None => false,
     }
+}
+
+fn is_own_control<D: LayoutDom + ?Sized>(dom: &D, id: D::NodeId, name: &str) -> bool {
+    name.contains('-') && dom.form_control_validity(id).is_some()
 }
 
 pub(super) fn is_disabled<D: LayoutDom + ?Sized>(
@@ -85,7 +90,7 @@ pub(super) fn is_disabled<D: LayoutDom + ?Sized>(
         },
         "option" => Some(!can_be_chosen(dom, id) || is_in_disabled_select(dom, id)),
         "optgroup" => Some(own || is_in_disabled_select(dom, id)),
-        _ => None,
+        _ => is_own_control(dom, id, name).then(|| own || is_in_disabled_fieldset(dom, id)),
     }
 }
 

@@ -165,6 +165,26 @@ pub trait LayoutDom {
         Vec::new()
     }
 
+    /// Whether a custom element says that it is in the state `name`.
+    fn has_own_state(&self, _id: Self::NodeId, _name: &str) -> bool {
+        false
+    }
+
+    /// Whether scripts say something about an element that isn't in its attributes.
+    fn has_own_semantics(&self, _id: Self::NodeId) -> bool {
+        false
+    }
+
+    /// What a custom element says where it has no such attribute.
+    fn default_attributes(&self, _id: Self::NodeId) -> Vec<(&str, &str)> {
+        Vec::new()
+    }
+
+    /// The elements that a script gave for `attribute` instead of their ids.
+    fn linked_elements(&self, _id: Self::NodeId, _attribute: &str) -> Option<Vec<Self::NodeId>> {
+        None
+    }
+
     /// What the document knows about an element's state beyond its attributes.
     fn element_state(&self, _id: Self::NodeId, _state: ElementState) -> Option<bool> {
         None

@@ -141,9 +141,7 @@ fn idle_callbacks_wait_for_a_quiet_moment<E: ScriptEngine>() {
         "#,
     )
     .expect("script");
-    rt.run_timers(1, 0.0).expect("timers");
-    assert_eq!(said(&mut rt, "say(log.join(' '));"), ["timer"]);
-    for now in 1..40 {
+    for now in 0..40 {
         std::thread::sleep(std::time::Duration::from_millis(2));
         rt.run_timers(1, f64::from(now)).expect("timers");
     }

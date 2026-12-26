@@ -30,8 +30,10 @@ pub use event_handler_attributes::HandlerAttributeChange;
 
 mod forms;
 mod forms_validation;
+mod internals;
 pub use forms::{FormControlValueError, activation};
 pub use forms_validation::{ValidationMessageCatalog, ValidationMessageKind};
+pub use internals::OwnValue;
 mod forms_editing;
 pub use forms_editing::{
     FormEditCommand, FormEditOutcome, form_edit_byte_offset_from_utf16,
@@ -62,7 +64,7 @@ pub use shadow::{
 };
 pub use top_layer::LayerKind;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct NodeId(u64);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -198,6 +200,7 @@ struct Node {
     option_state: Option<SelectOptionState>,
     custom_validity_message: Option<String>,
     custom_state: CustomElementState,
+    internals: Option<Box<internals::Internals>>,
 }
 
 impl Node {
@@ -225,6 +228,7 @@ impl Node {
             option_state: None,
             custom_validity_message: None,
             custom_state: CustomElementState::Uncustomized,
+            internals: None,
         }
     }
 }
@@ -278,6 +282,7 @@ pub struct ScriptedDom {
     root: NodeId,
     image_births: Vec<NodeId>,
     details_changes: Vec<(NodeId, bool)>,
+    own_controls: internals::OwnControls,
     element_index: element_index::ElementIndex,
     autofocus: autofocus::Candidates,
     top_layer: top_layer::TopLayer,
@@ -399,6 +404,7 @@ impl ScriptedDom {
             root: NodeId(0),
             image_births: Vec::new(),
             details_changes: Vec::new(),
+            own_controls: internals::OwnControls::default(),
             element_index: Default::default(),
             autofocus: autofocus::Candidates::default(),
             top_layer: top_layer::TopLayer::default(),
@@ -881,6 +887,7 @@ impl ScriptedDom {
         let removed = existing.clone();
         for child in existing {
             self.node_mut(child).parent = None;
+            self.own_controls_moved(child);
             self.structure_epoch += 1;
             if was_connected {
                 self.record_disconnected(child);
@@ -1085,7 +1092,7 @@ impl ScriptedDom {
             dom.connect_autofocus(copied);
         }
         let root = dom.root;
-        dom.settle_details(&[root]);
+        dom.nodes_arrived(&[root]);
         dom.set_quirks_mode(root, LayoutDom::quirks_mode(&src));
         dom.set_document_format(root, format);
         dom.mutations.clear();
@@ -1189,6 +1196,7 @@ impl ScriptedDom {
         let removed = existing.clone();
         for child in existing {
             self.node_mut(child).parent = None;
+            self.own_controls_moved(child);
             self.structure_epoch += 1;
             if was_connected {
                 self.record_disconnected(child);
@@ -1211,7 +1219,7 @@ impl ScriptedDom {
             .chain(added.iter().copied())
             .collect();
         self.reconcile_radio_associations(&radio_before, &seeds);
-        self.settle_details(&added);
+        self.nodes_arrived(&added);
     }
 
     pub fn parse_dom_fragment(
@@ -1322,7 +1330,7 @@ impl ScriptedDom {
                 self.copy_fragment_node_with(&parsed, child, encoded, &mut fragment.open_script);
             self.attach_silent(fragment.root, copied);
         }
-        self.settle_details(&[fragment.root]);
+        self.nodes_arrived(&[fragment.root]);
         Some(fragment)
     }
 
@@ -1381,6 +1389,7 @@ impl ScriptedDom {
 
     fn detach(&mut self, child: NodeId) {
         if let Some(parent) = self.node(child).parent {
+            self.own_controls_moved(child);
             let kids = &mut self.node_mut(parent).children;
             if let Some(pos) = place_among(kids, child) {
                 kids.remove(pos);
@@ -1412,6 +1421,7 @@ impl ScriptedDom {
         }
         let i = self.index(node);
         self.checked_radios.remove(&node);
+        self.own_controls.forget(node);
         if let Some(stored) = self.nodes.remove(&i) {
             self.element_index.take_out(node, &stored);
         }
@@ -1467,6 +1477,7 @@ impl ScriptedDom {
         self.document_formats.retain(|key, _| nodes.contains_key(key));
         self.checked_radios
             .retain(|id| nodes.contains_key(&id.raw()));
+        self.own_controls.retain(|id| nodes.contains_key(&id.raw()));
         pruned
     }
 
@@ -1658,7 +1669,7 @@ impl ScriptedDom {
                 let copied = self.copy_fragment_node_with(src, child, encoded, open_script);
                 self.attach_silent(dst_contents, copied);
             }
-            self.settle_details(&[dst_contents]);
+            self.nodes_arrived(&[dst_contents]);
         }
         if let Some(root) = src.shadow_root(sid) {
             let init = src.shadow_init(sid).unwrap_or_default();
@@ -1667,7 +1678,7 @@ impl ScriptedDom {
                 let copied = self.copy_fragment_node_with(src, child, encoded, open_script);
                 self.attach_silent(dst_root, copied);
             }
-            self.settle_details(&[dst_root]);
+            self.nodes_arrived(&[dst_root]);
             self.reassign_slots(dst_root);
         }
         if self.node(new).form_control.is_some() {
@@ -1773,6 +1784,22 @@ impl LayoutDom for ScriptedDom {
 
     fn top_layer(&self) -> Vec<NodeId> {
         self.layers_of(self.root).map(|(node, _)| node).collect()
+    }
+
+    fn has_own_state(&self, id: NodeId, name: &str) -> bool {
+        ScriptedDom::has_own_state(self, id, name)
+    }
+
+    fn has_own_semantics(&self, id: NodeId) -> bool {
+        self.says_more_than_its_attributes(id)
+    }
+
+    fn default_attributes(&self, id: NodeId) -> Vec<(&str, &str)> {
+        self.own_default_attributes(id)
+    }
+
+    fn linked_elements(&self, id: NodeId, attribute: &str) -> Option<Vec<NodeId>> {
+        self.linked_instead(id, attribute)
     }
 
     fn element_state(&self, id: NodeId, state: ElementState) -> Option<bool> {
@@ -2083,7 +2110,7 @@ impl LayoutDomMut for ScriptedDom {
         self.form_control_children_changed(parent);
         self.reassign_for_parent(parent, child);
         self.reconcile_radio_associations(&radio_before, &seeds);
-        self.settle_details(&[child]);
+        self.nodes_arrived(&[child]);
     }
 
     fn insert_before(&mut self, parent: NodeId, child: NodeId, reference: Option<NodeId>) {
@@ -2138,7 +2165,7 @@ impl LayoutDomMut for ScriptedDom {
         self.form_control_children_changed(parent);
         self.reassign_for_parent(parent, child);
         self.reconcile_radio_associations(&radio_before, &seeds);
-        self.settle_details(&[child]);
+        self.nodes_arrived(&[child]);
     }
 
     fn move_before(&mut self, parent: NodeId, child: NodeId, reference: Option<NodeId>) {
@@ -2193,6 +2220,7 @@ impl LayoutDomMut for ScriptedDom {
                 parent,
             }),
         }
+        self.own_controls_moved(child);
         if let Some(from_parent) = from_parent {
             self.reassign_for(from_parent);
         }

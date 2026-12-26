@@ -1,8 +1,8 @@
 # The component model: custom elements, ElementInternals and shadow trees
 
-**Status (2026-11-28).** P1 reactions (`0853113f75a`) and the P2 registry
-validation change (`9cef9b62b34`) are on main. P2 remains open for definition
-and upgrade. The [November 18 matched check](#matched-custom-element-registry-check-2026-11-18)
+**Status (2026-12-26).** P1 reactions (`0853113f75a`), the P2 registry
+validation change (`9cef9b62b34`) and P3 are built. P2 remains open for
+definition and upgrade, in progress. The [November 18 matched check](#matched-custom-element-registry-check-2026-11-18)
 moved `CustomElementRegistry.html` from 39/46 to 44/46 on both engines with
 zero lost passes across the four selected files. The two remaining assertions
 cover `connectedMoveCallback` lookup and shadow-including upgrade order.
@@ -124,6 +124,12 @@ constructor's properties.
 `wai-aria.idl` through the interface table, then form-associated custom
 elements as a native listed-control kind, then CustomStateSet with `:state()`.
 
+- Built 2026-12-26 as phase 6 of the
+  [members that scripts expect](2026-12-26_everyday_members_plan.md), whose
+  design section says how. The arena carries the listed-control flag, the
+  value, the validity, the states and the default semantics; the Forms
+  predicates, `:state()` and the accessibility tree read them there.
+
 **P4. Shadow defects and focus delegation.**
 - Declarative attachment checks the shadow-host element names.
 - `slotchange` is queued as a signal-slot task.
@@ -161,7 +167,7 @@ here, against 265 of 1,456 in the census. Evidence:
 | Adoption | `genet-scripted-dom/adoption.rs`, `script-runtime-api/dom/adoption.rs` | Native |
 | Interface table | `support/idl-interface-table` → `script-runtime-api/dom/html_interfaces_generated.rs` | Generated from vendored IDL with a drift test; does not yet carry `[CEReactions]` |
 | Forms value model | `genet-scripted-dom/forms*.rs` | Native; whether an element is a listed control comes from a tag-name table (`LISTED`, `forms_validation.rs:113`, `is_listed_control` :572) |
-| ElementInternals, ARIA reflection | nowhere | Absent |
+| ElementInternals, ARIA reflection | nowhere | Absent (since 2026-12-26: `genet-scripted-dom/internals.rs`, `script-runtime-api/dom/{internals.rs,members/internals.js,members/aria.js}`) |
 
 **F3, 2026-10-20: causes, `custom-elements` on Vano.** Failing subtests, with
 files in brackets: reaction queue and timing 688 (70); definition and upgrade

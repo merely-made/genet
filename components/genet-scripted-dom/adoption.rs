@@ -245,6 +245,7 @@ impl ScriptedDom {
             if self.checked_radios.remove(id) {
                 destination.checked_radios.insert(*id);
             }
+            self.own_controls.hand_over(*id, &mut destination.own_controls);
             if let Some(data) = self.shadow_roots.remove(&key) {
                 destination.shadow_roots.insert(key, data);
             }

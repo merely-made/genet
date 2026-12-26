@@ -124,6 +124,9 @@ const INPUT_TYPES: &[&str] = &[
 
 impl ScriptedDom {
     pub fn form_control_validation_message(&self, id: NodeId, catalog: &ValidationMessageCatalog) -> Option<String> {
+        if let Some(message) = self.own_validation_message(id) {
+            return Some(message);
+        }
         let validity = self.form_control_validity(id)?;
         if !validity.will_validate || validity.flags.valid() {
             return Some(String::new());
@@ -539,7 +542,7 @@ impl ScriptedDom {
 
     pub(super) fn is_listed_control(&self, id: NodeId) -> bool {
         self.html_name(id)
-            .is_some_and(|name| LISTED.contains(&name))
+            .is_some_and(|name| LISTED.contains(&name) || self.is_own_control(id))
     }
 
     fn is_validation_element(&self, id: NodeId) -> bool {
@@ -552,7 +555,7 @@ impl ScriptedDom {
     pub(super) fn compute_form_control_validity(&self, id: NodeId) -> Option<FormControlValidity> {
         let name = self.html_name(id)?;
         if !self.is_validation_element(id) {
-            return None;
+            return self.own_validity(id);
         }
         let interaction = self.node(id).form_interaction.clone().unwrap_or_default();
         let custom_error = self

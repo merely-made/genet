@@ -1664,6 +1664,22 @@ impl LayoutDom for ScopedDom<'_> {
             .collect()
     }
 
+    fn has_own_state(&self, id: Self::NodeId, name: &str) -> bool {
+        LayoutDom::has_own_state(self.dom, id, name)
+    }
+
+    fn has_own_semantics(&self, id: Self::NodeId) -> bool {
+        self.dom.has_own_semantics(id)
+    }
+
+    fn default_attributes(&self, id: Self::NodeId) -> Vec<(&str, &str)> {
+        self.dom.default_attributes(id)
+    }
+
+    fn linked_elements(&self, id: Self::NodeId, attribute: &str) -> Option<Vec<Self::NodeId>> {
+        self.dom.linked_elements(id, attribute)
+    }
+
     fn element_state(&self, id: Self::NodeId, state: layout_dom_api::ElementState) -> Option<bool> {
         self.dom.element_state(id, state)
     }
@@ -1825,7 +1841,8 @@ impl LiveryGeometry {
 
 /// Scrolls what holds the focused `node`, and the page, until it shows.
 fn show_focus(host: &HostState, state: &mut LiveryState, node: NodeId) {
-    show_at(host, state, node, ScrollPlace::Nearest, ScrollPlace::Nearest);
+    let nearest = ScrollPlace::Nearest;
+    show_at(host, state, node, nearest, nearest);
 }
 
 fn show_at(

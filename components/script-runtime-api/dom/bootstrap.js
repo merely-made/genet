@@ -2421,6 +2421,10 @@
       else if (f[0] === 'D') ceEnqueueCallback(el, 'disconnectedCallback', []);
       else if (f[0] === 'J') {
         ceEnqueueCallback(el, 'adoptedCallback', [nodeByRawId(f[2]), nodeByRawId(f[3])]);
+      } else if (f[0] === 'F') {
+        ceEnqueueCallback(el, 'formAssociatedCallback', [f[2] ? nodeByRawId(f[2]) : null]);
+      } else if (f[0] === 'O') {
+        ceEnqueueCallback(el, 'formDisabledCallback', [f[2] === '1']);
       } else if (f[0] === 'A') {
         ceEnqueueCallback(el, 'attributeChangedCallback', [
           ceUnescape(f[2]),
@@ -2552,12 +2556,13 @@
   function upgradeCustomElement(el, def) {
     if (!el || upgradedCustomElements.get(el) === def) return el;
     var state = String(__ceState(el.__ref));
-    if (state === 'failed' || state === 'custom') return el;
+    if (state !== 'undefined' && state !== 'uncustomized') return el;
     setElementPrototype(el, def.ctor.prototype);
     upgradedCustomElements.set(el, def);
     enqueueInitialAttributeReactions(el, def);
     if (el.isConnected) ceEnqueueCallback(el, 'connectedCallback', []);
-    __ceSetState(el.__ref, 'failed');
+    becomeFormControl(el, def);
+    __ceSetState(el.__ref, 'precustomized');
     try {
       constructCustomElement(el, def);
     } catch (err) {
@@ -2590,13 +2595,22 @@
     if ((!proto || typeof proto !== 'object') && typeof proto !== 'function') {
       proto = Ctor.prototype;
     }
-    var el = wrapNode(__createElement(def.localName));
+    var ref = __createElement(def.localName);
+    __ceSetState(ref, 'custom');
+    var el = wrapNode(ref);
     ownerDocuments.set(el, document);
     if (def.customizedBuiltIn) setContentAttribute(el, 'is', def.name);
     setElementPrototype(el, proto);
     upgradedCustomElements.set(el, def);
-    __ceSetState(el.__ref, 'custom');
+    becomeFormControl(el, def);
     return el;
+  }
+
+  function becomeFormControl(el, def) {
+    if (!def.formAssociated) return;
+    nativeInternals(el.__ref, 'control');
+    applyDOMBrand(gcWeakMapSet, formValidityCreators, [el, validityObjectLocal]);
+    applyDOMBrand(gcWeakMapSet, formInvalidEventCreators, [el, fireInvalidLocal]);
   }
 
   function upgradeChildren(parent) {
@@ -3234,6 +3248,8 @@
   var nativeControlGet = globalThis.__formControlGet;
   var nativeSetCustomValidity = globalThis.__setCustomValidity;
   var nativeControlEach = globalThis.__formControlEach;
+  var nativeInternals = globalThis.__internals;
+  delete globalThis.__internals;
   var nativeControlListCount = globalThis.__formControlListCount;
   var nativeControlListItem = globalThis.__formControlListItem;
   var formToString = String;
@@ -3494,6 +3510,7 @@
             var control = privateElementRef(controls[i]), reset = controlResets[__localName(control)];
             if (reset) reset(controls[i]);
             else resetControl(control);
+            ceEnqueueCallback(controls[i], 'formResetCallback', []);
           }
         } finally { applyDOMBrand(endReset, resetting, [this]); }
       };
@@ -5668,14 +5685,16 @@
     gcDefineProperty(elementSubclassProto[kind], 'labels', {
       configurable: true, enumerable: true, get: function() {
         var ref = formInterfaceRef(this, kind);
-        if (nativeControlGet(ref, 'labelable') !== 'true') return null;
-        return liveNodeList(this, labelLists, function(index) {
-          if (index === undefined) return +nativeControlListCount(ref, 'labels');
-          return wrapNode(nativeControlListItem(ref, 'labels', formToString(index)));
-        });
+        return nativeControlGet(ref, 'labelable') === 'true' ? labelsOf(this, ref) : null;
       }
     });
   });
+  function labelsOf(control, ref) {
+    return liveNodeList(control, labelLists, function(index) {
+      if (index === undefined) return +nativeControlListCount(ref, 'labels');
+      return wrapNode(nativeControlListItem(ref, 'labels', formToString(index)));
+    });
+  }
   function liveChildNodeList(node) { return liveNodeList(node, childNodeLists, node); }
   function liveNodeList(owner, lists, node, prototype) {
     var list = privateGet(lists, owner);
@@ -7636,6 +7655,12 @@
     focus: function(ref, force) { return changeFocus(ref, 'script', force); }, focused: currentFocus,
     removeAttribute: moRemoveAttribute, forget: privateDelete, attributeNames: globalThis.__attributeNames,
     scrollPage: globalThis.__scrollTo, scrollIntoView: scrollNodeIntoView,
+    internals: nativeInternals, labelsOf: labelsOf, formOwner: formOwner,
+    definition: function(element) {
+      return upgradedCustomElements.get(element) || customElementDefinitionForElement(element);
+    },
+    customState: globalThis.__ceState, validity: validityObject, validityOf: nativeValidityGet, validate: validateControl,
+    ownValue: function(value) { return formBindings.ownValue(value); },
     finish: installCustomElementReactions
   };
   ['__closest', '__tableParts', '__formControlEach', '__inputNumber', '__pageHidden'].forEach(function(name) { delete globalThis[name]; });

@@ -350,11 +350,12 @@ impl<E: ScriptEngine> NativeFn<E> for QueueValidationReport {
             agent.next_validation_report_sequence = sequence.saturating_add(1);
             sequence
         });
+        let anchor = node.with_dom(|dom| dom.own_validity_anchor(node.id()));
         node.with_host(|host| {
             host.pending_validation_reports
                 .push_back(crate::PendingValidationReport {
                     sequence,
-                    node: node.id(),
+                    node: anchor.unwrap_or(node.id()),
                     message,
                 });
         });

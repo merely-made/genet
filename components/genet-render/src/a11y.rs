@@ -33,6 +33,9 @@ mod html_tests;
 #[path = "a11y/random_tests.rs"]
 mod random_tests;
 #[cfg(all(test, feature = "accesskit"))]
+#[path = "a11y/own_semantics_tests.rs"]
+mod own_semantics_tests;
+#[cfg(all(test, feature = "accesskit"))]
 #[path = "a11y/relations_tests.rs"]
 mod relations_tests;
 #[cfg(all(test, feature = "accesskit"))]

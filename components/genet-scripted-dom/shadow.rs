@@ -1,6 +1,6 @@
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind, QualName};
 
-use crate::{NodeId, ScriptedDom};
+use crate::{CustomElementState, NodeId, ScriptedDom};
 
 pub use layout_dom_api::{
     ShadowRootInit, ShadowRootMode, SlotAssignmentMode, may_host_shadow_tree,
@@ -13,6 +13,7 @@ pub(crate) struct ShadowRootData {
     pub(crate) slots: Vec<(NodeId, Vec<NodeId>)>,
     pub(crate) manual: Vec<(NodeId, Vec<NodeId>)>,
     pub(crate) declarative: bool,
+    is_shown_to_internals: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -85,6 +86,7 @@ impl ScriptedDom {
         let root = self.push(crate::Node::new(NodeKind::ShadowRoot));
         let root_key = self.index(root);
         let host_key = self.index(host);
+        let state = self.custom_element_state(host);
         self.shadow_roots.insert(
             root_key,
             ShadowRootData {
@@ -93,6 +95,11 @@ impl ScriptedDom {
                 slots: Vec::new(),
                 manual: Vec::new(),
                 declarative,
+                is_shown_to_internals: declarative
+                    || matches!(
+                        state,
+                        CustomElementState::Precustomized | CustomElementState::Custom
+                    ),
             },
         );
         self.shadow_hosts.insert(host_key, root);
@@ -108,6 +115,12 @@ impl ScriptedDom {
         self.try_index(host)
             .and_then(|key| self.shadow_hosts.get(&key))
             .copied()
+    }
+
+    pub fn shadow_root_for_internals(&self, host: NodeId) -> Option<NodeId> {
+        let root = self.shadow_root_of(host)?;
+        let data = self.shadow_roots.get(&root.raw())?;
+        data.is_shown_to_internals.then_some(root)
     }
 
     pub fn shadow_host_of(&self, root: NodeId) -> Option<NodeId> {
@@ -407,6 +420,7 @@ impl ScriptedDom {
         let existing = std::mem::take(&mut self.node_mut(root).children);
         for child in existing {
             self.node_mut(child).parent = None;
+            self.own_controls_moved(child);
             self.structure_epoch += 1;
             if was_connected {
                 self.record_disconnected(child);
@@ -415,7 +429,7 @@ impl ScriptedDom {
         for child in &new_children {
             self.attach_silent(root, *child);
         }
-        self.settle_details(&new_children);
+        self.nodes_arrived(&new_children);
     }
 
     pub(crate) fn prune_shadow_tables(&mut self) {

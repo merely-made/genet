@@ -104,7 +104,7 @@ impl PseudoClass {
                     .iter()
                     .any(|wanted| u32::try_from(*wanted) == Ok(level))
             }),
-            Self::Custom(_) => false,
+            Self::Custom(name) => dom.has_own_state(id, name),
         }
     }
 }

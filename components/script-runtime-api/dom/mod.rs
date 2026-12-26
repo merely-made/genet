@@ -129,6 +129,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<form_controls::ResetFormControl>("__resetFormControl", 1)?;
     engine.set_function::<form_controls::FormControlValidityGet>("__formControlValidityGet", 2)?;
     engine.set_function::<form_controls::QueueValidationReport>("__queueValidationReport", 2)?;
+    engine.set_function::<internals::Internals>("__internals", 4)?;
     engine.set_function::<form_controls::SetCustomValidity>("__setCustomValidity", 2)?;
     engine.set_function::<crate::window_members::PageHidden>("__pageHidden", 0)?;
     engine.set_function::<members::Closest>("__closest", 3)?;
@@ -737,6 +738,7 @@ mod html_interfaces_generated;
 pub(crate) mod markup_insertion;
 mod members;
 mod mutation_observer;
+mod internals;
 mod plain_content;
 mod plain_moves;
 mod query_traverse;
@@ -772,6 +774,8 @@ const MEMBERS: &str = concat!(
     include_str!("members/popovers.js"),
     include_str!("members/dialogs.js"),
     include_str!("members/commands.js"),
+    include_str!("members/internals.js"),
+    include_str!("members/aria.js"),
     include_str!("members/end.js"),
 );
 

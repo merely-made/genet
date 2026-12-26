@@ -119,6 +119,9 @@ impl<'a, D: LayoutDom> Names<'a, D> {
                 refers |= name == LABELLEDBY || name == DESCRIBEDBY;
                 relates |= RELATIONS.contains(&name) || name == SUGGESTIONS;
             }
+            if dom.has_own_semantics(node) {
+                (refers, relates) = (true, true);
+            }
             if input_kind(dom, node) == Some("radio") {
                 names.radios.push(node);
             }
@@ -294,6 +297,10 @@ impl<'a, D: LayoutDom> Names<'a, D> {
 
     pub(super) fn references(&self, node: D::NodeId, attribute: &str) -> Vec<D::NodeId> {
         let mut seen = HashSet::new();
+        if let Some(mut linked) = self.dom.linked_elements(node, attribute) {
+            linked.retain(|id| seen.insert(*id));
+            return linked;
+        }
         let tree = self.tree(node);
         attr(self.dom, node, attribute)
             .unwrap_or("")
@@ -307,6 +314,11 @@ impl<'a, D: LayoutDom> Names<'a, D> {
         let mut out: HashMap<_, Vec<_>> = HashMap::new();
         for (node, tree) in &self.referrers {
             for name in [LABELLEDBY, DESCRIBEDBY] {
+                if let Some(linked) = self.dom.linked_elements(*node, name) {
+                    let linked = linked.into_iter().map(Some);
+                    out.entry(*node).or_default().extend(linked);
+                    continue;
+                }
                 let tokens = attr(self.dom, *node, name).unwrap_or("");
                 out.entry(*node).or_default().extend(
                     tokens

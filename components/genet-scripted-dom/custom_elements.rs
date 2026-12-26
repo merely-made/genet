@@ -48,13 +48,24 @@ pub enum ReactionCandidate {
         old_value: Option<String>,
         new_value: Option<String>,
     },
+    FormChanged {
+        node: NodeId,
+        form: Option<NodeId>,
+    },
+    DisabledChanged {
+        node: NodeId,
+        is_disabled: bool,
+    },
 }
 
 impl ReactionCandidate {
     pub fn node(&self) -> NodeId {
         match self {
             Self::Connected(node) | Self::Disconnected(node) => *node,
-            Self::Adopted { node, .. } | Self::AttributeChanged { node, .. } => *node,
+            Self::Adopted { node, .. }
+            | Self::AttributeChanged { node, .. }
+            | Self::FormChanged { node, .. }
+            | Self::DisabledChanged { node, .. } => *node,
         }
     }
 }
@@ -80,6 +91,7 @@ impl ScriptedDom {
                 if (before == CustomElementState::Custom) != (state == CustomElementState::Custom) {
                     self.mutations
                         .push(crate::DomMutation::FormControlInteractionStateChanged { node: id });
+                    self.own_controls_moved(id);
                 }
                 true
             },
@@ -99,10 +111,11 @@ impl ScriptedDom {
     }
 
     pub fn has_reaction_candidates(&self) -> bool {
-        !self.reaction_candidates.is_empty()
+        !self.reaction_candidates.is_empty() || !self.own_controls.is_settled()
     }
 
     pub fn take_reaction_candidates(&mut self) -> Vec<ReactionCandidate> {
+        self.settle_own_controls();
         std::mem::take(&mut self.reaction_candidates)
     }
 
@@ -173,7 +186,7 @@ impl ScriptedDom {
         });
     }
 
-    fn custom_inclusive_descendants(&self, root: NodeId) -> Vec<NodeId> {
+    pub(crate) fn custom_inclusive_descendants(&self, root: NodeId) -> Vec<NodeId> {
         let mut out = Vec::new();
         let mut stack = vec![root];
         while let Some(id) = stack.pop() {

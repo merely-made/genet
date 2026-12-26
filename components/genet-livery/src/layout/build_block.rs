@@ -764,6 +764,7 @@ where
             },
             BoxOrigin::Pseudo { owner, pseudo }
                 if self.boxes[box_id].children().is_empty()
+                    && self.boxes[box_id].positioning.is_in_flow()
                     && self.styles.generated_text(owner, pseudo).is_some() =>
             {
                 let styles = self.styles;

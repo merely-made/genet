@@ -48,6 +48,7 @@ pub enum PseudoElement {
     Before,
     After,
     Marker,
+    Backdrop,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -321,6 +322,7 @@ pub struct BoxTreeInput<Id> {
     pub replaced: bool,
     pub collapsible_whitespace: bool,
     pub whitespace_only: bool,
+    pub in_top_layer: bool,
     pub children: Vec<Self>,
 }
 
@@ -349,8 +351,14 @@ impl<Id> BoxTreeInput<Id> {
             replaced,
             collapsible_whitespace: false,
             whitespace_only: false,
+            in_top_layer: false,
             children,
         }
+    }
+
+    pub fn with_top_layer(mut self, in_top_layer: bool) -> Self {
+        self.in_top_layer = in_top_layer;
+        self
     }
 
     pub fn with_float(mut self, float: FloatSide) -> Self {
@@ -382,6 +390,7 @@ impl<Id> BoxTreeInput<Id> {
             replaced: false,
             collapsible_whitespace,
             whitespace_only,
+            in_top_layer: false,
             children: Vec::new(),
         }
     }
@@ -399,6 +408,7 @@ struct ProtoBox<Id> {
     replaced: bool,
     collapsible_whitespace: bool,
     whitespace_only: bool,
+    in_top_layer: bool,
     principal: bool,
     formatting_context: Option<FormattingContextKind>,
     children: Vec<Self>,
@@ -417,6 +427,7 @@ impl<Id: Copy> ProtoBox<Id> {
             replaced: input.replaced,
             collapsible_whitespace: input.collapsible_whitespace,
             whitespace_only: input.whitespace_only,
+            in_top_layer: input.in_top_layer,
             principal: !matches!(
                 input.origin,
                 BoxOrigin::Text(_) | BoxOrigin::Pseudo { .. } | BoxOrigin::Anonymous { .. }
@@ -991,6 +1002,7 @@ where
         replaced: false,
         collapsible_whitespace: false,
         whitespace_only: false,
+        in_top_layer: false,
         principal: false,
         formatting_context: None,
         children: Vec::new(),
@@ -1017,6 +1029,7 @@ where
         replaced: false,
         collapsible_whitespace: false,
         whitespace_only: false,
+        in_top_layer: false,
         principal: false,
         formatting_context: Some(FormattingContextKind::Inline),
         children,
@@ -1056,6 +1069,7 @@ where
         replaced: false,
         collapsible_whitespace: false,
         whitespace_only: false,
+        in_top_layer: false,
         principal: false,
         formatting_context: Some(FormattingContextKind::Table),
         children,
@@ -1086,6 +1100,7 @@ where
     let float = std::mem::replace(&mut grid.float, FloatSide::None);
     let float_context = grid.float_context;
     grid.float_context = FloatContextProvenance::Block;
+    let in_top_layer = std::mem::take(&mut grid.in_top_layer);
 
     captions.push(grid);
     ProtoBox {
@@ -1111,6 +1126,7 @@ where
         replaced: false,
         collapsible_whitespace: false,
         whitespace_only: false,
+        in_top_layer,
         principal: false,
         formatting_context: Some(FormattingContextKind::Block),
         children: captions,
@@ -1191,6 +1207,11 @@ fn materialize_on_this_stack<Id>(
 where
     Id: Copy + Eq + Hash,
 {
+    let containing_blocks = if proto.in_top_layer {
+        ContainingBlockState::INITIAL
+    } else {
+        containing_blocks
+    };
     let children = proto.children;
     let mut css_box = CssBox::new(
         proto.origin,

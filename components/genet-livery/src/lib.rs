@@ -103,7 +103,7 @@ pub use style::{
 };
 pub use text::{
     FontLedger, GenericFontError, TextCluster, TextRange, TextRect, TextSelection,
-    TextShapingOptions, TextShapingStats, TextSystem,
+    TextShapingOptions, TextShapingStats, TextSystem, rendered_text,
 };
 pub use text_fragment::{
     NavigationFragment, TextDirective, fragment_target, parse_fragment_directive,

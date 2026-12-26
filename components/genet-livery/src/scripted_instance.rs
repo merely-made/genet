@@ -101,7 +101,7 @@ pub fn scripted_dom_instances() -> usize {
         emit_paint_list_with_text_system_scrolled_with_images_and_external_textures_with_document_base::<Dom> as *const (),
         element_geometry::<Dom> as *const (),
         resolve_styles::<Dom> as *const (),
-        ancestor_scroll::<Dom> as *const (),
+        ancestor_scroll::<<Dom as layout_dom_api::LayoutDom>::NodeId> as *const (),
         inline_boxes::<Dom> as *const (),
         scroll_metrics::<Dom> as *const (),
         rendered_visible::<Dom> as *const (),

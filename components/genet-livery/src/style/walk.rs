@@ -196,6 +196,9 @@ where
             computed.display = shown;
             self.plane.keep_own_display(id, own);
         }
+        if self.plane.in_top_layer(id) {
+            top_layer::lift(&mut computed);
+        }
         if is_root {
             self.plane.values.insert(id, computed.clone());
         }
@@ -275,6 +278,7 @@ where
             let pseudo = match rules.pseudo {
                 GeneratedPseudo::Before => buckram::PseudoElement::Before,
                 GeneratedPseudo::After => buckram::PseudoElement::After,
+                GeneratedPseudo::Backdrop => buckram::PseudoElement::Backdrop,
                 GeneratedPseudo::FirstLetter => {
                     let environment =
                         self.environment(WritingMode::HorizontalTb, counts, inherited.containers);
@@ -314,6 +318,14 @@ where
             let generates_boxes = inherited
                 .style
                 .is_some_and(|style| style.display != Display::None);
+            if pseudo == buckram::PseudoElement::Backdrop {
+                top_layer::lift_backdrop(&mut style);
+                if generates_boxes && style.display != Display::None {
+                    let entry = (style, String::new());
+                    self.plane.generated.insert((id, pseudo), entry);
+                }
+                continue;
+            }
             if generates_boxes
                 && has_generated_box(&style)
                 && let Some(text) = style
@@ -332,7 +344,7 @@ where
         id: D::NodeId,
         containers: &[ContainerSnapshot],
         rule_candidates: &[u32],
-    ) -> [PseudoRules; 3] {
+    ) -> [PseudoRules; 4] {
         let Sources {
             tree,
             style_set,
@@ -344,12 +356,14 @@ where
             GeneratedPseudo::Before,
             GeneratedPseudo::After,
             GeneratedPseudo::FirstLetter,
+            GeneratedPseudo::Backdrop,
         ]
         .map(|pseudo| PseudoRules {
             pseudo,
             matched: Vec::new(),
             custom: Vec::new(),
         });
+        let has_backdrop = self.plane.in_top_layer(id);
         let element = tree.element(id).expect("element kind has adapter");
         let element_scope = tree
             .dom()
@@ -367,6 +381,9 @@ where
             let host = scope.and_then(|(_, host)| tree.element(host));
             let place = scopes.place(style_set, index, id);
             for rules in &mut pseudos {
+                if rules.pseudo == GeneratedPseudo::Backdrop && !has_backdrop {
+                    continue;
+                }
                 let mut declarations = rule.matched_declarations_scoped_for_pseudo(
                     &element,
                     device,

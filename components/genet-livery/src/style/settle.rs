@@ -3,16 +3,18 @@ use livery::values::{ContainerType, FontLengths, RelativeLengthEnvironment};
 use super::{lengths::Root, *};
 use crate::{TextSystem, placement::flat_parent_element};
 
-const PSEUDO_ELEMENTS: [buckram::PseudoElement; 3] = [
+const PSEUDO_ELEMENTS: [buckram::PseudoElement; 4] = [
     buckram::PseudoElement::Before,
     buckram::PseudoElement::After,
     buckram::PseudoElement::Marker,
+    buckram::PseudoElement::Backdrop,
 ];
 
-pub(super) const TARGETS: [Option<buckram::PseudoElement>; 3] = [
+pub(super) const TARGETS: [Option<buckram::PseudoElement>; 4] = [
     None,
     Some(buckram::PseudoElement::Before),
     Some(buckram::PseudoElement::After),
+    Some(buckram::PseudoElement::Backdrop),
 ];
 
 pub(crate) struct SiblingCounts<Id>(HashMap<Option<Id>, HashMap<Id, TreeCounts>>);

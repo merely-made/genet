@@ -66,6 +66,9 @@ dialog:popover-open { display: block; }
     color: CanvasText;
     background-color: Canvas;
 }
+::backdrop { display: block; position: fixed; inset: 0; }
+dialog::backdrop { background: rgba(0, 0, 0, 0.1); }
+:popover-open::backdrop { background-color: transparent; pointer-events: none !important; }
 
 cite, dfn, em, i, var { font-style: italic; }
 b, strong { font-weight: bolder; }

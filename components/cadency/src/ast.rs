@@ -43,6 +43,7 @@ pub enum GeneratedPseudo {
     Before,
     After,
     FirstLetter,
+    Backdrop,
 }
 
 #[derive(Clone, Debug, PartialEq)]

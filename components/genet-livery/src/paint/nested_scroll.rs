@@ -37,7 +37,12 @@ pub(super) fn record<D: LayoutDom>(
 ) where
     D::NodeId: Copy + Eq + std::hash::Hash,
 {
+    let holds_window_boxes = list
+        .window_slots
+        .iter()
+        .any(|slot| slot.command_index >= start);
     if clips == 1
+        && !holds_window_boxes
         && styles.get(node).is_some_and(|style| {
             style.overflow_x == CssOverflow::Auto && style.overflow_y == CssOverflow::Auto
         })

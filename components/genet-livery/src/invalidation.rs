@@ -200,6 +200,11 @@ where
         let structural_dependencies = style_set.has_structural_dependencies();
         let text_dependencies = style_set.depends_on_text_content();
         let mut roots = Vec::new();
+        for node in self.plane.follow_top_layer(dom) {
+            if dom.is_live(node) {
+                push_root(dom, &mut roots, node);
+            }
+        }
         let mut places = Places::new(dom, style_set);
         let mut inline_roots = Vec::new();
         let mut style_tested = None;

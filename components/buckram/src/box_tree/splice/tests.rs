@@ -70,6 +70,72 @@ fn document(
     )])
 }
 
+fn in_top_layer(kept: u8, last: &[u8]) -> CssBoxTree<u8> {
+    let marks = last.iter().map(|&node| {
+        element(
+            node,
+            DisplayRole::BLOCK_FLOW,
+            PositioningScheme::Absolute,
+            Vec::new(),
+        )
+    });
+    let inner = element(
+        kept,
+        DisplayRole::BLOCK_FLOW,
+        PositioningScheme::Static,
+        marks.collect(),
+    );
+    let layer = element(
+        21,
+        DisplayRole::BLOCK_FLOW,
+        PositioningScheme::Fixed,
+        vec![inner],
+    )
+    .with_containing_block_establishment(ContainingBlockEstablishment::NONE)
+    .with_top_layer(true);
+    let around = element(
+        20,
+        DisplayRole::BLOCK_FLOW,
+        PositioningScheme::Relative,
+        vec![layer],
+    )
+    .with_containing_block_establishment(ContainingBlockEstablishment::fixed_and_absolute());
+    generate_box_tree([element(
+        HTML,
+        DisplayRole::BLOCK_FLOW,
+        PositioningScheme::Static,
+        vec![around],
+    )])
+}
+
+#[test]
+fn a_box_in_the_top_layer_knows_nothing_of_the_boxes_around_it() {
+    let tree = in_top_layer(22, &[23]);
+    let of = |node| &tree[tree.principal_box(node).expect("a box")];
+    assert_eq!(of(20).containing_block_establishment.fixed, true);
+    assert_eq!(of(21).containing_block, ContainingBlock::Initial);
+    assert_eq!(of(23).containing_block, ContainingBlock::Initial);
+    assert_eq!(of(21).parent(), tree.principal_box(20));
+}
+
+#[test]
+fn a_box_entering_the_top_layer_matches_regeneration() {
+    let previous = in_top_layer(22, &[23]);
+    let mut spliced = previous.clone();
+    let inner = spliced.principal_box(22).unwrap();
+    let entering = element(
+        24,
+        DisplayRole::BLOCK_FLOW,
+        PositioningScheme::Absolute,
+        Vec::new(),
+    );
+    spliced.insert_generated_child(inner, 1, entering).unwrap();
+    assert_same_tree(
+        &spliced,
+        &regenerated(&previous, in_top_layer(22, &[23, 24])),
+    );
+}
+
 fn plain(rows: &[u8]) -> CssBoxTree<u8> {
     document(rows, DisplayRole::BLOCK_FLOW, Vec::new(), Vec::new())
 }

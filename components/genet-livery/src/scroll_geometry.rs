@@ -6,7 +6,11 @@ use livery::values::Display;
 use self::extent::{ScrollableContent, Scroller};
 use crate::{LiveryLayout, StylePlane, layout::fragment_edges};
 
+mod carriers;
 mod extent;
+
+pub use carriers::ancestor_scroll;
+pub(crate) use carriers::{Carrier, carrier, carriers};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ScrollMetrics {
@@ -48,26 +52,6 @@ pub fn page_extent<Id: Copy + Eq + Hash>(
     page.end((0.0, 0.0))
 }
 
-pub fn ancestor_scroll<D>(
-    dom: &D,
-    offsets: &HashMap<D::NodeId, (f32, f32)>,
-    id: D::NodeId,
-) -> (f32, f32)
-where
-    D: LayoutDom,
-{
-    let mut sum = (0.0, 0.0);
-    let mut parent = dom.parent(id);
-    while let Some(ancestor) = parent {
-        if let Some(offset) = offsets.get(&ancestor) {
-            sum.0 += offset.0;
-            sum.1 += offset.1;
-        }
-        parent = dom.parent(ancestor);
-    }
-    sum
-}
-
 /// How far everything around a node has to scroll to show it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reveal<Id> {
@@ -95,12 +79,12 @@ where
     let target = fragments.get(node)?;
     let (mut x, mut y) = (target.x, target.y);
     let mut nested = Vec::new();
-    let mut parent = dom.parent(node);
-    while let Some(id) = parent {
-        parent = dom.parent(id);
+    let mut current = carrier(fragments, node);
+    while let Carrier::Node(id) = current {
+        current = carrier(fragments, id);
         // The root's own overflow is the page's.
-        let scrolls =
-            parent != Some(dom.document()) && styles.get(id).is_some_and(is_scroll_container);
+        let scrolls = dom.parent(id) != Some(dom.document())
+            && styles.get(id).is_some_and(is_scroll_container);
         let (true, Some(area), Some(metrics)) = (
             scrolls,
             fragments.get(id),
@@ -123,10 +107,14 @@ where
         x -= next.0;
         y -= next.1;
     }
-    let page = (
-        nearest(x - scroll.0, target.width, viewport.0),
-        nearest(y - scroll.1, target.height, viewport.1),
-    );
+    let page = if current == Carrier::Window {
+        (0.0, 0.0)
+    } else {
+        (
+            nearest(x - scroll.0, target.width, viewport.0),
+            nearest(y - scroll.1, target.height, viewport.1),
+        )
+    };
     Some(Reveal { nested, page })
 }
 

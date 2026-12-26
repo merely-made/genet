@@ -26,7 +26,7 @@ where
             return self.scroll_by(dx, dy);
         };
         let active = self.sticky_layout(layout);
-        let mut node = hit_test_with_scroll(
+        let node = hit_test_with_scroll(
             &self.dom,
             &layout.styles,
             &active,
@@ -34,15 +34,17 @@ where
             x + self.scroll.0,
             y + self.scroll.1,
         );
-        while let Some(candidate) = node {
-            if let Some(next) = self.scroll_step(layout, candidate, dx, dy) {
-                self.nested_scroll.insert(candidate, next);
-                self.nested_scroll_changed(candidate);
-                return true;
-            }
-            node = self.dom.parent(candidate);
-        }
-        self.scroll_by(dx, dy)
+        let step = node.and_then(|node| {
+            std::iter::once(node)
+                .chain(crate::scroll_geometry::carriers(&layout.fragments, node))
+                .find_map(|id| Some((id, self.scroll_step(layout, id, dx, dy)?)))
+        });
+        let Some((scrolled, next)) = step else {
+            return self.scroll_by(dx, dy);
+        };
+        self.nested_scroll.insert(scrolled, next);
+        self.nested_scroll_changed(scrolled);
+        true
     }
 
     /// Scrolls whatever holds `node`, and then the page, no further than it takes to show it.
@@ -88,8 +90,7 @@ where
             [0.0, 0.0, layout.viewport.0 as f32, layout.viewport.1 as f32],
         )?;
 
-        let mut parent = self.dom.parent(node);
-        while let Some(ancestor) = parent {
+        for ancestor in crate::scroll_geometry::carriers(&layout.fragments, node) {
             if let Some(style) = layout.styles.get(ancestor)
                 && self.clips_content(style)
             {
@@ -105,7 +106,6 @@ where
                     ],
                 )?;
             }
-            parent = self.dom.parent(ancestor);
         }
 
         let point = (
@@ -162,6 +162,10 @@ where
         };
         self.scroll.0 = self.scroll.0.clamp(0.0, max_x);
         self.scroll.1 = self.scroll.1.clamp(0.0, max_y);
+        let scroll = self.scroll;
+        if let Some(layout) = self.layout.as_mut() {
+            layout.fragments.set_page_scroll(scroll);
+        }
     }
 
     pub(in crate::document) fn clamp_nested_scroll(&mut self) {
@@ -249,16 +253,9 @@ where
     }
 
     pub(in crate::document) fn ancestor_scroll(&self, id: D::NodeId) -> (f32, f32) {
-        let mut offset = (0.0, 0.0);
-        let mut parent = self.dom.parent(id);
-        while let Some(ancestor) = parent {
-            if let Some(scroll) = self.nested_scroll.get(&ancestor) {
-                offset.0 += scroll.0;
-                offset.1 += scroll.1;
-            }
-            parent = self.dom.parent(ancestor);
-        }
-        offset
+        self.layout.as_ref().map_or((0.0, 0.0), |layout| {
+            crate::ancestor_scroll(&layout.fragments, &self.nested_scroll, id)
+        })
     }
 }
 

@@ -3,7 +3,7 @@ use std::{hash::Hash, ops::Deref};
 use buckram::{
     BoxGeneration, BoxOrigin, BoxTreeInput, ContainingBlockEstablishment, CssBoxTree, Direction,
     DisplayInside, DisplayOutside, DisplayRole, FloatSide, FlowAxes, InternalTableRole,
-    PositioningScheme, WritingMode, generate_box_tree,
+    PositioningScheme, PseudoElement, WritingMode, generate_box_tree,
 };
 use layout_dom_api::{LayoutDom, NodeKind};
 use livery::{
@@ -190,6 +190,7 @@ fn collect_on_this_stack<D>(
                     );
                 }
             }
+            let in_top_layer = styles.in_top_layer(node);
             output.push(
                 BoxTreeInput::new(
                     BoxOrigin::Element(node),
@@ -199,6 +200,7 @@ fn collect_on_this_stack<D>(
                     is_replaced_element(dom, node),
                     children,
                 )
+                .with_top_layer(in_top_layer)
                 .with_float(float_side(computed.float))
                 .with_containing_block_establishment(
                     containing_block_establishment(
@@ -215,6 +217,11 @@ fn collect_on_this_stack<D>(
                     ),
                 ),
             );
+            if in_top_layer
+                && let Some(style) = styles.generated_style(node, PseudoElement::Backdrop)
+            {
+                output.push(backdrop_input(node, style));
+            }
         },
         NodeKind::Text | NodeKind::CdataSection => {
             let preserves_whitespace = inherited.is_some_and(|style| {
@@ -234,6 +241,21 @@ fn collect_on_this_stack<D>(
         },
         _ => {},
     }
+}
+
+fn backdrop_input<Id>(owner: Id, style: &ComputedValues) -> BoxTreeInput<Id> {
+    BoxTreeInput::new(
+        BoxOrigin::Pseudo {
+            owner,
+            pseudo: PseudoElement::Backdrop,
+        },
+        display_role(style.display, false),
+        flow_axes(style),
+        positioning_scheme(style.position),
+        false,
+        Vec::new(),
+    )
+    .with_top_layer(true)
 }
 
 pub(crate) fn css_whitespace_only(text: &str) -> bool {

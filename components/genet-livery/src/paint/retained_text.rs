@@ -205,6 +205,7 @@ impl RetainedTextPaint {
             });
         list.splice_host_leaf_slots(commands, fragment);
         list = list.scrolled(-viewport_scroll.0, -viewport_scroll.1);
+        list.window_slots.clear();
         self.work = RetainedPaintWork {
             reused: false,
             nodes_emitted: list.walked_nodes,

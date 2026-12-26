@@ -79,7 +79,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         text: &mut crate::TextSystem,
         viewport: ViewportSizes,
     ) -> Option<StylePatch<Id>> {
-        if self.color_context != cascade.color_context {
+        if self.color_context != cascade.color_context || self.top_layer != cascade.top_layer {
             return None;
         }
         let mut measuring = Measuring::new(text, viewport);
@@ -162,7 +162,7 @@ impl<Id: Copy + Eq + Hash> StylePlane<Id> {
         text: &mut crate::TextSystem,
         viewport: ViewportSizes,
     ) -> Option<(StylePatch<Id>, HashSet<Id>)> {
-        if self.color_context != cascade.color_context {
+        if self.color_context != cascade.color_context || self.top_layer != cascade.top_layer {
             return None;
         }
         let mut measuring = Measuring::new(text, viewport);

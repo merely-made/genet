@@ -1008,6 +1008,7 @@ fn dispatch_input_event<E: ScriptEngine>(
         },
         InputEvent::MouseMove(m) => {
             let p = xy(&m.point);
+            rt.host().borrow_mut().pointer = Some(p);
             let Some(target) = hit(rt, p) else {
                 return Ok(());
             };
@@ -1018,6 +1019,7 @@ fn dispatch_input_event<E: ScriptEngine>(
         },
         InputEvent::MouseButton(b) => {
             let p = xy(&b.point);
+            rt.host().borrow_mut().pointer = Some(p);
             let Some(target) = hit(rt, p) else {
                 return Ok(());
             };

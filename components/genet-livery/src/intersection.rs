@@ -1,11 +1,11 @@
 use std::{collections::HashMap, hash::Hash};
 
 use layout_dom_api::{LayoutDom, NodeKind};
-use livery::values::{Display, Overflow, Position};
+use livery::values::{Display, Overflow};
 
 use crate::{
     LiveryLayout, StylePlane, ancestor_scroll, element_geometry, inline_boxes, is_scroll_container,
-    layout::fragment_edges,
+    layout::fragment_edges, scroll_geometry::carriers,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -79,7 +79,7 @@ where
     D::NodeId: Copy + Eq + Hash,
 {
     fn client_parts(&self, node: D::NodeId) -> Vec<Edges> {
-        let above = ancestor_scroll(self.dom, self.element_scroll, node);
+        let above = ancestor_scroll(self.fragments, self.element_scroll, node);
         let (dx, dy) = (
             self.viewport_scroll.0 + above.0,
             self.viewport_scroll.1 + above.1,
@@ -99,7 +99,7 @@ where
 
     fn target_rect(&self, target: D::NodeId) -> Option<Edges> {
         if let Some(boxes) = inline_boxes(self.dom, self.styles, self.fragments, target) {
-            let above = ancestor_scroll(self.dom, self.element_scroll, target);
+            let above = ancestor_scroll(self.fragments, self.element_scroll, target);
             let (dx, dy) = (
                 self.viewport_scroll.0 + above.0,
                 self.viewport_scroll.1 + above.1,
@@ -164,18 +164,21 @@ where
         ])
     }
 
-    fn establishes_containing_block(&self, ancestor: D::NodeId, position: Position) -> bool {
-        let Some(style) = self.styles.get(ancestor) else {
-            return false;
+    fn containing_block(&self, node: D::NodeId) -> Option<D::NodeId> {
+        let holds = |id: &D::NodeId| {
+            self.dom.kind(*id) == NodeKind::Element
+                && self.fragments.get(*id).is_some()
+                && self
+                    .styles
+                    .get(*id)
+                    .is_some_and(|style| style.display != Display::Inline)
         };
-        if style.display == Display::None || self.fragments.get(ancestor).is_none() {
-            return false;
-        }
-        let transformed = !style.transform.is_none();
-        match position {
-            Position::Fixed => transformed,
-            Position::Absolute => transformed || style.position != Position::Static,
-            _ => !matches!(style.display, Display::Inline),
+        let own = self.fragments.outer_box(node)?;
+        let mut around = carriers(self.fragments, node);
+        if own.positioning.is_in_flow() {
+            around.find(holds)
+        } else {
+            around.next()
         }
     }
 
@@ -223,21 +226,9 @@ where
             .find(|&id| self.dom.kind(id) == NodeKind::Element);
         let body = self.propagating_body(html);
         let mut current = target;
-        let mut position = self.styles.get(target)?.position;
+        self.styles.get(target)?;
         loop {
-            let mut ancestor = self.dom.parent(current);
-            let mut container = None;
-            while let Some(candidate) = ancestor {
-                if self.dom.kind(candidate) != NodeKind::Element {
-                    break;
-                }
-                if self.establishes_containing_block(candidate, position) {
-                    container = Some(candidate);
-                    break;
-                }
-                ancestor = self.dom.parent(candidate);
-            }
-            let Some(container) = container else {
+            let Some(container) = self.containing_block(current) else {
                 return match root {
                     None => Some(clip(rect, root_bounds)),
                     Some(_) => None,
@@ -264,7 +255,6 @@ where
                 }
             }
             current = container;
-            position = style.position;
         }
     }
 

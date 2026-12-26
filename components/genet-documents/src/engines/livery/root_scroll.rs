@@ -12,7 +12,7 @@ impl RootScrollPaint<'_> {
     }
 
     pub fn lower(self) -> Option<(Option<SceneRect>, SceneFragment)> {
-        if !self.0.images().is_empty() {
+        if !self.0.images().is_empty() || self.0.has_window_boxes() {
             return None;
         }
         let translated = paint_list_render::translate_live_paint_list(self.0).ok()?;

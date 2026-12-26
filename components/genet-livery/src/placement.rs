@@ -1,5 +1,6 @@
-use std::{collections::HashMap, hash::Hash};
+use std::{collections::HashMap, hash::Hash, sync::Arc};
 
+use buckram::{ContainingBlock, CssBox, PositioningScheme};
 use layout_dom_api::{LayoutDom, NodeKind, flat_parent};
 use livery::values::{Display, Matrix3D, Visibility};
 use paint_list_api::{
@@ -164,7 +165,11 @@ where
     let mut current = Some(node);
     while let Some(id) = current {
         ancestors.push(id);
-        current = paint::generated_parent_node(fragments, id).or_else(|| flat_parent(dom, id));
+        if styles.in_top_layer(id) {
+            break;
+        }
+        current =
+            paint::generated_parent_node(styles, fragments, id).or_else(|| flat_parent(dom, id));
     }
     let mut placement = PlacementState::default();
     for id in ancestors.into_iter().rev() {
@@ -216,10 +221,18 @@ impl GeometryClip {
     }
 }
 
+#[derive(Clone, Debug)]
+struct Surroundings {
+    matrix: Matrix3D,
+    clips: Vec<GeometryClip>,
+}
+
 #[derive(Clone)]
 pub(crate) struct PlacementState {
     matrix: Matrix3D,
     clips: Vec<GeometryClip>,
+    absolute: Option<Arc<Surroundings>>,
+    fixed: Option<Arc<Surroundings>>,
 }
 
 impl Default for PlacementState {
@@ -227,6 +240,8 @@ impl Default for PlacementState {
         Self {
             matrix: Matrix3D::IDENTITY,
             clips: Vec::new(),
+            absolute: None,
+            fixed: None,
         }
     }
 }
@@ -237,6 +252,43 @@ pub(crate) struct EnteredPlacement {
 }
 
 impl PlacementState {
+    pub(crate) fn around<Id>(&self, css_box: &CssBox<Id>, page_scroll: (f32, f32)) -> Self {
+        let (holder, scroll) = match css_box.positioning {
+            PositioningScheme::Absolute => (&self.absolute, (0.0, 0.0)),
+            PositioningScheme::Fixed => (&self.fixed, page_scroll),
+            _ => return self.clone(),
+        };
+        if css_box.containing_block == ContainingBlock::Initial {
+            return Self {
+                matrix: Matrix3D::translation(scroll.0, scroll.1, 0.0),
+                ..Self::default()
+            };
+        }
+        let mut around = self.clone();
+        if let Some(holder) = holder {
+            around.matrix = holder.matrix;
+            around.clips.clone_from(&holder.clips);
+        }
+        around
+    }
+
+    fn hold<Id>(&mut self, css_box: &CssBox<Id>) {
+        let holds = css_box.containing_block_establishment;
+        if !holds.absolute && !holds.fixed {
+            return;
+        }
+        let content = Arc::new(Surroundings {
+            matrix: self.matrix,
+            clips: self.clips.clone(),
+        });
+        if holds.fixed {
+            self.fixed = Some(Arc::clone(&content));
+        }
+        if holds.absolute {
+            self.absolute = Some(content);
+        }
+    }
+
     pub(crate) fn plane(&self) -> PlaneTransform {
         PlaneTransform { m: self.matrix.0 }
     }
@@ -290,7 +342,11 @@ impl PlacementState {
         D: LayoutDom,
         D::NodeId: Copy + Eq + Hash,
     {
-        let mut next = self.clone();
+        let css_box = fragments.outer_box(id);
+        let mut next = css_box.map_or_else(
+            || self.clone(),
+            |css_box| self.around(css_box, fragments.page_scroll()),
+        );
         let mut geometry = None;
         if dom.kind(id) == NodeKind::Element {
             let style = styles.get(id)?;
@@ -349,6 +405,9 @@ impl PlacementState {
             next.matrix = next
                 .matrix
                 .multiply(&Matrix3D::translation(-x, -y, 0.0));
+        }
+        if let Some(css_box) = css_box {
+            next.hold(css_box);
         }
         Some(EnteredPlacement {
             geometry,

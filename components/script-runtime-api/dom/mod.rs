@@ -135,6 +135,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<members::TableParts>("__tableParts", 3)?;
     engine.set_function::<members::FormControlEach>("__formControlEach", 3)?;
     engine.set_function::<members::InputNumber>("__inputNumber", 3)?;
+    engine.set_function::<top_layer::Layers>("__layers", 3)?;
     engine.set_function::<form_controls::FormControlListCount>("__formControlListCount", 2)?;
     engine.set_function::<form_controls::FormControlListItem>("__formControlListItem", 3)?;
     engine.set_function::<NodeRealmState>("__nodeRealmState", 1)?;
@@ -227,6 +228,7 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<SupportsCondition>("__supportsCondition", 1)?;
     engine.set_function::<ComputedStyleValue>("__computedStyleValue", 2)?;
     engine.set_function::<ComputedStyleValueInContext>("__computedStyleValueInContext", 3)?;
+    engine.set_function::<RenderedText>("__renderedText", 1)?;
     engine.set_function::<MediaQueries>("__mediaQueries", 1)?;
     engine.set_function::<MatchMedia>("__matchMedia", 1)?;
     style_sheets::install::<E>(engine)?;
@@ -326,6 +328,10 @@ pub trait ComputedStyleHandler {
         property: &str,
     ) -> Option<String> {
         self.computed_value(node, property)
+    }
+
+    fn rendered_text(&self, _node: u64) -> Option<String> {
+        None
     }
 }
 
@@ -535,6 +541,20 @@ impl<E: ScriptEngine> NativeFn<E> for ComputedStyleValue {
     }
 }
 
+struct RenderedText;
+impl<E: ScriptEngine> NativeFn<E> for RenderedText {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let element = cx.arg(0);
+        let Some(node) = cx.owned_node(&element)? else {
+            return Ok(cx.make_null());
+        };
+        match host_computed_style::<E>(cx).and_then(|styles| styles.rendered_text(node.raw())) {
+            Some(text) => cx.make_string(&text),
+            None => Ok(cx.make_null()),
+        }
+    }
+}
+
 struct ComputedStyleValueInContext;
 impl<E: ScriptEngine> NativeFn<E> for ComputedStyleValueInContext {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -725,6 +745,7 @@ mod shadow;
 pub(crate) mod style_block;
 mod style_sheets;
 pub use selection::SelectionHandler;
+mod top_layer;
 pub use style_sheets::{StyleSheetFacts, StyleSheetHandler, StyleSheetKey};
 mod tree;
 mod xpath_eval;
@@ -744,6 +765,13 @@ const MEMBERS: &str = concat!(
     include_str!("members/tables.js"),
     include_str!("members/forms.js"),
     include_str!("members/values.js"),
+    include_str!("members/texts.js"),
+    include_str!("members/hints.js"),
+    include_str!("members/datasets.js"),
+    include_str!("members/close_watchers.js"),
+    include_str!("members/popovers.js"),
+    include_str!("members/dialogs.js"),
+    include_str!("members/commands.js"),
     include_str!("members/end.js"),
 );
 

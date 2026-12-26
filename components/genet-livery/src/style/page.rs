@@ -97,6 +97,7 @@ where
     let mut plane = StylePlane::for_device(device);
     let (root, body) = elements(sources.tree.dom());
     plane.root_element = root;
+    plane.top_layer = sources.tree.dom().top_layer();
     if sources.style_set.page_defaults.is_none() {
         return plane;
     }

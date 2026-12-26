@@ -8,6 +8,7 @@ const WINDOW: &str = concat!(
     include_str!("window/members.js"),
     include_str!("window/idle.js"),
     include_str!("window/resize_observer.js"),
+    include_str!("window/close_watcher.js"),
 );
 
 fn threads_told() -> usize {

@@ -15,6 +15,7 @@ use genet_livery::{
     scroll_metrics, emit_paint_list_with_text_system_scrolled_with_images_and_external_textures_with_document_base,
     DocumentImageSources, ImagePixels, ImageSourceLookup, hit_test_with_scroll,
     is_implemented_shorthand, layout_with_text_system, reconstruct_specified_shorthand,
+    rendered_text,
     resolve_container_query_styles_with_text_system, resolve_styles,
     supports_condition, supports_declaration, used_value_context_with_text_system,
 };
@@ -125,7 +126,24 @@ struct LiveFrame {
     content_extent: (f32, f32),
     cursor: u64,
     interactions: u64,
-    shifts: HashMap<NodeId, (f32, f32)>,
+}
+
+impl LiveryState {
+    fn scroll_page_to(&mut self, x: f32, y: f32) -> (f32, f32) {
+        self.scroll = (x.max(0.0), y.max(0.0));
+        if let Some(frame) = self.frame.as_mut() {
+            let room = |content: f32, view: u32| (content - view as f32).max(0.0);
+            self.scroll.0 = (self.scroll.0).min(room(frame.content_extent.0, frame.viewport.0));
+            self.scroll.1 = (self.scroll.1).min(room(frame.content_extent.1, frame.viewport.1));
+            frame.fragments.set_page_scroll(self.scroll);
+        }
+        self.scroll
+    }
+
+    fn scrolled(&self, fragments: &LiveryLayout<NodeId>, node: NodeId) -> (f32, f32) {
+        let (x, y) = genet_livery::ancestor_scroll(fragments, &self.element_scroll, node);
+        (self.scroll.0 + x, self.scroll.1 + y)
+    }
 }
 
 mod author_sheets;
@@ -345,14 +363,6 @@ fn lay_out(
         )?
     };
     let content_extent = page_extent(&styles, &fragments);
-    state.scroll.0 = state
-        .scroll
-        .0
-        .clamp(0.0, (content_extent.0 - viewport.0 as f32).max(0.0));
-    state.scroll.1 = state
-        .scroll
-        .1
-        .clamp(0.0, (content_extent.1 - viewport.1 as f32).max(0.0));
     clamp_element_scroll(&host.dom, &styles, &fragments, &mut state.element_scroll);
     state.cached_frame = None;
     state.frame = Some(LiveFrame {
@@ -362,8 +372,9 @@ fn lay_out(
         content_extent,
         cursor: end,
         interactions,
-        shifts: scroll_shifts(&host.dom, &state.element_scroll),
     });
+    let (x, y) = state.scroll;
+    state.scroll_page_to(x, y);
     Ok(())
 }
 
@@ -849,40 +860,12 @@ impl LiveryCssom {
 
     pub fn scroll_by(&self, dx: f32, dy: f32) -> bool {
         let mut state = self.state.borrow_mut();
-        let Some(frame) = state.frame.as_ref() else {
-            return false;
-        };
-        let next = (
-            (state.scroll.0 + dx).clamp(
-                0.0,
-                (frame.content_extent.0 - frame.viewport.0 as f32).max(0.0),
-            ),
-            (state.scroll.1 + dy).clamp(
-                0.0,
-                (frame.content_extent.1 - frame.viewport.1 as f32).max(0.0),
-            ),
-        );
-        let moved = next != state.scroll;
-        state.scroll = next;
-        moved
+        let before = state.scroll;
+        state.frame.is_some() && state.scroll_page_to(before.0 + dx, before.1 + dy) != before
     }
 
     pub fn scroll_to(&self, x: f32, y: f32) {
-        let mut state = self.state.borrow_mut();
-        let Some(frame) = state.frame.as_ref() else {
-            state.scroll = (x.max(0.0), y.max(0.0));
-            return;
-        };
-        state.scroll = (
-            x.clamp(
-                0.0,
-                (frame.content_extent.0 - frame.viewport.0 as f32).max(0.0),
-            ),
-            y.clamp(
-                0.0,
-                (frame.content_extent.1 - frame.viewport.1 as f32).max(0.0),
-            ),
-        );
+        self.state.borrow_mut().scroll_page_to(x, y);
     }
 
     pub fn scroll_to_id(&self, id: NodeId) -> bool {
@@ -931,7 +914,7 @@ impl LiveryCssom {
         let mut state = self.state.borrow_mut();
         state.selection_anchor = None;
         state.selection_range = Some(target.0);
-        state.scroll = (0.0, target.1.clamp(0.0, target.2));
+        state.scroll_page_to(0.0, target.1.clamp(0.0, target.2));
         true
     }
 
@@ -939,10 +922,10 @@ impl LiveryCssom {
         let state = self.state.borrow();
         let frame = state.frame.as_ref()?;
         let fragment = frame.fragments.get(id)?;
-        let shift = frame.shifts.get(&id).copied().unwrap_or_default();
+        let (x, y) = state.scrolled(&frame.fragments, id);
         Some([
-            fragment.x - state.scroll.0 - shift.0,
-            fragment.y - state.scroll.1 - shift.1,
+            fragment.x - x,
+            fragment.y - y,
             fragment.width,
             fragment.height,
         ])
@@ -955,15 +938,13 @@ impl LiveryCssom {
             return None;
         }
         let frame = state.frame.as_ref()?;
-        let shift = frame.shifts.get(&node).copied().unwrap_or_default();
+        let (x, y) = state.scrolled(&frame.fragments, node);
         if let Some(rect) = frame.fragments.caret_rect(node, byte) {
-            return Some([rect.x - state.scroll.0 - shift.0,
-                rect.y - state.scroll.1 - shift.1, rect.width, rect.height]);
+            return Some([rect.x - x, rect.y - y, rect.width, rect.height]);
         }
         if !dom.form_control_editing_value(node)?.value.is_empty() { return None; }
         let fragment = frame.fragments.get(node)?;
-        Some([fragment.x + 1.0 - state.scroll.0 - shift.0,
-            fragment.y + 1.0 - state.scroll.1 - shift.1, 1.0,
+        Some([fragment.x + 1.0 - x, fragment.y + 1.0 - y, 1.0,
             (fragment.height - 2.0).clamp(1.0, 16.0)])
     }
 
@@ -1090,6 +1071,7 @@ impl LiveryCssom {
         x: f32,
         y: f32,
     ) -> ScriptedClick {
+        runtime.host().borrow_mut().pointer = Some((x, y));
         let target = {
             let host = runtime.host().borrow();
             let state = self.state.borrow();
@@ -1443,10 +1425,32 @@ impl ComputedStyleHandler for LiveryComputedStyle {
     fn computed_value_in_context(&self, context: u64, node: u64, property: &str) -> Option<String> {
         self.read(|host, state| state.computed_value_in_context(host, context, node, property))
     }
+
+    fn rendered_text(&self, node: u64) -> Option<String> {
+        self.read(|host, state| state.rendered_text(host, node))
+    }
 }
 
 impl LiveryState {
-    fn computed_value(&mut self, host: &HostState, node: u64, property: &str) -> Option<String> {
+    fn rendered_text(&mut self, host: &HostState, node: u64) -> Option<String> {
+        self.bring_styles_up_to_date(host);
+        let document_base_url = self.styles.document_base_url().map(str::to_owned);
+        let images = DocumentImageSources::new(&self.image_sources, document_base_url.as_deref());
+        let contained = resolve_container_query_styles_with_text_system(
+            &host.dom,
+            self.session.styles(),
+            &self.styles,
+            &self.device,
+            &self.interactions,
+            &mut self.text,
+            &images,
+        )
+        .ok();
+        let styles = contained.as_ref().unwrap_or_else(|| self.session.styles());
+        rendered_text(&host.dom, styles, NodeId::from_raw(node))
+    }
+
+    fn bring_styles_up_to_date(&mut self, host: &HostState) {
         let (base, pending) = host.dom.pending_mutations();
         let end = base.saturating_add(pending.len() as u64);
         synchronize_live_styles(host, self);
@@ -1455,6 +1459,19 @@ impl LiveryState {
             self.mutation_cursor = base;
         }
         let start = self.mutation_cursor.saturating_sub(base) as usize;
+        self.session.update_with_text_system(
+            &host.dom,
+            &self.styles,
+            &self.device,
+            &self.interactions,
+            &pending[start..],
+            &mut self.text,
+        );
+        self.mutation_cursor = end;
+    }
+
+    fn computed_value(&mut self, host: &HostState, node: u64, property: &str) -> Option<String> {
+        self.bring_styles_up_to_date(host);
         let document_base_url = self.styles.document_base_url().map(str::to_owned);
         let LiveryState {
             styles,
@@ -1465,14 +1482,6 @@ impl LiveryState {
             image_sources,
             ..
         } = self;
-        session.update_with_text_system(
-            &host.dom,
-            styles,
-            device,
-            interactions,
-            &pending[start..],
-            text,
-        );
         let node = NodeId::from_raw(node);
         let document_images =
             DocumentImageSources::new(image_sources, document_base_url.as_deref());
@@ -1506,9 +1515,7 @@ impl LiveryState {
                 .flatten()
             })
             .flatten();
-        let value = computed_styles.computed_style_with_used_values(node, property, used);
-        self.mutation_cursor = end;
-        value
+        computed_styles.computed_style_with_used_values(node, property, used)
     }
 
     fn computed_value_in_context(
@@ -1518,34 +1525,17 @@ impl LiveryState {
         node: u64,
         property: &str,
     ) -> Option<String> {
-        let (base, pending) = host.dom.pending_mutations();
-        let end = base.saturating_add(pending.len() as u64);
-        synchronize_live_styles(host, self);
-        if self.mutation_cursor < base || self.mutation_cursor > end {
-            self.session.invalidate();
-            self.mutation_cursor = base;
-        }
-        let start = self.mutation_cursor.saturating_sub(base) as usize;
+        self.bring_styles_up_to_date(host);
         let document_base_url = self.styles.document_base_url().map(str::to_owned);
         let LiveryState {
             styles,
             device,
             interactions,
             session,
-            mutation_cursor,
             text,
             image_sources,
             ..
         } = self;
-        session.update_with_text_system(
-            &host.dom,
-            styles,
-            device,
-            interactions,
-            &pending[start..],
-            text,
-        );
-        *mutation_cursor = end;
 
         let document_images =
             DocumentImageSources::new(image_sources, document_base_url.as_deref());
@@ -1678,6 +1668,13 @@ impl LayoutDom for ScopedDom<'_> {
         LayoutDom::form_control_form_owner(self.dom, id)
     }
 
+    fn top_layer(&self) -> Vec<Self::NodeId> {
+        self.dom
+            .layers_of(self.document)
+            .map(|(node, _)| node)
+            .collect()
+    }
+
     fn element_state(&self, id: Self::NodeId, state: layout_dom_api::ElementState) -> Option<bool> {
         self.dom.element_state(id, state)
     }
@@ -1761,26 +1758,6 @@ fn owning_document(dom: &ScriptedDom, mut node: NodeId) -> Option<NodeId> {
     }
 }
 
-fn scroll_shifts(
-    dom: &ScriptedDom,
-    offsets: &HashMap<NodeId, (f32, f32)>,
-) -> HashMap<NodeId, (f32, f32)> {
-    let mut shifts = HashMap::new();
-    for (&container, &(x, y)) in offsets {
-        if (x == 0.0 && y == 0.0) || !dom.is_live(container) {
-            continue;
-        }
-        let mut stack: Vec<NodeId> = dom.dom_children(container).collect();
-        while let Some(id) = stack.pop() {
-            let shift: &mut (f32, f32) = shifts.entry(id).or_default();
-            shift.0 += x;
-            shift.1 += y;
-            stack.extend(dom.dom_children(id));
-        }
-    }
-    shifts
-}
-
 fn clamp_element_scroll(
     dom: &ScriptedDom,
     styles: &StylePlane<NodeId>,
@@ -1859,7 +1836,7 @@ impl LiveryGeometry {
 
 /// Scrolls what holds the focused `node`, and the page, until it shows.
 fn show_focus(host: &HostState, state: &mut LiveryState, node: NodeId) {
-    let Some(frame) = state.frame.as_mut() else {
+    let Some(frame) = state.frame.as_ref() else {
         return;
     };
     let viewport = (frame.viewport.0 as f32, frame.viewport.1 as f32);
@@ -1876,11 +1853,10 @@ fn show_focus(host: &HostState, state: &mut LiveryState, node: NodeId) {
     };
     if !shown.nested.is_empty() {
         state.element_scroll.extend(shown.nested);
-        frame.shifts = scroll_shifts(&host.dom, &state.element_scroll);
         state.cached_frame = None;
     }
     let (x, y) = state.scroll;
-    set_viewport_scroll(state, x + shown.page.0, y + shown.page.1);
+    state.scroll_page_to(x + shown.page.0, y + shown.page.1);
 }
 
 fn viewport_metrics(state: &LiveryState) -> Option<ElementMetrics> {
@@ -2120,12 +2096,11 @@ impl GeometryHandler for LiveryGeometry {
             let Some(frame) = state.frame.as_ref() else {
                 return Vec::new();
             };
-            let (sx, sy) = state.scroll;
-            let (hx, hy) = frame.shifts.get(&node).copied().unwrap_or_default();
+            let (x, y) = state.scrolled(&frame.fragments, node);
             if let Some(boxes) = inline_boxes(dom, &frame.styles, &frame.fragments, node) {
                 return boxes
                     .iter()
-                    .map(|b| [b[0] - sx - hx, b[1] - sy - hy, b[2], b[3]])
+                    .map(|b| [b[0] - x, b[1] - y, b[2], b[3]])
                     .collect();
             }
             let boxes = frame.fragments.boxes();
@@ -2139,7 +2114,7 @@ impl GeometryHandler for LiveryGeometry {
             if parts.len() > 1 {
                 return parts
                     .iter()
-                    .map(|part| [part.x - sx - hx, part.y - sy - hy, part.width, part.height])
+                    .map(|part| [part.x - x, part.y - y, part.width, part.height])
                     .collect();
             }
             if let Some(bounds) = genet_livery::element_geometry(
@@ -2151,11 +2126,16 @@ impl GeometryHandler for LiveryGeometry {
             )
             .and_then(|geometry| geometry.border_bounds())
             {
-                return vec![[bounds[0] - sx, bounds[1] - sy, bounds[2], bounds[3]]];
+                return vec![[
+                    bounds[0] - state.scroll.0,
+                    bounds[1] - state.scroll.1,
+                    bounds[2],
+                    bounds[3],
+                ]];
             }
             parts
                 .iter()
-                .map(|part| [part.x - sx - hx, part.y - sy - hy, part.width, part.height])
+                .map(|part| [part.x - x, part.y - y, part.width, part.height])
                 .collect()
         })
         .unwrap_or_default()
@@ -2196,7 +2176,7 @@ impl GeometryHandler for LiveryGeometry {
             }
             if scrolls_viewport(dom, node) {
                 let current = state.scroll;
-                set_viewport_scroll(state, left.unwrap_or(current.0), top.unwrap_or(current.1));
+                state.scroll_page_to(left.unwrap_or(current.0), top.unwrap_or(current.1));
                 return;
             }
             let Some(frame) = state.frame.as_ref() else {
@@ -2222,10 +2202,6 @@ impl GeometryHandler for LiveryGeometry {
             }
             state.element_scroll.insert(node, next);
             state.cached_frame = None;
-            let shifts = scroll_shifts(dom, &state.element_scroll);
-            if let Some(frame) = state.frame.as_mut() {
-                frame.shifts = shifts;
-            }
         });
     }
 
@@ -2235,29 +2211,9 @@ impl GeometryHandler for LiveryGeometry {
     }
 
     fn set_viewport_scroll(&self, x: f32, y: f32) -> (f32, f32) {
-        self.with_layout(|_, state| set_viewport_scroll(state, x, y))
-            .unwrap_or_else(|| {
-                let mut state = self.state.borrow_mut();
-                state.scroll = (x.max(0.0), y.max(0.0));
-                state.scroll
-            })
+        self.with_layout(|_, state| state.scroll_page_to(x, y))
+            .unwrap_or_else(|| self.state.borrow_mut().scroll_page_to(x, y))
     }
-}
-
-fn set_viewport_scroll(state: &mut LiveryState, x: f32, y: f32) -> (f32, f32) {
-    if let Some(frame) = state.frame.as_ref() {
-        state.scroll = (
-            x.clamp(
-                0.0,
-                (frame.content_extent.0 - frame.viewport.0 as f32).max(0.0),
-            ),
-            y.clamp(
-                0.0,
-                (frame.content_extent.1 - frame.viewport.1 as f32).max(0.0),
-            ),
-        );
-    }
-    state.scroll
 }
 
 #[cfg(test)]

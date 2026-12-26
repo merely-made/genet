@@ -235,6 +235,10 @@
     }
     m = meta(form, submitter); var encoding = m.encoding, fd = construction(form, submitter, encoding, x, y);
     if (!meta(form, submitter).eligible) return;
+    if (m.method === 'dialog') {
+      if (DOM.layers.submitted) DOM.layers.submitted(form, submitter, x + ',' + y);
+      return;
+    }
     nativePlan(DOM.ref(form, 'form'), submitter === null ? null : DOM.elementRef(submitter), fd, encoding);
   }
   DOM.formPrototype.submit = function () { DOM.ref(this, 'form'); submit(this, null, true, 0, 0); };
@@ -256,31 +260,39 @@
     configurable: true, enumerable: true,
     get: function () { var control = labelControl(this); return control ? DOM.owner(control) : null; }
   });
-  function complete(op, target, event, trusted) {
+  function complete(op, target, event, trusted, origin) {
     if (op === 'i') {
       DOM.fire(target, 'Event', 'input', { __proto__: null, bubbles: true, composed: true });
       DOM.fire(target, 'Event', 'change', { __proto__: null, bubbles: true });
     } else if (op === 'l') {
       click(target, trusted, 0, 0, trusted ? undefined : 'script');
+    } else if (op === 'b') {
+      if (DOM.layers.used) DOM.layers.used(target, origin);
     } else if (op === 's' || op === 'r') {
       var form = DOM.owner(target);
-      if (!form) return;
-      if (op === 'r') { Core.call(reset, form, []); return; }
+      if (form && op === 'r') Core.call(reset, form, []);
+      if (!form || op === 'r') { complete('b', target, event, trusted, origin); return; }
       var p = Core.get(positions, event);
       submit(form, target, false, p ? p[0] : 0, p ? p[1] : 0);
     } else if (op === 'o' || op === 'c') {
-      var entry = Core.get(toggles, target);
-      var next = op === 'o' ? 'open' : 'closed';
-      if (entry) { entry.newState = next; return; }
-      entry = Core.record();
-      entry.oldState = op === 'o' ? 'closed' : 'open';
-      entry.newState = next;
-      Core.set(toggles, target, entry);
-      postEvent(function () {
-        Core.delete(toggles, target);
-        taskEvents(function () { DOM.fire(target, 'ToggleEvent', 'toggle', entry); });
-      });
+      toggled(target, op === 'o' ? 'closed' : 'open', op === 'o' ? 'open' : 'closed');
+      if (op === 'o' && DOM.layers.detailsOpened) DOM.layers.detailsOpened(target);
     }
+  }
+  function toggled(target, before, now) {
+    var entry = Core.get(toggles, target);
+    if (entry) {
+      entry.newState = now;
+      return;
+    }
+    entry = Core.record();
+    entry.oldState = before;
+    entry.newState = now;
+    Core.set(toggles, target, entry);
+    postEvent(function () {
+      Core.delete(toggles, target);
+      taskEvents(function () { DOM.fire(target, 'ToggleEvent', 'toggle', entry); });
+    });
   }
   function click(target, trusted, x, y, source) {
     DOM.elementRef(target);

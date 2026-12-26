@@ -27,6 +27,7 @@ mod settle;
 pub(crate) use settle::SiblingCounts;
 mod states;
 mod table_heads;
+mod top_layer;
 mod viewport_overflow;
 mod walk;
 use first_letter::FirstLetterCascade;
@@ -320,6 +321,7 @@ pub struct StylePlane<Id> {
     explanation_probe: Option<ExplanationProbe<Id>>,
     page: Option<page::PageMatch<Id>>,
     root_element: Option<Id>,
+    top_layer: Vec<Id>,
     viewport_overflow: Option<ViewportOverflow<Id>>,
     needed_lengths: HashMap<Id, MissingLengths>,
     ancestor_lengths: HashMap<StyleTarget<Id>, Vec<(PropertyId, Id)>>,
@@ -346,6 +348,7 @@ where
             && self.explicit_inheritance == other.explicit_inheritance
             && self.own_display == other.own_display
             && self.page == other.page
+            && self.top_layer == other.top_layer
             && self.viewport_overflow == other.viewport_overflow
             && self.color_context == other.color_context
             && self.dots_per_pixel == other.dots_per_pixel
@@ -369,6 +372,7 @@ impl<Id> Default for StylePlane<Id> {
             explanation_probe: None,
             page: None,
             root_element: None,
+            top_layer: Vec::new(),
             viewport_overflow: None,
             needed_lengths: HashMap::new(),
             ancestor_lengths: HashMap::new(),
@@ -483,6 +487,7 @@ where
                 })
             });
         self.values.len() == previous.values.len()
+            && self.top_layer == previous.top_layer
             && keeps_generated_text
             && self.first_letter == previous.first_letter
             && self.custom == previous.custom
@@ -528,6 +533,7 @@ where
         Id: Copy,
     {
         if self.values.len() != previous.values.len()
+            || self.top_layer != previous.top_layer
             || !self.same_generated_text(previous)
             || self.first_letter != previous.first_letter
             || self.custom != previous.custom
@@ -565,6 +571,7 @@ where
         Id: Copy,
     {
         if self.values.len() != previous.values.len()
+            || self.top_layer != previous.top_layer
             || !self.same_generated_text(previous)
             || self.first_letter != previous.first_letter
             || self.custom != previous.custom
@@ -723,8 +730,8 @@ where
         Id: Copy,
     {
         self.invalidate_used_colors();
-        use buckram::PseudoElement::{After, Before, Marker};
-        for pseudo in [Before, After, Marker] {
+        use buckram::PseudoElement::{After, Backdrop, Before, Marker};
+        for pseudo in [Before, After, Marker, Backdrop] {
             self.generated.remove(&(id, pseudo));
         }
         self.markers.remove(&id);

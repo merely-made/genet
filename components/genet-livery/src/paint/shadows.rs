@@ -1,4 +1,3 @@
-//! The shadows of boxes.
 use kurbo::BezPath;
 use livery::values::LengthPercentage;
 use paint_list_api::{LayoutVector2D, ShadowItem};

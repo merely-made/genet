@@ -205,6 +205,11 @@ where
             if state.fixed.is_none() && establishment.fixed {
                 state.fixed = Some(id);
             }
+            if is_out_of_flow(css_box.positioning)
+                && css_box.containing_block == ContainingBlock::Initial
+            {
+                break;
+            }
             current = css_box.parent;
         }
         state

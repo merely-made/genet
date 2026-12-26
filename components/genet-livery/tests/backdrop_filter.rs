@@ -102,7 +102,7 @@ fn unsupported_backdrop_contexts_keep_foreground_paintable() {
         ("opacity: .5", "left: 20px; top: 20px"),
         ("transform: translate(1px, 0px)", "left: 20px; top: 20px"),
         (
-            "overflow: hidden; width: 100px; height: 100px",
+            "position: relative; overflow: hidden; width: 100px; height: 100px",
             "left: 20px; top: 20px",
         ),
         ("", "left: 20.5px; top: 20px"),

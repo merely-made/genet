@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use buckram::{ContainingBlock, PositioningScheme};
 use layout_dom_api::{FormControl, LayoutDom, NodeKind};
 use livery::values::{Display, Visibility};
 
@@ -23,6 +24,8 @@ pub struct TranslatedGeometry<'a> {
 struct Inherited {
     translation: (f32, f32),
     scroll: (f32, f32),
+    absolute_scroll: (f32, f32),
+    fixed_scroll: (f32, f32),
     display_none: bool,
     placement_hidden: bool,
     parent_element_rendered: Option<bool>,
@@ -35,8 +38,25 @@ pub fn walk_translated_geometry<'a, D: LayoutDom>(
     scroll_offsets: &HashMap<D::NodeId, (f32, f32)>,
     mut visit: impl FnMut(D::NodeId, TranslatedGeometry<'a>),
 ) {
+    let page = fragments.page_scroll();
+    let has_scrolled = page != (0.0, 0.0) || !scroll_offsets.is_empty();
     let mut pending = vec![(dom.document(), Inherited::default())];
-    while let Some((node, inherited)) = pending.pop() {
+    while let Some((node, mut inherited)) = pending.pop() {
+        let css_box = has_scrolled.then(|| fragments.outer_box(node)).flatten();
+        if let Some(css_box) = css_box {
+            let is_initial = css_box.containing_block == ContainingBlock::Initial;
+            inherited.scroll = match css_box.positioning {
+                PositioningScheme::Absolute if is_initial => (0.0, 0.0),
+                PositioningScheme::Fixed if is_initial => (-page.0, -page.1),
+                PositioningScheme::Absolute => inherited.absolute_scroll,
+                PositioningScheme::Fixed => inherited.fixed_scroll,
+                _ => inherited.scroll,
+            };
+        }
+        if styles.in_top_layer(node) {
+            inherited.translation = (0.0, 0.0);
+            inherited.placement_hidden = false;
+        }
         let style = styles.get(node);
         let fragment = fragments.get(node);
         let own_translation = style
@@ -102,12 +122,26 @@ pub fn walk_translated_geometry<'a, D: LayoutDom>(
             },
         );
         let own_scroll = scroll_offsets.get(&node).copied().unwrap_or_default();
+        let scroll = (
+            inherited.scroll.0 + own_scroll.0,
+            inherited.scroll.1 + own_scroll.1,
+        );
+        let holds = css_box
+            .map(|css_box| css_box.containing_block_establishment)
+            .unwrap_or_default();
         let children = Inherited {
             translation,
-            scroll: (
-                inherited.scroll.0 + own_scroll.0,
-                inherited.scroll.1 + own_scroll.1,
-            ),
+            scroll,
+            absolute_scroll: if holds.absolute {
+                scroll
+            } else {
+                inherited.absolute_scroll
+            },
+            fixed_scroll: if holds.fixed {
+                scroll
+            } else {
+                inherited.fixed_scroll
+            },
             display_none,
             placement_hidden: !placement_visible,
             parent_element_rendered: if kind == NodeKind::Element {

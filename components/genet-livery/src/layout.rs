@@ -7,6 +7,7 @@ use std::{
 
 use buckram::{
     AlgorithmAvailableSpace, AlgorithmKind, AlgorithmNodeId, AlgorithmSize, AlgorithmTree,
+    AnonymousBoxKind,
     Baselines, BlockBoxSizing, BlockCornerRadii, BlockCornerRadius, BlockDeferral, BlockDimensions,
     BlockPosition as BuckramBlockPosition, BlockSizeValue, BlockStyle, BoxGeneration, BoxId,
     BoxOrigin, ClearSide, CollapsedBorderGeometry, ContainingBlock, CssBox, DisplayInside,
@@ -253,6 +254,7 @@ where
 pub struct LiveryLayout<Id> {
     borrowed_revision: u64,
     pub(crate) viewport: (f32, f32),
+    page_scroll: (f32, f32),
     buckram: LayoutResult<Id>,
     text_frame: Option<TextFrame<Id>>,
     block_algorithms: BlockAlgorithmCounts,

@@ -24,6 +24,7 @@ where
         Self {
             borrowed_revision: scroll_batch_delta::next_revision(),
             viewport,
+            page_scroll: (0.0, 0.0),
             buckram,
             text_frame,
             block_algorithms,
@@ -98,16 +99,48 @@ where
         {
             return None;
         }
-        let boxes = self.boxes();
-        let id = boxes.boxes_for_node(owner).iter().copied().find(|id| {
-            boxes[*id].origin == (BoxOrigin::Pseudo { owner, pseudo })
-                && matches!(
-                    boxes[*id].positioning,
-                    PositioningScheme::Absolute | PositioningScheme::Fixed
-                )
-        })?;
+        let id = self.positioned_pseudo_id(owner, pseudo)?;
         let tree = self.fragments();
         Some((style, tree.get(*tree.fragment_ids_for_box(id).first()?)?))
+    }
+
+    fn positioned_pseudo_id(&self, owner: Id, pseudo: buckram::PseudoElement) -> Option<BoxId> {
+        let boxes = self.boxes();
+        boxes.boxes_for_node(owner).iter().copied().find(|id| {
+            boxes[*id].origin == (BoxOrigin::Pseudo { owner, pseudo })
+                && !boxes[*id].positioning.is_in_flow()
+        })
+    }
+
+    pub(crate) fn positioned_pseudo_box(
+        &self,
+        owner: Id,
+        pseudo: buckram::PseudoElement,
+    ) -> Option<&CssBox<Id>> {
+        let id = self.positioned_pseudo_id(owner, pseudo)?;
+        Some(&self.boxes()[id])
+    }
+
+    pub(crate) fn outer_box(&self, node: Id) -> Option<&CssBox<Id>> {
+        let boxes = self.boxes();
+        let principal = &boxes[boxes.principal_box(node)?];
+        let wrapper = principal.parent().map(|parent| &boxes[parent]);
+        let is_own = |outer: &&CssBox<Id>| {
+            outer.origin
+                == (BoxOrigin::Anonymous {
+                    owner: Some(node),
+                    kind: AnonymousBoxKind::TableWrapper,
+                })
+        };
+        Some(wrapper.filter(is_own).unwrap_or(principal))
+    }
+
+    pub fn page_scroll(&self) -> (f32, f32) {
+        self.page_scroll
+    }
+
+    pub fn set_page_scroll(&mut self, scroll: (f32, f32)) {
+        self.page_scroll = scroll;
     }
 
     pub fn fragments(&self) -> &FragmentTree {

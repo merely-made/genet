@@ -71,6 +71,7 @@ impl StyleSet {
                     Some(GeneratedPseudo::Before),
                     Some(GeneratedPseudo::After),
                     Some(GeneratedPseudo::FirstLetter),
+                    Some(GeneratedPseudo::Backdrop),
                 ]
             } else {
                 &[None]

@@ -11,11 +11,12 @@ use crate::StylePlane;
 
 pub(crate) type StyleTarget<Id> = (Id, Option<PseudoElement>);
 
-pub(crate) const TARGETS: [Option<PseudoElement>; 4] = [
+pub(crate) const TARGETS: [Option<PseudoElement>; 5] = [
     None,
     Some(PseudoElement::Before),
     Some(PseudoElement::After),
     Some(PseudoElement::Marker),
+    Some(PseudoElement::Backdrop),
 ];
 
 #[derive(Clone, Debug)]

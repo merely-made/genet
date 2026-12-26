@@ -50,6 +50,24 @@
   delete globalThis.__plainMarkup;
   delete globalThis.__mutationDue;
   delete globalThis.__frameInside;
+  var layers = { __proto__: null, isLive: false, keepsFocus: false, sawPress: false, watched: null };
+  var askLayers = globalThis.__layers;
+  delete globalThis.__layers;
+  function layerAttribute(ref, name) {
+    return layers.watched && layers.watched[name] ? nativeReadContentAttribute(ref, '', name) : undefined;
+  }
+  function pressPointer(type, target) {
+    if (!layers.press || type !== 'pointerdown' && type !== 'pointerup') return;
+    layers.sawPress = true;
+    layers.press(type === 'pointerdown', target);
+  }
+  function pressKey(target, text) {
+    var details = applyDOMBrand(formParse, undefined, [text]), down = details.down !== false;
+    var closes = down && details.key === 'Escape' && !details.alt && !details.ctrl && !details.meta;
+    if (down && details.key !== 'Escape' && layers.activated) layers.activated();
+    if (!formBindings.key(target, text)) return false;
+    return !(closes && layers.closeRequested && layers.closeRequested());
+  }
 
   function fireAt(node, name, kind, given, source) {
     return applyDOMBrand(dispatchNodeEvent, node, [eventCore.make(name, kind, given), source]);
@@ -262,6 +280,7 @@
       platform.view = bodyLoadWindow;
       platform.readFocus = function() { return projectedFocus(docRef); };
       platform.changeFocus = changeFocus;
+      platform.layers = layers;
       platform.blurElement = blurElement;
       platform.readCookie = function() { return nativeReadCookie(); };
       platform.writeCookie = function(value) { nativeWriteCookie(value); };
@@ -670,7 +689,7 @@
     }
   }
   function plainInsert(parent, node, reference) {
-    if (moGroupDepth || !node) return false;
+    if (moGroupDepth || layers.isLive || !node) return false;
     var parentRef = parent.__ref, ref = node.__ref, mode = '', before;
     if (parentRef === undefined || ref === undefined || node.__ref !== ref) return false;
     if (reference !== null && reference !== undefined) {
@@ -698,7 +717,7 @@
     return true;
   }
   function plainRemove(parent, child) {
-    if (moGroupDepth || !child || rangeShared.live || responseDocumentState.hasParsed) return false;
+    if (moGroupDepth || layers.isLive || !child || rangeShared.live || responseDocumentState.hasParsed) return false;
     var parentRef = parent.__ref, ref = child.__ref;
     if (parentRef === undefined || ref === undefined) return false;
     var steps = nativePlainRemove(parentRef, ref);
@@ -708,7 +727,7 @@
     return true;
   }
   function plainContent(element, put, source) {
-    if (moGroupDepth || rangeShared.live || responseDocumentState.hasParsed) return false;
+    if (moGroupDepth || layers.isLive || rangeShared.live || responseDocumentState.hasParsed) return false;
     var ref = element.__ref;
     if (ref === undefined) return false;
     var owner = ownerDocuments.get(element);
@@ -1085,7 +1104,8 @@
     resolve: function(raw) { return nodeByRawId(userAgentString(raw)); },
     refOf: function(object) { return privateGet(formRefs, object) || null; },
     complete: function(op, node, event) {
-      formBindings.complete(op, node, event, eventCore.find(event).isTrusted);
+      var state = eventCore.find(event);
+      formBindings.complete(op, node, event, state.isTrusted, state.target);
     }
   });
   Node.prototype.dispatchEvent = function(event) {
@@ -1399,9 +1419,10 @@
     }
     return value;
   }
-  Element.prototype.matches = function(sel) {
-    return selectorResult(__matches(this.__ref, String(sel), String(isHtmlDocument(ownerDocumentOf(this))))) === 'true';
-  };
+  function matchesSelector(node, selector) {
+    return selectorResult(__matches(node.__ref, selector, String(isHtmlDocument(ownerDocumentOf(node))))) === 'true';
+  }
+  Element.prototype.matches = function(sel) { return matchesSelector(this, String(sel)); };
   Object.defineProperty(Element.prototype, 'tagName', {
     configurable: true, get: function() { return elementQualifiedName(this); }
   });
@@ -1433,9 +1454,6 @@
   });
   Object.defineProperty(Element.prototype, 'classList', {
     configurable: true, get: function() { return makeDOMTokenList(this, 'class'); }
-  });
-  Object.defineProperty(Element.prototype, 'dataset', {
-    configurable: true, get: function() { return makeDataset(this); }
   });
 
   function cssKebab(s) { return s.slice(0, 2) === '--' ? s : s.replace(/[A-Z]/g, function(m) { return '-' + m.toLowerCase(); }); }
@@ -2053,12 +2071,14 @@
   function attrValue(attr) { return __nodeValue(attrReference(attr)); }
   function setAttrValue(attr, value) {
     var ref = attrReference(attr);
-    var ownerRef = __attributeOwner(ref);
+    var ownerRef = __attributeOwner(ref), isPlain = ownerRef && !formNamespace(ref);
+    var name = isPlain && nativeBodyLoadLocalName(ref), old = isPlain ? layerAttribute(ownerRef, name) : undefined;
     __setAttributeNodeValue(ref, value);
     if (ownerRef) {
       if (!formNamespace(ref)) handlerAttributeMutated(nativeBodyLoadLocalName(ref));
       if (__nodeName(ref) === 'style') inlineStyleStates.delete(wrapNode(ownerRef));
       moAfterMutation(ownerRef);
+      if (old !== undefined) layers.changed(ownerRef, name, old);
     }
   }
   Object.defineProperty(Attr.prototype, 'value', {
@@ -2169,6 +2189,8 @@
       moFlush();
       domAgentDispatch('adopt', elementRef, ref);
     }
+    var name = !formNamespace(ref) && nativeBodyLoadLocalName(ref);
+    var oldText = name ? layerAttribute(elementRef, name) : undefined;
     var old = wrapNode(__setAttributeNode(elementRef, ref));
     ownerDocuments.set(attr, doc);
     if (old) ownerDocuments.set(old, doc);
@@ -2177,6 +2199,7 @@
     scriptAttributeAdded(elementRef, formNamespace(ref), nativeBodyLoadLocalName(ref));
     moAfterMutation(elementRef);
     scriptSourceChanged(el, formNamespace(ref), nativeBodyLoadLocalName(ref));
+    if (oldText !== undefined) layers.changed(elementRef, name, oldText);
     return old;
   }
   Element.prototype.setAttributeNode = function(attr) { return setAttrNode(this, attr); };
@@ -4042,6 +4065,7 @@
 
   var moGroupDepth = 0;
   function moAfterMutation(target) {
+    if (layers.isLive && !moGroupDepth) layers.departed();
     if (hostFocusedRef) currentFocus();
     if (domAgentDispatch && nativeMutationDue(target) === undefined) return;
     var name = nativeBodyLoadLocalName(target);
@@ -4092,30 +4116,38 @@
     moAfterMutation(p); refreshFramesAfterRemoval();
   }
   function moSetAttribute(e, n, v, content) {
+    var old = layerAttribute(e, n);
     var namespace = content ? __setContentAttribute(e, n, v) : __setAttribute(e, n, v);
     if (namespace === null) handlerAttributeMutated(n);
     scriptAttributeAdded(e, namespace, n);
     moAfterMutation(e);
+    if (old !== undefined) layers.changed(e, n, old);
     return namespace;
   }
   function moRemoveAttribute(e, n) {
+    var old = layerAttribute(e, n);
     __removeAttribute(e, n);
     handlerAttributeMutated(n);
     moAfterMutation(e);
+    if (old !== undefined && old !== null) layers.changed(e, n, old);
   }
   function moSetAttributeNS(e, ns, q, v) {
+    var old = ns ? undefined : layerAttribute(e, q);
     __setAttributeNS(e, ns, q, v);
     if (!ns) handlerAttributeMutated(q);
     scriptAttributeAdded(e, ns, q);
     moAfterMutation(e);
+    if (old !== undefined) layers.changed(e, q, old);
   }
   function scriptAttributeAdded(ref, ns, name) {
     if (name === 'async' && !ns) scriptForcesAsync(ref, 'end');
   }
   function moRemoveAttributeNS(e, ns, l) {
+    var old = ns ? undefined : layerAttribute(e, l);
     __removeAttributeNS(e, ns, l);
     if (!ns) handlerAttributeMutated(l);
     moAfterMutation(e);
+    if (old !== undefined && old !== null) layers.changed(e, l, old);
   }
   function moSetTextContent(n, t) {
     var nodeType = +__nodeType(n);
@@ -4485,6 +4517,15 @@
   setClassString(StaticRange.prototype, 'StaticRange');
   globalThis.StaticRange = StaticRange;
   eventCore.isStaticRange = function(value) { return value instanceof StaticRange; };
+  eventCore.retarget = function(node, against) {
+    var other = against ? privateGet(formRefs, against) : undefined;
+    for (var ref = privateGet(formRefs, node);;) {
+      for (var root = ref, above; (above = focusParent(root));) root = above;
+      var host = focusShadowHost(root);
+      if (!host || other !== undefined && askLayers(other, 'inside', root) === '1') return wrapNode(ref);
+      ref = host;
+    }
+  };
   eventCore.isElement = function(value) {
     return privateSetHas(domNodes, value) && +formNodeType(privateGet(formRefs, value)) === 1;
   };
@@ -5723,50 +5764,6 @@
     });
   }
 
-  function datasetToContent(k) {
-    return 'data-' + k.replace(/[A-Z]/g, function(c) { return '-' + c.toLowerCase(); });
-  }
-  function datasetToIdl(name) {
-    return name.slice(5).replace(/-([a-z])/g, function(_, c) { return c.toUpperCase(); });
-  }
-  function makeDataset(el) {
-    return new Proxy({ __el: el }, {
-      get: function(t, k) {
-        if (typeof k !== 'string') return t[k];
-        var v = t.__el.getAttribute(datasetToContent(k));
-        return v === null ? undefined : v;
-      },
-      set: function(t, k, v) {
-        if (typeof k === 'string') setContentAttribute(t.__el, datasetToContent(k), String(v));
-        return true;
-      },
-      has: function(t, k) {
-        if (typeof k !== 'string') return k in t;
-        return t.__el.getAttribute(datasetToContent(k)) !== null;
-      },
-      deleteProperty: function(t, k) {
-        if (typeof k === 'string') t.__el.removeAttribute(datasetToContent(k));
-        return true;
-      },
-      ownKeys: function(t) {
-        var names = __attributeNames(t.__el.__ref);
-        var out = [];
-        if (names) {
-          var parts = names.split(' ');
-          for (var i = 0; i < parts.length; i++) { if (parts[i].indexOf('data-') === 0) out.push(datasetToIdl(parts[i])); }
-        }
-        return out;
-      },
-      getOwnPropertyDescriptor: function(t, k) {
-        if (typeof k === 'string') {
-          var v = t.__el.getAttribute(datasetToContent(k));
-          if (v !== null) return { value: v, writable: true, enumerable: true, configurable: true };
-        }
-        return undefined;
-      }
-    });
-  }
-
   function installReflectedAttributes(proto, attrs) {
     function parseHtmlLong(s) {
       if (s === null || s === undefined) return null;
@@ -6322,7 +6319,9 @@
   globalThis.__dispatchHostEvent = function(rawId, type) {
     var node = wrapNode(__reflectNode(userAgentString(rawId)));
     if (!node) { return false; }
-    return fireAt(node, 'Event', userAgentString(type), { __proto__: null, bubbles: true, cancelable: true });
+    type = userAgentString(type);
+    pressPointer(type, node);
+    return fireAt(node, 'Event', type, { __proto__: null, bubbles: true, cancelable: true });
   };
   globalThis.__dispatchScriptLoadError = function(rawId) {
     var node = wrapNode(__reflectNode(userAgentString(rawId)));
@@ -6708,7 +6707,7 @@
       'selectionchange', 'selectstart',
       'animationstart', 'animationiteration', 'animationend', 'animationcancel',
       'transitionstart', 'transitionrun', 'transitionend', 'transitioncancel',
-      'toggle', 'beforetoggle', 'beforematch', 'scrollend', 'slotchange', 'formdata',
+      'toggle', 'beforetoggle', 'command', 'beforematch', 'scrollend', 'slotchange', 'formdata',
       'securitypolicyviolation', 'contextlost', 'contextrestored', 'cuechange',
       'canplay', 'canplaythrough', 'durationchange', 'emptied', 'ended', 'loadeddata',
       'loadedmetadata', 'loadstart', 'pause', 'play', 'playing', 'progress', 'ratechange',
@@ -7320,6 +7319,7 @@
 
   function dispatchUserAgentEvent(target, type, bubbles) {
     var given = { __proto__: null, bubbles: !!bubbles };
+    pressPointer(type, target);
     if (target !== globalThis) return fireAt(target, 'Event', type, given);
     return eventCore.fire(globalThis, 'Event', type, given, document);
   }
@@ -7335,7 +7335,7 @@
     if (!currentFocus()) changeFocus(nativeFormReflect(raw));
   };
   function currentFocus() {
-    if (hostFocusedRef && !nativeControlGet(hostFocusedRef, forcedFocus ? 'focus:available' : 'focus:current')) {
+    if (hostFocusedRef && !layers.keepsFocus && !nativeControlGet(hostFocusedRef, forcedFocus ? 'focus:available' : 'focus:current')) {
       setFocusRef(null);
       if (formBindings) formBindings.blur();
     }
@@ -7448,6 +7448,7 @@
       isComposing: details.inputType === 'insertCompositionText' });
   }
   var formsDOM = globalThis.__formsDOM = {
+    layers: layers,
     ref: formInterfaceRef, elementRef: privateElementRef,
     nodeRef: function(node) { if (!applyDOMBrand(formNodeHas, domNodes, [node])) throw new formTypeError('Illegal Node receiver'); return applyDOMBrand(gcWeakMapGet, formRefs, [node]); },
     focused: hostFocusCurrent,
@@ -7495,7 +7496,15 @@
   domRealmHooks = function(op, a, b, c, d) {
       switch (op) {
         case 'formPrivate': return formBindings.private(a,b,c);
-        case 'formActivateRaw': var p=applyDOMBrand(formSplit,b,[',']); return formBindings.hostClick(wrapNode(nativeFormReflect(a)),+p[0],+p[1]);
+        case 'formActivateRaw': {
+          var place = applyDOMBrand(formSplit, b, [',']), clicked = wrapNode(nativeFormReflect(a));
+          if (layers.press && !layers.sawPress) {
+            layers.press(true, clicked);
+            layers.press(false, clicked);
+          }
+          layers.sawPress = false;
+          return formBindings.hostClick(clicked, +place[0], +place[1]);
+        }
         case 'formFocusRaw': {
           var focusRef = nativeFormReflect(a);
           if (b === 'true') return changeFocus(focusRef, undefined, true);
@@ -7504,7 +7513,7 @@
         case 'focusPointer': return changeFocus(nativeControlGet(nativeFormReflect(a),'focus:pointer'));
         case 'focusKey': {
           var target = currentFocus() || focusBody(docRef) || docRef;
-          if (!formBindings.key(wrapNode(target),b)) return false;
+          if (!pressKey(wrapNode(target), b)) return false;
           var details = applyDOMBrand(formParse,undefined,[b]);
           if (details.down && details.key === 'Tab' && !details.alt && !details.ctrl && !details.meta) {
             var tabbed = nativeControlGet(currentFocus() || docRef,details.shift ? 'focus:previous' : 'focus:next');
@@ -7512,8 +7521,8 @@
           }
           return true;
         }
-        case 'formKeyRaw': return formBindings.key(wrapNode(nativeFormReflect(a)),b);
-        case 'hostKeyRaw': return formBindings.key(wrapNode(nativeFormReflect(a)),b);
+        case 'formKeyRaw':
+        case 'hostKeyRaw': return pressKey(wrapNode(nativeFormReflect(a)), b);
         case 'hostTextRaw': return formsDOM.hostEdit(wrapNode(nativeFormReflect(a)),applyDOMBrand(formParse,undefined,[b]));
         case 'hostChangeRaw': return formsDOM.hostChange(wrapNode(nativeFormReflect(a)));
         case 'hostCompositionRaw': return formsDOM.hostComposition(wrapNode(nativeFormReflect(a)),applyDOMBrand(formParse,undefined,[b]));
@@ -7547,7 +7556,7 @@
     elementRef: privateElementRef, ownerDocument: function(node) {
       return node.nodeType === 9 ? node : ownerDocumentOf(node);
     },
-    isHtmlDocument: isHtmlDocument, selectorResult: selectorResult,
+    isHtmlDocument: isHtmlDocument, selectorResult: selectorResult, matches: matchesSelector,
     closest: globalThis.__closest, tableParts: globalThis.__tableParts,
     eachControl: nativeControlEach, inputNumber: globalThis.__inputNumber,
     listVersion: elementListVersion, byTagName: queryTagNameNS, isArrayIndex: isArrayIndex,
@@ -7561,6 +7570,16 @@
     documentCollection: defineDocumentCollection,
     pageHidden: globalThis.__pageHidden, fire: fireAt, eventTask: globalThis.__agentTimers.eventTask,
     shapes: nodeShapes, resets: controlResets,
+    layers: layers, askLayers: askLayers,
+    layerStates: globalThis.__agentTimers.layerStates || (globalThis.__agentTimers.layerStates = new WeakMap()),
+    platform: function(doc) { return doc ? privateGet(documentPlatforms, doc) : null; },
+    embeddingFrame: function() {
+      var platform = privateGet(documentPlatforms, document);
+      return platform && platform.embeddingFrame ? platform.embeddingFrame() : null;
+    },
+    focus: function(ref, force) { return changeFocus(ref, 'script', force); }, focused: currentFocus,
+    removeAttribute: moRemoveAttribute, forget: privateDelete, attributeNames: globalThis.__attributeNames,
+    detailsToggled: function(details, isOpen) { formBindings.complete(isOpen ? 'o' : 'c', details); },
     finish: installCustomElementReactions
   };
   ['__closest', '__tableParts', '__formControlEach', '__inputNumber', '__pageHidden'].forEach(function(name) { delete globalThis[name]; });

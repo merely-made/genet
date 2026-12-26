@@ -4,7 +4,7 @@ use std::{error::Error, fmt};
 
 use genet_livery::{
     Device, InteractionStates, LayoutError, LiveryDocument, LiveryLayout, LiveryPaintList,
-    StylePlane, StyleSet, TextRange, TextRect, TextSystem, ViewportSizes,
+    StylePlane, StyleSet, TextRange, TextRect, TextSystem, ViewportSizes, ancestor_scroll,
     emit_paint_list_with_text_system_scrolled_with_images, hit_test_with_scroll, layout,
     layout_with_text_system, resolve_styles,
 };
@@ -152,35 +152,13 @@ fn overlay_rect(list: &mut LiveryPaintList, rect: TextRect, color: ColorF) {
     );
 }
 
-fn ancestor_scroll<D>(
-    dom: &D,
-    node: D::NodeId,
-    scroll_offsets: &ScrollOffsets<D::NodeId>,
-) -> (f32, f32)
-where
-    D: LayoutDom,
-    D::NodeId: Copy + Eq + Hash,
-{
-    let mut total = (0.0, 0.0);
-    let mut current = dom.parent(node);
-    while let Some(parent) = current {
-        if let Some((x, y)) = scroll_offsets.get(&parent) {
-            total.0 += x;
-            total.1 += y;
-        }
-        current = dom.parent(parent);
-    }
-    total
-}
-
 fn append_cursor(
     list: &mut LiveryPaintList,
-    dom: &ScriptedDom,
     fragments: &LiveryLayout<NodeId>,
     cursor: TextCursor,
     scroll_offsets: &ScrollOffsets<NodeId>,
 ) {
-    let (scroll_x, scroll_y) = ancestor_scroll(dom, cursor.node, scroll_offsets);
+    let (scroll_x, scroll_y) = ancestor_scroll(fragments, scroll_offsets, cursor.node);
     if cursor.editable {
         if let Some((start, end)) = cursor.selection
             && let Some(selection) = fragments.text_selection(TextRange {
@@ -362,7 +340,7 @@ pub fn paint_list_from_scripted_dom_with_text_system(
         &HashMap::new(),
     );
     if let Some(cursor) = cursor {
-        append_cursor(&mut list, dom, &fragments, cursor, scroll_offsets);
+        append_cursor(&mut list, &fragments, cursor, scroll_offsets);
     }
     Ok(list)
 }
@@ -401,7 +379,7 @@ pub fn paint_list_from_scripted_dom(
     let (styles, fragments) = compute_layout(dom, stylesheets, width, height)?;
     let mut list = paint_list_from_layout(dom, &styles, &fragments, width, height, scroll_offsets);
     if let Some(cursor) = cursor {
-        append_cursor(&mut list, dom, &fragments, cursor, scroll_offsets);
+        append_cursor(&mut list, &fragments, cursor, scroll_offsets);
     }
     Ok(list)
 }

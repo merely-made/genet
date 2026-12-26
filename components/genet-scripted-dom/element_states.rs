@@ -2,7 +2,7 @@ use layout_dom_api::{ElementState, LayoutDom, TextDirection};
 
 use crate::custom_elements::CustomElementState;
 use crate::forms_directionality::FormDirection;
-use crate::{NodeId, ScriptedDom};
+use crate::{LayerKind, NodeId, ScriptedDom};
 
 impl ScriptedDom {
     pub(crate) fn known_element_state(&self, id: NodeId, state: ElementState) -> Option<bool> {
@@ -16,6 +16,8 @@ impl ScriptedDom {
             },
             ElementState::InRange => Some(self.is_within_limits(id) == Some(true)),
             ElementState::OutOfRange => Some(self.is_within_limits(id) == Some(false)),
+            ElementState::Modal => Some(self.layer_kind(id) == Some(LayerKind::Modal)),
+            ElementState::PopoverOpen => Some(self.layer_kind(id) == Some(LayerKind::Popover)),
             _ => None,
         }
     }

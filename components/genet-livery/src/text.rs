@@ -23,11 +23,13 @@ pub(crate) use shadows::{Blur, REACH};
 #[cfg(all(feature = "parallel-text", not(target_arch = "wasm32")))]
 mod parallel;
 pub(crate) mod prepared;
+mod rendered;
 mod search;
 mod shadows;
 mod shaping;
 mod stats;
 pub use clusters::TextCluster;
+pub use rendered::rendered_text;
 pub use stats::{TextShapingOptions, TextShapingStats};
 use std::{
     borrow::Cow,

@@ -264,8 +264,9 @@ impl<E: ScriptEngine> NativeFn<E> for FormMeta {
         let button = cx.owned_node(&b)?;
         let o = options(&form, button.as_ref());
         cx.make_string(&format!(
-            "{{\"encoding\":{},\"noValidate\":{},\"eligible\":{}}}",
+            "{{\"encoding\":{},\"method\":{},\"noValidate\":{},\"eligible\":{}}}",
             crate::js_str(o.encoding.name()),
+            crate::js_str(&o.method),
             o.no_validate,
             o.eligible
         ))

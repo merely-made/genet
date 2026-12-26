@@ -62,6 +62,10 @@ mod canvas_slots;
 mod embedded;
 use embedded::record_frame_slot;
 mod retained_text;
+mod scopes;
+use scopes::{Scopes, Standing, WindowSlot};
+mod top_layer;
+use top_layer::emit_top_layer;
 use backdrop::{BackdropPaint, is_backdrop_blur};
 pub use nested_scroll::NestedScrollSlot;
 use canvas_slots::{CanvasContent, CanvasSlot};
@@ -91,6 +95,8 @@ pub struct LiveryPaintList {
     frame_slots: Vec<FrameSlot>,
     #[serde(skip)]
     text_paint_slots: Vec<TextPaintSlot>,
+    #[serde(skip)]
+    window_slots: Vec<WindowSlot>,
     #[serde(skip)]
     canvas_slots: Vec<CanvasSlot>,
     #[serde(skip)]
@@ -412,6 +418,11 @@ impl LiveryPaintList {
                 slot.command_index += by;
             }
         }
+        for slot in &mut self.window_slots {
+            if should_shift(slot.command_index, slot.order) {
+                slot.command_index += by;
+            }
+        }
     }
 
     pub fn push_host_commands_at(&mut self, origin: LayoutPoint, commands: &[PaintCmd]) {
@@ -450,6 +461,7 @@ impl LiveryPaintList {
             host_leaf_slots: Vec::new(),
             frame_slots: Vec::new(),
             text_paint_slots: Vec::new(),
+            window_slots: Vec::new(),
             canvas_slots: Vec::new(),
             next_slot_order: 0,
             transform_gaps: Vec::new(),
@@ -467,8 +479,9 @@ impl LiveryPaintList {
         self.has_canvas_color
     }
 
-    pub fn scrolled(self, x: f32, y: f32) -> Self {
+    pub fn scrolled(mut self, x: f32, y: f32) -> Self {
         let start = usize::from(self.has_canvas_color);
+        self.keep_window_boxes(x, y);
         self.translated_from(start, x, y)
     }
 
@@ -532,6 +545,11 @@ impl LiveryPaintList {
                     .iter_mut()
                     .map(|slot| &mut slot.command_index),
             )
+            .chain(
+                self.window_slots
+                    .iter_mut()
+                    .map(|slot| &mut slot.command_index),
+            )
         {
             if *i > index {
                 *i -= 1;
@@ -550,6 +568,7 @@ pub(crate) struct PaintBuilder<'a> {
     outlines: Vec<PaintCmd>,
     letters: Letters,
     shades: BTreeMap<u32, ImageResource>,
+    standing: Standing,
 }
 
 impl Deref for PaintBuilder<'_> {
@@ -835,6 +854,7 @@ where
         outlines: Vec::new(),
         letters: text.letters(),
         shades: BTreeMap::new(),
+        standing: Standing::default(),
     };
     let mut text_frame = fragments
         .text_frame()
@@ -860,6 +880,15 @@ where
         &mut list,
         scroll_offsets,
         canvas_background_source,
+        external_textures,
+    );
+    emit_top_layer(
+        dom,
+        &styles,
+        fragments,
+        &mut text_state,
+        &mut list,
+        scroll_offsets,
         external_textures,
     );
     let shades = std::mem::take(&mut list.shades).into_values();
@@ -982,6 +1011,8 @@ fn emit_node<D>(
             .edit()
             .push(PaintCmd::PushTransform(transform.clone()));
     }
+    let standing = list.standing;
+    list.standing = standing.scrolled(scroll_offsets.get(&id));
     if let Some(style) = inherited {
         emit_column_rules(list, fragments, id, style);
     }
@@ -1010,6 +1041,7 @@ fn emit_node<D>(
     if let Some(deferred) = deferred_collapsed.as_mut() {
         deferred.flush(styles, fragments, list);
     }
+    list.standing = standing;
     if scroll_transform.is_some() {
         list.commands.edit().push(PaintCmd::PopTransform);
     }
@@ -1178,10 +1210,17 @@ where
         .is_some_and(|box_id| boxes[box_id].display.outside == Some(DisplayOutside::Inline))
 }
 
-pub(crate) fn generated_parent_node<Id>(fragments: &LiveryLayout<Id>, id: Id) -> Option<Id>
+pub(crate) fn generated_parent_node<Id>(
+    styles: &StylePlane<Id>,
+    fragments: &LiveryLayout<Id>,
+    id: Id,
+) -> Option<Id>
 where
     Id: Copy + Eq + Hash,
 {
+    if styles.in_top_layer(id) {
+        return None;
+    }
     let boxes = fragments.boxes();
     let mut cursor = boxes
         .principal_box(id)
@@ -2541,20 +2580,23 @@ struct StackingItem<Id> {
 enum StackingScope {
     Clip(ClipSpec),
     Scroll(TransformSpec),
+    Window(TransformSpec),
 }
 
 impl StackingScope {
     fn push(&self) -> PaintCmd {
         match self {
             Self::Clip(clip) => PaintCmd::PushClip(drawn_clip(clip.clone())),
-            Self::Scroll(transform) => PaintCmd::PushTransform(transform.clone()),
+            Self::Scroll(transform) | Self::Window(transform) => {
+                PaintCmd::PushTransform(transform.clone())
+            },
         }
     }
 
     fn pop(&self) -> PaintCmd {
         match self {
             Self::Clip(_) => PaintCmd::PopClip,
-            Self::Scroll(_) => PaintCmd::PopTransform,
+            Self::Scroll(_) | Self::Window(_) => PaintCmd::PopTransform,
         }
     }
 }
@@ -2607,7 +2649,7 @@ pub(crate) fn sort_preserve_3d_runs<D, Item>(
     D::NodeId: Copy + Eq + Hash,
 {
     let context = |id: D::NodeId| {
-        generated_parent_node(fragments, id).filter(|parent| {
+        generated_parent_node(styles, fragments, id).filter(|parent| {
             transform_context_for_node(dom, styles, fragments, *parent)
                 .is_some_and(TransformContextFacts::preserves_3d)
         })
@@ -2657,7 +2699,7 @@ fn emit_children_in_stacking_order<D>(
         parent,
         list.viewport,
         scroll_offsets,
-        &mut Vec::new(),
+        &mut Scopes::new(list.standing),
         &mut items,
         None,
     );
@@ -2729,28 +2771,33 @@ fn collect_stacking_items<D>(
     parent: D::NodeId,
     viewport: DeviceIntSize,
     scroll_offsets: &HashMap<D::NodeId, (f32, f32)>,
-    ancestor_scopes: &mut Vec<StackingScope>,
+    scopes: &mut Scopes,
     items: &mut Vec<StackingItem<D::NodeId>>,
     positioned_ancestor: Option<usize>,
 ) where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let add_pseudo =
-        |items: &mut Vec<StackingItem<D::NodeId>>, pseudo, scopes: &[StackingScope]| {
-            if let Some((style, _)) = fragments.positioned_pseudo(styles, parent, pseudo) {
-                items.push(StackingItem {
-                    id: parent,
-                    pseudo: Some(pseudo),
-                    level: positioned_pseudo_order(style).level(),
-                    positioned_descendants: None,
-                    ancestor_scopes: scopes.to_vec(),
-                });
-            }
-        };
-    add_pseudo(items, buckram::PseudoElement::Before, ancestor_scopes);
+    let add_pseudo = |items: &mut Vec<StackingItem<D::NodeId>>, pseudo, scopes: &Scopes| {
+        if let Some((style, _)) = fragments.positioned_pseudo(styles, parent, pseudo) {
+            let own = fragments
+                .positioned_pseudo_box(parent, pseudo)
+                .and_then(|css_box| scopes.narrowed(css_box));
+            items.push(StackingItem {
+                id: parent,
+                pseudo: Some(pseudo),
+                level: positioned_pseudo_order(style).level(),
+                positioned_descendants: None,
+                ancestor_scopes: own.as_ref().unwrap_or(scopes).around(),
+            });
+        }
+    };
+    add_pseudo(items, buckram::PseudoElement::Before, scopes);
     for child in order_modified_children(dom, styles, parent) {
         let mut positioned_parent = positioned_ancestor;
+        let css_box = fragments.outer_box(child);
+        let mut own = css_box.and_then(|css_box| scopes.narrowed(css_box));
+        let scopes = own.as_mut().unwrap_or(&mut *scopes);
         if let Some(order) =
             stacking_order(dom, styles, child, is_blockified_item(fragments, child))
         {
@@ -2768,7 +2815,7 @@ fn collect_stacking_items<D>(
                 pseudo: None,
                 level: order.level(),
                 positioned_descendants: positioned.then(HashSet::new),
-                ancestor_scopes: ancestor_scopes.clone(),
+                ancestor_scopes: scopes.around(),
             });
             if !positioned {
                 continue;
@@ -2795,13 +2842,12 @@ fn collect_stacking_items<D>(
             NodeKind::Text | NodeKind::CdataSection => continue,
             _ => None,
         };
-        let previous_len = ancestor_scopes.len();
-        if let Some(clip) = added_clip {
-            ancestor_scopes.push(StackingScope::Clip(clip));
-        }
-        if let Some(transform) = scroll_offsets.get(&child).copied().and_then(scroll_spec) {
-            ancestor_scopes.push(StackingScope::Scroll(transform));
-        }
+        let scroll = scroll_offsets.get(&child).copied().and_then(scroll_spec);
+        let added = [
+            added_clip.map(StackingScope::Clip),
+            scroll.map(StackingScope::Scroll),
+        ];
+        let before = scopes.enter(css_box, added.into_iter().flatten());
         collect_stacking_items(
             dom,
             styles,
@@ -2809,13 +2855,13 @@ fn collect_stacking_items<D>(
             child,
             viewport,
             scroll_offsets,
-            ancestor_scopes,
+            scopes,
             items,
             positioned_parent,
         );
-        ancestor_scopes.truncate(previous_len);
+        scopes.leave(before);
     }
-    add_pseudo(items, buckram::PseudoElement::After, ancestor_scopes);
+    add_pseudo(items, buckram::PseudoElement::After, scopes);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2833,19 +2879,18 @@ fn emit_stacking_items<'items, D>(
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash + 'items,
 {
-    let mut open: Option<&'items [StackingScope]> = None;
+    let mut open: Option<(&'items [StackingScope], Standing)> = None;
     for item in items {
-        let reuse = open.is_some_and(|current| scope_stacks_match(current, &item.ancestor_scopes));
+        let reuse =
+            open.is_some_and(|(current, _)| scope_stacks_match(current, &item.ancestor_scopes));
         if !reuse {
-            if let Some(current) = open {
-                for scope in current.iter().rev() {
-                    list.commands.edit().push(scope.pop());
-                }
+            if let Some((current, before)) = open {
+                list.close_scopes(current, before);
             }
-            for scope in &item.ancestor_scopes {
-                list.commands.edit().push(scope.push());
-            }
-            open = Some(&item.ancestor_scopes);
+            open = Some((
+                &item.ancestor_scopes,
+                list.open_scopes(&item.ancestor_scopes),
+            ));
         }
         if let Some(pseudo) = item.pseudo {
             if let Some((style, fragment)) = fragments.positioned_pseudo(styles, item.id, pseudo) {
@@ -2899,10 +2944,8 @@ fn emit_stacking_items<'items, D>(
             );
         }
     }
-    if let Some(current) = open {
-        for scope in current.iter().rev() {
-            list.commands.edit().push(scope.pop());
-        }
+    if let Some((current, before)) = open {
+        list.close_scopes(current, before);
     }
 }
 
@@ -2996,7 +3039,8 @@ fn scope_stacks_match(left: &[StackingScope], right: &[StackingScope]) -> bool {
                 (StackingScope::Clip(left), StackingScope::Clip(right)) => {
                     !matches!(left.kind, ClipKind::Path(_)) && left.kind == right.kind
                 },
-                (StackingScope::Scroll(left), StackingScope::Scroll(right)) => {
+                (StackingScope::Scroll(left), StackingScope::Scroll(right))
+                | (StackingScope::Window(left), StackingScope::Window(right)) => {
                     left.origin == right.origin && left.transform == right.transform
                 },
                 _ => false,
@@ -3356,7 +3400,7 @@ where
     let mut cursor = Some(id);
     while let Some(node) = cursor {
         chain.push(node);
-        let parent = generated_parent_node(fragments, node);
+        let parent = generated_parent_node(styles, fragments, node);
         cursor = match scope {
             MatrixScope::Document => parent,
             MatrixScope::RenderingContext => parent.filter(|parent| {
@@ -3425,7 +3469,7 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let parent = generated_parent_node(fragments, id)?;
+    let parent = generated_parent_node(styles, fragments, id)?;
     let fragment = fragments.get(parent)?;
     let style = styles.get(parent)?;
     let context = transform_context_for_node(dom, styles, fragments, parent)?;

@@ -1,5 +1,5 @@
 use super::*;
-use genet_scripted_dom::activation::{Activation, Effect};
+use genet_scripted_dom::activation::Effect;
 use layout_dom_api::{LayoutDom, LocalName, Namespace};
 
 pub(crate) fn link_policy(dom: &ScriptedDom, link: NodeId) -> &'static str {
@@ -44,6 +44,7 @@ impl<'cx, E: ScriptEngine + 'cx> ScriptInvoker<'_, 'cx, E> {
             Effect::InputChange => ('i', id),
             Effect::Submit => ('s', id),
             Effect::Reset => ('r', id),
+            Effect::Use => ('b', id),
             Effect::Forward(node) => ('l', node),
             Effect::Toggle(node, true) => ('o', node),
             Effect::Toggle(node, false) => ('c', node),

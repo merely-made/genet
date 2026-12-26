@@ -7,8 +7,7 @@ const CONTROLS: [&str; 4] = [
     "file-selector-button",
     "picker-icon",
 ];
-const LEAVES: [&str; 9] = [
-    "backdrop",
+const LEAVES: [&str; 8] = [
     "cue",
     "grammar-error",
     "marker",
@@ -82,6 +81,7 @@ fn named_pseudo_element<P>(name: String, double: bool) -> Option<(Simple<P>, Nam
         "first-letter" => return generated(GeneratedPseudo::FirstLetter, Named::Leaf),
         "first-line" => {},
         _ if !double => return None,
+        "backdrop" => return generated(GeneratedPseudo::Backdrop, Named::Leaf),
         _ => {},
     }
     let named = if name.starts_with("-webkit-") || CONTROLS.contains(&&*name) {

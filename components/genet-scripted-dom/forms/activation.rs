@@ -15,6 +15,7 @@ pub enum Effect {
     Reset,
     Forward(NodeId),
     Toggle(NodeId, bool),
+    Use,
     Navigate(String, Option<String>),
 }
 
@@ -218,6 +219,7 @@ impl ScriptedDom {
                     Effect::InputChange
                 },
                 "reset" => Effect::Reset,
+                "button" => Effect::Use,
                 _ => Effect::None,
             },
             Some("button")
@@ -227,6 +229,7 @@ impl ScriptedDom {
             {
                 Effect::Reset
             },
+            Some("button") => Effect::Use,
             Some("label") if !self.interactive_between(id, origin) => self
                 .label_control(id)
                 .filter(|&n| n != origin && self.form_control_is_disabled(n) != Some(true))

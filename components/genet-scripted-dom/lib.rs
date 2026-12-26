@@ -55,9 +55,11 @@ mod forms_directionality_data;
 pub mod parser;
 mod serialize;
 mod shadow;
+mod top_layer;
 pub use shadow::{
     AttachShadowError, ShadowRootInit, ShadowRootMode, SlotAssignmentMode, may_host_shadow_tree,
 };
+pub use top_layer::LayerKind;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct NodeId(u64);
@@ -276,6 +278,7 @@ pub struct ScriptedDom {
     image_births: Vec<NodeId>,
     element_index: element_index::ElementIndex,
     autofocus: autofocus::Candidates,
+    top_layer: top_layer::TopLayer,
     mutations: Vec<DomMutation<NodeId>>,
     reconcile_observation: Option<source_reconcile::ReconcileObservation>,
     mutation_base: u64,
@@ -395,6 +398,7 @@ impl ScriptedDom {
             image_births: Vec::new(),
             element_index: Default::default(),
             autofocus: autofocus::Candidates::default(),
+            top_layer: top_layer::TopLayer::default(),
             mutations: Vec::new(),
             reconcile_observation: None,
             mutation_base: 0,
@@ -794,7 +798,7 @@ impl ScriptedDom {
         let was_connected = self.reaction_recording && self.is_connected(child);
         self.detach(child);
         if former_parent.is_some() {
-            self.prune_autofocus();
+            self.nodes_departed();
         }
         if was_connected {
             self.record_disconnected(child);
@@ -879,7 +883,7 @@ impl ScriptedDom {
                 self.record_disconnected(child);
             }
         }
-        self.prune_autofocus();
+        self.nodes_departed();
         self.node_mut(node).text = None;
         let mut added = Vec::new();
         if !data.scalar_text().is_empty() {
@@ -1186,7 +1190,7 @@ impl ScriptedDom {
                 self.record_disconnected(child);
             }
         }
-        self.prune_autofocus();
+        self.nodes_departed();
         for &child in &added {
             self.attach_silent(node, child);
             if was_connected {
@@ -1753,6 +1757,10 @@ impl LayoutDom for ScriptedDom {
         ScriptedDom::form_control_custom_validity_message(self, id)
     }
 
+    fn top_layer(&self) -> Vec<NodeId> {
+        self.layers_of(self.root).map(|(node, _)| node).collect()
+    }
+
     fn element_state(&self, id: NodeId, state: ElementState) -> Option<bool> {
         self.known_element_state(id, state)
     }
@@ -2034,7 +2042,7 @@ impl LayoutDomMut for ScriptedDom {
         let was_connected = self.reaction_recording && self.is_connected(child);
         self.detach(child);
         if former_parent.is_some() {
-            self.prune_autofocus();
+            self.nodes_departed();
         }
         if was_connected {
             self.record_disconnected(child);
@@ -2089,7 +2097,7 @@ impl LayoutDomMut for ScriptedDom {
         let was_connected = self.reaction_recording && self.is_connected(child);
         self.detach(child);
         if former_parent.is_some() {
-            self.prune_autofocus();
+            self.nodes_departed();
         }
         if was_connected {
             self.record_disconnected(child);
@@ -2184,6 +2192,7 @@ impl LayoutDomMut for ScriptedDom {
         let next = self.sibling(node, 1);
         let was_connected = self.reaction_recording && self.is_connected(node);
         self.detach(node);
+        self.nodes_departed();
         if was_connected {
             self.record_disconnected(node);
         }

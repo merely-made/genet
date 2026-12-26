@@ -1496,7 +1496,7 @@ fn flattened_positioned_descendants_replay_ancestor_clips() {
         r#"
         .stage { position: relative; z-index: 0; width: 100px; height: 100px; }
         .clipper {
-            width: 20px; height: 20px;
+            position: relative; width: 20px; height: 20px;
             overflow-x: hidden; overflow-y: hidden;
             background-color: #ffff00;
         }

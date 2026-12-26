@@ -1,6 +1,6 @@
 # Members that scripts expect
 
-**Status (2026-12-26).** Phases 1 to 3 are built. Phases 4 to 6 are open.
+**Status (2026-12-26).** Phases 1 to 5 are built. Phase 6 is open.
 
 A script that calls `row.closest('table')` or reads `form.elements.name` fails on the first line in
 an engine that lacks them, and with it the rest of the page. On 2026-12-26 a comparison of Genet
@@ -12,7 +12,7 @@ that nobody can grant is `denied`, a dialog that no host shows is dismissed.
 ## Design
 
 **One folder per scope.** `components/script-runtime-api/dom/members/` holds the members of nodes
-and elements, one file per subject (`nodes`, `tables`, `forms`, `values`). They run right after
+and elements, one file per subject (`nodes`, `tables`, `forms`, `texts` and so on). They run right after
 `dom/bootstrap.js` and get what they need from it through a kit object (`kit.js`), which is taken
 away again before a page's script runs. `components/script-runtime-api/window/` holds the members of
 the window and the navigator, installed by `window_members.rs` after everything that they build on.
@@ -35,6 +35,40 @@ says. Before, requests introduced themselves as `serval netfetcher` and pages re
 
 **Idle time is estimated from what is planned.** `requestIdleCallback` runs when no task is due. A
 period ends after 50 ms, before the next timer, or after a sixtieth of a second when a frame waits.
+
+**The DOM knows what lies on top.** `genet-scripted-dom/top_layer.rs` holds the open modal dialogs
+and popovers of every document in the order in which they were opened, and `LayoutDom::top_layer`
+hands the list to whoever lays out, paints or tests a point. An element that leaves the document
+leaves the list. Focus asks the same list which dialog blocks the page.
+
+**Everything around an open dialog is out of its reach.** The box tree gives an element in the top
+layer the window as its containing block and starts its subtree afresh, so no ancestor clips,
+scrolls, moves or fades it. Livery gives it and its `::backdrop` a box each, paints them after the
+page (`paint/top_layer.rs`), and tests them first when a pointer comes. The backdrop's box follows
+the element's own, because the first box of an element is the one that gets measured.
+
+**What cuts and scrolls a box follows its containing blocks.** `paint/scopes.rs` keeps three sets of
+clips and scroll offsets while it walks the tree: for boxes in the flow, for absolute ones and for
+fixed ones. `placement.rs`, `intersection.rs`, `translated_geometry.rs` and the scroll sums in
+`scroll_geometry/carriers.rs` go by the same chain, so painting, hit testing and `getClientRects`
+agree. A fixed box is painted in a window scope, which a retained paint list can shift when only
+the page has scrolled.
+
+**Closing is one mechanism.** Dialogs, popovers and `CloseWatcher` objects put a watcher on one
+stack (`dom/members/close_watchers.js`). Escape goes to the group on top. A page gets one more group
+for each activation by the person, so it can't hold somebody back with an endless row of dialogs.
+
+**`innerText` is read from styles, not from boxes.** `genet-livery/src/text/rendered.rs` walks the
+flat tree with the computed styles and collapses white space, changes letters, separates blocks,
+rows and cells as the page shows them. It needs no layout, so a script that reads `innerText` in a
+loop pays for styles only. The walk starts at the nearest block around the element, because a space
+at the edge of an inline element shows or doesn't show depending on what is beside it. An element
+that isn't rendered answers with its `textContent`, as the standard says.
+
+**Hints are answered from the attributes.** `translate`, `spellcheck`, `contentEditable` and their
+relatives (`dom/members/hints.js`) say what the page asked for. Genet has no spelling checker and
+no editor for page content yet, and the attributes don't pretend to either: they are the page's
+wishes, which the standard defines apart from what a browser does with them.
 
 ## Phases
 
@@ -65,10 +99,16 @@ use them on both engines, frames see their own, and workers don't see `History`.
 else, in the order in which it was opened. Done when a modal dialog is painted last, takes the
 focus, keeps clicks and focus away from the page behind it, and closes with Escape.
 
+Commands of buttons (`commandfor`), the exclusive groups of `details` and `navigator.userActivation`
+came with it, because they share the same steps.
+
 ### 5. Text and editing attributes
 
 `innerText`, `outerText`, `inputMode`, `enterKeyHint`, `translate`, `spellcheck`, `draggable`,
-`contentEditable` as attributes that reflect, and `dataset` as a `DOMStringMap`.
+`autocapitalize`, `autocorrect`, `writingSuggestions`, `contentEditable`, `isContentEditable`,
+`accessKeyLabel`, and `dataset` as a `DOMStringMap`. Done when `innerText` gives what the page
+shows for blocks, tables, lists, kept white space and hidden parts, and each hint follows its
+parent or its form as the standard says.
 
 ### 6. Interfaces that answer honestly
 
@@ -81,8 +121,22 @@ others that the comparison lists.
 - The `SVG…` interfaces belong to the conformance work on Genet.
 - The members of the window are own properties of the global object, as the standard wants, but many
   of them are plain values instead of accessors. That needs a pass over the whole interface.
-- `navigator.userActivation`, `window.open` and real popups belong to the plan for opened windows.
+- `window.open` and real popups belong to the plan for opened windows.
+- Pages without scripts don't open dialogs or popovers: `popovertarget`, `commandfor` and
+  `method=dialog` are answered by the script runtime.
+- A `details` element that the parser finds open fires no `toggle` and isn't checked against its
+  group.
+- `backdrop-filter` on `::backdrop` isn't painted.
+- A stacking context pushes the clips around its own box around all of its content. A fixed box
+  inside such a context is still clipped by them.
+- A fixed box without insets stands where it would stand in the page before any scrolling. What the
+  page had scrolled when the box was laid out isn't taken off.
+- Sticky boxes stay in place in documents that Livery holds itself, not yet in pages with scripts.
 - `navigator.clipboard`, `share` and web locks need a host's consent or a lock manager.
+- `innerText` knows neither `text-transform` on `::first-letter` and `::first-line` nor the letters of
+  Turkish, because Livery doesn't.
+- `isContentEditable` ignores `designMode`, which Genet doesn't have. Nothing on a page can be
+  edited except form controls.
 
 ## Findings
 
@@ -93,10 +147,20 @@ others that the comparison lists.
 - 2026-12-26: `idlharness.js` takes a global whose prototype is `Object.prototype` for a ShadowRealm
   and then expects most interfaces to be missing. Without a `Window` object Genet passed about 1,200
   checks by lacking things.
+- 2026-12-26: a box with `position: fixed` scrolled away with the page, and any positioned box was
+  clipped and scrolled by all its ancestors in the tree, also by those that don't hold it. Two older
+  tests had expected that. Both are changed.
+- 2026-12-26: percentages in the sizes of a positioned box with content are taken from its parent
+  instead of its containing block. A dialog with the default `max-width: calc(100% - 6px - 2em)`
+  therefore shrinks inside a narrow element. The conformance work on Genet repairs the solver.
+- 2026-12-26: a click beside a dialog asked for box positions while the page's state was borrowed,
+  and the page crashed. Only a test in a laid out page could find it.
 - 2026-12-26: reporting a thrown plain object called its getters to find a message. The message is
   read without calling them.
 
 ## Progress
 
-- 2026-12-26: plan, phases 1 to 3. Test runs are in the
+- 2026-12-26: plan, phases 1 to 3, then phases 4 and 5. In Turnstone's window a popover, a modal
+  dialog and a fixed bar behave as described, and Turnstone's own panes look as before. Test runs
+  are in the
   [receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-12-26_everyday_members_plan_receipts.md).

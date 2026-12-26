@@ -157,6 +157,10 @@ pub trait LayoutDom {
         None
     }
 
+    fn top_layer(&self) -> Vec<Self::NodeId> {
+        Vec::new()
+    }
+
     /// What the document knows about an element's state beyond its attributes.
     fn element_state(&self, _id: Self::NodeId, _state: ElementState) -> Option<bool> {
         None

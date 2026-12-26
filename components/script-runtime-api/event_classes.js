@@ -66,9 +66,15 @@
   addType('BeforeUnloadEvent', 'Event', [['returnValue', text, '']], { isAbstract: true });
   attribute('BeforeUnloadEvent', 'returnValue', undefined,
     function(record, value) { record.returnValue = text(value); });
+  function sourceOf(record) {
+    return record.source && events.retarget(record.source, record.currentTarget);
+  }
   addType('ToggleEvent', 'Event', [
     ['oldState', text, ''], ['newState', text, ''], ['source', later('isElement', 'Element'), null]
   ]);
+  attribute('ToggleEvent', 'source', sourceOf);
+  addType('CommandEvent', 'Event', [['source', later('isElement', 'Element'), null], ['command', text, '']]);
+  attribute('CommandEvent', 'source', sourceOf);
   addType('ClipboardEvent', 'Event', [['clipboardData', dataTransfer, null]]);
   addType('AnimationEvent', 'Event', [
     ['animationName', text, ''], ['elapsedTime', double, 0], ['pseudoElement', text, ''],

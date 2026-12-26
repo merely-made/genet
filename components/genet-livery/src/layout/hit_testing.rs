@@ -1,3 +1,5 @@
+use layout_dom_api::{ElementState, flat_parent};
+
 use super::*;
 use crate::{
     paint::{StackingOrder, sort_preserve_3d_runs, stacking_order},
@@ -42,7 +44,10 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let mut children = dom.flat_children(parent).collect::<Vec<_>>();
+    let mut children = dom
+        .flat_children(parent)
+        .filter(|child| !styles.in_top_layer(*child))
+        .collect::<Vec<_>>();
     if styles.get(parent).is_some_and(|style| {
         matches!(
             style.display,
@@ -132,7 +137,7 @@ fn visit_hits<D>(
     D::NodeId: Copy + Eq + Hash,
 {
     if x.is_finite() && y.is_finite() {
-        HitTestState {
+        let mut state = HitTestState {
             dom,
             styles,
             fragments,
@@ -140,8 +145,17 @@ fn visit_hits<D>(
             x,
             y,
             record,
+        };
+        let page = PlacementState::default();
+        let blocking = state.blocking_dialog();
+        if blocking.is_none() {
+            state.visit(dom.document(), &page, None);
         }
-        .visit(dom.document(), &PlacementState::default(), None);
+        for &id in styles.top_layer() {
+            if blocking.is_none_or(|dialog| state.is_inside(id, dialog)) {
+                state.visit_top_layer(id, &page);
+            }
+        }
     }
 }
 
@@ -169,6 +183,26 @@ impl<D: LayoutDom> HitTestState<'_, D>
 where
     D::NodeId: Copy + Eq + Hash,
 {
+    fn blocking_dialog(&self) -> Option<D::NodeId> {
+        let layers = self.styles.top_layer().iter().rev().copied();
+        layers
+            .into_iter()
+            .find(|id| ElementState::Modal.holds(self.dom, *id))
+    }
+
+    fn is_inside(&self, node: D::NodeId, outer: D::NodeId) -> bool {
+        std::iter::successors(Some(node), |id| flat_parent(self.dom, *id)).any(|id| id == outer)
+    }
+
+    fn visit_top_layer(&mut self, id: D::NodeId, page: &PlacementState) {
+        let mut backdrop = Vec::new();
+        self.collect_pseudo(id, buckram::PseudoElement::Backdrop, page, &mut backdrop);
+        if !backdrop.is_empty() {
+            (self.record)(id);
+        }
+        self.visit(id, page, None);
+    }
+
     fn enter(&mut self, id: D::NodeId, placement: &PlacementState) -> Option<PlacementState> {
         let entered = placement.enter(
             self.dom,
@@ -322,7 +356,14 @@ where
             return;
         };
         if style.pointer_events == livery::values::PointerEvents::Auto
-            && placement.hits_pseudo(style, fragment, self.x, self.y)
+            && self
+                .fragments
+                .positioned_pseudo_box(owner, pseudo)
+                .is_some_and(|css_box| {
+                    placement
+                        .around(css_box, self.fragments.page_scroll())
+                        .hits_pseudo(style, fragment, self.x, self.y)
+                })
         {
             items.push(StackingEntry {
                 id: owner,

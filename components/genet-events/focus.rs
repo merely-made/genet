@@ -1,4 +1,4 @@
-use genet_scripted_dom::{NodeId, ScriptedDom};
+use genet_scripted_dom::{LayerKind, NodeId, ScriptedDom};
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
 use std::collections::{HashMap, HashSet};
 
@@ -118,10 +118,16 @@ impl<'a> FocusScope<'a> {
     fn parent(&self, id: NodeId) -> Option<NodeId> {
         layout_dom_api::flat_parent(self.dom, id)
     }
+    fn is_closed(&self, id: NodeId) -> bool {
+        let is_dialog = self.tag(id) == "dialog";
+        (is_dialog || self.attr(id, "popover").is_some())
+            && !(is_dialog && self.attr(id, "open").is_some())
+            && self.dom.layer_kind(id) != Some(LayerKind::Popover)
+    }
     fn hidden(&self, id: NodeId) -> bool {
         self.attr(id, "hidden").is_some()
             || self.attr(id, "inert").is_some()
-            || (self.tag(id) == "dialog" && self.attr(id, "open").is_none())
+            || self.is_closed(id)
             || self.attr(id, "style").is_some_and(|style| {
                 style.split(';').any(|part| {
                     let Some((prop, value)) = part.split_once(':') else {
@@ -148,12 +154,15 @@ impl<'a> FocusScope<'a> {
         {
             return false;
         }
+        let blocking = self.dom.blocking_dialog(self.root);
+        let mut is_usable = blocking.is_none();
         loop {
+            is_usable |= blocking == Some(id);
             if self.dom.kind(id) == NodeKind::Element && self.hidden(id) {
                 return false;
             }
             if id == self.root {
-                return true;
+                return is_usable;
             }
             let Some(p) = self.parent(id) else {
                 return false;
@@ -214,6 +223,50 @@ impl<'a> FocusScope<'a> {
             stack[end..].reverse();
             Some(node)
         })
+    }
+    pub fn opened(&self, subject: NodeId, asked_only: bool) -> Option<NodeId> {
+        if self.attr(subject, "autofocus").is_some() && self.focusable(subject) {
+            return Some(subject);
+        }
+        let place = match self.dom.shadow_root_of(subject) {
+            Some(_) if !self.delegates(subject) => return None,
+            Some(root) => root,
+            None => subject,
+        };
+        let mut stack: Vec<_> = self.dom.dom_children(place).collect();
+        stack.reverse();
+        let mut first = None;
+        while let Some(node) = stack.pop() {
+            let end = stack.len();
+            stack.extend(self.dom.dom_children(node));
+            stack[end..].reverse();
+            if self.dom.kind(node) != NodeKind::Element {
+                continue;
+            }
+            let is_asked = self.attr(node, "autofocus").is_some();
+            if !is_asked && (asked_only || first.is_some()) {
+                continue;
+            }
+            let Some(found) = self.focus_area(node) else {
+                continue;
+            };
+            if is_asked {
+                return Some(found);
+            }
+            if found != node || self.tab_index(node) >= 0 {
+                first = Some(found);
+            }
+        }
+        first
+    }
+    fn focus_area(&self, node: NodeId) -> Option<NodeId> {
+        if self.delegates(node) {
+            return self
+                .available(node)
+                .then(|| self.opened(node, false))
+                .flatten();
+        }
+        self.focusable(node).then_some(node)
     }
     pub fn autofocus(&self) -> Option<NodeId> {
         self.dom

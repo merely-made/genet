@@ -646,24 +646,29 @@ fn four_inset_absolute_background_fills_its_containing_block() {
 }
 
 #[test]
-fn text_background_clip_projects_a_flat_color_into_glyph_paint() {
+fn a_flat_color_shows_through_the_letters_only() {
     let list = render(
         r#"<html><body><div class="clip">XXXXX</div></body></html>"#,
         ".clip { color: transparent; background-color: green; background-clip: text; font-size: 40px; }",
         1,
     );
     let green = ColorF::new(0.0, 128.0 / 255.0, 0.0, 1.0);
-    assert!(
-        !list
-            .commands()
-            .iter()
-            .any(|command| matches!(command, PaintCmd::DrawRect(rect) if rect.color == green))
-    );
-    assert!(
-        list.commands()
-            .iter()
-            .any(|command| matches!(command, PaintCmd::DrawText(run) if run.color == green))
-    );
+    let fill = list
+        .commands()
+        .iter()
+        .position(|command| matches!(command, PaintCmd::DrawRect(rect) if rect.color == green))
+        .expect("the colour is painted");
+    let PaintCmd::PushClip(clip) = &list.commands()[fill - 1] else {
+        panic!("the colour is clipped");
+    };
+    let ClipKind::Path(letters) = &clip.kind else {
+        panic!("by the letters");
+    };
+    let count = |wanted: fn(&PathCommand) -> bool| {
+        letters.commands.iter().filter(|part| wanted(part)).count()
+    };
+    assert_eq!(count(|part| matches!(part, PathCommand::MoveTo(_))) % 5, 0);
+    assert!(count(|part| matches!(part, PathCommand::LineTo(_))) >= 5);
 }
 
 #[test]
@@ -702,10 +707,10 @@ fn data_uri_background_image_reaches_neutral_image_side_table() {
         &css,
         1,
     );
-    let PaintCmd::DrawImage(image) = list
+    let PaintCmd::DrawRepeatingImage(image) = list
         .commands()
         .iter()
-        .find(|command| matches!(command, PaintCmd::DrawImage(_)))
+        .find(|command| matches!(command, PaintCmd::DrawRepeatingImage(_)))
         .expect("data URI background lowers to an image primitive")
     else {
         unreachable!();
@@ -717,14 +722,14 @@ fn data_uri_background_image_reaches_neutral_image_side_table() {
         .expect("image command resolves through the paint side table");
     assert_eq!((resource.width, resource.height), (2, 3));
     assert_eq!(resource.data.len(), 2 * 3 * 4);
-    assert_eq!(image.placement.bounds.size().width, 2.0);
-    assert_eq!(image.placement.bounds.size().height, 3.0);
+    assert_eq!(
+        image.stretch_size,
+        paint_list_api::LayoutSize::new(2.0, 3.0)
+    );
     assert!(
         list.commands()
             .iter()
-            .filter(|command| matches!(command, PaintCmd::DrawImage(_)))
-            .count()
-            > 1
+            .any(|command| matches!(command, PaintCmd::DrawRepeatingImage(_)))
     );
 }
 

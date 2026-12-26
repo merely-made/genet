@@ -40,7 +40,7 @@ unchanged_viewport_resolution!(
     AspectRatio,
     BackgroundAttachment,
     BackgroundBox,
-    BackgroundImage,
+    BackgroundClip,
     BackgroundRepeat,
     BorderCollapse,
     BorderStyle,
@@ -183,17 +183,6 @@ impl ResolveViewport for GridAutoTracks {
                 .map(|track| track.resolve_relative(environment))
                 .collect(),
         )
-    }
-}
-
-impl ResolveViewport for BackgroundPosition {
-    const RESOLVES_RELATIVE: bool = true;
-
-    fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
-        Self {
-            x: self.x.resolve_relative(environment),
-            y: self.y.resolve_relative(environment),
-        }
     }
 }
 

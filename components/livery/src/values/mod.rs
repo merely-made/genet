@@ -9,6 +9,8 @@ mod counter_style;
 mod counters;
 pub(crate) mod edge_position;
 mod environment;
+mod gradient;
+mod image;
 mod integer;
 mod interpolate;
 mod length;
@@ -41,6 +43,11 @@ pub use environment::{
     ContainerAxisSize, FontLength, FontLengths, MissingLengths, RelativeLengthEnvironment,
     TreeCounts,
 };
+pub use gradient::{
+    ColorInterpolation, DrawnGradient, Gradient, GradientColor, GradientRay, GradientShape,
+    GradientStop, LineDirection, RampStop, RingEnding, RingReach, StopPosition,
+};
+pub use image::{Image, ImageOption};
 pub use integer::Integer;
 pub use interpolate::Interpolate;
 pub(crate) use interpolate::weighted;
@@ -56,32 +63,33 @@ pub(crate) use numeric::NumericKind;
 pub use property::BackdropFilter;
 pub use property::{
     AlignContent, AlignItems, AlignSelf, AnimationName, AnimationPlayState, Appearance,
-    AspectRatio, BackfaceVisibility, BackgroundAttachment, BackgroundBox, BackgroundImage,
-    BackgroundPosition, BackgroundRepeat, BackgroundSize, BackgroundSizeComponent, BorderCollapse,
-    BorderStyle, BorderWidth, BoxDecorationBreak, BoxShadow, BoxShadowValue, BoxSizing, BreakAfter,
-    BreakBefore, BreakInside, CaptionSide, Clear, Clip, ClipEdge, ClipPath, ColumnCount,
-    ColumnFill, ColumnSpan, ColumnWidth, Contain, ContainIntrinsicSize, ContainerName,
-    ContainerType, ContentAlignment, ContentPosition, ControlPoint, Delay, Direction, Display,
-    Duration, EmptyCells, Filter, FilterFunction, FlexBasis, FlexDirection, FlexFactor, FlexWrap,
-    Float, FontFamily, FontFeatureSetting, FontFeatureSettings, FontKerning, FontLanguageOverride,
-    FontOpticalSizing, FontParts, FontSize, FontStyle, FontSynthesis, FontSynthesisParts,
-    FontSynthesisStyle, FontVariantAlternates, FontVariantCaps, FontVariantEastAsian,
-    FontVariantLigatures, FontVariantNumeric, FontVariantParts, FontVariantPosition,
-    FontVariationSetting, FontVariationSettings, FontWeight, FontWidth, FontWidthKeyword, Gap,
-    GridAreas, GridAutoFlow, GridAutoTracks, GridLine, GridParts, GridTemplate, GridTemplateAreas,
-    GridTemplateParts, HangingPunctuation, Hyphens, Inset, JustifyContent, JustifyItems,
-    JustifySelf, LineBreak, LineHeight, LineNameListEntry, ListStylePosition, Margin, NamedArea,
-    Opacity, Order, Orphans, Overflow, OverflowPosition, OverflowWrap, Padding, Perspective,
-    PointerEvents, Position, Radius, RepeatCount, RepeatStyle, Rotate, Scale, SelfAlignment,
-    SelfPosition, ShapeOutside, Size, Spacing, StepPosition, TabSize, TableBorderSpacing,
-    TableLayout, TextAlign, TextAlignLast, TextCombineUpright, TextDecorationColor,
-    TextDecorationLine, TextDecorationStyle, TextDecorationThickness, TextIndent, TextJustify,
-    TextOrientation, TextTransform, TextTransformCase, TextUnderlineOffset, TextWrapMode,
-    TimingFunction, TouchAction, TrackBreadth, TrackListEntry, TrackSize, Transform, TransformBox,
-    TransformFunction, TransformMix, TransformOrigin, TransformStyle, TransitionBehavior,
-    TransitionParts, TransitionProperty, TransitionTarget, Translate, VerticalAlign, Visibility,
-    WhiteSpaceCollapse, Widows, WordBreak, WritingMode, ZIndex, computed_grid_shorthand,
-    parse_placement, serialize_placement,
+    AspectRatio, AxisPosition, BackfaceVisibility, BackgroundAttachment, BackgroundBox,
+    BackgroundClip, BackgroundParts, BackgroundPositions, BackgroundRepeat, BackgroundSize,
+    BackgroundSizeComponent, BorderCollapse, BorderStyle, BorderWidth, BoxDecorationBreak,
+    BoxShadow, BoxShadowValue, BoxSizing, BreakAfter, BreakBefore, BreakInside, CaptionSide, Clear,
+    Clip, ClipEdge, ClipPath, ColumnCount, ColumnFill, ColumnSpan, ColumnWidth, Contain,
+    ContainIntrinsicSize, ContainerName, ContainerType, ContentAlignment, ContentPosition,
+    ControlPoint, Delay, Direction, Display, Duration, EmptyCells, Filter, FilterFunction,
+    FlexBasis, FlexDirection, FlexFactor, FlexWrap, Float, FontFamily, FontFeatureSetting,
+    FontFeatureSettings, FontKerning, FontLanguageOverride, FontOpticalSizing, FontParts, FontSize,
+    FontStyle, FontSynthesis, FontSynthesisParts, FontSynthesisStyle, FontVariantAlternates,
+    FontVariantCaps, FontVariantEastAsian, FontVariantLigatures, FontVariantNumeric,
+    FontVariantParts, FontVariantPosition, FontVariationSetting, FontVariationSettings, FontWeight,
+    FontWidth, FontWidthKeyword, Gap, GridAreas, GridAutoFlow, GridAutoTracks, GridLine, GridParts,
+    GridTemplate, GridTemplateAreas, GridTemplateParts, HangingPunctuation, Hyphens, Inset,
+    JustifyContent, JustifyItems, JustifySelf, LineBreak, LineHeight, LineNameListEntry,
+    ListStylePosition, Margin, NamedArea, Opacity, Order, Orphans, Overflow, OverflowPosition,
+    OverflowWrap, Padding, Perspective, PointerEvents, Position, PositionX, PositionY, Radius,
+    RepeatCount, RepeatStyle, Rotate, Scale, SelfAlignment, SelfPosition, ShapeOutside, Size,
+    Spacing, StepPosition, TabSize, TableBorderSpacing, TableLayout, TextAlign, TextAlignLast,
+    TextCombineUpright, TextDecorationColor, TextDecorationLine, TextDecorationStyle,
+    TextDecorationThickness, TextIndent, TextJustify, TextOrientation, TextTransform,
+    TextTransformCase, TextUnderlineOffset, TextWrapMode, TimingFunction, TouchAction,
+    TrackBreadth, TrackListEntry, TrackSize, Transform, TransformBox, TransformFunction,
+    TransformMix, TransformOrigin, TransformStyle, TransitionBehavior, TransitionParts,
+    TransitionProperty, TransitionTarget, Translate, VerticalAlign, Visibility, WhiteSpaceCollapse,
+    Widows, WordBreak, WritingMode, ZIndex, computed_grid_shorthand, parse_placement,
+    serialize_placement,
 };
 pub use property::{AutoColor, OutlineOffset, OutlineStyle};
 pub(crate) use property::{serialized_family_name, single_family_name};

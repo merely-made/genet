@@ -273,7 +273,11 @@ impl Seed {
         let span = self.spans.get_mut(&proof.owner)?;
         let style = styles.get(owner)?;
         if style.display != Display::Block
-            || style.background_clip == BackgroundBox::Text
+            || style
+                .background_clip
+                .items()
+                .iter()
+                .any(|clip| clip.shows_text())
             || dom.form_control_state(owner).is_some()
         {
             return None;

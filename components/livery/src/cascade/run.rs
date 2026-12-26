@@ -5,7 +5,7 @@ use super::{
     ColorComputeContext, DeclaredValue, MatchedCustomDeclaration, MatchedDeclaration, Priority,
 };
 use crate::custom::{CustomDeclaredValue, CustomProperties, resolve_custom_map};
-use crate::values::{BackgroundImage, ComputedColor, Overflow, SystemColor, UsedColorContext};
+use crate::values::{ComputedColor, Overflow, SystemColor, UsedColorContext};
 use crate::{ComputedValues, PropertyId, PropertySet, PropertyValue};
 
 pub fn cascade_reporting_inheritance(
@@ -155,8 +155,8 @@ impl<F: Fn(&str, Option<&str>) -> String> Style<'_, F> {
 
     fn with_image_urls(&self, mut value: PropertyValue, source: Option<&str>) -> PropertyValue {
         match &mut value {
-            PropertyValue::BackgroundImage(BackgroundImage::Url(url)) => {
-                *url = (self.resolve_image_url)(url, source).into_boxed_str();
+            PropertyValue::ImageList(images) => {
+                images.map_urls(&|url| (self.resolve_image_url)(url, source));
             },
             PropertyValue::Content(content) => {
                 content.map_image_urls(|url| (self.resolve_image_url)(url, source));

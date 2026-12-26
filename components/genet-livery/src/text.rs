@@ -7,9 +7,10 @@ mod fonts;
 mod frame_splice;
 mod lines;
 mod metrics;
+mod outlines;
 pub(crate) use authoring::DisplayOffsets;
 pub(crate) use cache::ShapeKey;
-pub(crate) use decorations::{Decorators, decorated_from, recolor};
+pub(crate) use decorations::{Decorators, decorated_from};
 use decorations::{Dress, LineBase, RunLines};
 pub(crate) use fonts::FontKey;
 use lines::{LineIndent, break_inline_lines};
@@ -239,6 +240,7 @@ pub struct TextSystem {
     font_keys: HashMap<(u64, u32), FontInstanceKey>,
     advances: HashMap<(FontKey, char), f32>,
     box_metrics: HashMap<FontKey, FontBoxMetrics>,
+    outlines: outlines::FontOutlines,
     line_central_baseline: Option<bool>,
     shape_count: u64,
     shaping_stats: TextShapingStats,
@@ -271,6 +273,7 @@ impl TextSystem {
             font_keys: HashMap::new(),
             advances: HashMap::new(),
             box_metrics: HashMap::new(),
+            outlines: outlines::FontOutlines::default(),
             line_central_baseline: None,
             shape_count: 0,
             shaping_stats: TextShapingStats::default(),

@@ -255,7 +255,7 @@ impl Color {
         Some((channel(red), channel(green), channel(blue), channel(alpha)))
     }
 
-    fn is_legacy(self) -> bool {
+    pub(crate) fn is_legacy(self) -> bool {
         matches!(self, Self::Absolute { legacy: true, .. })
     }
 

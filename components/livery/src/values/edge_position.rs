@@ -161,6 +161,22 @@ impl EdgePosition {
             .or_else(|| Part::read(parser).map(Self::of_one))
     }
 
+    pub(crate) fn read_with_three(parser: &mut Parser<'_>) -> Option<Self> {
+        attempt(parser, Self::read_four)
+            .or_else(|| attempt(parser, Self::read_three))
+            .or_else(|| Self::read(parser))
+    }
+
+    fn read_three(parser: &mut Parser<'_>) -> Option<Self> {
+        let named = |part: &Part| !matches!(part, Part::Offset(_));
+        let first = Part::read(parser).filter(named)?;
+        if let Some(offset) = value(parser) {
+            return Self::of_two(first.moved(offset)?, Part::read(parser).filter(named)?);
+        }
+        let second = Part::read(parser)?;
+        Self::of_two(first, second.moved(value(parser)?)?)
+    }
+
     fn read_four(parser: &mut Parser<'_>) -> Option<Self> {
         let mut edge = || Part::read(parser)?.moved(value(parser)?);
         Self::of_two(edge()?, edge()?)

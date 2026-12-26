@@ -29,6 +29,7 @@ image = { workspace = true, optional = true }
 icu_properties.workspace = true
 icu_segmenter.workspace = true
 layout-dom-api = { version = ">=0.3.0,<0.4.0", path = "../shared/layout-dom" }
+kurbo.workspace = true
 livery = { version = ">=0.2.0,<0.3.0", path = "../livery" }
 paint_list_api.workspace = true
 parley.workspace = true

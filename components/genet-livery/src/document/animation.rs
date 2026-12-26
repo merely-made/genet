@@ -329,17 +329,12 @@ fn resolve_keyframe_color_value(
         PropertyValue::AutoColor(color) => PropertyValue::AutoColor(
             color.map(|color| livery::values::ComputedColor::Absolute(color.resolve_used(context))),
         ),
-        PropertyValue::BackgroundImage(livery::values::BackgroundImage::LinearGradient {
-            from,
-            to,
-        }) => PropertyValue::BackgroundImage(livery::values::BackgroundImage::LinearGradient {
-            from: livery::values::ComputedColor::Absolute(from.resolve_used(context)),
-            to: livery::values::ComputedColor::Absolute(to.resolve_used(context)),
-        }),
-        PropertyValue::BackgroundImage(livery::values::BackgroundImage::Url(url)) => {
-            PropertyValue::BackgroundImage(livery::values::BackgroundImage::Url(
-                genet_document_resources::resolve_url(source_url, &url).into_boxed_str(),
-            ))
+        PropertyValue::ImageList(mut images) => {
+            images.change_colors(&mut |color| {
+                *color = livery::values::ComputedColor::Absolute(color.resolve_used(context));
+            });
+            images.map_urls(&|url| genet_document_resources::resolve_url(source_url, url));
+            PropertyValue::ImageList(images)
         },
         PropertyValue::BoxShadow(livery::values::BoxShadow::Value(mut shadow)) => {
             shadow.color =

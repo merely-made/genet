@@ -1,6 +1,8 @@
 use super::*;
 
 pub trait Interpolate: Clone {
+    const REPEATS_IN_LISTS: bool = false;
+
     fn between(&self, _to: &Self, _progress: f64) -> Option<Self> {
         None
     }
@@ -47,6 +49,7 @@ discrete_interpolation!(
     BackfaceVisibility,
     BackgroundAttachment,
     BackgroundBox,
+    BackgroundClip,
     BackgroundRepeat,
     BorderCollapse,
     BorderStyle,
@@ -94,6 +97,7 @@ discrete_interpolation!(
     GridTemplateAreas,
     HangingPunctuation,
     Hyphens,
+    Image,
     LineBreak,
     ListStylePosition,
     ListStyleType,
@@ -165,34 +169,9 @@ macro_rules! interpolates_length {
 
 interpolates_length!(Padding, Radius);
 
-impl Interpolate for BackgroundImage {
-    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
-        match (self, to) {
-            (
-                Self::LinearGradient { from, to },
-                Self::LinearGradient {
-                    from: next_from,
-                    to: next_to,
-                },
-            ) => Some(Self::LinearGradient {
-                from: from.between(next_from, progress)?,
-                to: to.between(next_to, progress)?,
-            }),
-            _ => None,
-        }
-    }
-}
-
-impl Interpolate for BackgroundPosition {
-    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
-        Some(Self {
-            x: self.x.between(&to.x, progress)?,
-            y: self.y.between(&to.y, progress)?,
-        })
-    }
-}
-
 impl Interpolate for BackgroundSize {
+    const REPEATS_IN_LISTS: bool = true;
+
     fn between(&self, to: &Self, progress: f64) -> Option<Self> {
         let axis = |from: BackgroundSizeComponent, to| {
             if from == to {
@@ -212,7 +191,7 @@ impl Interpolate for BackgroundSize {
                 width: axis(width, next_width)?,
                 height: axis(height, next_height)?,
             }),
-            _ => None,
+            (from, to) => (from == to).then_some(from),
         }
     }
 }

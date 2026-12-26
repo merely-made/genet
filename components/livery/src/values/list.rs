@@ -28,6 +28,28 @@ impl<T> CommaList<T> {
         &items[index % items.len()]
     }
 
+    pub fn fit(&mut self, count: usize)
+    where
+        T: Clone,
+    {
+        if self.items().len() != count {
+            let fitted = (0..count).map(|index| self.cycled(index).clone()).collect();
+            *self = Self::of(fitted).unwrap_or_else(|| self.clone());
+        }
+    }
+
+    pub(crate) fn change(&mut self, change: impl FnMut(&mut T))
+    where
+        T: Clone,
+    {
+        match &mut self.0 {
+            Items::One(item) => std::slice::from_mut(item),
+            Items::Many(items) => Arc::make_mut(items),
+        }
+        .iter_mut()
+        .for_each(change);
+    }
+
     pub(crate) fn of(mut items: Vec<T>) -> Option<Self> {
         match items.len() {
             0 => None,
@@ -77,4 +99,23 @@ impl<T: ResolveViewport> ResolveViewport for CommaList<T> {
     }
 }
 
-impl<T: Clone> Interpolate for CommaList<T> {}
+const LONGEST_REPEATED_LIST: usize = 1024;
+
+fn common_multiple(first: usize, second: usize) -> usize {
+    let (mut divisor, mut rest) = (first, second);
+    while rest > 0 {
+        (divisor, rest) = (rest, divisor % rest);
+    }
+    first / divisor * second
+}
+
+impl<T: Interpolate> Interpolate for CommaList<T> {
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        let count = common_multiple(self.items().len(), to.items().len());
+        (T::REPEATS_IN_LISTS && count <= LONGEST_REPEATED_LIST).then_some(())?;
+        (0..count)
+            .map(|index| self.cycled(index).between(to.cycled(index), progress))
+            .collect::<Option<_>>()
+            .and_then(Self::of)
+    }
+}

@@ -124,6 +124,7 @@ pub(crate) struct Decorators<'a, Id> {
     outside: &'a dyn Fn(Id) -> Option<Id>,
     is_item: &'a dyn Fn(Id) -> bool,
     known: RefCell<HashMap<Id, Rc<[Id]>>>,
+    only_shape: bool,
 }
 
 /// The element a decoration reaches `id` from.
@@ -153,6 +154,16 @@ impl<'a, Id: Copy + Eq + Hash> Decorators<'a, Id> {
             outside,
             is_item,
             known: RefCell::default(),
+            only_shape: false,
+        }
+    }
+
+    /// The same lines, also those in a transparent colour.
+    pub(crate) fn as_shapes(&self) -> Self {
+        Self {
+            known: self.known.clone(),
+            only_shape: true,
+            ..*self
         }
     }
 
@@ -331,7 +342,7 @@ impl Pen<'_> {
             }
         }
         let color = given.color(style, &style.text_decoration_color);
-        if color.a <= 0.0 {
+        if color.a <= 0.0 && !given.only_shape {
             return;
         }
         let kind = style.text_decoration_style;
@@ -542,18 +553,6 @@ impl<Id: Copy + Eq + Hash> PreparedCommand<Id> {
             inside(drawn.under, commands);
             commands.push(draw_glyphs_at(run, glyph_origin));
             inside(drawn.over, commands);
-        }
-    }
-}
-
-/// Paints the lines of a text in the colour that fills its letters.
-pub(crate) fn recolor(commands: &mut [PaintCmd], color: ColorF) {
-    for command in commands {
-        match command {
-            PaintCmd::DrawText(run) => run.color = color,
-            PaintCmd::DrawRect(line) => line.color = color,
-            PaintCmd::DrawStroke(line) => line.color = color,
-            _ => {},
         }
     }
 }

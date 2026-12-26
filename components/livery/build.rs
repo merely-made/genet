@@ -217,12 +217,16 @@ fn value_type_path(value_type: &str) -> &'static str {
         "timing-function" => "crate::values::TimingFunction",
         "aspect-ratio" => "crate::values::AspectRatio",
         "backface-visibility" => "crate::values::BackfaceVisibility",
-        "background-attachment" => "crate::values::BackgroundAttachment",
-        "background-box" => "crate::values::BackgroundBox",
-        "background-image" => "crate::values::BackgroundImage",
-        "background-position" => "crate::values::BackgroundPosition",
-        "background-repeat" => "crate::values::BackgroundRepeat",
-        "background-size" => "crate::values::BackgroundSize",
+        "background-attachment-list" => {
+            "crate::values::CommaList<crate::values::BackgroundAttachment>"
+        },
+        "background-box-list" => "crate::values::CommaList<crate::values::BackgroundBox>",
+        "background-clip-list" => "crate::values::CommaList<crate::values::BackgroundClip>",
+        "background-repeat-list" => "crate::values::CommaList<crate::values::BackgroundRepeat>",
+        "background-size-list" => "crate::values::CommaList<crate::values::BackgroundSize>",
+        "image-list" => "crate::values::CommaList<crate::values::Image>",
+        "position-x-list" => "crate::values::CommaList<crate::values::PositionX>",
+        "position-y-list" => "crate::values::CommaList<crate::values::PositionY>",
         "border-collapse" => "crate::values::BorderCollapse",
         "border-style" => "crate::values::BorderStyle",
         "border-width" => "crate::values::BorderWidth",
@@ -355,7 +359,14 @@ fn value_type_is_copy(value_type: &str) -> bool {
     !matches!(
         value_type,
         "animation-name"
-            | "background-image"
+            | "background-attachment-list"
+            | "background-box-list"
+            | "background-clip-list"
+            | "background-repeat-list"
+            | "background-size-list"
+            | "image-list"
+            | "position-x-list"
+            | "position-y-list"
             | "box-shadow"
             | "color-scheme"
             | "clip-path"
@@ -410,13 +421,28 @@ fn initial_expression(property: &Property) -> &'static str {
         ("timing-function", "linear") => "crate::values::TimingFunction::Linear",
         ("aspect-ratio", "auto") => "crate::values::AspectRatio::Auto",
         ("backface-visibility", "visible") => "crate::values::BackfaceVisibility::Visible",
-        ("background-attachment", "scroll") => "crate::values::BackgroundAttachment::Scroll",
-        ("background-box", "border-box") => "crate::values::BackgroundBox::BorderBox",
-        ("background-box", "padding-box") => "crate::values::BackgroundBox::PaddingBox",
-        ("background-image", "none") => "crate::values::BackgroundImage::None",
-        ("background-position", "0% 0%") => "crate::values::BackgroundPosition::ZERO",
-        ("background-repeat", "repeat") => "crate::values::BackgroundRepeat::REPEAT",
-        ("background-size", "auto") => "crate::values::BackgroundSize::AUTO",
+        ("background-attachment-list", "scroll") => {
+            "crate::values::CommaList::one(crate::values::BackgroundAttachment::Scroll)"
+        },
+        ("background-box-list", "padding-box") => {
+            "crate::values::CommaList::one(crate::values::BackgroundBox::PaddingBox)"
+        },
+        ("background-clip-list", "border-box") => {
+            "crate::values::CommaList::one(crate::values::BackgroundClip::BORDER_BOX)"
+        },
+        ("background-repeat-list", "repeat") => {
+            "crate::values::CommaList::one(crate::values::BackgroundRepeat::REPEAT)"
+        },
+        ("background-size-list", "auto") => {
+            "crate::values::CommaList::one(crate::values::BackgroundSize::AUTO)"
+        },
+        ("image-list", "none") => "crate::values::CommaList::one(crate::values::Image::None)",
+        ("position-x-list", "0%") => {
+            "crate::values::CommaList::one(crate::values::PositionX::START)"
+        },
+        ("position-y-list", "0%") => {
+            "crate::values::CommaList::one(crate::values::PositionY::START)"
+        },
         ("border-collapse", "separate") => "crate::values::BorderCollapse::Separate",
         ("border-style", "none") => "crate::values::BorderStyle::None",
         ("border-width", "medium") => "crate::values::BorderWidth::Medium",
@@ -1193,11 +1219,8 @@ fn generate(db: &Database) -> String {
                     "        self.{field} = crate::values::AutoColor::Color(crate::values::ComputedColor::Absolute(self.{field}.{used}));\n"
                 ));
             },
-            "background-image" => out.push_str(&format!(
-                "        if let crate::values::BackgroundImage::LinearGradient {{ from, to }} = &mut self.{field} {{\n\
-                 \x20           *from = crate::values::ComputedColor::Absolute(from.resolve_used(context));\n\
-                 \x20           *to = crate::values::ComputedColor::Absolute(to.resolve_used(context));\n\
-                 \x20       }}\n"
+            "image-list" => out.push_str(&format!(
+                "        self.{field}.change_colors(&mut |color| *color = crate::values::ComputedColor::Absolute(color.resolve_used(context)));\n"
             )),
             "box-shadow" => out.push_str(&format!(
                 "        if let crate::values::BoxShadow::Value(shadow) = &mut self.{field} {{\n\
@@ -1225,11 +1248,8 @@ fn generate(db: &Database) -> String {
                  \x20           color.resolve_system_colors(context);\n\
                  \x20       }}\n"
             )),
-            "background-image" => out.push_str(&format!(
-                "        if let crate::values::BackgroundImage::LinearGradient {{ from, to }} = &mut self.{field} {{\n\
-                 \x20           from.resolve_system_colors(context);\n\
-                 \x20           to.resolve_system_colors(context);\n\
-                 \x20       }}\n"
+            "image-list" => out.push_str(&format!(
+                "        self.{field}.change_colors(&mut |color| color.resolve_system_colors(context));\n"
             )),
             "box-shadow" => out.push_str(&format!(
                 "        if let crate::values::BoxShadow::Value(shadow) = &mut self.{field} {{\n\

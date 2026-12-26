@@ -4,7 +4,7 @@ use livery::cascade::{
     Specificity, cascade, cascade_with_color_context, cascade_with_custom, parse_declaration_block,
 };
 use livery::media::SystemPalette;
-use livery::values::{BackgroundImage, BoxShadow, Color, ColorScheme, ComputedColor, SystemColor};
+use livery::values::{BoxShadow, Color, ColorScheme, ComputedColor, Image, SystemColor};
 
 const FOREGROUND_EQUIVALENT: &[(&str, &str)] = &[
     (
@@ -156,14 +156,11 @@ fn c1_keeps_one_contextual_value_through_cascade_paths_and_nested_owners() {
     ));
 
     let gradient = "linear-gradient(color-mix(in srgb, currentcolor 100%, white), red)"
-        .parse::<BackgroundImage>()
+        .parse::<Image>()
         .unwrap();
     assert!(matches!(
-        gradient,
-        BackgroundImage::LinearGradient {
-            from: ComputedColor::Expression(_),
-            ..
-        }
+        gradient.colors().next(),
+        Some(ComputedColor::Expression(_))
     ));
     let shadow = "0 0 alpha(from currentcolor / 0.5)"
         .parse::<BoxShadow>()
@@ -214,13 +211,8 @@ fn c2_system_colors_resolve_under_the_elements_used_scheme_before_inheritance() 
         direct.border_top_color,
         ComputedColor::Absolute(_)
     ));
-    assert!(matches!(
-        direct.background_image,
-        BackgroundImage::LinearGradient {
-            from: ComputedColor::Absolute(_),
-            to: ComputedColor::Absolute(_),
-        }
-    ));
+    let mut stops = direct.background_image.items()[0].colors();
+    assert!(stops.all(|color| matches!(color, ComputedColor::Absolute(_))));
     assert!(matches!(
         direct.box_shadow,
         BoxShadow::Value(ref shadow) if matches!(shadow.color, ComputedColor::Absolute(_))

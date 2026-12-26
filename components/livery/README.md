@@ -8,16 +8,16 @@ The first lane was Cambium structural UI. Fullweb documents run on Livery too
 since the Stylo route was deleted on 2026-08-21. Selector parsing and matching
 come from the `cadency` crate.
 
-The catalog in `properties.toml`, 224 properties today, generates concrete property
+The catalog in `properties.toml`, 225 properties today, generates concrete property
 metadata and a typed `ComputedValues`. The current ratchet adds box geometry (`right`,
 `bottom`, min/max sizing, `box-sizing`, and `aspect-ratio`), corner radii,
 visibility and pointer-event state, text alignment and spacing, box shadows,
-two-stop linear-gradient and raster `data:` backgrounds, bounded opacity,
+background layers with every kind of gradient, bounded opacity,
 background-color, text color, and border-top-color/border-bottom-color transition metadata
 (including simultaneous `all` sampling and explicit two- and three-property
 lists),
 a bounded `@keyframes` opacity animation with linear and named easing
-functions, intrinsic image tiling with bounded position/repeat modes, flexbox,
+functions, flexbox,
 and a bounded grid track/placement family.
 The seed value layer
 covers the audited Cambium and UA
@@ -41,6 +41,13 @@ the script runtime, so `style.margin` and `cssText` need no list of their own.
 `not`, `and` and `or`. A subject (`media.rs` for the window, `stylesheet/container.rs` for a
 container) lists the features it has. A condition that Livery doesn't know is neither true nor
 false, so `not` of it doesn't match either.
+
+## Images and gradients
+
+`values/image.rs` is the type of everything CSS calls an image. `Gradient::drawn` takes the size of
+a tile and settles the rest: places of stops, hints, colour spaces. A renderer gets a colour, or
+stops along a line, a ring or a turn. A property with a list of values holds a `CommaList`, whose
+`cycled` gives the value of one layer.
 
 ## The cascade
 

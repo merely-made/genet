@@ -143,7 +143,7 @@ fn changing_background_data_urls_retires_old_pixels_but_keeps_hidden_img() {
             list.commands()
                 .iter()
                 .filter_map(|command| match command {
-                    paint_list_api::PaintCmd::DrawImage(image) => list
+                    paint_list_api::PaintCmd::DrawRepeatingImage(image) => list
                         .images()
                         .iter()
                         .find(|resource| resource.key == image.image_key),

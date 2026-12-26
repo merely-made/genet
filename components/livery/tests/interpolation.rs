@@ -279,12 +279,7 @@ fn boxes_with_several_lengths_move_each_one() {
     );
     flips("background-size", "20px auto", "40px 80px");
     flips("background-size", "cover", "40px 80px");
-    moves(
-        "background-position",
-        "0px 10px",
-        "100% 20px",
-        &[(0.5, "50% 15px")],
-    );
+    moves("background-position-x", "0px", "100%", &[(0.5, "50%")]);
     moves(
         "clip",
         "rect(0px, 100px, 100px, 0px)",

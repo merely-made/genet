@@ -1,6 +1,6 @@
 use livery::media::SystemPalette;
 use livery::values::{
-    AutoColor, BackgroundImage, BoxShadow, Color, ColorScheme, ComputedColor, SystemColor,
+    AutoColor, BoxShadow, Color, ColorScheme, CommaList, ComputedColor, SystemColor,
     UsedColorContext,
 };
 use livery::{ComputedValues, PropertyId, PropertyValue, ValueType};
@@ -23,11 +23,15 @@ fn former_all_property_projection(
                 };
                 PropertyValue::AutoColor(AutoColor::Color(ComputedColor::Absolute(used)))
             },
-            PropertyValue::BackgroundImage(BackgroundImage::LinearGradient { from, to }) => {
-                PropertyValue::BackgroundImage(BackgroundImage::LinearGradient {
-                    from: ComputedColor::Absolute(from.resolve_used(context)),
-                    to: ComputedColor::Absolute(to.resolve_used(context)),
-                })
+            PropertyValue::ImageList(images) => {
+                let [image] = images.items() else {
+                    panic!("one image");
+                };
+                let mut image = image.clone();
+                image.change_colors(&mut |color| {
+                    *color = ComputedColor::Absolute(color.resolve_used(context));
+                });
+                PropertyValue::ImageList(CommaList::one(image))
             },
             PropertyValue::BoxShadow(BoxShadow::Value(mut shadow)) => {
                 shadow.color = ComputedColor::Absolute(shadow.color.resolve_used(context));
@@ -50,7 +54,7 @@ fn populated_style(color: &str, image: &str, shadow: &str) -> ComputedValues {
                 families[0] += 1;
                 color
             },
-            ValueType::BackgroundImage => {
+            ValueType::ImageList => {
                 families[1] += 1;
                 image
             },
@@ -155,9 +159,10 @@ fn generated_used_colors_follow_supplied_foreground_and_palette() {
                 PropertyValue::Color(color) => {
                     assert_eq!(color, ComputedColor::Absolute(foreground))
                 },
-                PropertyValue::BackgroundImage(BackgroundImage::LinearGradient { from, to }) => {
-                    assert_eq!(from, ComputedColor::Absolute(foreground));
-                    assert_eq!(to, ComputedColor::Absolute(foreground));
+                PropertyValue::ImageList(images) => {
+                    let expected = ComputedColor::Absolute(foreground);
+                    let mut stops = images.items()[0].colors();
+                    assert!(stops.all(|color| *color == expected));
                 },
                 PropertyValue::BoxShadow(BoxShadow::Value(shadow)) => {
                     assert_eq!(shadow.color, ComputedColor::Absolute(foreground))
@@ -175,13 +180,8 @@ fn generated_used_colors_follow_supplied_foreground_and_palette() {
             values.resolve_used_colors_in_place(context);
             let expected = ComputedColor::Absolute(palette.get(scheme, system));
             assert_eq!(values.color, expected);
-            assert_eq!(
-                values.background_image,
-                BackgroundImage::LinearGradient {
-                    from: expected.clone(),
-                    to: expected.clone()
-                }
-            );
+            let stops: Vec<_> = values.background_image.items()[0].colors().collect();
+            assert_eq!(stops, [&expected, &expected]);
             let BoxShadow::Value(shadow) = values.box_shadow else {
                 panic!("shadow")
             };

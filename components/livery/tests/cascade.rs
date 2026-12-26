@@ -513,7 +513,7 @@ fn border_side_list_shorthands_expand_to_four_longhands() {
 fn background_color_shorthand_accepts_the_bounded_color_form() {
     let block = parse_declaration_block("background: black");
     assert!(block.errors.is_empty(), "{:?}", block.errors);
-    assert_eq!(block.declarations.len(), 8);
+    assert_eq!(block.declarations.len(), 9);
     assert_eq!(
         block.declarations[0].property.metadata().name,
         "background-color"
@@ -532,7 +532,7 @@ fn background_shorthand_resets_and_expands_the_retained_image_layer() {
         "background: url(support/tile.png) right 10px bottom 20% / 40px auto space no-repeat content-box border-box fixed #123456",
     );
     assert!(block.errors.is_empty(), "{:?}", block.errors);
-    assert_eq!(block.declarations.len(), 8);
+    assert_eq!(block.declarations.len(), 9);
     let names = block
         .declarations
         .iter()
@@ -543,7 +543,8 @@ fn background_shorthand_resets_and_expands_the_retained_image_layer() {
         vec![
             "background-color",
             "background-image",
-            "background-position",
+            "background-position-x",
+            "background-position-y",
             "background-size",
             "background-repeat",
             "background-attachment",
@@ -563,8 +564,9 @@ fn background_shorthand_resets_and_expands_the_retained_image_layer() {
         values,
         vec![
             "rgb(18, 52, 86)",
-            "url(support/tile.png)",
-            "calc(100% - 10px) 80%",
+            "url(\"support/tile.png\")",
+            "right 10px",
+            "bottom 20%",
             "40px auto",
             "space no-repeat",
             "fixed",

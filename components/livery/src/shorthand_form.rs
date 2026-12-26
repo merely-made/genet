@@ -1,8 +1,10 @@
+use std::borrow::Cow;
+
 use crate::cascade::{outline_parts, split_components};
 use crate::css_source::split_top_level;
 use crate::values::{
-    BorderStyle, BorderWidth, ComputedColor, TextDecorationLine, TextDecorationStyle,
-    TextDecorationThickness,
+    BackgroundParts, BorderStyle, BorderWidth, ComputedColor, SpecifiedColor, TextDecorationLine,
+    TextDecorationStyle, TextDecorationThickness,
 };
 use crate::{PropertyValue, ShorthandId};
 
@@ -105,12 +107,21 @@ fn from_to<'a>(value: &'a str, first: &str, last: &str) -> &'a str {
     &value[place(first)..place(last) + last.len()]
 }
 
-pub(crate) fn written_parts(shorthand: ShorthandId, value: &str) -> Option<Vec<&str>> {
-    if shorthand == ShorthandId::Outline {
-        return outline_parts(value).map(Vec::from);
+pub(crate) fn written_parts(shorthand: ShorthandId, value: &str) -> Option<Vec<Cow<'_, str>>> {
+    match shorthand {
+        ShorthandId::Outline => outline_parts(value).map(|parts| parts.map(Cow::Borrowed).into()),
+        ShorthandId::Background => {
+            let parts = value.parse::<BackgroundParts<SpecifiedColor>>().ok()?;
+            Some(parts.longhand_texts().map(Cow::Owned).into())
+        },
+        _ => {
+            let (written, places) = parts(shorthand, value)?;
+            let said = places
+                .into_iter()
+                .map(|place| Cow::Borrowed(written[place]));
+            Some(said.collect())
+        },
     }
-    let (written, places) = parts(shorthand, value)?;
-    Some(places.into_iter().map(|place| written[place]).collect())
 }
 
 pub(crate) fn typed_parts(shorthand: ShorthandId, value: &str) -> Option<Vec<PropertyValue>> {

@@ -15,7 +15,16 @@ pub enum HueInterpolation {
 }
 
 impl HueInterpolation {
-    fn from_name(name: &str) -> Option<Self> {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Shorter => "shorter",
+            Self::Longer => "longer",
+            Self::Increasing => "increasing",
+            Self::Decreasing => "decreasing",
+        }
+    }
+
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
         Some(match () {
             _ if name.eq_ignore_ascii_case("shorter") => Self::Shorter,
             _ if name.eq_ignore_ascii_case("longer") => Self::Longer,

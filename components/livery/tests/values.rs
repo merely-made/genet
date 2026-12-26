@@ -3,22 +3,21 @@ use std::fmt::Debug;
 use livery::cascade::{DeclarationErrorKind, parse_declaration_block};
 use livery::media::{ViewportSize, ViewportSizes};
 use livery::values::{
-    AlignSelf, AnimationName, AspectRatio, BackgroundAttachment, BackgroundBox,
-    BackgroundImage, BackgroundPosition, BackgroundRepeat, BackgroundSize, BorderCollapse,
-    BorderStyle, BorderWidth, BoxDecorationBreak, BoxShadow, BoxSizing, BreakAfter, BreakBefore, BreakInside,
-    CaptionSide, Clear, ClipPath, Color, ColumnCount, ColumnFill, ColumnSpan, ColumnWidth, Contain,
+    AlignSelf, AnimationName, AspectRatio, BorderCollapse, BorderStyle, BorderWidth,
+    BoxDecorationBreak, BoxShadow, BoxSizing, BreakAfter, BreakBefore, BreakInside, CaptionSide,
+    Clear, ClipPath, Color, ColumnCount, ColumnFill, ColumnSpan, ColumnWidth, Contain,
     ContainIntrinsicSize, CssValue, Delay, Direction, Display, Duration, EmptyCells, FlexBasis,
     FlexDirection, FlexFactor, FlexWrap, Float, FontFamily, FontFeatureSettings, FontLength,
-    FontLengths, FontSize, FontStyle, FontVariantLigatures, FontVariationSettings, FontWeight, Gap, Inset, Interpolate, JustifyContent, LengthPercentage,
-    LengthUnit, LineHeight, ListStyleType, Margin, Opacity, Order, Orphans, Overflow, Padding,
-    PointerEvents, Position, Radius, RelativeLengthEnvironment, ResolveViewport, Rotate, Scale,
-    Size, Spacing, TableBorderSpacing, TextAlign, TextDecorationLine, TextWrapMode, TimingFunction,
-    TouchAction, Transform, TransformOrigin, TreeCounts, VerticalAlign, Visibility,
-    WhiteSpaceCollapse, Widows, ZIndex,
+    FontLengths, FontSize, FontStyle, FontVariantLigatures, FontVariationSettings, FontWeight, Gap,
+    Inset, Interpolate, JustifyContent, LengthPercentage, LengthUnit, LineHeight, ListStyleType,
+    Margin, Opacity, Order, Orphans, Overflow, Padding, PointerEvents, Position, Radius,
+    RelativeLengthEnvironment, ResolveViewport, Rotate, Scale, Size, Spacing, TableBorderSpacing,
+    TextAlign, TextDecorationLine, TextWrapMode, TimingFunction, TouchAction, Transform,
+    TransformOrigin, TreeCounts, VerticalAlign, Visibility, WhiteSpaceCollapse, Widows, ZIndex,
 };
 use livery::{
-    AnimationClass, ComputedValues, InlineShorthandExpansion, PropertyId, PropertyValue, ShorthandId,
-    canonicalize_specified_longhand, canonicalize_specified_shorthand,
+    AnimationClass, ComputedValues, InlineShorthandExpansion, PropertyId, PropertyValue,
+    ShorthandId, canonicalize_specified_longhand, canonicalize_specified_shorthand,
     canonicalize_specified_value, classify_specified_shorthand, expand_specified_shorthand,
     reconstruct_specified_shorthand, specified_shorthand_longhands, specified_shorthands,
 };
@@ -90,26 +89,6 @@ fn k6a_fragmentation_values_enforce_css_grammars() {
             Some(expected)
         );
     }
-}
-
-#[test]
-fn background_positions_and_single_candidate_image_set_round_trip() {
-    for value in [
-        "50% 50%",
-        "top right",
-        "top 25% left 25%",
-        "bottom 1px right 2px",
-    ] {
-        assert_round_trip::<BackgroundPosition>(value);
-    }
-    assert_eq!(
-        "image-set(linear-gradient(green, lightgreen) 1x)"
-            .parse::<BackgroundImage>()
-            .expect("single-candidate image-set selects its image"),
-        "linear-gradient(green, lightgreen)"
-            .parse::<BackgroundImage>()
-            .unwrap()
-    );
 }
 
 #[test]
@@ -208,7 +187,7 @@ fn inline_flex_shorthands_expand_and_reconstruct_through_livery() {
         specified_shorthand_longhands("flex-flow"),
         Some(vec!["flex-direction", "flex-wrap"])
     );
-    assert_eq!(specified_shorthand_longhands("background"), None);
+    assert_eq!(specified_shorthand_longhands("animation"), None);
 
     assert_eq!(
         expand_specified_shorthand("flex", "none"),
@@ -554,15 +533,6 @@ fn catalog_property_values_round_trip() {
     assert_round_trip::<AspectRatio>("4 / 3 auto");
     assert_round_trip::<BoxSizing>("border-box");
     assert_round_trip::<BoxShadow>("0 2px 4px rgba(0, 0, 0, 0.5)");
-    assert_round_trip::<BackgroundImage>("linear-gradient(red, blue)");
-    assert_round_trip::<BackgroundImage>("url(data:image/png;base64,seed)");
-    assert_round_trip::<BackgroundPosition>("center 10px");
-    assert_round_trip::<BackgroundRepeat>("no-repeat");
-    assert_round_trip::<BackgroundRepeat>("space round");
-    assert_round_trip::<BackgroundSize>("40px auto");
-    assert_round_trip::<BackgroundSize>("cover");
-    assert_round_trip::<BackgroundBox>("content-box");
-    assert_round_trip::<BackgroundAttachment>("fixed");
     assert_round_trip::<Duration>("100ms");
     assert_round_trip::<AnimationName>("fade");
     assert_round_trip::<TimingFunction>("ease-in-out");

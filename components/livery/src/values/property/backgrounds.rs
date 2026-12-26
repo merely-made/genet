@@ -1,183 +1,190 @@
-use super::*;
+use cssparser::Parser;
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum BackgroundImage {
-    None,
-    LinearGradient {
-        from: ComputedColor,
-        to: ComputedColor,
-    },
-    Url(Box<str>),
-}
+use super::*;
+use crate::values::edge_position::{HORIZONTAL, VERTICAL};
+use crate::values::read::{attempt, keyword, named, value, whole};
+use crate::values::{CommaList, EdgeOffset, EdgePosition, Image, Interpolate, ResolveViewport};
+use crate::{ComputedValues, PropertyId, PropertyValue};
+
+mod layers;
+
+pub use layers::BackgroundParts;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BackgroundPosition {
-    pub x: LengthPercentage,
-    pub y: LengthPercentage,
+pub struct AxisPosition<const VERTICAL_AXIS: bool> {
+    pub offset: EdgeOffset,
+    pub follows_writing: bool,
 }
 
-impl BackgroundPosition {
-    pub const ZERO: Self = Self {
-        x: LengthPercentage::ZERO,
-        y: LengthPercentage::ZERO,
-    };
-}
+pub type PositionX = AxisPosition<false>;
+pub type PositionY = AxisPosition<true>;
 
-fn position_component(input: &str, horizontal: bool) -> Result<LengthPercentage, ParseError> {
-    let value = input.trim();
-    let keyword = if value.eq_ignore_ascii_case("center") {
-        Some(LengthPercentage::Percentage(0.5))
-    } else if horizontal && value.eq_ignore_ascii_case("left") {
-        Some(LengthPercentage::ZERO)
-    } else if horizontal && value.eq_ignore_ascii_case("right") {
-        Some(LengthPercentage::Percentage(1.0))
-    } else if !horizontal && value.eq_ignore_ascii_case("top") {
-        Some(LengthPercentage::ZERO)
-    } else if !horizontal && value.eq_ignore_ascii_case("bottom") {
-        Some(LengthPercentage::Percentage(1.0))
+impl<const VERTICAL_AXIS: bool> AxisPosition<VERTICAL_AXIS> {
+    pub const START: Self = Self::plain(EdgeOffset::Offset(LengthPercentage::Percentage(0.0)));
+    const SIDES: [&'static str; 2] = if VERTICAL_AXIS { VERTICAL } else { HORIZONTAL };
+    const WRITTEN_SIDES: [&'static str; 2] = if VERTICAL_AXIS {
+        ["y-start", "y-end"]
     } else {
-        None
+        ["x-start", "x-end"]
     };
-    keyword.map_or_else(|| value.parse(), Ok)
-}
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum PositionKeyword {
-    Left,
-    Right,
-    Top,
-    Bottom,
-    Center,
-}
-
-fn position_keyword(value: &str) -> Option<PositionKeyword> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "left" => Some(PositionKeyword::Left),
-        "right" => Some(PositionKeyword::Right),
-        "top" => Some(PositionKeyword::Top),
-        "bottom" => Some(PositionKeyword::Bottom),
-        "center" => Some(PositionKeyword::Center),
-        _ => None,
-    }
-}
-
-fn from_far_edge(offset: LengthPercentage) -> Result<LengthPercentage, ParseError> {
-    match offset {
-        LengthPercentage::Zero => Ok(LengthPercentage::Percentage(1.0)),
-        LengthPercentage::Percentage(value) => Ok(LengthPercentage::Percentage(1.0 - value)),
-        other => format!("calc(100% - {other})").parse(),
-    }
-}
-
-fn position_from_edge_offsets(values: &[&str]) -> Result<BackgroundPosition, ParseError> {
-    let error = || ParseError::expected("edge keywords with at most one offset each");
-    let mut x = None;
-    let mut y = None;
-    let mut centers = 0_u8;
-    let mut index = 0;
-    while index < values.len() {
-        let keyword = position_keyword(values[index]).ok_or_else(error)?;
-        index += 1;
-        let offset = if keyword != PositionKeyword::Center
-            && index < values.len()
-            && position_keyword(values[index]).is_none()
-        {
-            let offset = values[index].parse::<LengthPercentage>()?;
-            index += 1;
-            Some(offset)
-        } else {
-            None
-        };
-        let resolved = match (keyword, offset) {
-            (PositionKeyword::Center, _) => {
-                centers += 1;
-                continue;
-            },
-            (PositionKeyword::Left | PositionKeyword::Top, Some(offset)) => offset,
-            (PositionKeyword::Left | PositionKeyword::Top, None) => LengthPercentage::ZERO,
-            (PositionKeyword::Right | PositionKeyword::Bottom, Some(offset)) => {
-                from_far_edge(offset)?
-            },
-            (PositionKeyword::Right | PositionKeyword::Bottom, None) => {
-                LengthPercentage::Percentage(1.0)
-            },
-        };
-        let slot = if matches!(keyword, PositionKeyword::Left | PositionKeyword::Right) {
-            &mut x
-        } else {
-            &mut y
-        };
-        if slot.replace(resolved).is_some() {
-            return Err(error());
+    pub const fn plain(offset: EdgeOffset) -> Self {
+        Self {
+            offset,
+            follows_writing: false,
         }
     }
-    match (x, y, centers) {
-        (Some(x), Some(y), 0) => Ok(BackgroundPosition { x, y }),
-        (Some(x), None, 1) => Ok(BackgroundPosition {
-            x,
-            y: LengthPercentage::Percentage(0.5),
-        }),
-        (None, Some(y), 1) => Ok(BackgroundPosition {
-            x: LengthPercentage::Percentage(0.5),
-            y,
-        }),
-        _ => Err(error()),
+
+    pub fn to_px(self, em: f32, extent: f32, mirrored: bool) -> f32 {
+        let offset = match self.offset {
+            offset if !(self.follows_writing && mirrored) => offset,
+            EdgeOffset::Start => EdgeOffset::End,
+            EdgeOffset::End => EdgeOffset::Start,
+            EdgeOffset::FromStart(offset) => EdgeOffset::FromEnd(offset),
+            EdgeOffset::FromEnd(offset) => EdgeOffset::FromStart(offset),
+            offset => offset,
+        };
+        offset.to_px(em, extent)
+    }
+
+    fn read(parser: &mut Parser<'_>) -> Option<Self> {
+        let [start, end] = Self::SIDES;
+        let [written_start, written_end] = Self::WRITTEN_SIDES;
+        let sides = [
+            (start, (EdgeOffset::Start, false)),
+            (end, (EdgeOffset::End, false)),
+            (written_start, (EdgeOffset::Start, true)),
+            (written_end, (EdgeOffset::End, true)),
+            ("center", (EdgeOffset::Center, false)),
+        ];
+        let Some((side, follows_writing)) = named(parser, &sides) else {
+            return value(parser).map(EdgeOffset::Offset).map(Self::plain);
+        };
+        let offset = match side {
+            EdgeOffset::Start => value(parser).map(EdgeOffset::FromStart),
+            EdgeOffset::End => value(parser).map(EdgeOffset::FromEnd),
+            _ => None,
+        }
+        .unwrap_or(side);
+        Some(Self {
+            offset,
+            follows_writing,
+        })
     }
 }
 
-impl FromStr for BackgroundPosition {
+impl<const VERTICAL_AXIS: bool> FromStr for AxisPosition<VERTICAL_AXIS> {
     type Err = ParseError;
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let values = shadow_components(input.trim());
-        match values.as_slice() {
-            [value] => {
-                if value.eq_ignore_ascii_case("top") || value.eq_ignore_ascii_case("bottom") {
-                    Ok(Self {
-                        x: LengthPercentage::Percentage(0.5),
-                        y: position_component(value, false)?,
-                    })
-                } else {
-                    Ok(Self {
-                        x: position_component(value, true)?,
-                        y: LengthPercentage::Percentage(0.5),
-                    })
-                }
-            },
-            [first, second]
-                if matches!(
-                    position_keyword(first),
-                    Some(PositionKeyword::Top | PositionKeyword::Bottom)
-                ) || matches!(
-                    position_keyword(second),
-                    Some(PositionKeyword::Left | PositionKeyword::Right)
-                ) =>
-            {
-                if position_keyword(first).is_none() || position_keyword(second).is_none() {
-                    return Err(ParseError::expected(
-                        "a horizontal value before a vertical value",
-                    ));
-                }
-                Ok(Self {
-                    x: position_component(second, true)?,
-                    y: position_component(first, false)?,
-                })
-            },
-            [first, second] => Ok(Self {
-                x: position_component(first, true)?,
-                y: position_component(second, false)?,
-            }),
-            [_, _, _] | [_, _, _, _] => position_from_edge_offsets(&values),
-            _ => Err(ParseError::expected(
-                "one to four background-position values",
-            )),
+        whole(input, Self::read).ok_or(ParseError::expected("a position along one axis"))
+    }
+}
+
+impl<const VERTICAL_AXIS: bool> fmt::Display for AxisPosition<VERTICAL_AXIS> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let sides = if self.follows_writing {
+            Self::WRITTEN_SIDES
+        } else {
+            Self::SIDES
+        };
+        self.offset.write(formatter, sides)
+    }
+}
+
+impl<const VERTICAL_AXIS: bool> ResolveViewport for AxisPosition<VERTICAL_AXIS> {
+    const RESOLVES_RELATIVE: bool = true;
+
+    fn resolve_relative_lengths(&self, environment: RelativeLengthEnvironment) -> Self {
+        let resolved = |offset: LengthPercentage| offset.resolve_relative(environment);
+        let offset = match self.offset {
+            offset if !self.follows_writing => offset.computed(environment),
+            EdgeOffset::FromStart(offset) => EdgeOffset::FromStart(resolved(offset)),
+            EdgeOffset::FromEnd(offset) => EdgeOffset::FromEnd(resolved(offset)),
+            side => side,
+        };
+        Self {
+            offset,
+            follows_writing: self.follows_writing,
         }
     }
 }
 
-impl fmt::Display for BackgroundPosition {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{} {}", self.x, self.y)
+impl<const VERTICAL_AXIS: bool> Interpolate for AxisPosition<VERTICAL_AXIS> {
+    const REPEATS_IN_LISTS: bool = true;
+
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        (self.follows_writing == to.follows_writing).then_some(())?;
+        let (from, to) = (self.offset, to.offset);
+        let moved = from
+            .length_percentage()
+            .between(&to.length_percentage(), progress)?;
+        Some(Self {
+            offset: if self.follows_writing {
+                EdgeOffset::FromStart(moved)
+            } else {
+                EdgeOffset::Offset(moved)
+            },
+            follows_writing: self.follows_writing,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BackgroundPositions {
+    pub x: CommaList<PositionX>,
+    pub y: CommaList<PositionY>,
+}
+
+fn write_place(x: PositionX, y: PositionY) -> Option<String> {
+    if x.follows_writing || y.follows_writing {
+        return None;
+    }
+    let from_side =
+        |offset: EdgeOffset| matches!(offset, EdgeOffset::FromStart(_) | EdgeOffset::FromEnd(_));
+    let beside = |offset: EdgeOffset, other: EdgeOffset| match offset {
+        EdgeOffset::Offset(offset) if from_side(other) => EdgeOffset::FromStart(offset),
+        offset => offset,
+    };
+    Some(
+        EdgePosition {
+            x: beside(x.offset, y.offset),
+            y: beside(y.offset, x.offset),
+        }
+        .to_string(),
+    )
+}
+
+fn read_place(parser: &mut Parser<'_>) -> Option<(PositionX, PositionY)> {
+    EdgePosition::read_with_three(parser)
+        .map(|place| (PositionX::plain(place.x), PositionY::plain(place.y)))
+}
+
+impl FromStr for BackgroundPositions {
+    type Err = ParseError;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        const EXPECTED: ParseError = ParseError::expected("a list of background positions");
+        let (x, y) = split_top_level_commas(input)
+            .into_iter()
+            .map(|place| whole(place, read_place))
+            .collect::<Option<(Vec<_>, Vec<_>)>>()
+            .ok_or(EXPECTED)?;
+        Ok(Self {
+            x: CommaList::of(x).ok_or(EXPECTED)?,
+            y: CommaList::of(y).ok_or(EXPECTED)?,
+        })
+    }
+}
+
+impl BackgroundPositions {
+    pub fn serialize(&self) -> Option<String> {
+        let (x, y) = (self.x.items(), self.y.items());
+        (x.len() == y.len()).then_some(())?;
+        let places = x.iter().zip(y).map(|(x, y)| write_place(*x, *y));
+        places
+            .collect::<Option<Vec<_>>>()
+            .map(|places| places.join(", "))
     }
 }
 
@@ -203,29 +210,32 @@ impl BackgroundRepeat {
     pub const fn new(x: RepeatStyle, y: RepeatStyle) -> Self {
         Self { x, y }
     }
+
+    fn read(parser: &mut Parser<'_>) -> Option<Self> {
+        const ALONG_ONE_AXIS: [(&str, BackgroundRepeat); 2] = [
+            (
+                "repeat-x",
+                BackgroundRepeat::new(RepeatStyle::Repeat, RepeatStyle::NoRepeat),
+            ),
+            (
+                "repeat-y",
+                BackgroundRepeat::new(RepeatStyle::NoRepeat, RepeatStyle::Repeat),
+            ),
+        ];
+        named(parser, &ALONG_ONE_AXIS).or_else(|| {
+            let x = keyword(parser)?;
+            Some(Self::new(x, keyword(parser).unwrap_or(x)))
+        })
+    }
 }
 
 impl FromStr for BackgroundRepeat {
     type Err = ParseError;
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let values = input.split_ascii_whitespace().collect::<Vec<_>>();
-        match values.as_slice() {
-            [value] if value.eq_ignore_ascii_case("repeat-x") => {
-                Ok(Self::new(RepeatStyle::Repeat, RepeatStyle::NoRepeat))
-            },
-            [value] if value.eq_ignore_ascii_case("repeat-y") => {
-                Ok(Self::new(RepeatStyle::NoRepeat, RepeatStyle::Repeat))
-            },
-            [value] => {
-                let style = value.parse::<RepeatStyle>()?;
-                Ok(Self::new(style, style))
-            },
-            [x, y] => Ok(Self::new(x.parse()?, y.parse()?)),
-            _ => Err(ParseError::expected(
-                "one or two background-repeat keywords",
-            )),
-        }
+        whole(input, Self::read).ok_or(ParseError::expected(
+            "one or two background-repeat keywords",
+        ))
     }
 }
 
@@ -240,50 +250,66 @@ impl fmt::Display for BackgroundRepeat {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum BackgroundBox {
-    BorderBox,
-    PaddingBox,
-    ContentBox,
-    Text,
-}
-
-impl FromStr for BackgroundBox {
-    type Err = ParseError;
-
-    fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let parse_one = |value: &str| match value.trim().to_ascii_lowercase().as_str() {
-            "border-box" => Ok(Self::BorderBox),
-            "padding-box" => Ok(Self::PaddingBox),
-            "content-box" => Ok(Self::ContentBox),
-            "text" => Ok(Self::Text),
-            _ => Err(ParseError::expected(
-                "border-box, padding-box, content-box, or text",
-            )),
-        };
-        let values = split_top_level_commas(input)
-            .into_iter()
-            .map(parse_one)
-            .collect::<Result<Vec<_>, _>>()?;
-        if values.is_empty() {
-            return Err(ParseError::expected("a background box"));
-        }
-        Ok(values
-            .iter()
-            .copied()
-            .find(|value| matches!(value, Self::Text | Self::ContentBox))
-            .unwrap_or(values[0]))
+keyword_value! {
+    pub enum BackgroundBox {
+        BorderBox => "border-box",
+        PaddingBox => "padding-box",
+        ContentBox => "content-box",
     }
 }
 
-impl fmt::Display for BackgroundBox {
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum BackgroundClip {
+    Box(BackgroundBox),
+    BorderArea,
+    Text,
+    BorderAreaAndText,
+}
+
+impl BackgroundClip {
+    pub const BORDER_BOX: Self = Self::Box(BackgroundBox::BorderBox);
+
+    pub const fn shows_text(self) -> bool {
+        matches!(self, Self::Text | Self::BorderAreaAndText)
+    }
+
+    pub const fn shows_border_area(self) -> bool {
+        matches!(self, Self::BorderArea | Self::BorderAreaAndText)
+    }
+
+    fn read(parser: &mut Parser<'_>) -> Option<Self> {
+        Self::read_area(parser).or_else(|| keyword(parser).map(Self::Box))
+    }
+
+    fn read_area(parser: &mut Parser<'_>) -> Option<Self> {
+        const AREAS: [(&str, BackgroundClip); 2] = [
+            ("border-area", BackgroundClip::BorderArea),
+            ("text", BackgroundClip::Text),
+        ];
+        let first = named(parser, &AREAS)?;
+        let second = attempt(parser, |parser| {
+            named(parser, &AREAS).filter(|second| *second != first)
+        });
+        Some(second.map_or(first, |_| Self::BorderAreaAndText))
+    }
+}
+
+impl FromStr for BackgroundClip {
+    type Err = ParseError;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        whole(input, Self::read).ok_or(ParseError::expected("a box, border-area or text"))
+    }
+}
+
+impl fmt::Display for BackgroundClip {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::BorderBox => "border-box",
-            Self::PaddingBox => "padding-box",
-            Self::ContentBox => "content-box",
-            Self::Text => "text",
-        })
+        match self {
+            Self::Box(edge) => edge.fmt(formatter),
+            Self::BorderArea => formatter.write_str("border-area"),
+            Self::Text => formatter.write_str("text"),
+            Self::BorderAreaAndText => formatter.write_str("border-area text"),
+        }
     }
 }
 
@@ -305,26 +331,23 @@ impl BackgroundSizeComponent {
     fn resolve_relative(self, environment: RelativeLengthEnvironment) -> Self {
         match self {
             Self::Auto => Self::Auto,
-            Self::Value(value) => {
-                Self::Value(value.resolve_relative(environment).not_negative())
-            },
+            Self::Value(value) => Self::Value(value.resolve_relative(environment).not_negative()),
         }
     }
-}
 
-impl FromStr for BackgroundSizeComponent {
-    type Err = ParseError;
+    pub fn used(self, em: f32, extent: f32) -> Option<f32> {
+        match self {
+            Self::Auto => None,
+            Self::Value(value) => Some(value.to_px(em, 16.0, extent).max(0.0)),
+        }
+    }
 
-    fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let input = input.trim();
-        if input.eq_ignore_ascii_case("auto") {
-            return Ok(Self::Auto);
-        }
-        let value = input.parse::<LengthPercentage>()?;
-        if value.is_negative() {
-            return Err(ParseError::expected("a non-negative background-size"));
-        }
-        Ok(Self::Value(value))
+    fn read(parser: &mut Parser<'_>) -> Option<Self> {
+        named(parser, &[("auto", Self::Auto)]).or_else(|| {
+            value(parser)
+                .filter(|size: &LengthPercentage| !size.is_negative())
+                .map(Self::Value)
+        })
     }
 }
 
@@ -362,32 +385,30 @@ impl BackgroundSize {
             keyword => keyword,
         }
     }
+
+    fn read(parser: &mut Parser<'_>) -> Option<Self> {
+        named(
+            parser,
+            &[("cover", Self::Cover), ("contain", Self::Contain)],
+        )
+        .or_else(|| {
+            let width = BackgroundSizeComponent::read(parser)?;
+            let height = attempt(parser, BackgroundSizeComponent::read);
+            Some(Self::Explicit {
+                width,
+                height: height.unwrap_or(BackgroundSizeComponent::Auto),
+            })
+        })
+    }
 }
 
 impl FromStr for BackgroundSize {
     type Err = ParseError;
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let input = input.trim();
-        if input.eq_ignore_ascii_case("cover") {
-            return Ok(Self::Cover);
-        }
-        if input.eq_ignore_ascii_case("contain") {
-            return Ok(Self::Contain);
-        }
-        match shadow_components(input).as_slice() {
-            [width] => Ok(Self::Explicit {
-                width: width.parse()?,
-                height: BackgroundSizeComponent::Auto,
-            }),
-            [width, height] => Ok(Self::Explicit {
-                width: width.parse()?,
-                height: height.parse()?,
-            }),
-            _ => Err(ParseError::expected(
-                "cover, contain, or one or two background-size values",
-            )),
-        }
+        whole(input, Self::read).ok_or(ParseError::expected(
+            "cover, contain, or one or two background-size values",
+        ))
     }
 }
 
@@ -396,94 +417,49 @@ impl fmt::Display for BackgroundSize {
         match self {
             Self::Cover => formatter.write_str("cover"),
             Self::Contain => formatter.write_str("contain"),
+            size if *size == Self::AUTO => formatter.write_str("auto"),
             Self::Explicit { width, height } => write!(formatter, "{width} {height}"),
         }
     }
 }
 
-impl FromStr for BackgroundImage {
-    type Err = ParseError;
+impl CommaList<Image> {
+    pub fn change_colors(&mut self, change: &mut dyn FnMut(&mut ComputedColor)) {
+        let depends_on_context = self
+            .items()
+            .iter()
+            .flat_map(Image::colors)
+            .any(|color| !matches!(color, ComputedColor::Absolute(_)));
+        if depends_on_context {
+            self.change(|image| image.change_colors(change));
+        }
+    }
 
-    fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let input = input.trim();
-        if input.eq_ignore_ascii_case("none") {
-            return Ok(Self::None);
+    pub fn map_urls(&mut self, map: &dyn Fn(&str) -> String) {
+        if self.items().iter().flat_map(Image::urls).next().is_some() {
+            self.change(|image| image.map_urls(map));
         }
-        if input.len() > 5 && input[..4].eq_ignore_ascii_case("url(") && input.ends_with(')') {
-            let raw = input[4..input.len() - 1].trim();
-            let url = raw
-                .strip_prefix('"')
-                .and_then(|value| value.strip_suffix('"'))
-                .or_else(|| {
-                    raw.strip_prefix('\'')
-                        .and_then(|value| value.strip_suffix('\''))
-                })
-                .unwrap_or(raw)
-                .trim();
-            if !url.is_empty() {
-                return Ok(Self::Url(url.into()));
-            }
+    }
+}
+
+impl ComputedValues {
+    pub fn get_layered(&self, property: PropertyId) -> PropertyValue {
+        let layers = self.background_image.items().len();
+        let mut value = self.get(property);
+        match &mut value {
+            PropertyValue::PositionXList(places) => places.fit(layers),
+            PropertyValue::PositionYList(places) => places.fit(layers),
+            PropertyValue::BackgroundSizeList(sizes) => sizes.fit(layers),
+            PropertyValue::BackgroundRepeatList(repeats) => repeats.fit(layers),
+            PropertyValue::BackgroundAttachmentList(attachments) => attachments.fit(layers),
+            PropertyValue::BackgroundBoxList(boxes) => boxes.fit(layers),
+            PropertyValue::BackgroundClipList(clips) => clips.fit(layers),
+            _ => {},
         }
-        if let Some(arguments) = input
-            .strip_prefix("image-set(")
-            .and_then(|value| value.strip_suffix(')'))
-        {
-            let candidates = split_top_level_commas(arguments);
-            if let [candidate] = candidates.as_slice() {
-                let components = split_top_level(candidate.trim());
-                if let [image, resolution] = components.as_slice()
-                    && resolution
-                        .strip_suffix('x')
-                        .and_then(|density| density.parse::<f32>().ok())
-                        .is_some_and(|density| density.is_finite() && density > 0.0)
-                {
-                    let selected = image.parse::<Self>()?;
-                    if matches!(selected, Self::LinearGradient { .. }) {
-                        return Ok(selected);
-                    }
-                }
-            }
-            return Err(ParseError::expected(
-                "a single gradient image-set candidate with a positive pixel density",
-            ));
-        }
-        let Some(arguments) = input
-            .strip_prefix("linear-gradient(")
-            .and_then(|value| value.strip_suffix(')'))
-        else {
-            return Err(ParseError::expected(
-                "none, url(<image>), or a two-stop linear-gradient",
-            ));
-        };
-        let stops = split_top_level_commas(arguments);
-        let mut colors = stops.iter().map(|stop| stop.trim());
-        let from = colors
-            .next()
-            .ok_or_else(|| ParseError::expected("two gradient colors"))?
-            .parse::<ComputedColor>()?;
-        let to = colors
-            .next()
-            .ok_or_else(|| ParseError::expected("two gradient colors"))?
-            .parse::<ComputedColor>()?;
-        if colors.next().is_some() {
-            return Err(ParseError::expected("two gradient colors"));
-        }
-        Ok(Self::LinearGradient { from, to })
+        value
     }
 }
 
 pub(crate) fn split_top_level_commas(input: &str) -> Vec<&str> {
     crate::css_source::split_top_level(input, ',')
-}
-
-impl fmt::Display for BackgroundImage {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::None => formatter.write_str("none"),
-            Self::LinearGradient { from, to } => {
-                write!(formatter, "linear-gradient({from}, {to})")
-            },
-            Self::Url(url) => write!(formatter, "url({url})"),
-        }
-    }
 }

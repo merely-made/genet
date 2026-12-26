@@ -49,6 +49,9 @@ url = "https://www.w3.org/TR/css-box-4/"
 [sources.css_backgrounds_3]
 url = "https://www.w3.org/TR/css-backgrounds-3/"
 
+[sources.css_backgrounds_4]
+url = "https://drafts.csswg.org/css-backgrounds-4/"
+
 [sources.css_inline_3]
 url = "https://www.w3.org/TR/css-inline-3/#propdef-line-height"
 
@@ -192,12 +195,19 @@ source = "css_box_4"
 
 [shorthands.background]
 longhands = [
-    "background-color", "background-image", "background-position", "background-size",
-    "background-repeat", "background-attachment", "background-origin", "background-clip",
+    "background-color", "background-image", "background-position-x", "background-position-y",
+    "background-size", "background-repeat", "background-attachment", "background-origin",
+    "background-clip",
 ]
-grammar = "<bg-image> || <bg-position> [ / <bg-size> ]? || <repeat-style> || <attachment> || <visual-box> || <visual-box> || <color>"
-seed_values = ["hex", "named", "url(support/a.png) top left / 100% auto no-repeat", "none"]
-source = "css_backgrounds_3"
+grammar = "[ <bg-layer> , ]* [ <bg-layer> || <color> ]"
+seed_values = ["hex", "named", "url(support/a.png) top left / 100% auto no-repeat", "none", "linear-gradient(red, blue), white"]
+source = "css_backgrounds_4"
+
+[shorthands.background_position]
+longhands = ["background-position-x", "background-position-y"]
+grammar = "<bg-position>#"
+seed_values = ["0% 0%", "center", "right 10px bottom 20%", "left 5px center, 10% top"]
+source = "css_backgrounds_4"
 
 [shorthands.border]
 longhands = [
@@ -601,74 +611,83 @@ source = "css_backgrounds_3"
 
 [[property]]
 name = "background-image"
-value_type = "background-image"
+value_type = "image-list"
 inherited = false
 initial = "none"
-grammar = "none | linear-gradient(<color>, <color>) | url(<image>)"
-seed_values = ["none", "linear-gradient(red, blue)", "url(data:image/png;base64,seed)"]
-animation = "by-computed-value"
-source = "css_backgrounds_3"
+grammar = "[ none | <url> | <gradient> | <image-set()> ]#"
+seed_values = ["none", "linear-gradient(red, blue)", "url(data:image/png;base64,seed), none", "radial-gradient(circle at 10px 20%, red 10%, blue)", "conic-gradient(red, blue 90deg)"]
+animation = "discrete"
+source = "css_backgrounds_4"
 
 [[property]]
-name = "background-position"
-value_type = "background-position"
+name = "background-position-x"
+value_type = "position-x-list"
 inherited = false
-initial = "0% 0%"
-grammar = "[ left | center | right | top | bottom | <length-percentage> ] | [ left | center | right | <length-percentage> ] [ top | center | bottom | <length-percentage> ] | [ center | [ left | right ] <length-percentage>? ] && [ center | [ top | bottom ] <length-percentage>? ]"
-seed_values = ["0% 0%", "center center", "px percentage", "right 10px bottom 20%"]
+initial = "0%"
+grammar = "[ center | [ [ left | right | x-start | x-end ]? <length-percentage>? ]! ]#"
+seed_values = ["0%", "center", "right 10px", "x-start, 20%"]
 animation = "by-computed-value"
-source = "css_backgrounds_3"
+source = "css_backgrounds_4"
+
+[[property]]
+name = "background-position-y"
+value_type = "position-y-list"
+inherited = false
+initial = "0%"
+grammar = "[ center | [ [ top | bottom | y-start | y-end ]? <length-percentage>? ]! ]#"
+seed_values = ["0%", "center", "bottom 10px", "y-start, 20%"]
+animation = "by-computed-value"
+source = "css_backgrounds_4"
 
 [[property]]
 name = "background-repeat"
-value_type = "background-repeat"
+value_type = "background-repeat-list"
 inherited = false
 initial = "repeat"
-grammar = "repeat-x | repeat-y | [ repeat | space | round | no-repeat ]{1,2}"
-seed_values = ["repeat", "no-repeat", "space round", "repeat-x"]
+grammar = "[ repeat-x | repeat-y | [ repeat | space | round | no-repeat ]{1,2} ]#"
+seed_values = ["repeat", "no-repeat", "space round", "repeat-x, repeat-y"]
 animation = "discrete"
-source = "css_backgrounds_3"
+source = "css_backgrounds_4"
 
 [[property]]
 name = "background-size"
-value_type = "background-size"
+value_type = "background-size-list"
 inherited = false
 initial = "auto"
-grammar = "[ <length-percentage [0,inf]> | auto ]{1,2} | cover | contain"
-seed_values = ["auto", "cover", "contain", "50% auto", "10px 20px"]
+grammar = "[ [ <length-percentage [0,inf]> | auto ]{1,2} | cover | contain ]#"
+seed_values = ["auto", "cover", "contain", "50% auto", "10px 20px, cover"]
 animation = "by-computed-value"
-source = "css_backgrounds_3"
+source = "css_backgrounds_4"
 
 [[property]]
 name = "background-origin"
-value_type = "background-box"
+value_type = "background-box-list"
 inherited = false
 initial = "padding-box"
-grammar = "border-box | padding-box | content-box"
-seed_values = ["padding-box", "content-box"]
+grammar = "[ border-box | padding-box | content-box ]#"
+seed_values = ["padding-box", "content-box, border-box"]
 animation = "discrete"
-source = "css_backgrounds_3"
+source = "css_backgrounds_4"
 
 [[property]]
 name = "background-clip"
-value_type = "background-box"
+value_type = "background-clip-list"
 inherited = false
 initial = "border-box"
-grammar = "[ border-box | padding-box | content-box | text ]#"
-seed_values = ["border-box", "padding-box", "content-box", "text"]
+grammar = "[ border-box | padding-box | content-box | [ border-area || text ] ]#"
+seed_values = ["border-box", "padding-box, content-box", "text", "border-area text"]
 animation = "discrete"
-source = "css_backgrounds_3"
-partial = "single box and a conservative innermost projection of box lists; text clips suppress background paint until glyph masks land"
+source = "css_backgrounds_4"
 
 [[property]]
 name = "background-attachment"
-value_type = "background-attachment"
+value_type = "background-attachment-list"
 inherited = false
 initial = "scroll"
-grammar = "scroll | fixed | local"
-seed_values = ["scroll", "fixed"]
+grammar = "[ scroll | fixed | local ]#"
+seed_values = ["scroll", "fixed", "local, scroll"]
 animation = "discrete"
-source = "css_backgrounds_3"
+source = "css_backgrounds_4"
 
 [[property]]
 name = "border-bottom-left-radius"
@@ -2763,20 +2782,6 @@ group = "background"
 inherited = false
 animation = "discrete"
 spec = "https://drafts.fxtf.org/compositing/#background-blend-mode"
-
-[[unimplemented]]
-name = "background-position-x"
-group = "background"
-inherited = false
-animation = "by-computed-value"
-spec = "https://drafts.csswg.org/css-backgrounds-4/#propdef-background-position-x"
-
-[[unimplemented]]
-name = "background-position-y"
-group = "background"
-inherited = false
-animation = "by-computed-value"
-spec = "https://drafts.csswg.org/css-backgrounds-4/#propdef-background-position-y"
 
 [[unimplemented]]
 name = "border-image-outset"

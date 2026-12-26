@@ -113,7 +113,7 @@ where
             },
             _ => {},
         }
-        let value = match values.get(property) {
+        let value = match values.get_layered(property) {
             PropertyValue::AutoColor(AutoColor::Auto)
                 if property == PropertyId::OutlineColor
                     && values.outline_style != OutlineStyle::Auto =>

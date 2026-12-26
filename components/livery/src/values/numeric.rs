@@ -91,6 +91,14 @@ impl Numeric {
         Self::plain(number, Unit::DotsPerPixel)
     }
 
+    pub const fn times(number: f32) -> Self {
+        Self::plain(number, Unit::Times)
+    }
+
+    pub const fn is_percentage(self) -> bool {
+        matches!(self.unit, Unit::Percent)
+    }
+
     const fn plain(number: f32, unit: Unit) -> Self {
         Self {
             number,

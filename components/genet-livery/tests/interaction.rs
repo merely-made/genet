@@ -849,8 +849,14 @@ fn css_transition_background_repeat_switches_at_the_retained_midpoint() {
         frame
             .commands()
             .iter()
-            .filter(|command| matches!(command, PaintCmd::DrawImage(_)))
-            .count()
+            .map(|command| match command {
+                PaintCmd::DrawImage(_) => 1,
+                PaintCmd::DrawRepeatingImage(image) => {
+                    (image.placement.bounds.width() / image.stretch_size.width) as usize
+                },
+                _ => 0,
+            })
+            .sum::<usize>()
     };
 
     let initial = retained.frame(200, 100).unwrap();
@@ -877,7 +883,7 @@ fn css_transition_background_repeat_switches_at_the_retained_midpoint() {
 }
 
 #[test]
-fn css_transition_background_image_interpolates_gradient_stops() {
+fn a_transition_between_images_switches_in_the_middle() {
     let document = StaticDocument::parse(r#"<html><body><div class="card"></div></body></html>"#);
     let card = document
         .first_with_class(document.document(), "card")
@@ -886,7 +892,7 @@ fn css_transition_background_image_interpolates_gradient_stops() {
         body { margin: 0; }
         .card { display: block; width: 80px; height: 40px;
                 background-image: linear-gradient(red, blue);
-                transition: background-image 100ms linear; }
+                transition: background-image 100ms linear allow-discrete; }
         .card:hover { background-image: linear-gradient(white, black); }
     "#]);
     let mut retained = LiveryDocument::new(document, styles, Device::screen(200.0, 100.0));
@@ -918,15 +924,9 @@ fn css_transition_background_image_interpolates_gradient_stops() {
     retained.frame(200, 100).unwrap();
     assert!(!retained.settled());
 
-    retained.pump(50.0);
-    let middle = retained.frame(200, 100).unwrap();
-    let middle = gradient_stops(&middle).expect("image transition keeps a gradient");
-    assert!((middle[0].r - 1.0).abs() < 0.01);
-    assert!((middle[0].g - 0.5).abs() < 0.01);
-    assert!((middle[0].b - 0.5).abs() < 0.01);
-    assert!((middle[1].r - 0.0).abs() < 0.01);
-    assert!((middle[1].g - 0.0).abs() < 0.01);
-    assert!((middle[1].b - 0.5).abs() < 0.01);
+    retained.pump(40.0);
+    let early = retained.frame(200, 100).unwrap();
+    assert_eq!(gradient_stops(&early), gradient_stops(&initial));
 
     retained.pump(100.0);
     assert!(retained.settled());

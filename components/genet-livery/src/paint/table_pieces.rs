@@ -5,6 +5,7 @@ pub(super) fn emit_table_backgrounds<D>(
     styles: &StylePlane<D::NodeId>,
     fragments: &LiveryLayout<D::NodeId>,
     table: &TablePaintModel,
+    text: &mut PaintText<'_, D::NodeId>,
     list: &mut PaintBuilder<'_>,
 ) where
     D: LayoutDom,
@@ -32,6 +33,7 @@ pub(super) fn emit_table_backgrounds<D>(
             if style.display == Display::None || style.visibility != Visibility::Visible {
                 continue;
             }
+            let letters = letters(dom, styles, fragments, node, text);
             for fragment in fragments.fragments().fragments_for_box(box_id) {
                 if !paintable_fragment(fragment) {
                     continue;
@@ -47,7 +49,7 @@ pub(super) fn emit_table_backgrounds<D>(
                 if is_grid {
                     emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
                 }
-                emit_background(list, style, fragment);
+                emit_background(list, style, fragment, letters.as_ref());
                 if is_grid {
                     emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
                 }

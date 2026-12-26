@@ -42,6 +42,12 @@ pub fn canonicalize_specified_longhand(name: &str, value: &str) -> Option<String
                     .ok()
                     .map(|specified| specified.to_string());
             }
+            if value_type == ValueType::ImageList {
+                return value
+                    .parse::<values::CommaList<values::Image<values::SpecifiedColor>>>()
+                    .ok()
+                    .map(|specified| specified.to_string());
+            }
             PropertyValue::parse(property, value)
                 .ok()
                 .map(|parsed| parsed.to_css_string())
@@ -88,6 +94,8 @@ fn has_specified_text(shorthand: ShorthandId) -> bool {
                 | ShorthandId::PlaceSelf
                 | ShorthandId::Transition
                 | ShorthandId::Outline
+                | ShorthandId::Background
+                | ShorthandId::BackgroundPosition
         )
 }
 
@@ -173,7 +181,7 @@ pub fn classify_specified_shorthand(name: &str, value: &str) -> InlineShorthandE
     let written = ShorthandId::from_css_name(&name)
         .and_then(|shorthand| shorthand_form::written_parts(shorthand, value));
     for (component, part) in components.iter_mut().zip(written.unwrap_or_default()) {
-        if let Some(text) = canonicalize_specified_longhand(component.name, part) {
+        if let Some(text) = canonicalize_specified_longhand(component.name, &part) {
             component.value = text;
         }
     }
@@ -265,6 +273,14 @@ pub fn reconstruct_specified_shorthand(
             behavior: values[4].parse().ok()?,
         }
         .serialize(),
+        "background" => {
+            values::BackgroundParts::<values::SpecifiedColor>::read_longhands(&values)?.serialize()
+        },
+        "background-position" => values::BackgroundPositions {
+            x: values[0].parse().ok()?,
+            y: values[1].parse().ok()?,
+        }
+        .serialize(),
         "outline" => {
             let said: Vec<_> = values
                 .iter()
@@ -296,7 +312,7 @@ pub fn computed_shorthand(name: &str, computed: &ComputedValues) -> Option<Strin
     let components = specified_shorthand_longhands(name)?
         .into_iter()
         .map(|longhand| {
-            let value = match computed.get(PropertyId::from_css_name(longhand)?) {
+            let value = match computed.get_layered(PropertyId::from_css_name(longhand)?) {
                 PropertyValue::FontWeight(weight) if weight.value(400.0) == 400.0 => {
                     "normal".to_owned()
                 },

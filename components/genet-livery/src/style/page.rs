@@ -94,7 +94,7 @@ where
     P: PresentationalHintProvider<D::NodeId>,
 {
     let device = sources.device;
-    let mut plane = StylePlane::with_color_context(ColorComputeContext::from_device(device));
+    let mut plane = StylePlane::for_device(device);
     let (root, body) = elements(sources.tree.dom());
     plane.root_element = root;
     if sources.style_set.page_defaults.is_none() {

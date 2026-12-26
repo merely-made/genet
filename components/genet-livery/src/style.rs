@@ -55,8 +55,8 @@ use livery::{
         Stylesheet, StylesheetDiagnostic,
     },
     values::{
-        BackgroundImage, BoxShadow, ComputedColor, MissingLengths, Position, SystemColor,
-        TreeCounts, UsedColorContext,
+        BoxShadow, ComputedColor, MissingLengths, Position, SystemColor, TreeCounts,
+        UsedColorContext,
     },
 };
 
@@ -704,6 +704,7 @@ pub struct StylePlane<Id> {
     color_context: ColorComputeContext,
     used_colors: OnceLock<Arc<Self>>,
     draws_lines: bool,
+    dots_per_pixel: f32,
 }
 
 impl<Id> PartialEq for StylePlane<Id>
@@ -722,6 +723,7 @@ where
             && self.page == other.page
             && self.viewport_overflow == other.viewport_overflow
             && self.color_context == other.color_context
+            && self.dots_per_pixel == other.dots_per_pixel
     }
 }
 
@@ -749,6 +751,7 @@ impl<Id> Default for StylePlane<Id> {
             color_context: ColorComputeContext::default(),
             used_colors: OnceLock::new(),
             draws_lines: true,
+            dots_per_pixel: 1.0,
         }
     }
 }
@@ -795,10 +798,8 @@ where
 
     pub(crate) fn background_image_urls(&self) -> impl Iterator<Item = &str> {
         self.styles()
-            .filter_map(|style| match &style.background_image {
-                BackgroundImage::Url(url) => Some(url.as_ref()),
-                _ => None,
-            })
+            .flat_map(|style| style.background_image.items())
+            .flat_map(livery::values::Image::urls)
     }
 
     fn same_generated_text(&self, other: &Self) -> bool {
@@ -1184,11 +1185,16 @@ where
         self.place_marks.retain(|id, _| keep(*id));
     }
 
-    fn with_color_context(color_context: ColorComputeContext) -> Self {
+    fn for_device(device: &Device) -> Self {
         Self {
-            color_context,
+            color_context: ColorComputeContext::from_device(device),
+            dots_per_pixel: device.resolution,
             ..Self::default()
         }
+    }
+
+    pub(crate) fn dots_per_pixel(&self) -> f32 {
+        self.dots_per_pixel
     }
 
     pub(crate) fn initial_style(&self) -> ComputedValues {
@@ -1222,11 +1228,11 @@ fn resolve_property_used_colors(value: PropertyValue, context: UsedColorContext)
         PropertyValue::AutoColor(color) => PropertyValue::AutoColor(
             color.map(|color| ComputedColor::Absolute(color.resolve_used(context))),
         ),
-        PropertyValue::BackgroundImage(BackgroundImage::LinearGradient { from, to }) => {
-            PropertyValue::BackgroundImage(BackgroundImage::LinearGradient {
-                from: ComputedColor::Absolute(from.resolve_used(context)),
-                to: ComputedColor::Absolute(to.resolve_used(context)),
-            })
+        PropertyValue::ImageList(mut images) => {
+            images.change_colors(&mut |color| {
+                *color = ComputedColor::Absolute(color.resolve_used(context));
+            });
+            PropertyValue::ImageList(images)
         },
         PropertyValue::BoxShadow(BoxShadow::Value(mut shadow)) => {
             shadow.color = ComputedColor::Absolute(shadow.color.resolve_used(context));

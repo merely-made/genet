@@ -113,9 +113,12 @@ label, and has the size its content needs.
 
 ### 2026-12-25 tests that passed because nothing was drawn
 
-`css-text-decor` went from 99 to 77 passing rendering tests. The lost ones test
+`css-text-decor` went from 99 to 78 passing rendering tests. The lost ones test
 `text-decoration-inset`, `skip-ink`, underlines in vertical text and ruby, and passed before only
 because neither the test nor its reference drew a line.
+
+`CSS2/selectors/first-line-pseudo-014` and `-015` passed because `:first-line` made their whole rule
+invalid. The rule counts now, and shows that an inline element's background is painted too tall.
 
 ### 2026-12-25 an inline block with only generated text had no room
 

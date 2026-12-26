@@ -18,9 +18,13 @@ shorthand is a new entry.
 also in what a script reads back.
 
 **Scripts see longhands.** `InlineStyleHandler::shorthands` hands the table to the script
-runtime. Its style block (`script-runtime-api/dom/bootstrap.js`) keeps one row for each longhand.
-Setting a shorthand writes the rows, reading one asks Livery to put them together, and `cssText`
-uses the fewest shorthands, in the order that CSSOM gives.
+runtime. Its style block (`script-runtime-api/dom/style_block.rs`) keeps one row for each
+longhand. Setting a shorthand writes the rows, reading one asks Livery to put them together, and
+`cssText` uses the fewest shorthands, in the order that CSSOM gives.
+
+**The script side holds only a record.** The object behind `element.style` keeps the rows as one
+text (`bootstrap.js`, `styleBlock`) and hands it to Rust with every question. A write is one call
+that returns the new text of the attribute and the new record.
 
 **A shorthand reads as empty** when its longhands can't be written as one: when some are missing,
 when one is important and another isn't, or when they came from one `var()`.
@@ -79,6 +83,12 @@ subtests that the web tests lost.
 The properties of SVG (`fill`, `stroke` and the rest) have no effect in Livery yet either, but
 charts set them from scripts all the time. They are listed as `[[unimplemented]]` in the registry,
 so a script can still write and read them.
+
+### 2026-12-26 rows for longhands were slow in JavaScript
+
+With one row for each longhand, a write of `style.border` took ten times as long as before, because
+every write compared and joined all rows in the script engine. The same work in Rust
+(`script-runtime-api/dom/style_block.rs`) is about twice as fast as the plain text was.
 
 ## Progress
 

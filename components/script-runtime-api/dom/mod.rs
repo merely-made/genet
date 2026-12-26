@@ -204,11 +204,9 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<PrefixOf>("__prefix", 1)?;
     engine.set_function::<CreateElementNS>("__createElementNS", 2)?;
     engine.set_function::<AttributeNames>("__attributeNames", 1)?;
-    engine.set_function::<InlineStyleValue>("__inlineStyleValue", 2)?;
     engine.set_function::<InlineStyleDeclarations>("__inlineStyleDeclarations", 1)?;
-    engine.set_function::<InlineStyleShorthands>("__inlineStyleShorthands", 0)?;
     engine.set_function::<StyleProperties>("__styleProperties", 0)?;
-    engine.set_function::<InlineStyleShorthandValue>("__inlineStyleShorthandValue", 2)?;
+    style_block::install::<E>(engine)?;
     engine.set_function::<SupportsDeclaration>("__supportsDeclaration", 2)?;
     engine.set_function::<SupportsCondition>("__supportsCondition", 1)?;
     engine.set_function::<ComputedStyleValue>("__computedStyleValue", 2)?;
@@ -464,49 +462,6 @@ impl<E: ScriptEngine> NativeFn<E> for InlineStyleDeclarations {
     }
 }
 
-struct InlineStyleValue;
-impl<E: ScriptEngine> NativeFn<E> for InlineStyleValue {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let property_value = cx.arg(0);
-        let property = cx.value_to_string(&property_value)?;
-        let input_value = cx.arg(1);
-        let value = cx.value_to_string(&input_value)?;
-        let result = host_inline_style::<E>(cx)
-            .map_or(InlineStyleValueResult::PassThrough, |handler| {
-                handler.canonicalize(&property, &value)
-            });
-        let record = match result {
-            InlineStyleValueResult::PassThrough => "pass\n".to_string(),
-            InlineStyleValueResult::Invalid => "invalid\n".to_string(),
-            InlineStyleValueResult::Canonical(value) => {
-                format!("canonical\n{}", escape_inline_style_field(&value))
-            },
-            InlineStyleValueResult::SupportedDeferred => "deferred\n".to_string(),
-            InlineStyleValueResult::Expanded(components) => {
-                let rows = components
-                    .into_iter()
-                    .map(|(name, value)| vec![name, value]);
-                format!("expanded\n{}", encode_inline_style_rows(rows))
-            },
-        };
-        cx.make_string(&record)
-    }
-}
-
-struct InlineStyleShorthands;
-impl<E: ScriptEngine> NativeFn<E> for InlineStyleShorthands {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let shorthands = host_inline_style::<E>(cx)
-            .map(|handler| handler.shorthands())
-            .unwrap_or_default();
-        let rows = shorthands.into_iter().flat_map(|(shorthand, longhands)| {
-            let row = move |longhand| vec![shorthand.clone(), longhand];
-            longhands.into_iter().map(row)
-        });
-        cx.make_string(&encode_inline_style_rows(rows))
-    }
-}
-
 struct StyleProperties;
 impl<E: ScriptEngine> NativeFn<E> for StyleProperties {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -516,18 +471,8 @@ impl<E: ScriptEngine> NativeFn<E> for StyleProperties {
 
 fn style_properties() -> impl Iterator<Item = Vec<String>> {
     let row = |name: &str, kind: &str, of: &str| [name, kind, of].map(str::to_owned).to_vec();
-    let longhands = livery::PropertyId::ALL.iter().map(move |property| {
-        let kind = match property.is_logical() {
-            true => "logical",
-            false => "physical",
-        };
-        let property = property.metadata();
-        row(
-            property.name,
-            kind,
-            property.logical_group.unwrap_or_default(),
-        )
-    });
+    let longhands = livery::PropertyId::ALL.iter();
+    let longhands = longhands.map(move |property| row(property.metadata().name, "longhand", ""));
     let shorthands = livery::ShorthandId::ALL.iter();
     let shorthands =
         shorthands.map(move |shorthand| row(shorthand.metadata().name, "shorthand", ""));
@@ -543,28 +488,6 @@ fn style_properties() -> impl Iterator<Item = Vec<String>> {
     );
     let missing = missing.map(move |name| row(name, "missing", ""));
     longhands.chain(shorthands).chain(aliases).chain(missing)
-}
-
-struct InlineStyleShorthandValue;
-impl<E: ScriptEngine> NativeFn<E> for InlineStyleShorthandValue {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let property_value = cx.arg(0);
-        let property = cx.value_to_string(&property_value)?;
-        let record_value = cx.arg(1);
-        let record = cx.value_to_string(&record_value)?;
-        let value = decode_inline_style_rows(&record, 2)
-            .filter(|rows| rows.iter().all(|row| !row[0].is_empty()))
-            .and_then(|rows| {
-                let components = rows
-                    .into_iter()
-                    .map(|row| (row[0].clone(), row[1].clone()))
-                    .collect::<Vec<_>>();
-                host_inline_style::<E>(cx)
-                    .and_then(|handler| handler.reconstruct_shorthand(&property, &components))
-            })
-            .unwrap_or_default();
-        cx.make_string(&escape_inline_style_field(&value))
-    }
 }
 
 struct SupportsDeclaration;
@@ -1323,6 +1246,7 @@ mod mutation_observer;
 mod query_traverse;
 mod selection;
 mod shadow;
+pub(crate) mod style_block;
 pub use selection::SelectionHandler;
 mod tree;
 mod xpath_eval;

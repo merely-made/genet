@@ -694,7 +694,7 @@ impl LiveryCssom {
         target.media_query = Some(Rc::new(LiveryMediaQueries {
             state: state.clone(),
         }));
-        target.inline_style = Some(Rc::new(LiveryInlineStyle));
+        target.set_inline_style(Rc::new(LiveryInlineStyle));
         target.geometry = Some(Rc::new(LiveryGeometry {
             host: host.clone(),
             state: state.clone(),

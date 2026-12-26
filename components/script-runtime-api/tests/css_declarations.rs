@@ -119,59 +119,64 @@ fn declaration_lists<E: ScriptEngine>() {
     ]);
 }
 
-fn malformed_records_are_atomic<E: ScriptEngine>() {
+fn a_malformed_property_list_changes_nothing<E: ScriptEngine>() {
     let mut rt = Runtime::<E>::new().expect("runtime");
-    rt.load_dom(&StaticDocument::parse("<html><body><div id='d' style='color: red'></div></body></html>"));
+    rt.load_dom(&StaticDocument::parse(
+        "<html><body><div id='d' style='color: red'></div></body></html>",
+    ));
+    rt.eval(
+        r#"
+        var d = document.getElementById('d'), native = globalThis.__styleProperties;
+        globalThis.__styleProperties = function() { return 'color\\q\tlonghand\t'; };
+        var threw = false;
+        try { d.style.setProperty('color', 'blue'); } catch (e) { threw = e instanceof TypeError; }
+        globalThis.__styleProperties = native;
+        console.log([threw, d.getAttribute('style')].join('|'));
+        d.style.setProperty('color', 'blue');
+        console.log(d.getAttribute('style'));
+    "#,
+    )
+    .expect("malformed record script");
+    assert_eq!(
+        rt.host().borrow().console,
+        ["true|color: red", "color: blue;"]
+    );
+}
+
+fn a_shorthand_of_the_host_is_written_whole<E: ScriptEngine>() {
+    let mut rt = Runtime::<E>::new().expect("runtime");
+    rt.load_dom(&StaticDocument::parse(
+        "<html><body><div id='d'></div></body></html>",
+    ));
     rt.set_inline_style_handler(Box::new(PairStyle));
-    rt.eval(r#"
-      (function() {
-        var d = document.getElementById('d'), s = d.style, original = d.getAttribute('style');
-        function answering(name, record, skipped, change) {
-          var native = globalThis[name], calls = 0;
-          globalThis[name] = function() {
-            return calls++ < skipped ? native.apply(this, arguments) : record;
-          };
-          try { change(); } finally { globalThis[name] = native; }
-          return calls;
-        }
-        function refused(name, record, skipped, text) {
-          var threw = false;
-          try {
-            answering(name, record, skipped, function() { s.cssText = text; });
-          } catch (e) { threw = e instanceof TypeError; }
-          console.log([name, threw, d.getAttribute('style') === original].join('|'));
-        }
-        refused('__styleProperties', 'color\\q\tphysical\t', 0, 'color: blue');
-        refused('__inlineStyleShorthands', 'pair\\q\tpair-first', 0, 'color: blue');
-        refused('__inlineStyleDeclarations', 'color\\q\tred\t', 0, 'color: blue');
-        refused('__inlineStyleDeclarations', 'color\tred', 0, 'color: blue');
-        refused('__inlineStyleDeclarations', 'color\tred\turgent', 0, 'color: blue');
-        refused('__inlineStyleValue', 'canonical\nbad\\q', 1, 'color: red; width: 2px');
-        refused('__inlineStyleValue', 'unknown\nvalue', 1, 'color: red; width: 2px');
-        refused('__inlineStyleValue', 'expanded\npair-first\tleft', 0, 'pair: left right');
-        refused('__inlineStyleValue', 'deferred\n', 0, 'color: blue');
-        refused('__inlineStyleShorthandValue', 'left\\q', 0, 'pair: left right');
-        console.log(s.color);
-        var calls = answering('__inlineStyleValue', 'invalid\n', 1, function() { s.cssText = 'color: blue; width: 2px'; });
-        console.log([calls, d.getAttribute('style'), s.width, s.color].join('|'));
-      })();
-    "#).expect("malformed record script");
-    let refused = |native: &str| format!("{native}|true|true");
+    rt.eval(
+        r#"
+        var d = document.getElementById('d'), s = d.style;
+        function log() { console.log([d.getAttribute('style'), s.length, s.getPropertyValue('pair')].join('|')); }
+        s.cssText = 'color: red; pair: left right';
+        log();
+        s.setProperty('pair-second', 'other');
+        log();
+        s.setProperty('pair', 'left right', 'important');
+        log();
+        console.log(s.getPropertyPriority('pair') + s.getPropertyPriority('color'));
+        console.log(s.removeProperty('pair'));
+        log();
+        s.setProperty('--quoted', '"tab\\9 and \\\\"');
+        console.log([d.getAttribute('style'), s.getPropertyValue('--quoted')].join('|'));
+    "#,
+    )
+    .expect("shorthand script");
     assert_eq!(
         rt.host().borrow().console,
         [
-            refused("__styleProperties"),
-            refused("__inlineStyleShorthands"),
-            refused("__inlineStyleDeclarations"),
-            refused("__inlineStyleDeclarations"),
-            refused("__inlineStyleDeclarations"),
-            refused("__inlineStyleValue"),
-            refused("__inlineStyleValue"),
-            refused("__inlineStyleValue"),
-            refused("__inlineStyleValue"),
-            refused("__inlineStyleShorthandValue"),
-            "red".into(),
-            "2|color: blue;||blue".into(),
+            "color: red; pair: left right;|3|left right",
+            "color: red; pair-first: left; pair-second: other;|3|",
+            "color: red; pair: left right !important;|3|left right",
+            "important",
+            "left right",
+            "color: red;|1|",
+            r#"color: red; --quoted: "tab\9 and \\";|"tab\9 and \\""#,
         ]
     );
 }
@@ -180,7 +185,8 @@ fn malformed_records_are_atomic<E: ScriptEngine>() {
 fn declaration_lists_on_boa() {
     declaration_lists::<script_engine_boa::BoaEngine>();
     retained_rule_declarations::<script_engine_boa::BoaEngine>();
-    malformed_records_are_atomic::<script_engine_boa::BoaEngine>();
+    a_malformed_property_list_changes_nothing::<script_engine_boa::BoaEngine>();
+    a_shorthand_of_the_host_is_written_whole::<script_engine_boa::BoaEngine>();
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -188,5 +194,6 @@ fn declaration_lists_on_boa() {
 fn declaration_lists_on_nova() {
     declaration_lists::<script_engine_nova::NovaEngine>();
     retained_rule_declarations::<script_engine_nova::NovaEngine>();
-    malformed_records_are_atomic::<script_engine_nova::NovaEngine>();
+    a_malformed_property_list_changes_nothing::<script_engine_nova::NovaEngine>();
+    a_shorthand_of_the_host_is_written_whole::<script_engine_nova::NovaEngine>();
 }

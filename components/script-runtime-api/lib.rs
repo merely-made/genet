@@ -232,7 +232,8 @@ pub struct HostState {
     pub computed_style: Option<std::rc::Rc<dyn ComputedStyleHandler>>,
     pub selection: Option<std::rc::Rc<dyn SelectionHandler>>,
     pub geometry: Option<std::rc::Rc<dyn GeometryHandler>>,
-    pub inline_style: Option<std::rc::Rc<dyn InlineStyleHandler>>,
+    pub(crate) inline_style: Option<std::rc::Rc<dyn InlineStyleHandler>>,
+    pub(crate) shorthands: Rc<dom::style_block::Shorthands>,
     pub stylesheets: Option<std::rc::Rc<dyn StyleSheetHandler>>,
     pub media_query: Option<std::rc::Rc<dyn MediaQueryHandler>>,
     pub cookies: Option<std::rc::Rc<dyn CookieProvider>>,
@@ -321,6 +322,11 @@ fn freeze_document_base(fallback: &str, href: &str) -> String {
 }
 
 impl HostState {
+    pub fn set_inline_style(&mut self, handler: Rc<dyn InlineStyleHandler>) {
+        self.shorthands = Rc::new(dom::style_block::Shorthands::new(handler.shorthands()));
+        self.inline_style = Some(handler);
+    }
+
     pub fn page_focus(&self) -> PageFocus<NodeId> {
         self.focused_node
             .filter(|&id| FocusScope::new(&self.dom, self.dom.document()).available(id))
@@ -1869,7 +1875,7 @@ impl<E: ScriptEngine> Runtime<E> {
     }
 
     pub fn set_inline_style_handler(&mut self, handler: Box<dyn InlineStyleHandler>) {
-        self.host.borrow_mut().inline_style = Some(std::rc::Rc::from(handler));
+        self.host.borrow_mut().set_inline_style(Rc::from(handler));
     }
 
     pub fn set_stylesheet_handler(&mut self, handler: Box<dyn StyleSheetHandler>) {

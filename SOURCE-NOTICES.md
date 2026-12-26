@@ -595,15 +595,12 @@ SPDX-License-Identifier: MPL-2.0
 - `components/buckram/src/positioning.rs`
 - `components/buckram/src/sticky.rs`
 - `components/buckram/src/table.rs`
-- `components/buckram/src/table/automatic.rs`
-- `components/buckram/src/table/automatic_used.rs`
 - `components/buckram/src/table/border_geometry.rs`
 - `components/buckram/src/table/borders.rs`
-- `components/buckram/src/table/fixed.rs`
 - `components/buckram/src/table/fragments.rs`
 - `components/buckram/src/table/pipeline.rs`
 - `components/buckram/src/table/rows.rs`
-- `components/buckram/src/table/sizing.rs`
+- `components/buckram/src/table/tests.rs`
 - `components/buckram/src/taffy_adapter.rs`
 - `components/buckram/src/taffy_adapter/grid_block_tests.rs`
 - `components/buckram/src/taffy_adapter/grid_geometry.rs`
@@ -706,6 +703,7 @@ SPDX-License-Identifier: MPL-2.0
 - `components/genet-livery/src/layout/scroll_batch_tests/splice/rollback.rs`
 - `components/genet-livery/src/layout/scroll_batch_tests/text_edits.rs`
 - `components/genet-livery/src/layout/scroll_batch_tests/timing.rs`
+- `components/genet-livery/src/layout/table_pass.rs`
 - `components/genet-livery/src/layout/tables.rs`
 - `components/genet-livery/src/layout/taffy_style.rs`
 - `components/genet-livery/src/layout/tests.rs`
@@ -727,8 +725,9 @@ SPDX-License-Identifier: MPL-2.0
 - `components/genet-livery/src/style/resolved_grid.rs`
 - `components/genet-livery/src/style/used_color_tests.rs`
 - `components/genet-livery/src/table_block.rs`
+- `components/genet-livery/src/table_borders.rs`
 - `components/genet-livery/src/table_shadow.rs`
-- `components/genet-livery/src/table_sizing.rs`
+- `components/genet-livery/src/table_shadow/tests.rs`
 - `components/genet-livery/src/table_wrapper.rs`
 - `components/genet-livery/src/text.rs`
 - `components/genet-livery/src/text/authoring.rs`

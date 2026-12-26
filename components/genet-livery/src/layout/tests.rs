@@ -550,7 +550,7 @@ fn tables_dispatch_through_buckram_without_a_grid_bridge() {
         "Buckram must commit the table block axis: {ledger:?}"
     );
     assert!(
-        ledger.skipped.is_empty() && ledger.block.skipped.is_empty(),
+        ledger.skipped.is_empty(),
         "the basic table may not fall back to a backend route: {ledger:?}"
     );
 }
@@ -2391,7 +2391,6 @@ fn absolute_table_root_uses_shared_k5d_wrapper_geometry() {
 
     let layout = layout(&dom, &styles, 320.0, 240.0).expect("layout");
     let table = node_by_id(&dom, dom.document(), "table").expect("table");
-    let table_box = layout.boxes().principal_box(table).expect("table grid");
     let positioned_wrapper = layout
         .boxes()
         .boxes_for_node(table)
@@ -2406,16 +2405,6 @@ fn absolute_table_root_uses_shared_k5d_wrapper_geometry() {
         .expect("positioned wrapper fragment");
     assert_eq!((wrapper_fragment.x, wrapper_fragment.y), (31.0, 14.0));
     let ledger = layout.table_shadow_ledger();
-    assert!(
-        !ledger
-            .positioning_gaps
-            .contains(&crate::table_shadow::TablePositioningGapRecord {
-                table: table_box,
-                part: table_box,
-                gap: crate::table_shadow::TablePositioningGap::Absolute,
-            }),
-        "the shared wrapper route replaces the root-only table positioning gap: {ledger:?}"
-    );
     assert_eq!(
         ledger.block.laid_out, 1,
         "the table stays on Buckram: {ledger:?}"
@@ -2554,139 +2543,63 @@ fn fixed_table_caption_uses_shared_k5d_initial_geometry() {
 }
 
 #[test]
-fn absolute_table_track_parts_use_zero_track_static_anchors() {
+fn positioned_table_parts_are_placed_by_their_insets() {
     let dom = StaticDocument::parse(
         "<table id=cell-table><tbody><tr><td>flow</td><td id=cell>cell</td></tr></tbody></table>\
          <table id=row-table><tbody><tr><td>flow</td></tr><tr id=row><td>row</td></tr></tbody></table>\
          <table id=group-table><tbody><tr><td>flow</td></tr></tbody><tbody id=group><tr><td>group</td></tr></tbody></table>",
     );
-    let styles = resolve_styles(
-        &dom,
-        &StyleSet::cambium(&[
-            r#"table { display: table; position: relative; border-spacing: 0; }
-               tbody { display: table-row-group; } tr { display: table-row; }
-               td { display: table-cell; width: 80px; height: 20px; }
-               #cell, #row, #group { position: absolute; left: 31px; top: 14px; width: 240px; height: 20px; }"#,
-        ]),
-        &Device::screen(640.0, 240.0),
-        &InteractionStates::default(),
-    );
-
-    let layout = layout(&dom, &styles, 640.0, 240.0).expect("layout");
-    for (table_id, part_id) in [
-        ("cell-table", "cell"),
-        ("row-table", "row"),
-        ("group-table", "group"),
-    ] {
-        let table = node_by_id(&dom, dom.document(), table_id).expect("table");
-        let part = node_by_id(&dom, dom.document(), part_id).expect("detached table part");
-        let grid = layout.boxes().principal_box(table).expect("table grid");
-        let wrapper = layout.boxes()[grid].parent().expect("table wrapper");
-        let part_box = layout.boxes().principal_box(part).expect("part box");
-        let wrapper_fragment = layout
-            .fragments()
-            .fragments_for_box(wrapper)
-            .next()
-            .expect("wrapper fragment");
-        let grid_fragment = layout
-            .fragments()
-            .fragments_for_box(grid)
-            .next()
-            .expect("grid fragment");
-        let part_fragment = layout
-            .fragments()
-            .fragments_for_box(part_box)
-            .next()
-            .expect("detached part fragment");
-        let static_position = layout
-            .fragments()
-            .static_position_for_box(part_box)
-            .expect("zero-track static position");
-
-        assert_eq!(
-            (part_fragment.x, part_fragment.y),
-            (wrapper_fragment.x + 31.0, wrapper_fragment.y + 14.0),
-            "{part_id} resolves through the wrapper containing block",
+    for position in ["absolute", "fixed"] {
+        let sheet = format!(
+            "table {{ display: table; position: relative; border-spacing: 0; }}
+             tbody {{ display: table-row-group; }} tr {{ display: table-row; }}
+             td {{ display: table-cell; width: 80px; height: 20px; }}
+             #cell, #row, #group {{ position: {position}; left: 31px; top: 14px; width: 240px; height: 20px; }}",
         );
-        assert_eq!(
-            grid_fragment.width, 82.0,
-            "{part_id} does not widen the grid"
+        let styles = resolve_styles(
+            &dom,
+            &StyleSet::cambium(&[&sheet]),
+            &Device::screen(640.0, 240.0),
+            &InteractionStates::default(),
         );
-        assert_eq!(static_position.logical_rect, LogicalRect::default());
+        let layout = layout(&dom, &styles, 640.0, 240.0).expect("layout");
+        for (table_id, part_id) in [
+            ("cell-table", "cell"),
+            ("row-table", "row"),
+            ("group-table", "group"),
+        ] {
+            let table = node_by_id(&dom, dom.document(), table_id).expect("table");
+            let part = node_by_id(&dom, dom.document(), part_id).expect("positioned part");
+            let grid = layout.boxes().principal_box(table).expect("table grid");
+            let part_box = layout.boxes().principal_box(part).expect("part box");
+            let fragment = |box_id| {
+                let mut fragments = layout.fragments().fragments_for_box(box_id);
+                fragments.next().expect("one fragment")
+            };
+            let (grid, placed) = (fragment(grid), fragment(part_box));
+            let origin = match position {
+                "absolute" => (grid.x, grid.y),
+                _ => (0.0, 0.0),
+            };
+            assert_eq!(
+                (placed.x, placed.y),
+                (origin.0 + 31.0, origin.1 + 14.0),
+                "{position} {part_id}",
+            );
+            assert_eq!(grid.width, 82.0, "{part_id} does not widen the grid");
+            if position == "fixed" {
+                assert_eq!(
+                    layout.boxes()[part_box].containing_block,
+                    ContainingBlock::Initial,
+                );
+                assert_eq!(placed.containing_fragment(), None);
+            }
+        }
     }
-    assert!(
-        layout.table_shadow_ledger().positioning_gaps.is_empty(),
-        "post-track parts must not retain a K5 positioning gap: {:?}",
-        layout.table_shadow_ledger(),
-    );
 }
 
 #[test]
-fn fixed_table_track_parts_use_zero_track_static_anchors() {
-    let dom = StaticDocument::parse(
-        "<table id=cell-table><tbody><tr><td>flow</td><td id=cell>cell</td></tr></tbody></table>\
-         <table id=row-table><tbody><tr><td>flow</td></tr><tr id=row><td>row</td></tr></tbody></table>\
-         <table id=group-table><tbody><tr><td>flow</td></tr></tbody><tbody id=group><tr><td>group</td></tr></tbody></table>",
-    );
-    let styles = resolve_styles(
-        &dom,
-        &StyleSet::cambium(&[
-            r#"table { display: table; position: relative; border-spacing: 0; }
-               tbody { display: table-row-group; } tr { display: table-row; }
-               td { display: table-cell; width: 80px; height: 20px; }
-               #cell, #row, #group { position: fixed; left: 31px; top: 14px; width: 240px; height: 20px; }"#,
-        ]),
-        &Device::screen(640.0, 240.0),
-        &InteractionStates::default(),
-    );
-
-    let layout = layout(&dom, &styles, 640.0, 240.0).expect("layout");
-    for (table_id, part_id) in [
-        ("cell-table", "cell"),
-        ("row-table", "row"),
-        ("group-table", "group"),
-    ] {
-        let table = node_by_id(&dom, dom.document(), table_id).expect("table");
-        let part = node_by_id(&dom, dom.document(), part_id).expect("detached table part");
-        let grid = layout.boxes().principal_box(table).expect("table grid");
-        let part_box = layout.boxes().principal_box(part).expect("part box");
-        let grid_fragment = layout
-            .fragments()
-            .fragments_for_box(grid)
-            .next()
-            .expect("grid fragment");
-        let part_fragment = layout
-            .fragments()
-            .fragments_for_box(part_box)
-            .next()
-            .expect("detached part fragment");
-        let static_position = layout
-            .fragments()
-            .static_position_for_box(part_box)
-            .expect("zero-track static position");
-
-        assert_eq!(
-            (part_fragment.x, part_fragment.y),
-            (31.0, 14.0),
-            "{part_id} resolves against the initial containing block",
-        );
-        assert_eq!(
-            grid_fragment.width, 82.0,
-            "{part_id} does not widen the grid"
-        );
-        assert_eq!(static_position.logical_rect, LogicalRect::default());
-        assert_eq!(static_position.containing_block, ContainingBlock::Initial);
-        assert_eq!(part_fragment.containing_fragment(), None);
-    }
-    assert!(
-        layout.table_shadow_ledger().positioning_gaps.is_empty(),
-        "post-track parts must not retain a K5 positioning gap: {:?}",
-        layout.table_shadow_ledger(),
-    );
-}
-
-#[test]
-fn k4g4_consumes_projected_metrics_on_both_table_axes() {
+fn a_collapsed_table_reaches_to_the_outer_edge_of_its_borders() {
     let dom = StaticDocument::parse(
         "<table id=table><tbody><tr><td>one</td><td>two</td></tr></tbody></table>",
     );
@@ -2702,24 +2615,22 @@ fn k4g4_consumes_projected_metrics_on_both_table_axes() {
     let layout = layout(&dom, &styles, 320.0, 240.0).expect("layout");
     let ledger = layout.table_shadow_ledger();
     assert_eq!(ledger.collapsed_metrics, 1, "{ledger:?}");
-    assert!(
-        ledger.skipped.is_empty(),
-        "K4g4 must consume B2's projected metrics without a fallback: {ledger:?}"
-    );
+    assert!(ledger.skipped.is_empty(), "{ledger:?}");
     assert_eq!(ledger.assigned, 1, "{ledger:?}");
     assert_eq!(ledger.honored, 1, "{ledger:?}");
     assert_eq!(ledger.block.laid_out, 1, "{ledger:?}");
     assert_eq!(ledger.block.agreed, 1, "{ledger:?}");
     let table = node_by_id(&dom, dom.document(), "table").expect("table node");
     let fragment = layout.principal_fragment(table).expect("table fragment");
-    assert!(
-        (fragment.logical_rect.inline_start - fragment.overflow.inline_start - 2.5).abs() < 0.01,
-        "the first outer winner spills beyond the table border box: {fragment:?}"
-    );
-    assert!(
-        (fragment.logical_rect.block_start - fragment.overflow.block_start - 2.5).abs() < 0.01,
-        "the block-start winner also propagates into table overflow: {fragment:?}"
-    );
+    assert_eq!(fragment.overflow, fragment.logical_rect);
+    let borders = layout
+        .table_paint_for_node(table)
+        .and_then(|table| table.collapsed_segments())
+        .expect("collapsed borders");
+    let left = borders.iter().map(|border| border.rect.inline_start);
+    let top = borders.iter().map(|border| border.rect.block_start);
+    assert_eq!(left.fold(f32::MAX, f32::min), 0.0);
+    assert_eq!(top.fold(f32::MAX, f32::min), 0.0);
 }
 
 #[test]
@@ -3688,11 +3599,6 @@ fn k4d4c_cell_min_and_max_height_are_ignored() {
         "a cell max-height must not defer the table: {:?}",
         ledger.block
     );
-    assert!(
-        ledger.block.skipped.is_empty(),
-        "{:?}",
-        ledger.block.skipped
-    );
     assert_eq!(
         ledger.block.agreed, 1,
         "the painted cell must be the one Buckram wrote: {:?}",
@@ -3789,543 +3695,6 @@ fn a_root_element_table_with_a_negative_margin_cell_does_not_panic() {
         &HashMap::new(),
     )
     .expect("layout must not panic");
-}
-
-#[test]
-fn k4d1_cell_formatter_formats_contents_at_exact_inline_sizes() {
-    use buckram::{
-        FragmentDraft, FragmentDraftTree, TableCellFormatter, TableCellLayoutInput,
-        TableCellLayoutOutput, TableRowLayoutError,
-    };
-
-    struct TreeFormatter<'a> {
-        tree: &'a mut AlgorithmTree<TextMeasure, Option<BoxId>>,
-        nodes: HashMap<BoxId, AlgorithmNodeId>,
-        formatted: Vec<(BoxId, f32)>,
-    }
-
-    impl TableCellFormatter for TreeFormatter<'_> {
-        fn format_cell(
-            &mut self,
-            input: TableCellLayoutInput,
-        ) -> Result<TableCellLayoutOutput, TableRowLayoutError> {
-            let node =
-                *self
-                    .nodes
-                    .get(&input.box_id)
-                    .ok_or(TableRowLayoutError::InvalidCellOutput {
-                        box_id: input.box_id,
-                    })?;
-            self.tree.compute_layout_with_measure(
-                node,
-                AlgorithmSize::new(
-                    AlgorithmAvailableSpace::Definite(input.content_inline_size),
-                    AlgorithmAvailableSpace::MaxContent,
-                ),
-                |known, _, _, context, _| {
-                    let Some(context) = context else {
-                        return AlgorithmSize::new(0.0, 0.0);
-                    };
-                    AlgorithmSize::new(
-                        known.width.unwrap_or(context.max_width),
-                        known.height.unwrap_or(context.height),
-                    )
-                },
-            );
-            let layout = self.tree.layout(node);
-            self.formatted
-                .push((input.box_id, input.content_inline_size));
-            let mut fragments = FragmentDraftTree::default();
-            fragments.push(FragmentDraft {
-                box_id: input.box_id,
-                logical_rect: buckram::LogicalRect::default(),
-                overflow: buckram::LogicalRect::default(),
-                parent: None,
-            });
-            Ok(TableCellLayoutOutput {
-                content_block_size: layout.height,
-                border_box_min_block_size: layout.height,
-                baselines: buckram::Baselines::synthesized_from_block_end(layout.height),
-                overflow: buckram::LogicalRect::default(),
-                fragments,
-            })
-        }
-    }
-
-    let dom = StaticDocument::parse(
-        "<table><tbody><tr><td id=blocky>x</td><td id=flexy><i>a</i><i>b</i></td></tr></tbody></table>",
-    );
-    let styles = resolve_styles(
-        &dom,
-        &StyleSet::cambium(&[
-            "table { display: table; border-spacing: 0; } tbody { display: table-row-group; } tr { display: table-row; } td { display: table-cell; padding: 0; } #flexy { display: table-cell; } #flexy i { display: block; height: 7px; }",
-        ]),
-        &Device::screen(800.0, 600.0),
-        &InteractionStates::default(),
-    );
-    let boxes = GeneratedBoxTree::from_dom(&dom, &styles);
-    let table = boxes
-        .iter()
-        .find_map(|(box_id, css_box)| {
-            (css_box.display.internal_table == Some(buckram::InternalTableRole::Grid))
-                .then_some(box_id)
-        })
-        .expect("table grid box");
-    let grid = build_table_grid(&boxes, &dom, table);
-    assert_eq!(grid.cells.len(), 2);
-
-    let mut tree: AlgorithmTree<TextMeasure, Option<BoxId>> = AlgorithmTree::new();
-    let mut nodes = HashMap::new();
-    for cell in &grid.cells {
-        let kind = if nodes.is_empty() {
-            AlgorithmKind::Block
-        } else {
-            AlgorithmKind::Flex
-        };
-        let children = if kind == AlgorithmKind::Flex {
-            vec![tree.new_with_children(
-                AlgorithmKind::Block,
-                Style {
-                    size: Size {
-                        width: Dimension::auto(),
-                        height: Dimension::length(7.0),
-                    },
-                    ..Style::default()
-                },
-                &[],
-                None,
-            )]
-        } else {
-            Vec::new()
-        };
-        let node = tree.new_with_children(kind, Style::default(), &children, None);
-        nodes.insert(cell.source, node);
-    }
-    let inline = {
-        let sizing = buckram::TableInlineSizingInput {
-            grid: &grid,
-            available_inline_size: Some(150.0),
-            table_constraints: buckram::TableInlineConstraints::default(),
-            border_metrics: buckram::TableInlineBorderMetrics::Separated(
-                buckram::TableSeparatedBorderMetrics::default(),
-            ),
-            caption_min: buckram::CaptionMinContribution::NoCaption,
-            track_visibility: buckram::TableTrackVisibility::all_visible(&grid),
-        };
-        buckram::TableInlineSizingResult::new(
-            &sizing,
-            buckram::IntrinsicSizes::new(150.0, 150.0).expect("intrinsic pair"),
-            150.0,
-            150.0,
-            vec![90.0, 60.0],
-        )
-        .expect("reconciled inline result")
-    };
-    let input = buckram::TableBlockSizingInput {
-        grid: &grid,
-        inline: &inline,
-        table_constraint: buckram::TableBlockConstraint::Auto,
-        table_box_sizing: buckram::TableBoxSizing::BorderBox,
-        row_group_constraints: &[],
-        border_metrics: buckram::TableBlockBorderMetrics::Separated(
-            buckram::TableSeparatedBlockMetrics::default(),
-        ),
-        available_block_size: None,
-        track_visibility: buckram::TableTrackVisibility::all_visible(&grid),
-    };
-    let mut formatter = TreeFormatter {
-        tree: &mut tree,
-        nodes,
-        formatted: Vec::new(),
-    };
-    let outputs = buckram::format_table_cells(&input, 0.0, |_, _| 0.0, &mut formatter)
-        .expect("formatted cells");
-
-    assert_eq!(outputs.len(), 2);
-    let widths = formatter
-        .formatted
-        .iter()
-        .map(|(_, width)| *width)
-        .collect::<Vec<_>>();
-    assert_eq!(widths, vec![90.0, 60.0]);
-    assert_eq!(tree.node_ids().count(), 3);
-    assert!(
-        tree.node_ids()
-            .all(|id| tree.kind(id) != AlgorithmKind::Grid),
-        "no table-as-Grid node may exist in the K4d dispatch shape"
-    );
-}
-
-#[test]
-fn k4d2_row_minima_follow_from_formatted_cell_contents() {
-    use buckram::{
-        FragmentDraftTree, TableCellBlockStyle, TableCellFormatter, TableCellLayoutInput,
-        TableCellLayoutOutput, TableCellLayoutPass, TableRowLayoutError,
-    };
-
-    struct TreeFormatter<'a> {
-        tree: &'a mut AlgorithmTree<TextMeasure, Option<BoxId>>,
-        nodes: HashMap<BoxId, AlgorithmNodeId>,
-        requests: Vec<TableCellLayoutInput>,
-    }
-
-    impl TableCellFormatter for TreeFormatter<'_> {
-        fn format_cell(
-            &mut self,
-            input: TableCellLayoutInput,
-        ) -> Result<TableCellLayoutOutput, TableRowLayoutError> {
-            self.requests.push(input);
-            let node =
-                *self
-                    .nodes
-                    .get(&input.box_id)
-                    .ok_or(TableRowLayoutError::InvalidCellOutput {
-                        box_id: input.box_id,
-                    })?;
-            self.tree.compute_layout_with_measure(
-                node,
-                AlgorithmSize::new(
-                    AlgorithmAvailableSpace::Definite(input.content_inline_size),
-                    AlgorithmAvailableSpace::MaxContent,
-                ),
-                |known, _, _, context, _| {
-                    let Some(context) = context else {
-                        return AlgorithmSize::new(0.0, 0.0);
-                    };
-                    AlgorithmSize::new(
-                        known.width.unwrap_or(context.max_width),
-                        known.height.unwrap_or(context.height),
-                    )
-                },
-            );
-            let layout = self.tree.layout(node);
-            Ok(TableCellLayoutOutput {
-                content_block_size: layout.height,
-                border_box_min_block_size: 0.0,
-                baselines: buckram::Baselines::synthesized_from_block_end(layout.height),
-                overflow: buckram::LogicalRect::default(),
-                fragments: FragmentDraftTree::default(),
-            })
-        }
-    }
-
-    let dom = StaticDocument::parse(
-        "<table><tbody><tr><td id=tall><i></i><i></i><i></i></td></tr><tr><td id=short><i></i></td></tr></tbody></table>",
-    );
-    let styles = resolve_styles(
-        &dom,
-        &StyleSet::cambium(&[
-            "table { display: table; border-spacing: 0; } tbody { display: table-row-group; } tr { display: table-row; } td { display: table-cell; padding: 0; } i { display: block; height: 9px; }",
-        ]),
-        &Device::screen(800.0, 600.0),
-        &InteractionStates::default(),
-    );
-    let boxes = GeneratedBoxTree::from_dom(&dom, &styles);
-    let table = boxes
-        .iter()
-        .find_map(|(box_id, css_box)| {
-            (css_box.display.internal_table == Some(buckram::InternalTableRole::Grid))
-                .then_some(box_id)
-        })
-        .expect("table grid box");
-    let grid = build_table_grid(&boxes, &dom, table);
-    assert_eq!(grid.rows.len(), 2);
-    assert_eq!(grid.cells.len(), 2);
-
-    let mut tree: AlgorithmTree<TextMeasure, Option<BoxId>> = AlgorithmTree::new();
-    let mut nodes = HashMap::new();
-    for (index, cell) in grid.cells.iter().enumerate() {
-        let blocks = (0..if index == 0 { 3 } else { 1 })
-            .map(|_| {
-                tree.new_with_children_and_block_style(
-                    AlgorithmKind::Block,
-                    BlockStyle {
-                        size: BlockDimensions::new(
-                            BlockSizeValue::Auto,
-                            BlockSizeValue::Length(FlowLength::px(9.0)),
-                        ),
-                        ..BlockStyle::default()
-                    },
-                    Style {
-                        size: Size {
-                            width: Dimension::auto(),
-                            height: Dimension::length(9.0),
-                        },
-                        ..Style::default()
-                    },
-                    &[],
-                    None,
-                )
-            })
-            .collect::<Vec<_>>();
-        nodes.insert(
-            cell.source,
-            tree.new_with_children_and_block_style(
-                AlgorithmKind::Block,
-                BlockStyle::default(),
-                Style::default(),
-                &blocks,
-                None,
-            ),
-        );
-    }
-
-    let inline = {
-        let sizing = buckram::TableInlineSizingInput {
-            grid: &grid,
-            available_inline_size: Some(80.0),
-            table_constraints: buckram::TableInlineConstraints::default(),
-            border_metrics: buckram::TableInlineBorderMetrics::Separated(
-                buckram::TableSeparatedBorderMetrics::default(),
-            ),
-            caption_min: buckram::CaptionMinContribution::NoCaption,
-            track_visibility: buckram::TableTrackVisibility::all_visible(&grid),
-        };
-        buckram::TableInlineSizingResult::new(
-            &sizing,
-            buckram::IntrinsicSizes::new(80.0, 80.0).expect("intrinsic pair"),
-            80.0,
-            80.0,
-            vec![80.0],
-        )
-        .expect("reconciled inline result")
-    };
-    let input = buckram::TableBlockSizingInput {
-        grid: &grid,
-        inline: &inline,
-        table_constraint: buckram::TableBlockConstraint::Auto,
-        table_box_sizing: buckram::TableBoxSizing::BorderBox,
-        row_group_constraints: &[],
-        border_metrics: buckram::TableBlockBorderMetrics::Separated(
-            buckram::TableSeparatedBlockMetrics::default(),
-        ),
-        available_block_size: None,
-        track_visibility: buckram::TableTrackVisibility::all_visible(&grid),
-    };
-    let mut formatter = TreeFormatter {
-        tree: &mut tree,
-        nodes,
-        requests: Vec::new(),
-    };
-    let outputs = buckram::format_table_cells(&input, 0.0, |_, _| 0.0, &mut formatter)
-        .expect("formatted cells");
-
-    assert!(formatter.requests.iter().all(|request| {
-        request.content_inline_size == 80.0
-            && request.available_block_size.is_none()
-            && request.percentage_basis.is_none()
-            && request.pass == TableCellLayoutPass::Measure
-    }));
-
-    let rows = buckram::measure_single_span_rows(
-        &input,
-        &[TableCellBlockStyle::default(); 2],
-        &outputs,
-        &[buckram::TableBlockConstraint::Auto; 2],
-    )
-    .expect("row measures");
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].min_block_size, 27.0);
-    assert_eq!(rows[1].min_block_size, 9.0);
-    assert!(rows.iter().all(|row| !row.constrained && row.row.is_some()));
-}
-
-#[test]
-fn k4d5_cell_contents_return_baselines_directly() {
-    use buckram::{
-        FragmentDraftTree, TableCellAlignment, TableCellBlockStyle, TableCellFormatter,
-        TableCellLayoutInput, TableCellLayoutOutput, TableRowLayoutError,
-    };
-
-    struct BaselineFormatter<'a> {
-        tree: &'a mut AlgorithmTree<TextMeasure, Option<BoxId>>,
-        nodes: HashMap<BoxId, AlgorithmNodeId>,
-    }
-
-    impl TableCellFormatter for BaselineFormatter<'_> {
-        fn format_cell(
-            &mut self,
-            input: TableCellLayoutInput,
-        ) -> Result<TableCellLayoutOutput, TableRowLayoutError> {
-            let node =
-                *self
-                    .nodes
-                    .get(&input.box_id)
-                    .ok_or(TableRowLayoutError::InvalidCellOutput {
-                        box_id: input.box_id,
-                    })?;
-            self.tree.compute_layout_with_measure(
-                node,
-                AlgorithmSize::new(
-                    AlgorithmAvailableSpace::Definite(input.content_inline_size),
-                    AlgorithmAvailableSpace::MaxContent,
-                ),
-                |known, _, _, context, _| {
-                    let Some(context) = context else {
-                        return AlgorithmSize::new(0.0, 0.0);
-                    };
-                    AlgorithmSize::new(
-                        known.width.unwrap_or(context.max_width),
-                        known.height.unwrap_or(context.height),
-                    )
-                },
-            );
-            self.tree.propagate_baselines();
-            let layout = self.tree.layout(node);
-            let baselines = self.tree.baselines(node);
-            Ok(TableCellLayoutOutput {
-                content_block_size: layout.height,
-                border_box_min_block_size: 0.0,
-                baselines,
-                overflow: buckram::LogicalRect::default(),
-                fragments: FragmentDraftTree::default(),
-            })
-        }
-    }
-
-    let dom = StaticDocument::parse(
-        "<table><tbody><tr><td id=a><i></i></td><td id=b><i></i><i></i></td></tr></tbody></table>",
-    );
-    let styles = resolve_styles(
-        &dom,
-        &StyleSet::cambium(&[
-            "table { display: table; border-spacing: 0; } tbody { display: table-row-group; } tr { display: table-row; } td { display: table-cell; padding: 0; } i { display: block; height: 12px; }",
-        ]),
-        &Device::screen(800.0, 600.0),
-        &InteractionStates::default(),
-    );
-    let boxes = GeneratedBoxTree::from_dom(&dom, &styles);
-    let table = boxes
-        .iter()
-        .find_map(|(box_id, css_box)| {
-            (css_box.display.internal_table == Some(buckram::InternalTableRole::Grid))
-                .then_some(box_id)
-        })
-        .expect("table grid box");
-    let grid = build_table_grid(&boxes, &dom, table);
-
-    let mut tree: AlgorithmTree<TextMeasure, Option<BoxId>> = AlgorithmTree::new();
-    let mut nodes = HashMap::new();
-    for (index, cell) in grid.cells.iter().enumerate() {
-        let height = if index == 0 { 20.0 } else { 12.0 };
-        let blocks = vec![tree.new_with_children_and_block_style(
-            AlgorithmKind::Block,
-            BlockStyle {
-                size: BlockDimensions::new(
-                    BlockSizeValue::Auto,
-                    BlockSizeValue::Length(FlowLength::px(height)),
-                ),
-                ..BlockStyle::default()
-            },
-            Style {
-                size: Size {
-                    width: Dimension::auto(),
-                    height: Dimension::length(height),
-                },
-                ..Style::default()
-            },
-            &[],
-            None,
-        )];
-        nodes.insert(
-            cell.source,
-            tree.new_with_children_and_block_style(
-                AlgorithmKind::Block,
-                BlockStyle::default(),
-                Style::default(),
-                &blocks,
-                None,
-            ),
-        );
-    }
-
-    let inline = {
-        let sizing = buckram::TableInlineSizingInput {
-            grid: &grid,
-            available_inline_size: Some(80.0),
-            table_constraints: buckram::TableInlineConstraints::default(),
-            border_metrics: buckram::TableInlineBorderMetrics::Separated(
-                buckram::TableSeparatedBorderMetrics::default(),
-            ),
-            caption_min: buckram::CaptionMinContribution::NoCaption,
-            track_visibility: buckram::TableTrackVisibility::all_visible(&grid),
-        };
-        buckram::TableInlineSizingResult::new(
-            &sizing,
-            buckram::IntrinsicSizes::new(80.0, 80.0).expect("intrinsic pair"),
-            80.0,
-            80.0,
-            vec![40.0, 40.0],
-        )
-        .expect("reconciled inline result")
-    };
-    let input = buckram::TableBlockSizingInput {
-        grid: &grid,
-        inline: &inline,
-        table_constraint: buckram::TableBlockConstraint::Auto,
-        table_box_sizing: buckram::TableBoxSizing::BorderBox,
-        row_group_constraints: &[],
-        border_metrics: buckram::TableBlockBorderMetrics::Separated(
-            buckram::TableSeparatedBlockMetrics::default(),
-        ),
-        available_block_size: None,
-        track_visibility: buckram::TableTrackVisibility::all_visible(&grid),
-    };
-    let mut formatter = BaselineFormatter {
-        tree: &mut tree,
-        nodes,
-    };
-    let outputs = buckram::format_table_cells(&input, 0.0, |_, _| 0.0, &mut formatter)
-        .expect("formatted cells");
-    assert!(
-        outputs
-            .iter()
-            .all(|(_, output)| output.baselines.first.is_some())
-    );
-
-    let styles = vec![TableCellBlockStyle::default(); grid.cells.len()];
-    let mut measures = buckram::measure_single_span_rows(
-        &input,
-        &styles,
-        &outputs,
-        &[buckram::TableBlockConstraint::Auto],
-    )
-    .expect("measures");
-    buckram::apply_baseline_row_minima(&input, &styles, &outputs, &mut measures)
-        .expect("baseline minima");
-    let sizing = buckram::size_table_rows(&input, &measures, &styles, &outputs).expect("sizing");
-    let alignment =
-        buckram::align_table_cells(&input, &sizing, &styles, &outputs, 0.0).expect("alignment");
-
-    assert!(alignment.rows[0].from_aligned_cell);
-    assert!(
-        (alignment.rows[0].baseline - 20.0).abs() < 0.05,
-        "{alignment:?}"
-    );
-    assert!(
-        (alignment.cells[0].content_block_offset).abs() < 0.05,
-        "{alignment:?}"
-    );
-    assert!(
-        (alignment.cells[1].content_block_offset - 8.0).abs() < 0.05,
-        "{alignment:?}"
-    );
-    assert_eq!(
-        alignment.baselines.first,
-        Some(alignment.rows[0].baseline),
-        "the table's first baseline is its first row's"
-    );
-    assert_eq!(inline.column_sizes, vec![40.0, 40.0]);
-    assert!(
-        alignment
-            .cells
-            .iter()
-            .all(|cell| (cell.rect.inline_size - 40.0).abs() < 0.05)
-    );
-    assert_eq!(
-        buckram::TableCellAlignment::default(),
-        TableCellAlignment::Baseline
-    );
 }
 
 #[test]

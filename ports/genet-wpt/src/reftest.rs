@@ -442,7 +442,6 @@ pub(crate) struct TableLedgerSummary {
     pub(crate) block_verified: usize,
     pub(crate) block_agreed: usize,
     pub(crate) block_divergences: usize,
-    pub(crate) block_skips: BTreeMap<String, usize>,
 }
 
 impl TableLedgerSummary {
@@ -453,11 +452,9 @@ impl TableLedgerSummary {
         self.inline_honored += ledger.honored;
         self.collapsed_metrics += ledger.collapsed_metrics;
         self.inline_divergences += ledger.divergences.len();
-        for (_, skip) in &ledger.skipped {
-            *self
-                .inline_skips
-                .entry(shadow_skip_label(skip))
-                .or_default() += 1;
+        for (_, error) in &ledger.skipped {
+            let label = format!("CollapsedBorder::{}", variant_label(error));
+            *self.inline_skips.entry(label).or_default() += 1;
         }
 
         let block = &ledger.block;
@@ -466,9 +463,6 @@ impl TableLedgerSummary {
         self.block_verified += block.verified;
         self.block_agreed += block.agreed;
         self.block_divergences += block.divergences.len();
-        for (_, skip) in &block.skipped {
-            *self.block_skips.entry(block_skip_label(skip)).or_default() += 1;
-        }
     }
 }
 
@@ -480,32 +474,6 @@ pub(crate) fn variant_label(value: &impl std::fmt::Debug) -> String {
         .unwrap_or(&debug)
         .trim_end()
         .to_owned()
-}
-
-pub(crate) fn shadow_skip_label(skip: &TableShadowSkip) -> String {
-    match skip {
-        TableShadowSkip::Deferred(deferral) => format!("Deferred::{deferral:?}"),
-        TableShadowSkip::AutomaticIncompleteCells => "AutomaticIncompleteCells".to_owned(),
-        TableShadowSkip::AutomaticIndefinite(reason) => {
-            format!("AutomaticIndefinite::{}", variant_label(reason))
-        },
-        TableShadowSkip::CollapsedBorder(error) => {
-            format!("CollapsedBorder::{}", variant_label(error))
-        },
-        TableShadowSkip::Error(error) => format!("Error::{}", variant_label(error)),
-    }
-}
-
-pub(crate) fn block_skip_label(skip: &TableBlockSkip) -> String {
-    match skip {
-        TableBlockSkip::Deferred(deferral) => format!("Deferred::{deferral:?}"),
-        TableBlockSkip::DeferredInLowering(error) => {
-            format!("DeferredInLowering::{}", variant_label(error))
-        },
-        TableBlockSkip::IncompleteCells => "IncompleteCells".to_owned(),
-        TableBlockSkip::IncompleteRowGroup => "IncompleteRowGroup".to_owned(),
-        TableBlockSkip::Error(error) => format!("Error::{}", variant_label(error)),
-    }
 }
 
 pub(crate) fn write_table_ledger(
@@ -533,10 +501,6 @@ pub(crate) fn write_table_ledger(
     out.push_str(&format!("verified: {}\n", summary.block_verified));
     out.push_str(&format!("agreed: {}\n", summary.block_agreed));
     out.push_str(&format!("divergences: {}\n", summary.block_divergences));
-    out.push_str("skips:\n");
-    for (label, count) in &summary.block_skips {
-        out.push_str(&format!("  {label}: {count}\n"));
-    }
     fs::write(path, out)
 }
 

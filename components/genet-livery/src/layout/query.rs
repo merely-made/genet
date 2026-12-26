@@ -695,12 +695,14 @@ where
     }
 
     pub(crate) fn table_paint_manages_node(&self, node: Id) -> bool {
-        self.buckram
-            .boxes()
-            .boxes_for_node(node)
-            .iter()
-            .copied()
+        self.own_boxes(node)
             .any(|box_id| self.table_paint.manages(box_id))
+    }
+
+    fn own_boxes(&self, node: Id) -> impl Iterator<Item = BoxId> {
+        let boxes = self.buckram.boxes();
+        let of_node = boxes.boxes_for_node(node).iter().copied();
+        of_node.filter(|box_id| matches!(boxes[*box_id].origin, buckram::BoxOrigin::Element(_)))
     }
 
     pub(crate) fn table_paint_uses_collapsed_borders(&self, node: Id) -> bool {
@@ -709,11 +711,7 @@ where
     }
 
     pub(crate) fn table_cell_requires_clip(&self, node: Id) -> bool {
-        self.buckram
-            .boxes()
-            .boxes_for_node(node)
-            .iter()
-            .copied()
+        self.own_boxes(node)
             .any(|box_id| self.table_paint.clips_cell(box_id))
     }
 

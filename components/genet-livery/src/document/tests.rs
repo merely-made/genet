@@ -276,11 +276,7 @@ fn assert_table_paint_sources_are_live(document: &LiveryDocument<ScriptedDom>, n
         .fragments
         .table_paint_for_node(node)
         .expect("retained table paint model");
-    for source in paint
-        .fragments()
-        .iter()
-        .filter_map(|fragment| fragment.box_id)
-    {
+    for source in paint.fragments().iter().map(|fragment| fragment.box_id) {
         assert!(
             !layout
                 .fragments
@@ -1369,14 +1365,7 @@ fn retained_table_root_keeps_an_unrelated_table_paint_plane_live() {
         initial_ledger.assigned, 2,
         "one contribution per live table"
     );
-    assert_eq!(
-        initial_ledger.honored, 1,
-        "the zero-contribution table has no cell track to verify",
-    );
-    assert!(
-        initial_ledger.positioning_gaps.is_empty(),
-        "the untouched table's absolute cell has a shared K5 route",
-    );
+    assert_eq!(initial_ledger.honored, 2, "each table has a column");
 
     retained.mutate_dom(|dom| {
         let row = by_id(dom, "row");
@@ -1421,14 +1410,7 @@ fn retained_table_root_keeps_an_unrelated_table_paint_plane_live() {
         retained_ledger.assigned, 2,
         "aggregate keeps both table entries"
     );
-    assert_eq!(
-        retained_ledger.honored, 1,
-        "the untouched zero-contribution table has no cell track to verify",
-    );
-    assert!(
-        retained_ledger.positioning_gaps.is_empty(),
-        "the untouched table keeps its shared K5 positioning route",
-    );
+    assert_eq!(retained_ledger.honored, 2, "each table keeps its column");
 
     let mut fresh_dom = ScriptedDom::from_serialized_document(final_document);
     let mut fresh_mutations = Vec::new();
@@ -1475,15 +1457,6 @@ fn sticky_table_cell_uses_its_nested_scrollport_without_relayout() {
         .map(|fragment| fragment.physical_rect())
         .expect("static table cell fragment");
     assert_eq!(static_rect.y, 120.0);
-    assert!(
-        !document
-            .table_shadow_ledger()
-            .expect("table ledger")
-            .positioning_gaps
-            .iter()
-            .any(|record| record.gap == crate::table_shadow::TablePositioningGap::Sticky),
-        "table-cell sticky uses the shared retained sticky solver",
-    );
 
     assert!(document.scroll_at(10.0, 10.0, 0.0, 150.0));
     assert_eq!(
@@ -1580,15 +1553,6 @@ fn sticky_table_row_moves_its_cell_subtree_without_relayout() {
         .map(|fragment| fragment.physical_rect())
         .expect("static table row fragment");
     assert_eq!(static_row.y, 120.0);
-    assert!(
-        !document
-            .table_shadow_ledger()
-            .expect("table ledger")
-            .positioning_gaps
-            .iter()
-            .any(|record| record.gap == crate::table_shadow::TablePositioningGap::Sticky),
-        "row sticky uses the shared retained sticky solver",
-    );
 
     assert!(document.scroll_at(10.0, 10.0, 0.0, 150.0));
     document.frame(160, 120).expect("scrolled table frame");
@@ -1659,15 +1623,6 @@ fn sticky_table_row_group_moves_its_row_subtree_without_relayout() {
         .map(|fragment| fragment.physical_rect())
         .expect("static table row-group fragment");
     assert_eq!(static_group.y, 120.0);
-    assert!(
-        !document
-            .table_shadow_ledger()
-            .expect("table ledger")
-            .positioning_gaps
-            .iter()
-            .any(|record| record.gap == crate::table_shadow::TablePositioningGap::Sticky),
-        "row-group sticky uses the shared retained sticky solver",
-    );
 
     assert!(document.scroll_at(10.0, 10.0, 0.0, 150.0));
     document.frame(160, 120).expect("scrolled table frame");

@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-07
 
-**Status (2026-12-14):** in progress. Successor cut from the
+**Status (2026-12-26):** in progress. Successor cut from the
 [Buckram master](archive_docs/2026-12-07/2026-07-26_buckram_css_layout_engine_plan.md),
 the [lane program](archive_docs/2026-12-07/2026-08-21_buckram_livery_lane_program_plan.md),
 the [K6 execution plan](archive_docs/2026-12-07/2026-08-15_buckram_k6_fragmentation_execution_plan.md),
@@ -18,7 +18,7 @@ there; this plan keeps only the open work, the rulings and the stop rules.
 ## What is closed
 
 K0 through K5 are accepted on main. K4 closed when K4h deleted the table
-compatibility bridge. Wave 1 lanes 8, 1+2+7, 3, 4, 5+6, 11, 14, 15, 16 and
+compatibility bridge; what was left of table sizing is B5. Wave 1 lanes 8, 1+2+7, 3, 4, 5+6, 11, 14, 15, 16 and
 19+20+21 and Wave 2 lanes 9 and 10 are complete. The Stylo fork and the old
 genet-layout cone are gone (2026-08-21). K6 is partly live: typed inputs,
 the retained fragmentation model, sequential and balanced multicol with block
@@ -118,6 +118,38 @@ Rows 17 (generated content) and 18 (flex and grid) keep their own plans:
 [generated text](2026-09-26_generated_text_plan.md) and
 [flex and grid remaining](2026-11-03_flex_grid_remaining_plan.md).
 
+### B5. Tables
+
+Sizes, collapsed borders and rows are Buckram's since 2026-12-25 (Findings).
+Open items:
+
+1. Lay tables out inside Buckram's own run. Both Livery builders still measure
+   the cells, size the columns and place the rows before the main pass, from a
+   containing width they guess. A `width: 100%` table in a float, a positioned
+   box, a flex item or another table's cell gets the wrong width for that
+   reason, and the body's margins are not taken off. With tables in the run,
+   the table code in both builders goes, and so do `TableShadowLedger` and
+   `TableBlockLedger`, which only compare what was written with what is read.
+2. The table's own flow. `table_flow` answers left-to-right rows for every
+   table, so a right-to-left table puts its first column on the left and a
+   vertical one is sized by its physical width. Collapsed borders already read
+   the table's real flow, so in a vertical table they go to the wrong sides
+   (`css-writing-modes/border-conflict-element-{vlr-003,vlr-005,vrl-004}`
+   passed before, while cells took no part of their borders).
+3. Column and row backgrounds with collapsed borders
+   (`CSS2/tables/table-visual-layout-018`).
+4. Dashed, dotted, groove and ridge lines of collapsed borders have their own
+   drawing in `paint.rs`. They should be drawn as other borders are.
+5. One pass over collapsed borders. `resolve_table_border_candidates` looks
+   through every candidate for each grid edge, so its cost grows with the
+   square of the table. Walking cells, rows, row groups, columns, column groups
+   and the table in that order and replacing an edge only by a stronger border
+   gives the same answer in one pass, and the candidate types can go.
+
+**Done when** `genet-livery/tests/pages/table_*.txt` marks no page as different
+because of its container, `css-writing-modes/table-progression-*` passes, and
+the two ledgers are gone.
+
 ## Lane rules
 
 Start from current `main` in an isolated worktree and target directory. Freeze
@@ -184,6 +216,65 @@ the archived lane program.
   consumed offset. The repeated-header fixture is a K6 contract: Firefox
   kept the table tall and Chromium sliced it without repeating the groups.
   Count those assertions separately from browser agreement.
+- 2026-12-25. A made-up table part (`BoxOrigin::Anonymous`) answers
+  `origin.node()` with the table element. Layout and paint asked that node for
+  its style, so a made-up row or cell repeated the table's border, background,
+  height and spans. `StylePlane::of_box` answers for a box, and with nothing
+  for a made-up one. Every reader of a table part goes through it.
+- 2026-12-25. Tables had two width algorithms, each with inputs of its own and
+  a list of cases it skipped. A skipped table kept the widths Taffy gave it.
+  `table/columns.rs` and `table/rows.rs` now size every table from one
+  description (`TableStyles`), which `layout/table_styles.rs` lowers once.
+- 2026-12-25. Where Chromium differs from CSS Tables 3 and no WPT test asks for
+  the draft, Buckram follows Chromium. The width of a cell or column is no minimum:
+  a table shrinks below it (except `nowrap` cells in quirks mode). A column
+  group hands its length width to its columns, but neither its percentage nor
+  its minimum. A `calc()` that mixes lengths and percentages counts as `auto`
+  on a cell or column. A column's `max-width` limits it as the draft and
+  `col-definite-max-size-001` ask; Chromium ignores it.
+- 2026-12-25. Height is shared by groups first and then by the rows of each
+  group. The draft shares it among all rows at once and ignores the height of a
+  row group. A cell over several rows makes its rows higher, but the group's
+  share is worked out as if it had not. Row percentages are of their group's
+  height and are capped at 100% together.
+- 2026-12-25. Chromium's own slips are not followed: it takes the left border
+  of a row's next neighbour for the table's right edge, and it gives columns
+  without width a rectangle without height.
+- 2026-12-25. Collapsed borders ran from grid line to grid line, so the corners
+  of every collapsed table stayed empty. At each crossing one border now goes
+  through and the others stop at its edge: the widest, then by style, then the
+  box that comes first in CSS 2.1's order of origins. Only the double borders
+  of one box cross each other. `CSS2/tables/border-conflict-element-001d` and
+  Chromium's pixels agree with that order.
+- 2026-12-25. A positioned or floated child of a table, a row group or a row is
+  inline content for the table fixup (CSS 2.1 17.2.1, CSS Tables 3), so it gets
+  a row and a cell of its own, and `tr::before { position: absolute }` takes a
+  column. Buckram set positioned cells, rows and groups aside for a layout of
+  their own and dropped every other positioned child. That list
+  (`TableGrid::out_of_flow_parts`) is gone. A table part that floats, is
+  positioned or is a flex or grid item is a block (CSS 2.1 9.7).
+- 2026-12-25. Small pages are quick to compare with a real browser.
+  `genet-livery/tests/pages.rs` keeps 630 table pages with Chromium's numbers.
+  `measure.py` beside them asks an installed Chromium or Edge again.
+- 2026-12-26. A percentage column can ask for more room than its contents need,
+  up to all there is. That must not count where the container's width comes from
+  its contents: in an item of a flex row or a grid, or in a cell. There such a
+  table would push its container to the width of the window.
+  `TableStyles::percentages_widen` says which it is. A box in between with a
+  width of its own makes it true again. `width: max-content` never counts the
+  percentages (`css-flexbox/table-as-item-percent-width-cell-001.html`), while a
+  fixed table in percent always asks for all there is
+  (`css-flexbox/intrinsic-size/row-compat-001.html`).
+- 2026-12-26. Rows of a table without columns are as wide as the table inside its
+  borders and padding. The spacing is taken off the height they share, but not
+  put between them (`css-tables/tentative/table-rows-with-zero-columns.html`).
+- 2026-12-26. WPT disagrees with itself on a header beside a body:
+  `height-distribution/extra-height-given-to-all-row-groups-004.html` lets both
+  grow alike, `tentative/table-height-redistribution.html` gives everything to
+  the body. Buckram follows the second, as Chromium does.
+- 2026-12-26. The spacing after a table's last row has to end with the column or
+  page it is in (`css-break/table/final-border-spacing-at-fragmentainer-boundary.html`):
+  part of the open table work in B1.
 
 ## Progress
 
@@ -237,3 +328,27 @@ the archived lane program.
 - 2026-12-14. Column runs carry forced boundaries and map parallel and
   positioned content into column visits. Both retained table contracts in
   `k6_fragmentation_contracts.rs` now run, including paint and hit controls.
+- 2026-12-25. B5: table sizing is rewritten. Four Buckram files went
+  (`automatic`, `automatic_used`, `fixed`, `sizing`) with their skip reasons.
+  Of 429 generated tables with missing parts 421 have Chromium's boxes
+  (40 before), of 1,050 generated for column widths and row heights 1,016, once
+  their texts have no spaces (a trailing space still counts in min-content).
+  Collapsed borders fill their corners. Items 1 to 5 of B5 are open.
+- 2026-12-26. B5 on WPT, against `e68fb623922`: 3,295 tests whose files name
+  tables or scroll sizes, at one device pixel per CSS pixel, went from 1,741.2
+  to 1,996.6 points; 289 are better and 13 worse. One of the 13 was the rule
+  for scroll sizes (`2026-10-20_observers_and_timing_plan.md` F6); with the
+  final rule its 396 tests have 8 better and none worse. The other twelve:
+  - Five need HTML's `vertical-align: middle` in cells, which the default
+    style sheet doesn't have yet: `visibility-collapse-rowspan-002`, `-005`
+    and `-002-border-separate`, `visibility-collapse-rowcol-002`,
+    `tentative/rowspan-height-redistribution`. Read from their failing
+    subtests, except `-005`, a reference test that is only assumed here.
+  - Vertical tables (item 2): `border-conflict-element-vlr-003`, `-vlr-005`
+    and `-vrl-004`.
+  - Table fragmentation: `final-border-spacing-at-fragmentainer-boundary`.
+  - An inline table with a height (`CSS2/normal-flow/inline-table-height-002`)
+    and a positioned image in a cell's line
+    (`quirks/table-cell-width-calculation-abspos`): item 1.
+  - `extra-height-given-to-all-row-groups-004`: Chromium fails it too, and
+    other WPT tests ask for what is done here.

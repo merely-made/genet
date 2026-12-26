@@ -99,22 +99,19 @@ pub(crate) struct TableRows {
 }
 impl TableRows {
     pub(crate) fn new(layout: &crate::TableBlockLayout) -> Option<Self> {
-        let starts = &layout.sizing.row_offsets;
-        if starts.len() < 2
-            || starts
+        let tracks = layout.rows.iter().collect::<Vec<_>>();
+        if tracks.len() < 2
+            || tracks
                 .windows(2)
-                .zip(&layout.sizing.row_sizes)
-                .any(|(pair, height)| pair[1] > pair[0] + height + f32::EPSILON)
+                .any(|pair| pair[1].start > pair[0].end() + f32::EPSILON)
         {
             return None;
         }
-        let size = layout.sizing.used_table_block_size;
+        let size = layout.used_block_size;
         let base = TableSlice::from_grid(layout.fragments.fragments(), 0.0, 0, size);
-        let mut rows: Vec<_> = layout
-            .sizing
-            .row_offsets
+        let mut rows: Vec<_> = tracks
             .iter()
-            .copied()
+            .map(|track| track.start)
             .filter(|at| *at > base.header && *at < base.footer)
             .collect();
         rows.push(base.footer);

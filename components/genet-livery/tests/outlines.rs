@@ -1,72 +1,13 @@
 //! Outlines (CSS Basic User Interface 4), drawn to pixels.
 
-use genet_livery::{
-    Device, InteractionStates, LiveryDocument, StyleSet, emit_paint_list, layout, resolve_styles,
-};
+mod picture;
+
+use genet_livery::{Device, InteractionStates, LiveryDocument, StyleSet, resolve_styles};
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use genet_static_dom::StaticDocument;
 use layout_dom_api::{LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind, QualName};
-use netrender::vello_backends::{CpuSession, SparseResourceLimits};
-use paint_list_api::{
-    BorderDetails, BorderItem, BorderStyle, DeviceIntSize, NormalBorder, PaintCmd, PaintList,
-};
-use paint_list_render::translate_paint_list;
-
-const SIDE: u32 = 120;
-const RED: [u8; 4] = [255, 0, 0, 255];
-const BLUE: [u8; 4] = [0, 0, 255, 255];
-const WHITE: [u8; 4] = [255, 255, 255, 255];
-
-fn painted(body: &str, css: &str) -> genet_livery::LiveryPaintList {
-    let document = StaticDocument::parse(&format!("<html><body>{body}</body></html>"));
-    let side = SIDE as f32;
-    let styles = resolve_styles(
-        &document,
-        &StyleSet::cambium(&["html { background: white; } body { margin: 0; }", css]),
-        &Device::screen(side, side),
-        &InteractionStates::default(),
-    );
-    let fragments = layout(&document, &styles, side, side).expect("layout");
-    let size = DeviceIntSize::new(SIDE as i32, SIDE as i32);
-    emit_paint_list(&document, &styles, &fragments, size, 1)
-}
-
-struct Picture(Vec<u8>);
-
-impl Picture {
-    fn of(list: &genet_livery::LiveryPaintList) -> Self {
-        let scene = translate_paint_list(list).expect("a scene");
-        let mut cpu = CpuSession::new(SparseResourceLimits::default());
-        Self(
-            cpu.render(&scene)
-                .expect("a picture")
-                .data_as_u8_slice()
-                .to_vec(),
-        )
-    }
-
-    fn drawn(body: &str, css: &str) -> Self {
-        Self::of(&painted(body, css))
-    }
-
-    fn at(&self, x: u32, y: u32) -> [u8; 4] {
-        let start = ((y * SIDE + x) * 4) as usize;
-        self.0[start..start + 4].try_into().unwrap()
-    }
-
-    /// The colors along a row, each named once.
-    fn row(&self, y: u32) -> Vec<([u8; 4], u32)> {
-        let mut runs: Vec<([u8; 4], u32)> = Vec::new();
-        for x in 0..SIDE {
-            let color = self.at(x, y);
-            match runs.last_mut() {
-                Some((last, length)) if *last == color => *length += 1,
-                _ => runs.push((color, 1)),
-            }
-        }
-        runs
-    }
-}
+use paint_list_api::{BorderDetails, BorderItem, BorderStyle, NormalBorder, PaintCmd, PaintList};
+use picture::{BLUE, Picture, RED, SIDE, WHITE, painted};
 
 fn rings(list: &genet_livery::LiveryPaintList) -> Vec<(&BorderItem, &NormalBorder)> {
     let commands = list.commands().iter();

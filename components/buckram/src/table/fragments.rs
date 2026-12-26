@@ -1,8 +1,8 @@
 use crate::{BoxId, LogicalRect};
 
 use super::{
-    TableAlignment, TableBlockBorderMetrics, TableBlockSizingInput, TableCellLayoutOutput,
-    TableRowLayoutError, TableRowSizing, TableTrackGroupKind,
+    TableCellPlacement, TableColumns, TableGrid, TableTrackGroupKind, TableTrackSpan,
+    rows::TableRows,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -17,10 +17,9 @@ pub enum TableFragmentRole {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableFragment {
-    pub box_id: Option<BoxId>,
+    pub box_id: BoxId,
     pub role: TableFragmentRole,
     pub rect: LogicalRect,
-    pub overflow: LogicalRect,
     pub parent: Option<usize>,
 }
 
@@ -55,7 +54,7 @@ impl TableFragments {
 
     pub fn remap_box_ids(&mut self, mut id_of: impl FnMut(BoxId) -> BoxId) {
         for fragment in &mut self.fragments {
-            fragment.box_id = fragment.box_id.map(&mut id_of);
+            fragment.box_id = id_of(fragment.box_id);
         }
     }
 
@@ -75,10 +74,7 @@ impl TableFragments {
                 .parent
                 .and_then(|parent| cumulative.get(parent).copied())
                 .unwrap_or((0.0, 0.0));
-            let own_offset = self.fragments[index]
-                .box_id
-                .map(&mut offset_of)
-                .unwrap_or((0.0, 0.0));
+            let own_offset = offset_of(self.fragments[index].box_id);
             let offset = (
                 parent_offset.0 + own_offset.0,
                 parent_offset.1 + own_offset.1,
@@ -87,517 +83,113 @@ impl TableFragments {
             let fragment = &mut self.fragments[index];
             fragment.rect.inline_start += offset.0;
             fragment.rect.block_start += offset.1;
-            fragment.overflow.inline_start += offset.0;
-            fragment.overflow.block_start += offset.1;
-        }
-
-        for index in (1..self.fragments.len()).rev() {
-            let (overflow, parent) = (self.fragments[index].overflow, self.fragments[index].parent);
-            if let Some(parent) = parent {
-                self.fragments[parent].overflow = union(self.fragments[parent].overflow, overflow);
-            }
         }
 
         self.fragments
             .iter()
             .zip(cumulative)
-            .filter_map(|(fragment, offset)| fragment.box_id.map(|box_id| (box_id, offset)))
+            .map(|(fragment, offset)| (fragment.box_id, offset))
             .collect()
     }
 }
 
-fn union(one: LogicalRect, other: LogicalRect) -> LogicalRect {
-    let inline_start = one.inline_start.min(other.inline_start);
-    let block_start = one.block_start.min(other.block_start);
-    let inline_end =
-        (one.inline_start + one.inline_size).max(other.inline_start + other.inline_size);
-    let block_end = (one.block_start + one.block_size).max(other.block_start + other.block_size);
-    LogicalRect {
-        inline_start,
-        block_start,
-        inline_size: inline_end - inline_start,
-        block_size: block_end - block_start,
-    }
-}
-
-pub fn emit_table_fragments(
-    input: &TableBlockSizingInput<'_>,
-    sizing: &TableRowSizing,
-    alignment: &TableAlignment,
-    cell_outputs: &[(BoxId, TableCellLayoutOutput)],
-    inline_spacing: f32,
-) -> Result<TableFragments, TableRowLayoutError> {
-    let grid = input.grid;
-    if sizing.row_sizes.len() != grid.rows.len() {
-        return Err(TableRowLayoutError::RowInputCountMismatch {
-            expected: grid.rows.len(),
-            actual: sizing.row_sizes.len(),
+pub(super) fn table_fragments(
+    grid: &TableGrid,
+    columns: &TableColumns,
+    rows: &TableRows,
+    cells: &[TableCellPlacement],
+) -> TableFragments {
+    let mut fragments = Vec::new();
+    let mut add = |box_id, role, rect, parent| {
+        fragments.push(TableFragment {
+            box_id,
+            role,
+            rect,
+            parent,
         });
-    }
-    if alignment.cells.len() != grid.cells.len() || cell_outputs.len() != grid.cells.len() {
-        return Err(TableRowLayoutError::CellInputCountMismatch {
-            expected: grid.cells.len(),
-            actual: alignment.cells.len().min(cell_outputs.len()),
-        });
-    }
-    let grid_rect = LogicalRect {
+        fragments.len() - 1
+    };
+    let across = |columns: TableTrackSpan, rows: TableTrackSpan| LogicalRect {
+        inline_start: columns.start,
+        block_start: rows.start,
+        inline_size: columns.size,
+        block_size: rows.size,
+    };
+    let every_row = rows.tracks.whole();
+    let whole = LogicalRect {
         inline_start: 0.0,
         block_start: 0.0,
-        inline_size: input.inline.used_grid_inline_size,
-        block_size: sizing.used_table_block_size,
+        inline_size: columns.used_inline_size,
+        block_size: rows.used_block_size,
     };
-    let (overflow_block_start, overflow_block_end) = match input.border_metrics {
-        TableBlockBorderMetrics::Collapsed(metrics) => (metrics.outer_start, metrics.outer_end),
-        TableBlockBorderMetrics::Separated(_) => (0.0, 0.0),
-    };
-    let grid_overflow = LogicalRect {
-        inline_start: -input.inline.overflow_inline_start,
-        block_start: -overflow_block_start,
-        inline_size: grid_rect.inline_size
-            + input.inline.overflow_inline_start
-            + input.inline.overflow_inline_end,
-        block_size: grid_rect.block_size + overflow_block_start + overflow_block_end,
-    };
-    let mut fragments = vec![TableFragment {
-        box_id: Some(grid.grid),
-        role: TableFragmentRole::Grid,
-        rect: grid_rect,
-        overflow: grid_overflow,
-        parent: None,
-    }];
+    let table = add(grid.grid, TableFragmentRole::Grid, whole, None);
 
-    let mut row_parents = vec![0usize; grid.rows.len()];
-    for group in &grid.row_groups {
-        let end = (group.start + group.span).min(grid.rows.len());
-        if group.start >= end {
-            continue;
-        }
-        let block_start = sizing.row_offsets[group.start];
-        let last = end - 1;
-        let block_size = sizing.row_offsets[last] + sizing.row_sizes[last] - block_start;
-        let rect = LogicalRect {
-            inline_start: 0.0,
-            block_start,
-            inline_size: grid_rect.inline_size,
-            block_size,
-        };
-        fragments.push(TableFragment {
-            box_id: Some(group.source),
-            role: TableFragmentRole::RowGroup(group.kind),
-            rect,
-            overflow: rect,
-            parent: Some(0),
-        });
-        row_parents[group.start..end].fill(fragments.len() - 1);
+    let mut row_parents = vec![table; grid.rows.len()];
+    for (group, span) in grid.row_groups.iter().zip(&rows.groups) {
+        let rect = across(columns.rows, *span);
+        let role = TableFragmentRole::RowGroup(group.kind);
+        let id = add(group.source, role, rect, Some(table));
+        row_parents[group.start..group.start + group.span].fill(id);
     }
+    let row_ids = grid
+        .rows
+        .iter()
+        .zip(rows.tracks.iter())
+        .zip(row_parents)
+        .map(|((row, track), parent)| {
+            let rect = across(columns.rows, track);
+            row.source.map_or(parent, |source| {
+                add(source, TableFragmentRole::Row, rect, Some(parent))
+            })
+        })
+        .collect::<Vec<_>>();
 
-    let mut row_fragments = Vec::with_capacity(grid.rows.len());
-    for (index, track) in grid.rows.iter().enumerate() {
-        let rect = LogicalRect {
-            inline_start: 0.0,
-            block_start: sizing.row_offsets[index],
-            inline_size: grid_rect.inline_size,
-            block_size: sizing.row_sizes[index],
-        };
-        fragments.push(TableFragment {
-            box_id: track.source,
-            role: TableFragmentRole::Row,
-            rect,
-            overflow: rect,
-            parent: Some(row_parents[index]),
-        });
-        row_fragments.push(fragments.len() - 1);
-    }
-
-    let mut inline_offsets = Vec::with_capacity(grid.columns.len());
-    let mut cursor = input.inline.inline_offset_start + inline_spacing;
-    for size in &input.inline.column_sizes {
-        inline_offsets.push(cursor);
-        cursor += size + inline_spacing;
-    }
-    let mut column_parents = vec![0usize; grid.columns.len()];
-    for group in &grid.column_groups {
-        let end = (group.start + group.span).min(grid.columns.len());
-        if group.start >= end {
-            continue;
-        }
-        let inline_start = inline_offsets[group.start];
-        let last = end - 1;
-        let inline_size = inline_offsets[last] + input.inline.column_sizes[last] - inline_start;
-        let rect = LogicalRect {
-            inline_start,
-            block_start: 0.0,
-            inline_size,
-            block_size: grid_rect.block_size,
-        };
-        fragments.push(TableFragment {
-            box_id: Some(group.source),
-            role: TableFragmentRole::ColumnGroup,
-            rect,
-            overflow: rect,
-            parent: Some(0),
-        });
-        column_parents[group.start..end].fill(fragments.len() - 1);
-    }
-    for (index, track) in grid.columns.iter().enumerate() {
-        let rect = LogicalRect {
-            inline_start: inline_offsets[index],
-            block_start: 0.0,
-            inline_size: input.inline.column_sizes[index],
-            block_size: grid_rect.block_size,
-        };
-        fragments.push(TableFragment {
-            box_id: track.source,
-            role: TableFragmentRole::Column,
-            rect,
-            overflow: rect,
-            parent: Some(column_parents[index]),
-        });
-    }
-
-    let mut cell_fragments = Vec::with_capacity(grid.cells.len());
-    for (index, cell) in grid.cells.iter().enumerate() {
-        let placement = &alignment.cells[index];
-        let overflow = union(placement.rect, {
-            let cell_overflow = cell_outputs[index].1.overflow;
-            LogicalRect {
-                inline_start: placement.rect.inline_start + cell_overflow.inline_start,
-                block_start: placement.rect.block_start + cell_overflow.block_start,
-                inline_size: cell_overflow.inline_size,
-                block_size: cell_overflow.block_size,
-            }
-        });
-        fragments.push(TableFragment {
-            box_id: Some(cell.source),
-            role: TableFragmentRole::Cell,
-            rect: placement.rect,
-            overflow,
-            parent: Some(row_fragments[cell.row]),
-        });
-        cell_fragments.push(fragments.len() - 1);
-    }
-
-    for index in (1..fragments.len()).rev() {
-        let (overflow, parent) = (fragments[index].overflow, fragments[index].parent);
-        if let Some(parent) = parent {
-            fragments[parent].overflow = union(fragments[parent].overflow, overflow);
+    let group_ids = grid
+        .column_groups
+        .iter()
+        .map(|group| {
+            let rect = across(columns.tracks.span(group.start, group.span), every_row);
+            add(
+                group.source,
+                TableFragmentRole::ColumnGroup,
+                rect,
+                Some(table),
+            )
+        })
+        .collect::<Vec<_>>();
+    for tracks in grid
+        .columns
+        .chunk_by(|left, right| left.source == right.source)
+    {
+        let first = &tracks[0];
+        let group = first
+            .group
+            .map(|group| (grid.column_groups[group].source, group_ids[group]));
+        if let Some(source) = first.source
+            && group.is_none_or(|(group, _)| group != source)
+        {
+            let rect = across(columns.tracks.span(first.index, tracks.len()), every_row);
+            let parent = group.map_or(table, |(_, id)| id);
+            add(source, TableFragmentRole::Column, rect, Some(parent));
         }
     }
-    Ok(TableFragments {
+
+    let cell_fragments = grid
+        .cells
+        .iter()
+        .zip(cells)
+        .map(|(cell, placed)| {
+            add(
+                cell.source,
+                TableFragmentRole::Cell,
+                placed.rect,
+                Some(row_ids[cell.row]),
+            )
+        })
+        .collect();
+
+    TableFragments {
         fragments,
         cell_fragments,
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::FragmentDraftTree;
-    use super::*;
-    use crate::{
-        Baselines, BoxGeneration, BoxOrigin, BoxTreeInput, CssBoxTree, DisplayInside,
-        DisplayOutside, DisplayRole, FlowAxes, InternalTableRole, IntrinsicSizes,
-        PositioningScheme, TableBlockConstraint, TableCellBlockStyle, TableGrid, TableGridInputs,
-        TableInlineSizingInput, TableInlineSizingResult, TableSeparatedBlockMetrics,
-        TableTrackVisibility, align_table_cells, generate_box_tree, measure_single_span_rows,
-        size_table_rows,
-    };
-
-    fn table_role(role: InternalTableRole) -> DisplayRole {
-        DisplayRole {
-            generation: BoxGeneration::Normal,
-            outside: None,
-            inside: None,
-            list_item: false,
-            internal_table: Some(role),
-        }
-    }
-
-    fn leaf(id: u8, role: InternalTableRole) -> BoxTreeInput<u8> {
-        BoxTreeInput::new(
-            BoxOrigin::Element(id),
-            table_role(role),
-            FlowAxes::HORIZONTAL_LTR,
-            PositioningScheme::Static,
-            false,
-            vec![],
-        )
-    }
-
-    fn grid() -> TableGrid {
-        let row = |id: u8, cells: Vec<BoxTreeInput<u8>>| {
-            BoxTreeInput::new(
-                BoxOrigin::Element(id),
-                table_role(InternalTableRole::Row),
-                FlowAxes::HORIZONTAL_LTR,
-                PositioningScheme::Static,
-                false,
-                cells,
-            )
-        };
-        let tree: CssBoxTree<u8> = generate_box_tree([BoxTreeInput::new(
-            BoxOrigin::Element(1),
-            DisplayRole {
-                generation: BoxGeneration::Normal,
-                outside: Some(DisplayOutside::Block),
-                inside: Some(DisplayInside::Table),
-                list_item: false,
-                internal_table: None,
-            },
-            FlowAxes::HORIZONTAL_LTR,
-            PositioningScheme::Static,
-            false,
-            vec![
-                BoxTreeInput::new(
-                    BoxOrigin::Element(80),
-                    table_role(InternalTableRole::ColumnGroup),
-                    FlowAxes::HORIZONTAL_LTR,
-                    PositioningScheme::Static,
-                    false,
-                    vec![
-                        leaf(81, InternalTableRole::Column),
-                        leaf(82, InternalTableRole::Column),
-                    ],
-                ),
-                BoxTreeInput::new(
-                    BoxOrigin::Element(90),
-                    table_role(InternalTableRole::RowGroup),
-                    FlowAxes::HORIZONTAL_LTR,
-                    PositioningScheme::Static,
-                    false,
-                    vec![
-                        row(
-                            100,
-                            vec![
-                                leaf(3, InternalTableRole::Cell),
-                                leaf(4, InternalTableRole::Cell),
-                            ],
-                        ),
-                        row(101, vec![leaf(5, InternalTableRole::Cell)]),
-                    ],
-                ),
-            ],
-        )]);
-        TableGrid::from_box_tree(
-            &tree,
-            tree.principal_box(1).expect("table grid"),
-            &TableGridInputs::default(),
-        )
-    }
-
-    fn output(content: f32, overflow: LogicalRect) -> TableCellLayoutOutput {
-        TableCellLayoutOutput {
-            content_block_size: content,
-            border_box_min_block_size: 0.0,
-            baselines: Baselines::synthesized_from_block_end(content),
-            overflow,
-            fragments: FragmentDraftTree::default(),
-        }
-    }
-
-    fn emit(grid: &TableGrid, overflows: Vec<LogicalRect>) -> (TableFragments, TableRowSizing) {
-        let inline = {
-            let sizing = TableInlineSizingInput {
-                grid,
-                available_inline_size: Some(100.0),
-                table_constraints: super::super::TableInlineConstraints::default(),
-                border_metrics: super::super::TableInlineBorderMetrics::Separated(
-                    super::super::TableSeparatedBorderMetrics::default(),
-                ),
-                caption_min: super::super::CaptionMinContribution::NoCaption,
-                track_visibility: TableTrackVisibility::all_visible(grid),
-            };
-            TableInlineSizingResult::new(
-                &sizing,
-                IntrinsicSizes::new(100.0, 100.0).expect("intrinsic pair"),
-                100.0,
-                100.0,
-                vec![60.0, 40.0],
-            )
-            .expect("inline result")
-        };
-        let input = TableBlockSizingInput {
-            grid,
-            inline: &inline,
-            table_constraint: TableBlockConstraint::Auto,
-            table_box_sizing: crate::TableBoxSizing::BorderBox,
-            row_group_constraints: &[],
-            border_metrics: TableBlockBorderMetrics::Separated(
-                TableSeparatedBlockMetrics::default(),
-            ),
-            available_block_size: None,
-            track_visibility: TableTrackVisibility::all_visible(grid),
-        };
-        let styles = vec![TableCellBlockStyle::default(); grid.cells.len()];
-        let outputs = grid
-            .cells
-            .iter()
-            .zip(&overflows)
-            .enumerate()
-            .map(|(index, (cell, overflow))| {
-                (cell.source, output(20.0 + index as f32 * 10.0, *overflow))
-            })
-            .collect::<Vec<_>>();
-        let row_constraints = vec![TableBlockConstraint::Auto; grid.rows.len()];
-        let measures = measure_single_span_rows(&input, &styles, &outputs, &row_constraints)
-            .expect("measures");
-        let sizing = size_table_rows(&input, &measures, &styles, &outputs).expect("sizing");
-        let alignment =
-            align_table_cells(&input, &sizing, &styles, &outputs, 0.0).expect("alignment");
-        let fragments =
-            emit_table_fragments(&input, &sizing, &alignment, &outputs, 0.0).expect("fragments");
-        (fragments, sizing)
-    }
-
-    #[test]
-    fn every_table_box_gets_a_fragment_with_its_structural_parent() {
-        let grid = grid();
-        let (fragments, sizing) = emit(&grid, vec![LogicalRect::default(); grid.cells.len()]);
-
-        assert_eq!(
-            fragments.grid().expect("grid").role,
-            TableFragmentRole::Grid
-        );
-        for (index, fragment) in fragments.fragments().iter().enumerate() {
-            if let Some(parent) = fragment.parent {
-                assert!(parent < index, "a parent must precede its child");
-            }
-        }
-
-        assert_eq!(fragments.len(), 1 + 1 + 2 + 1 + 2 + 3);
-        assert_eq!(fragments.with_role(TableFragmentRole::Row).count(), 2);
-        assert_eq!(fragments.with_role(TableFragmentRole::Column).count(), 2);
-        assert_eq!(fragments.with_role(TableFragmentRole::Cell).count(), 3);
-        assert_eq!(
-            fragments
-                .with_role(TableFragmentRole::RowGroup(TableTrackGroupKind::Body))
-                .count(),
-            1
-        );
-
-        let group = fragments
-            .with_role(TableFragmentRole::RowGroup(TableTrackGroupKind::Body))
-            .next()
-            .expect("row group");
-        let expected = sizing.row_offsets[1] + sizing.row_sizes[1] - sizing.row_offsets[0];
-        assert!((group.rect.block_size - expected).abs() < 0.05, "{group:?}");
-
-        let column_group = fragments
-            .with_role(TableFragmentRole::ColumnGroup)
-            .next()
-            .expect("column group");
-        assert!((column_group.rect.inline_size - 100.0).abs() < 0.05);
-        let columns = fragments
-            .with_role(TableFragmentRole::Column)
-            .map(|fragment| fragment.rect.inline_size)
-            .collect::<Vec<_>>();
-        assert_eq!(columns, vec![60.0, 40.0]);
-    }
-
-    #[test]
-    fn a_column_without_cells_still_has_its_own_rectangle() {
-        let grid = grid();
-        let (fragments, sizing) = emit(&grid, vec![LogicalRect::default(); grid.cells.len()]);
-        let columns = fragments
-            .with_role(TableFragmentRole::Column)
-            .collect::<Vec<_>>();
-        assert_eq!(columns.len(), 2);
-        for column in columns {
-            assert!((column.rect.block_size - sizing.used_table_block_size).abs() < 0.05);
-        }
-    }
-
-    #[test]
-    fn overflow_unions_upward_through_the_structural_parents() {
-        let grid = grid();
-        let mut overflows = vec![LogicalRect::default(); grid.cells.len()];
-        overflows[0] = LogicalRect {
-            inline_start: 0.0,
-            block_start: 0.0,
-            inline_size: 10.0,
-            block_size: 500.0,
-        };
-        let (fragments, sizing) = emit(&grid, overflows);
-
-        let grid_fragment = fragments.grid().expect("grid");
-        assert!(
-            grid_fragment.overflow.block_size >= 500.0,
-            "{grid_fragment:?}"
-        );
-        assert!((grid_fragment.rect.block_size - sizing.used_table_block_size).abs() < 0.05);
-
-        let row = fragments
-            .with_role(TableFragmentRole::Row)
-            .next()
-            .expect("first row");
-        assert!(row.overflow.block_size >= 500.0, "{row:?}");
-        assert!((row.rect.block_size - sizing.row_sizes[0]).abs() < 0.05);
-    }
-
-    #[test]
-    fn a_spanning_cell_gets_one_unfragmented_rectangle() {
-        let row = |id: u8, cells: Vec<BoxTreeInput<u8>>| {
-            BoxTreeInput::new(
-                BoxOrigin::Element(id),
-                table_role(InternalTableRole::Row),
-                FlowAxes::HORIZONTAL_LTR,
-                PositioningScheme::Static,
-                false,
-                cells,
-            )
-        };
-        let tree: CssBoxTree<u8> = generate_box_tree([BoxTreeInput::new(
-            BoxOrigin::Element(1),
-            DisplayRole {
-                generation: BoxGeneration::Normal,
-                outside: Some(DisplayOutside::Block),
-                inside: Some(DisplayInside::Table),
-                list_item: false,
-                internal_table: None,
-            },
-            FlowAxes::HORIZONTAL_LTR,
-            PositioningScheme::Static,
-            false,
-            vec![BoxTreeInput::new(
-                BoxOrigin::Element(90),
-                table_role(InternalTableRole::RowGroup),
-                FlowAxes::HORIZONTAL_LTR,
-                PositioningScheme::Static,
-                false,
-                vec![
-                    row(
-                        100,
-                        vec![
-                            leaf(3, InternalTableRole::Cell),
-                            leaf(200, InternalTableRole::Cell),
-                        ],
-                    ),
-                    row(101, vec![leaf(4, InternalTableRole::Cell)]),
-                ],
-            )],
-        )]);
-        let mut inputs = TableGridInputs::default();
-        inputs.set_cell(
-            tree.principal_box(200).expect("spanner"),
-            super::super::TableCellInput {
-                row_span: super::super::TableRowSpan::Count(2),
-                ..super::super::TableCellInput::default()
-            },
-        );
-        let grid =
-            TableGrid::from_box_tree(&tree, tree.principal_box(1).expect("table grid"), &inputs);
-        let spanner = grid
-            .cells
-            .iter()
-            .position(|cell| cell.row_span == 2)
-            .expect("spanning cell");
-        let (fragments, sizing) = emit(&grid, vec![LogicalRect::default(); grid.cells.len()]);
-
-        assert_eq!(fragments.with_role(TableFragmentRole::Cell).count(), 3);
-        let fragment = fragments.cell(spanner).expect("spanner fragment");
-        let expected = sizing.row_sizes[0] + sizing.row_sizes[1];
-        assert!(
-            (fragment.rect.block_size - expected).abs() < 0.05,
-            "one fragment must cover the whole span: {fragment:?}"
-        );
     }
 }

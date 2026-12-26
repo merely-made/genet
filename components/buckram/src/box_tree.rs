@@ -405,20 +405,10 @@ struct ProtoBox<Id> {
 }
 
 impl<Id: Copy> ProtoBox<Id> {
-    fn from_input(
-        input: BoxTreeInput<Id>,
-        item_child: bool,
-        float_context: FloatContextProvenance,
-    ) -> Self {
-        let blockify_as_item = item_child && !matches!(input.origin, BoxOrigin::Text(_));
+    fn from_input(input: BoxTreeInput<Id>, float_context: FloatContextProvenance) -> Self {
         Self {
             origin: input.origin,
-            display: blockified_display(
-                input.display,
-                input.positioning,
-                input.float,
-                blockify_as_item,
-            ),
+            display: input.display,
             flow: input.flow,
             positioning: input.positioning,
             containing_block_establishment: input.containing_block_establishment,
@@ -525,11 +515,15 @@ where
             .collect(),
         BoxGeneration::Normal => {
             let mut input = input;
+            let is_item = item_child && !matches!(input.origin, BoxOrigin::Text(_));
+            if is_item || !input.positioning.is_in_flow() || input.float != FloatSide::None {
+                input.display = blockified_display(input.display);
+            }
             let children_are_items = matches!(
                 input.display.inside,
                 Some(DisplayInside::Flex | DisplayInside::Grid)
             );
-            let child_float_context = child_float_context(&input, item_child);
+            let child_float_context = child_float_context(&input);
             let children = std::mem::take(&mut input.children)
                 .into_iter()
                 .flat_map(|child| normalize_input(child, children_are_items, child_float_context))
@@ -540,7 +534,7 @@ where
                 input.flow,
                 input.display,
             );
-            let mut proto = ProtoBox::from_input(input, item_child, float_context);
+            let mut proto = ProtoBox::from_input(input, float_context);
             proto.children = children;
 
             if proto.display.list_item
@@ -569,18 +563,9 @@ where
     }
 }
 
-fn child_float_context<Id>(input: &BoxTreeInput<Id>, item_child: bool) -> FloatContextProvenance {
-    let blockify_as_item = item_child && !matches!(input.origin, BoxOrigin::Text(_));
-    let display = blockified_display(
-        input.display,
-        input.positioning,
-        input.float,
-        blockify_as_item,
-    );
-    if input.positioning.is_in_flow()
-        && input.float == FloatSide::None
-        && display.outside == Some(DisplayOutside::Inline)
-        && display.inside == Some(DisplayInside::Flow)
+fn child_float_context<Id>(input: &BoxTreeInput<Id>) -> FloatContextProvenance {
+    if input.display.outside == Some(DisplayOutside::Inline)
+        && input.display.inside == Some(DisplayInside::Flow)
     {
         FloatContextProvenance::Inline
     } else {
@@ -588,20 +573,11 @@ fn child_float_context<Id>(input: &BoxTreeInput<Id>, item_child: bool) -> FloatC
     }
 }
 
-fn blockified_display(
-    mut display: DisplayRole,
-    positioning: PositioningScheme,
-    float: FloatSide,
-    item_child: bool,
-) -> DisplayRole {
-    if (item_child
-        || float != FloatSide::None
-        || matches!(
-            positioning,
-            PositioningScheme::Absolute | PositioningScheme::Fixed
-        ))
-        && display.outside == Some(DisplayOutside::Inline)
-    {
+fn blockified_display(mut display: DisplayRole) -> DisplayRole {
+    if is_table_part(display.internal_table) {
+        return DisplayRole::BLOCK_FLOW;
+    }
+    if display.outside == Some(DisplayOutside::Inline) {
         display.outside = Some(DisplayOutside::Block);
     }
     display
@@ -712,7 +688,7 @@ where
     };
 
     for child in children {
-        if is_in_flow_table_part(&child) {
+        if is_table_part(child.display.internal_table) {
             table_parts.push(child);
         } else {
             flush(&mut fixed, &mut table_parts);
@@ -721,10 +697,6 @@ where
     }
     flush(&mut fixed, &mut table_parts);
     fixed
-}
-
-fn is_in_flow_table_part<Id>(child: &ProtoBox<Id>) -> bool {
-    child.positioning.is_in_flow() && is_table_part(child.display.internal_table)
 }
 
 fn discard_irrelevant_whitespace<Id>(
@@ -739,7 +711,7 @@ where
         .map(|child| child.whitespace_only)
         .collect::<Vec<_>>();
     let part_or_edge = |index: Option<usize>| match index {
-        Some(index) => is_in_flow_table_part(&children[index]),
+        Some(index) => is_table_part(children[index].display.internal_table),
         None => edges_count,
     };
     let keep = (0..children.len())
@@ -858,61 +830,61 @@ where
     let flow = proto.flow;
     let children = discard_irrelevant_whitespace(std::mem::take(&mut proto.children), true);
     let mut fixed = Vec::new();
+    let mut rows = Vec::new();
     let mut run = Vec::new();
 
-    let flush = |fixed: &mut Vec<ProtoBox<Id>>, run: &mut Vec<ProtoBox<Id>>| {
-        if run.iter().all(ProtoBox::is_only_collapsible_whitespace) {
-            run.clear();
-            return;
+    let end_row = |rows: &mut Vec<ProtoBox<Id>>, run: &mut Vec<ProtoBox<Id>>| {
+        let contents = std::mem::take(run);
+        if !contents
+            .iter()
+            .all(ProtoBox::is_only_collapsible_whitespace)
+        {
+            rows.push(anonymous_table_box(
+                owner,
+                AnonymousBoxKind::TableRow,
+                InternalTableRole::Row,
+                flow,
+                contents,
+            ));
         }
-        let row = anonymous_table_box(
-            owner,
-            AnonymousBoxKind::TableRow,
-            InternalTableRole::Row,
-            flow,
-            std::mem::take(run),
-        );
-        fixed.push(anonymous_table_box(
-            owner,
-            AnonymousBoxKind::TableRowGroup,
-            InternalTableRole::RowGroup,
-            flow,
-            vec![row],
-        ));
+    };
+    let end_group = |fixed: &mut Vec<ProtoBox<Id>>, rows: &mut Vec<ProtoBox<Id>>| {
+        if !rows.is_empty() {
+            fixed.push(anonymous_table_box(
+                owner,
+                AnonymousBoxKind::TableRowGroup,
+                InternalTableRole::RowGroup,
+                flow,
+                std::mem::take(rows),
+            ));
+        }
     };
 
     for child in children {
-        if !child.positioning.is_in_flow() {
-            flush(&mut fixed, &mut run);
-            fixed.push(child);
-            continue;
-        }
-        match child.display.internal_table {
+        let role = child.display.internal_table;
+        if role == Some(InternalTableRole::Row) {
+            end_row(&mut rows, &mut run);
+            rows.push(child);
+        } else if matches!(
+            role,
             Some(
                 InternalTableRole::RowGroup
-                | InternalTableRole::HeaderGroup
-                | InternalTableRole::FooterGroup
-                | InternalTableRole::Caption
-                | InternalTableRole::ColumnGroup
-                | InternalTableRole::Column,
-            ) => {
-                flush(&mut fixed, &mut run);
-                fixed.push(child);
-            },
-            Some(InternalTableRole::Row) => {
-                flush(&mut fixed, &mut run);
-                fixed.push(anonymous_table_box(
-                    owner,
-                    AnonymousBoxKind::TableRowGroup,
-                    InternalTableRole::RowGroup,
-                    flow,
-                    vec![child],
-                ));
-            },
-            _ => run.push(child),
+                    | InternalTableRole::HeaderGroup
+                    | InternalTableRole::FooterGroup
+                    | InternalTableRole::Caption
+                    | InternalTableRole::ColumnGroup
+                    | InternalTableRole::Column
+            )
+        ) {
+            end_row(&mut rows, &mut run);
+            end_group(&mut fixed, &mut rows);
+            fixed.push(child);
+        } else {
+            run.push(child);
         }
     }
-    flush(&mut fixed, &mut run);
+    end_row(&mut rows, &mut run);
+    end_group(&mut fixed, &mut rows);
     proto.children = fixed;
 }
 
@@ -950,11 +922,6 @@ where
     };
 
     for child in children {
-        if !child.positioning.is_in_flow() {
-            flush(&mut fixed, &mut improper);
-            fixed.push(child);
-            continue;
-        }
         if child.display.internal_table == Some(InternalTableRole::Row) {
             flush(&mut fixed, &mut improper);
             fixed.push(child);
@@ -994,11 +961,6 @@ where
     };
 
     for child in children {
-        if !child.positioning.is_in_flow() {
-            flush(&mut fixed, &mut improper);
-            fixed.push(child);
-            continue;
-        }
         if child.display.internal_table == Some(InternalTableRole::Cell) {
             flush(&mut fixed, &mut improper);
             fixed.push(child);
@@ -2274,48 +2236,92 @@ mod tests {
     }
 
     #[test]
-    fn table_fixup_discards_whitespace_and_preserves_out_of_flow_children() {
+    fn positioned_boxes_among_table_parts_count_as_inline_content() {
+        let block = |id| input(BoxOrigin::Element(id), DisplayRole::BLOCK_FLOW, Vec::new());
+        let positioned = |id| {
+            let mut part = input(
+                BoxOrigin::Element(id),
+                table_part(InternalTableRole::Cell),
+                Vec::new(),
+            );
+            part.positioning = PositioningScheme::Absolute;
+            part
+        };
+        let row = |id| {
+            input(
+                BoxOrigin::Element(id),
+                table_part(InternalTableRole::Row),
+                Vec::new(),
+            )
+        };
         let table = DisplayRole {
-            generation: BoxGeneration::Normal,
-            outside: Some(DisplayOutside::Block),
             inside: Some(DisplayInside::Table),
-            list_item: false,
-            internal_table: None,
+            ..DisplayRole::BLOCK_FLOW
         };
-        let cell = DisplayRole {
-            generation: BoxGeneration::Normal,
-            outside: None,
-            inside: None,
-            list_item: false,
-            internal_table: Some(InternalTableRole::Cell),
+        let children = |tree: &CssBoxTree<u8>, id: BoxId| tree[id].children().to_vec();
+        let only_child = |tree: &CssBoxTree<u8>, id: BoxId| match tree[id].children() {
+            [only] => *only,
+            several => panic!("expected one child, found {several:?}"),
         };
-        let mut out_of_flow = input(BoxOrigin::Element(3), cell, Vec::new());
-        out_of_flow.positioning = PositioningScheme::Absolute;
+
         let tree = generate_box_tree([input(
             BoxOrigin::Element(1),
             table,
-            vec![
-                text(2, true),
-                out_of_flow,
-                input(BoxOrigin::Element(4), DisplayRole::BLOCK_FLOW, Vec::new()),
-            ],
+            vec![text(2, true), positioned(3), block(4)],
         )]);
         let grid = tree.principal_box(1).expect("table grid");
-        let children = tree[grid].children();
+        let cell = only_child(&tree, only_child(&tree, only_child(&tree, grid)));
+        assert_eq!(
+            tree[cell].display.internal_table,
+            Some(InternalTableRole::Cell)
+        );
+        let nodes = |ids: Vec<BoxId>| {
+            ids.iter()
+                .map(|id| tree.origin_node(*id))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(nodes(children(&tree, cell)), [Some(3), Some(4)]);
 
-        assert_eq!(children.len(), 2);
-        assert_eq!(tree.origin_node(children[0]), Some(3));
-        assert_eq!(tree[children[0]].positioning, PositioningScheme::Absolute);
-        let group = children[1];
-        let row = tree[group].children()[0];
-        let generated_cell = tree[row].children()[0];
-        assert!(matches!(
-            tree[generated_cell].origin,
-            BoxOrigin::Anonymous {
-                kind: AnonymousBoxKind::TableCell,
-                ..
-            }
-        ));
+        let tree = generate_box_tree([input(
+            BoxOrigin::Element(1),
+            table,
+            vec![row(2), text(3, true), positioned(4), text(5, true), row(6)],
+        )]);
+        let grid = tree.principal_box(1).expect("table grid");
+        let rows = children(&tree, only_child(&tree, grid));
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0], tree.principal_box(2).unwrap());
+        assert_eq!(rows[2], tree.principal_box(6).unwrap());
+        let cell = only_child(&tree, rows[1]);
+        assert!(children(&tree, cell).contains(&tree.principal_box(4).unwrap()));
+    }
+
+    #[test]
+    fn items_and_floats_that_are_table_parts_become_blocks() {
+        let cell = |id| {
+            input(
+                BoxOrigin::Element(id),
+                table_part(InternalTableRole::Cell),
+                Vec::new(),
+            )
+        };
+        let flex = DisplayRole {
+            inside: Some(DisplayInside::Flex),
+            ..DisplayRole::BLOCK_FLOW
+        };
+        let tree = generate_box_tree([
+            input(BoxOrigin::Element(1), flex, vec![cell(2), cell(3)]),
+            input(
+                BoxOrigin::Element(4),
+                DisplayRole::BLOCK_FLOW,
+                vec![cell(5).with_float(FloatSide::Left)],
+            ),
+        ]);
+        for (id, parent) in [(2, 1), (3, 1), (5, 4)] {
+            let part = &tree[tree.principal_box(id).expect("principal box")];
+            assert_eq!(part.display, DisplayRole::BLOCK_FLOW);
+            assert_eq!(part.parent(), tree.principal_box(parent));
+        }
     }
 
     #[test]

@@ -24,13 +24,9 @@ pub(super) fn emit_table_backgrounds<D>(
             if !belongs_to_phase {
                 continue;
             }
-            let Some(box_id) = table_fragment.box_id else {
-                continue;
-            };
-            let Some(node) = fragments.boxes().origin_node(box_id) else {
-                continue;
-            };
-            let Some(style) = styles.get(node) else {
+            let box_id = table_fragment.box_id;
+            let css_box = &fragments.boxes()[box_id];
+            let (Some(node), Some(style)) = (css_box.origin.node(), styles.of_box(css_box)) else {
                 continue;
             };
             if style.display == Display::None || style.visibility != Visibility::Visible {
@@ -61,6 +57,12 @@ pub(super) fn emit_table_backgrounds<D>(
             }
         }
     }
+}
+
+fn whole_pixels(start: f32, size: f32) -> (f32, f32) {
+    let near = (start + 0.5).floor();
+    let far = (start + size + 0.5).floor();
+    (near, far.max(near + 1.0))
 }
 
 pub(super) fn emit_collapsed_table_borders<Id>(
@@ -125,13 +127,10 @@ pub(super) fn emit_collapsed_table_borders<Id>(
                 continue;
             };
             let local = flow.physical_rect(rect, grid_size);
-            let rect = LayoutRect::new(
-                LayoutPoint::new(grid_rect.x + local.x, grid_rect.y + local.y),
-                LayoutPoint::new(
-                    grid_rect.x + local.x + local.width,
-                    grid_rect.y + local.y + local.height,
-                ),
-            );
+            let (left, right) = whole_pixels(grid_rect.x + local.x, local.width);
+            let (top, bottom) = whole_pixels(grid_rect.y + local.y, local.height);
+            let rect =
+                LayoutRect::new(LayoutPoint::new(left, top), LayoutPoint::new(right, bottom));
             let segment = FinalCollapsedBorderPaintSegment {
                 winner: segment.winner,
                 table_fragment,

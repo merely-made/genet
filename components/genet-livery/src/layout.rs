@@ -12,14 +12,13 @@ use buckram::{
     BoxOrigin, ClearSide, CollapsedBorderGeometry, ContainingBlock, CssBox, DisplayInside,
     DisplayOutside, DisplayRole,
     FloatContextProvenance, FloatLineConstraints, FloatReferenceBox, FloatSide, FlowAxes,
-    FlowLength, FlowLengthAuto, FormattingContextKind, Fragment as TreeFragment, FragmentDraftTree,
-    FragmentId, FragmentTree, InternalTableRole, IntrinsicSizeCache, IntrinsicSizeKind,
-    IntrinsicSizeQuery, IntrinsicSizes, LayoutResult, LogicalAxis, LogicalRect,
+    FlowLength, FlowLengthAuto, FormattingContextKind, Fragment as TreeFragment, FragmentId, FragmentTree,
+    InternalTableRole, IntrinsicSizeCache, IntrinsicSizeKind,
+    IntrinsicSizeQuery, IntrinsicSizes, LayoutResult, LinePair, LogicalAxis, LogicalRect,
     OverconstrainedInlineAlignment, PhysicalOffset, PhysicalRect, PhysicalSide, PhysicalSides,
-    PhysicalSize, PositioningScheme, StaticPosition, StaticPositionSource, TableCell,
-    TableCellInput, TableCellLayoutInput, TableCellLayoutOutput, TableCellLayoutPass,
-    TableFragmentRole, TableFragments, TableGrid, TableGridInputs, TableGridLines,
-    TableRowLayoutError, TableRowSpan, TableTrackInput, TableTrackVisibility,
+    PhysicalSize, PositioningScheme, StaticPosition, StaticPositionSource, TableCellInput,
+    TableCellOutput, TableCellRequest, TableFragmentRole, TableFragments, TableGrid,
+    TableGridInputs, TableGridLines, TableRowSpan, TableTrackInput,
     resolve_collapsed_border_geometry,
 };
 use layout_dom_api::{LayoutDom, LocalName, Namespace, NodeKind};
@@ -49,16 +48,10 @@ use taffy::{
 use crate::{
     InteractionStates, LegacyDescendantAlignment, StylePlane, StyleSet, TextSystem,
     box_tree::GeneratedBoxTree,
-    table_block::{
-        CellBlockInput, CellFormatter, buckram_table_block, cell_content_block_size,
-        commit_table_block, table_block_inputs, verify_table_block,
-    },
+    table_block::{commit_table_block, verify_table_block},
     table_shadow::{
-        DetachedTablePart, LIVE_ROOT_FONT_SIZE, PendingTable, TablePositioningGap,
-        TablePositioningGapRecord, TableShadowLedger, buckram_table_columns,
-        verify_assigned_columns,
+        LIVE_ROOT_FONT_SIZE, PendingTable, TableShadowLedger, verify_assigned_columns,
     },
-    table_sizing::collapsed_table_borders,
     table_wrapper::{grid_style, wrapper_style},
     text::{InlineLayout, InlineRequest, TextFrame},
 };
@@ -92,6 +85,8 @@ mod scroll_batch_format;
 mod scroll_batch_shape;
 #[cfg(test)]
 mod scroll_batch_tests;
+mod table_pass;
+mod table_styles;
 mod tables;
 mod taffy_style;
 #[cfg(test)]
@@ -116,6 +111,8 @@ pub use containers::{
 use positioned::*;
 use replay::*;
 use retained::*;
+use table_pass::*;
+use table_styles::*;
 use tables::*;
 use taffy_style::*;
 use transaction::*;
@@ -183,30 +180,6 @@ fn supports_retained_sticky_table_part(role: InternalTableRole) -> bool {
         InternalTableRole::Wrapper
             | InternalTableRole::Caption
             | InternalTableRole::RowGroup
-            | InternalTableRole::HeaderGroup
-            | InternalTableRole::FooterGroup
-            | InternalTableRole::Row
-            | InternalTableRole::Cell
-    )
-}
-
-fn supports_shared_positioned_table_part(role: InternalTableRole) -> bool {
-    matches!(
-        role,
-        InternalTableRole::Wrapper
-            | InternalTableRole::Caption
-            | InternalTableRole::RowGroup
-            | InternalTableRole::HeaderGroup
-            | InternalTableRole::FooterGroup
-            | InternalTableRole::Row
-            | InternalTableRole::Cell
-    )
-}
-
-fn uses_zero_track_static_anchor(role: InternalTableRole) -> bool {
-    matches!(
-        role,
-        InternalTableRole::RowGroup
             | InternalTableRole::HeaderGroup
             | InternalTableRole::FooterGroup
             | InternalTableRole::Row
@@ -823,7 +796,12 @@ fn verify_one_table<Id>(
     live_rect_of: &impl Fn(BoxId) -> Option<Fragment>,
     ledger: &mut TableShadowLedger,
 ) {
-    if let Some(assigned) = pending.assigned.as_ref().map(|inline| &inline.column_sizes) {
+    if let Some(columns) = &pending.columns {
+        let assigned = columns
+            .tracks
+            .iter()
+            .map(|column| column.size)
+            .collect::<Vec<_>>();
         let live = pending
             .grid
             .columns
@@ -839,13 +817,14 @@ fn verify_one_table<Id>(
                     .map(|rect| rect.width)
             })
             .collect::<Vec<_>>();
-        verify_assigned_columns(pending.table, assigned, &live, ledger);
+        verify_assigned_columns(pending.table, &assigned, &live, ledger);
     }
     let (Some(block), Some(grid)) = (pending.block.as_ref(), live_rect_of(pending.table)) else {
         return;
     };
     verify_table_block(
         pending.table,
+        &pending.grid,
         block,
         |box_id| live_rect_of(box_id).map(|rect| (rect.y - grid.y, rect.height)),
         &mut ledger.block,
@@ -855,12 +834,11 @@ fn verify_one_table<Id>(
 fn format_table_cell<Context, Source>(
     tree: &mut AlgorithmTree<Context, Source>,
     node: AlgorithmNodeId,
-    request: TableCellLayoutInput,
-    cell: &CellBlockInput,
+    request: TableCellRequest,
+    edge: LinePair<f32>,
     mut measure: impl FnMut(&mut Context, InlineMeasureGeometry<'_>) -> (f32, f32),
     line_baselines: impl Fn(&Context, f32) -> Option<(f32, f32)>,
-) -> TableCellLayoutOutput {
-    let offsets = cell.style.offsets;
+) -> TableCellOutput {
     let style = tree.style_mut(node);
     let saved = (style.size, style.min_size, style.max_size, style.box_sizing);
     style.box_sizing = BoxSizing::ContentBox;
@@ -869,12 +847,9 @@ fn format_table_cell<Context, Source>(
     style.max_size.width = LengthPercentageAuto::auto();
     style.min_size.height = LengthPercentageAuto::auto();
     style.max_size.height = LengthPercentageAuto::auto();
-    style.size.height = match request.pass {
-        TableCellLayoutPass::Measure => Dimension::auto(),
-        TableCellLayoutPass::ResolvePercentages { cell_block_size } => {
-            Dimension::length(cell_content_block_size(cell_block_size, offsets))
-        },
-    };
+    style.size.height = request
+        .content_block_size
+        .map_or(Dimension::auto(), Dimension::length);
     tree.compute_layout_with_measure_excluding_out_of_flow_children(
         node,
         AlgorithmSize::new(
@@ -908,23 +883,18 @@ fn format_table_cell<Context, Source>(
     );
     let lines = feed_line_baselines(tree, node, true, line_baselines);
     let border_box = tree.unrounded_layout(node).height;
-    let content = cell_content_block_size(border_box, offsets);
-    let start = offsets.block_start();
     let own = tree.baselines(node);
     let baselines = Baselines::new(
-        own.first.map(|baseline| baseline - start),
-        own.last.map(|baseline| baseline - start),
+        own.first.map(|baseline| baseline - edge.start),
+        own.last.map(|baseline| baseline - edge.start),
     )
     .filter(|_| lines && own.first.is_some())
     .unwrap_or_default();
     let style = tree.style_mut(node);
     (style.size, style.min_size, style.max_size, style.box_sizing) = saved;
-    TableCellLayoutOutput {
-        content_block_size: content,
-        border_box_min_block_size: 0.0,
+    TableCellOutput {
+        content_block_size: (border_box - edge.start - edge.end).max(0.0),
         baselines,
-        overflow: LogicalRect::default(),
-        fragments: FragmentDraftTree::default(),
     }
 }
 
@@ -1757,7 +1727,7 @@ where
                     );
                     child_parent = Some(id);
                     if let Some(emitted) = tables.get(&box_id) {
-                        commit_table_structure(emitted, origin, id, boxes, output);
+                        commit_table_structure(emitted, origin, id, output);
                     }
                 }
                 legacy_origin_node(boxes, box_id)
@@ -2082,7 +2052,7 @@ where
                     )
                 };
                 if let Some(emitted) = tables.get(&box_id) {
-                    commit_table_structure(emitted, origin, fragment_id, boxes, output);
+                    commit_table_structure(emitted, origin, fragment_id, output);
                 }
                 child_parent.get_or_insert(fragment_id);
             }
@@ -2158,7 +2128,7 @@ where
         D: LayoutDom,
         D::NodeId: Copy + Eq + Hash,
     {
-        if let Some(node) = boxes.origin_node(box_id) {
+        if let BoxOrigin::Element(node) = boxes[box_id].origin {
             match boxes[box_id].display.internal_table {
                 Some(InternalTableRole::Cell) if html_element(dom, node, &["td", "th"]) => {
                     inputs.set_cell(box_id, html_cell_input(dom, node));
@@ -2223,6 +2193,7 @@ fn html_cell_input<D>(dom: &D, node: D::NodeId) -> TableCellInput
 where
     D: LayoutDom,
 {
+    let is_quirky = dom.quirks_mode() == layout_dom_api::QuirksMode::Quirks;
     let row_span = match html_attribute(dom, node, "rowspan")
         .and_then(|value| value.trim().parse::<usize>().ok())
     {
@@ -2233,6 +2204,7 @@ where
     TableCellInput {
         column_span: html_limited_span(html_attribute(dom, node, "colspan"), 1_000),
         row_span,
+        keeps_width: is_quirky && html_attribute(dom, node, "nowrap").is_some(),
     }
 }
 

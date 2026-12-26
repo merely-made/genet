@@ -42,6 +42,11 @@ pub struct IntrinsicSizes {
 }
 
 impl IntrinsicSizes {
+    pub const ZERO: Self = Self {
+        min_content: 0.0,
+        max_content: 0.0,
+    };
+
     pub fn new(min_content: f32, max_content: f32) -> Option<Self> {
         (min_content.is_finite()
             && max_content.is_finite()

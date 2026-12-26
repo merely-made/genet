@@ -1,27 +1,21 @@
-use std::hash::Hash;
+use std::{collections::HashMap, hash::Hash};
 
 use crate::{BoxId, CssBoxTree, InternalTableRole};
 
-mod automatic;
-mod automatic_used;
 mod border_geometry;
 mod borders;
-mod fixed;
+mod cells;
+mod columns;
 mod fragments;
 mod pipeline;
 mod rows;
-mod sizing;
+#[cfg(test)]
+mod sample;
+mod styles;
+#[cfg(test)]
+mod tests;
+mod tracks;
 
-pub use automatic::{
-    TableAutomaticColumnGroupInput, TableAutomaticColumnInput, TableAutomaticColumnMeasureInput,
-    TableAutomaticColumnMeasures, TableColumnMeasure, TableSpanMeasureDistribution,
-    measure_automatic_columns,
-};
-pub use automatic_used::{
-    TableAutomaticInlineSizingIndefinite, TableAutomaticInlineSizingInput,
-    TableAutomaticInlineSizingOutcome, cache_automatic_table_grid_intrinsic_sizes,
-    size_automatic_table_inline,
-};
 pub use border_geometry::{
     CollapsedBorderGeometry, CollapsedBorderGeometryError, CollapsedBorderPaintSegment,
     TableGridLines, resolve_collapsed_border_geometry,
@@ -37,31 +31,14 @@ pub use borders::{
     compare_table_border_candidates, project_collapsed_border_metrics,
     resolve_table_border_candidates,
 };
-pub use fixed::{
-    TableFixedColumnGroupInput, TableFixedColumnInput, TableFixedInlineSizingInput,
-    TableFixedInlineSizingOutcome, TableFixedLayoutFallback, size_fixed_table_inline,
-};
-pub use fragments::{TableFragment, TableFragmentRole, TableFragments, emit_table_fragments};
+pub use cells::{TableCellOutput, TableCellPlacement, TableCellRequest};
+pub use columns::{TableColumns, size_table_columns};
+pub use fragments::{TableFragment, TableFragmentRole, TableFragments};
 pub use pipeline::{TableBlockLayout, layout_table_block};
-pub use rows::{
-    CellBlockOffsets, FragmentDraft, FragmentDraftTree, TableAlignment, TableBlockBorderMetrics,
-    TableBlockConstraint, TableBlockDeferral, TableBlockSizingInput, TableCellAlignment,
-    TableCellBlockStyle, TableCellFormatter, TableCellLayoutInput, TableCellLayoutOutput,
-    TableCellLayoutPass, TableCellPlacement, TableCollapsedBlockMetrics, TablePercentagePass,
-    TableRowBaseline, TableRowLayoutError, TableRowMeasure, TableRowSizing,
-    TableSeparatedBlockMetrics, align_table_cells, apply_baseline_row_minima, format_table_cells,
-    measure_single_span_rows, resolve_percentage_block_sizes, size_table_rows,
-    spanned_cell_content_inline_size,
+pub use styles::{
+    CollapsedTracks, TableAxisStyle, TableCellAlignment, TableCellStyle, TableStyles,
 };
-pub use sizing::{
-    AffineLengthPercentage, CaptionMinContribution, CellInlineOffsets, InlineSizeConstraint,
-    TableBoxSizing, TableCellInlineMeasure, TableCellInlineStyle, TableCollapsedBorderMetrics,
-    TableDeferral, TableInlineBorderMetrics, TableInlineConstraints, TableInlineProperty,
-    TableInlineSizingError, TableInlineSizingInput, TableInlineSizingResult,
-    TableIntrinsicMeasureProvider, TableSeparatedBorderMetrics, TableTrackVisibility,
-    TableTrackVisibilityState, collapse_columns, collect_table_cell_inline_measures,
-    query_table_cell_inline_sizes,
-};
+pub use tracks::{TableTrackSpan, TableTracks};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TableGrid {
@@ -73,7 +50,6 @@ pub struct TableGrid {
     pub columns: Vec<TableTrack>,
     pub cells: Vec<TableCell>,
     pub captions: Vec<BoxId>,
-    pub out_of_flow_parts: Vec<BoxId>,
     pub slots: Vec<TableSlot>,
     pub errors: Vec<TableGridError>,
 }
@@ -108,6 +84,7 @@ pub struct TableCell {
     pub row_span: usize,
     pub column: usize,
     pub column_span: usize,
+    pub keeps_width: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -127,6 +104,7 @@ pub enum TableRowSpan {
 pub struct TableCellInput {
     pub column_span: usize,
     pub row_span: TableRowSpan,
+    pub keeps_width: bool,
 }
 
 impl Default for TableCellInput {
@@ -134,6 +112,7 @@ impl Default for TableCellInput {
         Self {
             column_span: 1,
             row_span: TableRowSpan::Count(1),
+            keeps_width: false,
         }
     }
 }
@@ -149,46 +128,38 @@ impl Default for TableTrackInput {
     }
 }
 
+type Inputs<T> = HashMap<BoxId, (T, usize)>;
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct TableGridInputs {
-    cell_inputs: Vec<(BoxId, TableCellInput)>,
-    column_inputs: Vec<(BoxId, TableTrackInput)>,
-    column_group_inputs: Vec<(BoxId, TableTrackInput)>,
+    cells: Inputs<TableCellInput>,
+    columns: Inputs<TableTrackInput>,
+    column_groups: Inputs<TableTrackInput>,
 }
 
 impl TableGridInputs {
     pub fn set_cell(&mut self, source: BoxId, input: TableCellInput) {
-        self.cell_inputs.push((source, input));
+        set_input(&mut self.cells, source, input);
     }
 
     pub fn set_column(&mut self, source: BoxId, input: TableTrackInput) {
-        self.column_inputs.push((source, input));
+        set_input(&mut self.columns, source, input);
     }
 
     pub fn set_column_group(&mut self, source: BoxId, input: TableTrackInput) {
-        self.column_group_inputs.push((source, input));
+        set_input(&mut self.column_groups, source, input);
     }
 
     fn cell(&self, source: BoxId, errors: &mut Vec<TableGridError>) -> TableCellInput {
-        lookup_input(&self.cell_inputs, source, errors, TableCellInput::default())
+        lookup_input(&self.cells, source, errors)
     }
 
     fn column(&self, source: BoxId, errors: &mut Vec<TableGridError>) -> TableTrackInput {
-        lookup_input(
-            &self.column_inputs,
-            source,
-            errors,
-            TableTrackInput::default(),
-        )
+        lookup_input(&self.columns, source, errors)
     }
 
     fn column_group(&self, source: BoxId, errors: &mut Vec<TableGridError>) -> TableTrackInput {
-        lookup_input(
-            &self.column_group_inputs,
-            source,
-            errors,
-            TableTrackInput::default(),
-        )
+        lookup_input(&self.column_groups, source, errors)
     }
 }
 
@@ -234,7 +205,6 @@ impl TableGrid {
             columns: Vec::new(),
             cells: Vec::new(),
             captions: Vec::new(),
-            out_of_flow_parts: Vec::new(),
             slots: Vec::new(),
             errors: Vec::new(),
         };
@@ -249,18 +219,15 @@ impl TableGrid {
                 .captions
                 .extend(boxes[wrapper].children().iter().copied().filter(|child| {
                     boxes[*child].display.internal_table == Some(InternalTableRole::Caption)
-                        && boxes[*child].positioning.is_in_flow()
                 }));
         }
 
-        let mut headers = Vec::new();
+        let mut header = None;
         let mut bodies = Vec::new();
-        let mut footers = Vec::new();
+        let mut footer = None;
         for child in boxes[grid].children().iter().copied() {
             match boxes[child].display.internal_table {
-                Some(InternalTableRole::Caption) if boxes[child].positioning.is_in_flow() => {
-                    table.captions.push(child)
-                },
+                Some(InternalTableRole::Caption) => table.captions.push(child),
                 Some(InternalTableRole::ColumnGroup) => {
                     table.add_column_group(boxes, child, inputs);
                 },
@@ -268,41 +235,34 @@ impl TableGrid {
                     let span = inputs.column(child, &mut table.errors).span;
                     table.add_columns(child, None, span);
                 },
-                Some(InternalTableRole::HeaderGroup) if boxes[child].positioning.is_in_flow() => {
-                    headers.push((child, TableTrackGroupKind::Header))
-                },
-                Some(InternalTableRole::RowGroup) if boxes[child].positioning.is_in_flow() => {
-                    bodies.push((child, TableTrackGroupKind::Body))
-                },
-                Some(InternalTableRole::FooterGroup) if boxes[child].positioning.is_in_flow() => {
-                    footers.push((child, TableTrackGroupKind::Footer))
-                },
-                Some(InternalTableRole::Row) if boxes[child].positioning.is_in_flow() => {
-                    bodies.push((child, TableTrackGroupKind::Body))
+                Some(
+                    role @ (InternalTableRole::HeaderGroup
+                    | InternalTableRole::RowGroup
+                    | InternalTableRole::FooterGroup),
+                ) => match role {
+                    InternalTableRole::HeaderGroup if header.is_none() => header = Some(child),
+                    InternalTableRole::FooterGroup if footer.is_none() => footer = Some(child),
+                    _ => bodies.push(child),
                 },
                 _ => {},
             }
         }
 
         let mut pending = Vec::new();
-        for (group, kind) in headers.into_iter().chain(bodies).chain(footers) {
+        let groups = header
+            .map(|group| (group, TableTrackGroupKind::Header))
+            .into_iter()
+            .chain(
+                bodies
+                    .into_iter()
+                    .map(|group| (group, TableTrackGroupKind::Body)),
+            )
+            .chain(footer.map(|group| (group, TableTrackGroupKind::Footer)));
+        for (group, kind) in groups {
             table.add_row_group(boxes, group, kind, &mut pending);
         }
         table.place_cells(inputs, pending);
-        table.out_of_flow_parts = out_of_flow_table_parts(boxes, grid);
-        table.ensure_zero_contribution_column();
         table
-    }
-
-    fn ensure_zero_contribution_column(&mut self) {
-        if self.out_of_flow_parts.is_empty() || !self.columns.is_empty() {
-            return;
-        }
-        self.columns.push(TableTrack {
-            source: None,
-            index: 0,
-            group: None,
-        });
     }
 
     fn add_column_group<Id>(
@@ -361,19 +321,10 @@ impl TableGrid {
     {
         let group_index = self.row_groups.len();
         let start = self.rows.len();
-        let rows = if boxes[group].display.internal_table == Some(InternalTableRole::Row) {
-            vec![group]
-        } else {
-            boxes[group]
-                .children()
-                .iter()
-                .copied()
-                .filter(|child| {
-                    boxes[*child].display.internal_table == Some(InternalTableRole::Row)
-                        && boxes[*child].positioning.is_in_flow()
-                })
-                .collect()
-        };
+        let rows =
+            boxes[group].children().iter().copied().filter(|child| {
+                boxes[*child].display.internal_table == Some(InternalTableRole::Row)
+            });
         for row in rows {
             let index = self.rows.len();
             self.rows.push(TableTrack {
@@ -388,7 +339,6 @@ impl TableGrid {
                     .copied()
                     .filter(|child| {
                         boxes[*child].display.internal_table == Some(InternalTableRole::Cell)
-                            && boxes[*child].positioning.is_in_flow()
                     })
                     .map(|source| PendingCell {
                         source,
@@ -406,7 +356,7 @@ impl TableGrid {
     }
 
     fn place_cells(&mut self, inputs: &TableGridInputs, pending: Vec<PendingCell>) {
-        let mut occupancy = vec![Vec::<Option<usize>>::new(); self.rows.len()];
+        let mut occupancy = vec![vec![None; self.columns.len()]; self.rows.len()];
         for pending in pending {
             let input = inputs.cell(pending.source, &mut self.errors);
             let row_span = match input.row_span {
@@ -458,6 +408,7 @@ impl TableGrid {
                 row_span,
                 column,
                 column_span,
+                keeps_width: input.keeps_width,
             });
         }
 
@@ -474,8 +425,10 @@ impl TableGrid {
     }
 
     fn ensure_columns(&mut self, occupancy: &mut [Vec<Option<usize>>], count: usize) {
-        while self.columns.len() < count {
-            let index = self.columns.len();
+        if count <= self.columns.len() {
+            return;
+        }
+        for index in self.columns.len()..count {
             self.columns.push(TableTrack {
                 source: None,
                 index,
@@ -483,7 +436,7 @@ impl TableGrid {
             });
         }
         for row in occupancy {
-            row.resize(self.columns.len(), None);
+            row.resize(count, None);
         }
     }
 
@@ -497,417 +450,23 @@ impl TableGrid {
     }
 }
 
-fn out_of_flow_table_parts<Id>(boxes: &CssBoxTree<Id>, grid: BoxId) -> Vec<BoxId>
-where
-    Id: Copy + Eq + Hash,
-{
-    fn visit<Id>(boxes: &CssBoxTree<Id>, box_id: BoxId, parts: &mut Vec<BoxId>)
-    where
-        Id: Copy + Eq + Hash,
-    {
-        let role = boxes[box_id].display.internal_table;
-        let detached = matches!(
-            role,
-            Some(
-                InternalTableRole::HeaderGroup
-                    | InternalTableRole::RowGroup
-                    | InternalTableRole::FooterGroup
-                    | InternalTableRole::Row
-                    | InternalTableRole::Cell
-            )
-        ) && !boxes[box_id].positioning.is_in_flow();
-        if detached {
-            parts.push(box_id);
-            return;
-        }
-        for child in boxes[box_id].children() {
-            visit(boxes, *child, parts);
-        }
-    }
-
-    let mut parts = Vec::new();
-    for child in boxes[grid].children() {
-        visit(boxes, *child, &mut parts);
-    }
-    parts
+fn set_input<T>(inputs: &mut Inputs<T>, source: BoxId, input: T) {
+    inputs
+        .entry(source)
+        .and_modify(|(_, count)| *count += 1)
+        .or_insert((input, 1));
 }
 
-fn lookup_input<T: Copy>(
-    inputs: &[(BoxId, T)],
+fn lookup_input<T: Copy + Default>(
+    inputs: &Inputs<T>,
     source: BoxId,
     errors: &mut Vec<TableGridError>,
-    default: T,
 ) -> T {
-    let mut matches = inputs
-        .iter()
-        .filter_map(|(candidate, input)| (*candidate == source).then_some(*input));
-    let Some(input) = matches.next() else {
-        return default;
+    let Some((input, count)) = inputs.get(&source) else {
+        return T::default();
     };
-    if matches.next().is_some() {
+    if *count > 1 {
         errors.push(TableGridError::OverlappingCellInput { source });
     }
-    input
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{
-        BoxGeneration, BoxOrigin, BoxTreeInput, DisplayInside, DisplayOutside, DisplayRole,
-        FlowAxes, PositioningScheme, generate_box_tree,
-    };
-
-    fn table_role(role: InternalTableRole) -> DisplayRole {
-        DisplayRole {
-            generation: BoxGeneration::Normal,
-            outside: None,
-            inside: None,
-            list_item: false,
-            internal_table: Some(role),
-        }
-    }
-
-    fn table(children: Vec<BoxTreeInput<u8>>) -> CssBoxTree<u8> {
-        generate_box_tree([BoxTreeInput::new(
-            BoxOrigin::Element(1),
-            DisplayRole {
-                generation: BoxGeneration::Normal,
-                outside: Some(DisplayOutside::Block),
-                inside: Some(DisplayInside::Table),
-                list_item: false,
-                internal_table: None,
-            },
-            FlowAxes::HORIZONTAL_LTR,
-            PositioningScheme::Static,
-            false,
-            children,
-        )])
-    }
-
-    fn node(id: u8, role: InternalTableRole, children: Vec<BoxTreeInput<u8>>) -> BoxTreeInput<u8> {
-        BoxTreeInput::new(
-            BoxOrigin::Element(id),
-            table_role(role),
-            FlowAxes::HORIZONTAL_LTR,
-            PositioningScheme::Static,
-            false,
-            children,
-        )
-    }
-
-    fn grid(tree: &CssBoxTree<u8>) -> BoxId {
-        tree.principal_box(1).expect("table grid")
-    }
-
-    #[test]
-    fn simple_rows_fill_next_unoccupied_slots() {
-        let tree = table(vec![node(
-            2,
-            InternalTableRole::RowGroup,
-            vec![
-                node(
-                    3,
-                    InternalTableRole::Row,
-                    vec![
-                        node(4, InternalTableRole::Cell, vec![]),
-                        node(5, InternalTableRole::Cell, vec![]),
-                    ],
-                ),
-                node(
-                    6,
-                    InternalTableRole::Row,
-                    vec![
-                        node(7, InternalTableRole::Cell, vec![]),
-                        node(8, InternalTableRole::Cell, vec![]),
-                    ],
-                ),
-            ],
-        )]);
-        let grid = TableGrid::from_box_tree(&tree, grid(&tree), &TableGridInputs::default());
-
-        assert_eq!(grid.rows.len(), 2);
-        assert_eq!(grid.columns.len(), 2);
-        assert_eq!(
-            grid.cells
-                .iter()
-                .map(|cell| (cell.row, cell.column))
-                .collect::<Vec<_>>(),
-            vec![(0, 0), (0, 1), (1, 0), (1, 1)]
-        );
-    }
-
-    #[test]
-    fn spans_grow_columns_and_occupy_later_rows() {
-        let tree = table(vec![node(
-            2,
-            InternalTableRole::RowGroup,
-            vec![
-                node(
-                    3,
-                    InternalTableRole::Row,
-                    vec![
-                        node(4, InternalTableRole::Cell, vec![]),
-                        node(5, InternalTableRole::Cell, vec![]),
-                    ],
-                ),
-                node(
-                    6,
-                    InternalTableRole::Row,
-                    vec![node(7, InternalTableRole::Cell, vec![])],
-                ),
-            ],
-        )]);
-        let mut inputs = TableGridInputs::default();
-        inputs.set_cell(
-            tree.principal_box(4).unwrap(),
-            TableCellInput {
-                column_span: 2,
-                row_span: TableRowSpan::Count(2),
-            },
-        );
-        let grid = TableGrid::from_box_tree(&tree, grid(&tree), &inputs);
-
-        assert_eq!(grid.columns.len(), 3);
-        assert_eq!(
-            grid.cells
-                .iter()
-                .map(|cell| (cell.row, cell.column, cell.row_span, cell.column_span))
-                .collect::<Vec<_>>(),
-            vec![(0, 0, 2, 2), (0, 2, 1, 1), (1, 2, 1, 1)]
-        );
-    }
-
-    #[test]
-    fn zero_rowspan_reaches_the_end_of_its_group() {
-        let tree = table(vec![node(
-            2,
-            InternalTableRole::RowGroup,
-            vec![
-                node(
-                    3,
-                    InternalTableRole::Row,
-                    vec![node(4, InternalTableRole::Cell, vec![])],
-                ),
-                node(
-                    5,
-                    InternalTableRole::Row,
-                    vec![node(6, InternalTableRole::Cell, vec![])],
-                ),
-                node(
-                    7,
-                    InternalTableRole::Row,
-                    vec![node(8, InternalTableRole::Cell, vec![])],
-                ),
-            ],
-        )]);
-        let mut inputs = TableGridInputs::default();
-        inputs.set_cell(
-            tree.principal_box(4).unwrap(),
-            TableCellInput {
-                column_span: 1,
-                row_span: TableRowSpan::ToEndOfGroup,
-            },
-        );
-        let grid = TableGrid::from_box_tree(&tree, grid(&tree), &inputs);
-
-        assert_eq!(grid.cells[0].row_span, 3);
-        assert_eq!(
-            grid.cells
-                .iter()
-                .map(|cell| cell.column)
-                .collect::<Vec<_>>(),
-            vec![0, 1, 1]
-        );
-    }
-
-    #[test]
-    fn duplicate_cell_input_is_an_explicit_overlap_error() {
-        let tree = table(vec![node(
-            2,
-            InternalTableRole::RowGroup,
-            vec![node(
-                3,
-                InternalTableRole::Row,
-                vec![node(4, InternalTableRole::Cell, vec![])],
-            )],
-        )]);
-        let cell = tree.principal_box(4).unwrap();
-        let mut inputs = TableGridInputs::default();
-        inputs.set_cell(cell, TableCellInput::default());
-        inputs.set_cell(cell, TableCellInput::default());
-        let grid = TableGrid::from_box_tree(&tree, grid(&tree), &inputs);
-
-        assert_eq!(
-            grid.errors,
-            vec![TableGridError::OverlappingCellInput { source: cell }]
-        );
-    }
-
-    #[test]
-    fn explicit_columns_and_column_groups_do_not_create_cells() {
-        let tree = table(vec![
-            node(
-                2,
-                InternalTableRole::ColumnGroup,
-                vec![node(3, InternalTableRole::Column, vec![])],
-            ),
-            node(4, InternalTableRole::Column, vec![]),
-            node(
-                5,
-                InternalTableRole::RowGroup,
-                vec![node(
-                    6,
-                    InternalTableRole::Row,
-                    vec![node(7, InternalTableRole::Cell, vec![])],
-                )],
-            ),
-        ]);
-        let mut inputs = TableGridInputs::default();
-        inputs.set_column(tree.principal_box(3).unwrap(), TableTrackInput { span: 2 });
-        let grid = TableGrid::from_box_tree(&tree, grid(&tree), &inputs);
-
-        assert_eq!(grid.column_groups.len(), 1);
-        assert_eq!(grid.columns.len(), 3);
-        assert_eq!(grid.cells.len(), 1);
-        assert!(grid.columns.iter().all(|column| column.source.is_some()));
-    }
-
-    #[test]
-    fn header_body_footer_tracks_follow_table_order_without_rewriting_sources() {
-        let tree = table(vec![
-            node(
-                2,
-                InternalTableRole::FooterGroup,
-                vec![node(
-                    3,
-                    InternalTableRole::Row,
-                    vec![node(4, InternalTableRole::Cell, vec![])],
-                )],
-            ),
-            node(
-                5,
-                InternalTableRole::RowGroup,
-                vec![node(
-                    6,
-                    InternalTableRole::Row,
-                    vec![node(7, InternalTableRole::Cell, vec![])],
-                )],
-            ),
-            node(
-                8,
-                InternalTableRole::HeaderGroup,
-                vec![node(
-                    9,
-                    InternalTableRole::Row,
-                    vec![node(10, InternalTableRole::Cell, vec![])],
-                )],
-            ),
-        ]);
-        let grid = TableGrid::from_box_tree(&tree, grid(&tree), &TableGridInputs::default());
-
-        assert_eq!(
-            grid.row_groups
-                .iter()
-                .map(|group| group.kind)
-                .collect::<Vec<_>>(),
-            vec![
-                TableTrackGroupKind::Header,
-                TableTrackGroupKind::Body,
-                TableTrackGroupKind::Footer,
-            ]
-        );
-        assert_eq!(
-            grid.cells
-                .iter()
-                .map(|cell| tree.origin_node(cell.source))
-                .collect::<Vec<_>>(),
-            vec![Some(10), Some(7), Some(4)]
-        );
-    }
-
-    #[test]
-    fn out_of_flow_table_parts_are_detached_from_every_track() {
-        let mut detached_cell = node(5, InternalTableRole::Cell, vec![]);
-        detached_cell.positioning = PositioningScheme::Absolute;
-        let mut detached_row = node(
-            6,
-            InternalTableRole::Row,
-            vec![node(7, InternalTableRole::Cell, vec![])],
-        );
-        detached_row.positioning = PositioningScheme::Fixed;
-        let mut detached_group = node(
-            8,
-            InternalTableRole::RowGroup,
-            vec![node(
-                9,
-                InternalTableRole::Row,
-                vec![node(10, InternalTableRole::Cell, vec![])],
-            )],
-        );
-        detached_group.positioning = PositioningScheme::Absolute;
-        let tree = table(vec![
-            node(
-                2,
-                InternalTableRole::RowGroup,
-                vec![node(
-                    3,
-                    InternalTableRole::Row,
-                    vec![
-                        node(4, InternalTableRole::Cell, vec![]),
-                        detached_cell,
-                        detached_row,
-                    ],
-                )],
-            ),
-            detached_group,
-        ]);
-
-        let grid = TableGrid::from_box_tree(&tree, grid(&tree), &TableGridInputs::default());
-
-        assert_eq!(grid.row_groups.len(), 1);
-        assert_eq!(grid.rows.len(), 1);
-        assert_eq!(grid.columns.len(), 1);
-        assert_eq!(
-            grid.cells
-                .iter()
-                .map(|cell| cell.source)
-                .collect::<Vec<_>>(),
-            vec![tree.principal_box(4).expect("in-flow cell")]
-        );
-        assert_eq!(
-            grid.out_of_flow_parts,
-            [5, 6, 8]
-                .into_iter()
-                .map(|node| tree.principal_box(node).expect("detached part"))
-                .collect::<Vec<_>>()
-        );
-    }
-
-    #[test]
-    fn an_out_of_flow_only_cell_gets_a_zero_contribution_column() {
-        let mut detached_cell = node(4, InternalTableRole::Cell, vec![]);
-        detached_cell.positioning = PositioningScheme::Absolute;
-        let tree = table(vec![node(
-            2,
-            InternalTableRole::RowGroup,
-            vec![node(3, InternalTableRole::Row, vec![detached_cell])],
-        )]);
-        let grid = TableGrid::from_box_tree(&tree, grid(&tree), &TableGridInputs::default());
-
-        assert_eq!(grid.rows.len(), 1);
-        assert!(grid.cells.is_empty());
-        assert_eq!(
-            grid.columns,
-            [TableTrack {
-                source: None,
-                index: 0,
-                group: None,
-            }]
-        );
-        assert_eq!(
-            grid.out_of_flow_parts,
-            [tree.principal_box(4).expect("detached cell")]
-        );
-    }
+    *input
 }

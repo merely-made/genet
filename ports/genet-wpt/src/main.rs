@@ -3,10 +3,7 @@ use std::fs;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
-use genet_livery::{
-    table_block::TableBlockSkip,
-    table_shadow::{TableShadowLedger, TableShadowSkip},
-};
+use genet_livery::table_shadow::TableShadowLedger;
 use genet_scripted_dom::document_format::DocumentFormat;
 use genet_scripted_dom::html_encoding::{DecodedHtmlDocument, decode_html_document};
 use genet_static_dom::StaticDocument;

@@ -276,7 +276,6 @@ where
         &tables,
         &mut output,
     )?;
-    state.collect_out_of_flow_table_parts(&mut fragments, &tables)?;
     let positioned = state
         .tree
         .node_ids()
@@ -342,7 +341,6 @@ where
             &tables,
             &mut output,
         )?;
-        state.collect_out_of_flow_table_parts(&mut fragments, &tables)?;
     }
     state.verify_table_layout(|box_id| {
         fragments
@@ -562,7 +560,7 @@ where
         state.apply_buckram_table_layout();
         if let Some(intrinsic) = state.pending_tables.iter().find_map(|pending| {
             (pending.grid.wrapper == Some(box_id))
-                .then_some(pending.assigned.as_ref()?.intrinsic_sizes)
+                .then_some(pending.columns.as_ref()?.contribution)
         }) {
             plane.intrinsic_inline.insert(box_id, intrinsic);
         }
@@ -821,7 +819,7 @@ pub(in crate::layout) fn merge_atomic_subtrees<Id>(
                 fragments,
                 column: None,
             };
-            commit_table_structure(emitted, origin, grid_id, boxes, &mut output);
+            commit_table_structure(emitted, origin, grid_id, &mut output);
         }
 
         for atomic_fragment in &subtree.fragments {
@@ -1103,13 +1101,6 @@ where
         &mut text_frame,
         styles,
     )?;
-    state.collect_out_of_flow_table_parts(
-        text,
-        &mut fragments,
-        &tables,
-        &mut text_frame,
-        &mut intrinsic_sizes,
-    )?;
     text_batch::check_errors(&state.tree)?;
     let positioned = state
         .tree
@@ -1250,13 +1241,6 @@ where
             &mut output,
             &mut text_frame,
             styles,
-        )?;
-        state.collect_out_of_flow_table_parts(
-            text,
-            &mut fragments,
-            &tables,
-            &mut text_frame,
-            &mut intrinsic_sizes,
         )?;
         text_batch::check_errors(&state.tree)?;
     }

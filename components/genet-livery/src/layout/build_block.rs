@@ -240,24 +240,16 @@ where
         style.size.width = Dimension::auto();
         style.min_size.width = LengthPercentageAuto::auto();
         style.max_size.width = LengthPercentageAuto::auto();
-        let direct_child_width = |tree: &AlgorithmTree<TextMeasure, Option<BoxId>>| {
-            tree.children(cell_node)
-                .iter()
-                .filter(|child| !tree.block_style(**child).is_out_of_flow())
-                .map(|child| tree.unrounded_layout(*child).width)
-                .reduce(f32::max)
-                .unwrap_or_else(|| tree.unrounded_layout(cell_node).width)
-        };
         for table in &nested_tables {
             set_query_table_wrapper_width(&mut self.tree, table.node, table.sizes.min_content);
         }
         self.measure_intrinsic_width(cell_node, AlgorithmAvailableSpace::MinContent);
-        let min = direct_child_width(&self.tree);
+        let min = cell_content_width(&self.tree, cell_node);
         for table in &nested_tables {
             set_query_table_wrapper_width(&mut self.tree, table.node, table.sizes.max_content);
         }
         self.measure_intrinsic_width(cell_node, AlgorithmAvailableSpace::MaxContent);
-        let max = direct_child_width(&self.tree);
+        let max = cell_content_width(&self.tree, cell_node);
         for table in &nested_tables {
             set_query_table_wrapper_width(&mut self.tree, table.node, table.used);
         }
@@ -310,18 +302,6 @@ where
                 children.push(node);
             }
         }
-        let mut out_of_flow_parts = Vec::with_capacity(table.out_of_flow_parts.len());
-        for part in &table.out_of_flow_parts {
-            let Some(node) =
-                self.build_box(*part, Some(&computed), font_size, child_containing_size)?
-            else {
-                continue;
-            };
-            out_of_flow_parts.push(DetachedTablePart {
-                box_id: *part,
-                node,
-            });
-        }
         let taffy_style = to_taffy_style(&computed, font_size);
         let block_style = to_block_style(self.boxes, self.styles, box_id, &computed, font_size);
         let kind = algorithm_kind(&self.boxes[box_id], children.is_empty());
@@ -350,11 +330,11 @@ where
             collapsed_borders: None,
             collapsed_border_metrics: None,
             cell_nodes,
-            out_of_flow_parts,
             font_size,
             containing_width: containing_size.0,
             containing_height: containing_size.1,
-            assigned: None,
+            styles: Default::default(),
+            columns: None,
             block: None,
         });
         Ok(Some(node))
@@ -365,202 +345,64 @@ where
             return;
         }
         let mut pendings = std::mem::take(&mut self.pending_tables);
-        let mut aggregate = std::mem::take(&mut self.table_shadow);
-        let mut intrinsic_wrappers = HashMap::new();
+        let mut wrappers = HashMap::new();
         for pending in &mut pendings {
-            self.table_shadow = TableShadowLedger::default();
-            {
-                let computed = pending.table_style.clone();
-                pending.collapsed_border_metrics = None;
-                pending.collapsed_borders = if computed.border_collapse == BorderCollapse::Collapse
-                {
-                    match collapsed_table_borders(
-                        self.boxes,
-                        self.styles,
-                        &pending.grid,
-                        pending.table,
-                        &computed,
-                        pending.font_size,
-                    ) {
-                        Ok(borders) => {
-                            pending.collapsed_border_metrics = Some(borders.metrics);
-                            self.table_shadow.collapsed_metrics += 1;
-                            Some(borders.winners)
-                        },
-                        Err(error) => {
-                            self.table_shadow.skip(
-                                pending.table,
-                                crate::table_shadow::TableShadowSkip::CollapsedBorder(error),
-                            );
-                            None
-                        },
-                    }
-                } else {
-                    None
-                };
-                let intrinsics = pending
-                    .cell_nodes
-                    .clone()
-                    .into_iter()
-                    .map(|cell_node| {
-                        cell_node.and_then(|node| {
-                            self.measure_cell_intrinsics(node, &intrinsic_wrappers)
-                        })
-                    })
-                    .collect::<Vec<_>>();
-                let caption_min = self.measure_caption_min(&pending.captions.clone());
-                let columns = buckram_table_columns(
-                    self.boxes,
-                    self.styles,
-                    &pending.grid,
-                    pending.table,
-                    &computed,
-                    pending.collapsed_border_metrics.as_ref(),
-                    pending.font_size,
-                    pending.containing_width,
+            let mut ledger = TableShadowLedger::default();
+            let (boxes, styles) = (self.boxes, self.styles);
+            prepare_table(&mut self.tree, boxes, styles, pending, &mut ledger);
+            let contents = pending
+                .cell_nodes
+                .iter()
+                .map(|node| {
+                    node.and_then(|node| self.measure_cell_intrinsics(node, &wrappers))
+                        .unwrap_or(IntrinsicSizes::ZERO)
+                })
+                .collect::<Vec<_>>();
+            let caption_min = self.measure_caption_min(&pending.captions).unwrap_or(0.0);
+            wrappers.extend(
+                size_columns(
+                    &mut self.tree,
+                    styles,
+                    pending,
+                    &contents,
                     caption_min,
-                    &intrinsics,
-                    &mut self.table_shadow,
-                );
-                pending.assigned = columns;
-                self.size_wrapper_from_grid(pending);
-                if matches!(pending.table_style.width, CssSize::Auto)
-                    && let (Some(wrapper), Some(inline)) =
-                        (pending.wrapper, pending.assigned.as_ref())
-                    && let Some(sizes) = inline.wrapper_intrinsic_sizes
-                {
-                    intrinsic_wrappers.insert(
-                        wrapper,
-                        IntrinsicTableWrapper {
-                            node: wrapper,
-                            sizes,
-                            used: inline.used_grid_inline_size,
+                    &mut ledger,
+                )
+                .map(|wrapper| (wrapper.node, wrapper)),
+            );
+            lay_out_rows(
+                &mut self.tree,
+                boxes,
+                styles,
+                pending,
+                &mut ledger,
+                |tree, node, request, edge| {
+                    format_table_cell(
+                        tree,
+                        node,
+                        request,
+                        edge,
+                        |context: &mut TextMeasure, geometry| {
+                            if context.vertical {
+                                (context.height, context.max_width)
+                            } else {
+                                (
+                                    context.max_width.min(geometry.width.max(0.0)),
+                                    context.height,
+                                )
+                            }
                         },
-                    );
-                }
-            }
-            self.apply_buckram_table_rows(std::slice::from_mut(pending));
-            aggregate.record_table(pending.table, std::mem::take(&mut self.table_shadow));
+                        text_baselines,
+                    )
+                },
+            );
+            self.table_shadow.record_table(pending.table, ledger);
         }
-        self.table_shadow = aggregate;
         self.pending_tables = pendings;
     }
 
-    pub(in crate::layout) fn size_wrapper_from_grid(&mut self, pending: &PendingTable<D::NodeId>) {
-        let (Some(wrapper), Some(inline)) = (pending.wrapper, pending.assigned.as_ref()) else {
-            return;
-        };
-        let authored_float = pending
-            .node
-            .and_then(|node| self.styles.get(node))
-            .is_some_and(|computed| computed.float != CssFloat::None);
-        let style = self.tree.style_mut(wrapper);
-        style.size.width = Dimension::length(inline.used_grid_inline_size);
-        if !authored_float {
-            style.float = TaffyFloat::None;
-        }
-        self.tree
-            .set_table_wrapper_inline_size(wrapper, inline.used_grid_inline_size);
-    }
-
-    pub(in crate::layout) fn apply_buckram_table_rows(
-        &mut self,
-        pendings: &mut [PendingTable<D::NodeId>],
-    ) {
-        if !crate::TABLE_LAYOUT {
-            return;
-        }
-        let mut ledger = std::mem::take(&mut self.table_shadow.block);
-        let Self {
-            tree,
-            styles,
-            boxes,
-            table_shadow,
-            ..
-        } = self;
-        for pending in pendings {
-            let Some(inline) = pending.assigned.as_ref() else {
-                continue;
-            };
-            let computed = &pending.table_style;
-            let Some(inputs) = table_block_inputs(
-                boxes,
-                styles,
-                &pending.grid,
-                pending.table,
-                computed,
-                pending.collapsed_border_metrics.as_ref(),
-                pending.font_size,
-                pending.containing_height,
-                &mut ledger,
-            ) else {
-                continue;
-            };
-            let mut formatter = CellFormatter(|request: TableCellLayoutInput| {
-                let index = pending
-                    .grid
-                    .cells
-                    .iter()
-                    .position(|cell| cell.source == request.box_id)
-                    .ok_or(TableRowLayoutError::InvalidCellOutput {
-                        box_id: request.box_id,
-                    })?;
-                let node =
-                    pending.cell_nodes[index].ok_or(TableRowLayoutError::InvalidCellOutput {
-                        box_id: request.box_id,
-                    })?;
-                Ok(format_table_cell(
-                    tree,
-                    node,
-                    request,
-                    &inputs.cells[index],
-                    |context: &mut TextMeasure, geometry| {
-                        if context.vertical {
-                            (context.height, context.max_width)
-                        } else {
-                            (
-                                context.max_width.min(geometry.width.max(0.0)),
-                                context.height,
-                            )
-                        }
-                    },
-                    text_baselines,
-                ))
-            });
-            pending.block = buckram_table_block(
-                &pending.grid,
-                pending.table,
-                inline,
-                &inputs,
-                pending.containing_height,
-                &mut formatter,
-                &mut ledger,
-            );
-            if let Some(block) = &mut pending.block {
-                apply_relative_table_part_offsets(
-                    block,
-                    pending.table,
-                    boxes,
-                    styles,
-                    pending.font_size,
-                    inline.used_grid_inline_size,
-                    &mut table_shadow.positioning_gaps,
-                );
-                commit_table_block(tree, pending.table_node, block, inline, |box_id| {
-                    pending
-                        .grid
-                        .cells
-                        .iter()
-                        .position(|cell| cell.source == box_id)
-                        .and_then(|index| pending.cell_nodes[index])
-                });
-            }
-        }
-        table_shadow.block = ledger;
-    }
-
     pub(in crate::layout) fn table_paint_plane(&self) -> TablePaintPlane {
-        table_paint_plane(&self.pending_tables, self.boxes, self.styles)
+        table_paint_plane(&self.pending_tables)
     }
 
     pub(in crate::layout) fn verify_table_layout(
@@ -576,62 +418,6 @@ where
             verify_one_table(&pending, &live_rect_of, &mut ledger);
             self.table_shadow.record_table(pending.table, ledger);
         }
-    }
-
-    pub(in crate::layout) fn collect_out_of_flow_table_parts(
-        &mut self,
-        fragments: &mut FragmentTree,
-        tables: &TableFragmentPlane,
-    ) -> Result<(), LayoutError> {
-        if !crate::TABLE_LAYOUT {
-            return Ok(());
-        }
-        let parts = self
-            .pending_tables
-            .iter()
-            .flat_map(|table| table.out_of_flow_parts.iter().copied())
-            .collect::<Vec<_>>();
-        for part in parts {
-            let Some(parent_box) = self.boxes[part.box_id].parent() else {
-                continue;
-            };
-            let Some(parent) = fragments.fragment_ids_for_box(parent_box).last().copied() else {
-                continue;
-            };
-            let Some(containing) = fragments.get(parent).map(TreeFragment::physical_rect) else {
-                continue;
-            };
-            self.tree.compute_layout_with_measure(
-                part.node,
-                AlgorithmSize::new(
-                    AlgorithmAvailableSpace::Definite(containing.width),
-                    AlgorithmAvailableSpace::Definite(containing.height),
-                ),
-                |known, available, _, context, _| {
-                    measure_text_algorithm_node(known, available, context)
-                },
-            );
-            let mut output = FragmentOutput {
-                fragments,
-                column: None,
-            };
-            collect_fragments(
-                &self.tree,
-                self.boxes,
-                part.node,
-                FragmentCursor {
-                    origin: Point {
-                        x: containing.x,
-                        y: containing.y,
-                    },
-                    containing,
-                    parent: Some(parent),
-                },
-                tables,
-                &mut output,
-            )?;
-        }
-        Ok(())
     }
 
     pub(in crate::layout) fn build_box(
@@ -757,7 +543,6 @@ where
                     ))
                 .then(|| build_table_grid(self.boxes, self.dom, box_id));
                 let mut table_cell_nodes = Vec::new();
-                let mut table_out_of_flow_parts = Vec::new();
                 let projected_textarea = self.dom.form_control_state(node).is_some()
                     && self.dom.element_name(node).is_some_and(|name| {
                         name.ns.as_str() == "http://www.w3.org/1999/xhtml"
@@ -779,21 +564,6 @@ where
                             continue;
                         };
                         children.push(taffy_node);
-                    }
-                    for part in &table.out_of_flow_parts {
-                        let Some(node) = self.build_box(
-                            *part,
-                            Some(&computed),
-                            font_size,
-                            child_containing_size,
-                        )?
-                        else {
-                            continue;
-                        };
-                        table_out_of_flow_parts.push(DetachedTablePart {
-                            box_id: *part,
-                            node,
-                        });
                     }
                     children
                 } else {
@@ -902,11 +672,11 @@ where
                         collapsed_borders: None,
                         collapsed_border_metrics: None,
                         cell_nodes: std::mem::take(&mut table_cell_nodes),
-                        out_of_flow_parts: std::mem::take(&mut table_out_of_flow_parts),
                         font_size,
                         containing_width: containing_size.0,
                         containing_height: containing_size.1,
-                        assigned: None,
+                        styles: Default::default(),
+                        columns: None,
                         block: None,
                     });
                 }

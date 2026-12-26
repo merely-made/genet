@@ -1,0 +1,1321 @@
+css: html, body { margin: 0 } table { border-spacing: 0; box-sizing: content-box } td { padding: 0; vertical-align: top } * { font: 10px/10px a } tbody, thead, tfoot, tr { vertical-align: top }
+== 15 empty group, table px
+.box t 0 0 10 200
+.box G 0 0 10 0
+.box H 0 0 10 200
+.box r 0 0 10 100
+.box a 0 0 10 100
+.box s 0 100 10 100
+.box b 0 100 10 100
+.text 0 0 10 10
+.text 0 100 10 10
+<table class=t style="height: 200px; box-sizing: border-box"><tbody class=G></tbody><tbody class=H><tr class=r><td class=a>x</td></tr><tr class=s><td class=b>x</td></tr></tbody></table>
+== 16 baseline, cell %, row px
+.box t 0 0 10 44
+.box G 0 0 10 44
+.box r 0 0 10 30
+.box a 0 0 10 30
+.box s 0 30 10 14
+.box b 0 30 10 14
+.text 0 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+<table class=t><tbody class=G><tr class=r><td class=a style="vertical-align: baseline">x<br>x<br>x</td></tr><tr class=s><td class=b style="vertical-align: baseline"><div style="height: 14px"></div></td></tr></tbody></table>
+== 19 cell %, group %, group px, groups
+.box t 0 0 10 80
+.box G 0 0 10 40
+.box r 0 0 10 10
+.box a 0 0 10 10
+.box s 0 10 10 10
+.box b 0 10 10 10
+.box t 0 0 10 80
+.box c 0 20 10 20
+.box H 0 40 10 40
+.box u 0 40 10 20
+.box d 0 40 10 20
+.box v 0 60 10 0
+.box e 0 60 10 0
+.box w 0 60 10 20
+.box f 0 60 10 20
+.text 0 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+.text 0 30 10 10
+.text 0 40 10 10
+.text 0 50 10 10
+.text 0 60 10 10
+.text 0 70 10 10
+<table class=t><tbody class=G style="height: 25px"><tr class=r><td class=a style="height: 50%">x</td></tr><tr class=s><td class=b>x</td></tr><tr class=t><td class=c>x<br>x</td></tr></tbody><tfoot class=H style="height: 80%"><tr class=u><td class=d>x<br>x</td></tr><tr class=v><td class=e style="height: 50%"></td></tr><tr class=w><td class=f style="height: 100%">x<br>x</td></tr></tfoot></table>
+== 20 group px, groups, table px
+.box t 0 0 10 150
+.box G 0 0 10 72.906
+.box r 0 0 10 72.906
+.box a 0 0 10 72.906
+.box H 0 72.906 10 25
+.box s 0 72.906 10 25
+.box b 0 72.906 10 25
+.box I 0 97.906 10 52.094
+.box t 0 0 10 150
+.box c 0 97.906 10 52.094
+.text 0 97.906 10 10
+<table class=t style="height: 150px"><tbody class=G><tr class=r><td class=a><div style="height: 14px"></div></td></tr></tbody><tbody class=H style="height: 25px"><tr class=s><td class=b><div style="height: 14px"></div></td></tr></tbody><tbody class=I><tr class=t><td class=c>x</td></tr></tbody></table>
+== 21 span, table px
+.box t 0 0 20 60
+.box G 0 0 20 60
+.box r 0 0 20 60
+.box a 0 0 10 60
+.box b 10 0 10 60
+.text 0 0 10 10
+.text 10 0 10 10
+.text 10 10 10 10
+<table class=t style="height: 60px"><tbody class=G><tr class=r><td class=a>x</td><td class=b>x<br>x</td></tr></tbody></table>
+== 25 edges, group %, group px, middle, table %
+.box t 0 0 20 50
+.box G 5 5 10 40
+.box r 5 5 10 10
+.box a 5 5 10 10
+.box s 5 15 10 20
+.box b 5 15 10 20
+.box t 0 0 20 50
+.box c 5 35 10 10
+.text 5 5 10 10
+.text 5 15 10 10
+.text 5 25 10 10
+.text 5 35 10 10
+<div style="height: 200px"><table class=t style="height: 25%; border: 3px solid; padding: 2px; box-sizing: border-box"><tbody class=G style="height: 15px"><tr class=r><td class=a style="vertical-align: bottom">x</td></tr><tr class=s><td class=b style="vertical-align: bottom">x<br>x</td></tr><tr class=t><td class=c style="vertical-align: bottom">x</td></tr></tbody></table></div>
+== 42 edges, row %, span, table %
+.box t 0 0 10 210
+.box G 5 5 0 200
+.box r 5 5 0 160
+.box a 5 5 0 200
+.box b 5 5 0 160
+.box s 5 165 0 40
+.box c 5 165 0 40
+<div style="height: 200px"><table class=t style="height: 100%; border: 3px solid; padding: 2px"><tbody class=G><tr class=r style="height: 80%"><td class=a rowspan=2><div style="height: 14px"></div></td><td class=b><div style="height: 14px"></div></td></tr><tr class=s style="height: 25%"><td class=c></td></tr></tbody></table></div>
+== 44 empty, row %, table %
+.box t 0 0 10 100
+.box G 0 0 10 100
+.box r 0 0 10 50
+.box a 0 0 10 50
+.box s 0 50 10 50
+.text 0 0 10 10
+<div style="height: 200px"><table class=t style="height: 50%"><tbody class=G><tr class=r><td class=a>x</td></tr><tr class=s style="height: 50%"></tr></tbody></table></div>
+== 48 columns, edges, empty group
+.box t 0 0 30 70
+.box G 5 5 20 60
+.box r 5 5 20 20
+.box a 5 5 10 20
+.box b 15 5 10 20
+.box s 5 25 20 20
+.box c 5 25 10 20
+.box d 15 25 10 20
+.box t 0 0 30 70
+.box e 5 45 10 20
+.box f 15 45 10 20
+.box H 5 65 20 0
+.text 5 5 10 10
+.text 5 15 10 10
+.text 15 5 10 10
+.text 15 15 10 10
+.text 15 25 10 10
+.text 15 35 10 10
+.text 5 45 10 10
+.text 5 55 10 10
+.text 15 48 10 10
+<table class=t style="border: 3px solid; padding: 2px"><tbody class=G><tr class=r><td class=a>x<br>x</td><td class=b>x<br>x</td></tr><tr class=s><td class=c><div style="height: 14px"></div></td><td class=d>x<br>x</td></tr><tr class=t><td class=e>x<br>x</td><td class=f style="padding: 3px 0 1px">x</td></tr></tbody><tbody class=H></tbody></table>
+== 51 group px, middle, row px, table min
+.box t 0 0 10 50
+.box G 0 0 10 50
+.box r 0 0 10 30
+.box a 0 0 10 30
+.box s 0 30 10 20
+.box b 0 30 10 20
+.text 0 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+.text 0 30 10 10
+.text 0 40 10 10
+<table class=t style="min-height: 50px"><tbody class=G><tr class=r style="height: 5px"><td class=a style="vertical-align: middle">x<br>x<br>x</td></tr><tr class=s style="height: 0px"><td class=b style="vertical-align: middle">x<br>x</td></tr></tbody></table>
+== 54 cell %, columns, empty group, group %
+.box t 0 0 20 40
+.box G 0 0 20 0
+.box H 0 0 20 40
+.box r 0 0 20 10
+.box a 0 0 10 10
+.box b 10 0 10 10
+.box s 0 10 20 30
+.box c 0 10 10 30
+.box d 10 10 10 30
+.text 0 0 10 10
+.text 0 10 10 10
+.text 10 10 10 10
+.text 10 20 10 10
+.text 10 30 10 10
+<table class=t style="box-sizing: border-box"><tbody class=G></tbody><tbody class=H><tr class=r><td class=a>x</td><td class=b style="height: 100%"></td></tr><tr class=s><td class=c>x</td><td class=d style="height: 100%">x<br>x<br>x</td></tr></tbody></table>
+== 61 cell px, groups, middle, row %
+.box t 0 0 10 184
+.box G 0 0 10 100
+.box r 0 0 10 30
+.box a 0 0 10 30
+.box s 0 30 10 30
+.box b 0 30 10 30
+.box t 0 0 10 184
+.box c 0 60 10 40
+.box H 0 100 10 74
+.box u 0 100 10 14
+.box d 0 100 10 14
+.box v 0 114 10 60
+.box e 0 114 10 60
+.box I 0 174 10 10
+.box w 0 174 10 10
+.box f 0 174 10 10
+.text 0 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+.text 0 30 10 10
+.text 0 40 10 10
+.text 0 50 10 10
+.text 0 70 10 10
+.text 0 80 10 10
+.text 0 90 10 10
+.text 0 174 10 10
+<table class=t style="box-sizing: border-box"><thead class=G><tr class=r><td class=a style="height: 25px">x<br>x<br>x</td></tr><tr class=s style="height: 50%"><td class=b>x<br>x<br>x</td></tr><tr class=t style="height: 100%"><td class=c style="height: 40px; vertical-align: bottom">x<br>x<br>x</td></tr></thead><tbody class=H><tr class=u><td class=d><div style="height: 14px"></div></td></tr><tr class=v><td class=e style="height: 60px; vertical-align: bottom"><div style="height: 14px"></div></td></tr></tbody><tbody class=I><tr class=w style="height: 10%"><td class=f style="vertical-align: bottom">x</td></tr></tbody></table>
+== 77 baseline, span
+.box t 0 0 20 60
+.box G 0 0 20 60
+.box r 0 0 20 30
+.box a 0 0 10 30
+.box b 10 0 10 30
+.box s 0 30 20 30
+.box c 0 30 10 30
+.box d 10 30 10 30
+.text 0 0 10 10
+.text 10 0 10 10
+.text 10 10 10 10
+.text 10 20 10 10
+.text 0 30 10 10
+.text 10 30 10 10
+.text 10 40 10 10
+.text 10 50 10 10
+<table class=t><tbody class=G><tr class=r><td class=a>x</td><td class=b style="vertical-align: baseline">x<br>x<br>x</td></tr><tr class=s><td class=c>x</td><td class=d>x<br>x<br>x</td></tr></tbody></table>
+== 79 cell %, group %, span height, table min, table px
+.box t 0 0 20 120
+.box G 0 0 20 120
+.box r 0 0 20 0
+.box a 0 0 10 30
+.box b 10 0 10 0
+.box s 0 0 20 30
+.box c 10 0 10 30
+.box t 0 0 20 120
+.box d 0 30 10 90
+.box e 10 30 10 90
+.text 0 0 10 10
+.text 0 10 10 10
+.text 10 0 10 10
+.text 10 30 10 10
+.text 10 40 10 10
+.text 10 50 10 10
+<table class=t style="height: 60px; min-height: 120px"><tbody class=G><tr class=r><td class=a rowspan=2 style="height: 25px">x<br>x</td><td class=b></td></tr><tr class=s><td class=c style="height: 25%">x</td></tr><tr class=t><td class=d style="height: 80%"><div style="height: 14px"></div></td><td class=e>x<br>x<br>x</td></tr></tbody></table>
+== 80 empty, groups, table min
+.box t 0 0 10 120
+.box G 0 0 10 70.344
+.box r 0 0 10 28.953
+.box a 0 0 10 28.953
+.box s 0 28.953 10 20.688
+.box b 0 28.953 10 20.688
+.box t 0 0 10 120
+.box c 0 49.641 10 20.703
+.box H 0 70.344 10 28.953
+.box u 0 70.344 10 0
+.box v 0 70.344 10 28.953
+.box d 0 70.344 10 28.953
+.box I 0 99.297 10 20.703
+.box w 0 99.297 10 20.703
+.box e 0 99.297 10 20.703
+.box x 0 120 10 0
+.text 0 28.953 10 10
+.text 0 49.641 10 10
+.text 0 99.297 10 10
+<table class=t style="min-height: 120px"><tbody class=G><tr class=r><td class=a><div style="height: 14px"></div></td></tr><tr class=s><td class=b>x</td></tr><tr class=t><td class=c>x</td></tr></tbody><tbody class=H><tr class=u></tr><tr class=v><td class=d><div style="height: 14px"></div></td></tr></tbody><tbody class=I><tr class=w><td class=e>x</td></tr><tr class=x></tr></tbody></table>
+== 89 cell %, group %, groups, middle
+.box t 0 0 10 50
+.box G 0 0 10 20
+.box r 0 0 10 10
+.box a 0 0 10 10
+.box s 0 10 10 10
+.box b 0 10 10 10
+.box H 0 20 10 30
+.box t 0 0 10 50
+.box c 0 20 10 10
+.box u 0 30 10 20
+.box d 0 30 10 20
+.text 0 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+.text 0 30 10 10
+.text 0 40 10 10
+<table class=t><tbody class=G style="height: 10%"><tr class=r><td class=a>x</td></tr><tr class=s><td class=b>x</td></tr></tbody><tfoot class=H><tr class=t><td class=c style="height: 25%; vertical-align: bottom">x</td></tr><tr class=u><td class=d>x<br>x</td></tr></tfoot></table>
+== 90 columns, inner %, table px
+.box t 0 0 10 20
+.box G 0 0 10 20
+.box r 0 0 10 20
+.box a 0 0 10 20
+.box b 10 0 0 20
+.text 0 0 10 10
+<table class=t style="height: 20px"><tbody class=G><tr class=r><td class=a>x</td><td class=b><div style="height: 100%; min-height: 6px"></div></td></tr></tbody></table>
+== 94 groups, inner %, middle, span height
+.box t 0 0 0 26
+.box G 0 0 0 14
+.box r 0 0 0 14
+.box a 0 0 0 14
+.box b 0 0 0 14
+.box H 0 14 0 12
+.box s 0 14 0 6
+.box c 0 14 0 6
+.box d 0 14 0 6
+.box t 0 0 0 26
+.box e 0 20 0 6
+.box f 0 20 0 6
+<table class=t><tbody class=G><tr class=r><td class=a><div style="height: 100%; min-height: 6px"></div></td><td class=b style="vertical-align: bottom"><div style="height: 14px"></div></td></tr></tbody><tbody class=H><tr class=s><td class=c><div style="height: 100%; min-height: 6px"></div></td><td class=d style="vertical-align: middle"></td></tr><tr class=t><td class=e><div style="height: 100%; min-height: 6px"></div></td><td class=f style="vertical-align: bottom"><div style="height: 100%; min-height: 6px"></div></td></tr></tbody></table>
+== 104 baseline, empty, groups, span height, table px
+.box t 0 0 20 90
+.box G 0 0 20 60
+.box r 0 0 20 0
+.box a 0 0 10 60
+.box b 10 0 10 0
+.box s 0 0 20 60
+.box c 10 0 10 60
+.box H 0 60 20 30
+.box t 0 0 20 90
+.box d 0 60 10 30
+.box e 10 60 10 30
+.box u 0 90 20 0
+.box f 0 90 10 0
+.box g 10 90 10 0
+.text 0 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+.text 0 60 10 10
+.text 0 70 10 10
+.text 0 80 10 10
+.text 10 60 10 10
+<table class=t style="height: 60px"><tbody class=G><tr class=r><td class=a rowspan=2 style="height: 60px">x<br>x<br>x</td><td class=b style="vertical-align: baseline"></td></tr><tr class=s><td class=c style="vertical-align: baseline"></td></tr></tbody><tfoot class=H><tr class=t><td class=d>x<br>x<br>x</td><td class=e style="vertical-align: baseline">x</td></tr><tr class=u><td class=f style="vertical-align: baseline"></td><td class=g></td></tr></tfoot></table>
+== 117 baseline, edges, empty, middle, span
+.box t 0 0 30 40
+.box G 5 5 20 30
+.box r 5 5 20 0
+.box s 5 5 20 30
+.box a 5 5 10 30
+.box b 15 5 10 30
+.text 5 5 10 10
+.text 5 15 10 10
+.text 5 25 10 10
+.text 15 5 10 10
+.text 15 15 10 10
+<table class=t style="border: 3px solid; padding: 2px"><tbody class=G><tr class=r></tr><tr class=s><td class=a>x<br>x<br>x</td><td class=b style="vertical-align: baseline">x<br>x</td></tr></tbody></table>
+== 120 columns, table min, table px
+.box t 0 0 20 100
+.box G 0 0 20 100
+.box r 0 0 20 100
+.box a 0 0 10 100
+.box b 10 0 10 100
+.text 0 0 10 10
+.text 10 0 10 10
+<table class=t style="height: 100px; min-height: 50px"><tbody class=G><tr class=r><td class=a>x</td><td class=b>x</td></tr></tbody></table>
+== 128 columns, group %
+.box t 0 0 10 14
+.box G 0 0 10 14
+.box r 0 0 10 14
+.box a 0 0 10 14
+.box b 10 0 0 14
+.text 0 0 10 10
+<table class=t><tbody class=G><tr class=r><td class=a>x</td><td class=b><div style="height: 14px"></div></td></tr></tbody></table>
+== 160 edges, group %, group px, groups, row %
+.box t 0 0 20 126
+.box G 5 5 10 58
+.box r 5 5 10 10
+.box a 5 5 10 10
+.box s 5 15 10 34
+.box b 5 15 10 34
+.box t 0 0 20 126
+.box c 5 49 10 14
+.box H 5 63 10 18
+.box u 5 63 10 18
+.box d 5 63 10 18
+.box I 5 81 10 40
+.box v 5 81 10 10
+.box e 5 81 10 10
+.box w 5 91 10 30
+.box f 5 91 10 30
+.text 5 5 10 10
+.text 5 18 10 10
+.text 5 28 10 10
+.text 5 38 10 10
+.text 5 52 10 10
+.text 5 81 10 10
+.text 5 91 10 10
+.text 5 101 10 10
+.text 5 111 10 10
+<table class=t style="border: 3px solid; padding: 2px"><thead class=G style="height: 25%"><tr class=r style="height: 50%"><td class=a>x</td></tr><tr class=s><td class=b style="padding: 3px 0 1px">x<br>x<br>x</td></tr><tr class=t style="height: 80%"><td class=c style="padding: 3px 0 1px">x</td></tr></thead><tbody class=H style="height: 80%"><tr class=u style="height: 10%"><td class=d style="padding: 3px 0 1px"><div style="height: 14px"></div></td></tr></tbody><tfoot class=I style="height: 5px"><tr class=v><td class=e>x</td></tr><tr class=w style="height: 50%"><td class=f>x<br>x<br>x</td></tr></tfoot></table>
+== 177 cell %, group px, table px
+.box t 0 0 10 200
+.box G 0 0 10 200
+.box r 0 0 10 180
+.box a 0 0 10 180
+.box s 0 180 10 20
+.box b 0 180 10 20
+.text 0 0 10 10
+.text 0 180 10 10
+.text 0 190 10 10
+<table class=t style="height: 200px"><tbody class=G style="height: 0px"><tr class=r><td class=a style="height: 100%">x</td></tr><tr class=s><td class=b style="height: 100%">x<br>x</td></tr></tbody></table>
+== 202 cell px, empty, table px
+.box t 0 0 10 200
+.box G 0 0 10 200
+.box r 0 0 10 40
+.box a 0 0 10 40
+.box s 0 40 10 160
+.box b 0 40 10 160
+.box t 0 0 10 200
+.text 0 0 10 10
+.text 0 40 10 10
+.text 0 50 10 10
+<table class=t style="height: 200px"><tbody class=G><tr class=r><td class=a style="height: 40px">x</td></tr><tr class=s><td class=b>x<br>x</td></tr><tr class=t></tr></tbody></table>
+== 211 baseline, columns, group %
+.box t 0 0 20 50
+.box G 0 0 20 50
+.box r 0 0 20 20
+.box a 0 0 10 20
+.box b 10 0 10 20
+.box s 0 20 20 30
+.box c 0 20 10 30
+.box d 10 20 10 30
+.text 0 0 10 10
+.text 10 0 10 10
+.text 10 10 10 10
+.text 0 20 10 10
+.text 10 20 10 10
+.text 10 30 10 10
+.text 10 40 10 10
+<table class=t><tbody class=G style="height: 100%"><tr class=r><td class=a>x</td><td class=b style="vertical-align: baseline">x<br>x</td></tr><tr class=s><td class=c>x</td><td class=d style="vertical-align: baseline">x<br>x<br>x</td></tr></tbody></table>
+== 215 baseline, cell %, groups
+.box t 0 0 10 24
+.box G 0 0 10 14
+.box r 0 0 10 14
+.box a 0 0 10 14
+.box H 0 14 10 10
+.box s 0 14 10 10
+.box b 0 14 10 10
+.text 0 14 10 10
+<table class=t><tbody class=G><tr class=r><td class=a><div style="height: 14px"></div></td></tr></tbody><tbody class=H><tr class=s><td class=b>x</td></tr></tbody></table>
+== 218 row %, span height, table min
+.box t 0 0 10 120
+.box G 0 0 10 120
+.box r 0 0 10 50
+.box a 0 0 0 120
+.box b 0 0 10 50
+.box s 0 50 10 70
+.box c 0 50 10 70
+.text 0 0 10 10
+<table class=t style="min-height: 120px"><tbody class=G><tr class=r><td class=a rowspan=2><div style="height: 14px"></div></td><td class=b>x</td></tr><tr class=s><td class=c><div style="height: 14px"></div></td></tr></tbody></table>
+== 220 cell %, groups
+.box t 0 0 10 40
+.box G 0 0 10 30
+.box r 0 0 10 10
+.box a 0 0 10 10
+.box s 0 10 10 20
+.box b 0 10 10 20
+.box H 0 30 10 10
+.box t 0 0 10 40
+.box c 0 30 10 10
+.text 0 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+.text 0 30 10 10
+<table class=t><thead class=G><tr class=r><td class=a>x</td></tr><tr class=s><td class=b style="height: 50%">x<br>x</td></tr></thead><tfoot class=H><tr class=t><td class=c style="height: 50%">x</td></tr></tfoot></table>
+== 221 inner %, span, table px
+.box t 0 0 0 200
+.box G 0 0 0 200
+.box r 0 0 0 0
+.box a 0 0 0 0
+.box b 0 0 0 0
+.box s 0 0 0 200
+.box c 0 0 0 200
+.box d 0 0 0 200
+<table class=t style="height: 200px"><tbody class=G><tr class=r><td class=a></td><td class=b></td></tr><tr class=s><td class=c><div style="height: 100%; min-height: 6px"></div></td><td class=d><div style="height: 100%; min-height: 6px"></div></td></tr></tbody></table>
+== 228 space, span height
+.box t 0 0 32 80
+.box G 4 4 24 72
+.box r 4 4 24 30
+.box a 4 4 10 54
+.box b 18 4 10 30
+.box s 4 38 24 20
+.box c 18 38 10 20
+.box t 0 0 32 80
+.box d 4 62 10 14
+.box e 18 62 10 14
+.text 4 4 10 10
+.text 4 14 10 10
+.text 4 24 10 10
+.text 18 4 10 10
+.text 18 14 10 10
+.text 18 24 10 10
+.text 18 38 10 10
+.text 18 48 10 10
+<table class=t style="border-spacing: 4px"><tbody class=G><tr class=r><td class=a rowspan=2>x<br>x<br>x</td><td class=b>x<br>x<br>x</td></tr><tr class=s><td class=c>x<br>x</td></tr><tr class=t><td class=d><div style="height: 14px"></div></td><td class=e><div style="height: 14px"></div></td></tr></tbody></table>
+== 235 empty group, row px, table %
+.box t 0 0 10 100
+.box G 0 0 10 0
+.box H 0 0 10 100
+.box r 0 0 10 80
+.box a 0 0 10 80
+.box s 0 80 10 20
+.box b 0 80 10 20
+.text 0 80 10 10
+.text 0 90 10 10
+<div style="height: 200px"><table class=t style="height: 50%"><tbody class=G></tbody><tbody class=H><tr class=r><td class=a></td></tr><tr class=s style="height: 15px"><td class=b>x<br>x</td></tr></tbody></table></div>
+== 256 cell %, empty, group %, group px, table px
+.box t 0 0 10 150
+.box G 0 0 10 150
+.box r 0 0 10 135
+.box a 0 0 10 135
+.box s 0 135 10 0
+.box b 0 135 10 0
+.box t 0 0 10 150
+.box c 0 135 10 15
+.text 0 0 10 10
+.text 0 10 10 10
+<table class=t style="height: 150px"><tbody class=G style="height: 100%"><tr class=r><td class=a>x<br>x</td></tr><tr class=s><td class=b></td></tr><tr class=t><td class=c style="height: 10%"></td></tr></tbody></table>
+== 263 space, table px
+.box t 0 0 14 150
+.box G 2 6 10 138
+.box r 2 6 10 55
+.box a 2 6 10 55
+.box s 2 67 10 77
+.box b 2 67 10 77
+.text 2 6 10 10
+<table class=t style="height: 150px; border-spacing: 2px 6px"><tbody class=G><tr class=r><td class=a>x</td></tr><tr class=s><td class=b><div style="height: 14px"></div></td></tr></tbody></table>
+== 268 groups, span, table px
+.box t 0 0 20 48
+.box G 0 0 20 34
+.box r 0 0 20 10
+.box a 0 0 10 24
+.box b 10 0 10 10
+.box s 0 10 20 14
+.box c 10 10 10 14
+.box t 0 0 20 48
+.box d 0 24 10 10
+.box e 10 24 10 10
+.box H 0 34 20 14
+.box u 0 34 20 14
+.box f 0 34 10 14
+.box g 10 34 10 14
+.text 0 0 10 10
+.text 0 10 10 10
+.text 10 0 10 10
+.text 10 24 10 10
+.text 10 34 10 10
+<table class=t style="height: 20px"><thead class=G><tr class=r><td class=a rowspan=2>x<br>x</td><td class=b>x</td></tr><tr class=s><td class=c><div style="height: 14px"></div></td></tr><tr class=t><td class=d></td><td class=e>x</td></tr></thead><tbody class=H><tr class=u><td class=f><div style="height: 14px"></div></td><td class=g>x</td></tr></tbody></table>
+== 275 span, span height, table %, table px
+.box t 0 0 10 150
+.box G 0 0 10 150
+.box r 0 0 10 0
+.box a 0 0 0 0
+.box b 0 0 10 0
+.box s 0 0 10 150
+.box c 0 0 0 150
+.box d 0 0 10 150
+.text 0 0 10 10
+.text 0 10 10 10
+<div style="height: 200px"><table class=t style="height: 150px"><tbody class=G><tr class=r><td class=a></td><td class=b></td></tr><tr class=s><td class=c><div style="height: 14px"></div></td><td class=d>x<br>x</td></tr></tbody></table></div>
+== 284 edges, span, table %
+.box t 0 0 30 60
+.box G 5 5 20 50
+.box r 5 5 20 14.703
+.box a 5 5 10 50
+.box b 15 5 10 14.703
+.box s 5 19.703 20 35.297
+.box c 15 19.703 10 35.297
+.text 5 5 10 10
+.text 5 15 10 10
+.text 5 25 10 10
+.text 15 5 10 10
+.text 15 22.703 10 10
+.text 15 32.703 10 10
+<div style="height: 200px"><table class=t style="height: 25%; border: 3px solid; padding: 2px"><tbody class=G><tr class=r><td class=a rowspan=2>x<br>x<br>x</td><td class=b>x</td></tr><tr class=s><td class=c style="padding: 3px 0 1px">x<br>x</td></tr></tbody></table></div>
+== 285 edges, row %, space, span height
+.box t 0 0 16 36
+.box G 7 11 2 14
+.box r 7 11 2 14
+.box a 7 11 0 14
+.box b 9 11 0 14
+<table class=t style="border-spacing: 2px 6px; border: 3px solid; padding: 2px"><tbody class=G><tr class=r style="height: 25%"><td class=a><div style="height: 14px"></div></td><td class=b><div style="height: 14px"></div></td></tr></tbody></table>
+== 288 empty group, table px
+.box t 0 0 10 60
+.box G 0 0 10 0
+.box H 0 0 10 60
+.box r 0 0 10 13.625
+.box a 0 0 10 13.625
+.box s 0 13.625 10 27.266
+.box b 0 13.625 10 27.266
+.box t 0 0 10 60
+.box c 0 40.891 10 19.109
+.text 0 0 10 10
+.text 0 13.625 10 10
+.text 0 23.625 10 10
+<table class=t style="height: 60px"><tbody class=G></tbody><tbody class=H><tr class=r><td class=a>x</td></tr><tr class=s><td class=b>x<br>x</td></tr><tr class=t><td class=c><div style="height: 14px"></div></td></tr></tbody></table>
+== 296 groups, row %, span height, table px
+.box t 0 0 20 200
+.box G 0 0 20 148.922
+.box r 0 0 20 30
+.box a 0 0 10 30
+.box b 10 0 10 30
+.box s 0 30 20 88.922
+.box c 0 30 10 118.922
+.box d 10 30 10 88.922
+.box t 0 0 20 200
+.box e 10 118.922 10 30
+.box H 0 148.922 20 51.078
+.box u 0 148.922 20 37.078
+.box f 0 148.922 10 51.078
+.box g 10 148.922 10 37.078
+.box v 0 186 20 14
+.box h 10 186 10 14
+.text 0 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+.text 10 30 10 10
+.text 10 118.922 10 10
+.text 10 128.922 10 10
+.text 10 138.922 10 10
+.text 0 148.922 10 10
+.text 10 148.922 10 10
+<table class=t style="height: 200px"><tbody class=G><tr class=r><td class=a>x<br>x<br>x</td><td class=b><div style="height: 14px"></div></td></tr><tr class=s style="height: 100%"><td class=c rowspan=2 style="height: 5px"></td><td class=d>x</td></tr><tr class=t style="height: 50%"><td class=e>x<br>x<br>x</td></tr></tbody><tbody class=H><tr class=u style="height: 100%"><td class=f rowspan=2 style="height: 5px">x</td><td class=g>x</td></tr><tr class=v><td class=h><div style="height: 14px"></div></td></tr></tbody></table>
+== 308 group %, group px
+.box t 0 0 10 60
+.box G 0 0 10 60
+.box r 0 0 10 19.078
+.box a 0 0 10 19.078
+.box s 0 19.078 10 40.922
+.box b 0 19.078 10 40.922
+.text 0 19.078 10 10
+.text 0 29.078 10 10
+.text 0 39.078 10 10
+<table class=t><tbody class=G style="height: 60px"><tr class=r><td class=a><div style="height: 14px"></div></td></tr><tr class=s><td class=b>x<br>x<br>x</td></tr></tbody></table>
+== 323 edges, middle, span, table %
+.box t 0 0 30 210
+.box G 5 5 20 200
+.box r 5 5 20 200
+.box a 5 5 10 200
+.box b 15 5 10 200
+.text 5 185 10 10
+.text 5 195 10 10
+.text 15 5 10 10
+.text 15 15 10 10
+<div style="height: 200px"><table class=t style="height: 100%; border: 3px solid; padding: 2px"><tbody class=G><tr class=r><td class=a style="vertical-align: bottom">x<br>x</td><td class=b>x<br>x</td></tr></tbody></table></div>
+== 324 middle, table %, table px
+.box t 0 0 0 100
+.box G 0 0 0 100
+.box r 0 0 0 100
+.box a 0 0 0 100
+<div style="height: 200px"><table class=t style="height: 100px; box-sizing: border-box"><tbody class=G><tr class=r><td class=a style="vertical-align: middle"></td></tr></tbody></table></div>
+== 345 cell px, edges, empty group, groups, table px
+.box t 0 0 20 210
+.box G 5 5 10 18
+.box r 5 5 10 14
+.box a 5 5 10 14
+.box s 5 19 10 4
+.box b 5 19 10 4
+.box H 5 23 10 0
+.box I 5 23 10 164
+.box t 0 0 20 210
+.box c 5 23 10 40
+.box u 5 63 10 124
+.box d 5 63 10 124
+.box J 5 187 10 18
+.box v 5 187 10 18
+.box e 5 187 10 18
+.text 5 63 10 10
+.text 5 73 10 10
+<table class=t style="height: 200px; border: 3px solid; padding: 2px"><thead class=G><tr class=r><td class=a><div style="height: 14px"></div></td></tr><tr class=s><td class=b style="height: 0px; padding: 3px 0 1px"></td></tr></thead><tbody class=H></tbody><tbody class=I><tr class=t><td class=c style="height: 40px"><div style="height: 14px"></div></td></tr><tr class=u><td class=d>x<br>x</td></tr></tbody><tfoot class=J><tr class=v><td class=e style="padding: 3px 0 1px"><div style="height: 14px"></div></td></tr></tfoot></table>
+== 346 cell px, group px, span, table px
+.box t 0 0 20 60
+.box G 0 0 20 60
+.box r 0 0 20 25
+.box a 0 0 10 30
+.box b 10 0 10 25
+.box s 0 25 20 5
+.box c 10 25 10 5
+.box t 0 0 20 60
+.box d 0 30 10 30
+.box e 10 30 10 30
+.text 0 0 10 10
+.text 0 30 10 10
+.text 10 30 10 10
+.text 10 40 10 10
+.text 10 50 10 10
+<table class=t style="height: 60px; box-sizing: border-box"><tbody class=G style="height: 5px"><tr class=r><td class=a rowspan=2 style="height: 15px">x</td><td class=b style="height: 25px"><div style="height: 14px"></div></td></tr><tr class=s><td class=c></td></tr><tr class=t><td class=d style="height: 0px">x</td><td class=e>x<br>x<br>x</td></tr></tbody></table>
+== 349 cell %, columns, empty group
+.box t 0 0 20 20
+.box G 0 0 20 0
+.box H 0 0 20 20
+.box r 0 0 20 20
+.box a 0 0 10 20
+.box b 10 0 10 20
+.text 0 0 10 10
+.text 0 10 10 10
+.text 10 0 10 10
+.text 10 10 10 10
+<table class=t><tbody class=G></tbody><tbody class=H><tr class=r><td class=a>x<br>x</td><td class=b style="height: 25%">x<br>x</td></tr></tbody></table>
+== 353 group %, table px
+.box t 0 0 10 100
+.box G 0 0 10 100
+.box r 0 0 10 100
+.box a 0 0 10 100
+.text 0 0 10 10
+.text 0 10 10 10
+<table class=t style="height: 100px"><tbody class=G style="height: 10%"><tr class=r><td class=a>x<br>x</td></tr></tbody></table>
+== 355 columns, edges, table px
+.box t 0 0 20 160
+.box G 5 5 10 150
+.box r 5 5 10 150
+.box a 5 5 10 150
+.box b 15 5 0 150
+.text 5 5 10 10
+<table class=t style="height: 150px; border: 3px solid; padding: 2px"><tbody class=G><tr class=r><td class=a>x</td><td class=b><div style="height: 14px"></div></td></tr></tbody></table>
+== 376 group %, inner %
+.box t 0 0 0 0
+.box G 0 0 0 0
+.box r 0 0 0 0
+.box a 0 0 0 0
+<table class=t><tbody class=G><tr class=r><td class=a><div style="height: 50%"></div></td></tr></tbody></table>
+== 377 columns, middle, row %
+.box t 0 0 20 10
+.box G 0 0 20 10
+.box r 0 0 20 10
+.box a 0 0 10 10
+.box b 10 0 10 10
+.text 0 0 10 10
+.text 10 0 10 10
+<table class=t style="box-sizing: border-box"><tbody class=G><tr class=r><td class=a style="vertical-align: middle">x</td><td class=b style="vertical-align: middle">x</td></tr></tbody></table>
+== 391 columns, empty, empty group, row px
+.box t 0 0 20 64
+.box G 0 0 20 64
+.box r 0 0 20 10
+.box a 0 0 10 10
+.box b 10 0 10 10
+.box s 0 10 20 40
+.box c 0 10 10 40
+.box d 10 10 10 40
+.box t 0 0 20 64
+.box e 0 50 10 14
+.box f 10 50 10 14
+.box H 0 64 20 0
+.text 10 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+.text 10 10 10 10
+<table class=t style="box-sizing: border-box"><tbody class=G><tr class=r><td class=a></td><td class=b>x</td></tr><tr class=s style="height: 40px"><td class=c>x<br>x</td><td class=d>x</td></tr><tr class=t><td class=e><div style="height: 14px"></div></td><td class=f><div style="height: 14px"></div></td></tr></tbody><tbody class=H></tbody></table>
+== 397 empty, span, table %
+.box t 0 0 20 50
+.box G 0 0 20 50
+.box r 0 0 20 20.578
+.box a 0 0 10 50
+.box b 10 0 10 20.578
+.box s 0 20.578 20 29.422
+.box c 10 20.578 10 29.422
+.box t 0 0 20 50
+.text 0 0 10 10
+.text 10 20.578 10 10
+.text 10 30.578 10 10
+<div style="height: 200px"><table class=t style="height: 25%; box-sizing: border-box"><tbody class=G><tr class=r><td class=a rowspan=2>x</td><td class=b><div style="height: 14px"></div></td></tr><tr class=s><td class=c>x<br>x</td></tr><tr class=t></tr></tbody></table></div>
+== auto cell, tall neighbour
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box b 10 0 0 50
+.box p 0 0 10 10
+.text 0 0 10 10
+<table class=t><tr><td class=a><div class=p>x</div></td><td class=b><div style="height: 50px"></div></td></tr></table>
+== cell 50px
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box p 0 0 10 50
+.text 0 0 10 10
+<table class=t><tr><td class=a style="height: 50px"><div class=p>x</div></td></tr></table>
+== cell 50px, taller neighbour
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 80
+.box a 0 0 10 80
+.box b 10 0 0 80
+.box p 0 0 10 80
+.text 0 0 10 10
+<table class=t><tr><td class=a style="height: 50px"><div class=p>x</div></td><td class=b><div style="height: 80px"></div></td></tr></table>
+== cell 1px, taller neighbour
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 80
+.box a 0 0 10 80
+.box b 10 0 0 80
+.box p 0 0 10 80
+.text 0 0 10 10
+<table class=t><tr><td class=a style="height: 1px"><div class=p>x</div></td><td class=b><div style="height: 80px"></div></td></tr></table>
+== row 50px
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box p 0 0 10 10
+.text 0 0 10 10
+<table class=t><tr style="height: 50px"><td class=a><div class=p>x</div></td></tr></table>
+== group 50px
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box p 0 0 10 10
+.text 0 0 10 10
+<table class=t><tbody style="height: 50px"><tr><td class=a><div class=p>x</div></td></tr></tbody></table>
+== table 50px
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box p 0 0 10 50
+.text 0 0 10 10
+<table class=t style="height: 50px"><tr><td class=a><div class=p>x</div></td></tr></table>
+== table min-height 50px
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box p 0 0 10 10
+.text 0 0 10 10
+<table class=t style="min-height: 50px"><tr><td class=a><div class=p>x</div></td></tr></table>
+== cell 100%, auto table
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 10
+.box a 0 0 10 10
+.box p 0 0 10 10
+.text 0 0 10 10
+<table class=t><tr><td class=a style="height: 100%"><div class=p>x</div></td></tr></table>
+== cell 100%, table 50px
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box p 0 0 10 50
+.text 0 0 10 10
+<table class=t style="height: 50px"><tr><td class=a style="height: 100%"><div class=p>x</div></td></tr></table>
+== cell 50% in a table 100px, two rows
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 100
+.box a 0 0 10 50
+.box b 0 50 10 50
+.box p 0 0 10 50
+.text 0 0 10 10
+.text 0 50 10 10
+<table class=t style="height: 100px"><tr><td class=a style="height: 50%"><div class=p>x</div></td></tr><tr><td class=b>x</td></tr></table>
+== auto cell in a quirks page, tall neighbour
+.quirks
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box b 10 0 0 50
+.box p 0 0 10 10
+.text 0 0 10 10
+<table class=t><tr><td class=a><div class=p>x</div></td><td class=b><div style="height: 50px"></div></td></tr></table>
+== 50% high div with overflow in a cell 40px
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 40
+.box a 0 0 10 40
+.box p 0 0 10 20
+.text 0 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+<table class=t><tr><td class=a style="height: 40px"><div class=p style="height: 50%; overflow: auto">x<br>x<br>x</div></td></tr></table>
+== 100% high div with overflow auto, tall content, auto cell
+.css .p { height: 100%; width: 10px }
+.box t 0 0 20 30
+.box a 0 0 10 30
+.box b 10 0 10 30
+.box p 0 0 10 30
+.text 0 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+.text 10 0 10 10
+<table class=t><tr><td class=a><div class=p style="overflow: auto">x<br>x<br>x</div></td><td class=b>x</td></tr></table>
+== 100% high div with overflow auto, tall content, cell 10px
+.css .p { height: 100%; width: 10px }
+.differs a scrolling box in percent still makes its cell higher
+.box t 0 0 20 10
+.box a 0 0 10 10
+.box b 10 0 10 10
+.box p 0 0 10 10
+.text 0 0 10 10
+.text 0 10 10 10
+.text 0 20 10 10
+.text 10 0 10 10
+<table class=t><tr><td class=a style="height: 10px"><div class=p style="overflow: auto">x<br>x<br>x</div></td><td class=b>x</td></tr></table>
+== nested 100% in an auto block
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box p 0 0 10 10
+.text 0 0 10 10
+<table class=t><tr><td class=a style="height: 50px"><div><div class=p>x</div></div></td></tr></table>
+== table 100% high in a cell with a taller neighbour
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box b 10 0 0 50
+.box p 0 0 10 10
+.text 0 0 10 10
+<table class=t><tr><td class=a><table class=p><tr><td>x</td></tr></table></td><td class=b><div style="height: 50px"></div></td></tr></table>
+== table 100% high in a cell 1px with a taller neighbour
+.css .p { height: 100%; width: 10px }
+.differs a table is sized before the cell around it
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box b 10 0 0 50
+.box p 0 0 10 50
+.text 0 0 10 10
+<table class=t><tr><td class=a style="height: 1px"><table class=p><tr><td>x</td></tr></table></td><td class=b><div style="height: 50px"></div></td></tr></table>
+== image-like box in percent, auto cell with a taller neighbour
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box b 10 0 0 50
+.box p 0 0 10 10
+<table class=t><tr><td class=a><canvas class=p width=10 height=10></canvas></td><td class=b><div style="height: 50px"></div></td></tr></table>
+== image-like box in percent, cell 50px
+.css .p { height: 100%; width: 10px }
+.differs a canvas in percent keeps its own height
+.box t 0 0 10 52
+.box a 0 0 10 52
+.box p 0 0 10 50
+<table class=t><tr><td class=a style="height: 50px"><canvas class=p width=10 height=10></canvas></td></tr></table>
+== padding in a cell of 50px, content-box
+.css .p { height: 100%; width: 10px }
+.box t 0 0 20 60
+.box a 0 0 20 60
+.box p 5 5 10 50
+.text 5 5 10 10
+<table class=t><tr><td class=a style="height: 50px; padding: 5px"><div class=p>x</div></td></tr></table>
+== padding in a cell of 50px, border-box
+.css .p { height: 100%; width: 10px }
+.box t 0 0 20 50
+.box a 0 0 20 50
+.box p 5 5 10 40
+.text 5 5 10 10
+<table class=t><tr><td class=a style="height: 50px; padding: 5px; box-sizing: border-box"><div class=p>x</div></td></tr></table>
+== cell over two rows
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box b 10 0 0 30
+.box c 10 30 0 20
+.box p 0 0 10 50
+.text 0 0 10 10
+<table class=t><tr><td class=a rowspan=2 style="height: 1px"><div class=p>x</div></td><td class=b><div style="height: 30px"></div></td></tr><tr><td class=c><div style="height: 20px"></div></td></tr></table>
+== auto cell over two rows
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box b 10 0 0 30
+.box c 10 30 0 20
+.box p 0 0 10 10
+.text 0 0 10 10
+<table class=t><tr><td class=a rowspan=2><div class=p>x</div></td><td class=b><div style="height: 30px"></div></td></tr><tr><td class=c><div style="height: 20px"></div></td></tr></table>
+== min-height 100% in a cell of 50px
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box p 0 0 10 50
+.text 0 0 10 10
+<table class=t><tr><td class=a style="height: 50px"><div class=p style="height: auto; min-height: 100%">x</div></td></tr></table>
+== min-height 100% in an auto cell, taller neighbour
+.css .p { height: 100%; width: 10px }
+.box t 0 0 10 50
+.box a 0 0 10 50
+.box b 10 0 0 50
+.box p 0 0 10 10
+.text 0 0 10 10
+<table class=t><tr><td class=a><div class=p style="height: auto; min-height: 100%">x</div></td><td class=b><div style="height: 50px"></div></td></tr></table>
+== empty cell with padding-top 20 beside x
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 0 0 10 20
+.box a 0 0 0 20
+.box b 0 0 10 20
+.text 0 0 10 10
+<table class=t><tr><td class=a style="padding-top: 20px"></td><td class=b>x</td></tr></table>
+== div 14 beside x
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 0 0 20 16
+.box a 0 0 10 16
+.box b 10 0 10 16
+.text 10 6 10 10
+<table class=t><tr><td class=a><div style="height: 14px; width: 10px"></div></td><td class=b>x</td></tr></table>
+== empty cell with height 30 beside x
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 0 0 10 30
+.box a 0 0 0 30
+.box b 0 0 10 30
+.text 0 0 10 10
+<table class=t><tr><td class=a style="height: 30px"></td><td class=b>x</td></tr></table>
+== div 14 in a cell 30 high beside x
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 0 0 20 30
+.box a 0 0 10 30
+.box b 10 0 10 30
+.text 10 6 10 10
+<table class=t><tr><td class=a style="height: 30px"><div style="height: 14px; width: 10px"></div></td><td class=b>x</td></tr></table>
+== float in a cell beside x
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 0 0 20 16
+.box a 0 0 10 16
+.box b 10 0 10 16
+.text 10 6 10 10
+<table class=t><tr><td class=a><div style="float: left; height: 14px; width: 10px"></div></td><td class=b>x</td></tr></table>
+== div 14 with padding-bottom 5 beside x
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 0 0 20 19
+.box a 0 0 10 19
+.box b 10 0 10 19
+.text 10 6 10 10
+<table class=t><tr><td class=a style="padding-bottom: 5px"><div style="height: 14px; width: 10px"></div></td><td class=b>x</td></tr></table>
+== div 14 beside x top
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 0 0 20 14
+.box a 0 0 10 14
+.box b 10 0 10 14
+.text 10 0 10 10
+<table class=t><tr><td class=a><div style="height: 14px; width: 10px"></div></td><td class=b style="vertical-align: top">x</td></tr></table>
+== div 14 top beside x
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 0 0 20 14
+.box a 0 0 10 14
+.box b 10 0 10 14
+.text 10 0 10 10
+<table class=t><tr><td class=a style="vertical-align: top"><div style="height: 14px; width: 10px"></div></td><td class=b>x</td></tr></table>
+== flex box in a cell beside x
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 0 0 20 16
+.box a 0 0 10 16
+.box b 10 0 10 16
+.text 10 6 10 10
+<table class=t><tr><td class=a><div style="display: flex"><div style="height: 14px; width: 10px"></div></div></td><td class=b>x</td></tr></table>
+== table in a cell beside x
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 0 0 10 16
+.box a 0 0 0 16
+.box b 0 0 10 16
+.text 0 6 10 10
+<table class=t><tr><td class=a><table><tr><td style="height: 14px"></td></tr></table></td><td class=b>x</td></tr></table>
+== scrolling div with text beside x
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 0 0 20 18
+.box a 0 0 10 18
+.box b 10 0 10 18
+.text 0 4 10 10
+.text 10 4 10 10
+<table class=t><tr><td class=a><div style="overflow: hidden; height: 14px; padding-top: 4px">x</div></td><td class=b>x</td></tr></table>
+== row of cells with divs only, a table beside text
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 10 0 20 24
+.box a 10 0 10 24
+.box b 20 0 10 24
+.text 0 16 10 10
+<span style="display: inline-block">x</span><table class=t style="display: inline-table"><tr><td class=a><div style="height: 14px; width: 10px"></div></td><td class=b><div style="height: 24px; width: 10px"></div></td></tr></table>
+== row with a top cell only, a table beside text
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 10 0 10 20
+.box a 10 0 10 20
+.text 0 12 10 10
+.text 10 0 10 10
+.text 10 10 10 10
+<span style="display: inline-block">x</span><table class=t style="display: inline-table"><tr><td class=a style="vertical-align: top">x<br>x</td></tr></table>
+== row span 2 div beside x and x
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 0 0 20 46
+.box a 0 0 10 46
+.box b 10 0 10 36
+.box c 10 36 10 10
+.text 10 26 10 10
+.text 10 36 10 10
+<table class=t><tr><td class=a rowspan=2><div style="height: 34px; width: 10px"></div></td><td class=b>x</td></tr><tr><td class=c>x</td></tr></table>
+== all rows collapsed with spacing
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 0 0 24 14
+.box a 7 7 10 0
+.box b 7 7 10 0
+.text 7 7 10 10
+.text 7 7 10 10
+<table class=t style="border: 2px solid; border-spacing: 5px"><tr style="visibility: collapse"><td class=a>x</td></tr><tr style="visibility: collapse"><td class=b>x</td></tr></table>
+== a collapsed group with spacing
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 0 0 24 14
+.box a 7 7 10 0
+.box b 7 7 10 0
+.text 7 7 10 10
+.text 7 7 10 10
+<table class=t style="border: 2px solid; border-spacing: 5px"><tbody style="visibility: collapse"><tr><td class=a>x</td></tr><tr><td class=b>x</td></tr></tbody></table>
+== first of two rows collapsed, a cell over both
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.differs a cell that starts in a collapsed row keeps its height, as the draft says
+.box t 0 0 35 22.5
+.box a 5 5 10 0
+.box b 20 5 10 0
+.box c 20 5 10 12.5
+.text 5 5 10 10
+.text 5 15 10 10
+.text 5 25 10 10
+.text 20 5 10 10
+.text 20 5 10 10
+<table class=t style="border-spacing: 5px"><tr style="visibility: collapse"><td class=a rowspan=2>x<br>x<br>x</td><td class=b>x</td></tr><tr><td class=c>x</td></tr></table>
+== a collapsed row in a table 100 high
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.box t 0 0 20 68.344
+.box a 5 5 10 26.656
+.box b 5 31.656 10 0
+.box c 5 36.656 10 26.688
+.text 5 5 10 10
+.text 5 31.656 10 10
+.text 5 36.656 10 10
+<table class=t style="border-spacing: 5px; height: 100px"><tr><td class=a>x</td></tr><tr style="visibility: collapse"><td class=b>x</td></tr><tr><td class=c>x</td></tr></table>
+== long text in a collapsed column
+.css td, tbody, thead, tfoot, tr { vertical-align: baseline }
+.differs a cell in a collapsed column keeps its lines
+.box t 0 0 10 20
+.box a 0 0 0 20
+.box b 0 0 10 20
+.text 0 0 20 10 | 0 10 20 10 | 0 20 20 10 | 0 30 20 10
+.text 0 0 10 10
+<table class=t style="width: 60px"><col style="visibility: collapse"><tr><td class=a>xx xx xx xx</td><td class=b>x</td></tr></table>
+== one row, spacing
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 0 0
+.box g 0 0 0 0
+.box r 0 0 0 0
+<table class=t style="border-spacing: 10px"><tbody class=g><tr class=r></tr></table>
+== two rows, spacing
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 0 0
+.box g 0 0 0 0
+.box r 0 0 0 0
+.box s 0 0 0 0
+<table class=t style="border-spacing: 10px"><tbody class=g><tr class=r></tr><tr class=s></tr></table>
+== two rows with heights, spacing
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 0 25
+.box g 0 0 0 25
+.box r 0 0 0 20
+.box s 0 20 0 5
+<table class=t style="border-spacing: 10px"><tbody class=g><tr class=r style="height: 20px"></tr><tr class=s style="height: 5px"></tr></table>
+== two rows with heights, spacing, a table height
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 0 100
+.box g 0 0 0 70
+.box r 0 0 0 56
+.box s 0 56 0 14
+<table class=t style="border-spacing: 10px; height: 100px"><tbody class=g><tr class=r style="height: 20px"></tr><tr class=s style="height: 5px"></tr></table>
+== two groups, spacing, a table height
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 0 100
+.box g 0 0 0 35
+.box r 0 0 0 35
+.box h 0 35 0 35
+.box s 0 35 0 35
+<table class=t style="border-spacing: 10px; height: 100px"><tbody class=g><tr class=r></tr></tbody><tbody class=h><tr class=s></tr></tbody></table>
+== a table width, no height
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 60 0
+.box g 0 0 60 0
+.box r 0 0 60 0
+.box s 0 0 60 0
+<table class=t style="border-spacing: 10px; width: 60px"><tbody class=g><tr class=r></tr><tr class=s></tr></table>
+== a table width and height
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 60 60
+.box g 0 0 60 30
+.box r 0 0 60 15
+.box s 0 15 60 15
+<table class=t style="border-spacing: 10px; width: 60px; height: 60px"><tbody class=g><tr class=r></tr><tr class=s></tr></table>
+== a table width, height, border and padding
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 60 60
+.box g 8 7 44 16
+.box r 8 7 44 8
+.box s 8 15 44 8
+<table class=t style="border-spacing: 10px; width: 60px; height: 60px; border: 5px solid; padding: 2px 3px"><tbody class=g><tr class=r></tr><tr class=s></tr></table>
+== a col without width
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 60 60
+.box g 0 0 60 30
+.box r 0 0 60 15
+.box s 0 15 60 15
+<table class=t style="border-spacing: 10px; width: 60px; height: 60px"><col><tbody class=g><tr class=r></tr><tr class=s></tr></table>
+== a col with a width
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 60 60
+.box g 10 10 40 40
+.box r 10 10 40 15
+.box s 10 35 40 15
+<table class=t style="border-spacing: 10px; width: 60px; height: 60px"><col width=20><tbody class=g><tr class=r></tr><tr class=s></tr></table>
+== a collapsed col with a width
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 20 60
+.box g 10 10 0 40
+.box r 10 10 0 15
+.box s 10 35 0 15
+<table class=t style="border-spacing: 10px; width: 60px; height: 60px"><col width=20 style="visibility: collapse"><tbody class=g><tr class=r></tr><tr class=s></tr></table>
+== a collapsed column
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 20 60
+.box g 10 10 0 40
+.box r 10 10 0 30
+.box s 10 50 0 0
+.text 10 20 10 10
+<table class=t style="border-spacing: 10px; width: 60px; height: 60px"><col style="visibility: collapse"><tbody class=g><tr class=r><td>a</td></tr><tr class=s></tr></table>
+== collapsed borders
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 60 60
+.box g 0 0 60 60
+.box r 0 0 60 30
+.box s 0 30 60 30
+<table class=t style="border-collapse: collapse; width: 60px; height: 60px; border: 4px solid"><tbody class=g><tr class=r></tr><tr class=s></tr></table>
+== fixed layout
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 60 60
+.box g 0 0 60 30
+.box r 0 0 60 15
+.box s 0 15 60 15
+<table class=t style="table-layout: fixed; border-spacing: 10px; width: 60px; height: 60px"><tbody class=g><tr class=r></tr><tr class=s></tr></table>
+== fixed layout with a col
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 60 60
+.box g 10 10 40 40
+.box r 10 10 40 15
+.box s 10 35 40 15
+<table class=t style="table-layout: fixed; border-spacing: 10px; width: 60px; height: 60px"><col><tbody class=g><tr class=r></tr><tr class=s></tr></table>
+== a caption
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 30 70
+.box g 0 10 30 40
+.box r 0 10 30 40
+.box c 0 0 30 10
+.text 0 0 30 10
+<table class=t style="border-spacing: 10px; height: 60px"><caption class=c>abc</caption><tbody class=g><tr class=r></tr></table>
+== an empty group
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 60 60
+.box g 0 0 60 40
+<table class=t style="border-spacing: 10px; width: 60px; height: 60px"><tbody class=g></tbody></table>
+== an empty group with a height
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 60 15
+.box g 0 0 60 15
+<table class=t style="border-spacing: 10px; width: 60px"><tbody class=g style="height: 15px"></tbody></table>
+== an empty group beside a row
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 60 60
+.box g 0 0 60 15
+.box h 0 15 60 15
+.box r 0 15 60 15
+<table class=t style="border-spacing: 10px; width: 60px; height: 60px"><tbody class=g></tbody><tbody class=h><tr class=r></tr></tbody></table>
+== an empty group beside a cell
+.css table { box-sizing: border-box } td { vertical-align: middle }
+.box t 0 0 60 60
+.box g 10 0 40 0
+.box h 10 10 40 30
+.box r 10 10 40 30
+.box c 10 10 40 30
+.text 10 20 10 10
+<table class=t style="border-spacing: 10px; width: 60px; height: 60px"><tbody class=g></tbody><tbody class=h><tr class=r><td class=c>a</td></tr></tbody></table>
+== rowspan, unconstrained rows
+.css td { vertical-align: middle } .z { width: 30px; height: 100px }
+.box t 0 0 60 100
+.box r 0 0 60 50
+.box s 0 50 60 50
+.text 0 20 30 10
+.text 0 70 30 10
+<table class=t style="border-collapse: collapse"><tbody><tr class=r><td>0,0</td><td rowspan=2><div class=z></div></td></tr><tr class=s><td>0,1</td></tr></tbody></table>
+== rowspan, an empty row between
+.css td { vertical-align: middle } .z { width: 30px; height: 100px }
+.box t 0 0 60 100
+.box r 0 0 60 50
+.box s 0 50 60 0
+.box u 0 50 60 50
+.text 0 20 30 10
+.text 0 70 30 10
+<table class=t style="border-collapse: collapse"><tbody><tr class=r><td>0,0</td><td rowspan=3><div class=z></div></td></tr><tr class=s></tr><tr class=u><td>0,2</td></tr></tbody></table>
+== rowspan, the first row is empty of content
+.css td { vertical-align: middle } .z { width: 30px; height: 100px }
+.box t 0 0 60 100
+.box r 0 0 60 0
+.box s 0 0 60 50
+.box u 0 50 60 50
+.text 0 20 30 10
+.text 0 70 30 10
+<table class=t style="border-collapse: collapse"><tbody><tr class=r><td></td><td rowspan=3><div class=z></div></td><td></td></tr><tr class=s><td>1,0</td><td></td></tr><tr class=u><td>2,0</td><td></td></tr></tbody></table>
+== rowspan, baseline cells
+.css td { vertical-align: middle } .z { width: 30px; height: 100px } td { vertical-align: baseline }
+.box t 0 0 60 112
+.box r 0 0 60 102
+.box s 0 102 60 10
+.text 0 92 30 10
+.text 0 102 30 10
+<table class=t style="border-collapse: collapse"><tbody><tr class=r><td>0,0</td><td rowspan=2><div class=z></div></td></tr><tr class=s><td>0,1</td></tr></tbody></table>
+== rowspan, baseline cells, the first row is empty of content
+.css td { vertical-align: middle } .z { width: 30px; height: 100px } td { vertical-align: baseline }
+.box t 0 0 60 120
+.box r 0 0 60 100
+.box s 0 100 60 10
+.box u 0 110 60 10
+.text 0 100 30 10
+.text 0 110 30 10
+<table class=t style="border-collapse: collapse"><tbody><tr class=r><td></td><td rowspan=3><div class=z></div></td><td></td></tr><tr class=s><td>1,0</td><td></td></tr><tr class=u><td>2,0</td><td></td></tr></tbody></table>
+== a collapsed last row under a spanning cell
+.css td { vertical-align: middle } .z { width: 30px; height: 100px }
+.box t 0 0 45 35
+.box a 0 0 45 25
+.box r 0 25 45 10
+.box s 0 35 45 0
+.box c 0 25 45 10
+<table class=t><col><col><col span=2 style="visibility: collapse"><tr class=a><td><div style="width: 25px; height: 25px"></div></td><td><div style="width: 20px; height: 20px"></div></td><td><div style="width: 15px; height: 15px"></div></td><td><div style="width: 10px; height: 10px"></div></td></tr><tr class=r><td rowspan=2 colspan=3 class=c><div style="width: 45px; height: 25px"></div></td><td><div style="width: 10px; height: 10px"></div></td></tr><tr class=s style="visibility: collapse"><td><div style="width: 70px; height: 40px"></div></td></tr></table>
+== an empty fixed table in a flex box
+.css td { vertical-align: middle } .z { width: 30px; height: 100px }
+.box f 0 0 800 100
+.box t 0 0 800 100
+<div class=f style="display: flex; height: 100px"><table class=t style="width: 100%; table-layout: fixed"></table></div>
+== an empty fixed table in a flex box of min-content width
+.css td { vertical-align: middle } .z { width: 30px; height: 100px }
+.differs a table is sized before the box around it
+.box f 0 0 0 100
+.box t 0 0 0 100
+<div class=f style="display: flex; height: 100px; width: min-content"><table class=t style="width: 100%; table-layout: fixed"></table></div>
+== header and body rows share a table's height
+.css td { vertical-align: middle } .z { width: 30px; height: 100px }
+.box t 0 0 100 100
+.box h 0 0 100 10
+.box b 0 10 100 90
+<table class=t style="height: 100px; border-collapse: collapse"><thead class=h><tr><td><div style="width: 100px; height: 10px"></div></td></tr></thead><tbody class=b><tr><td><div style="width: 100px; height: 10px"></div></td></tr></tbody></table>
+== an empty fixed table in a flex box in a shrinking table
+.css td { vertical-align: middle } .z { width: 30px; height: 100px }
+.box o 0 0 100 100
+.box f 0 0 100 100
+.box t 0 0 100 100
+<div style="width: 100px"><div class=o style="display: table"><div style="display: table-cell"><div class=f style="display: flex; height: 100px"><table class=t style="width: 100%; table-layout: fixed"></table></div></div></div></div>
+== an empty fixed table in a shrinking table
+.css td { vertical-align: middle } .z { width: 30px; height: 100px }
+.box o 0 0 100 10
+.box f 0 0 100 10
+.box t 0 0 100 10
+<div style="width: 100px"><div class=o style="display: table"><div style="display: table-cell"><div class=f><table class=t style="width: 100%; height: 10px; table-layout: fixed"></table></div></div></div></div>
+== a fixed table with a column in a float
+.css td { vertical-align: middle } .z { width: 30px; height: 100px }
+.box f 0 0 100 10
+.box t 0 0 100 10
+.text 0 0 10 10
+<div style="width: 100px"><div class=f style="float: left"><table class=t style="width: 100%; table-layout: fixed"><tr><td>a</td></tr></table></div></div>
+== a fixed table with half the width in a float
+.css td { vertical-align: middle } .z { width: 30px; height: 100px }
+.differs a table is sized before the box around it
+.box f 0 0 100 10
+.box t 0 0 50 10
+.text 0 0 10 10
+<div style="width: 100px"><div class=f style="float: left"><table class=t style="width: 50%; table-layout: fixed"><tr><td>a</td></tr></table></div></div>

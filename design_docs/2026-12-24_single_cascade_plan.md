@@ -204,6 +204,9 @@ engine) and `@namespace`.
 - **2026-12-25.** Phase 2 built: `livery/src/{at_rule,supports}.rs`, `CssRule::Supports`,
   `SelectorList::supports` in Cadency, and for scripts `CSSSupportsRule`, `CSSConditionRule` and
   `matches` on media and supports rules. `@import … supports()` comes with phase 5.
+  WPT between the full run and `e68fb623922`, with everything else that landed: `css-conditional`
+  (136 tests) 27.7 to 115.6 points, `css-variables` (252) 115.4 to 181.9.
+  `css-multicol/column-pseudo-background-color` fails now, and rightly: it asks for `::column`.
 
 - **2026-12-24.** Phase 1 built: `cascade/run.rs`, `cascade/pending.rs`, and `custom.rs` on shared
   maps. `cascade_with_custom_context` and its variant with an image resolver are gone, since

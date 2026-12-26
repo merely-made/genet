@@ -22,7 +22,7 @@ pub mod scripted_instance;
 mod scroll_geometry;
 mod style;
 pub mod table_block;
-mod table_sizing;
+mod table_borders;
 pub mod table_shadow;
 mod table_wrapper;
 mod text;

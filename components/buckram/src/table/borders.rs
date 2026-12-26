@@ -2,7 +2,7 @@ use std::{cmp::Ordering, collections::BTreeMap};
 
 use crate::{BoxId, LogicalSides};
 
-use super::{TableGrid, TableTrackVisibility};
+use super::TableGrid;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum TableBorderOrigin {
@@ -116,7 +116,6 @@ pub enum TableBorderError {
         start: usize,
         span: usize,
     },
-    TrackVisibilityShape,
     SourceShape {
         origin: TableBorderOrigin,
         expected: usize,
@@ -203,7 +202,6 @@ pub struct CollapsedBorderMetrics {
     pub cell_offsets: Vec<CellCollapsedBorderMetrics>,
     pub table_outer_segments: LogicalSides<Vec<CollapsedBorderSegmentMetric>>,
     pub table_outer: LogicalSides<f32>,
-    pub overflow: LogicalSides<f32>,
     pub projection: CollapsedBorderProjection,
     pub interop_deferral: Option<CollapsedBorderInteropDeferral>,
 }
@@ -434,7 +432,6 @@ pub fn project_collapsed_border_metrics<Color>(
         cell_offsets,
         table_outer_segments,
         table_outer,
-        overflow: table_outer,
         projection: CollapsedBorderProjection::MaximumHalfPerCellSide,
         interop_deferral: Some(CollapsedBorderInteropDeferral::FirefoxOrderDependentSpanningSide),
     })
@@ -611,7 +608,6 @@ impl TrackRange {
 
 pub fn collect_table_border_candidates<Color: Clone>(
     grid: &TableGrid,
-    visibility: &TableTrackVisibility,
     sources: TableBorderSources<Color>,
 ) -> Result<TableBorderCandidates<Color>, TableBorderError> {
     let TableBorderSources {
@@ -622,9 +618,6 @@ pub fn collect_table_border_candidates<Color: Clone>(
         columns,
         cells,
     } = sources;
-    if visibility.rows.len() != grid.rows.len() || visibility.columns.len() != grid.columns.len() {
-        return Err(TableBorderError::TrackVisibilityShape);
-    }
     for (origin, expected, actual) in [
         (
             TableBorderOrigin::RowGroup,
@@ -648,7 +641,15 @@ pub fn collect_table_border_candidates<Color: Clone>(
             });
         }
     }
-    let mut candidates = Vec::new();
+    let mut found = TableBorderCandidates {
+        candidates: Vec::new(),
+        inline_running_lines: grid.rows.len() + 1,
+        block_running_lines: grid.columns.len() + 1,
+    };
+    if grid.rows.is_empty() || grid.columns.is_empty() {
+        return Ok(found);
+    }
+    let candidates = &mut found.candidates;
 
     let whole = TrackRange {
         row: 0,
@@ -656,7 +657,7 @@ pub fn collect_table_border_candidates<Color: Clone>(
         column: 0,
         column_span: grid.columns.len(),
     };
-    project(&mut candidates, grid, table, whole)?;
+    project(candidates, grid, table, whole)?;
 
     for (group, source) in grid.column_groups.iter().zip(column_groups) {
         let range = TrackRange {
@@ -665,7 +666,7 @@ pub fn collect_table_border_candidates<Color: Clone>(
             column: group.start,
             column_span: group.span,
         };
-        project(&mut candidates, grid, source.clone(), range)?;
+        project(candidates, grid, source.clone(), range)?;
     }
     for (group, source) in grid.row_groups.iter().zip(row_groups) {
         let range = TrackRange {
@@ -674,12 +675,12 @@ pub fn collect_table_border_candidates<Color: Clone>(
             column: 0,
             column_span: grid.columns.len(),
         };
-        project(&mut candidates, grid, source.clone(), range)?;
+        project(candidates, grid, source.clone(), range)?;
     }
 
     for (index, row) in rows.iter().enumerate() {
         project(
-            &mut candidates,
+            candidates,
             grid,
             row.clone(),
             TrackRange {
@@ -692,7 +693,7 @@ pub fn collect_table_border_candidates<Color: Clone>(
     }
     for (index, column) in columns.iter().enumerate() {
         project(
-            &mut candidates,
+            candidates,
             grid,
             column.clone(),
             TrackRange {
@@ -705,7 +706,7 @@ pub fn collect_table_border_candidates<Color: Clone>(
     }
     for (cell, source) in grid.cells.iter().zip(cells) {
         project(
-            &mut candidates,
+            candidates,
             grid,
             source.clone(),
             TrackRange {
@@ -717,11 +718,7 @@ pub fn collect_table_border_candidates<Color: Clone>(
         )?;
     }
 
-    Ok(TableBorderCandidates {
-        candidates,
-        inline_running_lines: grid.rows.len() + 1,
-        block_running_lines: grid.columns.len() + 1,
-    })
+    Ok(found)
 }
 
 fn project<Color: Clone>(
@@ -910,18 +907,15 @@ mod tests {
 
     impl Scene {
         fn collect(&self, grid: &TableGrid) -> TableBorderCandidates<u8> {
-            self.collect_with(grid, &TableTrackVisibility::all_visible(grid))
-                .expect("candidates")
+            self.try_collect(grid).expect("candidates")
         }
 
-        fn collect_with(
+        fn try_collect(
             &self,
             grid: &TableGrid,
-            visibility: &TableTrackVisibility,
         ) -> Result<TableBorderCandidates<u8>, TableBorderError> {
             collect_table_border_candidates(
                 grid,
-                visibility,
                 TableBorderSources {
                     table: self.table.clone(),
                     row_groups: self.row_groups.clone(),
@@ -1035,25 +1029,12 @@ mod tests {
     }
 
     #[test]
-    fn a_collapsed_track_keeps_its_edges() {
-        let grid = table_2x2(&[]);
-        let scene = scene(&grid);
-        let mut visibility = TableTrackVisibility::all_visible(&grid);
-        visibility.columns[0] = crate::TableTrackVisibilityState::Collapsed;
-
-        let collapsed = scene
-            .collect_with(&grid, &visibility)
-            .expect("collapsed tracks keep their candidates");
-        assert_eq!(collapsed.len(), scene.collect(&grid).len());
-    }
-
-    #[test]
     fn a_negative_border_width_is_rejected_rather_than_clamped() {
         let grid = table_2x2(&[]);
         let mut scene = scene(&grid);
         scene.cells[2].sides.inline_start = (TableBorderStyle::Solid, -1.0, 0);
         assert_eq!(
-            scene.collect_with(&grid, &TableTrackVisibility::all_visible(&grid)),
+            scene.try_collect(&grid),
             Err(TableBorderError::InvalidWidth {
                 source: grid.cells[2].source
             })
@@ -1450,6 +1431,7 @@ mod tests {
             TableCellInput {
                 column_span: 2,
                 row_span: TableRowSpan::Count(1),
+                ..TableCellInput::default()
             },
         )]);
         let span = grid
@@ -1527,7 +1509,6 @@ mod tests {
 
         let metrics = projected_metrics(&grid, &scene);
         assert_eq!(metrics.table_outer.inline_start, 4.5);
-        assert_eq!(metrics.overflow.inline_start, 4.5);
         assert_eq!(
             metrics
                 .table_outer_segments

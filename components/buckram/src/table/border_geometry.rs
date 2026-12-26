@@ -1,11 +1,14 @@
-use std::collections::BTreeSet;
+use std::{cmp::Ordering, collections::BTreeMap};
 
-use crate::{BoxId, LogicalRect};
+use crate::{BoxId, LogicalRect, LogicalSize};
 
 use super::{
-    GridEdgeOrientation, ResolvedTableBorderGrid, TableBorderStyle, TableFragmentRole,
-    TableFragments, TableGridEdge,
+    GridEdgeOrientation, ResolvedTableBorderGrid, TableBlockLayout, TableBorderCandidate,
+    TableBorderStyle, TableColumns, TableGridEdge, TableTrackSpan, TableTracks,
 };
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableGridLines {
@@ -14,65 +17,17 @@ pub struct TableGridLines {
 }
 
 impl TableGridLines {
-    pub fn from_fragments(
-        fragments: &TableFragments,
-    ) -> Result<Self, CollapsedBorderGeometryError> {
-        let grid = fragments
-            .grid()
-            .ok_or(CollapsedBorderGeometryError::MissingGridFragment)?;
-        let rows = fragments
-            .fragments()
-            .iter()
-            .filter(|fragment| fragment.role == TableFragmentRole::Row)
-            .collect::<Vec<_>>();
-        let columns = fragments
-            .fragments()
-            .iter()
-            .filter(|fragment| fragment.role == TableFragmentRole::Column)
-            .collect::<Vec<_>>();
-
-        let inline = match (columns.first(), columns.last()) {
-            (Some(first), Some(last)) => {
-                let mut lines = Vec::with_capacity(columns.len().saturating_add(1));
-                lines.push(first.rect.inline_start);
-                lines.extend(
-                    columns
-                        .iter()
-                        .take(columns.len().saturating_sub(1))
-                        .map(|column| column.rect.inline_start + column.rect.inline_size),
-                );
-                lines.push(last.rect.inline_start + last.rect.inline_size);
-                lines
-            },
-            (None, None) => vec![
-                grid.rect.inline_start,
-                grid.rect.inline_start + grid.rect.inline_size,
-            ],
-            _ => unreachable!("first and last column presence agree"),
+    pub fn of(columns: &TableColumns, block: &TableBlockLayout) -> Self {
+        let lines = |tracks: &TableTracks, whole: f32| match tracks.iter().next() {
+            Some(first) => std::iter::once(first.start)
+                .chain(tracks.iter().map(TableTrackSpan::end))
+                .collect(),
+            None => vec![0.0, whole],
         };
-
-        let block = match (rows.first(), rows.last()) {
-            (Some(first), Some(last)) => {
-                let mut lines = Vec::with_capacity(rows.len().saturating_add(1));
-                lines.push(first.rect.block_start);
-                lines.extend(
-                    rows.iter()
-                        .take(rows.len().saturating_sub(1))
-                        .map(|row| row.rect.block_start + row.rect.block_size),
-                );
-                lines.push(last.rect.block_start + last.rect.block_size);
-                lines
-            },
-            (None, None) => vec![
-                grid.rect.block_start,
-                grid.rect.block_start + grid.rect.block_size,
-            ],
-            _ => unreachable!("first and last row presence agree"),
-        };
-
-        let lines = Self { inline, block };
-        lines.validate()?;
-        Ok(lines)
+        Self {
+            inline: lines(&columns.tracks, columns.used_inline_size),
+            block: lines(&block.rows, block.used_block_size),
+        }
     }
 
     fn validate(&self) -> Result<(), CollapsedBorderGeometryError> {
@@ -99,7 +54,6 @@ pub struct CollapsedBorderGeometry<Color> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CollapsedBorderGeometryError {
-    MissingGridFragment,
     InvalidGridLine {
         orientation: GridEdgeOrientation,
         index: usize,
@@ -125,42 +79,161 @@ pub fn resolve_collapsed_border_geometry<Color: Clone>(
     resolved: &ResolvedTableBorderGrid<Color>,
 ) -> Result<CollapsedBorderGeometry<Color>, CollapsedBorderGeometryError> {
     lines.validate()?;
-    let mut seen = BTreeSet::new();
-    let mut segments = Vec::with_capacity(resolved.segments.len());
-
+    let mut edges = DrawnEdges(BTreeMap::new());
     for resolved in &resolved.segments {
-        if !seen.insert(resolved.edge) {
-            return Err(CollapsedBorderGeometryError::DuplicateEdge {
-                edge: resolved.edge,
-            });
-        }
+        let edge = resolved.edge;
         let Some(winner) = resolved.winner.as_ref() else {
             continue;
         };
-        if resolved.suppressed_by_hidden || winner.style.draws_nothing() {
-            continue;
-        }
-        if winner.width == 0.0 {
+        if resolved.suppressed_by_hidden || winner.style.draws_nothing() || winner.width == 0.0 {
             continue;
         }
         if !winner.width.is_finite() || winner.width < 0.0 {
-            return Err(CollapsedBorderGeometryError::InvalidWinnerWidth {
-                edge: resolved.edge,
-            });
+            return Err(CollapsedBorderGeometryError::InvalidWinnerWidth { edge });
         }
-        let rect = segment_rect(resolved.edge, winner.width, lines)?;
+        if edges.0.insert(edge, winner).is_some() {
+            return Err(CollapsedBorderGeometryError::DuplicateEdge { edge });
+        }
+    }
+
+    let mut segments = Vec::with_capacity(edges.0.len());
+    for (&edge, winner) in &edges.0 {
+        let rect = edges.rect(edge, winner, lines)?;
+        if rect.inline_size <= 0.0 || rect.block_size <= 0.0 {
+            continue;
+        }
         segments.push(CollapsedBorderPaintSegment {
             table,
-            edge: resolved.edge,
+            edge,
             winner: winner.source,
             style: winner.style.collapsed_paint_style(),
             color: winner.color.clone(),
             rect,
         });
     }
-
-    segments.sort_by_key(|segment| segment.edge);
     Ok(CollapsedBorderGeometry { table, segments })
+}
+
+struct Joint<'a, Color> {
+    size: LogicalSize,
+    owner: Option<(TableGridEdge, &'a TableBorderCandidate<Color>)>,
+}
+
+impl<Color> Joint<'_, Color> {
+    fn lets_through(&self, edge: TableGridEdge, border: &TableBorderCandidate<Color>) -> bool {
+        self.owner.is_some_and(|(owner, strongest)| {
+            let styles = [border.style, strongest.style];
+            owner == edge
+                || styles == [TableBorderStyle::Double; 2]
+                    && border.width == strongest.width
+                    && border.source == strongest.source
+        })
+    }
+}
+
+fn joint_order<Color>(
+    left: &TableBorderCandidate<Color>,
+    right: &TableBorderCandidate<Color>,
+) -> Ordering {
+    left.width
+        .total_cmp(&right.width)
+        .then(right.style.cmp(&left.style))
+        .then(right.origin.cmp(&left.origin))
+        .then(right.order.cmp(&left.order))
+}
+
+struct DrawnEdges<'a, Color>(BTreeMap<TableGridEdge, &'a TableBorderCandidate<Color>>);
+
+impl<'a, Color> DrawnEdges<'a, Color> {
+    fn joint(&self, block_line: usize, inline_line: usize) -> Joint<'a, Color> {
+        let pair = |orientation, line, after: usize| {
+            [after.checked_sub(1), Some(after)].map(|segment| {
+                let edge = TableGridEdge {
+                    orientation,
+                    line,
+                    segment: segment?,
+                };
+                self.0.get(&edge).map(|winner| (edge, *winner))
+            })
+        };
+        let along = pair(GridEdgeOrientation::InlineRunning, block_line, inline_line);
+        let across = pair(GridEdgeOrientation::BlockRunning, inline_line, block_line);
+        let widest = |edges: [Option<(_, &TableBorderCandidate<Color>)>; 2]| {
+            let widths = edges.into_iter().flatten().map(|(_, winner)| winner.width);
+            widths.fold(0.0, f32::max)
+        };
+        let owner = along
+            .into_iter()
+            .chain(across)
+            .flatten()
+            .reduce(|first, next| {
+                if joint_order(next.1, first.1).is_gt() {
+                    next
+                } else {
+                    first
+                }
+            });
+        Joint {
+            size: LogicalSize {
+                inline: widest(across),
+                block: widest(along),
+            },
+            owner,
+        }
+    }
+
+    fn rect(
+        &self,
+        edge: TableGridEdge,
+        border: &TableBorderCandidate<Color>,
+        lines: &TableGridLines,
+    ) -> Result<LogicalRect, CollapsedBorderGeometryError> {
+        let line = |lines: &[f32], index: usize| {
+            let line = lines.get(index).copied();
+            line.ok_or(CollapsedBorderGeometryError::InvalidEdge { edge })
+        };
+        let is_inline = edge.orientation == GridEdgeOrientation::InlineRunning;
+        let (along, across) = if is_inline {
+            (&lines.inline, &lines.block)
+        } else {
+            (&lines.block, &lines.inline)
+        };
+        let reach = |end: usize| {
+            let (joint, half) = if is_inline {
+                let joint = self.joint(edge.line, end);
+                let half = 0.5 * joint.size.inline;
+                (joint, half)
+            } else {
+                let joint = self.joint(end, edge.line);
+                let half = 0.5 * joint.size.block;
+                (joint, half)
+            };
+            if joint.lets_through(edge, border) {
+                half
+            } else {
+                -half
+            }
+        };
+        let start = line(along, edge.segment)? - reach(edge.segment);
+        let end = line(along, edge.segment + 1)? + reach(edge.segment + 1);
+        let width = border.width;
+        let side = line(across, edge.line)? - 0.5 * width;
+        Ok(if is_inline {
+            LogicalRect {
+                inline_start: start,
+                block_start: side,
+                inline_size: end - start,
+                block_size: width,
+            }
+        } else {
+            LogicalRect {
+                inline_start: side,
+                block_start: start,
+                inline_size: width,
+                block_size: end - start,
+            }
+        })
+    }
 }
 
 fn validate_lines(
@@ -176,55 +249,4 @@ fn validate_lines(
         }
     }
     Ok(())
-}
-
-fn segment_rect(
-    edge: TableGridEdge,
-    width: f32,
-    lines: &TableGridLines,
-) -> Result<LogicalRect, CollapsedBorderGeometryError> {
-    let half_width = width * 0.5;
-    let rect = match edge.orientation {
-        GridEdgeOrientation::InlineRunning => {
-            let block = *lines
-                .block
-                .get(edge.line)
-                .ok_or(CollapsedBorderGeometryError::InvalidEdge { edge })?;
-            let inline_start = *lines
-                .inline
-                .get(edge.segment)
-                .ok_or(CollapsedBorderGeometryError::InvalidEdge { edge })?;
-            let inline_end = *lines
-                .inline
-                .get(edge.segment.saturating_add(1))
-                .ok_or(CollapsedBorderGeometryError::InvalidEdge { edge })?;
-            LogicalRect {
-                inline_start,
-                block_start: block - half_width,
-                inline_size: inline_end - inline_start,
-                block_size: width,
-            }
-        },
-        GridEdgeOrientation::BlockRunning => {
-            let inline = *lines
-                .inline
-                .get(edge.line)
-                .ok_or(CollapsedBorderGeometryError::InvalidEdge { edge })?;
-            let block_start = *lines
-                .block
-                .get(edge.segment)
-                .ok_or(CollapsedBorderGeometryError::InvalidEdge { edge })?;
-            let block_end = *lines
-                .block
-                .get(edge.segment.saturating_add(1))
-                .ok_or(CollapsedBorderGeometryError::InvalidEdge { edge })?;
-            LogicalRect {
-                inline_start: inline - half_width,
-                block_start,
-                inline_size: width,
-                block_size: block_end - block_start,
-            }
-        },
-    };
-    Ok(rect)
 }

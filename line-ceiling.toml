@@ -41,36 +41,8 @@ path = "components/buckram/src/positioning.rs"
 reason = "CSS positioned-layout used geometry. Existing source-size debt; a responsibility split must preserve PositionedBoxInput, ReplacedSize, PositionedBoxGeometry and existing module visibility."
 
 [[exception]]
-path = "components/buckram/src/table.rs"
-reason = "Table topology derived from generated CSS boxes. Existing source-size debt; a responsibility split must preserve TableGrid, TableTrack, TableTrackGroup and existing module visibility."
-
-[[exception]]
-path = "components/buckram/src/table/automatic.rs"
-reason = "Automatic table column measures over K4b's normalized grid. Existing source-size debt; a responsibility split must preserve TableAutomaticColumnInput, TableAutomaticColumnGroupInput, TableAutomaticColumnMeasureInput and existing module visibility."
-
-[[exception]]
-path = "components/buckram/src/table/automatic_used.rs"
-reason = "Used-width selection for automatic CSS tables. Existing source-size debt; a responsibility split must preserve TableAutomaticInlineSizingInput, TableAutomaticInlineSizingOutcome, TableAutomaticInlineSizingIndefinite and existing module visibility."
-
-[[exception]]
 path = "components/buckram/src/table/borders.rs"
 reason = "K4g1: every border that can meet at every atomic table grid edge. Existing source-size debt; a responsibility split must preserve TableBorderOrigin, GridEdgeOrientation, TableGridEdge and existing module visibility."
-
-[[exception]]
-path = "components/buckram/src/table/fixed.rs"
-reason = "CSS 2 fixed-table inline sizing over K4b's normalized grid. Existing source-size debt; a responsibility split must preserve TableFixedColumnInput, TableFixedColumnGroupInput, TableFixedInlineSizingInput and existing module visibility."
-
-[[exception]]
-path = "components/buckram/src/table/fragments.rs"
-reason = "K4d6a: the table's own fragment subtree. Existing source-size debt; a responsibility split must preserve TableFragmentRole, TableFragment, TableFragments and existing module visibility."
-
-[[exception]]
-path = "components/buckram/src/table/rows.rs"
-reason = "K4d row-layout contracts over K4b's grid and K4c's column sizes. Existing source-size debt; a responsibility split must preserve TableBlockConstraint, TableSeparatedBlockMetrics, TableCollapsedBlockMetrics and existing module visibility."
-
-[[exception]]
-path = "components/buckram/src/table/sizing.rs"
-reason = "Logical-axis table inline-sizing contracts. Existing source-size debt; a responsibility split must preserve AffineLengthPercentage, InlineSizeConstraint, TableBoxSizing and existing module visibility."
 
 [[exception]]
 path = "components/buckram/src/taffy_adapter.rs"
@@ -171,14 +143,6 @@ reason = "HTML presentational hints projected into the CSS cascade. Existing sou
 [[exception]]
 path = "components/genet-livery/src/style.rs"
 reason = "Style. Existing source-size debt; a responsibility split must preserve UsedValueContext, AuthorStylesheet, CssomImportRule and existing module visibility."
-
-[[exception]]
-path = "components/genet-livery/src/table_shadow.rs"
-reason = "K4c5b: Buckram owns live table inline sizing. Existing source-size debt; a responsibility split must preserve TableSizingQuantity, TableSizingDivergence, TableShadowSkip and existing module visibility."
-
-[[exception]]
-path = "components/genet-livery/src/table_sizing.rs"
-reason = "Livery's non-live lowering into Buckram's table inline-sizing contracts. Existing source-size debt; a responsibility split must preserve CollapsedTableBorders, CollapsedBorderLoweringError and existing module visibility."
 
 [[exception]]
 path = "components/genet-livery/src/text.rs"
@@ -361,10 +325,6 @@ path = "components/script-runtime-api/dom/bootstrap.js"
 reason = "Bootstrap. Existing source-size debt; a responsibility split must preserve existing entry points, fixture identity and module visibility."
 
 [[exception]]
-path = "components/script-runtime-api/dom/markup_insertion.rs"
-reason = "Dynamic markup insertion and the document's readiness, as the small pieces of state a native can reach. Existing source-size debt; a responsibility split must preserve ReadyState, MarkupState, OpenStream and existing module visibility."
-
-[[exception]]
 path = "components/script-runtime-api/dom/mod.rs"
 reason = "The document / Node construction surface — the live-DOM rung of the host layer (pluggable_engines_testharness_plan step 2). Existing source-size debt; a responsibility split must preserve ComputedStyleHandler, InlineStyleValueResult, InlineStyleHandler and existing module visibility."
 
@@ -395,10 +355,6 @@ reason = "Browsing contexts belonging to the runtime's single script agent. Exis
 [[exception]]
 path = "components/script-runtime-api/lib.rs"
 reason = "Browser host surface for genet's scripted tier (the plan's Layer 1). Existing source-size debt; a responsibility split must preserve OwnerResolvedCx, ValidationReport, PendingValidationReport and existing module visibility."
-
-[[exception]]
-path = "components/script-runtime-api/parse.rs"
-reason = "HTML's parsing model with scripts interleaved: the drive loop that owns when a script runs, over the tree sink that owns what the tree looks like. Existing source-size debt; a responsibility split must preserve ParserScriptLoader, NoScriptLoader, ScriptTiming and existing module visibility."
 
 [[exception]]
 path = "components/script-runtime-api/platform.rs"

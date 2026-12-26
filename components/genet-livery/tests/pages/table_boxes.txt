@@ -1,0 +1,1698 @@
+css: html, body { margin: 0; } body { font: 10px/1 a; } .t { display: table } .g { display: table-row-group } .r { display: table-row } .c { display: table-cell; padding: 0 } .k { display: table-column } .q { display: table-column-group }
+== one cell, separate spacing 3 7 padding
+.box t 0 0 40 38
+.box g 10 14 20 10
+.box r 10 14 20 10
+.box c 10 14 20 10
+.text 10 14 20 10
+<div class=t style="border-spacing: 3px 7px; padding: 7px;"><div class=g><div class=r><div class=c>xx</div></div></div></div>
+== one cell, separate border-box max-width
+.box t 0 0 20 10
+.box g 0 0 20 10
+.box r 0 0 20 10
+.box c 0 0 20 10
+.text 0 0 20 10
+<div class=t style="box-sizing: border-box; max-width: 30px;"><div class=g><div class=r><div class=c>xx</div></div></div></div>
+== one cell, separate border-box spacing padding border width 100 height 100
+.box t 0 0 100 100
+.box g 22 22 56 56
+.box r 22 22 56 56
+.box c 22 22 56 56
+.text 22 22 20 10
+<div class=t style="box-sizing: border-box; border-spacing: 5px; padding: 7px; border: 10px solid; width: 100px; height: 100px;"><div class=g><div class=r><div class=c>xx</div></div></div></div>
+== one cell, separate border-box spacing 3 7 width 50% max-height
+.box t 0 0 400 24
+.box g 3 7 394 10
+.box r 3 7 394 10
+.box c 3 7 394 10
+.text 3 7 20 10
+<div class=t style="box-sizing: border-box; border-spacing: 3px 7px; width: 50%; max-height: 15px;"><div class=g><div class=r><div class=c>xx</div></div></div></div>
+== one cell, separate border-box spacing 3 7 border
+.box t 0 0 46 44
+.box g 13 17 20 10
+.box r 13 17 20 10
+.box c 13 17 20 10
+.text 13 17 20 10
+<div class=t style="box-sizing: border-box; border-spacing: 3px 7px; border: 10px solid;"><div class=g><div class=r><div class=c>xx</div></div></div></div>
+== one cell, separate border-box spacing 3 7 padding min-width height 100
+.box t 0 0 150 100
+.box g 10 14 130 72
+.box r 10 14 130 72
+.box c 10 14 130 72
+.text 10 14 20 10
+<div class=t style="box-sizing: border-box; border-spacing: 3px 7px; padding: 7px; min-width: 150px; height: 100px;"><div class=g><div class=r><div class=c>xx</div></div></div></div>
+== one cell, collapsed border width 10 min-height
+.box t 0 0 40 110
+.box g 5 5 30 100
+.box r 5 5 30 100
+.box c 5 5 30 100
+.text 10 10 20 10
+<div class=t style="border-collapse: collapse; border: 10px solid; width: 10px; min-height: 100px;"><div class=g><div class=r><div class=c>xx</div></div></div></div>
+== one cell, collapsed padding min-width max-height
+.box t 0 0 150 10
+.box g 0 0 150 10
+.box r 0 0 150 10
+.box c 0 0 150 10
+.text 0 0 20 10
+<div class=t style="border-collapse: collapse; padding: 7px; min-width: 150px; max-height: 15px;"><div class=g><div class=r><div class=c>xx</div></div></div></div>
+== one cell, collapsed spacing 3 7 padding 1 2 3 4 border 1 3 5 7 width 100 min-height
+.box t 0 0 105 103
+.box g 3.5 0.5 100 100
+.box r 3.5 0.5 100 100
+.box c 3.5 0.5 100 100
+.text 7 1 20 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; padding: 1px 2px 3px 4px; border: solid; border-width: 1px 3px 5px 7px; width: 100px; min-height: 100px;"><div class=g><div class=r><div class=c>xx</div></div></div></div>
+== one cell, collapsed border-box spacing 3 7 min-width
+.box t 0 0 150 10
+.box g 0 0 150 10
+.box r 0 0 150 10
+.box c 0 0 150 10
+.text 0 0 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 3px 7px; min-width: 150px;"><div class=g><div class=r><div class=c>xx</div></div></div></div>
+== one cell, collapsed border-box spacing 3 7 padding min-height
+.box t 0 0 20 100
+.box g 0 0 20 100
+.box r 0 0 20 100
+.box c 0 0 20 100
+.text 0 0 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 3px 7px; padding: 7px; min-height: 100px;"><div class=g><div class=r><div class=c>xx</div></div></div></div>
+== one cell, collapsed border-box spacing 3 7 padding 1 2 3 4 width 100
+.box t 0 0 100 10
+.box g 0 0 100 10
+.box r 0 0 100 10
+.box c 0 0 100 10
+.text 0 0 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 3px 7px; padding: 1px 2px 3px 4px; width: 100px;"><div class=g><div class=r><div class=c>xx</div></div></div></div>
+== two rows, separate spacing border 1 3 5 7 min-width height 5
+.box t 0 0 160 51
+.box g 12 6 140 35
+.box r 12 6 140 10
+.box s 12 21 140 20
+.box c 12 6 45 10
+.box d 62 6 90 10
+.box e 12 21 45 20
+.box f 62 21 90 20
+.text 12 6 20 10
+.text 62 6 40 10
+.text 12 21 10 10
+.text 12 31 10 10
+.text 62 21 10 10
+<div class=t style="border-spacing: 5px; border: solid; border-width: 1px 3px 5px 7px; min-width: 150px; height: 5px;"><div class=g><div class=r><div class=c>xx</div><div class="c d">xxxx</div></div><div class="r s"><div class="c e">x<br>x</div><div class="c f">x</div></div></div></div>
+== two rows, separate spacing 3 7 padding border min-width max-height
+.box t 0 0 184 85
+.box g 20 24 144 37
+.box r 20 24 144 10
+.box s 20 41 144 20
+.box c 20 24 47 10
+.box d 70 24 94 10
+.box e 20 41 47 20
+.box f 70 41 94 20
+.text 20 24 20 10
+.text 70 24 40 10
+.text 20 41 10 10
+.text 20 51 10 10
+.text 70 41 10 10
+<div class=t style="border-spacing: 3px 7px; padding: 7px; border: 10px solid; min-width: 150px; max-height: 15px;"><div class=g><div class=r><div class=c>xx</div><div class="c d">xxxx</div></div><div class="r s"><div class="c e">x<br>x</div><div class="c f">x</div></div></div></div>
+== two rows, separate border-box spacing 3 7 padding height 5
+.box t 0 0 83 65
+.box g 10 14 63 37
+.box r 10 14 63 10
+.box s 10 31 63 20
+.box c 10 14 20 10
+.box d 33 14 40 10
+.box e 10 31 20 20
+.box f 33 31 40 20
+.text 10 14 20 10
+.text 33 14 40 10
+.text 10 31 10 10
+.text 10 41 10 10
+.text 33 31 10 10
+<div class=t style="box-sizing: border-box; border-spacing: 3px 7px; padding: 7px; height: 5px;"><div class=g><div class=r><div class=c>xx</div><div class="c d">xxxx</div></div><div class="r s"><div class="c e">x<br>x</div><div class="c f">x</div></div></div></div>
+== two rows, collapsed padding 1 2 3 4 border width 50%
+.box t 0 0 410 50
+.box g 5 5 400 40
+.box r 5 5 400 15
+.box s 5 20 400 25
+.box c 5 5 142.844 15
+.box d 147.844 5 257.156 15
+.box e 5 20 142.844 25
+.box f 147.844 20 257.156 25
+.text 10 10 20 10
+.text 147.844 10 40 10
+.text 10 20 10 10
+.text 10 30 10 10
+.text 147.844 20 10 10
+<div class=t style="border-collapse: collapse; padding: 1px 2px 3px 4px; border: 10px solid; width: 50%;"><div class=g><div class=r><div class=c>xx</div><div class="c d">xxxx</div></div><div class="r s"><div class="c e">x<br>x</div><div class="c f">x</div></div></div></div>
+== two rows, collapsed spacing 3 7 padding 1 2 3 4 border 1 3 5 7 max-width
+.box t 0 0 70 36
+.box g 3.5 0.5 65 33
+.box r 3.5 0.5 65 10.5
+.box s 3.5 11 65 22.5
+.box c 3.5 0.5 23.5 10.5
+.box d 27 0.5 41.5 10.5
+.box e 3.5 11 23.5 22.5
+.box f 27 11 41.5 22.5
+.text 7 1 20 10
+.text 27 1 40 10
+.text 7 11 10 10
+.text 7 21 10 10
+.text 27 11 10 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; padding: 1px 2px 3px 4px; border: solid; border-width: 1px 3px 5px 7px; max-width: 30px;"><div class=g><div class=r><div class=c>xx</div><div class="c d">xxxx</div></div><div class="r s"><div class="c e">x<br>x</div><div class="c f">x</div></div></div></div>
+== two rows, collapsed border-box spacing padding 1 2 3 4 border 1 3 5 7 width 10 height 100
+.box t 0 0 70 100
+.box g 3.5 0.5 65 97
+.box r 3.5 0.5 65 30.859
+.box s 3.5 31.359 65 66.141
+.box c 3.5 0.5 23.5 30.859
+.box d 27 0.5 41.5 30.859
+.box e 3.5 31.359 23.5 66.141
+.box f 27 31.359 41.5 66.141
+.text 7 1 20 10
+.text 27 1 40 10
+.text 7 31.359 10 10
+.text 7 41.359 10 10
+.text 27 31.359 10 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 5px; padding: 1px 2px 3px 4px; border: solid; border-width: 1px 3px 5px 7px; width: 10px; height: 100px;"><div class=g><div class=r><div class=c>xx</div><div class="c d">xxxx</div></div><div class="r s"><div class="c e">x<br>x</div><div class="c f">x</div></div></div></div>
+== two rows, collapsed border-box spacing 3 7 width 100
+.box t 0 0 100 30
+.box g 0 0 100 30
+.box r 0 0 100 10
+.box s 0 10 100 20
+.box c 0 0 33.328 10
+.box d 33.328 0 66.672 10
+.box e 0 10 33.328 20
+.box f 33.328 10 66.672 20
+.text 0 0 20 10
+.text 33.328 0 40 10
+.text 0 10 10 10
+.text 0 20 10 10
+.text 33.328 10 10 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 3px 7px; width: 100px;"><div class=g><div class=r><div class=c>xx</div><div class="c d">xxxx</div></div><div class="r s"><div class="c e">x<br>x</div><div class="c f">x</div></div></div></div>
+== two rows, collapsed border-box spacing 3 7 max-width height 100
+.box t 0 0 60 100
+.box g 0 0 60 100
+.box r 0 0 60 33.328
+.box s 0 33.328 60 66.672
+.box c 0 0 20 33.328
+.box d 20 0 40 33.328
+.box e 0 33.328 20 66.672
+.box f 20 33.328 40 66.672
+.text 0 0 20 10
+.text 20 0 40 10
+.text 0 33.328 10 10
+.text 0 43.328 10 10
+.text 20 33.328 10 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 3px 7px; max-width: 30px; height: 100px;"><div class=g><div class=r><div class=c>xx</div><div class="c d">xxxx</div></div><div class="r s"><div class="c e">x<br>x</div><div class="c f">x</div></div></div></div>
+== cells with edges, separate spacing 3 7 padding 1 2 3 4 min-width max-height
+.box t 0 0 156 61
+.box g 7 8 144 43
+.box r 7 8 144 18
+.box s 7 33 144 18
+.box c 7 8 105.75 18
+.box d 115.75 8 35.25 18
+.box e 7 33 105.75 18
+.text 13 11 20 10
+.text 115.75 11 10 10
+.text 11 37 10 10
+<div class=t style="border-spacing: 3px 7px; padding: 1px 2px 3px 4px; min-width: 150px; max-height: 15px;"><div class=g><div class=r><div class=c style="padding: 1px 2px 3px 4px; border: 2px solid">xx</div><div class="c d">x</div></div><div class="r s"><div class="c e" style="border: 4px solid">x</div></div></div></div>
+== cells with edges, separate spacing 3 7 padding 1 2 3 4 max-width min-height
+.box t 0 0 55 104
+.box g 7 8 43 86
+.box r 7 8 43 39.5
+.box s 7 54.5 43 39.5
+.box c 7 8 30 39.5
+.box d 40 8 10 39.5
+.box e 7 54.5 30 39.5
+.text 13 11 20 10
+.text 40 11 10 10
+.text 11 58.5 10 10
+<div class=t style="border-spacing: 3px 7px; padding: 1px 2px 3px 4px; max-width: 30px; min-height: 100px;"><div class=g><div class=r><div class=c style="padding: 1px 2px 3px 4px; border: 2px solid">xx</div><div class="c d">x</div></div><div class="r s"><div class="c e" style="border: 4px solid">x</div></div></div></div>
+== cells with edges, separate border-box padding max-width height 5
+.box t 0 0 54 50
+.box g 7 7 40 36
+.box r 7 7 40 18
+.box s 7 25 40 18
+.box c 7 7 30 18
+.box d 37 7 10 18
+.box e 7 25 30 18
+.text 13 10 20 10
+.text 37 10 10 10
+.text 11 29 10 10
+<div class=t style="box-sizing: border-box; padding: 7px; max-width: 30px; height: 5px;"><div class=g><div class=r><div class=c style="padding: 1px 2px 3px 4px; border: 2px solid">xx</div><div class="c d">x</div></div><div class="r s"><div class="c e" style="border: 4px solid">x</div></div></div></div>
+== cells with edges, separate border-box padding 1 2 3 4 width 50%
+.box t 0 0 400 40
+.box g 4 1 394 36
+.box r 4 1 394 18
+.box s 4 19 394 18
+.box c 4 1 295.5 18
+.box d 299.5 1 98.5 18
+.box e 4 19 295.5 18
+.text 10 4 20 10
+.text 299.5 4 10 10
+.text 8 23 10 10
+<div class=t style="box-sizing: border-box; padding: 1px 2px 3px 4px; width: 50%;"><div class=g><div class=r><div class=c style="padding: 1px 2px 3px 4px; border: 2px solid">xx</div><div class="c d">x</div></div><div class="r s"><div class="c e" style="border: 4px solid">x</div></div></div></div>
+== cells with edges, separate border-box padding 1 2 3 4 border 1 3 5 7 min-width max-height
+.box t 0 0 150 46
+.box g 11 2 134 36
+.box r 11 2 134 18
+.box s 11 20 134 18
+.box c 11 2 100.5 18
+.box d 111.5 2 33.5 18
+.box e 11 20 100.5 18
+.text 17 5 20 10
+.text 111.5 5 10 10
+.text 15 24 10 10
+<div class=t style="box-sizing: border-box; padding: 1px 2px 3px 4px; border: solid; border-width: 1px 3px 5px 7px; min-width: 150px; max-height: 15px;"><div class=g><div class=r><div class=c style="padding: 1px 2px 3px 4px; border: 2px solid">xx</div><div class="c d">x</div></div><div class="r s"><div class="c e" style="border: 4px solid">x</div></div></div></div>
+== cells with edges, separate border-box spacing padding width 50% max-height
+.box t 0 0 400 65
+.box g 12 12 376 41
+.box r 12 12 376 18
+.box s 12 35 376 18
+.box c 12 12 278.25 18
+.box d 295.25 12 92.75 18
+.box e 12 35 278.25 18
+.text 18 15 20 10
+.text 295.25 15 10 10
+.text 16 39 10 10
+<div class=t style="box-sizing: border-box; border-spacing: 5px; padding: 7px; width: 50%; max-height: 15px;"><div class=g><div class=r><div class=c style="padding: 1px 2px 3px 4px; border: 2px solid">xx</div><div class="c d">x</div></div><div class="r s"><div class="c e" style="border: 4px solid">x</div></div></div></div>
+== cells with edges, separate border-box spacing 3 7 max-height
+.box t 0 0 49 57
+.box g 3 7 43 43
+.box r 3 7 43 18
+.box s 3 32 43 18
+.box c 3 7 30 18
+.box d 36 7 10 18
+.box e 3 32 30 18
+.text 9 10 20 10
+.text 36 10 10 10
+.text 7 36 10 10
+<div class=t style="box-sizing: border-box; border-spacing: 3px 7px; max-height: 15px;"><div class=g><div class=r><div class=c style="padding: 1px 2px 3px 4px; border: 2px solid">xx</div><div class="c d">x</div></div><div class="r s"><div class="c e" style="border: 4px solid">x</div></div></div></div>
+== cells with edges, separate border-box spacing 3 7 padding 1 2 3 4 border width 100
+.box t 0 0 100 81
+.box g 17 18 68 43
+.box r 17 18 68 18
+.box s 17 43 68 18
+.box c 17 18 48.75 18
+.box d 68.75 18 16.25 18
+.box e 17 43 48.75 18
+.text 23 21 20 10
+.text 68.75 21 10 10
+.text 21 47 10 10
+<div class=t style="box-sizing: border-box; border-spacing: 3px 7px; padding: 1px 2px 3px 4px; border: 10px solid; width: 100px;"><div class=g><div class=r><div class=c style="padding: 1px 2px 3px 4px; border: 2px solid">xx</div><div class="c d">x</div></div><div class="r s"><div class="c e" style="border: 4px solid">x</div></div></div></div>
+== a high row, separate spacing border height 100
+.box t 0 0 50 120
+.box g 15 15 20 90
+.box r 15 15 20 30
+.box s 15 50 20 55
+.box c 15 15 20 30
+.box d 15 50 20 55
+.text 15 15 20 10
+.text 15 50 10 10
+<div class=t style="border-spacing: 5px; border: 10px solid; height: 100px;"><div class=g><div class=r style="height: 30px"><div class=c>xx</div></div><div class="r s"><div class="c d">x</div></div></div></div>
+== a high row, separate spacing padding 1 2 3 4 width 100
+.box t 0 0 106 59
+.box g 9 6 90 45
+.box r 9 6 90 30
+.box s 9 41 90 10
+.box c 9 6 90 30
+.box d 9 41 90 10
+.text 9 6 20 10
+.text 9 41 10 10
+<div class=t style="border-spacing: 5px; padding: 1px 2px 3px 4px; width: 100px;"><div class=g><div class=r style="height: 30px"><div class=c>xx</div></div><div class="r s"><div class="c d">x</div></div></div></div>
+== a high row, separate spacing 3 7 border 1 3 5 7 width 50% height 100
+.box t 0 0 410 106
+.box g 10 8 394 86
+.box r 10 8 394 30
+.box s 10 45 394 49
+.box c 10 8 394 30
+.box d 10 45 394 49
+.text 10 8 20 10
+.text 10 45 10 10
+<div class=t style="border-spacing: 3px 7px; border: solid; border-width: 1px 3px 5px 7px; width: 50%; height: 100px;"><div class=g><div class=r style="height: 30px"><div class=c>xx</div></div><div class="r s"><div class="c d">x</div></div></div></div>
+== a high row, separate border-box padding 1 2 3 4 border max-width
+.box t 0 0 46 64
+.box g 14 11 20 40
+.box r 14 11 20 30
+.box s 14 41 20 10
+.box c 14 11 20 30
+.box d 14 41 20 10
+.text 14 11 20 10
+.text 14 41 10 10
+<div class=t style="box-sizing: border-box; padding: 1px 2px 3px 4px; border: 10px solid; max-width: 30px;"><div class=g><div class=r style="height: 30px"><div class=c>xx</div></div><div class="r s"><div class="c d">x</div></div></div></div>
+== a high row, separate border-box spacing border 1 3 5 7 width 50% min-height
+.box t 0 0 400 100
+.box g 12 6 380 84
+.box r 12 6 380 30
+.box s 12 41 380 49
+.box c 12 6 380 30
+.box d 12 41 380 49
+.text 12 6 20 10
+.text 12 41 10 10
+<div class=t style="box-sizing: border-box; border-spacing: 5px; border: solid; border-width: 1px 3px 5px 7px; width: 50%; min-height: 100px;"><div class=g><div class=r style="height: 30px"><div class=c>xx</div></div><div class="r s"><div class="c d">x</div></div></div></div>
+== a high row, separate border-box spacing padding
+.box t 0 0 44 69
+.box g 12 12 20 45
+.box r 12 12 20 30
+.box s 12 47 20 10
+.box c 12 12 20 30
+.box d 12 47 20 10
+.text 12 12 20 10
+.text 12 47 10 10
+<div class=t style="box-sizing: border-box; border-spacing: 5px; padding: 7px;"><div class=g><div class=r style="height: 30px"><div class=c>xx</div></div><div class="r s"><div class="c d">x</div></div></div></div>
+== a high row, collapsed padding width 50%
+.box t 0 0 400 40
+.box g 0 0 400 40
+.box r 0 0 400 30
+.box s 0 30 400 10
+.box c 0 0 400 30
+.box d 0 30 400 10
+.text 0 0 20 10
+.text 0 30 10 10
+<div class=t style="border-collapse: collapse; padding: 7px; width: 50%;"><div class=g><div class=r style="height: 30px"><div class=c>xx</div></div><div class="r s"><div class="c d">x</div></div></div></div>
+== a high row, collapsed spacing 3 7 padding min-width max-height
+.box t 0 0 150 40
+.box g 0 0 150 40
+.box r 0 0 150 30
+.box s 0 30 150 10
+.box c 0 0 150 30
+.box d 0 30 150 10
+.text 0 0 20 10
+.text 0 30 10 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; padding: 7px; min-width: 150px; max-height: 15px;"><div class=g><div class=r style="height: 30px"><div class=c>xx</div></div><div class="r s"><div class="c d">x</div></div></div></div>
+== a high row, collapsed spacing 3 7 padding border 1 3 5 7 width 50% min-height
+.box t 0 0 405 103
+.box g 3.5 0.5 400 100
+.box r 3.5 0.5 400 30
+.box s 3.5 30.5 400 70
+.box c 3.5 0.5 400 30
+.box d 3.5 30.5 400 70
+.text 7 1 20 10
+.text 7 30.5 10 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; padding: 7px; border: solid; border-width: 1px 3px 5px 7px; width: 50%; min-height: 100px;"><div class=g><div class=r style="height: 30px"><div class=c>xx</div></div><div class="r s"><div class="c d">x</div></div></div></div>
+== a high row, collapsed spacing 3 7 padding border 1 3 5 7 width 10 min-height
+.box t 0 0 30 103
+.box g 3.5 0.5 25 100
+.box r 3.5 0.5 25 30
+.box s 3.5 30.5 25 70
+.box c 3.5 0.5 25 30
+.box d 3.5 30.5 25 70
+.text 7 1 20 10
+.text 7 30.5 10 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; padding: 7px; border: solid; border-width: 1px 3px 5px 7px; width: 10px; min-height: 100px;"><div class=g><div class=r style="height: 30px"><div class=c>xx</div></div><div class="r s"><div class="c d">x</div></div></div></div>
+== a high row, collapsed spacing 3 7 padding border 1 3 5 7 max-width height 5
+.box t 0 0 30 45.5
+.box g 3.5 0.5 25 42.5
+.box r 3.5 0.5 25 30
+.box s 3.5 30.5 25 12.5
+.box c 3.5 0.5 25 30
+.box d 3.5 30.5 25 12.5
+.text 7 1 20 10
+.text 7 30.5 10 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; padding: 7px; border: solid; border-width: 1px 3px 5px 7px; max-width: 30px; height: 5px;"><div class=g><div class=r style="height: 30px"><div class=c>xx</div></div><div class="r s"><div class="c d">x</div></div></div></div>
+== a high row, collapsed border-box spacing padding width 50% height 100
+.box t 0 0 400 100
+.box g 0 0 400 100
+.box r 0 0 400 30
+.box s 0 30 400 70
+.box c 0 0 400 30
+.box d 0 30 400 70
+.text 0 0 20 10
+.text 0 30 10 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 5px; padding: 7px; width: 50%; height: 100px;"><div class=g><div class=r style="height: 30px"><div class=c>xx</div></div><div class="r s"><div class="c d">x</div></div></div></div>
+== a high row, collapsed border-box spacing 3 7 padding width 10 min-height
+.box t 0 0 20 100
+.box g 0 0 20 100
+.box r 0 0 20 30
+.box s 0 30 20 70
+.box c 0 0 20 30
+.box d 0 30 20 70
+.text 0 0 20 10
+.text 0 30 10 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 3px 7px; padding: 7px; width: 10px; min-height: 100px;"><div class=g><div class=r style="height: 30px"><div class=c>xx</div></div><div class="r s"><div class="c d">x</div></div></div></div>
+== a high cell, separate spacing 3 7 width 50% max-height
+.box t 0 0 400 61
+.box g 3 7 394 47
+.box r 3 7 394 30
+.box s 3 44 394 10
+.box c 3 7 394 30
+.box d 3 44 394 10
+.text 3 7 20 10
+.text 3 44 10 10
+<div class=t style="border-spacing: 3px 7px; width: 50%; max-height: 15px;"><div class=g><div class=r><div class=c style="height: 30px">xx</div></div><div class="r s"><div class="c d" style="width: 40px">x</div></div></div></div>
+== a high cell, separate spacing 3 7 border 1 3 5 7 max-height
+.box t 0 0 56 67
+.box g 10 8 40 47
+.box r 10 8 40 30
+.box s 10 45 40 10
+.box c 10 8 40 30
+.box d 10 45 40 10
+.text 10 8 20 10
+.text 10 45 10 10
+<div class=t style="border-spacing: 3px 7px; border: solid; border-width: 1px 3px 5px 7px; max-height: 15px;"><div class=g><div class=r><div class=c style="height: 30px">xx</div></div><div class="r s"><div class="c d" style="width: 40px">x</div></div></div></div>
+== a high cell, separate spacing 3 7 padding width 100 max-height
+.box t 0 0 114 75
+.box g 10 14 94 47
+.box r 10 14 94 30
+.box s 10 51 94 10
+.box c 10 14 94 30
+.box d 10 51 94 10
+.text 10 14 20 10
+.text 10 51 10 10
+<div class=t style="border-spacing: 3px 7px; padding: 7px; width: 100px; max-height: 15px;"><div class=g><div class=r><div class=c style="height: 30px">xx</div></div><div class="r s"><div class="c d" style="width: 40px">x</div></div></div></div>
+== a high cell, separate border-box border 1 3 5 7 min-width height 100
+.box t 0 0 150 100
+.box g 7 1 140 94
+.box r 7 1 140 30
+.box s 7 31 140 64
+.box c 7 1 140 30
+.box d 7 31 140 64
+.text 7 1 20 10
+.text 7 31 10 10
+<div class=t style="box-sizing: border-box; border: solid; border-width: 1px 3px 5px 7px; min-width: 150px; height: 100px;"><div class=g><div class=r><div class=c style="height: 30px">xx</div></div><div class="r s"><div class="c d" style="width: 40px">x</div></div></div></div>
+== a high cell, separate border-box padding 1 2 3 4 min-height
+.box t 0 0 46 100
+.box g 4 1 40 96
+.box r 4 1 40 30
+.box s 4 31 40 66
+.box c 4 1 40 30
+.box d 4 31 40 66
+.text 4 1 20 10
+.text 4 31 10 10
+<div class=t style="box-sizing: border-box; padding: 1px 2px 3px 4px; min-height: 100px;"><div class=g><div class=r><div class=c style="height: 30px">xx</div></div><div class="r s"><div class="c d" style="width: 40px">x</div></div></div></div>
+== a high cell, collapsed spacing 3 7 padding border width 100 height 5
+.box t 0 0 110 60
+.box g 5 5 100 50
+.box r 5 5 100 35
+.box s 5 40 100 15
+.box c 5 5 100 35
+.box d 5 40 100 15
+.text 10 10 20 10
+.text 10 40 10 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; padding: 7px; border: 10px solid; width: 100px; height: 5px;"><div class=g><div class=r><div class=c style="height: 30px">xx</div></div><div class="r s"><div class="c d" style="width: 40px">x</div></div></div></div>
+== a high cell, collapsed spacing 3 7 padding border 1 3 5 7 max-width height 100
+.box t 0 0 35 103
+.box g 3.5 0.5 30 100
+.box r 3.5 0.5 30 30.5
+.box s 3.5 31 30 69.5
+.box c 3.5 0.5 30 30.5
+.box d 3.5 31 30 69.5
+.text 7 1 20 10
+.text 7 31 10 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; padding: 7px; border: solid; border-width: 1px 3px 5px 7px; max-width: 30px; height: 100px;"><div class=g><div class=r><div class=c style="height: 30px">xx</div></div><div class="r s"><div class="c d" style="width: 40px">x</div></div></div></div>
+== a high cell, collapsed spacing 3 7 padding border 1 3 5 7 max-width height 5
+.box t 0 0 35 46
+.box g 3.5 0.5 30 43
+.box r 3.5 0.5 30 30.5
+.box s 3.5 31 30 12.5
+.box c 3.5 0.5 30 30.5
+.box d 3.5 31 30 12.5
+.text 7 1 20 10
+.text 7 31 10 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; padding: 7px; border: solid; border-width: 1px 3px 5px 7px; max-width: 30px; height: 5px;"><div class=g><div class=r><div class=c style="height: 30px">xx</div></div><div class="r s"><div class="c d" style="width: 40px">x</div></div></div></div>
+== a high cell, collapsed border-box padding border 1 3 5 7 min-width max-height
+.box t 0 0 150 46
+.box g 3.5 0.5 145 43
+.box r 3.5 0.5 145 30.5
+.box s 3.5 31 145 12.5
+.box c 3.5 0.5 145 30.5
+.box d 3.5 31 145 12.5
+.text 7 1 20 10
+.text 7 31 10 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; padding: 7px; border: solid; border-width: 1px 3px 5px 7px; min-width: 150px; max-height: 15px;"><div class=g><div class=r><div class=c style="height: 30px">xx</div></div><div class="r s"><div class="c d" style="width: 40px">x</div></div></div></div>
+== a high cell, collapsed border-box spacing padding border 1 3 5 7 width 50% height 5
+.box t 0 0 400 46
+.box g 3.5 0.5 395 43
+.box r 3.5 0.5 395 30.5
+.box s 3.5 31 395 12.5
+.box c 3.5 0.5 395 30.5
+.box d 3.5 31 395 12.5
+.text 7 1 20 10
+.text 7 31 10 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 5px; padding: 7px; border: solid; border-width: 1px 3px 5px 7px; width: 50%; height: 5px;"><div class=g><div class=r><div class=c style="height: 30px">xx</div></div><div class="r s"><div class="c d" style="width: 40px">x</div></div></div></div>
+== two groups, separate spacing padding max-width min-height
+.box t 0 0 44 114
+.box g 12 12 20 42.5
+.box h 12 59.5 20 42.5
+.box r 12 12 20 42.5
+.box s 12 59.5 20 42.5
+.box c 12 12 20 42.5
+.box d 12 59.5 20 42.5
+.text 12 12 20 10
+.text 12 59.5 10 10
+<div class=t style="border-spacing: 5px; padding: 7px; max-width: 30px; min-height: 100px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, separate border-box width 10 height 5
+.box t 0 0 20 20
+.box g 0 0 20 10
+.box h 0 10 20 10
+.box r 0 0 20 10
+.box s 0 10 20 10
+.box c 0 0 20 10
+.box d 0 10 20 10
+.text 0 0 20 10
+.text 0 10 10 10
+<div class=t style="box-sizing: border-box; width: 10px; height: 5px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, separate border-box padding max-width height 100
+.box t 0 0 34 100
+.box g 7 7 20 43
+.box h 7 50 20 43
+.box r 7 7 20 43
+.box s 7 50 20 43
+.box c 7 7 20 43
+.box d 7 50 20 43
+.text 7 7 20 10
+.text 7 50 10 10
+<div class=t style="box-sizing: border-box; padding: 7px; max-width: 30px; height: 100px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, separate border-box padding border height 5
+.box t 0 0 54 54
+.box g 17 17 20 10
+.box h 17 27 20 10
+.box r 17 17 20 10
+.box s 17 27 20 10
+.box c 17 17 20 10
+.box d 17 27 20 10
+.text 17 17 20 10
+.text 17 27 10 10
+<div class=t style="box-sizing: border-box; padding: 7px; border: 10px solid; height: 5px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, separate border-box spacing padding 1 2 3 4 border max-width max-height
+.box t 0 0 56 59
+.box g 19 16 20 10
+.box h 19 31 20 10
+.box r 19 16 20 10
+.box s 19 31 20 10
+.box c 19 16 20 10
+.box d 19 31 20 10
+.text 19 16 20 10
+.text 19 31 10 10
+<div class=t style="box-sizing: border-box; border-spacing: 5px; padding: 1px 2px 3px 4px; border: 10px solid; max-width: 30px; max-height: 15px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, separate border-box spacing padding 1 2 3 4 border 1 3 5 7 width 100 min-height
+.box t 0 0 100 100
+.box g 16 7 74 37.5
+.box h 16 49.5 74 37.5
+.box r 16 7 74 37.5
+.box s 16 49.5 74 37.5
+.box c 16 7 74 37.5
+.box d 16 49.5 74 37.5
+.text 16 7 20 10
+.text 16 49.5 10 10
+<div class=t style="box-sizing: border-box; border-spacing: 5px; padding: 1px 2px 3px 4px; border: solid; border-width: 1px 3px 5px 7px; width: 100px; min-height: 100px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, separate border-box spacing 3 7 border 1 3 5 7 width 10 height 100
+.box t 0 0 36 100
+.box g 10 8 20 36.5
+.box h 10 51.5 20 36.5
+.box r 10 8 20 36.5
+.box s 10 51.5 20 36.5
+.box c 10 8 20 36.5
+.box d 10 51.5 20 36.5
+.text 10 8 20 10
+.text 10 51.5 10 10
+<div class=t style="box-sizing: border-box; border-spacing: 3px 7px; border: solid; border-width: 1px 3px 5px 7px; width: 10px; height: 100px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, separate border-box spacing 3 7 padding 1 2 3 4 height 5
+.box t 0 0 32 45
+.box g 7 8 20 10
+.box h 7 25 20 10
+.box r 7 8 20 10
+.box s 7 25 20 10
+.box c 7 8 20 10
+.box d 7 25 20 10
+.text 7 8 20 10
+.text 7 25 10 10
+<div class=t style="box-sizing: border-box; border-spacing: 3px 7px; padding: 1px 2px 3px 4px; height: 5px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, collapsed border width 10
+.box t 0 0 40 40
+.box g 5 5 30 15
+.box h 5 20 30 15
+.box r 5 5 30 15
+.box s 5 20 30 15
+.box c 5 5 30 15
+.box d 5 20 30 15
+.text 10 10 20 10
+.text 10 20 10 10
+<div class=t style="border-collapse: collapse; border: 10px solid; width: 10px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, collapsed padding border max-width height 5
+.box t 0 0 40 40
+.box g 5 5 30 15
+.box h 5 20 30 15
+.box r 5 5 30 15
+.box s 5 20 30 15
+.box c 5 5 30 15
+.box d 5 20 30 15
+.text 10 10 20 10
+.text 10 20 10 10
+<div class=t style="border-collapse: collapse; padding: 7px; border: 10px solid; max-width: 30px; height: 5px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, collapsed padding 1 2 3 4 border 1 3 5 7 min-height
+.box t 0 0 30 103
+.box g 3.5 0.5 25 45.641
+.box h 3.5 46.141 25 54.359
+.box r 3.5 0.5 25 45.641
+.box s 3.5 46.141 25 54.359
+.box c 3.5 0.5 25 45.641
+.box d 3.5 46.141 25 54.359
+.text 7 1 20 10
+.text 7 46.141 10 10
+<div class=t style="border-collapse: collapse; padding: 1px 2px 3px 4px; border: solid; border-width: 1px 3px 5px 7px; min-height: 100px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, collapsed spacing padding 1 2 3 4 max-width height 100
+.box t 0 0 20 100
+.box g 0 0 20 50
+.box h 0 50 20 50
+.box r 0 0 20 50
+.box s 0 50 20 50
+.box c 0 0 20 50
+.box d 0 50 20 50
+.text 0 0 20 10
+.text 0 50 10 10
+<div class=t style="border-collapse: collapse; border-spacing: 5px; padding: 1px 2px 3px 4px; max-width: 30px; height: 100px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, collapsed spacing padding 1 2 3 4 border 1 3 5 7 width 50% height 5
+.box t 0 0 405 26
+.box g 3.5 0.5 400 10.5
+.box h 3.5 11 400 12.5
+.box r 3.5 0.5 400 10.5
+.box s 3.5 11 400 12.5
+.box c 3.5 0.5 400 10.5
+.box d 3.5 11 400 12.5
+.text 7 1 20 10
+.text 7 11 10 10
+<div class=t style="border-collapse: collapse; border-spacing: 5px; padding: 1px 2px 3px 4px; border: solid; border-width: 1px 3px 5px 7px; width: 50%; height: 5px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, collapsed spacing 3 7 padding width 100 min-height
+.box t 0 0 100 100
+.box g 0 0 100 50
+.box h 0 50 100 50
+.box r 0 0 100 50
+.box s 0 50 100 50
+.box c 0 0 100 50
+.box d 0 50 100 50
+.text 0 0 20 10
+.text 0 50 10 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; padding: 7px; width: 100px; min-height: 100px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, collapsed border-box border 1 3 5 7 width 100 height 5
+.box t 0 0 100 26
+.box g 3.5 0.5 95 10.5
+.box h 3.5 11 95 12.5
+.box r 3.5 0.5 95 10.5
+.box s 3.5 11 95 12.5
+.box c 3.5 0.5 95 10.5
+.box d 3.5 11 95 12.5
+.text 7 1 20 10
+.text 7 11 10 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border: solid; border-width: 1px 3px 5px 7px; width: 100px; height: 5px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, collapsed border-box padding 1 2 3 4 border max-width max-height
+.box t 0 0 40 40
+.box g 5 5 30 15
+.box h 5 20 30 15
+.box r 5 5 30 15
+.box s 5 20 30 15
+.box c 5 5 30 15
+.box d 5 20 30 15
+.text 10 10 20 10
+.text 10 20 10 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; padding: 1px 2px 3px 4px; border: 10px solid; max-width: 30px; max-height: 15px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, collapsed border-box spacing padding border 1 3 5 7 max-width
+.box t 0 0 30 26
+.box g 3.5 0.5 25 10.5
+.box h 3.5 11 25 12.5
+.box r 3.5 0.5 25 10.5
+.box s 3.5 11 25 12.5
+.box c 3.5 0.5 25 10.5
+.box d 3.5 11 25 12.5
+.text 7 1 20 10
+.text 7 11 10 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 5px; padding: 7px; border: solid; border-width: 1px 3px 5px 7px; max-width: 30px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== two groups, collapsed border-box spacing padding 1 2 3 4 border 1 3 5 7 min-width height 5
+.box t 0 0 150 26
+.box g 3.5 0.5 145 10.5
+.box h 3.5 11 145 12.5
+.box r 3.5 0.5 145 10.5
+.box s 3.5 11 145 12.5
+.box c 3.5 0.5 145 10.5
+.box d 3.5 11 145 12.5
+.text 7 1 20 10
+.text 7 11 10 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 5px; padding: 1px 2px 3px 4px; border: solid; border-width: 1px 3px 5px 7px; min-width: 150px; height: 5px;"><div class=g><div class=r><div class=c>xx</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== columns, separate spacing padding border 1 3 5 7 min-width min-height
+.box t 0 0 174 120
+.box q 19 13 140 90
+.box k 19 13 30 90
+.box l 54 13 105 90
+.box r 19 13 140 90
+.box c 19 13 30 90
+.box d 54 13 105 90
+.text 19 13 20 10
+.text 54 13 10 10
+<div class=t style="border-spacing: 5px; padding: 7px; border: solid; border-width: 1px 3px 5px 7px; min-width: 150px; min-height: 100px;"><div class=q><div class=k style="width: 30px"></div><div class="k l"></div></div><div class=r><div class=c>xx</div><div class="c d">x</div></div></div>
+== columns, separate spacing 3 7 padding 1 2 3 4 width 50% min-height
+.box t 0 0 406 104
+.box q 7 8 394 86
+.box k 7 8 30 86
+.box l 40 8 361 86
+.box r 7 8 394 86
+.box c 7 8 30 86
+.box d 40 8 361 86
+.text 7 8 20 10
+.text 40 8 10 10
+<div class=t style="border-spacing: 3px 7px; padding: 1px 2px 3px 4px; width: 50%; min-height: 100px;"><div class=q><div class=k style="width: 30px"></div><div class="k l"></div></div><div class=r><div class=c>xx</div><div class="c d">x</div></div></div>
+== columns, separate border-box spacing padding border width 100
+.box t 0 0 100 54
+.box q 22 22 56 10
+.box k 22 22 30 10
+.box l 57 22 21 10
+.box r 22 22 56 10
+.box c 22 22 30 10
+.box d 57 22 21 10
+.text 22 22 20 10
+.text 57 22 10 10
+<div class=t style="box-sizing: border-box; border-spacing: 5px; padding: 7px; border: 10px solid; width: 100px;"><div class=q><div class=k style="width: 30px"></div><div class="k l"></div></div><div class=r><div class=c>xx</div><div class="c d">x</div></div></div>
+== columns, separate border-box spacing padding border width 10 min-height
+.box t 0 0 79 100
+.box q 22 22 35 56
+.box k 22 22 20 56
+.box l 47 22 10 56
+.box r 22 22 35 56
+.box c 22 22 20 56
+.box d 47 22 10 56
+.text 22 22 20 10
+.text 47 22 10 10
+<div class=t style="box-sizing: border-box; border-spacing: 5px; padding: 7px; border: 10px solid; width: 10px; min-height: 100px;"><div class=q><div class=k style="width: 30px"></div><div class="k l"></div></div><div class=r><div class=c>xx</div><div class="c d">x</div></div></div>
+== columns, separate border-box spacing padding 1 2 3 4 border 1 3 5 7 min-width
+.box t 0 0 150 30
+.box q 16 7 124 10
+.box k 16 7 30 10
+.box l 51 7 89 10
+.box r 16 7 124 10
+.box c 16 7 30 10
+.box d 51 7 89 10
+.text 16 7 20 10
+.text 51 7 10 10
+<div class=t style="box-sizing: border-box; border-spacing: 5px; padding: 1px 2px 3px 4px; border: solid; border-width: 1px 3px 5px 7px; min-width: 150px;"><div class=q><div class=k style="width: 30px"></div><div class="k l"></div></div><div class=r><div class=c>xx</div><div class="c d">x</div></div></div>
+== columns, separate border-box spacing 3 7 min-width min-height
+.box t 0 0 150 100
+.box q 3 7 144 86
+.box k 3 7 30 86
+.box l 36 7 111 86
+.box r 3 7 144 86
+.box c 3 7 30 86
+.box d 36 7 111 86
+.text 3 7 20 10
+.text 36 7 10 10
+<div class=t style="box-sizing: border-box; border-spacing: 3px 7px; min-width: 150px; min-height: 100px;"><div class=q><div class=k style="width: 30px"></div><div class="k l"></div></div><div class=r><div class=c>xx</div><div class="c d">x</div></div></div>
+== columns, separate border-box spacing 3 7 padding min-width max-height
+.box t 0 0 150 38
+.box q 10 14 130 10
+.box k 10 14 30 10
+.box l 43 14 97 10
+.box r 10 14 130 10
+.box c 10 14 30 10
+.box d 43 14 97 10
+.text 10 14 20 10
+.text 43 14 10 10
+<div class=t style="box-sizing: border-box; border-spacing: 3px 7px; padding: 7px; min-width: 150px; max-height: 15px;"><div class=q><div class=k style="width: 30px"></div><div class="k l"></div></div><div class=r><div class=c>xx</div><div class="c d">x</div></div></div>
+== columns, collapsed spacing width 10 height 5
+.box t 0 0 30 10
+.box q 0 0 30 10
+.box k 0 0 20 10
+.box l 20 0 10 10
+.box r 0 0 30 10
+.box c 0 0 20 10
+.box d 20 0 10 10
+.text 0 0 20 10
+.text 20 0 10 10
+<div class=t style="border-collapse: collapse; border-spacing: 5px; width: 10px; height: 5px;"><div class=q><div class=k style="width: 30px"></div><div class="k l"></div></div><div class=r><div class=c>xx</div><div class="c d">x</div></div></div>
+== columns, collapsed spacing border max-width min-height
+.box t 0 0 50 110
+.box q 5 5 40 100
+.box k 5 5 25 100
+.box l 30 5 15 100
+.box r 5 5 40 100
+.box c 5 5 25 100
+.box d 30 5 15 100
+.text 10 10 20 10
+.text 30 10 10 10
+<div class=t style="border-collapse: collapse; border-spacing: 5px; border: 10px solid; max-width: 30px; min-height: 100px;"><div class=q><div class=k style="width: 30px"></div><div class="k l"></div></div><div class=r><div class=c>xx</div><div class="c d">x</div></div></div>
+== columns, collapsed spacing 3 7 border height 5
+.box t 0 0 55 30
+.box q 5 5 45 20
+.box k 5 5 30 20
+.box l 35 5 15 20
+.box r 5 5 45 20
+.box c 5 5 30 20
+.box d 35 5 15 20
+.text 10 10 20 10
+.text 35 10 10 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; border: 10px solid; height: 5px;"><div class=q><div class=k style="width: 30px"></div><div class="k l"></div></div><div class=r><div class=c>xx</div><div class="c d">x</div></div></div>
+== columns, collapsed spacing 3 7 padding 1 2 3 4 border width 50% height 5
+.box t 0 0 410 30
+.box q 5 5 400 20
+.box k 5 5 30 20
+.box l 35 5 370 20
+.box r 5 5 400 20
+.box c 5 5 30 20
+.box d 35 5 370 20
+.text 10 10 20 10
+.text 35 10 10 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; padding: 1px 2px 3px 4px; border: 10px solid; width: 50%; height: 5px;"><div class=q><div class=k style="width: 30px"></div><div class="k l"></div></div><div class=r><div class=c>xx</div><div class="c d">x</div></div></div>
+== columns, collapsed border-box border 1 3 5 7 width 100 height 5
+.box t 0 0 100 16
+.box q 3.5 0.5 95 13
+.box k 3.5 0.5 30 13
+.box l 33.5 0.5 65 13
+.box r 3.5 0.5 95 13
+.box c 3.5 0.5 30 13
+.box d 33.5 0.5 65 13
+.text 7 1 20 10
+.text 33.5 1 10 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border: solid; border-width: 1px 3px 5px 7px; width: 100px; height: 5px;"><div class=q><div class=k style="width: 30px"></div><div class="k l"></div></div><div class=r><div class=c>xx</div><div class="c d">x</div></div></div>
+== columns, collapsed border-box spacing padding border 1 3 5 7 min-width max-height
+.box t 0 0 150 16
+.box q 3.5 0.5 145 13
+.box k 3.5 0.5 30 13
+.box l 33.5 0.5 115 13
+.box r 3.5 0.5 145 13
+.box c 3.5 0.5 30 13
+.box d 33.5 0.5 115 13
+.text 7 1 20 10
+.text 33.5 1 10 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 5px; padding: 7px; border: solid; border-width: 1px 3px 5px 7px; min-width: 150px; max-height: 15px;"><div class=q><div class=k style="width: 30px"></div><div class="k l"></div></div><div class=r><div class=c>xx</div><div class="c d">x</div></div></div>
+== a bare cell, separate padding border max-width max-height
+.box t 0 0 54 44
+.box c 17 17 20 10
+.text 17 17 20 10
+<div class=t style="padding: 7px; border: 10px solid; max-width: 30px; max-height: 15px;"><div class=c>xx</div></div>
+== a bare cell, separate padding border 1 3 5 7 height 5
+.box t 0 0 44 30
+.box c 14 8 20 10
+.text 14 8 20 10
+<div class=t style="padding: 7px; border: solid; border-width: 1px 3px 5px 7px; height: 5px;"><div class=c>xx</div></div>
+== a bare cell, separate spacing 3 7 padding border width 100 max-height
+.box t 0 0 134 58
+.box c 20 24 94 10
+.text 20 24 20 10
+<div class=t style="border-spacing: 3px 7px; padding: 7px; border: 10px solid; width: 100px; max-height: 15px;"><div class=c>xx</div></div>
+== a bare cell, collapsed border width 50% min-height
+.box t 0 0 410 110
+.box c 5 5 400 100
+.text 10 10 20 10
+<div class=t style="border-collapse: collapse; border: 10px solid; width: 50%; min-height: 100px;"><div class=c>xx</div></div>
+== a bare cell, collapsed padding max-width height 100
+.box t 0 0 20 100
+.box c 0 0 20 100
+.text 0 0 20 10
+<div class=t style="border-collapse: collapse; padding: 7px; max-width: 30px; height: 100px;"><div class=c>xx</div></div>
+== a bare cell, collapsed spacing padding border 1 3 5 7 height 5
+.box t 0 0 30 16
+.box c 3.5 0.5 25 13
+.text 7 1 20 10
+<div class=t style="border-collapse: collapse; border-spacing: 5px; padding: 7px; border: solid; border-width: 1px 3px 5px 7px; height: 5px;"><div class=c>xx</div></div>
+== a bare cell, collapsed spacing padding 1 2 3 4 width 100 min-height
+.box t 0 0 100 100
+.box c 0 0 100 100
+.text 0 0 20 10
+<div class=t style="border-collapse: collapse; border-spacing: 5px; padding: 1px 2px 3px 4px; width: 100px; min-height: 100px;"><div class=c>xx</div></div>
+== a bare cell, collapsed spacing 3 7 padding max-width
+.box t 0 0 20 10
+.box c 0 0 20 10
+.text 0 0 20 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; padding: 7px; max-width: 30px;"><div class=c>xx</div></div>
+== a bare cell, collapsed spacing 3 7 padding 1 2 3 4 border 1 3 5 7 max-width
+.box t 0 0 30 16
+.box c 3.5 0.5 25 13
+.text 7 1 20 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; padding: 1px 2px 3px 4px; border: solid; border-width: 1px 3px 5px 7px; max-width: 30px;"><div class=c>xx</div></div>
+== a bare cell, collapsed border-box padding height 5
+.box t 0 0 20 10
+.box c 0 0 20 10
+.text 0 0 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; padding: 7px; height: 5px;"><div class=c>xx</div></div>
+== a bare cell, collapsed border-box padding border width 50% min-height
+.box t 0 0 400 100
+.box c 5 5 390 90
+.text 10 10 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; padding: 7px; border: 10px solid; width: 50%; min-height: 100px;"><div class=c>xx</div></div>
+== a bare cell, collapsed border-box padding border 1 3 5 7 min-width height 5
+.box t 0 0 150 16
+.box c 3.5 0.5 145 13
+.text 7 1 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; padding: 7px; border: solid; border-width: 1px 3px 5px 7px; min-width: 150px; height: 5px;"><div class=c>xx</div></div>
+== a bare cell, collapsed border-box padding 1 2 3 4 border max-width
+.box t 0 0 40 30
+.box c 5 5 30 20
+.text 10 10 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; padding: 1px 2px 3px 4px; border: 10px solid; max-width: 30px;"><div class=c>xx</div></div>
+== a bare cell, collapsed border-box spacing border max-width min-height
+.box t 0 0 40 100
+.box c 5 5 30 90
+.text 10 10 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 5px; border: 10px solid; max-width: 30px; min-height: 100px;"><div class=c>xx</div></div>
+== a bare cell, collapsed border-box spacing padding height 100
+.box t 0 0 20 100
+.box c 0 0 20 100
+.text 0 0 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 5px; padding: 7px; height: 100px;"><div class=c>xx</div></div>
+== a bare cell, collapsed border-box spacing padding 1 2 3 4 border 1 3 5 7 width 10 height 5
+.box t 0 0 30 16
+.box c 3.5 0.5 25 13
+.text 7 1 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 5px; padding: 1px 2px 3px 4px; border: solid; border-width: 1px 3px 5px 7px; width: 10px; height: 5px;"><div class=c>xx</div></div>
+== a bare cell, collapsed border-box spacing 3 7 padding 1 2 3 4 width 10
+.box t 0 0 20 10
+.box c 0 0 20 10
+.text 0 0 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 3px 7px; padding: 1px 2px 3px 4px; width: 10px;"><div class=c>xx</div></div>
+== text, separate border max-width min-height
+.box t 0 0 40 120
+.text 10 10 20 10
+<div class=t style="border: 10px solid; max-width: 30px; min-height: 100px;">xx</div>
+== text, separate padding 1 2 3 4 border 1 3 5 7 width 100 height 100
+.box t 0 0 116 110
+.text 11 2 20 10
+<div class=t style="padding: 1px 2px 3px 4px; border: solid; border-width: 1px 3px 5px 7px; width: 100px; height: 100px;">xx</div>
+== text, separate spacing 3 7 border min-width height 100
+.box t 0 0 170 120
+.text 13 17 20 10
+<div class=t style="border-spacing: 3px 7px; border: 10px solid; min-width: 150px; height: 100px;">xx</div>
+== text, separate border-box border 1 3 5 7 width 10 max-height
+.box t 0 0 30 16
+.text 7 1 20 10
+<div class=t style="box-sizing: border-box; border: solid; border-width: 1px 3px 5px 7px; width: 10px; max-height: 15px;">xx</div>
+== text, separate border-box border 1 3 5 7 min-width height 100
+.box t 0 0 150 100
+.text 7 1 20 10
+<div class=t style="box-sizing: border-box; border: solid; border-width: 1px 3px 5px 7px; min-width: 150px; height: 100px;">xx</div>
+== text, separate border-box padding border width 50% height 5
+.box t 0 0 400 44
+.text 17 17 20 10
+<div class=t style="box-sizing: border-box; padding: 7px; border: 10px solid; width: 50%; height: 5px;">xx</div>
+== text, separate border-box spacing padding
+.box t 0 0 44 34
+.text 12 12 20 10
+<div class=t style="box-sizing: border-box; border-spacing: 5px; padding: 7px;">xx</div>
+== text, separate border-box spacing padding border 1 3 5 7 width 100 height 100
+.box t 0 0 100 100
+.text 19 13 20 10
+<div class=t style="box-sizing: border-box; border-spacing: 5px; padding: 7px; border: solid; border-width: 1px 3px 5px 7px; width: 100px; height: 100px;">xx</div>
+== text, collapsed spacing padding 1 2 3 4 min-width height 5
+.box t 0 0 150 10
+.text 0 0 20 10
+<div class=t style="border-collapse: collapse; border-spacing: 5px; padding: 1px 2px 3px 4px; min-width: 150px; height: 5px;">xx</div>
+== text, collapsed spacing 3 7 padding border height 5
+.box t 0 0 40 30
+.text 10 10 20 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; padding: 7px; border: 10px solid; height: 5px;">xx</div>
+== text, collapsed spacing 3 7 padding 1 2 3 4 width 10 min-height
+.box t 0 0 20 100
+.text 0 0 20 10
+<div class=t style="border-collapse: collapse; border-spacing: 3px 7px; padding: 1px 2px 3px 4px; width: 10px; min-height: 100px;">xx</div>
+== text, collapsed border-box border max-width max-height
+.box t 0 0 40 30
+.text 10 10 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border: 10px solid; max-width: 30px; max-height: 15px;">xx</div>
+== text, collapsed border-box padding border 1 3 5 7 width 50% height 5
+.box t 0 0 400 16
+.text 7 1 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; padding: 7px; border: solid; border-width: 1px 3px 5px 7px; width: 50%; height: 5px;">xx</div>
+== text, collapsed border-box padding 1 2 3 4 border max-width max-height
+.box t 0 0 40 30
+.text 10 10 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; padding: 1px 2px 3px 4px; border: 10px solid; max-width: 30px; max-height: 15px;">xx</div>
+== text, collapsed border-box spacing 3 7 padding max-width
+.box t 0 0 20 10
+.text 0 0 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 3px 7px; padding: 7px; max-width: 30px;">xx</div>
+== text, collapsed border-box spacing 3 7 padding 1 2 3 4 border width 100 height 100
+.box t 0 0 100 100
+.text 10 10 20 10
+<div class=t style="border-collapse: collapse; box-sizing: border-box; border-spacing: 3px 7px; padding: 1px 2px 3px 4px; border: 10px solid; width: 100px; height: 100px;">xx</div>
+== height and a smaller max-height
+.css .o { height: 200px }
+.box t 0 0 20 50
+.box c 0 0 20 50
+.text 0 0 20 10
+<div class=t style="height: 100px; max-height: 50px"><div class=c>xx</div></div>
+== content higher than max-height
+.css .o { height: 200px }
+.box t 0 0 20 10
+.box c 0 0 20 10
+.text 0 0 20 10
+<div class=t style="max-height: 5px"><div class=c>xx</div></div>
+== height and a larger min-height
+.css .o { height: 200px }
+.box t 0 0 20 100
+.box c 0 0 20 100
+.text 0 0 20 10
+<div class=t style="height: 50px; min-height: 100px"><div class=c>xx</div></div>
+== min-height, border-box
+.css .o { height: 200px }
+.box t 0 0 40 100
+.box c 10 10 20 80
+.text 10 10 20 10
+<div class=t style="min-height: 100px; box-sizing: border-box; border: 5px solid; padding: 3px; border-spacing: 2px"><div class=c>xx</div></div>
+== min-height, content-box
+.css .o { height: 200px }
+.box t 0 0 40 116
+.box c 10 10 20 96
+.text 10 10 20 10
+<div class=t style="min-height: 100px; border: 5px solid; padding: 3px; border-spacing: 2px"><div class=c>xx</div></div>
+== a min-height in percent
+.css .o { height: 200px }
+.box t 0 0 20 100
+.box c 0 0 20 100
+.text 0 0 20 10
+<div class=o><div class=t style="min-height: 50%"><div class=c>xx</div></div></div>
+== a height in percent
+.css .o { height: 200px }
+.box t 0 0 20 100
+.box c 0 0 20 100
+.text 0 0 20 10
+<div class=o><div class=t style="height: 50%"><div class=c>xx</div></div></div>
+== a max-height in percent
+.css .o { height: 200px }
+.box t 0 0 20 100
+.box c 0 0 20 100
+.text 0 0 20 10
+<div class=o><div class=t style="height: 150px; max-height: 50%"><div class=c>xx</div></div></div>
+== a min-height in percent without a basis
+.css .o { height: 200px }
+.box t 0 0 20 10
+.box c 0 0 20 10
+.text 0 0 20 10
+<div><div class=t style="min-height: 50%"><div class=c>xx</div></div></div>
+== a height without rows
+.css .o { height: 200px }
+.box t 0 0 0 100
+<div class=t style="height: 100px"></div>
+== a min-height without rows
+.css .o { height: 200px }
+.box t 0 0 50 100
+<div class=t style="min-height: 100px; width: 50px"></div>
+== empty with border, padding and spacing
+.css .o { height: 200px }
+.box t 0 0 16 16
+<div class=t style="border: 5px solid; padding: 3px; border-spacing: 2px"></div>
+== empty with border, padding and spacing and sizes
+.css .o { height: 200px }
+.box t 0 0 66 76
+<div class=t style="border: 5px solid; padding: 3px; border-spacing: 2px; width: 50px; height: 60px"></div>
+== empty with border, padding and spacing and sizes, border-box
+.css .o { height: 200px }
+.box t 0 0 50 60
+<div class=t style="border: 5px solid; padding: 3px; border-spacing: 2px; width: 50px; height: 60px; box-sizing: border-box"></div>
+== empty and collapsed
+.css .o { height: 200px }
+.box t 0 0 50 60
+<div class=t style="border: 5px solid; padding: 3px; border-collapse: collapse; width: 50px; height: 60px"></div>
+== empty and collapsed without sizes
+.css .o { height: 200px }
+.box t 0 0 0 0
+<div class=t style="border: 5px solid; padding: 3px; border-collapse: collapse"></div>
+== a row without cells
+.css .o { height: 200px }
+.box t 0 0 10 10
+.box r 5 5 0 0
+<div class=t style="border: 5px solid; border-spacing: 2px"><div class=r></div></div>
+== a row without cells but with a height
+.css .o { height: 200px }
+.box t 0 0 10 40
+.box r 5 5 0 30
+<div class=t style="border: 5px solid; border-spacing: 2px"><div class=r style="height: 30px"></div></div>
+== a group without rows
+.css .o { height: 200px }
+.box t 0 0 10 10
+.box g 5 5 0 0
+<div class=t style="border: 5px solid; border-spacing: 2px"><div class=g></div></div>
+== a group without rows but with a height
+.css .o { height: 200px }
+.box t 0 0 10 40
+.box g 5 5 0 30
+<div class=t style="border: 5px solid; border-spacing: 2px"><div class=g style="height: 30px"></div></div>
+== a height, one row with a height and one without
+.css .o { height: 200px }
+.box t 0 0 10 100
+.box r 0 0 10 20
+.box c 0 0 10 20
+.box s 0 20 10 80
+.box d 0 20 10 80
+.text 0 0 10 10
+.text 0 20 10 10
+<div class=t style="height: 100px"><div class=r style="height: 20px"><div class=c>x</div></div><div class="r s"><div class="c d">x</div></div></div>
+== a height, two rows with heights
+.css .o { height: 200px }
+.box t 0 0 10 100
+.box r 0 0 10 40
+.box c 0 0 10 40
+.box s 0 40 10 60
+.box d 0 40 10 60
+.text 0 0 10 10
+.text 0 40 10 10
+<div class=t style="height: 100px"><div class=r style="height: 20px"><div class=c>x</div></div><div class="r s" style="height: 30px"><div class="c d">x</div></div></div>
+== a height, a row in percent and one without
+.css .o { height: 200px }
+.box t 0 0 10 100
+.box r 0 0 10 20
+.box c 0 0 10 20
+.box s 0 20 10 80
+.box d 0 20 10 80
+.text 0 0 10 10
+.text 0 20 10 10
+<div class=t style="height: 100px"><div class=r style="height: 20%"><div class=c>x</div></div><div class="r s"><div class="c d">x</div></div></div>
+== a height, two empty rows
+.css .o { height: 200px }
+.box t 0 0 0 100
+.box r 0 0 0 50
+.box s 0 50 0 50
+<div class=t style="height: 100px"><div class=r></div><div class="r s"></div></div>
+== a height, an empty row and a full one
+.css .o { height: 200px }
+.box t 0 0 10 100
+.box r 0 0 10 100
+.box c 0 0 10 100
+.box s 0 100 10 0
+.text 0 0 10 10
+<div class=t style="height: 100px"><div class=r><div class=c>x</div></div><div class="r s"></div></div>
+== a group with a height
+.css .o { height: 200px }
+.box t 0 0 10 60
+.box g 0 0 10 60
+.box r 0 0 10 20
+.box s 0 20 10 40
+.box c 0 0 10 20
+.box d 0 20 10 40
+.text 0 0 10 10
+.text 0 20 10 10
+.text 0 30 10 10
+<div class=t><div class=g style="height: 60px"><div class=r><div class=c>x</div></div><div class="r s"><div class="c d">x<br>x</div></div></div></div>
+== a table and a group with a height
+.css .o { height: 200px }
+.box t 0 0 10 100
+.box g 0 0 10 60
+.box h 0 60 10 40
+.box r 0 0 10 60
+.box s 0 60 10 40
+.box c 0 0 10 60
+.box d 0 60 10 40
+.text 0 0 10 10
+.text 0 60 10 10
+<div class=t style="height: 100px"><div class=g style="height: 60px"><div class=r><div class=c>x</div></div></div><div class="g h"><div class="r s"><div class="c d">x</div></div></div></div>
+== a border on the table
+.css .t { border-collapse: collapse }
+.box t 0 0 40 30
+.box c 5 5 30 20
+.text 10 10 20 10
+<div class=t style="border: 10px solid"><div class=c>xx</div></div>
+== a border on the cell
+.css .t { border-collapse: collapse }
+.box t 0 0 40 30
+.box c 5 5 30 20
+.text 10 10 20 10
+<div class=t><div class=c style="border: 10px solid">xx</div></div>
+== a border on both
+.css .t { border-collapse: collapse }
+.box t 0 0 40 30
+.box c 5 5 30 20
+.text 10 10 20 10
+<div class=t style="border: 4px solid"><div class=c style="border: 10px solid">xx</div></div>
+== a border on the table, a wider table
+.css .t { border-collapse: collapse }
+.box t 0 0 110 30
+.box c 5 5 100 20
+.text 10 10 20 10
+<div class=t style="border: 10px solid; width: 100px"><div class=c>xx</div></div>
+== a border on the row
+.css .t { border-collapse: collapse }
+.box t 0 0 40 30
+.box r 5 5 30 20
+.box c 5 5 30 20
+.text 10 10 20 10
+<div class=t><div class=r style="border: 10px solid"><div class=c>xx</div></div></div>
+== a border on the table and two cells
+.css .t { border-collapse: collapse }
+.box t 0 0 60 30
+.box c 5 5 25 20
+.box d 30 5 25 20
+.text 10 10 20 10
+.text 30 10 20 10
+<div class=t style="border: 10px solid"><div class=c>xx</div><div class="c d">xx</div></div>
+== two columns and no rows
+.css .t { border-spacing: 5px 7px }
+.box t 0 0 0 0
+.box k 0 0 0 0
+<div class=t><div class=k></div><div class=k></div></div>
+== two columns with widths and no rows
+.css .t { border-spacing: 5px 7px }
+.box t 0 0 65 0
+<div class=t><div class=k style="width: 20px"></div><div class="k l" style="width: 30px"></div></div>
+== two columns and an empty row
+.css .t { border-spacing: 5px 7px }
+.box t 0 0 65 14
+.box r 5 7 55 0
+<div class=t><div class=k style="width: 20px"></div><div class="k l" style="width: 30px"></div><div class=r></div></div>
+== two columns and an empty group
+.css .t { border-spacing: 5px 7px }
+.box t 0 0 65 7
+.box g 5 0 55 0
+<div class=t><div class=k style="width: 20px"></div><div class="k l" style="width: 30px"></div><div class=g></div></div>
+== a cell and an empty group
+.css .t { border-spacing: 5px 7px }
+.box t 0 0 20 24
+.box g 5 7 10 10
+.box r 5 7 10 10
+.box c 5 7 10 10
+.box h 5 17 10 0
+.text 5 7 10 10
+<div class=t><div class=g><div class=r><div class=c>x</div></div></div><div class="g h"></div></div>
+== an empty group and a cell
+.css .t { border-spacing: 5px 7px }
+.box t 0 0 20 24
+.box g 5 0 10 0
+.box r 5 7 10 10
+.box c 5 7 10 10
+.box h 5 0 10 0
+.text 5 7 10 10
+<div class=t><div class="g h"></div><div class=g><div class=r><div class=c>x</div></div></div></div>
+== a cell and an empty group with a height
+.css .t { border-spacing: 5px 7px }
+.box t 0 0 20 44
+.box g 5 7 10 10
+.box r 5 7 10 10
+.box c 5 7 10 10
+.box h 5 17 10 20
+.text 5 7 10 10
+<div class=t><div class=g><div class=r><div class=c>x</div></div></div><div class="g h" style="height: 20px"></div></div>
+== a cell and an empty row
+.css .t { border-spacing: 5px 7px }
+.box t 0 0 20 31
+.box r 5 7 10 10
+.box c 5 7 10 10
+.box s 5 24 10 0
+.text 5 7 10 10
+<div class=t><div class=r><div class=c>x</div></div><div class="r s"></div></div>
+== three columns and one cell
+.css .t { border-spacing: 5px 7px }
+.box t 0 0 65 24
+.box k 5 7 20 10
+.box l 30 7 30 10
+.box r 5 7 55 10
+.box c 5 7 20 10
+.text 5 7 10 10
+<div class=t><div class=k style="width: 20px"></div><div class="k l" style="width: 30px"></div><div class="k m"></div><div class=r><div class=c>x</div></div></div>
+== rows and cells
+.css .t { width: 100px; height: 100px; border: 10px solid; border-spacing: 5px }
+.box t 0 0 120 120
+.box g 15 15 90 90
+.box r 15 15 90 90
+.box c 15 15 90 90
+.text 15 15 10 10
+<div class=t><div class=g><div class=r><div class=c>x</div></div></div></div>
+== only a cell
+.css .t { width: 100px; height: 100px; border: 10px solid; border-spacing: 5px }
+.box t 0 0 120 120
+.box c 15 15 90 90
+.text 15 15 10 10
+<div class=t><div class=c>x</div></div>
+== only a row
+.css .t { width: 100px; height: 100px; border: 10px solid; border-spacing: 5px }
+.box t 0 0 120 120
+.box r 15 15 90 90
+.box c 15 15 90 90
+.text 15 15 10 10
+<div class=t><div class=r><div class=c>x</div></div></div>
+== only text
+.css .t { width: 100px; height: 100px; border: 10px solid; border-spacing: 5px }
+.box t 0 0 120 120
+.text 15 15 10 10
+<div class=t>x</div>
+== rows and cells without spacing
+.css .t { width: 100px; height: 100px; border: 10px solid; border-spacing: 5px }
+.box t 0 0 120 120
+.box g 10 10 100 100
+.box r 10 10 100 100
+.box c 10 10 100 100
+.text 10 10 10 10
+<div class=t style="border-spacing: 0"><div class=g><div class=r><div class=c>x</div></div></div></div>
+== rows and cells with collapsed borders
+.css .t { width: 100px; height: 100px; border: 10px solid; border-spacing: 5px }
+.box t 0 0 110 110
+.box g 5 5 100 100
+.box r 5 5 100 100
+.box c 5 5 100 100
+.text 10 10 10 10
+<div class=t style="border-collapse: collapse"><div class=g><div class=r><div class=c>x</div></div></div></div>
+== rows and cells with padding on the table
+.css .t { width: 100px; height: 100px; border: 10px solid; border-spacing: 5px }
+.box t 0 0 134 134
+.box g 22 22 90 90
+.box r 22 22 90 90
+.box c 22 22 90 90
+.text 22 22 10 10
+<div class=t style="padding: 7px"><div class=g><div class=r><div class=c>x</div></div></div></div>
+== rows and cells, from the right
+.css .t { width: 100px; height: 100px; border: 10px solid; border-spacing: 5px }
+.box t 0 0 120 118
+.box g 16 13 90 90
+.box r 16 13 90 90
+.box c 16 13 90 90
+.text 96 13 10 10
+<div class=t style="padding: 7px; direction: rtl; border-width: 1px 2px 3px 4px"><div class=g><div class=r><div class=c>x</div></div></div></div>
+== two rows
+.css .t { width: 100px; height: 100px; border: 10px solid; border-spacing: 5px }
+.box t 0 0 134 134
+.box g 22 22 90 90
+.box r 22 22 90 42.5
+.box c 22 22 90 42.5
+.box s 22 69.5 90 42.5
+.box d 22 69.5 90 42.5
+.text 22 22 10 10
+.text 22 69.5 10 10
+<div class=t style="padding: 7px"><div class=g><div class=r><div class=c>x</div></div><div class="r s"><div class="c d">x</div></div></div></div>
+== a table with a block with margins
+.css .t { width: 100px; height: 100px; border: 10px solid } .i { margin: 8px }
+.box t 0 0 120 120
+.box i 18 18 84 0
+<div class=t><div class=i></div></div>
+== a positioned table with a block with margins
+.css .t { width: 100px; height: 100px; border: 10px solid } .i { margin: 8px }
+.box t 100 100 120 120
+.box i 118 118 84 0
+<div class=t style="position: absolute; left: 100px; top: 100px"><div class=i></div></div>
+== a positioned table with a block
+.css .t { width: 100px; height: 100px; border: 10px solid } .i { margin: 8px }
+.box t 100 100 120 120
+.box i 110 110 100 0
+<div class=t style="position: absolute; left: 100px; top: 100px"><div class=i style="margin: 0"></div></div>
+== a positioned table without a border and a block with margins
+.css .t { width: 100px; height: 100px; border: 10px solid } .i { margin: 8px }
+.box t 100 100 100 100
+.box i 108 108 84 0
+<div class=t style="position: absolute; left: 100px; top: 100px; border: 0"><div class=i></div></div>
+== html as a table with a body with margins
+.css .t { width: 100px; height: 100px; border: 10px solid } .i { margin: 8px } html { display: table; width: 100px; height: 100px; border: 10px solid; position: absolute; left: 100px; top: 100px } body { margin: 8px }
+.box html 100 100 120 120
+.box body 118 118 84 0
+
+== html as a table with a body
+.css .t { width: 100px; height: 100px; border: 10px solid } .i { margin: 8px } html { display: table; width: 100px; height: 100px; border: 10px solid; position: absolute; left: 100px; top: 100px }
+.box html 100 100 120 120
+.box body 110 110 100 0
+
+== html as a table in flow with a body with margins
+.css .t { width: 100px; height: 100px; border: 10px solid } .i { margin: 8px } html { display: table; width: 100px; height: 100px; border: 10px solid } body { margin: 8px }
+.box html 0 0 120 120
+.box body 18 18 84 0
+
+== html as a table in flow with a body with text
+.css .t { width: 100px; height: 100px; border: 10px solid } .i { margin: 8px } html { display: table; width: 100px; height: 100px; border: 10px solid } body { margin: 8px }
+.box html 0 0 120 120
+.box body 18 18 84 10
+.text 18 18 20 10
+xx
+== alone in a table
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 8 8
+.box a 4 4 5 6
+<div class=t><b class=a></b></div>
+== before a row in a table
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 18 22
+.box r 4 8 10 10
+.box a 4 4 5 6
+.text 4 8 10 10
+<div class=t><b class=a></b><div class=r><i class=c>a</i></div></div>
+== after a row in a table
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 18 22
+.box r 4 4 10 10
+.box a 4 18 5 6
+.text 4 4 10 10
+<div class=t><div class=r><i class=c>a</i></div><b class=a></b></div>
+== between rows in a table
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 18 36
+.box r 4 4 10 10
+.box s 4 22 10 10
+.box a 4 18 5 6
+.text 4 4 10 10
+.text 4 22 10 10
+<div class=t><div class=r><i class=c>a</i></div><b class=a></b><div class=s><i class=c>b</i></div></div>
+== with white space around it between rows in a table
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 18 36
+.box r 4 4 10 10
+.box s 4 22 10 10
+.box a 4 18 5 6
+.text
+.text 4 4 10 10
+.text
+.text
+.text 4 22 10 10
+<div class=t> <div class=r><i class=c>a</i></div> <b class=a></b> <div class=s><i class=c>b</i></div> </div>
+== before a row group
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 18 22
+.box g 4 8 10 10
+.box a 4 4 5 6
+.text 4 8 10 10
+<div class=t><b class=a></b><div class=g><div class=r><i class=c>a</i></div></div></div>
+== after a row group
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 18 22
+.box g 4 4 10 10
+.box a 4 18 5 6
+.text 4 4 10 10
+<div class=t><div class=g><div class=r><i class=c>a</i></div></div><b class=a></b></div>
+== first in a row group
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 18 22
+.box g 4 4 10 14
+.box r 4 8 10 10
+.box a 4 4 5 6
+.text 4 8 10 10
+<div class=t><div class=g><b class=a></b><div class=r><i class=c>a</i></div></div></div>
+== last in a row group
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 18 22
+.box g 4 4 10 14
+.box r 4 4 10 10
+.box a 4 18 5 6
+.text 4 4 10 10
+<div class=t><div class=g><div class=r><i class=c>a</i></div><b class=a></b></div></div>
+== between rows in a row group
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 18 36
+.box g 4 4 10 28
+.box r 4 4 10 10
+.box s 4 22 10 10
+.box a 4 18 5 6
+.text 4 4 10 10
+.text 4 22 10 10
+<div class=t><div class=g><div class=r><i class=c>a</i></div><b class=a></b><div class=s><i class=c>b</i></div></div></div>
+== alone in a row group
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 8 8
+.box g 4 4 0 0
+.box a 4 4 5 6
+<div class=t><div class=g><b class=a></b></div></div>
+== first in a row
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 22 18
+.box r 4 4 14 10
+.box c 8 4 10 10
+.box a 4 4 5 6
+.text 8 4 10 10
+<div class=t><div class=r><b class=a></b><i class=c>a</i></div></div>
+== last in a row
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 22 18
+.box r 4 4 14 10
+.box c 4 4 10 10
+.box a 18 4 5 6
+.text 4 4 10 10
+<div class=t><div class=r><i class=c>a</i><b class=a></b></div></div>
+== between cells
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 36 18
+.box r 4 4 28 10
+.box c 4 4 10 10
+.box d 22 4 10 10
+.box a 18 4 5 6
+.text 4 4 10 10
+.text 22 4 10 10
+<div class=t><div class=r><i class=c>a</i><b class=a></b><i class=d>b</i></div></div>
+== with white space around it between cells
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 36 18
+.box r 4 4 28 10
+.box c 4 4 10 10
+.box d 22 4 10 10
+.box a 18 4 5 6
+.text
+.text 4 4 10 10
+.text
+.text
+.text 22 4 10 10
+<div class=t><div class=r> <i class=c>a</i> <b class=a></b> <i class=d>b</i> </div></div>
+== alone in a row
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 8 8
+.box r 4 4 0 0
+.box a 4 4 5 6
+<div class=t><div class=r><b class=a></b></div></div>
+== beside text in a row
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.differs a positioned box or a float in the middle of a line
+.box t 0 0 48 18
+.box r 4 4 40 10
+.box a 24 4 5 6
+.text 4 4 20 10
+.text 24 4 20 10
+<div class=t><div class=r>ab<b class=a></b>cd</div></div>
+== beside text in a table
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.differs a positioned box or a float in the middle of a line
+.box t 0 0 48 18
+.box a 24 4 5 6
+.text 4 4 20 10
+.text 24 4 20 10
+<div class=t>ab<b class=a></b>cd</div>
+== two of them between cells
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px } u { position: absolute; width: 3px; height: 3px }
+.box t 0 0 36 18
+.box r 4 4 28 10
+.box c 4 4 10 10
+.box d 22 4 10 10
+.box a 18 4 5 6
+.text 4 4 10 10
+.text 22 4 10 10
+<div class=t><div class=r><i class=c>a</i><b class=a></b><u></u><i class=d>b</i></div></div>
+== a float alone in a table
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 13 14
+.box f 4 4 5 6
+<div class=t><b class=f></b></div>
+== a float between rows
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 18 42
+.box r 4 4 10 10
+.box s 4 28 10 10
+.box f 4 18 5 6
+.text 4 4 10 10
+.text 4 28 10 10
+<div class=t><div class=r><i class=c>a</i></div><b class=f></b><div class=s><i class=c>b</i></div></div>
+== a float between cells
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 41 18
+.box r 4 4 33 10
+.box c 4 4 10 10
+.box d 27 4 10 10
+.box f 18 6 5 6
+.text 4 4 10 10
+.text 27 4 10 10
+<div class=t><div class=r><i class=c>a</i><b class=f></b><i class=d>b</i></div></div>
+== a float first in a row group
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 18 28
+.box g 4 4 10 20
+.box r 4 14 10 10
+.box f 4 4 5 6
+.text 4 14 10 10
+<div class=t><div class=g><b class=f></b><div class=r><i class=c>a</i></div></div></div>
+== a positioned cell between cells
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px } .e { position: absolute }
+.box t 0 0 36 18
+.box r 4 4 28 10
+.box c 4 4 10 10
+.box d 22 4 10 10
+.box e 18 4 20 10
+.text 4 4 10 10
+.text 18 4 20 10
+.text 22 4 10 10
+<div class=t><div class=r><i class=c>a</i><b class=e>xy</b><i class=d>b</i></div></div>
+== a positioned row between rows
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px } .e { display: table-row; position: absolute }
+.box t 0 0 18 36
+.box r 4 4 10 10
+.box s 4 22 10 10
+.box e 4 18 20 10
+.text 4 4 10 10
+.text 4 18 20 10
+.text 4 22 10 10
+<div class=t><div class=r><i class=c>a</i></div><b class=e>xy</b><div class=s><i class=c>b</i></div></div>
+== a floated cell between cells
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px } .e { float: left }
+.box t 0 0 56 20
+.box r 4 4 48 12
+.box c 4 4 10 12
+.box d 42 4 10 12
+.box e 18 4 20 10
+.text 4 6 10 10
+.text 18 4 20 10
+.text 42 6 10 10
+<div class=t><div class=r><i class=c>a</i><b class=e>xy</b><i class=d>b</i></div></div>
+== a positioned box before the caption
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px } u { display: table-caption }
+.box t 0 0 30 32
+.box a 4 14 5 6
+.box r 4 18 22 10
+.text 0 0 30 10
+.text 4 18 10 10
+<div class=t><b class=a></b><u>cap</u><div class=r><i class=c>a</i></div></div>
+== a positioned box between a column and a row
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px } u { display: table-column; width: 40px }
+.box t 0 0 48 22
+.box a 4 4 5 6
+.box r 4 8 40 10
+.text 4 8 10 10
+<div class=t><u></u><b class=a></b><div class=r><i class=c>a</i></div></div>
+== a positioned pseudo-element in a row
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px } .r::before { content: ""; position: absolute; width: 5px; height: 6px }
+.box t 0 0 22 18
+.box r 4 4 14 10
+.box c 8 4 10 10
+.text 8 4 10 10
+<div class=t><div class=r><i class=c>a</i></div></div>
+== positioned boxes in every row
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box t 0 0 52 32
+.box r 4 4 44 10
+.box s 4 18 44 10
+.box a 4 4 5 6
+.text 38 4 10 10
+.text 4 18 30 10
+<div class=t><div class=r><b class=a></b><i class=c>a</i></div><div class=s><i class=c>abc</i></div></div>
+== a positioned box that names its place
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px } .t { position: relative } .a { right: 1px; bottom: 2px }
+.box t 0 0 18 36
+.box r 4 4 10 10
+.box s 4 22 10 10
+.box a 12 28 5 6
+.text 4 4 10 10
+.text 4 22 10 10
+<div class=t><div class=r><i class=c>a</i></div><b class=a></b><div class=s><i class=c>b</i></div></div>
+== loose in a block between cells
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box c 0 0 10 10
+.box d 0 10 10 10
+.box a 0 10 5 6
+.text 0 0 10 10
+.text 0 10 10 10
+<div><i class=c>a</i><b class=a></b><i class=d>b</i></div>
+== loose in a block between rows
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box r 0 0 10 10
+.box s 0 10 10 10
+.box a 0 10 5 6
+.text 0 0 10 10
+.text 0 10 10 10
+<div><div class=r><i class=c>a</i></div><b class=a></b><div class=s><i class=c>b</i></div></div>
+== loose in a block, before cells
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.box c 0 0 10 10
+.box d 10 0 10 10
+.box a 0 0 5 6
+.text 0 0 10 10
+.text 10 0 10 10
+<div><b class=a></b><i class=c>a</i><i class=d>b</i></div>
+== a float loose between cells
+.css i, b, u { font-style: normal; font-weight: normal; text-decoration: none } .t { display: table; border-spacing: 4px } .g { display: table-row-group } .r, .s { display: table-row } .c, .d, .e { display: table-cell } .a { position: absolute; width: 5px; height: 6px } .f { float: left; width: 5px; height: 6px }
+.differs tables do not make room for floats yet
+.box c 0 0 10 10
+.box d 5 10 10 10
+.box f 0 10 5 6
+.text 0 0 10 10
+.text 5 10 10 10
+<div><i class=c>a</i><b class=f></b><i class=d>b</i></div>

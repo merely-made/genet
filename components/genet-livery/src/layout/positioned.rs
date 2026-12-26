@@ -38,15 +38,7 @@ where
             StaticPositionSource::Fragment,
         ),
         containing_block: boxes[box_id].containing_block,
-        logical_rect: if boxes[box_id]
-            .display
-            .internal_table
-            .is_some_and(uses_zero_track_static_anchor)
-        {
-            LogicalRect::default()
-        } else {
-            logical_rect
-        },
+        logical_rect,
         containing_block_area,
     })
 }
@@ -508,9 +500,6 @@ where
     if !matches!(
         css_box.positioning,
         PositioningScheme::Absolute | PositioningScheme::Fixed
-    ) || matches!(
-        css_box.display.internal_table,
-        Some(role) if !supports_shared_positioned_table_part(role)
     ) {
         return None;
     }

@@ -37,7 +37,7 @@ impl TablePaintModel {
 
     pub(in crate::layout) fn manages(&self, box_id: BoxId) -> bool {
         self.fragments.fragments().iter().any(|fragment| {
-            fragment.box_id == Some(box_id)
+            fragment.box_id == box_id
                 && (self.is_collapsed()
                     || (self.separated && fragment.role != TableFragmentRole::Grid))
         })
@@ -62,6 +62,23 @@ impl TablePaintModel {
             .map(|box_id| identities.box_id(box_id))
             .collect();
     }
+}
+
+pub(in crate::layout) fn cell_content_width<Context, Source>(
+    tree: &AlgorithmTree<Context, Source>,
+    cell: AlgorithmNodeId,
+) -> f32 {
+    tree.children(cell)
+        .iter()
+        .filter(|child| !tree.block_style(**child).is_out_of_flow())
+        .map(|child| tree.unrounded_layout(*child).width)
+        .reduce(f32::max)
+        .unwrap_or_else(|| {
+            let border = tree.block_style(cell).border;
+            let padding = tree.used_padding(cell).unwrap_or_default();
+            let edges = border.left + border.right + padding.left + padding.right;
+            (tree.unrounded_layout(cell).width - edges).max(0.0)
+        })
 }
 
 #[derive(Clone, Debug, Default)]
@@ -125,25 +142,6 @@ impl TablePaintPlane {
     }
 }
 
-pub(in crate::layout) fn table_cell_spans_collapsed_track(
-    visibility: &TableTrackVisibility,
-    cell: &TableCell,
-) -> bool {
-    let straddles = |collapsed: &dyn Fn(usize) -> bool, start: usize, span: usize| {
-        let mut tracks = start..start.saturating_add(span);
-        tracks.clone().any(collapsed) && tracks.any(|index| !collapsed(index))
-    };
-    straddles(
-        &|index| visibility.column_is_collapsed(index),
-        cell.column,
-        cell.column_span,
-    ) || straddles(
-        &|index| visibility.row_is_collapsed(index),
-        cell.row,
-        cell.row_span,
-    )
-}
-
 pub(in crate::layout) fn relative_table_part_offset(
     computed: &ComputedValues,
     font_size: f32,
@@ -186,7 +184,7 @@ where
         table
     };
     let css_box = &boxes[owner];
-    let computed = styles.get(css_box.origin.node()?)?;
+    let computed = styles.of_box(css_box)?;
     let font_size = font_size_px(&computed.font_size, table_font_size);
     let block_axis = if css_box.flow.is_horizontal() {
         computed.height
@@ -201,59 +199,22 @@ where
 
 pub(in crate::layout) fn apply_relative_table_part_offsets<Id>(
     block: &mut buckram::TableBlockLayout,
+    grid: &TableGrid,
     table: BoxId,
     boxes: &GeneratedBoxTree<Id>,
     styles: &StylePlane<Id>,
     table_font_size: f32,
     inline_basis: f32,
-    positioning_gaps: &mut Vec<TablePositioningGapRecord>,
 ) where
     Id: Copy + Eq + Hash,
 {
-    for fragment in block.fragments.fragments() {
-        let Some(part) = fragment.box_id else {
-            continue;
-        };
-        let BoxOrigin::Element(node) = boxes[part].origin else {
-            continue;
-        };
-        let Some(computed) = styles.get(node) else {
-            continue;
-        };
-        let gap = match computed.position {
-            CssPosition::Absolute | CssPosition::Fixed if part == table => None,
-            CssPosition::Absolute => Some(TablePositioningGap::Absolute),
-            CssPosition::Fixed => Some(TablePositioningGap::Fixed),
-            CssPosition::Sticky
-                if part == table
-                    || boxes[part]
-                        .display
-                        .internal_table
-                        .is_some_and(supports_retained_sticky_table_part) =>
-            {
-                None
-            },
-            CssPosition::Sticky => Some(TablePositioningGap::Sticky),
-            CssPosition::Static | CssPosition::Relative => None,
-        };
-        if let Some(gap) = gap {
-            let record = TablePositioningGapRecord { table, part, gap };
-            if !positioning_gaps.contains(&record) {
-                positioning_gaps.push(record);
-            }
-        }
-    }
     let offsets = block.fragments.apply_relative_offsets(|box_id| {
         table_part_relative_offset(box_id, table, boxes, styles, table_font_size, inline_basis)
     });
 
-    for placement in &mut block.alignment.cells {
-        let Some((_, (inline, block))) = offsets
-            .iter()
-            .find(|(box_id, _)| *box_id == placement.box_id)
-        else {
-            continue;
-        };
+    let offsets = offsets.into_iter().collect::<HashMap<_, _>>();
+    for (placement, cell) in block.cells.iter_mut().zip(&grid.cells) {
+        let (inline, block) = offsets.get(&cell.source).copied().unwrap_or_default();
         placement.rect.inline_start += inline;
         placement.rect.block_start += block;
     }
@@ -286,58 +247,28 @@ where
 
 pub(in crate::layout) fn table_paint_plane<Id>(
     pending_tables: &[PendingTable<Id>],
-    boxes: &GeneratedBoxTree<Id>,
-    styles: &StylePlane<Id>,
-) -> TablePaintPlane
-where
-    Id: Copy + Eq + Hash,
-{
+) -> TablePaintPlane {
     if !crate::TABLE_LAYOUT {
         return TablePaintPlane::default();
     }
     let mut tables = HashMap::new();
     for pending in pending_tables {
-        let Some(block) = &pending.block else {
+        let (Some(columns), Some(block)) = (&pending.columns, &pending.block) else {
             continue;
         };
-        let visibility = crate::table_shadow::track_visibility(boxes, styles, &pending.grid);
         let clipped_cells = pending
             .grid
             .cells
             .iter()
-            .filter(|cell| table_cell_spans_collapsed_track(&visibility, cell))
+            .filter(|cell| pending.styles.collapsed.clip(cell))
             .map(|cell| cell.source)
             .collect();
         let separated = pending.table_style.border_collapse == BorderCollapse::Separate;
-        let collapsed = pending.table_style.border_collapse == BorderCollapse::Collapse;
-        let collapsed_geometry = if !collapsed {
-            None
-        } else {
-            let winners = pending.collapsed_borders.as_ref().expect(
-                "a K4g4 collapsed table with emitted fragments retains its resolved winner grid",
-            );
-            let mut grid_fragments = block.fragments.clone();
-            let inline_basis = grid_fragments
-                .grid()
-                .map_or(0.0, |grid| grid.rect.inline_size);
-            grid_fragments.apply_relative_offsets(|box_id| {
-                let (inline, block) = table_part_relative_offset(
-                    box_id,
-                    pending.table,
-                    boxes,
-                    styles,
-                    pending.font_size,
-                    inline_basis,
-                );
-                (-inline, -block)
-            });
-            let lines = TableGridLines::from_fragments(&grid_fragments)
-                .expect("K4d6 table fragments provide finite final lines for K4g5");
-            Some(
-                resolve_collapsed_border_geometry(pending.table, &lines, winners)
-                    .expect("K4g2 winners lower once against K4g4 final table lines"),
-            )
-        };
+        let collapsed_geometry = pending.collapsed_borders.as_ref().map(|winners| {
+            let lines = TableGridLines::of(columns, block);
+            resolve_collapsed_border_geometry(pending.table, &lines, winners)
+                .expect("the winning borders and the tracks belong to the same grid")
+        });
         tables.insert(
             pending.table,
             TablePaintModel {
@@ -351,15 +282,12 @@ where
     TablePaintPlane { tables }
 }
 
-pub(in crate::layout) fn commit_table_structure<Id>(
+pub(in crate::layout) fn commit_table_structure(
     emitted: &TableFragments,
     grid_origin: Point<f32>,
     grid_fragment: FragmentId,
-    boxes: &GeneratedBoxTree<Id>,
     output: &mut FragmentOutput<'_>,
-) where
-    Id: Copy + Eq + Hash,
-{
+) {
     if !crate::TABLE_LAYOUT {
         return;
     }
@@ -397,23 +325,9 @@ pub(in crate::layout) fn commit_table_structure<Id>(
     for (index, fragment) in emitted.fragments().iter().enumerate() {
         if fragment.role == TableFragmentRole::Grid {
             ids[index] = Some(grid_fragment);
-            if piece.is_some() {
-                continue;
-            }
-            output.fragments.set_overflow(
-                grid_fragment,
-                LogicalRect {
-                    inline_start: grid_origin.x + fragment.overflow.inline_start,
-                    block_start: grid_origin.y + fragment.overflow.block_start,
-                    inline_size: fragment.overflow.inline_size,
-                    block_size: fragment.overflow.block_size,
-                },
-            );
             continue;
         }
-        let Some(box_id) = fragment.box_id else {
-            continue;
-        };
+        let box_id = fragment.box_id;
         let parent = fragment
             .parent
             .and_then(|at| ids.get(at).copied().flatten())
@@ -428,7 +342,6 @@ pub(in crate::layout) fn commit_table_structure<Id>(
             width: local.inline_size,
             height: local.block_size,
         };
-        record_static_position(boxes, box_id, Some(parent), local, None, output);
         let fragment = TreeFragment::from_horizontal_physical(box_id, rect);
         ids[index] = Some(if let Some(column) = output.column {
             output.fragments.push_in_fragmentainer(

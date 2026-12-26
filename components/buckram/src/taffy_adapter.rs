@@ -525,7 +525,19 @@ impl AlgorithmCore {
         &mut self.nodes[id.index()].style
     }
 
+    pub fn set_border(&mut self, id: AlgorithmNodeId, border: PhysicalSides<f32>) {
+        let node = &mut self.nodes[id.index()];
+        node.block_style.border = border;
+        node.style.border = to_taffy_rect(border).map(taffy::LengthPercentage::length);
+        node.cache.clear();
+    }
 
+    pub fn set_padding(&mut self, id: AlgorithmNodeId, padding: PhysicalSides<f32>) {
+        let node = &mut self.nodes[id.index()];
+        node.block_style.padding = padding.map(FlowLength::px);
+        node.style.padding = to_taffy_rect(padding).map(taffy::LengthPercentage::length);
+        node.cache.clear();
+    }
 
     pub fn enable_flex_grid_static_position_provider(&mut self, id: AlgorithmNodeId) {
         let parent = self.nodes[id.index()]

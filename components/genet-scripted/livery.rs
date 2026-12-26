@@ -22,6 +22,7 @@ use genet_livery::{
 use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{
     AttributeView, LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind, QualName, QuirksMode,
+    ScrollPlace,
 };
 use livery::media::{MediaQueryList, ViewportSize};
 use livery::values::Position as CssPosition;
@@ -966,6 +967,7 @@ impl LiveryCssom {
             y + state.scroll.1,
         )
         .and_then(|node| pointer_event_target(&host.dom, node))
+        .or_else(|| root_at(&host.dom, frame, x, y))
     }
 
     pub fn activation_target_at<E: ScriptEngine>(
@@ -1086,11 +1088,9 @@ impl LiveryCssom {
                 x + state.scroll.0,
                 y + state.scroll.1,
             )
+            .and_then(|node| pointer_event_target(&host.dom, node))
+            .or_else(|| root_at(&host.dom, frame, x, y))
         };
-        let target = target.and_then(|node| {
-            let host = runtime.host().borrow();
-            pointer_event_target(&host.dom, node)
-        });
         let Some(target) = target else {
             return ScriptedClick::Miss;
         };
@@ -1100,19 +1100,18 @@ impl LiveryCssom {
             return ScriptedClick::Handled;
         };
         if let Some(fragment) = href.strip_prefix('#') {
-            if !fragment.is_empty()
-                && let Some(target) = {
-                    let host = runtime.host().borrow();
-                    find_element_id(&host.dom, host.dom.document(), fragment)
-                }
-            {
-                let _ = self.scroll_to_id(target);
-            }
+            let _ = runtime.go_to_fragment(fragment);
             ScriptedClick::Handled
         } else {
             ScriptedClick::Navigate(href)
         }
     }
+}
+
+fn root_at(dom: &ScriptedDom, frame: &LiveFrame, x: f32, y: f32) -> Option<NodeId> {
+    let (width, height) = (frame.viewport.0 as f32, frame.viewport.1 as f32);
+    let is_inside = (0.0..width).contains(&x) && (0.0..height).contains(&y);
+    is_inside.then(|| root_and_body(dom).0).flatten()
 }
 
 struct LiverySelection {
@@ -1304,16 +1303,6 @@ fn pointer_event_target<D: LayoutDom>(dom: &D, mut node: D::NodeId) -> Option<D:
         }
         node = dom.parent(node)?;
     }
-}
-
-fn find_element_id<D: LayoutDom>(dom: &D, node: D::NodeId, id: &str) -> Option<D::NodeId> {
-    if dom.kind(node) == NodeKind::Element
-        && dom.attribute(node, &Namespace::default(), &LocalName::from("id")) == Some(id)
-    {
-        return Some(node);
-    }
-    dom.dom_children(node)
-        .find_map(|child| find_element_id(dom, child, id))
 }
 
 struct LiveryInlineStyle;
@@ -1836,18 +1825,32 @@ impl LiveryGeometry {
 
 /// Scrolls what holds the focused `node`, and the page, until it shows.
 fn show_focus(host: &HostState, state: &mut LiveryState, node: NodeId) {
+    show_at(host, state, node, ScrollPlace::Nearest, ScrollPlace::Nearest);
+}
+
+fn show_at(
+    host: &HostState,
+    state: &mut LiveryState,
+    node: NodeId,
+    block: ScrollPlace,
+    inline: ScrollPlace,
+) {
     let Some(frame) = state.frame.as_ref() else {
         return;
     };
-    let viewport = (frame.viewport.0 as f32, frame.viewport.1 as f32);
-    let Some(shown) = genet_livery::reveal(
+    let view = genet_livery::PageView {
+        scroll: state.scroll,
+        viewport: (frame.viewport.0 as f32, frame.viewport.1 as f32),
+        block,
+        inline,
+    };
+    let Some(shown) = genet_livery::bring_into_view(
         &host.dom,
         &frame.styles,
         &frame.fragments,
         &state.element_scroll,
         node,
-        state.scroll,
-        viewport,
+        view,
     ) else {
         return;
     };
@@ -2214,6 +2217,21 @@ impl GeometryHandler for LiveryGeometry {
         self.with_layout(|_, state| state.scroll_page_to(x, y))
             .unwrap_or_else(|| self.state.borrow_mut().scroll_page_to(x, y))
     }
+
+    fn bring_into_view(
+        &self,
+        node: u64,
+        block: ScrollPlace,
+        inline: ScrollPlace,
+    ) -> Option<(f32, f32)> {
+        self.with_layout(|host, state| {
+            let node = NodeId::from_raw(node);
+            if host.dom.is_live(node) {
+                show_at(host, state, node, block, inline);
+            }
+            state.scroll
+        })
+    }
 }
 
 #[cfg(test)]
@@ -2226,6 +2244,16 @@ mod tests {
     use script_engine_boa::BoaEngine;
     use std::cell::RefCell;
     use std::rc::Rc;
+
+    fn find_element_id<D: LayoutDom>(dom: &D, node: D::NodeId, id: &str) -> Option<D::NodeId> {
+        if dom.kind(node) == NodeKind::Element
+            && dom.attribute(node, &Namespace::default(), &LocalName::from("id")) == Some(id)
+        {
+            return Some(node);
+        }
+        dom.dom_children(node)
+            .find_map(|child| find_element_id(dom, child, id))
+    }
 
     #[test]
     fn inline_declaration_priority_survives_later_normal_values() {

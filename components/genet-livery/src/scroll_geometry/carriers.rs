@@ -5,13 +5,13 @@ use buckram::{ContainingBlock, PositioningScheme};
 use crate::LiveryLayout;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Carrier<Id> {
+pub enum Carrier<Id> {
     Node(Id),
     Page,
     Window,
 }
 
-pub(crate) fn carrier<Id>(fragments: &LiveryLayout<Id>, node: Id) -> Carrier<Id>
+pub fn carrier<Id>(fragments: &LiveryLayout<Id>, node: Id) -> Carrier<Id>
 where
     Id: Copy + Eq + Hash,
 {
@@ -31,7 +31,7 @@ where
         .map_or(Carrier::Page, Carrier::Node)
 }
 
-pub(crate) fn carriers<Id>(fragments: &LiveryLayout<Id>, node: Id) -> impl Iterator<Item = Id> + '_
+pub fn carriers<Id>(fragments: &LiveryLayout<Id>, node: Id) -> impl Iterator<Item = Id> + '_
 where
     Id: Copy + Eq + Hash,
 {

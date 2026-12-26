@@ -243,8 +243,7 @@
   }
   DOM.formPrototype.submit = function () { DOM.ref(this, 'form'); submit(this, null, true, 0, 0); };
   DOM.formPrototype.requestSubmit = function (submitter) { DOM.ref(this, 'form'); submitter = submitter == null ? null : submitter; validateSubmitter(this, submitter); submit(this, submitter, false, 0, 0); };
-  var reset = DOM.formPrototype.reset, toggles = Core.sharedMap('forms.toggles');
-  var postEvent = globalThis.__queueTask, taskEvents = globalThis.__agentTimers.eventTask;
+  var reset = DOM.formPrototype.reset;
   var getControl = globalThis.__formControlGet, setControl = globalThis.__formControlSet;
   Core.define(DOM.inputPrototype, 'indeterminate', {
     configurable: true, enumerable: true,
@@ -274,25 +273,9 @@
       if (!form || op === 'r') { complete('b', target, event, trusted, origin); return; }
       var p = Core.get(positions, event);
       submit(form, target, false, p ? p[0] : 0, p ? p[1] : 0);
-    } else if (op === 'o' || op === 'c') {
-      toggled(target, op === 'o' ? 'closed' : 'open', op === 'o' ? 'open' : 'closed');
-      if (op === 'o' && DOM.layers.detailsOpened) DOM.layers.detailsOpened(target);
+    } else if (op === 'o') {
+      DOM.layers.drainDetails(DOM.nodeRef(target));
     }
-  }
-  function toggled(target, before, now) {
-    var entry = Core.get(toggles, target);
-    if (entry) {
-      entry.newState = now;
-      return;
-    }
-    entry = Core.record();
-    entry.oldState = before;
-    entry.newState = now;
-    Core.set(toggles, target, entry);
-    postEvent(function () {
-      Core.delete(toggles, target);
-      taskEvents(function () { DOM.fire(target, 'ToggleEvent', 'toggle', entry); });
-    });
   }
   function click(target, trusted, x, y, source) {
     DOM.elementRef(target);

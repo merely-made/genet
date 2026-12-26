@@ -612,16 +612,32 @@ const PLATFORM_BOOTSTRAP: &str = r#"
       }
     });
   }
-  var getOnly = ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin'];
-  for (var i = 0; i < getOnly.length; i++) {
-    (function(p) {
-      Object.defineProperty(location, p, {
-        enumerable: true,
-        configurable: true,
-        get: function() { return __locationField(p); },
-      });
-    })(getOnly[i]);
+  var LocationURL = globalThis.URL, applyLocation = Reflect.apply;
+  function setLocationPart(part, write) {
+    return function(value) {
+      value = String(value);
+      var url = new LocationURL(__locationField('href')), before = url.href;
+      if (part === 'protocol' && !/^[a-z][a-z0-9+.-]*(:|$)/i.test(value)) {
+        throw new DOMException(value + ' is no scheme', 'SyntaxError');
+      }
+      applyLocation(write, url, [value]);
+      var after = url.href;
+      if (part === 'hash') {
+        if (after.indexOf('#') < 0) after += '#';
+        if (after === before || after === before + '#') return;
+      }
+      if (part !== 'protocol' || /^https?:/.test(after)) __navigate(after, 'assign');
+    };
   }
+  ['protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin'].forEach(function(part) {
+    var inURL = LocationURL && Object.getOwnPropertyDescriptor(LocationURL.prototype, part);
+    Object.defineProperty(location, part, {
+      enumerable: true,
+      configurable: true,
+      get: function() { return __locationField(part); },
+      set: inURL && inURL.set ? setLocationPart(part, inURL.set) : undefined
+    });
+  });
   Object.defineProperty(location, 'href', {
     enumerable: true,
     configurable: true,

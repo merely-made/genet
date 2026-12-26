@@ -1,11 +1,15 @@
 #![deny(unsafe_code)]
 
 mod focus;
+mod fragment;
 mod pointer;
+mod scroll;
 mod states;
 
 pub use focus::{PageFocus, flat_parent};
+pub use fragment::fragment_target;
 pub use pointer::PagePointer;
+pub use scroll::ScrollPlace;
 pub use states::{
     ElementState, FormControl, MeterLevel, TextDirection, Tick, color_well, control_label,
     element_language, heading_level, language_matches, option_label, select_options,

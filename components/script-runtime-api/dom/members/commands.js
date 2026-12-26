@@ -73,7 +73,7 @@
   }
   layers.used = function(button, origin) {
     if (!isButton(button) || !isActive()) return;
-    if (isHtml(button, ['button']) && button.form && attributeWord(button, 'type') !== 'button') return;
+    if (button.form && attributeWord(button, 'type') !== 'button') return;
     var target = isHtml(button, ['button']) ? aimedElement(button, 'commandfor') : null;
     if (!target) {
       var popover = popoverTarget(button);
@@ -102,15 +102,54 @@
     }
   };
 
-  function groupOf(details) {
-    var name = attributeText(details, 'name');
-    if (!name) return [];
-    return kit.items(kit.liveByTagName(details.getRootNode(), 'details')).filter(function(other) {
-      return other !== details && isOpen(other) && attributeText(other, 'name') === name;
+  layers.detailsToggled = function(details, opens) {
+    toggleLater(details, 'detailsTask', opens ? 'closed' : 'open', opens ? 'open' : 'closed', null);
+  };
+  function hiders(target) {
+    var found = [];
+    for (var at = target, above; (above = flatParent(at)); at = above) {
+      if (isHiddenUntilFound(at)) found.push({ node: at, isDetails: false });
+      if (isHtml(above, ['details']) && !isOpen(above) && at !== summaryOf(above)) {
+        found.push({ node: above, isDetails: true });
+      }
+    }
+    return found;
+  }
+  function isHiddenUntilFound(node) {
+    return node.nodeType === 1 && namespaceOf(refOf(node)) === XHTML_NS && attributeWord(node, 'hidden') === 'until-found';
+  }
+  function summaryOf(details) {
+    for (var child = details.firstElementChild; child; child = child.nextElementSibling) {
+      if (isHtml(child, ['summary'])) return child;
+    }
+    return null;
+  }
+  function uncover(target) {
+    hiders(target).every(function(hider) {
+      var node = hider.node;
+      if (!isConnected(node)) return false;
+      if (hider.isDetails) {
+        if (isOpen(node)) return false;
+        kit.setAttribute(node, 'open', '');
+        return true;
+      }
+      if (!isHiddenUntilFound(node)) return false;
+      kit.fire(node, 'Event', 'beforematch', { __proto__: null, bubbles: true });
+      if (!isConnected(node) || !isHiddenUntilFound(node)) return false;
+      kit.removeAttribute(refOf(node), 'hidden');
+      return true;
     });
   }
-  layers.detailsOpened = function(details) {
-    groupOf(details).forEach(function(other) { kit.removeAttribute(refOf(other), 'open'); });
+  layers.toFragment = function(fragment) {
+    var target = fragment ? wrap(askLayers(documentRef, 'fragment', fragment)) : null;
+    if (!target) {
+      if (!fragment) askLayers(documentRef, 'fragment', '');
+      if (!fragment || fragment.toLowerCase() === 'top') kit.scrollPage(0, 0);
+      return;
+    }
+    uncover(target);
+    kit.scrollIntoView(refOf(target), 'start', 'nearest');
+    kit.focus(asks(target, 'usable') ? refOf(target) : null, false);
   };
   layers.watched = { __proto__: null, open: true, popover: true, popovertarget: true, commandfor: true, name: true };
   layers.changed = function(ref, name, old) {
@@ -120,8 +159,8 @@
       return;
     }
     if (namespaceOf(ref) !== XHTML_NS) return;
-    if (name === 'name') {
-      if (isHtml(node, ['details']) && isOpen(node) && groupOf(node).length) kit.removeAttribute(ref, 'open');
+    if (name === 'name' || name === 'open' && isHtml(node, ['details'])) {
+      if (isHtml(node, ['details'])) layers.drainDetails(ref);
       return;
     }
     var value = attributeText(node, name), here = layersHere(node);
@@ -132,8 +171,7 @@
       return;
     }
     if ((old === null) === (value === null)) return;
-    if (isHtml(node, ['details'])) kit.detailsToggled(node, value !== null);
-    else if (here && isHtml(node, ['dialog'])) here.dialogChanged(node, value !== null);
+    if (here && isHtml(node, ['dialog'])) here.dialogChanged(node, value !== null);
   };
   layers.dialogChanged = function(dialog, opens) {
     if (!opens) cleanUpDialog(dialog);

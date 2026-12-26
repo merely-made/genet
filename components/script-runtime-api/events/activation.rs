@@ -46,8 +46,7 @@ impl<'cx, E: ScriptEngine + 'cx> ScriptInvoker<'_, 'cx, E> {
             Effect::Reset => ('r', id),
             Effect::Use => ('b', id),
             Effect::Forward(node) => ('l', node),
-            Effect::Toggle(node, true) => ('o', node),
-            Effect::Toggle(node, false) => ('c', node),
+            Effect::Toggle(node) => ('o', node),
             Effect::Navigate(url, name) => {
                 if host_link {
                     crate::frames::hand_link_to_host(&owner.borrow(), from, id);
@@ -63,6 +62,6 @@ impl<'cx, E: ScriptEngine + 'cx> ScriptInvoker<'_, 'cx, E> {
                 return Ok(String::new());
             },
         };
-        Ok(format!("{op}n{}", node.raw()))
+        Ok(format!("{op}n{},n{}", node.raw(), origin.raw()))
     }
 }

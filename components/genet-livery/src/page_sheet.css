@@ -47,6 +47,7 @@ dialog {
 }
 dialog:modal {
     position: fixed;
+    visibility: visible;
     overflow: auto;
     inset-block: 0;
     max-width: calc(100% - 6px - 2em);

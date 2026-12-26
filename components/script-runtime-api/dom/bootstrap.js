@@ -1103,9 +1103,16 @@
   eventCore.setNodeOps({
     resolve: function(raw) { return nodeByRawId(userAgentString(raw)); },
     refOf: function(object) { return privateGet(formRefs, object) || null; },
-    complete: function(op, node, event) {
+    complete: function(op, node, event, origin) {
       var state = eventCore.find(event);
-      formBindings.complete(op, node, event, state.isTrusted, state.target);
+      formBindings.complete(op, node, event, state.isTrusted, origin || state.target);
+    },
+    holdsPage: function(node) {
+      var ref = privateGet(formRefs, node);
+      if (!ref) return false;
+      if (+formNodeType(ref) === 9) return true;
+      var doc = ownerDocumentOf(node);
+      return !!doc && (node === wrapNode(focusRoot(doc.__ref)) || node === wrapNode(focusBody(doc.__ref)));
     }
   });
   Node.prototype.dispatchEvent = function(event) {
@@ -1250,7 +1257,7 @@
     afterSetContentAttribute(this, name, oldValue, newValue);
   };
   function setContentAttribute(element, name, value) {
-    validateName(name);
+    validateAttributeName(name);
     name = attributeName(element, name);
     var oldValue = __getAttributeNS(element.__ref, '', name);
     moSetAttribute(element.__ref, name, value, true);
@@ -1361,7 +1368,23 @@
     upgradeCustomElementTree(fragment);
     insertAt(position, fragment);
   };
-  Element.prototype.scrollIntoView = function() { __scrollIntoView(this.__ref); };
+  var scrollPlaces = ['start', 'center', 'end', 'nearest'], scrollNodeIntoView = globalThis.__scrollIntoView;
+  function scrollPlace(options, axis, usual) {
+    var value = options[axis];
+    if (value === undefined) return usual;
+    value = domString(value);
+    if (scrollPlaces.indexOf(value) < 0) throw new TypeError(value + ' is no place to scroll to');
+    return value;
+  }
+  Element.prototype.scrollIntoView = function(options = undefined) {
+    var given = options !== null && (typeof options === 'object' || typeof options === 'function') ? options : {};
+    var block = options === undefined || options === null || given === options || options ? 'start' : 'end';
+    var behavior = given.behavior;
+    if (behavior !== undefined && ['auto', 'instant', 'smooth'].indexOf(domString(behavior)) < 0) {
+      throw new TypeError(domString(behavior) + ' is no way to scroll');
+    }
+    scrollNodeIntoView(this.__ref, scrollPlace(given, 'block', block), scrollPlace(given, 'inline', 'nearest'));
+  };
   function nsArg(ns) { return (ns === null || ns === undefined || ns === '') ? '' : String(ns); }
   Element.prototype.setAttributeNS = function(ns, qname, value) {
     ns = nsArg(ns) || null;
@@ -1660,6 +1683,19 @@
     return arguments.length < 2
       ? supportsCondition(domString(property))
       : String(__supportsDeclaration(domString(property), domString(value))) === 'true';
+  };
+  cssApi.escape = function(value) {
+    needArguments(arguments.length, 1, 'escape');
+    value = domString(value);
+    return Array.from({ length: value.length }, function(_, at) {
+      var unit = value.charCodeAt(at), letter = value[at];
+      if (unit === 0) return '\uFFFD';
+      if (unit < 32 || unit === 127 || /[0-9]/.test(letter) && (at === 0 || at === 1 && value[0] === '-')) {
+        return '\\' + unit.toString(16) + ' ';
+      }
+      if (unit > 127 || /[A-Za-z0-9_]/.test(letter) || letter === '-' && value.length > 1) return letter;
+      return '\\' + letter;
+    }).join('');
   };
   function supportsCondition(text) { return String(__supportsCondition(text)) === 'true'; }
   globalThis.CSS = cssApi;
@@ -3068,7 +3104,9 @@
         hasFeature: function() { return true; },
         createDocumentType: function(name, pub, sys) {
           name = String(name);
-          validateQName(name);
+          if (/[\0\t\n\f\r >]/.test(name)) {
+            throw new DOMException("The string '" + name + "' is not a valid doctype name.", 'InvalidCharacterError');
+          }
           var d = wrapNode(__createDoctype(name, pub === undefined ? '' : String(pub),
                                            sys === undefined ? '' : String(sys)));
           ownerDocuments.set(d, self);
@@ -7527,8 +7565,13 @@
         case 'hostChangeRaw': return formsDOM.hostChange(wrapNode(nativeFormReflect(a)));
         case 'hostCompositionRaw': return formsDOM.hostComposition(wrapNode(nativeFormReflect(a)),applyDOMBrand(formParse,undefined,[b]));
         case 'uaEvent': return dispatchUserAgentEvent(a, b, c);
-        case 'hashChange': return eventCore.fire(globalThis, 'HashChangeEvent', 'hashchange',
-          { __proto__: null, oldURL: a, newURL: b });
+        case 'hashChange':
+          if (a !== b) queueTask(function() {
+            eventTask(function() {
+              eventCore.fire(globalThis, 'HashChangeEvent', 'hashchange', { __proto__: null, oldURL: a, newURL: b });
+            });
+          });
+          return toFragment(b.indexOf('#') < 0 ? '' : b.slice(b.indexOf('#') + 1));
         case 'leave':
           eventCore.fire(globalThis, 'PageTransitionEvent', 'pagehide', undefined, document);
           return eventCore.fire(globalThis, 'Event', 'unload', undefined, document);
@@ -7548,6 +7591,19 @@
       }
       throw new Error('Unknown private DOM hook operation: ' + String(op));
   };
+  function toFragment(fragment) {
+    if (layers.toFragment) layers.toFragment(fragment.split(':~:')[0]);
+  }
+  function detailsToggled(list) {
+    if (!list || !layers.detailsToggled) return;
+    list.split(',').forEach(function(entry) {
+      var details = nodeByRawId(entry.slice(0, -1));
+      if (details) layers.detailsToggled(details, entry.slice(-1) === '+');
+    });
+  }
+  layers.drainDetails = function(ref) { detailsToggled(askLayers(ref, 'details')); };
+  Object.defineProperty(globalThis, '__toFragment', { configurable: true, value: toFragment });
+  Object.defineProperty(globalThis, '__detailsToggles', { configurable: true, value: detailsToggled });
   globalThis.__domKit = {
     __proto__: null,
     refs: formRefs, get: privateGet, set: privateSet, wrap: wrapNode, apply: applyDOMBrand,
@@ -7579,7 +7635,7 @@
     },
     focus: function(ref, force) { return changeFocus(ref, 'script', force); }, focused: currentFocus,
     removeAttribute: moRemoveAttribute, forget: privateDelete, attributeNames: globalThis.__attributeNames,
-    detailsToggled: function(details, isOpen) { formBindings.complete(isOpen ? 'o' : 'c', details); },
+    scrollPage: globalThis.__scrollTo, scrollIntoView: scrollNodeIntoView,
     finish: installCustomElementReactions
   };
   ['__closest', '__tableParts', '__formControlEach', '__inputNumber', '__pageHidden'].forEach(function(name) { delete globalThis[name]; });

@@ -12,6 +12,7 @@ pub enum LayerKind {
 struct Layer {
     node: NodeId,
     kind: LayerKind,
+    trigger: Option<NodeId>,
     left: bool,
 }
 
@@ -20,13 +21,14 @@ pub(super) struct TopLayer(Vec<Layer>);
 
 impl ScriptedDom {
     pub fn enter_top_layer(&mut self, node: NodeId, kind: LayerKind) -> bool {
-        if self.layer_kind(node).is_some() || !self.is_live(node) || !self.is_connected(node) {
+        if !self.is_live(node) || !self.is_connected(node) {
             return false;
         }
         self.top_layer.0.retain(|layer| layer.node != node);
         self.top_layer.0.push(Layer {
             node,
             kind,
+            trigger: None,
             left: false,
         });
         self.record_layer_change(node);
@@ -55,6 +57,21 @@ impl ScriptedDom {
             .iter()
             .filter(|layer| !layer.left)
             .map(|layer| (layer.node, layer.kind))
+    }
+
+    pub fn set_layer_trigger(&mut self, node: NodeId, trigger: NodeId) {
+        let layers = self.top_layer.0.iter_mut();
+        for layer in layers.filter(|layer| layer.node == node) {
+            layer.trigger = Some(trigger);
+        }
+    }
+
+    pub fn layer_trigger(&self, node: NodeId) -> Option<NodeId> {
+        let mut layers = self.top_layer.0.iter();
+        layers
+            .find(|layer| layer.node == node && !layer.left)?
+            .trigger
+            .filter(|trigger| self.is_live(*trigger))
     }
 
     pub fn has_layers(&self) -> bool {
@@ -125,8 +142,10 @@ mod tests {
         );
         assert!(dom.enter_top_layer(dialog, LayerKind::Modal));
         assert!(dom.enter_top_layer(popover, LayerKind::Popover));
-        assert!(!dom.enter_top_layer(dialog, LayerKind::Modal));
         assert_eq!(dom.top_layer(), [dialog, popover]);
+        dom.set_layer_trigger(popover, body);
+        assert_eq!(dom.layer_trigger(popover), Some(body));
+        assert_eq!(dom.layer_trigger(dialog), None);
         assert_eq!(dom.blocking_dialog(root), Some(dialog));
         assert!(ElementState::Modal.holds(&dom, dialog));
         assert!(!ElementState::Modal.holds(&dom, popover));
@@ -135,6 +154,10 @@ mod tests {
         assert!(!dom.leave_top_layer(dialog));
         assert_eq!(dom.top_layer(), [popover]);
         assert_eq!(dom.blocking_dialog(root), None);
+        assert!(dom.enter_top_layer(dialog, LayerKind::Modal));
+        assert!(dom.enter_top_layer(popover, LayerKind::Popover));
+        assert_eq!(dom.top_layer(), [dialog, popover]);
+        assert_eq!(dom.layer_trigger(popover), None);
     }
 
     #[test]

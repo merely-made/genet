@@ -1,5 +1,5 @@
 
-  var shownPopovers = [], isShowingOne = false, hidingCount = 0, hintParent = null, pressedPopover = null;
+  var shownPopovers = [], showingNow = null, hidingCount = 0, hintParent = null, pressedPopover = null;
 
   function popoverKind(value) {
     if (value === null || value === undefined) return null;
@@ -54,12 +54,12 @@
     function refuse(fault) {
       if (isStrict && fault !== false) throw fault;
     }
-    if (isShowingOne || hidingCount) {
+    if (showingNow || hidingCount) {
       return refuse(new DOMException('Another popover is being shown or hidden', 'InvalidStateError'));
     }
     var fault = popoverFault(node, false, true);
     if (fault !== true) return refuse(fault);
-    isShowingOne = true;
+    showingNow = node;
     try {
       if (!toggles(node, 'beforetoggle', 'closed', 'open', source, true)) return;
       if ((fault = popoverFault(node, false, true)) !== true) return refuse(fault);
@@ -85,11 +85,12 @@
       shownPopovers.push(node);
       countLayers();
       askLayers(refOf(node), 'enter', 'popover');
+      if (source) askLayers(refOf(node), 'trigger', refOf(source));
       if (mode === 'hint' && above && layerState(above).mode === 'auto') hintParent = above;
       focusOpened(node, isHtml(node, ['dialog']));
       if (givesBack && kindOf(node) !== null) state.previous = before;
     } finally {
-      isShowingOne = false;
+      showingNow = null;
     }
     toggleLater(node, 'popoverTask', 'closed', 'open', source);
   }
@@ -102,7 +103,8 @@
       return false;
     }
     if (!check()) return;
-    var isNested = state.isHiding;
+    var isNested = state.isHiding || showingNow === node;
+    var wasHiding = state.isHiding;
     state.isHiding = true;
     if (isNested) fires = false;
     hidingCount++;
@@ -132,7 +134,7 @@
       if (state.popoverWatcher) destroyWatcher(state.popoverWatcher);
       state.popoverWatcher = null;
     } finally {
-      if (!isNested) state.isHiding = false;
+      state.isHiding = wasHiding;
       hidingCount--;
     }
   }

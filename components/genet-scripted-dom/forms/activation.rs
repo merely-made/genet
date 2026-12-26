@@ -14,7 +14,7 @@ pub enum Effect {
     Submit,
     Reset,
     Forward(NodeId),
-    Toggle(NodeId, bool),
+    Toggle(NodeId),
     Use,
     Navigate(String, Option<String>),
 }
@@ -168,7 +168,8 @@ impl ScriptedDom {
                 },
                 _ => {},
             },
-            "input" | "button" | "label" | "select" | "textarea" => {},
+            "input" | "button" | "select" | "textarea" => {},
+            "label" if self.label_control(id).is_some() => {},
             "summary" if self.summary_owner(id).is_some() => {},
             "a" | "area" if self.input_attribute(id, "href").is_some() => {},
             _ => return None,
@@ -238,14 +239,13 @@ impl ScriptedDom {
                 let Some(details) = self.summary_owner(id) else {
                     return Effect::None;
                 };
-                let open = self.input_attribute(details, "open").is_none();
                 let name = QualName::new(None, markup5ever::ns!(), LocalName::from("open"));
-                if open {
+                if self.input_attribute(details, "open").is_none() {
                     self.set_attribute(details, name, "");
                 } else {
                     self.remove_attribute(details, name);
                 }
-                Effect::Toggle(details, open)
+                Effect::Toggle(details)
             },
             Some("a" | "area") => self
                 .input_attribute(id, "href")

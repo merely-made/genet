@@ -745,7 +745,7 @@ mod shadow;
 pub(crate) mod style_block;
 mod style_sheets;
 pub use selection::SelectionHandler;
-mod top_layer;
+pub(crate) mod top_layer;
 pub use style_sheets::{StyleSheetFacts, StyleSheetHandler, StyleSheetKey};
 mod tree;
 mod xpath_eval;

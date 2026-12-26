@@ -116,7 +116,7 @@ fn post_fragment_and_failure<E: ScriptEngine>() {
         requests[0].headers,
         [("Content-Type".into(), "application/octet-stream".into())]
     );
-    assert_eq!(requests[0].referrer, "https://nav.test/form.html");
+    assert_eq!(requests[0].referrer, "https://nav.test/form.html#get");
     assert_eq!(requests[0].referrer_policy, "origin");
     assert_eq!(requests[0].cache, "no-store");
     assert_eq!(requests[0].redirect, "follow");

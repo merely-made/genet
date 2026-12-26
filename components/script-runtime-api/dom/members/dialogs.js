@@ -72,8 +72,8 @@
       kit.setAttribute(dialog, 'open', '');
       state.previous = wrap(kit.focused());
       if (isModal) {
+        if (!state.isModal) modalCount++;
         state.isModal = true;
-        modalCount++;
         countLayers();
         askLayers(refOf(dialog), 'enter', 'modal');
       }

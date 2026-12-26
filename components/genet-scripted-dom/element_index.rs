@@ -10,6 +10,7 @@ type Holders = HashMap<String, Vec<NodeId>>;
 pub(crate) struct ElementIndex {
     ids: Holders,
     names: Holders,
+    open_details: Holders,
     frames: usize,
 }
 
@@ -27,6 +28,16 @@ fn own_key<'a>(node: &'a Node, local: &str) -> Option<&'a str> {
         .iter()
         .find(|entry| entry.name.ns == ns!() && entry.name.local.as_str() == local)
         .map(|entry| entry.value.as_str())
+}
+
+pub(crate) fn is_open_details(node: &Node) -> bool {
+    html_name(node) == Some("details") && own_key(node, "open").is_some()
+}
+
+fn group_key(node: &Node) -> Option<&str> {
+    is_open_details(node)
+        .then(|| own_key(node, "name"))
+        .flatten()
 }
 
 fn hold(holders: &mut Holders, key: Option<&str>, id: NodeId) {
@@ -62,6 +73,7 @@ impl ElementIndex {
         if names_a_window_property(node) {
             hold(&mut self.names, own_key(node, "name"), id);
         }
+        hold(&mut self.open_details, group_key(node), id);
         if html_name(node) == Some("iframe") {
             self.frames += 1;
         }
@@ -75,6 +87,7 @@ impl ElementIndex {
         if names_a_window_property(node) {
             release(&mut self.names, own_key(node, "name"), id);
         }
+        release(&mut self.open_details, group_key(node), id);
         if html_name(node) == Some("iframe") {
             self.frames -= 1;
         }
@@ -89,15 +102,34 @@ impl ScriptedDom {
         old: Option<&str>,
         new: Option<&str>,
     ) {
-        let holders = match local.as_str() {
-            "id" => &mut self.element_index.ids,
-            "name" if names_a_window_property(&self.nodes[&element.raw()]) => {
-                &mut self.element_index.names
+        let node = &self.nodes[&element.raw()];
+        let (holders, old, new) = match local.as_str() {
+            "id" => (&mut self.element_index.ids, old, new),
+            "name" if names_a_window_property(node) => (&mut self.element_index.names, old, new),
+            "name" if is_open_details(node) => (&mut self.element_index.open_details, old, new),
+            "open" if html_name(node) == Some("details") && old.is_none() != new.is_none() => {
+                let name = own_key(node, "name");
+                let holders = &mut self.element_index.open_details;
+                (
+                    holders,
+                    name.filter(|_| old.is_some()),
+                    name.filter(|_| new.is_some()),
+                )
             },
             _ => return,
         };
         release(holders, old, element);
         hold(holders, new, element);
+    }
+
+    pub(crate) fn open_details(&self, name: &str) -> impl Iterator<Item = NodeId> + '_ {
+        let holders = self.element_index.open_details.get(name);
+        holders.into_iter().flatten().copied()
+    }
+
+    pub(crate) fn shared_details_names(&self) -> Vec<Vec<NodeId>> {
+        let groups = self.element_index.open_details.values();
+        groups.filter(|group| group.len() > 1).cloned().collect()
     }
 
     pub fn has_frame_elements(&self) -> bool {
@@ -140,7 +172,7 @@ impl ScriptedDom {
         found
     }
 
-    fn is_under(&self, root: NodeId, id: NodeId) -> bool {
+    pub(crate) fn is_under(&self, root: NodeId, id: NodeId) -> bool {
         let mut at = id;
         loop {
             if at == root {
@@ -153,7 +185,7 @@ impl ScriptedDom {
         }
     }
 
-    fn below(&self, root: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+    pub(crate) fn below(&self, root: NodeId) -> impl Iterator<Item = NodeId> + '_ {
         let mut open = vec![root];
         std::iter::from_fn(move || {
             let id = open.pop()?;

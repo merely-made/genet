@@ -115,6 +115,39 @@ fn a_fixed_box_keeps_its_place_for_scripts<E: ScriptEngine>() {
     );
 }
 
+fn scrolling_to_an_element_happens_at_once<E: ScriptEngine>() {
+    let mut page = Page::<E>::new();
+    page.run(
+        "document.body.insertAdjacentHTML('beforeend',
+             '<div style=\"height: 900px\"></div><details id=more><summary>more</summary>' +
+             '<div id=box style=\"height: 100px; overflow: auto\"><div style=\"height: 300px\"></div>' +
+             '<p id=deep style=\"margin: 0; height: 20px\">deep</p></div></details>');
+         var deep = document.getElementById('deep'), box = document.getElementById('box');
+         var top_ = () => Math.round(deep.getBoundingClientRect().top);",
+    );
+    assert_eq!(page.read("page_.scrollIntoView(); scrollY"), "0");
+    assert_eq!(
+        page.read("location.hash = '#deep'; document.getElementById('more').open"),
+        "true"
+    );
+    assert_eq!(
+        page.read("[top_(), scrollY > 800, box.scrollTop].join()"),
+        "0,true,220"
+    );
+    page.0.frame(300, 200);
+    assert_eq!(page.read("[top_(), box.scrollTop].join()"), "0,220");
+    assert_eq!(
+        page.read("deep.scrollIntoView({ block: 'end' }); top_()"),
+        "180"
+    );
+    assert_eq!(
+        page.read("deep.scrollIntoView({ block: 'center' }); top_()"),
+        "90"
+    );
+    page.run("scrollTo(0, 0); deep.scrollIntoView({ block: 'nearest' })");
+    assert_eq!(page.read("top_()"), "180");
+}
+
 macro_rules! both_engines {
     ($($name:ident),* $(,)?) => {
         $(mod $name {
@@ -136,4 +169,5 @@ both_engines!(
     a_click_beside_a_dialog_can_close_it,
     a_click_beside_a_popover_closes_it,
     a_fixed_box_keeps_its_place_for_scripts,
+    scrolling_to_an_element_happens_at_once,
 );

@@ -271,6 +271,11 @@ impl ScriptedDom {
             .partition(|id| moving.contains(&id.raw()));
         self.slot_changes = kept;
         destination.slot_changes.extend(moved);
+        let (moved, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.details_changes)
+            .into_iter()
+            .partition(|(details, _)| moving.contains(&details.raw()));
+        self.details_changes = kept;
+        destination.details_changes.extend(moved);
         self.move_reaction_candidates_to(destination, &moving);
     }
 }

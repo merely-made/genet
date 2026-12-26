@@ -21,6 +21,7 @@ use fragment_strings::{
     fragment_key, key_projection, map_name, name_projection, scalar_key, scalar_name_key,
 };
 mod custom_elements;
+mod details;
 mod element_index;
 mod element_states;
 pub use custom_elements::{CustomElementState, ReactionCandidate};
@@ -276,6 +277,7 @@ pub struct ScriptedDom {
     next_id: u64,
     root: NodeId,
     image_births: Vec<NodeId>,
+    details_changes: Vec<(NodeId, bool)>,
     element_index: element_index::ElementIndex,
     autofocus: autofocus::Candidates,
     top_layer: top_layer::TopLayer,
@@ -396,6 +398,7 @@ impl ScriptedDom {
             next_id: 0,
             root: NodeId(0),
             image_births: Vec::new(),
+            details_changes: Vec::new(),
             element_index: Default::default(),
             autofocus: autofocus::Candidates::default(),
             top_layer: top_layer::TopLayer::default(),
@@ -1082,6 +1085,7 @@ impl ScriptedDom {
             dom.connect_autofocus(copied);
         }
         let root = dom.root;
+        dom.settle_details(&[root]);
         dom.set_quirks_mode(root, LayoutDom::quirks_mode(&src));
         dom.set_document_format(root, format);
         dom.mutations.clear();
@@ -1207,6 +1211,7 @@ impl ScriptedDom {
             .chain(added.iter().copied())
             .collect();
         self.reconcile_radio_associations(&radio_before, &seeds);
+        self.settle_details(&added);
     }
 
     pub fn parse_dom_fragment(
@@ -1317,6 +1322,7 @@ impl ScriptedDom {
                 self.copy_fragment_node_with(&parsed, child, encoded, &mut fragment.open_script);
             self.attach_silent(fragment.root, copied);
         }
+        self.settle_details(&[fragment.root]);
         Some(fragment)
     }
 
@@ -1342,6 +1348,7 @@ impl ScriptedDom {
             .name
             .as_ref()
             .is_some_and(|name| name.ns == markup5ever::ns!(html) && &*name.local == "img");
+        let is_open_details = element_index::is_open_details(&node);
         self.element_index.add(id, &node);
         assert!(
             self.nodes.insert(id.raw(), node).is_none(),
@@ -1349,6 +1356,9 @@ impl ScriptedDom {
         );
         if image {
             self.image_births.push(id);
+        }
+        if is_open_details {
+            self.details_changes.push((id, true));
         }
         Ok(id)
     }
@@ -1414,7 +1424,9 @@ impl ScriptedDom {
         for r in extra_roots {
             self.seed_mark(r, &mut marked, &mut stack);
         }
-        let pending: Vec<NodeId> = self.reaction_candidates.iter().map(|c| c.node()).collect();
+        let reacting = self.reaction_candidates.iter().map(|c| c.node());
+        let toggled = self.details_changes.iter().map(|&(details, _)| details);
+        let pending: Vec<NodeId> = reacting.chain(toggled).collect();
         for r in pending {
             self.seed_mark(r, &mut marked, &mut stack);
         }
@@ -1646,6 +1658,7 @@ impl ScriptedDom {
                 let copied = self.copy_fragment_node_with(src, child, encoded, open_script);
                 self.attach_silent(dst_contents, copied);
             }
+            self.settle_details(&[dst_contents]);
         }
         if let Some(root) = src.shadow_root(sid) {
             let init = src.shadow_init(sid).unwrap_or_default();
@@ -1654,6 +1667,7 @@ impl ScriptedDom {
                 let copied = self.copy_fragment_node_with(src, child, encoded, open_script);
                 self.attach_silent(dst_root, copied);
             }
+            self.settle_details(&[dst_root]);
             self.reassign_slots(dst_root);
         }
         if self.node(new).form_control.is_some() {
@@ -2069,6 +2083,7 @@ impl LayoutDomMut for ScriptedDom {
         self.form_control_children_changed(parent);
         self.reassign_for_parent(parent, child);
         self.reconcile_radio_associations(&radio_before, &seeds);
+        self.settle_details(&[child]);
     }
 
     fn insert_before(&mut self, parent: NodeId, child: NodeId, reference: Option<NodeId>) {
@@ -2123,6 +2138,7 @@ impl LayoutDomMut for ScriptedDom {
         self.form_control_children_changed(parent);
         self.reassign_for_parent(parent, child);
         self.reconcile_radio_associations(&radio_before, &seeds);
+        self.settle_details(&[child]);
     }
 
     fn move_before(&mut self, parent: NodeId, child: NodeId, reference: Option<NodeId>) {

@@ -1865,22 +1865,14 @@ fn queue_navigation<E: ScriptEngine>(
     asker::sign(&agent.borrow(), from, target, &source, &mut request);
     let replace = replace || (url == current && agent.borrow().frames.same_origin(from, target));
     if history_traversal.is_none()
+        && !is_revisit
         && source_form.is_none()
         && request.method == "GET"
         && request.body.is_none()
+        && url.contains('#')
         && without_fragment(&url) == without_fragment(&current)
-        && url != current
     {
         return navigate_fragment::<E>(cx, &agent, target, &url, &current, replace);
-    }
-    if !is_revisit
-        && source_form.is_none()
-        && request.method == "GET"
-        && request.body.is_none()
-        && url == current
-        && url.contains('#')
-    {
-        return Ok(cx.undefined());
     }
     let Some(container) = container else {
         return navigate_top_level::<E>(cx, &agent, target, request, replace, source_base, source_form.map(|id| (from, id)), history_traversal);

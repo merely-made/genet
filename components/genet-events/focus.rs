@@ -7,6 +7,12 @@ pub struct FocusScope<'a> {
     root: NodeId,
 }
 
+#[derive(Default)]
+struct Triggered {
+    by: HashMap<NodeId, Vec<NodeId>>,
+    popovers: HashSet<NodeId>,
+}
+
 /// Whether the focus shows, as `:focus-visible` asks. It always does where a person types.
 /// Elsewhere it does unless a press put it there and no key was pressed since.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -82,7 +88,7 @@ impl<'a> FocusScope<'a> {
                 "input" => !self
                     .attr(id, "type")
                     .is_some_and(|s| s.eq_ignore_ascii_case("hidden")),
-                "button" | "textarea" | "select" | "iframe" | "object" | "embed" => true,
+                "button" | "textarea" | "select" | "iframe" | "object" | "embed" | "dialog" => true,
                 "a" | "area" => self.attr(id, "href").is_some(),
                 "audio" | "video" => self.attr(id, "controls").is_some(),
                 "summary" => self
@@ -126,7 +132,6 @@ impl<'a> FocusScope<'a> {
     }
     fn hidden(&self, id: NodeId) -> bool {
         self.attr(id, "hidden").is_some()
-            || self.attr(id, "inert").is_some()
             || self.is_closed(id)
             || self.attr(id, "style").is_some_and(|style| {
                 style.split(';').any(|part| {
@@ -155,11 +160,15 @@ impl<'a> FocusScope<'a> {
             return false;
         }
         let blocking = self.dom.blocking_dialog(self.root);
-        let mut is_usable = blocking.is_none();
+        let (mut is_usable, mut escapes) = (blocking.is_none(), false);
         loop {
-            is_usable |= blocking == Some(id);
-            if self.dom.kind(id) == NodeKind::Element && self.hidden(id) {
+            if self.dom.kind(id) == NodeKind::Element
+                && (self.hidden(id) || !escapes && self.attr(id, "inert").is_some())
+            {
                 return false;
+            }
+            if blocking == Some(id) {
+                (is_usable, escapes) = (true, true);
             }
             if id == self.root {
                 return is_usable;
@@ -225,13 +234,16 @@ impl<'a> FocusScope<'a> {
         })
     }
     pub fn opened(&self, subject: NodeId, asked_only: bool) -> Option<NodeId> {
-        if self.attr(subject, "autofocus").is_some() && self.focusable(subject) {
-            return Some(subject);
+        let is_wanted = self.attr(subject, "autofocus").is_some();
+        let delegates = self.delegates(subject);
+        if is_wanted && !delegates {
+            return self.focusable(subject).then_some(subject);
         }
+        let asked_only = asked_only && !is_wanted;
         let place = match self.dom.shadow_root_of(subject) {
-            Some(_) if !self.delegates(subject) => return None,
-            Some(root) => root,
-            None => subject,
+            Some(root) if delegates && !asked_only => root,
+            Some(_) if !asked_only => return None,
+            _ => subject,
         };
         let mut stack: Vec<_> = self.dom.dom_children(place).collect();
         stack.reverse();
@@ -290,27 +302,81 @@ impl<'a> FocusScope<'a> {
                 self.resolve(id)
             })
     }
-    fn scope(&self, root: NodeId, stack: &mut Vec<(i32, NodeId, bool)>) {
+    fn trigger(&self, popover: NodeId) -> Option<NodeId> {
+        let trigger = self.dom.layer_trigger(popover)?;
+        let (mut at, mut seen) = (trigger, HashSet::from([popover]));
+        while at != self.root {
+            at = match self.dom.layer_trigger(at) {
+                _ if at == popover => return None,
+                Some(_) if !seen.insert(at) => return None,
+                Some(next) => next,
+                None => self.parent(at)?,
+            };
+        }
+        Some(trigger)
+    }
+    fn triggered(&self) -> Triggered {
+        let mut found = Triggered::default();
+        for (popover, _) in self.dom.layers() {
+            if let Some(trigger) = self.trigger(popover) {
+                found.by.entry(trigger).or_default().push(popover);
+                found.popovers.insert(popover);
+            }
+        }
+        found
+    }
+    fn holds_a_tree(&self, node: NodeId) -> bool {
+        self.dom.shadow_root_of(node).is_some() || self.tag(node) == "slot"
+    }
+    fn takes_tab(&self, node: NodeId) -> bool {
+        let is_plain_dialog = self.tag(node) == "dialog" && !self.editable(node);
+        let given = if is_plain_dialog { -1 } else { 0 };
+        self.explicit(node).unwrap_or(given) >= 0 && self.focusable(node)
+    }
+    fn scope(&self, root: NodeId, triggered: &Triggered, stack: &mut Vec<(i32, NodeId, bool)>) {
         let mut items = Vec::new();
-        let mut pending: Vec<_> = self.dom.flat_children(root).collect();
+        let mut pending = triggered.by.get(&root).cloned().unwrap_or_default();
+        let opened = pending.len();
+        if root == self.root || self.holds_a_tree(root) {
+            pending.extend(self.dom.flat_children(root));
+        }
+        let placed: HashSet<_> = pending[..opened].iter().copied().collect();
         pending.reverse();
         while let Some(node) = pending.pop() {
-            if self.dom.kind(node) != NodeKind::Element {
+            if self.dom.kind(node) != NodeKind::Element
+                || triggered.popovers.contains(&node) && !placed.contains(&node)
+            {
                 continue;
             }
-            let owner = self.dom.shadow_root_of(node).is_some() || self.tag(node) == "slot";
-            if !owner {
+            let (holds, opens) = (self.holds_a_tree(node), triggered.by.contains_key(&node));
+            if !holds {
                 let end = pending.len();
                 pending.extend(self.dom.flat_children(node));
                 pending[end..].reverse();
             }
             let tab = self.explicit(node).unwrap_or(0);
-            if tab >= 0 && (owner || self.focusable(node)) {
-                items.push((tab, node, owner))
+            if opens || tab >= 0 && holds || self.takes_tab(node) {
+                items.push((tab.max(0), node, holds || opens));
             }
         }
         items.sort_by_key(|&(i, ..)| (i == 0, i));
         stack.extend(items.into_iter().rev());
+    }
+    fn as_placed(&self, triggered: &Triggered) -> Vec<NodeId> {
+        let mut order = Vec::new();
+        let mut stack = vec![(self.root, true)];
+        while let Some((node, is_placed)) = stack.pop() {
+            if !is_placed && triggered.popovers.contains(&node) {
+                continue;
+            }
+            order.push(node);
+            let end = stack.len();
+            let opened = triggered.by.get(&node).into_iter().flatten();
+            stack.extend(opened.map(|&popover| (popover, true)));
+            stack.extend(self.dom.flat_children(node).map(|child| (child, false)));
+            stack[end..].reverse();
+        }
+        order
     }
 
     fn radio(&self, id: NodeId) -> Option<(NodeId, Option<NodeId>, &str)> {
@@ -337,13 +403,14 @@ impl<'a> FocusScope<'a> {
     ) -> Option<NodeId> {
         let mut order = Vec::new();
         let mut stack = Vec::new();
-        self.scope(self.root, &mut stack);
+        let triggered = self.triggered();
+        self.scope(self.root, &triggered, &mut stack);
         while let Some((_, node, owner)) = stack.pop() {
-            if (!owner || self.focusable(node)) && !self.delegates(node) && visible(node) {
+            if (!owner || self.takes_tab(node)) && !self.delegates(node) && visible(node) {
                 order.push(node);
             }
             if owner {
-                self.scope(node, &mut stack);
+                self.scope(node, &triggered, &mut stack);
             }
         }
         if reverse {
@@ -373,7 +440,7 @@ impl<'a> FocusScope<'a> {
             }
         } else {
             let eligible: HashSet<_> = order.iter().copied().collect();
-            let mut flat: Vec<_> = self.descendants(self.root).collect();
+            let mut flat = self.as_placed(&triggered);
             if reverse {
                 flat.reverse()
             }
@@ -389,3 +456,6 @@ impl<'a> FocusScope<'a> {
         if wrap { order.first().copied() } else { None }
     }
 }
+
+#[cfg(test)]
+mod tests;

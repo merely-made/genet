@@ -401,6 +401,7 @@ fn details_toggle_from_scripts<E: ScriptEngine>() {
     let mut rt = page::<E>(
         "<details id=a name=g open><summary id=s>a</summary></details><details id=b name=g><summary id=u>b</summary></details>",
     );
+    settle(&mut rt);
     run(
         &mut rt,
         "listen('a', 'toggle'); listen('b', 'toggle'); by('b').open = true; say(by('a').open, by('b').open);",
@@ -418,6 +419,95 @@ fn details_toggle_from_scripts<E: ScriptEngine>() {
             "true|false",
         ]
     );
+}
+
+fn details_of_one_name_take_turns<E: ScriptEngine>() {
+    let mut rt = page::<E>(
+        "<details id=a name=g open></details><details id=b name=g open></details><div id=box></div>",
+    );
+    run(
+        &mut rt,
+        r#"
+        function opened() {
+          return Array.from(document.querySelectorAll('details[open]'), function(node) { return node.id; }).join('');
+        }
+        listen('a', 'toggle'); listen('b', 'toggle'); say(opened());
+        "#,
+    );
+    assert_eq!(
+        said(&rt),
+        [
+            "a",
+            "a|toggle|closed|open|null|false",
+            "b|toggle|closed|closed|null|false",
+        ]
+    );
+    run(
+        &mut rt,
+        r#"
+        by('box').innerHTML = '<details id=c name=g open></details><details id=d name=h open></details><details id=e name=h open></details>';
+        say(opened());
+        by('d').name = 'g'; say(opened());
+        by('a').remove(); by('c').open = true; say(opened());
+        document.body.append(Object.assign(document.createElement('details'), { id: 'f', name: 'g', open: true }));
+        say(opened());
+        by('c').open = false; by('f').open = true; by('b').setAttribute('open', ''); say(opened());
+        "#,
+    );
+    assert_eq!(
+        said(&rt),
+        ["ad", "a", "c", "c", "b", "b|toggle|closed|open|null|false"]
+    );
+}
+
+fn a_popover_that_loses_its_attribute_while_it_opens_hides_quietly<E: ScriptEngine>() {
+    let mut rt = page::<E>(
+        "<button id=before></button><div id=p popover><button id=i autofocus></button></div>",
+    );
+    run(
+        &mut rt,
+        r#"
+        listen('p', 'beforetoggle toggle');
+        by('before').focus();
+        by('i').onfocus = function() { say('focus', shown()); by('p').removeAttribute('popover'); say(shown()); };
+        by('p').showPopover(); say('after', shown());
+        "#,
+    );
+    assert_eq!(
+        said(&rt),
+        [
+            "p|beforetoggle|closed|open|null|true",
+            "focus|p",
+            "",
+            "after|",
+            "p|toggle|closed|open|null|false",
+        ]
+    );
+}
+
+fn a_dialog_whose_attribute_went_can_open_again<E: ScriptEngine>() {
+    let mut rt = page::<E>("<dialog id=d></dialog><dialog id=e autofocus><input></dialog>");
+    run(
+        &mut rt,
+        r#"
+        var d = by('d'), e = by('e');
+        d.showModal(); e.showModal(); say(shown(), document.activeElement.id);
+        d.removeAttribute('open'); say(shown(), refused(function() { d.showModal(); }), shown(), document.activeElement.id);
+        d.close(); say(shown(), document.activeElement.id);
+        "#,
+    );
+    assert_eq!(said(&rt), ["d! e!|e", "e!|done|d! e!|d", "e!|e"]);
+}
+
+fn inputs_of_every_kind_leave_a_form_its_popovers<E: ScriptEngine>() {
+    let mut rt = page::<E>(
+        "<form><input id=r type=reset popovertarget=p><input id=b type=button popovertarget=p></form><div id=p popover></div>",
+    );
+    click(&mut rt, "r");
+    run(&mut rt, "say(shown());");
+    click(&mut rt, "b");
+    run(&mut rt, "say(shown());");
+    assert_eq!(said(&rt), ["", "p"]);
 }
 
 macro_rules! on_both {
@@ -442,4 +532,8 @@ on_both!(
     buttons_send_commands,
     watchers_close_in_order,
     details_toggle_from_scripts,
+    details_of_one_name_take_turns,
+    a_popover_that_loses_its_attribute_while_it_opens_hides_quietly,
+    a_dialog_whose_attribute_went_can_open_again,
+    inputs_of_every_kind_leave_a_form_its_popovers,
 );

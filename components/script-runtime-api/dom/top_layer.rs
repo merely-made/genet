@@ -57,6 +57,12 @@ fn is_pressed_outside(owner: &adoption::OwnedNode) -> bool {
         })
 }
 
+pub(crate) fn details_line(changes: Vec<(NodeId, bool)>) -> String {
+    let entry =
+        |(id, opens): (NodeId, bool)| format!("{}{}", id.raw(), if opens { '+' } else { '-' });
+    changes.into_iter().map(entry).collect::<Vec<_>>().join(",")
+}
+
 pub(crate) struct Layers;
 impl<E: ScriptEngine> NativeFn<E> for Layers {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -77,6 +83,19 @@ impl<E: ScriptEngine> NativeFn<E> for Layers {
                 };
                 node.with_dom(|dom| dom.enter_top_layer(id, kind))
             },
+            "trigger" => {
+                let trigger = cx.owned_node(&given)?;
+                let trigger = trigger.filter(|t| std::rc::Rc::ptr_eq(t.host(), node.host()));
+                if let Some(trigger) = &trigger {
+                    node.with_dom(|dom| dom.set_layer_trigger(id, trigger.id()));
+                }
+                trigger.is_some()
+            },
+            "details" => {
+                let changes = node.with_dom(ScriptedDom::take_details_changes);
+                return cx.make_string(&details_line(changes));
+            },
+            "usable" => node.with_dom(|dom| FocusScope::new(dom, dom.document()).focusable(id)),
             "leave" => node.with_dom(|dom| dom.leave_top_layer(id)),
             "connected" => node.with_dom(|dom| dom.is_connected(id)),
             "outside" => is_pressed_outside(&node),
@@ -103,8 +122,13 @@ impl<E: ScriptEngine> NativeFn<E> for Layers {
             },
             _ => {
                 let key = cx.key_from_value(&given)?;
+                if op.as_str() == "fragment" {
+                    let target = node.with_dom(|dom| layout_dom_api::fragment_target(dom, &key));
+                    node.with_host(|host| host.target_node = target);
+                }
                 let found = node.with_dom(|dom| match op.as_str() {
                     "flatParent" => flat_parent(dom, id),
+                    "fragment" => layout_dom_api::fragment_target(dom, &key),
                     "byId" => {
                         let root = std::iter::successors(Some(id), |&at| dom.parent(at)).last()?;
                         dom.element_by_id(root, &key)

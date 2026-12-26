@@ -412,9 +412,10 @@ impl ScriptedDom {
                 self.record_disconnected(child);
             }
         }
-        for child in new_children {
-            self.attach_silent(root, child);
+        for child in &new_children {
+            self.attach_silent(root, *child);
         }
+        self.settle_details(&new_children);
     }
 
     pub(crate) fn prune_shadow_tables(&mut self) {

@@ -1,11 +1,27 @@
 (function() {
   var eventCore = globalThis.__eventCore, records = eventCore.records, eventIdl = globalThis.__webIdl;
   var nodeDispatch = globalThis.__agentTimers.domNodeDispatch;
-  function eventOpts(arg) {
-    if (arg && typeof arg === 'object') {
-      return { capture: !!arg.capture, once: !!arg.once, passive: !!arg.passive };
+  var signals = null, SCROLLS = { __proto__: null, touchstart: 1, touchmove: 1, wheel: 1, mousewheel: 1 };
+  function isDictionary(arg) { return arg !== null && typeof arg === 'object' || typeof arg === 'function'; }
+  function captures(arg) { return !!(isDictionary(arg) ? arg.capture : arg); }
+  function listenerOptions(arg) {
+    var o = { capture: false, once: false, passive: undefined, signal: undefined };
+    if (!isDictionary(arg)) {
+      o.capture = !!arg;
+      return o;
     }
-    return { capture: !!arg, once: false, passive: false };
+    o.capture = !!arg.capture;
+    o.once = !!arg.once;
+    var passive = arg.passive, signal = arg.signal;
+    if (passive !== undefined) o.passive = !!passive;
+    if (signal !== undefined && signals !== null) {
+      if (!signals.isSignal(signal)) throw new evTypeError('The signal of a listener is not an AbortSignal');
+      o.signal = signal;
+    }
+    return o;
+  }
+  function isPassiveByDefault(target, type) {
+    return SCROLLS[type] === 1 && nodeOps !== null && (target === globalThis || nodeOps.holdsPage(target));
   }
   var evAdd = globalThis.__evAdd, evRemove = globalThis.__evRemove, evDispatch = globalThis.__evDispatch;
   var evComposed = globalThis.__evComposedPath, evNonPassive = globalThis.__evHasNonPassive;
@@ -85,11 +101,13 @@
   function addListener(target, ref, type, callback, options) {
     syncHandlers();
     type = evString(type);
-    if (callback === null || callback === undefined) return;
-    if (typeof callback !== 'function' && typeof callback !== 'object') {
+    var isEmpty = callback === null || callback === undefined;
+    if (!isEmpty && typeof callback !== 'function' && typeof callback !== 'object') {
       throw new evTypeError("Failed to execute 'addEventListener': parameter 2 is not of type 'EventListener'.");
     }
-    var o = eventOpts(options);
+    var o = listenerOptions(options);
+    if (isEmpty || o.signal && signals.isAborted(o.signal)) return;
+    if (o.passive === undefined) o.passive = isPassiveByDefault(target, type);
     var store = evApply(evGet, callbackStores, [target]);
     if (listenerToken(store, type, o.capture, callback) !== undefined) return;
     var id = callbackState.next++;
@@ -99,19 +117,22 @@
       store[id] = { type: type, capture: o.capture, once: o.once, callback: callback, slot: listenerSlot(callback), aliases: new EventWeakMap() };
       var notice = evApply(evGet, listenerNotices, [target]);
       if (notice) notice();
+      if (o.signal) signals.addAbortAlgorithm(o.signal, function() { dropListener(target, ref, store, id); });
     }
+  }
+  function dropListener(target, ref, store, id) {
+    var listener = store[id];
+    if (!listener) return;
+    var removed = evRemove(ref !== undefined ? ref : keyOf(target), listener.type, evString(id), listener.capture ? '1' : '0');
+    if (removed === '2') delete store[id];
   }
   function removeListener(target, ref, type, callback, options) {
     type = evString(type);
+    var capture = captures(options);
     if (callback === null || callback === undefined) return;
-    var o = eventOpts(options);
     var store = evApply(evGet, callbackStores, [target]);
-    var id = listenerToken(store, type, o.capture, callback);
-    if (id === undefined) return;
-    var removed = evRemove(ref !== undefined ? ref : keyOf(target), type, evString(id), o.capture ? '1' : '0');
-    if (removed === '2') {
-      delete store[id];
-    }
+    var id = listenerToken(store, type, capture, callback);
+    if (id !== undefined) dropListener(target, ref, store, id);
   }
   function eraseListeners(target, ref) {
     evErase(ref !== undefined ? ref : keyOf(target));
@@ -215,8 +236,8 @@
     }
     if (source === 'host' && action[0] === '@') return action;
     if (action && nodeOps) {
-      var node = resolveKey(evApply(evSlice, action, [1]));
-      if (node) nodeOps.complete(action[0], node, event);
+      var keys = evApply(evSplit, evApply(evSlice, action, [1]), [',']), node = resolveKey(keys[0]);
+      if (node) nodeOps.complete(action[0], node, event, resolveKey(keys[1]));
     }
     return out[0] !== '1';
   }
@@ -294,6 +315,7 @@
   };
   eventCore.currentEvent = function() { return eventSlot.value; };
   eventCore.setNodeOps = function(ops) { nodeOps = ops; };
+  eventCore.setSignals = function(ops) { signals = ops; };
   eventCore.setHandlerSync = function(fn) { handlerSync = fn; };
   function EventTarget() {}
   EventTarget.prototype.addEventListener = function(type, cb, opts) {

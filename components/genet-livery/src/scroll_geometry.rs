@@ -1,7 +1,7 @@
 use std::{collections::HashMap, hash::Hash};
 
-use layout_dom_api::LayoutDom;
-use livery::values::Display;
+use layout_dom_api::{LayoutDom, ScrollPlace};
+use livery::values::{Direction, Display, WritingMode};
 
 use self::extent::{ScrollableContent, Scroller};
 use crate::{LiveryLayout, StylePlane, layout::fragment_edges};
@@ -9,8 +9,7 @@ use crate::{LiveryLayout, StylePlane, layout::fragment_edges};
 mod carriers;
 mod extent;
 
-pub use carriers::ancestor_scroll;
-pub(crate) use carriers::{Carrier, carrier, carriers};
+pub use carriers::{Carrier, ancestor_scroll, carrier, carriers};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ScrollMetrics {
@@ -61,6 +60,32 @@ pub struct Reveal<Id> {
     pub page: (f32, f32),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PageView {
+    pub scroll: (f32, f32),
+    pub viewport: (f32, f32),
+    pub block: ScrollPlace,
+    pub inline: ScrollPlace,
+}
+
+impl PageView {
+    fn places(&self, style: Option<&livery::ComputedValues>) -> (ScrollPlace, ScrollPlace) {
+        let Some(style) = style else {
+            return (self.inline, self.block);
+        };
+        let inline = match style.direction {
+            Direction::Ltr => self.inline,
+            Direction::Rtl => self.inline.flipped(),
+        };
+        match style.writing_mode {
+            WritingMode::HorizontalTb => (inline, self.block),
+            WritingMode::VerticalRl | WritingMode::SidewaysRl => (self.block.flipped(), inline),
+            WritingMode::VerticalLr => (self.block, inline),
+            WritingMode::SidewaysLr => (self.block, inline.flipped()),
+        }
+    }
+}
+
 /// Shows `node` in every scroll container around it and in the page, `viewport` large and scrolled
 /// by `scroll`, with as little movement as that takes.
 pub fn reveal<D>(
@@ -76,6 +101,27 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
+    let view = PageView {
+        scroll,
+        viewport,
+        ..PageView::default()
+    };
+    bring_into_view(dom, styles, fragments, offsets, node, view)
+}
+
+pub fn bring_into_view<D>(
+    dom: &D,
+    styles: &StylePlane<D::NodeId>,
+    fragments: &LiveryLayout<D::NodeId>,
+    offsets: &HashMap<D::NodeId, (f32, f32)>,
+    node: D::NodeId,
+    view: PageView,
+) -> Option<Reveal<D::NodeId>>
+where
+    D: LayoutDom,
+    D::NodeId: Copy + Eq + Hash,
+{
+    let (across, down) = view.places(styles.get(node));
     let target = fragments.get(node)?;
     let (mut x, mut y) = (target.x, target.y);
     let mut nested = Vec::new();
@@ -95,8 +141,8 @@ where
         let now = offsets.get(&id).copied().unwrap_or_default();
         let (left, top) = (area.x + metrics.border[3], area.y + metrics.border[0]);
         let max = metrics.max_offset();
-        let by_x = nearest(x - now.0 - left, target.width, metrics.client.0);
-        let by_y = nearest(y - now.1 - top, target.height, metrics.client.1);
+        let by_x = across.shift(x - now.0 - left, target.width, metrics.client.0);
+        let by_y = down.shift(y - now.1 - top, target.height, metrics.client.1);
         let next = (
             (now.0 + by_x).clamp(0.0, max.0),
             (now.1 + by_y).clamp(0.0, max.1),
@@ -111,23 +157,11 @@ where
         (0.0, 0.0)
     } else {
         (
-            nearest(x - scroll.0, target.width, viewport.0),
-            nearest(y - scroll.1, target.height, viewport.1),
+            across.shift(x - view.scroll.0, target.width, view.viewport.0),
+            down.shift(y - view.scroll.1, target.height, view.viewport.1),
         )
     };
     Some(Reveal { nested, page })
-}
-
-/// How far to scroll so that a box from `start`, `extent` long, shows in an area `room` long, as
-/// CSSOM View's `nearest` has it: what covers the whole area stays, and what is longer than the
-/// area shows as much of itself as fits.
-fn nearest(start: f32, extent: f32, room: f32) -> f32 {
-    let end = start + extent - room;
-    match (start < 0.0, end > 0.0) {
-        (true, false) => start.max(end),
-        (false, true) => end.min(start),
-        _ => 0.0,
-    }
 }
 
 pub fn inline_boxes<D>(

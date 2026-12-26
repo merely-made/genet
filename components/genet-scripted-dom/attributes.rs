@@ -195,6 +195,7 @@ impl ScriptedDom {
         let old_type = (content_attribute && name.local.as_str() == "type")
             .then(|| old_value.clone())
             .flatten();
+        let (was_there, is_there) = (old_value.is_some(), value.is_some());
         self.record_source_sensitive_mutation(DomMutation::AttributeChanged {
             node: element,
             name: crate::name_projection(&name).map_or_else(|| name.clone(), |n| *n),
@@ -207,6 +208,9 @@ impl ScriptedDom {
         self.reassign_for_attribute(element, &name);
         if let Some(before) = radio_before {
             self.reconcile_radio_associations(&before, &[element]);
+        }
+        if content_attribute {
+            self.details_attribute_changed(element, &name.local, was_there, is_there);
         }
     }
 }

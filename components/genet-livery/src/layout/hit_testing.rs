@@ -1,5 +1,7 @@
 use layout_dom_api::{ElementState, flat_parent};
 
+const XHTML: &str = "http://www.w3.org/1999/xhtml";
+
 use super::*;
 use crate::{
     paint::{StackingOrder, sort_preserve_3d_runs, stacking_order},
@@ -95,11 +97,45 @@ where
     D: LayoutDom,
     D::NodeId: Copy + Eq + Hash,
 {
-    let mut winner = None;
+    let mut hits = Vec::new();
     visit_hits(dom, styles, fragments, scroll_offsets, x, y, &mut |id| {
-        winner = Some(id)
+        hits.push(id)
     });
-    winner
+    let blocking = blocking_dialog(dom, styles);
+    hits.into_iter()
+        .rev()
+        .find(|id| !is_inert(dom, blocking, *id))
+}
+
+fn blocking_dialog<D>(dom: &D, styles: &StylePlane<D::NodeId>) -> Option<D::NodeId>
+where
+    D: LayoutDom,
+    D::NodeId: Copy + Eq + Hash,
+{
+    let layers = styles.top_layer().iter().rev().copied();
+    layers
+        .into_iter()
+        .find(|id| ElementState::Modal.holds(dom, *id))
+}
+
+fn is_inert<D: LayoutDom>(dom: &D, blocking: Option<D::NodeId>, id: D::NodeId) -> bool {
+    let inert = LocalName::from("inert");
+    for at in std::iter::successors(Some(id), |id| flat_parent(dom, *id)) {
+        let is_html = || {
+            dom.element_name(at)
+                .is_some_and(|name| name.ns.as_str() == XHTML)
+        };
+        if dom
+            .attribute(at, &Namespace::from(""), &inert)
+            .is_some_and(|_| is_html())
+        {
+            return true;
+        }
+        if blocking == Some(at) {
+            return false;
+        }
+    }
+    blocking.is_some()
 }
 
 pub fn hit_test_all_with_scroll<D>(
@@ -120,6 +156,9 @@ where
             hits.push(id);
         }
     });
+    let blocking = blocking_dialog(dom, styles);
+    hits.retain(|id| !is_inert(dom, blocking, *id));
+    hits.dedup();
     hits.reverse();
     hits
 }
@@ -147,7 +186,7 @@ fn visit_hits<D>(
             record,
         };
         let page = PlacementState::default();
-        let blocking = state.blocking_dialog();
+        let blocking = blocking_dialog(dom, styles);
         if blocking.is_none() {
             state.visit(dom.document(), &page, None);
         }
@@ -183,13 +222,6 @@ impl<D: LayoutDom> HitTestState<'_, D>
 where
     D::NodeId: Copy + Eq + Hash,
 {
-    fn blocking_dialog(&self) -> Option<D::NodeId> {
-        let layers = self.styles.top_layer().iter().rev().copied();
-        layers
-            .into_iter()
-            .find(|id| ElementState::Modal.holds(self.dom, *id))
-    }
-
     fn is_inside(&self, node: D::NodeId, outer: D::NodeId) -> bool {
         std::iter::successors(Some(node), |id| flat_parent(self.dom, *id)).any(|id| id == outer)
     }

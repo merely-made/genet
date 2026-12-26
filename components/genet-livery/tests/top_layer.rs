@@ -99,6 +99,23 @@ fn the_page_behind_a_dialog_gets_no_clicks() {
 }
 
 #[test]
+fn inert_boxes_let_clicks_through() {
+    let html = "<div id=under style='width: 100px; height: 100px'></div>
+        <div id=over inert style='position: absolute; left: 0; top: 0; width: 100px; height: 60px'><p id=in>text</p></div>
+        <div inert><dialog id=dialog></dialog></div>";
+    let mut page = page(html, "");
+    seen(&mut page);
+    assert_eq!(page.hit_test(10.0, 10.0), Some(by_id(&page, "under")));
+    let dialog = open(&mut page, "dialog", LayerKind::Modal);
+    seen(&mut page);
+    assert_eq!(
+        page.hit_test(70.0, 70.0),
+        Some(dialog),
+        "it escapes the inert box around it"
+    );
+}
+
+#[test]
 fn a_dialog_and_its_backdrop_stay_while_the_page_scrolls() {
     let mut page = page(COVERED, "dialog::backdrop { background: green }");
     let dialog = open(&mut page, "dialog", LayerKind::Modal);

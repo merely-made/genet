@@ -1377,6 +1377,7 @@ const FETCH_BOOTSTRAP: &str = concat!(
   Core.signal.isSignal = isSignal; Core.signal.isAborted = signalAborted;
   Core.signal.reason = signalReason; Core.signal.addAbortAlgorithm = addAbortAlgorithm;
   Core.signal.removeAbortAlgorithm = removeAbortAlgorithm;
+  globalThis.__eventCore.setSignals(Core.signal);
 
   var NORMALIZE_METHODS = { DELETE: 1, GET: 1, HEAD: 1, OPTIONS: 1, POST: 1, PUT: 1 };
   var FORBIDDEN_METHODS = { CONNECT: 1, TRACE: 1, TRACK: 1 };

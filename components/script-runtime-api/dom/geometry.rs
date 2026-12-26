@@ -1,3 +1,5 @@
+use layout_dom_api::ScrollPlace;
+
 use super::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -79,6 +81,39 @@ pub trait GeometryHandler {
     fn viewport_scroll(&self) -> (f32, f32);
 
     fn set_viewport_scroll(&self, x: f32, y: f32) -> (f32, f32);
+
+    /// Scrolls `node` to its places on the block and the inline axis. Answers how far the page is
+    /// scrolled then.
+    fn bring_into_view(
+        &self,
+        _node: u64,
+        _block: ScrollPlace,
+        _inline: ScrollPlace,
+    ) -> Option<(f32, f32)> {
+        None
+    }
+}
+
+pub(crate) struct ScrollIntoView;
+impl<E: ScriptEngine> NativeFn<E> for ScrollIntoView {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let (el, block, inline) = (cx.arg(0), cx.arg(1), cx.arg(2));
+        let Some(node) = cx.owned_node(&el)? else {
+            return Ok(cx.undefined());
+        };
+        let mut place = |value: &E::Value| -> Result<ScrollPlace, E::Error> {
+            let name = cx.key_from_value(value)?;
+            Ok(ScrollPlace::named(&name).unwrap_or_default())
+        };
+        let (block, inline) = (place(&block)?, place(&inline)?);
+        let geometry = node.host().borrow().geometry.clone();
+        let shown = geometry.and_then(|h| h.bring_into_view(node.raw(), block, inline));
+        node.with_host(|host| match shown {
+            Some(scroll) => host.viewport_scroll = scroll,
+            None => host.scroll_into_view = Some(node.id()),
+        });
+        Ok(cx.undefined())
+    }
 }
 
 pub(crate) struct ContentBoxSize;

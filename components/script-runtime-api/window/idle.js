@@ -13,8 +13,8 @@
     constructor() { idl.illegal(); }
     get didTimeout() { return recordOf(this).late; }
     timeRemaining() {
-      var record = recordOf(this);
-      return record.late ? 0 : largest(0, endOf(record.start) - now());
+      var record = recordOf(this), most = framesWait() ? FRAME : LONGEST;
+      return record.late ? 0 : largest(0, smallest(most, endOf(record.start) - now()));
     }
   }
   idl.expose(IdleDeadline);

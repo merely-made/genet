@@ -80,7 +80,7 @@
     var state = get(layerStates, node);
     if (state === undefined) {
       set(layerStates, node, state = {
-        previous: null, dialogTask: null, popoverTask: null, mode: null, trigger: null,
+        previous: null, dialogTask: null, popoverTask: null, detailsTask: null, mode: null, trigger: null,
         isShowing: false, isHiding: false, isModal: false, isForced: false,
         dialogWatcher: null, popoverWatcher: null, result: '', wanted: null, wantedBy: null
       });
@@ -119,13 +119,14 @@
   }
   function holdsFocus(node) {
     var focused = wrap(kit.focused());
-    return !!focused && isInside(focused, node);
+    if (!focused || isInside(focused, node)) return !!focused;
+    while (focused && focused !== node) focused = flatParent(focused);
+    return !!focused;
   }
   function focusOpened(node, isDialog) {
-    var target = askLayers(refOf(node), 'toFocus', isDialog ? '' : 'asked');
-    if (target) kit.focus(target, false);
-    else if (isDialog) kit.focus(refOf(node), true);
-    else return;
+    var target = askLayers(refOf(node), 'toFocus', isDialog ? '' : 'asked') || (isDialog ? refOf(node) : null);
+    if (!target) return;
+    if (askLayers(target, 'usable') === '1') kit.focus(target, false);
     askLayers(documentRef, 'focused');
   }
   function layersHere(node) {

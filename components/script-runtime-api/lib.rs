@@ -575,6 +575,8 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__storageNews",
     "__canvas2dLoss",
     "__imgBirths",
+    "__detailsToggles",
+    "__toFragment",
     "__queueFrameStep",
 ];
 const AGENT_TASK_HOOKS: &[&str] = &[
@@ -1906,6 +1908,15 @@ impl<E: ScriptEngine> Runtime<E> {
         self.host.borrow_mut().media_query = Some(std::rc::Rc::from(handler));
     }
 
+    /// # Errors
+    ///
+    /// When a script that runs meanwhile fails.
+    pub fn go_to_fragment(&mut self, fragment: &str) -> Result<(), E::Error> {
+        self.call_event_task_top("__toFragment", &[fragment])?;
+        self.perform_microtask_checkpoint();
+        Ok(())
+    }
+
     pub fn notify_media_features_changed(&mut self) -> Result<(), E::Error> {
         self.eval_top(
             "globalThis.__reevaluateMediaQueries && globalThis.__reevaluateMediaQueries()",
@@ -2390,7 +2401,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     engine.set_function::<ScrollBy>("__scrollBy", 2)?;
     engine.set_function::<ScrollX>("__scrollX", 0)?;
     engine.set_function::<ScrollY>("__scrollY", 0)?;
-    engine.set_function::<ScrollIntoView>("__scrollIntoView", 1)?;
+    engine.set_function::<dom::geometry::ScrollIntoView>("__scrollIntoView", 3)?;
     engine.eval(SCROLL_BOOTSTRAP)?;
 
     engine.set_function::<InnerWidth>("__innerWidth", 0)?;
@@ -2670,17 +2681,6 @@ fn write_scroll<E: ScriptEngine>(cx: &mut E::CallCx<'_>, scroll: (f32, f32)) {
             host.scroll_into_view = None;
             host.focus_to_show = None;
         }
-    }
-}
-
-struct ScrollIntoView;
-impl<E: ScriptEngine> NativeFn<E> for ScrollIntoView {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let el = cx.arg(0);
-        if let Some(node) = cx.owned_node(&el)? {
-            node.with_host(|host| host.scroll_into_view = Some(node.id()));
-        }
-        Ok(cx.undefined())
     }
 }
 

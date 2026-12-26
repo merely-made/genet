@@ -91,8 +91,8 @@ pub use presentational_hints::{
     PresentationalHintProvider, PresentationalHints,
 };
 pub use scroll_geometry::{
-    Reveal, ScrollMetrics, ancestor_scroll, inline_boxes, is_scroll_container, page_extent,
-    reveal, scroll_metrics,
+    Carrier, PageView, Reveal, ScrollMetrics, ancestor_scroll, bring_into_view, carrier, carriers,
+    inline_boxes, is_scroll_container, page_extent, reveal, scroll_metrics,
 };
 pub use livery::values::Color;
 pub use style::{
@@ -106,9 +106,9 @@ pub use text::{
     TextShapingOptions, TextShapingStats, TextSystem, rendered_text,
 };
 pub use text_fragment::{
-    NavigationFragment, TextDirective, fragment_target, parse_fragment_directive,
-    parse_text_directive,
+    NavigationFragment, TextDirective, parse_fragment_directive, parse_text_directive,
 };
+pub use layout_dom_api::{ScrollPlace, fragment_target};
 pub use translated_geometry::{TranslatedGeometry, walk_translated_geometry};
 
 /// How a web page looks before its own rules, from the rendering section of the HTML Standard.

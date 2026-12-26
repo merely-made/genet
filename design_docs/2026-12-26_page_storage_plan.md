@@ -1,7 +1,6 @@
 # What pages store
 
-**Status (2026-12-26).** Phases 1, 2 and 4 are built. Phase 3 is built on Genet's side, and
-Turnstone's side comes with it.
+**Status (2026-12-26).** Built. What is left is under [Open](#open).
 
 A page can keep things on the reader's computer in three ways besides cookies: `localStorage`,
 `sessionStorage` and IndexedDB. Before this plan only IndexedDB did what its standard says, and no
@@ -117,5 +116,6 @@ tests' `storage` folder that need neither the Cache API nor buckets pass.
 - 2026-12-26: `genet-page-storage` with areas, limits, news and a file; sizes, a limit and
   forgetting in `genet-idb`; `localStorage`, `sessionStorage`, `StorageEvent`, `QuotaExceededError`
   and `navigator.storage` in the runtime. `StorageProvider`, `set_local_storage_provider` and
-  `set_indexeddb_service` are gone: a host sets `ScriptedDocumentOptions::page_storage`. Test runs are
+  `set_indexeddb_service` are gone: a host sets `ScriptedDocumentOptions::page_storage`. Turnstone
+  keeps the file and shows and clears it per site (its taxonomy plan, O10). Test runs are
   in the [receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-12-26_page_storage_plan_receipts.md).

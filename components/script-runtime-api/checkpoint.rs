@@ -30,6 +30,7 @@ pub(crate) fn perform(agent: &Rc<RefCell<AgentState>>, site: &mut impl Checkpoin
         }
     }
     image_births(site);
+    details_toggles(site);
     let observing = realms_where(site, |host| host.dom.is_observing());
     for realm in observing {
         if let Err(error) = site.call_hook(realm, "__moPump") {
@@ -91,6 +92,19 @@ pub(crate) fn image_births(site: &mut impl CheckpointSite) {
             .collect::<Vec<_>>()
             .join(",");
         let _ = site.call_hook_with(realm, "__imgBirths", &ids);
+    }
+}
+
+pub(crate) fn details_toggles(site: &mut impl CheckpointSite) {
+    for (realm, host) in site.hosts() {
+        let changes = {
+            let mut host = host.borrow_mut();
+            if !host.dom.has_details_changes() {
+                continue;
+            }
+            crate::dom::top_layer::details_line(host.dom.take_details_changes())
+        };
+        let _ = site.call_hook_with(realm, "__detailsToggles", &changes);
     }
 }
 

@@ -1713,13 +1713,8 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
     }
 
     pub fn scroll_to_fragment(&mut self, fragment: &str) {
-        let target = {
-            let mut host = self.rt.host().borrow_mut();
-            host.target_node = genet_livery::fragment_target(&host.dom, fragment);
-            host.target_node
-        };
-        if let Some(target) = target {
-            let _ = self.cssom.scroll_to_id(target);
+        if let Err(error) = self.rt.go_to_fragment(fragment) {
+            self.last_error = Some(format!("fragment: {error:?}"));
         }
     }
 

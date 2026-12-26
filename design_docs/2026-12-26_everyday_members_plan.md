@@ -65,6 +65,24 @@ loop pays for styles only. The walk starts at the nearest block around the eleme
 at the edge of an inline element shows or doesn't show depending on what is beside it. An element
 that isn't rendered answers with its `textContent`, as the standard says.
 
+**Opening a `details` belongs to the DOM.** `genet-scripted-dom/details.rs` closes the others of a
+group as soon as one opens, also when the parser or a script inserts several at once: the first in
+the tree stays open. The `toggle` events follow at the next checkpoint. An index of the open ones
+with a name keeps this free for pages that have none.
+
+**The keyboard goes to a popover from its button.** The top layer remembers which element opened a
+popover. The tab order (`genet-events/focus.rs`) puts the popover's content right after that element,
+wherever it stands in the tree. A `dialog` can have the focus, but the tab key passes it unless the
+page gave it a `tabindex` or made it editable.
+
+**A fragment has one target.** `layout_dom_api::fragment_target` finds the element for `#name`. The
+script runtime opens every closed `details` and every `hidden=until-found` around it, scrolls to it
+and gives it the focus (`Runtime::go_to_fragment`). Links, `location` and hosts all go there.
+
+**`scrollIntoView` takes effect at once.** `genet_livery::bring_into_view` works out the new offsets
+of all scrollers around an element, and the call sets them before it returns, so a script that reads
+`scrollTop` on the next line gets the new value.
+
 **Hints are answered from the attributes.** `translate`, `spellcheck`, `contentEditable` and their
 relatives (`dom/members/hints.js`) say what the page asked for. Genet has no spelling checker and
 no editor for page content yet, and the attributes don't pretend to either: they are the page's
@@ -124,8 +142,10 @@ others that the comparison lists.
 - `window.open` and real popups belong to the plan for opened windows.
 - Pages without scripts don't open dialogs or popovers: `popovertarget`, `commandfor` and
   `method=dialog` are answered by the script runtime.
-- A `details` element that the parser finds open fires no `toggle` and isn't checked against its
-  group.
+- A click on a link to a fragment that the host delivers goes to the target, but doesn't change the
+  page's address or its history yet.
+- A popover that moves to another document while it is shown isn't followed.
+- `document.execCommand` doesn't exist.
 - `backdrop-filter` on `::backdrop` isn't painted.
 - A stacking context pushes the clips around its own box around all of its content. A fixed box
   inside such a context is still clipped by them.
@@ -157,6 +177,16 @@ others that the comparison lists.
   and the page crashed. Only a test in a laid out page could find it.
 - 2026-12-26: reporting a thrown plain object called its getters to find a message. The message is
   read without calling them.
+- 2026-12-26: the parts of `location` (`hash`, `search`, `pathname` and so on) had no setters, so
+  `location.hash = 'x'` did nothing. An older test did just that and expected the page's address to
+  stay as it was. A request inside Genet names the page with its fragment, and the fragment goes
+  when the `Referer` header is made (`genet-host-api/referrer.rs`).
+- 2026-12-26: `scrollIntoView` waited for the next frame. Web tests read the offsets right after the
+  call and saw no scrolling at all.
+- 2026-12-26: five web platform tests about popovers and dialogs contradict the standard's text of
+  2026-12-23 (`popover-light-dismiss-hint`, `popover-types-with-hints`,
+  `popover-open-in-beforetoggle`, one check of `dialog-form-submission`,
+  `dialog-close-via-attribute.tentative`). Genet follows the text.
 
 ## Progress
 
@@ -164,3 +194,6 @@ others that the comparison lists.
   dialog and a fixed bar behave as described, and Turnstone's own panes look as before. Test runs
   are in the
   [receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-12-26_everyday_members_plan_receipts.md).
+- 2026-12-26: repairs for what the web platform tests found in phase 4: groups of `details`, tab
+  order, `autofocus`, inert parts, listeners with a `signal`, fragments, `scrollIntoView`, the parts
+  of `location` and `CSS.escape`.

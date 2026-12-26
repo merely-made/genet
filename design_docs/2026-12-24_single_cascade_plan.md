@@ -1,10 +1,11 @@
 # The cascade: worked out once, with conditions, layers, scope and rollback
 
-**Status (2026-12-25): in progress.** Phase 1 built: no rendering test and no script test in
+**Status (2026-12-26): in progress.** Phase 1 built: no rendering test and no script test in
 the CSS folders changed, and a resized window restyles about three times faster
 ([receipts](../../../testing/genet/design_docs/archive_docs/receipts/2026-12-24_single_cascade_plan_receipts.md)).
-Phase 2 (`@supports`) built. Phases 3 to 6 are open: the cascade over rules instead of copied
-declarations, `revert` and `all`, cascade layers, and `@scope`.
+Phase 2 (`@supports`) built. Phases 4 and 5 (`revert` and `all`, cascade layers) are taken: they
+are written and land in small commits. Phases 3 and 6 are open: the cascade over rules instead of
+copied declarations, and `@scope`.
 
 Turnstone's own interface is a Genet document. Laying out one of its panes from nothing spent
 21% of the time on styles, and 90% of that on the cascade itself (a profile taken on an M4 iMac,
@@ -144,12 +145,19 @@ Phase 1 is repeated.
 
 ### Phase 4: `all` and the three keywords that roll back
 
+Taken (2026-12-26): written in the standards thread together with phase 5, and tested against
+Chrome 159 with random pages. It lands once it stands on the page look and media query work.
+
 **Done when:** `all` takes the CSS-wide keywords and is written back by `cssText`; `revert`,
 `revert-layer` and `revert-rule` work on every property, on custom properties and through
 `var()`; WPT's `css-cascade/revert-*` and `all-prop-*` tests pass, apart from those about
 animations.
 
 ### Phase 5: layers
+
+Taken (2026-12-26), see phase 4. The same thread lands what scripts see of style sheets (the layer
+and import rules, `disabled`, edits of keyframes and counter styles) and `display: inline-flex`
+with the baselines of flex and grid items.
 
 **Done when:** both forms of `@layer` and `@import` with `layer`, `layer()`, `supports()` and
 media work, nested imports included; scripts see `CSSLayerBlockRule`, `CSSLayerStatementRule` and

@@ -51,7 +51,16 @@ fn a_line_of_words_is_read_as_one() {
         &[(Role::Label, "One"), (Role::Label, "Two")],
     );
     check("Alone", &[(Role::Label, "Alone")]);
-    check("<div aria-label=Close>x</div>", &[(Role::Label, "Close")]);
+}
+
+/// ARIA allows no name on a plain box, so its words are heard and the name isn't.
+#[test]
+fn a_name_that_is_not_allowed_hides_no_words() {
+    check("<div aria-label=Close>x</div>", &[(Role::Label, "x")]);
+    check(
+        "<button id=b>Details</button><div aria-labelledby=b>Words</div>",
+        &[(Role::Button, "Details"), (Role::Label, "Words")],
+    );
 }
 
 #[test]

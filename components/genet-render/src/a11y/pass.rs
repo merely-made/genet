@@ -276,7 +276,7 @@ where
             _ if around.words != Said::ByNobody && marks_up_words(dom, node) => Role::Unknown,
             Role::Unknown
                 if says
-                    && named_by != Some(NamedBy::Title)
+                    && named_by == Some(NamedBy::Contents)
                     && self.is_a_line_of_words(node, around) =>
             {
                 Role::Label

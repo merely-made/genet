@@ -626,6 +626,8 @@ mod imp {
                 )
             };
             self.adapter = Some(adapter);
+            // The window may have had the focus before this.
+            self.update_window_focus(window.has_focus());
             Ok(())
         }
 
@@ -757,6 +759,7 @@ mod imp {
                     self.state.deactivation(),
                 );
                 set_root_window_bounds(&mut adapter, window);
+                adapter.update_window_focus_state(window.has_focus());
                 self.adapter = Some(adapter);
             }
             Ok(())

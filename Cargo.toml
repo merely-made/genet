@@ -49,6 +49,7 @@ members = [
     "components/filter-lists",
     "components/genet-sri",
     "components/genet-idb",
+    "components/genet-proxies",
     "components/genet-wire",
     "components/genet-rtc",
     "ports/ortet",

@@ -91,6 +91,7 @@ landing notes and the Realms status history, is archived whole as
 - [Fetch and request security](2026-10-20_fetch_request_security_plan.md): P0 and P1 landed; P2 iframe request policy in progress.
 - [Page cache](2026-12-23_page_cache_plan.md): RFC 9111 answers kept on disk per visited site, HTTP/3 offers and shared connections, and what a page's requests say about the page, landed.
 - [Filter lists](2026-12-24_filter_lists_plan.md): netfetcher's seam for refusing requests, and EasyList and uBlock lists behind it, built; rules for hosted engines and hiding empty boxes open.
+- [Network settings](2026-12-24_network_settings_plan.md): proxies, DNS over HTTPS, offline and the reason for a failed load, for every connection of the process, built; WebRTC open.
 - [XMLHttpRequest](2026-09-07_xhr_plan.md): upload progress and a fresh worker/navigation census open.
 - [IndexedDB](2026-12-08_indexeddb_plan.md): the `genet-idb` engine and the binding on both engines; P1 to P4 in the lane worktree, workers and persistence next.
 - [Streams](2026-11-03_streams_frontier_plan.md): byte streams and BYOB owner.

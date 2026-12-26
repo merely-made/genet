@@ -1,0 +1,39 @@
+[package]
+name = "genet-proxies"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+license = "MPL-2.0"
+repository = "https://github.com/merely-made/genet"
+readme = "README.md"
+description = "Finds the proxy for an address: a fixed one, the system's, or a proxy script's"
+publish = false
+
+[features]
+default = ["script", "system"]
+script = ["genet-wire/http", "dep:boa_engine", "dep:chrono"]
+system = ["dep:system-configuration", "dep:windows-registry", "dep:zbus"]
+
+[dependencies]
+genet-wire = { path = "../genet-wire", version = "0.1.0", default-features = false }
+futures-util = "0.3"
+percent-encoding = "2"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+url = "2.5"
+boa_engine = { version = "1.0.0-dev", git = "https://github.com/merely-made/bole.git", branch = "main", default-features = false, features = ["annex-b"], optional = true }
+chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = { version = "0.101", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+system-configuration = { version = "0.8", optional = true }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+zbus = { version = "5", optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread"] }
+
+[lints]
+workspace = true

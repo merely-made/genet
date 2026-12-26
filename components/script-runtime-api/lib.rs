@@ -2416,6 +2416,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     if scope == GlobalScopeKind::Window {
         engine.eval(include_str!("intersection_observer.js"))?;
         engine.eval(include_str!("font_loading.js"))?;
+        engine.eval(include_str!("media_query_list.js"))?;
     }
     messaging::install_messaging_surface(engine)?;
     crypto::install_crypto_surface(engine)?;
@@ -2724,6 +2725,28 @@ const VIEWPORT_BOOTSTRAP: &str = r#"
   def('outerWidth', function() { return Number(__outerWidth()); });
   def('outerHeight', function() { return Number(__outerHeight()); });
   def('devicePixelRatio', function() { return Number(__devicePixelRatio()); });
+  function Screen() { throw new TypeError('Illegal constructor'); }
+  var screen = Object.create(Screen.prototype);
+  function measure(names, read) {
+    names.forEach(function(name) {
+      Object.defineProperty(Screen.prototype, name, { configurable: true, enumerable: true, get: function() {
+        if (this !== screen) throw new TypeError('Illegal invocation');
+        return read();
+      } });
+    });
+  }
+  measure(['width', 'availWidth'], function() { return Number(__screenWidth()); });
+  measure(['height', 'availHeight'], function() { return Number(__screenHeight()); });
+  measure(['colorDepth', 'pixelDepth'], function() { return 24; });
+  Object.defineProperty(Screen.prototype, Symbol.toStringTag, { value: 'Screen', configurable: true });
+  Object.defineProperty(globalThis, 'Screen', { value: Screen, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'screen', {
+    configurable: true, enumerable: true,
+    get: function() { return screen; },
+    set: function(value) {
+      Object.defineProperty(globalThis, 'screen', { value: value, configurable: true, enumerable: true, writable: true });
+    }
+  });
 })();
 "#;
 

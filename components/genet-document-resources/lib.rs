@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 pub use genet_host_api::{Destination, ResourceFetcher, ResourceResponse};
 use layout_dom_api::{DomMutation, LayoutDom, LocalName, Namespace};
 
+mod request_options;
 mod stylesheet_owner;
 mod stylesheet_urls;
 use stylesheet_owner::{InlineStylesheet, inline_stylesheet, stylesheet_link};
@@ -26,6 +27,8 @@ pub enum StylesheetOwner {
 pub struct ResolvedImportRule {
     pub authored_url: String,
     pub resolved_url: String,
+    /// `cross-origin()`, `integrity()` and `referrer-policy()` as written beside the address.
+    pub request_options: String,
     pub media: Option<String>,
     pub child_sheet_id: Option<u64>,
 }
@@ -1031,6 +1034,7 @@ fn collect_stylesheets<D>(
 #[derive(Debug)]
 struct ImportRule {
     authored_url: String,
+    request_options: String,
     media: Option<String>,
     unsupported_condition: Option<String>,
 }
@@ -1092,6 +1096,7 @@ fn expand_stylesheet(
         .map(|import| ResolvedImportRule {
             authored_url: import.authored_url.clone(),
             resolved_url: resolve_url(source_url.as_deref(), &import.authored_url),
+            request_options: import.request_options.clone(),
             media: import.media.clone(),
             child_sheet_id: None,
         })
@@ -1104,7 +1109,8 @@ fn expand_stylesheet(
             });
     }
     for (import_index, import) in scan.imports.into_iter().enumerate() {
-        if let Some(condition) = import.unsupported_condition {
+        let options = Some(import.request_options).filter(|options| !options.is_empty());
+        if let Some(condition) = import.unsupported_condition.or(options) {
             result
                 .diagnostics
                 .push(ResourceDiagnostic::ImportRuleUnsupportedCondition {
@@ -1199,10 +1205,6 @@ fn expand_stylesheet(
                 continue;
             },
         };
-        let text = import
-            .media
-            .as_deref()
-            .map_or(text.clone(), |media| wrap_import_media(&text, media));
         let child_sheet_id = order.allocate_sheet_id();
         sheet.imports[import_index].child_sheet_id = Some(child_sheet_id);
         trail.depth = trail.depth.saturating_add(1);
@@ -1214,7 +1216,7 @@ fn expand_stylesheet(
                 source_url: Some(response.final_url.clone()),
                 requested_url: Some(resolved_url),
                 content_type: response.content_type.clone(),
-                media: sheet.media.clone(),
+                media: import.media.clone(),
                 imports: Vec::new(),
                 import_parent: Some(StylesheetImportParent {
                     sheet_id: sheet.sheet_id,
@@ -1363,18 +1365,28 @@ fn find_import_terminator(input: &str, start: usize) -> Option<usize> {
 }
 
 fn parse_import_rule(prelude: &str) -> Option<ImportRule> {
+    let mut request_options = String::new();
     let (authored_url, rest) = if let Some(after_url) = prelude
         .get(..3)
         .filter(|prefix| prefix.eq_ignore_ascii_case("url"))
         .and_then(|_| prelude.get(3..))
     {
         let after_url = after_url.trim_start();
-        let body = after_url.strip_prefix('(')?;
-        let close = body.rfind(')')?;
-        (
-            body[..close].trim().trim_matches(['\'', '"']).to_owned(),
-            &body[close + 1..],
-        )
+        let body = after_url.strip_prefix('(')?.trim_start();
+        let quote = body
+            .chars()
+            .next()
+            .filter(|mark| matches!(mark, '\'' | '"'));
+        let (address, after_address) = match quote {
+            Some(quote) => {
+                let (address, after_address) = body[quote.len_utf8()..].split_once(quote)?;
+                let (options, rest) = request_options::read_to_bracket(after_address)?;
+                request_options = options;
+                (address, rest)
+            },
+            None => body.split_once(')')?,
+        };
+        (address.trim().to_owned(), after_address)
     } else {
         let quote = prelude
             .chars()
@@ -1403,16 +1415,13 @@ fn parse_import_rule(prelude: &str) -> Option<ImportRule> {
         .map(str::to_owned);
     Some(ImportRule {
         authored_url,
+        request_options,
         media: unsupported_condition
             .is_none()
             .then(|| condition.to_owned())
             .filter(|media| !media.is_empty()),
         unsupported_condition,
     })
-}
-
-fn wrap_import_media(text: &str, media: &str) -> String {
-    format!("@media {media} {{\n{text}\n}}")
 }
 
 fn contains_import_keyword(input: &str) -> bool {
@@ -2000,6 +2009,57 @@ mod tests {
     }
 
     #[test]
+    fn an_import_address_ends_before_its_condition() {
+        for (prelude, address, media) in [
+            (
+                "url(a.css) (max-width: 1px)",
+                "a.css",
+                Some("(max-width: 1px)"),
+            ),
+            ("url( \"a)b.css\" ) screen", "a)b.css", Some("screen")),
+            ("url('a.css')", "a.css", None),
+            ("\"a.css\" not (width)", "a.css", Some("not (width)")),
+        ] {
+            let rule = parse_import_rule(prelude).expect(prelude);
+            assert_eq!(rule.authored_url, address);
+            assert_eq!(rule.media.as_deref(), media);
+        }
+        for refused in [
+            "url(\"a.css\" x)",
+            "url(\"a.css\" x(y))",
+            "url(\"a.css\" cross-origin(anonymous) cross-origin(anonymous))",
+            "url(\"a.css\" cross-origin(everyone))",
+            "url(\"a.css\" cross-origin(anonymous)",
+        ] {
+            assert!(parse_import_rule(refused).is_none(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn an_import_with_request_options_is_kept_and_not_loaded() {
+        let prelude = "url(\"a.css\" Referrer-Policy(Origin) integrity('sha384-a\"b') \
+                       cross-origin(anonymous) ) print";
+        let rule = parse_import_rule(prelude).expect("read the rule");
+        assert_eq!(rule.authored_url, "a.css");
+        assert_eq!(rule.media.as_deref(), Some("print"));
+        let options = r#"cross-origin(anonymous) integrity("sha384-a\"b") referrer-policy(origin)"#;
+        assert_eq!(rule.request_options, options);
+
+        let dom = StaticDocument::parse(
+            r#"<style>@import url("a.css" cross-origin(anonymous)); p { color: red }</style>"#,
+        );
+        let address = Some("https://example.test/");
+        let staged = StagedResourceResolution::new(dom, address, ResourceLimits::default());
+        let resources = staged.finish().expect("nothing to ask for");
+        let import = &resources.stylesheets[0].imports[0];
+        assert_eq!(import.request_options, "cross-origin(anonymous)");
+        assert!(matches!(
+            resources.diagnostics.as_slice(),
+            [ResourceDiagnostic::ImportRuleUnsupportedCondition { .. }]
+        ));
+    }
+
+    #[test]
     fn a_charset_or_comment_mark_ahead_of_an_import_keeps_the_import_leading() {
         for ahead in [r#"@charset "UTF-8";"#, "<!--", "<!-- /* */ --> <!--"] {
             let document = StaticDocument::parse(&format!(
@@ -2099,7 +2159,8 @@ mod tests {
             resources.stylesheets[0].requested_url.as_deref(),
             Some("https://cdn.example.test/styles/inner.css")
         );
-        assert!(resources.stylesheets[0].text.starts_with("@media screen"));
+        assert_eq!(resources.stylesheets[0].media.as_deref(), Some("screen"));
+        assert!(!resources.stylesheets[0].text.contains("@media"));
         assert_eq!(
             resources.stylesheets[1].source_url.as_deref(),
             Some("https://cdn.example.test/styles/outer.css")

@@ -1,4 +1,7 @@
+use cssparser::Parser;
+
 use super::*;
+use crate::values::read::whole;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Contain(u8);
@@ -200,6 +203,24 @@ impl ContainerName {
             Self::Names(names) => names,
         }
     }
+
+    pub(crate) fn read_name(parser: &mut Parser<'_>) -> Option<String> {
+        const RESERVED: [&str; 10] = [
+            "none",
+            "default",
+            "initial",
+            "inherit",
+            "unset",
+            "revert",
+            "revert-layer",
+            "and",
+            "or",
+            "not",
+        ];
+        let name = parser.expect_ident().ok()?;
+        let reserved = RESERVED.iter().any(|word| name.eq_ignore_ascii_case(word));
+        (!reserved).then(|| name.to_string())
+    }
 }
 
 impl FromStr for ContainerName {
@@ -210,34 +231,14 @@ impl FromStr for ContainerName {
         if input.eq_ignore_ascii_case("none") {
             return Ok(Self::None);
         }
-        let names = input
-            .split_ascii_whitespace()
-            .map(|name| {
-                let lower = name.to_ascii_lowercase();
-                let reserved = [
-                    "none",
-                    "default",
-                    "initial",
-                    "inherit",
-                    "unset",
-                    "revert",
-                    "revert-layer",
-                    "and",
-                    "or",
-                    "not",
-                ];
-                let valid = !reserved.contains(&lower.as_str())
-                    && name.chars().next().is_some_and(|character| {
-                        character.is_ascii_alphabetic() || character == '_'
-                    })
-                    && name.chars().all(|character| {
-                        character.is_ascii_alphanumeric() || "-_".contains(character)
-                    });
-                valid
-                    .then(|| name.to_owned())
-                    .ok_or_else(|| ParseError::expected("none or one or more custom identifiers"))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let names = whole(input, |parser| {
+            let mut names = Vec::new();
+            while !parser.is_exhausted() {
+                names.push(Self::read_name(parser)?);
+            }
+            Some(names)
+        })
+        .unwrap_or_default();
         (!names.is_empty())
             .then_some(Self::Names(names))
             .ok_or_else(|| ParseError::expected("none or one or more custom identifiers"))
@@ -248,7 +249,15 @@ impl fmt::Display for ContainerName {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::None => formatter.write_str("none"),
-            Self::Names(names) => formatter.write_str(&names.join(" ")),
+            Self::Names(names) => {
+                for (index, name) in names.iter().enumerate() {
+                    if index > 0 {
+                        formatter.write_str(" ")?;
+                    }
+                    cssparser::serialize_identifier(name, formatter)?;
+                }
+                Ok(())
+            },
         }
     }
 }

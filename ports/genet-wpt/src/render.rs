@@ -114,17 +114,12 @@ fn build_child_documents(
             };
             let document = StaticDocument::parse(&frame.source);
             let resources = document_resources(&document, &child_resolver);
-            let sheets = resources
-                .stylesheets
-                .iter()
-                .map(|sheet| sheet.text.clone())
-                .collect::<Vec<_>>();
-            let sheet_refs = sheets.iter().map(String::as_str).collect::<Vec<_>>();
             let mut child = genet_livery::LiveryDocument::new(
                 document,
-                LiveryStyleSet::page(&sheet_refs),
+                LiveryStyleSet::page_resources(&resources.stylesheets),
                 LiveryDevice::screen(300.0, 150.0),
             );
+            child.replace_font_resources(resources.files(ResourceKind::Font));
             for resource in resources.resources {
                 match resource.kind {
                     ResourceKind::Image => {
@@ -134,9 +129,7 @@ fn build_child_documents(
                         );
                         child.set_image_resource(resource.resolved_url, resource.bytes);
                     },
-                    ResourceKind::Font => {
-                        child.set_font_resource(resource.authored_url, resource.bytes);
-                    },
+                    ResourceKind::Font => {},
                 }
             }
             ancestors.push(frame.resolved_url.clone());
@@ -318,17 +311,12 @@ impl Renderer {
             tests_root: tests_root.to_path_buf(),
         };
         let resources = document_resources(&document, &resolver);
-        let sheets = resources
-            .stylesheets
-            .iter()
-            .map(|sheet| sheet.text.clone())
-            .collect::<Vec<_>>();
-        let sheet_refs = sheets.iter().map(String::as_str).collect::<Vec<_>>();
         let mut session = LiveryDocument::new(
             document,
-            LiveryStyleSet::page(&sheet_refs),
+            LiveryStyleSet::page_resources(&resources.stylesheets),
             LiveryDevice::screen(css_width as f32, css_height as f32),
         );
+        session.replace_font_resources(resources.files(ResourceKind::Font));
         for resource in resources.resources {
             match resource.kind {
                 ResourceKind::Image => {
@@ -336,9 +324,7 @@ impl Renderer {
                         .set_image_resource(resource.authored_url.clone(), resource.bytes.clone());
                     session.set_image_resource(resource.resolved_url, resource.bytes);
                 },
-                ResourceKind::Font => {
-                    session.set_font_resource(resource.authored_url, resource.bytes);
-                },
+                ResourceKind::Font => {},
             }
         }
         let mut children = build_child_documents(
@@ -647,15 +633,9 @@ mod frame_composite_tests {
             &mut Vec::new(),
             0,
         );
-        let sheets = resources
-            .stylesheets
-            .iter()
-            .map(|sheet| sheet.text.clone())
-            .collect::<Vec<_>>();
-        let sheet_refs = sheets.iter().map(String::as_str).collect::<Vec<_>>();
         let mut session = genet_livery::LiveryDocument::new(
             document,
-            LiveryStyleSet::page(&sheet_refs),
+            LiveryStyleSet::page_resources(&resources.stylesheets),
             LiveryDevice::screen(400.0, 300.0),
         );
         let mut list = session.frame(400, 300).expect("parent layout");

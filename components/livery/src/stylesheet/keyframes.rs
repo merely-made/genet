@@ -23,23 +23,15 @@ impl Keyframes {
             .iter()
             .map(Keyframe::cssom_rule)
             .collect::<Vec<_>>();
+        let frames = children
+            .iter()
+            .map(|child| child.css_text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let css_text = format!("@keyframes {} {{ {frames} }}", self.name);
         CssomRule {
-            kind: CssomRuleKind::Keyframes,
-            css_text: format!(
-                "@keyframes {} {{ {} }}",
-                self.name,
-                children
-                    .iter()
-                    .map(|child| child.css_text.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            ),
-            selector_text: None,
-            style_text: None,
-            condition_text: None,
             name: Some(self.name.to_string()),
-            key_text: None,
-            children,
+            ..CssomRule::new(CssomRuleKind::Keyframes, css_text, children)
         }
     }
 }
@@ -62,15 +54,11 @@ impl Keyframe {
     }
 
     pub(super) fn cssom_rule(&self) -> CssomRule {
+        let css_text = format!("{} {{ {} }}", self.key_text, self.declaration_text);
         CssomRule {
-            kind: CssomRuleKind::Keyframe,
-            css_text: format!("{} {{ {} }}", self.key_text, self.declaration_text),
-            selector_text: None,
             style_text: Some(self.declaration_text.clone()),
-            condition_text: None,
-            name: None,
             key_text: Some(self.key_text.clone()),
-            children: Vec::new(),
+            ..CssomRule::new(CssomRuleKind::Keyframe, css_text, Vec::new())
         }
     }
 }

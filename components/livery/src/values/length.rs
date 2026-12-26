@@ -357,7 +357,8 @@ const MATH_ROUNDING_STRATEGY: u8 = 59;
 const MATH_NUMBER: u8 = 60;
 const MATH_PERCENTAGE: u8 = 61;
 const MATH_NONE: u8 = 62;
-const MATH_TOKEN_BITS: usize = 5;
+const MATH_TOKEN_CODES: u32 = 40;
+const MATH_TOKENS_PER_WORD: usize = 6;
 const MATH_LEAF_LEN_SHIFT: usize = 16;
 const MATH_TOKEN_LEN_SHIFT: usize = 24;
 
@@ -467,6 +468,7 @@ pub(crate) enum MathOperation {
     Log,
     Exp,
     Abs,
+    Sign,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -503,6 +505,7 @@ impl MathToken {
             Self::Operation(MathOperation::Log) => 29,
             Self::Operation(MathOperation::Exp) => 30,
             Self::Operation(MathOperation::Abs) => 31,
+            Self::Operation(MathOperation::Sign) => 32,
         }
     }
 
@@ -533,6 +536,7 @@ impl MathToken {
             29 => Self::Operation(MathOperation::Log),
             30 => Self::Operation(MathOperation::Exp),
             31 => Self::Operation(MathOperation::Abs),
+            32 => Self::Operation(MathOperation::Sign),
             _ => panic!("invalid math token"),
         }
     }
@@ -551,7 +555,8 @@ impl MathToken {
                 | MathOperation::Sqrt
                 | MathOperation::Ln
                 | MathOperation::Exp
-                | MathOperation::Abs,
+                | MathOperation::Abs
+                | MathOperation::Sign,
             ) => 1,
             Self::Operation(_) => 2,
         }
@@ -662,20 +667,15 @@ impl MathLengthPercentage {
     }
 
     fn token(self, index: usize) -> MathToken {
-        MathToken::from_code(packed_value(
-            &self.program,
-            index * MATH_TOKEN_BITS,
-            MATH_TOKEN_BITS,
-        ))
+        let word = self.program[index / MATH_TOKENS_PER_WORD];
+        MathToken::from_code((word / math_token_place(index) % MATH_TOKEN_CODES) as u8)
     }
 
     fn set_token(&mut self, index: usize, token: MathToken) {
-        set_packed_value(
-            &mut self.program,
-            index * MATH_TOKEN_BITS,
-            MATH_TOKEN_BITS,
-            token.code(),
-        );
+        let previous = u32::from(self.token(index).code());
+        let word = &mut self.program[index / MATH_TOKENS_PER_WORD];
+        *word -= previous * math_token_place(index);
+        *word += u32::from(token.code()) * math_token_place(index);
     }
 
     fn has_percentage(self) -> bool {
@@ -825,7 +825,8 @@ impl MathLengthPercentage {
                         | MathOperation::Sqrt
                         | MathOperation::Ln
                         | MathOperation::Exp
-                        | MathOperation::Abs => {
+                        | MathOperation::Abs
+                        | MathOperation::Sign => {
                             let value = evaluated_value(stack[start])?;
                             EvaluatedMath::Value(match operation {
                                 MathOperation::Sin => value.sin(),
@@ -838,6 +839,8 @@ impl MathLengthPercentage {
                                 MathOperation::Ln => value.ln(),
                                 MathOperation::Exp => value.exp(),
                                 MathOperation::Abs => value.abs(),
+                                MathOperation::Sign if value == 0.0 => value,
+                                MathOperation::Sign => value.signum(),
                                 _ => unreachable!(),
                             })
                         },
@@ -868,7 +871,8 @@ impl MathLengthPercentage {
                                 | MathOperation::Sqrt
                                 | MathOperation::Ln
                                 | MathOperation::Exp
-                                | MathOperation::Abs => unreachable!(),
+                                | MathOperation::Abs
+                                | MathOperation::Sign => unreachable!(),
                             };
                             EvaluatedMath::Value(value)
                         },
@@ -942,6 +946,7 @@ impl MathLengthPercentage {
                                 MathOperation::Ln | MathOperation::Log => "log",
                                 MathOperation::Exp => "exp",
                                 MathOperation::Abs => "abs",
+                                MathOperation::Sign => "sign",
                                 _ => unreachable!(),
                             };
                             let arguments = stack[start..]
@@ -1036,6 +1041,10 @@ fn evaluated_bound(value: EvaluatedMath, none: f32) -> Option<f32> {
         EvaluatedMath::None => Some(none),
         EvaluatedMath::Strategy(_) => None,
     }
+}
+
+const fn math_token_place(index: usize) -> u32 {
+    MATH_TOKEN_CODES.pow((index % MATH_TOKENS_PER_WORD) as u32)
 }
 
 fn packed_value(words: &[u32], bit: usize, width: usize) -> u8 {
@@ -1315,7 +1324,7 @@ impl FromStr for LengthPercentage {
         }
         if [
             "min(", "max(", "clamp(", "round(", "mod(", "rem(", "sin(", "cos(", "tan(", "asin(",
-            "acos(", "atan(", "atan2(", "pow(", "sqrt(", "hypot(", "log(", "exp(", "abs(",
+            "acos(", "atan(", "atan2(", "pow(", "sqrt(", "hypot(", "log(", "exp(", "abs(", "sign(",
         ]
         .iter()
         .any(|function| {

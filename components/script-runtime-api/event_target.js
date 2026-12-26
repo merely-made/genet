@@ -59,6 +59,8 @@
       { stores: new WeakMap(), next: 1 };
   }
   var callbackStores = callbackState.stores, EventWeakMap = WeakMap;
+  var listenerNotices = globalThis.__agentTimers.eventListenerNotices;
+  if (!listenerNotices) listenerNotices = globalThis.__agentTimers.eventListenerNotices = new WeakMap();
   var eventSlot = { __proto__: null, value: undefined };
   var listenerRealm = globalThis.__evListenerRealm;
   delete globalThis.__evListenerRealm;
@@ -118,6 +120,8 @@
     if (evAdd(ref !== undefined ? ref : keyOf(target), type, evString(id), flags) === '1') {
       if (!store) { store = evCreate(null); evApply(evSet, callbackStores, [target, store]); }
       store[id] = { type: type, capture: o.capture, once: o.once, callback: callback, slot: listenerSlot(callback), aliases: new EventWeakMap() };
+      var notice = evApply(evGet, listenerNotices, [target]);
+      if (notice) notice();
     }
   }
   function removeListener(target, ref, type, callback, options) {

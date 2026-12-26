@@ -474,6 +474,13 @@ grammar = "<'text-decoration-line'> || <'text-decoration-thickness'> || <'text-d
 seed_values = ["none", "underline", "wavy underline overline 2px"]
 source = "css_text_decor_4"
 
+[shorthands.container]
+longhands = ["container-name", "container-type"]
+form = "container"
+grammar = "<'container-name'> [ / <'container-type'> ]?"
+seed_values = ["none", "sidebar", "sidebar / inline-size"]
+source = "css_conditional_5"
+
 [shorthands.gap]
 aliases = ["grid-gap"]
 longhands = ["row-gap", "column-gap"]

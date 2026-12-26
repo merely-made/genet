@@ -1,4 +1,5 @@
 use crate::cascade::{outline_parts, split_components};
+use crate::css_source::split_top_level;
 use crate::values::{
     BorderStyle, BorderWidth, ComputedColor, TextDecorationLine, TextDecorationStyle,
     TextDecorationThickness,
@@ -10,9 +11,11 @@ pub enum ShorthandForm {
     Sides,
     Line,
     Decoration,
+    Container,
 }
 
 const INITIAL_LINE: [&str; 3] = ["medium", "none", "currentcolor"];
+const INITIAL_CONTAINER_TYPE: &str = "normal";
 const INITIAL_DECORATION: [&str; 4] = ["none", "auto", "solid", "currentcolor"];
 
 fn parts(shorthand: ShorthandId, value: &str) -> Option<(Vec<&str>, Vec<usize>)> {
@@ -38,6 +41,11 @@ fn parts(shorthand: ShorthandId, value: &str) -> Option<(Vec<&str>, Vec<usize>)>
         },
         ShorthandForm::Decoration => {
             decoration_parts(value, &written).map(|parts| (parts, (0..longhands).collect()))
+        },
+        ShorthandForm::Container => match split_top_level(value, '/')[..] {
+            [names] => Some((vec![names.trim(), INITIAL_CONTAINER_TYPE], vec![0, 1])),
+            [names, kind] => Some((vec![names.trim(), kind.trim()], vec![0, 1])),
+            _ => None,
         },
     }
 }
@@ -129,6 +137,11 @@ impl ShorthandForm {
                 &INITIAL_DECORATION,
                 longhands.iter().map(String::as_str),
             )),
+            Self::Container => match longhands {
+                [names, kind] if kind == INITIAL_CONTAINER_TYPE => Some(names.clone()),
+                [names, kind] => Some(format!("{names} / {kind}")),
+                _ => None,
+            },
         }
     }
 
@@ -136,7 +149,7 @@ impl ShorthandForm {
         match self {
             Self::Sides => Some(shortest_sides(longhands)),
             Self::Line => equal_lines(longhands).map(|line| line.join(" ")),
-            Self::Decoration => self.specified_text(longhands),
+            Self::Decoration | Self::Container => self.specified_text(longhands),
         }
     }
 }

@@ -22,14 +22,15 @@ use genet_scripted_dom::{NodeId, ScriptedDom};
 use layout_dom_api::{
     AttributeView, LayoutDom, LayoutDomMut, LocalName, Namespace, NodeKind, QualName, QuirksMode,
 };
-use livery::media::MediaQueryList;
+use livery::media::{MediaQueryList, ViewportSize};
 use livery::values::Position as CssPosition;
 use paint_list_api::{ColorF, DeviceIntSize, LayoutPoint, LayoutRect, LayoutSize};
 use script_engine_api::ScriptEngine;
 use script_runtime_api::{
-    ComputedStyleHandler, ElementMetrics, GeometryHandler, HostState, IntersectionReport, IntersectionRequest, InlineStyleHandler, InlineStyleValueResult, MediaQueryHandler,
-    Runtime, SelectionHandler, SharedHost, StyleSheetHandler, StyleSheetImportOwner,
-    StyleSheetImportRule, StyleSheetMutationError, StyleSheetRule, StyleSheetRuleKind, StyleSheetRulePart,
+    ComputedStyleHandler, ElementMetrics, GeometryHandler, HostState, InlineStyleHandler,
+    InlineStyleValueResult, IntersectionReport, IntersectionRequest, MediaQueryHandler, Runtime,
+    SelectionHandler, SharedHost, StyleSheetHandler, StyleSheetImportOwner, StyleSheetImportRule,
+    StyleSheetMutationError, StyleSheetRule, StyleSheetRuleKind, StyleSheetRulePart, WindowMetrics,
 };
 
 fn trusted_canvas_textures(host: &HostState) -> HashMap<NodeId, u64> {
@@ -198,6 +199,22 @@ impl LiveryState {
         true
     }
 
+    fn follow_window(&mut self, window: Option<WindowMetrics>) {
+        let Some(window) = window else {
+            return;
+        };
+        let resolution = window.device_pixel_ratio as f32;
+        let screen = ViewportSize {
+            width: window.screen_width as f32,
+            height: window.screen_height as f32,
+        };
+        if self.device.resolution != resolution || self.device.screen_size != Some(screen) {
+            self.device.resolution = resolution;
+            self.device.screen_size = Some(screen);
+            self.device_moved();
+        }
+    }
+
     fn device_moved(&mut self) {
         self.device_changed = true;
         self.invalidate_frame();
@@ -238,6 +255,7 @@ fn lay_out(
     let (base, pending) = host.dom.pending_mutations();
     let end = base.saturating_add(pending.len() as u64);
     synchronize_live_styles(host, state);
+    state.follow_window(host.window_metrics());
     let external_textures = trusted_canvas_textures(host);
     if state.external_textures != external_textures {
         state.external_textures = external_textures;
@@ -1385,17 +1403,24 @@ impl InlineStyleHandler for LiveryInlineStyle {
     }
 }
 
+pub fn written_queries(text: &str) -> Vec<String> {
+    let list = MediaQueryList::parse(text);
+    list.queries().iter().map(ToString::to_string).collect()
+}
+
 struct LiveryMediaQueries {
     state: Rc<RefCell<LiveryState>>,
 }
 
 impl MediaQueryHandler for LiveryMediaQueries {
     fn evaluate(&self, query: &str) -> (String, bool) {
-        let serialized = query.trim().to_owned();
-        let matches = serialized
-            .parse::<MediaQueryList>()
-            .is_ok_and(|list| list.matches(&self.state.borrow().device));
-        (serialized, matches)
+        let query = MediaQueryList::parse(query);
+        let matches = query.matches(&self.state.borrow().device);
+        (query.to_string(), matches)
+    }
+
+    fn queries(&self, text: &str) -> Vec<String> {
+        written_queries(text)
     }
 }
 
@@ -1873,12 +1898,19 @@ impl StyleSheetHandler for LiveryStyleSheets {
             StyleSheetRulePart::Declarations => {
                 state.styles.set_cssom_declaration_text(sheet, path, text)
             },
+            StyleSheetRulePart::Media => state.styles.set_cssom_media(sheet, path, text),
         };
         if changed {
             state.session.invalidate();
             state.invalidate_frame();
         }
         changed
+    }
+
+    fn media_by_key(&self, key: &str) -> Option<String> {
+        self.synchronize();
+        let sheet = self.author_index_by_key(key)?;
+        self.state.borrow().styles.cssom_media(sheet)
     }
 
     fn owner_node_by_key(&self, key: &str) -> Option<u64> {
@@ -1957,6 +1989,7 @@ impl StyleSheetHandler for LiveryStyleSheets {
             style_text: rule.style_text,
             condition_text: rule.condition_text,
             name: rule.name,
+            conditions: rule.conditions,
             key_text: rule.key_text,
             child_count: rule.children.len(),
         })

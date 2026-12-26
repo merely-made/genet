@@ -11,6 +11,7 @@ pub(crate) enum NumericKind {
     Percentage,
     Angle,
     Time,
+    Resolution,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -23,6 +24,10 @@ enum Unit {
     Turn,
     Second,
     Millisecond,
+    DotsPerPixel,
+    Times,
+    DotsPerInch,
+    DotsPerCentimeter,
 }
 
 impl Unit {
@@ -31,6 +36,12 @@ impl Unit {
             NumericKind::Number | NumericKind::Percentage => &[],
             NumericKind::Angle => &[Self::Degree, Self::Gradian, Self::Radian, Self::Turn],
             NumericKind::Time => &[Self::Second, Self::Millisecond],
+            NumericKind::Resolution => &[
+                Self::DotsPerPixel,
+                Self::Times,
+                Self::DotsPerInch,
+                Self::DotsPerCentimeter,
+            ],
         }
     }
 
@@ -44,6 +55,10 @@ impl Unit {
             Self::Turn => "turn",
             Self::Second => "s",
             Self::Millisecond => "ms",
+            Self::DotsPerPixel => "dppx",
+            Self::Times => "x",
+            Self::DotsPerInch => "dpi",
+            Self::DotsPerCentimeter => "dpcm",
         }
     }
 }
@@ -72,6 +87,10 @@ impl Numeric {
         Self::plain(number, Unit::Second)
     }
 
+    pub const fn dots_per_pixel(number: f32) -> Self {
+        Self::plain(number, Unit::DotsPerPixel)
+    }
+
     const fn plain(number: f32, unit: Unit) -> Self {
         Self {
             number,
@@ -90,9 +109,14 @@ impl Numeric {
 
     pub fn value(self) -> f32 {
         match self.unit {
-            Unit::Number | Unit::Degree | Unit::Second => self.number,
+            Unit::Number | Unit::Degree | Unit::Second | Unit::DotsPerPixel | Unit::Times => {
+                self.number
+            },
             Unit::Percent => self.number / 100.0,
             Unit::Millisecond => self.number / 1_000.0,
+            Unit::DotsPerInch | Unit::DotsPerCentimeter => {
+                calc::dots_per_pixel(self.number, self.unit.suffix()).unwrap_or(f32::NAN)
+            },
             angle => calc::angle_degrees(self.number, angle.suffix()).unwrap_or(f32::NAN),
         }
     }
@@ -143,6 +167,9 @@ impl Numeric {
             Unit::Number => Self::number(clamp(self.number, 1.0)),
             Unit::Percent => Self::percent(clamp(self.number, 100.0)),
             Unit::Second | Unit::Millisecond => Self::seconds(clamp(self.value(), 1.0)),
+            Unit::DotsPerPixel | Unit::Times | Unit::DotsPerInch | Unit::DotsPerCentimeter => {
+                Self::dots_per_pixel(clamp(self.value(), 1.0))
+            },
             _ if self.value().is_infinite() => Self::degrees(0.0),
             _ => Self::degrees(clamp(self.value(), 1.0)),
         }
@@ -164,6 +191,7 @@ impl Numeric {
                     NumericKind::Percentage => Self::percent(percentage_number(value)),
                     NumericKind::Angle => Self::degrees(value),
                     NumericKind::Time => Self::seconds(value),
+                    NumericKind::Resolution => Self::dots_per_pixel(value),
                 };
                 return Some(Self {
                     math: true,

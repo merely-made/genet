@@ -19,10 +19,12 @@ use script_runtime_api::{
 struct WptMediaQueries(MediaDevice);
 impl MediaQueryHandler for WptMediaQueries {
     fn evaluate(&self, query: &str) -> (String, bool) {
-        let matches = query
-            .parse::<MediaQueryList>()
-            .is_ok_and(|query| query.matches(&self.0));
-        (query.to_string(), matches)
+        let query = MediaQueryList::parse(query);
+        (query.to_string(), query.matches(&self.0))
+    }
+
+    fn queries(&self, text: &str) -> Vec<String> {
+        genet_scripted::written_queries(text)
     }
 }
 

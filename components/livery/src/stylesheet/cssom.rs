@@ -2,6 +2,7 @@ use std::{error::Error, fmt};
 
 use super::{CssRule, StyleRule};
 use crate::cascade::DeclarationBlock;
+use crate::media::MediaQueryList;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CssomRuleKind {
@@ -26,6 +27,7 @@ pub struct CssomRule {
     pub style_text: Option<String>,
     pub condition_text: Option<String>,
     pub name: Option<String>,
+    pub conditions: Vec<(String, String)>,
     pub key_text: Option<String>,
     pub children: Vec<CssomRule>,
 }
@@ -39,22 +41,29 @@ impl CssomRule {
             style_text: None,
             condition_text: None,
             name: None,
+            conditions: Vec::new(),
             key_text: None,
             children,
         }
     }
 
-    pub fn import(href: &str, media: Option<&str>) -> Self {
+    pub fn import(href: &str, request_options: &str, media: Option<&str>) -> Self {
         let escaped_href = href.replace('"', "\\\"");
-        let media = media.filter(|media| !media.trim().is_empty());
+        let media = media
+            .filter(|media| !media.trim().is_empty())
+            .map(|media| MediaQueryList::parse(media).to_string());
+        let suffix = media
+            .as_ref()
+            .map_or_else(String::new, |media| format!(" {media}"));
+        let options = match request_options {
+            "" => String::new(),
+            options => format!(" {options}"),
+        };
         Self {
-            condition_text: media.map(str::to_owned),
+            condition_text: media,
             ..Self::new(
                 CssomRuleKind::Import,
-                format!(
-                    "@import url(\"{escaped_href}\"){};",
-                    media.map_or_else(String::new, |media| format!(" {media}"))
-                ),
+                format!("@import url(\"{escaped_href}\"{options}){suffix};"),
                 Vec::new(),
             )
         }
@@ -89,24 +98,28 @@ impl CssRule {
             Self::Namespace(rule) => rule.cssom_rule(),
             Self::Media(rule) => {
                 let children = cssom_rules(rule.children());
-                let css_text =
-                    format!("@media {} {{{}\n}}", rule.condition(), group_lines(&children));
+                let condition = rule.query().to_string();
+                let css_text = format!("@media {condition} {{{}\n}}", group_lines(&children));
                 CssomRule {
-                    condition_text: Some(rule.condition().to_owned()),
+                    condition_text: Some(condition),
                     ..CssomRule::new(CssomRuleKind::Media, css_text, children)
                 }
             },
             Self::Container(rule) => {
                 let query = rule.query();
                 let children = cssom_rules(rule.children());
-                let css_text = format!(
-                    "@container {} {{{}\n}}",
-                    query.css_text(),
-                    group_lines(&children)
-                );
+                let css_text = format!("@container {query} {{{}\n}}", group_lines(&children));
+                let conditions = query
+                    .conditions()
+                    .iter()
+                    .map(|condition| {
+                        let name = condition.name().unwrap_or_default();
+                        (name.to_owned(), condition.query_text())
+                    })
+                    .collect();
                 CssomRule {
-                    condition_text: Some(query.css_text().to_owned()),
-                    name: query.name().map(str::to_owned),
+                    condition_text: Some(query.to_string()),
+                    conditions,
                     ..CssomRule::new(CssomRuleKind::Container, css_text, children)
                 }
             },

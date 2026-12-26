@@ -234,6 +234,10 @@ pub(crate) fn install_dom_surface<E: ScriptEngine>(
     engine.set_function::<InsertRule>("__insertRule", 4)?;
     engine.set_function::<SetRuleSelectorText>("__setRuleSelectorText", 3)?;
     engine.set_function::<SetRuleStyleText>("__setRuleStyleText", 3)?;
+    engine.set_function::<SetRuleMediaText>("__setRuleMediaText", 3)?;
+    engine.set_function::<StyleSheetMedia>("__styleSheetMedia", 1)?;
+    engine.set_function::<StyleSheetRuleConditions>("__styleSheetRuleConditions", 2)?;
+    engine.set_function::<MediaQueries>("__mediaQueries", 1)?;
     engine.set_function::<DeleteRule>("__deleteRule", 3)?;
     engine.set_function::<MatchMedia>("__matchMedia", 1)?;
     engine.set_function::<EvaluateXPath>("__xpathEvaluate", 4)?;
@@ -647,6 +651,7 @@ pub enum StyleSheetMutationError {
 pub enum StyleSheetRulePart {
     Selector,
     Declarations,
+    Media,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -684,6 +689,7 @@ pub struct StyleSheetRule {
     pub selector_text: Option<String>,
     pub style_text: Option<String>,
     pub condition_text: Option<String>,
+    pub conditions: Vec<(String, String)>,
     pub name: Option<String>,
     pub key_text: Option<String>,
     pub child_count: usize,
@@ -743,6 +749,10 @@ pub trait StyleSheetHandler {
         false
     }
 
+    fn media_by_key(&self, _key: &str) -> Option<String> {
+        None
+    }
+
     fn owner_node_by_key(&self, _key: &str) -> Option<u64> {
         None
     }
@@ -777,6 +787,7 @@ pub trait StyleSheetHandler {
                 selector_text: None,
                 style_text: None,
                 condition_text: media,
+                conditions: Vec::new(),
                 name: None,
                 key_text: None,
                 child_count: 0,
@@ -940,6 +951,21 @@ impl<E: ScriptEngine> NativeFn<E> for StyleSheetRuleConditionText {
     }
 }
 
+struct StyleSheetRuleConditions;
+impl<E: ScriptEngine> NativeFn<E> for StyleSheetRuleConditions {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let conditions = stylesheet_rule_arg::<E>(cx).map_or_else(Vec::new, |rule| rule.conditions);
+        let rows = conditions
+            .iter()
+            .map(|(name, query)| {
+                let [name, query] = [name, query].map(|field| escape_inline_style_field(field));
+                format!("condition\t{name}\t{query}")
+            })
+            .collect::<Vec<_>>();
+        cx.make_string(&rows.join("\n"))
+    }
+}
+
 struct StyleSheetRuleName;
 impl<E: ScriptEngine> NativeFn<E> for StyleSheetRuleName {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -975,6 +1001,15 @@ impl<E: ScriptEngine> NativeFn<E> for StyleSheetOwnerNode {
             Some(owner) => reflect_pinned::<E>(cx, owner),
             None => Ok(cx.make_null()),
         }
+    }
+}
+
+struct StyleSheetMedia;
+impl<E: ScriptEngine> NativeFn<E> for StyleSheetMedia {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let media =
+            sheet_key_arg::<E>(cx, 0).and_then(|key| host_stylesheets::<E>(cx)?.media_by_key(&key));
+        cx.make_string(media.as_deref().unwrap_or_default())
     }
 }
 
@@ -1107,8 +1142,23 @@ impl<E: ScriptEngine> NativeFn<E> for SetRuleStyleText {
     }
 }
 
+struct SetRuleMediaText;
+impl<E: ScriptEngine> NativeFn<E> for SetRuleMediaText {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        set_rule_text::<E>(cx, StyleSheetRulePart::Media)
+    }
+}
+
 pub trait MediaQueryHandler {
     fn evaluate(&self, query: &str) -> (String, bool);
+
+    fn queries(&self, text: &str) -> Vec<String> {
+        let (query, _) = self.evaluate(text);
+        Some(query)
+            .filter(|query| !query.is_empty())
+            .into_iter()
+            .collect()
+    }
 }
 
 fn host_media_query<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<Rc<dyn MediaQueryHandler>> {
@@ -1116,6 +1166,20 @@ fn host_media_query<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<Rc<dyn Me
     let cell = data.downcast_ref::<RefCell<HostState>>()?;
     let handler = cell.borrow().media_query.clone();
     handler
+}
+
+struct MediaQueries;
+impl<E: ScriptEngine> NativeFn<E> for MediaQueries {
+    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
+        let text = cx.arg(0);
+        let text = cx.value_to_string(&text)?;
+        let queries = host_media_query::<E>(cx).map_or_else(Vec::new, |host| host.queries(&text));
+        let rows = queries
+            .iter()
+            .map(|query| escape_inline_style_field(query))
+            .collect::<Vec<_>>();
+        cx.make_string(&rows.join("\n"))
+    }
 }
 
 struct MatchMedia;

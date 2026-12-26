@@ -1,7 +1,7 @@
 use super::{
     ContainerRule, CssRule, MediaRule, RuleMutationError, StyleBlock, StyleRule,
     StylesheetDiagnostic, SupportsRule,
-    container::parse_container_query,
+    container::ContainerQuery,
     font_face::FontFaceRule,
     keyframes::{keyframes_name, parse_keyframes},
     namespace::NamespaceRule,
@@ -180,26 +180,22 @@ impl RuleParser<'_> {
             rule if context.parent.is_some() && rule.defines_a_name() => {
                 self.report(prelude, "at-rule is not allowed inside a style rule")
             },
-            AtRule::Media("") => self.report(prelude, "empty media query"),
             AtRule::Media(condition) => {
-                let query = match condition.parse::<MediaQueryList>() {
-                    Ok(query) => Some(query),
-                    Err(error) => {
-                        self.report(prelude, format!("media query: {error}"))
-                    },
-                };
+                let query = MediaQueryList::parse(condition);
+                if query.is_malformed() {
+                    self.report::<CssRule>(prelude, "malformed media query");
+                }
                 Some(CssRule::Media(MediaRule {
-                    condition: condition.to_owned(),
                     query,
                     children: self.rules(body, inner.scope(), inner),
                 }))
             },
-            AtRule::Container(condition) => match parse_container_query(condition) {
-                Ok(query) => Some(CssRule::Container(ContainerRule {
+            AtRule::Container(condition) => match ContainerQuery::parse(condition) {
+                Some(query) => Some(CssRule::Container(ContainerRule {
                     query,
                     children: self.rules(body, inner.scope(), inner),
                 })),
-                Err(message) => self.report(prelude, message),
+                None => self.report(prelude, "malformed container query"),
             },
             AtRule::Supports(condition) => match condition.parse::<SupportsCondition>() {
                 Ok(condition) => Some(CssRule::Supports(SupportsRule {

@@ -1782,12 +1782,80 @@
   CSSRule.STYLE_RULE = 1; CSSRule.IMPORT_RULE = 3; CSSRule.MEDIA_RULE = 4; CSSRule.FONT_FACE_RULE = 5;
   CSSRule.KEYFRAMES_RULE = 7; CSSRule.KEYFRAME_RULE = 8; CSSRule.NAMESPACE_RULE = 10; CSSRule.COUNTER_STYLE_RULE = 11;
   CSSRule.SUPPORTS_RULE = 12; CSSRule.CONTAINER_RULE = 17;
-  function MediaList(text) { this.__text = text || ''; }
-  Object.defineProperty(MediaList.prototype, 'mediaText', {
-    configurable: true,
-    get: function() { return this.__text; },
-  });
-  MediaList.prototype.toString = function() { return this.__text; };
+  var mediaLists = new WeakMap();
+  function MediaList() { throw new TypeError('Illegal constructor'); }
+  function mediaListOwner(list) {
+    var owner = mediaLists.get(list);
+    if (!owner) throw new TypeError('Illegal invocation');
+    return owner;
+  }
+  function mediaQueries(text) {
+    return cssRows(__mediaQueries(text), 1, 'media query').map(function(row) { return row[0]; });
+  }
+  function mediaQuery(text) {
+    var queries = mediaQueries(domString(text));
+    return queries.length === 1 ? queries[0] : null;
+  }
+  Object.defineProperties(MediaList.prototype, Object.getOwnPropertyDescriptors({
+    get mediaText() { return mediaListOwner(this).read(); },
+    set mediaText(value) { mediaListOwner(this).write(cssomString(value)); },
+    get length() { return mediaQueries(mediaListOwner(this).read()).length; },
+    toString() { return mediaListOwner(this).read(); },
+    item(index) {
+      var queries = mediaQueries(mediaListOwner(this).read());
+      needArguments(arguments.length, 1, 'item');
+      index = index >>> 0;
+      return index < queries.length ? queries[index] : null;
+    },
+    appendMedium(medium) {
+      var owner = mediaListOwner(this);
+      needArguments(arguments.length, 1, 'appendMedium');
+      var added = mediaQuery(medium), queries = mediaQueries(owner.read());
+      if (added !== null && queries.indexOf(added) < 0) owner.write(queries.concat(added).join(', '));
+    },
+    deleteMedium(medium) {
+      var owner = mediaListOwner(this);
+      needArguments(arguments.length, 1, 'deleteMedium');
+      var removed = mediaQuery(medium), queries = mediaQueries(owner.read());
+      if (removed === null) return;
+      var kept = queries.filter(function(query) { return query !== removed; });
+      if (kept.length === queries.length) throw new DOMException('The medium is not in the list', 'NotFoundError');
+      owner.write(kept.join(', '));
+    },
+  }));
+  function makeMediaList(owner) {
+    var target = Object.create(MediaList.prototype);
+    var list = new Proxy(target, { get: function(target, prop, receiver) {
+      if (typeof prop === 'string' && /^[0-9]+$/.test(prop)) {
+        var query = target.item(Number(prop));
+        return query === null ? undefined : query;
+      }
+      return Reflect.get(target, prop, receiver);
+    }});
+    mediaLists.set(target, owner);
+    mediaLists.set(list, owner);
+    return list;
+  }
+  function defineMedia(shape, read, write) {
+    var lists = new WeakMap();
+    Object.defineProperty(shape.prototype, 'media', {
+      configurable: true, enumerable: true,
+      get: function() {
+        var owner = this;
+        if (!(owner instanceof shape) || owner.__sheetKey === undefined) throw new TypeError('Illegal invocation');
+        var list = lists.get(owner);
+        if (!list) {
+          list = makeMediaList({
+            read: function() { return read(owner); },
+            write: function(text) { write(owner, text); },
+          });
+          lists.set(owner, list);
+        }
+        return list;
+      },
+      set: function(value) { this.media.mediaText = value; },
+    });
+  }
 
   function cssomPath(path) { return path.length ? path.join('/') : ''; }
   function cssomRuleType(kind) {
@@ -2012,9 +2080,11 @@
   function CSSMediaRule(sheetKey, path, parentRule) { CSSConditionRule.call(this, sheetKey, path, parentRule); }
   CSSMediaRule.prototype = Object.create(CSSConditionRule.prototype); CSSMediaRule.prototype.constructor = CSSMediaRule;
   Object.defineProperties(CSSMediaRule.prototype, Object.getOwnPropertyDescriptors({
-    get media() { return new MediaList(this.conditionText); },
     get matches() { return String(__matchMedia(this.conditionText)).charAt(0) === '1'; },
   }));
+  defineMedia(CSSMediaRule, function(rule) { return rule.conditionText; }, function(rule, text) {
+    __setRuleMediaText(rule.__sheetKey, cssomPath(rule.__path), text);
+  });
   function CSSSupportsRule(sheetKey, path, parentRule) { CSSConditionRule.call(this, sheetKey, path, parentRule); }
   CSSSupportsRule.prototype = Object.create(CSSConditionRule.prototype); CSSSupportsRule.prototype.constructor = CSSSupportsRule;
   Object.defineProperty(CSSSupportsRule.prototype, 'matches', { configurable: true, enumerable: true, get: function() {
@@ -2022,9 +2092,21 @@
   }});
   function CSSContainerRule(sheetKey, path, parentRule) { CSSConditionRule.call(this, sheetKey, path, parentRule); }
   CSSContainerRule.prototype = Object.create(CSSConditionRule.prototype); CSSContainerRule.prototype.constructor = CSSContainerRule;
-  Object.defineProperty(CSSContainerRule.prototype, 'containerName', { configurable: true, get: function() {
-    var value = __styleSheetRuleName(this.__sheetKey, cssomPath(this.__path)); return value === null ? '' : String(value);
-  }});
+  function containerConditions(rule) {
+    var record = __styleSheetRuleConditions(rule.__sheetKey, cssomPath(rule.__path));
+    return cssRows(record, 3, 'container condition').map(function(row) { return { name: row[1], query: row[2] }; });
+  }
+  Object.defineProperties(CSSContainerRule.prototype, Object.getOwnPropertyDescriptors({
+    get containerName() {
+      var conditions = containerConditions(this);
+      return conditions.length === 1 ? conditions[0].name : '';
+    },
+    get containerQuery() {
+      var conditions = containerConditions(this);
+      return conditions.length === 1 ? conditions[0].query : '';
+    },
+    get conditions() { return Object.freeze(containerConditions(this)); },
+  }));
   function CSSKeyframesRule(sheetKey, path, parentRule) {
     CSSRuleBase.call(this, sheetKey, path, parentRule); this.__rules = makeRuleList(sheetKey, path, this);
   }
@@ -2067,9 +2149,9 @@
   Object.defineProperty(CSSImportRule.prototype, 'href', { configurable: true, get: function() {
     var href = __styleSheetImportHref(this.__sheetKey, String(this.__index)); return href === null ? '' : String(href);
   }});
-  Object.defineProperty(CSSImportRule.prototype, 'media', { configurable: true, get: function() {
-    var media = __styleSheetImportMedia(this.__sheetKey, String(this.__index)); return new MediaList(media === null ? '' : String(media));
-  }});
+  defineMedia(CSSImportRule, function(rule) {
+    var media = __styleSheetImportMedia(rule.__sheetKey, String(rule.__index)); return media === null ? '' : String(media);
+  }, function(rule, text) { __setRuleMediaText(rule.__sheetKey, String(rule.__index), text); });
   Object.defineProperty(CSSImportRule.prototype, 'styleSheet', { configurable: true, get: function() {
     var child = __styleSheetImportChildKey(this.__sheetKey, String(this.__index)); return child === null ? null : cssomSheet(String(child));
   }});
@@ -2087,6 +2169,8 @@
     var parent = __styleSheetOwnerImportParentKey(this.__sheetKey); if (parent === null) return null;
     var index = Number(__styleSheetOwnerImportIndex(this.__sheetKey)); return index < 0 ? null : cssomImportRule(String(parent), index);
   }});
+  defineMedia(CSSStyleSheet, function(sheet) { return String(__styleSheetMedia(sheet.__sheetKey)); },
+    function(sheet, text) { __setRuleMediaText(sheet.__sheetKey, '', text); });
   CSSStyleSheet.prototype.insertRule = function(rule, index) { return cssomInsertRule(this.__sheetKey, [], rule, index); };
   CSSStyleSheet.prototype.deleteRule = function(index) { cssomDeleteRule(this.__sheetKey, [], index); };
   CSSStyleSheet.prototype.removeRule = function(index) { this.deleteRule(index === undefined ? 0 : index); };
@@ -2177,7 +2261,7 @@
   globalThis.CSSFontFaceDescriptors = CSSFontFaceDescriptors;
   [CSSRule, CSSImportRule, CSSFontFaceRule, CSSStyleRule, CSSNestedDeclarations, CSSGroupingRule, CSSConditionRule,
    CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSKeyframesRule, CSSKeyframeRule, CSSCounterStyleRule, CSSNamespaceRule,
-   CSSStyleDeclaration,
+   CSSStyleDeclaration, MediaList,
    CSSStyleProperties, CSSFontFaceDescriptors].forEach(function(shape) { setClassString(shape.prototype, shape.name); });
   Object.setPrototypeOf(CSSGroupingRule, CSSRule);
   Object.setPrototypeOf(CSSNestedDeclarations, CSSRule);
@@ -6759,51 +6843,6 @@
     });
     return applyDOMBrand(dispatchNodeEvent, node, [ev]);
   };
-
-  (function() {
-    var live = [];
-    function evalq(q) { return __matchMedia(q); }
-    globalThis.matchMedia = function(query) {
-      var q = String(query);
-      var listeners = [];
-      var last = evalq(q).charAt(0) === '1';
-      var registered = false;
-      var onchange = null;
-      var mql = {
-        get matches() { return evalq(q).charAt(0) === '1'; },
-        get media() { var r = evalq(q); var nl = r.indexOf('\n'); return nl >= 0 ? r.slice(nl + 1) : ''; },
-        addEventListener: function(type, cb) {
-          if (type === 'change' && typeof cb === 'function') { listeners.push(cb); register(); }
-        },
-        removeEventListener: function(type, cb) {
-          if (type === 'change') { var i = listeners.indexOf(cb); if (i >= 0) listeners.splice(i, 1); }
-        },
-        addListener: function(cb) { this.addEventListener('change', cb); },
-        removeListener: function(cb) { this.removeEventListener('change', cb); },
-        dispatchEvent: function() { return false; },
-      };
-      Object.defineProperty(mql, 'onchange', {
-        configurable: true, enumerable: true,
-        get: function() { return onchange; },
-        set: function(v) { onchange = v; if (typeof v === 'function') register(); },
-      });
-      function register() { if (!registered) { registered = true; live.push(fire); } }
-      function fire() {
-        var now = evalq(q).charAt(0) === '1';
-        if (now === last) { return; }
-        last = now;
-        var ev = { type: 'change', matches: now, media: mql.media, target: mql, currentTarget: mql };
-        if (typeof onchange === 'function') { try { onchange.call(mql, ev); } catch (e) {} }
-        var snap = listeners.slice();
-        for (var i = 0; i < snap.length; i++) { try { snap[i].call(mql, ev); } catch (e) {} }
-      }
-      return mql;
-    };
-    globalThis.__reevaluateMediaQueries = function() {
-      var snap = live.slice();
-      for (var i = 0; i < snap.length; i++) { snap[i](); }
-    };
-  })();
 
   Object.defineProperty(globalThis, 'frames', {
     enumerable: true, configurable: true,

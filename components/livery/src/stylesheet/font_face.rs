@@ -222,15 +222,11 @@ impl FontFaceRule {
             .collect::<Vec<_>>()
             .join(" ");
         let separator = if style_text.is_empty() { "" } else { " " };
+        let css_text = format!("@font-face {{ {style_text}{separator}}}");
         CssomRule {
-            kind: CssomRuleKind::FontFace,
-            css_text: format!("@font-face {{ {style_text}{separator}}}"),
-            selector_text: None,
             style_text: Some(style_text),
-            condition_text: None,
             name: self.family.as_deref().map(str::to_owned),
-            key_text: None,
-            children: Vec::new(),
+            ..CssomRule::new(CssomRuleKind::FontFace, css_text, Vec::new())
         }
     }
 }

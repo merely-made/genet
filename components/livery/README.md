@@ -35,6 +35,13 @@ written again from them (`shorthand_form.rs`). `[legacy_names]` gives old names 
 `-webkit-box-sizing` the property they stand for. `specified_shorthands` hands the table to
 the script runtime, so `style.margin` and `cssText` need no list of their own.
 
+## Conditions
+
+`conditions.rs` reads the grammar that `@media` and `@container` share: features, comparisons,
+`not`, `and` and `or`. A subject (`media.rs` for the window, `stylesheet/container.rs` for a
+container) lists the features it has. A condition that Livery doesn't know is neither true nor
+false, so `not` of it doesn't match either.
+
 ## The cascade
 
 `cascade::cascade_reporting_inheritance` makes one element's computed style from the

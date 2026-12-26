@@ -19,7 +19,7 @@ mod parse;
 mod style_rule;
 
 pub use conditional::Conditional;
-pub use container::{ContainerQuery, ContainerSnapshot};
+pub use container::{ContainerCondition, ContainerQuery, ContainerSnapshot};
 pub use cssom::{CssomRule, CssomRuleKind, RuleMutationError};
 pub(crate) use font_face::{is_font_format, is_font_technology};
 pub use font_face::{
@@ -108,14 +108,13 @@ impl StyleBlock {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MediaRule {
-    condition: String,
-    query: Option<MediaQueryList>,
+    query: MediaQueryList,
     children: Vec<CssRule>,
 }
 
 impl MediaRule {
-    pub fn condition(&self) -> &str {
-        &self.condition
+    pub fn query(&self) -> &MediaQueryList {
+        &self.query
     }
 
     pub fn children(&self) -> &[CssRule] {
@@ -161,7 +160,7 @@ pub struct Stylesheet {
     origin: Origin,
     source_order_offset: u64,
     generation: u64,
-    document_media: Option<MediaQueryList>,
+    document_media: Vec<MediaQueryList>,
     rules: Vec<StyleRule>,
     font_faces: Vec<Conditional<FontFaceRule>>,
     keyframes: Vec<Conditional<Keyframes>>,
@@ -177,7 +176,7 @@ impl Default for Stylesheet {
             origin: Origin::Author,
             source_order_offset: 0,
             generation: 0,
-            document_media: None,
+            document_media: Vec::new(),
             rules: Vec::new(),
             font_faces: Vec::new(),
             keyframes: Vec::new(),
@@ -197,15 +196,22 @@ impl Stylesheet {
         let Some(media) = media.filter(|media| !media.trim().is_empty()) else {
             return self;
         };
-        match media.parse::<MediaQueryList>() {
-            Ok(media) => self.document_media = Some(media),
-            Err(error) => self.diagnostics.push(StylesheetDiagnostic::new(
+        let query = MediaQueryList::parse(media);
+        if query.is_malformed() {
+            self.diagnostics.push(StylesheetDiagnostic::new(
                 media,
-                format!("invalid stylesheet link media: {error}"),
-            )),
+                "malformed media query in a stylesheet link",
+            ));
         }
-        self.reindex();
+        self.set_document_media(vec![query]);
         self
+    }
+
+    pub fn set_document_media(&mut self, media: Vec<MediaQueryList>) {
+        if self.document_media != media {
+            self.document_media = media;
+            self.reindex();
+        }
     }
 
     pub fn parse_with_offset(input: &str, origin: Origin, source_order: u64) -> Self {
@@ -346,6 +352,15 @@ impl Stylesheet {
         true
     }
 
+    pub fn set_media_text(&mut self, path: &[usize], text: &str) -> bool {
+        let Some((CssRule::Media(rule), _)) = self.rule_mut(path) else {
+            return false;
+        };
+        rule.query = MediaQueryList::parse(&crate::css_comments::without_comments(text));
+        self.reindex();
+        true
+    }
+
     fn rule_mut(&mut self, path: &[usize]) -> Option<(&mut CssRule, Option<SelectorList>)> {
         let (index, group) = path.split_last()?;
         let (rules, parent) = self.group_mut(group)?;
@@ -374,9 +389,9 @@ impl Stylesheet {
         let items = std::mem::take(&mut self.items);
         let conditions = self
             .document_media
-            .clone()
+            .iter()
+            .cloned()
             .map(RuleCondition::Media)
-            .into_iter()
             .collect();
         self.index_rules(&items, &conditions);
         self.items = items;
@@ -391,10 +406,9 @@ impl Stylesheet {
                 },
                 CssRule::NestedDeclarations(rule) => self.index_rule(rule, conditions),
                 CssRule::Media(rule) => {
-                    if let Some(query) = &rule.query {
-                        let conditions = with_condition(conditions, RuleCondition::Media(query.clone()));
-                        self.index_rules(&rule.children, &conditions);
-                    }
+                    let query = rule.query.clone();
+                    let conditions = with_condition(conditions, RuleCondition::Media(query));
+                    self.index_rules(&rule.children, &conditions);
                 },
                 CssRule::Container(rule) => {
                     let conditions =

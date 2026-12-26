@@ -16,7 +16,7 @@ pub use document::{LiveryScriptedDocument, ScriptedValidationNotice};
 pub use document::{ScriptedDocument, ScriptedEngine, ScrollKey};
 pub use host::ScriptedDocumentOptions;
 #[cfg(feature = "livery")]
-pub use livery::{LiveryCssom, ScriptedClick};
+pub use livery::{LiveryCssom, ScriptedClick, written_queries};
 pub use resource_bridge::{ScriptResourceBridge, ScriptWake, ScriptWakeEvent};
 pub use script_runtime_api::{ValidationMessageCatalog, ValidationMessageKind};
 

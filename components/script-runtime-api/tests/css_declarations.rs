@@ -63,6 +63,7 @@ impl StyleSheetHandler for RetainedRule {
             selector_text: Some(".target".into()),
             style_text: Some(style.into()),
             condition_text: None,
+            conditions: Vec::new(),
             name: None,
             key_text: None,
             child_count: 0,

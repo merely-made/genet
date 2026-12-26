@@ -174,6 +174,7 @@ enum MathDimension {
     Length,
     Angle,
     Time,
+    Resolution,
     Strategy,
     None,
 }
@@ -246,6 +247,15 @@ fn time_milliseconds(value: f32, unit: &str) -> Option<f32> {
     }
 }
 
+pub(super) fn dots_per_pixel(value: f32, unit: &str) -> Option<f32> {
+    match_ignore_ascii_case! { unit,
+        "dppx" | "x" => Some(value),
+        "dpi" => Some(value / 96.0),
+        "dpcm" => Some(value * 2.54 / 96.0),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Copy)]
 enum GeneralFunction {
     Calc,
@@ -268,6 +278,7 @@ enum GeneralFunction {
     Log,
     Exp,
     Abs,
+    Sign,
     SiblingIndex,
     SiblingCount,
 }
@@ -294,6 +305,7 @@ fn general_function(name: &str) -> Option<GeneralFunction> {
         ("log", GeneralFunction::Log),
         ("exp", GeneralFunction::Exp),
         ("abs", GeneralFunction::Abs),
+        ("sign", GeneralFunction::Sign),
         ("sibling-index", GeneralFunction::SiblingIndex),
         ("sibling-count", GeneralFunction::SiblingCount),
     ]
@@ -324,6 +336,11 @@ fn parse_general_one<'i>(
             } else if let Some(milliseconds) = time_milliseconds(value, unit) {
                 builder
                     .operand(MathOperand::Time(milliseconds))
+                    .map_err(|()| parse_error())
+            } else if let Some(dots) = dots_per_pixel(value, unit) {
+                builder
+                    .operand(MathOperand::Number(dots))
+                    .map(|_| MathDimension::Resolution)
                     .map_err(|()| parse_error())
             } else {
                 Err(parse_error())
@@ -383,7 +400,11 @@ fn parse_general_one<'i>(
                 GeneralFunction::Hypot => parse_hypot_arguments(nested, builder),
                 GeneralFunction::Log => parse_log_arguments(nested, builder),
                 GeneralFunction::Exp => parse_number_unary(nested, builder, MathOperation::Exp),
-                GeneralFunction::Abs => parse_abs_argument(nested, builder),
+                GeneralFunction::Abs => parse_size_argument(nested, builder, MathOperation::Abs),
+                GeneralFunction::Sign => {
+                    parse_size_argument(nested, builder, MathOperation::Sign)?;
+                    Ok(MathDimension::Number)
+                },
                 GeneralFunction::SiblingIndex => {
                     parse_tree_count(nested, builder, MathOperand::SiblingIndex)
                 },
@@ -639,16 +660,17 @@ fn parse_number_unary<'i>(
     Ok(MathDimension::Number)
 }
 
-fn parse_abs_argument<'i>(
+fn parse_size_argument<'i>(
     input: &mut Parser<'i>,
     builder: &mut MathBuilder,
+    operation: MathOperation,
 ) -> Result<MathDimension, cssparser::ParseError<()>> {
     let dimension = parse_general_sum(input, builder)?;
     input.expect_exhausted()?;
     if matches!(dimension, MathDimension::None | MathDimension::Strategy) {
         return Err(parse_error());
     }
-    builder.operation(MathOperation::Abs);
+    builder.operation(operation);
     Ok(dimension)
 }
 
@@ -735,10 +757,11 @@ pub(super) fn parse_constant(source: &str, kind: NumericKind) -> Option<f32> {
         NumericKind::Percentage => MathDimension::Length,
         NumericKind::Angle => MathDimension::Angle,
         NumericKind::Time => MathDimension::Time,
+        NumericKind::Resolution => MathDimension::Resolution,
     };
     let value = parse_math_dimension(source, expected).ok()?;
     match kind {
-        NumericKind::Number => resolve_constant_math(value),
+        NumericKind::Number | NumericKind::Resolution => resolve_constant_math(value),
         NumericKind::Percentage => value.percentage_of(1.0),
         NumericKind::Angle => resolve_constant_math(value).map(rounded_degrees),
         NumericKind::Time => resolve_constant_math(value).map(|time| time / 1_000.0),

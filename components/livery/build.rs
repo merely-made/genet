@@ -170,6 +170,7 @@ fn shorthand_form_variant(value: &str) -> &'static str {
         "sides" => "crate::ShorthandForm::Sides",
         "line" => "crate::ShorthandForm::Line",
         "decoration" => "crate::ShorthandForm::Decoration",
+        "container" => "crate::ShorthandForm::Container",
         _ => panic!("unsupported shorthand form {value}"),
     }
 }
@@ -724,6 +725,7 @@ fn validate(db: &Database) {
                 "sides" => {
                     matches!(types.len(), 2 | 4) && types.iter().all(|held| *held == types[0])
                 },
+                "container" => types == ["container-name", "container-type"],
                 "decoration" => {
                     types
                         == [

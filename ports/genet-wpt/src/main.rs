@@ -304,15 +304,11 @@ fn smoke_test(test: &TestCase) -> (Kind, Outcome) {
 
     let result = panic::catch_unwind(AssertUnwindSafe(|| {
         let document = harness::parse_doc(&html);
-        let sheets = genet_document_resources::ResolvedDocumentResources::discover(&document, None)
-            .stylesheets
-            .into_iter()
-            .map(|sheet| sheet.text)
-            .collect::<Vec<_>>();
-        let sheet_refs: Vec<&str> = sheets.iter().map(String::as_str).collect();
+        let resources =
+            genet_document_resources::ResolvedDocumentResources::discover(&document, None);
         let mut session = genet_livery::LiveryDocument::new(
             document,
-            genet_livery::StyleSet::page(&sheet_refs),
+            genet_livery::StyleSet::page_resources(&resources.stylesheets),
             genet_livery::Device::screen(VIEWPORT_W, VIEWPORT_H),
         );
         let _ = session.frame(VIEWPORT_W as u32, VIEWPORT_H as u32);

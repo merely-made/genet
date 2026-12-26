@@ -94,6 +94,42 @@ fn a_line_leaves_out_what_it_starts_with() {
 }
 
 #[test]
+fn a_container_leaves_out_the_plain_kind() {
+    for (value, expected) in [
+        ("none", "none"),
+        ("none / normal", "none"),
+        ("inline-size", "inline-size"),
+        ("  FOO bar  /size", "FOO bar / size"),
+        ("none/inline-size", "none / inline-size"),
+        ("inherit", "inherit"),
+    ] {
+        assert_eq!(
+            text("container", value).as_deref(),
+            Some(expected),
+            "{value}"
+        );
+    }
+    for value in [
+        "",
+        "/ size",
+        "none none",
+        "none / inline-size normal",
+        "none, none",
+        "none / none",
+        "a / size / size",
+    ] {
+        assert_eq!(text("container", value), None, "{value}");
+    }
+    assert_eq!(
+        longhands("container", "sidebar"),
+        [
+            ("container-name", "sidebar".to_owned()),
+            ("container-type", "normal".to_owned()),
+        ]
+    );
+}
+
+#[test]
 fn a_line_sets_every_part_of_every_side() {
     assert_eq!(
         longhands("border-inline", "solid Red"),

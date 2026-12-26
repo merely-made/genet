@@ -662,12 +662,20 @@ impl Ortet {
     fn update_window_metrics(&self, window: &dyn Window) {
         let scale = self.scale_of(window);
         let outer = window.outer_size().to_logical::<u32>(scale);
-        *self.window_metrics.write().unwrap_or_else(|lock| lock.into_inner()) =
-            Some(script_runtime_api::WindowMetrics {
-                outer_width: outer.width,
-                outer_height: outer.height,
-                device_pixel_ratio: scale,
-            });
+        let screen = window
+            .current_monitor()
+            .and_then(|monitor| monitor.current_video_mode())
+            .map_or(outer, |mode| mode.size().to_logical::<u32>(scale));
+        *self
+            .window_metrics
+            .write()
+            .unwrap_or_else(|lock| lock.into_inner()) = Some(script_runtime_api::WindowMetrics {
+            outer_width: outer.width,
+            outer_height: outer.height,
+            screen_width: screen.width,
+            screen_height: screen.height,
+            device_pixel_ratio: scale,
+        });
     }
 
     fn resize_surface(&mut self, size: winit::dpi::PhysicalSize<u32>) {

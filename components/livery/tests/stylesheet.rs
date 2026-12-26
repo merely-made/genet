@@ -185,7 +185,7 @@ fn object_model_retains_top_level_rule_identity() {
     let CssRule::Media(media) = &sheet.items()[1] else {
         panic!("expected a media rule");
     };
-    assert_eq!(media.condition(), "(min-width: 700px)");
+    assert_eq!(media.query().to_string(), "(min-width: 700px)");
     assert_eq!(media.children().len(), 2);
     assert!(matches!(sheet.items()[2], CssRule::Keyframes(_)));
     assert_eq!(sheet.rules().len(), 4);
@@ -204,7 +204,10 @@ fn container_rules_retain_boolean_size_queries_and_names() {
     let CssRule::Container(container) = &sheet.items()[0] else {
         panic!("expected container rule");
     };
-    assert_eq!(container.query().name(), Some("sidebar"));
+    let [condition] = container.query().conditions() else {
+        panic!("expected one condition");
+    };
+    assert_eq!(condition.name(), Some("sidebar"));
     assert_eq!(container.children().len(), 1);
     assert_eq!(sheet.rules().len(), 1);
 

@@ -249,10 +249,6 @@ path = "components/livery/src/cascade.rs"
 reason = "DOM-neutral declaration parsing and cascade ordering. Existing source-size debt; a responsibility split must preserve ColorComputeContext, PendingSubstitution, DeclaredValue and existing module visibility."
 
 [[exception]]
-path = "components/livery/src/media.rs"
-reason = "Genet-shaped media environment and first-lane query evaluation. Existing source-size debt; a responsibility split must preserve MediaType, SystemPalette, ReducedMotion and existing module visibility."
-
-[[exception]]
 path = "components/livery/src/values/calc.rs"
 reason = "Dimensional parsing and reduction for CSS math expressions. Existing source-size debt; a responsibility split must preserve Numeric, MathDimension, MathBuilder and existing module visibility."
 

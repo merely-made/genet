@@ -48,7 +48,7 @@ use livery::{
         parse_declaration_block,
     },
     custom::CustomProperties,
-    media::{Device, ViewportSizes},
+    media::{Device, MediaQueryList, ViewportSizes},
     selector::{RelationalDependency, SelectorKey, StateDependency},
     stylesheet::{
         Conditional, ContainerSnapshot, CssomRule, FontFaceRule, RuleMutationError, StyleRule,
@@ -76,6 +76,7 @@ pub struct AuthorStylesheet {
     requested_url: Option<String>,
     content_type: Option<String>,
     media: Option<String>,
+    condition: MediaQueryList,
     imports: Vec<ResolvedImportRule>,
     import_parent: Option<StylesheetImportParent>,
     cssom_key: String,
@@ -94,6 +95,11 @@ impl AuthorStylesheet {
             requested_url: sheet.requested_url.clone(),
             content_type: sheet.content_type.clone(),
             media: sheet.media.clone(),
+            condition: sheet
+                .media
+                .as_deref()
+                .map(MediaQueryList::parse)
+                .unwrap_or_default(),
             imports: sheet.imports.clone(),
             import_parent: sheet.import_parent,
             cssom_key,
@@ -408,6 +414,7 @@ impl StyleSet {
     }
 
     fn rebuild(&mut self) {
+        self.apply_sheet_media();
         self.rules.clear();
         self.rule_sheets.clear();
         self.diagnostics.clear();
@@ -484,7 +491,12 @@ impl StyleSet {
         if *first < parent.imports.len() {
             return rest.is_empty().then(|| {
                 let import = &parent.imports[*first];
-                CssomRule::import(&import.authored_url, import.media.as_deref())
+                let media = self.import_media(import);
+                CssomRule::import(
+                    &import.authored_url,
+                    &import.request_options,
+                    media.as_deref(),
+                )
             });
         }
         parent
@@ -496,16 +508,12 @@ impl StyleSet {
     pub fn cssom_import_rule(&self, sheet: usize, index: usize) -> Option<CssomImportRule> {
         let parent = self.authors.get(sheet)?;
         let import = parent.imports.get(index)?;
-        let child_sheet_key = import.child_sheet_id.and_then(|child_sheet_id| {
-            self.authors
-                .iter()
-                .find(|sheet| sheet.sheet_id == child_sheet_id)
-                .map(|sheet| sheet.cssom_key.clone())
-        });
         Some(CssomImportRule {
             href: import.authored_url.clone(),
-            media: import.media.clone(),
-            child_sheet_key,
+            media: self.import_media(import),
+            child_sheet_key: self
+                .imported_sheet(import)
+                .map(|sheet| sheet.cssom_key.clone()),
         })
     }
 
@@ -667,6 +675,7 @@ impl StyleSet {
 }
 
 mod author_sheets;
+mod sheet_media;
 pub use author_sheets::{DraftRefusal, prepare_stylesheet_draft, write_inline_stylesheet};
 mod explanation;
 pub use explanation::explain_element_cascade;

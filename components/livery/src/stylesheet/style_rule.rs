@@ -6,7 +6,7 @@ use crate::cascade::{
     Specificity, parse_declaration_block,
 };
 use crate::css_comments::CommentMap;
-use crate::media::{Device, MediaParseError, MediaQueryList};
+use crate::media::{Device, MediaQueryList};
 use crate::selector::{
     Element, RelationalDependency, SelectorList, SelectorParseError, StateDependency,
 };
@@ -15,14 +15,12 @@ use crate::values::MissingLengths;
 #[derive(Debug)]
 pub enum StyleRuleError {
     Selector(SelectorParseError),
-    Media(MediaParseError),
 }
 
 impl fmt::Display for StyleRuleError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Selector(error) => write!(formatter, "selector: {error}"),
-            Self::Media(error) => write!(formatter, "media query: {error}"),
         }
     }
 }
@@ -72,11 +70,7 @@ impl StyleRule {
         layer: CascadeLayer,
         source_order: u64,
     ) -> Result<Self, StyleRuleError> {
-        let conditions = media
-            .map(str::parse)
-            .transpose()
-            .map_err(StyleRuleError::Media)?
-            .map(RuleCondition::Media);
+        let conditions = media.map(|media| RuleCondition::Media(MediaQueryList::parse(media)));
         let selectors_parsed = SelectorList::parse(selectors).map_err(StyleRuleError::Selector)?;
         let mut rule = Self::with_selectors(
             selectors_parsed,

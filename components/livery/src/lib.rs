@@ -2,6 +2,7 @@
 
 mod at_rule;
 pub mod cascade;
+mod conditions;
 mod css_comments;
 pub mod css_source;
 pub mod custom;

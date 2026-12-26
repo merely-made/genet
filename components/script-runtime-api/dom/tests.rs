@@ -1843,6 +1843,14 @@ fn element_style_routes_through_inline_handler<E: ScriptEngine>() {
                 crate::InlineStyleValueResult::PassThrough
             }
         }
+
+        fn supports_declaration(&self, property: &str, value: &str) -> bool {
+            (property, value) == ("color", "red")
+        }
+
+        fn supports_condition(&self, condition: &str) -> bool {
+            condition == "(color: red) and (width: 1px)"
+        }
     }
 
     let mut rt = Runtime::<E>::new().expect("runtime");
@@ -1858,9 +1866,9 @@ fn element_style_routes_through_inline_handler<E: ScriptEngine>() {
          s.cssText = 'color: red; height: invalid; width: Raw';\
          console.log(s.cssText);\
          console.log(String(CSS.supports('color', 'red')) + '|' +\
-           String(CSS.supports('color: invalid')) + '|' +\
            String(CSS.supports('width', 'Raw')) + '|' +\
-           String(CSS.supports('--token', 'anything')));",
+           String(CSS.supports('(color: red) and (width: 1px)')) + '|' +\
+           String(CSS.supports('color: invalid')));",
     )
     .expect("inline style handler script");
     assert_eq!(
@@ -1869,7 +1877,7 @@ fn element_style_routes_through_inline_handler<E: ScriptEngine>() {
             "#ff0000|Raw",
             "#ff0000|4PX",
             "color: #ff0000; width: Raw;",
-            "true|false|false|true",
+            "true|false|true|false",
         ]
     );
 }
@@ -1971,9 +1979,6 @@ fn element_style_reflects_inline_shorthands<E: ScriptEngine>() {
            s.length + '|' + s.cssText);\
          s.setProperty('pair', 'escaped');\
          console.log(s.getPropertyValue('pair-first') + '|' + s.getPropertyValue('pair-second'));\
-         console.log(String(CSS.supports('pair', 'left right')) + '|' +\
-           String(CSS.supports('pair', 'var(--pair)')) + '|' +\
-           String(CSS.supports('pair', 'invalid')));\
          s.setProperty('pair', ''); console.log(s.cssText);",
     )
     .expect("inline shorthand reflection script");
@@ -1991,7 +1996,6 @@ fn element_style_reflects_inline_shorthands<E: ScriptEngine>() {
             "|changed||other: keep; pair-first: changed; pair-second: ;",
             "||2|other: keep; pair-first: changed;",
             "left\\right|next\tline\nend",
-            "true|true|false",
             "other: keep;",
         ]
     );

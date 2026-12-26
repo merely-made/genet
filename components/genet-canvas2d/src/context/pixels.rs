@@ -102,6 +102,9 @@ impl Context2d {
             let start = (((oy + r) * i64::from(width) + ox) * 4) as usize;
             rows.extend_from_slice(&data[start..start + (tw * 4) as usize]);
         }
+        if self.opaque {
+            rows.as_chunks_mut::<4>().0.iter_mut().for_each(|px| px[3] = 255);
+        }
         premultiply(&mut rows);
         if let Some(surface) = &mut self.surface {
             let _ = surface.write([tx as u32, ty as u32, tw as u32, th as u32], &rows);

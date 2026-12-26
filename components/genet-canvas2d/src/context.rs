@@ -11,6 +11,7 @@ use kurbo::{Affine, BezPath, Point, Rect};
 use netrender::vello_backends::surface::{SurfaceBatch, SurfaceItem, SurfacePaint};
 
 mod layers;
+mod opacity;
 pub mod pixels;
 
 const FLUSH_ITEMS: usize = 4096;
@@ -148,8 +149,12 @@ impl Context2d {
             layer.items.extend(items);
             return;
         }
+        let uncovers = self.opaque && opacity::may_uncover(&items);
         let filtered=items.iter().any(|item|matches!(item,SurfaceItem::Draw(draw) if matches!(draw.paint,SurfacePaint::Filtered(_))));
         self.pending.extend(items);
+        if uncovers {
+            self.pending.extend(opacity::black_below(self.size()));
+        }
         if filtered || self.pending.len() > FLUSH_ITEMS {
             self.flush();
         }

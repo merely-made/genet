@@ -208,6 +208,49 @@ fn opaque_contexts_start_black() {
 }
 
 #[test]
+fn opaque_contexts_stay_opaque() {
+    let drawn = |draw: &dyn Fn(&mut Context2d)| {
+        let surface = make_surface(CanvasBackendPolicy::ForceCpu, None, 40, 40);
+        let mut ctx = Context2d::new(surface, FontSet::without_system_fonts(), true);
+        ctx.set_style_color(false, "red");
+        ctx.fill_rect(0.0, 0.0, 20.0, 40.0);
+        draw(&mut ctx);
+        [px(&mut ctx, 10, 10), px(&mut ctx, 30, 10)]
+    };
+    let black = [0, 0, 0, 255];
+    assert_eq!(drawn(&|_| {}), [RED, black]);
+    assert_eq!(drawn(&|ctx| ctx.clear_rect(0.0, 0.0, 40.0, 40.0)), [black; 2]);
+    for op in ["copy", "source-in", "source-out", "destination-in", "destination-atop", "xor"] {
+        let result = drawn(&|ctx| {
+            ctx.set_composite(op);
+            ctx.set_style_color(false, "rgba(0, 0, 0, 0)");
+            ctx.fill_rect(0.0, 0.0, 40.0, 40.0);
+        });
+        let kept = if op == "xor" { RED } else { black };
+        assert_eq!(result, [kept, black], "{op}");
+    }
+    assert_eq!(
+        drawn(&|ctx| ctx.put_image_data(&[0, 255, 0, 0].repeat(1600), (40, 40), (0, 0), None)),
+        [GREEN; 2]
+    );
+}
+
+#[test]
+fn a_layer_opened_under_a_flat_transform_draws_nothing() {
+    let mut ctx = context(40, 40);
+    ctx.scale(1.0, 0.0);
+    ctx.begin_layer(Default::default());
+    ctx.set_transform([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    ctx.set_style_color(false, "red");
+    ctx.fill_rect(0.0, 0.0, 40.0, 40.0);
+    ctx.end_layer();
+    ctx.set_transform([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    ctx.set_style_color(false, "blue");
+    ctx.fill_rect(20.0, 0.0, 20.0, 40.0);
+    assert_eq!([px(&mut ctx, 10, 10), px(&mut ctx, 30, 10)], [NONE, [0, 0, 255, 255]]);
+}
+
+#[test]
 fn command_buffers_decode_in_order() {
     use crate::cmd::{op, run};
     let mut ctx = context(100, 50);

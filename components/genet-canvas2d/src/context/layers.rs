@@ -15,6 +15,7 @@ pub(super) struct Layer {
     filter: Filter,
     depth: usize,
     input: Rect,
+    drawn: bool,
 }
 
 impl Context2d {
@@ -37,6 +38,7 @@ impl Context2d {
             input,
             filter,
             depth: self.states.depth(),
+            drawn: self.states.current.transform.determinant() != 0.0,
         });
         let state = &mut self.states.current;
         state.global_alpha = 1.;
@@ -56,7 +58,7 @@ impl Context2d {
         }
         let layer = self.layers.pop().unwrap();
         self.states.restore();
-        if self.surface.is_none() {
+        if self.surface.is_none() || !layer.drawn {
             return;
         }
         let mut outer = self.states.current.clone();

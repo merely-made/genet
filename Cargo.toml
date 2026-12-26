@@ -49,6 +49,7 @@ members = [
     "components/filter-lists",
     "components/genet-sri",
     "components/genet-idb",
+    "components/genet-page-storage",
     "components/genet-proxies",
     "components/genet-wire",
     "components/genet-rtc",
@@ -183,6 +184,7 @@ genet-documents = { version = ">=0.1.0,<0.2.0", path = "components/genet-documen
 genet-document-resources = { version = ">=0.4.0,<0.5.0", path = "components/genet-document-resources" }
 genet-host-api = { version = ">=0.3.1,<0.4.0", path = "components/genet-host-api" }
 genet-idb = { version = ">=0.1.0,<0.2.0", path = "components/genet-idb" }
+genet-page-storage = { version = ">=0.1.0,<0.2.0", path = "components/genet-page-storage" }
 genet-presenter = { version = ">=0.3.0,<0.4.0", path = "components/genet-render-host" }
 netrender = { git = "https://github.com/merely-made/netrender.git", branch = "main", version = ">=0.3.0,<0.4.0", default-features = false }
 netrender_device = { git = "https://github.com/merely-made/netrender.git", branch = "main", version = ">=0.2.0,<0.3.0" }

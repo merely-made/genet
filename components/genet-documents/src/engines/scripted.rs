@@ -101,6 +101,7 @@ where
         }
         options.content_type = request.content_type.clone();
         options.asker = request.asker.clone();
+        options.window = request.window.unwrap_or(options.window);
         let source = authoring::ScriptedSourceMount::new(request, &mut options);
         let body = source.as_ref().map(authoring::ScriptedSourceMount::body).or(request.body.as_deref());
         let doc = match (body, &request.http_response) {

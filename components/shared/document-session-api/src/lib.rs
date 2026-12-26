@@ -27,6 +27,7 @@ pub use capabilities::{
     CapabilityStatus, DocumentCapabilities, DocumentCapabilityStatus, WebFeatureStatus,
 };
 pub use engine_ids::*;
+pub use genet_host_api::WindowId;
 pub use page_capture::{
     CssExtent, CssPoint, PageCaptureImageArtifact, PageCaptureOutput, PageCaptureRequest,
     PageCaptureRequestId, PageCaptureScope, PageCaptureViewportFacts,

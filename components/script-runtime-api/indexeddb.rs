@@ -10,10 +10,12 @@ use crate::SharedHost;
 mod storage_key;
 pub use storage_key::{FileStorage, StoragePartitioning};
 pub(crate) use storage_key::{PartitionNonce, site};
-use storage_key::storage_key_of;
+pub(crate) use storage_key::storage_key_of;
 use crate::dom::adoption::current_host;
 
-const BOOTSTRAPS: [&str; 7] = [
+const ESTIMATE: &str = r#"{"op":"estimate"}"#;
+
+const BOOTSTRAPS: [&str; 8] = [
     concat!(
         include_str!("indexeddb/keys.js"),
         "(globalThis.__streamsFetch.core.sharedMap('idb.ranges'));"
@@ -24,6 +26,7 @@ const BOOTSTRAPS: [&str; 7] = [
     include_str!("indexeddb/store.js"),
     include_str!("indexeddb/cursor.js"),
     include_str!("indexeddb/factory.js"),
+    include_str!("indexeddb/storage_manager.js"),
 ];
 
 #[derive(Default)]
@@ -50,11 +53,7 @@ fn attach(host: &SharedHost) -> Option<(IdbService, AgentId)> {
         return Some(found.clone());
     }
     let owner = state.agent.upgrade()?;
-    let service = owner
-        .borrow_mut()
-        .idb
-        .get_or_insert_with(IdbService::default)
-        .clone();
+    let service = owner.borrow().page_storage.databases().clone();
     let agent = service.attach_with(state.worker_wake.clone());
     state.idb.agent = Some((service.clone(), agent));
     Some((service, agent))
@@ -82,6 +81,27 @@ fn opaque() -> Vec<u16> {
         .collect()
 }
 
+fn answer(
+    host: &SharedHost,
+    (service, agent): (&IdbService, AgentId),
+    key: &str,
+    command: &[u16],
+) -> Vec<u16> {
+    if !ESTIMATE.encode_utf16().eq(command.iter().copied()) {
+        return service.call(agent, key, command);
+    }
+    let Some(owner) = host.borrow().agent.upgrade() else {
+        return unavailable();
+    };
+    let storage = owner.borrow().page_storage.clone();
+    let limits = storage.limits();
+    let quota = limits.databases + 2 * limits.local as u64;
+    let used = storage.held_by(key).unwrap_or_default().bytes().min(quota);
+    format!(r#"{{"ok":[{used},{quota}],"ev":[]}}"#)
+        .encode_utf16()
+        .collect()
+}
+
 struct IdbCall;
 impl<E: ScriptEngine> NativeFn<E> for IdbCall {
     fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
@@ -103,7 +123,7 @@ impl<E: ScriptEngine> NativeFn<E> for IdbCall {
             let reply = link.borrow_mut().idb_call(command);
             reply.unwrap_or_else(unavailable)
         } else if let Some((service, agent)) = attach(&host) {
-            service.call(agent, &key, &command)
+            answer(&host, (&service, agent), &key, &command)
         } else {
             unavailable()
         };
@@ -123,10 +143,6 @@ pub(crate) fn install_indexeddb_surface<E: ScriptEngine>(
 }
 
 impl<E: ScriptEngine> crate::Runtime<E> {
-    pub fn set_indexeddb_service(&mut self, service: IdbService) {
-        self.agent.borrow_mut().idb = Some(service);
-    }
-
     pub fn set_storage_partitioning(&mut self, partitioning: StoragePartitioning) {
         self.agent.borrow_mut().storage_partitioning = partitioning;
     }
@@ -194,7 +210,7 @@ pub(crate) fn serve_worker(host: &SharedHost, worker: usize, command: &[u16]) ->
     let Some(key) = key else {
         return opaque();
     };
-    service.call(agent, &key, command)
+    answer(host, (&service, agent), &key, command)
 }
 
 pub(crate) fn workers_to_notify(host: &SharedHost, alive: impl Fn(usize) -> bool) -> Vec<usize> {

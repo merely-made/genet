@@ -111,6 +111,29 @@ fn committed_data_survives_a_restart_and_stays_in_its_storage_key() {
 }
 
 #[test]
+fn sizes_are_kept_with_the_data_and_go_with_it() {
+    let scratch = Scratch::new("sizes");
+    create_with_record(&scratch.service(), "https://a.test", "one");
+    let service = scratch.service();
+    let one = service.sizes(None).unwrap()["https://a.test"];
+    assert!(one > 20, "{one}");
+    create_with_record(&service, "https://a.test", "two");
+    create_with_record(&service, "https://a.test.b", "two");
+    let sizes = service.sizes(None).unwrap();
+    assert_eq!((sizes["https://a.test"], sizes["https://a.test.b"]), (2 * one, one));
+    let own = service.sizes(Some("https://a.test")).unwrap();
+    assert_eq!(own.into_iter().collect::<Vec<_>>(), [("https://a.test".to_owned(), 2 * one)]);
+    drop(service);
+
+    let service = scratch.service();
+    assert_eq!(reopen(&service, "https://a.test", "one"), ("opened".into(), 1));
+    service.forget(|key| key == "https://a.test").unwrap();
+    assert_eq!(service.sizes(None).unwrap().into_keys().collect::<Vec<_>>(), ["https://a.test.b"]);
+    assert_eq!(reopen(&service, "https://a.test", "two").0, "upgrade");
+    assert_eq!(reopen(&service, "https://a.test.b", "two"), ("opened".into(), 1));
+}
+
+#[test]
 fn an_aborted_first_upgrade_and_a_deleted_database_leave_nothing() {
     let scratch = Scratch::new("abort");
     let service = scratch.service();

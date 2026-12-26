@@ -241,6 +241,97 @@ fn guessed_handles_are_refused() {
     owner.ok(&format!(r#"{{"op":"ack","db":{db},"conn":{conn}}}"#));
 }
 
+fn filled(agent: &Agent, name: &str) -> (u64, u64) {
+    let reply = agent.ok(&format!(r#"{{"op":"open","name":"{name}","version":1,"req":1}}"#));
+    let upgrade = first_event(&reply);
+    let (db, txn) = (num(upgrade, "db"), num(upgrade, "txn"));
+    let store = agent.ok(&format!(
+        r#"{{"op":"createStore","db":{db},"txn":{txn},"name":"s","keyPath":"id"}}"#
+    ));
+    let store = num(&store, "ok");
+    agent.ok(&format!(
+        r#"{{"op":"put","db":{db},"txn":{txn},"store":{store},"value":{RECORD}}}"#
+    ));
+    let done = agent.ok(&format!(r#"{{"op":"finish","db":{db},"txn":{txn},"commit":true}}"#));
+    (db, num(first_event(&done), "conn"))
+}
+
+#[test]
+fn a_forgotten_site_loses_its_databases_and_their_connections() {
+    let service = IdbService::default();
+    let agent = Agent {
+        id: service.attach(),
+        service: service.clone(),
+    };
+    assert!(service.sizes(None).unwrap().is_empty());
+    let (db, conn) = filled(&agent, "one");
+    filled(&agent, "two");
+    let begun = format!(r#"{{"op":"begin","db":{db},"conn":{conn},"stores":[1],"readwrite":true}}"#);
+    let txn = num(&agent.ok(&begun), "ok");
+    let sizes = service.sizes(None).unwrap();
+    assert!(sizes["https://a.test"] > 20, "{sizes:?}");
+    assert_eq!(service.sizes(Some("https://a.test")).unwrap(), sizes);
+    assert!(service.sizes(Some("https://b.test")).unwrap().is_empty());
+
+    service.forget(|key| key == "https://b.test").unwrap();
+    assert!(!service.pending(agent.id));
+    service.forget(|key| key == "https://a.test").unwrap();
+    assert!(service.pending(agent.id));
+    assert!(service.sizes(None).unwrap().is_empty());
+    let late = agent.send(&format!(r#"{{"op":"finish","db":{db},"txn":{txn},"commit":true}}"#));
+    assert!(late.get("err").is_some());
+    assert_eq!(event_types(&late), ["closed", "closed"]);
+    let reply = agent.ok(r#"{"op":"open","name":"one","req":2}"#);
+    assert_eq!(event_types(&reply), ["upgrade"]);
+}
+
+#[test]
+fn forgetting_ends_an_upgrade_and_lets_those_who_wait_go_on() {
+    let service = IdbService::default();
+    let agents = [service.attach(), service.attach()].map(|id| Agent {
+        id,
+        service: service.clone(),
+    });
+    let open = r#"{"op":"open","name":"db","version":1,"req":1}"#;
+    assert_eq!(event_types(&agents[0].ok(open)), ["upgrade"]);
+    assert!(event_types(&agents[1].ok(open)).is_empty());
+    service.forget(|_| true).unwrap();
+    let poll = r#"{"op":"poll"}"#;
+    assert_eq!(event_types(&agents[0].ok(poll)), ["closed", "failed"]);
+    assert_eq!(event_types(&agents[1].ok(poll)), ["upgrade"]);
+}
+
+#[test]
+fn a_site_over_its_limit_cannot_commit() {
+    let service = IdbService::default().with_limit(400);
+    let agent = Agent {
+        id: service.attach(),
+        service: service.clone(),
+    };
+    let (db, conn) = filled(&agent, "db");
+    let before = service.sizes(None).unwrap();
+    let begin = format!(r#"{{"op":"begin","db":{db},"conn":{conn},"stores":[1],"readwrite":true}}"#);
+    let mut last = None;
+    for id in 10..40 {
+        let txn = num(&agent.ok(&begin), "ok");
+        let record = RECORD.replace("[\"d\",7]", &format!("[\"d\",{id}]"));
+        agent.ok(&format!(r#"{{"op":"put","db":{db},"txn":{txn},"store":1,"value":{record}}}"#));
+        let done = agent.send(&format!(r#"{{"op":"finish","db":{db},"txn":{txn},"commit":true}}"#));
+        if done.get("err").is_some() {
+            last = Some(done);
+            break;
+        }
+    }
+    let refused = last.expect("the limit is reached");
+    assert_eq!(refused.get("err"), Some(&Json::String(u("QuotaExceededError"))));
+    let held = service.sizes(None).unwrap()["https://a.test"];
+    assert!(held <= 400 && held > before["https://a.test"], "{held}");
+    let txn = num(&agent.ok(&begin), "ok");
+    agent.ok(&format!(r#"{{"op":"clear","db":{db},"txn":{txn},"store":1}}"#));
+    agent.ok(&format!(r#"{{"op":"finish","db":{db},"txn":{txn},"commit":true}}"#));
+    assert!(service.sizes(None).unwrap()["https://a.test"] < before["https://a.test"]);
+}
+
 #[test]
 fn transient_keys_never_reach_the_provider() {
     struct Refusing;

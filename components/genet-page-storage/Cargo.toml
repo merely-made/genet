@@ -1,0 +1,24 @@
+[package]
+rust-version = "1.97.1"
+name = "genet-page-storage"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository = "https://github.com/merely-made/genet"
+description = "What pages store on the reader's computer: the maps behind localStorage and sessionStorage and the IndexedDB service, in memory or in one file, with no script engine dependency"
+
+[dependencies]
+genet-host-api = { workspace = true }
+genet-idb = { workspace = true }
+indexmap = { workspace = true }
+redb = { version = "4", optional = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[features]
+redb = ["dep:redb", "genet-idb/redb"]
+
+[lints]
+workspace = true

@@ -171,6 +171,11 @@
     idb.events(reply);
   }
   idb.abortTransaction = abort;
+  idb.abortAll = function(db) {
+    for (var id in byId) {
+      if (stateOf(byId[id]).db === db) abort(byId[id], dom('AbortError', 'The database was deleted.'));
+    }
+  };
   function abortRequestLater(txn, t, request) {
     var r = idb.requestOf(request);
     r.done = true; r.result = undefined; r.error = dom('AbortError', 'The transaction was aborted.');

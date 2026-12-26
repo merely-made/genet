@@ -461,6 +461,11 @@ hosted receipt rather than inheriting the native transport result.
 
 ## IndexedDB and storage
 
+**Update (2026-12-26).** `localStorage`, `sessionStorage`, `navigator.storage`, one file per
+profile, quotas and forgetting a site are built in the
+[page storage plan](2026-12-26_page_storage_plan.md), and IndexedDB in its
+[own plan](2026-12-08_indexeddb_plan.md). The Cache API, storage buckets and `FileAPI` stay here.
+
 Census: `IndexedDB` 1 / 201 / 29 / 0 / 0, subtests 5 of 880; `storage`
 0 of 75; `FileAPI` 3 / 55 / 3 / 0 / 15, subtests 276 of 633.
 

@@ -167,6 +167,17 @@
           idb.atCheckpoint(function() { idb.send({ op: 'ack', db: e.db, conn: e.conn }); });
         });
         return;
+      case 'closed':
+        idb.queueTask(function() {
+          var s = db && call(weakGet, dbs, db);
+          if (!s) return;
+          var isOpen = !s.closePending;
+          s.closePending = true;
+          delete connections[e.db + ':' + e.conn];
+          idb.abortAll(db);
+          if (isOpen) idb.queueTask(function() { idb.fire(db, idb.makeEvent('close', false, false)); });
+        });
+        return;
       case 'blocked':
         idb.queueTask(function() {
           var request = openRequest(e.req);

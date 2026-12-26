@@ -117,7 +117,7 @@ fn minted(mut chain: Vec<Document>) -> Vec<Document> {
     chain
 }
 
-pub(super) fn storage_key_of(host: &SharedHost, realm: RealmId) -> Option<String> {
+pub(crate) fn storage_key_of(host: &SharedHost, realm: RealmId) -> Option<String> {
     let state = host.borrow();
     let Some(agent) = state.agent.upgrade() else {
         return base_url_key(state.base_url.as_deref(), FileStorage::default());

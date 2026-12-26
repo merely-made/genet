@@ -1,8 +1,9 @@
+use std::collections::BTreeMap;
 use std::ops::Bound;
 use std::path::Path;
 use std::sync::Arc;
 
-use redb::{ReadableDatabase, TableDefinition, TableError, TableHandle};
+use redb::{ReadableDatabase, ReadableTable, TableDefinition, TableError, TableHandle};
 
 use crate::backend::{Backend, Batch, Direction, Entry};
 use crate::error::Error;
@@ -13,6 +14,8 @@ type Table<'a> = TableDefinition<'a, &'static [u8], &'static [u8]>;
 fn fail(error: impl std::fmt::Display) -> Error {
     Error::Backend(error.to_string())
 }
+
+const SIZES: TableDefinition<'static, &'static str, u64> = TableDefinition::new("sizes.idb");
 
 fn hex(bytes: impl IntoIterator<Item = u8>) -> String {
     bytes.into_iter().map(|b| format!("{b:02x}")).collect()
@@ -39,6 +42,11 @@ impl RedbProvider {
         Ok(RedbProvider {
             db: Arc::new(redb::Database::create(path).map_err(fail)?),
         })
+    }
+
+    #[must_use]
+    pub fn sharing(db: Arc<redb::Database>) -> Self {
+        RedbProvider { db }
     }
 
     fn backend(&self, key: &str, name: &[u16]) -> Box<dyn Backend> {
@@ -76,10 +84,41 @@ impl Provider for RedbProvider {
 
     fn delete(&mut self, key: &str, name: &[u16]) -> Result<(), Error> {
         let write = self.db.begin_write().map_err(fail)?;
+        let table = table_name(key, name);
+        write.delete_table(Table::new(&table)).map_err(fail)?;
         write
-            .delete_table(Table::new(&table_name(key, name)))
+            .open_table(SIZES)
+            .map_err(fail)?
+            .remove(table.as_str())
             .map_err(fail)?;
         write.commit().map_err(fail)
+    }
+
+    fn sizes(&mut self, key: Option<&str>) -> Result<BTreeMap<String, u64>, Error> {
+        let read = self.db.begin_read().map_err(fail)?;
+        let table = match read.open_table(SIZES) {
+            Ok(table) => table,
+            Err(TableError::TableDoesNotExist(_)) => return Ok(BTreeMap::new()),
+            Err(error) => return Err(fail(error)),
+        };
+        let start = key.map_or_else(|| "idb.".to_owned(), |key| format!("idb.{}.", hex(key.bytes())));
+        let mut sizes = BTreeMap::new();
+        for row in table.range(start.as_str()..).map_err(fail)? {
+            let (name, bytes) = row.map_err(fail)?;
+            let Some(rest) = name.value().strip_prefix(&start) else {
+                break;
+            };
+            let of = match key {
+                Some(key) => Some(key.to_owned()),
+                None => rest
+                    .split_once('.')
+                    .and_then(|(of, _)| String::from_utf8(unhex(of)?).ok()),
+            };
+            if let Some(of) = of {
+                *sizes.entry(of).or_default() += bytes.value();
+            }
+        }
+        Ok(sizes)
     }
 
     fn names(&mut self, key: &str) -> Result<Vec<Vec<u16>>, Error> {
@@ -148,16 +187,25 @@ impl Backend for RedbBackend {
         let write = self.db.begin_write().map_err(fail)?;
         {
             let mut table = write.open_table(Table::new(&self.table)).map_err(fail)?;
+            let (mut added, mut gone) = (0, 0);
             for (key, value) in batch {
-                match value {
+                let old = match value {
                     Some(value) => {
-                        table.insert(key.as_slice(), value.as_slice()).map_err(fail)?;
+                        added += (key.len() + value.len()) as u64;
+                        table.insert(key.as_slice(), value.as_slice())
                     },
-                    None => {
-                        table.remove(key.as_slice()).map_err(fail)?;
-                    },
+                    None => table.remove(key.as_slice()),
+                };
+                if let Some(old) = old.map_err(fail)? {
+                    gone += (key.len() + old.value().len()) as u64;
                 }
             }
+            let mut sizes = write.open_table(SIZES).map_err(fail)?;
+            let name = self.table.as_str();
+            let before = sizes.get(name).map_err(fail)?.map_or(0, |bytes| bytes.value());
+            sizes
+                .insert(name, (before + added).saturating_sub(gone))
+                .map_err(fail)?;
         }
         write.commit().map_err(fail)
     }

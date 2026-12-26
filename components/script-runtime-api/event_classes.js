@@ -57,6 +57,11 @@
 
   addType('HashChangeEvent', 'Event', [['oldURL', address, ''], ['newURL', address, '']]);
   addType('PopStateEvent', 'Event', [['state', anything, null], ['hasUAVisualTransition', truth, false]]);
+  addType('StorageEvent', 'Event', [
+    ['key', idl.orNull(text), null], ['oldValue', idl.orNull(text), null], ['newValue', idl.orNull(text), null],
+    ['url', address, ''], ['storageArea', later('isStorage', 'Storage'), null]
+  ]);
+  addInitializer('StorageEvent', ['key', 'oldValue', 'newValue', 'url', 'storageArea']);
   addType('PageTransitionEvent', 'Event', [['persisted', truth, false]]);
   addType('BeforeUnloadEvent', 'Event', [['returnValue', text, '']], { isAbstract: true });
   attribute('BeforeUnloadEvent', 'returnValue', undefined,

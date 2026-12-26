@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::time::{Duration, Instant};
 
-use genet_host_api::{Asker, ResourceRequest};
+use genet_host_api::{Asker, ResourceRequest, WindowId};
 use serde::{Deserialize, Serialize};
 
 use crate::a11y::{
@@ -77,6 +77,8 @@ pub struct SessionSpawnRequest {
     pub hidden: bool,
     #[serde(default)]
     pub asker: Asker,
+    #[serde(skip)]
+    pub window: Option<WindowId>,
 }
 
 impl SessionSpawnRequest {
@@ -91,7 +93,13 @@ impl SessionSpawnRequest {
             viewport: (0, 0),
             hidden: false,
             asker: Asker::default(),
+            window: None,
         }
+    }
+
+    pub fn with_window(mut self, window: WindowId) -> Self {
+        self.window = Some(window);
+        self
     }
 
     pub fn with_asker(mut self, asker: Asker) -> Self {

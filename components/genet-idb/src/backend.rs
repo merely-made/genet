@@ -24,11 +24,23 @@ pub trait Backend: Send {
     ) -> Result<Option<Entry>, Error>;
 
     fn commit(&mut self, batch: &Batch) -> Result<(), Error>;
+
+    fn held_in_memory(&self) -> u64 {
+        0
+    }
+}
+
+pub(crate) fn grown(batch: &Batch) -> u64 {
+    let written = batch
+        .iter()
+        .filter_map(|(key, value)| Some(key.len() + value.as_ref()?.len()));
+    written.sum::<usize>() as u64
 }
 
 #[derive(Debug, Default)]
 pub struct MemoryBackend {
     entries: BTreeMap<Vec<u8>, Vec<u8>>,
+    bytes: u64,
 }
 
 impl MemoryBackend {
@@ -84,12 +96,20 @@ impl Backend for MemoryBackend {
 
     fn commit(&mut self, batch: &Batch) -> Result<(), Error> {
         for (key, value) in batch {
-            match value {
-                Some(value) => self.entries.insert(key.clone(), value.clone()),
+            let old = match value {
+                Some(value) => {
+                    self.bytes += (key.len() + value.len()) as u64;
+                    self.entries.insert(key.clone(), value.clone())
+                },
                 None => self.entries.remove(key),
             };
+            self.bytes -= old.map_or(0, |old| (key.len() + old.len()) as u64);
         }
         Ok(())
+    }
+
+    fn held_in_memory(&self) -> u64 {
+        self.bytes
     }
 }
 

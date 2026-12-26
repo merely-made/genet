@@ -74,6 +74,7 @@ mod attachments;
 mod blob_url;
 mod canvas;
 mod websocket;
+mod web_storage;
 mod webrtc;
 pub use webrtc::{WebRtcError, WebRtcFactory, WebRtcOperation, WebRtcPeer};
 mod worker;
@@ -96,7 +97,6 @@ pub use harness::{HarnessCompletion, TestResult};
 pub use modules::ModuleRun;
 pub use parse::{LoadedScript, NoScriptLoader, ParseReport, ParserScriptLoader};
 pub use timing::{SharedClock, TimeResolution};
-pub use platform::StorageProvider;
 pub use policy::early_referrer_policy;
 pub use request_client::frame_page;
 pub use webgl::{WebGlFactory, WebGlHandler};
@@ -245,8 +245,7 @@ pub struct HostState {
     pub(crate) srcdoc_embedder: Option<String>,
     pub(crate) inherited_policy: policy::DocumentPolicy,
     document_base_cache: RefCell<DocumentBaseCache>,
-    pub storage: Vec<(String, String)>,
-    pub local_storage: Option<std::rc::Rc<dyn StorageProvider>>,
+    pub(crate) storage: web_storage::StorageHost,
     pub webgl_factory: Option<WebGlFactory>,
     pub(crate) webgl_contexts: Vec<Option<webgl::ContextSlot>>,
     pub webgl_suspended: bool,
@@ -560,6 +559,7 @@ const REALM_TASK_HOOKS: &[&str] = &[
     "__webglDeviceTransition",
     "__idbCleanup",
     "__idbPoll",
+    "__storageNews",
     "__canvas2dLoss",
     "__imgBirths",
     "__queueFrameStep",
@@ -678,7 +678,8 @@ pub(crate) struct AgentState {
     pub(crate) fetch_realms: std::collections::HashMap<u64, RealmId>,
     pending_trace: Vec<PendingTraceEvent>,
     pub(crate) opaque_roots: std::collections::BTreeMap<RealmId, OpaqueRootState>,
-    pub(crate) idb: Option<genet_idb::IdbService>,
+    pub(crate) page_storage: genet_page_storage::PageStorage,
+    pub(crate) window: genet_page_storage::WindowId,
     pub(crate) storage_partitioning: crate::indexeddb::StoragePartitioning,
     pub(crate) file_storage: crate::indexeddb::FileStorage,
     pub(crate) partition_nonce: crate::indexeddb::PartitionNonce,
@@ -1721,6 +1722,7 @@ impl<E: ScriptEngine> Runtime<E> {
         let mut fired = 0;
         if budget > 0 && !self.worker_closing() {
             fired += self.deliver_indexeddb_events();
+            fired += self.deliver_storage_news();
             self.perform_microtask_checkpoint();
         }
         for _ in 0..budget {
@@ -1897,10 +1899,6 @@ impl<E: ScriptEngine> Runtime<E> {
 
     pub fn set_cookie_provider(&mut self, provider: Box<dyn CookieProvider>) {
         self.host.borrow_mut().cookies = Some(std::rc::Rc::from(provider));
-    }
-
-    pub fn set_local_storage_provider(&mut self, provider: Box<dyn StorageProvider>) {
-        self.host.borrow_mut().local_storage = Some(std::rc::Rc::from(provider));
     }
 
     pub fn set_random_source(&mut self, source: Box<dyn RandomSource>) {
@@ -2437,6 +2435,7 @@ pub(crate) fn install_host_surface<E: ScriptEngine>(
     indexeddb::install_indexeddb_surface(engine)?;
     streams::finish_streams_install(engine)?;
     if scope == GlobalScopeKind::Window {
+        web_storage::install(engine)?;
         frames::install_frame_surface(engine)?;
     }
     engine.eval("delete globalThis.__webIdl;")?;

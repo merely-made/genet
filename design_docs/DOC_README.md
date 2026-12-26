@@ -101,6 +101,7 @@ landing notes and the Realms status history, is archived whole as
 - [Network settings](2026-12-24_network_settings_plan.md): proxies, DNS over HTTPS, offline and the reason for a failed load, for every connection of the process, built; WebRTC open.
 - [XMLHttpRequest](2026-09-07_xhr_plan.md): upload progress and a fresh worker/navigation census open.
 - [IndexedDB](2026-12-08_indexeddb_plan.md): the `genet-idb` engine and the binding on both engines; P1 to P4 in the lane worktree, workers and persistence next.
+- [What pages store](2026-12-26_page_storage_plan.md): `localStorage`, `sessionStorage` and `navigator.storage`, one file for them and the databases, sizes, limits and forgetting a site, built; opened windows and storage buckets open.
 - [Streams](2026-11-03_streams_frontier_plan.md): byte streams and BYOB owner.
 - [WebCrypto SubtleCrypto](2026-10-20_webcrypto_subtle_plan.md): P1 and P2 on main; P3 AES ciphers and wrap/unwrap next.
 - [Canvas 2D and OffscreenCanvas](2026-12-07_canvas_2d_offscreen_plan.md): rulings R1 to R11 (CPU reference with policy-gated GPU promotion, raster in netrender sparse surfaces, optional wgpu and classic vello in netrender, `genet-fonts`); no code yet.

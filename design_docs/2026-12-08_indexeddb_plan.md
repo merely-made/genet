@@ -3,7 +3,9 @@
 **Status (2026-12-14):** in progress. P1 to P6 landed on main. The separate
 event-loop lane connects IndexedDB delivery to the shared listener
 checkpoint. See Progress for the evidence and Findings for the earlier
-WPT failures.
+WPT failures. Since 2026-12-26 a host gives pages their databases as part of
+one [page storage](2026-12-26_page_storage_plan.md), which also added sizes, a
+limit and forgetting a site.
 
 Carries the IndexedDB half of the
 [deferred lanes scoping](2026-09-07_deferred_web_platform_lanes_scoping.md#indexeddb-and-storage)

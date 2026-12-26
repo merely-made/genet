@@ -1455,7 +1455,7 @@ const WORKER_SCOPE_BOOTSTRAP: &str = r#"
     'event', 'frameElement', 'history', 'innerHeight', 'innerWidth', 'opener',
     'outerHeight', 'outerWidth', 'pageXOffset', 'pageYOffset', 'parent', 'screen',
     'screenLeft', 'screenTop', 'screenX', 'screenY', 'status', 'top', 'window',
-    'length', 'matchMedia', 'localStorage', 'scrollX', 'scrollY', 'scrollTo',
+    'length', 'matchMedia', 'scrollX', 'scrollY', 'scrollTo',
     'scrollBy', 'requestAnimationFrame', 'cancelAnimationFrame', 'SubmitEvent', 'FormDataEvent'];
   for (var i = 0; i < WINDOW_ONLY.length; i++) drop(WINDOW_ONLY[i]);
 

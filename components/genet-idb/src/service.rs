@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::backend::{Backend, MemoryBackend};
+use crate::backend::{Backend, MemoryBackend, grown};
 use crate::error::Error;
 use crate::json::Json;
 use crate::schedule::{AgentId, Ask, Names, Out, Provision, Schedule};
@@ -13,6 +13,9 @@ pub trait Provider: Send {
     fn delete(&mut self, key: &str, name: &[u16]) -> Result<(), Error>;
     fn names(&mut self, _key: &str) -> Result<Vec<Vec<u16>>, Error> {
         Ok(Vec::new())
+    }
+    fn sizes(&mut self, _key: Option<&str>) -> Result<BTreeMap<String, u64>, Error> {
+        Ok(BTreeMap::new())
     }
 }
 
@@ -84,6 +87,8 @@ struct Registry {
     wakes: BTreeMap<AgentId, Wake>,
     touched: BTreeSet<AgentId>,
     next_agent: AgentId,
+    limit: Option<u64>,
+    changes: u64,
 }
 
 #[derive(Clone)]
@@ -106,7 +111,37 @@ impl IdbService {
             wakes: BTreeMap::new(),
             touched: BTreeSet::new(),
             next_agent: 0,
+            limit: None,
+            changes: 0,
         })))
+    }
+
+    #[must_use]
+    pub fn with_limit(self, bytes: u64) -> Self {
+        self.lock().limit = Some(bytes);
+        self
+    }
+
+    /// # Errors
+    ///
+    /// Fails when the provider can't read its file.
+    pub fn sizes(&self, key: Option<&str>) -> Result<BTreeMap<String, u64>, Error> {
+        self.lock().sizes(key)
+    }
+
+    #[must_use]
+    pub fn changes(&self) -> u64 {
+        self.lock().changes
+    }
+
+    /// # Errors
+    ///
+    /// Fails when the provider can't change its file. Databases that a page has open are closed either way.
+    pub fn forget(&self, wanted: impl Fn(&str) -> bool) -> Result<(), Error> {
+        let mut r = self.lock();
+        let result = r.forget(wanted);
+        Self::wake(r, None);
+        result
     }
 
     pub fn attach(&self) -> AgentId {
@@ -227,11 +262,12 @@ impl Registry {
                 .map(number)
             },
             "finish" => {
-                let (txn, commit) = (a.id("txn")?, a.flag("commit"));
-                self.drive(a.id("db")?, |s, p, out| {
-                    s.finish_transaction(txn, commit, p, out)
-                })
-                .map(|()| Json::Null)
+                let (db, txn, commit) = (a.id("db")?, a.id("txn")?, a.flag("commit"));
+                let is_full = commit && self.is_full(key, db, txn)?;
+                let finished = self.drive(db, |s, p, out| {
+                    s.finish_transaction(txn, commit && !is_full, p, out)
+                });
+                finished.and(if is_full { Err(Error::Quota) } else { Ok(Json::Null) })
             },
             _ => {
                 let entry = self.entry(a.id("db")?)?;
@@ -287,6 +323,7 @@ impl Registry {
         let Some(entry) = self.entries.get_mut(&handle) else {
             return T::missing();
         };
+        self.changes += 1;
         let mut out = Vec::new();
         let mut bound = Bound {
             provider: provider_for(&mut self.provider, &mut self.transient, &entry.key),
@@ -308,6 +345,53 @@ impl Registry {
         }
         if entry.schedule.is_idle() && entry.schedule.database().is_none() {
             self.entries.remove(&handle);
+        }
+        result
+    }
+
+    fn sizes(&mut self, key: Option<&str>) -> Result<BTreeMap<String, u64>, Error> {
+        let mut sizes = self.provider.sizes(key)?;
+        let loaded = self.entries.values().filter(|e| key.is_none_or(|key| e.key == key));
+        for entry in loaded {
+            let held = entry.schedule.database().map_or(0, |db| db.backend().held_in_memory());
+            if held > 0 {
+                *sizes.entry(entry.key.clone()).or_default() += held;
+            }
+        }
+        Ok(sizes)
+    }
+
+    fn is_full(&mut self, key: &str, db: u64, txn: u64) -> Result<bool, Error> {
+        let Some(limit) = self.limit else {
+            return Ok(false);
+        };
+        let (_, writing) = self.entry(db)?.schedule.peek(txn)?;
+        let grown = grown(&writing.overlay.writes);
+        Ok(grown > 0 && self.sizes(Some(key))?.values().sum::<u64>() + grown > limit)
+    }
+
+    fn forget(&mut self, wanted: impl Fn(&str) -> bool) -> Result<(), Error> {
+        let handles: Vec<u64> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| wanted(&entry.key))
+            .map(|(&handle, _)| handle)
+            .collect();
+        self.changes += 1;
+        let mut result = Ok(());
+        let stored = self.provider.sizes(None).unwrap_or_else(|error| {
+            result = Err(error);
+            BTreeMap::new()
+        });
+        for key in stored.into_keys().filter(|key| wanted(key)) {
+            for name in self.provider.names(&key)? {
+                if !self.loaded(&key, &name) {
+                    self.provider.delete(&key, &name)?;
+                }
+            }
+        }
+        for handle in handles {
+            result = result.and(self.drive(handle, |s, p, out| s.forget(p, out)));
         }
         result
     }

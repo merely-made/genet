@@ -361,6 +361,7 @@ impl<E: ScriptEngine> ScriptedDocument<E> {
         let sheets: Vec<String> = Vec::new();
 
         let mut rt = Runtime::<E>::new().map_err(|e| format!("script runtime init: {e:?}"))?;
+        rt.set_page_storage(options.page_storage, options.window);
         rt.host().borrow_mut().window_metrics = options.window_metrics.clone();
         if let Some((width, height)) = options.viewport {
             rt.set_viewport_size(width as f32, height as f32);
@@ -915,6 +916,7 @@ impl<E: ScriptEngine> LiveryScriptedDocument<E> {
         rt.set_document_format(decoded.format.clone());
         rt.set_html_decode_options(decode_options);
         rt.set_validation_message_catalog(options.validation_message_catalog);
+        rt.set_page_storage(options.page_storage, options.window);
         rt.host().borrow_mut().window_metrics = options.window_metrics.clone();
         if let Some((width, height)) = options.viewport {
             rt.set_viewport_size(width as f32, height as f32);

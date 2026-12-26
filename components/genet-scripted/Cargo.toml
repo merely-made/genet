@@ -22,6 +22,7 @@ livery = ["dep:genet-livery", "dep:genet-render", "dep:livery", "dep:paint_list_
 genet-scripted-dom = { version = ">=0.3.0,<0.4.0", path = "../genet-scripted-dom" }
 genet-document-resources = { workspace = true }
 genet-host-api = { workspace = true }
+genet-page-storage = { workspace = true }
 layout-dom-api = { version = ">=0.3.0,<0.4.0", path = "../shared/layout-dom", features = ["capture"] }
 genet-livery = { version = ">=0.2.0,<0.3.0", path = "../genet-livery", optional = true, default-features = false, features = ["scripted-dom"] }
 genet-render = { version = ">=0.3.0,<0.4.0", path = "../genet-render", optional = true, default-features = false, features = ["livery", "accesskit"] }

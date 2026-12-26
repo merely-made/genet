@@ -76,6 +76,7 @@ pub enum Out {
         error: Error,
     },
     Started { agent: AgentId, txn: TxnId },
+    Closed { agent: AgentId, conn: ConnId },
 }
 
 pub trait Provision {

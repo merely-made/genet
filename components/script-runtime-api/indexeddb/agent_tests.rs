@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use genet_idb::IdbService;
+use genet_page_storage::{PageStorage, WindowId};
 use script_engine_api::ScriptEngine;
 
 use super::eval_string;
@@ -25,11 +25,11 @@ fn drive<E: ScriptEngine>(rts: &mut [&mut Runtime<E>], done: &str) -> bool {
 }
 
 fn versionchange_crosses_windows<E: ScriptEngine>() {
-    let service = IdbService::default();
+    let storage = PageStorage::default();
     let mut a = super::page::<E>();
     let mut b = super::page::<E>();
-    a.set_indexeddb_service(service.clone());
-    b.set_indexeddb_service(service);
+    a.set_page_storage(storage.clone(), WindowId::next());
+    b.set_page_storage(storage, WindowId::next());
     a.eval(
         r#"
         globalThis.log = [];

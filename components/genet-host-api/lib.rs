@@ -7,11 +7,13 @@ pub mod navigation;
 pub mod page;
 pub mod referrer;
 pub mod referrer_policy;
+pub mod window;
 
 pub use asker::Asker;
 pub use destination::Destination;
 pub use navigation::resolve_href;
 pub use page::{PageContext, PageFetcher};
+pub use window::WindowId;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum EngineProfile {

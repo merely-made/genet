@@ -6,7 +6,7 @@
   var fromCharCode = String.fromCharCode, charCodeAt = String.prototype.charCodeAt;
   var NativeDate = Date, dateGetTime = Date.prototype.getTime;
   var U8 = Uint8Array, NativeArrayBuffer = ArrayBuffer, NativeDataView = DataView;
-  var NativeDOMException = DOMException, NativeTypeError = TypeError;
+  var NativeDOMException = DOMException, NativeQuotaError = QuotaExceededError, NativeTypeError = TypeError;
   var weakGet = WeakMap.prototype.get, weakSet = WeakMap.prototype.set;
   var SetCtor = Set, setHas = Set.prototype.has, setAdd = Set.prototype.add;
   var toLength = function(v) {
@@ -38,7 +38,9 @@
     return apply(fn, receiver, args);
   }
   function isObject(v) { return v !== null && (typeof v === 'object' || typeof v === 'function'); }
-  function dom(name, message) { return new NativeDOMException(message, name); }
+  function dom(name, message) {
+    return name === 'QuotaExceededError' ? new NativeQuotaError(message) : new NativeDOMException(message, name);
+  }
   function dataError(what) { return dom('DataError', (what || 'The parameter') + ' is not a valid key.'); }
 
   var TAG_NUMBER = 0x10, TAG_DATE = 0x20, TAG_STRING = 0x30, TAG_BINARY = 0x40, TAG_ARRAY = 0x50;

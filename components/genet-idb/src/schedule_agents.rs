@@ -1,4 +1,5 @@
 use super::{Head, Out, Provision, Schedule};
+use crate::error::Error;
 use crate::schedule::{AgentId, ConnId, TxnId};
 use crate::schema::{IndexId, StoreId};
 
@@ -40,6 +41,32 @@ impl Schedule {
         });
         names.store.is_none_or(in_scope)
             && index_store.is_none_or(|store| store.is_some_and(in_scope))
+    }
+
+    /// # Errors
+    ///
+    /// Fails when the provider can't delete the database. Its connections are closed either way.
+    pub fn forget(&mut self, provision: &mut dyn Provision, out: &mut Vec<Out>) -> Result<(), Error> {
+        self.txns.clear();
+        for (conn, closed) in std::mem::take(&mut self.conns) {
+            out.push(Out::Closed {
+                agent: closed.agent,
+                conn,
+            });
+        }
+        match std::mem::replace(&mut self.head, Head::Idle) {
+            Head::Idle => {},
+            Head::Notifying { ask, .. } | Head::Closing { ask, .. } => self.queue.push_front(ask),
+            Head::Upgrading { ask, .. } => out.push(Out::Failed {
+                agent: ask.agent(),
+                req: ask.req(),
+                error: Error::Abort,
+            }),
+        }
+        self.db = None;
+        let deleted = provision.delete();
+        self.advance(provision, out);
+        deleted
     }
 
     pub fn detach(&mut self, agent: AgentId, provision: &mut dyn Provision, out: &mut Vec<Out>) {

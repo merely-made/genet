@@ -246,6 +246,11 @@ pub(crate) fn event(out: &Out, db: u64, schema: Option<Json>) -> Json {
             ("db", number(db)),
             ("txn", number(*txn)),
         ]),
+        Out::Closed { conn, .. } => object(vec![
+            ("t", text("closed")),
+            ("db", number(db)),
+            ("conn", number(*conn)),
+        ]),
     }
 }
 
@@ -257,6 +262,7 @@ pub(crate) fn agent_of(out: &Out) -> u64 {
         | Out::Opened { agent, .. }
         | Out::Deleted { agent, .. }
         | Out::Failed { agent, .. }
-        | Out::Started { agent, .. } => *agent,
+        | Out::Started { agent, .. }
+        | Out::Closed { agent, .. } => *agent,
     }
 }

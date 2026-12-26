@@ -103,6 +103,7 @@ pub(crate) fn rehome(state: &mut crate::AgentState, plan: &CustodyPlan) {
 pub(crate) fn retire(state: &mut crate::AgentState, realm: RealmId, plan: &CustodyPlan) {
     if let Some(host) = state.hosts.remove(&realm) {
         crate::webrtc::revoke(&host);
+        host.borrow_mut().storage = Default::default();
         if let Some(&Some(custody)) = plan.get(&realm) {
             state.retired_hosts.insert(realm, RetiredStore { host, custody });
         }

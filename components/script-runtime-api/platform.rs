@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::rc::Rc;
 
 use layout_dom_api::{LayoutDom, NodeKind};
 use script_engine_api::{CallCx, NativeFn, ScriptEngine};
@@ -336,122 +335,6 @@ impl<E: ScriptEngine> NativeFn<E> for AncestorOrigins {
     }
 }
 
-pub trait StorageProvider {
-    fn get(&self, key: &str) -> Option<String>;
-    fn set(&self, key: &str, value: &str);
-    fn remove(&self, key: &str);
-    fn clear(&self);
-    fn key(&self, index: usize) -> Option<String>;
-    fn length(&self) -> usize;
-}
-
-fn host_local_storage<E: ScriptEngine>(cx: &mut E::CallCx<'_>) -> Option<Rc<dyn StorageProvider>> {
-    let data = cx.host_data()?;
-    let cell = data.downcast_ref::<RefCell<HostState>>()?;
-    let provider = cell.borrow().local_storage.clone();
-    provider
-}
-
-struct StorageGet;
-impl<E: ScriptEngine> NativeFn<E> for StorageGet {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let a0 = cx.arg(0);
-        let key = cx.value_to_string(&a0)?;
-        let value = match host_local_storage::<E>(cx) {
-            Some(provider) => provider.get(&key),
-            None => with_host::<E, _>(cx, |h| {
-                h.storage
-                    .iter()
-                    .find(|(k, _)| *k == key)
-                    .map(|(_, v)| v.clone())
-            })
-            .flatten(),
-        };
-        match value {
-            Some(v) => cx.make_string(&v),
-            None => Ok(cx.make_null()),
-        }
-    }
-}
-
-struct StorageSet;
-impl<E: ScriptEngine> NativeFn<E> for StorageSet {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let a0 = cx.arg(0);
-        let key = cx.value_to_string(&a0)?;
-        let a1 = cx.arg(1);
-        let value = cx.value_to_string(&a1)?;
-        if let Some(provider) = host_local_storage::<E>(cx) {
-            provider.set(&key, &value);
-        } else {
-            with_host::<E, _>(cx, |h| {
-                if let Some(entry) = h.storage.iter_mut().find(|(k, _)| *k == key) {
-                    entry.1 = value;
-                } else {
-                    h.storage.push((key, value));
-                }
-            });
-        }
-        Ok(cx.undefined())
-    }
-}
-
-struct StorageRemove;
-impl<E: ScriptEngine> NativeFn<E> for StorageRemove {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let a0 = cx.arg(0);
-        let key = cx.value_to_string(&a0)?;
-        if let Some(provider) = host_local_storage::<E>(cx) {
-            provider.remove(&key);
-        } else {
-            with_host::<E, _>(cx, |h| h.storage.retain(|(k, _)| *k != key));
-        }
-        Ok(cx.undefined())
-    }
-}
-
-struct StorageClear;
-impl<E: ScriptEngine> NativeFn<E> for StorageClear {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        if let Some(provider) = host_local_storage::<E>(cx) {
-            provider.clear();
-        } else {
-            with_host::<E, _>(cx, |h| h.storage.clear());
-        }
-        Ok(cx.undefined())
-    }
-}
-
-struct StorageKey;
-impl<E: ScriptEngine> NativeFn<E> for StorageKey {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let a0 = cx.arg(0);
-        let index = cx.value_to_string(&a0)?.parse::<usize>().ok();
-        let key = match host_local_storage::<E>(cx) {
-            Some(provider) => index.and_then(|i| provider.key(i)),
-            None => with_host::<E, _>(cx, |h| {
-                index.and_then(|i| h.storage.get(i)).map(|(k, _)| k.clone())
-            })
-            .flatten(),
-        };
-        match key {
-            Some(k) => cx.make_string(&k),
-            None => Ok(cx.make_null()),
-        }
-    }
-}
-
-struct StorageLength;
-impl<E: ScriptEngine> NativeFn<E> for StorageLength {
-    fn call(cx: &mut E::CallCx<'_>) -> Result<E::Value, E::Error> {
-        let n = match host_local_storage::<E>(cx) {
-            Some(provider) => provider.length(),
-            None => with_host::<E, _>(cx, |h| h.storage.len()).unwrap_or(0),
-        };
-        cx.make_string(&n.to_string())
-    }
-}
-
 fn context_history<E: ScriptEngine, R>(
     cx: &mut E::CallCx<'_>,
     f: impl FnOnce(&mut browsing_context_api::BrowsingContext) -> R,
@@ -619,12 +502,6 @@ pub(crate) fn install_platform_surface<E: ScriptEngine>(
     engine.set_function::<HistoryState>("__historyState", 0)?;
     engine.set_function::<HistoryLength>("__historyLength", 0)?;
     engine.set_function::<HistoryGo>("__historyGo", 1)?;
-    engine.set_function::<StorageGet>("__storageGet", 1)?;
-    engine.set_function::<StorageSet>("__storageSet", 2)?;
-    engine.set_function::<StorageRemove>("__storageRemove", 1)?;
-    engine.set_function::<StorageClear>("__storageClear", 0)?;
-    engine.set_function::<StorageKey>("__storageKey", 1)?;
-    engine.set_function::<StorageLength>("__storageLength", 0)?;
     engine.eval(PLATFORM_BOOTSTRAP)?;
     Ok(())
 }
@@ -775,52 +652,6 @@ const PLATFORM_BOOTSTRAP: &str = r#"
   }
   delete globalThis.__documentLastModified;
   delete globalThis.__documentReferrer;
-
-  var storageApi = {
-    getItem: function(k) { return __storageGet(String(k)); },
-    setItem: function(k, v) { __storageSet(String(k), String(v)); },
-    removeItem: function(k) { __storageRemove(String(k)); },
-    clear: function() { __storageClear(); },
-    key: function(i) { return __storageKey(String(i >>> 0)); },
-  };
-  Object.defineProperty(storageApi, 'length', {
-    configurable: true,
-    get: function() { return Number(__storageLength()); },
-  });
-  var reserved = { getItem: 1, setItem: 1, removeItem: 1, clear: 1, key: 1, length: 1 };
-  globalThis.localStorage = new Proxy(storageApi, {
-    get: function(target, prop) {
-      if (typeof prop !== 'string' || reserved[prop]) { return target[prop]; }
-      var v = __storageGet(prop);
-      return v === null ? undefined : v;
-    },
-    set: function(target, prop, value) {
-      if (typeof prop === 'string' && !reserved[prop]) { __storageSet(prop, String(value)); }
-      return true;
-    },
-    has: function(target, prop) {
-      if (typeof prop === 'string' && reserved[prop]) { return true; }
-      return typeof prop === 'string' && __storageGet(prop) !== null;
-    },
-    deleteProperty: function(target, prop) {
-      if (typeof prop === 'string' && !reserved[prop]) { __storageRemove(prop); }
-      return true;
-    },
-    ownKeys: function() {
-      var keys = [];
-      var n = Number(__storageLength());
-      for (var i = 0; i < n; i++) { keys.push(__storageKey(String(i))); }
-      return keys;
-    },
-    getOwnPropertyDescriptor: function(target, prop) {
-      if (typeof prop === 'string' && reserved[prop]) {
-        return Object.getOwnPropertyDescriptor(target, prop);
-      }
-      var v = __storageGet(String(prop));
-      if (v === null) { return undefined; }
-      return { value: v, writable: true, enumerable: true, configurable: true };
-    },
-  });
 
   var storedHistoryRecord = globalThis.__scSerializeForStorage, historyText = JSON.stringify;
   function serializeHistoryState(state) { return historyText(storedHistoryRecord(state)); }
@@ -1049,93 +880,6 @@ mod tests {
         );
     }
 
-    fn local_storage_round_trips<E: ScriptEngine>() {
-        let mut rt = Runtime::<E>::new().expect("runtime");
-        rt.eval(
-            "localStorage.setItem('a', '1');\
-             localStorage.b = '2';\
-             console.log(localStorage.getItem('a') + ',' + localStorage.a + ',' + localStorage.b);\
-             console.log(String(localStorage.length));\
-             console.log(localStorage.key(0) + ',' + localStorage.key(1) + ',' + (localStorage.key(2) === null));\
-             console.log(localStorage.getItem('missing') === null);\
-             console.log(('a' in localStorage) + ',' + ('missing' in localStorage));\
-             console.log(Object.keys(localStorage).join('|'));\
-             localStorage.removeItem('a');\
-             console.log((localStorage.getItem('a') === null) + ',' + localStorage.length);\
-             localStorage.clear();\
-             console.log(String(localStorage.length));",
-        )
-        .expect("storage script");
-        assert_eq!(
-            rt.host().borrow().console,
-            vec![
-                "1,1,2",
-                "2",
-                "a,b,true",
-                "true",
-                "true,false",
-                "a|b",
-                "true,1",
-                "0",
-            ],
-        );
-    }
-
-    fn local_storage_routes_to_provider<E: ScriptEngine>() {
-        use std::cell::RefCell;
-        use std::rc::Rc;
-
-        struct Stub {
-            items: Rc<RefCell<Vec<(String, String)>>>,
-        }
-        impl crate::StorageProvider for Stub {
-            fn get(&self, key: &str) -> Option<String> {
-                self.items
-                    .borrow()
-                    .iter()
-                    .find(|(k, _)| k.as_str() == key)
-                    .map(|(_, v)| v.clone())
-            }
-            fn set(&self, key: &str, value: &str) {
-                let mut items = self.items.borrow_mut();
-                if let Some(entry) = items.iter_mut().find(|(k, _)| k.as_str() == key) {
-                    entry.1 = value.to_string();
-                } else {
-                    items.push((key.to_string(), value.to_string()));
-                }
-            }
-            fn remove(&self, key: &str) {
-                self.items.borrow_mut().retain(|(k, _)| k.as_str() != key);
-            }
-            fn clear(&self) {
-                self.items.borrow_mut().clear();
-            }
-            fn key(&self, index: usize) -> Option<String> {
-                self.items.borrow().get(index).map(|(k, _)| k.clone())
-            }
-            fn length(&self) -> usize {
-                self.items.borrow().len()
-            }
-        }
-
-        let items = Rc::new(RefCell::new(Vec::new()));
-        let mut rt = Runtime::<E>::new().expect("runtime");
-        rt.set_local_storage_provider(Box::new(Stub {
-            items: items.clone(),
-        }));
-        rt.eval(
-            "localStorage.setItem('a', '1');\
-             localStorage.setItem('b', '2');\
-             console.log(localStorage.getItem('a') + ',' + localStorage.length + ',' + localStorage.key(1));\
-             localStorage.removeItem('a');\
-             console.log((localStorage.getItem('a') === null) + ',' + localStorage.length);",
-        )
-        .expect("storage provider script");
-        assert_eq!(rt.host().borrow().console, vec!["1,2,b", "true,1"]);
-        assert_eq!(*items.borrow(), vec![("b".to_string(), "2".to_string())]);
-        assert!(rt.host().borrow().storage.is_empty());
-    }
-
     fn history_navigation<E: ScriptEngine>() {
         let mut rt = Runtime::<E>::new().expect("runtime");
         rt.set_base_url("https://example.com/a").expect("base url");
@@ -1247,19 +991,7 @@ mod tests {
     fn location_reflects_base_url_on_boa() {
         location_reflects_base_url::<script_engine_boa::BoaEngine>();
     }
-    #[test]
-    fn local_storage_round_trips_on_boa() {
-        local_storage_round_trips::<script_engine_boa::BoaEngine>();
-    }
-    #[test]
-    fn local_storage_routes_to_provider_on_boa() {
-        local_storage_routes_to_provider::<script_engine_boa::BoaEngine>();
-    }
     #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn local_storage_routes_to_provider_on_nova() {
-        local_storage_routes_to_provider::<script_engine_nova::NovaEngine>();
-    }
     #[test]
     fn history_navigation_on_boa() {
         history_navigation::<script_engine_boa::BoaEngine>();
@@ -1297,10 +1029,6 @@ mod tests {
         bare_history_moves_into_context::<script_engine_nova::NovaEngine>();
     }
     #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn local_storage_round_trips_on_nova() {
-        local_storage_round_trips::<script_engine_nova::NovaEngine>();
-    }
     #[test]
     fn location_assign_updates_url_on_boa() {
         location_assign_updates_url::<script_engine_boa::BoaEngine>();

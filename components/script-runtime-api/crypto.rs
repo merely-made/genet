@@ -85,7 +85,7 @@ const CRYPTO_BOOTSTRAP: &str = r#"
       throw new DOMException("Argument is not an integer-typed ArrayBufferView", "TypeMismatchError");
     }
     if (view.byteLength > 65536) {
-      throw new DOMException("getRandomValues: view is longer than 65536 bytes", "QuotaExceededError");
+      throw new QuotaExceededError("getRandomValues: view is longer than 65536 bytes");
     }
     var bytes = randomBytes(view.byteLength);
     var dst = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);

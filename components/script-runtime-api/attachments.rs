@@ -4,6 +4,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::canvas::MAX_PIXELS;
+
 #[derive(Clone, Debug)]
 pub(crate) enum Attachment {
     Image(Arc<SurfacePixmap>),
@@ -32,6 +34,7 @@ impl<'de> Deserialize<'de> for Attachments {
 }
 
 pub(crate) const MAX_ATTACHMENTS: usize = 1024;
+pub(crate) const MAX_ATTACHMENT_BYTES: usize = (MAX_PIXELS * 4) as usize;
 
 #[derive(Default)]
 pub(crate) struct AttachmentTable {

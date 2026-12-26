@@ -6,9 +6,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use webgl_api::{Command, Reply};
 
 use super::*;
-use crate::attachments::Attachment;
+use crate::attachments::{Attachment, MAX_ATTACHMENT_BYTES};
 use crate::webgl::{WebGlFactory, WebGlHandler};
-use crate::worker_wire::MAX_WEBGL_PACKET_BYTES;
 
 mod wire {
     include!(concat!(env!("OUT_DIR"), "/worker_webgl_types.rs"));
@@ -92,7 +91,7 @@ impl OwnedContexts {
 
 fn packet(value: &impl Serialize) -> Option<Attachments> {
     let bytes = postcard::to_stdvec(value).ok()?;
-    if bytes.len() > MAX_WEBGL_PACKET_BYTES {
+    if bytes.len() > MAX_ATTACHMENT_BYTES {
         return None;
     }
     Some(Attachments(vec![Attachment::Bytes(bytes.into())]))
@@ -102,7 +101,7 @@ fn decode<T: DeserializeOwned>(packet: &Attachments) -> Option<T> {
     let [Attachment::Bytes(bytes)] = packet.0.as_slice() else {
         return None;
     };
-    if bytes.len() > MAX_WEBGL_PACKET_BYTES {
+    if bytes.len() > MAX_ATTACHMENT_BYTES {
         return None;
     }
     let (value, tail) = postcard::take_from_bytes(bytes).ok()?;

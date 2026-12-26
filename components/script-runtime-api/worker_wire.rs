@@ -6,7 +6,7 @@ use netrender::vello_backends::surface::premultiplied_pixmap;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::attachments::{Attachment, Attachments, MAX_ATTACHMENTS};
+use crate::attachments::{Attachment, Attachments, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS};
 use crate::canvas::MAX_PIXELS;
 use crate::worker::{FromWorker, ToWorker};
 
@@ -17,8 +17,6 @@ const CANVAS: u8 = 2;
 const TAG_IMAGE: u8 = 0;
 const TAG_BYTES: u8 = 1;
 
-const MAX_SECTION: usize = (MAX_PIXELS * 4) as usize;
-pub(crate) const MAX_WEBGL_PACKET_BYTES: usize = MAX_SECTION;
 const MAX_BINARY: usize = 256 * 1024 * 1024;
 
 pub(crate) enum Frame<T> {
@@ -171,7 +169,7 @@ impl<'a> Body<'a> {
     }
     fn section(&mut self) -> io::Result<&'a [u8]> {
         let len = self.u32()? as usize;
-        if len > MAX_SECTION {
+        if len > MAX_ATTACHMENT_BYTES {
             return Err(invalid("worker frame section too large"));
         }
         self.take(len)

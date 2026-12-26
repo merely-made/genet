@@ -57,7 +57,7 @@ where
     Some(shape_of(&commands, &text.system.letters()))
 }
 
-pub(in crate::paint) fn shape_of(commands: &[PaintCmd], letters: &Letters) -> PathData {
+pub(crate) fn shape_of(commands: &[PaintCmd], letters: &Letters) -> PathData {
     let mut shape = PathData::default();
     let mut turns = vec![Affine::IDENTITY];
     for command in commands {
@@ -100,7 +100,7 @@ pub(in crate::paint) fn shape_of(commands: &[PaintCmd], letters: &Letters) -> Pa
                     None => style,
                 };
                 let stroked = kurbo::stroke(
-                    outline(&line.path).elements().iter().copied(),
+                    drawn_path(&line.path).elements().iter().copied(),
                     &style,
                     &kurbo::StrokeOpts::default(),
                     STROKE_TOLERANCE,
@@ -165,7 +165,7 @@ fn append(shape: &mut PathData, path: &BezPath) {
     shape.commands.extend(commands);
 }
 
-fn outline(path: &PathData) -> BezPath {
+pub(crate) fn drawn_path(path: &PathData) -> BezPath {
     let at = |point: LayoutPoint| Point::new(f64::from(point.x), f64::from(point.y));
     path.commands
         .iter()
@@ -183,28 +183,21 @@ fn outline(path: &PathData) -> BezPath {
         .collect()
 }
 
+/// A rectangle with rounded corners as a path. The renderers clip only along circular corners.
+pub(crate) fn rounded_path(rect: LayoutRect, radius: BorderRadius) -> PathData {
+    let mut shape = PathData::default();
+    append(&mut shape, &rounded(rect, radius));
+    shape
+}
+
 fn rounded(rect: LayoutRect, radius: BorderRadius) -> BezPath {
     let (min, max) = (rect.min, rect.max);
-    let widest =
-        |first: LayoutSize, second: LayoutSize| rect.width() / (first.width + second.width);
-    let highest =
-        |first: LayoutSize, second: LayoutSize| rect.height() / (first.height + second.height);
-    let shrink = [
-        widest(radius.top_left, radius.top_right),
-        widest(radius.bottom_left, radius.bottom_right),
-        highest(radius.top_left, radius.bottom_left),
-        highest(radius.top_right, radius.bottom_right),
-    ]
-    .into_iter()
-    .filter(|share| share.is_finite())
-    .fold(1.0, f32::min);
-    let [top_left, top_right, bottom_right, bottom_left] = [
-        radius.top_left,
-        radius.top_right,
-        radius.bottom_right,
-        radius.bottom_left,
-    ]
-    .map(|corner| LayoutSize::new(corner.width * shrink, corner.height * shrink));
+    let BorderRadius {
+        top_left,
+        top_right,
+        bottom_right,
+        bottom_left,
+    } = radius;
     let rest = 1.0 - ROUNDNESS;
     let point = |x: f32, y: f32| Point::new(f64::from(x), f64::from(y));
     let mut path = BezPath::new();

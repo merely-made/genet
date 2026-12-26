@@ -475,9 +475,9 @@ longhands = [
     "border-top-left-radius", "border-top-right-radius",
     "border-bottom-right-radius", "border-bottom-left-radius",
 ]
-form = "sides"
-grammar = "<length-percentage>, one to four values"
-seed_values = ["5px", "1px 2px 3px 4px"]
+form = "corners"
+grammar = "<length-percentage [0,inf]>{1,4} [ / <length-percentage [0,inf]>{1,4} ]?"
+seed_values = ["5px", "1px 2px 3px 4px", "50% / 10px 20px"]
 source = "css_backgrounds_3"
 
 [shorthands.text_decoration]
@@ -706,8 +706,8 @@ name = "border-bottom-left-radius"
 value_type = "radius"
 inherited = false
 initial = "0"
-grammar = "<length-percentage>"
-seed_values = ["0", "px", "percentage"]
+grammar = "<length-percentage [0,inf]>{1,2}"
+seed_values = ["0", "px", "percentage", "10px 20%"]
 animation = "by-computed-value"
 source = "css_backgrounds_3"
 logical_group = "border-radius"
@@ -718,8 +718,8 @@ name = "border-bottom-right-radius"
 value_type = "radius"
 inherited = false
 initial = "0"
-grammar = "<length-percentage>"
-seed_values = ["0", "px", "percentage"]
+grammar = "<length-percentage [0,inf]>{1,2}"
+seed_values = ["0", "px", "percentage", "10px 20%"]
 animation = "by-computed-value"
 source = "css_backgrounds_3"
 logical_group = "border-radius"
@@ -982,8 +982,8 @@ name = "border-top-left-radius"
 value_type = "radius"
 inherited = false
 initial = "0"
-grammar = "<length-percentage>"
-seed_values = ["0", "px", "percentage"]
+grammar = "<length-percentage [0,inf]>{1,2}"
+seed_values = ["0", "px", "percentage", "10px 20%"]
 animation = "by-computed-value"
 source = "css_backgrounds_3"
 logical_group = "border-radius"
@@ -994,8 +994,8 @@ name = "border-top-right-radius"
 value_type = "radius"
 inherited = false
 initial = "0"
-grammar = "<length-percentage>"
-seed_values = ["0", "px", "percentage"]
+grammar = "<length-percentage [0,inf]>{1,2}"
+seed_values = ["0", "px", "percentage", "10px 20%"]
 animation = "by-computed-value"
 source = "css_backgrounds_3"
 logical_group = "border-radius"
@@ -1153,8 +1153,8 @@ name = "box-shadow"
 value_type = "box-shadow"
 inherited = false
 initial = "none"
-grammar = "none | [ <color>? && <length>{2,4} && inset? ]"
-seed_values = ["none", "0 2px 4px #00000055"]
+grammar = "none | [ <color>? && <length>{2,4} && inset? ]#"
+seed_values = ["none", "0 2px 4px #00000055", "inset 0 1px red, 0 2px 4px 1px"]
 animation = "by-computed-value"
 source = "css_backgrounds_3"
 
@@ -1379,8 +1379,8 @@ name = "border-start-start-radius"
 value_type = "radius"
 inherited = false
 initial = "0"
-grammar = "<length-percentage>"
-seed_values = ["0", "px", "percentage"]
+grammar = "<length-percentage [0,inf]>{1,2}"
+seed_values = ["0", "px", "percentage", "10px 20%"]
 animation = "by-computed-value"
 source = "css_logical_properties_1"
 logical_group = "border-radius"
@@ -1391,8 +1391,8 @@ name = "border-start-end-radius"
 value_type = "radius"
 inherited = false
 initial = "0"
-grammar = "<length-percentage>"
-seed_values = ["0", "px", "percentage"]
+grammar = "<length-percentage [0,inf]>{1,2}"
+seed_values = ["0", "px", "percentage", "10px 20%"]
 animation = "by-computed-value"
 source = "css_logical_properties_1"
 logical_group = "border-radius"
@@ -1403,8 +1403,8 @@ name = "border-end-start-radius"
 value_type = "radius"
 inherited = false
 initial = "0"
-grammar = "<length-percentage>"
-seed_values = ["0", "px", "percentage"]
+grammar = "<length-percentage [0,inf]>{1,2}"
+seed_values = ["0", "px", "percentage", "10px 20%"]
 animation = "by-computed-value"
 source = "css_logical_properties_1"
 logical_group = "border-radius"
@@ -1415,8 +1415,8 @@ name = "border-end-end-radius"
 value_type = "radius"
 inherited = false
 initial = "0"
-grammar = "<length-percentage>"
-seed_values = ["0", "px", "percentage"]
+grammar = "<length-percentage [0,inf]>{1,2}"
+seed_values = ["0", "px", "percentage", "10px 20%"]
 animation = "by-computed-value"
 source = "css_logical_properties_1"
 logical_group = "border-radius"
@@ -2426,6 +2426,16 @@ animation = "by-computed-value"
 source = "css_text_decor_4"
 
 [[property]]
+name = "text-shadow"
+value_type = "text-shadow"
+inherited = true
+initial = "none"
+grammar = "none | [ <color>? && <length>{2,3} ]#"
+seed_values = ["none", "0 1px 2px #00000055", "1px 1px red, 0 0 4px"]
+animation = "by-computed-value"
+source = "css_text_decor_4"
+
+[[property]]
 name = "text-decoration-skip-ink"
 value_type = "text-decoration-skip-ink"
 inherited = true
@@ -3294,13 +3304,6 @@ group = "inherited_text"
 inherited = true
 animation = "discrete"
 spec = "https://svgwg.org/svg2-draft/painting.html#TextRenderingProperty"
-
-[[unimplemented]]
-name = "text-shadow"
-group = "inherited_text"
-inherited = true
-animation = "by-computed-value"
-spec = "https://drafts.csswg.org/css-text-decor-3/#text-shadow-property"
 
 [[unimplemented]]
 name = "caret-color"

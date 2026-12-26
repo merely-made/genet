@@ -168,6 +168,7 @@ fn physical_side_variant(value: &str) -> &'static str {
 fn shorthand_form_variant(value: &str) -> &'static str {
     match value {
         "sides" => "crate::ShorthandForm::Sides",
+        "corners" => "crate::ShorthandForm::Corners",
         "line" => "crate::ShorthandForm::Line",
         "decoration" => "crate::ShorthandForm::Decoration",
         "container" => "crate::ShorthandForm::Container",
@@ -237,6 +238,7 @@ fn value_type_path(value_type: &str) -> &'static str {
         "border-style" => "crate::values::BorderStyle",
         "border-width" => "crate::values::BorderWidth",
         "box-shadow" => "crate::values::BoxShadow",
+        "text-shadow" => "crate::values::TextShadow",
         "box-sizing" => "crate::values::BoxSizing",
         "box-decoration-break" => "crate::values::BoxDecorationBreak",
         "break-after" => "crate::values::BreakAfter",
@@ -377,6 +379,7 @@ fn value_type_is_copy(value_type: &str) -> bool {
             | "position-x-list"
             | "position-y-list"
             | "box-shadow"
+            | "text-shadow"
             | "color-scheme"
             | "clip-path"
             | "color"
@@ -474,7 +477,7 @@ fn initial_expression(property: &Property) -> &'static str {
         ("border-collapse", "separate") => "crate::values::BorderCollapse::Separate",
         ("border-style", "none") => "crate::values::BorderStyle::None",
         ("border-width", "medium") => "crate::values::BorderWidth::Medium",
-        ("box-shadow", "none") => "crate::values::BoxShadow::None",
+        ("box-shadow" | "text-shadow", "none") => "crate::values::Shadows::NONE",
         ("box-sizing", "content-box") => "crate::values::BoxSizing::ContentBox",
         ("box-decoration-break", "slice") => "crate::values::BoxDecorationBreak::Slice",
         ("break-after", "auto") => "crate::values::BreakAfter::Auto",
@@ -782,6 +785,7 @@ fn validate(db: &Database) {
                 "sides" => {
                     matches!(types.len(), 2 | 4) && types.iter().all(|held| *held == types[0])
                 },
+                "corners" => types == ["radius"; 4],
                 "container" => types == ["container-name", "container-type"],
                 "decoration" => {
                     types
@@ -1250,13 +1254,8 @@ fn generate(db: &Database) -> String {
                     "        self.{field} = crate::values::AutoColor::Color(crate::values::ComputedColor::Absolute(self.{field}.{used}));\n"
                 ));
             },
-            "image-list" => out.push_str(&format!(
+            "image-list" | "box-shadow" | "text-shadow" => out.push_str(&format!(
                 "        self.{field}.change_colors(&mut |color| *color = crate::values::ComputedColor::Absolute(color.resolve_used(context)));\n"
-            )),
-            "box-shadow" => out.push_str(&format!(
-                "        if let crate::values::BoxShadow::Value(shadow) = &mut self.{field} {{\n\
-                 \x20           shadow.color = crate::values::ComputedColor::Absolute(shadow.color.resolve_used(context));\n\
-                 \x20       }}\n"
             )),
             _ => {},
         }
@@ -1279,13 +1278,8 @@ fn generate(db: &Database) -> String {
                  \x20           color.resolve_system_colors(context);\n\
                  \x20       }}\n"
             )),
-            "image-list" => out.push_str(&format!(
+            "image-list" | "box-shadow" | "text-shadow" => out.push_str(&format!(
                 "        self.{field}.change_colors(&mut |color| color.resolve_system_colors(context));\n"
-            )),
-            "box-shadow" => out.push_str(&format!(
-                "        if let crate::values::BoxShadow::Value(shadow) = &mut self.{field} {{\n\
-                 \x20           shadow.color.resolve_system_colors(context);\n\
-                 \x20       }}\n"
             )),
             _ => {},
         }

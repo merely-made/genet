@@ -23,6 +23,7 @@ pub(crate) use outlines::Letters;
 mod parallel;
 pub(crate) mod prepared;
 mod search;
+mod shadows;
 mod shaping;
 mod stats;
 pub use clusters::TextCluster;

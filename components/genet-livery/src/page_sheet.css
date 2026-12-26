@@ -174,6 +174,7 @@ input, select, button, textarea {
     margin: 0;
     font: 13.3333px sans-serif;
     letter-spacing: initial;
+    text-shadow: none;
     word-spacing: initial;
     line-height: initial;
     text-transform: initial;

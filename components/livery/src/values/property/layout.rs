@@ -1,4 +1,5 @@
 use super::*;
+use crate::cascade::split_components;
 use crate::values::{Integer, NumericKind};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -336,28 +337,53 @@ macro_rules! auto_length_percentage {
 auto_length_percentage!(Inset);
 auto_length_percentage!(Margin);
 
+/// How far a corner is rounded along the horizontal and along the vertical edge that meet there.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Radius(pub LengthPercentage);
+pub struct Radius {
+    pub horizontal: LengthPercentage,
+    pub vertical: LengthPercentage,
+}
 
 impl Radius {
-    pub const ZERO: Self = Self(LengthPercentage::ZERO);
+    pub const ZERO: Self = Self::even(LengthPercentage::ZERO);
+
+    pub const fn even(radius: LengthPercentage) -> Self {
+        Self {
+            horizontal: radius,
+            vertical: radius,
+        }
+    }
 }
 
 impl FromStr for Radius {
     type Err = ParseError;
 
     fn from_str(input: &str) -> Result<Self, Self::Err> {
-        let value = input.parse::<LengthPercentage>()?;
-        if value.is_negative() {
-            return Err(ParseError::expected("a non-negative border radius"));
+        let refused = || ParseError::expected("one or two non-negative border radii");
+        let length = |part: &str| {
+            let length = part.parse::<LengthPercentage>()?;
+            (!length.is_negative())
+                .then_some(length)
+                .ok_or_else(refused)
+        };
+        match split_components(input)[..] {
+            [both] => length(both).map(Self::even),
+            [horizontal, vertical] => Ok(Self {
+                horizontal: length(horizontal)?,
+                vertical: length(vertical)?,
+            }),
+            _ => Err(refused()),
         }
-        Ok(Self(value))
     }
 }
 
 impl fmt::Display for Radius {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(formatter)
+        self.horizontal.fmt(formatter)?;
+        if self.vertical != self.horizontal {
+            write!(formatter, " {}", self.vertical)?;
+        }
+        Ok(())
     }
 }
 

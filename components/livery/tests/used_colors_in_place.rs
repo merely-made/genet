@@ -33,9 +33,17 @@ fn former_all_property_projection(
                 });
                 PropertyValue::ImageList(CommaList::one(image))
             },
-            PropertyValue::BoxShadow(BoxShadow::Value(mut shadow)) => {
-                shadow.color = ComputedColor::Absolute(shadow.color.resolve_used(context));
-                PropertyValue::BoxShadow(BoxShadow::Value(shadow))
+            PropertyValue::BoxShadow(mut shadows) => {
+                shadows.change_colors(&mut |color| {
+                    *color = ComputedColor::Absolute(color.resolve_used(context));
+                });
+                PropertyValue::BoxShadow(shadows)
+            },
+            PropertyValue::TextShadow(mut shadows) => {
+                shadows.change_colors(&mut |color| {
+                    *color = ComputedColor::Absolute(color.resolve_used(context));
+                });
+                PropertyValue::TextShadow(shadows)
             },
             value => value,
         };
@@ -47,6 +55,7 @@ fn former_all_property_projection(
 fn populated_style(color: &str, image: &str, shadow: &str) -> ComputedValues {
     let mut values = ComputedValues::default();
     let mut families = [0, 0, 0];
+    let text_shadow = format!("1px 2px 3px {color}");
     for &property in PropertyId::ALL {
         let metadata = property.metadata();
         let css = match metadata.value_type {
@@ -62,6 +71,7 @@ fn populated_style(color: &str, image: &str, shadow: &str) -> ComputedValues {
                 families[2] += 1;
                 shadow
             },
+            ValueType::TextShadow => &text_shadow,
             _ => {
                 if let Some(value) = metadata
                     .seed_values
@@ -164,8 +174,13 @@ fn generated_used_colors_follow_supplied_foreground_and_palette() {
                     let mut stops = images.items()[0].colors();
                     assert!(stops.all(|color| *color == expected));
                 },
-                PropertyValue::BoxShadow(BoxShadow::Value(shadow)) => {
-                    assert_eq!(shadow.color, ComputedColor::Absolute(foreground))
+                PropertyValue::BoxShadow(shadows) => {
+                    let expected = ComputedColor::Absolute(foreground);
+                    assert_eq!(*shadows.items()[0].color(), expected);
+                },
+                PropertyValue::TextShadow(shadows) => {
+                    let expected = ComputedColor::Absolute(foreground);
+                    assert_eq!(*shadows.items()[0].color(), expected);
                 },
                 _ => {},
             }
@@ -182,10 +197,9 @@ fn generated_used_colors_follow_supplied_foreground_and_palette() {
             assert_eq!(values.color, expected);
             let stops: Vec<_> = values.background_image.items()[0].colors().collect();
             assert_eq!(stops, [&expected, &expected]);
-            let BoxShadow::Value(shadow) = values.box_shadow else {
-                panic!("shadow")
-            };
-            assert_eq!(shadow.color, expected);
+            for shadows in [values.box_shadow.items(), values.text_shadow.items()] {
+                assert_eq!(*shadows[0].color(), expected);
+            }
         }
     }
 }
@@ -199,6 +213,6 @@ fn generated_used_colors_preserve_non_color_image_and_shadow_forms() {
         actual.resolve_used_colors_in_place(context);
         assert_eq!(actual, former_all_property_projection(&source, context));
         assert_eq!(actual.background_image, source.background_image);
-        assert_eq!(actual.box_shadow, BoxShadow::None);
+        assert_eq!(actual.box_shadow, BoxShadow::NONE);
     }
 }

@@ -33,6 +33,19 @@ fn sides_are_written_in_their_shortest_form() {
         ),
         ("border-color", "RED red", "red"),
         ("border-radius", "1px 2px 1px", "1px 2px"),
+        ("border-radius", "1px / 1px", "1px"),
+        (
+            "border-radius",
+            "5em / 1px 2% 3px 4%",
+            "5em / 1px 2% 3px 4%",
+        ),
+        (
+            "border-radius",
+            "1px 1px 1px 1px / 1px 1px 2% 1px",
+            "1px / 1px 1px 2%",
+        ),
+        ("border-top-left-radius", "1px 1px", "1px"),
+        ("border-top-left-radius", "50% 60px", "50% 60px"),
         ("overflow", "hidden hidden", "hidden"),
         ("margin-inline", "1px 1px", "1px"),
         ("padding-block", "1px 2px", "1px 2px"),
@@ -53,6 +66,13 @@ fn sides_are_written_in_their_shortest_form() {
         ("padding", "-1px"),
         ("margin", "1px inherit"),
         ("border-style", "wavy"),
+        ("border-radius", "1em /"),
+        ("border-radius", "/ 1em"),
+        ("border-radius", "1px / 2px / 3px"),
+        ("border-radius", "1px -2px"),
+        ("border-radius", "1px 2px 3px 4px 5px"),
+        ("border-top-left-radius", "1px 2px 3px"),
+        ("border-top-left-radius", "1px / 2px"),
     ] {
         assert_eq!(text(name, value), None, "{name}: {value}");
     }

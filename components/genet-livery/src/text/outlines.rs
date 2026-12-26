@@ -3,14 +3,18 @@ use std::sync::{Mutex, PoisonError};
 use icu_properties::{props::Script, script::ScriptWithExtensions};
 use kurbo::{Affine, PathEl, Point, Rect};
 
+use super::shadows::Shades;
 use super::*;
 
 const FIRST_CJK: char = '\u{1100}';
 const STEP: f64 = 0.1;
 
-/// The shapes of letters, by the font they are painted with.
+/// The shapes of letters, by the font they are painted with, and the shadows they have cast.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Letters(Arc<Mutex<Outlines>>);
+pub(crate) struct Letters {
+    outlines: Arc<Mutex<Outlines>>,
+    pub(super) shades: Arc<Mutex<Shades>>,
+}
 
 #[derive(Debug, Default)]
 struct Outlines {
@@ -39,7 +43,7 @@ impl Letters {
         font: &parley::FontData,
         axes: &[([u8; 4], f32)],
     ) {
-        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut known = self.outlines.lock().unwrap_or_else(PoisonError::into_inner);
         known.faces.entry(key).or_insert_with(|| Face {
             font: genet_fonts::RunFont::at(font.clone(), 1.0, axes),
             extents: HashMap::new(),
@@ -52,7 +56,7 @@ impl Letters {
         size: f32,
         glyph: u32,
     ) -> Option<genet_fonts::GlyphOutline> {
-        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut known = self.outlines.lock().unwrap_or_else(PoisonError::into_inner);
         let Outlines { drawn, faces } = &mut *known;
         let mut outline = drawn.glyph(&faces.get(&font)?.font, glyph)?;
         outline.scale *= f64::from(size);
@@ -63,7 +67,7 @@ impl Letters {
     /// order of the line.
     pub(super) fn across(&self, ink: &Ink<'_>, top: f32, bottom: f32) -> Vec<(f32, f32)> {
         let (top, bottom) = (f64::from(top), f64::from(bottom));
-        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut known = self.outlines.lock().unwrap_or_else(PoisonError::into_inner);
         let Outlines { drawn, faces } = &mut *known;
         let Some(face) = faces.get_mut(&ink.run.font_instance) else {
             return Vec::new();

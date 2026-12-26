@@ -57,10 +57,7 @@ use livery::{
         Conditional, ContainerSnapshot, CssomRule, FontFaceRule, RuleMutationError, StyleRule,
         Stylesheet, StylesheetDiagnostic,
     },
-    values::{
-        BoxShadow, ComputedColor, MissingLengths, Position, SystemColor, TreeCounts,
-        UsedColorContext,
-    },
+    values::{ComputedColor, MissingLengths, Position, SystemColor, TreeCounts, UsedColorContext},
 };
 
 use crate::{
@@ -1213,9 +1210,17 @@ fn resolve_property_used_colors(value: PropertyValue, context: UsedColorContext)
             });
             PropertyValue::ImageList(images)
         },
-        PropertyValue::BoxShadow(BoxShadow::Value(mut shadow)) => {
-            shadow.color = ComputedColor::Absolute(shadow.color.resolve_used(context));
-            PropertyValue::BoxShadow(BoxShadow::Value(shadow))
+        PropertyValue::BoxShadow(mut shadows) => {
+            shadows.change_colors(&mut |color| {
+                *color = ComputedColor::Absolute(color.resolve_used(context));
+            });
+            PropertyValue::BoxShadow(shadows)
+        },
+        PropertyValue::TextShadow(mut shadows) => {
+            shadows.change_colors(&mut |color| {
+                *color = ComputedColor::Absolute(color.resolve_used(context));
+            });
+            PropertyValue::TextShadow(shadows)
         },
         value => value,
     }

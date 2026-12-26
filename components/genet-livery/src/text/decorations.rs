@@ -10,6 +10,7 @@ use livery::values::{
 mod pen;
 
 use super::outlines::{Ink, Letters};
+use super::shadows::Pictures;
 use super::*;
 use crate::paint::{affine, is_blockified_item, used_font_size};
 use pen::{DrawnLines, Pen};
@@ -232,11 +233,12 @@ pub(super) fn leave_edge_spaces<Id>(line: &mut [ShapedItem<Id>]) {
 
 /// Knows which boxes draw lines on the text inside them.
 pub(crate) struct Decorators<'a, Id> {
-    styles: &'a StylePlane<Id>,
+    pub(super) styles: &'a StylePlane<Id>,
     around: &'a dyn Surroundings<Id>,
-    letters: Letters,
+    pub(super) letters: Letters,
     known: RefCell<HashMap<Id, Rc<[Id]>>>,
-    only_shape: bool,
+    pub(super) only_shape: bool,
+    pub(super) pictures: Pictures,
 }
 
 /// What the lines on a text depend on beside the styles.
@@ -294,12 +296,14 @@ impl<'a, Id: Copy + Eq + Hash> Decorators<'a, Id> {
         around: &'a dyn Surroundings<Id>,
         letters: Letters,
     ) -> Self {
+        letters.next_round();
         Self {
             styles,
             around,
             letters,
             known: RefCell::default(),
             only_shape: false,
+            pictures: Pictures::default(),
         }
     }
 
@@ -309,6 +313,7 @@ impl<'a, Id: Copy + Eq + Hash> Decorators<'a, Id> {
             known: self.known.clone(),
             letters: self.letters.clone(),
             only_shape: true,
+            pictures: Pictures::default(),
             ..*self
         }
     }
@@ -438,6 +443,7 @@ impl<Id: Copy + Eq + Hash> PreparedCommand<Id> {
             mut run,
             ..
         } = self;
+        let from = commands.len();
         let style = given.dress(source, dress);
         let shown = style.is_none_or(|style| style.visibility == Visibility::Visible);
         if let Some(style) = style
@@ -486,6 +492,9 @@ impl<Id: Copy + Eq + Hash> PreparedCommand<Id> {
             inside(drawn.under, commands);
             made_up.draw(moved_glyphs(run, glyph_origin), commands);
             inside(drawn.over, commands);
+        }
+        if let Some(style) = style {
+            given.cast(style, commands, from);
         }
     }
 }

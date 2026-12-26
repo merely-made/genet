@@ -137,7 +137,8 @@ Each phase is done when its line holds.
    boxes and flex or grid items. An unknown property or value leaves no trace in a style object.
 9. **Missing properties**, each with the behaviour behind it. In order of failing WPT tests: `outline`,
    `view-transition-name`, `will-change`, `line-clamp`, `zoom`, `content-visibility`, `object-fit`,
-   `image-rendering`, `mix-blend-mode`, `text-emphasis`, `text-decoration`'s longhands, `text-shadow`.
+   `image-rendering`, `mix-blend-mode`, `text-emphasis`. Built since: `outline`, `text-decoration`'s
+   longhands and `text-shadow`.
 
 ## Findings
 

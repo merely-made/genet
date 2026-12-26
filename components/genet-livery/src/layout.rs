@@ -1310,10 +1310,9 @@ fn shape_outside_reference_box(computed: &ComputedValues) -> Option<FloatReferen
 }
 
 fn block_corner_radius(radius: Radius, em: f32) -> BlockCornerRadius {
-    let value = flow_length(radius.0, em);
     BlockCornerRadius {
-        horizontal: value,
-        vertical: value,
+        horizontal: flow_length(radius.horizontal, em),
+        vertical: flow_length(radius.vertical, em),
     }
 }
 
@@ -1326,7 +1325,7 @@ fn shape_outside_has_nonlinear_radius(computed: &ComputedValues) -> bool {
             computed.border_bottom_left_radius,
         ]
         .into_iter()
-        .any(|radius| length_has_math(radius.0))
+        .any(|radius| length_has_math(radius.horizontal) || length_has_math(radius.vertical))
 }
 
 fn block_size_value(value: CssSize, em: f32) -> BlockSizeValue {

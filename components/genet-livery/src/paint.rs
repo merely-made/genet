@@ -9,9 +9,9 @@ use livery::{
     ComputedValues,
     values::{
         BackfaceVisibility, BackgroundBox, BorderCollapse, BorderStyle as CssBorderStyle,
-        BoxShadow as CssBoxShadow, ComputedColor, Display, EmptyCells, Filter, FilterFunction,
-        FontSize, Length, LengthPercentage, LengthUnit, ListStylePosition, Matrix3D,
-        Overflow as CssOverflow, Position, Radius, TransformBox, Visibility,
+        ComputedColor, Display, EmptyCells, Filter, FilterFunction, FontSize, Length,
+        LengthPercentage, LengthUnit, ListStylePosition, Matrix3D, Overflow as CssOverflow,
+        Position, TransformBox, Visibility,
     },
 };
 use paint_list_api::{
@@ -43,14 +43,17 @@ use buckram::{
 
 mod backdrop;
 mod backgrounds;
-pub(crate) use backgrounds::affine;
+mod corners;
+pub(crate) use backgrounds::{affine, drawn_path, shape_of};
 use backgrounds::{
     background_box_rect, emit_background, emit_canvas_background, has_background, inset_rect,
-    letters, radius_inside,
+    letters,
 };
+pub(crate) use corners::{border_radius, holds};
+use corners::{clip_to_padding, drawn_clip, radius_inside, rounded_clip};
 mod controls;
 mod table_pieces;
-use table_pieces::{emit_table_backgrounds, emit_collapsed_table_borders};
+use table_pieces::{emit_collapsed_table_borders, emit_table_backgrounds};
 mod legacy_clip;
 mod nested_scroll;
 mod outline;
@@ -854,6 +857,7 @@ where
         canvas_background_source,
         external_textures,
     );
+    list.images.extend(text_state.lines.into_pictures());
     list.fonts = text.fonts_for(&text_frame).into();
     list.list
 }
@@ -1258,7 +1262,9 @@ where
                 && let Some(fragment) = fragments.get(id)
                 && let Some(clip) = descendant_clip(style, fragment, list.viewport)
             {
-                list.commands.edit().push(PaintCmd::PushClip(clip));
+                list.commands
+                    .edit()
+                    .push(PaintCmd::PushClip(drawn_clip(clip)));
                 clips_descendants += 1;
             }
             if fragments.table_cell_requires_clip(id)
@@ -1297,13 +1303,11 @@ where
                 && let Some(marker) = styles.marker_text(id)
                 && let Some(fragment) = fragments.principal_fragment(id)
             {
-                text.system.emit_outside_marker(
-                    text.frame,
-                    marker,
-                    style,
-                    fragment,
-                    list.commands.edit(),
-                );
+                let commands = list.commands.edit();
+                let from = commands.len();
+                text.system
+                    .emit_outside_marker(text.frame, marker, style, fragment, commands);
+                text.lines.cast(style, commands, from);
             }
             crate::generated_image::paint::<D>(styles, fragments, id, list);
             if style.display == Display::ListItem
@@ -1337,13 +1341,11 @@ where
                     && let Some(fragment) = fragments.get(id)
                     && paintable_fragment(fragment)
                 {
-                    text.system.emit_single(
-                        text.frame,
-                        value,
-                        style,
-                        fragment,
-                        list.commands.edit(),
-                    );
+                    let commands = list.commands.edit();
+                    let from = commands.len();
+                    text.system
+                        .emit_single(text.frame, value, style, fragment, commands);
+                    text.lines.cast(style, commands, from);
                 }
             }
             scope.inherited
@@ -1436,23 +1438,30 @@ fn emit_canvas_contents<D>(
         LayoutPoint::new(x, y),
         LayoutPoint::new(x + width, y + height),
     );
-    if let Some(bitmap) = bitmap {
-        let key = ImageKey::new(IdNamespace(0), list.images.len() as u32 + 1);
-        list.images.push(ImageResource {
-            key,
-            width: bitmap.width,
-            height: bitmap.height,
-            data: bitmap.data,
-        });
-        list.push_replaced(&ReplacedSource::Raster(key), rect);
-    } else if let Some(texture_key) = texture_key {
-        list.commands.edit().push(PaintCmd::DrawExternalTexture(ExternalTextureItem {
-            placement: CommonPlacement::new(rect),
-            texture_key,
-            opacity: 1.0,
-            content_generation: None,
-        }));
-    }
+    let Some(fragment) = fragments.get(id) else {
+        return;
+    };
+    list.inside_corners(style, fragment, rect, |list| {
+        if let Some(bitmap) = bitmap {
+            let key = ImageKey::new(IdNamespace(0), list.images.len() as u32 + 1);
+            list.images.push(ImageResource {
+                key,
+                width: bitmap.width,
+                height: bitmap.height,
+                data: bitmap.data,
+            });
+            list.push_replaced(&ReplacedSource::Raster(key), rect);
+        } else if let Some(texture_key) = texture_key {
+            list.commands
+                .edit()
+                .push(PaintCmd::DrawExternalTexture(ExternalTextureItem {
+                    placement: CommonPlacement::new(rect),
+                    texture_key,
+                    opacity: 1.0,
+                    content_generation: None,
+                }));
+        }
+    });
 }
 
 #[derive(Clone, Debug)]
@@ -2499,10 +2508,7 @@ where
 }
 
 fn has_visible_box_decoration(style: &ComputedValues) -> bool {
-    if has_background(style)
-        || matches!(style.box_shadow, CssBoxShadow::Value(_))
-        || outline::is_visible(style)
-    {
+    if has_background(style) || !style.box_shadow.items().is_empty() || outline::is_visible(style) {
         return true;
     }
     let em = used_font_size(style);
@@ -2533,7 +2539,7 @@ enum StackingScope {
 impl StackingScope {
     fn push(&self) -> PaintCmd {
         match self {
-            Self::Clip(clip) => PaintCmd::PushClip(clip.clone()),
+            Self::Clip(clip) => PaintCmd::PushClip(drawn_clip(clip.clone())),
             Self::Scroll(transform) => PaintCmd::PushTransform(transform.clone()),
         }
     }
@@ -2960,6 +2966,7 @@ fn emit_positioned_pseudo<Id: Copy + Eq + Hash>(
     emit_background(list, style, fragment, letters.as_ref());
     emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
     emit_border(list, style, fragment);
+    text.lines.cast(style, &mut written, 0);
     list.commands.edit().append(&mut written);
     list.draw_outline(style, fragment);
     if layer {
@@ -2979,10 +2986,12 @@ fn scope_stacks_match(left: &[StackingScope], right: &[StackingScope]) -> bool {
             .iter()
             .zip(right)
             .all(|(left, right)| match (left, right) {
-                (StackingScope::Clip(left), StackingScope::Clip(right)) =>
-                    matches!((&left.kind, &right.kind), (ClipKind::Rect(left), ClipKind::Rect(right)) if left == right),
-                (StackingScope::Scroll(left), StackingScope::Scroll(right)) =>
-                    left.origin == right.origin && left.transform == right.transform,
+                (StackingScope::Clip(left), StackingScope::Clip(right)) => {
+                    !matches!(left.kind, ClipKind::Path(_)) && left.kind == right.kind
+                },
+                (StackingScope::Scroll(left), StackingScope::Scroll(right)) => {
+                    left.origin == right.origin && left.transform == right.transform
+                },
                 _ => false,
             })
 }
@@ -3494,11 +3503,16 @@ pub(crate) fn descendant_clip(
     } else {
         viewport.height as f32
     };
-    Some(ClipSpec {
-        kind: ClipKind::Rect(LayoutRect::new(
-            LayoutPoint::new(min_x, min_y),
-            LayoutPoint::new(max_x, max_y),
-        )),
+    let area = LayoutRect::new(
+        LayoutPoint::new(min_x, min_y),
+        LayoutPoint::new(max_x, max_y),
+    );
+    Some(if clips_x && clips_y {
+        clip_to_padding(style, fragment, area)
+    } else {
+        ClipSpec {
+            kind: ClipKind::Rect(area),
+        }
     })
 }
 
@@ -3820,10 +3834,10 @@ fn emit_inline_replaced_image<D>(
         .iter()
         .filter(|fragment| paintable_fragment(fragment))
     {
-        list.push_replaced(
-            &source,
-            replaced_content_rect(style, bounds(fragment), basis),
-        );
+        let content = replaced_content_rect(style, bounds(fragment), basis);
+        list.inside_corners(style, fragment, content, |list| {
+            list.push_replaced(&source, content);
+        });
     }
 }
 
@@ -3926,23 +3940,10 @@ fn emit_replaced_image<D>(
         return;
     };
     let basis = padding_percentage_basis(dom, styles, fragments, id);
-    let radius = border_radius(style, fragment);
-    if !radius.is_zero() {
-        list.commands.edit().push(PaintCmd::PushClip(ClipSpec {
-            kind: ClipKind::RoundedRect {
-                rect: bounds(fragment),
-                radius,
-                clip_out: false,
-            },
-        }));
-    }
-    list.push_replaced(
-        &source,
-        replaced_content_rect(style, bounds(fragment), basis),
-    );
-    if !radius.is_zero() {
-        list.commands.edit().push(PaintCmd::PopClip);
-    }
+    let content = replaced_content_rect(style, bounds(fragment), basis);
+    list.inside_corners(style, fragment, content, |list| {
+        list.push_replaced(&source, content);
+    });
 }
 
 fn replaced_image_url<D>(dom: &D, id: D::NodeId) -> Option<String>
@@ -4094,32 +4095,33 @@ fn emit_shadow(
     fragment: &Fragment,
     clip_mode: BoxShadowClipMode,
 ) {
-    let CssBoxShadow::Value(shadow) = &style.box_shadow else {
-        return;
-    };
-    if shadow.inset != (clip_mode == BoxShadowClipMode::Inset) {
+    let inset = clip_mode == BoxShadowClipMode::Inset;
+    let shadows = || style.box_shadow.items().iter();
+    if !shadows().any(|shadow| shadow.inset == inset) {
         return;
     }
 
     let em = used_font_size(style);
-    let length = |value: Length| value.unit.to_px(value.value, em, 16.0);
+    let length = |value: LengthPercentage| value.to_px(em, 16.0, 0.0);
     let mut box_bounds = bounds(fragment);
     let mut radii = border_radius(style, fragment);
-    if shadow.inset {
+    if inset {
         let padding = background_box_rect(style, box_bounds, BackgroundBox::PaddingBox);
         radii = radius_inside(radii, box_bounds, padding);
         box_bounds = padding;
     }
-    list.commands.edit().push(PaintCmd::DrawShadow(ShadowItem {
-        placement: CommonPlacement::new(box_bounds),
-        box_bounds,
-        offset: LayoutVector2D::new(length(shadow.offset_x), length(shadow.offset_y)),
-        color: resolve_color(&shadow.color),
-        blur_radius: length(shadow.blur_radius).max(0.0),
-        spread_radius: length(shadow.spread_radius),
-        border_radius: radii,
-        clip_mode,
-    }));
+    for shadow in shadows().rev().filter(|shadow| shadow.inset == inset) {
+        list.commands.edit().push(PaintCmd::DrawShadow(ShadowItem {
+            placement: CommonPlacement::new(box_bounds),
+            box_bounds,
+            offset: LayoutVector2D::new(length(shadow.offset_x), length(shadow.offset_y)),
+            color: resolve_color(shadow.color()),
+            blur_radius: length(shadow.blur()).max(0.0),
+            spread_radius: length(shadow.spread()),
+            border_radius: radii,
+            clip_mode,
+        }));
+    }
 }
 
 fn emit_border(list: &mut PaintBuilder<'_>, style: &ComputedValues, fragment: &Fragment) {
@@ -4291,28 +4293,6 @@ fn emit_border_on_edges(
             do_aa: true,
         }),
     }));
-}
-
-fn border_radius(style: &ComputedValues, fragment: &Fragment) -> BorderRadius {
-    let em = used_font_size(style);
-    let corner = |x: Radius, y: Radius| {
-        LayoutSize::new(
-            super::layout::length_percentage_px(x.0, em, fragment.width),
-            super::layout::length_percentage_px(y.0, em, fragment.height),
-        )
-    };
-    BorderRadius {
-        top_left: corner(style.border_top_left_radius, style.border_top_left_radius),
-        top_right: corner(style.border_top_right_radius, style.border_top_right_radius),
-        bottom_left: corner(
-            style.border_bottom_left_radius,
-            style.border_bottom_left_radius,
-        ),
-        bottom_right: corner(
-            style.border_bottom_right_radius,
-            style.border_bottom_right_radius,
-        ),
-    }
 }
 
 fn border_side(style: CssBorderStyle, color: &ComputedColor) -> BorderSide {

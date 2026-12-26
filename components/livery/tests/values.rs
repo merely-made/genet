@@ -593,6 +593,7 @@ fn catalog_property_values_round_trip() {
     assert_round_trip::<Position>("absolute");
     assert_round_trip::<Order>("-1");
     assert_round_trip::<Radius>("12px");
+    assert_round_trip::<Radius>("12px 5%");
     assert_round_trip::<Rotate>("30deg");
     assert_round_trip::<Scale>("1.5");
     assert_round_trip::<Spacing>("0.1em");

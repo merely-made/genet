@@ -4947,7 +4947,7 @@ fn nonlinear_corner_radius_falls_back_only_when_shape_outside_consumes_it() {
     let paint = styles.get(paint).expect("paint style");
     let shape = styles.get(shape).expect("shape style");
 
-    assert!(length_has_math(shape.border_top_left_radius.0));
+    assert!(length_has_math(shape.border_top_left_radius.horizontal));
     assert!(!shape_outside_has_nonlinear_radius(paint));
     assert!(shape_outside_has_nonlinear_radius(shape));
     assert!(!block_style_has_nonlinear_lengths(paint));

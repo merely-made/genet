@@ -11,6 +11,7 @@ use crate::{PropertyValue, ShorthandId};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ShorthandForm {
     Sides,
+    Corners,
     Line,
     Decoration,
     Container,
@@ -26,17 +27,9 @@ fn parts(shorthand: ShorthandId, value: &str) -> Option<(Vec<&str>, Vec<usize>)>
     let written = split_components(value);
     match metadata.form? {
         ShorthandForm::Sides => {
-            let given = written.len();
-            let places = (0..longhands).map(|side| match (given, side) {
-                (1, _) => 0,
-                (2, side) => side % 2,
-                (3, 3) => 1,
-                (_, side) => side,
-            });
-            (1..=longhands)
-                .contains(&given)
-                .then(|| (written, places.collect()))
+            side_places(written.len(), longhands).map(|places| (written, places))
         },
+        ShorthandForm::Corners => None,
         ShorthandForm::Line => {
             let places = (0..longhands).map(|place| place * 3 / longhands).collect();
             line_parts(&written).map(|line| (line, places))
@@ -49,6 +42,34 @@ fn parts(shorthand: ShorthandId, value: &str) -> Option<(Vec<&str>, Vec<usize>)>
             [names, kind] => Some((vec![names.trim(), kind.trim()], vec![0, 1])),
             _ => None,
         },
+    }
+}
+
+fn side_places(given: usize, sides: usize) -> Option<Vec<usize>> {
+    let places = (0..sides).map(|side| match (given, side) {
+        (1, _) => 0,
+        (2, side) => side % 2,
+        (3, 3) => 1,
+        (_, side) => side,
+    });
+    (1..=sides).contains(&given).then(|| places.collect())
+}
+
+fn corner_texts(value: &str) -> Option<Vec<Cow<'_, str>>> {
+    let halves = split_top_level(value, '/');
+    let mut radii = halves.iter().map(|half| {
+        let written = split_components(half);
+        let places = side_places(written.len(), 4)?;
+        Some(places.into_iter().map(move |place| written[place]))
+    });
+    let horizontal = radii.next()??;
+    match (radii.next(), radii.next()) {
+        (None, _) => Some(horizontal.map(Cow::Borrowed).collect()),
+        (Some(vertical), None) => {
+            let both = horizontal.zip(vertical?);
+            Some(both.map(|(h, v)| Cow::Owned(format!("{h} {v}"))).collect())
+        },
+        _ => None,
     }
 }
 
@@ -110,6 +131,7 @@ fn from_to<'a>(value: &'a str, first: &str, last: &str) -> &'a str {
 pub(crate) fn written_parts(shorthand: ShorthandId, value: &str) -> Option<Vec<Cow<'_, str>>> {
     match shorthand {
         ShorthandId::Outline => outline_parts(value).map(|parts| parts.map(Cow::Borrowed).into()),
+        ShorthandId::BorderRadius => corner_texts(value),
         ShorthandId::Background => {
             let parts = value.parse::<BackgroundParts<SpecifiedColor>>().ok()?;
             Some(parts.longhand_texts().map(Cow::Owned).into())
@@ -125,6 +147,14 @@ pub(crate) fn written_parts(shorthand: ShorthandId, value: &str) -> Option<Vec<C
 }
 
 pub(crate) fn typed_parts(shorthand: ShorthandId, value: &str) -> Option<Vec<PropertyValue>> {
+    if shorthand.metadata().form == Some(ShorthandForm::Corners) {
+        let longhands = shorthand.metadata().longhands.iter();
+        let texts = corner_texts(value)?;
+        return longhands
+            .zip(texts)
+            .map(|(&longhand, text)| PropertyValue::parse(longhand, &text).ok())
+            .collect();
+    }
     let (written, places) = parts(shorthand, value)?;
     let mut typed = vec![None; written.len()];
     places
@@ -143,6 +173,7 @@ impl ShorthandForm {
     pub fn specified_text(self, longhands: &[String]) -> Option<String> {
         match self {
             Self::Sides => Some(shortest_sides(longhands)),
+            Self::Corners => shortest_corners(longhands),
             Self::Line => equal_lines(longhands).map(|line| said_apart_from(&INITIAL_LINE, line)),
             Self::Decoration => Some(said_apart_from(
                 &INITIAL_DECORATION,
@@ -160,7 +191,7 @@ impl ShorthandForm {
         match self {
             Self::Sides => Some(shortest_sides(longhands)),
             Self::Line => equal_lines(longhands).map(|line| line.join(" ")),
-            Self::Decoration | Self::Container => self.specified_text(longhands),
+            Self::Corners | Self::Decoration | Self::Container => self.specified_text(longhands),
         }
     }
 }
@@ -187,6 +218,25 @@ fn shortest_sides(sides: &[String]) -> String {
         _ => 1,
     };
     sides[..given].join(" ")
+}
+
+fn shortest_corners(corners: &[String]) -> Option<String> {
+    let radii = |vertical: usize| -> Option<Vec<String>> {
+        let along = |corner: &String| {
+            let written = split_components(corner);
+            written
+                .get(vertical)
+                .or(written.first())
+                .map(ToString::to_string)
+        };
+        corners.iter().map(along).collect()
+    };
+    let [horizontal, vertical] = [shortest_sides(&radii(0)?), shortest_sides(&radii(1)?)];
+    Some(if horizontal == vertical {
+        horizontal
+    } else {
+        format!("{horizontal} / {vertical}")
+    })
 }
 
 fn equal_lines(longhands: &[String]) -> Option<Vec<&str>> {

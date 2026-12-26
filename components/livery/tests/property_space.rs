@@ -80,7 +80,7 @@ fn parser_rejects_known_unimplemented_distinguishably() {
     assert_eq!(cursor.group, "inherited_ui");
 
     let block = parse_declaration_block(
-        "cursor: pointer; text-shadow: 1px 1px red; not-a-property: 1; color: red;",
+        "cursor: pointer; caret-color: red; not-a-property: 1; color: red;",
     );
     let kinds: Vec<(&str, DeclarationErrorKind)> = block
         .errors
@@ -88,7 +88,7 @@ fn parser_rejects_known_unimplemented_distinguishably() {
         .map(|error| (error.name.as_str(), error.kind))
         .collect();
     assert!(kinds.contains(&("cursor", DeclarationErrorKind::KnownUnimplemented)));
-    assert!(kinds.contains(&("text-shadow", DeclarationErrorKind::KnownUnimplemented)));
+    assert!(kinds.contains(&("caret-color", DeclarationErrorKind::KnownUnimplemented)));
     assert!(kinds.contains(&("not-a-property", DeclarationErrorKind::UnknownProperty)));
     assert!(!kinds.iter().any(|(name, _)| *name == "color"));
 }

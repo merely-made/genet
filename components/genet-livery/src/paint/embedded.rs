@@ -103,18 +103,21 @@ pub(super) fn record_frame_slot<D>(
     let Some((preferred_scheme, normal_scheme)) = styles.frame_schemes(id) else {
         return;
     };
-    let command_index = list.commands.len();
-    let order = list.next_slot_order;
-    list.frame_slots.push(FrameSlot {
-        owner_node: dom.opaque_id(id),
-        preferred_scheme,
-        normal_scheme,
-        content_rect: LayoutRect::new(
-            LayoutPoint::new(x, y),
-            LayoutPoint::new(x + width, y + height),
-        ),
-        command_index,
-        order,
+    let content_rect = LayoutRect::new(
+        LayoutPoint::new(x, y),
+        LayoutPoint::new(x + width, y + height),
+    );
+    list.inside_corners(style, fragment, content_rect, |list| {
+        let command_index = list.commands.len();
+        let order = list.next_slot_order;
+        list.frame_slots.push(FrameSlot {
+            owner_node: dom.opaque_id(id),
+            preferred_scheme,
+            normal_scheme,
+            content_rect,
+            command_index,
+            order,
+        });
+        list.next_slot_order += 1;
     });
-    list.next_slot_order += 1;
 }

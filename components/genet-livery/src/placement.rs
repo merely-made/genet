@@ -2,7 +2,10 @@ use std::{collections::HashMap, hash::Hash};
 
 use layout_dom_api::{LayoutDom, NodeKind, flat_parent};
 use livery::values::{Display, Matrix3D, Visibility};
-use paint_list_api::{ClipKind, ClipSpec, DeviceIntSize, PathCommand, PlaneTransform, TransformSpec};
+use paint_list_api::{
+    BorderRadius, ClipKind, ClipSpec, DeviceIntSize, LayoutPoint, LayoutRect, PathCommand,
+    PlaneTransform, TransformSpec,
+};
 
 use crate::{LiveryLayout, StylePlane, layout::content_box_rect, paint};
 
@@ -11,6 +14,7 @@ pub struct ElementGeometry {
     pub content_rect: (f32, f32, f32, f32),
     border_rect: (f32, f32, f32, f32),
     continued_borders: Vec<(f32, f32, f32, f32)>,
+    corners: Vec<BorderRadius>,
     plane: PlaneTransform,
     viewport: [f32; 4],
     clips: Vec<GeometryClip>,
@@ -96,12 +100,21 @@ impl ElementGeometry {
         self.clips[..self.border_clip_count]
             .iter()
             .all(|clip| clip.contains(x, y))
-            && unproject(&self.plane, [x, y])
-                .is_some_and(|[x, y]| {
-                    self.border_pieces().any(|(left, top, w, h)| {
-                        border_axis_contains(w, x - left) && border_axis_contains(h, y - top)
+            && unproject(&self.plane, [x, y]).is_some_and(|[x, y]| {
+                self.border_pieces()
+                    .enumerate()
+                    .any(|(piece, (left, top, w, h))| {
+                        let area = LayoutRect::new(
+                            LayoutPoint::new(left, top),
+                            LayoutPoint::new(left + w, top + h),
+                        );
+                        border_axis_contains(w, x - left)
+                            && border_axis_contains(h, y - top)
+                            && self.corners.get(piece).is_none_or(|radius| {
+                                paint::holds(area, radius, LayoutPoint::new(x, y))
+                            })
                     })
-                })
+            })
     }
 }
 
@@ -174,6 +187,12 @@ impl GeometryClip {
                 (rect.min.x, rect.min.y, rect.width(), rect.height()),
                 (x, y),
             ),
+            ClipKind::RoundedRect { rect, radius, .. } => {
+                contains(
+                    (rect.min.x, rect.min.y, rect.width(), rect.height()),
+                    (x, y),
+                ) && paint::holds(*rect, radius, LayoutPoint::new(x, y))
+            },
             ClipKind::Path(path) => {
                 let points = path
                     .commands
@@ -187,7 +206,6 @@ impl GeometryClip {
                     .collect::<Vec<_>>();
                 point_in_polygon(&points, x, y)
             },
-            _ => false,
         }
     }
 }
@@ -243,11 +261,15 @@ impl PlacementState {
             return false;
         }
         unproject(&plane, [x, y]).is_some_and(|[x, y]| {
-                contains(
-                    (fragment.x, fragment.y, fragment.width, fragment.height),
-                    (x, y),
-                )
-            })
+            contains(
+                (fragment.x, fragment.y, fragment.width, fragment.height),
+                (x, y),
+            ) && paint::holds(
+                paint::bounds(fragment),
+                &paint::border_radius(style, fragment),
+                LayoutPoint::new(x, y),
+            )
+        })
     }
 
     pub(crate) fn enter<D>(
@@ -293,12 +315,23 @@ impl PlacementState {
                         next.clips.push(GeometryClip { plane, clip });
                     }
                 }
+                let mut corners = Vec::new();
+                let first = paint::border_radius(style, fragment);
+                if !first.is_zero() {
+                    corners.push(first);
+                }
                 geometry = Some(ElementGeometry {
                     content_rect: content_box_rect(style, fragment),
                     border_rect: (fragment.x, fragment.y, fragment.width, fragment.height),
                     continued_borders: pieces
-                        .map(|part| (part.x, part.y, part.width, part.height))
+                        .map(|part| {
+                            if !corners.is_empty() {
+                                corners.push(paint::border_radius(style, part));
+                            }
+                            (part.x, part.y, part.width, part.height)
+                        })
                         .collect(),
+                    corners,
                     plane,
                     viewport: [0.0, 0.0, fragments.viewport.0, fragments.viewport.1],
                     clips: next.clips.clone(),

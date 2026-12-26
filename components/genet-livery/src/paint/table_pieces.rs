@@ -45,12 +45,16 @@ pub(super) fn emit_table_backgrounds<D>(
                 if empty_hidden {
                     continue;
                 }
-                let is_grid = matches!(table_fragment.role, TableFragmentRole::Grid);
-                if is_grid {
+                let casts_shadows = match table_fragment.role {
+                    TableFragmentRole::Grid => true,
+                    TableFragmentRole::ColumnGroup | TableFragmentRole::Column => false,
+                    _ => table.is_separated(),
+                };
+                if casts_shadows {
                     emit_shadow(list, style, fragment, BoxShadowClipMode::Outset);
                 }
                 emit_background(list, style, fragment, letters.as_ref());
-                if is_grid {
+                if casts_shadows {
                     emit_shadow(list, style, fragment, BoxShadowClipMode::Inset);
                 }
                 if table.is_separated() && matches!(table_fragment.role, TableFragmentRole::Cell) {

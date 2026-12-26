@@ -189,8 +189,9 @@ part of parsing or computed-value construction and will be replaced by C2's
 scheme-aware host palette.
 
 **Scope knockout:** the bounded Livery model has no other implemented nested
-CSS color owner. `text-shadow` remains a known-unimplemented property, so it
-does not receive an eager-color side path in this gate.
+CSS color owner. `text-shadow` was unimplemented at the time and got no
+eager-color side path in this gate. It resolves its colors like `box-shadow`
+since 2026-12-26 ([plan](2026-12-26_shadows_and_corners_plan.md)).
 
 **Focused receipt:** `contextual_color` now proves direct declarations,
 `var()`, `inherit`, `unset`, generated copies, two-stop gradients, box

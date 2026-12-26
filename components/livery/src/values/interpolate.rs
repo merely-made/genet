@@ -173,7 +173,20 @@ macro_rules! interpolates_length {
     };
 }
 
-interpolates_length!(Padding, Radius);
+interpolates_length!(Padding);
+
+impl Interpolate for Radius {
+    fn between(&self, to: &Self, progress: f64) -> Option<Self> {
+        let along = |from: LengthPercentage, to| {
+            from.between(&to, progress)
+                .map(LengthPercentage::not_negative)
+        };
+        Some(Self {
+            horizontal: along(self.horizontal, to.horizontal)?,
+            vertical: along(self.vertical, to.vertical)?,
+        })
+    }
+}
 
 impl Interpolate for BackgroundSize {
     const REPEATS_IN_LISTS: bool = true;

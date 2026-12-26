@@ -289,8 +289,8 @@ stripped from the review copy).
   floats, W2), `mongolian-orientation-001/002` (a few pixels: a fallback
   font's central baseline against the primary font's), `svg-aliasing-002`
   (SVG text is unsupported; its inline fallback now measures vertical
-  metrics), `text-combine-upright-shadow` (`text-shadow` is unsupported,
-  W1c for the combination). Open for the rest of W1b: atomic inlines in
+  metrics), `text-combine-upright-shadow` (`text-shadow` exists since
+  2026-12-26, W1c for the combination). Open for the rest of W1b: atomic inlines in
   vertical lines, `sideways-lr` (counter-clockwise lines), vertical
   decoration sides, and the dominant baseline of a nested span whose
   `text-orientation` differs from its line's (the span's own policy picks

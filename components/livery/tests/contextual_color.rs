@@ -166,8 +166,8 @@ fn c1_keeps_one_contextual_value_through_cascade_paths_and_nested_owners() {
         .parse::<BoxShadow>()
         .unwrap();
     assert!(matches!(
-        shadow,
-        BoxShadow::Value(ref value) if matches!(value.color, ComputedColor::Expression(_))
+        shadow.items()[0].color(),
+        ComputedColor::Expression(_)
     ));
 
     let decoration = computed(None, &["text-decoration-color: color-layers(currentcolor)"]);
@@ -202,6 +202,7 @@ fn c2_system_colors_resolve_under_the_elements_used_scheme_before_inheritance() 
             "border-top-color: CanvasText",
             "background-image: linear-gradient(Canvas, CanvasText)",
             "box-shadow: 0 0 Canvas",
+            "text-shadow: 0 0 Canvas",
         ],
     );
     assert_eq!(direct.color_scheme.to_string(), "only dark");
@@ -213,10 +214,9 @@ fn c2_system_colors_resolve_under_the_elements_used_scheme_before_inheritance() 
     ));
     let mut stops = direct.background_image.items()[0].colors();
     assert!(stops.all(|color| matches!(color, ComputedColor::Absolute(_))));
-    assert!(matches!(
-        direct.box_shadow,
-        BoxShadow::Value(ref shadow) if matches!(shadow.color, ComputedColor::Absolute(_))
-    ));
+    for shadows in [direct.box_shadow.items(), direct.text_shadow.items()] {
+        assert!(matches!(shadows[0].color(), ComputedColor::Absolute(_)));
+    }
 
     let inherited = computed_with_color_context(
         Some(&parent),

@@ -603,7 +603,7 @@ fn css_transition_border_radius_uses_the_retained_clock() {
         .first_with_class(document.document(), "card")
         .unwrap();
     let styles = StyleSet::cambium(&[r#"
-        .card { display: block; width: 100px; height: 20px;
+        .card { display: block; width: 100px; height: 40px;
                 border: 4px solid red; border-radius: 0;
                 transition: border-radius 100ms linear; }
         .card:hover { border-radius: 20px; }

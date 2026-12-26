@@ -48,6 +48,9 @@ pub fn canonicalize_specified_longhand(name: &str, value: &str) -> Option<String
                     .ok()
                     .map(|specified| specified.to_string());
             }
+            if matches!(property, PropertyId::BoxShadow | PropertyId::TextShadow) {
+                return values::specified_shadows(value, property == PropertyId::BoxShadow);
+            }
             PropertyValue::parse(property, value)
                 .ok()
                 .map(|parsed| parsed.to_css_string())

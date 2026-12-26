@@ -307,7 +307,33 @@ fn boxes_with_several_lengths_move_each_one() {
         "none",
         &[(0.5, "5px 10px 2.5px 0px rgba(0, 0, 0, 0.5)")],
     );
+    moves(
+        "box-shadow",
+        "10px 10px black, inset 0 0 4px 4px black",
+        "20px 30px black",
+        &[
+            (0.5, "15px 20px black, inset 0 0 2px 2px rgba(0, 0, 0, 0.5)"),
+            (1.0, "20px 30px black, inset 0 0 transparent"),
+        ],
+    );
+    moves(
+        "border-top-left-radius",
+        "10px",
+        "20px 50px",
+        &[(-2.0, "0px 0px"), (0.5, "15px 30px")],
+    );
     flips("box-shadow", "1px 1px black", "inset 1px 1px black");
+    flips(
+        "box-shadow",
+        "1px 1px black, 1px 1px black",
+        "1px 1px black, inset 1px 1px black",
+    );
+    moves(
+        "text-shadow",
+        "none",
+        "10px 20px 5px black",
+        &[(0.5, "5px 10px 2.5px rgba(0, 0, 0, 0.5)")],
+    );
 }
 
 #[test]

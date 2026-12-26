@@ -1,12 +1,14 @@
 use super::*;
 
-const PAINTED: [&str; 14] = [
+const PAINTED: [&str; 16] = [
     "background-color: red",
     "outline: 2px solid red",
     "outline: 3px dotted; outline-offset: -4px",
     "outline: auto red",
     "border-color: red blue",
     "box-shadow: 0 0 2px 1px red",
+    "box-shadow: 0 1px 2px red, inset 0 0 1px blue",
+    "text-shadow: 1px 1px red, 0 0 4px blue",
     "opacity: 0.5",
     "accent-color: red",
     "visibility: hidden",

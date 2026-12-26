@@ -122,7 +122,13 @@ impl Line {
         let whole = Ring {
             rect: LayoutRect::new(LayoutPoint::new(left, top), LayoutPoint::new(right, bottom)),
             radius: corners(border_radius(style, fragment), |radius| {
-                moved(radius, self.reach)
+                // The inner edge follows the curve of the box, the outer one runs beside it.
+                let inside = moved(radius, self.reach - self.width);
+                if inside.width > 0.0 && inside.height > 0.0 {
+                    inside + LayoutSize::splat(self.width)
+                } else {
+                    moved(radius, self.reach)
+                }
             }),
             width: self.width,
         };

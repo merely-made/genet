@@ -9,8 +9,8 @@ use super::*;
 mod gradients;
 mod shapes;
 
-pub(crate) use shapes::affine;
-pub(super) use shapes::{letters, shape_of};
+pub(super) use shapes::letters;
+pub(crate) use shapes::{affine, drawn_path, rounded_path, shape_of};
 
 const MOST_SINGLE_TILES: usize = 64;
 
@@ -152,11 +152,7 @@ fn clipped(
     let radius = radius_inside(border_radius(style, fragment), border_box, area);
     let mut clips = Vec::new();
     if !radius.is_zero() {
-        clips.push(ClipKind::RoundedRect {
-            rect: area,
-            radius,
-            clip_out: false,
-        });
+        clips.push(rounded_clip(area, radius).kind);
     } else if edge != BackgroundBox::BorderBox {
         clips.push(ClipKind::Rect(area));
     }
@@ -424,26 +420,6 @@ pub(super) fn inset_rect(
         (rect.max.y - bottom.max(0.0)).max(min.y),
     );
     LayoutRect::new(min, max)
-}
-
-pub(super) fn radius_inside(
-    radius: BorderRadius,
-    border_box: LayoutRect,
-    area: LayoutRect,
-) -> BorderRadius {
-    let left = area.min.x - border_box.min.x;
-    let right = border_box.max.x - area.max.x;
-    let top = area.min.y - border_box.min.y;
-    let bottom = border_box.max.y - area.max.y;
-    let inner = |radius: LayoutSize, x: f32, y: f32| {
-        LayoutSize::new((radius.width - x).max(0.0), (radius.height - y).max(0.0))
-    };
-    BorderRadius {
-        top_left: inner(radius.top_left, left, top),
-        top_right: inner(radius.top_right, right, top),
-        bottom_right: inner(radius.bottom_right, right, bottom),
-        bottom_left: inner(radius.bottom_left, left, bottom),
-    }
 }
 
 fn used_background_size(

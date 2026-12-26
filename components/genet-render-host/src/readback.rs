@@ -4,6 +4,11 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests;
+
+const LIMIT: Duration = Duration::from_secs(5);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReadbackFailure {
     DeviceLost(DeviceLossNotice),
@@ -226,7 +231,7 @@ impl PendingRgbaReadback {
         if let Some((device, submission)) = wait {
             let result = device.poll(wgpu::PollType::Wait {
                 submission_index: Some(submission),
-                timeout: Some(Duration::from_secs(5)),
+                timeout: Some(LIMIT),
             });
             drop(device);
             if let Err(error) = result {
@@ -235,6 +240,14 @@ impl PendingRgbaReadback {
                 }
                 return Err(ReadbackFailure::Gpu(format!("RGBA wait failed: {error}")));
             }
+        }
+        // The poll of another thread may have taken the callback along and not called it yet.
+        #[cfg(not(target_arch = "wasm32"))]
+        for _ in 0..LIMIT.as_millis() {
+            if let Some(result) = self.collect() {
+                return result;
+            }
+            std::thread::sleep(Duration::from_millis(1));
         }
         self.collect()
             .unwrap_or_else(|| Err(ReadbackFailure::Gpu("RGBA mapping did not complete".into())))

@@ -1149,6 +1149,7 @@ SPDX-License-Identifier: MPL-2.0
 - `components/genet-render-host/src/native_frame_tests.rs`
 - `components/genet-render-host/src/native_frame_worker.rs`
 - `components/genet-render-host/src/native_raster_reuse.rs`
+- `components/genet-render-host/src/readback/tests.rs`
 - `components/genet-render-host/src/webgl/handler.rs`
 - `components/genet-render-host/src/webgl/tests/lifetime.rs`
 - `components/genet-render-host/tests/canvas2d_gpu.rs`
